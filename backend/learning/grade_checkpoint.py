@@ -289,7 +289,7 @@ def seal(checkpoint: GradeCheckpoint) -> str:
         return encrypt(json.dumps(canonical.model_dump(mode="json"), sort_keys=True,
                                   separators=(",", ":"), allow_nan=False),
                        bind=_binding(canonical.session_id))
-    except Exception:
+    except Exception:  # noqa: BLE001 - seal failures can carry learner prose; refuse without chaining
         raise PlanningPersistenceUnavailable("Saved grade checkpoint unavailable") from None
 
 
@@ -306,6 +306,6 @@ def open_checkpoint(value, *, kind: str, operation_id: str, user_id: str,
         if actual != expected:
             raise ValueError("Grade checkpoint binding disagrees")
         return checkpoint
-    except Exception:
+    except Exception:  # noqa: BLE001 - pydantic/decryption errors can carry learner prose; refuse without chaining
         # Pydantic/decryption exceptions can contain learner prose. Do not chain them.
         raise PlanningPersistenceUnavailable("Saved grade recovery unavailable") from None

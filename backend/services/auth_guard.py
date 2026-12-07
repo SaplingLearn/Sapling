@@ -23,6 +23,7 @@ from db.connection import table
 from db.scope import service_scope
 from services import events_service, open_access
 from services.session_tokens import (
+    AUTH_TIME_CLAIM,
     HOST_COOKIE_CLAIM,
     HOST_COOKIE_CLAIM_VALUE,
     HOST_SESSION_COOKIE_NAME,
@@ -115,6 +116,24 @@ def session_issued_at(payload: dict) -> float:
     return 0
 
 
+def session_authenticated_at(payload: dict) -> float:
+    """When the Google sign-in behind the verified session `payload` happened
+    (unix seconds). A renewal mints a fresh `iat` but carries `auth_time`
+    across, so this — not `iat` — is what the admin step-up and the absolute
+    session limit measure. The earlier of the two wins: a token cannot claim a
+    sign-in later than its own issue, and one without the claim (minted by
+    `session_tokens.mint_session`, or before the claim) is dated by its `iat`."""
+    issued = session_issued_at(payload)
+    auth_time = payload.get(AUTH_TIME_CLAIM)
+    if (
+        isinstance(auth_time, (int, float))
+        and not isinstance(auth_time, bool)
+        and math.isfinite(auth_time)  # json.loads reads NaN/Infinity; neither dates a sign-in
+    ):
+        return min(auth_time, issued)
+    return issued
+
+
 def issued_before(payload: dict, cut_off: float) -> bool:
     """Whether the session `payload` was issued before `cut_off` (unix seconds,
     sub-second: `users.sessions_valid_after`), i.e. is revoked by it.
@@ -182,8 +201,8 @@ def _decode_session(request: Request) -> dict:
         payload_b64 += "=" * padding
     try:
         payload = json.loads(base64.urlsafe_b64decode(payload_b64).decode())
-    except Exception:
-        raise HTTPException(status_code=401, detail="Invalid session token")
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid session token") from exc
 
     if not isinstance(payload, dict):
         raise HTTPException(status_code=401, detail="Invalid session token")
@@ -216,6 +235,10 @@ def _decode_session(request: Request) -> dict:
     if iat > now + _IAT_CLOCK_SKEW_SECONDS:
         raise HTTPException(status_code=401, detail="Invalid session token")
     if now - iat > config.SESSION_MAX_AGE_SECONDS:
+        raise HTTPException(status_code=401, detail="Session expired")
+    # Renewal keeps `iat` fresh while a student uses the app; the sign-in it
+    # descends from still ends it after SESSION_ABSOLUTE_MAX_AGE_SECONDS.
+    if now - session_authenticated_at(payload) > config.SESSION_ABSOLUTE_MAX_AGE_SECONDS:
         raise HTTPException(status_code=401, detail="Session expired")
 
     return payload
@@ -318,9 +341,9 @@ def account_record(user_id: str) -> AccountRecord:
         return hit[1]
     try:
         record = _read_account_state(user_id)
-    except Exception:
+    except Exception as exc:
         logger.warning("auth guard: could not read account state for %r", user_id, exc_info=True)
-        raise HTTPException(status_code=503, detail="Could not verify your account. Please try again.")
+        raise HTTPException(status_code=503, detail="Could not verify your account. Please try again.") from exc
     with _account_state_lock:
         if len(_account_state_cache) >= _ACCOUNT_STATE_MAX_ENTRIES:
             expired = [k for k, (exp, _) in _account_state_cache.items() if exp <= now]
@@ -353,8 +376,8 @@ def get_session_user_id(request: Request, *, allow_unapproved: bool = False) -> 
         payload = _decode_session(request)
     except HTTPException:
         raise
-    except Exception:
-        raise HTTPException(status_code=401, detail="Not authenticated")
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Not authenticated") from exc
     user_id = payload.get("user_id")
     if not user_id or not isinstance(user_id, str):
         raise HTTPException(status_code=401, detail="Not authenticated")
@@ -441,8 +464,9 @@ def require_self(user_id: str, request: Request, *, allow_unapproved: bool = Fal
 # ── Admin step-up ────────────────────────────────────────────────────────────
 # Admins have no second factor, so their power is tied to a RECENT Google
 # sign-in instead of the session's full lifetime: an admin route needs a
-# session issued (`iat`) within config.ADMIN_REAUTH_WINDOW_SECONDS, and a
-# destructive one within config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS.
+# sign-in (`session_authenticated_at`: `auth_time`, which a renewal carries
+# over, never the renewed `iat`) within config.ADMIN_REAUTH_WINDOW_SECONDS,
+# and a destructive one within config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS.
 # Otherwise 401 with `detail.code == "reauth_required"`, which the frontend
 # answers by sending the admin through Google sign-in again (a fresh sign-in
 # mints a fresh session). A non-admin still gets the 403 first.
@@ -451,7 +475,7 @@ REAUTH_REQUIRED = "reauth_required"
 
 def _require_recent_session(request: Request, window_seconds: int) -> None:
     payload = _decode_session(request)
-    age = int(_time.time()) - session_issued_at(payload)
+    age = int(_time.time()) - session_authenticated_at(payload)
     if age > window_seconds:
         raise HTTPException(
             status_code=401,
@@ -485,8 +509,10 @@ def require_admin(request: Request, *, max_session_age: int | None = None) -> No
 
 def require_admin_recent(request: Request) -> None:
     """`require_admin` for a destructive action (account wipe/seed/copy, role
-    changes, email broadcasts, feature-flag changes): the session must be
-    issued within config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS."""
+    changes incl. deleting a role, email broadcasts, feature-flag changes) or
+    one that changes who can use the platform (removing a user's access,
+    allowlist approve/revoke, LLM budgets): the session must be issued within
+    config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS."""
     require_admin(request, max_session_age=config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS)
 
 

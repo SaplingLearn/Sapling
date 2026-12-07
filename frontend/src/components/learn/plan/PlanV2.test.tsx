@@ -4,14 +4,18 @@
  * proposed"): the placing line, the plan's artifact card, Start this plan ·
  * Set goal. Words and structure, not pixels (jsdom has no layout).
  */
-import React from "react";
+import React, { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { LoopDiagnosis, LoopDiagnosisSkill, LoopPlanConcept } from "@/lib/api";
 import { PLAN_V2_COPY, PlanV2, nameList, planIntro, startingRows } from "./PlanV2";
+import { PanelResizer } from "../tutor/PanelResizer";
+import { PANEL_STEP, PANEL_W } from "../tutor/panelWidth";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+});
 
 const names = new Map([["st", "Stacks"], ["ht", "Hash tables"], ["cr", "Collision resolution"], ["q", "Queues"]]);
 const skill = (node_id: string, observations: number): LoopDiagnosisSkill => ({
@@ -44,6 +48,13 @@ describe("what the plan says", () => {
     expect(startingRows(null, STARTING, PLAN, names)).toEqual([]);
   });
 
+  it("leaves out a check-in concept nothing names, never 'A concept'", () => {
+    const skill = { ...DIAGNOSIS.skills[0], node_id: "gone" };
+    const rows = startingRows({ ...DIAGNOSIS, skills: [...DIAGNOSIS.skills, skill] }, STARTING, PLAN, names);
+    expect(rows.map((r) => r.id)).not.toContain("gone");
+    expect(rows.map((r) => r.name)).not.toContain("A concept");
+  });
+
   it("the placing line, in the design's words", () => {
     expect(planIntro(startingRows(DIAGNOSIS, STARTING, PLAN, names))).toBe(
       "Thanks, that's enough to place you. Stacks looks solid, Hash tables is the gap and Collision resolution is new.",
@@ -54,7 +65,7 @@ describe("what the plan says", () => {
 });
 
 describe("the turn", () => {
-  it("the line, the plan's card, then Start this plan · Change goal", () => {
+  it("the line, the plan's card, then Start this plan · Change the plan", () => {
     const { onApprove, open } = renderPlan();
     expect(screen.getByTestId("loop-plan-intro").textContent).toContain(PLAN_V2_COPY.today);
     expect(screen.getByTestId("plan-card")).toBeTruthy();
@@ -77,5 +88,49 @@ describe("the turn", () => {
     renderPlan({ plan: null, loadFailed: true });
     expect(screen.getByTestId("loop-plan-intro").textContent?.trim()).toBe(PLAN_V2_COPY.failed);
     expect(screen.getByTestId("loop-plan-retry")).toBeTruthy();
+  });
+});
+
+describe("the plan's first line taking focus", () => {
+  const plan = (props: Partial<React.ComponentProps<typeof PlanV2>> = {}) => (
+    <PlanV2 diagnosis={DIAGNOSIS} names={names} plan={PLAN} starting={STARTING} busy={false} loadFailed={false}
+      onApprove={() => {}} onRetry={() => {}} goal={{ has: true, disabled: false, open: () => {} }} goalRef={() => {}} {...props} />
+  );
+  /** A session's screen: the artifacts panel's resize handle beside the conversation the plan arrives in. */
+  function Screen({ shown, composer = false }: { shown: boolean; composer?: boolean }) {
+    const [w, setW] = useState(PANEL_W);
+    return (
+      <>
+        <PanelResizer width={w} max={Number.POSITIVE_INFINITY} onResize={setW} onReset={() => setW(PANEL_W)} />
+        <div data-conversation>
+          {shown && plan()}
+          {composer && <textarea data-testid="tutor-input" aria-label="Message" />}
+        </div>
+      </>
+    );
+  }
+  const press = () => fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+
+  it("leaves the keys on a resize handle when the session lands mid-resize (every press counts)", () => {
+    const { rerender } = render(<Screen shown={false} />);
+    const handle = screen.getByTestId("tutor-panel-resize");
+    handle.focus();
+    press();
+    // the session's plan arrives between two presses
+    rerender(<Screen shown />);
+    for (let i = 0; i < 5; i++) press();
+    expect(handle).toHaveFocus();
+    expect(handle).toHaveAttribute("aria-valuenow", String(PANEL_W + 6 * PANEL_STEP));
+  });
+
+  it("still takes focus from the page, or from the conversation it replaces (the check-in's composer)", () => {
+    const { rerender } = render(<Screen shown={false} />);
+    rerender(<Screen shown />);
+    expect(screen.getByTestId("loop-plan-intro")).toHaveFocus();
+    cleanup();
+    const again = render(<Screen shown={false} composer />);
+    screen.getByTestId("tutor-input").focus();
+    again.rerender(<Screen shown composer />);
+    expect(screen.getByTestId("loop-plan-intro")).toHaveFocus();
   });
 });

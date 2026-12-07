@@ -227,7 +227,7 @@ def _record_skips(rows: list[dict]) -> None:
         return
     try:
         table(_SKIPS).upsert(rows, on_conflict="user_id,node_id,window_days")
-    except Exception:
+    except Exception:  # noqa: BLE001 - A126 skip rows are bookkeeping and never fail the pose
         logger.warning("post-test skips not recorded (%d)", len(rows), exc_info=True)
 
 

@@ -1,19 +1,30 @@
 "use client";
 // DiagramView: split out of LessonViews.tsx so each artifact view has its own file (owner, 2026-12-01).
-import type { Artifact, DiagramStep } from "./model";
-import React, { useId, useState } from "react";
+import type { Artifact, DiagramStep, DiagramTrack } from "./model";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
-import { Block, Body, Counter, Readouts } from "./Block";
-import { KIND } from "./model";
+import { Block, conceptLabel, Body, Counter, Readouts } from "./Block";
+import { KIND, isListTrack } from "./model";
 import { LESSON_COPY } from "./lessonCopy";
 import s from "./DiagramView.module.css";
+
+import { Button } from "@/components/ui";
 
 type Of<K extends Artifact["kind"]> = Extract<Artifact, { kind: K }>;
 type Cell = DiagramStep["cells"][number];
 type Row = Of<"diagram">["rows"][number];
 
-/** A track is drawn as a list (nodes and next pointers) when its name says so, otherwise as an array. */
-const isList = (label: string) => /list|node|chain/i.test(label);
+const isList = isListTrack;
+
+/** A track of bits is numbered from the right (bit 0 is the least significant):
+ *  the writer says so (`indexFrom` "right"), or its name says bits and every
+ *  cell is a 0 or a 1. ("left" is also the backend's default when the writer
+ *  says nothing, so it does not overrule what the track plainly is.) */
+export function numberedFromRight(track: DiagramTrack, cells: Cell[]): boolean {
+  if (track.indexFrom === "right") return true;
+  const bits = cells.length > 0 && cells.every((c) => /^[01]?$/.test(c.label.trim()));
+  return bits && /\bbits?\b|\bb\d|binary|complement/i.test(track.label);
+}
 /** A cell that names a pointer (head, tail) rather than holding a value. */
 const isPointer = (label: string) => /^(head|tail|front|rear|top|null|nil|none)$/i.test(label.trim());
 /** How a cell reads aloud. */
@@ -28,15 +39,17 @@ function Arrow() {
   );
 }
 
-/** An array: slots that share their walls, each index under its slot. */
-function ArrayFigure({ cells, at }: { cells: Cell[]; at: number }) {
+type FigureProps = { cells: Cell[]; at: number; fromRight?: boolean };
+
+/** An array: slots that share their walls, each index under its slot (bits count from the right). */
+function ArrayFigure({ cells, at, fromRight = false }: FigureProps) {
   return (
     <div className={s.figure} aria-hidden="true">
       {cells.map((c, i) => (
         <span key={i} className={s.slot}>
           {/* re-keyed per step so a lit cell replays its entrance */}
           <span key={at} className={s.cell} data-on={c.on || undefined} data-empty={c.label.trim() === "" || undefined}>{c.label}</span>
-          <span className={s.index}>{i}</span>
+          <span className={s.index} data-testid="artifact-diagram-index">{c.index?.trim() || (fromRight ? cells.length - 1 - i : i)}</span>
         </span>
       ))}
     </div>
@@ -44,7 +57,7 @@ function ArrayFigure({ cells, at }: { cells: Cell[]; at: number }) {
 }
 
 /** A linked list: [value | next] nodes joined by arrows, a named pointer as a tag, the last next empty. */
-function ListFigure({ cells, at }: { cells: Cell[]; at: number }) {
+function ListFigure({ cells, at }: FigureProps) {
   const lastNode = cells.map((c) => !isPointer(c.label)).lastIndexOf(true);
   return (
     <div className={s.figure} aria-hidden="true">
@@ -66,8 +79,9 @@ function ListFigure({ cells, at }: { cells: Cell[]; at: number }) {
 }
 
 /** One track at the current step: its name, the drawing, and what the step did. */
-function Track({ label, step, at }: { label: string; step: DiagramStep | undefined; at: number }) {
+function Track({ track, step, at }: { track: DiagramTrack; step: DiagramStep | undefined; at: number }) {
   const id = useId();
+  const { label } = track;
   const cells = step?.cells ?? [];
   const lit = cells.filter((c) => c.on).length;
   const Figure = isList(label) ? ListFigure : ArrayFigure;
@@ -75,10 +89,10 @@ function Track({ label, step, at }: { label: string; step: DiagramStep | undefin
     <li className={s.track} aria-labelledby={id} data-testid="artifact-diagram-track">
       <div className={s.trackHead}>
         <h3 id={id} className={s.trackName}>{label}</h3>
-        {lit > 0 && <span className={s.trackNote}>{lit === 1 ? "1 cell changed" : `${lit} cells changed`}</span>}
+        {lit > 0 && <span className={s.trackNote}>{cellsChanged(lit)}</span>}
       </div>
       <p className="sr-only">{`${label}: ${cells.map(spoken).join(", ")}.`}</p>
-      <Figure cells={cells} at={at} />
+      <Figure cells={cells} at={at} fromRight={numberedFromRight(track, cells)} />
       {step && <p className={s.caption}>{step.caption}</p>}
     </li>
   );
@@ -112,11 +126,31 @@ function Check() {
   );
 }
 
-/** What each one costs: the emphasised row stands out, the cheaper cost in a row is ticked. */
-function Costs({ columns, rows }: { columns: string[]; rows: Row[] }) {
+/** Whether a box that scrolls sideways has more to its left or right: its edges fade there. */
+function useEdges(ref: React.RefObject<HTMLDivElement | null>) {
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setEdges({ left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 });
+    read();
+    el.addEventListener("scroll", read, { passive: true });
+    const seen = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
+    seen?.observe(el);
+    return () => { el.removeEventListener("scroll", read); seen?.disconnect(); };
+  }, [ref]);
+  return edges;
+}
+
+/** The comparison: the emphasised row stands out, the cheaper cost in a row is
+ *  ticked. A table wider than the pane scrolls sideways, its cut edge faded. */
+function Costs({ columns, rows, name }: { columns: string[]; rows: Row[]; name: string }) {
   const t = tableOf(columns, rows);
+  const ref = useRef<HTMLDivElement>(null);
+  const edges = useEdges(ref);
   return (
-    <div className={s.tableWrap} tabIndex={0} role="region" aria-label={LESSON_COPY.costs}>
+    <div className={s.tableFrame} data-fade-left={edges.left || undefined} data-fade-right={edges.right || undefined}>
+    <div ref={ref} className={s.tableWrap} tabIndex={0} role="region" aria-label={name} data-testid="artifact-diagram-table">
       <table className={s.table}>
         <thead>
           <tr>
@@ -143,17 +177,24 @@ function Costs({ columns, rows }: { columns: string[]; rows: Row[] }) {
         </tbody>
       </table>
     </div>
+    </div>
   );
 }
+
+/** "1 cell changed", "3 cells changed". */
+export const cellsChanged = (n: number) => `${n} ${n === 1 ? "cell" : "cells"} changed`;
+
+/** The comparison's title: the diagram's own, else a neutral one. */
+export const tableTitle = (a: Of<"diagram">) => a.tableTitle?.trim() || LESSON_COPY.compare;
 
 /** Back, Step, Start over, and a numbered pip per step to jump straight to it. */
 function Controls({ at, total, go }: { at: number; total: number; go: (k: number) => void }) {
   return (
     <div className={s.controls}>
       <div className={s.buttons}>
-        <button type="button" className="btn btn--primary" data-testid="artifact-diagram-step" aria-disabled={at >= total - 1} onClick={() => go(at + 1)}>{LESSON_COPY.step}</button>
-        <button type="button" className="btn" data-testid="artifact-diagram-back" aria-disabled={at === 0} onClick={() => go(at - 1)}>{LESSON_COPY.back}</button>
-        <button type="button" className="btn" data-testid="artifact-diagram-restart" onClick={() => go(0)}>{LESSON_COPY.restart}</button>
+        <Button variant="primary" data-testid="artifact-diagram-step" aria-disabled={at >= total - 1} onClick={() => go(at + 1)}>{LESSON_COPY.step}</Button>
+        <Button data-testid="artifact-diagram-back" aria-disabled={at === 0} onClick={() => go(at - 1)}>{LESSON_COPY.back}</Button>
+        <Button data-testid="artifact-diagram-restart" onClick={() => go(0)}>{LESSON_COPY.restart}</Button>
       </div>
       <ol className={s.pips} aria-label="Steps">
         {Array.from({ length: total }, (_, k) => (
@@ -175,27 +216,25 @@ export function DiagramView({ a }: { a: Of<"diagram"> }) {
   const stepOf = (t: Of<"diagram">["tracks"][number]) => t.steps[Math.min(at, t.steps.length - 1)];
   // the work so far: every cell a track's steps have touched, up to this one
   const touched = a.tracks.map((t) => t.steps.slice(0, at + 1).reduce((n, st) => n + st.cells.filter((c) => c.on).length, 0));
-  const fewest = Math.min(...touched);
-  const win = (n: number) => at > 0 && n === fewest && touched.filter((x) => x === fewest).length === 1;
   const go = (k: number) => setAt(Math.max(0, Math.min(total - 1, k)));
   return (
     <div className={s.root} data-testid="artifact-diagram">
-      <Block tone={KIND.diagram.tone} icon={KIND.diagram.icon} label="Diagram" title={a.topic}
+      <Block tone={KIND.diagram.tone} icon={KIND.diagram.icon} label="Diagram" name={`Diagram: ${a.title}`} concept={conceptLabel(a.topic, a.title)}
         actions={total > 1 ? <Counter>{`Step ${at + 1} of ${total}`}</Counter> : undefined}>
         <Body>
           {a.tracks.length > 1 && (
-            <Readouts items={a.tracks.map((t, i) => ({ value: touched[i], note: `cells changed in the ${t.label.toLowerCase()}`, win: win(touched[i]) }))} />
+            <Readouts items={a.tracks.map((t, i) => ({ value: touched[i], note: `${touched[i] === 1 ? "cell" : "cells"} changed in ${t.label}` }))} />
           )}
           <ol className={s.tracks}>
-            {a.tracks.map((t) => <Track key={t.label} label={t.label} step={stepOf(t)} at={at} />)}
+            {a.tracks.map((t) => <Track key={t.label} track={t} step={stepOf(t)} at={at} />)}
           </ol>
           <p className="sr-only" role="status">{`Step ${at + 1} of ${total}. ${a.tracks.map((t) => stepOf(t)?.caption ?? "").join(" ")}`}</p>
           {total > 1 && <Controls at={at} total={total} go={go} />}
         </Body>
       </Block>
       {a.rows.length > 0 && (
-        <Block tone={KIND.sheet.tone} icon={KIND.sheet.icon} label="Comparison" title={LESSON_COPY.costs}>
-          <Costs columns={a.columns} rows={a.rows} />
+        <Block tone={KIND.sheet.tone} icon={KIND.sheet.icon} label="Comparison" title={tableTitle(a)}>
+          <Costs columns={a.columns} rows={a.rows} name={tableTitle(a)} />
         </Block>
       )}
     </div>

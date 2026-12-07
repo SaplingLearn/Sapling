@@ -86,9 +86,10 @@ class GenerateFlashcardsBody(BaseModel):
 class FlashcardRatingBody(BaseModel):
     user_id: Id
     card_id: Id
-    # 1 = forgot, 2 = hard, 3 = easy: FSRS Again/Hard/Good via
-    # learning.params.FLASHCARD_RATING_TO_FSRS (PKG-11); any other value is a 422.
-    rating: int
+    #: 1 = forgot, 2 = hard, 3 = easy: the review screen's three buttons, and
+    #: all `flashcards.last_rating` holds. FSRS Again/Hard/Good via
+    #: learning.params.FLASHCARD_RATING_TO_FSRS (PKG-11); any other value is a 422.
+    rating: int = Field(ge=1, le=3)
 
 
 #: Cards one import may carry (a large Anki deck is a few thousand).

@@ -66,7 +66,7 @@ def screen_cards(guard: integrity_guard.Guard, cards: list) -> tuple[list, int]:
     """The cards the guard lets through and how many it withheld (each stating
     a posed check's key; help is recorded on those checks)."""
     keep = guard.screen_each([_card_text(c) for c in cards])
-    kept = [c for c, ok in zip(cards, keep) if ok]
+    kept = [c for c, ok in zip(cards, keep, strict=True) if ok]
     return kept, len(cards) - len(kept)
 
 

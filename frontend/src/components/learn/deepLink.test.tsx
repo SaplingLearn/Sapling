@@ -6,7 +6,8 @@
  */
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { hasDeepLink, readDeepLink, useMilestoneLink } from "./deepLink";
+import { hasDeepLink, readDeepLink, useCourseLink, useMilestoneLink } from "./deepLink";
+import { tutorCourseHref } from "@/lib/returnTarget";
 
 const params = (q: string) => new URLSearchParams(q);
 
@@ -36,5 +37,21 @@ describe("deep links", () => {
     const show = vi.fn();
     renderHook(() => useMilestoneLink(readDeepLink(params("milestone=mid2")), [{ course_id: "cs" }], show));
     expect(show).not.toHaveBeenCalled();
+  });
+
+  it("opens a course's page from the way back to it (`view=course`), once, when the course is theirs", () => {
+    const show = vi.fn();
+    const d = readDeepLink(params(tutorCourseHref("cs").split("?")[1]));
+    expect([d.course, d.view, hasDeepLink(d)]).toEqual(["cs", "course", true]);
+    const { rerender } = renderHook(({ courses }) => useCourseLink(d, courses, show), { initialProps: { courses: [{ course_id: "ma" }] } });
+    expect(show).not.toHaveBeenCalled();
+    rerender({ courses: [{ course_id: "cs" }] });
+    rerender({ courses: [{ course_id: "cs" }, { course_id: "ma" }] });
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledWith("cs");
+    // a course alone picks the course and stays on the home
+    const home = vi.fn();
+    renderHook(() => useCourseLink(readDeepLink(params("course=cs")), [{ course_id: "cs" }], home));
+    expect(home).not.toHaveBeenCalled();
   });
 });

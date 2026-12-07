@@ -10,6 +10,7 @@ import config
 import httpx
 from db.connection import table
 from learning import gates, policy
+from learning.bkt import Band
 from learning.bkt import band as bkt_band
 from learning.multi_concept import evidence_key
 from learning.ladder import Rung
@@ -81,12 +82,12 @@ def _practiced_nodes(user_id: str, state: dict) -> list[str]:
     return sorted(n for n in nodes if _measured(states.get(n)))
 
 
-def _band_of(state: LearnerState | None) -> tuple[str, float]:
+def _band_of(state: LearnerState | None) -> tuple[Band, float]:
     p = state.p_known if state is not None else BKT_L0
     return bkt_band(p), p
 
 
-def _band_for(user_id: str, node_id: str | None) -> tuple[str, float]:
+def _band_for(user_id: str, node_id: str | None) -> tuple[Band, float]:
     """(band, p_known) of a node — BKT_L0 when there is no node or no row."""
     return _band_of(_learner_state(user_id, node_id))
 

@@ -53,9 +53,10 @@ export function GuideReader({
    * The reader inside another surface (the Tutor's artifacts pane): the same
    * guide, read marks and check answers, without the page's top bar, export or
    * ask box; it lays out by its container's width, and `href` (null where
-   * Study is hidden) is the one link out to this guide in Study.
+   * Study is hidden) is the one link out to this guide in Study. `onAsk`
+   * (the pane beside a chat): "Ask tutor" asks in that chat, never leaving it.
    */
-  embedded?: { href: string | null };
+  embedded?: { href: string | null; onAsk?: (message: string) => void };
 }) {
   const { userId } = useUser();
   const [mode, setMode] = React.useState<ViewMode>("read");
@@ -88,6 +89,7 @@ export function GuideReader({
           onSave={save}
           onFeedback={sendFeedback}
           embedded={!!embedded}
+          onAsk={embedded?.onAsk}
         />
       ) : (
         <div className={s.shell}>

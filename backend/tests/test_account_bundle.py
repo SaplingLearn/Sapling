@@ -1207,3 +1207,62 @@ def test_flashcard_set_course_outside_the_catalog_is_refused_before_the_wipe(use
     with pytest.raises(BundleError, match="flashcard_sets: course src-course-unknown"):
         account_bundle.import_account(UID, bundle)
     assert wipes == []
+
+
+# ── The Tutor's plans ───────────────────────────────────────────────────────
+
+
+def _source_with_a_plan() -> FakeDB:
+    src = source_db()
+    src.data["plans"] = [{
+        "id": "plan-1", "user_id": UID, "course_id": SRC_BIO, "target_kind": "exam",
+        "target_ref": "asg-1", "target_title": "Midterm 1", "target_date": "2026-12-12",
+        "status": "active", "concept_ids": ["node-2"], "prerequisite_ids": [],
+        "note": enc(KEY_A, "go slow on cells"), "session_minutes": 30, "check_in": True,
+        "practice_exam": True, "readiness_start": {"node-2": 0.1}, "readiness_end": None,
+        "created_at": "2026-12-01T00:00:00Z", "ended_at": None,
+    }]
+    src.data["plan_sessions"] = [
+        {"plan_id": "plan-1", "idx": 1, "kind": "learn", "planned_date": "2026-12-02",
+         "concept_ids": ["node-2"], "check_in": True, "session_id": "sess-1",
+         "finished_at": "2026-12-02T10:00:00Z"},
+        {"plan_id": "plan-1", "idx": 2, "kind": "practice_exam", "planned_date": None,
+         "concept_ids": ["node-2"], "check_in": False, "session_id": None, "finished_at": None},
+    ]
+    src.data["sessions"][0]["plan_id"] = "plan-1"
+    return src
+
+
+def test_round_trip_moves_plans_with_their_sessions(use, wipes, consent_clears):
+    use(_source_with_a_plan(), KEY_A, "staging")
+    bundle = json.loads(json.dumps(account_bundle.export_account(UID)))
+    assert bundle["tables"]["plans"][0]["note"] == "go slow on cells"  # plaintext in transit
+    dst = target_db()
+    use(dst, KEY_B, "production")
+
+    counts = account_bundle.import_account(UID, bundle)
+
+    (plan,) = dst.data["plans"]
+    assert plan["course_id"] == DST_BIO and plan["user_id"] == UID
+    assert dec(KEY_B, plan["note"], "plans", "note", plan) == "go slow on cells"
+    assert plan["concept_ids"] == ["node-2"] and plan["readiness_start"] == {"node-2": 0.1}
+    assert [(s["idx"], s["session_id"]) for s in dst.data["plan_sessions"]] == [
+        (1, "sess-1"), (2, None)]
+    assert dst.data["sessions"][0]["plan_id"] == "plan-1"
+    assert counts["plans"] == 1 and counts["plan_sessions"] == 2
+    # FK order: the plan before the session naming it, the session before
+    # the plan session naming it.
+    inserts = [name for op, name in dst.writes if op == "insert"]
+    assert inserts.index("plans") < inserts.index("sessions") < inserts.index("plan_sessions")
+
+
+@pytest.mark.parametrize("child,column", [("sessions", "plan_id"), ("plan_sessions", "session_id")])
+def test_a_plan_link_outside_the_bundle_refuses_before_the_wipe(use, wipes, child, column):
+    use(_source_with_a_plan(), KEY_A, "staging")
+    bundle = json.loads(json.dumps(account_bundle.export_account(UID)))
+    bundle["tables"][child][0][column] = "not-in-the-bundle"
+    use(target_db(), KEY_B, "production")
+
+    with pytest.raises(BundleError, match=rf"{child}\.{column}"):
+        account_bundle.import_account(UID, bundle)
+    assert wipes == []

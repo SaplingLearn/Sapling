@@ -352,7 +352,7 @@ export function QuizV2Preview({
             // 56px tall, 14px radius, 17px/700, 40px of side padding —
             // the reference's own numbers.
             "h-14 rounded-[14px] bg-accent px-10 text-[17px] font-bold text-accent-fg",
-            "[--raise:var(--raise-accent)] disabled:opacity-60",
+            "[--raise:var(--raise-accent)] disabled:bg-bg-subtle disabled:text-ink-400",
             q.raised,
           )}
           data-testid="quiz-v2-preview-start"

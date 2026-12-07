@@ -32,6 +32,8 @@ import { humanizeError } from "@/lib/errorMessage";
 import { withheldNotice } from "@/lib/integrityNotice";
 import { quizHrefForNote } from "@/lib/quiz/noteHref";
 import { noteTutorHref } from "@/lib/data";
+import { useIsNavHidden } from "@/lib/useNavHidden";
+import { ReturnBackLink } from "@/components/ReturnBackLink";
 import { useNoteAutosave, type AutosaveStatus } from "@/lib/notes/useNoteAutosave";
 import { CHAT_MESSAGE_MAX, NOTE_BODY_MAX, NOTE_TITLE_MAX } from "@/lib/inputLimits";
 import { CrisisSupportCard, useCrisisSupport } from "@/components/safety/CrisisSupportCard";
@@ -148,6 +150,7 @@ function NotetakerScreen() {
   const { userId, userReady } = useUser();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const isNavHidden = useIsNavHidden();
   const toast = useToast();
   // docs/safety/crisis-support.md: the card a note action's answer carries.
   // A note that matched never blocks its action: the card shows BESIDE the
@@ -586,8 +589,8 @@ function NotetakerScreen() {
             busy={busy}
             onSummarize={onSummarize}
             onExtract={onExtract}
-            onGenerateQuiz={onGenerateQuiz}
-            onSendToTutor={onSendToTutor}
+            onGenerateQuiz={isNavHidden("/quiz") ? null : onGenerateQuiz}
+            onSendToTutor={isNavHidden("/learn") ? null : onSendToTutor}
             onOpenConceptPicker={() => setConceptPickerOpen(true)}
             onUnlinkConcept={onUnlinkConcept}
             onAddTag={onAddTag}
@@ -943,8 +946,9 @@ function NoteDetail({
   busy: string | null;
   onSummarize: () => void;
   onExtract: () => void;
-  onGenerateQuiz: () => void;
-  onSendToTutor: () => void;
+  /** null while Quiz is hidden (`hide_quiz`), and Send to tutor while the Tutor is (`hide_tutor`). */
+  onGenerateQuiz: (() => void) | null;
+  onSendToTutor: (() => void) | null;
   onOpenConceptPicker: () => void;
   onUnlinkConcept: (id: string) => void;
   onAddTag: (tag: string) => void;
@@ -969,6 +973,8 @@ function NoteDetail({
     <aside
       className="flex flex-col gap-4 min-h-0 overflow-y-auto"
     >
+      {/* opened from the Tutor (`?return=`): the way back there, top right */}
+      <div className="flex justify-end empty:hidden"><ReturnBackLink /></div>
       <div className="card p-(--pad-lg)">
         <div className="label-micro mb-2.5">
           Linked concepts
@@ -1091,24 +1097,16 @@ function NoteDetail({
             <Icon name="brain" size={13} />{" "}
             {busy === "extract" ? "Extracting…" : "Extract concepts"}
           </button>
-          <button
-            type="button"
-            className="btn btn--ghost justify-start text-left"
-            onClick={onGenerateQuiz}
-            disabled={busy !== null || note.linkedConcepts.length === 0}
-          >
+          {onGenerateQuiz && <button type="button" className="btn btn--ghost justify-start text-left" onClick={onGenerateQuiz}
+            disabled={busy !== null || note.linkedConcepts.length === 0} data-testid="note-generate-quiz">
             <Icon name="flask" size={13} />{" "}
             {busy === "quiz" ? "Building quiz…" : "Generate quiz"}
-          </button>
-          <button
-            type="button"
-            className="btn btn--ghost justify-start text-left"
-            onClick={onSendToTutor}
-            disabled={busy !== null}
-          >
+          </button>}
+          {onSendToTutor && <button type="button" className="btn btn--ghost justify-start text-left" onClick={onSendToTutor}
+            disabled={busy !== null} data-testid="note-send-to-tutor">
             <Icon name="bolt" size={13} />{" "}
             {busy === "tutor" ? "Opening tutor…" : "Send to tutor"}
-          </button>
+          </button>}
         </div>
         {note.lastSummary && (
           <div

@@ -128,12 +128,12 @@ QUIZ_GENERATION_TIMEOUT_SEC = 90
 
 # ── Generation honesty (#543 E2) ────────────────────────────────────────────
 #
-# Questions whose correct_answer doesn't match an option verbatim are
-# dropped (routes/quiz.py::_agent_question_to_wire). If enough of a quiz
-# drops, one bounded top-up run refills it — bounded because a retry loop
-# on a drifting model burns tokens without converging, and a slightly
-# short quiz beats a slow one.
-QUIZ_TOPUP_DROP_RATIO = 0.34   # >1/3 of the requested count lost → top up
+# Questions whose correct_answer doesn't match an option verbatim (or that
+# repeat one, or fail an A145 item gate) are dropped
+# (routes/quiz.py::_agent_question_to_wire). When a drop leaves the quiz short
+# of the count asked for, one bounded top-up run refills it — bounded because
+# a retry loop on a drifting model burns tokens without converging. (The old
+# 1/3 drop ratio served a one-drop quiz short: "5 questions", then 4.)
 QUIZ_TOPUP_MAX_RETRIES = 1
 
 

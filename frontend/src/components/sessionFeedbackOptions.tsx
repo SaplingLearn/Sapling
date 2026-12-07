@@ -52,7 +52,7 @@ export function ChipPicker({ label, options, selected, onToggle, disabled = fals
               disabled={disabled}
               data-testid={testIdPrefix ? `${testIdPrefix}-${i}` : undefined}
               onClick={() => onToggle(o)}
-              className={cn("py-[5px] px-[11px] text-sm rounded-[var(--r-full)] border", isSel ? "bg-accent-soft text-accent border-accent-border" : "bg-transparent text-text-dim border-border")}
+              className={cn("py-1.25 px-2.75 text-sm rounded-full border", isSel ? "bg-accent-soft text-accent border-accent-border" : "bg-transparent text-text-dim border-border")}
             >
               {o}
             </button>

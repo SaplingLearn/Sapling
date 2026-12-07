@@ -23,6 +23,7 @@ import asyncio
 import contextlib
 import inspect
 import logging
+import time
 from typing import Any, AsyncIterator, Awaitable, Callable
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -222,11 +223,13 @@ async def _relay_structured_run(
     outcome: dict[str, Any],
     xf: Callable[[str], str],
     render_partial: Callable[[Any], str],
+    activity: Any = None,
 ) -> None:
     """`stream_structured_turn`'s producer body: run the agent, relaying each
     model request's partial output (rendered, transformed, as token/retract
-    events) and each tool round's graph events over `queue`; record the run's
-    messages, result and shown text on `outcome`. Raises what the run raises."""
+    events), its reasoning and each tool round's graph and `tool` events over
+    `queue`; record the run's messages, result and shown text on `outcome`.
+    Raises what the run raises."""
     from pydantic_ai import capture_run_messages
 
     shown = ""  # the transformed text the client currently displays
@@ -242,9 +245,11 @@ async def _relay_structured_run(
                         # before a tool call). Discard it first.
                         queue.put_nowait(_retract("retry"))
                         shown = ""
-                    shown = await _relay_partials(node, run, queue, shown, xf, render_partial)
+                    shown = await _relay_partials(
+                        node, run, queue, shown, xf, render_partial, activity
+                    )
                 elif type(agent).is_call_tools_node(node):
-                    _relay_tool_round(node, deps, marks, queue)
+                    await _relay_tool_round(node, run, deps, marks, queue, activity)
             for ev in _new_graph_events(deps, marks):
                 queue.put_nowait(ev)
             outcome["result"] = run.result
@@ -258,14 +263,18 @@ async def _relay_partials(
     shown: str,
     xf: Callable[[str], str],
     render_partial: Callable[[Any], str],
+    activity: Any = None,
 ) -> str:
     """One model request's partially-validated output as token / retract
-    events; returns the text now shown."""
+    events; returns the text now shown. The request's reasoning, when the
+    model sent any, becomes one `thinking` row as soon as it ends (`activity`)."""
+    thinking = _Thinking(activity, queue)
     async with node.stream(run.ctx) as stream:
         async for response in stream.stream_response(debounce_by=None):
+            thinking.seen(response.parts)
             try:
                 partial = await stream.validate_response_output(response, allow_partial=True)
-            except Exception:
+            except Exception:  # noqa: BLE001 - a partial that does not validate yet is simply not shown; the graph validates the final
                 # Not parseable yet (or not output at all, e.g. a tool call):
                 # the graph validates the final response for real.
                 continue
@@ -277,18 +286,89 @@ async def _relay_partials(
                 shown = ""
             queue.put_nowait(_token(text[len(shown):]))
             shown = text
+    thinking.end()
     return shown
 
 
-def _relay_tool_round(node: Any, deps: Any, marks: list[int], queue: asyncio.Queue) -> None:
+class _Thinking:
+    """One model request's reasoning (pydantic-ai `ThinkingPart`s), timed from
+    the request's start to the first part that is not reasoning. While it
+    streams, the activity trail's running `thinking` row carries its latest
+    line (sent when that line changes, at most every `LIVE_EVERY_S`); when it
+    ends, the finished row. Nothing when the model sent no reasoning
+    (docs/design/tutor-activity-trail.md)."""
+
+    #: The running row is re-sent at most this often.
+    LIVE_EVERY_S = 0.4
+
+    def __init__(self, activity: Any, queue: asyncio.Queue) -> None:
+        self.activity, self.queue = activity, queue
+        self.started = time.monotonic()
+        self.text: str | None = None
+        self.done = activity is None
+        self.sent_at = 0.0
+        self.sent_text: str | None = None
+
+    def seen(self, parts: list) -> None:
+        if self.done:
+            return
+        from services.tutor_activity import thinking_text
+
+        self.text = thinking_text(parts)
+        if self.text is None:
+            return
+        if any(getattr(p, "part_kind", None) != "thinking" for p in parts):
+            self.end()
+        else:
+            self._live()
+
+    def _live(self) -> None:
+        now = time.monotonic()
+        if self.text == self.sent_text or (self.sent_text is not None and now - self.sent_at < self.LIVE_EVERY_S):
+            return
+        self.sent_at, self.sent_text = now, self.text
+        ev = self.activity.thinking(self.text or "")
+        if ev is not None:
+            self.queue.put_nowait(ev)
+
+    def end(self) -> None:
+        if self.done or self.text is None:
+            return
+        self.done = True
+        ev = self.activity.thought(time.monotonic() - self.started, self.text)
+        if ev is not None:
+            self.queue.put_nowait(ev)
+
+
+async def _relay_tool_round(
+    node: Any, run: Any, deps: Any, marks: list[int], queue: asyncio.Queue, activity: Any = None
+) -> None:
     """A call-tools node: the graph events its tools wrote, then one progress
-    event per tool call."""
+    event per tool call. With `activity`, a node that calls tools is run here,
+    so each call's `tool` row goes out when it starts and when it returns."""
     for ev in _new_graph_events(deps, marks):
         queue.put_nowait(ev)
-    for part in node.model_response.parts:
-        if getattr(part, "part_kind", None) == "tool-call":
-            tool = getattr(part, "tool_name", None) or "tool"
-            queue.put_nowait(SaplingEvent(type="progress", step=tool, message=f"Calling {tool}."))
+    calls = [p for p in node.model_response.parts if getattr(p, "part_kind", None) == "tool-call"]
+    for part in calls:
+        tool = getattr(part, "tool_name", None) or "tool"
+        queue.put_nowait(SaplingEvent(type="progress", step=tool, message=f"Calling {tool}."))
+    if activity is None or not calls:
+        return
+    from pydantic_ai.messages import FunctionToolCallEvent, FunctionToolResultEvent, ToolReturnPart
+
+    names = {p.tool_call_id: p.tool_name for p in calls}
+    async with node.stream(run.ctx) as events:
+        async for event in events:
+            if isinstance(event, FunctionToolCallEvent):
+                ev = activity.call(event.part.tool_call_id, event.part.tool_name)
+            elif isinstance(event, FunctionToolResultEvent):
+                call_id = event.part.tool_call_id
+                content = event.part.content if isinstance(event.part, ToolReturnPart) else None
+                ev = activity.result(call_id, names.get(call_id, event.part.tool_name or ""), content)
+            else:
+                ev = None
+            if ev is not None:
+                queue.put_nowait(ev)
 
 
 def _settle_structured_usage(
@@ -314,7 +394,7 @@ def _settle_structured_usage(
             )
             if on_incomplete_usage is not None:
                 on_incomplete_usage(usage)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - usage accounting never replaces a provider error or a cancellation
         logger.warning("Usage accounting hook failed (stage=structured_stream_usage, error_type=%s)", type(exc).__name__)
 
 
@@ -390,11 +470,12 @@ async def stream_structured_turn(
     transform_final: Callable[[str], str] | None = None,
     render_final: Callable[[Any], str] | None = None,
     render_partial: Callable[[Any], str] | None = None,
+    activity: Any = None,
 ) -> AsyncIterator[SaplingEvent]:
     """Stream one STRUCTURED agent turn (an agent whose output is a typed
     object, e.g. a `LoopTurnOut` through `PromptedOutput`) as SaplingEvents.
 
-        status:start -> (progress:<tool> -> graph_update?)* -> token*
+        status:start -> (progress:<tool> -> tool* -> graph_update?)* -> token*
                      -> [retract -> token*]* -> done
 
     `stream_agent_turn` streams TEXT parts; here the model's text is JSON, so
@@ -433,6 +514,11 @@ async def stream_structured_turn(
     `transform_final` (default: `transform`) makes the FINAL text instead —
     a caller whose partial filter hides text (the loop's leak cut) may serve a
     replacement for the final one (the loop's ladder line, fix round 2).
+    `activity` (a `services.tutor_activity.TurnActivity`): the run's tool
+    calls and reasoning as the activity trail's `tool` events, each sent when
+    the call starts and again when it returns (and the reasoning when it
+    ends); the caller reads the finished trail off it for its persist.
+
     `render_final` / `render_partial` default to learning.turn_shape's
     `render_turn` / `render_partial`, imported here lazily so the legacy
     stream never loads learning/ (PKG-07 review round 3, m6).
@@ -472,10 +558,11 @@ async def stream_structured_turn(
         try:
             await _relay_structured_run(
                 agent, user_message, run_kwargs, deps, queue, outcome, xf, render_partial,
+                activity,
             )
         # Exception, never BaseException: cancelling the producer must stay a
         # cancellation.
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - the producer owns settlement: every failure is carried to the failure events
             outcome["error"] = exc
         finally:
             # The producer owns settlement: a consumer can close at any yield,
@@ -508,7 +595,7 @@ async def stream_structured_turn(
         try:
             raw_reply = render_final(final)
             reply = (transform_final or xf)(raw_reply)
-        except Exception as render_exc:
+        except Exception as render_exc:  # noqa: BLE001 - a render failure is carried to the failure events like any other
             exc = render_exc
 
     if exc is not None:
@@ -534,7 +621,7 @@ async def stream_structured_turn(
         # #117: the hook makes DB writes; never inline on the event loop (the
         # sync hook hops to a worker thread, as stream_agent_turn's does, #761)
         extra = await _run_on_complete(on_complete, raw_reply, merged, mastery) or {}
-    except Exception as complete_exc:
+    except Exception as complete_exc:  # noqa: BLE001 - on_complete persistence never turns a streamed reply into a 500
         logger.warning(
             "on_complete persistence failed after streamed reply", exc_info=complete_exc
         )

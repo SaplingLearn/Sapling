@@ -1,10 +1,11 @@
 "use client";
-// The question card's hints (design: Chat.dc.html, "Written check with hints"
-// and "Worked example opened"). One Hint button walks the ladder — "Hint",
+// A check's hints (design: Chat.dc.html, "Written check with hints" and
+// "Worked example opened"). One Hint button walks the ladder — "Hint",
 // "Hint 2", "Hint 3", "Show worked steps", then "No more hints" — and every
-// step taken stays listed in the card. What the next answer can still earn is
-// the card's credit chip (Full / Half / No credit), and a locked hint says why
-// in the card's note line, with a countdown on the button when the only thing
+// step taken stays listed under the check's question, as more of the tutor's
+// text. What the next answer can still earn is said once a hint is taken
+// (Half / No credit, quietly in the check's label), and a locked hint says why
+// in the check's note line, with a countdown on the button when the only thing
 // missing is time alone with the question.
 //
 // The costs, from the backend (learning/evidence.py::evidence_weight): a
@@ -107,25 +108,19 @@ export function stepLabels(steps: readonly HintStep[]): string[] {
   return out;
 }
 
-/** The steps taken, stacked (design `.x-hints`); the latest one is the
- *  card's `loop-hint-reply`. */
+/** The steps taken, in order, in the tutor's own type (no box: they read as
+ *  more of the turn that asked); the latest one is the check's `loop-hint-reply`. */
 export function HintSteps({ steps }: { steps: readonly HintStep[] }) {
   if (steps.length === 0) return null;
   const labels = stepLabels(steps);
   return (
-    <ol className="m-0 flex list-none flex-col gap-1.5 p-0" data-testid="loop-hint-ladder">
-      {steps.map((s, i) => {
-        const worked = s.rung >= WORKED_RUNG;
-        const last = i === steps.length - 1;
-        return (
-          <li key={`${i}:${s.rung}`} data-rung={s.rung} data-testid={last ? "loop-hint-reply" : `loop-hint-step-${i}`}
-            className={worked
-              ? "rounded-md border border-dashed border-border bg-bg-soft px-2.5 py-2 text-md leading-normal"
-              : "rounded-md bg-accent-soft px-2.5 py-2 text-md leading-normal"}>
-            <strong className="font-semibold">{labels[i]}</strong> {s.reply}
-          </li>
-        );
-      })}
+    <ol className="m-0 flex list-none flex-col gap-2 p-0" data-testid="loop-hint-ladder">
+      {steps.map((s, i) => (
+        <li key={`${i}:${s.rung}`} data-rung={s.rung} data-testid={i === steps.length - 1 ? "loop-hint-reply" : `loop-hint-step-${i}`}
+          className="whitespace-pre-wrap font-sans text-base leading-[1.6] text-text [overflow-wrap:anywhere]">
+          <strong className="font-semibold">{labels[i]}</strong> {s.reply}
+        </li>
+      ))}
     </ol>
   );
 }

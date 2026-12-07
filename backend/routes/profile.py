@@ -276,8 +276,8 @@ def upload_user_avatar(user_id: str, body: _AvatarUploadBody, request: Request):
 
     try:
         file_bytes = base64.b64decode(raw, validate=True)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid base64 payload")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 payload") from exc
 
     # Enforce the binary size cap at the route layer so the 413 is
     # immediate and the response shape matches the multipart endpoint
@@ -316,6 +316,15 @@ def get_settings(user_id: str, request: Request):
     return cached_json(settings, etag)
 
 
+#: user_settings columns with a CHECK list, and the values each allows
+#: (user_settings_profile_visibility_check / _theme_check / _font_size_check).
+_SETTINGS_CHECKS = {
+    "profile_visibility": ("public", "school", "private"),
+    "theme": ("light", "dark"),
+    "font_size": ("small", "medium", "large"),
+}
+
+
 @router.patch("/{user_id}/settings")
 def update_settings(
     user_id: str,
@@ -345,15 +354,13 @@ def update_settings(
     incoming = body.model_dump(exclude_none=True)
     updates = {k: v for k, v in incoming.items() if k in ALLOWED}
 
-    # Validate profile_visibility against its DB CHECK enum (0031 widened it to
-    # include 'school'). Without this, an out-of-enum value reaches PostgREST as
-    # a raw CHECK violation → unhandled 500; a clean 400 is the honest response.
-    if "profile_visibility" in updates and updates["profile_visibility"] not in (
-        "public",
-        "school",
-        "private",
-    ):
-        raise HTTPException(status_code=400, detail="Invalid profile_visibility")
+    # Validate the enum-like settings against their DB CHECKs (0031 widened
+    # profile_visibility to include 'school'). Without this, an out-of-enum
+    # value reaches PostgREST as a raw CHECK violation → unhandled 500; a clean
+    # 400 is the honest response.
+    for field, allowed in _SETTINGS_CHECKS.items():
+        if field in updates and updates[field] not in allowed:
+            raise HTTPException(status_code=400, detail=f"Invalid {field}")
 
     if updates:
         updates["updated_at"] = datetime.now(timezone.utc).isoformat()

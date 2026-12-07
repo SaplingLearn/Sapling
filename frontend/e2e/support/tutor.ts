@@ -3,9 +3,13 @@
  * rebuild). One place for the moves every loop journey makes, so a spec reads
  * as the student's steps:
  *
- *  - New session: the Tutor home (ChatHome) or a course page has a message
- *    box (`chat-home-box`); what is typed there starts a whole-course session
- *    and its check-in (the typed text names it).
+ *  - Starts (docs/design/tutor-plans-hierarchy.md "Where each start goes"):
+ *    the Tutor home's and the course page's message box (`chat-home-box`)
+ *    start a CHAT (no check-in, no plan; what was typed is its first
+ *    message). A concept's Learn (`?concept=`) opens New plan with it
+ *    picked; a plan's session runs the whole loop. A bare `?topic=` link
+ *    still starts a plan-less loop session with its check-in: the journeys
+ *    that need the loop without a plan start there (`startTopicSession`).
  *  - A written answer (a check-in question or a graded check that is not
  *    multiple choice) is typed in the composer (`tutor-input`) and sent with
  *    `tutor-send`; the card itself has no box and no Submit. A multiple-choice
@@ -19,11 +23,15 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect } from "./fixtures";
 
-/** The text a journey types on the home's box to start a whole-course session. */
+/** The topic of a whole-course plan-less session (`startTopicSession`). */
 export const COURSE_SESSION_TOPIC = "The whole course";
 
-/** Start a session from the message box on the Tutor home or a course page. */
-export async function startTyped(page: Page, text: string = COURSE_SESSION_TOPIC): Promise<void> {
+/** The course the loop journeys run in (the loop student's CS 101). */
+export const LOOP_COURSE = "rich-course-cs101";
+
+/** Start a CHAT from the message box on the Tutor home or a course page:
+ *  `text` is its first message. */
+export async function startTyped(page: Page, text: string): Promise<void> {
   const box = page.getByTestId("chat-home-box-input");
   await expect(box).toBeVisible();
   await box.fill(text);
@@ -35,7 +43,7 @@ export function liveProbe(page: Page): Locator {
   return page.locator('[data-testid="loop-probe-item"]:not([data-answered="true"])');
 }
 
-/** The open graded check's card (not an answered record). */
+/** The open check's turn (`loop-check-card`, not an answered record). */
 export function liveCheckCard(page: Page): Locator {
   return page.locator('[data-testid="loop-check-card"]:not([data-answered="true"])');
 }
@@ -45,7 +53,7 @@ export function liveCheck(page: Page): Locator {
   return liveCheckCard(page).getByTestId("loop-check-prompt");
 }
 
-/** Answered check cards, oldest first. */
+/** Answered checks' turns, oldest first. */
 export function answeredChecks(page: Page): Locator {
   return page.locator('[data-testid="loop-check-card"][data-answered="true"]');
 }
@@ -64,13 +72,32 @@ export async function sendInComposer(page: Page, text: string): Promise<void> {
   await page.getByTestId("tutor-send").click();
 }
 
-/** Start a goal session on `conceptIds` (in that order) the way the map's and
- *  the course page's Learn links do (`/learn?course=…&topic=…&concept=a,b`):
- *  with no open session in the course, the Tutor starts one scoped to them,
- *  and the check-in follows. The goal editor itself is offered at the plan. */
-export async function startGoalSession(page: Page, courseId: string, topic: string, conceptIds: string[]): Promise<void> {
-  const q = new URLSearchParams({ course: courseId, topic, concept: conceptIds.join(",") });
+/** Start a plan-less loop session on `topic` the way a bare `?topic=` link
+ *  does: the check-in (probe) → plan → teach → close, with no plan around it. */
+export async function startTopicSession(page: Page, courseId: string = LOOP_COURSE, topic: string = COURSE_SESSION_TOPIC): Promise<void> {
+  const q = new URLSearchParams({ course: courseId, topic });
   await page.goto(`/learn?${q.toString()}`);
+  await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-session-id", /.+/, { timeout: 30_000 });
+}
+
+/** Make a plan on `conceptIds` and start its session 1, the way a concept's
+ *  Learn does (`/learn?course=…&concept=a`): New plan opens with the first
+ *  concept picked ("My own pick"); the others are picked on its tiles; then
+ *  Create & start. The session runs the plan's loop (check-in first). */
+export async function startPlanSession(page: Page, courseId: string, conceptIds: string[]): Promise<string> {
+  const q = new URLSearchParams({ course: courseId, concept: conceptIds[0] });
+  await page.goto(`/learn?${q.toString()}`);
+  await expect(page.getByTestId("new-plan")).toBeVisible({ timeout: 30_000 });
+  for (const [i, id] of conceptIds.entries()) {
+    const tile = page.getByTestId(`new-plan-concept-${id}`);
+    if (i > 0 && (await tile.getAttribute("aria-pressed")) !== "true") await tile.click();
+    await expect(tile).toHaveAttribute("aria-pressed", "true");
+  }
+  await page.getByTestId("new-plan-create-start").click();
+  const phase = page.getByTestId("loop-phase");
+  await expect(phase).toHaveAttribute("data-session-id", /.+/, { timeout: 30_000 });
+  await expect(page.getByTestId("tutor-topbar")).toHaveAttribute("data-kind", "plan");
+  return (await phase.getAttribute("data-session-id"))!;
 }
 
 /** Answer every check-in question "I don't know" until the plan (or `cap`). */
@@ -94,4 +121,18 @@ export async function idkThroughCheckIn(page: Page, cap: number): Promise<number
       .toBe(true);
   }
   return answered;
+}
+
+/** After a plan's approval the segment may open on an ungraded quick guess
+ *  (spec §13 A138): answer it "No idea" so the teaching (and Check me) goes on. */
+export async function passQuickGuess(page: Page): Promise<void> {
+  const guess = page.getByTestId("loop-prequestion");
+  const checkMe = page.getByTestId("loop-check-me");
+  await expect(checkMe.or(guess).first()).toBeVisible({ timeout: 30_000 });
+  if (await guess.isVisible()) {
+    await page.getByTestId("loop-prequestion-no-idea").click();
+    await expect(guess).toHaveCount(0, { timeout: 30_000 });
+  }
+  await expect(page.getByTestId("tutor-stop")).toHaveCount(0, { timeout: 30_000 });
+  await expect(checkMe).toBeVisible({ timeout: 30_000 });
 }

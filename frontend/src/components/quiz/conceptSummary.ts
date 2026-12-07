@@ -7,7 +7,6 @@
 import type { EnrolledCourse } from "@/lib/api";
 import { apiToGraphNode } from "@/lib/data";
 import { siblingsFor } from "@/lib/graph/neighbourhood";
-import { carriesSkill } from "@/lib/levels";
 import { colorFor } from "@/lib/quiz/proposals";
 import type { GraphEdge, GraphNode } from "@/lib/types";
 import type { QuizConceptSummary } from "./question/QuestionChrome";
@@ -27,7 +26,6 @@ export function conceptSummaryOf(node: GraphNode | null, courses: EnrolledCourse
     color: node ? colorFor(node, course) : "",
     tier: node?.mastery_tier ?? "unexplored",
     mastery: node?.mastery_score ?? 0,
-    ladder: !!node && carriesSkill(node),
     timesStudied: node?.times_studied ?? 0,
     lastStudiedAt: node?.last_studied_at ?? null,
   };

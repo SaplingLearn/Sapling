@@ -31,7 +31,29 @@ describe("SheetView", () => {
     const sheet = screen.getByRole("article", { name: SHEET.title });
     const headings = within(sheet).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual([SHEET_COPY.remember, SHEET_COPY.watch, "Base case vs. Recursive step", "The shape of a recursive function"]);
-    expect(within(sheet).getByRole("region", { name: SHEET_COPY.watch }).textContent).toContain(LESSON_COPY.traps);
+    expect(within(sheet).getByRole("region", { name: SHEET_COPY.watch }).textContent).toContain(LESSON_COPY.trapsCommon);
+  });
+
+  it("says the traps came from the student's own answers only when the sheet says so", () => {
+    render(<SheetView a={SHEET} />);
+    expect(screen.getByTestId("artifact-sheet-traps").textContent).not.toContain(LESSON_COPY.trapsMine);
+    cleanup();
+    render(<SheetView a={{ ...SHEET, trapsSource: "mistakes" }} />);
+    expect(screen.getByTestId("artifact-sheet-traps").textContent).toContain(LESSON_COPY.trapsMine);
+    cleanup();
+    render(<SheetView a={{ ...SHEET, trapsSource: "general" }} />);
+    expect(screen.getByTestId("artifact-sheet-traps").textContent).toContain(LESSON_COPY.trapsCommon);
+  });
+
+  it("names the concept as a short muted tag with the whole of it in the tooltip, never the student's raw words as a title", () => {
+    const asked = "converting -6 to 8-bit two's complement, step by step, please";
+    render(<SheetView a={{ ...SHEET, topic: asked }} />);
+    const tag = screen.getByTestId("artifact-concept");
+    expect(tag.getAttribute("title")).toBe(asked);
+    expect(tag.className).toContain("truncate");
+    cleanup();
+    render(<SheetView a={{ ...SHEET, topic: SHEET.title }} />);
+    expect(screen.queryByTestId("artifact-concept")).toBeNull();
   });
 
   it("lists the takeaways in order, and says 'three things' when there are three", () => {

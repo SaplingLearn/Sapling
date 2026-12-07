@@ -8,6 +8,7 @@ import logging
 import threading
 import uuid
 from datetime import datetime, timezone
+from typing import cast
 from services.loop.errors import HTTPException
 from services.just_ask import is_just_ask
 from starlette.requests import Request
@@ -27,6 +28,7 @@ from learning import arms, gates, ladder, policy, turn_activity, zpd_events
 from learning import prequestion as prequestion_rules
 from learning import self_explain
 from learning.self_explain_store import record_prompt as record_self_explain_prompt
+from learning.bkt import Band
 from learning.bkt import band as bkt_band
 from learning.ladder import Rung
 from learning.leak import confront_text_states_answer, detect_leak, leak_spans
@@ -48,6 +50,8 @@ from models import ChatBody
 from services.tutor import save_message_sync as save_message
 from services.tutor import _observe_persisted_turn, _turn_message_id
 from services.tutor_sessions import get_pending
+from services.tutor_activity import TurnActivity, attached_row, context_rows
+from services.tutor_attachments import AttachedDocument, attached_documents, attachment_context
 from services import events_service
 from services.agent_events import SaplingEvent
 from services.check_item_service import get_check_item
@@ -77,6 +81,7 @@ from services.loop.state import (
     _refuse_while_closing,
     _request_id,
     _SESSION_CLOSED,
+    _SESSION_UNAVAILABLE,
     _session_scope,
     _StateConflict,
     _step_state,
@@ -99,7 +104,6 @@ from services.loop.learner import (
 )
 from services.loop.context import (
     _materials_grounded,
-    _materials_notice,
     _note_retrieval_failure,
     _prepare_loop_run,
     _RETRIEVAL_FAILED_VALUE,
@@ -212,10 +216,39 @@ class _LoopTurn:
     reference answer is an attribute of this object only.
     """
 
+    # The BKT band and the turn's phase. Declared because pyright widens an
+    # inferred attribute declaration to the literal's base type: without these
+    # every `policy`/`gates` call reading them would be `str` where the spec's
+    # Literal is required.
+    band: Band
+    phase: policy.ContextPhase
     # Set by services/loop/grading.py on a graded turn only; read with getattr
     # so an unset one means "absent" (PKG-14 ask_rating, W2.5 dwell).
     ask_rating: bool
     feedback_dwell_ms: int | None
+    # Server text placed before the student's words (an [ACTION: ...] line,
+    # the opener's cue, Sapling's note on an artifact the message asked for).
+    instruction: str | None
+    # The Library files the student attached to this message (services/tutor_attachments.py);
+    # none on a turn that carries none (an action, an answer, the opener).
+    attached: tuple[AttachedDocument, ...] = ()
+
+    @property
+    def activity(self) -> TurnActivity:
+        """This turn's activity trail (services/tutor_activity.py), made on
+        first use (the opener does not run `__init__`). Reasoning text that
+        would state an open item's answer is never kept."""
+        found = self.__dict__.get("_activity")
+        if found is None:
+            found = self.__dict__["_activity"] = TurnActivity(shown=self._reasoning_shown)
+        return found
+
+    def _reasoning_shown(self, text: str) -> bool:
+        """Whether the model's reasoning may be shown as it is: never when it
+        states an open item's unreleased answer (`redact`'s leak spans)."""
+        if self.tier == _NO_MODEL_TIER or self.item is None or self.answer_released:
+            return True
+        return not leak_spans(emitted=text, given=self.given, **_item_check_kwargs(**self._item_answer()))
 
     def __init__(
         self,
@@ -239,12 +272,17 @@ class _LoopTurn:
         # an [ACTION: ...] turn's message is server text (so is the prequestion
         # cue, spec §13 A138); every other is the student's
         self.trusted, self.instruction = kind in ("action", "prequestion"), None
+        # an artifact the student asked for in this message (docs/design/tutor-artifacts-in-chat.md):
+        # the response's `artifact`, set with its note (`instruction`) before the turn is planned
+        self.artifact: dict | None = None
         self.refused = refused
         self.request_id = _request_id(request)
         # PKG-14 (A20): an arm session is never downgraded; it pauses at hard
         self.arm = _arm_for(body.user_id, request)
         self.offering_id, self.course_id = scope or _session_scope(body.session_id, body.user_id)
         self.state = state if state is not None else _load_loop_state(body.session_id)
+        # the Library files the student attached to this message: their own, or a 404
+        self.attached = tuple(attached_documents(body.user_id, getattr(body, "document_ids", None)))
         self._derive(verdict)
 
     def _derive(self, verdict: str | None) -> None:
@@ -345,7 +383,7 @@ class _LoopTurn:
             return None, None
         try:
             item = get_check_item(rec["check_item_id"]) if rec.get("check_item_id") else None
-        except Exception:
+        except Exception:  # noqa: BLE001 - A138 is optional: an unreadable item means this turn does not explain it
             logger.warning("prequestion item unreadable; this turn does not explain it", exc_info=True)
             return None, None
         return rec, item
@@ -413,7 +451,7 @@ class _LoopTurn:
                 trial["current"] = None
             _count_feedback_and_move(trial, trial["steps"][self.active])
             return _pose_prequestion(self.user_id, self.course_id, trial, now=_now_s()).item is not None
-        except Exception:
+        except Exception:  # noqa: BLE001 - A138 is optional: a failed trial keeps the turn's own question
             logger.warning("prequestion trial failed; the turn keeps its question", exc_info=True)
             return False
 
@@ -431,6 +469,7 @@ class _LoopTurn:
             and self.item is None
             and not self.withdrawn_feedback
             and self.state.get(OPEN_QUESTION_KEY) is True
+            and self.artifact is None  # a request to make something is no reply to the question
         )
 
     def _check_follows(self) -> bool:
@@ -469,7 +508,7 @@ class _LoopTurn:
                 )
                 is not None
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - A121 is optional: a failed trial keeps the turn's own question
             logger.warning("check activation trial failed; the turn keeps its question", exc_info=True)
             return False
 
@@ -488,7 +527,7 @@ class _LoopTurn:
         scan, _overflow = got
         try:
             return bool(scan.stated(self.message))
-        except Exception:
+        except Exception:  # noqa: BLE001 - fail closed: a reply that cannot be scanned gets no verdict this turn
             logger.warning("the reply could not be scanned; no verdict this turn", exc_info=True)
             return True
 
@@ -506,7 +545,7 @@ class _LoopTurn:
         node_id, reason = focus
         try:
             name = (_plan_node_names(self.user_id, [node_id]).get(node_id) or "").strip()
-        except Exception:
+        except Exception:  # noqa: BLE001 - the plan focus is advisory: the turn goes without the concept name
             logger.warning("plan focus: the concept name could not be read; the turn goes without it", exc_info=True)
             return None
         return (name, reason) if name else None
@@ -736,6 +775,9 @@ class _LoopTurn:
             context = context._replace(rag_k=0, source_chunks=LOOP_SOURCE_CHUNKS_MAX)
             context_item = self.pq_item
             extra_blocks.append(prequestion_answer_block(self.pq_item.reference_answer))
+        attached = attachment_context(self.user_id, self.attached, self.message)
+        if attached.block:
+            extra_blocks.append(attached.block)  # the student's attached files, as data
         self.agent, self.assembled, self.run_kwargs, self.deps = _prepare_loop_run(
             user_id=self.user_id,
             session_id=self.session_id,
@@ -767,6 +809,15 @@ class _LoopTurn:
         )
         self.retrieval_failed = assembly.get("retrieval") == "failed"
         self.materials_grounded = assembly.get("materials_grounded") is True
+        # the activity trail: what this turn read before the model ran
+        for row in context_rows(
+            assembly,
+            self.user_id,
+            plan=self.focus[0] if self.focus else None,
+            mistake=self.confront_line is not None,
+        ):
+            self.activity.add(row)
+        self.activity.add(attached_row(attached.items))
         self.deps.loop_leak = self._leak_guard()  # N1: the validator's guard
 
     def _confront_line(self) -> str | None:
@@ -801,13 +852,15 @@ class _LoopTurn:
         leaked = confront_text_states_answer(text, **answer)
         return None if leaked else line
 
-    def _tier_phase(self) -> str:
+    def _tier_phase(self) -> policy.TurnPhase:
         """PKG-06's TurnPhase: the feedback verdict rides the phase value."""
         if self.kind == "opener":
             return "opener"
         if self.phase == _FEEDBACK:
             return "feedback_correct" if self.verdict == _CORRECT else "feedback_wrong"
-        return self.phase  # "teach" | "hint"
+        # Only the tier block calls this, and it is guarded on phase != check,
+        # so what is left of ContextPhase here is "teach" | "hint".
+        return cast(policy.TurnPhase, self.phase)
 
     def _deterministic_text(self, *, hard: bool) -> str | None:
         if self.withdrawn_feedback:
@@ -1108,8 +1161,11 @@ class _LoopTurn:
                 varied_practice.note_posed(self.user_id, self.session_id, item)  # A141
         user_row_id, reply_row_id = _turn_row_ids(self.kind, self.session_id, self.observer_body)
         if self.persist_user_row:
-            save_message(self.session_id, "user", self.message, message_id=user_row_id)
-        save_message(self.session_id, "assistant", reply, merged or None, message_id=reply_row_id)
+            save_message(self.session_id, "user", self.message, message_id=user_row_id,
+                         document_ids=[d.id for d in self.attached] or None)
+        trail = self.activity.rows()  # what the tutor did, kept with its reply
+        save_message(self.session_id, "assistant", reply, merged or None, message_id=reply_row_id,
+                     activity=trail or None)
         if check is not None:  # the check prompt keeps a random id
             save_message(self.session_id, "assistant", check["prompt"])
         teach_prompts = self._after_teach_prompts(out)
@@ -1153,11 +1209,14 @@ class _LoopTurn:
             # #866 K08: the approved plan, when this turn moved its cursor (a
             # graded check's feedback, an activation past a concept with no check)
             **_moved_plan_view(self.user_id, _plan_position(self.state), saved),
-            **_materials_notice(out),
             **_materials_grounded({"materials_grounded": self.materials_grounded}),
             **teach_prompts,
             # spec §13 A138: the answer route's turn (present only there)
             **({"prequestion_answered": True} if self.kind == "prequestion" else {}),
+            # the artifact this message asked for (present only then)
+            **({"artifact": self.artifact} if self.artifact is not None else {}),
+            # the activity trail persisted with the reply (present only when it has rows)
+            **({"activity": trail} if trail else {}),
         }
 
     def _after_teach_prompts(self, out: dict) -> dict:
@@ -1188,7 +1247,7 @@ class _LoopTurn:
                 )
                 _emit_self_explanation(self.user_id, self.request_id, self.session_id, prompt, "shown")
                 keys["self_explain"] = _self_explain_payload(prompt)
-        except Exception:
+        except Exception:  # noqa: BLE001 - the turn is already saved; its teach-prompt bookkeeping is best effort
             logger.warning("teach-prompt bookkeeping failed after the turn was saved", exc_info=True)
         return keys
 
@@ -1275,10 +1334,13 @@ class _LoopTurn:
                     require_open=True,
                     require_existing=True,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - interruption timing is telemetry and never fails the turn
                 if (isinstance(exc, HTTPException) and exc.status_code == 409
                         and exc.detail == _SESSION_CLOSED):
                     logger.info("Tutor interruption timing skipped: session already closed")
+                elif (isinstance(exc, HTTPException) and exc.status_code == 409
+                        and exc.detail == _SESSION_UNAVAILABLE):
+                    logger.info("Tutor interruption timing skipped: session row gone")
                 else:
                     logger.warning("Tutor interruption timing could not be stored", exc_info=True)
 
@@ -1373,7 +1435,7 @@ class _LoopTurn:
             if marker_at is not None:
                 record_unscanned(self.user_id, session_id=self.session_id, source=self.phase, at=marker_at)
                 self._overflow_marked = True
-        except Exception:
+        except Exception:  # noqa: BLE001 - A88: a failed reveals write falls back to loop_state
             logger.warning("learning_reveals write failed; falling back to loop_state", exc_info=True)
             mark = (
                 {"at": marker_at.timestamp(), "source": self.phase} if marker_at is not None else None
@@ -1453,8 +1515,8 @@ class _LoopTurn:
             raise _StateConflict()
         if self.phase == _FEEDBACK and self.active in steps:
             _apply_feedback(self, state, steps[self.active], out)
-        if self.retrieval_failed and _note_retrieval_failure(state, self.concept_node):
-            out["materials_notice"] = True  # A128: once per session (the stored key)
+        if self.retrieval_failed:
+            _note_retrieval_failure(state, self.concept_node)  # A128: the concept's mark
         state["phase_served"] = self.phase
         if self.reveal_fallback is not None:  # A88: a failed learning_reveals write
             _mark_revealed(state, *self.reveal_fallback)

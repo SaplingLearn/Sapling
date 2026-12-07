@@ -226,7 +226,7 @@ def test_every_entry_the_catalog_allows_is_one_the_database_allows():
 
     from services.quiz_v2 import catalog
 
-    sql = Path("db/migrations/20261203100000_quiz_v2_sessions.sql").read_text(
+    sql = Path("db/migrations/20261206200100_quiz_v2_sessions.sql").read_text(
         encoding="utf-8")
     allowed = sql.split("entry           TEXT NOT NULL CHECK (entry IN (", 1)[1]
     allowed = allowed.split("))", 1)[0]

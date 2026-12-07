@@ -132,7 +132,8 @@ export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function 
         // pill rather than the rectangle that was drawn; the weight of
         // the edge is doing as much of that work as the corner is.
         "inline-flex items-center justify-center gap-2 rounded-quiz-key border-2 font-bold whitespace-nowrap",
-        "disabled:cursor-not-allowed disabled:opacity-60",
+        // Muted with colour, never opacity: a fade takes the label below AA.
+        "disabled:cursor-not-allowed disabled:border-bg-subtle disabled:bg-bg-subtle disabled:text-ink-400",
         SIZE[size],
         fill === "solid" ? SOLID[tone] : fill === "soft" ? SOFT[tone] : SOLID.neutral,
         RAISE[tone],

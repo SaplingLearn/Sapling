@@ -95,6 +95,12 @@ def _start_goal(text):
             "goal": {"text": text, "target_node_ids": ["n1"]}}
 
 
+def _start_chat(text):
+    """A just-ask chat's start on the student's first message (the topic is calm)."""
+    return {"user_id": "u1", "topic": "Ask anything", "course_id": "c1", "origin": "just_ask",
+            "message": text}
+
+
 def _answer(text):
     return {"session_id": "s1", "user_id": "u1", "question_hash": "qh", "answer": text}
 
@@ -127,10 +133,6 @@ def _topic(text):
     return {"user_id": "u1", "topic": text, "count": 5}
 
 
-def _artifact(text):
-    return {"user_id": "u1", "course_id": "c1", "kind": "example", "topic": text}
-
-
 TURN = {"graph_update": {}, "mastery_changes": []}
 START = {"session_id": None, "graph_state": None}
 
@@ -146,6 +148,9 @@ CASES: list[Case] = [
     # the learning loop's goal on a tutor start is typed text too
     Case("tutor_start", "/api/learn/start-session", _start_goal, "services.tutor.start_session",
          async_next=True, neutral=START),
+    # Tutor hierarchy: a chat's first message on the start is typed text too
+    Case("tutor_start", "/api/learn/start-session", _start_chat, "services.tutor.start_session",
+         async_next=True, neutral=START),
     # /api/learn/loop/* — the learning loop
     Case("loop_chat", "/api/learn/loop/chat", _chat, "services.loop.teach._consume_pending_off_loop",
          async_next=True, neutral=TURN),
@@ -157,6 +162,8 @@ CASES: list[Case] = [
          stream=True, neutral={"session_id": None, **TURN}),
     Case("loop_start", "/api/learn/loop/start-session", _start_goal, "services.loop.teach._LoopOpener",
          neutral=START),
+    Case("loop_start", "/api/learn/loop/start-session/stream", _start_chat, "services.loop.teach._LoopOpener",
+         stream=True, neutral={"session_id": None, **TURN}),
     Case("loop_goal", "/api/learn/loop/goal",
          lambda t: {"session_id": "s1", "user_id": "u1", "goal": {"text": t, "target_node_ids": ["n1"]}},
          "services.loop.goal._probe_plan_read_limit"),
@@ -214,9 +221,6 @@ CASES: list[Case] = [
     # ...one that is (the page's one-concept-per-call Start) is course material
     Case("flashcard_generate", "/api/flashcards/generate", _topic,
          "services.flashcards.generation.generate", graph_concept=True),
-    # the Tutor's lesson artifacts (§13 A154): what the student typed blocks
-    Case("tutor_artifact", "/api/learn/artifacts", _artifact,
-         "routes.tutor_artifacts._make", async_next=True, neutral={"artifact": None}),
 ]
 IDS = [c.id for c in CASES]
 BLOCKING = [c for c in CASES if c.blocks]
@@ -1837,12 +1841,11 @@ def test_an_inline_loop_screen_precedes_every_inline_limiter(path, screen_call, 
 def _covered_routes():
     """(full path, route) for every covered POST route, read off each module's
     own router (an included router is one app.routes entry)."""
-    from routes import flashcards, learn, notes, tutor_artifacts
+    from routes import flashcards, learn, notes
 
     covered = {c.path.replace("/n1/", "/{note_id}/") for c in CASES if not c.loop}
     for prefix, router in (("/api/learn", learn.router), ("/api/notes", notes.router),
-                           ("/api/flashcards", flashcards.router),
-                           ("/api/learn/artifacts", tutor_artifacts.router)):
+                           ("/api/flashcards", flashcards.router)):
         for route in router.routes:
             full = prefix + route.path
             if "POST" in getattr(route, "methods", set()) and full in covered:
@@ -1888,9 +1891,11 @@ def test_the_screen_precedes_every_limiter_on_the_route(path, route):
 # action's answer, pinned by the CONTENT cases.)
 
 #: The route modules whose handlers run a model on the student's request.
-MODEL_ROUTE_MODULES = ("learn", "notes", "flashcards", "quiz", "graph", "study_guide", "tutor_artifacts")
+#: (The Tutor's artifacts are made in the conversation, screened with its
+#: message: routes/tutor_artifacts.py runs no model.)
+MODEL_ROUTE_MODULES = ("learn", "notes", "flashcards", "quiz", "graph", "study_guide")
 #: A model route module mounted somewhere other than /api/<module, dashed>.
-_MODULE_PREFIX = {"tutor_artifacts": "/api/learn/artifacts"}
+_MODULE_PREFIX: dict[str, str] = {}
 
 NOT_SCREENED: dict[str, str] = {
     "learn PATCH /sessions/{session_id}": "renames a session; no model",

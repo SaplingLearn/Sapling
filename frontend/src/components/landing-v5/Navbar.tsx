@@ -45,6 +45,7 @@ export function Navbar({
   onLogoClick,
   onSignIn,
   onGetStarted,
+  signInLabel = 'Sign In',
 }: {
   navRef: React.RefObject<HTMLElement | null>;
   heroMounted: boolean;
@@ -53,6 +54,9 @@ export function Navbar({
   onLogoClick: () => void;
   onSignIn: () => void;
   onGetStarted: () => void;
+  /** The text link's words: "Sign In", or "Open app" for a visitor who is
+   *  already signed in (the page then points `onSignIn` into the app). */
+  signInLabel?: string;
 }) {
   return (
     <nav
@@ -79,7 +83,7 @@ export function Navbar({
             className="ld-navlink ld-nav-signin font-sans font-bold text-lg tracking-[0.02em] [transition:color_400ms] whitespace-nowrap [background:none] border-0 cursor-pointer"
             style={{ color: theme.ink }}
           >
-            Sign In
+            {signInLabel}
           </button>
           <button
             data-testid="landing-get-started"

@@ -261,6 +261,9 @@ account.import                audit     outcome, counts (internal, peer-initiate
 account.purge                 audit     outcome (purged | incomplete); purged: days_since_delete,
                                         counts; incomplete: error (exception class). NO user
                                         id (the 30-day purge, services/account_purge.py)
+room.join_failed              audit     outcome (not_found | banned) — an invite-code join
+                                        refused; never the code tried (P1-03). NOT mirrored
+                                        to PostHog
 encryption.binding_mismatch   system    table, column, reason (unbound_read | malformed |
                                         unknown_kid | auth_failed), version — a v2 🔒 value
                                         that does not open in the cell it was read from.
@@ -567,6 +570,11 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "account.export",
     "account.import",
     "account.purge",
+    # Security review P1-03: an invite-code join refused (no such code, or
+    # the student was removed from that room). category="audit"; payload
+    # outcome only, never the code that was tried. Counted per user, it is
+    # what makes guessing at room codes visible. NOT mirrored to PostHog.
+    "room.join_failed",
     # #640/#642 (ADR 0027): one row per typed-decision call — the answers, the
     # backend that actually served them, and (in shadow mode) the second
     # backend's answers plus per-key agreement. category="system": the server
@@ -707,7 +715,7 @@ def log_event(
             request_id=request_id,
             payload=payload,
         )
-    except Exception:  # pragma: no cover - defensive; mirror_event is guarded
+    except Exception:  # pragma: no cover - defensive; mirror_event is guarded  # noqa: BLE001
         logger.debug("PostHog mirror failed; event not mirrored", exc_info=True)
 
 
@@ -832,7 +840,7 @@ def log_llm_usage(
     """
     try:
         _warn_zero_token_usage(usage, requests, feature=feature, task=task, model=model)
-    except Exception:
+    except Exception:  # noqa: BLE001 - the zero-token check is telemetry; it never fails the usage row
         logger.debug("log_llm_usage: zero-token check slipped", exc_info=True)
     if not _logging_enabled():
         return
@@ -886,7 +894,7 @@ def _settle_budget_hold(user_id: str | None) -> None:
         from services import llm_budget
 
         llm_budget.note_usage_recorded(user_id)
-    except Exception:  # pragma: no cover - defensive
+    except Exception:  # pragma: no cover - defensive  # noqa: BLE001
         logger.debug("log_llm_usage: budget settle slipped", exc_info=True)
 
 
@@ -907,7 +915,7 @@ def _mirror_ai_generation(row: dict) -> None:
             feature=row["feature"],
             task=row.get("task"),
         )
-    except Exception:  # pragma: no cover - defensive; the capture is guarded
+    except Exception:  # pragma: no cover - defensive; the capture is guarded  # noqa: BLE001
         logger.debug("PostHog $ai_generation mirror failed", exc_info=True)
 
 
@@ -952,7 +960,7 @@ def _insert_late(table_name: str, row: dict) -> None:
     except RuntimeError:
         try:
             table(table_name).insert([row])
-        except Exception:
+        except Exception:  # noqa: BLE001 - a late row after shutdown is logged and dropped, never raised
             logger.warning("late %s row after events shutdown failed to insert",
                            table_name, exc_info=True)
         return
@@ -992,7 +1000,7 @@ def _error_text(exc: BaseException) -> str:
     text = str(exc)
     try:
         body = exc.response.text  # type: ignore[attr-defined]
-    except Exception:
+    except Exception:  # noqa: BLE001 - formats an error for the log; never masks the error it is describing
         return text
     return f"{text} {body}" if isinstance(body, str) else text
 
@@ -1031,7 +1039,7 @@ def _insert_without_unknown_columns(
         try:
             table(table_name).insert(rows)
             return True, rows
-        except Exception as retry:
+        except Exception as retry:  # noqa: BLE001 - the retry's failure is returned to the caller's accounting, not raised
             error = retry
 
 
@@ -1052,7 +1060,7 @@ def _flush_batch(items: list[dict]) -> None:
     for table_name, rows in grouped.items():
         try:
             table(table_name).insert(rows)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - events are telemetry: a failed bulk insert degrades to row-by-row
             inserted, rows = _insert_without_unknown_columns(table_name, rows, exc)
             if inserted:
                 continue
@@ -1073,7 +1081,7 @@ def _flush_rows_individually(table_name: str, rows: list[dict]) -> None:
     for row in rows:
         try:
             table(table_name).insert([row])
-        except Exception:
+        except Exception:  # noqa: BLE001 - events are telemetry: a row that will not insert is counted and dropped
             dropped += 1
             logger.debug(
                 "events row insert failed for table %r; row dropped",

@@ -176,27 +176,22 @@ describe("QuizQuestion — header and grounding", () => {
       .toHaveTextContent("Recursion");
     expect(document.querySelector(".quiz-question__header .badge")).toBeNull();
     expect(screen.queryByText("Medium")).toBeNull();
-    // No course code → session top omits the muted course span.
-    expect(screen.getByTestId("quiz-session-top").querySelector(".quiz-session-top__course")).toBeNull();
   });
 
-  it("shows the session top progress and the mastery tier chip from the concept summary", () => {
+  it("names the concept with its course; the level is the dot, not a chip", () => {
     renderScreen(makeSession({ cursor: 1 }));
-    expect(screen.getByTestId("quiz-session-top")).toBeInTheDocument();
-    expect(screen.getByTestId("quiz-session-progress")).toHaveTextContent("Question 2 of 3");
-    expect(screen.getByTestId("quiz-tier-chip")).toHaveTextContent("Struggling");
-    expect(screen.getByTestId("quiz-action-bar")).toBeInTheDocument();
+    const meta = screen.getByTestId("quiz-question-meta");
+    expect(meta.querySelector(".quiz-question__concept")).toHaveTextContent("Recursion · CS101");
+    expect(screen.queryByTestId("quiz-tier-chip")).toBeNull();
+    // The page's own TopBar names the quiz: no session strip of its own.
+    expect(screen.queryByTestId("quiz-session-top")).toBeNull();
   });
 
-  it("keeps W7.D1 forest chrome: Check is primary, progress fill present, no XP, open stem", () => {
+  it("keeps main's footer: Leave | pager | Submit, with Submit the primary and the stem open", () => {
     renderScreen(makeSession({ cursor: 1 }));
-    const top = screen.getByTestId("quiz-session-top");
-    expect(top.textContent ?? "").not.toMatch(/XP|streak/i);
-    expect(top.querySelector(".quiz-session-top__fill")).not.toBeNull();
-    // Check stays `.btn--primary` (globals → `--brand-forest`); class name is the chrome contract.
+    expect(screen.getByTestId("quiz-leave")).toHaveTextContent("Leave");
     expect(screen.getByTestId("quiz-submit-answer")).toHaveClass("btn", "btn--primary");
-    expect(screen.getByTestId("quiz-question-meta").querySelector(".quiz-question__concept-pill")).not.toBeNull();
-    // Open body: stem lives outside a `.card` (cards are for verdict / drawers only).
+    expect(screen.getByTestId("quiz-submit-answer")).toHaveTextContent("Submit");
     const prompt = screen.getByTestId("quiz-panel").querySelector(".quiz-question__prompt");
     expect(prompt).not.toBeNull();
     expect(prompt!.closest(".card")).toBeNull();
@@ -235,7 +230,6 @@ describe("QuizQuestion — generating", () => {
     expect(screen.queryByTestId("quiz-format-tag")).toBeNull();
     expect(screen.queryByTestId("quiz-panel")).toBeNull();
     expect(screen.getByTestId("quiz-progress")).toHaveAttribute("aria-label", "Question 1 of 3");
-    expect(screen.getByRole("progressbar", { name: "Question 1 of 3" })).toBeInTheDocument();
     expect(screen.getByTestId("quiz-prev-question")).toBeDisabled();
     expect(screen.getByTestId("quiz-next-question")).toBeDisabled();
   });

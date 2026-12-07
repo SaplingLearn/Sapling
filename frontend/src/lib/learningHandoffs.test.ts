@@ -1,7 +1,6 @@
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { describe, expect, it } from "vitest";
 import {
-  closeHandoffCtas,
   handoffLearnHref,
   handoffPracticeDueHref,
   handoffQuizConceptHref,
@@ -11,8 +10,6 @@ import {
   quizSummaryCtas,
   retentionEmptyHandoffCtas,
 } from "./learningHandoffs";
-
-const ALL_ON = { study: true, tutor: true, quiz: true, tree: true };
 
 describe("href builders", () => {
   it("courses Study and Learn with mode=socratic", () => {
@@ -42,69 +39,6 @@ describe("href builders", () => {
     expect(handoffTreeHref({ nodeId: "n1" })).toBe("/dashboard?node=n1");
     expect(handoffTreeHref({ courseId: "c1" })).toBe("/dashboard?course=c1");
     expect(handoffTreeHref({})).toBe("/dashboard");
-  });
-});
-
-describe("closeHandoffCtas", () => {
-  it("offers Review, Practice (course+start without due ids), Quiz concept, and Tree", () => {
-    const links = closeHandoffCtas({
-      courseId: "c1",
-      quizConceptId: "n-down",
-      visibility: ALL_ON,
-    });
-    expect(links.map((l) => [l.testId, l.label, l.href])).toEqual([
-      ["loop-close-study-link", "Review", "/study?course=c1"],
-      [
-        "loop-close-practice-link",
-        "Practice what's due",
-        "/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1&start=1",
-      ],
-      [
-        "loop-close-quiz-link",
-        "Quiz this concept",
-        "/quiz?concept=n-down&from=link&return=%2Fstudy%3Fcourse%3Dc1&start=1",
-      ],
-      ["loop-close-tree-link", "See on your map", "/dashboard?course=c1"],
-    ]);
-  });
-
-  it("Practice uses the due[] queue when provided (W3.3c)", () => {
-    const practice = closeHandoffCtas({
-      courseId: "c1",
-      dueConceptIds: ["arr", "loop"],
-      visibility: ALL_ON,
-    }).find((l) => l.testId === "loop-close-practice-link");
-    expect(practice?.href).toBe(
-      "/quiz?scope=due&queue=arr%2Cloop&from=link&return=%2Fstudy%3Fcourse%3Dc1&start=1",
-    );
-  });
-
-  it("omits Practice under hide_quiz or hide_study; omits Quiz concept without an id", () => {
-    expect(
-      closeHandoffCtas({ courseId: "c1", visibility: ALL_ON }).map((l) => l.testId),
-    ).toEqual(["loop-close-study-link", "loop-close-practice-link", "loop-close-tree-link"]);
-    expect(
-      closeHandoffCtas({
-        courseId: "c1",
-        quizConceptId: "n1",
-        dueConceptIds: ["arr"],
-        visibility: { study: true, tutor: true, quiz: false, tree: true },
-      }).map((l) => l.testId),
-    ).toEqual(["loop-close-study-link", "loop-close-tree-link"]);
-    expect(
-      closeHandoffCtas({
-        courseId: "c1",
-        quizConceptId: "n1",
-        visibility: { study: false, tutor: true, quiz: true, tree: false },
-      }).map((l) => l.testId),
-    ).toEqual(["loop-close-quiz-link"]);
-    expect(
-      closeHandoffCtas({
-        courseId: "c1",
-        quizConceptId: "n1",
-        visibility: { study: false, tutor: true, quiz: false, tree: false },
-      }),
-    ).toEqual([]);
   });
 });
 

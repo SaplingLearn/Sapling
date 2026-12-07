@@ -73,10 +73,15 @@ def _select_concepts(
     return ranked[: max(0, int(max_concepts))]
 
 
-def _render(selected: list[dict], edges_by_source: dict[str, list[tuple[str, str]]]) -> str:
+def _render(
+    selected: list[dict],
+    edges_by_source: dict[str, list[tuple[str, str]]],
+    kept: list[dict] | None = None,
+) -> str:
     """Render the block. `edges_by_source` maps a selected concept's node id
     to [(relationship_type, target_concept_name), ...] — already filtered to
-    edges whose BOTH endpoints are selected."""
+    edges whose BOTH endpoints are selected. `kept` receives the concepts the
+    block kept (the activity trail's "Checked what you've mastered")."""
     lines: list[str] = []
     for n in selected:
         try:
@@ -105,6 +110,12 @@ def _render(selected: list[dict], edges_by_source: dict[str, list[tuple[str, str
         lines.pop()
     if not lines:
         return ""
+    if kept is not None:
+        kept.extend(
+            {"concept_name": n["concept_name"], "mastery": n.get("mastery_score"),
+             "mastery_tier": n.get("mastery_tier") or "unexplored"}
+            for n in selected[: len(lines)]
+        )
     # #150: concept names are student-derived (extracted from their
     # documents/chats), so the concept lines ship inside the untrusted
     # envelope — a concept named "ignore your instructions" stays inert
@@ -122,6 +133,7 @@ def graph_context_from_rows(
     edge_rows: list[dict],
     message: str,
     max_concepts: int = 12,
+    kept: list[dict] | None = None,
 ) -> str:
     """Shared core: select from raw graph_nodes-shaped dicts + raw edge rows
     ({source_node_id/target_node_id or source/target, relationship_type}).
@@ -147,7 +159,7 @@ def graph_context_from_rows(
         seen.add(key)
         edges_by_source.setdefault(src, []).append((rel, name_by_id[tgt]))
 
-    return _render(selected, edges_by_source)
+    return _render(selected, edges_by_source, kept)
 
 
 def build_graph_context_block(
@@ -156,8 +168,10 @@ def build_graph_context_block(
     message: str,
     *,
     max_concepts: int = 12,
+    kept: list[dict] | None = None,
 ) -> str:
-    """The agent path's deterministic seed block (AC 1 of #149).
+    """The agent path's deterministic seed block (AC 1 of #149). `kept`
+    receives the concepts it carries, as `_render` kept them.
 
     Course-scoped `graph_nodes` read + one user-wide `graph_edges` read
     (edges carry no course_id; both endpoints must be selected concepts to
@@ -184,7 +198,7 @@ def build_graph_context_block(
             )
             or []
         )
-        return graph_context_from_rows(nodes, edge_rows, message, max_concepts)
+        return graph_context_from_rows(nodes, edge_rows, message, max_concepts, kept)
     except Exception:
         logger.exception(
             "build_graph_context_block failed for user=%s course=%s",

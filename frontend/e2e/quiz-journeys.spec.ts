@@ -171,6 +171,26 @@ async function proposalsFromDb() {
   };
 }
 
+/** The rich seed's second course of the term (db/seed_local_rich.py COURSE_MATH). */
+const COURSE_ID_MATH = "rich-course-math210";
+
+/** "1 concept" / "2 concepts" — the quiz home's own count copy (homeView.ts). */
+function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** The student's FSRS reviews that are due now — what the learner model's
+ *  plan proposes as `due` (learning/learner_next.py: `fsrs_due_at <= now`). */
+async function dueReviewsFromDb() {
+  const rows = (await queryRaw(
+    `SELECT ls.node_id, g.course_id
+       FROM learner_state ls JOIN graph_nodes g ON g.id = ls.node_id
+      WHERE ls.user_id = $1 AND ls.fsrs_due_at <= now()`,
+    [USER_ACTIVE],
+  )) as { node_id: string; course_id: string | null }[];
+  return { count: rows.length, courseCount: new Set(rows.map(r => r.course_id).filter(Boolean)).size };
+}
+
 // ── 1. Resume ──────────────────────────────────────────────────────────────
 
 test("resume: an unfinished quiz is offered back at the question it was left on, and Discard abandons it", async ({
@@ -600,7 +620,7 @@ test("missed review: the results screen explains the wrong answer and asks for a
     r => r.url().includes("/api/quiz/generate") && r.method() === "POST",
   );
   const practise = page.getByTestId("quiz-practise-missed");
-  await expect(practise).toHaveText("Practice the one you missed");
+  await expect(practise).toHaveText("Practise the one you missed");
   await practise.click();
   const body = (await generateRequest).postDataJSON() as {
     concept_node_id: string;
@@ -666,10 +686,16 @@ test("missed review: the re-practice serves the SAME question back and says so (
   await expect(page.getByTestId("quiz-results")).toContainText("The ones you missed, again");
   // #866 K40: question 2 already counted toward the mastery in the first quiz
   // (a question counts once a day, spec §13 A100), so this round moved nothing,
-  // and the results say that rather than "grew".
-  await expect(page.getByTestId("quiz-results-unchanged")).toHaveText(
-    "These questions were in your last quiz, and a question counts toward your mastery once a day, so this round was practice.",
+  // and the results say that rather than "grew". Since the loop flags went
+  // (046208b13) the learner model's block is always on the results, and it is
+  // what says so; K40's own note stands down rather than say it twice
+  // (QuizResults.tsx::unchangedNote).
+  const learning = page.getByTestId("quiz-results-learning");
+  await expect(learning.getByTestId("quiz-results-no-change")).toHaveText(
+    "No skill meter moved this time. Each question counts toward your meters once a day, and only if it passed its checks.",
   );
+  await expect(learning.getByTestId("quiz-results-change")).toHaveCount(0);
+  await expect(page.getByTestId("quiz-results-unchanged")).toHaveCount(0);
   await expect(page.getByTestId("quiz-results-graph")).toHaveAttribute("aria-label", /node stayed at \d+% mastery$/);
 
   // Two real attempts: the practice run is a first-class attempt of its own,
@@ -717,28 +743,62 @@ test("entry points: each link shape arrives in the state it promised", async ({ 
   await expect(proposal).toContainText(`${queued} ${queued === 1 ? "concept" : "concepts"} to practice`);
   await expect(proposal).toContainText(`${QUEUE_COUNT} questions each`);
 
-  // (d) Existing dashboard-origin due-review links remain supported.
-  await openQuizHome(page, "/quiz?scope=due&from=dashboard");
-  proposal = page.getByTestId("quiz-proposal");
-  await expect(proposal).toContainText("Review everything due");
-  await expect(proposal).toContainText(
-    `${ranking.count} concepts across ${ranking.courseCount} courses, ` +
-      `starting with the ${Math.min(ranking.count, QUEUE_MAX)} weakest`,
-  );
-
   // (e) A note.
   await openQuizHome(page, `/quiz?concept=${NODE_ID}&from=notes&note=rich-note-cs-1`);
   proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toContainText(CONCEPT_NAME);
   await expect(proposal).toContainText("From your note");
 
-  // (f) Plain nav — no target, so the ranked primary is the offer. The name is
-  //     derived from the database through the same rule the client mirrors.
-  //     Since #849 the card has no "Ready for you" eyebrow: the suggestion is
-  //     the card without "← Back to the suggestion", which only a pick shows.
+  // (f) Plain nav — no target, so the ranked primary is the offer. Since the
+  //     loop flags went (046208b13) the ranking is the learner model's plan
+  //     (`GET /api/quiz/plan`, lib/quiz/proposals.ts::rankFromPlan: its first
+  //     concept that is one of the student's nodes), no longer the mastery-tier
+  //     rule `proposalsFromDb` mirrors. Since #849 the card has no "Ready for
+  //     you" eyebrow: the suggestion is the card without "← Back to the
+  //     suggestion", which only a pick shows.
+  const planResponse = await page.request.get(`/api/quiz/plan?user_id=${USER_ACTIVE}`);
+  expect(planResponse.ok()).toBe(true);
+  const nodeIds = new Set((await queryRaw(
+    "SELECT id FROM graph_nodes WHERE user_id = $1",
+    [USER_ACTIVE],
+  ) as { id: string }[]).map(r => r.id));
+  const planned = ((await planResponse.json()) as { concepts: { node_id: string; concept_name: string }[] })
+    .concepts.find(c => nodeIds.has(c.node_id));
+  expect(planned, "the plan proposes one of the student's concepts").toBeTruthy();
   await openQuizHome(page, "/quiz");
-  await expect(page.getByTestId("quiz-proposal")).toContainText(ranking.primary.concept_name);
+  await expect(page.getByTestId("quiz-proposal")).toContainText(planned!.concept_name);
   await expect(page.getByTestId("quiz-pick-reset")).toHaveCount(0);
+
+  // (d) Existing dashboard-origin due-review links remain supported. Since the
+  //     loop flags went (046208b13) the learner model plans every quiz home,
+  //     and "due" is an FSRS review (lib/learningCopy.ts), not a mastery tier:
+  //     the rich seed's student has none, so a concept in each of two of the
+  //     term's courses is made due here. Last, because a due review leads the
+  //     plan and would move (f)'s suggestion.
+  const dueSeed = [COURSE_ID_CS, COURSE_ID_MATH]
+    .map(course => ranking.due.find(n => n.course_id === course))
+    .filter((n): n is SeedNode => Boolean(n));
+  expect(dueSeed.length, "a concept to make due in CS101 and in MATH210").toBe(2);
+  for (const [i, node] of dueSeed.entries()) {
+    // p_known = the node's own mastery: the learn_loop oracle's mirror holds.
+    await queryRaw(
+      `INSERT INTO learner_state (user_id, node_id, p_known, fsrs_d, fsrs_s, fsrs_last_review_at, fsrs_due_at)
+       SELECT $1, id, mastery_score, 5, 10, now() - interval '12 days', now() - make_interval(days => $3::int)
+         FROM graph_nodes WHERE id = $2
+       ON CONFLICT (user_id, node_id) DO UPDATE
+         SET fsrs_d = 5, fsrs_s = 10, fsrs_last_review_at = EXCLUDED.fsrs_last_review_at,
+             fsrs_due_at = EXCLUDED.fsrs_due_at`,
+      [USER_ACTIVE, node.id, i + 1],
+    );
+  }
+  const due = await dueReviewsFromDb();
+  await openQuizHome(page, "/quiz?scope=due&from=dashboard");
+  proposal = page.getByTestId("quiz-proposal");
+  await expect(proposal).toContainText("Review everything due");
+  await expect(proposal).toContainText(
+    `${plural(due.count, "concept")} across ${plural(due.courseCount, "course")}, ` +
+      `starting with the ${Math.min(due.count, QUEUE_MAX)} most overdue`,
+  );
 });
 
 // ── 6. Exits ───────────────────────────────────────────────────────────────

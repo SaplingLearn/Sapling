@@ -9,9 +9,9 @@ import type { AttemptSummary } from "@/lib/quiz/types";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import type { Note } from "@/lib/types";
 import { closeParts, planRows, sessionArtifacts, type SessionArtifactsInput } from "./session";
-import { courseArtifactsOf, decksOf, guidesOf, lessonOf, mistakesOf, notesOf, practiceOf } from "./useCourseArtifacts";
+import { artifactIdOf, courseArtifactsOf, decksOf, guidesOf, lessonOf, mistakesOf, notesOf, practiceOf } from "./useCourseArtifacts";
 import { artifactLinks } from "./links";
-import { artifactMeta, leanKind, sortArtifacts, varietyFirst, type Artifact } from "./model";
+import { artifactMeta, leanKind, sortArtifacts, varietyFirst, type Artifact, type ArtifactKind } from "./model";
 
 const PLAN = [
   { node_id: "a", concept_name: "Arrays", kind: "review" },
@@ -38,6 +38,20 @@ describe("the session's artifacts", () => {
     expect(planRows({ ...BASE, closed: true, checked: ["b"] }).map((r) => r.state)).toEqual(["skipped", "done", "skipped"]);
     // mid-plan: the concept being taught stays "now" whether or not it has a graded answer yet
     expect(planRows({ ...BASE, cursor: 1, checked: ["b"] }).map((r) => r.state)).toEqual(["skipped", "now", "next"]);
+  });
+
+  it("carries each concept's kind and goal reason, the session's stage, its goal and whether a check-in placed it", () => {
+    const goalPlan = [{ ...PLAN[0], reason: "prerequisite" as const }, { ...PLAN[1], reason: "goal" as const }, { ...PLAN[2], reason: "goal" as const }];
+    const plan = (over: Partial<SessionArtifactsInput>) => sessionArtifacts({ ...BASE, ...over })[0] as Extract<Artifact, { kind: "plan" }>;
+    const live = plan({ plan: goalPlan, starting: [{ node_id: "a", p_known: 0.5 }] });
+    expect(live.rows.map((r) => [r.kind, r.reason])).toEqual([["review", "prerequisite"], ["learn", "goal"], ["learn", "goal"]]);
+    expect(live).toMatchObject({ goal: "Recursion and Linked lists", stage: "learn", checkIn: true });
+    expect(plan({})).toMatchObject({ goal: null, checkIn: false });
+    // proposed (no cursor, nothing taught), taught through (cursor past the end), wrapped up
+    expect(plan({ currentNodeId: null }).stage).toBe("plan");
+    expect(plan({ currentNodeId: null, cursor: 1 }).stage).toBe("learn");
+    expect(plan({ currentNodeId: null, cursor: 3 }).stage).toBe("wrap");
+    expect(plan({ closed: true }).stage).toBe("closed");
   });
 
   it("has no plan before there is one, and no summary until the wrap-up", () => {
@@ -93,6 +107,15 @@ describe("the course's artifacts", () => {
     expect(guidesOf([guide("g2", "cs", "generating")], "cs")).toEqual([]);
   });
 
+  it("a guide a chat made (its reference row) is listed with its session while it is still to be written", () => {
+    const ref = { id: "r1", course_id: "cs", session_id: "s1", kind: "guide" as const, title: "Study guide", topic: "Whole course",
+      content: { guide_id: "g2" }, created_at: null };
+    expect(artifactIdOf(ref)).toBe("guide:g2"); // the guide IS Study's: one artifact, whoever lists it
+    const listed = guidesOf([guide("g1", "cs", "ready"), guide("g2", "cs", "generating")], "cs", [ref]);
+    expect(listed.map((g) => [g.id, g.sessionId ?? null])).toEqual([["guide:g1", null], ["guide:g2", "s1"]]);
+    expect(guidesOf([guide("g1", "cs", "ready")], "cs", [ref]).map((g) => g.id)).toEqual(["guide:g1"]); // deleted in Study: gone
+  });
+
   it("practice: a run on the plan's concepts (with the attempts on them), else the course's attempts", () => {
     const tries = [attempt("q1", "a", "cs"), attempt("q2", "z", "cs"), attempt("q3", "a", "x")];
     expect(practiceOf(tries, "cs")[0]).toMatchObject({ conceptIds: [] });
@@ -104,9 +127,16 @@ describe("the course's artifacts", () => {
     expect(practiceOf([], "cs", new Set(["nope"]))[0]).toMatchObject({ conceptIds: ["nope"], attempts: [] });
     expect(artifactMeta(plan)).toBe("2 concepts");
     expect(practiceOf([], "cs")).toEqual([]);
-    // hide_quiz: the attempts, nothing to run
-    expect(practiceOf(tries, "cs", new Set(["a"]), false)[0]).toMatchObject({ conceptIds: [] });
-    expect(practiceOf([], "cs", new Set(["a"]), false)).toEqual([]);
+  });
+
+  it("leaves out every kind whose section is hidden, whatever was read (lib/artifactKinds.ts)", () => {
+    const data = { cards: [card("1", "Trees", "cs")], notes: [note("n1")], guides: [guide("g1", "cs", "ready")], attempts: [attempt("q1", "a", "cs")],
+      mistakes: [{ id: "m1", concept: "A", when: null, question: "q", yours: "y", right: "r", why: null }] };
+    const kinds = (hidden: ArtifactKind[]) => sortArtifacts(courseArtifactsOf({ ...data, hidden: new Set(hidden) }, "cs")).map((x) => x.kind);
+    expect(kinds([])).toEqual(["flashcards", "practice", "mistakes", "notes", "guide"]);
+    // hide_quiz: no practice history and no mistake log (quiz misses)
+    expect(kinds(["practice", "mistakes"])).toEqual(["flashcards", "notes", "guide"]);
+    expect(kinds(["flashcards", "guide", "notes"])).toEqual(["practice", "mistakes"]);
   });
 
   it("names an untitled note, and lists nothing before the reads land", () => {
@@ -115,6 +145,13 @@ describe("the course's artifacts", () => {
     const all = courseArtifactsOf({ cards: [card("1", "Trees", "cs")], notes: [note("n1")], guides: [guide("g1", "cs", "ready")], attempts: [attempt("q1", "a", "cs")] }, "cs");
     expect(sortArtifacts(all).map((x) => x.kind)).toEqual(["flashcards", "practice", "notes", "guide"]);
     expect(all.map(artifactMeta)).toEqual(["1 card", "1 quiz", "Notes", "Midterm 1"]);
+  });
+
+  it("counts a lesson's steps in the right number", () => {
+    const step = { title: "t", math: "m", why: "w" };
+    expect(artifactMeta({ kind: "example", id: "e", title: "E", problem: "p", steps: [step] })).toBe("1 step");
+    expect(artifactMeta({ kind: "example", id: "e", title: "E", problem: "p", steps: [step, step] })).toBe("2 steps");
+    expect(artifactMeta({ kind: "trace", id: "t", title: "T", code: "c", steps: [{ line: 1, frames: [], caption: "" }] })).toBe("1 step");
   });
 
   it("says the kind under a title only when the title doesn't", () => {
@@ -126,13 +163,26 @@ describe("the course's artifacts", () => {
 
 describe("where artifacts link out", () => {
   it("links to each place only while it is shown", () => {
-    const on = artifactLinks("cs", { study: true, quiz: true });
+    const on = artifactLinks("cs", { hidden: new Set() });
     expect(on.flashcards).toContain("/flashcards");
     expect(on.quiz).toMatch(/^\/quiz\?course=cs&from=link/);
-    expect(on.newGuide).toBe("/study/guide?course=cs");
     expect(on.guide("g 1")).toBe("/study/guide/g%201");
-    const off = artifactLinks("cs", { study: false, quiz: false });
-    expect([off.flashcards, off.quiz, off.newGuide, off.guide("g1")]).toEqual([null, null, null, null]);
+    expect(on.notes?.("n 1")).toBe("/notetaker?note=n+1");
+    expect(on.library).toBe("/library");
+    const off = artifactLinks("cs", { hidden: new Set(["flashcards", "practice", "guide", "notes"]), library: false });
+    expect([off.flashcards, off.quiz, off.guide("g1"), off.notes?.("n1"), off.library]).toEqual([null, null, null, null, null]);
+  });
+
+  it("carries the exact place it was opened from, so the page comes back there", () => {
+    const back = "/learn?resume=s-1";
+    const links = artifactLinks("cs", { hidden: new Set() }, back);
+    const ret = (href: string | null | undefined) => new URL(href ?? "", "http://x").searchParams.get("return");
+    expect([ret(links.flashcards), ret(links.guide("g1")), ret(links.notes?.("n1")), ret(links.library), ret(links.quiz)])
+      .toEqual([back, back, back, back, back]);
+    expect(links.back).toBe(back);
+    // no place: the quiz still comes back to the Tutor, nothing else names one
+    const bare = artifactLinks("cs", { hidden: new Set() });
+    expect([ret(bare.quiz), ret(bare.flashcards)]).toEqual(["/learn", null]);
   });
 });
 
@@ -154,6 +204,18 @@ describe("the backend's artifacts (§13 A154)", () => {
     expect(lessonOf({ ...base, kind: "sheet", content: { takeaways: [], template: { title: "Shape", code: "def f(): ...", tags: { "0": "head" } } } }))
       .toMatchObject({ template: { title: "Shape", code: "def f(): ...", tags: { "0": "head" } } });
     expect(lessonOf({ ...base, kind: "sheet", content: { takeaways: [], template: { title: "No code" } } })).toMatchObject({ template: null });
+  });
+
+  it("reads where a sheet's traps came from, a diagram's table title and which end each track numbers from", () => {
+    const base = { id: "a3", course_id: "cs", session_id: null, title: "T", topic: "t", created_at: "" };
+    expect(lessonOf({ ...base, kind: "sheet", content: { takeaways: [], traps_source: "mistakes" } })).toMatchObject({ trapsSource: "mistakes" });
+    expect(lessonOf({ ...base, kind: "sheet", content: { takeaways: [] } })).toMatchObject({ trapsSource: null });
+    const steps = [{ cells: [{ label: "1", on: false }], caption: "c" }];
+    const dg = lessonOf({ ...base, kind: "diagram", content: { table_title: "Three ways", tracks: [
+      { label: "Bits", steps, index_from: "right" }, { label: "Array", steps, index_direction: "left-to-right" }, { label: "X", steps }] } });
+    expect(dg).toMatchObject({ tableTitle: "Three ways", tracks: [{ label: "Bits", indexFrom: "right" }, { label: "Array", indexFrom: "left" }, { label: "X", indexFrom: null }] });
+    expect(lessonOf({ ...base, kind: "diagram", content: { tracks: [], table: { title: "Costs" } } })).toMatchObject({ tableTitle: "Costs" });
+    expect(lessonOf({ ...base, kind: "diagram", content: { tracks: [] } })).toMatchObject({ tableTitle: null });
   });
 
   it("keeps where a miss was made", () => {

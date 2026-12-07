@@ -145,7 +145,7 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
                       aria-label={`Move “${items[itemIndex]}” ${step < 0 ? "up" : "down"}`}
                       // 34x34, radius 9 (measured): no exact radius token, so
                       // rounded-md (10) is the nearest. Borderless, as drawn.
-                      className="grid size-[34px] place-items-center rounded-md text-text hover:bg-bg-subtle disabled:opacity-30 disabled:hover:bg-transparent"
+                      className="grid size-[34px] place-items-center rounded-md text-text hover:bg-bg-subtle disabled:text-ink-400 disabled:hover:bg-transparent"
                       data-testid={`quiz-v2-sequence-${step < 0 ? "up" : "down"}-${position}`}
                     >
                       <Chevron up={step < 0} />

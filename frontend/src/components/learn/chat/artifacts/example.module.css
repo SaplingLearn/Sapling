@@ -1,3 +1,4 @@
+@layer components {
 /* The worked example (ExampleView): a problem, steps revealed one at a time
    with their math set apart from the reasoning, a progress track and the
    result. The type follows the study guide reader's worked example
@@ -76,12 +77,14 @@
   overflow-wrap: anywhere;
 }
 .math[data-kind="math"] { font-family: var(--font-serif); font-size: var(--fs-xl); line-height: 1.35; }
+/* LaTeX, typeset by KaTeX at its own size; a line too wide for the pane scrolls. */
+.math[data-kind="tex"] { font-size: var(--fs-lg); line-height: 1.5; overflow-x: auto; overflow-wrap: normal; }
 .math[data-kind="code"] { font-family: var(--font-code); font-size: var(--fs-base); line-height: 1.5; }
 .math i { font-style: italic; padding-right: 0.04em; }
 .math sup, .why sup, .resultText sup { font-size: 0.68em; line-height: 0; }
 .step[data-current="true"] .math { background: color-mix(in srgb, var(--ex-hue) 7%, var(--bg-panel)); }
 .why {
-  margin: 0; padding-left: var(--sp-6); border-left: 2px solid color-mix(in srgb, var(--ex-hue) 35%, var(--bg-panel));
+  margin: 0;
   color: var(--text-dim); line-height: 1.55; overflow-wrap: anywhere;
 }
 .whyLabel { margin-right: var(--sp-3); font-size: var(--fs-sm); font-weight: 700; color: var(--text-muted); }
@@ -136,4 +139,5 @@
 
 @media print {
   .actions, .upcoming { display: none; }
+}
 }

@@ -525,8 +525,8 @@ LEGACY_TRACE = [
                 "id": "<UUID>",
                 "user_id": "u1",
                 "concept_name": "Loops",
-                "mastery_score": 0.0,
-                "mastery_tier": "unexplored",
+                # no mastery columns: main's audit L6 (their defaults are a
+                # new concept's starting state)
                 "course_id": "c1",
             }
         ],
@@ -2165,7 +2165,7 @@ class TestEvidenceSeq:
         assert [r["evidence_seq"] for r in rows] == [0, 1, 2]
         assert len({r["created_at"] for r in rows}) == 1, "the timestamp cannot order them"
         assert rows[0]["p_before"] == pytest.approx(BKT_L0)
-        for earlier, later in zip(rows, rows[1:]):
+        for earlier, later in zip(rows, rows[1:], strict=False):
             assert later["p_before"] == pytest.approx(earlier["p_after"])
         # Replaying in evidence_seq order reproduces every posterior.
         from learning import bkt

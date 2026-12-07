@@ -16,9 +16,13 @@ import { Presence } from "../tutor/Presence";
 import { RecentArtifacts, RecentArtifactsSkeleton } from "./artifacts/RecentArtifacts";
 import { decodeShape, encodeShape, FIRST_LOAD_WAIT_MS, rememberRecentShape, shapeOf, UNSEEN_SHAPE, useRecentShape } from "./artifacts/recentShape";
 import { courseArtifactsOf, useCourseArtifacts } from "./artifacts/useCourseArtifacts";
+import type { TutorArtifactRow } from "./artifacts/api";
 import { varietyFirst, type Artifact } from "./artifacts/model";
 import { sessionArtifacts, type SessionArtifactsInput } from "./artifacts/session";
 import { useArtifactLinks } from "./artifacts/links";
+import { useHiddenArtifactKinds } from "@/lib/useHiddenArtifactKinds";
+import { tutorHomeHref, tutorSessionHref } from "@/lib/returnTarget";
+import type { PlanContext } from "./artifacts/PlanView";
 
 /** A plan concept's skill, as the panel shows it. */
 export type PanelConcept = { nodeId: string; name: string; score: number | null };
@@ -38,7 +42,8 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
   const current = at >= 0 ? courses[at] : null;
   const codeOf = (c: EnrolledCourse) => c.course_code || c.nickname || c.course_name;
   const held = useCourseArtifacts(userId, courseId);
-  const links = useArtifactLinks(courseId);
+  // a page opened from here comes back to the Tutor home, on this course
+  const links = useArtifactLinks(courseId, tutorHomeHref(courseId));
   const [openId, setOpenId] = useState<string | null>(null);
   const artifacts = courseArtifactsOf(held.data, courseId);
   const recent = varietyFirst(artifacts, artifacts.length);
@@ -70,13 +75,12 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
   const word = (score: number | null) => tierWord(meterTier(score, false), false);
 
   const label = current?.course_code || current?.course_name || "Artifacts";
-  const onMade = (_note: string, id?: string) => { held.refresh(); if (id) setOpenId(id); };
   // No window beside the page (top nav, phone): the artifact takes the page.
   if (openId && !aside) {
     return (
       <ArtifactPane artifacts={artifacts} label={label} openId={openId}
         setOpenId={(id) => setOpenId(id)} wide setWide={() => {}} canDock={false} onClose={() => setOpenId(null)}
-        userId={userId} courseId={courseId} topics={[]} links={links} word={word} failed={held.data?.failed} onMade={onMade} />
+        links={links} word={word} failed={held.data?.failed} />
     );
   }
   return (
@@ -84,16 +88,15 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
     {/* It opens in the artifacts window beside the page, which keeps the home. */}
     <Presence show={!!openId && !!aside}>
       <ArtifactWindow key="home-artifacts" artifacts={artifacts} label={label} openId={openId} setOpenId={setOpenId}
-        onClose={() => setOpenId(null)} userId={userId} courseId={courseId} topics={[]} links={links} word={word}
-        failed={held.data?.failed} onMade={onMade} />
+        onClose={() => setOpenId(null)} links={links} word={word} failed={held.data?.failed} />
     </Presence>
     <ChatHome {...props} firstName={first} waiting={waiting}
       course={current ? {
         code: codeOf(current),
-        color: courseColor(current, at),
-        options: courses.map((c, i) => ({
+        color: courseColor(current),
+        options: courses.map((c) => ({
           id: c.course_id, code: codeOf(c), name: c.course_code && c.course_name ? c.course_name : null,
-          color: courseColor(c, i), current: c.course_id === courseId,
+          color: courseColor(c), current: c.course_id === courseId,
         })),
         onPick: onCourse,
       } : null}>
@@ -108,7 +111,7 @@ export function HomeSlot({ courses, onCourse, ...props }: Omit<React.ComponentPr
 /** The session's artifacts: what the session made (plan, map, summary, its
  *  files) and what the course holds. Read in
  *  LoopLearn so the header's Artifacts button can count them. */
-export function useSessionArtifacts({ courseId, starting, closed, materials, plan, currentNodeId, cursor, checked, skills, skillWords, hasMap, close }: {
+export function useSessionArtifacts({ courseId, starting, closed, materials, plan, currentNodeId, cursor, checked, skills, skillWords, hasMap, close, made = NONE }: {
   courseId: string | null;
   /** Where each planned concept started (`/plan`'s `starting`), for the summary. */
   starting: LoopPlanStarting[];
@@ -128,30 +131,48 @@ export function useSessionArtifacts({ courseId, starting, closed, materials, pla
   hasMap: boolean;
   /** The wrap-up's close, for the summary's readouts and "Next time". */
   close?: SessionArtifactsInput["close"];
+  /** Rows the chat made on this screen (a turn's `artifact.row`,
+   *  docs/design/tutor-artifacts-in-chat.md): listed at once, before the
+   *  course's list is read again (which a new one sets off). */
+  made?: readonly TutorArtifactRow[];
 }) {
   const { userId } = useUser();
   const held = useCourseArtifacts(userId, courseId);
+  const hidden = useHiddenArtifactKinds();
   const planIds = new Set((plan ?? []).map((c) => c.node_id));
+  const rows = mergeRows(held.data?.made ?? [], made.filter((r) => r.course_id === courseId));
   const artifacts: Artifact[] = [
-    ...sessionArtifacts({ plan, currentNodeId, cursor, checked, skills, starting, ladder: skillWords, closed, hasMap, materials, close }),
-    ...courseArtifactsOf(held.data, courseId, planIds.size > 0 ? planIds : undefined),
+    // the course's files follow the Library (`hide_library`), as every kind follows its section
+    ...sessionArtifacts({ plan, currentNodeId, cursor, checked, skills, starting, ladder: skillWords, closed, hasMap, materials, close })
+      .filter((a) => !hidden.has(a.kind)),
+    ...courseArtifactsOf(held.data && { ...held.data, made: rows }, courseId, planIds.size > 0 ? planIds : undefined),
   ];
+  // a row made here that the course's list does not hold yet: read it again
+  // (a deck's cards, and the row as stored)
+  const unread = held.data ? made.filter((r) => !held.data?.made.some((m) => m.id === r.id)).map((r) => r.id).join(",") : "";
+  const { refresh } = held;
+  useEffect(() => { if (unread) refresh(); }, [unread, refresh]);
   return {
     artifacts,
+    /** The stored rows (the course's, and the ones made here): a chat's cards are placed by them. */
+    made: rows,
     failed: held.data?.failed,
-    refresh: held.refresh,
+    refresh,
   };
 }
 
+const NONE: readonly TutorArtifactRow[] = [];
+
+/** The course's rows and the ones made on this screen, each once (the course's copy wins). */
+function mergeRows(listed: readonly TutorArtifactRow[], made: readonly TutorArtifactRow[]): TutorArtifactRow[] {
+  const ids = new Set(listed.map((r) => r.id));
+  return [...listed, ...made.filter((r) => !ids.has(r.id))];
+}
+
 /** The session's artifacts pane, docked beside the conversation or full screen. */
-export function RailSlot({ arts, courseId, courseLabel, plan, skillWords, map, sessionId, held, openId, setOpenId, onAsk, onHide }: {
+export function RailSlot({ arts, courseId, skillWords, map, sessionId, openId, setOpenId, onAsk, sessionPlan, onHide }: {
   arts: ReturnType<typeof useSessionArtifacts>;
   courseId: string | null;
-  /** The course's code, over the list (the pane holds the session's things and the course's). */
-  courseLabel: string;
-  /** A graded question is open: nothing is made until it is answered. */
-  held: boolean;
-  plan: LoopPanelConcept[] | null;
   skillWords: boolean;
   /** The session's concept map (`SessionMap`); absent while the course has no concepts. */
   map?: React.ReactElement;
@@ -161,16 +182,17 @@ export function RailSlot({ arts, courseId, courseLabel, plan, skillWords, map, s
   setOpenId: (id: string | null) => void;
   /** The open artifact's "Ask Clov" suggestions: sent as the student's message. */
   onAsk?: (text: string) => void;
+  /** The plan this session belongs to (`useSessionPlan`), for Today's plan; null when none runs it. */
+  sessionPlan?: PlanContext | null;
   onHide: () => void;
 }) {
-  const { userId } = useUser();
-  const links = useArtifactLinks(courseId);
+  // a page opened from here comes back to this session
+  const links = useArtifactLinks(courseId, sessionId ? tutorSessionHref(sessionId) : tutorHomeHref(courseId));
   return (
-    <ArtifactWindow artifacts={arts.artifacts} label={courseLabel} openId={openId} setOpenId={setOpenId}
-      onClose={onHide} closeTestId="tutor-panel-hide" held={held}
-      userId={userId} courseId={courseId} sessionId={sessionId} topics={(plan ?? []).map((c) => c.concept_name).filter(Boolean)} links={links}
-      map={map} word={(s) => tierWord(meterTier(s, skillWords), skillWords)} onAsk={onAsk}
-      onMade={(_note, id) => { arts.refresh(); if (id) setOpenId(id); }}
+    <ArtifactWindow artifacts={arts.artifacts} openId={openId} setOpenId={setOpenId}
+      onClose={onHide} closeTestId="tutor-panel-hide"
+      sessionId={sessionId} links={links}
+      map={map} word={(s) => tierWord(meterTier(s, skillWords), skillWords)} onAsk={onAsk} sessionPlan={sessionPlan}
       failed={arts.failed} />
   );
 }

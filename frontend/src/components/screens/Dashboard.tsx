@@ -30,7 +30,7 @@ import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
 import { apiToGraphNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { IS_TEST_MODE, now } from "@/lib/testMode";
 import { buildQuizHref } from "@/lib/quiz/source";
-import { DashboardActions, TodayColumn } from "../dashboard/TodayColumn";
+import { DashboardActions, TodayColumn, useQuizShown } from "../dashboard/TodayColumn";
 import { LearnNextCard, type Recommendation } from "../dashboard/LearnNextCard";
 import { fetchLearnNext, type LearnNext } from "../dashboard/learnNext";
 import { DashboardStage } from "../dashboard/DashboardStage";
@@ -306,9 +306,9 @@ export function Dashboard() {
   const router = useRouter();
   const search = useSearchParams();
   const { userId, userName, userReady } = useUser();
-  // Spec §13 A126: a delayed retention check is open (the shell's one read);
-  // never while hide_study hides Study, the page the card sends the student to
+  // Spec §13 A126: a delayed retention check is open (the shell's one read); never while hide_study hides Study
   const { due: retentionDue, courseIds: retentionCourseIds } = useRetentionNavDue();
+  const quizShown = useQuizShown(); // the suggest card starts a quiz: none while Quiz is hidden
   const [activeSemester, , semesterHydrated] = useActiveSemester();
   const isMobile = useIsMobile();
   const [layoutPref] = useLayoutPref();
@@ -511,7 +511,7 @@ export function Dashboard() {
     quote,
   });
 
-  const suggestBlock = suggestDismissed ? null : renderSuggestCard({ node: suggestNode, navigate, onDismiss: dismissSuggest });
+  const suggestBlock = suggestDismissed || !quizShown ? null : renderSuggestCard({ node: suggestNode, navigate, onDismiss: dismissSuggest });
   const retentionBlock = retentionDue ? <RetentionDueCard courseIds={retentionCourseIds} navigate={navigate} /> : null;
 
   const mainColumn = (
@@ -775,12 +775,7 @@ function renderSuggestCard({
       </div>
       <button
         className="btn btn--sm btn--primary"
-        onClick={() => navigate(
-          buildQuizHref(
-            { concept: node.id },
-            { kind: "dashboard", returnTo: "/dashboard" },
-          ),
-        )}
+        onClick={() => navigate(buildQuizHref({ concept: node.id }, { kind: "dashboard", returnTo: "/dashboard" }))}
       >
         Start quiz
       </button>

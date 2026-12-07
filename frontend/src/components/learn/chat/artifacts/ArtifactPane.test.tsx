@@ -2,33 +2,34 @@
 /**
  * The artifacts pane (Chat.dc.html / Artifacts.dc.html): it lists what exists
  * (each kind only with something in it) as a gallery of miniatures, opens one
- * in place, goes full screen, copies, offers "Ask Clov", and makes things
- * through a set-up of Clov's picks. Every viewer renders from a fixture here.
+ * in place, goes full screen, copies and offers "Ask Clov". Nothing is made in
+ * it (artifacts are made by asking in the chat). Every viewer renders from a
+ * fixture here.
  */
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const generate = vi.fn();
-const make = vi.fn();
-vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()),
-  generateFlashcards: (...a: unknown[]) => generate(...a) }));
-vi.mock("./api", async (orig) => ({ ...(await orig<typeof import("./api")>()), makeArtifact: (...a: unknown[]) => make(...a) }));
-
 import type { GuideCard } from "@/lib/studyGuide/types";
-import { ArtifactPane, PANE_COPY } from "./ArtifactPane";
+import { ArtifactPane, GRID, PANE_COPY, emptyBodyOf } from "./ArtifactPane";
 import { ArtifactCard } from "./ArtifactCard";
-import { MAKE_COPY } from "./MakeSomething";
 import { LESSON_COPY } from "./LessonViews";
 import { RecentArtifacts } from "./RecentArtifacts";
 import { MISTAKES_COPY } from "./StudyViews";
 import { ArtifactView, type ArtifactLinks } from "./ArtifactView";
 import type { Artifact } from "./model";
+import { PLAN_COPY } from "./PlanView";
+import { MIDTERM_CONTEXT, todayPlan } from "./__fixtures__/todayPlan";
 
-afterEach(() => { cleanup(); generate.mockReset(); make.mockReset(); });
+/** The nav flags the pane reads: Study shown, every `hide_*` off, unless a test says otherwise. */
+const shown = vi.hoisted(() => ({ study: true, flags: {} as Record<string, string> }));
+vi.mock("../../../useRetentionNav", () => ({ useStudyNavShown: () => shown.study }));
+vi.mock("@/context/FlagsContext", () => ({ useFlag: (key: string) => shown.flags[key] ?? "off" }));
+
+afterEach(() => { cleanup(); shown.study = true; shown.flags = {}; });
 
 const LINKS: ArtifactLinks = {
-  flashcards: "/flashcards?course=cs", quiz: "/quiz?course=cs&from=link", newGuide: "/study/guide?course=cs",
+  flashcards: "/flashcards?course=cs", quiz: "/quiz?course=cs&from=link",
   guide: (id) => `/study/guide/${id}`,
 };
 const word = (s: number | null) => (s == null ? "Not started" : s >= 0.8 ? "Proficient" : s >= 0.3 ? "Developing" : "Getting started");
@@ -44,8 +45,8 @@ const GUIDE: Artifact = { kind: "guide", id: "guide:g1", title: "Midterm guide",
 
 function pane(over: Partial<React.ComponentProps<typeof ArtifactPane>> = {}) {
   const props: React.ComponentProps<typeof ArtifactPane> = {
-    artifacts: [DECK, PLAN, GUIDE], label: "This session", openId: null, setOpenId: vi.fn(), wide: false, setWide: vi.fn(), onClose: vi.fn(),
-    userId: "u1", courseId: "cs", topics: ["Recursion", "Trees"], links: LINKS, word, onMade: vi.fn(), ...over,
+    artifacts: [DECK, PLAN, GUIDE], openId: null, setOpenId: vi.fn(), wide: false, setWide: vi.fn(), onClose: vi.fn(),
+    links: LINKS, word, ...over,
   };
   render(<ArtifactPane {...props} />);
   return props;
@@ -80,22 +81,46 @@ describe("the list", () => {
     expect(within(screen.getByTestId("artifact-list")).getAllByRole("button")).toHaveLength(3);
   });
 
-  it("makes nothing while a graded question is open", () => {
-    const p = pane({ held: true });
-    expect(screen.getByTestId("artifact-make-held").textContent).toBe(MAKE_COPY.held);
-    for (const kind of ["cards", "example", "trace", "diagram", "sheet"]) expect(screen.getByTestId(`artifact-make-${kind}`)).toBeDisabled();
-    fireEvent.click(screen.getByTestId("artifact-make-example"));
-    expect(p.setOpenId).not.toHaveBeenCalled();
-    // what already exists still opens
-    fireEvent.click(screen.getByTestId("artifact-row-plan"));
-    expect(p.setOpenId).toHaveBeenCalledWith("plan");
+  it("makes nothing: no Make something, only what exists (artifacts are made by asking in the chat)", () => {
+    pane({ sessionId: "s1" });
+    expect(screen.queryByText("Make something")).toBeNull();
+    expect(screen.queryByTestId("artifact-make")).toBeNull();
+    expect(screen.queryByTestId("artifact-setup")).toBeNull();
   });
 
-  it("holds a set-up that was already open when the question came", () => {
-    pane({ held: true, openId: "setup:example" });
-    fireEvent.click(screen.getByTestId("artifact-make-example-go"));
-    expect(make).not.toHaveBeenCalled();
-    expect(screen.getByTestId("artifact-setup").textContent).toContain(MAKE_COPY.held);
+  it("lays its tiles out in as many columns as fit, so a wider pane adds a column rather than stretching them", () => {
+    pane({ sessionId: "s1" });
+    for (const group of ["artifact-group-session", "artifact-group-course"]) {
+      expect(within(screen.getByTestId(group)).getAllByRole("button")[0].parentElement?.className).toBe(GRID);
+    }
+    expect(GRID).toContain("repeat(auto-fill,minmax(");
+    cleanup();
+    pane({ canDock: false });
+    expect(screen.getByTestId("artifact-list").className).toBe(GRID);
+  });
+
+  it("heads its list with the label it is given, and none in a session (the top bar names the course)", () => {
+    pane({ label: "CS101" });
+    expect(screen.getByText("CS101")).toBeTruthy();
+    cleanup();
+    pane({ label: undefined });
+    expect(screen.queryByText("CS101")).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(PANE_COPY.heading);
+  });
+
+  it("names only the kinds the student can have: none of Study's while it is hidden, no notes while the Notetaker is", () => {
+    expect(emptyBodyOf({ study: true, notetaker: true })).toBe("The plan, flashcards, notes and study guides for this course show up here.");
+    expect(emptyBodyOf({ study: false, notetaker: true })).toBe("The plan and notes for this course show up here.");
+    expect(emptyBodyOf({ study: true, notetaker: false })).toBe("The plan, flashcards and study guides for this course show up here.");
+    expect(emptyBodyOf({ study: false, notetaker: false })).toBe("The plan for this course shows up here.");
+    pane({ artifacts: [] });
+    expect(screen.getByText(emptyBodyOf({ study: true, notetaker: true }))).toBeTruthy();
+    cleanup();
+    shown.study = false;
+    shown.flags = { hide_notetaker: "on" };
+    pane({ artifacts: [] });
+    expect(screen.getByText("The plan for this course shows up here.")).toBeTruthy();
+    expect(screen.queryByText(/flashcards|study guides|notes/)).toBeNull();
   });
 
   it("says how to get one when there is nothing, and names a failed read", () => {
@@ -115,13 +140,27 @@ describe("the list", () => {
 describe("one artifact", () => {
   it("opens in place with Back and full screen", () => {
     const p = pane({ openId: "plan" });
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Today's plan");
+    // One title: the view's own (board 2); the head keeps Back and its controls.
+    expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+    expect(screen.getAllByRole("heading", { name: PLAN_COPY.title })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Today's plan" })).toBeTruthy();
     expect(screen.getByTestId("artifact-plan-b").getAttribute("aria-current")).toBe("step");
-    expect(screen.getByTestId("artifact-plan").textContent).toContain("1/3 checked");
+    expect(screen.getByTestId("plan-sub").textContent).toBe("3 concepts");
     fireEvent.click(screen.getByTestId("artifact-pane-wide"));
     expect(p.setWide).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByTestId("artifact-pane-back"));
     expect(p.setOpenId).toHaveBeenCalledWith(null);
+  });
+
+  it("shows the plan the session belongs to: its goal strip, no length (no chip: the top bar names it)", () => {
+    pane({ artifacts: [todayPlan()], openId: "plan", sessionPlan: MIDTERM_CONTEXT });
+    expect(screen.queryByTestId("plan-chip")).toBeNull();
+    expect(screen.getByTestId("plan-sub").textContent).toBe("4 concepts · picked from your check-in");
+    const goal = screen.getByTestId("plan-goal");
+    expect(goal.textContent).toContain("Midterm 1");
+    expect(goal.textContent).toContain("2 of 6 ready · 3 more today");
+    expect(screen.getByTestId("plan-goal-trees").dataset.state).toBe("todo");
+    expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
   });
 
   it("has no dock control where there is nothing to dock beside", () => {
@@ -148,78 +187,6 @@ describe("one artifact", () => {
     pane({ openId: "plan" });
     expect(screen.queryByTestId("artifact-pane-copy")).toBeNull();
     expect(screen.queryByTestId("artifact-pane-ask")).toBeNull();
-  });
-});
-
-describe("Make something", () => {
-  it("opens a set-up with Clov's picks, then adds cards through the Flashcards generator and opens the set", async () => {
-    generate.mockResolvedValue({ flashcards: [{ id: "n1" }, { id: "n2" }], withheld: 1 });
-    const first = pane();
-    fireEvent.click(screen.getByTestId("artifact-make-cards"));
-    expect(first.setOpenId).toHaveBeenCalledWith("setup:flashcards");
-    cleanup();
-    const p = pane({ openId: "setup:flashcards" });
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("New flashcards");
-    expect(screen.getByTestId("artifact-setup").textContent).toContain(MAKE_COPY.lead("Recursion"));
-    expect(screen.getByRole("status").textContent).toBe(MAKE_COPY.picks);
-    fireEvent.click(screen.getByTestId("artifact-make-topic-Trees"));
-    fireEvent.click(screen.getByTestId("artifact-make-count-10"));
-    expect(screen.getByRole("status").textContent).toBe(MAKE_COPY.changed(2));
-    // a deck on that topic is added to, not copied
-    expect(screen.getByText(MAKE_COPY.existing("Trees", 2))).toBeTruthy();
-    fireEvent.click(screen.getByTestId("artifact-make-cards-go"));
-    expect(generate).toHaveBeenCalledWith("u1", "Trees", 10, undefined, "cs");
-    await waitFor(() => expect(p.onMade).toHaveBeenCalledWith(MAKE_COPY.cardsMade(2, "Trees"), "cards:Trees"));
-    expect(screen.getByRole("status").textContent).toBe(`${MAKE_COPY.cardsMade(2, "Trees")} ${MAKE_COPY.withheld(1)}`);
-  });
-
-  it("resets to Clov's picks", () => {
-    pane({ openId: "setup:example" });
-    fireEvent.click(screen.getByTestId("artifact-make-topic-Trees"));
-    fireEvent.click(screen.getByRole("button", { name: MAKE_COPY.reset }));
-    expect(screen.getByTestId("artifact-make-topic-Recursion").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.queryByRole("button", { name: MAKE_COPY.reset })).toBeNull();
-  });
-
-  it("links a study guide, a practice set and notes where they are made, and hides a hidden place", () => {
-    pane({ links: { ...LINKS, newGuide: null, quiz: null } });
-    const box = screen.getByTestId("artifact-make");
-    expect(within(box).queryByRole("link", { name: "Study guide" })).toBeNull();
-    expect(within(box).queryByRole("link", { name: "Practice set" })).toBeNull();
-    expect(within(box).getByRole("link", { name: "Notes" }).getAttribute("href")).toBe("/notetaker");
-  });
-
-  it("makes a lesson artifact on the chosen topic and opens it", async () => {
-    make.mockResolvedValue({ artifact: { id: "a9", kind: "sheet" } });
-    const p = pane({ sessionId: "s1", openId: "setup:sheet" });
-    expect(screen.queryByTestId("artifact-make-count-5")).toBeNull(); // a count is the cards' alone
-    fireEvent.click(screen.getByTestId("artifact-make-sheet-go"));
-    expect(make).toHaveBeenCalledWith("u1", "cs", "sheet", "Recursion", "s1");
-    await waitFor(() => expect(p.onMade).toHaveBeenCalledWith(MAKE_COPY.made("Cheat sheet"), "made:a9"));
-  });
-
-  it("says what went wrong when the server refuses", async () => {
-    make.mockRejectedValue(Object.assign(new Error("409"), { status: 409, body: { detail: "This includes one of your open learning checks." } }));
-    pane({ openId: "setup:example" });
-    fireEvent.click(screen.getByTestId("artifact-make-example-go"));
-    await waitFor(() => expect(screen.getByRole("status").textContent).not.toBe(MAKE_COPY.picks));
-  });
-
-  it("offers only flashcards without a course, and nothing to make off a session", () => {
-    pane({ courseId: null });
-    expect(within(screen.getByTestId("artifact-make")).queryByTestId("artifact-make-example")).toBeNull();
-    expect(screen.getByTestId("artifact-make-cards")).toBeTruthy();
-    cleanup();
-    pane({ canDock: false, wide: true });
-    expect(screen.queryByTestId("artifact-make")).toBeNull();
-  });
-
-  it("shows the crisis card in place of the set-up when the generator answers with it", async () => {
-    generate.mockResolvedValue({ crisis_support: { version: "1", title: "You're not alone", intro: ["We're here."], resources_heading: "Talk to someone", resources: [], closing: [] } });
-    pane({ openId: "setup:flashcards" });
-    fireEvent.click(screen.getByTestId("artifact-make-cards-go"));
-    await waitFor(() => expect(screen.queryByTestId("artifact-setup")).toBeNull());
-    expect(screen.getByText("You're not alone")).toBeTruthy();
   });
 });
 
@@ -311,7 +278,7 @@ describe("the viewers render their typed shape", () => {
   it("a diagram, a cheat sheet and a mistake log", () => {
     view({ kind: "diagram", id: "dg", title: "Find 7", columns: ["Array", "List"], rows: [{ label: "Index", cells: ["O(1)", "O(n)"] }],
       tracks: [{ label: "Array", steps: [{ cells: [{ label: "7", on: true }], caption: "One jump." }] }] });
-    expect(screen.getByTestId("artifact-diagram").textContent).toContain("What each one costs");
+    expect(screen.getByTestId("artifact-diagram").textContent).toContain(LESSON_COPY.compare);
     cleanup();
     view({ kind: "sheet", id: "sh", title: "Costs", takeaways: ["Arrays index in O(1)."], columns: ["A", "B"], rows: [], traps: [{ title: "Off by one", fix: "Stop at n - 1." }] });
     expect(screen.getByTestId("artifact-sheet").textContent).toContain("Stop at n - 1.");

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
- * The question card's hints (design: Chat.dc.html "Written check with hints"
- * and "Worked example opened"): one Hint button walks the ladder, the steps
- * stay listed, the credit chip says what a right answer can still earn, and a
- * locked hint says why in the note line with a countdown on the button.
+ * A check's hints (design: Chat.dc.html "Written check with hints" and
+ * "Worked example opened"): one Hint button walks the ladder, the steps stay
+ * listed under the question, the check's label says what a right answer can
+ * still earn, and a locked hint says why in the note line with a countdown on
+ * the button.
  */
 import React, { useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -27,7 +28,7 @@ function renderCard(ladder: HintLadderView, onHint = vi.fn()) {
     const [draft, setDraft] = useState<Draft>({ answer: "", option: "", reason: "", confidence: null });
     return (
       <CheckCard item={item} draft={draft} setDraft={setDraft} busy={false} hint={null} hintBusy={false} hintRetry={false}
-        onSubmit={vi.fn()} onIdk={vi.fn()} onHint={onHint} ladder={ladder} />
+        onSubmit={vi.fn()} onIdk={vi.fn()} onHint={onHint} ladder={ladder} inlineActions />
     );
   }
   render(<Harness />);
@@ -58,7 +59,7 @@ describe("the ladder's rules", () => {
   });
 });
 
-describe("on the card", () => {
+describe("on the check's turn (its own row: a plan-less session's)", () => {
   it("keeps every hint taken, names the next step and drops the credit", () => {
     renderCard({ steps: [step(1, "What should sum(0) return?")], waitUntil: null });
     expect(screen.getByTestId("loop-hint-reply").textContent).toBe("Hint 1. What should sum(0) return?");

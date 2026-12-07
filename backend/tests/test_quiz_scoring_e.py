@@ -7,8 +7,8 @@ scoring and generation correctness.
   lands, the revamp decides. The #393 journey's pinned +0.09 must stay
   exactly reproducible.
 - E2: generation never silently short-changes a quiz — the response
-  reports requested_count vs delivered_count, and a high drop rate
-  triggers one bounded top-up retry. All-dropped stays a 502.
+  reports requested_count vs delivered_count, and a drop that leaves the
+  quiz short triggers one bounded top-up retry. All-dropped stays a 502.
 - E3: wire-format validation — at least 2 options, no duplicate option
   text, exactly one correct option, no duplicate question stems.
 - E4: concurrency — double-submit, double-answer on one index,
@@ -144,20 +144,39 @@ class TestDeliveredCount:
         assert data["requested_count"] == 3
         assert run.call_count == 2
 
-    def test_no_top_up_when_the_drop_rate_is_low(self):
-        """One drop out of five isn't worth a second LLM call."""
+    def test_one_drop_that_leaves_the_quiz_short_is_topped_up(self):
+        """One drop out of five refills too: the setup told the student "5
+        questions", and a run that served 4 said "Only 4 questions were
+        ready" (a real-model practice run, 2026-12-05: one A145 gate drop)."""
         mostly_good = Quiz(questions=[
             _q("Q1?"), _q("Q2?"), _q("Q3?"), _q("Q4?"),
             _q("Q5?", correct="NOPE"),
         ])
-        run = AsyncMock(return_value=SimpleNamespace(output=mostly_good))
+        run = AsyncMock(side_effect=[
+            SimpleNamespace(output=mostly_good),
+            SimpleNamespace(output=Quiz(questions=[_q("Q6?")])),
+        ])
         with (
             patch_quiz("table", side_effect=with_async_twins(_generate_factory())),
             patch("services.quiz.generation.quiz_agent.run", new=run),
         ):
             r = _generate(num_questions=5)
         assert r.status_code == 200
-        assert r.json()["delivered_count"] == 4
+        assert r.json()["delivered_count"] == r.json()["requested_count"] == 5
+        assert run.call_count == 2
+
+    def test_a_drop_in_a_quiz_that_is_still_full_is_not_topped_up(self):
+        """A generous run that loses one question and still holds the count
+        asked for needs nothing more."""
+        generous = Quiz(questions=[_q("Q1?"), _q("Q2?"), _q("Q3?"), _q("Q4?", correct="NOPE")])
+        run = AsyncMock(return_value=SimpleNamespace(output=generous))
+        with (
+            patch_quiz("table", side_effect=with_async_twins(_generate_factory())),
+            patch("services.quiz.generation.quiz_agent.run", new=run),
+        ):
+            r = _generate(num_questions=3)
+        assert r.status_code == 200
+        assert r.json()["delivered_count"] == 3
         assert run.call_count == 1
 
     def test_no_top_up_when_the_agent_simply_returns_fewer(self):
@@ -709,3 +728,40 @@ class TestLearningLoopEvidencePath:
         for e in evs:
             assert (e.assisted, e.max_rung, e.idk, e.same_session_recheck) == (False, 0, False, False)
             assert e.weight == 1.0 and e.confidence is None
+
+
+# ── Practice the student asked for on a concept (tutor-artifacts-in-chat) ───
+
+
+class TestExplicitConcept:
+    """A practice set the Tutor made in a chat names the concept the student
+    asked about: its quiz is on THAT concept (`explicit_concept`), never W7.6's
+    weak prerequisite instead. Every other caller keeps the prerequisite rule."""
+
+    def _run(self, **extra):
+        from services import quiz_learning
+
+        guidance = MagicMock(return_value=quiz_learning.PrereqGuidance(
+            pose_node_id="node-prereq", banner={"prereq_id": "node-prereq", "redirected": True}))
+        run = AsyncMock(return_value=SimpleNamespace(output=Quiz(questions=[_q(f"Q{i}?") for i in range(3)])))
+        with (
+            patch_quiz("table", side_effect=with_async_twins(_generate_factory())),
+            patch("services.quiz.generation.quiz_agent.run", new=run),
+            patch.object(quiz_learning, "prereq_guidance", guidance),
+        ):
+            r = client.post("/api/quiz/generate", json={
+                "user_id": "user_andres", "concept_node_id": "node1", "num_questions": 3,
+                "difficulty": "easy", "use_shared_context": False, **extra,
+            })
+        assert r.status_code == 200, r.text
+        return r.json(), guidance
+
+    def test_an_ordinary_quiz_may_pose_the_weak_prerequisite(self):
+        data, guidance = self._run()
+        guidance.assert_called_once()
+        assert data["concept_node_id"] == "node-prereq" and data["prereq"]["redirected"] is True
+
+    def test_an_explicit_concept_is_quizzed_as_asked(self):
+        data, guidance = self._run(explicit_concept=True)
+        guidance.assert_not_called()
+        assert "concept_node_id" not in data and "prereq" not in data

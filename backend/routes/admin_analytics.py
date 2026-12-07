@@ -82,7 +82,7 @@ def _resolve_range(from_: str | None, to: str | None) -> tuple[str, str]:
     try:
         return _scan._resolve_range(from_, to)
     except Unprocessable as e:
-        raise HTTPException(status_code=422, detail=e.detail)
+        raise HTTPException(status_code=422, detail=e.detail) from e
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────

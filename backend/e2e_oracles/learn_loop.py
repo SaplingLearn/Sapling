@@ -134,7 +134,15 @@ def learn_loop_findings(
 #     by then — and passes only once THAT item was released (an earlier
 #     item's release never opens a later one). A release in one session never
 #     opens another. An assistant row that cannot be decrypted is a finding of
-#     its own (never read as empty text). The text is never echoed;
+#     its own (never read as empty text). The text is never echoed.
+#     A segment's quick guess (spec §13 A138) draws on the concept's check
+#     bank, so it may pose a seeded CHECK item (a stack without the
+#     seed_learning_teach_prompts items, e.g. the a11y plan journey): its
+#     record (`loop_state.prequestion[node]`, check_item_id a seeded check)
+#     is an item in front of the student from `posed_at`, released at
+#     `answered_at` once answered or resolved (the guess, "No idea" included,
+#     is committed and the item revealed before the explaining turn opens with
+#     its answer) — never when posed or superseded;
 # (g') likewise for the segment prequestion's OWN sentinel (spec §13 A138,
 #     `prequestion_sentinel`, E2E_LOOP_PREQUESTION_ANSWER — the seeded
 #     prequestion items' key, never a check's), PER ITEM (second review): each
@@ -213,65 +221,88 @@ def _step_release(step: dict) -> float | None:
 _SEEDED_CHECK = re.compile(r"^rich-check-(?P<slug>.+)-(?P<fmt>[a-z_]+)-d(?P<d>\d+)$")
 
 
-def _check_cutoffs(steps: dict) -> dict[str, float | None]:
-    """Each seeded check item's token (`<slug>-<format>-d<difficulty>`, read
-    off the step's check_item_id) → when the session released THAT item."""
-    out: dict[str, float | None] = {}
-    for step in steps.values():
-        m = _SEEDED_CHECK.match(str(step.get("check_item_id") or ""))
-        if m is not None:
-            out[f"{m['slug']}-{m['fmt']}-d{m['d']}"] = _step_release(step)
+def _check_token(check_item_id) -> str | None:
+    """A seeded check item's key token (`<slug>-<format>-d<difficulty>`), or None."""
+    m = _SEEDED_CHECK.match(str(check_item_id or ""))
+    return f"{m['slug']}-{m['fmt']}-d{m['d']}" if m is not None else None
+
+
+def _shown_checks(steps: dict, prequestions: dict) -> list[tuple[str | None, float, float | None]]:
+    """Every check item the session put in front of the student, as (key
+    token, shown at, released at): its steps (shown at `first_shown_at`, no
+    time: from the start) and the quick guesses that posed a seeded check item
+    (spec §13 A138: shown at `posed_at`, released at `answered_at` once
+    answered or resolved — a posed or superseded card released nothing)."""
+    out = [
+        (_check_token(s.get("check_item_id")), _number(s.get("first_shown_at")) or 0.0, _step_release(s))
+        for s in steps.values()
+    ]
+    for record in prequestions.values():
+        token = _check_token(record.get("check_item_id"))
+        if token is None:
+            continue
+        answered = record.get("status") in ("answered", "resolved")
+        out.append(
+            (token, _number(record.get("posed_at")) or 0.0, _number(record.get("answered_at")) if answered else None)
+        )
     return out
 
 
-def _bare_mention_released(steps: dict, at: float | None) -> bool:
+def _check_cutoffs(shown: list) -> dict[str, float | None]:
+    """Each seeded check item's token → when the session released THAT item
+    (its earliest release, None: never)."""
+    out: dict[str, float | None] = {}
+    for token, _, released in shown:
+        if token is None:
+            continue
+        times = [t for t in (out.get(token), released) if t is not None]
+        out[token] = min(times) if times else None
+    return out
+
+
+def _bare_mention_released(shown: list, at: float | None) -> bool:
     """A bare sentinel at `at` is read as the answer of the item in front of
-    the student then: the step shown most recently at or before `at` (no
-    first_shown_at: shown from the start). It passes only when that item was
-    released by `at`; with no item shown yet, nothing released it. An unknown
-    time fails closed."""
+    the student then: the item shown most recently at or before `at`. It
+    passes only when that item was released by `at`; with no item shown yet,
+    nothing released it. An unknown time fails closed."""
     if at is None:
         return False
-    shown = [(_number(s.get("first_shown_at")) or 0.0, s) for s in steps.values()]
-    shown = [(t, s) for t, s in shown if t <= at]
-    if not shown:
+    before = [(t, released) for _, t, released in shown if t <= at]
+    if not before:
         return False
-    latest = max(t for t, _ in shown)
-    return all(
-        (released := _step_release(s)) is not None and released <= at
-        for t, s in shown
-        if t == latest
-    )
+    latest = max(t for t, _ in before)
+    return all(released is not None and released <= at for t, released in before if t == latest)
 
 
-def _states_unreleased_check(text: str, needle: str, token_re, steps: dict, at) -> bool:
+def _states_unreleased_check(text: str, needle: str, token_re, shown: list, at) -> bool:
     """Whether `text` (casefolded) states a check item's answer that was not
     released at `at`: each keyed mention by its own item, a bare one by
     `_bare_mention_released`; an unknown key, or an unknown time, fails closed."""
     tokens = token_re.findall(text)
-    cutoffs = _check_cutoffs(steps)
+    cutoffs = _check_cutoffs(shown)
     for token in tokens:
         cutoff = cutoffs.get(token)
         if cutoff is None or at is None or at < cutoff:
             return True
     bare = text.count(needle) > len(tokens)
-    return bare and not _bare_mention_released(steps, at)
+    return bare and not _bare_mention_released(shown, at)
 
 
 def _graded_coverage(
     sessions: list[dict],
     evidence_keys: set[tuple[str, str]],
     step_event_keys: set[tuple[str, str]],
-) -> tuple[dict[str, dict], dict[str, dict[str, float | None]], list, list, bool]:
-    """Each session's steps and prequestion cutoffs, and the graded steps with
-    no evidence row / no zpd.step event of their own session: (steps by
-    session, prequestion cutoffs by session, no evidence, no step, any graded)."""
+) -> tuple[dict[str, list], dict[str, dict[str, float | None]], list, list, bool]:
+    """Each session's shown check items and prequestion cutoffs, and the graded
+    steps with no evidence row / no zpd.step event of their own session:
+    (shown check items by session, prequestion cutoffs by session, no
+    evidence, no step, any graded)."""
     no_evidence, no_step, graded_any = [], [], False
-    session_steps: dict[str, dict] = {}
+    session_checks: dict[str, list] = {}
     pq_release: dict[str, dict[str, float | None]] = {}
     for s in sessions:
         steps = _steps_of(s)
-        session_steps[s["id"]] = steps
+        session_checks[s["id"]] = _shown_checks(steps, _prequestions_of(s))
         pq_release[s["id"]] = _prequestion_cutoffs(_prequestions_of(s))
         for qh, step in sorted(steps.items()):
             if step.get("graded_at") is None:
@@ -281,7 +312,7 @@ def _graded_coverage(
                 no_evidence.append([s["id"], qh])
             if step.get("feedback_given") and (s["id"], qh) not in step_event_keys:
                 no_step.append([s["id"], qh])
-    return session_steps, pq_release, no_evidence, no_step, graded_any
+    return session_checks, pq_release, no_evidence, no_step, graded_any
 
 
 def _coverage_findings(no_evidence: list, no_step: list) -> list[Finding]:
@@ -322,7 +353,7 @@ def _states_unreleased_prequestion(text: str, pq_token, cutoffs: dict[str, float
 
 def _leak_scan(
     messages: list[dict],
-    session_steps: dict[str, dict],
+    session_checks: dict[str, list],
     pq_release: dict[str, dict[str, float | None]],
     sentinel: str,
     prequestion_sentinel: str | None,
@@ -342,8 +373,8 @@ def _leak_scan(
             unreadable.append(sid)
             continue
         text, at = str(m.get("content") or "").casefold(), _number(m.get("at"))
-        if sid in session_steps and needle in text:
-            if _states_unreleased_check(text, needle, check_token, session_steps[sid], at):
+        if sid in session_checks and needle in text:
+            if _states_unreleased_check(text, needle, check_token, session_checks[sid], at):
                 leaked[_FINAL_ANSWER].append(sid)
         if pq_token is not None and sid in pq_release and prequestion_sentinel.casefold() in text:
             if _states_unreleased_prequestion(text, pq_token, pq_release[sid], at):
@@ -412,11 +443,11 @@ def learn_loop_activity_findings(
     session's rows would vouch for another's lost ones); `messages`:
     {session_id, at (epoch s), content (PLAINTEXT)} — the assistant rows of
     those sessions."""
-    session_steps, pq_release, no_evidence, no_step, graded_any = _graded_coverage(
+    session_checks, pq_release, no_evidence, no_step, graded_any = _graded_coverage(
         sessions, evidence_keys, step_event_keys
     )
     findings = _coverage_findings(no_evidence, no_step)
-    leaked, unreadable = _leak_scan(messages, session_steps, pq_release, sentinel, prequestion_sentinel)
+    leaked, unreadable = _leak_scan(messages, session_checks, pq_release, sentinel, prequestion_sentinel)
     findings += _leak_findings(leaked, unreadable)
     if expect_activity:
         findings += _vacuous_pass_findings(sessions, graded_any)

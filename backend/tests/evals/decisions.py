@@ -415,7 +415,7 @@ def bkt_replay_delta(candidate: list[CaseResult], baseline: list[CaseResult]) ->
                 bkt.update(BKT_L0, GRADING_CHANNEL[c.decision], _all_yes(c.got))
                 - bkt.update(BKT_L0, GRADING_CHANNEL[b.decision], _all_yes(b.got))
             )
-            for c, b in zip(candidate, baseline)
+            for c, b in zip(candidate, baseline, strict=True)
             if c.decision in GRADING_CHANNEL
         ]
     )

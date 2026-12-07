@@ -2,6 +2,7 @@
 
 **Status:** formula locked for W7.1 meta row (2026-11-24)  
 **Closes:** port-map hard rule #3 / plan W7 open question on Returning / exam-distance pips.
+**Update (2026-12-06, owner):** the exam-distance pips and the mastery tier chip are off the question header (the concept dot's colour carries the level, as on main). Only Returning ships; the pip formula below is history.
 
 ## Inputs (already on the graph node)
 

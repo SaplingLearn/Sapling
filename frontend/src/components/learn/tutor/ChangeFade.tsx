@@ -4,9 +4,13 @@ import { motion } from "framer-motion";
 import { useMotionPresets } from "@/lib/motion";
 
 // The Tutor's motion, one import: the side columns' presence lives in
-// Presence.tsx, a start's first frame (the typed line rising into the
+// Presence.tsx, the Tutor and plan sidebars trading places in
+// SidebarSwitch.tsx, the conversation moving from one session to another in
+// SessionFade.tsx, a start's first frame (the typed line rising into the
 // conversation) in opening.ts.
 export { Presence, SideSlide } from "./Presence";
+export { SessionFade } from "./SessionFade";
+export { SidebarSwitch } from "./SidebarSwitch";
 export { useOpening } from "./opening";
 
 /**

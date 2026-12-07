@@ -34,7 +34,7 @@ import threading
 import weakref
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Callable, Literal, cast
 
 import httpx
 from pydantic_ai.exceptions import ModelHTTPError
@@ -49,7 +49,7 @@ from config import ANTHROPIC_API_KEY, GEMINI_API_KEY
 from agents import _resilience
 
 if TYPE_CHECKING:  # keep pydantic-ai's function-model imports out of the prod path
-    from pydantic_ai.messages import ModelMessage, ModelResponse
+    from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
     from pydantic_ai.models import Model
     from pydantic_ai.models.function import AgentInfo
 
@@ -61,6 +61,8 @@ AgentTask = Literal[
     "flashcard",
     # The Tutor's lesson artifacts: worked example, step-through, diagram, cheat sheet (§13 A154).
     "tutor_artifact",
+    # Whether a chat message asks the Tutor to make one, and which (docs/design/tutor-artifacts-in-chat.md).
+    "artifact_request",
     "quiz_context",
     "concept_scan", "concept_describe", "concept_edges", "concept_prune",
     "ocr_vision",
@@ -129,6 +131,8 @@ _DEFAULTS: dict[AgentTask, str] = {
     "flashcard": "claude-haiku-5-5",
     # One JSON artifact per call from retrieved course passages (§13 A154).
     "tutor_artifact": "claude-haiku-5-5",
+    # One short typed choice per chat message that looks like a request to make something.
+    "artifact_request": "claude-haiku-5-5",
     "quiz_context": "claude-haiku-5-5",
     # Quiz v2 (spec §15.4): Haiku 5.5 on every slot, every preset. The
     # quality dial is `effort`, below, not the model.
@@ -261,6 +265,7 @@ _GEMINI_FALLBACKS: dict[AgentTask, str | None] = {
     "social_summary": "gemini-2.5-flash-lite",
     "flashcard": "gemini-2.5-flash",
     "tutor_artifact": "gemini-2.5-flash",
+    "artifact_request": "gemini-2.5-flash-lite",
     "quiz_context": "gemini-2.5-flash-lite",
     "concept_scan": "gemini-2.5-flash-lite",
     "concept_describe": "gemini-2.5-flash-lite",
@@ -321,6 +326,8 @@ _SLOT_TIMEOUT_S: dict[AgentTask, float] = {
     "chat_tutor": 180.0,
     # Latency-sensitive, short output.
     "decision": 60.0,
+    # Read before a chat turn's reply: a short choice, never a long wait.
+    "artifact_request": 60.0,
 }
 # The health probe (no task) only needs a round-trip.
 _PROBE_TIMEOUT_S = 30.0
@@ -368,12 +375,6 @@ def fallback_model_name_for(task: AgentTask, primary_name: str) -> str | None:
         return _GEMINI_FALLBACKS.get(task)
     default = _DEFAULTS[task]
     return default if provider_for_model(default) == "anthropic" else None
-
-
-# The admin `/api/gemini-test` connectivity probe has no `_DEFAULTS` task of
-# its own; it just needs the cheapest round-trip. Pinned here so probe sites
-# (agents/health.py) can't drift from each other.
-HEALTH_PROBE_MODEL = "claude-haiku-5-5"
 
 
 # ── Per-task request settings ────────────────────────────────────────────
@@ -428,6 +429,8 @@ _ANTHROPIC_EFFORT: dict[AgentTask, Literal["low", "medium", "high"]] = {
     "flashcard": "low",
     # A step-through's line numbers and frames have to agree with its code.
     "tutor_artifact": "medium",
+    # A closed choice off one message, the decision slot's shape.
+    "artifact_request": "low",
     "quiz_context": "low",
     "concept_scan": "low",
     "concept_describe": "low",
@@ -579,10 +582,24 @@ _ANTHROPIC_CACHED_PREFIX_TASKS: frozenset[AgentTask] = frozenset({
 })
 
 
+#: Slots whose adaptive thinking comes back as readable text (`display:
+#: "summarized"`), shown in the Tutor's activity trail as "Thought for Ns"
+#: (docs/design/tutor-activity-trail.md). Claude 5.x Haiku already thinks at
+#: these efforts with its reasoning omitted; display changes what is returned,
+#: not what is thought or billed. Measured 2026-12-06 over 10 loop-tutor eval
+#: cases per slot (A/B, the slot's effort): same cost per turn, first text
+#: +0.75 s (lite) / +0.44 s (standard), readable text on every turn that
+#: thought. `loop_tutor_deep` (Sonnet at `low`) thought on none of them, so it
+#: is left as it is.
+_ANTHROPIC_THINKING_SHOWN: frozenset[AgentTask] = frozenset({"loop_tutor_lite", "loop_tutor"})
+
+
 def _anthropic_settings_for(task: AgentTask | None) -> AnthropicModelSettings:
     settings = AnthropicModelSettings(max_tokens=_ANTHROPIC_MAX_TOKENS)
     if task is not None and task in _ANTHROPIC_EFFORT:
         settings["anthropic_effort"] = _ANTHROPIC_EFFORT[task]
+    if task in _ANTHROPIC_THINKING_SHOWN:
+        settings["anthropic_thinking"] = {"type": "adaptive", "display": "summarized"}
     if task in _ANTHROPIC_CACHED_TASKS:
         settings["anthropic_cache"] = True
     if task in _ANTHROPIC_CACHED_PREFIX_TASKS:
@@ -945,6 +962,7 @@ class _ResilientModelMixin:
 
     settings: Any
     model_name: str
+    _res_task: AgentTask | None
 
     def _init_resilience(
         self, *, provider: str, task: AgentTask | None, allow_fallback: bool
@@ -1049,12 +1067,12 @@ class _ResilientModelMixin:
                     self._fallback_settings(model_settings),
                     model_request_parameters,
                 )
-            except Exception as fb_exc:
+            except Exception as fb_exc:  # noqa: BLE001 - the primary LLM error is what the caller gets; any fallback failure is logged
                 _logger.warning(
                     "llm fallback failed too: task=%s %s (%s); raising the primary error",
                     self._res_task, fallback.model_name, _resilience.describe(fb_exc),
                 )
-                raise exc
+                raise exc from None
 
     @asynccontextmanager
     async def request_stream(
@@ -1094,12 +1112,12 @@ class _ResilientModelMixin:
                             run_context,
                         )
                     )
-                except Exception as fb_exc:
+                except Exception as fb_exc:  # noqa: BLE001 - the primary LLM error is what the caller gets; any fallback failure is logged
                     _logger.warning(
                         "llm fallback failed too: task=%s %s (%s); raising the primary error",
                         self._res_task, fallback.model_name, _resilience.describe(fb_exc),
                     )
-                    raise exc
+                    raise exc from None
             # A failure AFTER the first chunk is neither retried (it would
             # duplicate text) nor seen here: pydantic-ai consumes the stream
             # from another task, so it surfaces to the caller, not into this
@@ -1420,7 +1438,7 @@ def _function_model_for(task: AgentTask) -> "Model":
     registered after the agent was imported still takes effect."""
     import json
 
-    from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+    from pydantic_ai.models.function import DeltaThinkingPart, DeltaToolCall, FunctionModel
 
     def _resolve_handler() -> FunctionModelHandler:
         handler = _FUNCTION_HANDLERS.get(task)
@@ -1445,7 +1463,8 @@ def _function_model_for(task: AgentTask) -> "Model":
         # Streamed runs (`agent.run_stream_events`, the SSE tutor routes) reuse
         # the SAME registered handler rather than a parallel stream registry:
         # the handler's ModelResponse is replayed as a stream — each text part
-        # as one delta, each tool call as a DeltaToolCall — so a task's handler
+        # as one delta, each thinking part as a DeltaThinkingPart, each tool
+        # call as a DeltaToolCall — so a task's handler
         # constants stay byte-identical between the JSON and streamed lanes
         # (spec assertions compare against the same E2E_* constants either way).
         #
@@ -1460,28 +1479,39 @@ def _function_model_for(task: AgentTask) -> "Model":
         for index, part in enumerate(response.parts):
             kind = getattr(part, "part_kind", "")
             if kind == "text":
-                if not part.content:
+                # `part_kind` is the dispatch (a handler may yield any part
+                # pydantic-ai knows); the cast is what tells pyright which
+                # member of the ModelResponsePart union this branch holds.
+                text = cast("TextPart", part)
+                if not text.content:
                     continue
                 if delay_s > 0:
                     chunks = [
-                        part.content[i : i + _FUNCTION_STREAM_CHUNK_CHARS]
-                        for i in range(0, len(part.content), _FUNCTION_STREAM_CHUNK_CHARS)
+                        text.content[i : i + _FUNCTION_STREAM_CHUNK_CHARS]
+                        for i in range(0, len(text.content), _FUNCTION_STREAM_CHUNK_CHARS)
                     ]
                 else:
-                    chunks = [part.content]
+                    chunks = [text.content]
                 for chunk in chunks:
                     if emitted_text and delay_s > 0:
                         await asyncio.sleep(delay_s)
                     emitted_text = True
                     yield chunk
+            elif kind == "thinking":
+                # The activity trail's reasoning (services/tutor_activity.py):
+                # one delta, then (paced) a pause, so it takes visible time.
+                yield {index: DeltaThinkingPart(content=getattr(part, "content", None))}
+                if delay_s > 0:
+                    await asyncio.sleep(delay_s)
             elif kind == "tool-call":
-                args = part.args
+                call = cast("ToolCallPart", part)
+                args = call.args
                 json_args = args if isinstance(args, str) else json.dumps(args or {})
                 yield {
                     index: DeltaToolCall(
-                        name=part.tool_name,
+                        name=call.tool_name,
                         json_args=json_args,
-                        tool_call_id=part.tool_call_id,
+                        tool_call_id=call.tool_call_id,
                     )
                 }
 
@@ -1618,14 +1648,16 @@ def unevaluated_reason(task: str, model: str) -> str | None:
     its set ever named one: it leaves the pending set when its eval passes."""
     if task not in EVALUATED_MODELS:
         return None
+    # The membership check above is the proof: callers pass any string.
+    slot = cast(AgentTask, task)
     bare = _bare_model_name(model)
     try:
         anthropic = provider_for_model(bare) == "anthropic"
     except ValueError:
         anthropic = False  # an unknown name is outside every set
-    if task in LOOP_SLOTS_PENDING_CLAUDE_EVAL and anthropic:
+    if slot in LOOP_SLOTS_PENDING_CLAUDE_EVAL and anthropic:
         return PENDING_CLAUDE_EVAL
-    return None if bare in EVALUATED_MODELS[task] else NOT_EVALUATED
+    return None if bare in EVALUATED_MODELS[slot] else NOT_EVALUATED
 
 
 def _emit_system_event(event_type: str, payload: dict) -> None:
@@ -1636,7 +1668,7 @@ def _emit_system_event(event_type: str, payload: dict) -> None:
         from services.events_service import SYSTEM_CATEGORY, log_event
 
         log_event(event_type, category=SYSTEM_CATEGORY, payload=payload)
-    except Exception:  # pragma: no cover - log_event itself never raises
+    except Exception:  # pragma: no cover - log_event itself never raises  # noqa: BLE001
         _logger.debug("%s not emitted", event_type, exc_info=True)
 
 
@@ -1658,13 +1690,14 @@ def note_slot_model(task: str, model: str) -> str | None:
             "evidence slot %r runs %r, outside its evaluated models %s (%s; spec §13 "
             "A128). Its quality gates were not recorded on this model — run the "
             "slot's evals (A111 (d)) before relying on its evidence.",
-            task, bare, sorted(EVALUATED_MODELS[task]), reason,
+            # a reason was returned, so `task` is one of EVALUATED_MODELS' slots
+            task, bare, sorted(EVALUATED_MODELS[cast(AgentTask, task)]), reason,
         )
         _emit_system_event(
             "system.unevaluated_slot", {"slot": task, "model": bare, "reason": reason}
         )
         return reason
-    except Exception:
+    except Exception:  # noqa: BLE001 - the A128 evidence-slot guard never fails a slot resolution
         _logger.debug("evidence-slot guard failed for %r", task, exc_info=True)
         return None
 
@@ -1736,7 +1769,7 @@ def check_slot_guards() -> list[dict]:
                 {"slot": v["slot"], "model": v["model"], "independent_of": v["independent_of"]},
             )
         return slot_warnings()
-    except Exception:
+    except Exception:  # noqa: BLE001 - a boot-time guard that cannot run reports nothing rather than refusing boot
         _logger.warning("the evidence-slot guard could not run at boot", exc_info=True)
         return []
 

@@ -15,6 +15,7 @@ import {
 } from "./calendarModel";
 import type { ExamReadiness } from "./useExamReadiness";
 import styles from "./CalendarV2.module.css";
+import { cn } from "@/lib/cn";
 
 export const VIEWS_COPY = {
   earlierCount: (n: number) => plural(n, "date"),
@@ -84,7 +85,7 @@ function Expand({ children }: { children: React.ReactNode }) {
   return (
     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
       transition={reduced ? { duration: 0 } : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-      style={{ overflow: moving ? "hidden" : "visible" }}
+      className={cn(moving ? "overflow-hidden" : "overflow-visible")}
       onAnimationStart={() => setMoving(true)} onAnimationComplete={() => setMoving(false)}>
       {children}
     </motion.div>

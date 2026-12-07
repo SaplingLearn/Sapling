@@ -52,7 +52,6 @@
 .trap {
   display: flex; gap: var(--sp-6); padding: var(--sp-6) var(--sp-7);
   border-radius: var(--r-md); border: 1px solid color-mix(in srgb, var(--warn) 22%, transparent);
-  border-left: 3px solid var(--warn);
   background: color-mix(in srgb, var(--warn-soft) 60%, var(--bg-panel));
   break-inside: avoid;
 }
@@ -128,10 +127,8 @@
 .line {
   display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-5);
   min-width: max-content; padding: 0 var(--sp-7) 0 0;
-  border-left: 3px solid transparent;
 }
 .line[data-tagged="true"] {
-  border-left-color: var(--c-plum);
   background: color-mix(in srgb, var(--c-plum) 6%, transparent);
 }
 .ln { flex: none; width: 2.2em; text-align: right; color: var(--text-muted); user-select: none; font-variant-numeric: tabular-nums; }

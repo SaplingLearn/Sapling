@@ -98,7 +98,7 @@ class OrderedByImportanceEvaluator(Evaluator[str, ConceptList]):
 
     def evaluate(self, ctx: EvaluatorContext[str, ConceptList]) -> float:
         importances = [c.importance for c in ctx.output.concepts]
-        for prev, cur in zip(importances, importances[1:]):
+        for prev, cur in zip(importances, importances[1:], strict=False):
             if cur > prev:  # strict descending allowing equals
                 return 0.0
         return 1.0

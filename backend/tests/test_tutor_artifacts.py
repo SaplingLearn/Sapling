@@ -1,7 +1,9 @@
 """The Tutor's lesson artifacts and mistake log (`/api/learn/artifacts`,
 services/tutor_artifacts; learning-loop spec §13 A154).
 
-Driven through the real routes against an in-memory PostgREST stand-in that
+Listing, the mistake log and delete are driven through the real routes; a
+make runs the lesson maker the chat runs (`generation.make_artifact`: there is
+no route that makes one), against an in-memory PostgREST stand-in that
 honours the filters, order and limit the services send. The writer runs on a
 FunctionModel, so its answers (good, unfit, failing) are fixed per test, and
 the integrity guard is a stub whose refusals and withholdings each test sets.
@@ -23,7 +25,7 @@ from agents.tutor_artifact import tutor_artifact_agent
 from main import app
 from models.tutor_artifact import KINDS, json_object, parse_artifact
 from services import encryption
-from services.tutor_artifacts import generation, mistakes, store
+from services.tutor_artifacts import TutorArtifactError, generation, mistakes, store
 
 client = TestClient(app, raise_server_exceptions=False)
 ME, OTHER = "user_art_me", "user_art_other"
@@ -113,6 +115,12 @@ class FakeDB:
                 db.rows[name].append(row)
                 return [dict(row)]
 
+            def update(self, data, filters, **_):
+                hit = [r for r in db.rows[name] if _matches(r, filters)]
+                for r in hit:
+                    r.update(data)
+                return [dict(r) for r in hit]
+
             def delete(self, filters):
                 gone = [r for r in db.rows[name] if _matches(r, filters)]
                 db.rows[name] = [r for r in db.rows[name] if r not in gone]
@@ -179,9 +187,22 @@ def writer():
         yield SimpleNamespace(answers=answers, prompts=prompts)
 
 
+class _Made:
+    """A make's outcome, read the way a route would answer it."""
+
+    def __init__(self, status_code: int, body: dict):
+        self.status_code, self.body, self.text = status_code, body, json.dumps(body)
+
+    def json(self) -> dict:
+        return self.body
+
+
 def _make(**over):
-    body = {"user_id": ME, "course_id": "course-cs", "kind": "example", "topic": "summing a list", **over}
-    return client.post("/api/learn/artifacts", json=body)
+    body = {"course_id": "course-cs", "kind": "example", "topic": "summing a list", **over}
+    try:
+        return _Made(200, {"artifact": generation.make_artifact(ME, **body)})
+    except TutorArtifactError as exc:
+        return _Made(exc.status, {"detail": exc.detail})
 
 
 def test_making_an_artifact_seals_it_to_its_row_and_lists_it_back(db, guard, writer):
@@ -302,11 +323,22 @@ def test_every_route_checks_the_caller(db, guard, monkeypatch):
     with patch("routes.tutor_artifacts.require_self", side_effect=HTTPException(403, "Forbidden")):
         assert client.get(f"/api/learn/artifacts/{ME}", params={"course_id": "course-cs"}).status_code == 403
         assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).status_code == 403
-        res = _make()
-        assert res.status_code == 403
         res = client.delete("/api/learn/artifacts/x", params={"user_id": ME})
         assert res.status_code == 403
+        res = client.put("/api/learn/artifacts/x/attempt", json={"user_id": ME, "attempt_id": "a"})
+        assert res.status_code == 403
     assert db.rows["tutor_artifacts"] == []
+
+
+def test_a_practice_sets_quiz_is_linked_through_its_route(db, guard, monkeypatch):
+    monkeypatch.setattr("services.tutor_artifacts.references.table", db.table)
+    row = store.create(ME, course_id="course-cs", session_id=None, kind="practice", title="Practice: Stacks",
+                       topic="Stacks", content={"concept_ids": ["n-stack"], "concept_name": "Stacks"})
+    db.rows["quiz_attempts"].append({"id": "att-1", "user_id": ME, "concept_node_id": "n-stack"})
+    res = client.put(f"/api/learn/artifacts/{row['id']}/attempt", json={"user_id": ME, "attempt_id": "att-1"})
+    assert res.status_code == 200 and res.json()["artifact"]["content"]["attempt_id"] == "att-1"
+    res = client.put(f"/api/learn/artifacts/{row['id']}/attempt", json={"user_id": ME, "attempt_id": "att-9"})
+    assert res.status_code == 409
 
 
 # ── the mistake log ─────────────────────────────────────────────────────────
@@ -352,6 +384,63 @@ def test_a_mistake_stating_an_open_checks_key_is_dropped(db, monkeypatch):
     assert client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).json() == {"mistakes": []}
 
 
+def test_a_hidden_sections_kinds_are_neither_listed_nor_their_log_served(db, guard, monkeypatch):
+    """The owner's plan (2026-12-06), step 1b: each kind follows its own
+    section's flag (services/tutor_artifacts/kinds.py). While Quiz is hidden a
+    practice set made in a chat is not listed and the mistake log (quiz
+    misses) 404s before anything is read; while Study is hidden a deck is not
+    listed. The Tutor's own lessons stay."""
+    for i, kind in enumerate(("practice", "flashcards", "sheet")):
+        db.rows["tutor_artifacts"].append({"id": f"a{i}", "user_id": ME, "course_id": "course-cs", "kind": kind,
+                                           "created_at": f"2026-11-30T00:00:0{i}+00:00"})
+    on: set[str] = set()
+    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: key in on)
+
+    def listed() -> list[str]:
+        r = client.get(f"/api/learn/artifacts/{ME}", params={"course_id": "course-cs"})
+        assert r.status_code == 200, r.text
+        return sorted(a["kind"] for a in r.json()["artifacts"])
+
+    def mistakes() -> int:
+        return client.get(f"/api/learn/artifacts/{ME}/mistakes", params={"course_id": "course-cs"}).status_code
+
+    assert listed() == ["flashcards", "practice", "sheet"] and mistakes() == 200
+    on.add("hide_quiz")
+    guard.screened.clear()
+    assert listed() == ["flashcards", "sheet"] and mistakes() == 404
+    assert guard.screened == []  # the log was never read
+    on.add("hide_study")
+    assert listed() == ["sheet"]
+
+
+def test_the_session_line_leaves_out_a_hidden_sections_kinds(monkeypatch):
+    """Phase 2 (owner, 2026-12-06): the session list's line names what a
+    session made only while its section is shown, as the list does."""
+    import asyncio
+
+    rows = [{"session_id": "s1", "kind": k} for k in ("flashcards", "sheet", "guide", "practice")]
+
+    class _T:
+        async def aselect(self, *a, **k):
+            return [dict(r) for r in rows]
+
+    monkeypatch.setattr(store, "table", lambda name: _T())
+    on: set[str] = set()
+    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: key in on)
+    assert asyncio.run(store.akinds_by_session(ME, ["s1"])) == {"s1": ["flashcards", "sheet", "guide", "practice"]}
+    on.add("hide_study")
+    assert asyncio.run(store.akinds_by_session(ME, ["s1"])) == {"s1": ["sheet", "practice"]}
+
+
+def test_there_is_no_route_that_makes_an_artifact():
+    """Artifacts are made in the conversation (services/tutor_artifacts/chat.py);
+    the pane's old direct make (POST /api/learn/artifacts) is gone."""
+    from routes import tutor_artifacts as route
+
+    assert all("POST" not in getattr(r, "methods", set()) for r in route.router.routes)
+    assert client.post("/api/learn/artifacts", json={}).status_code in (404, 405)
+
+
 def test_optional_artifact_fields_are_kept_and_cleaned():
     """A worked example's result, a step-through's line tags and a cheat
     sheet's template (the design's result bar, tagged code, template block):
@@ -384,3 +473,90 @@ def test_optional_artifact_fields_are_kept_and_cleaned():
     with pytest.raises(ValueError):
         parse_artifact("sheet", _json.dumps({"takeaways": ["one"], "template": {
             "title": "Long", "code": "\n".join(["x"] * 17)}}), fallback_title="t")
+
+
+# ── what the writer cannot get wrong (validators, not the prompt) ───────────
+
+
+def _trace(frames: list[dict]) -> dict:
+    return {"code": "a\nb", "steps": [{"line": 0, "frames": frames, "caption": "x"},
+                                      {"line": 1, "frames": frames, "caption": "y"}]}
+
+
+def test_only_the_top_of_the_stack_runs():
+    _, trace = parse_artifact("trace", json.dumps(_trace([
+        {"call": "f(3)", "state": "running"}, {"call": "f(2)", "state": "running"},
+        {"call": "f(1)", "state": "running"}])), fallback_title="t")
+    assert [f["state"] for f in trace["steps"][0]["frames"]] == ["waiting", "waiting", "running"]
+    _, trace = parse_artifact("trace", json.dumps(_trace([
+        {"call": "f(2)", "state": "running"}, {"call": "f(1)", "state": "returned", "value": "1"}])),
+        fallback_title="t")
+    assert [f["state"] for f in trace["steps"][0]["frames"]] == ["waiting", "returned"]  # a value is kept
+    _, trace = parse_artifact("trace", json.dumps(_trace([
+        {"call": "f(2)", "state": "waiting"}, {"call": "f(1)", "state": "waiting"}])), fallback_title="t")
+    assert [f["state"] for f in trace["steps"][0]["frames"]] == ["waiting", "running"]
+
+
+def test_a_diagrams_changed_cells_are_computed_from_the_step_before():
+    raw = {"tracks": [{"label": "Bits", "index_from": "RIGHT", "steps": [
+        {"cells": [{"label": "0", "on": True}, {"label": "0"}, {"label": "1", "index": "2^0"}], "caption": "1"},
+        {"cells": [{"label": "0"}, {"label": "1"}, {"label": "0", "on": False}], "caption": "2"},
+        {"cells": [{"label": "0", "on": True}, {"label": "1"}, {"label": "1"}, {"label": "1"}], "caption": "3"},
+    ]}, {"label": "Other", "steps": [{"cells": [{"label": "x", "index": "a very long place"}], "caption": "x"}]}]}
+    _, body = parse_artifact("diagram", json.dumps(raw), fallback_title="t")
+    bits, other = body["tracks"]
+    assert [[c["on"] for c in s["cells"]] for s in bits["steps"]] == [
+        [False, False, False],  # the first step changes nothing
+        [False, True, True],  # exactly the values that differ from step 1
+        [False, False, True, True],  # a place the step before lacked counts as changed
+    ]
+    assert bits["index_from"] == "right" and other["index_from"] == "left"
+    assert bits["steps"][0]["cells"][2]["index"] == "2^0" and "index" not in bits["steps"][0]["cells"][0]
+    assert other["steps"][0]["cells"][0]["index"] == "a very l"  # a place name is a short label
+    assert body["table_title"] == "" and body["rows"] == []
+
+
+def test_a_diagrams_table_title_is_the_writers_and_goes_with_its_table():
+    raw = json.loads(json.dumps(E2E_TUTOR_ARTIFACTS["diagram"]))
+    raw["table_title"] = "Range of each format"
+    _, body = parse_artifact("diagram", json.dumps(raw), fallback_title="t")
+    assert body["table_title"] == "Range of each format"
+    raw["columns"] = []
+    _, body = parse_artifact("diagram", json.dumps(raw), fallback_title="t")
+    assert body["table_title"] == "" and body["rows"] == []
+
+
+def test_a_sheets_traps_say_where_they_came_from():
+    _, sheet = parse_artifact("sheet", json.dumps({"takeaways": ["x"], "traps": [{"title": "t", "fix": "f"}],
+                                                   "traps_source": "mistakes"}), fallback_title="t")
+    assert sheet["traps_source"] == "mistakes"
+    for said in ("MISTAKES?", None, "both"):
+        _, sheet = parse_artifact("sheet", json.dumps({"takeaways": ["x"], "traps": [{"title": "t", "fix": "f"}],
+                                                       "traps_source": said}), fallback_title="t")
+        assert sheet["traps_source"] == "general"
+    _, sheet = parse_artifact("sheet", json.dumps({"takeaways": ["x"], "traps_source": "mistakes"}), fallback_title="t")
+    assert sheet["traps_source"] == "general"  # no traps, no source
+
+
+def test_a_sheet_made_without_mistakes_never_says_its_traps_are_theirs(db, guard, writer):
+    writer.answers.append({**E2E_TUTOR_ARTIFACTS["sheet"], "traps_source": "mistakes"})
+    r = _make(kind="sheet", topic="recursion")
+    assert r.status_code == 200, r.text
+    assert r.json()["artifact"]["content"]["traps_source"] == "general"
+
+
+def test_the_writer_reads_the_students_own_words_when_given():
+    prompt = generation._prompt("example", "Two's Complement", [], [],
+                                "work through converting -37 into 8-bit two's complement")
+    head, envelope = prompt.split("MATERIAL:", 1)
+    assert "converting -37" in envelope and "converting -37" not in head
+    assert "Two's Complement" in envelope
+
+
+def test_open_check_rungs_are_the_ladders():
+    """A diagram and a cheat sheet log the ladder's H2, an example and a trace
+    its H4; generation.py writes H2 as a number (the ladder is PKG-06)."""
+    from learning.ladder import Rung
+    from services.tutor_artifacts.generation import OPEN_CHECK_RUNG
+
+    assert OPEN_CHECK_RUNG == {"example": Rung.H4, "trace": Rung.H4, "diagram": Rung.H2, "sheet": Rung.H2}

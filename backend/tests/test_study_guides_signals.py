@@ -90,7 +90,6 @@ def test_mastery_is_the_students_score_per_concept_in_the_course(db):
     db.node("n1", "Recursion", 0.82)
     db.node("n2", "Pointers", 0.2)
     db.node("n3", "Unscored", None)
-    db.node("n-root", "CS 111", 0.0, tier="subject_root")
     db.node("n-bio", "Mitosis", 0.9, course_id=OTHER_COURSE)
     db.node("n-theirs", "Recursion", 0.1, user_id=OTHER)
     assert run(signals.amastery(ME, COURSE)) == {"Pointers": 0.2, "Recursion": 0.82, "Unscored": 0.0}
@@ -98,13 +97,15 @@ def test_mastery_is_the_students_score_per_concept_in_the_course(db):
 
 def test_the_concept_node_is_the_students_own_as_the_tree_spells_it(db):
     """What a guide check answer writes its evidence on (answers.py)."""
+    # No course-root row: get_graph builds the root, it is never stored
+    # (graph_nodes_mastery_tier_check has no 'subject_root'), so the read
+    # filters on nothing for it.
     db.node("n1", "Recursion", 0.82)
-    db.node("n-root", "CS 111", 0.0, tier="subject_root")
     db.node("n-bio", "Mitosis", 0.9, course_id=OTHER_COURSE)
     db.node("n-theirs", "Pointers", 0.1, user_id=OTHER)
     node = run(signals.aconcept_node(ME, COURSE, "  recursion "))
     assert (node["id"], node["concept_name"], node["mastery_score"]) == ("n1", "Recursion", 0.82)
-    for missing in ("Pointers", "Mitosis", "CS 111"):
+    for missing in ("Pointers", "Mitosis"):
         assert run(signals.aconcept_node(ME, COURSE, missing)) is None
 
 
@@ -114,7 +115,7 @@ def test_the_mastery_read_reports_through_the_silent_empty_seam(db):
     run(signals.amastery(ME, OTHER_COURSE))
 
     def concepts_in(course: str) -> dict:
-        return {"course_id": f"eq.{course}", "mastery_tier": "neq.subject_root"}
+        return {"course_id": f"eq.{course}"}
 
     assert db.reports == [
         {"tool": "study_guide_mastery", "user_id": ME, "count": 1, "expect": Expect.HAS_GRAPH,
@@ -124,17 +125,29 @@ def test_the_mastery_read_reports_through_the_silent_empty_seam(db):
     ]
 
 
-def test_a_course_with_only_its_root_node_is_not_a_missing_graph(db):
-    """The read leaves the root node out, so the probe must too: its scope is
-    the read's own filter, and the root row does not match it."""
-    db.node("n-root", "CS 111", 0.0, tier="subject_root")
+def test_the_mastery_read_filters_on_nothing_the_schema_cannot_store(db, monkeypatch):
+    """A root node is a `get_graph` payload marker, never a stored row: the
+    tier CHECK has no 'subject_root', so a `neq.subject_root` filter matched
+    every row and only looked like it excluded something. The read and its
+    probe ask for the student's nodes in the course, nothing more."""
+    seen: list[dict] = []
+    real = db.table
 
-    assert run(signals.amastery(ME, COURSE)) == {}
+    def recording(name):
+        handle = real(name)
 
-    (report,) = db.reports
-    assert report["count"] == 0
-    probe = {"user_id": f"eq.{ME}", **report["scope"]}
-    assert [r for r in db.rows["graph_nodes"] if _matches(r, probe)] == []
+        class _Recording:
+            async def aselect(self, columns="*", filters=None, **kw):
+                seen.append(dict(filters or {}))
+                return await handle.aselect(columns, filters=filters, **kw)
+
+        return _Recording()
+
+    monkeypatch.setattr(signals, "table", recording)
+    run(signals.amastery(ME, COURSE))
+
+    assert seen == [{"user_id": f"eq.{ME}", "course_id": f"eq.{COURSE}"}]
+    assert db.reports[0]["scope"] == {"course_id": f"eq.{COURSE}"}
 
 
 def test_tiers_follow_the_one_tier_map():

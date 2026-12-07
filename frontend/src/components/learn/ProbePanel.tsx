@@ -7,6 +7,7 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { type LoopProbeItem } from "@/lib/api";
 import { ChatIndent } from "../chat/ChatPanel";
+import { Button } from "@/components/ui";
 import { ConfidenceControl } from "./ConfidenceControl";
 import { OptionList } from "./OptionList";
 import { modalOpen } from "./modalOpen";
@@ -132,7 +133,7 @@ export function ProbePanel({
         {!item && !busy && loadFailed && (
           <div className="flex items-center gap-2.5">
             <QuestionNote live>The next question didn&apos;t load.</QuestionNote>
-            <button data-testid="loop-probe-retry" className="btn btn--sm" onClick={onRetry}>Try again</button>
+            <Button data-testid="loop-probe-retry" size="sm" onClick={onRetry}>Try again</Button>
           </div>
         )}
         {item && (

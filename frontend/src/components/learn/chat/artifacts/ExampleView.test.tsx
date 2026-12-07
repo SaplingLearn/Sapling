@@ -6,10 +6,19 @@
  * math while code-like lines stay as written.
  */
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { EXAMPLE_COPY, ExampleView, isMath, layoutCode, splitProblem } from "./ExampleView";
+// The pane loads the chat's renderer lazily; here it gets the real one, already loaded (as Prose.test does).
+vi.mock("next/dynamic", async () => {
+  const { MarkdownChat } = await import("@/components/chat/MarkdownChat");
+  return { default: () => MarkdownChat };
+});
+vi.mock("@/components/chat/MermaidBlock", () => ({ MermaidBlock: () => null }));
+vi.mock("@/components/chat/FunctionPlot", () => ({ FunctionPlot: () => null }));
+
+import { EXAMPLE_COPY, ExampleView, isMath, layoutCode, splitProblem, workingKind } from "./ExampleView";
+import { isTex, texSymbols, texToText, wordsAsText } from "./tex";
 import { LESSON_COPY } from "./lessonCopy";
 import type { Artifact } from "./model";
 
@@ -103,5 +112,82 @@ describe("ExampleView", () => {
     fireEvent.click(screen.getByRole("button", { name: LESSON_COPY.next }));
     expect(screen.queryByRole("status")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: LESSON_COPY.restart }));
+  });
+});
+
+describe("LaTeX in a step's working", () => {
+  const BINARY: Extract<Artifact, { kind: "example" }> = {
+    ...NESTED, id: "bin", title: "Writing -5 in 8-bit two's complement", topic: "converting -5 to two's complement, step by step",
+    problem: "Write -5 in 8-bit two's complement.", result: "-5 is 11111011.",
+    steps: [
+      { title: "Write +5", math: "5_{10} = 00000101_2", why: "Start from the magnitude." },
+      { title: "Invert", math: "00000101 \\rightarrow 11111010", why: "Flip every bit." },
+      { title: "Check", math: "11111011_2 = 251_{10}, \\quad 251 - 256 = -5", why: "The top bit weighs -128." },
+      { title: "Mask", math: "x \\,\\&\\, 1", why: "Keep the low bit." },
+    ],
+  };
+
+  it("typesets it with the app's KaTeX, never showing the commands", async () => {
+    render(<ExampleView a={BINARY} />);
+    fireEvent.click(screen.getByTestId("artifact-example-all"));
+    const maths = screen.getAllByTestId("artifact-example-math");
+    expect(maths.map((m) => m.dataset.kind)).toEqual(["tex", "tex", "tex", "tex"]);
+    await waitFor(() => expect(maths[1].querySelector(".katex")).not.toBeNull());
+    for (const m of maths) {
+      await waitFor(() => expect(m.querySelector(".katex")).not.toBeNull());
+      // what a reader sees is KaTeX's HTML; its MathML annotation keeps the source
+      const shown = m.querySelector(".katex-html")?.textContent ?? "";
+      expect(shown).not.toMatch(/\\[a-z]|_\{|\\,/);
+    }
+  });
+
+  it("heads the example with its kind and the concept, the title left to the pane's head", () => {
+    render(<ExampleView a={BINARY} />);
+    const group = screen.getByRole("group", { name: `Worked example: ${BINARY.title}` });
+    expect(group.textContent).not.toContain(BINARY.title);
+    expect(screen.getByTestId("artifact-concept").getAttribute("title")).toBe(BINARY.topic);
+  });
+
+  it("keeps code as code and plain math as math", () => {
+    expect(workingKind("n(n+1)/2")).toBe("math");
+    expect(workingKind("count += 1;")).toBe("code");
+    expect(workingKind("arr[i] = arr[j]")).toBe("code");
+    expect(workingKind("my_var = other_var")).toBe("code");
+    expect(workingKind("printf(\"\\n\");")).toBe("code");
+    expect(workingKind("5_{10} = 00000101_2")).toBe("tex");
+    expect(workingKind("a \\oplus b")).toBe("tex");
+  });
+});
+
+describe("LaTeX read as plain text", () => {
+  it("says the commands as symbols, drops subscripts and braces", () => {
+    expect(texToText("5_{10} = 00000101_2")).toBe("5 = 00000101");
+    expect(texToText("00000101 \\rightarrow 11111010")).toBe("00000101 → 11111010");
+    expect(texToText("11111011_2 = 251_{10}, \\quad 251 - 256 = -5")).toBe("11111011 = 251, 251 - 256 = -5");
+    expect(texToText("x \\,\\&\\, 1")).toBe("x & 1");
+    expect(texToText("a \\oplus b \\mid c")).toBe("a ⊕ b | c");
+    expect(texToText("2^{n-1} \\le \\text{max}")).toBe("2^(n-1) ≤ max");
+    expect(texToText("\\frac{1}{2}")).toBe("(1)/(2)");
+  });
+
+  it("knows LaTeX from code", () => {
+    expect(isTex("5_{10} = 00000101_2")).toBe(true);
+    expect(isTex("x \\,\\&\\, y")).toBe(true);
+    expect(isTex("n(n+1)/2")).toBe(false);
+    expect(isTex("return x_1;")).toBe(false);
+    expect(isTex("s = \"a\\nb\"")).toBe(false);
+  });
+
+  it("turns a stray command in prose into its symbol", () => {
+    expect(texSymbols("then \\rightarrow add one")).toBe("then → add one");
+    expect(texSymbols("plain words")).toBe("plain words");
+  });
+});
+
+describe("words inside the math", () => {
+  it("are set as text, not as a product of italic letters", () => {
+    expect(wordsAsText("11011011_2 = 219 unsigned, and 256 - 219 = 37")).toBe("11011011_2 = 219 \\text{ unsigned, and } 256 - 219 = 37");
+    expect(wordsAsText("a \\oplus b \\le c_{max}")).toBe("a \\oplus b \\le c_{max}");
+    expect(wordsAsText("\\text{carry} = 1")).toBe("\\text{carry} = 1");
   });
 });

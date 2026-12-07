@@ -742,72 +742,6 @@ describe("QuizHome — the live neighbourhood", () => {
   });
 });
 
-describe("QuizHome — List | Map browse (W7.10)", () => {
-  it("defaults to List with the topic list and neighbourhood", () => {
-    mount();
-    expect(screen.getByTestId("quiz-browse")).toBeInTheDocument();
-    expect(screen.getByTestId("quiz-browse-list")).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByTestId("quiz-pick-list")).toBeInTheDocument();
-    expect(screen.getByTestId("quiz-neighbourhood")).toBeInTheDocument();
-    expect(screen.queryByTestId("quiz-launcher-map")).toBeNull();
-  });
-
-  it("Map replaces the topic list, hides the neighbourhood, and keeps the same lead Start", () => {
-    const { actions } = mount();
-    fireEvent.click(screen.getByTestId("quiz-browse-map"));
-
-    expect(screen.getByTestId("quiz-browse-map")).toHaveAttribute("aria-checked", "true");
-    expect(screen.queryByTestId("quiz-pick-list")).toBeNull();
-    expect(screen.queryByTestId("quiz-topic-search")).toBeNull();
-    expect(screen.queryByTestId("quiz-neighbourhood")).toBeNull();
-    expect(screen.getByTestId("quiz-launcher-map")).toBeInTheDocument();
-    expect(screen.getByTestId("quiz-proposal-name")).toHaveTextContent("Recursion");
-    expect(screen.getByTestId("quiz-start")).toBeInTheDocument();
-
-    // Start still owns generation — Map mode does not auto-start.
-    expect(actions.start).not.toHaveBeenCalled();
-  });
-
-  it("Map node click chooses the lead concept and does not start", () => {
-    const { actions, onPickedChange } = mount();
-    fireEvent.click(screen.getByTestId("quiz-browse-map"));
-
-    const map = screen.getByTestId("quiz-launcher-map");
-    const activate = (id: string) =>
-      map.querySelector(`[data-node-id='${id}'] [data-testid='graph-node-activate']`) as HTMLElement;
-    fireEvent.click(activate("determinants"));
-
-    expect(screen.getByTestId("quiz-proposal-name")).toHaveTextContent("Determinants");
-    expect(screen.getByTestId("quiz-pick-reset")).toBeInTheDocument();
-    expect(onPickedChange).toHaveBeenLastCalledWith("determinants");
-    expect(actions.start).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByTestId("quiz-start"));
-    expect(actions.start).toHaveBeenCalledWith(
-      {
-        intent: "practice",
-        scope: { kind: "concept", conceptId: "determinants" },
-        conceptId: "determinants",
-        courseId: "c-math",
-      },
-      SESSION_CONFIG,
-    );
-  });
-
-  it("course pills still filter the Map to real student nodes", () => {
-    mount();
-    fireEvent.click(screen.getByTestId("quiz-browse-map"));
-    fireEvent.click(screen.getByTestId("quiz-course-c-math"));
-
-    const map = screen.getByTestId("quiz-launcher-map");
-    const ids = Array.from(map.querySelectorAll("[data-testid='graph-node-item']")).map(li =>
-      li.getAttribute("data-node-id"),
-    );
-    expect(ids).toEqual(expect.arrayContaining(["eigenvalues", "matrices", "determinants"]));
-    expect(ids).not.toEqual(expect.arrayContaining(["recursion", "base-cases"]));
-  });
-});
-
 describe("QuizHome — the adjust dialog", () => {
   it("marks the link active while open and writes the choices back on Done", () => {
     const { actions } = mount();
@@ -1096,16 +1030,10 @@ describe("QuizHome — the states with no proposal", () => {
 
 function homeDom(): string {
   // A string edit rather than a clone: jsdom cannot clone some inline styles.
-  // Strip KnowledgeGraph2D output (neighbourhood + launcher Map) — simulation
-  // layout is not this screen's contract.
   return screen
     .getByTestId("quiz-home")
     .outerHTML.replace(
       /(data-testid="quiz-neighbourhood">)[\s\S]*?(<\/div><div class="quiz-home__actions">)/,
-      "$1$2",
-    )
-    .replace(
-      /(data-testid="quiz-launcher-map"[^>]*>)[\s\S]*?(<\/div><\/section>)/,
       "$1$2",
     );
 }

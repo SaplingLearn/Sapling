@@ -507,11 +507,15 @@ def test_admin_llm_routes_are_admin_only(monkeypatch):
         raise HTTPException(status_code=403, detail="Admin access required")
 
     monkeypatch.setattr(admin_llm, "require_admin", deny)
+    # The writes take the step-up (P1-15), which is require_admin with a
+    # shorter window: a non-admin is refused there too.
+    monkeypatch.setattr(admin_llm, "require_admin_recent", deny)
     c = TestClient(app)
     assert c.get("/api/admin/llm/budgets").status_code == 403
     assert c.get("/api/admin/llm/drill").status_code == 403
     assert c.put("/api/admin/llm/budgets", json={"scope": "default",
                                                  "daily_token_limit": 1}).status_code == 403
+    assert c.delete("/api/admin/llm/budgets/user/u1").status_code == 403
 
 
 # ── reraise_budget_refusal: the routes' broad `except` (release doc §11) ─────

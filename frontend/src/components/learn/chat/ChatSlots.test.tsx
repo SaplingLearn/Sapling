@@ -15,6 +15,9 @@ const push = vi.fn();
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userReady: true, username: "Andres Lopez" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("../../useRetentionNav", () => ({ useStudyNavShown: () => true }));
+const flagged = vi.hoisted(() => ({ flags: {} as Record<string, string> }));
+vi.mock("@/context/FlagsContext", async (orig) => ({ ...(await orig<typeof import("@/context/FlagsContext")>()),
+  useFlagMap: () => ({ flags: flagged.flags, ready: true }), useFlag: (key: string) => flagged.flags[key] ?? "off" }));
 vi.mock("next/link", () => ({
   default: React.forwardRef<HTMLAnchorElement, React.AnchorHTMLAttributes<HTMLAnchorElement>>(function LinkStub(props, ref) {
     return <a ref={ref} {...props} />;
@@ -66,8 +69,8 @@ const COURSES = [
 
 function home(over: Partial<React.ComponentProps<typeof HomeSlot>> = {}) {
   const props: React.ComponentProps<typeof HomeSlot> = {
-    courses: COURSES, onCourse: vi.fn(), dueCount: 3, dueHref: "/study?due=1", startWith: { id: "ht", name: "Hash tables" },
-    busy: false, courseId: "cs", nodes: [], onStartGoal: vi.fn(), onStartWith: vi.fn(), onType: vi.fn(), ...over,
+    courses: COURSES, onCourse: vi.fn(), startWith: { id: "ht", name: "Hash tables" },
+    busy: false, courseId: "cs", nodes: [], onPick: vi.fn(), onType: vi.fn(), ...over,
   };
   // a deck opens in the Flashcards review, which toasts (the app's root provides it)
   render(<ToastProvider><HomeSlot {...props} /></ToastProvider>);
@@ -86,7 +89,15 @@ describe("New session", () => {
     expect(p.onType).not.toHaveBeenCalled(); // nothing typed
     fireEvent.change(box, { target: { value: "  recursion for the midterm " } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(p.onType).toHaveBeenCalledWith("recursion for the midterm");
+    expect(p.onType).toHaveBeenCalledWith("recursion for the midterm", []);
+  });
+
+  it("the box has the + (the course's Library files), and no + without the Library", () => {
+    home({ attach: { documents: [], courseId: "c1", courses: [], uploadHref: "/library" } });
+    expect(within(screen.getByTestId("chat-home-box")).getByTestId("tutor-attach")).toHaveAccessibleName("Attach material");
+    cleanup();
+    home({ attach: { documents: [], courseId: "c1", courses: [], uploadHref: null } });
+    expect(screen.queryByTestId("tutor-attach")).toBeNull();
   });
 
   it("names the course it starts in beside Send, level with it; its menu moves to another course", async () => {
@@ -97,8 +108,8 @@ describe("New session", () => {
     expect(course).toHaveTextContent(/^CS 112$/);
     expect(course).toHaveAccessibleName("Course: CS 112. Change course");
     // one height for the chip and Send, so they sit on one line in the box's bottom row
-    expect(course).toHaveTwStyle({ height: "26px" });
-    expect(screen.getByTestId("chat-home-box-send")).toHaveTwStyle({ height: "26px" });
+    expect(course).toHaveTwStyle({ height: "32px" });
+    expect(screen.getByTestId("chat-home-box-send")).toHaveTwStyle({ height: "32px" });
 
     await user.click(course);
     const menu = screen.getByRole("menu");
@@ -141,17 +152,26 @@ describe("New session", () => {
     expect(course.tagName).toBe("SPAN");
     expect(course.querySelector("svg")).toBeNull(); // no chevron
     expect(screen.queryByRole("button", { name: /Change course/ })).toBeNull();
-    expect(course).toHaveTwStyle({ height: "26px" });
+    expect(course).toHaveTwStyle({ height: "32px" });
   });
 
-  it("offers New session's own starts under the box", () => {
+  it("offers New plan starts under the box: a concept goes in as the student's own pick, and nothing is due", () => {
     const p = home();
     const ids = within(screen.getByTestId("chat-suggestions")).getAllByRole("button").map((b) => b.dataset.testid);
-    expect(ids).toEqual(["chat-suggest-concept", "chat-suggest-review"]);
+    expect(ids).toEqual(["chat-suggest-concept"]);
     fireEvent.click(screen.getByTestId("chat-suggest-concept"));
-    expect(p.onStartWith).toHaveBeenCalledWith({ id: "ht", name: "Hash tables" });
-    fireEvent.click(screen.getByTestId("chat-suggest-review"));
-    expect(push).toHaveBeenCalledWith("/study?due=1");
+    expect(p.onPick).toHaveBeenCalledWith({ concept: "ht" });
+    expect(screen.queryByTestId("chat-suggest-ask")).toBeNull();
+    expect(screen.queryByTestId("chat-suggest-review")).toBeNull();
+    expect(screen.getByTestId("chat-home")).toHaveTextContent("Ask anything about your courses, or make a plan to study for something.");
+  });
+
+  it("typing in the box starts a chat with that message", () => {
+    const p = home();
+    const box = within(screen.getByTestId("chat-home-box")).getByRole("textbox");
+    fireEvent.change(box, { target: { value: "How do hash tables resize?" } });
+    fireEvent.click(screen.getByTestId("chat-home-box-send"));
+    expect(p.onType).toHaveBeenCalledWith("How do hash tables resize?", []);
   });
 
   it("holds every start while busy", () => {
@@ -187,8 +207,8 @@ describe("New session", () => {
 
   it("never hides on a switch to an unseen course: the skeleton keeps the card that was on screen", async () => {
     const props: React.ComponentProps<typeof HomeSlot> = {
-      courses: COURSES, onCourse: vi.fn(), dueCount: 0, dueHref: null, startWith: null,
-      busy: false, courseId: "cs", nodes: [], onStartGoal: vi.fn(), onStartWith: vi.fn(), onType: vi.fn(),
+      courses: COURSES, onCourse: vi.fn(), startWith: null,
+      busy: false, courseId: "cs", nodes: [], onPick: vi.fn(), onType: vi.fn(),
     };
     const { rerender } = render(<ToastProvider><HomeSlot {...props} /></ToastProvider>);
     await screen.findByTestId("artifact-row-cards:Trees"); // the first load is over: one tile
@@ -216,8 +236,8 @@ describe("New session", () => {
 
   it("opens a recent artifact in the window beside the page, keeping the home, and closes it", async () => {
     const props: React.ComponentProps<typeof HomeSlot> = {
-      courses: COURSES, onCourse: vi.fn(), dueCount: 0, dueHref: null, startWith: null,
-      busy: false, courseId: "cs", nodes: [], onStartGoal: vi.fn(), onStartWith: vi.fn(), onType: vi.fn(),
+      courses: COURSES, onCourse: vi.fn(), startWith: null,
+      busy: false, courseId: "cs", nodes: [], onPick: vi.fn(), onType: vi.fn(),
     };
     render(
       <ToastProvider>
@@ -238,21 +258,21 @@ describe("New session", () => {
 });
 
 /** The panel with the session's artifacts read as LoopLearn reads them. */
-function Rail({ onHide }: { onHide: () => void }) {
+function Rail({ onHide, materials = [] }: { onHide: () => void; materials?: { id: string; file_name: string }[] }) {
   const arts = useSessionArtifacts({
     plan: [{ node_id: "st", concept_name: "Stacks", kind: "learn" }, { node_id: "ht", concept_name: "Hash tables", kind: "learn" }],
     currentNodeId: "st", skills: [{ nodeId: "st", name: "Stacks", score: 0.44 }], skillWords: false,
-    courseId: "cs", starting: [], closed: false, materials: [], hasMap: true,
+    courseId: "cs", starting: [], closed: false, materials, hasMap: true,
   });
   const [openId, setOpenId] = React.useState<string | null>(null);
   return (
-    <RailSlot arts={arts} courseId="cs" courseLabel="CS 112" held={false} plan={null} skillWords={false} sessionId={null} openId={openId} setOpenId={setOpenId}
+    <RailSlot arts={arts} courseId="cs" skillWords={false} sessionId={null} openId={openId} setOpenId={setOpenId}
       onHide={onHide} map={<SessionMap nodes={NODES} edges={EDGES} />} />
   );
 }
-function rail() {
+function rail(materials?: { id: string; file_name: string }[]) {
   const onHide = vi.fn();
-  render(<ToastProvider><Rail onHide={onHide} /></ToastProvider>);
+  render(<ToastProvider><Rail onHide={onHide} materials={materials} /></ToastProvider>);
   return { onHide };
 }
 
@@ -267,6 +287,20 @@ describe("the session's panel", () => {
     expect(within(screen.getByTestId("artifact-group-course")).getAllByRole("button")).toHaveLength(2);
     fireEvent.click(screen.getByTestId("tutor-panel-hide"));
     expect(p.onHide).toHaveBeenCalled();
+  });
+
+  it("lists the course's files only while the Library is shown (`hide_library`)", async () => {
+    rail([{ id: "d1", file_name: "Lecture 4.pdf" }]);
+    expect(await screen.findByTestId("artifact-row-material:d1")).toBeTruthy();
+    cleanup();
+    flagged.flags = { hide_library: "on" };
+    try {
+      rail([{ id: "d1", file_name: "Lecture 4.pdf" }]);
+      await screen.findByTestId("artifact-row-cards:Trees");
+      expect(screen.queryByTestId("artifact-row-material:d1")).toBeNull();
+    } finally {
+      flagged.flags = {};
+    }
   });
 
   it("goes full screen and back", async () => {
@@ -309,6 +343,6 @@ describe("the session's panel as its own window", () => {
     const pane = await screen.findByTestId("artifact-pane");
     expect(document.querySelector("[data-shell-aside]")).toBeNull();
     expect(screen.getByTestId("tutor-panel-window")).toContainElement(pane);
-    expect(pane.className).toContain("rounded-[14px]");
+    expect(pane.className).toContain("rounded-[--spacing(3.5)]");
   });
 });

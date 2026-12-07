@@ -1,5 +1,5 @@
 "use client";
-import { BackLink } from "@/components/BackLink";
+import { ReturnBackLink } from "@/components/ReturnBackLink";
 import { AIDisclaimerChip } from "@/components/chat/AIDisclaimerChip";
 import { TopBar } from "@/components/TopBar";
 import { Toggle } from "@/components/ui";
@@ -12,7 +12,8 @@ export const MODES: { value: ViewMode; label: string; title: string }[] = [
   { value: "skim", label: "Skim", title: "One line per passage, blocks kept" },
 ];
 
-/** The reader is one level inside the tool, so Back goes to the tool's home. */
+/** The reader is one level inside the tool, so Back goes to the tool's home;
+ *  opened from the Tutor (`?return=`), back to where it was opened. */
 export function ReaderTopBar({ mode, onMode }: { mode: ViewMode; onMode: (mode: ViewMode) => void }) {
   return (
     <TopBar
@@ -23,7 +24,7 @@ export function ReaderTopBar({ mode, onMode }: { mode: ViewMode; onMode: (mode: 
             <Toggle testid="guide-mode" options={MODES} value={mode} onChange={onMode} />
           </div>
           <AIDisclaimerChip />
-          <BackLink href={studyGuideHref()} label="Study Guides" />
+          <ReturnBackLink href={studyGuideHref()} label="Study Guides" />
         </>
       }
     />

@@ -6,8 +6,8 @@ import { useMotionPresets } from "@/lib/motion";
 import type { LoopGoal } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import styles from "./LoopLearn.module.css";
-import own from "./LearningScope.module.css";
-import { LOOP_GOAL_MAX_TARGETS, LOOP_GOAL_TEXT_MAX } from "./loopShared";
+import { Button } from "@/components/ui";
+import { LOOP_GOAL_MAX_TARGETS, LOOP_GOAL_TEXT_MAX, PRESS_CLASS } from "./loopShared";
 
 /** The session's goal under the stepper. The whole-course default says
  *  nothing (the redesign's "say each fact once": no goal is the normal case),
@@ -23,7 +23,7 @@ export function ScopeSummary({ error, ready, goal, names, onRetry }: {
   return (
     <div className={styles.scopeSummary} data-testid="loop-goal-summary">
       {error ? <><span>Couldn&apos;t load your goal. </span>
-        <button type="button" data-testid="loop-goal-retry" className={`btn btn--sm ${own.press}`} onClick={onRetry}>Try again</button></>
+        <Button data-testid="loop-goal-retry" size="sm" className={PRESS_CLASS} onClick={onRetry}>Try again</Button></>
         : goal && <><strong>Goal: </strong>{goal.text || goal.target_node_ids.map((id) => names.get(id) ?? "Selected concept").join(", ")}</>}
     </div>
   );
@@ -55,8 +55,8 @@ export function GoalEditor({ goal, nodes, busy, error, onSave, onCancel, loading
         event.preventDefault();
         if (canSave) onSave(wholeCourse ? null : { text: text.trim(), target_node_ids: confirmed });
       }}>
-        <h2 className={`h-serif ${own.title}`}>What do you want to learn?</h2>
-        <p className={own.lede}>
+        <h2 className="h-serif m-0 text-2xl">What do you want to learn?</h2>
+        <p className="m-0 text-base text-text-dim">
           Say what you want to learn, then pick the concepts it covers. The tutor checks those and what they build on.
         </p>
         <label htmlFor="loop-goal-text">Your goal in your own words</label>
@@ -80,12 +80,12 @@ export function GoalEditor({ goal, nodes, busy, error, onSave, onCancel, loading
           <motion.div key="targets" {...m.collapse}>
           <fieldset disabled={busy} className={styles.scopeFieldset}>
             <legend>Pick concepts</legend>
-            <p className={own.hint}>
+            <p className="mx-0 mt-1 mb-2.5 text-md text-text-dim">
               Only this course&apos;s concepts are listed. Your words above don&apos;t pick any.
             </p>
             {loadingNodes && <p role="status">Loading course concepts…</p>}
             {nodesError && <div role="alert"><p>Couldn&apos;t load this course&apos;s concepts.</p>
-              <button type="button" data-testid="loop-goal-retry-concepts" className={`btn btn--sm ${own.press}`} disabled={busy} onClick={onRetryNodes}>Retry course concepts</button></div>}
+              <Button data-testid="loop-goal-retry-concepts" size="sm" className={PRESS_CLASS} disabled={busy} onClick={onRetryNodes}>Retry course concepts</Button></div>}
             <div className={styles.scopeOptions}>
               {nodes.map((node) => (
                 <label key={node.id} className={styles.scopeOption}>
@@ -98,17 +98,17 @@ export function GoalEditor({ goal, nodes, busy, error, onSave, onCancel, loading
               ))}
             </div>
             {nodes.length === 0 && !loadingNodes && !nodesError && <p role="status">No target concepts are available for this course yet. You can explore the whole course or add material in Library.</p>}
-            <p role="status" className={own.count}>{confirmed.length} of {LOOP_GOAL_MAX_TARGETS} selected</p>
+            <p role="status" className="mx-0 mt-2.5 mb-0 text-md">{confirmed.length} of {LOOP_GOAL_MAX_TARGETS} selected</p>
           </fieldset>
           </motion.div>
         )}
         </AnimatePresence>
-        {error && <p role="alert" className={own.error}>{error}</p>}
+        {error && <p role="alert" className="m-0 text-base text-err">{error}</p>}
         <div className={styles.scopeActions}>
-          <button type="submit" className={`btn btn--primary ${own.press}`} disabled={!canSave} data-testid="loop-goal-save">{busy ? "Saving…" : "Save goal"}</button>
-          <button type="button" data-testid="loop-goal-cancel" className={`btn btn--ghost ${own.press}`} disabled={busy} onClick={onCancel}>Cancel</button>
+          <Button type="submit" variant="primary" className={PRESS_CLASS} disabled={!canSave} data-testid="loop-goal-save">{busy ? "Saving…" : "Save goal"}</Button>
+          <Button data-testid="loop-goal-cancel" variant="ghost" className={PRESS_CLASS} disabled={busy} onClick={onCancel}>Cancel</Button>
         </div>
-        <p className={own.footnote}>
+        <p className="m-0 text-sm text-text-muted">
           Your earlier answers still count. You may get a short check-in before you start.
         </p>
       </form>

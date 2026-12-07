@@ -61,7 +61,7 @@
   },
   "src/components/SideNav.tsx": {
     "no-restricted-syntax": {
-      "count": 5
+      "count": 2
     }
   },
   "src/components/Skeleton.tsx": {
@@ -176,7 +176,7 @@
   },
   "src/components/library/DocMenu.tsx": {
     "no-restricted-syntax": {
-      "count": 6
+      "count": 4
     }
   },
   "src/components/library/LibraryBits.tsx": {
@@ -184,19 +184,9 @@
       "count": 4
     }
   },
-  "src/components/library/LibraryBody.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/components/library/LibraryHeader.tsx": {
     "no-restricted-syntax": {
       "count": 1
-    }
-  },
-  "src/components/library/LibraryList.tsx": {
-    "no-restricted-syntax": {
-      "count": 5
     }
   },
   "src/components/library/LibraryPanel.tsx": {
@@ -212,11 +202,6 @@
   "src/components/library/LibrarySkeleton.tsx": {
     "no-restricted-syntax": {
       "count": 17
-    }
-  },
-  "src/components/library/ViewSwitcher.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "src/components/library/primitives.tsx": {
@@ -279,11 +264,6 @@
       "count": 1
     }
   },
-  "src/components/screens/admin/AccountToolsDialog.tsx": {
-    "no-restricted-syntax": {
-      "count": 7
-    }
-  },
   "src/components/study/RoadmapTile.tsx": {
     "no-restricted-syntax": {
       "count": 1
@@ -294,9 +274,44 @@
       "count": 11
     }
   },
-  "src/lib/api.ts": {
+  "src/lib/api/academics.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 20
+      "count": 4
+    }
+  },
+  "src/lib/api/calendar.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/lib/api/documents.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/lib/api/flashcards.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/lib/api/profile.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/lib/api/social.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 6
+    }
+  },
+  "src/lib/api/stream.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/lib/api/tutor.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
     }
   },
   "src/lib/reauth.ts": {

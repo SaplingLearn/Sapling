@@ -392,7 +392,9 @@ describe("primaryButton", () => {
   const base = { phase: "active" as const, showVerdict: false, allAnswered: false, busy: false, hasAnswer: true };
 
   it("submits a chosen answer while active", () => {
-    expect(primaryButton(base)).toEqual({ label: "Check", testid: "quiz-submit-answer", enabled: true, action: "submit" });
+    expect(primaryButton(base)).toEqual({ label: "Submit", testid: "quiz-submit-answer", enabled: true, action: "submit" });
+    // The Tutor's embedded run names it "Check"; the testid is the same.
+    expect(primaryButton({ ...base, submitLabel: "Check" })).toEqual({ label: "Check", testid: "quiz-submit-answer", enabled: true, action: "submit" });
     expect(primaryButton({ ...base, hasAnswer: false }).enabled).toBe(false);
     expect(primaryButton({ ...base, busy: true }).enabled).toBe(false);
     expect(primaryButton({ ...base, phase: "confirm-leave" }).enabled).toBe(false);

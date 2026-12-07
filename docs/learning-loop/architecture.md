@@ -380,12 +380,12 @@ Two non-agent helpers matter as much as the agents:
 | File | Role |
 |---|---|
 | `frontend/src/components/screens/Learn.tsx` | The Learn screen: renders LoopLearn (the legacy tutor is gone). |
-| `frontend/src/components/learn/LoopLearn.tsx` | The loop screen. The phase is server-driven; answers go only to `/check/answer/stream`; no model toggle is sent. |
-| `frontend/src/components/learn/loopState.ts` | The UI reducer over loop events (`reduceLoopEvent`). |
+| `frontend/src/components/learn/LoopLearn.tsx` | The loop screen: composition and layout only. The phase is server-driven; answers go only to `/check/answer/stream`; no model toggle is sent. Its render branches are `LoopTail` / `LoopConversation` / `LoopCheckCard` / `LoopPages` / `LoopSidebars` beside it. |
+| `frontend/src/lib/learn/` | Everything LoopLearn knows, in the shape of `lib/quiz/`. Pure (no React, each with a colocated test): `machine` (the reducer over loop events, `reduceLoopEvent` — was `components/learn/loopState.ts`), `types`, `predicates`, `copy`, `messages`, `composer`, `chatLog`, `graphView`, `focus`, `notices`, `panels`. State hooks, one per concern: `useLoopCore` (the gen/epoch refs every concern checks before it writes), `useLoopShell`, `useLoopPicker`, `useLoopGraph`, `useLoopDegraded`, `useLoopSession`, `useLoopGoal`, `useLoopProbe`, `useLoopPlan`, `useLoopAttempt`, `useLoopChat`, `useLoopPrompts`, `useLoopClose`. Flow hooks over them, each owning its routes: `useLoopSync` (the reads + the one error router), `useLoopTurns` (every SSE turn), `useLoopSessionFlow` (start / resume / list / wrap up), `useLoopAnswers` (probe, goal, plan), `useLoopChecks` (check/next, hint, answer, skip, the saved-grade recovery), `useLoopPrompting` (A138, A139). |
 | `frontend/src/components/learn/LearningScope.tsx` | Goal editor and diagnosis summary. |
 | `frontend/src/components/learn/ConfidenceControl.tsx` | The 3-point stated confidence (A127). |
 | `frontend/src/components/learn/ReportQuestion.tsx` | "Report this question" (A113). |
-| `frontend/src/components/learn/PrequestionCard.tsx` | The segment prequestion card: "Take a guess first — this one isn't scored", a choice or a text box, "No idea" (A138). |
+| `frontend/src/components/learn/PrequestionCard.tsx` | The segment prequestion card: "Not graded · Quick guess" over the lead "Take a guess first.", a choice or a text box, "No idea" (A138). |
 | `frontend/src/components/learn/SelfExplainCard.tsx` | The reply box for a "why does this follow?" prompt, with a skip (A139). |
 | `frontend/src/components/learn/OptionList.tsx` | The multiple-choice options as one accessible radio group, shared by the cards (A135, A138). |
 | `frontend/src/components/learn/BudgetPausedBanner.tsx` | The budget-pause banner (A20, A26). |

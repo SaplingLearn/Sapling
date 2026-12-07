@@ -14,7 +14,9 @@ every other package's key survives, so the next save cannot erase them). A
 failed read or write propagates — answering a read error with a fresh state
 would let the next save overwrite the real one; the caller (PKG-07) handles it.
 Reads and writes key on the session id alone; the caller has already checked
-that the session is the requesting user's.
+that the session is the requesting user's. The save runs as the service role:
+`loop_state`/`loop_state_rev` are server-only columns a student's token may not
+write (the 20261206190000_learning_system_server_only_columns unit).
 
 Compare-and-set (owner decision A38 06(q)): a streamed teach turn and
 `/check/next` can overlap on one session. `load_loop_state` returns the row's
@@ -40,7 +42,7 @@ from datetime import datetime, timezone
 from typing import NamedTuple
 
 from db.connection import is_missing_relation, page_all, pg_quote_value, table
-from db.scope import runs_as_service
+from db.scope import runs_as_service, service_scope
 from learning import params, void_store
 from learning.multi_concept import isomorph_class
 from learning.policy import WINDOW_KEEP, LoopState, Opportunity
@@ -94,10 +96,12 @@ def save_loop_state(
     filters = {"id": f"eq.{session_id}", "loop_state_rev": f"eq.{expected_rev}"}
     if require_open:
         filters.update({"ended_at": "is.null", "close_json": "is.null"})
-    rows = table("sessions").update(
-        {"loop_state": doc, "loop_state_rev": expected_rev + 1},
-        filters=filters,
-    )
+    # loop_state/loop_state_rev are server-only (20261206190000 unit): the service role writes them
+    with service_scope():
+        rows = table("sessions").update(
+            {"loop_state": doc, "loop_state_rev": expected_rev + 1},
+            filters=filters,
+        )
     if rows:
         return SaveOutcome.SAVED
     existing = table("sessions").select(
@@ -219,7 +223,7 @@ def recent_evidence(user_id: str, node_id: str, *, since: str) -> list[dict] | N
                 shapes[item["id"]] = isomorph_class(
                     item.get("format"), item.get("difficulty"), item.get("concept_key")
                 )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an unreadable journal is 'unknown', which every caller fails closed on
         logger.warning("recent_evidence read failed: %s", type(exc).__name__)
         return None
     return [
@@ -266,7 +270,7 @@ def opportunity_window(user_id: str, node_id: str) -> list[Opportunity] | None:
             order="created_at.desc,evidence_seq.desc.nullslast,id.desc",
             limit=WINDOW_KEEP,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an unreadable window is 'unknown', which every caller fails closed on
         logger.warning("opportunity_window read failed: %s", type(exc).__name__)
         return None
     return [

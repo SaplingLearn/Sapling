@@ -22,7 +22,7 @@ import { learningParams } from "./support/params";
 import { showsAnotherItem } from "./support/probe";
 import { mintStorageState } from "./support/session";
 import { USER_LOOP } from "./support/stack";
-import { COURSE_SESSION_TOPIC, liveCheck, liveCheckCard, liveProbe } from "./support/tutor";
+import { liveCheck, liveCheckCard, liveProbe, startTopicSession } from "./support/tutor";
 
 /** Must match backend/agents/function_handlers_e2e.py::E2E_GRADER_CORRECT_TOKEN */
 const GRADER_CORRECT_TOKEN = "E2E_GRADER_CORRECT";
@@ -76,12 +76,11 @@ test("keyboard only: the check-in, the plan, and a check item after its worked e
   try {
     await page.goto("/learn");
     const phase = page.getByTestId("loop-phase");
-    // Wireframe T1: the Tutor home's heading takes focus; its message box
-    // starts a whole-course session from the keyboard.
+    // Wireframe T1: the Tutor home's heading takes focus. (Its message box
+    // starts a chat; the whole loop without a plan is a `?topic=` link's
+    // plan-less session, and from there on everything is the keyboard.)
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
-    await keyTo(page, "chat-home-box-input", "Tab");
-    await page.keyboard.type(COURSE_SESSION_TOPIC);
-    await page.keyboard.press("Enter");
+    await startTopicSession(page);
 
     // ── Check-in: each written question is answered in the composer, which
     // takes focus and is described by the question; no right or wrong is shown
@@ -106,7 +105,7 @@ test("keyboard only: the check-in, the plan, and a check item after its worked e
     // which sends the first teach message; after the turn the composer has focus
     await expect(phase).toHaveAttribute("data-phase", "plan");
     await expect(page.getByTestId("loop-plan-intro")).toBeFocused();
-    await expect(page.locator("[data-testid^='tutor-plan-pill-']").first()).toBeVisible();
+    await expect(page.getByTestId("artifact-card-plan")).toBeVisible(); // a plan-less session's plan: its card
     await keyTo(page, "loop-plan-approve", "Tab");
     await page.keyboard.press("Enter");
     await expect(phase).toHaveAttribute("data-phase", "teach");

@@ -84,7 +84,7 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
                         : "open";
                 const label = `${row}, ${columns[c]}`;
                 const field = cn(
-                  "h-11 min-w-0 flex-1 rounded-lg border px-3 text-base text-text outline-none focus-visible:border-accent disabled:opacity-100",
+                  "h-11 min-w-0 flex-1 rounded-lg border px-3 text-base text-text outline-none focus-visible:border-accent",
                   CELL_LOOK[look],
                 );
                 return (

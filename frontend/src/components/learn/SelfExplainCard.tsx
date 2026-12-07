@@ -13,6 +13,7 @@
 // feedback — where LoopLearn moves lost focus to `inputRef` (spec §13 A135).
 import React, { useEffect, useState } from "react";
 import type { LoopSelfExplain } from "@/lib/api";
+import { Button } from "@/components/ui";
 import { AnswerField, QuestionActions, QuestionCard } from "./question/QuestionCard";
 
 /** The line beside the card's "Not graded" chip (wf-verdict note 3). */
@@ -61,9 +62,9 @@ export function SelfExplainCard({
       dashed={!nested}
       meta={SELF_EXPLAIN_HEADING}
       headAction={
-        <button type="button" data-testid="loop-self-explain-skip" className="btn btn--sm btn--ghost underline" disabled={busy} onClick={onSkip}>
+        <Button data-testid="loop-self-explain-skip" size="sm" variant="ghost" className="underline" disabled={busy} onClick={onSkip}>
           Skip
-        </button>
+        </Button>
       }
       prompt={prompt.prompt}
       promptTestId="loop-self-explain-prompt"

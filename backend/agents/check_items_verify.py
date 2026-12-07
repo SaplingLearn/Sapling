@@ -161,7 +161,7 @@ def _item_block(item: VerifyItem) -> str:
         lines.extend(f"OTHER OPTION: {one_line(text)}" for text in item.other_options)
     lines.extend(
         f"CRITERION {cid}: {one_line(text)}"
-        for cid, text in zip(criterion_ids(len(item.criteria)), item.criteria)
+        for cid, text in zip(criterion_ids(len(item.criteria)), item.criteria, strict=True)
     )
     return "\n".join(lines)
 

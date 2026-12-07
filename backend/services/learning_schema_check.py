@@ -43,7 +43,7 @@ def _missing_column(exc: BaseException) -> bool:
     response = getattr(exc, "response", None)
     try:
         body = response.json() if response is not None else None
-    except Exception:
+    except Exception:  # noqa: BLE001 - reads a code off an error while handling it; unreadable means not this case
         return False
     return isinstance(body, dict) and body.get("code") in _MISSING_COLUMN_CODES
 
@@ -57,7 +57,7 @@ def check_learning_schema() -> list[str]:
     for name, columns in WAVE4_SCHEMA.items():
         try:
             table(name).select(columns, limit=1)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a boot schema probe: every failure is classified, never raised
             if is_missing_relation(exc):
                 missing.append(name)
             elif _missing_column(exc):

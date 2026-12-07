@@ -319,3 +319,13 @@ def plan(
         for n in by_kind[kind]
     )
     return Plan(concepts, tuple(PLAN_ORDER))
+
+
+def plan_session_reviews(due_reviews: Sequence[str], plan_order: Sequence[str]) -> list[str]:
+    """Tutor plans (docs/design/tutor-plans-backend.md): a plan session's
+    review section — the due reviews of the plan's own concepts, in plan order
+    (the Tutor calls them "Practice again"). A due review of any concept
+    outside the plan is left out: the plan, not the course queue, decides
+    what this session practises."""
+    due = set(due_reviews)
+    return [n for n in dict.fromkeys(plan_order) if n in due]

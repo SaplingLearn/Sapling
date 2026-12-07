@@ -1336,7 +1336,7 @@ def check_stored_alignment(
         found = _verdicts_for([_item_subject(i) for _, i in singles], scope, deps=deps, flex=flex)
         if found is None:
             return None
-        for (n, item), verdict in zip(singles, found):
+        for (n, item), verdict in zip(singles, found, strict=True):
             out[n] = align(
                 len(content_criteria(item)), item.concept_key, verdict, scope,
                 final_answer=item.final_answer,
@@ -1349,7 +1349,7 @@ def check_stored_alignment(
         found = _combo_verdicts_for(named, deps=deps, flex=flex)
         if found is None:
             return None
-        for (n, item), (_, names), verdict in zip(multis, named, found):
+        for (n, item), (_, names), verdict in zip(multis, named, found, strict=True):
             out[n] = align_components(
                 len(content_criteria(item)), len(names), item.concept_key, verdict
             )
@@ -2084,7 +2084,7 @@ def _recheck_sources(
     batches: a blip is not a withdrawal."""
     try:
         return _withdrawn_sources(source_docs)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a failed source re-check drops the drafts; it never fails the upload
         logger.warning(
             "check items: source re-check failed (course=%s); drafts dropped",
             course_id,
@@ -2409,16 +2409,16 @@ def _key_checks_for(
         batch = subjects[start : start + CHECK_ITEM_SOLVE_MAX_ITEMS]
         ids = [str(n) for n in range(1, len(batch) + 1)]
         items = [
-            SolveItem(i, s.format, s.prompt, s.options, s.answer_kind) for i, s in zip(ids, batch)
+            SolveItem(i, s.format, s.prompt, s.options, s.answer_kind) for i, s in zip(ids, batch, strict=True)
         ]
         result = run_agent_sync(solve_items(passages, items, deps=deps, flex=flex))
         if isinstance(result, CheckItemsUnavailable):
             return None
         solved = solutions(result)
-        outcomes = [compare(s, solved.get(i)) for i, s in zip(ids, batch)]
+        outcomes = [compare(s, solved.get(i)) for i, s in zip(ids, batch, strict=True)]
         pairs = [
             MatchItem(i, s.prompt, s.final_answer, solved[i].answer)
-            for i, s, outcome in zip(ids, batch, outcomes)
+            for i, s, outcome in zip(ids, batch, outcomes, strict=True)
             if outcome == TO_MATCH
         ]
         same: dict[str, bool] = {}
@@ -2427,7 +2427,7 @@ def _key_checks_for(
             if isinstance(found, CheckItemsUnavailable):
                 return None
             same = matches(found)
-        out.extend(settle(outcome, same.get(i)) for i, outcome in zip(ids, outcomes))
+        out.extend(settle(outcome, same.get(i)) for i, outcome in zip(ids, outcomes, strict=True))
     return out
 
 
@@ -2554,7 +2554,7 @@ def _align_combo_screened(
     found = _combo_verdicts_for(subjects, deps=deps, flex=flex)
     if found is None:
         return None
-    verdict_at = iter(zip(subjects, found))
+    verdict_at = iter(zip(subjects, found, strict=True))
     out: dict[str, list[_Screened]] = {key: [] for key in screened}
     rejected = trimmed = 0
     for key, rows in screened.items():
@@ -2675,7 +2675,7 @@ def _write_checked(
                 exclude_ids=exclude_ids,
                 unsourced=sources.unsourced,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - a failed write is reported on the document, not raised at the uploader
             logger.warning(
                 "check items write failed (course=%s concept=%s)", course_id, key, exc_info=True
             )
@@ -2754,7 +2754,7 @@ def used_surfaces(course_id: str, keys: Iterable[str]) -> dict[str, list[tuple[s
             },
             order="created_at,id",
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - A140 is advisory: unread surfaces draft without them
         logger.warning(
             "check items: stored surfaces unread (course=%s); drafting without them",
             course_id,
@@ -2848,7 +2848,7 @@ def _top_up_mc_reason(
         return _NO_TOPUP  # this pass alone stored enough: no read, no call
     try:
         stored_items = _stored_items(course_id, key)
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreadable count means no top-up, not a failed draft run
         logger.warning(
             "check items: mc_reason count read failed (course=%s concept=%s); no top-up",
             course_id,
@@ -3083,7 +3083,7 @@ class _DraftFailures:
                     "concept_key": f"in.({','.join(pg_quote_value(k) for k in keys)})",
                 },
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - an unreadable draft-failure ledger drafts every concept
             logger.warning(
                 "check items: draft-failure read failed (course=%s); drafting every concept",
                 course_id,
@@ -3129,7 +3129,7 @@ class _DraftFailures:
         }
         try:
             table(_FAILURES_TABLE).upsert([row], on_conflict=_FAILURES_ON_CONFLICT)
-        except Exception:
+        except Exception:  # noqa: BLE001 - the draft-failure ledger is bookkeeping; a failed write never fails drafting
             logger.warning(
                 "check items: draft-failure write failed (course=%s concept=%s)",
                 self.course_id,
@@ -3703,7 +3703,7 @@ def generate_combos_for_document(
         return _NOTHING
     try:
         names, parents = _uploader_graph(user_id, course_id)
-    except Exception:
+    except Exception:  # noqa: BLE001 - A141 is optional: an unread graph means no multi-concept drafting
         logger.warning(
             "check items: course graph unread (course=%s); no multi-concept drafting",
             course_id,
@@ -3856,7 +3856,7 @@ def _generate_for_document(
         flex=flex,
         document_id=document_id,
     )
-    return GenerationOutcome(*(a + b for a, b in zip(outcome, combos)))
+    return GenerationOutcome(*(a + b for a, b in zip(outcome, combos, strict=True)))
 
 
 # ── per-document drafting status (A128) ────────────────────────────────────
@@ -3920,7 +3920,7 @@ def _write_drafting(document_id: str, data: dict, only_if: dict, what: str) -> N
             filters={"id": f"eq.{document_id}", **only_if},
             prefer_return_minimal=True,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A128 drafting status is bookkeeping; a failed write never fails the upload
         # The class only, no traceback: bookkeeping, and before the migration
         # runs every upload meets it (a traceback per upload is noise).
         logger.warning(
@@ -3955,7 +3955,7 @@ def drafting_pending(user_id: str, course_id: str | None) -> bool:
             },
             limit=1,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - an unreadable drafting status means 'not preparing', never an error
         logger.warning(
             "check items: drafting status unreadable for course %s (%s); not preparing",
             course_id,

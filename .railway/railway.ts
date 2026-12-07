@@ -175,6 +175,9 @@ const FLAG_KILL_SWITCHES = [
   // same on the worker as on the API.
   "quiz_v2",
   "mastery_xp",
+  // services/rag_service.py: own-term-first ordering of retrieved chunks. No
+  // job reads it today; shared so the switch reads the same everywhere.
+  "rag_term_preference",
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

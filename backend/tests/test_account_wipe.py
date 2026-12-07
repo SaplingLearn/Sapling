@@ -20,7 +20,7 @@ U, OTHER = "user_wipe", "user_keep"
 
 WIPED = (
     "enrollments", "documents", "document_folders", "notes", "flashcards", "flashcard_sets",
-    "course_concept_exclusions", "tutor_saved_items", "tutor_artifacts", "sessions", "study_guides", "quiz_attempts", "quiz_context", "graph_nodes", "xp_events",
+    "course_concept_exclusions", "tutor_artifacts", "plans", "sessions", "study_guides", "quiz_attempts", "quiz_context", "graph_nodes", "xp_events",
     # quiz v2 (docs/design/quiz-v2.md §3)
     "quiz_v2_sessions", "quiz_v2_source_sets", "mastery_xp_events",
     "user_achievements", "document_uploads", "tutor_pending_sessions",
@@ -51,6 +51,7 @@ CASCADES = {
     "gradescope_syncs": ("enrollment_id", "enrollments", "id"),
     "topic_checklists": ("enrollment_id", "enrollments", "id"),
     "messages": ("session_id", "sessions", "id"),
+    "plan_sessions": ("plan_id", "plans", "id"),
     "quiz_responses": ("attempt_id", "quiz_attempts", "id"),
     # quiz v2: everything below a session or a source set.
     "quiz_v2_items": ("session_id", "quiz_v2_sessions", "id"),
@@ -201,8 +202,9 @@ def _seed_user(db, uid, *, n=1):
         db.add("course_concept_exclusions", id=f"{p}-cx{i}", user_id=uid)
         db.add("sessions", id=f"{p}-ses{i}", user_id=uid)
         db.add("messages", id=f"{p}-msg{i}", session_id=f"{p}-ses{i}")
-        db.add("tutor_saved_items", id=f"{p}-saved{i}", user_id=uid, session_id=f"{p}-ses{i}")
         db.add("tutor_artifacts", id=f"{p}-art{i}", user_id=uid, session_id=f"{p}-ses{i}")
+        db.add("plans", id=f"{p}-plan{i}", user_id=uid)
+        db.add("plan_sessions", plan_id=f"{p}-plan{i}", idx=1, session_id=f"{p}-ses{i}")
         db.add("study_guides", id=f"{p}-sg{i}", user_id=uid)
         db.add("quiz_attempts", id=f"{p}-qa{i}", user_id=uid)
         db.add("quiz_responses", id=f"{p}-qr{i}", attempt_id=f"{p}-qa{i}")
@@ -283,7 +285,8 @@ def test_wipes_the_scope_and_keeps_everything_else(db):
     assert counts == {
         "enrollments": 2, "documents": 2, "document_folders": 2, "course_chunks": 2,
         "course_chunk_contributors": 0, "notes": 2, "flashcards": 2, "flashcard_sets": 2,
-        "course_concept_exclusions": 2, "tutor_saved_items": 2, "tutor_artifacts": 2, "sessions": 2,
+        "course_concept_exclusions": 2, "tutor_artifacts": 2, "plans": 2,
+        "sessions": 2,
         "study_guides": 2, "quiz_attempts": 2, "quiz_context": 2,
         "quiz_v2_sessions": 2, "quiz_v2_source_sets": 2, "mastery_xp_events": 2,
         "graph_nodes": 2,

@@ -1625,7 +1625,7 @@ async function dashboard(page: Page): Promise<void> {
 
 async function openReport(page: Page): Promise<void> {
   await dashboard(page);
-  await page.getByRole("button", { name: "Report", exact: true }).click();
+  await page.getByTestId("nav-report-issue").click();
   await text(page, "Report an issue");
 }
 
@@ -1746,7 +1746,7 @@ const CHROME: RecipeBook = {
   "fab/report": {
     run: async (page) => {
       await dashboard(page);
-      await expect(page.getByRole("button", { name: "Report", exact: true })).toBeVisible({ timeout: T });
+      await expect(page.getByTestId("nav-report-issue")).toBeVisible({ timeout: T });
     },
   },
   "modal/report-issue": {

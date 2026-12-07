@@ -138,9 +138,12 @@ rollout ordering" below.
 
 Acceptance requires no pending/orphan filenames, required learning column types
 and the named argument/type signatures declared by learning/budget migrations.
-New static RPC declarations are discovered from those migrations. Unsupported or
-drop/recreate declarations require a reviewed signature-inventory update rather
-than a guessed pass. Keep the critical-column contract current when adding a
+New static RPC declarations are discovered from those migrations. A
+`DROP FUNCTION` of one RPC by its exact argument types (no CASCADE, no list)
+removes the one declared signature it names (the hardening unit's drop of the
+dead 9-argument `checklist_budget_admit`); any other drop, and any unsupported
+declaration, requires a reviewed signature-inventory update rather than a
+guessed pass. Keep the critical-column contract current when adding a
 migration. Compare applied file hashes with the **previously approved** reference;
 do not create a fresh reference from the candidate and call it history proof.
 

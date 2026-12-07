@@ -53,7 +53,8 @@ Modules, lowest first (each imports only the ones above it):
   probe-phase opener template (moved verbatim from routes/learn_loop.py,
   #118).
 - ``flags``: The loop_state keys and claims, the fixed 409 details and the
-  server-side `[ACTION: ...]` cues.
+  server-side `[ACTION: ...]` cues; a Tutor plan session's keys
+  (`plan_session_state`, read by the probe and the planner).
 - ``state``: The request's loop state: the ownership check (require_self),
   the session's scope and arm, the budget pause, the
   PKG-06 loop state document (read, compare-and-set update), its phase and the
@@ -121,11 +122,14 @@ Modules, lowest first (each imports only the ones above it):
 - ``prequestion``: POST /prequestion/answer (JSON and stream, A138): the
   student's guess and the turn that explains its answer.
 - ``next_check``: POST /check/next: the next check item of the plan.
+- ``quick_check``: POST /chat/check and /chat/check/skip: a just-ask chat's
+  quick check on one course concept (Tutor hierarchy), graded as a plan's.
 - ``self_explain``: POST /self-explain (A139): the student's self-explanation
   reply.
 - ``closing``: The session close (PKG-09, spec §9): POST /close, the legacy
   end-session delegate, the close record and the served close text.
-- ``goal``: POST /goal (A143): the session's learning goal.
+- ``goal``: POST /goal (A143): the session's learning goal; and
+  `record_plan_session`, a Tutor plan session's keys on its loop state.
 - ``probe``: POST /probe/next (PKG-08): the probe's next item, or the plan.
 - ``probe_grading``: POST /probe/answer (PKG-08): `_probe_submission`, the
   probe's evidence writer, and its checkpoint.
@@ -146,11 +150,15 @@ _PUBLIC = {
     "chat_stream": "teach",
     "check_answer": "grading",
     "check_answer_stream": "grading",
+    "chat_check": "quick_check",
+    "chat_check_skip": "quick_check",
     "check_next": "next_check",
     "close": "closing",
     "hint": "attempts",
     "list_open_sessions": "sessions",
     "open_checks": "posed",
+    "plan_session_state": "flags",
+    "record_plan_session": "goal",
     "plan_approve": "plan",
     "plan_get": "plan",
     "posed_items": "posed",
@@ -161,6 +169,7 @@ _PUBLIC = {
     "prequestion_answer": "prequestion",
     "prequestion_answer_stream": "prequestion",
     "probe_answer": "probe_grading",
+    "probe_exam_done": "probe",
     "probe_next": "probe",
     "rating": "reports",
     "report_item": "reports",

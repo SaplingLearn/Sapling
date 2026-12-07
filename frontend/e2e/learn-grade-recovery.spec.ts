@@ -206,14 +206,18 @@ for (const kind of ["check", "probe"] as const) {
         if (request.method() === "POST" && path.startsWith("/api/learn/loop/")) posts.push({ path, body: request.postDataJSON() });
       });
       try {
-        await page.goto(`/learn?course=rich-course-cs101&resume=${fixture.session_id}`);
+        // A reload of /learn lands on the Tutor home (owner, 2026-12-01: the
+        // consumed ?resume= is dropped from the URL), so a fresh page load
+        // reopens the session by its link, as learn-loop.spec.ts' `reopen` does.
+        const reopen = () => page.goto(`/learn?course=rich-course-cs101&resume=${fixture.session_id}`);
+        await reopen();
         await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-session-id", fixture.session_id);
         await expect(page.getByTestId("loop-pending-grade")).toBeVisible();
         await expect(page.getByTestId("loop-recover-grade")).toBeEnabled();
         if (kind === "check") await expect(page.getByTestId("loop-close-button")).toBeDisabled();
         else await expect(page.getByTestId("loop-close-button")).toHaveCount(0);
         await expectNoOverflow(page);
-        await page.reload();
+        await reopen();
         await expect(page.getByTestId("loop-pending-grade")).toBeVisible();
         expect(posts.filter((post) => /\/(chat|check\/answer|probe\/answer|start-session)/.test(post.path))).toEqual([]);
         const base = { session_id: fixture.session_id, user_id: USER_LOOP };
@@ -297,7 +301,7 @@ for (const kind of ["check", "probe"] as const) {
         expect(duplicate.status()).toBe(409);
         expect(await learningRows(fixture)).toEqual(result);
         expect(await sessionRow(fixture)).toEqual(final);
-        await page.reload();
+        await reopen();
         await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-session-id", fixture.session_id);
         await expect(page.getByTestId("loop-pending-grade")).toHaveCount(0);
         expect(await learningRows(fixture)).toEqual(result);

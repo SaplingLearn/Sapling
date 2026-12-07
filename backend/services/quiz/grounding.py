@@ -12,6 +12,7 @@ import logging
 from typing import NamedTuple
 
 from db.connection import pg_quote_value, table
+from db.scope import runs_as_service
 from services import events_service
 from services.quiz_v2 import RecentQuestion
 from services.rag_service import retrieve_chunks_detailed, format_rag_context
@@ -184,8 +185,15 @@ _UNKNOWN_MATERIAL = CourseMaterial(resolution_failed=True)
 _RAG_K = 5
 
 
+@runs_as_service  # a COUNT filtered on uploader_id, which a student's token cannot read (audit L2); never text
 def _course_chunk_coverage(bu_code: str, user_id: str | None) -> int | None:
     """How many chunks are indexed for this course, or None if unknown.
+
+    Runs as the service role: the filter below names `uploader_id`, and a
+    student's token holds no SELECT on that column (PostgREST needs it for a
+    filter as much as for a select). The reader is spelled out in the filter
+    instead, from the `user_id` the route checked against the session, and
+    only a number leaves this function.
 
     Cheap: PostgREST's exact count with a one-row window — never pulls the
     table. Only called when retrieval returned nothing, so the common

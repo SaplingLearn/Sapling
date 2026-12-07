@@ -217,6 +217,9 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # session, the owner key that survives the copy.
     ColumnSpec("messages", "content", key=("session_id",),
                note="owner fallback: SQL copies the pending greeting into messages"),
+    # The tutor's activity trail of one reply (services/tutor_activity.py):
+    # written only by `save_message`, which mints the row id first.
+    ColumnSpec("messages", "activity_json", JSON),
     ColumnSpec("tutor_pending_sessions", "assistant_reply", key=("session_id",),
                pk=("session_id",), aad_table="messages", aad_column="content",
                note="sealed for messages.content: materialisation copies it as is"),
@@ -252,12 +255,12 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     *_cols("quiz_v2_blueprints", {"stem_summary": TEXT}),
     # Study.
     *_cols("flashcards", {"front": TEXT, "back": TEXT}),
-    # The Tutor's former Saved tab: no route writes it any more, but the
-    # account bundle still re-seals its rows.
-    *_cols("tutor_saved_items", {"title": TEXT, "content": TEXT}),
     # The Tutor's lesson artifacts (services/tutor_artifacts/store.py mints the id first).
     *_cols("tutor_artifacts", {"title": TEXT, "topic": TEXT, "content": JSON}),
     *_cols("study_guides", {"content": JSON, "previous_content": JSON, "answers": JSON}),
+    # The Tutor's plans: the student's note for the tutor
+    # (services/plans/store.py mints the id first).
+    ColumnSpec("plans", "note"),
     ColumnSpec("room_summaries", "summary", key=("room_id",), pk=("room_id",)),
     # Learning loop. check_items ids are minted in Python (item_id: a hash of
     # course, concept key and question hash); a re-tag that moves an item to a
@@ -406,13 +409,31 @@ def reset_security_counts() -> None:
         _counts.clear()
 
 
+#: Tables whose AAD row key is personal data rather than an opaque id:
+#: `newsletter_emails.first_name` binds to the plaintext email (ADR 0026). A
+#: refusal there logs a fingerprint of the key, never the address itself.
+_PII_ROW_KEY_TABLES = frozenset({"newsletter_emails"})
+
+
+def _loggable_row_key(bind_: Binding | None) -> str | None:
+    """The row key as the WARNING may show it: as is for an opaque id, a
+    short SHA-256 fingerprint where the key is personal data."""
+    if bind_ is None:
+        return None
+    if bind_.table in _PII_ROW_KEY_TABLES:
+        digest = hashlib.sha256(bind_.row_key.encode("utf-8")).hexdigest()[:12]
+        return f"sha256:{digest}"
+    return bind_.row_key
+
+
 def _report(kind: str, bind_: Binding | None, reason: str, version: str) -> None:
-    """Count and log one refusal. Never the value, never the plaintext."""
+    """Count and log one refusal. Never the value, never the plaintext, and
+    never a row key that is itself personal data (`_PII_ROW_KEY_TABLES`)."""
     table_, column = (bind_.table, bind_.column) if bind_ else ("<unbound>", "<unbound>")
     with _counts_lock:
         _counts[(kind, table_, column)] += 1
     logger.warning("encryption %s: %s.%s (%s, %s) row_key=%s", kind, table_, column,
-                   reason, version, bind_.row_key if bind_ else None)
+                   reason, version, _loggable_row_key(bind_))
     try:
         from services import events_service
 
@@ -573,7 +594,7 @@ def decrypt_json(value: str, *, bind: Binding | None = None) -> dict | list:
         try:
             return json.loads(value)
         except Exception:
-            raise e
+            raise e from None
 
 
 def decrypt_json_column(value: Any, *, bind: Binding | None = None) -> Any:

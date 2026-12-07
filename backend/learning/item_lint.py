@@ -145,7 +145,7 @@ def _duplicate_options(options: Sequence[str]) -> bool:
     ("The base case." / "the base cases")."""
     said = [w for w in (_words(o) for o in options) if w]
     return any(
-        len(a) == len(b) and all(_same_word(x, y) for x, y in zip(a, b))
+        len(a) == len(b) and all(_same_word(x, y) for x, y in zip(a, b, strict=True))
         for i, a in enumerate(said)
         for b in said[i + 1 :]
     )

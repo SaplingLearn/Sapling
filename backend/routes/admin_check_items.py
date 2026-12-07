@@ -187,7 +187,7 @@ def _audit_log(admin: str, action: str, item_id: str, item: CheckItem, **payload
 def _decide(item: CheckItem, status: str, admin: str) -> item_reports.Decision:
     try:
         return item_reports.decide(item.course_id, item.question_hash, status, reviewed_by=admin)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo parameters; answer 503 without chaining it
         logger.warning("check item review not recorded (item %s)", item.id, exc_info=True)
         raise HTTPException(status_code=503, detail="Decision not recorded; try again.") from None
 
@@ -213,7 +213,7 @@ def approve(item_id: str, request: Request) -> dict:
         # A123: a never-linted row a quarantine held reads "linted clean" once
         # the hold is lifted; lint it now (a no-op for every other row)
         relint_course_item(item.course_id, item.question_hash)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo parameters; answer 503 without chaining it
         logger.warning("check item key not confirmed (item %s)", item.id, exc_info=True)
         _audit_log(admin, "approve", item_id, item, restored=restored, finished=False)
         raise HTTPException(
@@ -289,7 +289,7 @@ class AuditBody(BaseModel):
 def _audit_reads(course_id: str) -> tuple[list[dict], list[dict]]:
     try:
         return audit_population(course_id), course_audit_rows(course_id)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo parameters; answer 503 without chaining it
         logger.warning("check item audit read failed (course %s)", course_id, exc_info=True)
         raise HTTPException(status_code=503, detail="Audit unavailable; try again.") from None
 
@@ -372,7 +372,7 @@ def audit(item_id: str, body: AuditBody, request: Request) -> dict:
         _audit_log(admin, "audit", item_id, item, verdict=body.verdict, key_status=exc.key_status,
                    held=holds, finished=False)
         raise HTTPException(status_code=503, detail="Verdict not recorded; try again.") from None
-    except Exception:
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo parameters; answer 503 without chaining it
         logger.warning("check item audit not recorded (item %s)", item.id, exc_info=True)
         raise HTTPException(status_code=503, detail="Verdict not recorded; try again.") from None
     _audit_log(
@@ -473,7 +473,7 @@ def item_statistics_report(request: Request, course_id: str) -> dict:
         evidence, truncated = _course_evidence(course_id)
         counts = item_reports.report_counts()
         decisions = item_reports.reviews()
-    except Exception:
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo parameters; answer 503 without chaining it
         logger.warning("check item statistics unavailable (course %s)", course_id, exc_info=True)
         raise HTTPException(status_code=503, detail="Item statistics unavailable; try again.") from None
     # spec §13 A141: a multi-concept item's rest score is its components' items
@@ -514,7 +514,7 @@ def item_statistics_report(request: Request, course_id: str) -> dict:
     page = flagged[:QUEUE_PAGE]
     try:
         texts = {i.id: i for i in items_by_ids(e["id"] for e in page)} if page else {}
-    except Exception:
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo parameters; answer 503 without chaining it
         logger.warning("check item statistics: texts unread (course %s)", course_id, exc_info=True)
         raise HTTPException(status_code=503, detail="Item statistics unavailable; try again.") from None
     return {

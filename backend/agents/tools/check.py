@@ -33,14 +33,20 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from pydantic import BaseModel
 
 from agents.deps import SaplingDeps
 from agents.grader import GradeResult
 from learning.answer_guard import Refusal
-from learning.evidence import Evidence, GraderBackend, StudentConfidence, stated_confidence
+from learning.evidence import (
+    Channel,
+    Evidence,
+    GraderBackend,
+    StudentConfidence,
+    stated_confidence,
+)
 from learning.misconceptions import (
     Attempt,
     Verdict,
@@ -62,14 +68,31 @@ if TYPE_CHECKING:
 logger = logging.getLogger("sapling.agents.tools.check")
 
 #: The item's format → its evidence channel (spec §3.1 channel table).
-CHANNEL_FOR_FORMAT: dict[str, str] = {
+CHANNEL_FOR_FORMAT: dict[str, Channel] = {
     "free": "free_response",
     "teachback": "teachback_llm",
     "mc_reason": "mc_reasoned",
 }
 _MC_REASON = "mc_reason"
 #: An mc_reason answer with no reason (`option_only`): a plain multiple-choice observation.
-OPTION_ONLY_CHANNEL = "mc"
+OPTION_ONLY_CHANNEL: Channel = "mc"
+
+
+class _EvidenceBase(TypedDict):
+    """The Evidence fields every grade in `grade_check_answer` shares, so that
+    `Evidence(**base)` is checked field by field instead of collapsing to the
+    dict literal's joined value type."""
+
+    node_id: str
+    channel: Channel
+    max_rung: int
+    session_id: str | None
+    check_item_id: str | None
+    question_hash: str | None
+    same_session_recheck: bool
+    student_confidence: float | None
+    #: A141, set only for a multi-concept item: every other dict is as before.
+    multi_concept: NotRequired[bool]
 _NUMERIC = "numeric"
 
 
@@ -243,7 +266,7 @@ async def match_wrong_key(item, *, prior, answer_text: str | None, deps: Sapling
     state = decisions.WrongReasonState(question=item.prompt, answer=answer_text or "", wrong=wrong)
     try:
         pick = await decisions.match_wrong_reason(state, deps=deps, prior=prior)
-    except Exception as exc:  # the seam has its own fallbacks; this is the last guard
+    except Exception as exc:  # the seam has its own fallbacks; this is the last guard  # noqa: BLE001
         logger.warning("match_wrong_reason failed for item %s: %s", item.id, type(exc).__name__)
         return None
     if pick is None:  # unavailable (PKG-05b); never after a returned grade
@@ -401,19 +424,16 @@ async def grade_answer(
     """
     if not 0 <= max_rung <= LADDER_MAX_RUNG:
         raise ValueError(f"max_rung {max_rung} is off the ladder (0..{LADDER_MAX_RUNG})")
-    # Annotated: without it pyright infers the narrowest union of the values
-    # here and reports one argument error per Evidence field the dict does not
-    # name — a count that grows every time Evidence gains a field.
-    base: dict[str, Any] = dict(
-        node_id=node_id,
-        channel=CHANNEL_FOR_FORMAT[item.format],
-        max_rung=max_rung,
-        session_id=deps.session_id,
-        check_item_id=item.id,
-        question_hash=item.question_hash,
-        same_session_recheck=same_session_recheck,
-        student_confidence=stated_confidence(answer.confidence, idk=answer.idk),
-    )
+    base: _EvidenceBase = {
+        "node_id": node_id,
+        "channel": CHANNEL_FOR_FORMAT[item.format],
+        "max_rung": max_rung,
+        "session_id": deps.session_id,
+        "check_item_id": item.id,
+        "question_hash": item.question_hash,
+        "same_session_recheck": same_session_recheck,
+        "student_confidence": stated_confidence(answer.confidence, idk=answer.idk),
+    }
     if multi_concept:  # A141: set only then, so every other dict is as before
         base["multi_concept"] = True
 

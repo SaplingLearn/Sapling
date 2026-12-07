@@ -9,6 +9,7 @@ from __future__ import annotations
 from starlette.concurrency import run_in_threadpool
 
 from db.connection import table
+from db.scope import service_scope
 from services import events_service
 from services.tutor.errors import HTTPException
 from services.tutor.messages import save_message_sync
@@ -124,7 +125,11 @@ def _consume_pending(session_id: str, user_id: str) -> bool:
                 session_data["loop_state"] = pending["loop_state"]
 
             pending["_row_may_exist"] = True
-            table("sessions").upsert(session_data, on_conflict="id", ignore_duplicates=True)
+            # As the service role: sessions.loop_state is server-only (20261206190000
+            # unit). Every value is the server's pending copy, owner-checked above;
+            # ON CONFLICT DO NOTHING never touches an existing row.
+            with service_scope():
+                table("sessions").upsert(session_data, on_conflict="id", ignore_duplicates=True)
             pending["_row_written"] = True
             # #117: session.started once the lazy session row actually
             # materializes. The topic is free text -> content= (fingerprint
@@ -140,7 +145,8 @@ def _consume_pending(session_id: str, user_id: str) -> bool:
                 },
                 content=pending["topic"],
             )
-        save_message_sync(session_id, "assistant", pending["assistant_reply"], pending["graph_update"])
+        if pending.get("assistant_reply"):  # a just-ask chat has no greeting (starts on the student's message)
+            save_message_sync(session_id, "assistant", pending["assistant_reply"], pending["graph_update"])
         PENDING_SESSIONS.pop(session_id, None)
         return True
 

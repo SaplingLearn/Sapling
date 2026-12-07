@@ -142,7 +142,8 @@ ol.list { list-style: decimal; }
 .yours dt { color: var(--err); }
 .yours dd { color: var(--text-dim); }
 .right { background: color-mix(in srgb, var(--positive) 8%, var(--bg-panel)); border-color: color-mix(in srgb, var(--positive) 26%, transparent); }
-.right dt { color: var(--positive); }
+/* --positive on its own 8% wash is 4.38:1; darkened as the trace darkens its teal (5.84:1) */
+.right dt { color: color-mix(in srgb, var(--positive) 80%, var(--ink-900)); }
 .right dd { color: var(--text); font-weight: 600; }
 
 .why { margin: 0; max-width: 66ch; font-family: var(--font-serif); font-size: var(--fs-base); line-height: 1.65; color: var(--text); }

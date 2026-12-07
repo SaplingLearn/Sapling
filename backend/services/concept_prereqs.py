@@ -315,7 +315,7 @@ def course_concept_names(user_id: str, course_id: str | None) -> list[str]:
             order="created_at.desc,id.desc",
             limit=EXISTING_CONCEPTS_PROMPT_MAX,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - A118 scope is advisory: extraction runs without the existing concepts
         logger.warning(
             "existing-concepts read failed for user=%s course=%s; extracting "
             "without them", user_id, course_id, exc_info=True,

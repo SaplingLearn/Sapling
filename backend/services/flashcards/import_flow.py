@@ -12,8 +12,8 @@ import base64
 import logging
 
 from db.connection import table
-from services import events_service
-from services.academics import resolve_offering
+from services import academics, events_service
+from services.academics import COURSE_NOT_ENROLLED_DETAIL
 from services.achievement_service import check_achievements
 from services.flashcards.cards import encrypted_card, library_doc_source_text, new_card_rows
 from services.flashcards.errors import (
@@ -65,17 +65,35 @@ def _claim_rate_slot(user_id: str) -> None:
 # ── /import/commit ───────────────────────────────────────────────────────────
 
 
+def _import_offering(user_id: str, course_id: str | None) -> str | None:
+    """The offering the imported cards are filed under (None: no course was
+    sent, and the cards carry no course — ``flashcards.offering_id`` is
+    nullable).
+
+    A course the student holds no enrollment in (any term) is refused with
+    ``NotFound``, as ``generation._card_offering`` and
+    ``sets.create_flashcard_set`` refuse it: the client picks ``course_id``,
+    and resolving it unchecked filed the student's cards under the current
+    offering of any catalog course. The offering is the one the gate found
+    (the current term's when the student holds it, else their latest), so
+    the gate and the write agree. Looked up as a module global, like
+    ``academics.require_course_enrollment``.
+    """
+    if not course_id:
+        return None
+    offering_id = academics.enrolled_offering_for_course(user_id, course_id)
+    if not offering_id:
+        raise NotFound(COURSE_NOT_ENROLLED_DETAIL)
+    return offering_id
+
+
 def import_commit(
     user_id: str, *, course_id: str | None, topic: str, cards: list[dict], dedup: bool = True,
 ) -> dict:
     """Store the cards the student kept; answers ``{inserted,
-    skipped_duplicates}``."""
-    # The request carries an abstract course id (optional); flashcards key on
-    # the offering. Resolve it (None stays None — flashcards.offering_id is
-    # nullable). CREATE path: imported cards land on the CURRENT term's
-    # offering by design (#141 scopes the reads only; new content belongs to
-    # the term it's made in).
-    offering_id = resolve_offering(course_id) if course_id else None
+    skipped_duplicates}``. Raises ``NotFound`` for a course the student holds
+    no enrollment in."""
+    offering_id = _import_offering(user_id, course_id)
 
     skipped_count = 0
     if dedup:

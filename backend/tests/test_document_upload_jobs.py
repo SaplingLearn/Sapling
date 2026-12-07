@@ -1267,6 +1267,7 @@ def test_flag_on_sync_records_the_inline_success():
 
 def test_sync_adopts_a_duplicate_that_saved_first_instead_of_500():
     from tests.test_documents_routes import _make_orchestrator_result
+    from tests.test_upload_request_key import _key_conflict
 
     winner = {"id": "doc-w", "file_name": "notes.pdf", "summary": "s", "concept_notes": []}
     with patch_documents("_validate_user"), \
@@ -1276,7 +1277,7 @@ def test_sync_adopts_a_duplicate_that_saved_first_instead_of_500():
          patch_documents("_existing_doc_by_request_id", side_effect=[None, winner]), \
          patch_documents("process_document",
                AsyncMock(return_value=_make_orchestrator_result())), \
-         patch_documents("_persist_document", side_effect=RuntimeError("23505")), \
+         patch_documents("_persist_document", side_effect=_key_conflict()), \
          patch_documents("schedule_document_index") as sched:
         r = _sync_post(_client())
     assert r.status_code == 200 and r.json() == {**winner, "categories": []}

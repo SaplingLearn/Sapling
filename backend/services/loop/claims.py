@@ -203,7 +203,7 @@ def _resolve_misconceptions(
             session_id=checkpoint.session_id,
             request_id=_request_id(request),
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - misconception resolution is a diagnosis and never fails a saved grade
         logger.warning("misconception resolution unavailable after saved grade")
         return []
 

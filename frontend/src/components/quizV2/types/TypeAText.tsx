@@ -144,7 +144,7 @@ export function WrittenBox({
         // the answer the student was being marked on looked switched off.
         className={cn(
           "w-full resize-none rounded-quiz border bg-bg-panel px-4.5 py-3.5 text-lg leading-normal text-text outline-none",
-          "placeholder:text-text-muted focus-visible:border-accent disabled:opacity-100",
+          "placeholder:text-text-muted focus-visible:border-accent",
           MARK_CLASS[mark ?? "none"],
           s.raised,
         )}

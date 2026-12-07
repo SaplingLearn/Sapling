@@ -11,7 +11,7 @@ import { RECENT_MAX, type RecentShape } from "./recentShape";
 
 export { RECENT_MAX };
 
-const CARD = "card flex flex-col gap-3 px-[22px] py-[18px]";
+const CARD = "card flex flex-col gap-3 px-5.5 py-4.5";
 /** One row: three tiles, or two on a phone (the third is not shown there). */
 const GRID = "grid grid-cols-3 gap-2.5 max-md:grid-cols-2 max-md:[&>*:nth-child(n+3)]:hidden";
 const TITLE = "Recent artifacts";

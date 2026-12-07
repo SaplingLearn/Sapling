@@ -11,7 +11,6 @@ from starlette.requests import Request
 from learning.goals import encode_goal
 from learning.turn_shape import (
     LOOP_GUIDE_ASK_OPENER,
-    LOOP_JUST_ASK_OPENER,
     LOOP_PLAN_OPENER,
     LOOP_PROBE_OPENER,
     LOOP_QUIZ_ASK_OPENER,
@@ -19,6 +18,7 @@ from learning.turn_shape import (
 from models import StartSessionBody
 from services.tutor import _get_course_id_for_topic_sync as _get_course_id_for_topic
 from services.tutor_sessions import stash_pending
+from services import academics
 from services.academics import require_course_enrollment, resolve_offering
 from services.check_item_jobs import draft_missing_for_course
 from services.graph_service import get_graph
@@ -29,13 +29,14 @@ from services.quiz_ask import QUIZ_ASK_ORIGIN, open_quiz_ask
 from services.loop.constants import _LOOP_OPENER_TEMPLATE
 from services.loop.flags import OPEN_QUESTION_KEY
 from services.loop.state import _arm_for, _budget_data, _loop_phase, _now_s, _request_id
-from services.loop.context import _materials_grounded, _materials_notice, _note_retrieval_failure
+from services.loop.context import _materials_grounded, _note_retrieval_failure
 from services.loop.planning import (
     _plan_states,
     _probe_course_has_items,
     _validate_goal,
     _with_goal_context,
 )
+from services.loop.probe import _quiz_hidden, practice_exam_greeting
 from services.loop.turn import _LoopTurn
 
 #: Every module of the package logs as the route always did (the ops-log
@@ -63,7 +64,7 @@ def _probe_opener(course_id: str | None) -> str:
     plan intro. One `limit=1` read; an unreadable bank gets the check-in intro."""
     try:
         has_items = _probe_course_has_items(course_id or "")
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreadable bank serves the check-in intro rather than failing the opener
         logger.warning("opener: check-item bank unreadable; serving the check-in intro", exc_info=True)
         return LOOP_PROBE_OPENER
     return LOOP_PROBE_OPENER if has_items else LOOP_PLAN_OPENER
@@ -78,7 +79,10 @@ class _LoopOpener(_LoopTurn):
     persists and counts nothing (no sessions row exists yet). Spec §13 A121:
     while the session is in the probe phase (every session but a quiz-ask one)
     the opener is a template — a neutral welcome and the check-in's intro, no
-    model run, no teaching, no question — at every budget level."""
+    model run, no teaching, no question — at every budget level. Tutor plans:
+    a plan's practice exam session (`practice_exam`, its start says so) opens
+    on the exam's own template instead, the exam standing in for the
+    check-in — unless Quiz is hidden from the student, when no exam runs."""
 
     def __init__(
         self,
@@ -86,6 +90,7 @@ class _LoopOpener(_LoopTurn):
         body: StartSessionBody,
         request: Request,
         session_id: str | None = None,
+        practice_exam: bool = False,
     ):
         self.start = body
         self.user_id, self.session_id = body.user_id, session_id or str(uuid.uuid4())
@@ -111,15 +116,24 @@ class _LoopOpener(_LoopTurn):
         # #115: a course the session names — the client's, or a quiz-ask's node
         # course (main's legacy opener names that one on the body too) — passes
         # the enrollment gate first (404 unless the student is enrolled), and
-        # the session keys on the offering the gate returns; a topic-derived
-        # course keeps the current-term resolution (routes/learn.py::
-        # _session_offering).
+        # the session keys on the offering the gate returns. A topic-derived
+        # course lands on the offering the student is enrolled in when there is
+        # one (after a term rollover that is last term's, where their documents
+        # and class stats for the course live; resolving the current term
+        # instead minted an offering nobody is enrolled in and filed the
+        # session there), and only a course they hold no enrollment in keeps
+        # the current-term resolution.
         if self.course_id and (self.quiz_ask is not None or body.course_id):
             self.offering_id = require_course_enrollment(self.user_id, self.course_id)
-        else:
+        elif self.course_id:
+            # Through the module, as `require_course_enrollment` reads it: one
+            # patch of `academics.enrolled_offering_for_course` covers both.
             self.offering_id = (
-                resolve_offering(self.course_id, create=True) if self.course_id else ""
+                academics.enrolled_offering_for_course(self.user_id, self.course_id)
+                or resolve_offering(self.course_id, create=True)
             )
+        else:
+            self.offering_id = ""
         if body.goal is not None:
             _validate_goal(body.goal, _plan_states(self.user_id, self.course_id or ""))
         if self.course_id:
@@ -153,6 +167,11 @@ class _LoopOpener(_LoopTurn):
         if body.goal is not None:
             self.state["goal"] = encode_goal(body.goal, self.session_id)
             self.state["goal_version"] = 1
+        self.exam_greeting = (
+            practice_exam_greeting(self.user_id, body.goal.target_node_ids)
+            if practice_exam and body.goal is not None and not _quiz_hidden(self.user_id)
+            else None
+        )
         self._derive(None)
 
     def history(self) -> list:
@@ -166,14 +185,15 @@ class _LoopOpener(_LoopTurn):
     def _template_only(self) -> bool:
         # Spec §13 A121: the probe-phase opener is a template at every budget
         # level — the check-in is a pretest, so nothing may be taught before it.
-        # A just-ask session's too: the student asks first (no model run).
+        # A just-ask session's too: the student asks first (no model run, and
+        # no greeting: its text is empty and nothing is saved for it).
         return self._probing() or self.just_ask
 
     def _deterministic_text(self, *, hard: bool) -> str | None:
         if self._probing():
-            return _probe_opener(self.course_id)
+            return self.exam_greeting or _probe_opener(self.course_id)
         if self.just_ask:
-            return LOOP_JUST_ASK_OPENER
+            return ""  # Tutor hierarchy: a chat starts on the student's message
         if not hard:
             return None
         # the opener is never paused: at the hard level it is a template (A27). A
@@ -201,11 +221,10 @@ class _LoopOpener(_LoopTurn):
             # message answers nothing the student saw. A study guide's Ask (K01)
             # is the same: its first message is the student's own question.
             self.state[OPEN_QUESTION_KEY] = True
-        notice: dict = {}
-        # A128: no session row yet — the lazy document carries the note's key
-        # and the concept's mark into the row the first turn materialises
-        if self.retrieval_failed and _note_retrieval_failure(self.state, self.concept_node):
-            notice["materials_notice"] = True
+        # A128: no session row yet — the lazy document carries the concept's
+        # mark into the row the first turn materialises
+        if self.retrieval_failed:
+            _note_retrieval_failure(self.state, self.concept_node)
         payload = {
             "user_id": self.user_id,
             "mode": self.mode,
@@ -213,7 +232,9 @@ class _LoopOpener(_LoopTurn):
             "course_id": self.course_id,  # abstract — graph + shared-context key
             "offering_id": self.offering_id,  # term-scoped — the session-row key
             "use_shared_context": self.start.use_shared_context,
-            "assistant_reply": reply,
+            # Tutor hierarchy: a just-ask chat saves no greeting — its first
+            # row is the student's own message (materialisation writes none)
+            "assistant_reply": None if self.just_ask else reply,
             "graph_update": merged or {},
             "loop": True,
         }
@@ -227,6 +248,5 @@ class _LoopOpener(_LoopTurn):
             "tier": self.tier,
             "phase": self.phase,
             "budget": _budget_data(self.planned) if self.planned.level == "hard" else None,
-            **_materials_notice(notice),
             **_materials_grounded({"materials_grounded": self.materials_grounded}),
         }

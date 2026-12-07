@@ -288,6 +288,9 @@ def _llm_budget_off(request, monkeypatch):
         return
     monkeypatch.setenv("SAPLING_FLAG_LLM_BUDGET", "off")
     monkeypatch.setenv("SAPLING_FLAG_LLM_OUTAGE_DRILL", "off")
+    # `rag_term_preference` likewise: read on a retrieval that named its
+    # reader. tests/test_rag_term_preference.py turns it on per test.
+    monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
 
 
 @pytest.fixture(autouse=True)
@@ -341,6 +344,18 @@ def _reset_ocr_fallback_warning():
     extraction_service.reset_docling_fallback_state()
     yield
     extraction_service.reset_docling_fallback_state()
+
+
+@pytest.fixture(autouse=True)
+def _pin_ocr_languages(monkeypatch):
+    """The OCR routes allowlist `lang` against the language packs the HOST's
+    Tesseract has installed, and the default is `eng`. A machine whose
+    Tesseract lacks the English pack (it happens: some distro packages ship
+    only `osd` plus one other) then answers 400 before the code under test
+    runs. Pin the list so the suite does not depend on the host; a test of the
+    list itself sets its own (tests/test_parser_bombs.py `installed`)."""
+    from services.extraction_backends import tesseract_backend
+    monkeypatch.setattr(tesseract_backend, "_installed_langs", frozenset({"eng"}))
 
 
 @pytest.fixture(autouse=True)
@@ -501,7 +516,7 @@ def assert_keyless_projection():
             f"questions actually served ({len(served)})"
         )
 
-        for i, (q, sq) in enumerate(zip(served, stored)):
+        for i, (q, sq) in enumerate(zip(served, stored, strict=True)):
             leaked = set(q.keys()) - _KEYLESS_QUESTION_KEYS
             assert not leaked, (
                 f"generate response question {i} carries unexpected key(s): {leaked}"
@@ -517,7 +532,7 @@ def assert_keyless_projection():
                 f"question {i}: served {len(q['options'])} options, "
                 f"stored {len(sq['options'])}"
             )
-            for j, (opt, sopt) in enumerate(zip(q["options"], sq["options"])):
+            for j, (opt, sopt) in enumerate(zip(q["options"], sq["options"], strict=True)):
                 option_drift = set(opt.keys()) ^ set(_KEYLESS_OPTION_KEYS)
                 assert not option_drift, (
                     f"question {i} option {j} key drift (missing or "

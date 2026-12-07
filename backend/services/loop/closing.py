@@ -55,7 +55,7 @@ from services.loop.state import (
     _request_id,
     _update_loop_state,
 )
-from services.loop.flags import _CLOSE_CLAIM, _CLOSE_CLAIM_AT
+from services.loop.flags import _CLOSE_CLAIM, _CLOSE_CLAIM_AT, PLAN_ID_KEY
 from services.loop.served import _item_check_kwargs
 from services.loop.guard import option_text
 
@@ -189,7 +189,7 @@ def _finish_close(session_id: str, claim: str, *, closed: bool) -> None:
 
     try:
         _update_loop_state(session_id, finish)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the close is already stored; its loop-state stamp is bookkeeping
         logger.warning("session close: loop state not updated (%s)", type(exc).__name__)
 
 
@@ -372,6 +372,7 @@ async def close_session(
     claim = ""
     if pending is not None:
         phase = CLOSE_PHASE
+        doc = pending.get("loop_state") or {}
         record = fallback_close(build_close([], [], [], measured_before=()))
         row_defaults = {
             "mode": pending.get("mode"),
@@ -406,7 +407,24 @@ async def close_session(
     if not stored:  # another close's write landed first: serve it, emit nothing
         return await asyncio.to_thread(_reread_close, session_id)
     _log_session_closed(session_id, user_id, request_id, record)
+    await asyncio.to_thread(_after_plan_session, session_id, doc)  # once: this call stored the close
     return {"close": record.model_dump(), "model_written": record.model_written, "close_phase": phase}
+
+
+def _after_plan_session(session_id: str, doc: dict) -> None:
+    """Tutor plans: a plan session's stored close hands it to the plan layer
+    (`services.plans.after_session`: finish it, replan the rest, finish the
+    plan after its last). Called once per stored close, never for a close that
+    found one stored; a session with no `plan_id` reads nothing. Never raises
+    into the close: the close is already stored and served."""
+    if not doc.get(PLAN_ID_KEY):
+        return
+    try:
+        from services import plans  # lazy: the plan layer imports the loop
+
+        plans.after_session(session_id)
+    except Exception:  # noqa: BLE001 — never fails the close: it is stored and served
+        logger.warning("session close: the plan session was not finished", exc_info=True)
 
 
 async def _owned_session_row(session_id: str, user_id: str) -> dict:
@@ -492,7 +510,7 @@ async def _store_claimed_close(
         return await asyncio.to_thread(  # #117: off the event loop
             store_close, session_id, user_id, record, phase, row_defaults=row_defaults
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the claim is handed back and the store failure answered as 502, unchained
         if claim:
             await asyncio.to_thread(_finish_close, session_id, claim, closed=False)
         logger.warning("session close not stored (%s)", type(exc).__name__)

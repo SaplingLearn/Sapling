@@ -1,10 +1,11 @@
 """Tutor redesign ("Just ask a question", owner decision 2026-11-26): an
 ungraded chat session (services/just_ask.py).
 
-A `just_ask` session starts in `teach` on no planned concept, with a template
-opener (no model run; the student asks first), poses no check of its own,
-refuses "Check me" and an answer with a 409, and never ends a teach turn on an
-open question whose reply would get a verdict.
+A `just_ask` session starts in `teach` on no planned concept, with no greeting
+(no model run; the student asks first), poses no check of its own, refuses the
+plan's "Check me" and an answer to anything but its own quick check with a 409
+(tests/test_tutor_hierarchy.py), and never ends a teach turn on an open
+question whose reply would get a verdict.
 """
 from __future__ import annotations
 
@@ -30,20 +31,20 @@ def _start(*, extra=None, agent=None):
             "user_id": "u1", "topic": "Ask anything", "origin": JUST_ASK_ORIGIN, **(extra or {})})
 
 
-def test_a_just_ask_session_teaches_on_no_planned_concept_with_a_template_opener(gate_on, seams):
-    from learning.turn_shape import LOOP_JUST_ASK_OPENER, LOOP_PROBE_OPENER
+def test_a_just_ask_session_teaches_on_no_planned_concept_with_no_greeting(gate_on, seams):
+    """Tutor hierarchy (owner's call 3): a chat starts on the student's own
+    message, so its start saves no greeting (tests/test_tutor_hierarchy.py)."""
     from services.tutor_sessions import PENDING_SESSIONS
 
     r = _start()
     assert r.status_code == 200, r.text
-    assert r.json()["initial_message"] == LOOP_JUST_ASK_OPENER != LOOP_PROBE_OPENER
-    assert "graded" in LOOP_JUST_ASK_OPENER and "?" not in LOOP_JUST_ASK_OPENER  # it asks nothing
-    state = PENDING_SESSIONS.pop(r.json()["session_id"])["loop_state"]
+    assert r.json()["initial_message"] == ""
+    pending = PENDING_SESSIONS.pop(r.json()["session_id"])
+    assert pending["assistant_reply"] is None
+    state = pending["loop_state"]
     assert state == just_ask_state()
     assert state["phase"] == "teach" and state["plan"] == {"approved": [], "cursor": 0}
     assert "open_question" not in state  # the student's first message is their own question
-
-
 
 
 def test_a_just_ask_session_takes_no_goal(gate_on, seams):

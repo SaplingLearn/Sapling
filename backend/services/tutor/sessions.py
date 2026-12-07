@@ -16,17 +16,19 @@ from starlette.requests import Request
 
 from db.connection import like_literal, pg_quote_value, rpc, table
 from db.scope import runs_as_service
-from models import EndSessionBody, RenameSessionBody
+from models import SESSION_NAME_MAX, EndSessionBody, RenameSessionBody
 from services import events_service
 from services.academics import offering_course_id
 from services.auth_guard import get_session_user_id, guard_off_loop, require_self
 from services.graph_service import _normalize_concept
 from services.encryption import bind, decrypt_if_present, decrypt_json_column, encrypt_json
-from services.session_modes import NOT_REVIEW, REVIEW_MODE
+from services.session_modes import NOT_REVIEW, REVIEW_MODE, session_kind, session_plan_id
 from services.streak_service import touch_streak_safe
 from services.tutor.errors import HTTPException
+from services.tutor.messages import message_activity
 from services.tutor.summary_line import summary_line
 from services.tutor_artifacts import akinds_by_session
+from services.tutor_attachments import message_attachments
 from services.tutor_sessions import (
     SESSION_NOT_FOUND as _SESSION_NOT_FOUND,
     aget_pending,
@@ -271,29 +273,111 @@ def end_session(body: EndSessionBody, request: Request):
 
 
 #: list_sessions returns at most this many rows (the client asks for 10; a
-#: limit <= 0 used to mean "all") and counts messages 8 reads at a time.
+#: limit <= 0 used to mean "all"). The fallback counts messages 8 reads at a
+#: time.
 SESSION_LIST_MAX, _SESSION_COUNT_CONCURRENCY = 100, 8
+
+#: close_json is read only for IS NULL (a ciphertext is never compared); the
+#: loop phase alone says the row is a learning-loop session. The Tutor
+#: hierarchy's keys a session's kind is read from (plan | chat | session).
+_SESSION_LIST_COLUMNS = (
+    "id,user_id,topic,mode,offering_id,started_at,ended_at,close_json,loop_phase:loop_state->>phase,"
+    "origin:loop_state->>origin,loop_plan_id:loop_state->>plan_id,loop_v:loop_state->>v,plan_id"
+)
+
+#: PostgREST's embedded count: with this in the select, every `sessions` row
+#: carries `"messages": [{"count": n}]`, the number of `messages` rows on that
+#: session, counted in the same query as the list and under the same row-level
+#: security as the caller's other reads (a student token counts only messages
+#: of sessions it may read). It reads no column of `messages`, so the encrypted
+#: `content` never leaves the database. Unlike `id.count()`, it does not need
+#: PostgREST's aggregate functions switched on.
+_MESSAGE_COUNT_EMBED = "messages(count)"
+
+#: What PostgREST answers when it cannot BUILD the embedded read (400:
+#: aggregates refused, or no relationship in its schema cache; 300: more than
+#: one relationship). Only these fall back to counting per session. A refusal
+#: of the caller (401/403) or a server error is the request's answer.
+_EMBED_REFUSED = (300, 400)
+
+_embed_fallback_logged = False
+
+
+def _embedded_message_count(session: dict) -> int:
+    """The count PostgREST embedded in one `sessions` row. Raises ValueError
+    for any other shape: a row that does not carry the count it was asked for
+    is never read as "no messages"."""
+    embedded = session.get("messages")
+    if embedded == []:
+        return 0
+    if isinstance(embedded, list) and len(embedded) == 1 and isinstance(embedded[0], dict):
+        n = embedded[0].get("count")
+        if isinstance(n, int) and not isinstance(n, bool):
+            return n
+    raise ValueError("sessions row without an embedded message count")
+
+
+async def _count_messages_per_session(sessions: list[dict]) -> list[int]:
+    """One `count=exact` read per session (a one-row body, never every id),
+    `_SESSION_COUNT_CONCURRENCY` at a time. The fallback only."""
+    gate = asyncio.Semaphore(_SESSION_COUNT_CONCURRENCY)
+
+    async def message_count(sid: str) -> int:
+        async with gate:
+            return (await table("messages").aselect_with_count(
+                "id", filters={"session_id": f"eq.{sid}"}, limit=1))[1]
+
+    return list(await asyncio.gather(*(message_count(s["id"]) for s in sessions)))
+
+
+async def _sessions_with_message_counts(user_id: str, limit: int) -> tuple[list[dict], list[int]]:
+    """The student's newest `limit` sessions and, in the same order, how many
+    messages each holds: ONE read (`_MESSAGE_COUNT_EMBED`). The list used to
+    cost one more read per session, 101 round trips at the cap.
+
+    If PostgREST refuses to build that read, or answers rows without the
+    count, the old reads answer instead (the list, then a count per session):
+    the same sessions and the same numbers, more slowly. Logged once per
+    process, since it means this PostgREST will never serve the one read.
+    """
+    global _embed_fallback_logged
+    filters = {"user_id": f"eq.{user_id}", **NOT_REVIEW}  # review queue rows are not tutor sessions
+    try:
+        sessions = await table("sessions").aselect(
+            f"{_SESSION_LIST_COLUMNS},{_MESSAGE_COUNT_EMBED}",
+            filters=filters, order="started_at.desc", limit=limit,
+        )
+        return sessions, [_embedded_message_count(s) for s in sessions]
+    except httpx.HTTPStatusError as exc:
+        if exc.response is None or exc.response.status_code not in _EMBED_REFUSED:
+            raise
+        reason = f"PostgREST answered {exc.response.status_code}"
+    except ValueError as exc:
+        reason = str(exc)
+    if not _embed_fallback_logged:
+        _embed_fallback_logged = True
+        logger.warning(
+            "list_sessions: the embedded message count is unavailable (%s); "
+            "counting messages per session instead", reason,
+        )
+    sessions = await table("sessions").aselect(
+        _SESSION_LIST_COLUMNS, filters=filters, order="started_at.desc", limit=limit,
+    )
+    return sessions, await _count_messages_per_session(sessions)
+
+
+def _kind_of(row: dict) -> dict:
+    """`kind` (plan | chat | session) and `plan_id` of one listed row, from the
+    loop document's keys the list selects and the row's own `plan_id`."""
+    keys = {"phase": row.get("loop_phase"), "origin": row.get("origin"),
+            "plan_id": row.get("loop_plan_id"), "v": row.get("loop_v")}  # any saved document has `v`
+    return {"kind": session_kind(keys, row.get("plan_id")), "plan_id": session_plan_id(keys, row.get("plan_id"))}
 
 
 async def list_sessions(user_id: str, request: Request, limit: int = 10):
     await guard_off_loop(require_self, user_id, request)
     limit = SESSION_LIST_MAX if limit <= 0 else min(limit, SESSION_LIST_MAX)
-    sessions = await table("sessions").aselect(
-        # close_json is read only for IS NULL (a ciphertext is never compared);
-        # the loop phase alone says the row is a learning-loop session.
-        "id,user_id,topic,mode,offering_id,started_at,ended_at,close_json,loop_phase:loop_state->>phase",
-        filters={"user_id": f"eq.{user_id}", **NOT_REVIEW},  # review queue rows are not tutor sessions
-        order="started_at.desc",
-        limit=limit,
-    )
-    gate = asyncio.Semaphore(_SESSION_COUNT_CONCURRENCY)
-
-    async def message_count(sid: str) -> int:  # count=exact over a one-row body
-        async with gate:
-            return (await table("messages").aselect_with_count(
-                "id", filters={"session_id": f"eq.{sid}"}, limit=1))[1]
-
-    counts = await asyncio.gather(*(message_count(s["id"]) for s in sessions))
+    sessions, counts = await _sessions_with_message_counts(user_id, limit)
     try:
         made = await akinds_by_session(user_id, [s["id"] for s in sessions])
     except (httpx.HTTPError, RuntimeError, ValueError):  # a nicety: a failed read lists the sessions without it
@@ -303,7 +387,7 @@ async def list_sessions(user_id: str, request: Request, limit: int = 10):
     # Map each offering → its abstract course once.
     offering_to_course: dict[str, str | None] = {}
     result = []
-    for s, n_messages in zip(sessions, counts):
+    for s, n_messages in zip(sessions, counts, strict=True):
         off_id = s.get("offering_id")
         if off_id and off_id not in offering_to_course:
             offering_to_course[off_id] = await run_in_threadpool(offering_course_id, off_id)
@@ -311,7 +395,7 @@ async def list_sessions(user_id: str, request: Request, limit: int = 10):
             "id": s["id"],
             "topic": s["topic"],
             "mode": s["mode"],
-            "course_id": offering_to_course.get(off_id),
+            "course_id": offering_to_course.get(off_id) if off_id else None,
             "started_at": s["started_at"],
             "ended_at": s.get("ended_at"),
             "message_count": n_messages,
@@ -322,6 +406,7 @@ async def list_sessions(user_id: str, request: Request, limit: int = 10):
             "loop_open": bool(s.get("loop_phase")) and s.get("ended_at") is None and s.get("close_json") is None,
             # one plaintext-safe line for the course page's session rows (code-built)
             "summary_line": summary_line(s, made.get(s["id"], [])),
+            **_kind_of(s),
         })
     return {"sessions": result}
 
@@ -329,8 +414,8 @@ async def list_sessions(user_id: str, request: Request, limit: int = 10):
 def rename_session(session_id: str, body: RenameSessionBody, request: Request):
     require_self(body.user_id, request)
     topic = body.topic.strip()
-    if not topic or len(topic) > 120:
-        raise HTTPException(status_code=400, detail="Topic must be 1-120 characters")
+    if not topic or len(topic) > SESSION_NAME_MAX:
+        raise HTTPException(status_code=400, detail=f"Topic must be 1-{SESSION_NAME_MAX} characters")
 
     require_session_owner(session_id, body.user_id)
     # A pending session: rename the copy a later materialisation will write
@@ -405,6 +490,12 @@ def delete_session(session_id: str, request: Request, user_id: str | None = None
     return {"deleted": True}
 
 
+#: A taken practice exam's results, as the loop keeps them on the session's
+#: probe document (services/loop/probe.py EXAM_RESULTS_KEY; pinned by
+#: tests/test_loop_plan_sessions.py).
+_EXAM_RESULTS_SELECT = "practice_exam_results:loop_state->probe->exam_results"
+
+
 async def resume_session(session_id: str, request: Request):
     user_id = await guard_off_loop(get_session_user_id, request)
     await arequire_session_owner(session_id, user_id)
@@ -432,11 +523,11 @@ async def resume_session(session_id: str, request: Request):
                     "content": p["assistant_reply"],
                     "created_at": now,
                 },
-            ],
+            ] if p.get("assistant_reply") else [],  # a just-ask chat has no greeting
         }
 
     session_rows = await table("sessions").aselect(
-        "id,user_id,topic,mode,started_at,ended_at,offering_id,loop_phase:loop_state->>phase",
+        f"id,user_id,topic,mode,started_at,ended_at,offering_id,loop_phase:loop_state->>phase,{_EXAM_RESULTS_SELECT}",
         filters={"id": f"eq.{session_id}", **NOT_REVIEW},  # a review session is never resumed
     )
     if not session_rows:
@@ -450,19 +541,29 @@ async def resume_session(session_id: str, request: Request):
     # code-served class material, so a client that resumes it with the loop
     # off still draws its transcript inert. Every other session is unchanged.
     session["loop"] = bool(session.pop("loop_phase", None))
+    # Tutor plans: a taken practice exam's results stay in its transcript
+    exam_results = session.pop("practice_exam_results", None)
+    if isinstance(exam_results, list):
+        session["practice_exam_results"] = exam_results
     session["course_id"] = await run_in_threadpool(offering_course_id, session.get("offering_id"))
 
     msgs = await table("messages").aselect(
-        "id,role,content,created_at",
+        "id,role,content,created_at,activity_json,document_ids",
         filters={"session_id": f"eq.{session_id}"},
         order="created_at.asc",
     )
+    attached = await run_in_threadpool(message_attachments, user_id, msgs)
     return {
         "session": session,
         "messages": [
-            {**m, "content": decrypt_if_present(
-                m["content"], bind=bind("messages", "content", session_id),
-            )} for m in msgs
+            {
+                **{k: v for k, v in m.items() if k not in ("activity_json", "document_ids")},
+                "content": decrypt_if_present(m["content"], bind=bind("messages", "content", session_id)),
+                # the tutor's activity trail of a reply (present only when it kept one)
+                **message_activity(m),
+                # the Library files a student's message carried (present only then)
+                **({"attachments": attached[m["id"]]} if m["id"] in attached else {}),
+            } for m in msgs
         ],
     }
 

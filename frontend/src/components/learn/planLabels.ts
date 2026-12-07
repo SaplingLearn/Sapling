@@ -9,13 +9,15 @@
  */
 const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
-/** The design board's words for the kinds: started and related practice are
- *  both just practice. */
+/** The design board's words for the kinds (docs/design/tutor-plans, board 2
+ *  "Today's plan"): a spaced review is never "due", only "Practice again", and
+ *  so is a proficient sibling practised beside today's new material; new
+ *  material the student has started is "Keep going". */
 const PLAN_KIND_LABEL: Record<string, string> = {
-  review: "Quick review",
+  review: "Practice again",
   new: "New",
-  started: "Practice",
-  sibling: "Practice",
+  started: "Keep going",
+  sibling: "Practice again",
 };
 
 /** One label per kind, or null for a kind this client does not know. Every

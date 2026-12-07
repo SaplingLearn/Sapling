@@ -22,13 +22,13 @@ import { OPEN_IN_FLASHCARDS, Review } from "./Review";
 
 const card = (id: string): Card => ({ id, topic: "Trees", front: `Q-${id}`, back: `A-${id}`, course_id: "cs" });
 
-function Embedded({ deck: initial, href = "/flashcards?course=cs" }: { deck: Card[]; href?: string | null }) {
+function Embedded({ deck: initial, href = "/flashcards?course=cs", inChat = false }: { deck: Card[]; href?: string | null; inChat?: boolean }) {
   const [deck, setDeck] = React.useState(initial);
   return (
     <ToastProvider>
       <input data-testid="chat-box" />
       <Review deck={deck} accent="var(--brand-forest)" fromHome={false} onRated={() => {}}
-        onDeleted={id => setDeck(d => d.filter(c => c.id !== id))} embedded={{ href }} />
+        onDeleted={id => setDeck(d => d.filter(c => c.id !== id))} embedded={{ href, inChat }} />
     </ToastProvider>
   );
 }
@@ -135,5 +135,23 @@ describe("Review, embedded", () => {
     (document.activeElement as HTMLElement).blur();
     fireEvent.click(screen.getByTestId("flashcards-review-next"));
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("in a chat: no delete, no shortcut line, and only the card takes keys (the arrows and digits stay the page's)", async () => {
+    render(<Embedded deck={[card("a"), card("b")]} href={null} inChat />);
+    expect(root().getAttribute("data-in-chat")).toBe("true");
+    expect(screen.queryByText("Delete card")).toBeNull();
+    expect(screen.queryByText(/Space flips/)).toBeNull();
+    expect(screen.getByText("Click to see the answer")).toBeTruthy();
+    // the review around the card hears nothing
+    act(() => { fireEvent.keyDown(root(), { key: " ", code: "Space" }); });
+    act(() => { fireEvent.keyDown(root(), { key: "ArrowRight", code: "ArrowRight" }); });
+    expect(inner().getAttribute("data-flipped")).toBe("false");
+    expect(screen.getByText("Card 1 of 2")).toBeTruthy();
+    // the card itself flips on Space or Enter
+    act(() => { fireEvent.keyDown(cardButton(), { key: " ", code: "Space" }); });
+    expect(inner().getAttribute("data-flipped")).toBe("true");
+    act(() => { fireEvent.keyDown(root(), { key: "3", code: "Digit3" }); });
+    expect(rateFlashcard).not.toHaveBeenCalled();
   });
 });

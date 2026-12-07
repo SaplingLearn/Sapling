@@ -271,7 +271,8 @@ def test_store_close_creates_missing_lazy_row_then_updates(monkeypatch):
     assert t.updates == [
         (
             {"close_json": "CIPHER", "close_phase": "teach"},
-            {"id": "eq.sess-1", "close_json": "is.null"},  # written once (review MAJOR 2)
+            # written once (review MAJOR 2), on the owner's row (it runs as service)
+            {"id": "eq.sess-1", "user_id": "eq.user_andres", "close_json": "is.null"},
         )
     ]
     assert t.upserts == []
@@ -1074,13 +1075,13 @@ def test_store_brief_encrypts_and_writes_through_the_insert_if_missing_helper(mo
     lb, ensured, updates = _wire_store(monkeypatch, brief="BRIEF")
     assert lb.store_brief("sess-1", "user_andres", "c1", ["n1"]) == "BRIEF"
     assert ensured == [("sess-1", "user_andres", None)]
-    assert updates == [({"loop_brief": "CIPHER(BRIEF)"}, {"id": "eq.sess-1"})]
+    assert updates == [({"loop_brief": "CIPHER(BRIEF)"}, {"id": "eq.sess-1", "user_id": "eq.user_andres"})]
 
 
 def test_store_brief_writes_an_empty_brief_so_it_is_built_once(monkeypatch):
     lb, _, updates = _wire_store(monkeypatch, brief="")
     assert lb.store_brief("sess-1", "u", "c1", []) == ""
-    assert updates == [({"loop_brief": "CIPHER()"}, {"id": "eq.sess-1"})]  # non-null: never rebuilt
+    assert updates == [({"loop_brief": "CIPHER()"}, {"id": "eq.sess-1", "user_id": "eq.u"})]  # non-null: never rebuilt
 
 
 def test_store_brief_skips_the_write_when_the_row_cannot_be_created(monkeypatch, caplog):
@@ -1292,7 +1293,7 @@ def test_close_route_stores_encrypted_close_and_emits_event(monkeypatch):
     assert sessions == ["s1"]
     assert tables.writes("update", "sessions")[-1][2:] == (
         {"close_json": "CIPHER", "close_phase": "teach"},
-        {"id": "eq.s1", "close_json": "is.null"},
+        {"id": "eq.s1", "user_id": f"eq.{UID}", "close_json": "is.null"},
     )
     assert [(e, kw["payload"]) for e, kw in events] == [
         (
@@ -2370,10 +2371,10 @@ def test_teaching_routes_wait_while_a_close_is_being_written(monkeypatch, path, 
 
 def test_close_and_brief_columns_are_in_the_ciphertext_manifest():
     """Review M4: the `ciphertext` oracle samples both columns."""
-    from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+    from e2e_oracles.gather import ciphertext_manifest
 
     for column in ("close_json", "loop_brief"):
-        assert ("sessions", "id", column) in _CIPHERTEXT_MANIFEST, column
+        assert ("sessions", "id", column) in ciphertext_manifest(), column
 
 
 # ── fix round 2 MAJOR: only course-authored concept names reach the brief ───

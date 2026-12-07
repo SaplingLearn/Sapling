@@ -48,7 +48,7 @@ const NEAR_CAP = 1800;
 const MAX_VALUE_CHARS = 128;
 
 const INPUT =
-  "h-12 rounded-[12px] border-[1.5px] bg-bg-panel text-lg text-text outline-none focus-visible:border-accent disabled:opacity-100";
+  "h-12 rounded-[12px] border-[1.5px] bg-bg-panel text-lg text-text outline-none focus-visible:border-accent";
 
 /** The optional working: a toggle, then a box capped at the written-answer
  *  limit with its counter. Kept apart from the answer so each stays readable. */
@@ -290,7 +290,7 @@ export function StepsQuestion({ payload, draft, onDraft, locked, result }: TypeP
                 className={cn(
                   // Flat text input (§4.3), 220x48 like the calc value.
                   "h-12 w-[220px] rounded-[12px] border-[1.5px] bg-bg-panel px-4 text-lg font-bold text-text outline-none",
-                  "placeholder:font-normal placeholder:text-text-muted focus-visible:border-accent disabled:opacity-100",
+                  "placeholder:font-normal placeholder:text-text-muted focus-visible:border-accent",
                   good === true ? "border-positive" : good === false ? "border-state-struggle" : "border-border-strong",
                 )}
                 data-testid={`quiz-v2-step-${index}`}

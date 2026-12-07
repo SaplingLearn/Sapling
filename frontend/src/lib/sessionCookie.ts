@@ -18,7 +18,7 @@
  * the legacy plain-named, domain-wide cookie. It is still READ on https, but
  * only when the token lacks the `cookie: "host"` claim every session minted
  * now carries (`signSession`) — i.e. only a session the old BFF minted, all of
- * which expire within SESSION_MAX_AGE (7 days) of the deploy. A current session
+ * which expired within SESSION_MAX_AGE (then 7 days) of the deploy. A current session
  * planted under the old name by a sibling subdomain carries the claim and is
  * refused. Signing in or out clears the legacy cookie. Nobody is logged out by
  * the deploy, and the grace ends by itself.

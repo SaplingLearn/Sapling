@@ -380,12 +380,15 @@ export function primaryButton({
   allAnswered,
   busy,
   hasAnswer,
+  submitLabel = "Submit",
 }: {
   phase: Phase;
   showVerdict: boolean;
   allAnswered: boolean;
   busy: boolean;
   hasAnswer: boolean;
+  /** "Submit" on /quiz; the Tutor's embedded run says "Check" (its design). */
+  submitLabel?: "Submit" | "Check";
 }): PrimaryButton {
   if (phase === "submitting") {
     // The element keeps the identity of the press that started the scoring:
@@ -399,9 +402,7 @@ export function primaryButton({
   if (showVerdict || phase === "answered") {
     return { label: allAnswered ? "See results" : "Next", testid: "quiz-next", enabled: phase === "answered", action: "next" };
   }
-  // W7.1 session chrome: the design's primary is "Check"; testid stays
-  // `quiz-submit-answer` so Playwright journeys keep working.
-  return { label: "Check", testid: "quiz-submit-answer", enabled: phase === "active" && !busy && hasAnswer, action: "submit" };
+  return { label: submitLabel, testid: "quiz-submit-answer", enabled: phase === "active" && !busy && hasAnswer, action: "submit" };
 }
 
 /** Nothing is left to answer, in any order. */

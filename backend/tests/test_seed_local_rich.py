@@ -8,7 +8,7 @@ import db.seed_local_rich as rich
 import db.seed_local_study as study
 from db import local_study_data, seed_helpers as h, seed_local_owner as owner_seed
 from e2e_oracles import judges
-from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+from e2e_oracles.gather import ciphertext_manifest
 from models.study_guide import GuideContent
 from services.encryption import ENCRYPTED_COLUMNS, bind, decrypt, decrypt_json, encrypt
 from services import profiles
@@ -183,7 +183,7 @@ def test_owner_chunks_key_on_course_code_and_invite_codes_are_joinable(local_dat
 def test_owner_seed_keeps_oracle_ciphertext_and_foreign_keys_clean(database, request):
     local_database = request.getfixturevalue(database)
     _seed_personal()
-    for table_name, pk, column in _CIPHERTEXT_MANIFEST:
+    for table_name, pk, column in ciphertext_manifest():
         # .get: the database, not the study seed, numbers an outline row.
         rows = [row for row in local_database.rows[table_name] if row.get(column) is not None]
         pairs = [(row.get(pk), row[column]) for row in rows]
@@ -601,8 +601,10 @@ def test_a_first_seed_that_stopped_before_the_study_dataset_gets_it_on_the_next_
 
 #: sha256 of the default dataset, encrypted columns decrypted (see _digest).
 #: Includes the learning loop's seed (the loop users, the check-item bank, the
-#: capped student's spend and due card) and M8's min_mistake_contributors.
-BASELINE_DIGEST = "79fe6f898fd6ee7210095a41c44b2c5d8bf31046a9f84253e719e934b605c6e6"
+#: capped student's spend and due card), M8's min_mistake_contributors, the
+#: active student's finished Tutor plan (seed_plans), and the two sessions rows
+#: without the dead `name` column (main).
+BASELINE_DIGEST = "04917bf726fc4a1a1eeef82ec601fdf99859e61b65f692cae236a2ef0ca76463"
 
 #: Stamped from the clock on every seed, by design (seed_learning_loop: the
 #: capped student's spend and due card must be "today" on every run), so the
@@ -639,8 +641,13 @@ def test_the_default_dataset_is_unchanged_and_never_runs_the_study_seed(monkeypa
     """The `rich-*` accounts are what the E2E journeys, the oracles and the
     integration suite assert on, row for row. If this fails because the
     dataset was changed on purpose, check those lanes, then update the digest."""
+    import config
+
     db = _database(monkeypatch)
     db.rows["users"], db.rows["user_profiles"] = [], []  # no developer account: the fixtures only
+    # The capped student's spend is priced off the daily cap: pin the
+    # owner-approved default, which a local .env may raise for dev testing.
+    monkeypatch.setattr(config, "STUDENT_DAILY_BUDGET_USD", 0.20)
     monkeypatch.setattr(study, "apply", lambda *_, **__: pytest.fail("the study seed ran"))
     rich.main([])
     assert not any(str(row.get("id", "")).startswith("study-") for rows in db.rows.values() for row in rows)

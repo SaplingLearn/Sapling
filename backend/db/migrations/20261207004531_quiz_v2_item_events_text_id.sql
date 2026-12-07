@@ -1,7 +1,7 @@
 -- Quiz v2: quiz_v2_item_events.id is TEXT, as its writer has always assumed.
 --
--- Two migrations declare this table. 20261203100100 created it first, with
--- `id BIGSERIAL`. 20261203120000 then declared it again with `id TEXT`
+-- Two migrations declare this table. 20261206200200 created it first, with
+-- `id BIGSERIAL`. 20261206200600 then declared it again with `id TEXT`
 -- ("minted in Python") under CREATE TABLE IF NOT EXISTS, which on a database
 -- that had run the first did nothing at all. So everywhere the migrations
 -- were applied in order the column is bigint, while

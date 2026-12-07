@@ -173,6 +173,18 @@ def band(p: float) -> Band:
     return "profic"
 
 
+#: The level words a student reads (the Tutor, Study, the map): "Not started"
+#: (no graded answer yet), then one per band. The frontend's twin is
+#: `frontend/src/lib/levels.ts::LEVEL_WORDS`, pinned with the band cuts by
+#: tests/test_levels_frontend_twin.py.
+LEVEL_WORDS: dict[str, str] = {
+    "not_started": "Not started",
+    "novice": "Getting started",
+    "develop": "Developing",
+    "profic": "Proficient",
+}
+
+
 def tier_for(p: float) -> Tier:
     """THE score → tier map (spec §3.1): graph_nodes.mastery_tier and every
     surface that classifies a mastery score. PKG-14b deleted the legacy config

@@ -120,7 +120,7 @@ Several flags change a prompt or an output schema, so their eval datasets must b
 - **Roll back:** off removes the choice and refuses new just-ask starts; open ones stay ungraded.
 
 ### saved_items (Tutor redesign) — client-visible (dropped from the product 2026-12-01)
-- **Retired:** the Tutor's final design saves no replies, so Save, the Saved list and the `/api/learn/saved` routes and service were removed. The `tutor_saved_items` table stays (no migration; still wiped, bundled and purged with the account, like `course_concept_exclusions`). The history below is kept for reference.
+- **Retired:** the Tutor's final design saves no replies, so Save, the Saved list and the `/api/learn/saved` routes and service were removed. The `tutor_saved_items` table stayed until 2026-12-06, when 20261206092040_drop_tutor_saved_items.sql dropped it (the owner's "Tutor artifacts: what goes where", decision 6) and the account wipe, bundle and encryption registry stopped naming it. The history below is kept for reference.
 - **Changes:** a "Save" under each settled tutor reply keeps it (its first line as the title, the reply as the text) in the new `tutor_saved_items` table (migration 20261126055016; title and text are 🔒 columns sealed to the row; RLS bucket A; wiped and bundled with the account; cascades with its session). With `session_v2`, the session panel's head becomes two tabs, Plan and Saved (n), the Saved list opening each item and removing it; with `milestones`, a milestone's page lists what was saved in the sessions that prepared for it. `/api/learn/saved` (list, save, delete) 404s while the flag is off; a session holds at most 50.
 - **Before:** the migration is applied.
 - **Watch:** saves per session; items removed.

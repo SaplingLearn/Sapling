@@ -204,7 +204,7 @@ export function DialogueQuestion(props: TypeProps) {
               disabled={spent || typing || !reply.trim()}
               className={cn(
                 "h-12 rounded-quiz border border-info bg-info px-5 text-base font-bold text-bg",
-                "[--raise:var(--raise-info)] disabled:opacity-50",
+                "[--raise:var(--raise-info)] disabled:border-bg-subtle disabled:bg-bg-subtle disabled:text-ink-400",
                 q.raised,
               )}
               data-testid="quiz-v2-dialogue-send"

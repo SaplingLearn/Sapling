@@ -140,7 +140,9 @@ const m = useMotionPresets();          // resolved for the user's reduced-motion
 ## The hardcode ratchet
 
 `frontend/scripts/hardcode-ratchet.mjs` counts hand-written design values per
-git-tracked file under `frontend/src`, in four categories:
+file under `frontend/src` (git-tracked, and untracked files git does not
+ignore, so a new file is held to the gate before it is added), in five
+categories:
 
 | Category | Counts |
 |---|---|
@@ -148,6 +150,7 @@ git-tracked file under `frontend/src`, in four categories:
 | `css-size` | in CSS: non-zero px/rem in `margin*`, `padding*`, `gap`, `font-size`, `*-radius`, `box-shadow`; a literal `z-index`; times and `cubic-bezier()` in `transition*` / `animation*` |
 | `inline-style` | in a React style object (`style={{…}}`, a `style:` property, an object typed or asserted `CSSProperties`): non-zero literal numbers, and px/rem or colours inside strings. Unitless properties (`flex`, `opacity`, `fontWeight`, `lineHeight`, …) are skipped |
 | `url` | `http(s)://` URLs and `localhost` in TS/TSX string literals (XML namespaces skipped) |
+| `tw-arbitrary` | in a TS/TSX string literal, a Tailwind arbitrary value (`w-[372px]`, `text-[13px]/[18px]`, `bg-[#…]`, `rounded-[10px]`) or arbitrary property (`[transition:opacity_200ms]`): each non-zero px/rem, ms/s and colour inside the brackets. `--spacing(n)`, `var(--…)`, percentages and a `calc()` of those are allowed; a variant's brackets (`data-[state=open]:`, `min-[900px]:`) and a custom property set in one (`[--tile-w:372px]`, a named local value) are not counted. A colour counted here is not counted again under `color` |
 
 Not measured: tests, `__snapshots__/`, `__fixtures__/`, JSON (golden files
 included), `lib/designTokens.ts`, the `--*` token definitions in

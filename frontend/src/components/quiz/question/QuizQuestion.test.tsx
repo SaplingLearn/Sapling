@@ -255,16 +255,12 @@ describe("QuizQuestion — the question", () => {
       expect(screen.getByTestId(`quiz-answer-option-${label}`)).toBeInTheDocument();
     }
     expect(screen.getByTestId("quiz-progress")).toHaveAttribute("aria-label", "Question 2 of 3");
-    expect(screen.getByTestId("quiz-session-top")).toHaveTextContent("CS101");
-    expect(screen.getByTestId("quiz-session-top")).toHaveTextContent("Recursion");
+    expect(screen.getByText("Recursion · CS101")).toBeInTheDocument();
     expect(screen.getByTestId("quiz-skill-chip")).toHaveTextContent("Understand");
-    expect(screen.getByTestId("quiz-tier-chip")).toHaveTextContent("Struggling");
     expect(screen.queryByTestId("quiz-returning-chip")).not.toBeInTheDocument();
-    expect(screen.getByTestId("quiz-exam-distance")).toHaveAttribute("data-pips", "4");
-    expect(screen.getByTestId("quiz-session-progress")).toHaveTextContent("Question 2 of 3");
-    expect(screen.getByRole("progressbar", { name: "Question 2 of 3" })).toBeInTheDocument();
-    expect(screen.getByTestId("quiz-hint-slot")).toBeInTheDocument();
-    expect(screen.getByTestId("quiz-skip-slot")).toBeInTheDocument();
+    // The level is the dot's colour, as on main: no tier chip, no exam-distance pips.
+    expect(screen.queryByTestId("quiz-tier-chip")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("quiz-exam-distance")).not.toBeInTheDocument();
     expect(screen.getByText("Medium")).toBeInTheDocument();
   });
 
@@ -477,26 +473,22 @@ describe("QuizQuestion — stated confidence (learning-loop spec §13 A132)", ()
     expect(screen.queryByTestId("quiz-confidence-clear")).not.toBeInTheDocument();
   });
 
-  /** W7.4: SessionTop chrome must not drop or relocate A132; kit "Certain /
-   *  Unsure" wager stays mapped to CheckCard's Guessing / Fairly sure / Sure. */
-  it("keeps A132 under the answer beside SessionTop (CheckCard levels, no XP wager)", () => {
+  /** A132 sits in the question body, under the answer and above the verdict,
+   *  named on screen; the kit "Certain / Unsure" wager stays CheckCard's levels. */
+  it("keeps A132 under the answer, named, with CheckCard's levels and no XP wager", () => {
     renderScreen(makeSession({ items: [item(0), item(1), item(2)] }), withConfidence());
 
     const panel = screen.getByTestId("quiz-panel");
-    const top = screen.getByTestId("quiz-session-top");
     const options = screen.getByTestId("quiz-answer-options");
     const confidence = screen.getByTestId("quiz-confidence");
     const feedback = panel.querySelector(".quiz-question__feedback");
-    const actionBar = screen.getByTestId("quiz-action-bar");
+    const body = panel.querySelector(".quiz-question__body");
 
-    expect(panel).toContainElement(top);
-    expect(panel).toContainElement(confidence);
-    // SessionTop is chrome only — confidence stays in the question body.
-    expect(top.contains(confidence)).toBe(false);
-    expect(actionBar.contains(confidence)).toBe(false);
+    expect(body).toContainElement(confidence);
     expect(options.compareDocumentPosition(confidence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(feedback).not.toBeNull();
     expect(confidence.compareDocumentPosition(feedback!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.querySelector(".quiz-question__confidence")).toHaveTextContent(/^How sure are you\?/);
 
     // Same labels as CheckCard / ConfidenceControl — not the kit Certain/Unsure wager copy.
     expect(screen.getByTestId("quiz-confidence-guessing")).toHaveTextContent("Guessing");
@@ -511,7 +503,8 @@ describe("QuizQuestion — stated confidence (learning-loop spec §13 A132)", ()
     expect(screen.getByTestId("quiz-confidence-fairly_sure")).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByTestId("quiz-confidence-sure"));
     expect(actions.setConfidence).toHaveBeenLastCalledWith("sure");
-    fireEvent.click(screen.getByTestId("quiz-confidence-fairly_sure")); // the chosen level again takes it back
+    // a pointer click (detail 1) on the chosen level takes it back; Enter/Space never do
+    fireEvent.click(screen.getByTestId("quiz-confidence-fairly_sure"), { detail: 1 });
     expect(actions.setConfidence).toHaveBeenLastCalledWith(null);
     expect(actions.submitAnswer).not.toHaveBeenCalled();
     expect(actions.select).not.toHaveBeenCalled();
@@ -645,7 +638,7 @@ describe("QuizQuestion — the verdict", () => {
 
   it("switches the one footer button's label and testid in place", () => {
     const { rerender } = renderScreen(makeSession());
-    expect(screen.getByTestId("quiz-submit-answer")).toHaveTextContent("Check");
+    expect(screen.getByTestId("quiz-submit-answer")).toHaveTextContent("Submit");
     expect(screen.getByTestId("quiz-submit-answer")).toBeDisabled();
     expect(screen.queryByTestId("quiz-next")).toBeNull();
 

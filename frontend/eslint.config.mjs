@@ -266,6 +266,15 @@ const eslintConfig = [
       // Learning loop (PKG-13): the loop-path Learn screen and its budget banner.
       "src/components/learn/LoopLearn.tsx",
       "src/components/learn/BudgetPausedBanner.tsx",
+      // LoopLearn's own render branches, split out of it: the log's tail per
+      // phase, the conversation, the open check, the two non-session pages and
+      // a plan session's sidebar. Enrolled with it, so a control that moves
+      // into one of them does not leave the gate.
+      "src/components/learn/LoopTail.tsx",
+      "src/components/learn/LoopConversation.tsx",
+      "src/components/learn/LoopCheckCard.tsx",
+      "src/components/learn/LoopPages.tsx",
+      "src/components/learn/LoopSidebars.tsx",
       // LoopLearn's actions between checks, moved out of it. No backlog.
       "src/components/learn/TeachActions.tsx",
       // The plan card (approve / retry; W3.1's dependency block renders inside it)
@@ -273,11 +282,34 @@ const eslintConfig = [
       // control already carries a testid: no backlog.
       "src/components/learn/PlanPanel.tsx",
       "src/components/learn/tutor/SessionPanel.tsx",
+      // The Tutor hierarchy (docs/design/tutor-plans-hierarchy.md): the Tutor
+      // sidebar (board 11), a plan session's sidebar (board 13) and the
+      // session's bar (boards 3, 11). Every control carries a testid: no backlog.
+      "src/components/learn/tutor/TutorSidebar.tsx",
+      "src/components/learn/tutor/PlanSidebar.tsx",
+      "src/components/learn/tutor/SessionTopBar.tsx",
+      // A chat's ⋯ menu, log end and answer box, and the cards that stand in
+      // for the session column. New files, no backlog.
+      "src/components/learn/tutor/ChatParts.tsx",
+      "src/components/learn/tutor/ShellCards.tsx",
+      // What is answered in the chat itself (a chat's quiz and cards, the
+      // plan's practice exam) and the turn's artifacts. New files, no backlog.
+      "src/components/learn/tutor/TurnArtifacts.tsx",
+      "src/components/learn/tutor/inChat/*.tsx",
+      "src/components/learn/chat/artifacts/ArtifactCard.tsx",
+      "src/components/chat/ComposerFrames.tsx",
       // The chat-first Tutor (`tutor_chat`): its message box, New session, the
       // course page, the artifacts pane and its viewers. New files, no backlog.
       "src/components/learn/chat/MessageBox.tsx",
       "src/components/learn/chat/ChatHome.tsx",
       "src/components/learn/chat/ChatCourse.tsx",
+      // Tutor plans (docs/design/tutor-plans-ui.md): the course page's
+      // sections, Plans, New plan and their shared parts. New files, no backlog.
+      "src/components/learn/chat/course/*.tsx",
+      "src/components/learn/plans/*.tsx",
+      "src/components/learn/plans/plansPage/*.tsx",
+      "src/components/learn/plans/newPlan/*.tsx",
+      "src/components/learn/plans/parts/*.tsx",
       "src/components/learn/chat/ConceptTile.tsx",
       "src/components/learn/chat/artifacts/ArtifactPane.tsx",
       "src/components/learn/chat/artifacts/MakeSomething.tsx",

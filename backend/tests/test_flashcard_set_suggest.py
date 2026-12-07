@@ -105,7 +105,7 @@ def test_requests_about_the_students_own_progress_are_answerable(wired):
         tiers = [c["mastery"] for c in state["concepts"]]
         answers = {
             q.key: decisions.Answer(key=q.key, value=tier == "struggling", confidence=0.9)
-            for q, tier in zip(questions, tiers)
+            for q, tier in zip(questions, tiers, strict=True)
         }
         return decisions.DecisionResult(answers=answers, backend="jev", requested="jev", latency_ms=1)
 

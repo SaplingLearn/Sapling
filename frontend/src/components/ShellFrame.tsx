@@ -3,7 +3,6 @@
 import React, { Suspense } from "react";
 import { TopNav } from "./TopNav";
 import { SideNav } from "./SideNav";
-import { ShellCornerActions } from "./ShellActions";
 import { FeedbackFlow } from "./FeedbackFlow";
 import { SessionFeedbackGlobal } from "./SessionFeedbackGlobal";
 import { AchievementUnlockWatcher } from "./AchievementUnlockWatcher";
@@ -76,8 +75,6 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           >
             <NavFeatureGate>{children}</NavFeatureGate>
           </main>
-          {/* Outside <main>, so it never scrolls with the page. */}
-          <ShellCornerActions />
         </div>
         {/* A second window beside the page (ShellAside): the Tutor's artifacts. */}
         <ShellAsideSlot />

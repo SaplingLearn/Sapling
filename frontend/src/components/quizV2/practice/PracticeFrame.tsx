@@ -27,7 +27,7 @@ export const PRIMARY_KEY = cn(
   "inline-flex h-13 items-center justify-center gap-2.5 rounded-quiz-key border-2 border-brand-forest bg-brand-forest px-7 text-lg font-bold whitespace-nowrap text-white",
   "[--raise:var(--raise-accent)]",
   s.raised,
-  "aria-disabled:opacity-60",
+  "aria-disabled:border-bg-subtle aria-disabled:bg-bg-subtle aria-disabled:text-ink-400",
 );
 
 export interface PracticeFrameProps {

@@ -42,8 +42,8 @@ def _resolve_range(from_: str | None, to: str | None) -> tuple[str, str]:
     def _parse(param: str, value: str) -> datetime:
         try:
             parsed = datetime.fromisoformat(value)
-        except ValueError:
-            raise Unprocessable(f"Invalid {param!r} datetime: {value!r} is not ISO 8601")
+        except ValueError as exc:
+            raise Unprocessable(f"Invalid {param!r} datetime: {value!r} is not ISO 8601") from exc
         # Treat naive bounds as UTC so mixed naive/aware bounds stay comparable.
         return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
 

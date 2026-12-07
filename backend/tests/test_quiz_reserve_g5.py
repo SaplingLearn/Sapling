@@ -48,7 +48,7 @@ def _stored(stem, qid=1, opts=("alpha", "beta", "gamma", "delta")):
         "question": stem,
         "options": [
             {"label": label, "text": text, "correct": i == 0}
-            for i, (label, text) in enumerate(zip("ABCDEF", opts))
+            for i, (label, text) in enumerate(zip("ABCDEF", opts, strict=False))
         ],
         "explanation": f"because {stem}",
         "concept_tested": "Recursion",

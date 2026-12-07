@@ -101,7 +101,7 @@
   background: var(--rate-bg); color: var(--rate-fg);
   font: inherit; font-size: var(--fs-md); font-weight: 600;
   text-transform: capitalize; cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .rate[data-kind="forgot"] { --rate-bg: var(--err-soft); --rate-fg: var(--err); }
 .rate[data-kind="hard"] { --rate-bg: var(--warn-soft); --rate-fg: var(--warn); }
@@ -109,10 +109,10 @@
 .rate:hover:not(:disabled) { background: color-mix(in srgb, var(--rate-fg) 14%, var(--rate-bg)); }
 /* Press: the button gives under the finger (motion only when it is welcome). */
 @media (prefers-reduced-motion: no-preference) {
-  .rate { transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), transform var(--dur-instant) var(--ease-out); }
+  .rate { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-instant) var(--ease-out); }
   .rate:active:not(:disabled) { transform: scale(0.97); }
 }
-.rate:disabled { opacity: 0.45; cursor: not-allowed; }
+.rate:disabled, .rate[data-kind]:disabled { --rate-bg: var(--bg-subtle); --rate-fg: var(--ink-400); cursor: not-allowed; }
 .key {
   font-size: var(--fs-2xs); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-xs);
   background: color-mix(in srgb, var(--rate-fg) 14%, transparent); color: inherit;
@@ -193,7 +193,7 @@
 .steps { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: calc(-1 * var(--sp-5)); }
 .steps button { gap: var(--sp-2); color: var(--text-dim); }
 .steps button:hover:not(:disabled) { color: var(--text); }
-.steps button:disabled { opacity: 0.4; cursor: default; background: transparent; }
+.steps button:disabled { color: var(--ink-400); cursor: default; background: transparent; }
 /* The one chevron the icon set has, turned to point forward. */
 .forward { display: inline-flex; transform: scaleX(-1); }
 .embedded .foot { flex-wrap: wrap; }
@@ -201,6 +201,24 @@
 .embedded .summary { padding: var(--sp-16) var(--sp-8); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--shadow-sm); }
 .embedded .summaryTitle { outline: none; }
 .embedded .message { padding: var(--sp-16) var(--sp-8); border: 1px dashed var(--border-strong); border-radius: var(--r-lg); width: 100%; }
+
+/* In a chat (the cards a turn made, Tutor): the same review at the
+   conversation's size, a turn among turns rather than a page. A smaller
+   card, no keys on the rating buttons (only the card takes keys
+   there), and a quieter end. */
+.embedded.inChat .stage {
+  gap: var(--sp-6);
+  --fc-card-text: var(--fs-xl);
+  --fc-card-answer-text: var(--fs-lg);
+  --fc-card-height: clamp(150px, 30cqi, 200px);
+}
+.embedded.inChat .face { padding: var(--sp-9) var(--sp-10); box-shadow: none; }
+.embedded.inChat .faceHead { margin-bottom: var(--sp-4); }
+.embedded.inChat .faceHint { margin-top: var(--sp-5); }
+.embedded.inChat .faceSide { margin-bottom: var(--sp-4); }
+.embedded.inChat .key { display: none; }
+.embedded.inChat .summary { padding: var(--sp-10) var(--sp-8); box-shadow: none; }
+.embedded.inChat .summaryTitle { font-size: var(--fs-xl); }
 
 @container fc-review (max-width: 520px) {
   .embedded .stage { gap: var(--sp-6); }

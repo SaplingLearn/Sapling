@@ -3,7 +3,8 @@
 // skill, where each planned concept started (`/plan`'s `starting`), the map,
 // and the course's materials. Pure: LoopLearn's state in, artifacts out.
 import type { LoopPanelConcept, LoopPlanStarting } from "@/lib/api";
-import type { Artifact, ConceptRow, SummaryStats } from "./model";
+import { nameList } from "../../plan/PlanV2";
+import type { Artifact, ConceptRow, PlanStage, SummaryStats } from "./model";
 
 export type SessionArtifactsInput = {
   plan: readonly LoopPanelConcept[] | null;
@@ -44,7 +45,25 @@ export function planRows(input: Pick<SessionArtifactsInput, "plan" | "currentNod
     name: c.concept_name,
     score: score.get(c.node_id) ?? null,
     state: i === at && !input.closed ? "now" : input.closed || i < passedTo ? past(c.node_id) : "next",
+    kind: c.kind ?? null,
+    reason: c.reason ?? null,
   }));
+}
+
+/** The session's step, off what LoopLearn passes: wrapped up (`closed`), a
+ *  concept being taught or an approved plan's cursor (Learn, or Wrap up once
+ *  the cursor has passed every concept), else the plan is still proposed. */
+export function planStage(rows: readonly ConceptRow[], input: Pick<SessionArtifactsInput, "closed" | "cursor">): PlanStage {
+  if (input.closed) return "closed";
+  if (rows.some((r) => r.state === "now")) return "learn";
+  if (input.cursor === undefined) return "plan";
+  return rows.every((r) => r.state === "done" || r.state === "skipped") ? "wrap" : "learn";
+}
+
+/** A goal session's goal: the concepts the plan carries as `reason: "goal"`. */
+function goalOf(plan: SessionArtifactsInput["plan"]): string | null {
+  const names = (plan ?? []).filter((c) => c.reason === "goal" && c.concept_name).map((c) => c.concept_name);
+  return names.length > 0 ? nameList(names) : null;
 }
 
 /** The summary's parts the close carries; absent ones are left out. */
@@ -62,7 +81,10 @@ export function closeParts(close: SessionArtifactsInput["close"]): { stats?: Sum
 export function sessionArtifacts(input: SessionArtifactsInput): Artifact[] {
   const out: Artifact[] = [];
   const rows = planRows(input);
-  if (rows.length > 0) out.push({ kind: "plan", id: "plan", title: "Today's plan", goal: null, rows, ladder: input.ladder });
+  if (rows.length > 0) {
+    out.push({ kind: "plan", id: "plan", title: "Today's plan", goal: goalOf(input.plan), rows, ladder: input.ladder,
+      stage: planStage(rows, input), checkIn: input.starting.length > 0 });
+  }
   if (input.closed && input.starting.length > 0 && rows.length > 0) {
     const start = new Map(input.starting.map((s) => [s.node_id, s.p_known]));
     const moved = rows.filter((r) => start.has(r.id)).map((r) => ({ ...r, start: start.get(r.id) ?? null }));

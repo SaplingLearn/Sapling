@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
@@ -51,6 +51,20 @@ logger = logging.getLogger(__name__)
 
 
 # search_course_materials
+
+
+#: Upper bound on the model-chosen `limit` of the tool wrapper below (P4I): a
+#: prompt-injected "limit=100000" must not widen the read. The pure function
+#: (route and eval callers) is not capped.
+MAX_TOOL_MATERIALS = 10
+
+
+def _clamp(value, upper: int) -> int:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(n, upper))
 
 
 class CourseMaterial(BaseModel):
@@ -331,7 +345,7 @@ async def search_course_materials_tool(
     from agents.tools.retrieval import resolve_retrieval
 
     materials = await resolve_retrieval(ctx.deps).course_materials(
-        ctx.deps.course_id, query, limit, user_id=ctx.deps.user_id
+        ctx.deps.course_id, query, _clamp(limit, MAX_TOOL_MATERIALS), user_id=ctx.deps.user_id
     )
     if getattr(ctx.deps, "retrieval", None) is None and ctx.deps.course_id:
         # F5: this tool returned [] for every student for months (a filter on
@@ -355,29 +369,3 @@ async def search_course_materials_tool(
     from agents.tools.graph import allow_concept_text
     allow_concept_text(ctx.deps, *(m.model_dump_json() for m in hardened))
     return hardened
-
-
-# read_session_history
-
-
-# Map storage role values to the tool's public role values. The
-# messages.role column historically used 'assistant'; the agent-facing
-# contract uses 'model' to align with Pydantic AI / Gemini terminology.
-_ROLE_MAP: dict[str, Literal["user", "model"]] = {
-    "user": "user",
-    "model": "model",
-    "assistant": "model",
-    "system": "model",  # legacy; collapse into model so it's never lost.
-}
-
-
-# read_user_progress
-
-
-# Mastery thresholds come from config (#557). They used to be duplicated
-# here — 0.7/0.4 against the canonical 0.75/0.45 — on the stated rationale
-# that "the agent's definitions can evolve independently". They didn't
-# evolve; they drifted, and the result was a student reading "Struggling"
-# on the Tree while this tool counted them as in-progress in the same
-# session. If the tutor ever needs a genuinely different cut, it gets a
-# named constant in config.py, not a literal here.

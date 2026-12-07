@@ -99,7 +99,7 @@ export function ConnectQuestion({ payload, draft, onDraft, locked, result }: Typ
                 data-mark={mark}
                 data-paired={done ? "true" : "false"}
                 className={cn(
-                  "flex h-12 items-center justify-between gap-3 rounded-quiz border px-4 text-left text-base leading-tight font-semibold text-text disabled:opacity-100",
+                  "flex h-12 items-center justify-between gap-3 rounded-quiz border px-4 text-left text-base leading-tight font-semibold text-text",
                   q.raisedSm,
                   held === index
                     ? cn("border-accent bg-accent-soft [--raise:var(--sap-300)]", q.lifted)
@@ -169,7 +169,7 @@ export function ConnectQuestion({ payload, draft, onDraft, locked, result }: Typ
                 aria-label={`Match with ${option}`}
                 data-mark={mark}
                 className={cn(
-                  "flex h-12 items-center gap-3 rounded-quiz border px-4 text-left text-base leading-tight font-semibold text-text disabled:opacity-100",
+                  "flex h-12 items-center gap-3 rounded-quiz border px-4 text-left text-base leading-tight font-semibold text-text",
                   q.raisedSm,
                   MARK_SURFACE[mark],
                   drag.over === index &&

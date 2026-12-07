@@ -182,7 +182,7 @@ const COMPONENTS: Components = {
   em: ({ children }) => <em className={styles.em}>{children}</em>,
   del: ({ children }) => <del className={styles.del}>{children}</del>,
   ul: ({ children }) => <ul className={styles.ul}>{children}</ul>,
-  ol: ({ children }) => <ol className={styles.ol}>{children}</ol>,
+  ol: ({ children, start }) => <ol className={styles.ol} start={start}>{children}</ol>,
   li: ({ children, className }) => {
     const isTask = className?.includes("task-list-item");
     return <li className={isTask ? `${styles.li} ${styles.taskItem}` : styles.li}>{children}</li>;

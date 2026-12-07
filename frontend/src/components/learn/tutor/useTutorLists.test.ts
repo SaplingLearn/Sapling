@@ -4,33 +4,39 @@ import { cleanup, renderHook, waitFor } from "@testing-library/react";
 
 const api = vi.hoisted(() => ({ getDocuments: vi.fn(), getReviewSummary: vi.fn(), getSessions: vi.fn() }));
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), ...api }));
+const flagged = vi.hoisted(() => ({ flags: {} as Record<string, string> }));
+vi.mock("@/context/FlagsContext", () => ({ useFlagMap: () => ({ flags: flagged.flags, ready: true }) }));
 
 import { useTutorLists } from "./useTutorLists";
 
-const summary = (flashcard: number, check: number, extra: object = {}) => ({
-  due: { flashcard, check }, in_budget: 0, unservable: 0, paused: 0, budget_min: 12,
-  remaining_budget_s: 720, retention_target: 0.9, ...extra,
-});
+afterEach(() => { cleanup(); vi.resetAllMocks(); flagged.flags = {}; });
 
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+describe("useTutorLists", () => {
+  const lists = () => renderHook(() => useTutorLists({ userId: "u1", sessionId: null, sessionClosed: false }));
 
-describe("useTutorLists — the due count (#866 K14)", () => {
-  const lists = () => (api.getDocuments.mockResolvedValue({ documents: [] }), renderHook(() => useTutorLists({
-    userId: "u1", sessionId: null, sessionClosed: false, studyVisible: true,
-  })));
-
-  it("counts the reviews that are due, never the never-rated cards among them", async () => {
-    api.getSessions.mockResolvedValue({ sessions: [] });
-    // 250 due cards, 248 of them never rated (A74's pool: new, not due reviews)
-    api.getReviewSummary.mockResolvedValue(summary(250, 3, { new: 248 }));
+  it("reads the sessions and the material, and never a review queue (nothing is due)", async () => {
+    api.getSessions.mockResolvedValue({ sessions: [{ id: "s1", topic: "Recursion" }] });
+    api.getDocuments.mockResolvedValue({ documents: [] });
     const { result } = lists();
-    await waitFor(() => expect(result.current.dueReviews).toBe(5));
+    await waitFor(() => expect(result.current.recent).toHaveLength(1));
+    expect(result.current.materials).toEqual([]);
+    expect(api.getReviewSummary).not.toHaveBeenCalled();
   });
 
-  it("a server before the fix (no `new`) counts every due item", async () => {
+  it("while the Library is hidden, never reads the course's files (hide_library)", async () => {
+    flagged.flags = { hide_library: "on" };
     api.getSessions.mockResolvedValue({ sessions: [] });
-    api.getReviewSummary.mockResolvedValue(summary(2, 1));
     const { result } = lists();
-    await waitFor(() => expect(result.current.dueReviews).toBe(3));
+    await waitFor(() => expect(result.current.recent).toEqual([]));
+    expect(result.current.materials).toEqual([]);
+    expect(api.getDocuments).not.toHaveBeenCalled();
+  });
+
+  it("a failed read says so, with a retry", async () => {
+    api.getSessions.mockRejectedValue(new Error("500"));
+    api.getDocuments.mockRejectedValue(new Error("500"));
+    const { result } = lists();
+    await waitFor(() => expect(result.current.retryRecent).not.toBeNull());
+    expect(result.current.retryMaterials).not.toBeNull();
   });
 });

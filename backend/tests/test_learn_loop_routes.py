@@ -173,8 +173,12 @@ NO_MODEL_ROUTES = [
     "/status",
     "/hint",
     "/check/next",
+    # Tutor hierarchy: a chat's quick check — no model, the loop-action budget inline
+    "/chat/check",
     "/probe/next",
     "/probe/answer",
+    # Tutor plans: the practice exam, taken as a quiz in the chat, ends here
+    "/probe/exam-done",
     "/plan",
     "/plan/approve",
     # PKG-09: runs the close model only with evidence, past an INLINE A20 check
@@ -198,6 +202,8 @@ RATE_LIMITED_NO_MODEL = [
     "/report",
     # spec §13 A139: a self-explanation reply writes a row, state and an event
     "/self-explain",
+    # Tutor hierarchy: skipping a chat's quick check writes state
+    "/chat/check/skip",
 ]
 #: PKG-12: no review route carries the dependency — /review/answer checks the rate
 #: limit inline for a check answer only (tests/test_learning_review.py).
@@ -2113,8 +2119,9 @@ def test_check_answer_stream_grades_before_streaming(gate_on, seams):
         )
     evs = _sse_events(r.text)
     assert order == ["grade", "stream"]
-    assert [e["type"] for e in evs] == ["phase", "status", "token", "learner_state", "done"]
+    assert [e["type"] for e in evs] == ["phase", "tool", "status", "token", "learner_state", "done"]
     assert evs[0]["data"] == {"phase": "feedback"}
+    assert evs[1]["data"]["label"] == "Checked your answer"  # the activity trail
     done = evs[-1]["data"]
     assert done["verdict"] == "correct" and done["graded"] is True and done["unavailable"] is False
 
@@ -3048,6 +3055,8 @@ def test_start_session_stashes_pending_with_loop_flag(gate_on, seams):
     with (
         patch_loop("loop_tutor_agent", agent),
         patch_loop("stream_structured_turn", MagicMock(side_effect=AssertionError)),
+        # not enrolled in the topic's course: the current-term offering (#988)
+        patch("services.academics.enrolled_offering_for_course", return_value=None),
         topic_p,
         offering_p,
         graph_p,
@@ -3091,6 +3100,32 @@ def test_start_session_stashes_pending_with_loop_flag(gate_on, seams):
     seams.save_msg.assert_not_called()  # the opener persists nothing (lazy session)
     seams.save.assert_not_called()
     seams.scope.assert_not_called()
+
+
+@pytest.mark.parametrize("enrolled,expected", [("off-fall", "off-fall"), (None, "off-1")])
+def test_a_topic_only_session_lands_on_the_enrolled_offering(gate_on, seams, enrolled, expected):
+    """#988 (main's multi-semester fix, ported to the loop opener): after a term
+    rollover the topic's course is last term's, so a topic-derived session goes
+    to the offering the student is enrolled in, and no current-term offering is
+    resolved (or created) for it. Not enrolled: the current-term resolution,
+    never a gate."""
+    from services.tutor_sessions import PENDING_SESSIONS
+
+    topic_p, offering_p, graph_p = _opener_patches()
+    with (
+        patch("services.academics.enrolled_offering_for_course", return_value=enrolled) as gate,
+        topic_p,
+        offering_p as ro,
+        graph_p,
+    ):
+        r = client.post(
+            "/api/learn/loop/start-session",
+            json={"user_id": "u1", "topic": "Recursion", "model_pref": "smart"},
+        )
+    assert r.status_code == 200
+    gate.assert_called_once_with("u1", "c1")
+    assert (ro.call_count == 0) == (enrolled is not None)
+    assert PENDING_SESSIONS.pop(r.json()["session_id"])["offering_id"] == expected
 
 
 @pytest.mark.parametrize("path", ["/api/learn/loop/start-session", "/api/learn/loop/start-session/stream"])
@@ -3137,6 +3172,45 @@ def test_a_probe_opener_for_a_course_without_check_items_introduces_the_plan(gat
         assert reply == want
         pending_session = PENDING_SESSIONS.pop(sid)
         assert pending_session["assistant_reply"] == want
+
+
+@pytest.mark.parametrize("quiz_hidden", [False, True])
+def test_a_practice_exam_sessions_opener_is_the_exams_own_template(gate_on, seams, monkeypatch, quiz_hidden):
+    """Tutor plans: the plan's practice exam session (its start says so,
+    services/plans/sessions.py) opens on the exam's template, stored as the
+    session's greeting — what the exam covers, no model run. With Quiz hidden
+    no exam runs, so the session opens on the check-in's template as before."""
+    import asyncio
+
+    from learning.turn_shape import LOOP_PROBE_OPENER
+    from models import LoopGoal, StartSessionBody
+    from services.loop import teach
+    from services.tutor_sessions import PENDING_SESSIONS
+    from starlette.requests import Request
+
+    agent = MagicMock()
+    agent.run = AsyncMock(side_effect=AssertionError("the exam's opener ran the model"))
+    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: quiz_hidden and key == "hide_quiz")
+    body = StartSessionBody(user_id="u1", topic="Midterm 2",
+                            goal=LoopGoal(text="", target_node_ids=["A", "B", "gone", "C"]))
+    request = Request({"type": "http", "method": "POST", "path": "/", "headers": [], "query_string": b""})
+    topic_p, offering_p, graph_p = _opener_patches()
+    with (
+        patch_loop("loop_tutor_agent", agent),
+        patch_loop("_plan_states", return_value={"A": 0.3, "B": 0.3, "C": 0.3, "gone": 0.3}),
+        patch_loop("_plan_node_names", return_value={"A": "Recursion", "B": "Trees", "C": "Heaps"}),
+        topic_p,
+        offering_p,
+        graph_p,
+    ):
+        out = asyncio.run(teach.start_session(body, request, practice_exam=True))
+    want = LOOP_PROBE_OPENER if quiz_hidden else (
+        "This session is your practice exam: 3 questions on Recursion, Trees and Heaps. "
+        "Answer each one; you'll see how you did at the end."
+    )
+    assert out["initial_message"] == want
+    assert PENDING_SESSIONS.pop(out["session_id"])["assistant_reply"] == want
+    seams.model_tier.assert_not_called()
 
 
 def test_start_session_stream_done_carries_session_and_graph_state(gate_on, seams):

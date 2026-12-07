@@ -466,7 +466,7 @@ async def run_drafting(
                 "%s unavailable: %s (HTTP %s)", feature, type(exc).__name__, exc.status_code
             )
             return CheckItemsUnavailable(reason=type(exc).__name__)
-        except Exception as exc:  # honest degrade (ADR 0024): no second prompt
+        except Exception as exc:  # honest degrade (ADR 0024): no second prompt  # noqa: BLE001
             _record_unfinished(usage, deps, feature, task)
             logger.warning("%s unavailable: %s", feature, type(exc).__name__)
             return CheckItemsUnavailable(reason=type(exc).__name__)

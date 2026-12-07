@@ -161,7 +161,8 @@ class TestOrchestratorLimitsWired:
                 pass  # We only care that run() was called with the right kwargs
 
         assert mock_quiz_agent.run.called, "quiz_agent.run() was never called"
-        call_kwargs = mock_quiz_agent.run.call_args.kwargs
+        # the first run is the orchestrator's (a dropped question then tops up under TOPUP_LIMITS)
+        call_kwargs = mock_quiz_agent.run.call_args_list[0].kwargs
         assert "usage_limits" in call_kwargs, (
             "usage_limits not passed to quiz_agent.run() — ORCHESTRATOR_LIMITS is dead code"
         )

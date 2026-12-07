@@ -217,10 +217,14 @@ interface InFlight {
  */
 export interface QuizSessionOptions {
   embedded?: boolean;
+  /** Every generate asks for the concept as named (`explicit_concept`): a
+   *  practice set the student asked the Tutor for. Default off. */
+  explicitConcept?: boolean;
 }
 
 export function useQuizSession(userId: string, entry: EntryRequest, options: QuizSessionOptions = {}): QuizSessionHandle {
   const embedded = options.embedded ?? false;
+  const explicitConcept = options.explicitConcept ?? false;
   const router = useRouter();
   // Embedded, the stored session is a no-op, so every chain below reads the same.
   const store = useMemo(
@@ -389,6 +393,7 @@ export function useQuizSession(userId: string, entry: EntryRequest, options: Qui
           // nothing and the route behaves exactly as it always has.
           sourceAttemptId: from.sourceAttemptId,
           signal: request.controller.signal,
+          ...(explicitConcept ? { explicitConcept: true } : {}),
         });
         if (!isLive(request)) return;
         apply({ type: "GENERATED", result });
@@ -408,7 +413,7 @@ export function useQuizSession(userId: string, entry: EntryRequest, options: Qui
         end(request);
       }
     },
-    [abandonRequests, apply, begin, end, gamification, isLive, userId],
+    [abandonRequests, apply, begin, end, explicitConcept, gamification, isLive, userId],
   );
 
   const runSubmit = useCallback(

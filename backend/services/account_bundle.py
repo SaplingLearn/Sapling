@@ -43,7 +43,9 @@ key but sits in an unlisted column fails the export (`_assert_no_unlisted_cipher
 The mirror risk on import — a column the source has and the target's schema
 does not (staging is usually migrations ahead of prod) — is caught by a
 per-table probe BEFORE the wipe, so a schema mismatch never leaves the target
-account emptied.
+account emptied. The one exception is `RETIRED_COLUMNS`: dead columns that
+a migration drops. They never move in either direction, so a bundle from an
+environment that still has one imports cleanly into one that has dropped it.
 
 Import is not atomic (PostgREST has no transactions): everything that can be
 checked or computed is done before `wipe_account_data`, and a failure after it
@@ -135,8 +137,8 @@ JSON = "json"
 _ENCRYPTED_TABLES = (
     "user_profiles", "assignments", "topic_checklists", "documents", "notes", "flashcards",
     "sessions", "messages", "study_guides", "quiz_attempts", "quiz_responses", "quiz_context",
-    "misconceptions", "learning_prequestions", "learning_self_explanations", "tutor_saved_items",
-    "tutor_artifacts",
+    "misconceptions", "learning_prequestions", "learning_self_explanations",
+    "tutor_artifacts", "plans",
     # Quiz v2 (docs/design/quiz-v2.md §3).
     "quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses", "quiz_v2_blueprints",
 )
@@ -372,11 +374,16 @@ SPECS: tuple[_Spec, ...] = (
     # No 🔒 column (concept_key is a plaintext normalized name, like
     # graph_nodes.concept_name); `course_id` is remapped (_COURSE_TABLES).
     _Spec("course_concept_exclusions"),
+    # The Tutor's plans: before the sessions, whose `plan_id` names them; 🔒
+    # note re-sealed per row; `course_id` remapped. The concept ids (graph
+    # node ids) and readiness keys travel unchanged, because row ids are
+    # preserved.
+    _Spec("plans"),
     _Spec("sessions"),
     _Spec("messages", key="session_id", parent="sessions"),
-    # The Tutor's Saved tab: after the sessions it references (row ids are
-    # preserved); 🔒 title/content re-sealed per row; `course_id` remapped.
-    _Spec("tutor_saved_items"),
+    # A plan's sessions: after the tutor sessions their `session_id` names
+    # (row ids are preserved, so a started plan session keeps its session).
+    _Spec("plan_sessions", key="plan_id", parent="plans", order="plan_id,idx"),
     # The Tutor's lesson artifacts (§13 A154): after the sessions their
     # session_id names (row ids are preserved); 🔒 title/topic/content
     # re-sealed per row; `course_id` remapped.
@@ -415,6 +422,27 @@ SPECS: tuple[_Spec, ...] = (
     _Spec("learning_self_explanations"),
 )
 
+#: Dead columns the copy never moves: nothing reads them, and a migration
+#: drops each one where no row holds a value (20261203 "drop dead schema").
+#: Export is `select=*` and import inserts the row as it came, and the two
+#: environments can be on different schema versions, so without this a bundle
+#: from the side that still has the column names it on the side that does not
+#: and the copy is refused. Export leaves these keys out; import drops them
+#: from a bundle an older peer produced. Add a column here in the release
+#: BEFORE the migration that drops it. Never an encrypted column.
+RETIRED_COLUMNS: dict[str, frozenset[str]] = {
+    "documents": frozenset({"flashcards"}),
+    "sessions": frozenset({"name"}),
+}
+
+
+def _without_retired(table_name: str, row: dict) -> dict:
+    retired = RETIRED_COLUMNS.get(table_name)
+    if not retired:
+        return dict(row)
+    return {k: v for k, v in row.items() if k not in retired}
+
+
 # Tables whose rows carry an `offering_id` to remap.
 _OFFERING_TABLES = ("documents", "enrollments", "notes", "flashcards", "sessions", "study_guides")
 
@@ -423,8 +451,8 @@ _COURSE_TABLES = (
     "quiz_v2_sessions", "quiz_v2_source_sets",
     "graph_nodes", "flashcard_sets", "document_folders", "learning_evidence_voids", "misconception_attempts",
     "posttest_poses", "posttest_skips", "learning_prequestions",
-    "learning_self_explanations", "document_folders", "tutor_saved_items",
-    "course_concept_exclusions", "tutor_artifacts",
+    "learning_self_explanations", "document_folders",
+    "course_concept_exclusions", "tutor_artifacts", "plans",
 )
 
 # Foreign keys between bundled tables that are not covered by a parent spec
@@ -434,6 +462,12 @@ _BUNDLE_FKS = (
     ("learner_state", "node_id", "graph_nodes", "id"),
     ("misconceptions", "node_id", "graph_nodes", "id"),
     ("learning_evidence_voids", "event_id", "node_mastery_events", "id"),
+)
+
+# The same check for NULLABLE foreign keys: a null names no parent.
+_BUNDLE_NULLABLE_FKS = (
+    ("sessions", "plan_id", "plans", "id"),
+    ("plan_sessions", "session_id", "sessions", "id"),
 )
 
 # Columns the database generates and refuses on insert (GENERATED ALWAYS AS
@@ -550,7 +584,7 @@ def _plain(table_name: str, row: dict) -> dict:
     column, strictly decrypted (and swept for strays)."""
     cols = ENCRYPTED.get(table_name, {})
     _assert_no_unlisted_ciphertext(table_name, row, cols)
-    out = dict(row)
+    out = _without_retired(table_name, row)
     rid = row.get("id") or row.get("enrollment_id") or row.get("user_id") or "?"
     for column, kind in cols.items():
         if column in out:
@@ -865,7 +899,7 @@ def _target_row(name: str, row: dict, user_id: str, offering_map: dict, course_m
     """One bundle row → the row to insert here: remapped and re-encrypted."""
     if not isinstance(row, dict):
         raise BundleError(f"{name}: row is not an object")
-    out = dict(row)
+    out = _without_retired(name, row)
     if "user_id" in out:
         out["user_id"] = user_id
     for column in _GENERATED_ON_INSERT.get(name, ()):
@@ -1038,9 +1072,13 @@ def _prepare_tables(
 
 def _check_bundle_fks(prepared: dict[str, list[dict]]) -> None:
     """Every in-bundle FK names a parent row the bundle carries."""
-    for child, column, parent, parent_column in _BUNDLE_FKS:
+    checks = [(*fk, False) for fk in _BUNDLE_FKS] + [(*fk, True) for fk in _BUNDLE_NULLABLE_FKS]
+    for child, column, parent, parent_column, nullable in checks:
         have = {r.get(parent_column) for r in prepared[parent]}
-        dangling = sorted({str(r.get(column)) for r in prepared[child]} - {str(h) for h in have})
+        named = {r.get(column) for r in prepared[child]}
+        if nullable:
+            named.discard(None)
+        dangling = sorted({str(v) for v in named} - {str(h) for h in have})
         if dangling:
             raise BundleError(
                 f"{child}.{column} names {parent} rows the bundle does not carry: {dangling[:_DANGLING_SHOWN]}"

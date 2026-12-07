@@ -1,22 +1,14 @@
 // The Tutor's lesson artifacts and mistake log (backend routes/tutor_artifacts.py,
 // `/api/learn/artifacts`; learning-loop spec §13 A154).
-import { fetchJSON } from "@/lib/api";
-import type { WithCrisisSupport } from "@/lib/crisisSupport";
+import { fetchJSON, type ChatArtifactRow } from "@/lib/api";
 
 export type LessonKind = "example" | "trace" | "diagram" | "sheet";
-export const LESSON_KINDS: readonly LessonKind[] = ["example", "trace", "diagram", "sheet"];
 
-/** A stored lesson artifact; `content` is the kind's body (models/tutor_artifact.py). */
-export type TutorArtifactRow = {
-  id: string;
-  course_id: string;
-  session_id: string | null;
-  kind: LessonKind;
-  title: string;
-  topic: string;
-  content: Record<string, unknown>;
-  created_at: string;
-};
+/** A stored artifact: a lesson (`content` is the kind's body,
+ *  models/tutor_artifact.py) or a reference a chat made (`flashcards`
+ *  `{topic, count, card_ids}`, `practice` `{concept_ids, concept_name, attempt_id}`;
+ *  docs/design/tutor-artifacts-in-chat.md). The chat turn's `row` is the same shape. */
+export type TutorArtifactRow = ChatArtifactRow;
 
 /** One wrong multiple-choice answer from a finished quiz. */
 export type MistakeRow = { id: string; concept: string; when: string | null; question: string; yours: string; right: string; why: string | null;
@@ -24,7 +16,6 @@ export type MistakeRow = { id: string; concept: string; when: string | null; que
   source?: "quiz" | "tutor" | "session" | null };
 
 const base = "/api/learn/artifacts";
-const json = { "Content-Type": "application/json" };
 
 export const listArtifacts = (userId: string, courseId: string) =>
   fetchJSON<{ artifacts: TutorArtifactRow[] }>(`${base}/${encodeURIComponent(userId)}?${new URLSearchParams({ course_id: courseId })}`);
@@ -32,10 +23,9 @@ export const listArtifacts = (userId: string, courseId: string) =>
 export const listMistakes = (userId: string, courseId: string) =>
   fetchJSON<{ mistakes: MistakeRow[] }>(`${base}/${encodeURIComponent(userId)}/mistakes?${new URLSearchParams({ course_id: courseId })}`);
 
-export const makeArtifact = (userId: string, courseId: string, kind: LessonKind, topic: string, sessionId?: string | null) =>
-  // docs/safety/crisis-support.md: a crisis answer carries `crisis_support` and no artifact.
-  // `check_help` (spec §13 A156): made while a check was open, so it counted as help on it at this hint rung.
-  fetchJSON<{ artifact: (TutorArtifactRow & { check_help?: { rung: number; checks: number } | null }) | null } & WithCrisisSupport>(base, {
-    method: "POST", headers: json,
-    body: JSON.stringify({ user_id: userId, course_id: courseId, kind, topic, session_id: sessionId ?? undefined }),
+/** A chat's practice set keeps the quiz it started in the chat (`attempt_id`),
+ *  so the chat shows that quiz again after a reload. */
+export const linkPracticeAttempt = (userId: string, artifactId: string, attemptId: string) =>
+  fetchJSON<{ artifact: TutorArtifactRow }>(`${base}/${encodeURIComponent(artifactId)}/attempt`, {
+    method: "PUT", body: JSON.stringify({ user_id: userId, attempt_id: attemptId }),
   });

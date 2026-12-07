@@ -46,8 +46,8 @@ import type { Artifact, Mistake } from "./model";
 import { MISTAKES_COPY, NOTES_COPY } from "./StudyViews";
 
 const LINKS: ArtifactLinks = {
-  flashcards: "/flashcards?course=cs", quiz: "/quiz?course=cs&from=link", newGuide: "/study/guide?course=cs",
-  guide: (id) => `/study/guide/${id}`,
+  flashcards: "/flashcards?course=cs", quiz: "/quiz?course=cs&from=link",
+  guide: (id) => `/study/guide/${id}`, notes: (id) => `/notetaker?note=${encodeURIComponent(id)}`,
 };
 const view = (a: Artifact, links: ArtifactLinks = LINKS) => render(<ArtifactView a={a} links={links} word={() => ""} onOpen={vi.fn()} />);
 const attempt = (quiz: string, name: string, score: number | null): AttemptSummary =>
@@ -98,8 +98,15 @@ describe("practice", () => {
     await waitFor(() => expect(setup.textContent).toContain("Recursion"));
     fireEvent.click(screen.getByTestId("artifact-practice-start"));
     expect(quizApi.generateQuiz).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1", conceptNodeId: "n1" }));
+    // written first (the quiz's own generating screen), then its question screen
+    expect((await screen.findByTestId("real-question")).dataset.phase).toBe("generating");
+    cleanup();
+    quizApi.generateQuiz.mockResolvedValue({ quiz_id: "a1", requested_difficulty: "medium", resolved_difficulty: "medium", requested_count: 5, delivered_count: 5,
+      questions: [{ id: 1, question: "Q?", options: [{ label: "A", text: "a" }, { label: "B", text: "b" }], difficulty: "medium" }] });
+    view(PRACTICE);
+    fireEvent.click(await screen.findByTestId("artifact-practice-start"));
     const question = await screen.findByTestId("real-question");
-    expect(question.dataset).toMatchObject({ concept: "Recursion", embedded: "true", phase: "generating" });
+    expect(question.dataset).toMatchObject({ concept: "Recursion", embedded: "true", phase: "active" });
   });
 
   it("lists the earlier attempts, marked, and links out to Quiz", () => {
@@ -136,6 +143,11 @@ describe("a note", () => {
     expect(within(body).getAllByRole("listitem")).toHaveLength(2);
     expect(body.textContent).not.toContain("**");
     expect(screen.getByTestId("artifact-notes-open").getAttribute("href")).toBe("/notetaker?note=n%201");
+  });
+
+  it("has no link out while the Notetaker is hidden", () => {
+    view(NOTE, { ...LINKS, notes: () => null });
+    expect(screen.queryByTestId("artifact-notes-open")).toBeNull();
   });
 
   it("has no lead without a summary, and says so when the body is empty", () => {

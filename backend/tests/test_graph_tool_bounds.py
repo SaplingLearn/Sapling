@@ -107,3 +107,35 @@ def test_a_run_without_context_is_not_grounding_checked():
 
 
 
+
+# ── P4I: the caps hold when the model issues the calls in parallel ─────────
+#
+# pydantic-ai runs the tool calls of one model response concurrently. Each
+# call used to read the turn's budget before its write and append to it only
+# after, so parallel calls all saw an empty budget (observed on a real Sonnet
+# turn: three parallel calls added 15 concepts against a cap of 10).
+
+
+def _slow_write(changes_for):
+    import time
+
+    def write(user_id, payload, course_id):
+        time.sleep(0.05)  # the real write is a PostgREST round trip
+        return changes_for(payload)
+    return write
+
+
+def test_parallel_new_concept_calls_respect_the_turn_cap():
+    ctx = _ctx(None)
+
+    async def turn():
+        await asyncio.gather(*[
+            apply_graph_update_tool(ctx, GraphUpdateInput(concepts=[f"P{j}-{i}" for i in range(5)]))
+            for j in range(3)
+        ])
+
+    with patch("agents.tools.graph.apply_graph_update", side_effect=_slow_write(lambda p: None)) as write:
+        _run(turn())
+    written = [n["concept_name"] for call in write.call_args_list for n in call.args[1]["new_nodes"]]
+    assert len(written) == MAX_NEW_CONCEPTS_PER_TURN
+

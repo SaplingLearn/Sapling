@@ -1,7 +1,8 @@
 "use client";
-// One question card for every answer the Tutor asks for: the check-in, a
-// check, the prequestion and the self-explanation (design: Chat.dc.html's
-// `card x-q`). The card reads, top to bottom:
+// One question card for the answers the Tutor asks for in a card: the
+// check-in, the prequestion, the self-explanation and Study's review (design:
+// Chat.dc.html's `card x-q`). A check is drawn as a tutor turn instead
+// (learn/CheckCard.tsx), but shares this file's actions row and note. The card reads, top to bottom:
 //
 //   [Graded | Not graded] meta ………… [credit]     the head row (its heading)
 //   The question, in the serif                      the prompt
@@ -22,6 +23,7 @@ import { LOOP_ANSWER_MAX } from "@/lib/inputLimits";
 import { cn } from "@/lib/cn";
 import { FIELD_CLASS } from "../loopShared";
 
+import { Button, Chip } from "@/components/ui";
 /** The chip of a card whose answer never counts, and of one that does. */
 export const NOT_GRADED = "Not graded";
 export const GRADED = "Graded";
@@ -83,16 +85,23 @@ export type QuestionCardProps = {
 };
 
 const SHAPE = {
-  card: "card flex min-w-0 flex-col gap-3.5 rounded-[14px] px-4.5 py-4",
+  card: "card flex min-w-0 flex-col gap-3.5 px-4.5 py-4",
   nested: "flex flex-col gap-3 rounded-md border border-dashed border-border-strong bg-bg-panel px-3.5 py-3",
   bare: "flex min-w-0 flex-col gap-3.5",
-  dashed: "flex min-w-0 flex-col gap-3 rounded-[14px] border border-dashed border-border-strong bg-bg-panel px-4.5 py-3.5",
+  dashed: "flex min-w-0 flex-col gap-3 rounded-lg border border-dashed border-border-strong bg-bg-panel px-4.5 py-3.5",
 } as const;
 
 const PROMPT = {
   card: "m-0 whitespace-pre-wrap font-serif text-xl font-semibold leading-[1.4] text-text [overflow-wrap:anywhere]",
   nested: "m-0 whitespace-pre-wrap text-base leading-normal text-text",
 } as const;
+
+/** The card's frame and its question's type, by kind. */
+function lookOf(bare: boolean, nested: boolean, dashed: boolean) {
+  const shape = bare ? SHAPE.bare : nested ? SHAPE.nested : dashed ? SHAPE.dashed : SHAPE.card;
+  const promptClass = nested || dashed ? PROMPT.nested : PROMPT.card;
+  return { shape, promptClass };
+}
 
 export function QuestionCard({
   graded, nested = false, bare = false, dashed = false, meta, credit, headAction, prompt, promptTestId, promptId, afterPrompt, head, testId, data,
@@ -107,7 +116,9 @@ export function QuestionCard({
   const m = useMotionPresets();
   const Heading = nested || bare ? "h3" : "h2";
   const { testId: headTestId, ...headData } = head ?? { testId: undefined };
-  const shape = bare ? SHAPE.bare : nested ? SHAPE.nested : dashed ? SHAPE.dashed : SHAPE.card;
+  const { shape, promptClass } = lookOf(bare, nested, dashed);
+  const promptEl = <p id={ids.promptId} data-testid={promptTestId} className={promptClass}>{prompt}</p>;
+  const body = typeof children === "function" ? children(ids) : children;
   return (
     <IdsContext.Provider value={ids}>
       <motion.section
@@ -123,20 +134,18 @@ export function QuestionCard({
         <div className="flex flex-col gap-3.5" data-testid={headTestId} {...(head ? headData : {})}>
           <div className="flex items-center gap-2">
             <Heading id={ids.headingId} className="m-0 flex min-w-0 items-center gap-2 text-sm font-normal text-text-muted">
-              <span className={graded ? "chip chip--accent" : "chip"}>{graded ? GRADED : NOT_GRADED}</span>
+              <Chip variant={graded ? "accent" : "neutral"}>{graded ? GRADED : NOT_GRADED}</Chip>
               <span className="sr-only">, </span>
               <span className="min-w-0 truncate">{meta}</span>
             </Heading>
             <span className="flex-1" />
-            {credit && <span className="chip" data-testid="question-credit">{credit}</span>}
+            {credit && <Chip data-testid="question-credit">{credit}</Chip>}
             {headAction}
           </div>
-          <p id={ids.promptId} data-testid={promptTestId} className={nested || dashed ? PROMPT.nested : PROMPT.card}>
-            {prompt}
-          </p>
+          {promptEl}
           {afterPrompt}
         </div>
-        {typeof children === "function" ? children(ids) : children}
+        {body}
       </motion.section>
     </IdsContext.Provider>
   );
@@ -210,34 +219,33 @@ export type QuestionActionsProps = {
 /** The card's foot row (design `.x-qfoot`): How sure? on the left, then the
  *  help, the opt-out and the primary action on the right, all small buttons. */
 export function QuestionActions({ submit, optOut, leading, children, size = "sm" }: QuestionActionsProps) {
-  const sm = size === "sm" ? " btn--sm" : "";
   return (
     <div className="flex flex-wrap items-center gap-2">
       {leading}
       <span className="flex-1" />
       {children}
       {optOut && (
-        <button
-          type="button"
+        <Button
           data-testid={optOut.testId}
-          className={`btn${sm} btn--ghost`}
+          size={size}
+          variant="ghost"
           disabled={optOut.disabled}
           onClick={optOut.onClick}
         >
           {optOut.label}
-        </button>
+        </Button>
       )}
       {submit && (
-        <button
-          type="button"
+        <Button
           data-testid={submit.testId}
           {...(submit.answerStart ? { "data-answer-start": "" } : {})}
-          className={`btn${sm} btn--primary disabled:opacity-50`}
+          size={size}
+          variant="primary"
           disabled={submit.disabled}
           onClick={submit.onClick}
         >
           {submit.busy && submit.busyLabel ? submit.busyLabel : submit.label}
-        </button>
+        </Button>
       )}
     </div>
   );

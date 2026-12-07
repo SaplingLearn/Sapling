@@ -1,17 +1,12 @@
 // What the Tutor shows about the session on screen, from the loop's own
 // data (moved out of LoopLearn.tsx unchanged): the plan the panel lists, the
-// current concept, the phase line, and the home's first focus.
-import type { EnrolledCourse, LoopGoal, LoopPanelConcept, LoopPhase, LoopPlanConcept } from "@/lib/api";
+// current concept, the title, and the home's first focus.
+import type { EnrolledCourse, LoopPanelConcept, LoopPhase, LoopPlanConcept } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
-import { retentionHref } from "@/context/RetentionDueContext";
 import { sessionTitle, type TutorSessionRow } from "./sessions";
 
 /** An approved plan as the server reports it: its concepts and the cursor. */
 export type ApprovedPlan = { concepts: LoopPanelConcept[]; cursor: number };
-
-export function dueLink(courseIds: string[]): string {
-  return courseIds.length > 0 ? retentionHref(courseIds) : "/study";
-}
 
 /** The plan the panel lists: while planning, the proposal on screen; once a
  *  plan is approved, that plan as the server last reported it (a feedback turn's
@@ -52,15 +47,6 @@ export function findRow(rows: TutorSessionRow[], id: string | null): TutorSessio
   return id ? rows.find((r) => r.id === id) ?? null : null;
 }
 
-/** Where the Learn step is in the approved plan ("2 of 4"), shown beside
- *  the stepper's Learn step; null outside teaching or off the plan. */
-export function learnProgressOf(phase: LoopPhase, plan: LoopPanelConcept[] | null, focus: string | null): string | null {
-  if (phase === "probe" || phase === "plan" || phase === "close") return null;
-  const n = plan?.length ?? 0;
-  const at = plan && focus ? plan.findIndex((c) => c.node_id === focus) : -1;
-  return at >= 0 && n > 1 ? `${at + 1} of ${n}` : null;
-}
-
 /** The concept T1 offers as a first focus: the weakest one not yet mastered. */
 export function weakestConcept(nodes: GraphNode[]): { id: string; name: string } | null {
   const open = nodes.filter((n) => !n.is_subject_root && n.mastery_tier !== "mastered");
@@ -68,37 +54,27 @@ export function weakestConcept(nodes: GraphNode[]): { id: string; name: string }
   return open[0] ? { id: open[0].id, name: open[0].name } : null;
 }
 
-/** A session on one concept (#866 K05): its goal is that concept, confirmed by
- *  the student's click on it — never a name matched to a concept. */
-export const conceptGoal = (id: string): LoopGoal => ({ text: "", target_node_ids: [id] });
-
-/** The goal a deep link asks for: its concepts, when the link names the course
- *  on screen (the server still checks they are that course's). `concept` is one
- *  node id, or several joined by commas (Send to tutor's linked concepts). */
-export function linkGoal(link: { concept: string; course: string }, courseId: string | null): LoopGoal | undefined {
-  const ids = [...new Set(link.concept.split(",").map((id) => id.trim()).filter(Boolean))];
-  return ids.length > 0 && link.course && link.course === courseId ? { text: "", target_node_ids: ids } : undefined;
-}
-
-/** A session the "New session" button should wrap up first: one the student is in. */
-export function isOpenPhase(phase: LoopPhase): boolean {
-  return phase !== "close";
-}
-
-/** The header's title for the view on screen (a session's: its row's name;
- *  an ungraded chat's: "Just ask"). */
+/** The title of the view on screen: a page's, a read-only session's topic, else
+ *  the session's row's name ("Chat" or "Session" until it has one). */
 export function tutorTopTitle(
   view: string,
   course: EnrolledCourse | null,
   readOnly: { topic: string } | null,
   sessionRow: TutorSessionRow | null,
-  sessionId: string | null,
-  more: { ungraded?: boolean } = {},
 ): string {
-  if (view === "home" || view === "goal") return "New session";
+  if (view === "home") return "New chat";
   if (view === "course") return course ? `${course.course_code ? `${course.course_code} · ` : ""}${course.course_name}` : "Course";
   if (readOnly) return readOnly.topic || "Earlier session";
-  if (more.ungraded && sessionId) return "Just ask";
-  return sessionRow ? sessionTitle(sessionRow, course ?? undefined) : sessionId ? "Guided session" : "Tutor";
+  return sessionRow ? sessionTitle(sessionRow, course ?? undefined) : "Tutor";
 }
 
+/** The session on screen: the open one, else the transcript shown read-only. */
+export const shownSessionId = (sessionId: string | null, readOnly: { id: string } | null): string | null => sessionId ?? readOnly?.id ?? null;
+
+/** The log on screen, as its artifact cards are placed: the read-only
+ *  transcript's session and messages, else the open session's. */
+export const shownLog = <M,>(sessionId: string | null, readOnly: { id: string; messages: M[] } | null, live: M[]) =>
+  ({ sessionId: shownSessionId(sessionId, readOnly), messages: readOnly ? readOnly.messages : live });
+
+/** What asking from the panel does: nothing in a read-only transcript. */
+export const askFrom = <F,>(readOnly: unknown, send: F): F | undefined => (readOnly ? undefined : send);

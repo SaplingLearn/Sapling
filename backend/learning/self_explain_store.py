@@ -43,7 +43,7 @@ def record_prompt(prompt: dict, *, user_id: str, session_id: str, course_id: str
             {**_base_row(prompt, user_id=user_id, session_id=session_id, course_id=course_id), "status": "open"},
             on_conflict="id",
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A139 bookkeeping: the prompt is served whether or not its row lands
         logger.warning("self-explanation prompt row not written: %s", type(exc).__name__)
 
 

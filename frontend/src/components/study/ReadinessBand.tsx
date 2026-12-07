@@ -1,7 +1,8 @@
 "use client";
 /**
  * The readiness figure: the percentage, what it speaks for, this week's trend,
- * a square per concept and the legend that filters the roadmap by status.
+ * a square per concept and the legend that filters the roadmap by status
+ * (./ConceptKey.tsx, shared with the Tutor's plans).
  *
  * It follows the selected exam: the figure, trend, squares and legend counts
  * are over the concepts the outline puts on that exam, or over the whole
@@ -15,10 +16,9 @@
  * is the element's React key too, as useFlip asks).
  */
 import React from "react";
-import { StatusDot } from "./hubUi";
+import { ConceptKey } from "./ConceptKey";
 import r from "./ReadinessBand.module.css";
-import s from "./StudyHub.module.css";
-import { STATUS_ORDER, TC, squaresOrder, stLabel, type Concept, type Status } from "./studyModel";
+import type { Concept, Status } from "./studyModel";
 import { useCountTo } from "./useCountTo";
 
 function Trend({ points }: { points: number }) {
@@ -28,25 +28,6 @@ function Trend({ points }: { points: number }) {
     <span key={points} data-flip={`trend:${points}`} data-flip-how="fade" className={`chip ${up ? "chip--accent" : "chip--err"} ${r.trend}`}>
       {up ? "+" : "−"}{Math.abs(points)}% this week
     </span>
-  );
-}
-
-function Square({ concept, selected, faded, onToggle }: { concept: Concept; selected: boolean; faded: boolean; onToggle: () => void }) {
-  const label = `${concept.name} · ${stLabel(concept.st, concept.ladder)}`;
-  return (
-    <button className={`${r.square} ${s.hoverSeg}${faded ? ` ${r.squareFaded}` : ""}${selected ? ` ${r.squareSelected}` : ""}`} onClick={onToggle} title={label} aria-label={label} aria-pressed={selected} data-flip={`square:${concept.id}`} data-flip-how="fade"
-      style={{ background: TC[concept.st] }} />
-  );
-}
-
-/** One legend entry, the Dashboard mastery legend's: a round dot, the count, the state. */
-function LegendChip({ status, count, on, ladder, onToggle }: { status: Status; count: number; on: boolean; ladder: boolean; onToggle: () => void }) {
-  return (
-    // Positioned: its count is placed (and crossfaded) inside it.
-    <button aria-pressed={on} className={on ? `${r.chip} ${r.chipOn}` : `${r.chip} ${s.hoverLegend}`} onClick={onToggle} title="Highlight these on the roadmap" data-flip={`legend:${status}`}>
-      <StatusDot st={status} size={7} />
-      <span><span key={count} data-flip={`count:${status}:${count}`} data-flip-how="fade">{count}</span> {stLabel(status, ladder)}</span>
-    </button>
   );
 }
 
@@ -67,29 +48,6 @@ type BandProps = {
   onSelect: (conceptId: string | null) => void;
   onLevel: (level: Status | null) => void;
 };
-
-/** A square per concept, and the legend that filters the roadmap by status. */
-function ConceptKey({ concepts, selectedId, level, onSelect, onLevel }: BandProps) {
-  return (
-    <div className={r.key}>
-      {/* A group of buttons, not an image: an image's content is one picture
-          to assistive tech, so the squares inside it could not be reached
-          (axe nested-interactive). The percentage is the figure above, in text. */}
-      <div role="group" aria-label="Concepts" className={r.squares}>
-        {squaresOrder(concepts).map(t => (
-          <Square key={t.id} concept={t} selected={t.id === selectedId} faded={!!level && t.st !== level}
-            onToggle={() => onSelect(t.id === selectedId ? null : t.id)} />
-        ))}
-      </div>
-      <div className={r.legend}>
-        {STATUS_ORDER.map(k => (
-          <LegendChip key={k} status={k} count={concepts.filter(t => t.st === k).length} on={level === k} ladder={concepts.some(t => t.ladder)}
-            onToggle={() => onLevel(level === k ? null : k)} />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function ReadinessBand(props: BandProps) {
   const { label, ready } = props;
@@ -112,7 +70,7 @@ export function ReadinessBand(props: BandProps) {
           <Trend points={ready.trend} />
         </div>
       </div>
-      {measured && <ConceptKey {...props} />}
+      {measured && <ConceptKey concepts={props.concepts} selectedId={props.selectedId} level={props.level} onSelect={props.onSelect} onLevel={props.onLevel} />}
     </div>
   );
 }

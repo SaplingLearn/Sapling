@@ -4,10 +4,13 @@ import { useShellAside } from "@/components/ShellAside";
 import { MIN_CHAT_W, PANEL_W, setPanelRoom, usePanelSize } from "./panelWidth";
 
 export { MIN_CHAT_W, PANEL_W };
-/** The width of the tutor sidebar (tutor.module.css `.side`); the session
- *  panel's is the student's own (panelWidth.ts), and the conversation column
- *  takes what is left. */
-export const SIDEBAR_W = 232;
+/** The Tutor sidebar's width (TutorSidebar's `w-63`), and a plan session's
+ *  sidebar's too (owner, 2026-12-06: the two are one width, not resizable).
+ *  The session panel's is the student's own (panelWidth.ts), and the
+ *  conversation column takes what is left. */
+export const SIDEBAR_W = 252;
+/** A plan session's sidebar folded to its icon rail (PlanSidebar's `w-14`, board 4). */
+export const RAIL_W = 56;
 
 /**
  * Which side columns are open in a shell `width` px wide (null: not measured
@@ -52,7 +55,12 @@ const FOCUS_AFTER = {
  * layout effect of the shell, after the closing drawer has given the page back
  * (its inert cleanup runs while the commit mutates the DOM).
  */
-export function useTutorLayout(rootRef: RefObject<HTMLElement | null>, isMobile: boolean, panelShows: boolean, sessionKey: string | null = null) {
+export function useTutorLayout(
+  rootRef: RefObject<HTMLElement | null>, isMobile: boolean, panelShows: boolean, sessionKey: string | null = null,
+  /** A plan session (board 13): its sidebar never hides, it folds to the rail
+   *  while an artifact is open beside it or there is no room for it whole. */
+  folds = false,
+) {
   const [width, setWidth] = useState<number | null>(null);
   const [sideChoice, setSideChoice] = useState<boolean | null>(null);
   const [panelChoice, setPanelChoice] = useState<boolean | null>(null);
@@ -69,7 +77,7 @@ export function useTutorLayout(rootRef: RefObject<HTMLElement | null>, isMobile:
     setDrawerMobile(isMobile);
     setDrawerOpen(false);
   }
-  const focusNext = useRef<string | null>(null);
+  const focusNext = useRef<readonly string[] | null>(null);
   useEffect(() => {
     const el = rootRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -93,16 +101,23 @@ export function useTutorLayout(rootRef: RefObject<HTMLElement | null>, isMobile:
   const total = width === null ? null : width + (aside ? asideW : 0);
 
   useLayoutEffect(() => {
-    const id = focusNext.current;
-    if (!id) return;
+    const ids = focusNext.current;
+    if (!ids) return;
     focusNext.current = null;
-    document.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.focus();
+    // the first of them on the page
+    for (const id of ids) {
+      const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      if (el) { el.focus(); return; }
+    }
   });
 
   const cols = tutorColumns(total, sideChoice, panelChoice, panelShows);
-  const move = (to: keyof typeof FOCUS_AFTER) => { focusNext.current = FOCUS_AFTER[to]; };
-  // The room the conversation shares with the panel: the shell less the sidebar.
-  const room = total === null ? null : total - (cols.side && !isMobile ? SIDEBAR_W : 0);
+  const move = (to: keyof typeof FOCUS_AFTER) => { focusNext.current = [FOCUS_AFTER[to]]; };
+  // A plan session's sidebar: whole while it has room and no artifact is open, else the rail.
+  const folded = folds && !isMobile && (!cols.side || (cols.panel && panelShows));
+  // The room the conversation shares with the panel: the shell less the sidebar (or its rail).
+  const sideW = isMobile ? 0 : folded ? RAIL_W : !cols.side ? 0 : SIDEBAR_W;
+  const room = total === null ? null : total - sideW;
   // The panel's width (panelWidth.ts), shared with the course page's and the
   // home's artifact window, which read the room published here.
   const size = usePanelSize(room);
@@ -112,12 +127,14 @@ export function useTutorLayout(rootRef: RefObject<HTMLElement | null>, isMobile:
     /** The sidebar is on screen: beside the conversation, or (a phone) as the drawer. */
     sideOpen: isMobile ? drawerOpen : cols.side,
     panelOpen: cols.panel,
+    /** A plan session's sidebar is its icon rail (`folds`). */
+    folded,
     showSide: () => {
       // a phone's drawer focuses its own first control as it opens
       if (isMobile) setDrawerOpen(true);
       else { move("showSide"); setSideChoice(true); }
     },
-    /** Hide, Escape or the drawer's scrim: focus goes back to "Show tutor sidebar". */
+    /** Hide, Escape or the drawer's scrim: focus goes back to "Show sidebar". */
     hideSide: () => {
       move("hideSide");
       if (isMobile) setDrawerOpen(false);
@@ -130,5 +147,8 @@ export function useTutorLayout(rootRef: RefObject<HTMLElement | null>, isMobile:
      *  the plan, the summary): focus stays where it is. */
     revealPanel: () => setPanelChoice(true),
     hidePanel: () => { move("hidePanel"); setPanelChoice(false); },
+    /** Hide from where there is no Artifacts button (a chat): focus goes to
+     *  the first of `testIds` on the page (the card that opened the pane). */
+    hidePanelTo: (...testIds: string[]) => { focusNext.current = testIds; setPanelChoice(false); },
   };
 }

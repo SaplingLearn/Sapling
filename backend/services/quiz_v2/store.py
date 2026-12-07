@@ -81,6 +81,17 @@ SESSION_COLS = (
     "created_at,started_at,completed_at,abandoned_at,"
     "hub_delta_json,hub_seen_at,version"
 )
+#: The columns `update_session` may patch. Named here because the patch is
+#: built from keyword arguments, which the schema-drift check cannot read
+#: at the call (tests/schema_drift/registries.py reads this instead), and
+#: because a misspelt column should fail in a test, not as a 400 from the
+#: database on a student's answer.
+SESSION_PATCH_COLS = frozenset({
+    "status", "stopwatch_on", "elapsed_ms", "budget_ms", "xp_delta",
+    "generation_json", "started_at", "completed_at", "abandoned_at",
+    "hub_delta_json", "hub_seen_at",
+})
+
 RESPONSE_COLS = (
     "id,item_id,round,attempt,answer_json,outcome,credit,wager,hints_used,"
     "time_ms,grader,grader_confidence,feedback_json,xp_delta,answered_at"
@@ -251,6 +262,9 @@ def update_session(session_id: str, *, user_id: str,
         raise ValueError("a draft is sealed: use save_draft")
     if not fields:
         return
+    unknown = sorted(set(fields) - SESSION_PATCH_COLS)
+    if unknown:
+        raise ValueError(f"not a patchable session column: {', '.join(unknown)}")
     filters = {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"}
     if only_if_status:
         filters["status"] = f"in.({','.join(only_if_status)})"

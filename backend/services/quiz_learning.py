@@ -142,7 +142,7 @@ def _open_misconceptions(user_id: str) -> list[dict]:
                 "last_seen_at": f"gte.{since}",
             },
         ) or []
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A146 never raises: unreadable misconceptions mean none
         logger.warning("quiz: open misconceptions unreadable: %s", type(exc).__name__)
         return []
     return [r for r in rows if quiz_plan.is_key(r.get("wrong_key")) and r.get("node_id")]
@@ -294,7 +294,7 @@ def _bank_keys(course_id: str | None, concept_name: str) -> list[tuple[str, str]
 
     try:
         items = list_items(course_id, _normalize_concept(concept_name))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A147 is advisory: unreadable bank keys mean no tagged distractors
         logger.warning("quiz: check-item keys unreadable: %s", type(exc).__name__)
         return []
     return [(w.key, w.text) for item in items for w in item.common_wrong or []]
@@ -319,7 +319,7 @@ def generation_plan(
         state = read_states(user_id, [node_id]).get(node_id)
         if state is not None:
             p_known = state.p_known
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A143 degrades: an unreadable learner state falls back to the prior plan
         logger.warning("quiz: learner state unreadable for the plan: %s", type(exc).__name__)
         if source == quiz_plan.FROM_LEARNER_MODEL:
             source = FROM_PRIOR
@@ -507,7 +507,7 @@ async def gate_questions(
 
     outcomes: dict[str, str] = {}
     pairs = []
-    for qid, question in zip(ids, questions):
+    for qid, question in zip(ids, questions, strict=True):
         if solved is None:
             continue
         s = solved.get(qid)
@@ -527,7 +527,7 @@ async def gate_questions(
             same = item_keys.collect_matches((m.item, m.same) for m in matched.matches)
 
     grounded = bool(passages)
-    for qid, question in zip(ids, questions):
+    for qid, question in zip(ids, questions, strict=True):
         alignment = quiz_gates.alignment_of(concepts.get(qid), concept_name)
         if not independent:
             key = quiz_gates.KEY_NOT_INDEPENDENT
@@ -672,7 +672,7 @@ def exposure_before(user_id: str, node_id: str, hashes: Sequence[str], now: date
             if wanted
             else []
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - fail closed: an unread journal is a release
         logger.warning("quiz: journal unreadable before the submit: %s", type(exc).__name__)
         return None
     from learning.prequestion_store import releases
@@ -718,7 +718,7 @@ def misconceptions_after_submit(
     resolved: list[str] = []
     # Fail closed: an unread journal is a release (nothing closes).
     released = exposure.released if exposure is not None else True
-    for question, result, confidence in zip(questions, results, stated):
+    for question, result, confidence in zip(questions, results, stated, strict=True):
         qh = question.get("question_hash")
         ev = by_hash.get(qh) if qh else None
         correct = bool(result.get("correct"))
@@ -732,7 +732,7 @@ def misconceptions_after_submit(
                     key = quiz_gates.misconception_to_record(question, result.get("selected"), confidence)
                     if key:
                         recorded += _record(user_id, node_id, question, result, key, request_id, record)
-        except Exception as exc:  # a diagnosis, never the submit's failure
+        except Exception as exc:  # a diagnosis, never the submit's failure  # noqa: BLE001
             logger.warning("quiz: misconception step failed: %s", type(exc).__name__)
         if not correct:
             # /answer returned this question's key: whatever the gate said, the
@@ -850,7 +850,7 @@ def skill_snapshot(user_id: str, node_id: str, order: Sequence[str] | None = Non
         nodes = list(order) if order is not None else [node_id, *_neighbours(user_id, node_id)]
         states = read_states(user_id, nodes)
         starts = _unmeasured_starts(user_id, [n for n in nodes if n not in states])
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A143 is advisory: no snapshot means no results routing
         logger.warning("quiz: skill snapshot unreadable: %s", type(exc).__name__)
         return None
     return SkillSnapshot(tuple(nodes), {n: (states[n].p_known if n in states else starts[n]) for n in nodes})
@@ -947,7 +947,7 @@ def results_block(
                 names[row["id"]] = row.get("concept_name") or ""
         states = _concept_states(user_id, nodes, now) if nodes else []
         edges = _prereq_edges(user_id, [n.id for n in nodes]) if nodes else []
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A143 is advisory: an unreadable block is simply not returned
         logger.warning("quiz: results block unreadable: %s", type(exc).__name__)
         return None
     if after is None:
@@ -995,6 +995,6 @@ def course_concept_names(user_id: str, course_id: str | None) -> list[str]:
         return []
     try:
         return [n.name for n in _nodes(user_id, course_id) if n.name]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - concept names are advisory: none means the plan runs without them
         logger.warning("quiz: concept names unreadable: %s", type(exc).__name__)
         return []

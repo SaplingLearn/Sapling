@@ -25,14 +25,14 @@ Eight, all append-only and all applied against a local Postgres 15 during
 development:
 
 ```
-20261203093106_quiz_v2_flag.sql
-20261203100000_quiz_v2_sessions.sql
-20261203100100_quiz_v2_items_responses.sql
-20261203100200_quiz_v2_sources.sql
-20261203100300_mastery_xp.sql
-20261203110000_mastery_events_quiz_surface.sql
-20261203120000_quiz_v2_events.sql
-20261203120100_chunk_profiles.sql
+20261206200000_quiz_v2_flag.sql
+20261206200100_quiz_v2_sessions.sql
+20261206200200_quiz_v2_items_responses.sql
+20261206200300_quiz_v2_sources.sql
+20261206200400_mastery_xp.sql
+20261206200500_mastery_events_quiz_surface.sql
+20261206200600_quiz_v2_events.sql
+20261206200700_chunk_profiles.sql
 ```
 
 ```bash

@@ -58,6 +58,19 @@ class TraceStep(BaseModel):
     frames: Annotated[list[Frame], _items(8, "trace.frames")] = Field(min_length=1, max_length=8)
     caption: Annotated[str, _prose(200, "trace.caption")] = Field(max_length=200, min_length=1)
 
+    @model_validator(mode="after")
+    def _one_runs(self) -> TraceStep:
+        """Only the top of the stack (the last frame) runs: every live frame
+        below it is waiting on the one above, whatever the writer said; a
+        returned frame keeps its value. A top frame said to be waiting runs."""
+        *below, top = self.frames
+        for frame in below:
+            if frame.state == "running":
+                frame.state = "waiting"
+        if top.state == "waiting":
+            top.state = "running"
+        return self
+
 
 #: A line tag ("base case", "recursive step") is a short label.
 LINE_TAG_MAX = 24
@@ -106,8 +119,26 @@ class TraceBody(BaseModel):
         return self
 
 
+#: A cell's place name ("2^3", "bit 7", "i=2") is a short label.
+CELL_INDEX_MAX = 8
+
+
+def _cell_index(value: Any) -> str | None:
+    """A place name as a short label; anything else (or nothing) is none."""
+    if value is None or isinstance(value, bool):
+        return None
+    text = " ".join(str(value).split())[:CELL_INDEX_MAX].strip()
+    return text or None
+
+
 class Cell(BaseModel):
+    """One box: `label` is the VALUE it holds (a digit, a number, a name);
+    `index` the name of its place, shown under it ("2^3", "bit 7"), when the
+    writer gives one; `on` is whether the value changed at this step, which
+    `Track` computes (never the writer's word)."""
+
     label: str = Field(max_length=12)
+    index: Annotated[str | None, BeforeValidator(_cell_index)] = None
     on: bool = False
 
 
@@ -116,9 +147,29 @@ class DiagramStep(BaseModel):
     caption: Annotated[str, _prose(160, "diagram.caption")] = Field(max_length=160, min_length=1)
 
 
+def _index_from(value: Any) -> str:
+    """Which end a track's positions are numbered from: "right" for bits
+    (most significant on the left, bit 0 on the right), else "left"."""
+    return "right" if isinstance(value, str) and value.strip().lower() == "right" else "left"
+
+
 class Track(BaseModel):
     label: str = Field(max_length=40, min_length=1)
     steps: Annotated[list[DiagramStep], _items(10, "diagram.steps")] = Field(min_length=1, max_length=10)
+    # where position 0 is when a cell names no `index`: "right" numbers bits from the right
+    index_from: Annotated[Literal["left", "right"], BeforeValidator(_index_from)] = "left"
+
+    @model_validator(mode="after")
+    def _changed(self) -> Track:
+        """`on` is exactly the cells whose value differs from the same place one
+        step before (a place the step before did not have counts as changed);
+        the first step changes nothing. Computed, never the writer's word."""
+        before: list[str] | None = None
+        for step in self.steps:
+            for i, cell in enumerate(step.cells):
+                cell.on = before is not None and (i >= len(before) or cell.label.strip() != before[i])
+            before = [c.label.strip() for c in step.cells]
+        return self
 
 
 def _rows_fit(columns: list[str], rows: list[ComparisonRow]) -> list[ComparisonRow]:
@@ -128,18 +179,26 @@ def _rows_fit(columns: list[str], rows: list[ComparisonRow]) -> list[ComparisonR
     return [r for r in rows if len(r.cells) == len(columns)]
 
 
+#: The comparison table's title, written by the writer ("Range of each format").
+TABLE_TITLE_MAX = 60
+
+
 class DiagramBody(BaseModel):
-    """Tracks of cells stepped through together, then what each one costs."""
+    """Tracks of cells stepped through together, then (optionally) a table
+    comparing them under the writer's own `table_title`."""
 
     tracks: Annotated[list[Track], _items(3, "diagram.tracks")] = Field(min_length=1, max_length=3)
     columns: Annotated[list[str], _items(3, "diagram.columns")] = Field(default_factory=list, max_length=3)
     rows: Annotated[list[ComparisonRow], _items(6, "diagram.rows")] = Field(default_factory=list, max_length=6)
+    table_title: Annotated[str, _prose(TABLE_TITLE_MAX, "diagram.table_title")] = Field(
+        default="", max_length=TABLE_TITLE_MAX)
 
     @model_validator(mode="after")
     def _fit(self) -> DiagramBody:
         self.rows = _rows_fit(self.columns, self.rows)
         if not self.rows:
             self.columns = []
+            self.table_title = ""
         return self
 
 
@@ -169,6 +228,11 @@ class Template(BaseModel):
         return self
 
 
+def _traps_source(value: Any) -> str:
+    """Where the traps came from; anything but "mistakes" is "general"."""
+    return "mistakes" if isinstance(value, str) and value.strip().lower() == "mistakes" else "general"
+
+
 class SheetBody(BaseModel):
     """One page for an exam: takeaways, a comparison and the traps."""
 
@@ -176,6 +240,10 @@ class SheetBody(BaseModel):
     columns: Annotated[list[str], _items(3, "sheet.columns")] = Field(default_factory=list, max_length=3)
     rows: Annotated[list[ComparisonRow], _items(6, "sheet.rows")] = Field(default_factory=list, max_length=6)
     traps: Annotated[list[Trap], _items(4, "sheet.traps")] = Field(default_factory=list, max_length=4)
+    # "mistakes": the traps are the student's own quiz mistakes; "general": the
+    # usual ones. The writer says which; the maker keeps "mistakes" only when it
+    # gave the writer mistakes (services/tutor_artifacts/generation.py).
+    traps_source: Annotated[Literal["mistakes", "general"], BeforeValidator(_traps_source)] = "general"
     template: Template | None = None
 
     @field_validator("takeaways", mode="after")
@@ -191,6 +259,8 @@ class SheetBody(BaseModel):
         self.rows = _rows_fit(self.columns, self.rows)
         if not self.rows:
             self.columns = []
+        if not self.traps:
+            self.traps_source = "general"
         return self
 
 
@@ -232,3 +302,62 @@ def parse_artifact(kind: str, text: str, *, fallback_title: str) -> tuple[str, d
         problems = "; ".join(f"{'.'.join(str(p) for p in e['loc']) or 'body'}: {e['msg']}" for e in exc.errors()[:6])
         raise ValueError(problems) from None
     return title, body.model_dump(exclude_none=True)
+
+
+# ── Made in a chat: the reference kinds (docs/design/tutor-artifacts-in-chat.md) ──
+#
+# A deck of flashcards, a practice set and a study guide the Tutor makes in a
+# conversation live in their own features (the `flashcards` rows, the quiz the
+# pane runs on concept ids, the `study_guides` row). The `tutor_artifacts` row
+# of one is a REFERENCE: it ties the thing to the session that asked for it
+# (the pane's "This session" list, the card in the conversation after a
+# reload) and holds nothing but where it is.
+
+RefKind = Literal["flashcards", "practice", "guide"]
+REF_KINDS: tuple[str, ...] = get_args(RefKind)
+# Every kind a `tutor_artifacts` row may hold is the artifact registry's
+# (`services/tutor_artifacts/kinds.py::STORED`; a test pins KINDS + REF_KINDS to it).
+
+
+class FlashcardsRef(BaseModel):
+    """A deck made in a chat: the `flashcards` rows of `topic` (the pane's
+    deck key, `cards:<topic>`), how many this request made, and those cards'
+    ids (the few the chat shows to flip and rate in place)."""
+
+    topic: str = Field(min_length=1, max_length=300)
+    count: int = Field(ge=0, le=50)
+    card_ids: list[str] = Field(default_factory=list, max_length=50)
+
+
+class PracticeRef(BaseModel):
+    """A practice set made in a chat: a short quiz on these graph concepts
+    (the course's `graph_nodes` ids; ids travel unchanged with an account
+    copy), taken in the chat, and once it has started the quiz attempt it is
+    (`quiz_attempts.id`, linked by `references.link_practice_attempt`)."""
+
+    concept_ids: Annotated[list[str], _items(4, "practice.concept_ids")] = Field(min_length=1, max_length=4)
+    concept_name: str = Field(default="", max_length=200)
+    attempt_id: str | None = Field(default=None, max_length=64)
+
+
+class GuideRef(BaseModel):
+    """A study guide made in a chat: the `study_guides` row the Study guide
+    section's own maker created (Study lists it too; its reader writes it when
+    it is first opened). Row ids travel unchanged with an account copy."""
+
+    guide_id: str = Field(min_length=1, max_length=100)
+
+
+REFS: dict[str, type[BaseModel]] = {"flashcards": FlashcardsRef, "practice": PracticeRef, "guide": GuideRef}
+
+
+class PracticeAttemptBody(BaseModel):
+    """PUT /api/learn/artifacts/{id}/attempt: the quiz a chat's practice set started."""
+
+    user_id: str = Field(min_length=1, max_length=128)
+    attempt_id: str = Field(min_length=1, max_length=64)
+
+
+#: What a student may ask the Tutor for in a chat: every kind it makes.
+ChatKind = Literal["example", "trace", "diagram", "sheet", "flashcards", "practice", "guide"]
+CHAT_KINDS: tuple[str, ...] = get_args(ChatKind)

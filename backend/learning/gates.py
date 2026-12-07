@@ -416,7 +416,7 @@ def _hedged_content(text: str) -> str:
         keep = _kept(words)
         found += [
             w
-            for w, kept in zip(words, keep)
+            for w, kept in zip(words, keep, strict=True)
             if kept and w not in _ATTEMPT_FILLER and w not in _ANSWER_ALONE
         ]
         in_plea = {k for start, end, _ in _plea_spans(words) for k in range(start, end)}
@@ -557,7 +557,7 @@ def non_attempt_phrases(text: str) -> tuple[str, ...]:
             if pattern in _REQUEST_PATTERNS:
                 end = len(words)
             keep[start:end] = [False] * (end - start)
-        rest = " ".join(w for w, k in zip(words, keep) if k)
+        rest = " ".join(w for w, k in zip(words, keep, strict=True) if k)
         bare = bare or _holds_bare_answer(rest)
         residue += _PLEA.sub(" ", rest).split()
     if _DIGIT.search(_QUESTION_REF.sub(" ", text) if found & _REQUEST_PATTERNS else text):

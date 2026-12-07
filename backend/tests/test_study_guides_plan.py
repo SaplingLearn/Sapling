@@ -39,7 +39,7 @@ def test_weights_follow_the_room_each_tier_gets():
 
 def test_a_weaker_tier_never_gets_less_room():
     for mix in product(TIERS, repeat=5):
-        shares = dict(zip(mix, plan.weights(list(mix), use_history=True)))
+        shares = dict(zip(mix, plan.weights(list(mix), use_history=True), strict=True))
         ranked = [shares[t] for t in ("struggling", "learning", "mastered") if t in shares]
         assert ranked == sorted(ranked, reverse=True), mix
 

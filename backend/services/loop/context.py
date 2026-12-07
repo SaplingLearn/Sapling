@@ -32,19 +32,26 @@ def _context_blocks(
     Spec §13 A128: the course-material retrieval tells a FAILURE from an empty
     result (`retrieve_chunks_detailed`); a failed one sets `out["retrieval"] =
     "failed"` for the turn, and the turn still runs (with no RAG block, as an
-    empty result would) — the outage is reported, never blocking."""
+    empty result would) — the outage is reported, never blocking. `out` also
+    receives what the activity trail shows of the context: `course` (the
+    catalog text), `passages`, `concepts` (the graph block's)."""
     blocks: list[str] = []
     bu_code = _get_course_info(course_id).get("course_code") if course_id else None
     if context.catalog and bu_code:
         catalog = _get_catalog_chunk(bu_code)
         if catalog:
             blocks.append(_CATALOG_HEADER + catalog)
+            if out is not None:
+                out["course"] = True  # the activity trail's "Read the course description"
     if context.rag_k and bu_code:
         got = retrieve_chunks_detailed(
             user_message, course_id=bu_code, k=context.rag_k, user_id=user_id
         )
         if got.failed and out is not None:
             out["retrieval"] = "failed"
+        if out is not None and not (got.failed or got.skipped):
+            # the activity trail's "Read your course files" (services/tutor_activity.py)
+            out.setdefault("passages", []).extend(got.chunks)
         rag = format_rag_context(got.chunks)
         if rag:
             blocks.append(rag)
@@ -61,25 +68,25 @@ def _context_blocks(
             blocks.append(_SOURCE_HEADER + wrapped)
             if out is not None:
                 out["materials_grounded"] = True
+                out.setdefault("passages", []).extend(r for r in rows if r.get("chunk_text"))
     if context.graph_block and course_id:
-        graph = build_graph_context_block(user_id, course_id, user_message)
+        concepts: list[dict] = []
+        graph = build_graph_context_block(user_id, course_id, user_message, kept=concepts)
         if graph:
             blocks.append(graph)
+            if out is not None:
+                out["concepts"] = concepts  # the activity trail's "Checked what you've mastered"
     return blocks
 
 
 # ── A failed course-material retrieval (spec §13 A128) ─────────────────────
 #
-# Two loop_state keys. `materials_notice`: the session's ONE calm note that
-# its course materials are unavailable has been served (`materials_unavailable`
-# in the turn's response; the UI renders it — never a prompt change).
-# `retrieval_failed`: the concept nodes whose teach turns ran with a failed
-# retrieval since their last check activation; `_activate_next_item` moves a
-# concept's mark onto the step it opens (`retrieval: "failed"`), so that
-# step's zpd.step says its teaching lacked the course's material.
-_MATERIALS_NOTICE = "materials_notice"
-
-
+# The turn's activity trail says so ("Couldn't reach your course files",
+# services/tutor_activity.py); the loop document keeps `retrieval_failed`: the
+# concept nodes whose teach turns ran with a failed retrieval since their last
+# check activation; `_activate_next_item` moves a concept's mark onto the step
+# it opens (`retrieval: "failed"`), so that step's zpd.step says its teaching
+# lacked the course's material.
 _RETRIEVAL_FAILED = "retrieval_failed"
 
 
@@ -87,25 +94,14 @@ _RETRIEVAL_FAILED = "retrieval_failed"
 _RETRIEVAL_KEY, _RETRIEVAL_FAILED_VALUE = "retrieval", "failed"
 
 
-def _note_retrieval_failure(state: dict, concept_node: str | None) -> bool:
+def _note_retrieval_failure(state: dict, concept_node: str | None) -> None:
     """Record a turn whose course-material retrieval failed, on the loop
     document (a compare-and-set mutate's business: no side effects): the
-    concept's mark, and the session's note. True when THIS turn serves the
-    note — the first failure of the session, never again after it."""
+    concept's mark."""
     if concept_node:
         marked = [n for n in state.get(_RETRIEVAL_FAILED) or [] if isinstance(n, str)]
         if concept_node not in marked:
             state[_RETRIEVAL_FAILED] = [*marked, concept_node]
-    if state.get(_MATERIALS_NOTICE) is True:
-        return False
-    state[_MATERIALS_NOTICE] = True
-    return True
-
-
-def _materials_notice(out: dict) -> dict:
-    """The turn response's A128 key: `materials_unavailable: true` on the ONE
-    turn that serves the session's note, absent on every other (never false)."""
-    return {"materials_unavailable": True} if out.get("materials_notice") else {}
 
 
 def _materials_grounded(out: dict) -> dict:

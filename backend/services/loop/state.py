@@ -22,7 +22,7 @@ from learning.loop_state_store import (
     update_loop_state,
 )
 from learning.params import CLOSE_PHASES, LOOP_GRADING_CLAIM_STALE_S
-from learning.policy import LoopState, StepState
+from learning.policy import ContextPhase, LoopState, StepState
 from services.academics import offering_course_id
 from services.agent_events import SaplingEvent
 from services.auth_guard import guard_off_loop, require_self
@@ -67,7 +67,7 @@ def _loop_arm(user_id: str) -> str | None:
     plumbing can never turn a student into an arm session by accident."""
     try:
         rows = table("user_settings").select("loop_arm", filters={"user_id": f"eq.{user_id}"})
-    except Exception as exc:  # the arm is plumbing: a failed read is "no experiment"
+    except Exception as exc:  # the arm is plumbing: a failed read is "no experiment"  # noqa: BLE001
         logger.warning("loop_arm read failed for %s: %s", user_id, type(exc).__name__)
         return None
     raw = rows[0].get("loop_arm") if rows and isinstance(rows[0], dict) else None
@@ -204,7 +204,7 @@ def _update_loop_state(session_id: str, mutate: Callable[[dict], None], *, requi
         raise _StateConflict() from exc
     if saved is None:
         if require_existing:
-            raise HTTPException(status_code=409, detail="Session unavailable; reload before retrying")
+            raise HTTPException(status_code=409, detail=_SESSION_UNAVAILABLE)
         logger.warning("loop state for %s not saved: no sessions row", session_id)
         return last.get("doc", {})
     return saved.state.to_json()
@@ -222,7 +222,7 @@ def _step_state(state: dict, question_hash: str | None) -> StepState:
     return LoopState.from_json({"steps": {question_hash: entry}}).steps[question_hash]
 
 
-def _phase_for(state: dict) -> str:
+def _phase_for(state: dict) -> ContextPhase:
     active = state.get("current")
     entry = (state.get("steps") or {}).get(active) if active else None
     if not isinstance(entry, dict):
@@ -269,11 +269,13 @@ def _loop_phase(doc: dict) -> str:
     phase = doc.get("phase")
     if isinstance(phase, str) and phase:
         return phase
-    plan = doc.get("plan") if isinstance(doc.get("plan"), dict) else {}
+    plan_raw = doc.get("plan")
+    plan = plan_raw if isinstance(plan_raw, dict) else {}
     return "teach" if plan.get("approved") else "probe"
 
 
 _SESSION_CLOSED = "this session is closed"
+_SESSION_UNAVAILABLE = "Session unavailable; reload before retrying"
 
 
 #: PKG-08 reopen: the teaching routes' 409 while the probe or the plan is open.
@@ -311,7 +313,7 @@ def _teaching_open(session_id: str, user_id: str) -> None:
         raise HTTPException(status_code=409, detail="Finish checking the saved answer before continuing")
 
 
-def _turn_phase(kind: str, state_phase: str) -> str:
+def _turn_phase(kind: str, state_phase: ContextPhase) -> ContextPhase:
     """The phase a turn of `kind` runs in, given the document's phase."""
     if kind == "feedback":
         return "feedback"
@@ -363,7 +365,8 @@ def _grading_in_flight(doc: dict, now: float) -> bool:
     active = doc.get("current")
     current = (doc.get("steps") or {}).get(active) if active else None
     entries = [current] if isinstance(current, dict) else []
-    probe = doc.get("probe") if isinstance(doc.get("probe"), dict) else {}
+    probe_raw = doc.get("probe")
+    probe = probe_raw if isinstance(probe_raw, dict) else {}
     if isinstance(probe.get("current"), dict):
         entries.append(probe["current"])
     # spec §13 A138 (review fix): a prequestion guess being saved under its

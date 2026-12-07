@@ -250,7 +250,8 @@ def _session_view(doc: dict | None = None) -> dict:
     shopping) and `/review/answer` anchors A93's unscanned-marker rule on its
     `served_at` (`_review_posed_at`). A non-object "open" reads as {}."""
     doc = copy.deepcopy(doc or {})
-    review = doc.get("review") if isinstance(doc.get("review"), dict) else {}
+    review_raw = doc.get("review")
+    review = review_raw if isinstance(review_raw, dict) else {}
     review.setdefault("spent_s", 0)
     review.setdefault("served_hashes", [])
     opened = doc.get("open")
@@ -756,7 +757,7 @@ def _prerequisite_parents(user_id: str, node_ids: list[str]) -> dict[str, set[st
             )
             or []
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - prerequisite edges only refine the order; DASH order stands without them
         logger.warning(
             "review: prerequisite edges unread (%s); DASH order kept", type(exc).__name__
         )
@@ -1167,7 +1168,7 @@ def _release_claim(
 
     try:
         _persist_loop_state(session_id, release)
-    except Exception:  # the claim goes stale; a later serve reopens the key
+    except Exception:  # the claim goes stale; a later serve reopens the key  # noqa: BLE001
         logger.warning("review: answer claim on %s not released", key, exc_info=True)
 
 
@@ -1449,7 +1450,7 @@ def _after_record(
                 session_id=session_id,
                 request_id=request_id,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - an achievement check never fails a saved grade
             logger.warning("review: misconception resolution unavailable after saved grade")
     if item.kind == "flashcard":  # the same achievement rate_card dispatches
         try:

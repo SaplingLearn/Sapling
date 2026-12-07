@@ -147,6 +147,14 @@ e2e_manifest_slot() { # repo_root
   sed -n 's/^ *"slot": *\([0-9]*\).*/\1/p' "$1/.e2e/stack.json" 2>/dev/null
 }
 
+# The profile of the stack .e2e/stack.json describes: e2e or sec (a manifest
+# written before profiles existed is the e2e lane's).
+e2e_manifest_profile() { # repo_root
+  local profile
+  profile="$(sed -n 's/^ *"profile": *"\([a-z]*\)".*/\1/p' "$1/.e2e/stack.json" 2>/dev/null)"
+  echo "${profile:-e2e}"
+}
+
 # Is anything listening on slot N's ports? A free slot LOCK with busy ports is
 # a stack whose cycle died without its teardown (its servers and containers
 # outlive it): a cycle skips that slot rather than failing its preflight.
@@ -175,6 +183,7 @@ write_e2e_slot_manifest() { # e2e_dir
   cat >"$dir/stack.json" <<JSON
 {
   "slot": $E2E_SLOT,
+  "profile": "${E2E_PROFILE:-e2e}",
   "frontendUrl": "$E2E_FRONTEND_URL",
   "backendUrl": "$E2E_BACKEND_URL",
   "dbUrl": "$E2E_DB_URL",

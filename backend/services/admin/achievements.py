@@ -83,8 +83,8 @@ def update_achievement(achievement_id: str, body: dict, actor: str | None):
 def upload_icon(achievement_id: str, body: AchievementIconBody, actor: str | None):
     try:
         file_bytes = base64.b64decode(body.file_base64, validate=True)
-    except Exception:
-        raise InvalidRequest("file_base64 is not valid base64")
+    except Exception as exc:
+        raise InvalidRequest("file_base64 is not valid base64") from exc
     icon_url = upload_achievement_icon(achievement_id, file_bytes, body.content_type)
     table("achievements").update(
         {"icon_url": icon_url}, filters={"id": f"eq.{achievement_id}"}

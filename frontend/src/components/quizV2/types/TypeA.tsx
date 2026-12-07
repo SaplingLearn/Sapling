@@ -222,7 +222,7 @@ export function FillQuestion({ payload, draft, onDraft, locked, result }: TypePr
               style={segment.width ? { width: `${segment.width}ch` } : undefined}
               className={cn(
                 "h-12 w-50 min-w-[6ch] rounded-xl border bg-bg-panel px-3.5 text-xl font-semibold text-text outline-none",
-                "placeholder:font-normal placeholder:text-text-muted focus-visible:border-accent disabled:opacity-100",
+                "placeholder:font-normal placeholder:text-text-muted focus-visible:border-accent",
                 markClass(markFor(segment.blank)),
                 s.raisedSm,
               )}

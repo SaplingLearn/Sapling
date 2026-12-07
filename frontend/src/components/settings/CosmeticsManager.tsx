@@ -138,7 +138,7 @@ export function CosmeticsManager({ userId }: { userId: string }) {
   );
 }
 
-const GRID = "grid grid-cols-[repeat(auto-fill,_minmax(180px,_1fr))] gap-3";
+const GRID = "grid grid-cols-[repeat(auto-fill,minmax(--spacing(45),1fr))] gap-3";
 
 function CosmeticCard({
   cosmetic, userName, avatarUrl, isEquipped, locked, unlockSource, disabled, onClick,
@@ -152,9 +152,11 @@ function CosmeticCard({
   disabled: boolean;
   onClick?: () => void;
 }) {
+  // A locked card is not faded: its section ("Still to unlock") and its
+  // "Unlock: …" line say it, and a faded card's text fails WCAG AA contrast.
   return (
     <div
-      className={cn("card", "p-3 flex flex-col items-center gap-2 border-t-3 [outline-offset:-1px] relative", isEquipped ? "[outline:2px_solid_var(--accent)]" : "outline-none", locked ? "opacity-60" : "opacity-100")}
+      className={cn("card", "p-3 flex flex-col items-center gap-2 border-t-3 -outline-offset-1 relative", isEquipped ? "outline-2 outline-accent" : "outline-none")}
       style={{ borderTopColor: `var(--rarity-${cosmetic.rarity}, var(--border))` }}
     >
       <CosmeticPreview cosmetic={cosmetic} userName={userName} avatarUrl={avatarUrl} />

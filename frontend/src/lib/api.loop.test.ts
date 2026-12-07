@@ -263,6 +263,25 @@ describe('streamLoopChat', () => {
     await streamLoopChat('s', 'u', 'm', { onBudget: (b) => seen.push(b) });
     expect(seen).toEqual([{ level: 'soft', reset_at: null, scope: null, session_capped: false }]);
   });
+
+  it('an artifact the message asked for: progress(artifact) to onArtifactMaking, then onArtifact, and done.artifact', async () => {
+    const made = { status: 'made', kind: 'sheet', label: 'Cheat sheet', id: 'a1', title: 'Recursion', topic: 'recursion',
+      concept: null, row: { id: 'a1', course_id: 'c', session_id: 's', kind: 'sheet', title: 'Recursion', topic: 'recursion', content: {}, created_at: null } };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(sseBody([
+      ev('progress', { type: 'progress', step: 'artifact', message: '', data: { kind: 'sheet', label: 'Cheat sheet' } }),
+      ev('artifact', { type: 'artifact', step: 'artifact', message: '', data: made }),
+      ev('phase', { type: 'phase', step: 'loop', message: '', data: { phase: 'teach' } }),
+      ev('done', { type: 'done', step: 'reply', message: '', data: { reply: 'Ready.', graph_update: {}, mastery_changes: [], artifact: made } }),
+    ])));
+    const seen: string[] = [];
+    const res = await streamLoopChat('s', 'u', 'make me a cheat sheet', {
+      onProgress: (step) => seen.push(`progress:${step}`),
+      onArtifactMaking: (m) => seen.push(`making:${m.kind}`),
+      onArtifact: (a) => seen.push(`artifact:${a.status}`),
+    });
+    expect(seen).toEqual(['making:sheet', 'artifact:made']);
+    expect(res.artifact).toEqual(made);
+  });
 });
 
 describe('streamLoopCheckAnswer (spec §13 A16: explicit submissions only)', () => {

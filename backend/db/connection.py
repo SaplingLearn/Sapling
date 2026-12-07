@@ -2,7 +2,7 @@ import logging
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Iterator, Optional
+from typing import Any, Iterator, Optional
 
 import httpx
 from dotenv import load_dotenv
@@ -120,9 +120,14 @@ def _submit_shadow(fn, *args) -> None:
 #: rpc functions that only READ (`LANGUAGE sql STABLE`, no writes), so a
 #: shadow re-run is safe. match_course_chunks is plan §6.3's riskiest read: RLS
 #: filters AFTER the ANN scan, so a student can get fewer than match_count
-#: chunks — shadow measures it. Adding a function here re-runs it: never list
-#: one that writes.
-SHADOW_READ_RPCS = frozenset({"match_course_chunks"})
+#: chunks — shadow measures it. chunk_term_affinity (STABLE, SECURITY DEFINER)
+#: answers for COALESCE(app_auth.uid(), p_reader), and rag_service passes the
+#: reader it retrieved for, so both identities must give the same rows: a
+#: shadow difference there means the student role cannot run it (a missing
+#: grant) before enforce depends on it. Its rows carry no `id`, so the
+#: comparison is the row count and the status. Adding a function here re-runs
+#: it: never list one that writes.
+SHADOW_READ_RPCS = frozenset({"match_course_chunks", "chunk_term_affinity"})
 
 
 def _row_ids(rows) -> set:
@@ -134,12 +139,34 @@ def _pg_code(r) -> Optional[str]:
     response, or None. The code only: the message can quote values."""
     try:
         body = r.json()
-    except Exception:
+    except Exception:  # noqa: BLE001 - reads a code off an error body while handling that error; never masks it
         return None
     code = body.get("code") if isinstance(body, dict) else None
     if isinstance(code, str) and 0 < len(code) <= 16 and code.isalnum():
         return code
     return None
+
+
+#: Postgres `unique_violation`.
+UNIQUE_VIOLATION = "23505"
+
+
+def is_unique_violation(exc: BaseException) -> bool:
+    """Whether a write failed on a UNIQUE or primary key (SQLSTATE 23505).
+
+    PostgREST answers 409 for a foreign-key violation (23503) as well, so the
+    status alone does not say "this row already exists"; only the body's
+    `code` does. A caller that treats a lost insert race as "the other request
+    won" tests the exception with this, the same way under the service role
+    and a user-scoped token, sync and async (both raise through
+    `_raise_for_status`, which passes a 409 on unchanged).
+    """
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return False
+    response = getattr(exc, "response", None)
+    if response is None or response.status_code != 409:
+        return False
+    return _pg_code(response) == UNIQUE_VIOLATION
 
 
 def _maybe_shadow(name: str, url: str, params: dict, headers: Optional[dict],
@@ -163,7 +190,7 @@ def _maybe_shadow(name: str, url: str, params: dict, headers: Optional[dict],
     try:
         _submit_shadow(_shadow_compare, *args)
         _scope_report.note_shadow("sampled")
-    except Exception:
+    except Exception:  # noqa: BLE001 - RLS shadow reads are observability and never break a request
         _shadow_slots.release()
         logger.debug("shadow read not submitted", exc_info=True)
 
@@ -188,7 +215,7 @@ def _shadow_compare(name, url, params, headers, timeout, service_count, service_
                 r = _client.get(url, params=params, headers=headers, timeout=timeout)
             else:
                 r = _client.post(url, json=json_body, headers=headers, timeout=timeout)
-        except Exception:
+        except Exception:  # noqa: BLE001 - transport trouble says nothing about RLS; never reported as a divergence
             # Transport trouble says nothing about RLS; never report it as a
             # divergence.
             _scope_report.note_shadow("transport_error")
@@ -215,7 +242,7 @@ def _shadow_compare(name, url, params, headers, timeout, service_count, service_
             service_count=service_count, scoped_count=len(rows), kind=kind,
             method=method, op=op,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - RLS shadow comparison is observability and never breaks a request
         logger.debug("shadow comparison of %s failed", name, exc_info=True)
     finally:
         _shadow_slots.release()
@@ -255,7 +282,10 @@ class SupabaseTable(_aconn.AsyncTableMixin):
             params["limit"] = str(limit)
         if offset is not None:
             params["offset"] = str(offset)
-        kw = {"timeout": timeout} if timeout is not None else {}
+        # Annotated: inferred, pyright reads the bag as dict[str, float] and then
+        # every keyword of the httpx call as a possible float. The call stays a
+        # spread — tests/test_db_user_scope.py pins these kwargs exactly.
+        kw: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
         scoped = _scope_headers(self.name)
         if scoped is not None:
             kw["headers"] = scoped
@@ -287,7 +317,7 @@ class SupabaseTable(_aconn.AsyncTableMixin):
         if offset is not None:
             params["offset"] = str(offset)
         headers = {"Prefer": "count=exact"}
-        kw = {"timeout": timeout} if timeout is not None else {}
+        kw: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
         scoped = _scope_headers(self.name)
         r = _client.get(self.url, params=params, headers=_merge(headers, scoped), **kw)
         _raise_for_status(r, scoped, self.name, "select")
@@ -388,7 +418,7 @@ def is_missing_relation(exc: BaseException) -> bool:
         return False
     try:
         body = response.json()
-    except Exception:
+    except Exception:  # noqa: BLE001 - documented contract: anything unreadable is False, so callers fail closed
         return False
     return isinstance(body, dict) and body.get("code") in MISSING_RELATION_CODES
 
@@ -520,7 +550,7 @@ def rpc(function_name: str, params: dict, *, timeout: float | None = None) -> li
     target = f"rpc/{function_name}"
     read_only = function_name in SHADOW_READ_RPCS
     scoped = _scope_headers(target, None if read_only else "rpc", data=params)
-    extra = {} if timeout is None else {"timeout": timeout}
+    extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
     if scoped is None:
         r = _client.post(url, json=params, **extra)
     else:

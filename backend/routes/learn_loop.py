@@ -24,6 +24,8 @@ from models import (
     ChatBody,
     CloseBody,
     LoopAttemptBody,
+    LoopChatCheckBody,
+    LoopChatCheckSkipBody,
     LoopCheckAnswerBody,
     LoopCheckNextBody,
     LoopHintBody,
@@ -36,6 +38,7 @@ from models import (
     PosttestStartBody,
     PrequestionAnswerBody,
     ProbeAnswerBody,
+    ProbeExamDoneBody,
     ProbeNextBody,
     ReviewAnswerBody,
     SelfExplainBody,
@@ -141,8 +144,9 @@ def _start_screened(respond) -> list:
     error answer, the rate limit's 429 included — and the start Send to tutor
     hands over records no second card that day. Without a named note every
     field is screened as before."""
-    typed = crisis_support.screened("loop_start", "topic", "goal.text", respond=respond).dependency
-    goal = crisis_support.screened("loop_start", "goal.text", respond=respond).dependency
+    # a just-ask chat's first `message` is typed text too (Tutor hierarchy, call 3)
+    typed = crisis_support.screened("loop_start", "topic", "goal.text", "message", respond=respond).dependency
+    goal = crisis_support.screened("loop_start", "goal.text", "message", respond=respond).dependency
 
     async def crisis_screen(request: Request) -> None:
         start = await _note_handoff(request)
@@ -320,6 +324,18 @@ def check_next(body: LoopCheckNextBody, request: Request) -> dict:
     return loop_service.check_next(body, request)
 
 
+@router.post("/chat/check")
+@same_doc(loop_service.chat_check)
+def chat_check(body: LoopChatCheckBody, request: Request) -> dict:
+    return loop_service.chat_check(body, request)
+
+
+@router.post("/chat/check/skip", dependencies=_rate_limited(abuse_limits.LOOP_ACTION))
+@same_doc(loop_service.chat_check_skip)
+def chat_check_skip(body: LoopChatCheckSkipBody, request: Request) -> dict:
+    return loop_service.chat_check_skip(body, request)
+
+
 @router.post(
     "/prequestion/answer",
     dependencies=_screened("loop_prequestion_answer", "answer", "reason", respond=crisis_support.turn_response),
@@ -366,6 +382,12 @@ def set_goal(body: LoopGoalBody, request: Request) -> dict:
 @same_doc(loop_service.probe_next)
 def probe_next(body: ProbeNextBody, request: Request) -> dict:
     return loop_service.probe_next(body, request)
+
+
+@router.post("/probe/exam-done")
+@same_doc(loop_service.probe_exam_done)
+def probe_exam_done(body: ProbeExamDoneBody, request: Request) -> dict:
+    return loop_service.probe_exam_done(body, request)
 
 
 @router.post("/probe/answer")

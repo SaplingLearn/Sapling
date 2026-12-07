@@ -15,7 +15,7 @@ export const PROBE_PHASE_OPENERS: readonly string[] = [
 ];
 
 /** The plan's own intro, in the plan board's words. */
-export const PLAN_INTRO_COPY = "Here's today's plan. Quick reviews come first, then what's new, then practice.";
+export const PLAN_INTRO_COPY = "Here's today's plan. What to practise again comes first, then what's new.";
 /** An empty plan: the session went straight to teaching. */
 export const EMPTY_PLAN_COPY = "Nothing to plan right now — ask the tutor anything.";
 
@@ -41,11 +41,16 @@ export function planTurnText(plan: LoopPanelConcept[]): string {
  * were still ahead and the plan was gone. The opener's row now shows the plan
  * the student approved (`plan`: [] for an empty one), or — when the plan is
  * unknown (its read failed) — is left out rather than describe finished steps.
- * Any other first row (a quiz-ask session's own opener) is kept as it is.
+ * A practice exam session (`exam`: its exam was taken) keeps its opener, the
+ * exam's own greeting, whose results the log shows under it: the plan is the
+ * row after it. Any other first row (a quiz-ask session's own opener) is kept
+ * as it is.
  */
-export function withPlanHistory(messages: ChatMsg[], plan: LoopPanelConcept[] | null): ChatMsg[] {
+export function withPlanHistory(messages: ChatMsg[], plan: LoopPanelConcept[] | null, exam: boolean): ChatMsg[] {
   const first = messages[0];
-  if (!first || first.role !== "assistant" || !PROBE_PHASE_OPENERS.includes(first.content.trim())) return messages;
+  if (!first || first.role !== "assistant") return messages;
+  if (exam) return plan === null ? messages : [first, { id: `${first.id}:plan`, role: "assistant", content: planTurnText(plan) }, ...messages.slice(1)];
+  if (!PROBE_PHASE_OPENERS.includes(first.content.trim())) return messages;
   if (plan === null) return messages.slice(1);
   return [{ ...first, content: planTurnText(plan) }, ...messages.slice(1)];
 }

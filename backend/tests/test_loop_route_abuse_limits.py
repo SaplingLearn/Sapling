@@ -27,7 +27,9 @@ EXPECTED = {
         "/prequestion/answer", "/prequestion/answer/stream", "/step/attempt",
         "/self-explain", "/posttest/answer",
     )},
-    **{("POST", p): abuse_limits.LOOP_ACTION for p in ("/rating", "/report", "/posttest/start")},
+    **{("POST", p): abuse_limits.LOOP_ACTION for p in (
+        "/rating", "/report", "/posttest/start", "/chat/check/skip",
+    )},
 }
 
 #: Routes without a dependency: the handler charges its budget inline, after
@@ -38,6 +40,7 @@ INLINE = {
     ("POST", "/review/answer"): ("LOOP_ACTION", "crisis_support.screen_async"),
     ("POST", "/hint"): ("LOOP_ACTION", "_gate("),
     ("POST", "/check/next"): ("LOOP_ACTION", "_gate("),
+    ("POST", "/chat/check"): ("LOOP_ACTION", "_gate("),  # Tutor hierarchy: a chat's quick check
     ("POST", "/plan/approve"): ("LOOP_ACTION", "_gate("),
     ("POST", "/close"): ("LOOP_ACTION", "_agate("),
     ("GET", "/review/next"): ("LOOP_ACTION", "_gate("),
@@ -48,7 +51,7 @@ INLINE = {
 #: (`_probe_plan_read_limit`, `_posttest_light_limit`).
 UNCHARGED = {
     ("GET", "/status"), ("GET", "/sessions"), ("GET", "/plan"), ("GET", "/posttest/due"),
-    ("POST", "/goal"), ("POST", "/probe/next"),
+    ("POST", "/goal"), ("POST", "/probe/next"), ("POST", "/probe/exam-done"),
     ("POST", "/posttest/shown"),
 }
 

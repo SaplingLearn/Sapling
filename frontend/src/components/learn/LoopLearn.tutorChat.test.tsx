@@ -46,6 +46,8 @@ const api = vi.hoisted(() => ({
   getReviewSummary: vi.fn(), submitFeedback: vi.fn(), renameSession: vi.fn(), deleteSession: vi.fn(),
   getFlashcards: vi.fn(), listNotes: vi.fn(), getUpcomingAssignments: vi.fn(), getAllAssignments: vi.fn(), fetchJSON: vi.fn(),
 }));
+const chat = vi.hoisted(() => ({ streamChatStart: vi.fn() }));
+vi.mock("@/lib/chatStart", () => chat);
 const study = vi.hoisted(() => ({ listGuides: vi.fn(), listAttempts: vi.fn(), getTopicChecklist: vi.fn() }));
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: study.listGuides }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: study.listAttempts }));
@@ -65,8 +67,8 @@ vi.mock("@/context/RetentionDueContext", async (orig) => ({
 }));
 
 import { __resetFeedbackPacingForTests } from "@/lib/feedbackPacing";
+import { chatOpens, chatStartOf } from "@/test-utils/chatStart";
 import { LoopLearn } from "./LoopLearn";
-import { PROBE_PHASE_OPENERS } from "./loopHistory";
 
 const course = { course_id: "c1", course_name: "Intro CS", course_code: "CS 101" };
 const open = (id: string, phase: string, topic = `t ${id}`) => ({ session_id: id, topic, started_at: "2026-09-21T10:00:00Z", phase });
@@ -94,7 +96,6 @@ const status = (over: object = {}) => ({ active: true, session_id: "s2", loop_ph
 const summary = (flashcard: number, check: number) => ({
   due: { flashcard, check }, in_budget: 0, unservable: 0, paused: 0, budget_min: 20, remaining_budget_s: 1200, retention_target: 0.9,
 });
-const OPENER = PROBE_PHASE_OPENERS[0];
 
 
 beforeEach(() => {
@@ -103,6 +104,7 @@ beforeEach(() => {
   for (const key of Object.keys(flags)) delete flags[key];
   search.params = new URLSearchParams();
   Object.values(api).forEach((f) => f.mockReset());
+  chat.streamChatStart.mockReset();
   Object.values(toast).forEach((f) => f.mockReset());
   __resetFeedbackPacingForTests();
   localStorage.clear();
@@ -164,16 +166,34 @@ describe("the chat-first Tutor — the session", () => {
 });
 
 describe("the chat-first Tutor — one way in", () => {
-  it("New session: what is typed starts a session on that topic, with no goal", async () => {
+  it("New chat: what is typed is a chat's first message, answered on its start's stream (no goal, no check-in)", async () => {
     api.listLoopSessionsFor.mockResolvedValue(listed([]));
-    api.startLoopSession.mockResolvedValue({ session_id: "s9", initial_message: OPENER });
-    api.nextLoopProbe.mockResolvedValue({ done: true, phase: "plan" });
-    api.getLoopPlan.mockResolvedValue({ concepts: [], order: [] });
+    chat.streamChatStart.mockImplementation(chatOpens("s9", { reply: "Let's start with the base case." }));
     render(<LoopLearn />);
     const box = within(await screen.findByTestId("chat-home-box")).getByRole("textbox");
     fireEvent.change(box, { target: { value: "Recursion for the midterm" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    await waitFor(() => expect(api.startLoopSession).toHaveBeenCalledWith("u1", "c1", "Recursion for the midterm", "", undefined, null, false));
+    await waitFor(() => expect(chatStartOf(chat.streamChatStart)).toEqual(
+      { userId: "u1", courseId: "c1", topic: "Recursion for the midterm", message: "Recursion for the midterm", mode: "", fromNoteId: null }));
+    expect(api.startLoopSession).not.toHaveBeenCalled();
+    expect(await screen.findByText("Let's start with the base case.")).toBeTruthy();
+    expect(api.nextLoopProbe).not.toHaveBeenCalled();
+  });
+
+  it("a chat's first message names its concept: Check me on it (the typed line counts, not only the replies)", async () => {
+    api.getGraph.mockResolvedValue({
+      nodes: [{ id: "n-twos", concept_name: "Two's Complement", course_id: "c1", subject: "Intro CS", mastery_score: 0, mastery_tier: "unexplored" }],
+      edges: [], stats: {},
+    });
+    api.listLoopSessionsFor.mockResolvedValue(listed([]));
+    chat.streamChatStart.mockImplementation(chatOpens("s9", { reply: "Start from how a sign is stored." }));
+    api.getLoopSessionStatus.mockImplementation(async (id: string) => status({ session_id: id, kind: "chat" }));
+    render(<LoopLearn />);
+    const box = within(await screen.findByTestId("chat-home-box")).getByRole("textbox");
+    fireEvent.change(box, { target: { value: "How does Two's Complement store a negative number?" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByText("Start from how a sign is stored.")).toBeTruthy();
+    expect((await screen.findByTestId("loop-check-me")).textContent).toBe("Check me on Two's Complement");
   });
 
   it("the course page opens on the box and has no second Start button", async () => {

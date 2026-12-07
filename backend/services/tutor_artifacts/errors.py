@@ -4,6 +4,9 @@ from __future__ import annotations
 
 
 class TutorArtifactError(Exception):
-    def __init__(self, status: int, detail: str):
+    """`reason`: why, in the chat's words (`chat._WHY`), when the status alone
+    does not say it."""
+
+    def __init__(self, status: int, detail: str, reason: str | None = None):
         super().__init__(detail)
-        self.status, self.detail = status, detail
+        self.status, self.detail, self.reason = status, detail, reason

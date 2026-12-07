@@ -55,3 +55,52 @@ _ACTION_PROMPTS = {
     "confused": "The student said they are confused. Identify the likely point of confusion and re-explain with a different analogy.",
     "skip": "The student wants to skip this concept. Acknowledge and transition to the next recommended concept.",
 }
+
+
+# ── Tutor plans (docs/design/tutor-plans-backend.md) ─────────────────────────
+#
+# A plan session's keys on its loop_state, written once by its start
+# (services/plans/sessions.py) and read by the probe and the planner. A
+# session without `plan_id` is no plan session, and every rule below is off.
+
+#: the plan and the plan session (1-based) this tutor session runs
+PLAN_ID_KEY = "plan_id"
+PLAN_INDEX_KEY = "plan_index"
+#: no check-in: the probe ends at once and the plan reads the stored beliefs
+SKIP_PROBE_KEY = "skip_probe"
+#: the plan's practice exam: instead of probe items, /probe/next names a quiz on
+#: its goal's targets (the exam's sample of the plan,
+#: services/plans/split.py::exam_sample) that the chat runs; /probe/exam-done
+#: ends the check-in once it is taken
+PRACTICE_EXAM_KEY = "practice_exam"
+#: every concept of the plan, in plan order (its "Practice again" order)
+PLAN_CONCEPTS_KEY = "plan_concept_ids"
+
+
+def plan_session_state(
+    plan_id: str, index: int, concept_ids: list[str], *, skip_probe: bool, practice_exam: bool
+) -> dict:
+    """The loop_state keys a plan session starts with (ids and booleans only)."""
+    return {
+        PLAN_ID_KEY: plan_id,
+        PLAN_INDEX_KEY: index,
+        SKIP_PROBE_KEY: bool(skip_probe) and not practice_exam,  # the exam stands in for the check-in
+        PRACTICE_EXAM_KEY: bool(practice_exam),
+        PLAN_CONCEPTS_KEY: list(dict.fromkeys(concept_ids)),
+    }
+
+
+def plan_concepts(state: dict) -> list[str] | None:
+    """A plan session's concepts in plan order; None outside a plan session."""
+    if not state.get(PLAN_ID_KEY):
+        return None
+    ids = state.get(PLAN_CONCEPTS_KEY)
+    return [n for n in ids if isinstance(n, str) and n] if isinstance(ids, list) else []
+
+
+def practice_exam(state: dict) -> bool:
+    return bool(state.get(PLAN_ID_KEY)) and state.get(PRACTICE_EXAM_KEY) is True
+
+
+def skips_probe(state: dict) -> bool:
+    return bool(state.get(PLAN_ID_KEY)) and state.get(SKIP_PROBE_KEY) is True and not practice_exam(state)

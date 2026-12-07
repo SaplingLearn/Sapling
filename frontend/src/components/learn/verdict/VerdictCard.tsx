@@ -1,23 +1,21 @@
 "use client";
-// The graded check's verdict (design: Chat.dc.html "Answer marked correct",
-// "Half credit", "Not quite"): a row under a rule at the foot of the question
-// card — the title as a chip, then the concept's skill in one line — and at
-// most one muted line after it (half credit, no credit, or a confident miss).
+// A graded answer's verdict (owner, 2026-12-06: "like another normal chat
+// message"): quiet lines under the tutor's feedback, inside that turn. The
+// result in plain words ("Right", "Partly right", "Not quite"), the concept's
+// level after it, and at most one muted line (half credit, no credit, or a
+// confident miss). No chip, card or colour: the feedback text says the rest.
 // The next step is the action row's Continue (TeachActions).
 //
 // The skill is the learner model's (one measure, lib/levels.ts): the concept's
 // belief just before the answer (`useVerdictSkill.snapshot`, taken at submit)
 // against the one the graded turn left.
 import React, { useCallback, useState } from "react";
-import { motion } from "framer-motion";
 import type { LoopCredit, LoopCreditReason, LoopLearnerState } from "@/lib/api";
 import { LEVEL_WORDS, levelFor } from "@/lib/levels";
-import { useMotionPresets } from "@/lib/motion";
 
 export const VERDICT_V2_COPY = {
-  correct: "Correct",
-  halfCredit: "Correct, half credit",
-  partCredit: "Correct, part credit",
+  correct: "Right",
+  partCredit: "Partly right",
   notQuite: "Not quite",
   sure: "You were sure about this one, so take a moment with it.",
   noCredit: "No skill change this time: the worked steps came before your answer.",
@@ -31,11 +29,10 @@ const REASON_WHY: Record<LoopCreditReason, string> = {
   multi_concept: "it tests more than one concept at once",
 };
 
-/** The title: what happened, in two or three words. */
-export function verdictTitle(verdict: string, credit?: LoopCredit | null, reasons: readonly LoopCreditReason[] = []): string {
+/** The result in a word or two: Right, Partly right (it counts in part), Not quite. */
+export function verdictTitle(verdict: string, credit?: LoopCredit | null): string {
   if (verdict !== "correct") return VERDICT_V2_COPY.notQuite;
-  if (credit !== "partial") return VERDICT_V2_COPY.correct;
-  return reasons.length === 1 && reasons[0] === "hint" ? VERDICT_V2_COPY.halfCredit : VERDICT_V2_COPY.partCredit;
+  return credit === "partial" ? VERDICT_V2_COPY.partCredit : VERDICT_V2_COPY.correct;
 }
 
 /** The one credit line, or null when the title says it all (full credit, a miss). */
@@ -55,17 +52,17 @@ function measured(s: LoopLearnerState | null | undefined): s is LoopLearnerState
   return !!s && s.measured !== false;
 }
 
-/** "Loops: Developing" (a new level, the first measurement, or no move),
- *  "Loops: Developing, a little higher" (a move within the level). Null
- *  when the turn left no measurement. */
+/** "Developing" (a new level, the first measurement, or no move),
+ *  "Developing, a little higher" (a move within the level): the level alone
+ *  (the verdict puts the concept before it). Null when the turn left no
+ *  measurement. */
 export function skillChangeLine(
-  concept: string,
   before: LoopLearnerState | null | undefined,
   after: LoopLearnerState | null | undefined,
 ): string | null {
   if (!measured(after)) return null;
   const to = levelFor(after.p_known);
-  const line = `${concept}: ${LEVEL_WORDS[to]}`;
+  const line = LEVEL_WORDS[to];
   if (!measured(before) || levelFor(before.p_known) !== to) return line;
   const delta = after.p_known - before.p_known;
   if (Math.abs(delta) < 0.005) return line;
@@ -79,7 +76,7 @@ export function useVerdictSkill() {
   return { before, snapshot };
 }
 
-export function VerdictCard({ verdict, credit, reasons = [], concept, before, after, held }: {
+export function Verdict({ verdict, credit, reasons = [], concept, before, after, held, children }: {
   verdict: string;
   credit?: LoopCredit | null;
   reasons?: LoopCreditReason[];
@@ -89,42 +86,46 @@ export function VerdictCard({ verdict, credit, reasons = [], concept, before, af
   after?: LoopLearnerState | null;
   /** A confident miss: the next step waits while the student reads (W2.5). */
   held: boolean;
+  /** More quiet lines after it (a chat's "Counts toward …"). */
+  children?: React.ReactNode;
 }) {
   const yes = verdict === "correct";
   const credited = yes ? creditLine(credit, reasons, concept) : null;
-  const skill = skillChangeLine(concept, before, after);
+  const skill = skillChangeLine(before, after);
   const line = credited ?? (!yes && held ? VERDICT_V2_COPY.sure : null);
-  const m = useMotionPresets();
   return (
-    <motion.div {...m.fade} data-testid="loop-verdict" data-verdict={verdict} data-credit={yes ? credit ?? undefined : undefined}
-      className="flex flex-col gap-2 border-t border-border pt-3">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <span className={yes ? "chip chip--accent" : "chip chip--err"}>{verdictTitle(verdict, credit, reasons)}</span>
-        {skill && <span className="text-md font-semibold" data-testid="loop-verdict-skill">{skill}</span>}
-      </div>
-      {line && (
-        <p className="m-0 text-sm leading-normal text-text-muted" data-testid={credited ? "loop-verdict-credit" : "loop-verdict-sure"}>
-          {line}
-        </p>
-      )}
-    </motion.div>
+    <div data-testid="loop-verdict" data-verdict={verdict} data-credit={yes ? credit ?? undefined : undefined}
+      className="flex flex-col gap-1 font-sans text-sm leading-normal text-text-muted">
+      <p className="m-0">
+        <span data-testid="loop-verdict-title" className="font-semibold text-text-dim">{verdictTitle(verdict, credit)}</span>
+        {skill && (
+          <>
+            <span aria-hidden> · </span><span className="sr-only">. </span>
+            {concept}: <span data-testid="loop-verdict-skill">{skill}</span>
+          </>
+        )}
+      </p>
+      {line && <p className="m-0" data-testid={credited ? "loop-verdict-credit" : "loop-verdict-sure"}>{line}</p>}
+      {children}
+    </div>
   );
 }
 
 type VerdictState = { verdict: string; nodeId: string | null; credit?: LoopCredit | null; reasons?: LoopCreditReason[] };
 
-/** The verdict LoopLearn shows over the feedback (its "Next up" is on Continue). */
-export function VerdictSlot({ verdict, concept, before, after, held }: {
+/** The verdict LoopLearn shows under the feedback (its "Next up" is on Continue). */
+export function VerdictSlot({ verdict, concept, before, after, held, children }: {
   verdict: VerdictState;
   concept: string | null;
   /** The learner state at submit, and now. */
   before: Record<string, LoopLearnerState>;
   after: Record<string, LoopLearnerState>;
   held: boolean;
+  children?: React.ReactNode;
 }) {
   const node = verdict.nodeId;
   return (
-    <VerdictCard verdict={verdict.verdict} credit={verdict.credit} reasons={verdict.reasons} concept={concept || "this concept"}
-      before={node ? before[node] : null} after={node ? after[node] : null} held={held} />
+    <Verdict verdict={verdict.verdict} credit={verdict.credit} reasons={verdict.reasons} concept={concept || "this concept"}
+      before={node ? before[node] : null} after={node ? after[node] : null} held={held}>{children}</Verdict>
   );
 }

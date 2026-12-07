@@ -25,11 +25,11 @@ const mc: LoopPrequestion = {
     { letter: "B", text: "the kilo sentinel phrase" },
     { letter: "C", text: "the zulu sentinel phrase" },
   ],
-  text: "Take a guess first — this one isn't scored.\n\nWhich option names the sentinel?",
+  text: "Take a guess first.\n\nWhich option names the sentinel?",
 };
 const free: LoopPrequestion = {
   question_hash: "pq-free", format: "free", difficulty: 2, prompt: "What stops a recursion?", options: null,
-  text: "Take a guess first — this one isn't scored.\n\nWhat stops a recursion?",
+  text: "Take a guess first.\n\nWhat stops a recursion?",
 };
 
 function renderCard(pq: LoopPrequestion, over: { busy?: boolean } = {}) {

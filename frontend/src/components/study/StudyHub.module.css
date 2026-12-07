@@ -30,7 +30,7 @@
 .hoverIcon:hover { background: var(--bg-soft) !important; color: var(--text) !important; }
 .hoverTab:hover { border-bottom-color: var(--sap-300) !important; }
 .hoverTabOn:hover { border-bottom-color: var(--brand-forest); }
-.hoverSeg { transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.hoverSeg { transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .hoverSeg:hover { transform: scale(1.15); }
 .hoverLegend:hover { background: var(--bg-subtle) !important; color: var(--text) !important; }
 .hoverMore:hover { background: var(--bg-subtle) !important; color: var(--text) !important; }
@@ -123,9 +123,9 @@
 .tileNext { background: var(--sap-50); box-shadow: inset 0 0 0 var(--tile-ring) var(--brand-forest); }
 .tileNext:hover { background: var(--sap-100); }
 .tileSel, .tileSel:hover { background: var(--sap-100); box-shadow: inset 0 0 0 var(--tile-ring) var(--brand-forest); }
-/* A dimmed tile's fill drops to the page; its ring fades and its words go to
-   --text-muted (RoadmapTile.tsx). The tile itself is never faded: an opacity
-   on it would dim its text below AA. */
+/* A dimmed tile's fill drops to the page; its marks go to --ink-400 and its
+   words to --text-muted (RoadmapParts.tsx). Nothing on it is faded: an
+   opacity would take its text below AA and its marks below 3:1. */
 .tileDim { background: transparent; }
 
 /* The readiness ring and the mastery bars grow to their value instead of

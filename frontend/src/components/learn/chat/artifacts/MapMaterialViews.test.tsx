@@ -40,10 +40,10 @@ describe("MapView", () => {
     render(<MapView map={<FakeMap nodes={NODES} highlightId="rec" practicedNodeIds={["rec", "cs", "gone"]} />} />);
     const caption = screen.getByTestId("artifact-map-caption").textContent;
     expect(caption).toContain("you’re on Recursion now");
-    expect(caption).toContain("answered on 2 concepts today");
+    expect(caption).toContain("answered on 2 concepts this session");
     const key = screen.getByTestId("artifact-map-key").textContent;
     expect(key).toContain("On now");
-    expect(key).toContain("Answered today");
+    expect(key).toContain("Answered this session");
   });
 
   it("uses the skill ladder's words on a skill graph", () => {

@@ -224,7 +224,7 @@ def calibration_agreement(judge: list[dict], gold: list[dict]) -> dict:
     """Fraction of items where judge verdict matches the human label, per dimension."""
     n = len(gold) or 1
     dims = ["grounded", "on_scope", "answer_correct"]
-    return {d: sum(1 for j, g in zip(judge, gold) if j[d] == g[d]) / n for d in dims}
+    return {d: sum(1 for j, g in zip(judge, gold, strict=True) if j[d] == g[d]) / n for d in dims}
 
 
 def run_calibrate() -> None:

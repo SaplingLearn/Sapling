@@ -221,7 +221,7 @@ export function QuizV2RetryIntro({
             disabled={starting}
             className={cn(
               "h-14 rounded-xl bg-accent px-7 text-lg font-bold text-accent-fg",
-              "[--raise:var(--raise-accent)] disabled:opacity-60",
+              "[--raise:var(--raise-accent)] disabled:bg-bg-subtle disabled:text-ink-400",
               q.raised,
             )}
             data-testid="quiz-v2-retry-start"

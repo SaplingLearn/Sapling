@@ -84,11 +84,8 @@ beforeEach(() => {
     { id: "n3", concept_name: "Tries", mastery_tier: "learning", course_id: "cs" },
   ], edges: [], stats: {} });
   api.getTopicChecklist.mockImplementation(async (_u: string, cid: string) => ({
-    topics: cid === "cs" ? [
-      { id: "t1", name: "Hash tables", node_id: "n1", assessment_ids: ["mid2"], assessments: [] },
-      { id: "t2", name: "Heaps", node_id: "n2", assessment_ids: ["mid2"], assessments: [] },
-      { id: "t3", name: "Tries", node_id: "n3", assessment_ids: ["mid2"], assessments: [] },
-    ] : [],
+    topics: [],
+    assessment_concepts: cid === "cs" ? { mid2: ["n1", "n2", "n3"] } : {},
   }));
 });
 afterEach(() => {

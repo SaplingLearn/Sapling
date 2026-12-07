@@ -131,7 +131,7 @@ export function SketchQuestion({ payload, draft, onDraft, locked, result }: Type
           onClick={() => onDraft({ ...asRecord(draft), strokes: [] })}
           disabled={!canClear}
           className={cn(
-            "inline-flex h-10 items-center rounded-quiz-key border-[1.5px] px-4 text-[15px] font-semibold text-text disabled:opacity-60",
+            "inline-flex h-10 items-center rounded-quiz-key border-[1.5px] px-4 text-[15px] font-semibold text-text disabled:text-ink-400",
             q.raisedSm,
             TONE.plain,
           )}

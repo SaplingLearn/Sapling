@@ -78,7 +78,8 @@ def group_rows(rows: list[dict]) -> dict[tuple, dict]:
     """Group scanned event rows (newest first) — the pre-migration path."""
     groups: dict[tuple, dict] = {}
     for r in rows:
-        payload = r.get("payload") if isinstance(r.get("payload"), dict) else {}
+        payload_raw = r.get("payload")
+        payload = payload_raw if isinstance(payload_raw, dict) else {}
         g = groups.setdefault(key_of(r.get("event_type") or "?", payload), _new_group())
         g["count"] += 1
         if r.get("user_id"):
@@ -101,7 +102,7 @@ def group_rpc_rows(rows: list[dict]) -> tuple[dict[tuple, dict], int]:
         raw = row["k"]
         if not isinstance(raw, list) or len(raw) != len(_RAW_FIELDS):
             raise ValueError("db_scope_divergences: unexpected key shape")
-        fields = dict(zip(_RAW_FIELDS, raw))
+        fields = dict(zip(_RAW_FIELDS, raw, strict=True))
         event_type = fields.pop("event_type") or "?"
         key = key_of(event_type, fields)
         g = groups.setdefault(key, _new_group())
@@ -127,7 +128,7 @@ def ranked(groups: dict[tuple, dict], limit: int) -> list[dict]:
     """The report's `top`: most events first (ties by route, then target)."""
     order = sorted(groups.items(), key=lambda kv: (-kv[1]["count"], kv[0][4], kv[0][5]))
     return [
-        {**dict(zip(scope_report.KEY_FIELDS, key)), "count": g["count"], "users": len(g["users"]),
+        {**dict(zip(scope_report.KEY_FIELDS, key, strict=True)), "count": g["count"], "users": len(g["users"]),
          "first_seen": g["first"], "last_seen": g["last"], "sample_request_ids": g["rids"]}
         for key, g in order[:limit]
     ]
