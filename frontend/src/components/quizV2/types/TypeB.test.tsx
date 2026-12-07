@@ -333,3 +333,109 @@ it("treats a part-less payload as unanswerable rather than answered", () => {
   expect(passageAnswered({ parts: {} }, { parts: [] })).toBe(false);
   expect(designAnswered({ roles: {} }, { roles: [] })).toBe(false);
 });
+
+// ── the look of the states (slice 4) ────────────────────────────────────────
+
+it("holds a scenario answer to 2,000 characters and shows the counter the frame draws", () => {
+  const onDraft = vi.fn();
+  render(<ScenarioQuestion payload={{ stem: "s" }} draft={{ text: "one two three four five six" }} onDraft={onDraft} />);
+  expect(screen.getByTestId("quiz-v2-scenario-words")).toHaveTextContent("6 words");
+  fireEvent.change(screen.getByTestId("quiz-v2-scenario-input"), {
+    target: { value: "a".repeat(2600) },
+  });
+  expect(onDraft).toHaveBeenCalledWith({ text: "a".repeat(2000) });
+});
+
+it("shows a scenario answer as left, with no model answer, until the final Check", () => {
+  render(
+    <ScenarioQuestion payload={{ stem: "s" }} draft={{ text: "a b c d e f" }} onDraft={vi.fn()} locked />,
+  );
+  const box = screen.getByTestId("quiz-v2-scenario-input");
+  expect(box).toBeDisabled();
+  expect(box).toHaveAttribute("data-mark", "none");
+  expect(screen.queryByTestId("quiz-v2-scenario-model")).toBeNull();
+});
+
+it("marks a wrong scenario answer and reveals the model answer", () => {
+  render(
+    <ScenarioQuestion
+      payload={{ stem: "s" }}
+      draft={{ text: "a b c d e f" }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "wrong", key: { model_answer: "Pairing fails." } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-scenario-input")).toHaveAttribute("data-mark", "wrong");
+  expect(screen.getByTestId("quiz-v2-scenario-model")).toHaveTextContent("Model answer: Pairing fails.");
+});
+
+const PASSAGE_EVIDENCE = {
+  sentences: ["One.", "Two.", "Three."],
+  parts: [{ kind: "evidence", prompt: "Cite it" }],
+};
+
+it("keeps the chosen sentence highlighted once locked, unmarked on a try-again", () => {
+  render(
+    <PassageQuestion payload={PASSAGE_EVIDENCE} draft={{ parts: { "0": 1 } }} onDraft={vi.fn()} locked />,
+  );
+  const picked = screen.getByTestId("quiz-v2-sentence-1");
+  expect(picked).toHaveAttribute("data-chosen", "true");
+  expect(picked).not.toHaveAttribute("data-mark");
+  expect(screen.getByTestId("quiz-v2-sentence-2")).not.toHaveAttribute("data-mark");
+});
+
+it("marks a wrong evidence sentence coral and underlines the cited one on the final Check", () => {
+  render(
+    <PassageQuestion
+      payload={PASSAGE_EVIDENCE}
+      draft={{ parts: { "0": 1 } }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "wrong", key: { parts: [{ correct: 2 }] } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-sentence-1")).toHaveAttribute("data-mark", "wrong");
+  expect(screen.getByTestId("quiz-v2-sentence-2")).toHaveAttribute("data-mark", "key");
+});
+
+it("marks a right evidence sentence green", () => {
+  render(
+    <PassageQuestion
+      payload={PASSAGE_EVIDENCE}
+      draft={{ parts: { "0": 2 } }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "correct", key: { parts: [{ correct: 2 }] } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-sentence-2")).toHaveAttribute("data-mark", "right");
+});
+
+it("locks the design groups while checking and marks nothing without a result", () => {
+  render(
+    <DesignQuestion
+      payload={{ stem: "s", roles: [{ key: "iv", prompt: "Change?", options: ["A", "B"] }] }}
+      draft={{ roles: { iv: 0 } }}
+      onDraft={vi.fn()}
+      locked
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-role-iv-option-0")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("holds a written case part to 2,000 characters", () => {
+  const onDraft = vi.fn();
+  render(
+    <CaseQuestion
+      payload={{ stem: "s", parts: [{ prompt: "Explain", written: true }] }}
+      draft={null}
+      onDraft={onDraft}
+    />,
+  );
+  fireEvent.change(screen.getByTestId("quiz-v2-case-part-0-input"), {
+    target: { value: "b".repeat(2300) },
+  });
+  expect(onDraft).toHaveBeenCalledWith({ parts: { "0": "b".repeat(2000) } });
+});

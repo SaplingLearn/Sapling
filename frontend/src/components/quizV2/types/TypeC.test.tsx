@@ -281,3 +281,185 @@ it("treats an empty grid as unanswerable", () => {
   expect(connectAnswered({ pairs: {} }, { left: [], right: [] })).toBe(false);
   expect(compareAnswered({ cells: {} }, { columns: [], rows: [] })).toBe(false);
 });
+
+// ── the look of the states (slice 4) ────────────────────────────────────────
+
+const PAIRED = { pairs: { "0": 1, "1": 0 } };
+
+it("draws a line and a dot for each pair the student made", () => {
+  render(<ConnectQuestion payload={CONNECT} draft={PAIRED} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-connect-line-0")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-connect-line-1")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-connect-left-0")).toHaveAttribute("data-paired", "true");
+});
+
+it("locks every connect key while checking and marks none (try again shows no key)", () => {
+  render(<ConnectQuestion payload={CONNECT} draft={PAIRED} onDraft={vi.fn()} locked />);
+  expect(screen.getByTestId("quiz-v2-connect-left-0")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-connect-right-0")).toBeDisabled();
+  for (const id of ["left-0", "left-1", "right-0", "right-1"]) {
+    expect(screen.getByTestId(`quiz-v2-connect-${id}`)).toHaveAttribute("data-mark", "none");
+  }
+  expect(screen.getByTestId("quiz-v2-connect-line-0")).toHaveAttribute("data-mark", "none");
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("marks right pairs green and wrong ones coral, keys and lines both, on the final Check", () => {
+  render(
+    <ConnectQuestion
+      payload={CONNECT}
+      draft={PAIRED}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "partial", parts: { "0": true, "1": false } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-connect-left-0")).toHaveAttribute("data-mark", "right");
+  expect(screen.getByTestId("quiz-v2-connect-left-1")).toHaveAttribute("data-mark", "wrong");
+  // The match key takes its pair's mark: left 0 is paired with right 1.
+  expect(screen.getByTestId("quiz-v2-connect-right-1")).toHaveAttribute("data-mark", "right");
+  expect(screen.getByTestId("quiz-v2-connect-right-0")).toHaveAttribute("data-mark", "wrong");
+  expect(screen.getByTestId("quiz-v2-connect-line-1")).toHaveAttribute("data-mark", "wrong");
+  expect(screen.queryByTestId("quiz-v2-connect-how")).toBeNull();
+});
+
+const COMPARE_CELLS = { cells: [[0, 1], [1, 0]] };
+const COMPARE_OPTS = { ...COMPARE, cell_options: ["One", "Two"] };
+
+it("locks every compare cell while checking and marks none", () => {
+  render(<CompareQuestion payload={COMPARE_OPTS} draft={COMPARE_CELLS} onDraft={vi.fn()} locked />);
+  for (const cell of ["0-0", "0-1", "1-0", "1-1"]) {
+    const select = screen.getByTestId(`quiz-v2-cell-${cell}`);
+    expect(select).toBeDisabled();
+    expect(select).toHaveAttribute("data-mark", "none");
+  }
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("marks each compare cell with a check or a cross on the final Check", () => {
+  render(
+    <CompareQuestion
+      payload={COMPARE_OPTS}
+      draft={COMPARE_CELLS}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "partial", parts: { "0.0": true, "0.1": false, "1.0": true, "1.1": true } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-cell-0-0")).toHaveAttribute("data-mark", "right");
+  expect(screen.getByTestId("quiz-v2-cell-0-1")).toHaveAttribute("data-mark", "wrong");
+  expect(screen.getAllByRole("img", { name: "Correct" })).toHaveLength(3);
+  expect(screen.getAllByRole("img", { name: "Incorrect" })).toHaveLength(1);
+});
+
+it("holds an explanation to 2,000 characters", () => {
+  const onDraft = vi.fn();
+  render(<ExplainQuestion payload={{}} draft={null} onDraft={onDraft} />);
+  fireEvent.change(screen.getByTestId("quiz-v2-explain-input"), {
+    target: { value: "c".repeat(2100) },
+  });
+  expect(onDraft).toHaveBeenCalledWith({ text: "c".repeat(2000) });
+});
+
+it("shows an explanation as left, with no rubric, until the final Check", () => {
+  render(
+    <ExplainQuestion payload={{}} draft={{ text: "It just happens randomly." }} onDraft={vi.fn()} locked />,
+  );
+  expect(screen.getByTestId("quiz-v2-explain-input")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-explain-input")).toHaveAttribute("data-mark", "none");
+  expect(screen.queryByTestId("quiz-v2-explain-rubric")).toBeNull();
+});
+
+it("marks a wrong explanation and shows the rubric met and unmet", () => {
+  render(
+    <ExplainQuestion
+      payload={{}}
+      draft={{ text: "It just happens randomly." }}
+      onDraft={vi.fn()}
+      locked
+      result={{
+        outcome: "wrong",
+        parts: { c1: true, c2: false },
+        key: {
+          rubric: [
+            { id: "c1", criterion: "Says DNA is swapped", weight: 0.5 },
+            { id: "c2", criterion: "Links it to siblings", weight: 0.5 },
+          ],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-explain-input")).toHaveAttribute("data-mark", "wrong");
+  expect(screen.getByTestId("quiz-v2-explain-rubric-0")).toHaveAttribute("data-met", "true");
+  expect(screen.getByTestId("quiz-v2-explain-rubric-1")).toHaveAttribute("data-met", "false");
+});
+
+const FLAW_LINES = { lines: ["Line one", "Line two", "Line three"] };
+
+it("locks the flaw lines and shows the student's pick, nothing else, on a try-again", () => {
+  render(<FlawQuestion payload={FLAW_LINES} draft={{ line: 0, fix: "x" }} onDraft={vi.fn()} locked />);
+  expect(screen.getByTestId("quiz-v2-flaw-lines-option-0")).toHaveAttribute("data-state", "selected");
+  expect(screen.getByTestId("quiz-v2-flaw-lines-option-1")).toHaveAttribute("data-state", "default");
+  expect(screen.getByTestId("quiz-v2-flaw-fix-input")).toBeDisabled();
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("marks the wrong line green and the student's pick coral on the final Check", () => {
+  render(
+    <FlawQuestion
+      payload={FLAW_LINES}
+      draft={{ line: 0, fix: "It starts earlier." }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "wrong", key: { wrong_line: 1 } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-flaw-lines-option-0")).toHaveAttribute("data-state", "chosen-wrong");
+  expect(screen.getByTestId("quiz-v2-flaw-lines-option-1")).toHaveAttribute("data-state", "correct");
+  expect(screen.getByTestId("quiz-v2-flaw-fix-input")).toHaveAttribute("data-mark", "wrong");
+});
+
+it("picks a flaw line with the arrow keys", () => {
+  const onDraft = vi.fn();
+  render(<FlawQuestion payload={FLAW_LINES} draft={null} onDraft={onDraft} />);
+  fireEvent.keyDown(screen.getByTestId("quiz-v2-flaw-lines"), { key: "ArrowDown" });
+  expect(onDraft).toHaveBeenCalledWith({ line: 1 });
+});
+
+it("sends a dialogue reply on Enter and keeps Enter from reaching the session", () => {
+  const onDraft = vi.fn();
+  const window$ = vi.fn();
+  window.addEventListener("keydown", window$);
+  render(<DialogueQuestion payload={DIALOGUE} draft={null} onDraft={onDraft} />);
+  const box = screen.getByTestId("quiz-v2-dialogue-reply-input");
+  fireEvent.change(box, { target: { value: "Not in a vacuum." } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  window.removeEventListener("keydown", window$);
+  expect(onDraft).toHaveBeenCalledWith({
+    transcript: [{ speaker: "student", text: "Not in a vacuum." }],
+  });
+  expect(window$).not.toHaveBeenCalled();
+});
+
+it("writes a new line on Shift+Enter instead of sending", () => {
+  const onDraft = vi.fn();
+  render(<DialogueQuestion payload={DIALOGUE} draft={null} onDraft={onDraft} />);
+  const box = screen.getByTestId("quiz-v2-dialogue-reply-input");
+  fireEvent.change(box, { target: { value: "one" } });
+  fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+  expect(onDraft).not.toHaveBeenCalled();
+});
+
+it("puts the student's turns on the right in the card and the classmate's on the left", () => {
+  render(
+    <DialogueQuestion
+      payload={DIALOGUE}
+      draft={{ transcript: [{ speaker: "student", text: "Hi" }, { speaker: "persona", text: "Why?" }] }}
+      onDraft={vi.fn()}
+      locked
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-turn-0")).toHaveAttribute("data-role", "student");
+  expect(screen.getByTestId("quiz-v2-turn-1")).toHaveAttribute("data-role", "persona");
+  expect(screen.queryByTestId("quiz-v2-dialogue-reply-input")).toBeNull();
+});

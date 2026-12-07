@@ -22,7 +22,8 @@ import { cn } from "@/lib/cn";
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
 import { Chart, parseChart } from "./Chart";
-import { ChoiceGroup, PartHeader, Stem, TextAnswer, partLabel, partSpoken, wordCount } from "./shared";
+import { ChoiceGroup, PartHeader, partLabel, partSpoken, wordCount } from "./shared";
+import { ModelAnswer, StemBox, WrittenBox, clipChars, markOf } from "./TypeAText";
 
 // ── parts, shared by the multi-part types ──────────────────────────────────
 
@@ -84,6 +85,7 @@ export function DataQuestion({ payload, draft, onDraft, locked, result }: TypePr
           // options read fine side by side; four stacked under a chart put
           // the last one under the footer.
           columns={chart ? 2 : 1}
+          gap={12}
         />
       )}
     </div>
@@ -120,46 +122,77 @@ export function PassageQuestion({ payload, draft, onDraft, locked, result }: Typ
   const starts = new Set(asArray(payload.paragraph_starts).map((n) => Number(n)));
   const parts = passageParts(payload);
   const answers = asRecord(draft?.parts);
+  const evidencePart = parts.findIndex((p) => p.kind === "evidence");
+  const chosenSentence = evidencePart >= 0 ? answers[String(evidencePart)] : undefined;
+  // The sentence the key cites, once the key is on screen.
+  const keySentence = evidencePart >= 0 ? (partKey(result, evidencePart)?.[0] ?? null) : null;
 
   return (
     // Two columns that scroll independently (§4.6): the source stays put
     // while the student scrolls their answers, because a student who has to
     // scroll the page to re-read a sentence loses their place in both.
-    <div className="grid gap-4 md:grid-cols-2" data-testid="quiz-v2-passage">
-      <div className="max-h-100 overflow-y-auto rounded-xl border-[1.5px] border-border bg-bg-subtle px-4.5 py-4">
-        <p className="mb-2 text-xs uppercase tracking-wide text-text-muted">
-          {String(payload.source_label ?? "Source")}
-        </p>
-        <div className="flex flex-col gap-2 text-md leading-6 text-text">
+    <div className="grid gap-5 md:grid-cols-[1.15fr_1fr]" data-testid="quiz-v2-passage">
+      <div className="max-h-100 overflow-y-auto rounded-xl border border-border bg-bg-panel px-5 py-4">
+        <div className="mb-2.5 flex items-baseline justify-between gap-3 text-sm text-text-muted">
+          <p>{String(payload.source_label ?? "Source")}</p>
+          {evidencePart >= 0 && !locked && (
+            <p className="shrink-0" data-testid="quiz-v2-passage-cite-hint">
+              Click a sentence to cite it
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col gap-2 text-lg leading-7 text-text">
           {sentences.map((sentence, i) => {
-            const evidencePart = parts.findIndex((p) => p.kind === "evidence");
-            const chosen = evidencePart >= 0 && answers[String(evidencePart)] === i;
-            const selectable = evidencePart >= 0 && !locked;
+            const chosen = isIndex(chosenSentence) && chosenSentence === i;
+            // Final marking: the student's pick green when it is the cited
+            // sentence and coral when it is not, and the cited sentence
+            // underlined green where they missed it.
+            const mark = !result
+              ? null
+              : chosen
+                ? keySentence === null || keySentence === i
+                  ? "right"
+                  : "wrong"
+                : keySentence === i
+                  ? "key"
+                  : null;
+            const look = cn(
+              "rounded-xs px-1 text-left",
+              mark !== null && "underline decoration-2 underline-offset-4",
+              mark === "wrong" && "decoration-state-struggle",
+              (mark === "right" || mark === "key") && "decoration-positive",
+              chosen && !result && "bg-accent/20 underline decoration-accent decoration-2 underline-offset-4",
+              chosen && result && "bg-bg-subtle",
+            );
             return (
               <React.Fragment key={i}>
                 {starts.has(i) && i > 0 && <span className="h-2" />}
-                {selectable ? (
+                {evidencePart >= 0 && !locked ? (
                   <button
                     type="button"
                     onClick={() => onDraft(setPart(draft, evidencePart, i))}
                     aria-pressed={chosen}
-                    className={cn(
-                      "rounded-xs px-1 text-left",
-                      chosen ? "bg-accent/20" : "hover:bg-bg-panel",
-                    )}
+                    className={cn(look, !chosen && "hover:bg-bg-subtle")}
                     data-testid={`quiz-v2-sentence-${i}`}
                   >
                     {sentence}
                   </button>
                 ) : (
-                  <span data-testid={`quiz-v2-sentence-${i}`}>{sentence}</span>
+                  <span
+                    className={look}
+                    data-testid={`quiz-v2-sentence-${i}`}
+                    data-chosen={chosen ? "true" : undefined}
+                    data-mark={mark ?? undefined}
+                  >
+                    {sentence}
+                  </span>
                 )}
               </React.Fragment>
             );
           })}
         </div>
       </div>
-      <div className="flex max-h-80 flex-col gap-4 overflow-y-auto">
+      <div className="flex max-h-80 flex-col gap-3 overflow-y-auto">
         {parts.map((part, index) => (
           <div key={index} className="flex flex-col gap-2.5">
             <PartHeader label={partLabel(index)} prompt={part.prompt} />
@@ -172,11 +205,15 @@ export function PassageQuestion({ payload, draft, onDraft, locked, result }: Typ
                 answerKey={partKey(result, index)}
                 label={partSpoken(index, part.prompt)}
                 testid={`quiz-v2-passage-part-${index}`}
+                columns={1}
+                gap={12}
               />
             ) : (
               <p className="text-xs text-text-muted" data-testid={`quiz-v2-evidence-${index}`}>
                 {isIndex(answers[String(index)])
-                  ? "Sentence selected. Click another to change it."
+                  ? locked
+                    ? "Sentence selected."
+                    : "Sentence selected. Click another to change it."
                   : "Click the sentence in the source that shows this."}
               </p>
             )}
@@ -217,7 +254,7 @@ export function DesignQuestion({ payload, draft, onDraft, locked, result }: Type
 
   return (
     <div className="flex flex-col gap-4" data-testid="quiz-v2-design">
-      <Stem text={String(payload.stem ?? "")} />
+      <StemBox text={String(payload.stem ?? "")} />
       {roles.map((role) => (
         <div key={role.key} className="flex flex-col gap-2.5">
           <PartHeader prompt={role.prompt} />
@@ -229,6 +266,7 @@ export function DesignQuestion({ payload, draft, onDraft, locked, result }: Type
             answerKey={isIndex(keys[role.key]) ? [keys[role.key] as number] : null}
             label={role.prompt || role.key}
             testid={`quiz-v2-role-${role.key}`}
+            gap={12}
           />
         </div>
       ))}
@@ -245,13 +283,13 @@ export function designAnswered(draft: Draft, payload: Record<string, unknown>): 
 
 // ── scenario (§4.8) ────────────────────────────────────────────────────────
 
-export function ScenarioQuestion({ payload, draft, onDraft, locked }: TypeProps) {
+export function ScenarioQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const text = typeof draft?.text === "string" ? draft.text : "";
   return (
     <div className="flex flex-col gap-3" data-testid="quiz-v2-scenario">
-      <Stem text={String(payload.stem ?? "")} />
+      <StemBox text={String(payload.stem ?? "")} />
       {payload.prompt ? <p className="text-base text-text">{String(payload.prompt)}</p> : null}
-      <TextAnswer
+      <WrittenBox
         value={text}
         // `dictated` rides along untouched: the dictation control owns it,
         // and typing after dictating must not quietly clear it — §13 counts
@@ -262,7 +300,9 @@ export function ScenarioQuestion({ payload, draft, onDraft, locked }: TypeProps)
         testid="quiz-v2-scenario"
         rows={5}
         minWords={SCENARIO_MIN_WORDS}
+        mark={markOf(result)}
       />
+      <ModelAnswer result={result} testid="quiz-v2-scenario-model" />
     </div>
   );
 }
@@ -285,7 +325,7 @@ export function WhyQuestion({ payload, draft, onDraft, locked, result }: TypePro
   return (
     <div className="flex flex-col gap-4" data-testid="quiz-v2-why">
       <div className="flex flex-col gap-2">
-        <p className="text-md text-text">Your answer</p>
+        <p className="text-base font-bold text-accent">Your answer</p>
         <ChoiceGroup
           options={options}
           picked={isIndex(answer) ? [answer as number] : []}
@@ -294,13 +334,14 @@ export function WhyQuestion({ payload, draft, onDraft, locked, result }: TypePro
           answerKey={isIndex(keyAnswer) ? [keyAnswer as number] : null}
           label="Your answer"
           testid="quiz-v2-why-answer"
+          gap={12}
         />
       </div>
       <div className="flex flex-col gap-2">
         {/* Both halves are marked (§4.9). "Because…" is the word the
             feedback uses too — "right answer, wrong reason" only reads as a
             sentence if the student picked something labelled a reason. */}
-        <p className="text-md text-text">Because…</p>
+        <p className="text-base font-bold text-accent">Because…</p>
         <ChoiceGroup
           options={reasons}
           picked={isIndex(reason) ? [reason as number] : []}
@@ -309,6 +350,7 @@ export function WhyQuestion({ payload, draft, onDraft, locked, result }: TypePro
           answerKey={isIndex(keyReason) ? [keyReason as number] : null}
           label="Because"
           testid="quiz-v2-why-reason"
+          gap={12}
         />
       </div>
     </div>
@@ -347,17 +389,18 @@ export function CaseQuestion({ payload, draft, onDraft, locked, result }: TypePr
 
   return (
     <div className="flex flex-col gap-4" data-testid="quiz-v2-case">
-      <Stem text={String(payload.stem ?? "")} />
+      <StemBox text={String(payload.stem ?? "")} />
       {parts.map((part, index) => (
         <div key={index} className="flex flex-col gap-2.5">
           <PartHeader label={partLabel(index)} prompt={part.prompt} />
           {part.written ? (
-            <TextAnswer
+            <WrittenBox
               value={typeof answers[String(index)] === "string" ? (answers[String(index)] as string) : ""}
-              onChange={(value) => onDraft(setPart(draft, index, value))}
+              onChange={(value) => onDraft(setPart(draft, index, clipChars(value)))}
               locked={locked}
               label={partSpoken(index, part.prompt)}
               testid={`quiz-v2-case-part-${index}`}
+              counter={false}
             />
           ) : (
             <ChoiceGroup
@@ -368,6 +411,7 @@ export function CaseQuestion({ payload, draft, onDraft, locked, result }: TypePr
               answerKey={partKey(result, index)}
               label={partSpoken(index, part.prompt)}
               testid={`quiz-v2-case-part-${index}`}
+              gap={12}
             />
           )}
         </div>

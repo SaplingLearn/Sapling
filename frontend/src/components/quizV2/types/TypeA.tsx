@@ -20,9 +20,27 @@ import { cn } from "@/lib/cn";
 
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
-import { ChoiceGroup, TextAnswer, wordCount } from "./shared";
+import { quizStyles as s } from "../kit";
+import { ChoiceGroup, wordCount } from "./shared";
+import {
+  MAX_CHARS,
+  ModelAnswer,
+  WrittenBox,
+  clipChars,
+  markOf,
+  type Mark,
+} from "./TypeAText";
 
 export { wordCount };
+
+/** A blank's border and raise by how it was marked. */
+function markClass(mark: Mark): string {
+  return mark === "right"
+    ? "border-positive [--raise:var(--quiz-right-raise)]"
+    : mark === "wrong"
+      ? "border-state-struggle [--raise:var(--quiz-wrong-raise)]"
+      : "border-border [--raise:var(--raise-neutral)]";
+}
 
 // ── mc (§4.1) ──────────────────────────────────────────────────────────────
 
@@ -146,51 +164,84 @@ export function blankIds(payload: Record<string, unknown>): string[] {
     .map((s) => s.blank);
 }
 
+/** The accepted answer for one blank, once the key is on screen. */
+function blankAnswer(result: TypeProps["result"], id: string): string | null {
+  const blank = asRecord(asRecord(result?.key?.blanks)[id]);
+  const accepted = asArray(blank.accepted);
+  return typeof accepted[0] === "string" ? accepted[0] : null;
+}
+
 export function FillQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const segments = segmentsOf(payload);
+  const ids = blankIds(payload);
   const blanks = asRecord(draft?.blanks);
   const parts = result?.parts ?? null;
+  const whole = markOf(result);
 
   const set = (id: string, value: string) => {
     if (locked) return;
-    onDraft({ blanks: { ...blanks, [id]: value } });
+    onDraft({ blanks: { ...blanks, [id]: clipChars(value) } });
   };
+  // By blank id, then by position (the grader may label a part either way);
+  // a single blank with no part marks takes the whole answer's.
+  const markFor = (id: string): Mark => {
+    if (!result) return null;
+    const part = parts?.[id] ?? parts?.[String(ids.indexOf(id))];
+    if (part === true) return "right";
+    if (part === false) return "wrong";
+    return ids.length === 1 ? whole : null;
+  };
+  // Only a blank marked wrong reveals what it should have said, and only
+  // once the key is on screen (a retryable miss hands down no result).
+  const reveals = ids
+    .map((id, index) => ({ id, index, answer: markFor(id) === "wrong" ? blankAnswer(result, id) : null }))
+    .filter((row) => row.answer);
 
   return (
-    <p
-      className="flex flex-wrap items-baseline gap-x-1.5 gap-y-2 text-base leading-8 text-text"
-      data-testid="quiz-v2-fill"
-    >
-      {segments.map((segment, i) =>
-        typeof segment === "string" ? (
-          <span key={i}>{segment}</span>
-        ) : (
-          <input
-            key={i}
-            type="text"
-            // §4.3 marks each blank on its own, so each gets its own label
-            // rather than one for the sentence: a screen reader on blank 3
-            // of 4 should say which one it is.
-            aria-label={`Blank ${i + 1}`}
-            value={String(blanks[segment.blank] ?? "")}
-            onChange={(e) => set(segment.blank, e.target.value)}
-            disabled={locked}
-            // Runtime: the payload's own width hint for this blank.
-            style={segment.width ? { width: `${segment.width}ch` } : undefined}
-            className={cn(
-              "min-w-[6ch] rounded-xs border-b-2 bg-transparent px-1 text-center text-text outline-none",
-              "focus-visible:border-accent",
-              parts?.[segment.blank] === true
-                ? "border-accent"
-                : parts?.[segment.blank] === false
-                  ? "border-err"
-                  : "border-border",
-            )}
-            data-testid={`quiz-v2-blank-${segment.blank}`}
-          />
-        ),
-      )}
-    </p>
+    <div className="flex flex-col gap-3" data-testid="quiz-v2-fill">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-2 text-xl leading-10 text-text">
+        {segments.map((segment, i) =>
+          typeof segment === "string" ? (
+            <span key={i}>{segment}</span>
+          ) : (
+            <input
+              key={i}
+              type="text"
+              // §4.3 marks each blank on its own, so each gets its own label
+              // rather than one for the sentence: a screen reader on blank 3
+              // of 4 should say which one it is.
+              aria-label={`Blank ${i + 1}`}
+              value={String(blanks[segment.blank] ?? "")}
+              onChange={(e) => set(segment.blank, e.target.value)}
+              disabled={locked}
+              maxLength={MAX_CHARS}
+              placeholder="type here"
+              data-locked={locked ? "true" : "false"}
+              data-mark={markFor(segment.blank) ?? "none"}
+              // The blank's own width hint, else the simulation's 200px.
+              style={segment.width ? { width: `${segment.width}ch` } : undefined}
+              className={cn(
+                "h-12 w-50 min-w-[6ch] rounded-xl border bg-bg-panel px-3.5 text-xl font-semibold text-text outline-none",
+                "placeholder:font-normal placeholder:text-text-muted focus-visible:border-accent disabled:opacity-100",
+                markClass(markFor(segment.blank)),
+                s.raisedSm,
+              )}
+              data-testid={`quiz-v2-blank-${segment.blank}`}
+            />
+          ),
+        )}
+      </p>
+      {reveals.map((row) => (
+        <p
+          key={row.id}
+          className="text-base font-bold text-accent"
+          data-testid={`quiz-v2-blank-${row.id}-answer`}
+        >
+          {ids.length > 1 ? `Answer, blank ${row.index + 1}: ` : "Answer: "}
+          {row.answer}
+        </p>
+      ))}
+    </div>
   );
 }
 
@@ -206,18 +257,24 @@ export function fillAnswered(draft: Draft, payload: Record<string, unknown>): bo
 
 // ── short (§4.4) ───────────────────────────────────────────────────────────
 
-export function ShortQuestion({ payload, draft, onDraft, locked }: TypeProps) {
+export function ShortQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const maxWords = typeof payload.max_words === "number" ? payload.max_words : null;
   return (
-    <div data-testid="quiz-v2-short">
-      <TextAnswer
+    <div className="flex flex-col gap-3" data-testid="quiz-v2-short">
+      <WrittenBox
         value={typeof draft?.text === "string" ? draft.text : ""}
         onChange={(text) => onDraft({ text })}
         locked={locked}
         label="Your answer"
         testid="quiz-v2-short"
+        // The frame's one-line box; two rows so a second sentence has
+        // somewhere to go without a scrollbar.
+        rows={2}
         maxWords={maxWords}
+        counter={false}
+        mark={markOf(result)}
       />
+      <ModelAnswer result={result} testid="quiz-v2-short-model" />
     </div>
   );
 }

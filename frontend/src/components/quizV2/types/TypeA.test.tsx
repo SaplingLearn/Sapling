@@ -286,3 +286,133 @@ it("routes each built type to its own renderer", () => {
     expect(rendererFor(type).type).toBe(type);
   }
 });
+
+// ── the look of the states (slice 4) ────────────────────────────────────────
+
+const WRONG = { outcome: "wrong" } as const;
+
+it("locks every blank while the answer is being checked, and marks none", () => {
+  render(
+    <FillQuestion
+      payload={FILL}
+      draft={{ blanks: { b1: "x", b2: "y" } }}
+      onDraft={vi.fn()}
+      locked
+    />,
+  );
+  for (const id of ["b1", "b2"]) {
+    const blank = screen.getByTestId(`quiz-v2-blank-${id}`);
+    expect(blank).toBeDisabled();
+    expect(blank).toHaveAttribute("data-mark", "none");
+  }
+});
+
+it("shows nothing about the key on a try-again fill", () => {
+  // A retryable miss hands the type no result at all.
+  render(
+    <FillQuestion payload={FILL} draft={{ blanks: { b1: "x", b2: "y" } }} onDraft={vi.fn()} locked />,
+  );
+  expect(screen.queryByText(/Answer/)).toBeNull();
+});
+
+it("marks each blank on the final Check and names the answer of a wrong one", () => {
+  render(
+    <FillQuestion
+      payload={FILL}
+      draft={{ blanks: { b1: "cell", b2: "anaphase" } }}
+      onDraft={vi.fn()}
+      locked
+      result={{
+        outcome: "wrong",
+        parts: { b1: true, b2: false },
+        key: { blanks: { b1: { accepted: ["cell"] }, b2: { accepted: ["prophase"] } } },
+      }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-blank-b1")).toHaveAttribute("data-mark", "right");
+  expect(screen.getByTestId("quiz-v2-blank-b2")).toHaveAttribute("data-mark", "wrong");
+  expect(screen.getByTestId("quiz-v2-blank-b2-answer")).toHaveTextContent("prophase");
+  expect(screen.queryByTestId("quiz-v2-blank-b1-answer")).toBeNull();
+});
+
+it("marks a one-blank fill from the whole outcome when there are no part marks", () => {
+  render(
+    <FillQuestion
+      payload={{ segments: ["Crossing over in ", { blank: "a" }, " I."] }}
+      draft={{ blanks: { a: "prophase" } }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "correct" }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-blank-a")).toHaveAttribute("data-mark", "right");
+});
+
+it("holds a written answer to 2,000 characters", () => {
+  const onDraft = vi.fn();
+  render(<ShortQuestion payload={{}} draft={null} onDraft={onDraft} />);
+  const box = screen.getByTestId("quiz-v2-short-input");
+  expect(box).toHaveAttribute("maxlength", "2000");
+  fireEvent.change(box, { target: { value: "a".repeat(2500) } });
+  expect(onDraft).toHaveBeenCalledWith({ text: "a".repeat(2000) });
+});
+
+it("counts characters only near the cap, and says when it is reached", () => {
+  const { rerender } = render(
+    <ShortQuestion payload={{ max_words: 40 }} draft={{ text: "word" }} onDraft={vi.fn()} />,
+  );
+  expect(screen.queryByTestId("quiz-v2-short-chars")).toBeNull();
+  rerender(
+    <ShortQuestion payload={{ max_words: 40 }} draft={{ text: "a".repeat(1900) }} onDraft={vi.fn()} />,
+  );
+  expect(screen.getByTestId("quiz-v2-short-chars")).toHaveTextContent("1,900 / 2,000");
+  rerender(
+    <ShortQuestion payload={{ max_words: 40 }} draft={{ text: "a".repeat(2000) }} onDraft={vi.fn()} />,
+  );
+  expect(screen.getByTestId("quiz-v2-short-chars")).toHaveAttribute("data-at-cap", "true");
+});
+
+it("locks the short box and leaves it unmarked until the final Check", () => {
+  render(<ShortQuestion payload={{}} draft={{ text: "They are not different." }} onDraft={vi.fn()} locked />);
+  const box = screen.getByTestId("quiz-v2-short-input");
+  expect(box).toBeDisabled();
+  expect(box).toHaveAttribute("data-mark", "none");
+  expect(screen.queryByTestId("quiz-v2-short-model")).toBeNull();
+});
+
+it("marks a wrong short answer and shows the model answer under it", () => {
+  render(
+    <ShortQuestion
+      payload={{}}
+      draft={{ text: "They are not different." }}
+      onDraft={vi.fn()}
+      locked
+      result={{ ...WRONG, key: { model_answer: "Sister chromatids are identical copies." } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-short-input")).toHaveAttribute("data-mark", "wrong");
+  expect(screen.getByTestId("quiz-v2-short-model")).toHaveTextContent(
+    "Model answer: Sister chromatids are identical copies.",
+  );
+});
+
+it("marks a right short answer green and shows no model answer", () => {
+  render(
+    <ShortQuestion
+      payload={{}}
+      draft={{ text: "identical copies" }}
+      onDraft={vi.fn()}
+      locked
+      result={{ outcome: "correct", key: { model_answer: "Identical copies." } }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-short-input")).toHaveAttribute("data-mark", "right");
+  expect(screen.queryByTestId("quiz-v2-short-model")).toBeNull();
+});
+
+it("locks the true/false options and shows no key without a result", () => {
+  render(<TfQuestion payload={{ statement: "S" }} draft={{ value: false }} onDraft={vi.fn()} locked />);
+  expect(screen.getByTestId("quiz-v2-tf-1")).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByTestId("quiz-v2-tf-0")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.queryByRole("img")).toBeNull();
+});
