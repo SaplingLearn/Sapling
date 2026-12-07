@@ -974,6 +974,17 @@ New questions found during implementation are added here as they are answered by
     authenticates nothing. The entry is scoped to that directory AND to that exact value, so a real
     key pasted into one of those pages is still caught. gitleaks scans full history, so an allowlist
     was the only fix available without rewriting history.
+14. **The static seed writes quiz v2 state only for an account with `quiz_v2` on** (2026-12-06).
+    The brief asks for a seed pack for "test and review accounts only", and nothing enforced that:
+    `POST /api/admin/accounts/{id}/seed` runs on every environment against any account.
+    `seeder.seed_account` now reads the per-user flag; with it off the seed is exactly what it was.
+    The reason it matters beyond tidiness: to make a concept DUE the seed has to write
+    `learner_state` rows itself, with a backdated last review. Nothing else outside the evidence
+    transaction writes that table, and these rows have no evidence-journal rows behind them, so an
+    evidence replay would not reproduce them. That is acceptable for an account a reviewer opted in
+    and is re-seeded at will; it is not for a real student. Consequence for reviewers: switch
+    `quiz_v2` on for the account BEFORE seeding it. The alternative (a dedicated `review_account`
+    flag) was not taken because it adds a flag for one caller.
 
 ---
 
