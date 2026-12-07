@@ -493,7 +493,7 @@ test("All semesters resolves the same deep link to its concept card", async ({ p
 /**
  * `QUIZ_SHOTS=<dir> npx playwright test e2e/quiz-integration.spec.ts -g screenshots`
  *
- * Skipped by default so CI and every ordinary local run stay artifact-free; the
+ * Skipped by default so every ordinary run stays artifact-free; the
  * shots are a review aid, not an assertion. Uses the real app against the real
  * stack at the review viewport (1440×900).
  */

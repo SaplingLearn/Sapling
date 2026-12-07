@@ -26,13 +26,12 @@
 e2e:
 	scripts/e2e-cycle.sh
 
-# Locally: hold a stack in a free slot (a background cycle owns it) / stop it.
-# CI (slot 0, CI=true) boots and tears down directly.
+# Hold a stack in a free slot (a background cycle owns it) / stop it.
 e2e-up:
-	@if [ "$$CI" = "true" ]; then scripts/e2e-up.sh; else scripts/e2e-cycle.sh --background; fi
+	@scripts/e2e-cycle.sh --background
 
 e2e-down:
-	@if [ "$$CI" = "true" ]; then scripts/e2e-down.sh; else scripts/e2e-cycle.sh --stop; fi
+	@scripts/e2e-cycle.sh --stop
 
 # Security range (docs/security/sec-range.md): the same stack in its `sec`
 # profile (hardened flags, production rate limits, the worker, trust-boundary

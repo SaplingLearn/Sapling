@@ -30,7 +30,7 @@ fi
 # scripts that source this file and e2e-up.sh's preflight — agrees on one
 # answer instead of hardcoding the POSIX layout. Empty means "no venv", which
 # callers report with the create-it instructions. $REPO_ROOT is set by the
-# caller before sourcing. An explicit $VENV_PY wins, so CI can pin one.
+# caller before sourcing. An explicit $VENV_PY wins.
 if [ -z "${VENV_PY:-}" ]; then
   if [ -x "$REPO_ROOT/backend/venv/bin/python" ]; then
     VENV_PY="$REPO_ROOT/backend/venv/bin/python"
@@ -52,9 +52,8 @@ fi
 # "Cannot connect to the Docker daemon". Guarding on the socket file leaves
 # DOCKER_HOST unset there, which is exactly what the Windows setup needs.
 #
-# A DOCKER_HOST already in the environment always wins and is never recomputed
-# — .github/workflows/e2e.yml depends on that, because ubuntu-latest ships
-# podman alongside Docker and pre-sets DOCKER_HOST to the real Docker socket.
+# A DOCKER_HOST already in the environment always wins and is never recomputed,
+# so a machine with both runtimes can pin the real Docker socket.
 set_docker_host_for_podman() {
   [ -n "${DOCKER_HOST:-}" ] && return 0
   command -v podman >/dev/null 2>&1 || return 0

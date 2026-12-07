@@ -44,7 +44,7 @@ jobs:
       # scripts/preflight-ports.sh carries the whole diagnosis and mechanism in
       # its header: it reserves those ports against AUTOMATIC assignment (an
       # explicit bind() still works, so Docker can publish them) and names
-      # whatever already holds one. e2e.yml calls the same script.
+      # whatever already holds one.
       #
       # Placed right after checkout — the earliest point config.toml exists —
       # so setup-python's and setup-cli's downloads are covered by the
@@ -79,7 +79,7 @@ jobs:
             supabase stop >/dev/null 2>&1 || true
             supabase start
           fi
-      # The hash-pinned lock, like ci.yml and e2e.yml (#694): requirements.txt
+      # The hash-pinned lock, like ci.yml (#694): requirements.txt
       # floats every transitive dependency, so this lane could test versions
       # no other lane (and not the image) runs. The lock leaves out the OCR
       # stack; nothing here imports it (the extraction backends import lazily).
@@ -99,7 +99,7 @@ jobs:
       # fixture raises rather than skips when it is unset — a skip would report
       # green having run nothing — which is what turned this step red. Set here
       # rather than in the fixture so every test in the lane sees one mode, and
-      # mirroring e2e.yml, the other runner of these handlers.
+      # mirroring the local E2E cycle, the other runner of these handlers.
       #
       # Safe to apply lane-wide: no other integration test constructs an agent,
       # so nothing here can trip UnregisteredHandlerError. `.env.local.example`
@@ -118,9 +118,8 @@ jobs:
       # (services/feature_flags.py::explain), and the integration conftest
       # supplies the local stack's public signing + anon keys.
       #
-      # Why here and not an enforce leg in e2e.yml: this job already has the
-      # stack up, and the rerun costs minutes, not a second 15-minute browser
-      # job. It runs on pushes to main and on a manual dispatch (run this
+      # Why here: this job already has the stack up, and the rerun costs
+      # minutes. It runs on pushes to main and on a manual dispatch (run this
       # workflow on a PR branch that touches routes, policies or grants), NOT
       # on every PR push: Actions minutes are billed, the plain run above
       # already gates every PR, and `enforce` is not the production default,
