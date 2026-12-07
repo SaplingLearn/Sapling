@@ -76,12 +76,78 @@ def decide(alignment: str, key: str, *, grounded: bool) -> Verdict:
     return Verdict(gate.status, gate.alignment, gate.key)
 
 
+#: Payload fields that are not part of the question a student reads: the
+#: server's own (the concept tag would answer the concept check, and the
+#: explanation states the answer), and settings that only shape the screen.
+_NOT_READ = frozenset({
+    "concept", "source", "explanation", "group", "media", "diagram", "drawn_by",
+    "width", "allow_work", "dictation", "max_words", "max_turns", "reveal",
+    "calculation", "kind", "paragraph_starts", "placeholder", "key", "id",
+})
+
+#: A bound on what one question hands the checks. A passage is the longest
+#: thing a type holds, and it fits several times over.
+MAX_READ_CHARS = 6_000
+
+
+def reads(payload: dict | None, *, skip: tuple[str, ...] = ()) -> str:
+    """The question as a student reads it, as plain text for the checks.
+
+    Both checks were handed `payload.prompt` and nothing else. For most
+    types the prompt is the instruction ("Decide whether this statement is
+    true or false", "Sort each event by the division it happens in") and
+    the question is in the other fields, so the concept check could not
+    tell what was being asked and named no concept, which drops the item.
+    With the real checker that dropped a true/false, a sort, a position
+    and a passage question out of twenty-five, every one of them sound.
+
+    Generic on purpose: twenty-six hand-written renderers would drift from
+    their payloads. Every string a student is shown is included, labelled
+    by its field, in the payload's own order with the prompt first.
+    """
+    payload = payload if isinstance(payload, dict) else {}
+    lines: list[str] = []
+    for name in ("prompt", "stem"):
+        if payload.get(name) and name not in skip:
+            lines.append(str(payload[name]))
+    for name, value in payload.items():
+        if name in ("prompt", "stem") or name in skip or name in _NOT_READ:
+            continue
+        _read_into(lines, name, value)
+    return "\n".join(lines)[:MAX_READ_CHARS]
+
+
+def _read_into(lines: list[str], name: str, value) -> None:
+    label = name.replace("_", " ")
+    if isinstance(value, bool) or value is None:
+        return
+    if isinstance(value, (str, int, float)):
+        if str(value).strip():
+            lines.append(f"{label}: {value}")
+    elif isinstance(value, list):
+        if name == "segments":
+            # `fill`: the sentence, with each gap shown as a gap.
+            lines.append("".join(
+                part if isinstance(part, str) else "_____" for part in value))
+        elif all(isinstance(entry, (str, int, float)) for entry in value):
+            lines.append(f"{label}:")
+            lines.extend(f"  {n}. {entry}" for n, entry in enumerate(value, start=1))
+        else:
+            for n, entry in enumerate(value, start=1):
+                _read_into(lines, f"{label} {n}", entry)
+    elif isinstance(value, dict):
+        for inner, entry in value.items():
+            if inner not in _NOT_READ:
+                _read_into(lines, f"{label} {inner}", entry)
+
+
 async def gate_batch(
     candidates: list,
     *,
     check_alignment,
     solve_blind,
     concept_names: dict[str, str],
+    solve_reads_passages: bool = False,
 ) -> list:
     """Every candidate, with its gate verdict attached.
 
@@ -101,6 +167,7 @@ async def gate_batch(
             return await _gate_one(
                 candidate, check_alignment=check_alignment,
                 solve_blind=solve_blind, concept_names=concept_names,
+                solve_reads_passages=solve_reads_passages,
             )
 
     verdicts = await asyncio.gather(
@@ -116,7 +183,8 @@ async def gate_batch(
     return out
 
 
-async def _gate_one(candidate, *, check_alignment, solve_blind, concept_names):
+async def _gate_one(candidate, *, check_alignment, solve_blind, concept_names,
+                    solve_reads_passages: bool = False):
     """One item through both checks."""
     wanted = candidate.concept_node_id
     named = await check_alignment(candidate, concept_names)
@@ -125,11 +193,16 @@ async def _gate_one(candidate, *, check_alignment, solve_blind, concept_names):
     solved = await solve_blind(candidate)
     key = _key_of(solved, candidate)
 
-    # `grounded` changes what an unsolved item means (A124): with passages,
-    # "cannot settle one answer" is about the QUESTION and the item is
-    # dropped; without them it says nothing and the item is practice.
+    # `grounded` changes what an unsolved item means (A124): when the solve
+    # READ the passages, "cannot settle one answer" is about the question
+    # and the item is dropped; when it did not, it says nothing and the
+    # item is practice. The quiz's solve reads the question alone (a solve
+    # handed the passages recovers the answer from them, not from what the
+    # student reads), so an item written from material is NOT thereby
+    # grounded for this rule. It was treated as if it were, and every
+    # material item the solver passed on was dropped.
     source = (candidate.payload or {}).get("source") or {}
-    grounded = bool(source.get("chunk_ids"))
+    grounded = solve_reads_passages and bool(source.get("chunk_ids"))
     return decide(alignment, key, grounded=grounded)
 
 
@@ -178,27 +251,94 @@ def _key_of(solved, candidate) -> str:
         # cannot express. Unverified, so the item serves and is not
         # evidence — never silently agreed.
         return quiz_gates.KEY_UNVERIFIED
-    return quiz_gates.KEY_AGREED if solved == expected else quiz_gates.KEY_DISPUTED
+    same = _same_answer(str(solved), expected, candidate)
+    if same is None:
+        # The solve answered in a form that names no option and no number.
+        # That is not a second answer, so it disputes nothing.
+        return quiz_gates.KEY_UNVERIFIED
+    return quiz_gates.KEY_AGREED if same else quiz_gates.KEY_DISPUTED
+
+
+def _same_answer(solved: str, expected: str, candidate) -> bool | None:
+    """Whether the solve's answer is the stored one, or None when the
+    solve's answer cannot be read as one.
+
+    Compared as what it is. A letter is read out of "B", "(b)" and
+    "B) the size of the step" alike; a number within the key's own
+    tolerance. Exact string equality held "B." to be a different answer
+    from "B", and a disputed key drops the item.
+    """
+    if candidate.type_key in NUMERIC_TYPES:
+        from services.quiz_v2 import parse
+
+        got, want = parse.numeric_value(solved), parse.numeric_value(expected)
+        if got is None or want is None:
+            return None
+        key = candidate.key or {}
+        return parse.numbers_match(got, want, key.get("tol_abs"),
+                                   key.get("tol_rel") or DEFAULT_SOLVE_TOL_REL)
+    from learning import item_keys
+
+    picked = item_keys.option_letter(solved)
+    return None if picked is None else picked == expected
+
+
+#: The types whose key is one number the solve can be asked for.
+NUMERIC_TYPES = frozenset({"calc"})
+
+#: How close a solved number must be when the key states no tolerance. The
+#: solve rounds as it likes; the key's own tolerance wins when there is one.
+DEFAULT_SOLVE_TOL_REL = 0.01
+
+#: `tf` is asked as a choice between these two, so its answer is a letter
+#: like every other choice and not a sentence that begins with "False".
+TF_OPTIONS = ("True", "False")
+
+
+def solve_options(candidate) -> list[str]:
+    """The options the blind solve picks between, in letter order."""
+    if isinstance((candidate.key or {}).get("value"), bool):
+        return list(TF_OPTIONS)
+    options = (candidate.payload or {}).get("options")
+    return [str(o) for o in options] if isinstance(options, list) else []
 
 
 def _expected_answer(candidate) -> str | None:
-    """The stored answer in the shape a blind solve returns it.
+    """The stored answer in the shape a blind solve returns it, or None.
 
-    A choice item is its correct option's LETTER, which is what the solve
-    is asked for and what `item_keys.compare` uses. A `tf` is "True" or
-    "False". Anything else returns None rather than being guessed at.
+    A single-answer choice is its correct option's LETTER, whether the key
+    holds the index in a list (`mc`) or bare (`predict`, a one-question
+    `data`). A `tf` is the letter of True or False. A `calc` is its number.
+    Anything else returns None rather than being guessed at, and such an
+    item is not sent to the solve at all (`can_solve`).
     """
     key = candidate.key or {}
-    payload = candidate.payload or {}
-    options = payload.get("options")
-    correct = key.get("correct")
-    if isinstance(options, list) and isinstance(correct, list) and len(correct) == 1:
-        index = correct[0]
-        if isinstance(index, int) and 0 <= index < len(options):
-            return chr(ord("A") + index)
+    if candidate.type_key in NUMERIC_TYPES:
+        value = key.get("value")
+        return None if isinstance(value, bool) or value is None else str(value)
     if isinstance(key.get("value"), bool):
-        return "True" if key["value"] else "False"
+        return "A" if key["value"] else "B"
+    options = (candidate.payload or {}).get("options")
+    correct = key.get("correct")
+    if isinstance(correct, list):
+        correct = correct[0] if len(correct) == 1 else None
+    if (isinstance(options, list) and options and isinstance(correct, int)
+            and not isinstance(correct, bool) and 0 <= correct < len(options)
+            # `why` pairs its answer with a reason: one letter is half of it.
+            and "reason" not in key):
+        return chr(ord("A") + correct)
     return None
+
+
+def can_solve(candidate) -> bool:
+    """Whether a blind solve's answer could be compared with this key.
+
+    The solve is not asked about an item whose key it cannot express. It
+    used to be asked about all of them, with only the prompt to go on;
+    it said "unsolved", and unsolved was read as grounds to drop.
+    """
+    return (not getattr(candidate, "key_verified", False)
+            and _expected_answer(candidate) is not None)
 
 
 def counts(candidates: list) -> dict[str, int]:
@@ -211,6 +351,9 @@ def counts(candidates: list) -> dict[str, int]:
 
 
 __all__ = [
+    "can_solve",
+    "reads",
+    "solve_options",
     "DROPPED",
     "MAX_CONCURRENT",
     "PRACTICE",

@@ -29,7 +29,7 @@ def candidate(slot=0, type_key="mc", concept="n1", **kw) -> Candidate:
     return Candidate(**base)
 
 
-def run(candidates, *, named="n1", solved="A"):
+def run(candidates, *, named="n1", solved="A", **kw):
     async def check_alignment(_c, _names):
         return named
 
@@ -38,7 +38,7 @@ def run(candidates, *, named="n1", solved="A"):
 
     return asyncio.run(gating.gate_batch(
         candidates, check_alignment=check_alignment, solve_blind=solve_blind,
-        concept_names={"n1": "Meiosis"}))
+        concept_names={"n1": "Meiosis"}, **kw))
 
 
 # ── the four verdicts ───────────────────────────────────────────────────────
@@ -132,8 +132,16 @@ def test_a_choice_items_answer_is_compared_as_a_letter():
     assert gating._expected_answer(candidate()) == "A"
 
 
-def test_a_true_false_items_answer_is_compared_as_a_word():
-    assert gating._expected_answer(candidate(type_key="tf")) in ("True", "False")
+def test_a_true_false_item_is_asked_as_a_choice_and_compared_as_a_letter():
+    """A sentence that begins "False, because" is not the string "False".
+    Asked as A True / B False, its answer is read like any other choice."""
+    item = candidate(type_key="tf")
+    assert gating.solve_options(item) == ["True", "False"]
+    want = "A" if ITEMS["tf"]["key"]["value"] else "B"
+    assert gating._expected_answer(item) == want
+    assert run([item], solved=f"{want}) because of the centromere")[0].gate_status == gating.VERIFIED
+    other = "B" if want == "A" else "A"
+    assert run([item], solved=other)[0].gate_status == gating.DROPPED
 
 
 def test_a_type_whose_key_the_solve_cannot_express_is_unverified():
@@ -150,13 +158,23 @@ def test_a_key_naming_an_option_that_does_not_exist_expresses_nothing():
 # ── `grounded` changes what "unsolved" means (A124) ────────────────────────
 
 
-def test_an_unsolved_grounded_item_is_dropped():
+GROUNDED = {**ITEMS["mc"]["payload"],
+            "source": {"kind": "material", "chunk_ids": ["c1"]}}
+
+
+def test_an_unsolved_item_is_dropped_when_the_solve_read_its_passages():
     """With passages, "cannot settle one answer" is about the QUESTION."""
-    grounded = candidate(payload={**ITEMS["mc"]["payload"],
-                                  "source": {"kind": "material",
-                                             "chunk_ids": ["c1"]}})
-    out = run([grounded], solved=quiz_gates.KEY_UNSOLVED)
+    out = run([candidate(payload=GROUNDED)], solved=quiz_gates.KEY_UNSOLVED,
+              solve_reads_passages=True)
     assert out[0].gate_status == gating.DROPPED
+
+
+def test_an_unsolved_material_item_is_practice_when_the_solve_read_only_the_question():
+    """The quiz's solve is not handed the passages, so "unsolved" says
+    nothing about them. Found with the real checker: every material item
+    it passed on was dropped, fifteen of twenty-five in one run."""
+    out = run([candidate(payload=GROUNDED)], solved=quiz_gates.KEY_UNSOLVED)
+    assert out[0].gate_status == gating.PRACTICE
 
 
 def test_an_unsolved_ungrounded_item_is_only_practice():
@@ -232,3 +250,93 @@ def test_gating_is_bounded():
     """Two model calls per item; an ungated burst is the same rate-limit
     problem the writer has."""
     assert gating.MAX_CONCURRENT <= 8
+
+
+# ── what the checks read, and which items the solve is asked about ─────────
+#
+# Found by gating the real writer's questions with the real checker.
+
+
+def test_the_checks_read_the_whole_question_not_just_its_instruction():
+    """A true/false item's prompt is "Decide whether this statement is true
+    or false"; the question is the statement."""
+    read = gating.reads(ITEMS["tf"]["payload"])
+    assert ITEMS["tf"]["payload"]["statement"] in read
+
+
+@pytest.mark.parametrize("type_key", sorted(ITEMS))
+def test_every_string_a_student_is_shown_reaches_the_checks(type_key):
+    payload = ITEMS[type_key]["payload"]
+    read = gating.reads(payload)
+    assert str(payload.get("prompt") or "") in read
+    for name in ("options", "items", "lines", "sentences", "left", "right",
+                 "blocks", "markers", "buckets", "rows", "columns"):
+        for entry in payload.get(name) or []:
+            if isinstance(entry, str):
+                assert entry in read, f"{type_key}.{name} is not read"
+
+
+@pytest.mark.parametrize("type_key", sorted(ITEMS))
+def test_the_checks_never_read_the_answer_or_the_concept_tag(type_key):
+    payload = {**ITEMS[type_key]["payload"],
+               "explanation": "THE-EXPLANATION", "concept": {"name": "THE-CONCEPT"},
+               "source": {"doc_title": "THE-SOURCE"}}
+    read = gating.reads(payload)
+    assert "THE-EXPLANATION" not in read
+    assert "THE-CONCEPT" not in read
+    assert "THE-SOURCE" not in read
+
+
+def test_a_fill_item_is_read_as_its_sentence_with_gaps():
+    read = gating.reads(ITEMS["fill"]["payload"])
+    assert "_____" in read
+    assert "blank" not in read
+
+
+def test_what_is_read_is_bounded():
+    assert len(gating.reads({"prompt": "x" * 50_000})) == gating.MAX_READ_CHARS
+
+
+def test_the_options_can_be_left_out_of_the_text_when_they_go_by_letter():
+    payload = ITEMS["mc"]["payload"]
+    assert payload["options"][0] not in gating.reads(payload, skip=("options",))
+
+
+@pytest.mark.parametrize("type_key,asked", [
+    ("mc", True), ("tf", True), ("predict", True), ("calc", True),
+    ("sort", False), ("explain", False), ("sequence", False), ("why", False),
+    ("fill", False), ("steps", False),
+])
+def test_the_solve_is_asked_only_what_its_answer_can_be_compared_with(type_key, asked):
+    """It was asked about every item with only the prompt to go on, said
+    "unsolved", and unsolved was read as grounds to drop."""
+    assert gating.can_solve(candidate(type_key=type_key)) is asked
+
+
+def test_an_item_already_solved_by_its_own_stage_is_not_solved_again():
+    assert not gating.can_solve(candidate(key_verified=True))
+
+
+def test_a_bare_index_key_is_a_letter_too():
+    item = candidate(type_key="predict")
+    assert gating._expected_answer(item) == chr(ord("A") + ITEMS["predict"]["key"]["correct"])
+
+
+@pytest.mark.parametrize("solved,verdict", [
+    ("1.6", gating.VERIFIED), ("1.60", gating.VERIFIED), ("1.601", gating.VERIFIED),
+    ("3.2", gating.DROPPED),
+    ("about one and a half", gating.PRACTICE),
+])
+def test_a_calculation_is_compared_as_a_number_within_tolerance(solved, verdict):
+    assert run([candidate(type_key="calc")], solved=solved)[0].gate_status == verdict
+
+
+@pytest.mark.parametrize("solved", ["A", "a", "(A)", "A.", "Option A", "A) the first one"])
+def test_a_letter_is_read_however_the_solve_wrote_it(solved):
+    """Exact string equality held "A." to be a different answer from "A",
+    and a disputed key drops the item."""
+    assert run([candidate()], solved=solved)[0].gate_status == gating.VERIFIED
+
+
+def test_an_answer_that_names_no_option_disputes_nothing():
+    assert run([candidate()], solved="Both of them")[0].gate_status == gating.PRACTICE

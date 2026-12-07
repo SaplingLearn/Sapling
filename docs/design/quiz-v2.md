@@ -1150,6 +1150,28 @@ New questions found during implementation are added here as they are answered by
     - The grader does not always give its own model answer full marks: across those runs a
       scenario's model answer scored 0.8 twice and a flaw's fix was rejected once.
 
+    - **The item gates dropped most sound questions.** Gating the same twenty-five with the
+      real checker: 1 verified, 9 practice, 15 dropped. Three causes, all fixed:
+      both checks were handed `payload.prompt` alone, which for most types is the instruction
+      and not the question, so the concept check named no concept (a drop); the blind solve
+      was asked about every type with nothing but that prompt, answered "unsolved", and
+      unsolved was read as grounds to drop because the item cited material, although the
+      quiz's solve is never handed that material; and a solved answer was compared to the key
+      by exact string equality. The checks now read the whole question
+      (`gating.reads`, never the explanation, the concept tag or the source). The solve is
+      asked only where its answer can be compared: `mc`, `tf` (as A True / B False),
+      `predict`, a one-question `data` (a letter) and `calc` (a number within the key's
+      tolerance). After the fix, twice: 5 verified, 18 or 19 practice, 1 or 2 dropped, the
+      drops being a sort and a position question that had drifted off their concept.
+    - **Open, for the owner:** an item is evidence only when the gates verify it (A145), and
+      the blind solve can verify five types (six with `label`, which has its own solve).
+      Every other type is served as practice: answering it moves no mastery and earns no XP.
+      That is the rule as written in `gating.py` before this work ("anything else returns
+      None rather than being guessed at"), but it had never run against a real checker, and
+      it means a real session of mixed types moves mastery on a minority of its questions.
+      Widening it needs a way to compare a blind solve with a rubric, an ordering or a
+      matching, which is a decision about what counts as verified.
+
 21. **The dialogue type's classmate** (2026-12-07; §4.15, design handoff §9.1). Decided by
     Claude Code during the takeover, pending owner review.
     - The classmate never replied: the server's reply was a stub that returned nothing and the

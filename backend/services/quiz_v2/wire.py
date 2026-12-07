@@ -582,11 +582,15 @@ async def _align_all(candidates, names, by_name, *, user_id, course_id) -> dict:
 
     if not candidates or not names:
         return {}
+    from services.quiz_v2 import gating
+
     items = [
         VerifyItem(
             id=str(c.slot),
-            format="mc_reason" if (c.payload or {}).get("options") else "free",
-            prompt=str((c.payload or {}).get("prompt") or ""),
+            # Always `free`: the options are part of what `reads` returns,
+            # and the checker is not told which of them is right.
+            format="free",
+            prompt=gating.reads(c.payload),
             correct_option=None,
             other_options=(),
             criteria=(),
@@ -622,19 +626,25 @@ async def _solve_all(candidates, *, user_id, course_id) -> dict:
     from agents.check_items_solve import SolveItem, solve_items
     from agents.deps import SaplingDeps
 
-    if not candidates:
+    from services.quiz_v2 import gating
+
+    # Only the items whose key a solve can be compared with. The rest are
+    # absent from the map: unverified, so served and never evidence.
+    asked = [c for c in candidates if gating.can_solve(c)]
+    if not asked:
         return {}
     items = []
-    for c in candidates:
-        payload = c.payload or {}
-        options = [str(o) for o in (payload.get("options") or [])]
+    for c in asked:
+        options = gating.solve_options(c)
         items.append(SolveItem(
             id=str(c.slot),
             format="mc_reason" if options else "free",
-            prompt=str(payload.get("prompt") or ""),
+            # The whole question, as the student reads it. The options go
+            # by letter below, so they are left out of the text.
+            prompt=gating.reads(c.payload, skip=("options",)),
             options=tuple(
                 (chr(ord("A") + i), text) for i, text in enumerate(options)),
-            answer_kind="numeric" if c.type_key in ("calc", "steps") else "text",
+            answer_kind="numeric" if c.type_key in gating.NUMERIC_TYPES else "text",
         ))
     deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
                        request_id="quiz_v2_gate_solve", feature="quiz_check")
