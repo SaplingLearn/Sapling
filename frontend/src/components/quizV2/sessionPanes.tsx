@@ -86,3 +86,17 @@ export function sessionHref(sessionId: string, params: URLSearchParams | null): 
   const query = kept.toString();
   return `/quiz/session/${encodeURIComponent(sessionId)}${query ? `?${query}` : ""}`;
 }
+
+/** The preset a course with no exam starts on (`Quiz Setup` frame
+ *  `s-noexam`). */
+export const NO_EXAM_PRESET = "exam_style";
+
+/**
+ * Whether the course has an exam to aim a quiz at.
+ *
+ * Read from the tiles: each carries the exams its concept is on, from the
+ * course outline, so "none of them names one" is "there is no exam".
+ */
+export function hasExam(concepts: readonly { exams?: string[] }[]): boolean {
+  return concepts.some((concept) => (concept.exams?.length ?? 0) > 0);
+}

@@ -346,6 +346,28 @@ it("shows Building when Start is pressed before the first question, then starts"
 
 // ── what the session row is told (§3.1) ─────────────────────────────────────
 
+it("starts a course with no exam on the generic exam mix", async () => {
+  // "Best for next exam" needs an exam to be best for.
+  api.fetchConfig.mockResolvedValue({
+    ...CONFIG,
+    presets: [...CONFIG.presets, { key: "exam_style", name: "Exam-style", blurb: "", types: ["mc"] }],
+  });
+  view("concept=n1&start=1");
+  await waitFor(() => expect(api.create).toHaveBeenCalled());
+  expect(api.create.mock.calls[0][1]).toMatchObject({ preset: "exam_style" });
+});
+
+it("and one with an exam on the exam preset", async () => {
+  api.fetchSetup.mockResolvedValue({
+    concepts: [{ concept_id: "n1", name: "A", mastery: 0, stale: false, need: 1, exams: ["Midterm 2"] }],
+    presets: [],
+    lengths: [],
+  });
+  view("concept=n1&start=1");
+  await waitFor(() => expect(api.create).toHaveBeenCalled());
+  expect(api.create.mock.calls[0][1]).toMatchObject({ preset: "ai_next_exam" });
+});
+
 it("sends an entry the column actually allows", async () => {
   // `?from=link&return=/study` is the hub. `quiz_v2_sessions.entry` is a
   // CHECK over eight values, and "link" is not one of them: sending it

@@ -54,7 +54,7 @@ import type {
 
 import { QuizV2Builder } from "./builder/QuizV2Builder";
 import { QuizV2Preview } from "./QuizV2Preview";
-import { BuildingPane, isOpening, plannedOr, sessionHref } from "./sessionPanes";
+import { BuildingPane, NO_EXAM_PRESET, hasExam, isOpening, plannedOr, sessionHref } from "./sessionPanes";
 import { QuizV2Reviews } from "./QuizV2Reviews";
 import type { QuizV2ReviewPlan } from "./QuizV2Reviews";
 import { QuizV2RetryIntro } from "./QuizV2RetryIntro";
@@ -470,6 +470,7 @@ function PickPane({
       backLabel={backLabel}
       onBack={onBack}
       onBrowse={() => setBrowsing(true)}
+      hasExam={hasExam(concepts)}
     />
   );
 }
@@ -664,13 +665,21 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
         if (!live) return;
         setConfig(cfg);
         setConcepts(setup.concepts ?? []);
-        setChoice((c) => ({
-          ...c,
-          types: c.types.length
-            ? c.types
-            : (cfg.presets.find((p) => p.key === c.preset)?.types ?? []),
-          concepts: c.concepts.length ? c.concepts : entry.concepts,
-        }));
+        setChoice((c) => {
+          // "Best for next exam" needs an exam. A course whose outline has
+          // none starts on the generic exam mix instead (frame `s-noexam`).
+          const preset = c.types.length || hasExam(setup.concepts ?? [])
+            ? c.preset
+            : NO_EXAM_PRESET;
+          return {
+            ...c,
+            preset,
+            types: c.types.length
+              ? c.types
+              : (cfg.presets.find((p) => p.key === preset)?.types ?? []),
+            concepts: c.concepts.length ? c.concepts : entry.concepts,
+          };
+        });
       } catch {
         // Setup with no config is a screen a student cannot use. The error
         // state below says so rather than rendering an empty picker.
