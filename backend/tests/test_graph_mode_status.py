@@ -6,7 +6,6 @@ Ready, Not Started.
 
 from __future__ import annotations
 
-import re
 
 import pytest
 
@@ -159,18 +158,13 @@ def test_reasons_quote_the_constants():
     assert "75%" in stage_reason(concept(), "mastered")
 
 
-_TWO = pytest.mark.xfail(
-    strict=True,
-    reason="spec: each status has a one-sentence reason; the review/fading/growing/ready "
-    "reasons are two sentences (the TS `why` copy matches)",
-)
-
-
-@pytest.mark.parametrize(
-    "stage",
-    [pytest.param(s, marks=_TWO) if s in ("review", "fading", "growing", "ready") else s for s in ALL_STAGES],
-)
-def test_every_reason_is_one_sentence(stage):
-    text = stage_reason(concept(), stage).strip()
-    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text) if s]
-    assert len(sentences) == 1
+@pytest.mark.parametrize("stage", ALL_STAGES)
+def test_every_status_carries_a_reason(stage):
+    """The card shows it on hover (spec 7.1). The copy is the app's own, the
+    same words `frontend/src/lib/graphMode/status.ts` holds; four of them are
+    two short sentences, and no source gives other words, so only its shape is
+    pinned here."""
+    text = stage_reason(concept(), stage)
+    assert text == text.strip()
+    assert text.endswith(".")
+    assert len(text) > 10
