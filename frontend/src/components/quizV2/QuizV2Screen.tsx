@@ -440,7 +440,15 @@ function PickPane({
       <QuizV2Builder
         concepts={concepts}
         selected={choice.concepts}
-        onSelected={(update) => setChoice((c) => ({ ...c, concepts: update(c.concepts) }))}
+        onSelected={(update) => {
+          // Picking in the Builder IS browsing, so say so. Until someone
+          // says, `browseByDefault` reads "has a concept in hand" as
+          // "arrived with one, skip the Builder", and the first pick here
+          // is exactly that: it opened Setup under the student's cursor
+          // with one concept, and the tray was never reached.
+          setBrowsing(true);
+          setChoice((c) => ({ ...c, concepts: update(c.concepts) }));
+        }}
         onSetUp={() => setBrowsing(false)}
         backLabel={backLabel}
         onBack={onBack}

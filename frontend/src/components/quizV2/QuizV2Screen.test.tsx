@@ -60,8 +60,28 @@ vi.mock("@/lib/quizV2/api", () => ({
 }));
 
 // The screens, as their testids. Which one rendered is the whole question.
+// The Builder also gets its two ways out, because which screen follows a
+// pick is this file's question, not the Builder's.
 vi.mock("./builder/QuizV2Builder", () => ({
-  QuizV2Builder: () => <div data-testid="quiz-v2-builder" />,
+  QuizV2Builder: ({
+    selected,
+    onSelected,
+    onSetUp,
+  }: {
+    selected: string[];
+    onSelected: (update: (cur: string[]) => string[]) => void;
+    onSetUp: () => void;
+  }) => (
+    <div data-testid="quiz-v2-builder">
+      <button type="button" data-testid="builder-pick" onClick={() => onSelected((cur) => [...cur, `n${cur.length + 1}`])}>
+        pick
+      </button>
+      <output data-testid="builder-picked">{selected.join(",")}</output>
+      <button type="button" data-testid="builder-set-up" onClick={onSetUp}>
+        set up
+      </button>
+    </div>
+  ),
 }));
 vi.mock("./QuizV2Setup", () => ({
   QuizV2Setup: () => <div data-testid="quiz-v2-setup" />,
@@ -171,6 +191,23 @@ it("opens on Setup when the link named a concept", async () => {
   // They already browsed somewhere else; making them browse again would be
   // the app asking them to repeat themselves.
   view("concept=n1&from=tree");
+  expect(await screen.findByTestId("quiz-v2-setup")).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-v2-builder")).toBeNull();
+});
+
+it("stays on the Builder while the student picks, and leaves when they say", async () => {
+  // The first pick used to open Setup by itself: with nothing said yet, a
+  // concept in hand read as "arrived with one". The tray, and every pick
+  // after the first, were unreachable from /quiz.
+  view();
+  fireEvent.click(await screen.findByTestId("builder-pick"));
+  expect(screen.getByTestId("quiz-v2-builder")).toBeInTheDocument();
+  expect(screen.getByTestId("builder-picked")).toHaveTextContent("n1");
+  fireEvent.click(screen.getByTestId("builder-pick"));
+  expect(screen.getByTestId("builder-picked")).toHaveTextContent("n1,n2");
+  expect(screen.queryByTestId("quiz-v2-setup")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("builder-set-up"));
   expect(await screen.findByTestId("quiz-v2-setup")).toBeInTheDocument();
   expect(screen.queryByTestId("quiz-v2-builder")).toBeNull();
 });
