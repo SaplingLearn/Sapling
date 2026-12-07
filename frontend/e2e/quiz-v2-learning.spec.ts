@@ -76,7 +76,7 @@ async function pickMultipleChoiceOnly(page: Page): Promise<void> {
 async function answerCorrectly(page: Page): Promise<void> {
   await expect(page.getByTestId("quiz-v2-prompt")).toContainText(MARKER);
   await page.getByTestId("quiz-v2-wager-certain").click();
-  await page.getByTestId(`quiz-v2-mc-option-${MC_CORRECT_INDEX}`).click();
+  await page.getByTestId(`quiz-v2-option-${MC_CORRECT_INDEX}`).click();
   await page.getByTestId("quiz-v2-check").click();
   await expect(page.getByTestId("quiz-v2-feedback")).toBeVisible();
 }
