@@ -5,6 +5,8 @@ in-memory PostgREST. This half pins what a fake cannot vouch for:
 
   * `terms`, as the migrations leave it, has no gap and no overlap, and holds
     Spring 2027 under the id the account copy matches on;
+  * 20261203094239_terms_through_spring_2028 only ever inserts, and is
+    re-runnable against a database that already holds some of its rows;
   * 20261203094240_schools_bu_backfill stamps an all-NULL catalog (the
     production shape) and nothing else, run for real inside a transaction that
     is always rolled back;
@@ -16,7 +18,7 @@ in-memory PostgREST. This half pins what a fake cannot vouch for:
 """
 import os
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import psycopg
@@ -27,6 +29,7 @@ pytestmark = pytest.mark.integration
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "db" / "migrations"
 BACKFILL = MIGRATIONS / "20261203094240_schools_bu_backfill.sql"
+TERMS_SEED = MIGRATIONS / "20261203094239_terms_through_spring_2028.sql"
 
 USER_SECOND = "rich-user-second"
 COURSE_CS = "rich-course-cs101"
@@ -62,6 +65,50 @@ def test_terms_run_through_spring_2028_without_a_gap(db_conn):
     assert (spring["label"], str(spring["start_date"]), spring["sort_key"]) == (
         "Spring 2027", "2027-01-04", 20271,
     )
+
+
+def test_rerunning_the_terms_migration_inserts_what_is_missing_and_edits_nothing(tx):
+    """The seed is additive and re-runnable (#927 item 4, was a regex over the
+    file in tests/test_multi_semester.py).
+
+    Staging applies migrations in merge order and a fresh database in filename
+    order, so this file runs against databases that already hold some of its
+    terms — and against one a human has edited. It must put back what is
+    missing and touch nothing else: an UPDATE here would silently move a term
+    boundary under live enrollments.
+    """
+    def terms():
+        return {
+            r["id"]: (r["label"], r["start_date"], r["end_date"], r["sort_key"])
+            for r in tx.execute(
+                "SELECT id, label, start_date, end_date, sort_key FROM terms"
+            ).fetchall()
+        }
+
+    tx.execute("UPDATE terms SET label = 'Edited by hand' WHERE id = 'spring-2027'")
+    tx.execute(
+        "DELETE FROM enrollments WHERE offering_id IN "
+        "(SELECT id FROM course_offerings WHERE term_id = 'spring-2028')"
+    )
+    tx.execute("DELETE FROM course_offerings WHERE term_id = 'spring-2028'")
+    tx.execute("DELETE FROM terms WHERE id = 'spring-2028'")
+    before = terms()
+    assert "spring-2028" not in before
+
+    tx.execute(TERMS_SEED.read_text())
+    after = terms()
+
+    # The missing row comes back, with the dates the file declares.
+    assert after["spring-2028"] == (
+        "Spring 2028", date(2028, 1, 3), date(2028, 5, 14), 20281,
+    )
+    # And nothing else moved: the hand-edited label survives, so the file
+    # carries no UPDATE and no DELETE.
+    assert {k: v for k, v in after.items() if k != "spring-2028"} == before
+    assert after["spring-2027"][0] == "Edited by hand"
+
+    tx.execute(TERMS_SEED.read_text())
+    assert terms() == after                                     # and again changes nothing
 
 
 def test_exactly_one_term_contains_any_day(db_conn):

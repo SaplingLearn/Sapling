@@ -33,7 +33,11 @@ from services.pdf_sandbox import PdfUnreadable, SandboxedPdf
 from services.extraction_backends import tesseract_backend
 from services.extraction_backends.docling_backend import (
     DoclingUnavailableError,
+    converter_retry_in,
+    docling_available,
     extract_pdf_with_docling,
+    probe_converter,
+    reset_converter_cache,
 )
 from services.extraction_backends.got_ocr_backend import (
     GotOcrUnavailableError,
@@ -73,9 +77,14 @@ def _docling_package_installed() -> bool:
 
 
 def reset_docling_fallback_state() -> None:
-    """Test hook (tests/conftest.py): forget the once-per-process warning."""
-    global _DOCLING_UNAVAILABLE_WARNED
+    """Test hook (tests/conftest.py): forget the once-per-process warning, the
+    #704 boot-probe verdict, and the cached converter (and cached converter
+    FAILURE) behind it, so which test ran first cannot decide what a later one
+    sees."""
+    global _DOCLING_UNAVAILABLE_WARNED, _OCR_PROBE
     _DOCLING_UNAVAILABLE_WARNED = False
+    _OCR_PROBE = None
+    reset_converter_cache()
 
 
 def _warn_docling_fallback(err: Exception, where: str) -> None:
@@ -104,6 +113,138 @@ def _clean_text(value: str) -> str:
 
 def _engine() -> str:
     return os.getenv("OCR_ENGINE", "docling").lower()
+
+
+# ── Boot / health probe (#704) ───────────────────────────────────────────────
+#
+# Before this, whether OCR actually worked was discovered by the first unlucky
+# upload: `docling_available()` only imports the package, so #700's broken
+# image passed startup and every health check and showed up solely as WARNING
+# lines in upload logs, which nothing alerts on.
+#
+# The probe runs once, in the lifespan (main.py, after
+# `encryption_canary.verify_encryption_key` — the existing precedent for a
+# boot check), and its verdict is what `/api/health` and `/api/extract/health`
+# report. It NEVER raises: unlike the encryption canary, a missing OCR stack is
+# a legitimate state, not a misconfiguration. The `api` image deliberately has
+# no Docling at all (Dockerfile; tests/test_api_image_imports.py), so "absent"
+# is reported, not refused.
+
+#: The engine can serve Docling-quality text.
+OCR_OK = "ok"
+#: No OCR stack in this image. Normal for `api`, local dev and CI.
+OCR_ABSENT = "absent"
+#: Installed but unusable — the #700 case. The engine falls back to Tesseract,
+#: which loses tables and layout, so this is the state worth alerting on.
+OCR_DEGRADED = "degraded"
+#: Not probed on purpose: OCR_ENGINE=tesseract, under pytest, or the probe's
+#: own kill switch.
+OCR_SKIPPED = "skipped"
+#: No probe has run in this process yet.
+OCR_UNKNOWN = "unknown"
+
+#: The last probe's verdict, or None before one has run. Set once at boot and
+#: read by the health routes, so a request never pays for a model init.
+_OCR_PROBE: dict | None = None
+
+
+def _boot_probe_enabled() -> bool:
+    """`OCR_BOOT_PROBE=false` skips the probe's expensive half.
+
+    The probe loads Docling's PDF pipeline, which on a cold worker can mean a
+    model download; boot waits for it (and gets a warm converter out of it).
+    An operator who would rather not have boot block on that turns it off and
+    reads `unknown` on health instead."""
+    return os.getenv("OCR_BOOT_PROBE", "true").strip().lower() != "false"
+
+
+def ocr_engine_status() -> dict:
+    """What the last probe found, for the health routes.
+
+    ``state`` is one of the OCR_* constants above; ``unknown`` means no probe
+    has run in this process (not that anything is wrong). A copy, so a caller
+    cannot edit the snapshot."""
+    if _OCR_PROBE is None:
+        return {
+            "engine": _engine(),
+            "state": OCR_UNKNOWN,
+            "docling_version": None,
+            "detail": None,
+        }
+    return dict(_OCR_PROBE)
+
+
+def probe_ocr_engine() -> dict:
+    """Decide, once, whether this process's OCR engine can actually run.
+
+    Never raises: every outcome is a state in the returned snapshot, which is
+    also stored for `ocr_engine_status`."""
+    global _OCR_PROBE
+    engine = _engine()
+    _, version = docling_available()
+    state, detail = OCR_SKIPPED, None
+
+    if engine == "tesseract":
+        detail = "OCR_ENGINE=tesseract; Docling not used"
+        logger.info("OCR engine probe: %s (%s)", state, detail)
+    elif not _docling_package_installed():
+        state = OCR_ABSENT
+        detail = "docling is not installed in this image"
+        # Not a warning: the api image is supposed to look like this.
+        logger.info(
+            "OCR engine probe: %s (%s); extraction falls back to tesseract",
+            state, detail,
+        )
+    elif not _boot_probe_enabled():
+        state, detail = OCR_UNKNOWN, "OCR_BOOT_PROBE=false"
+        logger.info("OCR engine probe skipped (%s)", detail)
+    else:
+        try:
+            probe_converter()
+        except Exception as e:  # noqa: BLE001 — a probe must not fail a boot
+            state = OCR_DEGRADED
+            detail = f"{type(e).__name__}: {e}"
+            logger.error(
+                "OCR engine probe: %s — Docling %s is installed but unusable "
+                "(%s). Every upload will fall back to tesseract, which loses "
+                "tables and layout.",
+                state, version or "?", detail, exc_info=e,
+            )
+        else:
+            state = OCR_OK
+            logger.info("OCR engine probe: %s (docling %s)", state, version or "?")
+
+    _OCR_PROBE = {
+        "engine": engine,
+        "state": state,
+        "docling_version": version,
+        "detail": detail,
+    }
+    return dict(_OCR_PROBE)
+
+
+def probe_ocr_engine_at_boot() -> dict:
+    """Lifespan hook (#704). Swallows everything: an OCR probe must never be
+    the reason a process refuses to serve.
+
+    Skipped under pytest, the same way `account_purge_sweeper.sweeper_enabled`
+    says it: the probe loads real Docling models, and a lifespan must not do
+    that in the unit lane. It deliberately does NOT also gate on
+    `model_mode() == "real"`, as the sweepers do. Those gates exist because a
+    background loop writing to the database has no business running in a
+    function-mode lane; this is a read-only one-shot, and the local and E2E
+    stacks run function mode over REAL OCR (the extraction path sits below the
+    agent seam), so gating on the mode would blind exactly the lane a developer
+    debugs a broken Docling in."""
+    import sys
+
+    if "pytest" in sys.modules:
+        return ocr_engine_status()
+    try:
+        return probe_ocr_engine()
+    except Exception:  # noqa: BLE001 — defence in depth; probe_ocr_engine catches
+        logger.warning("OCR engine probe raised; continuing", exc_info=True)
+        return ocr_engine_status()
 
 
 def _got_ocr_enabled() -> bool:
@@ -274,8 +415,11 @@ def _probe_before_docling(pdf_bytes: bytes, max_pages: int) -> None:
     runs, the pages it will read are loaded and rendered in the capped
     sandbox; one that ends the sandbox raises ImageTooLarge here instead.
     Skipped when Docling is not installed (Tesseract renders sandboxed
-    anyway). A file pdfium cannot open is left for Docling to report."""
-    if not _docling_package_installed():
+    anyway), and likewise while its converter is in #704's failure backoff:
+    this guards a Docling run that is about to be refused without one, and
+    rendering every page twice to find that out is exactly the per-upload cost
+    #704 is about. A file pdfium cannot open is left for Docling to report."""
+    if not _docling_package_installed() or converter_retry_in() > 0:
         return
     try:
         with SandboxedPdf(pdf_bytes) as pdf:

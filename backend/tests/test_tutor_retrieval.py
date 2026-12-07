@@ -96,6 +96,7 @@ def test_every_tool_honors_injected_retrieval():
 
     t_cc.assert_not_called()
     t_gr.assert_not_called()
+    # `session_history` is gone with the tool it served (#638).
     assert [c[0] for c in fake.calls] == [
         "course_materials",
         "concept_mastery",
@@ -176,6 +177,15 @@ def test_supabase_retrieval_delegates_verbatim():
         "graph_neighborhood": ("u1", "c1", ("A",), 9),
         "concept_mastery": ("u1", "c1"),
     }
+
+
+def test_the_seam_has_no_session_history_surface():
+    """#638: the tutor reads the transcript through pydantic-ai's
+    `message_history`, not through a tool, so the seam carries no method for
+    it — a re-added one would be a second copy of the same text."""
+    assert not hasattr(SupabaseRetrieval(), "session_history")
+    assert "session_history" not in TutorRetrieval.__annotations__
+    assert not hasattr(TutorRetrieval, "session_history")
 
 
 def test_model_chosen_limits_are_clamped():

@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 import routes.auth as auth_module
 import routes.calendar as calendar_routes
 import routes.calendar_connect as cal
+from services import calendar_credentials
 from tests.split_patches import set_auth_session_secret
 
 # Mount ONLY the calendar consent router so these tests don't pull in main.py's full
@@ -394,7 +395,13 @@ class TestCalendarCallback:
 class TestStoredRefreshToken:
     def test_a_row_without_a_refresh_token_does_not_crash(self, monkeypatch):
         """A NULL refresh_token decrypts to None (there is nothing to refresh
-        with); decrypt(None) raised a TypeError and 500'd every calendar call."""
+        with); decrypt(None) raised a TypeError and 500'd every calendar call.
+
+        #765: an expired access token with nothing to refresh it with is now
+        answered as ``calendar_reconnect_required`` (the connection is marked
+        disconnected) rather than carried into Google's client, which 500'd
+        one call later. The credentials are still BUILT first, so the
+        decrypt(None) regression above stays pinned."""
         built = {}
 
         def _creds(**kw):
@@ -407,10 +414,12 @@ class TestStoredRefreshToken:
         monkeypatch.setattr(calendar_routes, "decrypt", lambda v, **_: f"DEC({v})")
         fake_table = MagicMock()
         monkeypatch.setattr(calendar_routes, "table", fake_table)
-        calendar_routes._get_refreshed_credentials({
-            "user_id": "user_a", "access_token": "enc_acc", "refresh_token": None,
-            "expires_at": "2000-01-01T00:00:00+00:00",
-        })
+        monkeypatch.setattr(calendar_credentials, "table", MagicMock())
+        with pytest.raises(calendar_credentials.CalendarReconnectRequired):
+            calendar_routes._get_refreshed_credentials({
+                "user_id": "user_a", "access_token": "enc_acc", "refresh_token": None,
+                "expires_at": "2000-01-01T00:00:00+00:00",
+            })
         assert built["refresh_token"] is None
         assert built["token"] == "DEC(enc_acc)"
         fake_table.return_value.update.assert_not_called()

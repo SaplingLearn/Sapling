@@ -1,5 +1,13 @@
 # For detailed configuration reference documentation, visit:
 # https://supabase.com/docs/guides/local-development/cli/config
+#
+# This file is the SINGLE SOURCE OF TRUTH for the local Supabase ports (#594).
+# The dev scripts, the E2E slots (which shift this band by +100·N) and the
+# Makefile all read them from here through scripts/lib/supabase-ports.sh, and
+# refuse to boot when a derived port and this file disagree. Renumbering the
+# band — the no-admin workaround on a Windows box whose ephemeral range
+# swallows TCP 54288-54788 — therefore only has to happen here. Do not copy a
+# port number into a script.
 # A string used to distinguish different Supabase projects on the same host. Defaults to the
 # working directory name when running `supabase init`.
 project_id = "sapling"

@@ -613,9 +613,12 @@ class TestChatViaAgent:
         `content` so the agent never receives ciphertext."""
         from routes.learn import _load_message_history
 
+        # NEWEST FIRST: since #638 the read is `created_at.desc` with a
+        # bound (see tests/test_tutor_history_bound.py), and the loader
+        # reverses what it keeps back to oldest-first.
         history_rows = [
-            {"role": "user", "content": "ENC:hello"},
             {"role": "assistant", "content": "ENC:hi back"},
+            {"role": "user", "content": "ENC:hello"},
         ]
 
         def factory(name):

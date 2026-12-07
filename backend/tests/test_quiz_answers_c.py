@@ -8,11 +8,10 @@ server-authoritative grading.
   response (no revision; the revamp decides if that changes).
 - C2: responses persist individually in quiz_responses (plaintext
   analytics scalars; nothing free-text).
-- C3: include_answer_key on generate — when the key is not asked for, the
-  response strips per-option `correct` booleans while the stored
-  questions_json keeps them for grading. The flag's lifecycle (default
-  flipped false, deprecation, deletion) is documented once, on the field
-  itself: see GenerateQuizBody.include_answer_key, #546.
+- C3: the answer key on generate — the response strips per-option `correct`
+  booleans while the stored questions_json keeps them for grading. #546
+  finished this: `include_answer_key` is DELETED, so there is no caller-
+  selectable shape left and no request can ask for the key.
 - C4: submit prefers recorded quiz_responses and falls back to the
   payload per question; the atomic completed_at claim (PR #464) stays.
 """
@@ -26,7 +25,7 @@ from main import app
 from agents.quiz import Quiz, QuizQuestion
 from services import events_service
 from services.encryption import bind
-from tests.db_fakes import with_async_twins
+from tests.db_fakes import pg_unique_violation, with_async_twins
 from tests.split_patches import patch_quiz
 
 # #117: a sync PostgREST call reached on the event loop raises here.
@@ -85,7 +84,7 @@ class _ResponsesTable:
                 r["attempt_id"] == payload["attempt_id"]
                 and r["question_index"] == payload["question_index"]
             ):
-                raise RuntimeError('duplicate key value violates unique constraint "quiz_responses_attempt_question_key" (23505)')
+                raise pg_unique_violation("quiz_responses_attempt_question_key")
         self.rows.append(dict(payload))
         return [dict(payload)]
 
@@ -308,22 +307,31 @@ def _post_generate(extra):
 
 
 class TestIncludeAnswerKey:
-    @pytest.mark.parametrize("extra", [{}, {"include_answer_key": False}])
-    def test_no_opt_in_means_no_key_in_the_response_but_a_key_in_storage(
+    @pytest.mark.parametrize("extra", [
+        {},
+        {"include_answer_key": False},
+        # #546 deleted the parameter, so this is the SECURITY case, not a
+        # variant: a caller that asks for the client-side answer key by name
+        # gets the keyless projection anyway. Before the deletion this one
+        # response carried every `correct` boolean into devtools. The request
+        # still succeeds rather than 422ing — pydantic ignores unknown keys —
+        # so no shipped client breaks on the removal.
+        {"include_answer_key": True},
+    ])
+    def test_no_caller_can_get_the_key_in_the_response_but_storage_keeps_it(
         self, extra, caplog,
     ):
-        """Both callers that don't opt in get the same keyless response.
+        """Every caller gets the same keyless response.
 
         `{}` is the flag-unaware caller — a script, or a client written
         against the pre-#546 docs; `include_answer_key: false` is what the
-        #537 client has sent on every generate since it shipped (it has
-        never relied on the old default). Parametrized together because the
-        response contract is identical for both; what differs is only the
-        telemetry, which TestAnswerKeyFlagTelemetry below covers.
+        #537 client has sent on every generate since it shipped
+        (`frontend/src/lib/quiz/api.ts`); `true` is the straggler the grace
+        window was for, and now has nothing to opt into.
 
-        Neither may log the deprecation breadcrumb: that fires only for a
-        caller that explicitly opts back IN (see
-        GenerateQuizBody.include_answer_key, #546).
+        None of them may log the deprecation breadcrumb either: the parameter,
+        its keyed branch and its telemetry all went together (#546), so there
+        is no longer anything to report about the flag.
         """
         from services.encryption import decrypt_json_column
 
@@ -379,36 +387,57 @@ class TestIncludeAnswerKey:
                                    bind=bind("quiz_attempts", "questions_json", captured["payload"])),
         )
 
-    def test_explicit_true_keeps_the_key_and_logs(self, caplog):
-        """The flag stays accepted-but-logged for one release: an explicit
-        `include_answer_key: true` still gets the full answer key, and
-        every such response leaves a deprecation breadcrumb so usage of
-        the opt-in path is observable before it's deleted outright."""
+    def test_the_parameter_is_gone_from_the_request_model(self):
+        """#546 half two: not merely defaulted false — DELETED.
+
+        A field that still exists is a field a client can set, and the whole
+        point of the removal is that no request can ask for the key. Asserting
+        on the model rather than only on a response keeps an accidental
+        re-introduction (`include_answer_key: bool = False`) from passing
+        because the projection happens to ignore it today."""
+        from models import GenerateQuizBody
+
+        assert "include_answer_key" not in GenerateQuizBody.model_fields
+
+    def test_the_keyed_projection_branch_is_gone(self):
+        """`_client_questions` takes the questions and nothing else: there is
+        no second shape to select. A surviving flag argument would be a keyed
+        branch waiting for a caller."""
+        import inspect
+
+        from services.quiz.wire import _client_questions
+
+        assert list(
+            inspect.signature(_client_questions).parameters
+        ) == ["wire_questions"]
+
+    def test_the_payload_carries_no_verdicts_under_any_key(self):
+        """Belt and braces on the security half: whatever a question dict
+        holds server-side, nothing resembling a verdict reaches the client —
+        not `correct` on an option, not `correct_index`/`correct_answer` on
+        the question, and not the internal provenance keys."""
         factory, _ = _generate_factory()
         with (
             patch_quiz("table", side_effect=with_async_twins(factory)),
             patch("services.quiz.generation.quiz_agent.run",
                   new=AsyncMock(return_value=SimpleNamespace(output=_fake_quiz()))),
         ):
-            with caplog.at_level("INFO", logger="routes.quiz"):
-                r = _post_generate({"include_answer_key": True})
+            r = _post_generate({"include_answer_key": True})
         assert r.status_code == 200
-        q = r.json()["questions"][0]
-        assert any(o.get("correct") for o in q["options"])
-        ours = [rec for rec in caplog.records if rec.name == "routes.quiz"]
-        assert any("answer key" in rec.message for rec in ours), (
-            "every keyed response must leave a deprecation breadcrumb (#546)"
-        )
+        for q in r.json()["questions"]:
+            assert "correct_index" not in q and "correct_answer" not in q
+            assert "provenance" not in q and "question_hash" not in q
+            for o in q["options"]:
+                assert "correct" not in o
 
 
 class TestAnswerKeyFlagTelemetry:
-    """#546: deleting `include_answer_key` is gated on a NUMBER reaching
-    zero — "nobody still asks for the client-side answer key" — and a
-    `logger.info` is not a number. These pin the events that make the
-    grace window's three caller populations countable in the #375
-    by_event_type rollup; the emit site's docstring
-    (`routes/quiz.py::_record_answer_key_flag`) argues why two event types
-    rather than one with a payload flag."""
+    """#546, the other end of the same gate. The two events existed to answer
+    "does anyone still ask for the client-side answer key"; with the parameter
+    deleted the question cannot be asked, so the telemetry goes too rather
+    than being left emitting a constant zero.
+
+    These are the tests that would fail if the emit site came back."""
 
     def _generate(self, extra):
         factory, _ = _generate_factory()
@@ -426,49 +455,25 @@ class TestAnswerKeyFlagTelemetry:
     def _of_type(sink, event_type):
         return [row for row in sink if row.get("event_type") == event_type]
 
-    def test_explicit_true_is_counted_as_a_served_answer_key(self, sink):
-        """The population that BLOCKS deletion: the response really carried
-        the key, so the flag can't go until this count is zero."""
-        r = self._generate({"include_answer_key": True})
-        assert r.status_code == 200
-        rows = self._of_type(sink, "quiz.answer_key_served")
-        assert len(rows) == 1
-        assert rows[0]["category"] == "usage"
-        assert rows[0]["user_id"] == "user_andres"
-        assert rows[0]["payload"] == {"quiz_id": r.json()["quiz_id"]}
-        assert not self._of_type(sink, "quiz.answer_key_flag_omitted")
-
-    def test_omitting_the_flag_is_counted_separately(self, sink):
-        """The population the grace window exists FOR: flag-unaware callers
-        whose response shape changed at the flip. They got no telemetry at
-        all before — the breadcrumb only ever fired on explicit true."""
-        r = self._generate({})
-        assert r.status_code == 200
-        rows = self._of_type(sink, "quiz.answer_key_flag_omitted")
-        assert len(rows) == 1
-        assert rows[0]["category"] == "usage"
-        assert rows[0]["user_id"] == "user_andres"
-        assert rows[0]["payload"] == {"quiz_id": r.json()["quiz_id"]}
-        assert not self._of_type(sink, "quiz.answer_key_served")
-
-    def test_explicit_false_emits_nothing(self, sink):
-        """Every shipped #537 client sends this on every generate. An event
-        here would be one row per quiz — it would swamp the rollup it lands
-        in and tell nobody anything, since these callers are already on the
-        shape #546 ends at."""
-        r = self._generate({"include_answer_key": False})
+    @pytest.mark.parametrize("extra", [
+        {}, {"include_answer_key": False}, {"include_answer_key": True},
+    ])
+    def test_no_caller_shape_emits_an_answer_key_event(self, sink, extra):
+        r = self._generate(extra)
         assert r.status_code == 200
         assert not self._of_type(sink, "quiz.answer_key_served")
         assert not self._of_type(sink, "quiz.answer_key_flag_omitted")
-        # ...and the generation itself is still counted, so an empty
-        # answer-key series can't be read as "nothing was generated".
+        # ...and the generation itself is still counted, so the silence here
+        # can't be read as "nothing was generated".
         assert self._of_type(sink, "quiz.started")
 
-    def test_both_event_types_are_in_the_pinned_taxonomy(self):
-        """#117: an event type outside EVENT_TAXONOMY is one nobody
-        documented and no rollup expects."""
-        assert "quiz.answer_key_served" in events_service.EVENT_TAXONOMY
-        assert "quiz.answer_key_flag_omitted" in events_service.EVENT_TAXONOMY
+    def test_neither_event_type_is_in_the_pinned_taxonomy(self):
+        """#117 in reverse: an event type in EVENT_TAXONOMY that nothing emits
+        is a series an admin can read as a real zero rather than as a deleted
+        feature. Historical rows keep their event_type — the rollup reads the
+        `events` table, not this set — so nothing becomes unreadable."""
+        assert "quiz.answer_key_served" not in events_service.EVENT_TAXONOMY
+        assert "quiz.answer_key_flag_omitted" not in events_service.EVENT_TAXONOMY
 
 
 # ── C4: submit reconciles recorded responses with the payload ───────────────

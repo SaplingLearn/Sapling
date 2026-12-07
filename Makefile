@@ -62,12 +62,15 @@ promote:
 
 # make backup-db ENV=<staging|prod|local>. prod/staging read SUPABASE_DB_URL
 # from the same env file `make promote` / the db/ scripts use; local is the
-# local Supabase stack's fixed DB (scripts/local-db-reset.sh; SUPABASE_DB_PORT
-# as in scripts/e2e-up.sh), never .env, so ENV=local cannot dump a remote.
+# local Supabase stack's fixed DB (scripts/local-db-reset.sh; the port comes
+# from supabase/config.toml via scripts/lib/supabase-ports.sh, with
+# SUPABASE_DB_PORT overriding it for a slot), never .env, so ENV=local cannot
+# dump a remote.
 backup-db:
 	@case "$(ENV)" in \
 	  prod) cd backend && venv/bin/dotenv -f .env.production run -- venv/bin/python -m promotion.backup --env prod ;; \
 	  staging) cd backend && venv/bin/dotenv -f .env.staging run -- venv/bin/python -m promotion.backup --env staging ;; \
-	  local) cd backend && SUPABASE_DB_URL="postgresql://postgres:postgres@127.0.0.1:$${SUPABASE_DB_PORT:-54322}/postgres" venv/bin/python -m promotion.backup --env local ;; \
+	  local) port="$${SUPABASE_DB_PORT:-$$(bash scripts/lib/supabase-ports.sh db)}" || exit 1; \
+	    cd backend && SUPABASE_DB_URL="postgresql://postgres:postgres@127.0.0.1:$$port/postgres" venv/bin/python -m promotion.backup --env local ;; \
 	  *) echo "usage: make backup-db ENV=<staging|prod|local>" >&2; exit 2 ;; \
 	esac

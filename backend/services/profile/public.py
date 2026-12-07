@@ -7,18 +7,31 @@ from services.academics import school_peer_user_ids
 from services.profile.achievements import _get_featured_achievements
 from services.profile.cosmetics import _get_equipped_cosmetics, _strip_role_cosmetics
 from services.profile.users import (
-    _get_or_create_settings,
-    _get_user_or_404,
     _get_user_roles,
     _get_user_stats,
+    _public_user_or_404,
+    _read_settings,
 )
 
 
 def public_profile(user_id: str, viewer_id: Optional[str]) -> dict:
     """``user_id``'s profile as ``viewer_id`` (None = anonymous) may see it.
-    Raises :class:`UserNotFound` for a missing or deleted account."""
-    user = _get_user_or_404(user_id)
-    settings = _get_or_create_settings(user_id)
+    Raises :class:`UserNotFound` for a missing or deleted account.
+
+    Read-only, including for the owner (#678 item 2): this projection used to
+    CREATE the target's missing `user_profiles`/`user_settings` rows before it
+    looked at the viewer at all, so any viewer — anonymous included — could
+    drive two writes per account id. Both rows read as their defaults when
+    absent (`_read_profile` / `_read_settings`), which is what the created
+    rows held. One key reads differently for an account with no profile row
+    yet — `name` is "" where the freshly created row made it null — and "" is
+    already this projection's no-name value (the private stub below sets it);
+    every other key defaulted to exactly what the empty row gave. The owner's
+    own rows are created by the paths that write them: onboarding,
+    GET /settings, the PATCHes.
+    """
+    user = _public_user_or_404(user_id)
+    settings = _read_settings(user_id)
     # Roles say who is staff/admin (#115): signed-in viewers only, the same
     # audience as GET /{user_id}/roles. The app renders profiles only behind
     # sign-in (frontend middleware), so anonymous gets [] — and skips the read.
