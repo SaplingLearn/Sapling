@@ -14,12 +14,15 @@ import {
   cardModeFor,
   cardRationale,
   cardTitle,
+  conceptNamesFor,
   conceptStartRequest,
+  conceptsStartRequest,
   configLineFor,
   connectedCount,
   courseFilterFor,
   effectiveConfigFor,
   emptyTopicsCopy,
+  entryConcepts,
   entryKeyFor,
   filterTopicGroups,
   hiddenTopicFor,
@@ -406,5 +409,63 @@ describe("regions", () => {
     expect(resumeTotalFor(resumable({ questions: [q, q], total: 9 }))).toBe(2);
     expect(resumeTotalFor(resumable({ total: 9 }))).toBe(9);
     expect(resumeTotalFor(resumable({}))).toBe(0);
+  });
+});
+
+describe("an arrival naming several concepts (`concepts=`)", () => {
+  const LOOPS = node("loops", "Loops");
+  const ROOT: GraphNode = { ...node("root", "Intro to Computer Science"), is_subject_root: true };
+  const nodes = [REC, LOOPS, DET, ROOT];
+
+  it("resolves only when every concept is on the graph in view", () => {
+    expect(entryConcepts({ concepts: ["rec", "det"] }, nodes)).toEqual(["rec", "det"]);
+    // All or nothing: one from another term, or a course's root, and it is not that quiz.
+    expect(entryConcepts({ concepts: ["rec", "elsewhere"] }, nodes)).toBeNull();
+    expect(entryConcepts({ concepts: ["rec", "root"] }, nodes)).toBeNull();
+    expect(entryConcepts({}, nodes)).toBeNull();
+    expect(entryConcepts({ concepts: ["rec", "det"] }, [])).toBeNull();
+  });
+
+  it("keys the arrival on its list", () => {
+    expect(entryKeyFor({ concepts: ["rec", "det"], source: { kind: "dashboard" } })).toBe("rec,det|||");
+  });
+
+  it("is its own card shape until a concept is picked", () => {
+    const circled = arrival({ concepts: ["rec", "det"] });
+    expect(cardModeFor(null, circled)).toBe("concepts");
+    expect(cardModeFor("loops", circled)).toBe("concept");
+    // An unresolved list leaves the ordinary home.
+    expect(cardModeFor(null, arrival({ concepts: [] }))).toBe("concept");
+    // The card shows the first concept without it being the pick.
+    expect(arrivalQueue(circled)).toEqual(["rec", "det"]);
+    expect(pickTargetFor("rec", true, "rec")).toBe("rec");
+  });
+
+  it("names the quiz by how many concepts it covers, and lists them", () => {
+    const names = conceptNamesFor(["rec", "det", "loops"], nodes);
+    expect(names).toEqual(["Recursion", "Determinants", "Loops"]);
+    expect(cardTitle("concepts", "", "Recursion", names)).toBe("One quiz on 3 concepts");
+    expect(cardMeta("concepts", 0, { count: 0, courseCount: 0 } as Parameters<typeof cardMeta>[2], candidate(REC), names))
+      .toBe("Recursion · Determinants · Loops");
+    // They can span courses, so the card claims no one course.
+    expect(cardCourseCode("concepts", null, candidate(REC))).toBe("");
+    expect(cardRationale("concepts", null, null, candidate(REC), "dashboard")).toBeNull();
+  });
+
+  it("starts ONE quiz over all of them, keyed on the first", () => {
+    expect(conceptsStartRequest(["rec", "loops"], nodes)).toEqual({
+      intent: "practice",
+      scope: { kind: "concepts", conceptIds: ["rec", "loops"] },
+      conceptId: "rec",
+      courseId: "c-cs",
+    });
+    // Across courses there is no one course to name.
+    expect(conceptsStartRequest(["det", "rec"], nodes).courseId).toBeNull();
+    expect(conceptsStartRequest(["det", "rec"], nodes).conceptId).toBe("det");
+  });
+
+  it("keeps the first concept in the topic list, like a queued card", () => {
+    expect(hiddenTopicFor("concepts", "", candidate(REC))).toBeUndefined();
+    expect(returnedIdFor("concepts", "rec", "loops")).toBeNull();
   });
 });

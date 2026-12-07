@@ -166,3 +166,60 @@ describe("the start marker", () => {
     expect(parse("course=c1&from=link").start).toBeUndefined();
   });
 });
+
+describe("one quiz over several concepts (`concepts=`)", () => {
+  const GRAPH_MODE = { kind: "dashboard" as const, returnTo: "/dashboard/graph" };
+
+  it("builds the link with the ids comma-separated, in the order given", () => {
+    expect(buildQuizHref({ concepts: ["n2", "n1", "n3"] }, GRAPH_MODE))
+      .toBe("/quiz?concepts=n2%2Cn1%2Cn3&from=dashboard&return=%2Fdashboard%2Fgraph");
+    expect(buildQuizHref({ concepts: ["n1", "n2"] }, GRAPH_MODE, { start: true }))
+      .toBe("/quiz?concepts=n1%2Cn2&from=dashboard&return=%2Fdashboard%2Fgraph&start=1");
+  });
+
+  it("drops repeats and blanks, and writes a list of one as that concept's own link", () => {
+    expect(buildQuizHref({ concepts: ["n1", " n2 ", "n1", ""] }, { kind: "link" }))
+      .toBe("/quiz?concepts=n1%2Cn2&from=link");
+    expect(buildQuizHref({ concepts: ["n1", "n1"] }, { kind: "link" })).toBe("/quiz?concept=n1&from=link");
+    expect(buildQuizHref({ concepts: [], concept: "n9" }, { kind: "link" })).toBe("/quiz?concept=n9&from=link");
+  });
+
+  it("wins over every other target", () => {
+    expect(buildQuizHref({ concepts: ["n1", "n2"], concept: "n9", course: "c1" }, { kind: "link" }))
+      .toBe("/quiz?concepts=n1%2Cn2&from=link");
+  });
+
+  it("reads the list back as the entry's concepts", () => {
+    expect(parse("concepts=n2,n1,n3&from=dashboard&return=%2Fdashboard%2Fgraph")).toEqual({
+      concepts: ["n2", "n1", "n3"],
+      source: GRAPH_MODE,
+    });
+    // Encoded commas, stray spaces and repeats are the same list.
+    expect(parse("concepts=n2%2C%20n1%2Cn2%2C").concepts).toEqual(["n2", "n1"]);
+  });
+
+  it("is a link, not nav, when it carries no `from`", () => {
+    expect(parse("concepts=n1,n2").source).toEqual({ kind: "link" });
+  });
+
+  it("reads a list of one as that concept's ordinary deep link", () => {
+    expect(parse("concepts=n1&from=dashboard")).toEqual({
+      concept: "n1",
+      source: { kind: "dashboard", conceptId: "n1" },
+    });
+    expect(parse("concepts=,%20,").concepts).toBeUndefined();
+  });
+
+  it("never names both a concept and a list", () => {
+    const entry = parse("concept=n9&concepts=n1,n2");
+    expect(entry.concept).toBeUndefined();
+    expect(entry.concepts).toEqual(["n1", "n2"]);
+    expect(entry.source.conceptId).toBeUndefined();
+  });
+
+  it("round-trips through parseEntry", () => {
+    const href = buildQuizHref({ concepts: ["a", "b", "c", "d", "e", "f"] }, GRAPH_MODE, { start: true });
+    const entry = parseEntry(new URLSearchParams(href.slice(href.indexOf("?"))));
+    expect(entry).toEqual({ concepts: ["a", "b", "c", "d", "e", "f"], source: GRAPH_MODE, start: true });
+  });
+});

@@ -3,7 +3,12 @@ from typing import Annotated, Optional, Union, List, Literal
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from services.email_shape import is_email_shape
-from services.quiz.config import QUIZ_MIN_QUESTIONS, QUIZ_MAX_QUESTIONS
+from services.quiz.config import (
+    QUIZ_MAX_QUESTIONS,
+    QUIZ_MIN_QUESTIONS,
+    QUIZ_MULTI_MAX_CONCEPTS,
+    QUIZ_MULTI_MIN_CONCEPTS,
+)
 
 
 # ── Request-body bounds ───────────────────────────────────────────────────────
@@ -140,7 +145,15 @@ class ActionBody(BaseModel):
 class GenerateQuizBody(BaseModel):
     question_format: Literal["multiple_choice", "short_answer", "numeric", "symbolic", "mixed"] = "multiple_choice"
     user_id: Id = "user_andres"
-    concept_node_id: Id
+    # Exactly one of `concept_node_id` and `concept_node_ids` is sent (the
+    # validator below). After validation `concept_node_id` is always set: for
+    # a multi-concept request it holds the FIRST id of `concept_node_ids`,
+    # which is what `quiz_attempts.concept_node_id` stores for that attempt.
+    concept_node_id: Id = ""
+    # Spec 8.7: one quiz over 2 to 6 distinct concepts (flag
+    # `quiz_multi_concept`; services/quiz/multi.py). Each question is tagged
+    # with the concept it tests, and grading moves that concept's mastery.
+    concept_node_ids: Optional[list[Id]] = None
     # Bounds come from services/quiz_config.py — the same constants
     # GET /api/quiz/config serves, so the client can't offer a value
     # this model rejects (#540 A2).
@@ -190,6 +203,33 @@ class GenerateQuizBody(BaseModel):
     # routes/quiz.py::_record_answer_key_flag for why the two populations get
     # separate event types.
     include_answer_key: bool = False
+
+    @model_validator(mode="after")
+    def _one_concept_target(self) -> "GenerateQuizBody":
+        """Exactly one of `concept_node_id` and `concept_node_ids`, and a list
+        of 2 to 6 distinct ids. Checked here, not as `min_length`/`max_length`
+        on the field, so all three refusals are one readable 422."""
+        ids = self.concept_node_ids
+        # "Sent", not "truthy": an empty `concept_node_id` is still a request
+        # for one concept, and answers 404 at the lookup as it always has.
+        single = "concept_node_id" in self.model_fields_set
+        if ids is None:
+            if not single:
+                raise ValueError("Send concept_node_id or concept_node_ids.")
+            return self
+        if single:
+            raise ValueError(
+                "Send concept_node_id or concept_node_ids, not both."
+            )
+        if not QUIZ_MULTI_MIN_CONCEPTS <= len(ids) <= QUIZ_MULTI_MAX_CONCEPTS:
+            raise ValueError(
+                f"concept_node_ids takes {QUIZ_MULTI_MIN_CONCEPTS} to "
+                f"{QUIZ_MULTI_MAX_CONCEPTS} concepts."
+            )
+        if any(not i for i in ids) or len(set(ids)) != len(ids):
+            raise ValueError("concept_node_ids must be distinct concept ids.")
+        self.concept_node_id = ids[0]
+        return self
 
     @model_validator(mode="after")
     def _hashes_need_a_source(self) -> "GenerateQuizBody":

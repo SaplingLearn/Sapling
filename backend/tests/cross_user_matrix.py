@@ -259,6 +259,12 @@ EXCLUDED_PARAMS: dict[str, str] = {
                     "crisis match, through get_note scoped to the caller's user_id; a foreign or "
                     "unknown id is never an error, the topic just blocks as typed "
                     "(services/tutor/note_topic.py, test_crisis_support_routes)",
+    "concept_node_ids": "the several-concepts form of concept_node_id on POST /api/quiz/generate: the "
+                        "body takes exactly one of the two, so one request cannot carry both and the "
+                        "matrix probes concept_node_id. These ids DO name the caller's graph nodes: "
+                        "all of them are read in one owner-scoped query and a missing row is the "
+                        "same 404 (services/quiz/multi.py::requested_concepts, "
+                        "test_quiz_multi_concept.py::TestGenerateRefusals)",
 }
 
 #: Route-level coverage outside the per-param matrix. Admin and server routes

@@ -21,6 +21,7 @@ import { returnToSource } from "./exits";
 import {
   canExit,
   canSubmitAnswer,
+  conceptIdsOf,
   defaultConfigFor,
   errorReturnPhase,
   initialSession,
@@ -351,10 +352,14 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
       const request = begin("generate", GENERATE_TIMEOUT_MS);
       // Snapshot XP now so the results screen has a "before" to subtract from.
       void gamification.snapshotBefore();
+      // One quiz over several concepts (a `concepts=` link). Named only then:
+      // every other start is requested exactly as before.
+      const conceptNodeIds = conceptIdsOf(from.scope);
       try {
         const result = await generateQuiz({
           userId,
           conceptNodeId: from.conceptId,
+          ...(conceptNodeIds ? { conceptNodeIds } : {}),
           numQuestions: from.config.count,
           difficulty: from.config.difficulty,
           questionFormat: from.config.questionFormat,

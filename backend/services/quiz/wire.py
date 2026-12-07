@@ -54,7 +54,14 @@ _DIFFICULTY_RANK = {d: i for i, d in enumerate(CONCRETE_DIFFICULTIES)}
 # stored row from an older shape can hold the answer under any key at all
 # (the rich seed has {"q":..., "a":...}). Anything not listed here never
 # reaches a client that hasn't answered yet.
-_KEYLESS_QUESTION_KEYS = ("id", "question", "concept_tested", "difficulty", "type", "material_context")
+#
+# `concept_node_id` is on a question only in a quiz over several concepts
+# (spec 8.7, services/quiz/multi.py): the id of the student's own concept the
+# question tests. A single-concept quiz's questions do not carry it.
+_KEYLESS_QUESTION_KEYS = (
+    "id", "question", "concept_tested", "difficulty", "type", "material_context",
+    "concept_node_id",
+)
 _KEYLESS_OPTION_KEYS = ("label", "text")
 
 

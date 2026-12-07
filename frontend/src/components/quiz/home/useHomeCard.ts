@@ -27,11 +27,14 @@ import {
   cardModeFor,
   cardRationale,
   cardTitle,
+  conceptNamesFor,
   conceptStartRequest,
+  conceptsStartRequest,
   configLineFor,
   courseFilterFor,
   effectiveConfigFor,
   emptyTopicsCopy,
+  entryConcepts,
   entryKeyFor,
   filterTopicGroups,
   hiddenTopicFor,
@@ -49,6 +52,8 @@ const RETURNED_TINT_MS = 1400;
 
 /** §6: a link into a term the student isn't looking at. */
 const UNRESOLVED_COPY = "That concept isn't in your current semester";
+/** The same, for a `concepts=` link: all of them, or none (`entryConcepts`). */
+const UNRESOLVED_CONCEPTS_COPY = "Those concepts aren't all in your current semester";
 
 // ── What the card is about ──────────────────────────────────────────────
 
@@ -59,14 +64,18 @@ function useArrival(home: QuizHomeData, entry: EntryRequest) {
     [entry, home.nodes, home.courses],
   );
 
+  const concepts = React.useMemo(() => entryConcepts(entry, home.nodes), [entry, home.nodes]);
+  const unresolved = entry.concepts ? concepts === null : selection.unresolved;
+
   // A deep link naming something outside the active semester says so once and
   // then gets out of the way — the ordinary home renders underneath (§6).
   const toasted = React.useRef(false);
+  const copy = entry.concepts ? UNRESOLVED_CONCEPTS_COPY : UNRESOLVED_COPY;
   React.useEffect(() => {
-    if (toasted.current || home.status !== "ready" || !selection.unresolved) return;
+    if (toasted.current || home.status !== "ready" || !unresolved) return;
     toasted.current = true;
-    toast.info(UNRESOLVED_COPY);
-  }, [home.status, selection.unresolved, toast]);
+    toast.info(copy);
+  }, [home.status, unresolved, copy, toast]);
 
   const courseQueue = React.useMemo(
     () => (entry.course ? queueFor("course", home.nodes, entry.course) : []),
@@ -75,6 +84,7 @@ function useArrival(home: QuizHomeData, entry: EntryRequest) {
   const dueQueue = React.useMemo(() => queueFor("due", home.nodes), [home.nodes]);
   const arrival: Arrival = {
     conceptId: selection.conceptId,
+    concepts: concepts ?? [],
     course: entry.course,
     scope: entry.scope,
     courseQueue,
@@ -118,12 +128,12 @@ function useCardCandidates(home: QuizHomeData, entry: EntryRequest, arrival: Arr
 
   /** The card the arrival itself proposes — what "Back to the suggestion"
    *  returns to. */
-  const { conceptId, courseQueue, dueQueue } = arrival;
+  const { conceptId, concepts, courseQueue, dueQueue } = arrival;
   const suggested = React.useMemo(() => {
-    const queue = arrivalQueue({ conceptId, course: entry.course, scope: entry.scope, courseQueue, dueQueue });
+    const queue = arrivalQueue({ conceptId, concepts, course: entry.course, scope: entry.scope, courseQueue, dueQueue });
     if (queue) return candidateFor(queue[0]);
     return candidateFor(conceptId) ?? home.primary;
-  }, [conceptId, entry.course, entry.scope, courseQueue, dueQueue, candidateFor, home.primary]);
+  }, [conceptId, concepts, entry.course, entry.scope, courseQueue, dueQueue, candidateFor, home.primary]);
 
   const card = React.useMemo(
     () => (pickedId ? candidateFor(pickedId) : suggested),
@@ -163,14 +173,15 @@ function useCardStart(
   );
 
   /** The card's own Start, in whichever shape it currently has. */
-  const { courseQueue, dueQueue, course } = arrival;
+  const { concepts, courseQueue, dueQueue, course } = arrival;
   const startCard = React.useCallback(
     (cfg: SessionConfig) => {
+      if (mode === "concepts") return actions.start(conceptsStartRequest(concepts ?? [], nodes), cfg);
       if (mode === "course") return startQueue("course", courseQueue, cfg, course);
       if (mode === "due") return startQueue("due", dueQueue, cfg);
       if (card) startConcept(card, cfg);
     },
-    [mode, startQueue, courseQueue, dueQueue, course, card, startConcept],
+    [mode, actions, concepts, nodes, startQueue, courseQueue, dueQueue, course, card, startConcept],
   );
 
   return { startQueue, startCard };
@@ -246,17 +257,21 @@ function cardCopy(
   view: { mode: CardMode; card: Candidate | null; pickedId: string | null; arrival: Arrival; entryCourse: QuizHomeData["courses"][number] | null },
 ) {
   const { mode, card, pickedId, arrival, entryCourse } = view;
-  const queued = mode !== "concept";
+  // A queue is several attempts, each with the queue's own question count.
+  // Several concepts in ONE quiz is neither that nor a single concept: it
+  // keeps the student's count, and has no one definition to show.
+  const queued = mode === "course" || mode === "due";
   const conceptName = card?.node.concept_name ?? "";
+  const conceptNames = conceptNamesFor(arrival.concepts ?? [], home.nodes);
   const courseCode = cardCourseCode(mode, entryCourse, card);
-  const { definition, pending } = cardDefinition(queued, card, home);
+  const { definition, pending } = cardDefinition(mode !== "concept", card, home);
   return {
     accent: card?.color ?? null,
     queued,
     conceptName,
     courseCode,
-    title: cardTitle(mode, courseCode, conceptName),
-    meta: cardMeta(mode, arrival.courseQueue.length, home.due, card),
+    title: cardTitle(mode, courseCode, conceptName, conceptNames),
+    meta: cardMeta(mode, arrival.courseQueue.length, home.due, card, conceptNames),
     rationale: cardRationale(mode, pickedId, arrival.conceptId, card, entry.source.kind),
     definition,
     definitionPending: pending,

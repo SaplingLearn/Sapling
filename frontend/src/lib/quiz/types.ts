@@ -58,6 +58,10 @@ export interface WireQuestion {
   options: WireOption[];
   concept_tested?: string;
   difficulty: string;
+  /** Only on a quiz over several concepts (`concept_node_ids`): the one this
+   *  question tests, and the one its answer moves. `concept_tested` is then
+   *  that concept's name. */
+  concept_node_id?: string;
 }
 
 /**
@@ -148,11 +152,27 @@ export type SubmitGamification =
   | (SubmitAward & GamificationMe)
   | (SubmitAward & { [K in keyof GamificationMe]?: undefined });
 
-export interface SubmitResult {
+/** One concept's share of a quiz over several: scored on its own questions,
+ *  and moved by them alone. */
+export interface ConceptResult {
+  concept_node_id: string;
+  concept_name: string;
   score: number;
   total: number;
   mastery_before: number;
   mastery_after: number;
+}
+
+export interface SubmitResult {
+  score: number;
+  total: number;
+  /** For a quiz over several concepts these two describe the FIRST one;
+   *  `concept_results` has each. */
+  mastery_before: number;
+  mastery_after: number;
+  /** Only for a quiz over several concepts, in request order. A concept the
+   *  quiz ended up with no question on is absent: it did not move. */
+  concept_results?: ConceptResult[];
   results: {
     question_id: string;
     selected: string;
@@ -176,8 +196,13 @@ export type AttemptStatus = "completed" | "abandoned" | "in_progress";
 export interface AttemptSummary {
   quiz_id: string;
   status: AttemptStatus;
+  /** The first concept of a quiz over several. */
   concept_node_id: string;
   concept_name: string;
+  /** Only for a quiz over several concepts: every one, in request order, and
+   *  their names (`null` for one since deleted). */
+  concept_node_ids?: string[];
+  concept_names?: (string | null)[];
   course_id: string | null;
   score: number | null;
   total: number | null;
@@ -202,6 +227,8 @@ export interface AttemptDetail {
   resumable: boolean;
   difficulty: string;
   concept_node_id: string;
+  /** Only for a quiz over several concepts: every one, in request order. */
+  concept_node_ids?: string[];
   /** Always keyless; `[]` once the attempt is no longer resumable. */
   questions: WireQuestion[];
   responses: {
@@ -244,13 +271,17 @@ export interface QuizSource {
 
 export type QuizIntent = "practice" | "review";
 
-/** Multi-concept scopes run as a queue of single-concept attempts (R-4):
- *  `/generate` is per `concept_node_id`, so a course/due session is a queue. */
+/** `course` and `due` run as a queue of single-concept attempts (R-4): one
+ *  `/generate` per `concept_node_id`. `concepts` is the other thing — ONE
+ *  attempt over 2 to 6 concepts (`concept_node_ids`, Graph Mode's Circle to
+ *  quiz), each question tagged with the concept it tests. `missed` carries
+ *  `conceptIds` when the quiz it practises was one of those. */
 export type QuizScope =
   | { kind: "concept"; conceptId: string }
+  | { kind: "concepts"; conceptIds: string[] }
   | { kind: "course"; courseId: string; queue: string[] }
   | { kind: "due"; queue: string[] }
-  | { kind: "missed"; conceptId: string; missedCount: number };
+  | { kind: "missed"; conceptId: string; missedCount: number; conceptIds?: string[] };
 
 export interface QuizItem {
   answerText?: string;
@@ -278,6 +309,7 @@ export interface QuizSession {
   scope: QuizScope;
   source: QuizSource;
   config: { count: number; difficulty: string; feedback: FeedbackMode; questionFormat?: string };
+  /** The concept being quizzed; the first one of a `concepts` scope. */
   conceptId: string;
   courseId: string | null;
   attemptId: string | null;

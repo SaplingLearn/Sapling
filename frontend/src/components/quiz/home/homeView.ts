@@ -26,8 +26,9 @@ import {
 } from "@/lib/quiz/useQuizHome";
 import type { GraphEdge, GraphNode } from "@/lib/types";
 
-/** The card's three shapes (§5 B1.2). `course` and `due` run as queues. */
-export type CardMode = "concept" | "course" | "due";
+/** The card's shapes (§5 B1.2). `course` and `due` run as queues; `concepts`
+ *  is ONE quiz over the several concepts a `concepts=` link named. */
+export type CardMode = "concept" | "concepts" | "course" | "due";
 
 /** Which arrival the screen is rendering. */
 export type HomeView = "error" | "loading" | "no-courses" | "empty-tree" | "home";
@@ -43,6 +44,9 @@ const DEFAULT_DEEP_LINK_RATIONALE = "Suggested for you";
 export interface Arrival {
   /** The deep-linked concept, resolved (`entrySelection`). */
   conceptId: string | null;
+  /** The concepts a `concepts=` link named, resolved (`entryConcepts`);
+   *  empty for every other arrival. */
+  concepts?: string[];
   course?: string;
   scope?: EntryRequest["scope"];
   courseQueue: string[];
@@ -56,7 +60,24 @@ export interface TopicPick {
 }
 
 export function entryKeyFor(entry: EntryRequest): string {
-  return `${entry.concept ?? ""}|${entry.topic ?? ""}|${entry.course ?? ""}|${entry.scope ?? ""}`;
+  return `${entry.concept ?? entry.concepts?.join(",") ?? ""}|${entry.topic ?? ""}|${entry.course ?? ""}|${entry.scope ?? ""}`;
+}
+
+/**
+ * The concepts a `concepts=` link named, when EVERY one is a concept on the
+ * graph the student is looking at; otherwise `null`, the same answer a single
+ * `?concept=` gets for a term that is not on screen (§6). All or nothing: a
+ * quiz on some of what was circled is not the quiz that was asked for.
+ */
+export function entryConcepts(entry: Pick<EntryRequest, "concepts">, nodes: GraphNode[]): string[] | null {
+  const ids = entry.concepts ?? [];
+  const known = new Set(nodes.filter(n => !n.is_subject_root).map(n => n.id));
+  return ids.length > 1 && ids.every(id => known.has(id)) ? ids : null;
+}
+
+/** The names behind a list of concept ids, in that order. */
+export function conceptNamesFor(ids: string[], nodes: GraphNode[]): string[] {
+  return ids.flatMap(id => nodes.find(n => n.id === id)?.concept_name ?? []);
 }
 
 /** The pick, while it still belongs to this arrival and names a real concept. */
@@ -65,7 +86,9 @@ export function pickedIdFor(pick: TopicPick | null, entryKey: string, nodes: Gra
 }
 
 export function cardModeFor(pickedId: string | null, arrival: Arrival): CardMode {
-  if (pickedId || arrival.conceptId) return "concept";
+  if (pickedId) return "concept";
+  if (arrival.concepts?.length) return "concepts";
+  if (arrival.conceptId) return "concept";
   if (arrival.course && arrival.courseQueue.length > 0) return "course";
   if (arrival.scope === "due" && arrival.dueQueue.length > 0) return "due";
   return "concept";
@@ -75,8 +98,13 @@ export function cardModeFor(pickedId: string | null, arrival: Arrival): CardMode
  * The queue the arrival itself proposes ("Practice CS101", "Review everything
  * due"), or `null` when it proposes one concept. Unlike `cardModeFor`, a
  * `?course=` with nothing due never falls through to the due set here.
+ *
+ * A `concepts=` arrival answers with its concepts: it is one quiz rather than
+ * a queue, but the card treats it the same way — it shows the first concept
+ * without that concept being the pick.
  */
 export function arrivalQueue(arrival: Arrival): string[] | null {
+  if (arrival.concepts?.length) return arrival.concepts;
   if (arrival.conceptId) return null;
   if (arrival.course) return arrival.courseQueue.length > 0 ? arrival.courseQueue : null;
   return arrival.scope === "due" && arrival.dueQueue.length > 0 ? arrival.dueQueue : null;
@@ -114,12 +142,20 @@ export function cardCourseCode(
   entryCourse: EnrolledCourse | null,
   card: Candidate | null,
 ): string {
+  // Several concepts can span courses, and the card shows only the first.
+  if (mode === "concepts") return "";
   return (mode === "course" ? entryCourse : card?.course)?.course_code ?? "";
 }
 
-export function cardTitle(mode: CardMode, courseCode: string, conceptName: string): string {
+export function cardTitle(
+  mode: CardMode,
+  courseCode: string,
+  conceptName: string,
+  conceptNames: string[] = [],
+): string {
   if (mode === "course") return `Practice ${courseCode}`;
   if (mode === "due") return "Review everything due";
+  if (mode === "concepts") return `One quiz on ${conceptNames.length} concepts`;
   return conceptName;
 }
 
@@ -128,7 +164,9 @@ export function cardMeta(
   courseQueueLength: number,
   due: QuizHomeData["due"],
   card: Candidate | null,
+  conceptNames: string[] = [],
 ): string {
+  if (mode === "concepts") return conceptNames.join(" · ");
   if (mode === "course") return `${courseQueueLength} concepts due`;
   if (mode === "due") {
     return `${due.count} concepts across ${due.courseCount} courses · starting with the ${Math.min(due.count, QUEUE_MAX)} weakest`;
@@ -223,6 +261,22 @@ export function conceptStartRequest(candidate: Candidate): StartRequest {
     scope: { kind: "concept", conceptId: candidate.node.id },
     conceptId: candidate.node.id,
     courseId: candidate.node.course_id ?? null,
+  };
+}
+
+/**
+ * ONE quiz over several concepts (`concept_node_ids`). `conceptId` is the
+ * first of them, as it is on the attempt the server stores; `courseId` is the
+ * course they all share, or `null` when they span courses.
+ */
+export function conceptsStartRequest(conceptIds: string[], nodes: GraphNode[]): StartRequest {
+  const courses = new Set(conceptIds.map(id => nodes.find(n => n.id === id)?.course_id ?? null));
+  const [only] = courses;
+  return {
+    intent: "practice",
+    scope: { kind: "concepts", conceptIds },
+    conceptId: conceptIds[0],
+    courseId: courses.size === 1 ? only : null,
   };
 }
 

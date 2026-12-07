@@ -984,3 +984,27 @@ def test_flashcard_set_course_outside_the_catalog_is_refused_before_the_wipe(use
     with pytest.raises(BundleError, match="flashcard_sets: course src-course-unknown"):
         account_bundle.import_account(UID, bundle)
     assert wipes == []
+
+
+def test_a_multi_concept_attempt_keeps_every_concept_it_named(use, wipes, consent_clears):
+    """`quiz_attempts.concept_node_ids` (spec 8.7) names graph nodes, like
+    `concept_node_id` beside it. Graph node ids are preserved by the copy, so
+    the plaintext array travels as it is and still names the target's nodes;
+    the tag each question carries rides inside the re-encrypted questions."""
+    src = source_db()
+    attempt = src.data["quiz_attempts"][0]
+    attempt["concept_node_ids"] = ["node-1", "node-2"]
+    attempt["questions_json"] = enc_json(KEY_A, [{"q": "?", "concept_node_id": "node-2"}])
+    use(src, KEY_A, "staging")
+    bundle = json.loads(json.dumps(account_bundle.export_account(UID)))
+    assert bundle["tables"]["quiz_attempts"][0]["concept_node_ids"] == ["node-1", "node-2"]
+
+    dst = target_db()
+    use(dst, KEY_B, "production")
+    account_bundle.import_account(UID, bundle)
+
+    moved = dst.data["quiz_attempts"][0]
+    assert (moved["concept_node_id"], moved["concept_node_ids"]) == ("node-1", ["node-1", "node-2"])
+    assert set(moved["concept_node_ids"]) <= {n["id"] for n in dst.data["graph_nodes"]}
+    assert json.loads(dec(KEY_B, moved["questions_json"], "quiz_attempts", "questions_json", moved)
+                      ) == [{"q": "?", "concept_node_id": "node-2"}]

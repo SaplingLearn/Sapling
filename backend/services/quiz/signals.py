@@ -626,11 +626,13 @@ def _normalize(name: Any) -> str:
     return _normalize_concept(str(name or ""))
 
 
-def prompt_block(signals: QuizSignals) -> str:
-    """One line per signal we actually have, or "" when we have nothing.
+def prompt_parts(signals: QuizSignals) -> list[str]:
+    """One phrase per signal we actually have, or [] when we have nothing.
 
     Omission is deliberate: "times studied: unknown" spends tokens to say
     nothing, and a block of unknowns trains the model to ignore the block.
+    `prompt_block` joins these into the single-concept quiz's line; a quiz
+    over several concepts (services/quiz/multi.py) writes one line each.
     """
     parts: list[str] = []
     if signals.times_studied is not None:
@@ -681,7 +683,12 @@ def prompt_block(signals: QuizSignals) -> str:
             f"{signals.tutor_course_sessions_14d} tutor session(s) in this "
             f"course in the last {_TUTOR_WINDOW_DAYS} days or still open"
         )
+    return parts
 
+
+def prompt_block(signals: QuizSignals) -> str:
+    """The signals as the one sentence a single-concept prompt carries, or ""."""
+    parts = prompt_parts(signals)
     if not parts:
         return ""
     return " Student signals: " + "; ".join(parts) + "."

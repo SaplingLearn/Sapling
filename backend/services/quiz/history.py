@@ -22,6 +22,7 @@ from services.quiz.attempts import (
     _attempt_status,
     _sweep_abandoned,
 )
+from services.quiz.multi import attempt_concept_ids
 from services.quiz.wire import _is_wire_question, _strip_answer_key, _written_response_text
 
 # Log records keep the name they had in routes/quiz.py before the #118 split:
@@ -57,7 +58,9 @@ async def list_attempts(
     await run_in_threadpool(_sweep_abandoned, user_id)
 
     rows, total = await table("quiz_attempts").aselect_with_count(
-        "id,concept_node_id,difficulty,score,total,mastery_before,"
+        # concept_node_ids: every concept of a quiz over several (spec 8.7);
+        # NULL for a single-concept attempt.
+        "id,concept_node_id,concept_node_ids,difficulty,score,total,mastery_before,"
         "mastery_after,completed_at,abandoned_at,created_at",
         filters={"user_id": f"eq.{user_id}"},
         # `id` is the unique tiebreaker: without it two attempts sharing a
@@ -70,7 +73,10 @@ async def list_attempts(
     )
     rows = rows or []
 
-    node_ids = sorted({r["concept_node_id"] for r in rows if r.get("concept_node_id")})
+    node_ids = sorted(
+        {r["concept_node_id"] for r in rows if r.get("concept_node_id")}
+        | {i for r in rows for i in attempt_concept_ids(r) or []}
+    )
     nodes: dict[str, dict] = {}
     if node_ids:
         node_rows = await table("graph_nodes").aselect(
@@ -111,8 +117,25 @@ async def list_attempts(
             "mastery_delta": delta,
             "created_at": r.get("created_at"),
             "completed_at": r.get("completed_at"),
+            **_multi_concept_fields(r, nodes),
         })
     return {"total": total, "attempts": attempts, "limit": limit, "offset": offset}
+
+
+def _multi_concept_fields(attempt: dict, nodes: dict[str, dict]) -> dict:
+    """The extra keys of a quiz over several concepts (spec 8.7): every
+    concept's id, and its name beside it (None for a concept deleted since).
+    Nothing for a single-concept attempt, whose entry is as it always was;
+    `concept_node_id`/`concept_name`/`mastery_*` describe the FIRST concept."""
+    concept_ids = attempt_concept_ids(attempt)
+    if not concept_ids:
+        return {}
+    return {
+        "concept_node_ids": concept_ids,
+        "concept_names": [
+            (nodes.get(i) or {}).get("concept_name") for i in concept_ids
+        ],
+    }
 
 
 async def get_attempt(attempt_id: str, request: Request):
@@ -169,6 +192,13 @@ async def get_attempt(attempt_id: str, request: Request):
         "resumable": resumable,
         "difficulty": attempt.get("difficulty"),
         "concept_node_id": attempt.get("concept_node_id"),
+        # Spec 8.7: present only on a quiz over several concepts. Its
+        # questions each carry the `concept_node_id` they test.
+        **(
+            {"concept_node_ids": concept_ids}
+            if (concept_ids := attempt_concept_ids(attempt))
+            else {}
+        ),
         "questions": _strip_answer_key(questions) if resumable else [],
         "responses": responses,
         "score": attempt.get("score"),

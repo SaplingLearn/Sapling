@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { backLink, cancelTarget, returnToSource, sourceLabel } from "./exits";
 import { initialSession } from "./machine";
+import { buildQuizHref, parseEntry } from "./source";
 import type { QuizConfig, QuizPrefs, QuizSession, QuizSource } from "./types";
 
 const CONFIG: QuizConfig = {
@@ -86,6 +87,36 @@ describe("backLink", () => {
 
   it("goes to the Study hub when the quiz has no origin", () => {
     expect(backLink({ kind: "nav" })).toEqual({ href: "/study", label: "Study" });
+  });
+
+  it("reads Graph Mode and returns there for a quiz started from Graph Mode", () => {
+    expect(backLink({ kind: "dashboard", returnTo: "/dashboard/graph" }))
+      .toEqual({ href: "/dashboard/graph", label: "Graph Mode" });
+    // A concept card's quiz comes back to the map with that card open.
+    expect(backLink({ kind: "dashboard", returnTo: "/dashboard/graph?node=n1" }))
+      .toEqual({ href: "/dashboard/graph?node=n1", label: "Graph Mode" });
+    // The dashboard itself is still the Dashboard.
+    expect(backLink({ kind: "dashboard", returnTo: "/dashboard?node=n1" }).label).toBe("Dashboard");
+  });
+
+  it("carries Graph Mode through a circled quiz's own link", () => {
+    const href = buildQuizHref(
+      { concepts: ["n1", "n2", "n3"] },
+      { kind: "dashboard", returnTo: "/dashboard/graph" },
+      { start: true },
+    );
+    const entry = parseEntry(new URLSearchParams(href.slice(href.indexOf("?"))));
+    expect(backLink(entry.source)).toEqual({ href: "/dashboard/graph", label: "Graph Mode" });
+    // The same place every other exit of that quiz goes.
+    const session = initialSession(entry, CONFIG, PREFS);
+    expect(returnToSource(session)).toBe("/dashboard/graph");
+    expect(cancelTarget(session)).toBe("/dashboard/graph");
+  });
+
+  it("sends a Graph Mode quiz to the Dashboard when Graph Mode is hidden", () => {
+    const graphHidden = (path: string) => path.startsWith("/dashboard/graph");
+    expect(backLink({ kind: "dashboard", returnTo: "/dashboard/graph" }, graphHidden))
+      .toEqual({ href: "/dashboard", label: "Dashboard" });
   });
 
   it("never follows an unsafe return", () => {

@@ -272,6 +272,64 @@ def test_quiz_handler_supports_written_format_browser_journeys(monkeypatch, form
         assert _agent_question_to_wire(question, i + 1) is not None
 
 
+@pytest.mark.parametrize("n_concepts, tagged", [
+    (2, ["n-1", "n-2", "n-1"]),
+    (3, ["n-1", "n-2", "n-3"]),
+    (6, ["n-1", "n-2", "n-3"]),
+])
+def test_quiz_handler_tags_a_multi_concept_quiz_across_the_requested_concepts(
+    monkeypatch, n_concepts, tagged,
+):
+    """Spec 8.7: a quiz over several concepts runs with the tagged output
+    (`MultiConceptQuiz`), and the handler tags the fixed three questions with
+    the requested concepts in turn. It reads the ids off the very lines
+    `services/quiz/multi.py::routing_clause` writes, so every tag is one the
+    route's own check (`resolve_concept`) accepts — and the questions are
+    otherwise the single-concept journey's, correct labels included."""
+    from agents.function_handlers_e2e import E2E_QUIZ_CORRECT_LABELS
+    from agents.quiz import MultiConceptQuiz
+    from services.quiz.multi import QuizConcept, resolve_concept, routing_clause
+
+    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
+    monkeypatch.setenv("SAPLING_FUNCTION_HANDLERS", "agents.function_handlers_e2e")
+    concepts = [
+        QuizConcept(f"n-{i}", f"Concept {i}: it's (odd)") for i in range(1, n_concepts + 1)
+    ]
+    prompt = (
+        "Generate 3 medium questions for the student. " + routing_clause(concepts)
+        + "\nquestion_format: multiple_choice.\n"
+    )
+
+    with quiz_agent.override(model=model_for("quiz")):
+        result = quiz_agent.run_sync(prompt, deps=_deps(), output_type=MultiConceptQuiz)
+
+    questions = result.output.questions
+    assert [q.concept_node_id for q in questions] == tagged
+    assert [resolve_concept(q, concepts).id for q in questions] == tagged
+    labels = []
+    for i, q in enumerate(questions):
+        wire = _agent_question_to_wire(q, i + 1)
+        assert wire is not None
+        labels.append(next(o["label"] for o in wire["options"] if o["correct"]))
+    assert labels == list(E2E_QUIZ_CORRECT_LABELS)
+
+
+def test_quiz_handler_leaves_a_single_concept_quiz_untagged(monkeypatch):
+    """The single-concept prompt names its concept inline
+    (`(concept_node_id=...)`), never as a target-concept line, so the journey's
+    quiz carries no tag."""
+    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
+    monkeypatch.setenv("SAPLING_FUNCTION_HANDLERS", "agents.function_handlers_e2e")
+    prompt = (
+        "Generate 3 medium questions for the student. The target concept is "
+        "'Recursion' (concept_node_id=n-1). Follow the workflow in your system "
+        "prompt; pass concept_node_id='n-1' to read_recent_quiz_attempts."
+    )
+    with quiz_agent.override(model=model_for("quiz")):
+        result = quiz_agent.run_sync(prompt, deps=_deps())
+    assert all(not hasattr(q, "concept_node_id") for q in result.output.questions)
+
+
 def test_quiz_resolve_model_pref_returns_none_in_function_mode(monkeypatch):
     """The quiz half of the same bypass fixed in routes/learn.py: a fast/smart
     pref must not produce a live GoogleModel override in any non-real mode.
