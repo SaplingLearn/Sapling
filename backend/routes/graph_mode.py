@@ -13,7 +13,9 @@ The whole router is behind ``require_flag("graph_mode")`` — off, every path
 
 Every route charges one per-student budget, ``abuse_limits.GRAPH_MODE_READ``
 (spec 8.3): the tools are computed answers over the map's own read, and the
-budget exists to stop a loop, not to ration a student's work.
+budget exists to stop a loop, not to ration a student's work. The three
+``/plan`` routes (the stored plan, spec 8.6) charge it too, the two that write
+included.
 
 The client is ``frontend/src/lib/graphMode/api.ts`` and the hooks under
 ``components/graphMode/``.
@@ -23,6 +25,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 import services.graph_mode as graph_mode
 from services import abuse_limits
@@ -42,7 +45,7 @@ def _answer(err: graph_mode.GraphModeError) -> HTTPException:
 @router.get("/{user_id}/map")
 async def get_map(user_id: str, request: Request, semester: str | None = None):
     """Everything Graph Mode draws, for one student and one term."""
-    require_self(user_id, request)
+    await run_in_threadpool(require_self, user_id, request)
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     payload = await graph_mode.get_map(user_id, semester)
     # Cheap change keys, not the built payload: a 304 skips the JSON
@@ -60,7 +63,7 @@ async def get_route(
     user_id: str, body: RouteBody, request: Request, semester: str | None = None
 ):
     """Directions to a concept: every unmastered step, in build order."""
-    require_self(user_id, request)
+    await run_in_threadpool(require_self, user_id, request)
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     try:
         return await graph_mode.get_route(user_id, body.target_id, semester)
@@ -77,7 +80,7 @@ async def get_trace(
     user_id: str, body: TraceBody, request: Request, semester: str | None = None
 ):
     """Why am I stuck on this? The weakest chain underneath it."""
-    require_self(user_id, request)
+    await run_in_threadpool(require_self, user_id, request)
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     try:
         return await graph_mode.get_trace(user_id, body.concept_id, semester)
@@ -94,7 +97,7 @@ async def get_what_if(
     user_id: str, body: WhatIfBody, request: Request, semester: str | None = None
 ):
     """Pretend these are mastered: what opens, and how courses move."""
-    require_self(user_id, request)
+    await run_in_threadpool(require_self, user_id, request)
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     try:
         return await graph_mode.get_what_if(user_id, body.pretend_ids, semester)
@@ -111,9 +114,51 @@ async def get_exam_slips(
     limit: int = 3,
 ):
     """The concepts on one exam that slip the most before it."""
-    require_self(user_id, request)
+    await run_in_threadpool(require_self, user_id, request)
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     try:
         return await graph_mode.get_exam_slips(user_id, assignment_id, semester, limit)
+    except graph_mode.GraphModeError as err:
+        raise _answer(err) from err
+
+
+@router.get("/{user_id}/plan")
+async def get_plan(user_id: str, request: Request):
+    """The student's open plan items, oldest first."""
+    # Off the loop: the guard's account read is a blocking call
+    # (tests/test_auth_session_access_756.py pins this for every async route).
+    await run_in_threadpool(require_self, user_id, request)
+    await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
+    return await graph_mode.get_plan(user_id)
+
+
+class PlanAddBody(BaseModel):
+    # The cap (limits.MAX_PLAN_IDS) is the package's, so its sentence answers.
+    node_ids: list[str] = Field(min_length=1)
+    source: graph_mode.PlanSource
+
+
+@router.post("/{user_id}/plan")
+async def add_to_plan(user_id: str, body: PlanAddBody, request: Request):
+    """Plan these: put the picked concepts in the stored plan."""
+    await run_in_threadpool(require_self, user_id, request)
+    await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
+    try:
+        return await graph_mode.add_to_plan(user_id, body.node_ids, body.source)
+    except graph_mode.GraphModeError as err:
+        raise _answer(err) from err
+
+
+class PlanRemoveBody(BaseModel):
+    node_ids: list[str] = Field(min_length=1)
+
+
+@router.delete("/{user_id}/plan")
+async def remove_from_plan(user_id: str, body: PlanRemoveBody, request: Request):
+    """Take concepts out of the plan; answers the plan that is left."""
+    await run_in_threadpool(require_self, user_id, request)
+    await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
+    try:
+        return await graph_mode.remove_from_plan(user_id, body.node_ids)
     except graph_mode.GraphModeError as err:
         raise _answer(err) from err

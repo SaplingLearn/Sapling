@@ -50,7 +50,7 @@ def test_more_days_never_raises_the_estimate():
     for p in (0.05, 0.2, 0.45, 0.75, 1.0):
         for ago in (0, 1, 7, 30, 200):
             series = [project(c(p, ago), d) for d in range(0, 400, 7)]
-            assert all(b <= a + 1e-12 for a, b in zip(series, series[1:])), (p, ago)
+            assert all(b <= a + 1e-12 for a, b in zip(series, series[1:], strict=False)), (p, ago)
 
 
 def test_the_estimate_never_exceeds_current_mastery_or_goes_negative():

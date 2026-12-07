@@ -36,6 +36,7 @@ BUCKETS: dict[str, frozenset[str]] = {
         "friend_requests", "friendships",
         "flashcard_sets",  # 20261112060028_flashcard_sets.sql
         "document_folders",  # 20261125062932_library_folders.sql
+        "study_plan_items",  # 20261207033034_study_plan_items.sql
     }),
     "B_via_parent": frozenset({
         "messages", "node_mastery_events", "note_concepts", "quiz_responses",
@@ -114,6 +115,8 @@ _SEED = [
     "INSERT INTO messages (id, session_id, role, content) VALUES ('rlsp-msg-a', 'rlsp-sess-a', 'user', 'hi')",
     f"INSERT INTO graph_nodes (id, user_id, course_id, concept_name, mastery_score) "
     f"VALUES ('rlsp-node-a', '{A}', 'rlsp-course', 'limits', 0.5)",
+    f"INSERT INTO study_plan_items (id, user_id, node_id, source) "
+    f"VALUES ('rlsp-plan-a', '{A}', 'rlsp-node-a', 'ready')",
     f"INSERT INTO documents (id, user_id, offering_id, file_name, category) VALUES "
     f"('rlsp-doc-a', '{A}', 'rlsp-off-1', 'a.pdf', 'other'), "
     f"('rlsp-doc-b', '{B}', 'rlsp-off-1', 'b.pdf', 'other')",
@@ -224,6 +227,7 @@ A_ROWS = {
     "flashcard_sets": "id = 'rlsp-fset-a'",
     "document_folders": "id = 'rlsp-folder-a'",
     "graph_nodes": "id = 'rlsp-node-a'",
+    "study_plan_items": "id = 'rlsp-plan-a'",
     "enrollments": "id = 'rlsp-enr-a'",
     "messages": "id = 'rlsp-msg-a'",
     "gradebook_categories": "id = 'rlsp-gb-a'",

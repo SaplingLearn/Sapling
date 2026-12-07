@@ -75,14 +75,20 @@ def build_lenses(
     bridge_count: int = 0,
 ) -> dict:
     ready = ready_order(model, plan_ids)
+    # The counts are of what is ready: a planned concept that still waits on
+    # something is in the list (it is the student's plan), not in the count.
     by_course: dict[str, int] = {}
+    ready_count = 0
     for concept_id in ready:
-        course_id = model.concepts[concept_id].course_id
-        by_course[course_id] = by_course.get(course_id, 0) + 1
+        concept = model.concepts[concept_id]
+        if not concept.ready:
+            continue
+        ready_count += 1
+        by_course[concept.course_id] = by_course.get(concept.course_id, 0) + 1
     per_exam = [_exam_lens(model, e) for e in exams]
     slipping = {i for x in per_exam for i in x["at_risk"]}
     return {
-        "ready": {"ids": ready, "count": len(ready), "by_course": by_course},
+        "ready": {"ids": ready, "count": ready_count, "by_course": by_course},
         "exam": {"count": len(slipping), "exams": per_exam},
         "bridges": {"count": bridge_count},
     }

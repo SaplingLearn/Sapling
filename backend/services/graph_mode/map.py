@@ -1,8 +1,10 @@
 """``get_map``: the one payload Graph Mode draws itself from.
 
-Everything else in this package is pure; this module does the reading and
-assembles the answer. It never writes — the graph itself is read through
-``graph_service.aget_graph``, and Graph Mode only adds computed fields.
+Everything else in this package is pure, except ``plan`` (the stored plan);
+this module does the reading and assembles the answer. It never writes the
+graph: that is read through ``graph_service.aget_graph``, and Graph Mode only
+adds computed fields. The one write a map read can cause is ``plan`` stamping
+an item done once its concept was studied.
 
 Async throughout (``a*`` verbs, ``apage_all``). The handful of cached, sync
 academics helpers are hopped off the loop with ``run_in_threadpool``, as
@@ -25,6 +27,7 @@ from services.quiz import wire_question_hash
 from services.tool_signals import Expect, report_empty_result_async
 from services.topic_checklist_service import REVIEW_AFTER_DAYS, get_checklist
 
+from . import plan as plan_mod
 from . import signals as signals_mod
 from .exams import exams_from
 from .lenses import build_lenses, concept_slips
@@ -285,6 +288,8 @@ def change_keys(payload: dict) -> list[str]:
             f"x:{x.get('id')}:{x.get('title')}:{x.get('due')}:{x.get('days')}"
             f":{x.get('coverage')}:{covered}"
         )
+    for p in payload.get("plan") or []:
+        keys.append(f"p:{p.get('node_id')}:{p.get('source')}:{p.get('added_at')}")
     return keys
 
 
@@ -297,9 +302,10 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
 
     enrollments = await _enrollment_rows(user_id)
     enrollment_ids = [r["id"] for r in enrollments]
-    assignments, course_by_enrollment = await asyncio.gather(
+    assignments, course_by_enrollment, plan_rows = await asyncio.gather(
         _assignments_for(enrollment_ids),
         _course_by_enrollment(enrollments),
+        plan_mod.read_open(user_id),
     )
     for a in assignments:
         a["course_id"] = course_by_enrollment.get(a.get("enrollment_id") or "")
@@ -328,6 +334,10 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
         ),
     )
 
+    # The open plan items whose concept is on this map: a map of one term
+    # leaves another term's items out, and alone.
+    plan = await plan_mod.open_items(user_id, plan_rows, nodes)
+
     computed = _concept_payload(model, activity, exam_risk=set())
     slips = concept_slips(model, exams)
     for n in nodes:
@@ -354,7 +364,9 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
             }
             for e in exams
         ],
-        "lenses": build_lenses(model, exams),
+        # The plan leads the Ready now list (7.7).
+        "lenses": build_lenses(model, exams, [p["node_id"] for p in plan]),
+        "plan": plan,
         "constants": {
             "mastered": 0.75,
             "review_after_days": REVIEW_AFTER_DAYS,
