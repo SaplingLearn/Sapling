@@ -165,6 +165,9 @@ def test_the_map_is_a_private_conditional_get(flag, budget, answers):
     assert "private" in first.headers["cache-control"]
     assert "public" not in first.headers["cache-control"]
 
+    # Revalidated every time: the map is re-read right after the student's own
+    # change (Plan these), so the browser must never answer from a fresh copy.
+    assert first.headers["cache-control"] == "private, no-cache"
     again = client.get(f"/api/graph-mode/{UID}/map", headers={"If-None-Match": etag})
     assert again.status_code == 304
     assert again.content == b""

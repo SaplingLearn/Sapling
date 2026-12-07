@@ -330,6 +330,13 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
     >
       <GraphModeBackdrop on={entered && !leaving} />
       <div data-testid="graph-mode-map-layers" style={{ opacity: travel ? travel.p : undefined }} className="absolute left-0 top-0 size-full">
+        {/* The map fills the window: a drag, a loop or a click that starts
+            outside the 1440×900 stage box is still on the map. */}
+        <div
+          data-testid="graph-mode-ground"
+          onPointerDown={stage.onWorldDown}
+          className={cn("absolute left-0 top-0 size-full touch-none", gm.lassoOn ? "cursor-crosshair" : stage.panning ? "cursor-grabbing" : "cursor-grab")}
+        />
         <GraphModeCanvas gm={gmNow} stage={stage} nodes={data.nodes} looks={looks} reduced={reduced} />
         <GraphModeOverlay gm={gmNow} stage={stage} looks={looks} facts={facts} />
         <GraphModePointer gm={gmNow} stage={stage} looks={looks} cardOpen={!!gm.selectedId} />

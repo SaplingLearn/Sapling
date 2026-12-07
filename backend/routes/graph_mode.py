@@ -31,7 +31,12 @@ import services.graph_mode as graph_mode
 from services import abuse_limits
 from services.auth_guard import require_self
 from services.feature_flags import require_flag
-from services.http_cache import cached_json, conditional, make_etag
+from services.http_cache import (
+    REVALIDATE_CACHE_CONTROL,
+    cached_json,
+    conditional,
+    make_etag,
+)
 from services.request_limits import aenforce_abuse_limit
 
 router = APIRouter(dependencies=[Depends(require_flag("graph_mode"))])
@@ -51,7 +56,13 @@ async def get_map(user_id: str, request: Request, semester: str | None = None):
     # Cheap change keys, not the built payload: a 304 skips the JSON
     # serialization and the transfer (the read is already done).
     etag = make_etag(user_id, semester or "", *graph_mode.change_keys(payload))
-    return conditional(request, etag) or cached_json(payload, etag)
+    # Revalidated on every read: the map is re-read straight after the
+    # student's own change (Plan these, a concept added or deleted from a
+    # card), and a browser answering from its 30s-fresh copy would show the
+    # map from before it.
+    return conditional(request, etag, REVALIDATE_CACHE_CONTROL) or cached_json(
+        payload, etag, REVALIDATE_CACHE_CONTROL
+    )
 
 
 class RouteBody(BaseModel):

@@ -8,6 +8,7 @@
 import React from "react";
 import { cn } from "@/lib/cn";
 import type { GraphNode } from "@/lib/data";
+import { MASTERY_PALETTE, TIER_LABEL, type MasteryTier } from "@/lib/graph/nodeStyle";
 import { toWorld } from "@/lib/graphMode/camera";
 import type { Look } from "@/lib/graphMode/look";
 import { KEY_ORDER, STAGES, type Stage as Status } from "@/lib/graphMode/status";
@@ -99,13 +100,20 @@ function MiniMap({ gm, stage, looks }: Pick<Props, "gm" | "stage" | "looks">) {
   );
 }
 
+const TIERS: MasteryTier[] = ["mastered", "learning", "struggling", "unexplored"];
+
+/** What the dots' colours mean: the courses, or the mastery tiers when the
+ *  map is coloured by mastery (the dashboard's own palette and names). */
 function Legend({ gm, nodes }: { gm: GraphModeState; nodes: GraphNode[] }) {
+  const items = gm.colorMode === "mastery"
+    ? TIERS.map((t) => ({ key: t, color: MASTERY_PALETTE[t] as string, label: TIER_LABEL[t] }))
+    : nodes.filter((n) => n.is_subject_root).map((n) => ({ key: n.id, color: n.color, label: gm.courseName(n.course_id || n.id) }));
   return (
-    <div className="mt-2 flex flex-wrap gap-x-[11px] gap-y-1">
-      {nodes.filter((n) => n.is_subject_root).map((n) => (
-        <span key={n.id} className="flex items-center gap-[5px] text-xs text-text-dim">
-          <span aria-hidden="true" style={{ background: n.color }} className="size-[7px] rounded-full" />
-          {gm.courseName(n.course_id || n.id)}
+    <div data-testid="graph-mode-legend" className="mt-2 flex flex-wrap gap-x-[11px] gap-y-1">
+      {items.map((it) => (
+        <span key={it.key} className="flex items-center gap-[5px] text-xs text-text-dim">
+          <span aria-hidden="true" style={{ background: it.color }} className="size-[7px] rounded-full" />
+          {it.label}
         </span>
       ))}
     </div>
@@ -152,7 +160,7 @@ function Key({ gm }: { gm: GraphModeState }) {
   );
 }
 
-const TAB = "h-[22px] cursor-pointer rounded-sm border-0 bg-transparent px-[9px] text-xs font-bold uppercase tracking-[.07em] text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright aria-selected:bg-white/90 aria-selected:text-text aria-selected:shadow-[0_1px_3px_color-mix(in_srgb,var(--ink-800)_10%,transparent)]";
+const TAB = "h-[22px] cursor-pointer rounded-sm border-0 bg-transparent px-[9px] text-xs font-bold uppercase tracking-[.07em] text-text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright aria-selected:bg-white/90 aria-selected:shadow-[0_1px_3px_color-mix(in_srgb,var(--ink-800)_10%,transparent)]";
 
 export function MapPanel({ gm, stage, nodes, looks, on, onHover }: Props) {
   if (gm.fold.map) {
