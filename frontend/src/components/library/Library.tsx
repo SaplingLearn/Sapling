@@ -39,11 +39,42 @@ import { useLibraryUpload } from "./useLibraryUpload";
 import { useRowProps } from "./useRowProps";
 
 /**
- * How long the skeleton holds the page. The content underneath runs its own
- * entrance at 880–900 ms while the skeleton fades at 720 ms, so the two
- * overlap by design rather than being sequenced by a state change.
+ * The skeleton fades at 720 ms over 260 ms (its own animation) while the
+ * content underneath runs its entrance at 880–900 ms, so on a quick load the
+ * two overlap by design. A slower read must not end on the empty state,
+ * though: if the documents have not arrived by HOLD_AT_MS — still inside the
+ * fade's 720 ms delay — the skeleton's animation pauses there and resumes the
+ * moment they land (the last 120 ms of delay, then the fade).
  */
-const BOOT_MS = 980;
+const HOLD_AT_MS = 600;
+const SKELETON_FADE_AT_MS = 720;
+const SKELETON_FADE_MS = 260;
+
+/** Whether the skeleton is held now, and whether it has finished fading. */
+function useSkeletonFade(ready: boolean): { held: boolean; booted: boolean } {
+  const mountedAt = React.useRef(0);
+  const [armed, setArmed] = React.useState(false);
+  React.useEffect(() => {
+    mountedAt.current = performance.now();
+    const t = setTimeout(() => setArmed(true), HOLD_AT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const held = armed && !ready;
+
+  const [booted, setBooted] = React.useState(false);
+  React.useEffect(() => {
+    if (held) return;
+    // From mount: the whole 980 ms. After a hold: the delay left, then the fade.
+    const left = Math.max(
+      SKELETON_FADE_AT_MS - HOLD_AT_MS + SKELETON_FADE_MS,
+      SKELETON_FADE_AT_MS + SKELETON_FADE_MS - (performance.now() - mountedAt.current),
+    );
+    const t = setTimeout(() => setBooted(true), left);
+    return () => clearTimeout(t);
+  }, [held]);
+
+  return { held, booted };
+}
 
 export function Library() {
   const toast = useToast();
@@ -55,11 +86,10 @@ export function Library() {
   const fileRef = React.useRef<HTMLInputElement>(null);
   const sectionRef = React.useRef<HTMLDivElement>(null);
 
-  const [booted, setBooted] = React.useState(false);
-  React.useEffect(() => {
-    const t = setTimeout(() => setBooted(true), BOOT_MS);
-    return () => clearTimeout(t);
-  }, []);
+  // Settled: the documents arrived or failed. A signed-out visitor has no
+  // read to wait for.
+  const ready = !data.loading || (userReady && !userId);
+  const { held, booted } = useSkeletonFade(ready);
 
   const courses = React.useMemo(() => dedupeCourses(data.courses), [data.courses]);
   const courseById = React.useMemo(
@@ -142,7 +172,8 @@ export function Library() {
     scopeCourseId: scope.scopeCourseId, trashCount: data.trash.length, go: ui.setLoc,
   }), [data.documents, courses, ui.loc, scope.scopeCourseId, data.trash.length, ui.setLoc]);
 
-  const empty = scope.rows.length + scope.folderItems.length === 0;
+  // Not "empty" before the first read settles: the list is still on its way.
+  const empty = ready && scope.rows.length + scope.folderItems.length === 0;
   const menuDoc = ui.docMenu
     ? scope.source.find(d => d.id === ui.docMenu!.docId)
     : undefined;
@@ -170,7 +201,14 @@ export function Library() {
           WebkitFontSmoothing: "antialiased",
         }}
       >
-        {!booted && <LibrarySkeleton view={ui.view} />}
+        {!booted && (
+          <LibrarySkeleton
+            view={ui.view}
+            showCourse={scope.showCourse}
+            isTrash={scope.isTrash}
+            held={held}
+          />
+        )}
 
         {/**
           * The title, search, scope and view toggle, as one block that

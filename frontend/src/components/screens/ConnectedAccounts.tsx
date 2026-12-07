@@ -69,8 +69,64 @@ export function ConnectedAccounts() {
     }
   }
 
-  if (!userReady || !userId) return null;
+  // Signed out: nothing here (the app routes send them to sign-in). Until the
+  // user is known the card reads "Checking…", the same state as the status
+  // read, so the page is never blank while it loads.
+  if (userReady && !userId) return null;
 
+  return (
+    <>
+      <ConnectionsFrame>
+        <ProviderCard
+          name="Gradescope"
+          domain="gradescope.com"
+          loading={loading}
+          status={status}
+          onConnect={() => { setReconnect(false); setConnectOpen(true); }}
+          onReconnect={() => { setReconnect(true); setConnectOpen(true); }}
+          onDisconnect={onDisconnect}
+        />
+      </ConnectionsFrame>
+
+      {userId && (
+        <GradescopeSyncModal
+          open={connectOpen}
+          reconnect={reconnect}
+          userId={userId}
+          onClose={() => {
+            setConnectOpen(false);
+            refresh();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+const noop = () => {};
+
+/**
+ * The page before ConnectedAccounts has run (the route's loading.tsx): the
+ * same frame, with the card in its "Checking…" state.
+ */
+export function ConnectedAccountsLoading() {
+  return (
+    <ConnectionsFrame>
+      <ProviderCard
+        name="Gradescope"
+        domain="gradescope.com"
+        loading
+        status={null}
+        onConnect={noop}
+        onReconnect={noop}
+        onDisconnect={noop}
+      />
+    </ConnectionsFrame>
+  );
+}
+
+/** The TopBar, the page's heading and its copy, around the provider cards. */
+function ConnectionsFrame({ children }: { children: React.ReactNode }) {
   return (
     <>
       <TopBar
@@ -118,26 +174,8 @@ export function ConnectedAccounts() {
           </p>
         </header>
 
-        <ProviderCard
-          name="Gradescope"
-          domain="gradescope.com"
-          loading={loading}
-          status={status}
-          onConnect={() => { setReconnect(false); setConnectOpen(true); }}
-          onReconnect={() => { setReconnect(true); setConnectOpen(true); }}
-          onDisconnect={onDisconnect}
-        />
+        {children}
       </main>
-
-      <GradescopeSyncModal
-        open={connectOpen}
-        reconnect={reconnect}
-        userId={userId}
-        onClose={() => {
-          setConnectOpen(false);
-          refresh();
-        }}
-      />
     </>
   );
 }

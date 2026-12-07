@@ -98,6 +98,7 @@ import { SessionPanel, type PanelConcept } from "./tutor/SessionPanel";
 import { SessionMap } from "./tutor/SessionMap";
 import { PhaseStepper, stepOf } from "./tutor/PhaseStepper";
 import { TutorDrawer } from "./tutor/TutorDrawer";
+import { TutorPageSkeleton } from "./tutor/TutorShellSkeleton";
 import { ChangeFade } from "./tutor/ChangeFade";
 import { useTutorLayout } from "./tutor/useTutorLayout";
 import { useTutorCourses, useTutorLists } from "./tutor/useTutorLists";
@@ -2223,7 +2224,9 @@ export function LoopLearn() {
         </CenteredCard>
       );
     } else if (loadingSessions) {
-      return <div className={styles.loading}>{starting ? "Starting your session…" : "Loading…"}</div>;
+      // The page area as blocks inside the shell; a start already in flight
+      // still says so in words.
+      return <TutorPageSkeleton caption={starting ? "Starting your session…" : undefined} />;
     } else if (pendingGrade) {
       const busy = anyOf(probeBusy, attemptBusy, streaming, starting, scopeLoading);
       return (

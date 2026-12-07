@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { BadgeArt } from "@/components/growth/BadgeArt";
 import { Icon } from "@/components/Icon";
 import { CustomSelect } from "@/components/CustomSelect";
-import { AdminTableSkeleton } from "@/components/Skeleton";
+import { AchievementsTabSkeleton, XpRulesSkeleton } from "./AdminSkeletons";
 import { useToast } from "@/components/ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
 import { useMotionPresets } from "@/lib/motion";
@@ -116,7 +116,7 @@ export function AchievementWiki() {
   const filtersActive = categoryFilter !== "all" || rarityFilter !== "all" || search.trim() !== "";
 
   if (loading && items.length === 0) {
-    return <AdminTableSkeleton />;
+    return <AchievementsTabSkeleton />;
   }
 
   return (
@@ -824,7 +824,7 @@ function XpRulesPanel() {
     }
   };
 
-  if (loading) return <AdminTableSkeleton />;
+  if (loading) return <XpRulesSkeleton />;
 
   return (
     <div className={`card ${w.rules}`}>

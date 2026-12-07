@@ -13,14 +13,11 @@
 
 import React from "react";
 import { Button, EmptyState, InlineBanner } from "@/components/ui";
-import { Skeleton } from "@/components/Skeleton";
+import { SkeletonBlock as B } from "@/components/SkeletonBlock";
 import type { AttemptSummary } from "@/lib/quiz/types";
 import type { ResumableQuiz } from "@/lib/quiz/useQuizHome";
 import type { GraphNode } from "@/lib/types";
 import { resumeNameFor, resumeTotalFor, type HomeView } from "./homeView";
-
-/** The neighbourhood window's height while the tree loads (`home.css`). */
-const GRAPH_SKELETON_HEIGHT = 340;
 
 export interface ResumeStripProps {
   resumable: ResumableQuiz;
@@ -71,22 +68,52 @@ export function homeColumns(lead: React.ReactNode, side: React.ReactNode) {
   );
 }
 
+/**
+ * The two columns while the tree loads, block for block where the proposal
+ * and the topic list will be (`home.css` "Loading"): the concept's name, its
+ * meta lines, the definition, the config line, the neighbourhood in its own
+ * frame and the actions; beside it the list's toolbar and rows.
+ */
 export function skeletonColumns() {
   return homeColumns(
-    <div className="quiz-home__skeleton-main">
-      <Skeleton width={240} height={32} />
-      <Skeleton width={220} height={12} />
-      <Skeleton width={380} height={13} />
-      <Skeleton width={340} height={13} />
-      <Skeleton width={160} height={16} />
-      <Skeleton width="100%" height={GRAPH_SKELETON_HEIGHT} />
-      <Skeleton width={120} height={34} />
+    <div className="quiz-home__skeleton-main" aria-hidden>
+      <B className="quiz-home__sk-name" />
+      <B className="quiz-home__sk-meta" />
+      <div className="quiz-home__definition-pending">
+        <B className="quiz-home__sk-def" />
+        <B className="quiz-home__sk-def" />
+        <B className="quiz-home__sk-def" />
+      </div>
+      <B className="quiz-home__sk-config" />
+      <div className="quiz-home__neighbourhood">
+        <B className="quiz-home__sk-fill" />
+      </div>
+      <div className="quiz-home__actions">
+        <B className="quiz-home__sk-start" />
+        <B className="quiz-home__sk-adjust" />
+      </div>
     </div>,
-    <div className="quiz-home__topics-col">
-      <Skeleton width="100%" height={28} />
+    <div className="quiz-home__topics-col" aria-hidden>
+      <div className="quiz-home__toolbar">
+        <div className="quiz-home__courses">
+          {/* "All", then a pill per course (a typical term has three or more,
+              which wraps the search under the pills as the loaded page does). */}
+          <B className="quiz-home__sk-pill" />
+          <B className="quiz-home__sk-pill" />
+          <B className="quiz-home__sk-pill" />
+          <B className="quiz-home__sk-pill" />
+        </div>
+        <B className="quiz-home__sk-seg" />
+        <B className="quiz-home__sk-search" />
+      </div>
       <div className="quiz-home__skeleton-rows">
+        <B className="quiz-home__sk-group" />
         {[0, 1, 2, 3, 4, 5].map(i => (
-          <Skeleton key={i} width="100%" height={18} />
+          <div key={i} className="quiz-home__sk-row">
+            <B className="quiz-home__sk-mark" />
+            <B className="quiz-home__sk-row-name" />
+            <B className="quiz-home__sk-row-meta" />
+          </div>
         ))}
       </div>
     </div>,

@@ -5,7 +5,6 @@
 
 /* ── Local tokens: sizes with no step on the global scales ─────────────── */
 .screen,
-.loading,
 .empty,
 .backdrop {
   /* A status/mastery/course dot. */
@@ -32,16 +31,7 @@
   --bubble-pad: var(--sp-4) 11px;
 }
 
-/* ── Loading and empty states ──────────────────────────────────────────── */
-
-.loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: var(--text-muted);
-  font-size: var(--fs-md);
-}
+/* ── Empty state ──────────────────────────────────────────── */
 
 .empty {
   display: flex;

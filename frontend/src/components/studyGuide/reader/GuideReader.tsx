@@ -13,7 +13,8 @@ import React from "react";
 
 import { useUser } from "@/context/UserContext";
 
-import { ArticleSkeleton, GuideView } from "./GuideView";
+import { ReaderLoadingLayout } from "./GuideReaderSkeleton";
+import { GuideView } from "./GuideView";
 import "./print.css";
 import s from "./reader.module.css";
 import type { ViewMode } from "./readerModel";
@@ -56,9 +57,7 @@ export function GuideReader({
           onFeedback={sendFeedback}
         />
       ) : (
-        <div className={s.shell}>
-          <ArticleSkeleton />
-        </div>
+        <ReaderLoadingLayout />
       )}
     </div>
   );

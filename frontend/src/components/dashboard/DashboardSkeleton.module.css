@@ -1,0 +1,464 @@
+/* The Dashboard's loading skeleton (DashboardSkeleton.tsx). The cards reuse
+   Dashboard.module.css and TodayColumn.module.css; this sheet holds the page
+   layout (which Dashboard.tsx switches with `useIsMobile`, and this switches
+   at the same 768px with a media query) and the size of each block, measured
+   against the loaded text it stands in for. A block's radius sits on
+   `:global(.skeleton).x` so it outranks the primitive's own whatever order
+   the sheets load in. */
+
+.root {
+  /* Room the greeting's line box takes (Dashboard.module.css .heroTitle). */
+  --sk-greeting-line: calc(var(--hero-font) * var(--hero-line-height));
+  /* The quote's line box: body size at its 1.55 leading. */
+  --sk-quote-line: calc(var(--fs-base) * 1.55);
+  /* A text block is a little shorter than its line box, centred in it. */
+  --sk-text: 0.72;
+}
+
+/* ── Sidebar layout: Dashboard.module.css .desktop / .mobileStack ───────── */
+
+.page {
+  padding: var(--sp-9) var(--sp-16) var(--sp-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-7);
+  flex: 1;
+  min-height: 0;
+}
+
+.header {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+
+.grid {
+  display: grid;
+  gap: var(--sp-8);
+  grid-template-columns: minmax(0, 1fr) var(--right-col);
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ── Hero: the greeting and the quote ───────────────────────────────────── */
+
+/* A flex column, so the blocks' margins (each line's half-leading) add up
+   instead of collapsing: the hero is exactly the loaded one's height. */
+.hero {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--hero-pad-top) 0 var(--hero-pad-bottom);
+}
+.hero[data-centered="true"] { align-items: center; }
+
+.greeting {
+  width: 340px;
+  max-width: 85%;
+  height: calc(var(--hero-font) * var(--sk-text));
+  margin: calc((var(--sk-greeting-line) - var(--hero-font) * var(--sk-text)) / 2) 0;
+}
+
+.quote {
+  width: 480px;
+  max-width: 100%;
+  height: var(--fs-base);
+  margin: calc(var(--sp-4) + (var(--sk-quote-line) - var(--fs-base)) / 2) 0
+    calc((var(--sk-quote-line) - var(--fs-base)) / 2);
+}
+
+/* The header's buttons: Calendar and Start learning, 40px tall, bottom-
+   aligned with the quote (TodayColumn.module.css .actions / .actionBtn). */
+/* The quote's second line, shown only where it wraps (phones): one line
+   box under the first, so only its own half-leading above it. */
+.quoteWrap { display: none; }
+
+.actions {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-4);
+  flex-shrink: 0;
+  padding-bottom: var(--hero-pad-bottom);
+}
+
+:global(.skeleton).calendarBtn,
+:global(.skeleton).startBtn {
+  height: 40px;
+  border-radius: var(--r-sm);
+}
+.calendarBtn { width: 108px; }
+.startBtn { width: 133px; }
+
+/* ── The knowledge-map card ─────────────────────────────────────────────── */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.mapLabel { width: 132px; height: 13px; }
+.mapTitle { width: 240px; max-width: 100%; height: 20px; }
+
+:global(.skeleton).iconBtn {
+  width: 34px;
+  height: 24px;
+  border-radius: var(--r-sm);
+}
+
+/* A few faint course groups where the graph will draw: one larger course
+   node with its concepts loosely around it, never a ring. */
+.map {
+  overflow: hidden;
+}
+
+:global(.skeleton).node {
+  position: absolute;
+  width: var(--n);
+  height: var(--n);
+  border-radius: var(--r-full);
+  transform: translate(-50%, -50%);
+  opacity: 0.55;
+}
+.node:nth-child(1)  { --n: 48px; left: 33%; top: 46%; }
+.node:nth-child(2)  { --n: 18px; left: 24%; top: 33%; }
+.node:nth-child(3)  { --n: 14px; left: 21%; top: 57%; }
+.node:nth-child(4)  { --n: 12px; left: 41%; top: 29%; }
+.node:nth-child(5)  { --n: 20px; left: 44%; top: 61%; }
+.node:nth-child(6)  { --n: 12px; left: 30%; top: 70%; }
+.node:nth-child(7)  { --n: 42px; left: 67%; top: 52%; }
+.node:nth-child(8)  { --n: 16px; left: 75%; top: 38%; }
+.node:nth-child(9)  { --n: 12px; left: 79%; top: 63%; }
+.node:nth-child(10) { --n: 14px; left: 60%; top: 71%; }
+.node:nth-child(11) { --n: 10px; left: 58%; top: 34%; }
+
+/* The graph's own controls, where KnowledgeGraph draws them. */
+:global(.skeleton).colorToggle,
+:global(.skeleton).zoom,
+:global(.skeleton).tierKey {
+  position: absolute;
+  border-radius: var(--r-sm);
+}
+.colorToggle { left: var(--sp-6); top: var(--sp-6); width: 116px; height: 27px; }
+.zoom { right: var(--sp-6); top: var(--sp-6); width: 34px; height: 86px; }
+.tierKey { left: var(--sp-6); bottom: var(--sp-6); width: 306px; max-width: 55%; height: 28px; }
+
+/* CoursesKey, bottom-right: a coloured dot and a course code per row. */
+.key {
+  position: absolute;
+  right: var(--sp-7);
+  bottom: var(--sp-7);
+  padding: var(--sp-3) var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.keyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.keyCode { width: 56px; height: 11px; }
+
+:global(.skeleton).dot {
+  width: var(--course-dot);
+  height: var(--course-dot);
+  border-radius: var(--r-full);
+  flex-shrink: 0;
+}
+
+/* ── Streak card ────────────────────────────────────────────────────────── */
+
+/* 34px: the streak figure's line (TodayColumn.module.css .streakNumber). */
+.streakCount {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+:global(.skeleton).flame { width: 22px; height: 26px; border-radius: var(--r-md); }
+:global(.skeleton).streakNumber { width: 22px; height: 28px; border-radius: var(--r-sm); }
+.streakUnit { width: 84px; height: 13px; }
+
+.streakMessage {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-2);
+}
+
+.line1 { width: 120px; height: 10px; }
+.line2 { width: 64px; height: 10px; }
+
+/* The weekday letter over the 24px day cell (TodayColumn.module.css .day). */
+.weekLabel {
+  width: 10px;
+  height: 10px;
+  margin: var(--sp-1) auto;
+}
+
+:global(.skeleton).day {
+  width: 24px;
+  height: 24px;
+  margin: var(--sp-1) auto 0;
+  border-radius: var(--r-sm);
+}
+
+/* ── Courses + mastery card ─────────────────────────────────────────────── */
+
+.cardLabel { width: 64px; height: 13px; }
+
+:global(.skeleton).linkBtn {
+  width: 72px;
+  height: 24px;
+  border-radius: var(--r-sm);
+}
+
+/* TodayColumn.module.css .courseRows, for the three placeholder rows. */
+.courseRows {
+  margin-top: var(--sp-2);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: calc(3 * 64px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+/* Dashboard.module.css .courseHead / .bar. */
+.courseHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 18px;
+  margin-bottom: var(--sp-2);
+}
+
+.courseName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.courseCode { width: 72px; height: 12px; }
+.coursePct { width: 28px; height: 11px; }
+
+:global(.skeleton).bar {
+  height: var(--bar-h);
+  border-radius: var(--r-full);
+}
+
+.summaryFigure {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-3);
+}
+
+.summaryNumber { width: 30px; height: 24px; }
+.summaryText { width: 128px; height: 13px; }
+
+:global(.skeleton).legendBar {
+  height: var(--sp-4);
+  margin-top: var(--sp-4);
+  border-radius: var(--r-full);
+}
+
+.legend {
+  display: flex;
+  gap: var(--sp-6);
+  margin-top: var(--sp-3);
+}
+
+.legendItem { width: 64px; height: 11px; }
+
+/* ── Today's plan ───────────────────────────────────────────────────────── */
+
+.planProgress { width: 104px; height: 12px; margin: var(--sp-1) 0; }
+.planDate { width: 72px; height: 12px; margin: var(--sp-1) 0; }
+
+/* One plan row at its reserved height (--plan-row-h, set on .planList). */
+.planRow {
+  height: var(--plan-row-h);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  padding: 0 var(--sp-5);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+}
+
+:global(.skeleton).check {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-sm);
+  flex-shrink: 0;
+}
+
+.planText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.planTitle { width: 62%; height: 12px; }
+.planMeta { width: 84%; height: 10px; }
+
+:global(.skeleton).chip {
+  width: 48px;
+  height: 18px;
+  border-radius: var(--r-full);
+  flex-shrink: 0;
+}
+
+/* ── Top-nav layout: Dashboard.module.css .legacyGrid and its panels ────── */
+
+.legacyTabs { display: none; }
+
+.legacyGrid {
+  padding: var(--sp-9) var(--sp-16) var(--sp-12);
+  display: grid;
+  gap: var(--sp-8);
+  grid-template-columns: var(--legacy-left-col) minmax(0, 1fr) var(--legacy-right-col);
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+
+.legacyCourse { margin-bottom: var(--sp-6); }
+
+:global(.skeleton).wideBtn {
+  width: 150px;
+  max-width: 60%;
+  height: 24px;
+  border-radius: var(--r-sm);
+}
+
+:global(.skeleton).legacyStart {
+  width: 124px;
+  height: 28px;
+  border-radius: var(--r-sm);
+}
+
+.weekLine {
+  width: 80%;
+  height: 16px;
+  margin: var(--sp-4) 0 var(--sp-7);
+}
+
+:global(.skeleton).weekMark {
+  width: 24px;
+  height: 24px;
+  margin: var(--sp-3) auto 0;
+  border-radius: var(--r-full);
+}
+
+/* MiniStat: label, figure, sub-line; the first one ruled off on its right. */
+.miniStat {
+  padding: var(--pad-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.miniStat:first-child { border-right: 1px solid var(--border); }
+
+.statValue { width: 44px; height: 26px; }
+.statSub { width: 72px; height: 10px; }
+
+/* LearnNextCard.module.css .item. */
+.learnItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-5) var(--sp-6);
+  margin-bottom: var(--sp-3);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+}
+
+.learnReason { width: 40%; height: 10px; }
+
+/* LearnNextCard's footer: the full-width Study room button. */
+:global(.skeleton).studyRoom {
+  height: 30px;
+  margin-top: var(--sp-5);
+  border-radius: var(--r-sm);
+}
+
+/* ── Phones (useIsMobile: below 768px) ──────────────────────────────────── */
+
+@media (max-width: 767px) {
+  /* .mobileStack: one column, the greeting over a right-aligned Start
+     learning, the map, then the Today column. */
+  .page {
+    padding: var(--sp-4) var(--sp-10) var(--sp-8);
+    flex: 0 0 auto;
+  }
+
+  .header {
+    flex-direction: column;
+    gap: var(--sp-7);
+  }
+
+  .hero { padding: var(--sp-7) var(--sp-2); }
+
+  .greeting {
+    height: calc(var(--hero-font-mobile) * var(--sk-text));
+    margin: calc((var(--hero-font-mobile) * var(--hero-line-height) - var(--hero-font-mobile) * var(--sk-text)) / 2) 0;
+  }
+
+  .quoteWrap {
+    display: block;
+    width: 45%;
+    margin-top: calc((var(--sk-quote-line) - var(--fs-base)) / 2);
+  }
+
+  .actions {
+    justify-content: flex-end;
+    padding-bottom: 0;
+  }
+
+  .calendarBtn { display: none; }
+
+  :global(.skeleton).startBtn {
+    width: 122px;
+    height: 30px;
+  }
+
+  .grid { grid-template-columns: minmax(0, 1fr); }
+
+  /* .mobileTabs over a one-column .legacyGrid; the right panel sits behind
+     the second tab. */
+  .legacyTabs {
+    display: flex;
+    gap: var(--sp-3);
+    padding: var(--sp-7) var(--sp-10) 0;
+  }
+
+  :global(.skeleton).legacyTab {
+    flex: 1;
+    height: 30px;
+    border-radius: var(--r-sm);
+  }
+
+  .legacyGrid {
+    padding: var(--sp-4) var(--sp-10) var(--sp-8);
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    flex: 0 0 auto;
+  }
+
+  /* On a phone the main column comes first, then My courses. */
+  .legacyGrid > :first-child { order: 1; }
+  .legacyRight { display: none; }
+}

@@ -1,0 +1,59 @@
+/* The Settings form while it loads (SettingsSkeleton.tsx): the Profile tab's
+   blocks at their loaded sizes. The layout itself is Settings.module.css
+   (.section, .avatarCard, .row) and globals.css (.settings-field-row, which
+   stacks below 600px), reused as-is. */
+
+/* "Profile": --fs-2xl in the display face (a 25px line). */
+.title {
+  width: 96px;
+  height: 22px;
+  margin-top: var(--sp-1);
+  margin-bottom: calc(var(--sp-10) + var(--sp-1));
+}
+
+:global(.skeleton).avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--r-full);
+  flex-shrink: 0;
+}
+
+.nameStack {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.name { width: 150px; height: 18px; }
+.hint { width: 160px; height: 11px; }
+
+:global(.skeleton).btn {
+  width: 124px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  flex-shrink: 0;
+}
+:global(.skeleton).btnSmall {
+  width: 88px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  flex-shrink: 0;
+}
+
+/* A field row: its label, then the 34px input. */
+.label { width: 84px; height: 12px; }
+
+:global(.skeleton).input {
+  width: 100%;
+  height: 34px;
+  border-radius: var(--r-sm);
+}
+
+/* The sign-out row's label and hint. */
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.rowLabel { width: 64px; height: 13px; }
+.rowHint { width: 180px; height: 11px; }

@@ -64,7 +64,6 @@
   --quiz-home-graph-h: 340px;
   --quiz-home-actions-gap: var(--sp-9);
   --quiz-home-actions-top: var(--sp-14);
-  --quiz-home-skeleton-gap: var(--sp-6);
 
   /* ── The topic list ───────────────────────────────────────────────── */
   --quiz-home-topics-top: var(--sp-9);
@@ -494,15 +493,120 @@
 
 /* ── Loading ────────────────────────────────────────────────────────── */
 
-.quiz-home__skeleton-main,
+/* Each block sits where its text will: a text block is centred in the line
+   box of the type it stands in for, so its margins are the card's own
+   rhythm tokens plus half of (line height - block height). */
+.quiz-home__skeleton-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* The concept's name: 34px display type on a 1.15 line. */
+.skeleton.quiz-home__sk-name {
+  width: 260px;
+  max-width: 90%;
+  height: calc(var(--quiz-home-name-fs) * 0.8);
+  margin: calc(var(--quiz-home-name-top) + var(--quiz-home-name-fs) * 0.175) 0 calc(var(--quiz-home-name-fs) * 0.175);
+  border-radius: var(--r-sm);
+}
+
+/* The meta line: 12px on the body's 1.5 line. (The rationale line shows
+   only on a deep link, so the plain /quiz frame has none.) */
+.quiz-home__sk-meta {
+  width: 200px;
+  height: var(--fs-sm);
+  margin: calc(var(--quiz-home-meta-top) + var(--fs-sm) * 0.25) 0 calc(var(--fs-sm) * 0.25);
+}
+
+/* The definition's three lines, in the placeholder frame the card uses. */
+.quiz-home__skeleton-main .quiz-home__definition-pending { width: 100%; }
+.quiz-home__sk-def { height: 13px; }
+.quiz-home__sk-def:nth-child(2) { width: 92%; }
+.quiz-home__sk-def:nth-child(3) { width: 60%; }
+
+/* The config line: 15px. */
+.quiz-home__sk-config {
+  width: 180px;
+  height: var(--quiz-home-config-fs);
+  margin: calc(var(--quiz-home-config-top) + var(--quiz-home-config-fs) * 0.25) 0 calc(var(--quiz-home-config-fs) * 0.25);
+}
+
+/* The neighbourhood frame is the real one; the map fills it faintly. */
+.quiz-home__skeleton-main .quiz-home__neighbourhood { width: 100%; }
+.skeleton.quiz-home__sk-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  opacity: 0.6;
+}
+
+/* Start (a primary .btn) and Adjust (a link). */
+.skeleton.quiz-home__sk-start {
+  width: 68px;
+  height: 36px;
+  border-radius: var(--r-sm);
+}
+.quiz-home__sk-adjust { width: 48px; height: var(--fs-md); }
+
+/* The toolbar: course pills, List | Map, the search pill (36px controls). */
+.skeleton.quiz-home__sk-pill,
+.skeleton.quiz-home__sk-search {
+  height: 36px;
+  border-radius: var(--r-full);
+}
+.quiz-home__sk-pill { width: 92px; }
+.quiz-home__sk-pill:first-child { width: 48px; }
+.quiz-home__sk-seg { width: 72px; height: var(--fs-md); }
+.quiz-home__sk-search {
+  flex: 1 1 var(--quiz-home-search-min);
+  max-width: var(--quiz-home-search-w);
+  min-width: var(--quiz-home-search-min);
+  margin-left: auto;
+}
+
+/* The TopBar's back link (BackLink: a 40px .btn) while the page loads. */
+.skeleton.quiz-sk-back {
+  width: 92px;
+  height: 40px;
+  border-radius: var(--r-sm);
+}
+
+/* The list: a course heading, then rows at the rows' own padding. */
 .quiz-home__skeleton-rows {
   display: flex;
   flex-direction: column;
-  gap: var(--quiz-home-skeleton-gap);
+  margin-top: var(--quiz-home-scroll-top);
 }
-
-.quiz-home__skeleton-rows {
-  margin-top: var(--quiz-home-topics-top);
+/* The first course heading: 13px on a 1.5 line, its own margins. */
+.quiz-home__sk-group {
+  width: 120px;
+  height: var(--fs-md);
+  margin: calc(var(--quiz-home-group-bottom) + var(--fs-md) * 0.25) 0;
+}
+.quiz-home__sk-row {
+  display: flex;
+  align-items: center;
+  gap: var(--quiz-home-row-gap);
+  padding: var(--quiz-home-row-pad);
+}
+.skeleton.quiz-home__sk-mark {
+  flex-shrink: 0;
+  width: var(--quiz-home-dot-sm);
+  height: var(--quiz-home-dot-sm);
+  border-radius: var(--r-full);
+}
+/* The name: 16px on a 24px line. */
+.quiz-home__sk-row-name {
+  width: 52%;
+  height: var(--fs-lg);
+  margin: var(--sp-2) 0;
+}
+.quiz-home__sk-row:nth-child(odd) .quiz-home__sk-row-name { width: 38%; }
+.quiz-home__sk-row-meta {
+  width: 72px;
+  height: var(--fs-sm);
+  margin-left: auto;
 }
 
 /* ── The two dialogs ────────────────────────────────────────────────── */

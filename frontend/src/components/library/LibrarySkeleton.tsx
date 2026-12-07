@@ -6,7 +6,11 @@
  *
  * It overlays the real page and fades out at 720 ms, which is what lets the
  * content underneath run its own entrance at 880–900 ms — the two are timed
- * against each other, not sequenced by a state change.
+ * against each other. When the documents are late, Library.tsx holds it
+ * (`held` pauses the fade inside its delay) until they land, so the empty
+ * state never shows first; the route's loading.tsx paints it held.
+ * Its columns are the scope's own (`listColumns`): a course drops the Course
+ * column, the Trash widens the last one for Restore.
  *
  * Built on the repo's `Skeleton` primitive, with the design's gradient: the
  * primitive's `.skeleton` class carries the app's shimmer, and
@@ -17,6 +21,7 @@ import React from "react";
 
 import { Skeleton } from "../Skeleton";
 import { CONTROL_H } from "./primitives";
+import { listColumns } from "./rowModel";
 
 /** Cosmetic only — never announced, never interactive. */
 const ROOT: React.CSSProperties = {
@@ -32,7 +37,12 @@ const ROOT: React.CSSProperties = {
   animation: "sapSkelOut 260ms ease 720ms both",
 };
 
-const LIST_COLS = "24px minmax(0, 1fr) 120px 120px 56px 64px 40px";
+/** Which columns the list has: the scope's (rowModel.listColumns). */
+interface Columns {
+  cols: string;
+  showCourse: boolean;
+  isTrash: boolean;
+}
 
 function Bar(props: {
   width: number | string;
@@ -51,10 +61,10 @@ function Bar(props: {
   );
 }
 
-function SkeletonRow() {
+function SkeletonRow({ cols, showCourse, isTrash }: Columns) {
   return (
     <div style={{
-      display: "grid", gridTemplateColumns: LIST_COLS, gap: 12,
+      display: "grid", gridTemplateColumns: cols, gap: 12,
       alignItems: "center", padding: "12px 14px", borderRadius: 12,
     }}>
       <Bar width={20} height={20} radius={5} />
@@ -65,11 +75,13 @@ function SkeletonRow() {
           <Bar width="30%" height={10} radius={5} style={{ opacity: 0.7 }} />
         </div>
       </div>
-      <Bar width={80} height={12} radius={6} />
+      {showCourse && <Bar width={80} height={12} radius={6} />}
       <Bar width={70} height={12} radius={6} />
       <Bar width={24} height={12} radius={6} style={{ justifySelf: "end" }} />
       <Bar width={44} height={12} radius={6} style={{ justifySelf: "end" }} />
-      <Bar width={20} height={6} radius={3} style={{ justifySelf: "end" }} />
+      {isTrash
+        ? <Bar width={72} height={CONTROL_H / 2} radius={6} style={{ justifySelf: "end" }} />
+        : <Bar width={20} height={6} radius={3} style={{ justifySelf: "end" }} />}
     </div>
   );
 }
@@ -95,9 +107,23 @@ function SkeletonCard() {
   );
 }
 
-export function LibrarySkeleton({ view }: { view: "list" | "panel" }) {
+export function LibrarySkeleton({
+  view,
+  showCourse = true,
+  isTrash = false,
+  held = false,
+}: {
+  view: "list" | "panel";
+  /** The scope shows a Course column (every scope but a single course). */
+  showCourse?: boolean;
+  isTrash?: boolean;
+  /** Pause the fade (inside its delay): the documents are not here yet. */
+  held?: boolean;
+}) {
+  const columns: Columns = { cols: listColumns({ isTrash, showCourse }), showCourse, isTrash };
+  const root: React.CSSProperties = held ? { ...ROOT, animationPlayState: "paused" } : ROOT;
   return (
-    <div aria-hidden="true" data-testid="library-skeleton" style={ROOT}>
+    <div aria-hidden="true" data-testid="library-skeleton" style={root}>
       <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 24 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14, flexShrink: 0 }}>
           <Bar width={124} height={40} radius={10} style={{ flexShrink: 0 }} />
@@ -130,17 +156,17 @@ export function LibrarySkeleton({ view }: { view: "list" | "panel" }) {
       {view === "list" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingTop: 6 }}>
           <div style={{
-            display: "grid", gridTemplateColumns: LIST_COLS, gap: 12, padding: "12px 14px 8px",
+            display: "grid", gridTemplateColumns: columns.cols, gap: 12, padding: "12px 14px 8px",
           }}>
             <Bar width={20} height={20} radius={5} />
             <Bar width={48} height={11} radius={5} />
-            <Bar width={52} height={11} radius={5} />
+            {showCourse && <Bar width={52} height={11} radius={5} />}
             <Bar width={38} height={11} radius={5} />
             <Bar width={40} height={11} radius={5} style={{ justifySelf: "end" }} />
             <Bar width={44} height={11} radius={5} style={{ justifySelf: "end" }} />
             <span />
           </div>
-          {Array.from({ length: 9 }).map((_, i) => <SkeletonRow key={i} />)}
+          {Array.from({ length: 9 }).map((_, i) => <SkeletonRow key={i} {...columns} />)}
         </div>
       ) : (
         <div style={{

@@ -1,0 +1,19 @@
+/* The Study Guides toolbar in outline (GuidesHomeSkeleton.tsx): each block
+   the size of the control it stands in for (home.module.css .toolbar). A
+   block's radius sits on `:global(.skeleton).x` so it outranks the
+   primitive's own, whatever order the sheets load in. */
+
+/* The search box's placeholder text, inside its real frame. */
+.searchText { width: 140px; height: 12px; }
+
+/* Sort ("Recent"), Saved and New study guide: 50px controls. */
+:global(.skeleton).sort,
+:global(.skeleton).saved,
+:global(.skeleton).newGuide {
+  height: 50px;
+  flex-shrink: 0;
+  border-radius: var(--r-md);
+}
+.sort { width: 128px; }
+.saved { width: 100px; }
+.newGuide { width: 196px; margin-left: auto; }

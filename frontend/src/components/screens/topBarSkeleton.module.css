@@ -1,0 +1,37 @@
+/* Blocks for a TopBar (TopBar.tsx) whose title, subtitle or actions are not
+   known yet: its 30px serif title, its 13px subtitle 4px under it, and its
+   small buttons (`.btn--sm`, about 28px tall) and small Toggle (about 32px).
+   Shared by the loading states of the screens that open with a TopBar. */
+
+/* Inline: the title sits inside the TopBar's <h1>. */
+:global(.skeleton).title {
+  display: inline-block;
+  vertical-align: middle;
+  width: 220px;
+  max-width: 60vw;
+  height: 26px;
+  border-radius: var(--r-sm);
+}
+
+.subtitle {
+  width: 180px;
+  max-width: 50vw;
+  height: 12px;
+  margin: var(--sp-1) 0;
+}
+
+:global(.skeleton).btn,
+:global(.skeleton).btnWide,
+:global(.skeleton).btnNarrow {
+  height: 28px;
+  border-radius: var(--r-sm);
+}
+.btn { width: 96px; }
+.btnWide { width: 132px; }
+.btnNarrow { width: 60px; }
+
+:global(.skeleton).toggle {
+  width: 244px;
+  height: 32px;
+  border-radius: var(--r-full);
+}

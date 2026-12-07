@@ -1,0 +1,152 @@
+/* The study-guide reader in outline (GuideReaderSkeleton.tsx). The frames
+   are reader.module.css's and rail.module.css's; this sheet sizes the blocks
+   against the text they stand in for. A text block is centred in its line
+   box: its margin is half of (line height - block height). A block's radius
+   sits on `:global(.skeleton).x` so it outranks the primitive's own. */
+
+/* ── header ──────────────────────────────────────────────────────────────── */
+
+/* The title: reader.module.css .header .title's size on its 1.04 leading. */
+.title {
+  --title-fs: clamp(34px, 4.4vw, 52px);
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+:global(.skeleton).titleLine {
+  width: 82%;
+  height: calc(var(--title-fs) * 0.78);
+  margin: calc(var(--title-fs) * 0.13) 0;
+  border-radius: var(--r-md);
+}
+.titleShort { width: 46%; }
+
+/* The three-dot menu: 44px, 4px down. */
+:global(.skeleton).menu {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-top: var(--sp-2);
+  border-radius: var(--r-md);
+}
+
+/* The deck: 19px italic on a 1.5 leading, two lines. */
+.deck {
+  --deck-fs: 19px;
+  max-width: 58ch;
+  display: flex;
+  flex-direction: column;
+}
+
+.deckLine {
+  width: 100%;
+  height: calc(var(--deck-fs) * 0.8);
+  margin: calc(var(--deck-fs) * 0.35) 0;
+}
+.deckShort { width: 64%; }
+
+:global(.skeleton).chip {
+  width: 96px;
+  height: 24px;
+  border-radius: var(--r-full);
+}
+.chip:nth-child(2) { width: 120px; }
+.chipNote { width: 140px; height: 13px; }
+
+.spaceTitle { width: 220px; max-width: 60%; height: 14px; margin: var(--sp-1) 0; }
+.spaceNote { width: 170px; max-width: 40%; height: 13px; }
+
+:global(.skeleton).spaceBar {
+  height: 12px;
+  border-radius: var(--r-full);
+}
+
+/* ── the first lines of the guide ────────────────────────────────────────── */
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.label { width: 96px; height: 13px; }
+
+/* A takeaway row: 18px text, 14px padding, a hairline under it. */
+.takeaway {
+  height: 18px;
+  margin: var(--sp-6) 0 var(--sp-5);
+}
+.takeaway:nth-child(2) { width: 92%; }
+.takeaway:nth-child(3) { width: 84%; }
+.takeaway:nth-child(4) { width: 70%; }
+
+:global(.skeleton).block {
+  height: 220px;
+  border-radius: var(--r-lg);
+}
+
+/* ── rail ────────────────────────────────────────────────────────────────── */
+
+:global(.skeleton).ring {
+  flex: none;
+  width: 76px;
+  height: 76px;
+  border-radius: var(--r-full);
+}
+
+.progressTitle { width: 140px; height: 19px; }
+.progressScope { width: 110px; height: 13px; }
+
+/* An outline row: the read mark's 40px column, the title over its status. */
+.outlineRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 48px;
+  border-bottom: 1px solid var(--border);
+}
+
+:global(.skeleton).outlineMark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-right: var(--sp-10);
+  border-radius: var(--r-xs);
+}
+
+.outlineText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.outlineTitle { width: 72%; height: 14px; }
+.outlineStatus { width: 40%; height: 11px; }
+
+.askLabel { width: 128px; height: 15px; }
+
+:global(.skeleton).askInput {
+  flex: 1;
+  height: 40px;
+  border-radius: var(--r-sm);
+}
+
+:global(.skeleton).askSend {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-sm);
+}
+
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.noteLine { width: 100%; height: 12px; }
+.noteShort { width: 70%; }

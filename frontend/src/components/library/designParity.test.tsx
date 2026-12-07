@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import {
   colors, declares, keyframeNames, keyframesUsed, paths, renderedAnimations,
@@ -328,6 +328,20 @@ describe("the animations are the design's", () => {
     render(<ToastProvider><Library /></ToastProvider>);
     const skeleton = await screen.findByTestId("library-skeleton");
     expect(skeleton.style.animation).toBe("sapSkelOut 260ms ease 720ms both");
+    expect(skeleton.style.animationPlayState).toBe("");
+  });
+
+  it("the skeleton holds while the documents are late, and the empty state never shows", async () => {
+    let arrive: (v: unknown) => void = () => {};
+    vi.mocked(getDocuments).mockReturnValue(new Promise((r) => { arrive = r; }) as never);
+    render(<ToastProvider><Library /></ToastProvider>);
+    const skeleton = await screen.findByTestId("library-skeleton");
+    // Past the hold point (600ms), still inside the fade's 720ms delay.
+    await waitFor(() => expect(skeleton.style.animationPlayState).toBe("paused"), { timeout: 1500 });
+    expect(screen.queryByText("Nothing Here Yet")).toBeNull();
+    arrive({ documents: [DOC] });
+    await screen.findByTestId("library-doc-d1");
+    await waitFor(() => expect(skeleton.style.animationPlayState).toBe(""));
   });
 
   it("reduced motion is honoured, scoped to the page", () => {

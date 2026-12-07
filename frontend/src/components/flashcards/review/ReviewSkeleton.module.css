@@ -1,0 +1,36 @@
+/* The review stage's skeleton (ReviewSkeleton.tsx): block sizes only; the
+   column, card, ratings and foot are review.module.css's own classes. */
+
+.count { width: 84px; height: 12px; }
+.tallyNum { width: 10px; height: 11px; }
+
+:global(.skeleton).dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+}
+
+/* The concept chip (.topic): 11px type in a pill. */
+:global(.skeleton).topic {
+  width: 96px;
+  height: 22px;
+  border-radius: var(--r-full);
+}
+
+/* The question in the card's 24px type, two lines. */
+.question { width: 82%; height: 22px; margin-bottom: var(--sp-5); }
+.questionEnd { width: 54%; height: 22px; }
+.hint { width: 168px; height: 10px; margin-top: var(--sp-9); }
+
+:global(.skeleton).rate {
+  height: 44px;
+  border-radius: var(--r-md);
+}
+
+.keys { width: 300px; max-width: 70%; height: 10px; }
+
+:global(.skeleton).delete {
+  width: 84px;
+  height: 24px;
+  border-radius: var(--r-sm);
+}

@@ -69,7 +69,7 @@ no-access · loading (range bar 7d/30d/90d + dates, "—", "Loading…") · popu
 | shell/topnav-mobile / -mobile-open | hamburger / X + grouped 44px rows | < 768 | TopNav.tsx:98, 438 | – |
 | shell/role-student vs admin | Admin item/shield only for admins | persona | SideNav.tsx:294 | – |
 | shell/flags-loading / flag-hidden-{feature} | flagged items held back / removed + route redirect | `/api/flags` | lib/navFeatures.ts:13-66; NavFeatureGate.tsx | nav-feature-gate |
-| shell/route-loading | content skeleton | transition | app/(shell)/loading.tsx | shell-loading |
+| shell/route-loading | the route's own skeleton | transition | app/(shell)/<route>/loading.tsx | `<route>-skeleton` |
 | shell/skip-link | "Skip to content" | Tab | ShellFrame.tsx:41 | – |
 | global/error-segment / -root | "Something interrupted us" + 4 headlines, Try again, Report this | render error | app/error.tsx; global-error.tsx; ErrorBoundary.tsx:41 | error-fallback |
 | fab/report | bottom-right "🔔 Report" | always | FloatingActions.tsx | – |

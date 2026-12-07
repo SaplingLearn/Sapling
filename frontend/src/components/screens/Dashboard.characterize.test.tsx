@@ -53,7 +53,7 @@ vi.mock("../ManageCoursesModal", () => ({
     return p.open ? <div data-testid="stub-courses-modal" /> : null;
   },
 }));
-vi.mock("../Skeleton", () => ({ DashboardSkeleton: () => <div data-testid="stub-skeleton" /> }));
+vi.mock("../dashboard/DashboardSkeleton", () => ({ DashboardSkeleton: () => <div data-testid="stub-skeleton" /> }));
 vi.mock("../MiniStat", () => ({
   // The value is a node (an AnimatedNumber) since #866.
   MiniStat: ({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string }) => (

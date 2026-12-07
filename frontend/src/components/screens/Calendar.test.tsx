@@ -93,8 +93,8 @@ vi.mock("../CustomSelect", () => ({
 
 vi.mock("../DocumentUploadModal", () => ({ DocumentUploadModal: () => null }));
 
-vi.mock("../Skeleton", () => ({
-  CalendarMonthSkeleton: () => <div data-testid="calendar-skeleton" />,
+vi.mock("./CalendarSkeleton", () => ({
+  CalendarSkeleton: () => <div data-testid="calendar-skeleton" />,
 }));
 
 // TopBar just needs to surface `actions` (which hold the view Toggle) and

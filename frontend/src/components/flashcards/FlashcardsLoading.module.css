@@ -1,0 +1,31 @@
+/* Flashcards' route skeleton (FlashcardsLoading.tsx): the header's controls as
+   placeholders, at the sizes of the real ones. */
+
+/* CoursePicker's field: 36px tall. */
+:global(.skeleton).picker {
+  width: 200px;
+  height: 36px;
+  border-radius: var(--r-sm);
+}
+
+/* AIDisclaimerChip at its default 28px. */
+:global(.skeleton).chip {
+  width: 104px;
+  height: 28px;
+  border-radius: var(--r-full);
+}
+
+/* Import and the back link: the header's 40px actions (.action). */
+:global(.skeleton).action,
+:global(.skeleton).back {
+  height: 40px;
+  border-radius: var(--r-sm);
+}
+.action { width: 92px; }
+.back { width: 84px; }
+
+/* The page's .titleMobile, below useIsMobile's 768px. */
+@media (max-width: 767px) {
+  :global(.h-serif).title { --title-size: 34px; }
+  :global(.skeleton).picker { width: 100%; }
+}

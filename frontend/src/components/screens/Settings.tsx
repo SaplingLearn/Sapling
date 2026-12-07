@@ -9,7 +9,7 @@ import { useScrollLock } from "@/lib/useScrollLock";
 import { Avatar } from "../Avatar";
 import { CustomSelect } from "../CustomSelect";
 import { ProfileView } from "../ProfileView";
-import { SettingsFormSkeleton } from "../Skeleton";
+import { SettingsSkeleton } from "./SettingsSkeleton";
 import { useToast } from "../ToastProvider";
 import { useUser } from "@/context/UserContext";
 import {
@@ -357,7 +357,7 @@ export function Settings() {
           than pushing the screen taller than `<main>`. */}
       <div className={styles.screen}>
         <div className={styles.main}>
-          {!settings && tab !== "cosmetics" && <SettingsFormSkeleton />}
+          {!settings && tab !== "cosmetics" && <SettingsSkeleton />}
           <motion.div
             key={tab}
             {...presetVariants(m.fade)}

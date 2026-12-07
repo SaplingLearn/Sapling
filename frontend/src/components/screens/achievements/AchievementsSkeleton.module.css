@@ -1,0 +1,219 @@
+/* The Achievements screen while it loads (AchievementsSkeleton.tsx). Every
+   size here is the loaded block's (Achievements.tsx, HeroCard.tsx,
+   BadgeGrid.tsx), so nothing moves when the data lands. 30px and 38px (the
+   hero's inset, the stat row's and a section's foot) sit between spacing
+   steps: built from two tokens. */
+
+.root {
+  --ach-30: calc(var(--sp-14) + var(--sp-1));
+  --ach-38: calc(var(--sp-16) + var(--sp-3));
+}
+
+/* ── The chrome under the TopBar: tabs, then the category pills ─────────── */
+
+.tabs {
+  display: flex;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-16);
+  border-bottom: 1px solid var(--border);
+}
+
+/* A tab: 10px 16px around a 13px label, about 38px tall. */
+.tab {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--sp-8);
+}
+.tabLabel { width: 84px; height: 12px; }
+
+.filters {
+  display: flex;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: var(--sp-7) var(--sp-16);
+  border-bottom: 1px solid var(--border);
+}
+
+:global(.skeleton).pill {
+  width: 84px;
+  height: 28px;
+  border-radius: var(--r-full);
+}
+:global(.skeleton).pill:first-child { width: 64px; }
+
+/* ── The body ───────────────────────────────────────────────────────────── */
+
+.body { padding: var(--sp-12) var(--sp-16); }
+
+/* HeroCard: the 132px growth ring beside the stage, its level and XP bar. */
+.hero {
+  padding: var(--sp-12) var(--ach-30);
+  display: flex;
+  align-items: center;
+  gap: var(--ach-30);
+  margin-bottom: var(--sp-8);
+}
+
+:global(.skeleton).ring {
+  width: 132px;
+  height: 132px;
+  border-radius: var(--r-full);
+  flex-shrink: 0;
+}
+
+.heroText { flex: 1; min-width: 0; }
+.heroLabel { width: 160px; height: 13px; }
+
+.heroTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  flex-wrap: wrap;
+  margin-top: var(--sp-3);
+}
+.stage { width: 180px; height: 28px; }
+.blurb { width: 220px; max-width: 100%; height: 13px; }
+
+.xp {
+  margin-top: var(--sp-8);
+  max-width: 560px;
+}
+
+.xpRow {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-5);
+  margin-bottom: var(--sp-3);
+}
+.xpTotal { width: 96px; height: 12px; }
+.xpNext { width: 150px; height: 11px; }
+
+:global(.skeleton).xpBar {
+  height: 9px;
+  border-radius: var(--r-full);
+}
+
+/* StatRow: streak, daily goal (with its 40px ring), badges. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-7);
+  margin-bottom: var(--ach-30);
+}
+
+.tile {
+  padding: var(--sp-8) var(--sp-9);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.goalTile {
+  padding: var(--sp-8) var(--sp-9);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+}
+
+.goalText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+:global(.skeleton).goalRing {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-full);
+  flex-shrink: 0;
+}
+
+.statLabel { width: 64px; height: 12px; }
+.statValue { width: 84px; height: 24px; }
+.statSub { width: 72px; height: 10px; }
+
+/* The showcase: its label line, then five slots. */
+.showcaseHead {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--sp-6);
+}
+.showcaseLabel { width: 210px; height: 13px; }
+.showcaseCount { width: 32px; height: 13px; }
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--sp-5);
+  margin-bottom: var(--ach-30);
+}
+
+:global(.skeleton).slot {
+  height: 80px;
+  border-radius: var(--r-lg);
+}
+
+/* BadgeGrid: a category's heading, its blurb, then its cards. */
+.section { margin-bottom: var(--ach-38); }
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+  margin-bottom: var(--sp-3);
+}
+.sectionTitle { width: 110px; height: 22px; }
+
+:global(.skeleton).chip {
+  width: 48px;
+  height: 20px;
+  border-radius: var(--r-full);
+  flex-shrink: 0;
+}
+
+.sectionBlurb {
+  width: 320px;
+  max-width: 100%;
+  height: 12px;
+  margin-bottom: var(--sp-8);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  gap: var(--sp-7);
+}
+
+.badge {
+  padding: var(--sp-9);
+  display: flex;
+  gap: var(--sp-7);
+  align-items: flex-start;
+}
+
+:global(.skeleton).art {
+  width: 80px;
+  height: 80px;
+  border-radius: var(--r-lg);
+  flex-shrink: 0;
+}
+
+.badgeText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.badgeHead {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-1);
+}
+.badgeName { width: 55%; height: 14px; }
+.line { width: 100%; height: 11px; }
+.lineShort { width: 66%; height: 11px; }
+.badgeFoot { width: 46%; height: 10px; margin-top: var(--sp-3); }

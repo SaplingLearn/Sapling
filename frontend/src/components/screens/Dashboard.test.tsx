@@ -55,7 +55,7 @@ vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, 
 
 vi.mock("../graph/KnowledgeGraph", () => ({ KnowledgeGraph: () => null }));
 vi.mock("../ManageCoursesModal", () => ({ ManageCoursesModal: () => null }));
-vi.mock("../Skeleton", () => ({ DashboardSkeleton: () => null }));
+vi.mock("../dashboard/DashboardSkeleton", () => ({ DashboardSkeleton: () => null }));
 vi.mock("../MiniStat", () => ({ MiniStat: () => null }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 

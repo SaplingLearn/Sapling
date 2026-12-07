@@ -6,11 +6,12 @@ import { Icon } from "../Icon";
 import { Avatar } from "../Avatar";
 import { RoleBadge } from "../RoleBadge";
 import { CustomSelect } from "../CustomSelect";
-import { AdminTableSkeleton } from "../Skeleton";
 import Dialog from "../Dialog";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
 import { useUser } from "@/context/UserContext";
+import { useAdminGate } from "./admin/useAdminGate";
+import { AdminConsoleSkeleton, AnalyticsTabSkeleton, AuditTabSkeleton, FeedbackTabSkeleton, UsersTabSkeleton } from "./admin/AdminSkeletons";
 import { humanizeError } from "@/lib/errorMessage";
 import {
   adminFetchUsers, adminRemoveUserAccess,
@@ -78,13 +79,14 @@ function Pager({ page, totalPages, onPage, children }: {
 }
 
 export function Admin() {
-  const { isAdmin } = useUser();
+  const gate = useAdminGate();
   const [tab, setTab] = React.useState<Tab>("users");
   // The first tab paints still; only a switch fades the new one in.
   const [switched, setSwitched] = React.useState(false);
   const m = useMotionPresets();
 
-  if (!isAdmin) {
+  if (gate === "pending") return <AdminConsoleSkeleton />;
+  if (gate === "denied") {
     return (
       <div className={s.root}>
         <TopBar breadcrumb="Admin" title="Admin Console" subtitle="Staff only" />
@@ -224,9 +226,7 @@ function UsersTab() {
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  if (loading && users.length === 0) {
-    return <AdminTableSkeleton />;
-  }
+  if (loading && users.length === 0) return <UsersTabSkeleton />;
 
   return (
     <>
@@ -843,7 +843,7 @@ function AnalyticsTab() {
     return () => { alive = false; };
   }, [toast]);
 
-  if (loading) return <AdminTableSkeleton />;
+  if (loading) return <AnalyticsTabSkeleton />;
   if (!data) return null;
 
   const { totals, signups_by_day, approvals_by_day, role_counts } = data;
@@ -1063,7 +1063,7 @@ function AuditTab() {
   React.useEffect(() => { load(); }, [load]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  if (loading && entries.length === 0) return <AdminTableSkeleton />;
+  if (loading && entries.length === 0) return <AuditTabSkeleton />;
 
   return (
     <>
@@ -1140,7 +1140,7 @@ function FeedbackTab() {
 
   React.useEffect(() => { load(); }, [load]);
 
-  if (loading) return <AdminTableSkeleton />;
+  if (loading) return <FeedbackTabSkeleton />;
 
   const when = (iso: string) => new Date(iso).toLocaleDateString();
 

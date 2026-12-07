@@ -3,7 +3,7 @@ import React from "react";
 import { TopBar } from "../TopBar";
 import { FilterPills } from "@/components/ui";
 import { Icon } from "../Icon";
-import { AchievementsSkeleton } from "../Skeleton";
+import { AchievementsHeroSkeleton, AchievementsSkeleton } from "./achievements/AchievementsSkeleton";
 import { useToast } from "../ToastProvider";
 import { useUser } from "@/context/UserContext";
 import { fetchAchievements, fetchGamificationMe, setFeaturedAchievements } from "@/lib/api";
@@ -105,6 +105,9 @@ export function Achievements() {
   const [available, setAvailable] = React.useState<AchType[]>([]);
   const [filter, setFilter] = React.useState<CategoryFilter>("all");
   const [me, setMe] = React.useState<GamificationMe | null>(null);
+  // Whether the /me read has answered (or failed): until then the hero and
+  // stat row hold their skeleton, so they never push the page down on arrival.
+  const [meSettled, setMeSettled] = React.useState(false);
   const [featuredIds, setFeaturedIds] = React.useState<string[]>([]);
   const [dragId, setDragId] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -193,6 +196,8 @@ export function Achievements() {
       setMe(m);
     } catch (err) {
       console.error("gamification me load", err);
+    } finally {
+      setMeSettled(true);
     }
   }, [userId, detectUnlocks, showFeatured]);
 
@@ -298,6 +303,7 @@ export function Achievements() {
 
           {loading && <AchievementsSkeleton />}
           {!loading && <div style={{ padding: "24px 32px" }}>
+            {!me && !meSettled && <AchievementsHeroSkeleton />}
             {me && <HeroCard me={me} />}
             {me && <StatRow me={me} />}
 

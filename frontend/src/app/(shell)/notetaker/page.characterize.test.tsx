@@ -163,21 +163,23 @@ function layout(container: HTMLElement) {
 }
 
 describe("loading and empty states", () => {
-  it("shows the loading copy until the first load settles", async () => {
+  it("shows the editor layout's skeleton until the first load settles", async () => {
     vi.mocked(getCourses).mockReturnValue(new Promise(() => {}));
     const { container } = render(<NotetakerPage />);
-    expect(screen.getByText("Loading notes…")).toBeInTheDocument();
-    // Styled by the screen's CSS module (#866), not inline.
-    const loading = container.firstElementChild as HTMLElement;
-    expect(loading.className).toBe(styles.loading);
-    expect(loading.getAttribute("style")).toBeNull();
+    const loading = screen.getByTestId("notetaker-skeleton");
+    // The loaded screen's own frame (#866's CSS module), so nothing moves
+    // when the notes land: the same root class and the same three columns.
+    expect(container.firstElementChild).toBe(loading);
+    expect(loading.className).toBe(styles.screen);
+    expect(loading.getAttribute("aria-busy")).toBe("true");
+    expect((loading.firstElementChild as HTMLElement).children).toHaveLength(3);
     expect(screen.queryByPlaceholderText("Untitled note")).toBeNull();
   });
 
-  it("shows the loading copy while the user is not ready, without fetching", () => {
+  it("shows the skeleton while the user is not ready, without fetching", () => {
     userState = { userId: null, userReady: false };
     render(<NotetakerPage />);
-    expect(screen.getByText("Loading notes…")).toBeInTheDocument();
+    expect(screen.getByTestId("notetaker-skeleton")).toBeInTheDocument();
     expect(getCourses).not.toHaveBeenCalled();
   });
 

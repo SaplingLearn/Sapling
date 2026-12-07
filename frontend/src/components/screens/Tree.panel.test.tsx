@@ -61,7 +61,7 @@ vi.mock("../graph/KnowledgeGraph", () => ({
   ),
 }));
 
-vi.mock("../Skeleton", () => ({ GraphPanelSkeleton: () => <div data-testid="stub-skeleton" /> }));
+vi.mock("./TreeSkeleton", () => ({ TreeGraphSkeleton: () => <div data-testid="stub-skeleton" /> }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 
 vi.mock("@/lib/api", () => ({

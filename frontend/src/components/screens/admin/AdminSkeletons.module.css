@@ -1,0 +1,280 @@
+/* The admin pages' loading skeletons (AdminSkeletons.tsx,
+   AdminPageSkeletons.tsx). The frames reuse each page's own stylesheet
+   (Admin.module.css, AdminAnalytics.module.css, AdminCheckItems.module.css,
+   AchievementWiki.module.css, the global .flags rules); this sheet sizes the
+   blocks that stand in for text, fields, chips and buttons. A block's radius
+   sits on `:global(.skeleton).x` so it outranks the primitive's own whatever
+   order the sheets load in. */
+
+/* ── text: a block a little shorter than the line it stands in for ──────── */
+
+/* 13px body text (a 16px line). */
+.text { height: 12px; margin: var(--sp-1) 0; }
+/* 11–12px meta text (a 14px line). */
+.textSm { height: 10px; margin: var(--sp-1) 0; }
+/* 14–16px text (an 18px line). */
+.textLg { height: 14px; margin: var(--sp-1) 0; }
+
+/* The serif lead line over a table ("12 users"): body size at 1.6 leading. */
+.lead {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--fs-base) * 1.6);
+}
+
+/* ── widths ─────────────────────────────────────────────────────────────── */
+
+.w12 { width: 12px; }
+.w24 { width: 24px; }
+.w32 { width: 32px; }
+.w40 { width: 40px; }
+.w48 { width: 48px; }
+.w56 { width: 56px; }
+.w64 { width: 64px; }
+.w72 { width: 72px; }
+.w80 { width: 80px; }
+.w88 { width: 88px; }
+.w96 { width: 96px; }
+.w104 { width: 104px; }
+.w120 { width: 120px; }
+.w128 { width: 128px; }
+.w140 { width: 140px; }
+.w160 { width: 160px; }
+.w180 { width: 180px; }
+.w200 { width: 200px; }
+.w240 { width: 240px; }
+.w280 { width: 280px; max-width: 100%; }
+.w420 { width: 420px; max-width: 100%; }
+.wHalf { width: 50%; }
+.wMost { width: 82%; }
+.wFull { width: 100%; }
+
+/* ── shapes ─────────────────────────────────────────────────────────────── */
+
+/* A small button (.btn--sm): 12px text, 5px inset, a border. */
+:global(.skeleton).btnSm { height: 26px; border-radius: var(--r-sm); flex-shrink: 0; }
+/* A regular button or an admin field (7px inset over 13px text). */
+:global(.skeleton).btn,
+:global(.skeleton).field { height: 32px; border-radius: var(--r-sm); flex-shrink: 0; }
+/* A chip (.chip): 3px/9px inset over 11px text. */
+:global(.skeleton).chip { height: 20px; border-radius: var(--r-full); flex-shrink: 0; }
+/* A 28px avatar (the users table). */
+:global(.skeleton).avatar { width: 28px; height: 28px; border-radius: var(--r-full); flex-shrink: 0; }
+/* A checkbox. */
+:global(.skeleton).check { width: 14px; height: 14px; border-radius: var(--r-xs); flex-shrink: 0; }
+/* A colour dot (role membership) or an info icon. */
+:global(.skeleton).dot { width: 10px; height: 10px; border-radius: var(--r-xs); flex-shrink: 0; }
+:global(.skeleton).icon { width: 16px; height: 16px; border-radius: var(--r-full); flex-shrink: 0; }
+/* A toggle switch (a flag's everyone default). */
+:global(.skeleton).toggle { width: 36px; height: 20px; border-radius: var(--r-full); flex-shrink: 0; }
+
+/* The users search: grows to the 300px box (Admin.module.css .search). */
+.search { flex: 1; max-width: var(--admin-search-w); }
+/* An audit filter field (Admin.module.css .filterField). */
+.filter { width: 220px; }
+/* A native date input on the analytics range bar. */
+.date { height: 24px; width: 128px; }
+
+/* ── tables ─────────────────────────────────────────────────────────────── */
+
+.row { border-top: 1px solid var(--border); }
+.checkCol { width: 36px; padding-right: 0; }
+
+.cellRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.actions {
+  display: inline-flex;
+  gap: var(--sp-4);
+  justify-content: flex-end;
+}
+
+/* ── console tab strip (Admin.module.css .tab, AdminCheckItems .tab) ────── */
+
+.tabText { height: 12px; margin: var(--sp-1) 0; }
+
+/* ── the console's Analytics tab ───────────────────────────────────────── */
+
+/* The metric figure: --fs-5xl serif under its label. */
+.metric { height: 28px; width: 56px; margin-top: var(--sp-4); }
+:global(.skeleton).spark { height: 80px; border-radius: var(--r-md); }
+.roleName { flex: 1; }
+
+/* ── the Feedback tab ───────────────────────────────────────────────────── */
+
+.fbMeta {
+  display: flex;
+  gap: var(--sp-6);
+  align-items: center;
+}
+
+/* ── the Allowlist tab ──────────────────────────────────────────────────── */
+
+.wrap { flex-wrap: wrap; }
+.allowSearch { flex: 1; min-width: 180px; max-width: 300px; }
+.spacer { flex: 1; }
+
+/* Its filter chips row (AllowlistTab.tsx: 10px 16px, 6px apart). */
+.filterRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-5) var(--sp-8);
+  border-bottom: 1px solid var(--border);
+}
+
+/* ── the Email tab ──────────────────────────────────────────────────────── */
+
+.emailGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--sp-8);
+  margin-bottom: var(--sp-8);
+}
+
+.panel { padding: var(--pad-lg); min-width: 0; }
+
+.fieldLabel {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--sp-2);
+}
+
+.fieldGap { margin-bottom: var(--sp-6); }
+.labelGap { margin-bottom: var(--sp-5); }
+
+/* The body textarea: ten rows of 13px text (EmailBroadcasts.tsx, rows=10). */
+:global(.skeleton).textarea { height: 176px; border-radius: var(--r-sm); }
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* An audience option: a ruled row with its count. */
+:global(.skeleton).option { height: 36px; border-radius: var(--r-sm); }
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  margin-top: var(--sp-8);
+}
+
+/* The rendered email: its subject row over the 720px frame. */
+.previewBox {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+
+.previewSubject {
+  padding: var(--sp-6) var(--sp-8);
+  border-bottom: 1px solid var(--border);
+}
+
+.previewFrame {
+  height: 720px;
+  padding: var(--sp-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.cardHead {
+  padding: var(--sp-6) var(--sp-8);
+  border-bottom: 1px solid var(--border);
+}
+
+/* ── the Achievements tab ───────────────────────────────────────────────── */
+
+:global(.skeleton).sectionTitle { height: 20px; width: 160px; }
+:global(.skeleton).badge { width: 64px; height: 64px; border-radius: var(--r-md); }
+
+/* ── the Flags tab: a flag row that is not a link ───────────────────────── */
+
+:global(.flag-row).flagRow { cursor: default; }
+:global(.flag-row).flagRow:hover { background: transparent; }
+.flagState {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-5);
+}
+
+/* ── /admin/analytics ───────────────────────────────────────────────────── */
+
+/* A headline figure (adminTable.module.css .statValue, 24px). */
+.stat { height: 22px; width: 64px; margin: var(--sp-2) 0 var(--sp-1); }
+/* A day-series chart (AnalyticsCharts DayLineChart, 150px tall). */
+:global(.skeleton).chart { height: 150px; border-radius: var(--r-md); }
+.chartTitle { margin: var(--sp-8) 0 var(--sp-4); }
+
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.barRow {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-6);
+}
+
+/* A category bar: its share of the row, varied so the stack reads as data. */
+:global(.skeleton).bar { height: 14px; border-radius: var(--r-xs); }
+.barRow:nth-child(1) .bar { width: 92%; }
+.barRow:nth-child(2) .bar { width: 70%; }
+.barRow:nth-child(3) .bar { width: 54%; }
+.barRow:nth-child(4) .bar { width: 38%; }
+.barRow:nth-child(5) .bar { width: 22%; }
+
+.statRow {
+  display: flex;
+  gap: var(--sp-12);
+  flex-wrap: wrap;
+  margin-bottom: var(--sp-6);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+}
+
+.lineRow {
+  display: flex;
+  gap: var(--sp-12);
+  padding: var(--sp-4) 0;
+  border-top: 1px solid var(--border);
+}
+
+/* ── /admin/check-items ─────────────────────────────────────────────────── */
+
+.meta {
+  display: flex;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+/* The statistics course field (AdminCheckItems.module.css .field). */
+.queueField { flex: 1; max-width: 320px; }
+
+/* The count line over the cards, at the queue body's gap. */
+.queue {
+  display: grid;
+  gap: var(--sp-8);
+}

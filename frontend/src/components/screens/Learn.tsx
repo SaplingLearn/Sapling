@@ -26,6 +26,8 @@ import { useUser } from "@/context/UserContext";
 import { LoopLearn } from "../learn/LoopLearn";
 import { useLoopStatus } from "../learn/useLoopStatus";
 import { readResumeParam } from "../learn/resumeParam";
+import { TutorShellSkeleton } from "../learn/tutor/TutorShellSkeleton";
+import { LearnEntrySkeleton } from "./learn/LearnEntrySkeleton";
 import {
   startSession,
   startSessionStream,
@@ -369,7 +371,7 @@ export function Learn() {
   // legacy calls to the loop, so failing open would give a hybrid).
   // #866 K49: the legacy tree asks for `recheck` when an answer can only be the loop's.
   const { status: loop, retry, recheck } = useLoopStatus(userId, userReady);
-  if (loop === null) return <div className={styles.statusMessage}>Loading…</div>;
+  if (loop === null) return <TutorShellSkeleton />; // a flag saying "off" resolves at once: likely the loop
   if (loop === "error") {
     return (
       <div data-testid="loop-status-error" role="alert" className={cx(styles.statusMessage, "fade-in")}>
@@ -380,15 +382,9 @@ export function Learn() {
       </div>
     );
   }
-  if (loop) {
-    return (
-      <Suspense fallback={<div className={styles.statusMessage}>Loading…</div>}>
-        <LoopLearn />
-      </Suspense>
-    );
-  }
+  if (loop) return <Suspense fallback={<TutorShellSkeleton />}><LoopLearn /></Suspense>;
   return (
-    <Suspense fallback={<div className={styles.statusMessage}>Loading…</div>}>
+    <Suspense fallback={<LearnEntrySkeleton />}>
       <LearnInner onLoopAnswer={recheck} />
     </Suspense>
   );

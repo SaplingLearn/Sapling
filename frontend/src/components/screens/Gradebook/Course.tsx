@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { TopBar } from "@/components/TopBar";
 import { FullHeightScreen } from "@/components/FullHeightScreen";
+import { CoursePageSkeleton, GradebookCourseLoading } from "./CourseSkeleton";
 import { useUser } from "@/context/UserContext";
 import { useToast } from "@/components/ToastProvider";
 import {
@@ -565,7 +566,7 @@ export function GradebookCourseScreen({ courseId }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [data, focusCategory]);
 
-  if (!userReady || !userId) return null;
+  if (!userReady || !userId) return <GradebookCourseLoading />;
 
   return (
     <FullHeightScreen>
@@ -1679,39 +1680,3 @@ function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => voi
   );
 }
 
-function CoursePageSkeleton({ segmentCount = 4 }: { segmentCount?: number }) {
-  return (
-    <div>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-end",
-          gap: 32,
-          marginBottom: 32,
-          paddingBottom: 20,
-          borderBottom: "1px solid var(--border)",
-        }}
-      >
-        <div style={{ flex: 1 }}>
-          <div className="skeleton" style={{ width: 160, height: 12, borderRadius: 4, marginBottom: 10 }} />
-          <div className="skeleton" style={{ width: "55%", height: 36, borderRadius: 6 }} />
-        </div>
-        <div className="skeleton" style={{ width: 110, height: 44, borderRadius: 6 }} />
-      </div>
-      <div style={{ marginBottom: 44 }}>
-        <div className="skeleton" style={{ width: 140, height: 12, borderRadius: 4, marginBottom: 14 }} />
-        <div className="skeleton" style={{ width: "100%", height: 46, borderRadius: 10, marginBottom: 12 }} />
-        <div style={{ display: "flex", gap: 4 }}>
-          {Array.from({ length: Math.max(1, segmentCount) }).map((_, i) => (
-            <div key={i} className="skeleton" style={{ flex: 1, height: 28, borderRadius: 4 }} />
-          ))}
-        </div>
-      </div>
-      <div className="skeleton" style={{ width: 220, height: 18, borderRadius: 4, marginBottom: 24 }} />
-      {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="skeleton" style={{ height: 64, borderRadius: 8, marginBottom: 12 }} />
-      ))}
-    </div>
-  );
-}

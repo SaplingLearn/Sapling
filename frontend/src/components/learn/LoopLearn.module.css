@@ -214,11 +214,6 @@
   margin: 0;
 }
 
-.loading {
-  padding: var(--sp-20);
-  color: var(--text-dim);
-}
-
 /* The recovery button wraps its label and keeps a touch target's height. */
 .recoverBtn {
   --tap-min: 44px;

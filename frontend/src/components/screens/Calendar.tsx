@@ -12,7 +12,7 @@ import { useScrollLock } from "@/lib/useScrollLock";
 import { Toggle } from "@/components/ui";
 import { CustomSelect } from "../CustomSelect";
 import { DocumentUploadModal } from "../DocumentUploadModal";
-import { CalendarMonthSkeleton } from "../Skeleton";
+import { CalendarSkeleton } from "./CalendarSkeleton";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
 import { useUser } from "@/context/UserContext";
@@ -324,7 +324,7 @@ export function Calendar() {
           {...asProps(m.fadeUp)} exit={undefined}
         >
           {loading ? (
-            <CalendarMonthSkeleton />
+            <CalendarSkeleton />
           ) : loadError ? (
             <LoadErrorBanner message={loadError} onRetry={retryLoad} />
           ) : view === "month" ? (

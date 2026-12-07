@@ -28,6 +28,7 @@ import { now } from "@/lib/testMode";
 import { motion } from "framer-motion";
 import { useMotionPresets } from "@/lib/motion";
 import styles from "./notetaker.module.css";
+import { NotetakerSkeleton } from "./NotetakerSkeleton";
 import { useToast } from "@/components/ToastProvider";
 import { humanizeError } from "@/lib/errorMessage";
 import { withheldNotice } from "@/lib/integrityNotice";
@@ -144,7 +145,7 @@ function apiConceptToConcept(c: ApiLinkedConcept, courseCode: string): Concept {
  */
 export default function NotetakerPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<NotetakerSkeleton />}>
       <NotetakerScreen />
     </Suspense>
   );
@@ -522,11 +523,7 @@ function NotetakerScreen() {
   }, [pickerOpen, conceptPickerOpen]);
 
   if (!userReady || loading) {
-    return (
-      <div className={styles.loading}>
-        Loading notes…
-      </div>
-    );
+    return <NotetakerSkeleton />;
   }
 
   if (!active) {

@@ -17,7 +17,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const userState = vi.hoisted(() => ({ isAdmin: true, userReady: true, userId: "admin-1" }));
+const userState = vi.hoisted(() => ({ isAdmin: true, userReady: true, userId: "admin-1", profileReady: true }));
 vi.mock("@/context/UserContext", () => ({
   useUser: () => userState,
 }));

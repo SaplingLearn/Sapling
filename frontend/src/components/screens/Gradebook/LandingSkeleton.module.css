@@ -1,0 +1,51 @@
+/* The Grades landing's skeletons (LandingSkeleton.tsx), at Landing.tsx's
+   sizes: --pad-xl page padding, a 24px grid gap (COURSE_CARD_GRID_GAP) and
+   244px cards (COURSE_CARD_HEIGHT), the toggle and Transcript at their small
+   control heights. */
+
+.main {
+  padding: var(--pad-xl);
+  position: relative;
+  flex: 1 0 auto;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  flex-wrap: wrap;
+}
+
+/* SemesterChips' own 16px under the toggle. */
+.chipsRow { margin-bottom: var(--sp-8); }
+
+:global(.skeleton).chips {
+  width: 220px;
+  height: 31px;
+  border-radius: var(--r-full);
+}
+
+:global(.skeleton).transcript {
+  width: 84px;
+  height: 28px;
+  border-radius: var(--r-sm);
+}
+
+/* The TopBar's Upload syllabus (a small primary Button). */
+:global(.skeleton).upload {
+  width: 118px;
+  height: 28px;
+  border-radius: var(--r-sm);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-12);
+}
+
+:global(.skeleton).card {
+  height: 244px;
+  border-radius: var(--r-md);
+}

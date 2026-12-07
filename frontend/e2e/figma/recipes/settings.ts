@@ -1367,7 +1367,7 @@ const ANALYTICS_BOOK: RecipeBook = {
     run: async (page) => {
       await mockAnalytics(page, { hold: ["summary", "users", "cost", "errors"] });
       await openAnalytics(page);
-      await text(page, "Loading…");
+      await expect(page.getByTestId("admin-analytics-users").locator('[aria-busy="true"]')).toBeVisible();
     },
   },
   "admin-analytics/populated": {

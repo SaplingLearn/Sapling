@@ -9,7 +9,7 @@ import { FilterPills } from "@/components/ui";
 import { KnowledgeGraph } from "../graph/KnowledgeGraph";
 import { useGraphSize } from "../graph/useGraphSize";
 import { FullHeightScreen } from "../FullHeightScreen";
-import { GraphPanelSkeleton } from "../Skeleton";
+import { TreeGraphSkeleton } from "./TreeSkeleton";
 import { useUser } from "@/context/UserContext";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useActiveSemester, courseInTerm } from "@/lib/useActiveSemester";
@@ -423,7 +423,7 @@ export function Tree() {
       <div className={styles.graphRow}>
         <div ref={ref} className={styles.graphArea}>
           {loading || !size ? (
-            <GraphPanelSkeleton />
+            <TreeGraphSkeleton />
           ) : (
             <>
               <KnowledgeGraph

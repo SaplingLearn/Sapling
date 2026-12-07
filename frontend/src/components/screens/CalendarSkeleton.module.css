@@ -1,0 +1,10 @@
+/* The Calendar while it loads (CalendarSkeleton.tsx): the month view's grid
+   (Calendar.module.css .body / .monthHead / .monthGrid / .monthCell, reused
+   as-is), with blocks where a cell's date and items will be. */
+
+/* A cell's date numeral (.monthDate: --fs-xs, bold). */
+.date { width: 14px; height: 10px; margin: var(--sp-1) 0; }
+
+/* One assignment line in a cell (.monthItem: --fs-2xs). */
+.item { width: 82%; height: 9px; margin: var(--sp-1) 0; }
+.itemShort { width: 58%; height: 9px; margin: var(--sp-1) 0; }

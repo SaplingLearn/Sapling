@@ -4,7 +4,7 @@
  * (lib/streamedReveal.ts). e2e/upload.spec.ts intermittently found two
  * `library-upload` buttons on /library, one inside NavFeatureGate, one not:
  *
- * - React's streaming server renderer outlines the (shell) loading.tsx boundary
+ * - React's streaming server renderer outlines the route's loading.tsx boundary
  *   around a big page: the fallback is sent in place and the page follows in a
  *   hidden `<div id="S:0">`, its reveal QUEUED (`$RC` → `$RB`; `$RV` runs on a
  *   later frame or ~300 ms after the first paint).
@@ -15,7 +15,7 @@
  *   server HTML and rendered the page on the client — and the queued copy
  *   stayed in the document until the throttled reveal removed it.
  *
- * These tests stream the real shell (ShellFrame, NavFeatureGate, the (shell)
+ * These tests stream the real shell (ShellFrame, NavFeatureGate, /library's
  * loading fallback) through react-dom/server, hydrate it with react-dom/client
  * through those updates, and count copies after every DOM change. React's
  * reveal timers fire only when a test runs them, as when hydration beats the
@@ -42,7 +42,7 @@ vi.mock("./AchievementUnlockWatcher", () => ({ AchievementUnlockWatcher: () => n
 const Flags = React.createContext({ flags: {} as Record<string, string>, ready: false });
 vi.mock("@/context/FlagsContext", () => ({ useFlagMap: () => React.useContext(Flags) }));
 
-import ShellLoading from "@/app/(shell)/loading";
+import LibraryLoading from "@/app/(shell)/library/loading";
 import { ShellFrame } from "./ShellFrame";
 import { StreamedRevealGuard } from "./StreamedRevealGuard";
 
@@ -79,7 +79,7 @@ function SegmentRouter({ deferred, children }: { deferred: boolean; children: Re
 
 function LoadingBoundary({ children }: { children: React.ReactNode }) {
   React.useContext(SegmentContext);
-  return <React.Suspense fallback={<ShellLoading />}>{children}</React.Suspense>;
+  return <React.Suspense fallback={<LibraryLoading />}>{children}</React.Suspense>;
 }
 
 /** A Library-sized page: past react-dom/server's 12.8 KB progressive chunk,

@@ -2,7 +2,7 @@
 import React from "react";
 
 import Dialog from "@/components/Dialog";
-import { AdminTableSkeleton } from "@/components/Skeleton";
+import { EmailTabSkeleton } from "./AdminSkeletons";
 import { useToast } from "@/components/ToastProvider";
 import {
   adminEmailAudiences,
@@ -300,7 +300,7 @@ export function EmailBroadcastsTab() {
   const { resuming, resume } = useResume(data.upsertBroadcast, toast);
   const flow = useSendFlow(draft, data, pv, toast);
 
-  if (data.loading) return <AdminTableSkeleton />;
+  if (data.loading) return <EmailTabSkeleton />;
 
   return (
     <>

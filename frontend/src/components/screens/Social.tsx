@@ -7,7 +7,7 @@ import { FullHeightScreen } from "../FullHeightScreen";
 import { Avatar } from "../Avatar";
 import { CustomSelect } from "../CustomSelect";
 import { Toggle } from "@/components/ui";
-import { SocialRoomsSkeleton } from "../Skeleton";
+import { SocialFriendsLoading, SocialMessagesSkeleton, SocialRoomListSkeleton, SocialRoomPaneSkeleton } from "./SocialSkeleton";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
 import { useUser } from "@/context/UserContext";
@@ -447,14 +447,7 @@ export function FriendsPanel() {
     }
   };
 
-  if (loading) {
-    return (
-      <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)" }}>
-        <div className="label-micro" style={{ marginBottom: 6 }}>Friends</div>
-        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>Loading…</div>
-      </div>
-    );
-  }
+  if (loading) return <SocialFriendsLoading />;
 
   return (
     <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", maxHeight: 320, overflowY: "auto" }}>
@@ -573,6 +566,9 @@ function RoomChat({ roomId, members, realtimePlan, realtimeEpoch }: {
   const { userId, userName } = useUser();
   const toast = useToast();
   const [messages, setMessages] = React.useState<RoomMessageRow[]>([]);
+  // Until the room's first page has answered, the list shows its skeleton,
+  // never "No messages yet" (which a busy room would flash).
+  const [messagesLoaded, setMessagesLoaded] = React.useState(false);
   const [input, setInput] = React.useState("");
   const [replyTo, setReplyTo] = React.useState<RoomMessageRow | null>(null);
   const [editing, setEditing] = React.useState<string | null>(null);
@@ -596,6 +592,7 @@ function RoomChat({ roomId, members, realtimePlan, realtimeEpoch }: {
     } catch (err) {
       console.error("messages load failed", err);
     }
+    setMessagesLoaded(true);
   }, [roomId]);
 
   React.useEffect(() => { load(); }, [load]);
@@ -960,9 +957,9 @@ function RoomChat({ roomId, members, realtimePlan, realtimeEpoch }: {
             </button>
           </div>
         )}
-        {messages.length === 0 && (
+        {messages.length === 0 && (messagesLoaded ? (
           <div style={{ textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>No messages yet — say hi.</div>
-        )}
+        ) : <SocialMessagesSkeleton />)}
         {messages.map((m) => {
           const self = m.user_id === userId;
           const isMenuOpen = menu === m.id;
@@ -1653,7 +1650,7 @@ export function Social() {
             {tab === "match" && <StudyMatch key={active.id} roomId={active.id} />}
             {tab === "activity" && <RoomActivity key={active.id} roomId={active.id} />}
           </>
-        ) : (
+        ) : loading ? <SocialRoomPaneSkeleton /> : (
           <div style={{ flex: 1, display: "grid", placeItems: "center", color: "var(--text-muted)" }}>
             Select or create a room to begin.
           </div>
@@ -1677,7 +1674,7 @@ export function Social() {
         </div>
         <FriendsPanel />
         <div style={{ flex: 1, overflowY: "auto", padding: 8 }}>
-          {loading && <SocialRoomsSkeleton />}
+          {loading && <SocialRoomListSkeleton />}
           {!loading && rooms.length === 0 && (
             <div style={{ padding: 12, color: "var(--text-muted)", fontSize: 12 }}>
               No rooms yet — create or join one.
