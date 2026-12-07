@@ -86,10 +86,12 @@ it("selects on click", () => {
   expect(onSelect).toHaveBeenCalled();
 });
 
-it("leaves an unchosen option readable", () => {
+it("leaves an unchosen option exactly as it was", () => {
   // An option the student did not pick is still one they have to read to
-  // understand why it was not the answer, so `muted` dims rather than
-  // greying it out.
+  // understand why it was not the answer. The simulation does not dim it
+  // at all (`T.plain`, Quiz Simulation.dc.html:1350): the marked rows
+  // stand out by their own colour.
   row({ state: "muted" });
-  expect(twStyle(screen.getByTestId("opt")).opacity).toBe("0.7");
+  const style = twStyle(screen.getByTestId("opt"));
+  expect(style.opacity ?? "").toBe("");
 });

@@ -46,12 +46,14 @@ const SUFFIX: Partial<Record<OptionState, string>> = {
 const SURFACE: Record<OptionState, string> = {
   default: "bg-bg-panel border-border [--raise:var(--raise-neutral)]",
   selected: "bg-accent-soft border-brand-forest-bright [--raise:var(--sap-300)]",
-  correct: "bg-accent-soft border-positive [--raise:var(--sap-300)]",
-  "chosen-wrong": "bg-err-soft border-state-struggle [--raise:var(--raise-err)]",
-  partial: "bg-warn-soft border-warn [--raise:var(--raise-warn)]",
+  correct: "bg-quiz-right border-positive [--raise:var(--quiz-right-raise)]",
+  "chosen-wrong": "bg-quiz-wrong border-state-struggle [--raise:var(--quiz-wrong-raise)]",
+  partial: "bg-quiz-part border-warn [--raise:var(--quiz-part-raise)]",
   // Not greyed to illegibility: an option the student did not choose is
   // still one they have to read to understand why it was not the answer.
-  muted: "bg-bg-panel border-border [--raise:var(--raise-neutral)] opacity-70",
+  // Not dimmed: the simulation leaves the rows nobody chose exactly as
+  // they were (`T.plain`), so the marked ones stand out by their colour.
+  muted: "bg-bg-panel border-border [--raise:var(--raise-neutral)]",
 };
 
 /** The 20px dial. Chosen fills it with a thick ring in the verdict's own
@@ -126,7 +128,9 @@ export function OptionRow({
         "flex min-h-12 items-center gap-3 rounded-quiz border px-3.5 py-[9px] text-left",
         SURFACE[state],
         s.raisedSm,
-        checked && !disabled && s.lifted,
+        // Up 1px while it is the pick, on the same 4px shadow (`o.lift`,
+        // :1504); not the 2px/6px lift the smaller chips take.
+        checked && !disabled && "-translate-y-px",
         className,
       )}
     >

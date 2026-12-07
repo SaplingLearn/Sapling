@@ -171,6 +171,10 @@
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);
   --color-quiz-wait: var(--quiz-wait);
+  --color-quiz-progress: var(--quiz-progress);
+  --color-quiz-right: var(--quiz-right);
+  --color-quiz-wrong: var(--quiz-wrong);
+  --color-quiz-part: var(--quiz-part);
   --radius-quiz: var(--r-quiz);
   --radius-quiz-key: var(--r-quiz-key);
   --radius-lg: var(--r-lg);

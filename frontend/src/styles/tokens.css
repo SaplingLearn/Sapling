@@ -131,6 +131,25 @@
      while staying a key you can still press (and be told why). */
   --quiz-wait:       #d8d1c2;
   --quiz-wait-raise: #c4bcab;
+  /* Quiz v2's progress bar (`Quiz Simulation.dc.html`:1492). A fill, not
+     text: the accent is a step darker so words on a tint pass AA, and a
+     bar drawn in it reads heavier than the design's. */
+  --quiz-progress:   #688443;
+  /* Quiz v2's marked answer rows (`T`, `Quiz Simulation.dc.html`:1350):
+     the ground a right, wrong or partly-right row sits on, and the solid
+     shadow under it. Paler than the `-soft` tints, which are banner
+     grounds: four of these stack in a column and must stay quieter than
+     the one verdict banner below them. */
+  --quiz-right:       #ebf1ea;
+  --quiz-right-raise: #a9c9b1;
+  --quiz-wrong:       #f8f1ee;
+  --quiz-wrong-raise: #e2b3ae;
+  --quiz-part:        #fbf3ea;
+  --quiz-part-raise:  #e8c3a6;
+  /* The one shadow under a quiz popover (`Quiz Simulation.dc.html`:240):
+     a single, closer and darker drop than `--shadow-lg`'s two, because it
+     hangs off a control in the question and not over the whole page. */
+  --quiz-shadow-pop:  0 18px 40px rgba(25, 37, 11, 0.18);
   --raise-accent:  #2f4016;
   --raise-ok:      #2b5c3a;
   --raise-info:    #2f5870;
