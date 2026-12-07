@@ -101,6 +101,7 @@ def answer(
     grade_with_ai=None,
     commit_evidence,
     sync_xp=None,
+    xp_now=None,
     feed_misconceptions=None,
     item: dict | None = None,
 ) -> dict:
@@ -198,7 +199,8 @@ def answer(
                    attempt=attempt, hints_used=hints_used, wager=wager,
                    time_ms=int(body.get("time_ms") or 0), grader=grader,
                    mastery=mastery)
-    xp = _award(user_id, response_id, sync_xp) if mastery.get("moved") else _no_xp()
+    xp = (_award(user_id, response_id, sync_xp) if mastery.get("moved")
+          else _unchanged(user_id, xp_now))
     if mastery.get("moved") and feed_misconceptions is not None:
         _feed(found, graded, key, body, feed_misconceptions,
               hints_used=hints_used, attempt=attempt)
@@ -391,12 +393,36 @@ def _commit(
 
 
 def _award(user_id: str, response_id: str, sync_xp) -> dict:
-    """Spec §9.4: XP follows the evidence, never leads it."""
-    if sync_xp is None:
+    """Spec §9.4: XP follows the evidence, never leads it.
+
+    `sync_xp` answers `(delta, total)`, or None when mastery XP is off. Off
+    has to arrive as `enabled: False` and not as a zero: the header draws
+    whatever total this carries, and "0 XP" after a counted answer tells a
+    student they have nothing rather than that the feature is not on.
+    """
+    change = sync_xp(user_id, response_id) if sync_xp is not None else None
+    if change is None:
         return _no_xp()
-    delta, total = sync_xp(user_id, response_id)
+    delta, total = change
     store.set_response_xp(response_id, int(delta))
     return {"delta": int(delta), "total": int(total), "enabled": True}
+
+
+def _unchanged(user_id: str, xp_now) -> dict:
+    """The XP block of an answer that moved nothing (practice, ungraded,
+    excluded): no change, and the SAME total the header already shows.
+
+    It used to be `enabled: False`, which is what the flag being off looks
+    like, so with XP on the header's star vanished the moment a student
+    answered a practice question and the banner lost its XP line. `xp_now`
+    answers the session's own XP block (delta 0), or one that says off.
+    """
+    if xp_now is None:
+        return _no_xp()
+    now = xp_now(user_id) or {}
+    if not now.get("enabled"):
+        return _no_xp()
+    return {"delta": 0, "total": int(now.get("total") or 0), "enabled": True}
 
 
 def _no_xp() -> dict:

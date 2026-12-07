@@ -71,11 +71,19 @@ def _commit_evidence(user_id: str, course_id: str | None):
     return commit
 
 
-def _sync_xp(user_id: str, response_id: str) -> tuple[int, int]:
+def _sync_xp(user_id: str, response_id: str) -> tuple[int, int] | None:
     """Spec §9.4: XP is recorded after the evidence commits, keyed by the
-    response, so a retried POST moves it once."""
-    from services import mastery_xp_service
+    response, so a retried POST moves it once.
 
+    None while `mastery_xp` is off. The sync itself answers (0, 0) then,
+    and passed on as numbers that became a "0 XP" star and a "+0 XP" line
+    on every counted answer of a student who has no mastery XP at all.
+    """
+    from services import mastery_xp_service
+    from services.xp_source import mastery_xp_on
+
+    if not mastery_xp_on(user_id):
+        return None
     change = mastery_xp_service.sync_for_answer(user_id, response_id)
     return change.delta, change.total
 
@@ -755,6 +763,7 @@ async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
         grade_with_ai=_grade_with_ai(user_id, course_id),
         commit_evidence=_commit_evidence(user_id, course_id),
         sync_xp=_sync_xp,
+        xp_now=_session_xp,
         feed_misconceptions=_feed_misconceptions(user_id),
     )
     # §19.3.1: the answer is already recorded, so adapting what comes NEXT

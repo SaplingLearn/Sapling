@@ -173,6 +173,33 @@ def test_an_answer_that_moved_nothing_earns_no_xp(fake):
     assert fake.xp == []
 
 
+def test_an_answer_that_moved_nothing_keeps_the_xp_the_header_shows(fake):
+    """With XP on, "nothing moved" is +0 on the same total. It used to be
+    `enabled: False`, the flag-off answer, and the header's star vanished
+    after any practice question."""
+    fake.item["generation_meta"] = {"gate": "practice"}
+    out = answer(fake, commit_evidence=refuse,
+                 xp_now=lambda _user: {"total": 23410, "delta": 0, "enabled": True})
+    assert out["xp"] == {"delta": 0, "total": 23410, "enabled": True}
+    assert fake.xp == []
+
+
+def test_an_answer_that_moved_nothing_shows_no_xp_while_xp_is_off(fake):
+    fake.item["generation_meta"] = {"gate": "practice"}
+    out = answer(fake, commit_evidence=refuse,
+                 xp_now=lambda _user: {"total": 0, "delta": 0, "enabled": False})
+    assert out["xp"] == {"delta": 0, "total": 0, "enabled": False}
+
+
+def test_a_counted_answer_shows_no_xp_while_xp_is_off(fake):
+    """The sync answers None when the flag is off. A (0, 0) passed through
+    as numbers read "0 XP" in the header of a student with no mastery XP."""
+    out = answer(fake, sync_xp=lambda _user, _response: None)
+    assert out["mastery"]["moved"] is True
+    assert out["xp"] == {"delta": 0, "total": 0, "enabled": False}
+    assert fake.xp == []
+
+
 def test_an_answer_that_moved_nothing_closes_no_misconception(fake):
     fake.item["generation_meta"] = {"gate": "practice"}
     fed = []
