@@ -43,6 +43,10 @@ it("covers every refusal the quiz can hit mid-question", () => {
   const codes = [
     "QUIZ_V2_WAGER_REQUIRED",
     "QUIZ_V2_SKIP_LOCKED",
+    // Pressing Hint on a question with none left. It was answered with
+    // ITEM_NOT_FOUND, which is fatal: the session vanished behind the
+    // error screen.
+    "QUIZ_V2_HINT_NOT_AVAILABLE",
     "QUIZ_V2_ALREADY_ANSWERED",
     "QUIZ_V2_ATTEMPT_NOT_ALLOWED",
     "QUIZ_V2_ANSWER_SHAPE_INVALID",

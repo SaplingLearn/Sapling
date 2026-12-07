@@ -165,8 +165,12 @@ async def generate(
         "notes": list(planned.notes),
     }
 
+    # The writes in this stream go through the sync client, so each runs on
+    # a worker thread: inline they stalled every other request on the
+    # process for a database round trip (`db.sync_on_loop` named this route).
     try:
-        store.create_session(
+        await asyncio.to_thread(
+            store.create_session,
             session_id=session_id,
             user_id=user_id,
             course_id=course_id,
@@ -210,13 +214,14 @@ async def generate(
         # `.value`, not `str()`: a str-Enum's str() is "QuizV2ErrorCode.X",
         # and the frontend maps the stable machine string.
         code = getattr(exc.code, "value", exc.code)
-        _fail(session_id, user_id, code)
+        await asyncio.to_thread(_fail, session_id, user_id, code)
         telemetry.generation_failed(
             user_id=user_id, session_id=session_id, code=code)
         yield event("error", code=code, retryable=exc.retryable)
     except Exception:  # noqa: BLE001 - a spinner that never stops is worse
         logger.exception("quiz_v2: generation failed for %s", session_id)
-        _fail(session_id, user_id, QuizV2ErrorCode.GENERATION_FAILED.value)
+        await asyncio.to_thread(
+            _fail, session_id, user_id, QuizV2ErrorCode.GENERATION_FAILED.value)
         telemetry.generation_failed(
             user_id=user_id, session_id=session_id,
             code=QuizV2ErrorCode.GENERATION_FAILED.value)
@@ -450,7 +455,8 @@ async def _run(
     # round has nothing to serve and every miss falls to the review queue.
     spares = checking.spares_from(outcome.served, wanted)
 
-    _store_items(
+    await asyncio.to_thread(
+        _store_items,
         session_id, served, sources, spares=spares,
         blueprints={
             item.position: item.blueprint_id
@@ -458,7 +464,8 @@ async def _run(
             if item.blueprint_id
         },
     )
-    store.update_session(
+    await asyncio.to_thread(
+        store.update_session,
         session_id, user_id=user_id, status=store.READY,
         generation_json={
             "served": len(served),

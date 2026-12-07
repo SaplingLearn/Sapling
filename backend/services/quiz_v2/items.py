@@ -443,7 +443,7 @@ def hint(item_id: str, *, user_id: str, rung: int) -> dict:
         # The leak check needs something to check AGAINST. With nothing to
         # compare, a hint cannot be shown to withhold the answer, and an
         # unchecked hint is exactly what invariant 27 exists to stop.
-        raise errors.item_not_found()
+        raise errors.hint_not_available()
     try:
         given = hints.hint_for(
             rung,
@@ -453,7 +453,11 @@ def hint(item_id: str, *, user_id: str, rung: int) -> dict:
             correct_option=key.get("correct_option"),
         )
     except HintNotAvailable as exc:
-        raise errors.item_not_found() from exc
+        # Not `item_not_found`: the question is still there, and the client
+        # treats that code as the end of it (it replaced the whole session
+        # with the error screen when a student pressed Hint on an item that
+        # carried none).
+        raise errors.hint_not_available() from exc
 
     store.log_item_event(
         session_id=str(found["session_id"]),

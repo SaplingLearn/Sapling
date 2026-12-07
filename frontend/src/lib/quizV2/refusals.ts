@@ -56,6 +56,10 @@ const REFUSALS: Record<string, { tone: ToastTone; text: string }> = {
     tone: "warn",
     text: "Try the hints first — skip opens once you've used all three.",
   },
+  QUIZ_V2_HINT_NOT_AVAILABLE: {
+    tone: "info",
+    text: "There are no more hints for this question.",
+  },
   QUIZ_V2_ALREADY_ANSWERED: {
     tone: "info",
     text: "You've already answered this one.",

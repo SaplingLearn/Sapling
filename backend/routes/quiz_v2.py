@@ -24,6 +24,7 @@ import json
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from sse_starlette.sse import EventSourceResponse
 
 from services.agent_events import SSE_CACHE_CONTROL
@@ -169,7 +170,8 @@ async def start_session(session_id: str, request: Request,
                         user_id: str = Depends(self_user)) -> dict:
     """Mark the session in progress and start its clock (spec §7)."""
     body = await _body(request)
-    return session_service.start(
+    return await run_in_threadpool(
+        session_service.start,
         session_id, user_id=user_id, stopwatch_on=body.get("stopwatch_on"))
 
 
@@ -182,7 +184,8 @@ async def stopwatch(session_id: str, request: Request,
     the session total to the sum of its items.
     """
     body = await _body(request)
-    return session_service.heartbeat(
+    return await run_in_threadpool(
+        session_service.heartbeat,
         session_id,
         user_id=user_id,
         elapsed_ms=int(body.get("elapsed_ms") or 0),
@@ -217,7 +220,8 @@ async def complete_session(session_id: str,
 async def abandon_session(session_id: str,
                           user_id: str = Depends(self_user)) -> dict:
     """Leave: progress kept, resumable for seven days (spec §9.2)."""
-    return session_service.abandon(session_id, user_id=user_id)
+    return await run_in_threadpool(
+        session_service.abandon, session_id, user_id=user_id)
 
 
 @router.get("/resume")
@@ -278,8 +282,12 @@ async def hint_item(item_id: str, request: Request,
     Idempotent per rung: re-reading a hint is not more help.
     """
     body = await _body(request)
-    return item_service.hint(item_id, user_id=user_id,
-                             rung=int(body.get("rung") or 1))
+    # Off the event loop, like every handler here that reaches a sync
+    # service: these read and write through the sync client, and an
+    # `async def` that calls one inline stalls every other request for the
+    # length of a database round trip (CLAUDE.md, `db.sync_on_loop`).
+    return await run_in_threadpool(
+        item_service.hint, item_id, user_id=user_id, rung=int(body.get("rung") or 1))
 
 
 @router.post("/items/{item_id}/skip")
@@ -287,7 +295,8 @@ async def skip_item(item_id: str, request: Request,
                     user_id: str = Depends(self_user)) -> dict:
     """Move the item to the end, once. Unlocks after three hints (§9.2)."""
     body = await _body(request)
-    return item_service.skip(
+    return await run_in_threadpool(
+        item_service.skip,
         item_id,
         user_id=user_id,
         hints_taken=int(body.get("hints_taken") or 0),
@@ -304,7 +313,8 @@ async def self_assess_item(item_id: str, request: Request,
     neither mastery nor XP, and the response says so.
     """
     body = await _body(request)
-    return item_service.self_assess(
+    return await run_in_threadpool(
+        item_service.self_assess,
         item_id, user_id=user_id, got_it=bool(body.get("got_it")))
 
 

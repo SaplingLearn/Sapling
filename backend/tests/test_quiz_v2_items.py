@@ -312,8 +312,12 @@ def test_skip_unlocks_only_at_the_third_hint(fake):
 def test_the_quiz_never_serves_a_rung_that_shows_a_solution(fake):
     """H4+ is the loop's worked example. A quiz hint that showed one would
     hand over the answer the student is being measured on."""
-    with pytest.raises(QuizV2Error):
+    with pytest.raises(QuizV2Error) as caught:
         items.hint("qi_1", user_id="u1", rung=4)
+    # A refusal of the action, never the end of the question: the client
+    # leaves the session on ITEM_NOT_FOUND.
+    assert caught.value.code is QuizV2ErrorCode.HINT_NOT_AVAILABLE
+    assert caught.value.status_code == 409
 
 
 def test_a_hint_event_records_counts_and_enums_only(fake):

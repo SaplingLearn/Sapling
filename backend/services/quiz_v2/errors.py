@@ -56,6 +56,12 @@ class QuizV2ErrorCode(str, Enum):
     ATTEMPT_NOT_ALLOWED = "QUIZ_V2_ATTEMPT_NOT_ALLOWED"
     #: Skip unlocks after three hints (spec §9.2).
     SKIP_LOCKED = "QUIZ_V2_SKIP_LOCKED"
+    #: The item has no hint at that rung: it carries fewer than were asked
+    #: for, or none that could be checked against its answer. The QUESTION is
+    #: still there, which is why this is not ITEM_NOT_FOUND: that code ends
+    #: the question on the client, and a student who pressed Hint must not
+    #: lose the session for it.
+    HINT_NOT_AVAILABLE = "QUIZ_V2_HINT_NOT_AVAILABLE"
     #: The dialogue type allows at most six student turns (spec §4.15).
     DIALOGUE_TURNS_EXHAUSTED = "QUIZ_V2_DIALOGUE_TURNS_EXHAUSTED"
     NOT_AUTHORIZED = "QUIZ_V2_NOT_AUTHORIZED"
@@ -77,6 +83,7 @@ RETRYABLE: dict[QuizV2ErrorCode, bool] = {
     QuizV2ErrorCode.ALREADY_ANSWERED: False,
     QuizV2ErrorCode.ATTEMPT_NOT_ALLOWED: False,
     QuizV2ErrorCode.SKIP_LOCKED: False,
+    QuizV2ErrorCode.HINT_NOT_AVAILABLE: False,
     QuizV2ErrorCode.DIALOGUE_TURNS_EXHAUSTED: False,
     QuizV2ErrorCode.NOT_AUTHORIZED: False,
 }
@@ -180,6 +187,16 @@ def skip_locked() -> QuizV2Error:
         409,
         QuizV2ErrorCode.SKIP_LOCKED,
         "Try the hints first — skip opens once you've used all three.",
+    )
+
+
+def hint_not_available() -> QuizV2Error:
+    """No hint at that rung. 409 like the other refusals of one action: the
+    request was understood and the item exists, it just has nothing to give."""
+    return QuizV2Error(
+        409,
+        QuizV2ErrorCode.HINT_NOT_AVAILABLE,
+        "There are no more hints for this question.",
     )
 
 
