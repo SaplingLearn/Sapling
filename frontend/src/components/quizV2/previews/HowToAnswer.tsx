@@ -9,9 +9,10 @@
  * item would be a hint with a different name (§9.2: hints are the ladder's,
  * and they cost mastery).
  *
- * **It never touches the answer.** The scene is drawn from the type alone.
- * No payload, no key, no stem: there is nothing here for a leak check to
- * check, which is the only way to be sure.
+ * **It never touches the answer.** The scene is drawn from the type alone
+ * (and its variant, where the variant is answered differently). No payload,
+ * no key, no stem: there is nothing here for a leak check to check, which
+ * is the only way to be sure.
  *
  * **It stops for `prefers-reduced-motion`.** The scene then shows its final
  * frame — the answered state — which is the frame that actually teaches;
@@ -45,6 +46,7 @@ const FRAMES: Record<PreviewScene, number> = {
   "number-steps": 3,
   "pick-direction": 3,
   converse: 3,
+  "rank-and-reason": 4,
 };
 
 export function frameCount(scene: PreviewScene): number {
@@ -89,10 +91,15 @@ export function usePreviewFrame(scene: PreviewScene, playing = true): number {
 function Row({
   children,
   active,
+  lifted,
   filled,
 }: {
   children?: React.ReactNode;
   active?: boolean;
+  /** Being carried: the accent edge without the tint. The handoff keeps the
+   *  two apart ("lift" and "sel"), because a row in the hand is not yet a
+   *  choice made. */
+  lifted?: boolean;
   filled?: boolean;
 }) {
   return (
@@ -101,9 +108,11 @@ function Row({
         "flex h-6 items-center gap-2 rounded-sm border px-2 text-xs transition-colors",
         active
           ? "border-accent bg-accent/10 text-text"
-          : filled
-            ? "border-border bg-bg-panel text-text"
-            : "border-border text-text-muted",
+          : lifted
+            ? "border-accent bg-bg-panel text-text"
+            : filled
+              ? "border-border bg-bg-panel text-text"
+              : "border-border text-text-muted",
       )}
     >
       {children}
@@ -372,6 +381,46 @@ function SceneConverse({ frame }: SceneProps) {
   );
 }
 
+/**
+ * The handoff's `rank` preview (`qtype-previews.js`), beat for beat.
+ *
+ * Three rows beside the fixed places 1, 2 and 3. The third is picked up,
+ * lands first while the other two step down one place, and then the reason
+ * is written under the list. That last beat is what separates this from
+ * `reorder`: the list is not the whole answer.
+ *
+ * Unlike `reorder`, nothing ends up highlighted. There the last frame is
+ * the finished order; here a row is only lit while it is being carried, as
+ * the handoff draws it, and the last frame is the written reason.
+ *
+ * The handoff's prompt line, its real item names and its moving pointer are
+ * left out, as they are from every scene here (see `definitions.ts`).
+ */
+function SceneRankAndReason({ frame }: SceneProps) {
+  // Row 2 is the one that moves. It is in the hand from the frame it is
+  // picked up until the frame after it lands.
+  const order = frame >= 2 ? [2, 0, 1] : [0, 1, 2];
+  const carrying = frame === 1 || frame === 2;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {order.map((n, place) => (
+        <div key={n} className="flex items-center gap-2 text-xs">
+          <span className="w-3 text-center text-text-muted">{place + 1}</span>
+          <div className="flex-1">
+            <Row lifted={carrying && n === 2} filled>
+              <Bar width={["38%", "66%", "50%"][n]} />
+            </Row>
+          </div>
+        </div>
+      ))}
+      <div className="flex h-4 items-center gap-2 text-xs text-text-dim">
+        {frame >= 3 && <span className="whitespace-nowrap">Why first?</span>}
+        <Bar width={frame >= 3 ? "52%" : "0%"} />
+      </div>
+    </div>
+  );
+}
+
 const SCENES: Record<PreviewScene, (p: SceneProps) => React.ReactElement> = {
   "pick-one": ScenePickOne,
   "pick-many": ScenePickMany,
@@ -387,6 +436,7 @@ const SCENES: Record<PreviewScene, (p: SceneProps) => React.ReactElement> = {
   "number-steps": SceneNumberSteps,
   "pick-direction": ScenePickDirection,
   "converse": SceneConverse,
+  "rank-and-reason": SceneRankAndReason,
 };
 
 function Scene({ scene, frame }: { scene: PreviewScene; frame: number }) {
@@ -418,17 +468,22 @@ export function HowToAnswerScene({
 
 export function HowToAnswer({
   type,
+  variant,
   typeName,
   playing = true,
   className,
 }: {
   type: string;
+  /** The item's catalog variant (`sequence.rank`), where it has one. Still
+   *  the type and nothing of the question: two items of one variant get the
+   *  same panel. */
+  variant?: string | null;
   /** The catalog's display name ("Multiple choice"). */
   typeName?: string;
   playing?: boolean;
   className?: string;
 }) {
-  const preview = previewFor(type);
+  const preview = previewFor(type, variant);
   if (!preview) {
     // A type with no preview is a bug, not a crash: the question still works
     // and the panel says the one thing that is always true.

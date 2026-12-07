@@ -6,6 +6,13 @@
  * student meeting `position` or `manip` for the first time should not have to
  * work out the interaction while also doing the thinking.
  *
+ * **One per type, plus one per variant that is answered differently.** The
+ * handoff has 27 previews for 26 types: `sequence` has a second one, `rank`,
+ * because ordering by "best first" and then saying why is not the same thing
+ * to do as putting steps in the order they happen. That is the catalog's
+ * `sequence.rank` variant, so a preview may name a `variant`, and
+ * `previewFor` prefers it over the type's own.
+ *
  * **Shape, not pixels.** Each type declares a SCENE — a handful of generic
  * interactions (pick one, drag these, type a number) — plus a caption. The
  * scene vocabulary is deliberately small and shared: a `label` and a `sort`
@@ -52,11 +59,16 @@ export type PreviewScene =
   /** Pick a direction for each row. */
   | "pick-direction"
   /** Reply in a conversation. */
-  | "converse";
+  | "converse"
+  /** Move the best item to the top of a list, then write why it is first. */
+  | "rank-and-reason";
 
 export interface Preview {
   /** The type key this belongs to. */
   type: string;
+  /** The catalog variant this is for (`sequence.rank`), as an item's
+   *  `variant` carries it. Absent on the preview a type shows by default. */
+  variant?: string;
   /** The scene played. */
   scene: PreviewScene;
   /** One sentence: how this type is answered (§4). */
@@ -68,7 +80,7 @@ export interface Preview {
 }
 
 /**
- * Every type, in catalog order.
+ * Every type, in catalog order, each variant's preview after its type's.
  *
  * Captions are written for a student mid-quiz: short, second person, and
  * about the mechanics rather than the subject. None of them says "simply" or
@@ -193,6 +205,18 @@ export const PREVIEWS: Preview[] = [
     partial: "Marked by how many pairs are the right way round, not all-or-nothing.",
   },
   {
+    // The handoff's `rank` key. The caption is its own; `answered` and
+    // `partial` are `sequence`'s word for word, because the two variants are
+    // graded identically and only the prompt differs
+    // (`services/quiz_v2/types/sequence.py`).
+    type: "sequence",
+    variant: "sequence.rank",
+    scene: "rank-and-reason",
+    caption: "Drag to put the best choice first, then say why.",
+    answered: "Check lights up straight away — the starting order counts as an answer.",
+    partial: "Marked by how many pairs are the right way round, not all-or-nothing.",
+  },
+  {
     type: "sketch",
     scene: "draw-curve",
     caption: "Draw on the graph. Sapling marks key points after.",
@@ -258,11 +282,27 @@ export const PREVIEWS: Preview[] = [
   },
 ];
 
-/** Preview by type key, or undefined for a type with none. */
+/** A type's default preview by type key, or undefined for a type with none.
+ *  Variant previews are left out: keyed by type, `rank` would replace
+ *  `sequence` for every sequence question. */
 export const PREVIEW_BY_TYPE: Record<string, Preview> = Object.fromEntries(
-  PREVIEWS.map((p) => [p.type, p]),
+  PREVIEWS.filter((p) => !p.variant).map((p) => [p.type, p]),
 );
 
-export function previewFor(type: string): Preview | undefined {
-  return PREVIEW_BY_TYPE[type];
+/** The previews that belong to one variant, by variant key. */
+export const PREVIEW_BY_VARIANT: Record<string, Preview> = Object.fromEntries(
+  PREVIEWS.flatMap((p) => (p.variant ? [[p.variant, p]] : [])),
+);
+
+/**
+ * The preview for an item: its variant's if that variant has one of its own,
+ * otherwise its type's.
+ *
+ * Most variants (`mc.multi`, `sequence.time`) are answered the way their type
+ * is and have no entry, so an unknown or missing variant is the ordinary case
+ * and not an error. A variant only counts for the type it is listed under.
+ */
+export function previewFor(type: string, variant?: string | null): Preview | undefined {
+  const forVariant = variant ? PREVIEW_BY_VARIANT[variant] : undefined;
+  return forVariant?.type === type ? forVariant : PREVIEW_BY_TYPE[type];
 }

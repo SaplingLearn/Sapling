@@ -23,15 +23,17 @@ afterEach(() => cleanup());
 
 // ── every type is covered ───────────────────────────────────────────────────
 
-it("covers all 26 question types", () => {
-  expect(PREVIEWS).toHaveLength(26);
+it("covers all 26 question types, and the one variant answered differently", () => {
+  // The handoff's `qtype-previews.js` has 27 keys: the 26 types and `rank`.
+  expect(PREVIEWS).toHaveLength(27);
   expect(new Set(PREVIEWS.map((p) => p.type)).size).toBe(26);
+  expect(PREVIEWS.filter((p) => !p.variant)).toHaveLength(26);
 });
 
-it("renders something for every type", () => {
+it("renders something for every type and variant", () => {
   for (const preview of PREVIEWS) {
-    const { unmount } = render(<HowToAnswer type={preview.type} />);
-    expect(screen.getByTestId("quiz-v2-type-preview")).toBeInTheDocument();
+    const { unmount } = render(<HowToAnswer type={preview.type} variant={preview.variant} />);
+    expect(screen.getByTestId("quiz-v2-type-preview")).toHaveTextContent(preview.caption);
     unmount();
   }
 });
@@ -101,6 +103,67 @@ it("tells a sequence student the starting order already counts", () => {
   expect(previewFor("sequence")?.answered).toMatch(/straight away|starting order/i);
 });
 
+// ── rank: the variant with a preview of its own ─────────────────────────────
+
+it("shows a rank question the rank preview, in the handoff's words", () => {
+  // Without the variant, a "most variation first" question got the caption
+  // for putting steps in the order they happen.
+  const rank = previewFor("sequence", "sequence.rank");
+  expect(rank?.caption).toBe("Drag to put the best choice first, then say why.");
+  expect(rank?.scene).toBe("rank-and-reason");
+
+  render(<HowToAnswer type="sequence" variant="sequence.rank" />);
+  expect(screen.getByTestId("quiz-v2-type-preview")).toHaveTextContent("then say why");
+});
+
+it("keeps the plain sequence preview for every other sequence question", () => {
+  const plain = "Drag the cards into the right order.";
+  expect(previewFor("sequence")?.caption).toBe(plain);
+  expect(previewFor("sequence", null)?.caption).toBe(plain);
+  // `sequence.time` is answered the way the type is, so it has no entry.
+  expect(previewFor("sequence", "sequence.time")?.caption).toBe(plain);
+
+  render(<HowToAnswer type="sequence" />);
+  expect(screen.getByTestId("quiz-v2-type-preview")).toHaveTextContent(plain);
+});
+
+it("falls back to the type for a variant with no preview of its own", () => {
+  expect(previewFor("mc", "mc.multi")).toBe(previewFor("mc"));
+  expect(previewFor("fill", "not.a.variant")).toBe(previewFor("fill"));
+});
+
+it("never lets a variant answer for another type", () => {
+  // A mislabelled item must not show a multiple-choice student the ranking
+  // panel: the type decides, and the variant only refines it.
+  expect(previewFor("mc", "sequence.rank")).toBe(previewFor("mc"));
+});
+
+it("tells a rank student the same marking rules as sequence", () => {
+  // The two variants are graded identically (`types/sequence.py`); only
+  // the prompt differs. A different rule here would be a promise the
+  // grader does not keep.
+  const rank = previewFor("sequence", "sequence.rank");
+  const plain = previewFor("sequence");
+  expect(rank?.answered).toBe(plain?.answered);
+  expect(rank?.partial).toBe(plain?.partial);
+});
+
+it("ends the rank scene on the written reason, in the new order", () => {
+  // Reduced motion (mocked on for this file) holds the last frame, which
+  // has to be the whole answer: the moved row first, and the reason.
+  render(<HowToAnswer type="sequence" variant="sequence.rank" />);
+  const scene = screen.getByTestId("quiz-v2-preview-scene");
+  expect(scene.dataset.frame).toBe(String(frameCount("rank-and-reason") - 1));
+  expect(scene).toHaveTextContent("Why first?");
+  expect(scene).toHaveTextContent(/1.*2.*3/);
+});
+
+it("walks the rank scene through pick up, move, then reason", () => {
+  expect(frameCount("rank-and-reason")).toBe(4);
+  expect(frameAt("rank-and-reason", 3)).toBe(3);
+  expect(frameAt("rank-and-reason", 4)).toBe(0);
+});
+
 // ── the loop ────────────────────────────────────────────────────────────────
 
 it("loops back to the first frame", () => {
@@ -148,5 +211,23 @@ it("has a preview for exactly the types the backend serves", () => {
     "label", "sequence", "sketch", "sort", "highlight", "position",
     "calc", "steps", "manip", "predict", "build",
   ];
-  expect(PREVIEWS.map((p) => p.type).sort()).toEqual([...catalog].sort());
+  const defaults = PREVIEWS.filter((p) => !p.variant);
+  expect(defaults.map((p) => p.type).sort()).toEqual([...catalog].sort());
+});
+
+it("names only variants the backend serves, under the type that owns them", () => {
+  // `catalog.py`'s VARIANTS. A variant key spelled differently here would
+  // never match an item's `variant`, and the preview would silently never
+  // show.
+  const variants: Record<string, string[]> = {
+    mc: ["mc.single", "mc.multi", "mc.tf_calc"],
+    tf: ["tf.calc"],
+    sequence: ["sequence.time", "sequence.rank"],
+    fill: ["fill.single", "fill.multi"],
+  };
+  const named = PREVIEWS.filter((p) => p.variant);
+  expect(named.map((p) => p.variant)).toEqual(["sequence.rank"]);
+  for (const preview of named) {
+    expect(variants[preview.type]).toContain(preview.variant);
+  }
 });
