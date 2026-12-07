@@ -30,6 +30,8 @@ import type { Bezier } from "@/lib/designTokens";
 export const QUIZ_DURATION_MS = {
   /** qs-up on the answer component and verdict banner. §5.2; Sim:250 (`.4s`, the answer), Sim:615 (banner). Other rows run .2-.5s (see QUIZ_VARIANTS.up). */
   up: 400,
+  /** qs-up on the "How to answer" popover: `.22s ease`, no spring. Sim:240. */
+  "up-fast": 220,
   /** qs-pop, a correct answer. §5.2; Sim:1503 (`qs-pop .4s ease`). */
   pop: 400,
   /** qs-shake, a wrong answer. §5.2; Sim:1503 (`qs-shake .45s ease`). */

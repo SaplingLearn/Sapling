@@ -918,7 +918,7 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
               aria-label="How to answer"
               className={cn(
                 "absolute top-11 right-0 z-20 flex w-80.5 flex-col gap-2 rounded-lg border border-border bg-bg-panel p-3 shadow-[var(--quiz-shadow-pop)]",
-                s.up,
+                s.upFast,
               )}
               data-testid="quiz-v2-how-to-popover"
             >

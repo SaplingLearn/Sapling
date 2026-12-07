@@ -44,6 +44,7 @@
      global token (`--dur`, `--ease`, `--ease-in-out`) uses the token and has
      no variable here. Durations (ms): */
   --quiz-dur-up: 400ms;
+  --quiz-dur-up-fast: 220ms;
   --quiz-dur-pop: 400ms;
   --quiz-dur-shake: 450ms;
   --quiz-dur-float: 1100ms;
@@ -181,6 +182,10 @@
 }
 
 .up { animation: qsUp var(--quiz-dur-up) var(--quiz-ease-spring) both; }
+/* The same rise for something small that hangs off a control: the "How
+ * to answer" popover is .22s on the plain curve, with no overshoot
+ * (Quiz Simulation.dc.html:240). */
+.upFast { animation: qsUp var(--quiz-dur-up-fast) var(--quiz-ease-ease) both; }
 .pop { animation: qsPop var(--quiz-dur-pop) var(--quiz-ease-ease) both; }
 /* A wrong answer shakes the question, once. */
 .shake { animation: qsShake var(--quiz-dur-shake) var(--quiz-ease-ease) both; }
@@ -397,6 +402,7 @@
  */
 @media (prefers-reduced-motion: reduce) {
   .up,
+  .upFast,
   .sq,
   .dialog,
   .drawer,
