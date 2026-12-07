@@ -1,74 +1,131 @@
 "use client";
 
 /**
- * Graph Mode (docs/design/graph-mode.md): the whole knowledge graph as a
- * full-screen map you can ask questions of. Behind the `graph_mode` flag; a
- * student without it is sent back to the dashboard, whose own graph (and its
- * zoom) Graph Mode never touches.
+ * Graph Mode (docs/design/graph-mode-spec.html): the whole knowledge graph as
+ * a map that fills the browser window, with four panels leaning in round it
+ * and a toolbar along the bottom. Behind the `graph_mode` flag; a student
+ * without it is sent back to the dashboard, whose own graph Graph Mode never
+ * touches.
+ *
+ * The screen is a layer over the app shell (the side nav included), so the
+ * world is the same 1440×900 stage at every window size: a bigger window
+ * shows more map round it, never a bigger map.
  */
 import React from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { useUser } from "@/context/UserContext";
 import { useFlag, useFlagMap } from "@/context/FlagsContext";
-import { useActiveSemester } from "@/lib/useActiveSemester";
-import { learnHrefForNode } from "@/lib/data";
+import { useUser } from "@/context/UserContext";
+import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import type { Action } from "@/lib/graphMode/messages";
-import { useGraphModeData, type GraphModeData } from "./useGraphModeData";
-import { useGraphMode, type GraphModeState } from "./useGraphMode";
-import { useGraphSize } from "../graph/useGraphSize";
-import { GraphModeCanvas } from "./GraphModeCanvas";
-import { CardMapTools, ClovPanel, KeyPanel, LensDetail, LensPanel } from "./GraphModePanels";
+import { cn } from "@/lib/cn";
+import { learnHrefForNode } from "@/lib/data";
+import { inPoly, rOf, type Pt } from "@/lib/graphMode/camera";
+import type { GraphContext } from "@/lib/graphMode/api";
+import { graphModeHref } from "@/lib/graphMode/href";
+import type { Action, Chip } from "@/lib/graphMode/messages";
+import type { MapTool } from "@/lib/graphMode/types";
+import { useActiveSemester } from "@/lib/useActiveSemester";
+import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
 import { ConceptCard } from "../dashboard/ConceptCard";
 import { PEEK_DELAY_MS } from "../dashboard/useStageConcepts";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
-import { conceptFacts } from "@/lib/graphMode/facts";
-import { graphModeHref } from "@/lib/graphMode/href";
-import { GraphModeToolbar } from "./GraphModeToolbar";
-import { centreOn, fitView, zoomAt, type View } from "./layout";
+import { ClovPanel } from "./ClovPanel";
+import { GraphModeBackdrop } from "./GraphModeBackdrop";
+import { GraphModeCanvas } from "./GraphModeCanvas";
+import { GraphModeOverlay, GraphModePointer } from "./GraphModeOverlay";
+import { GraphModeToolbar, Toast } from "./GraphModeToolbar";
+import { LensPanel, LensResult } from "./LensPanels";
+import { MapPanel } from "./MapPanel";
+import { useClovChat, type ClovAbout } from "./useClovChat";
+import { useGraphMode, type CameraCtx, type GraphModeState } from "./useGraphMode";
+import { useGraphModeData, type GraphModeData } from "./useGraphModeData";
+import { useLooks } from "./useLooks";
+import { inWorld, onScreen, useStage, type Stage } from "./useStage";
 
 export const GRAPH_MODE_FLAG = "graph_mode";
-/** Zoom a concept is brought to when found or picked from a lens. */
-const FOCUS_SCALE = 1;
-/** The card's id in the DOM: ConceptCard finds its node inside it. */
+/** The card's scope in the DOM: ConceptCard finds its node inside it. */
 const SCOPE = "graph-mode";
+/** What a pretend-mastered concept counts as until the server's constant arrives. */
+const PRETEND = 0.8;
+/** `graph_context` carries at most this many ids. */
+const CONTEXT_MAX_IDS = 25;
 
-/** Where a quiz from a Graph Mode card comes back to: this screen, with
- *  that concept's card open again. The dashboard's link spells the same URL
- *  through the same helper (`lib/graphMode/href.ts`). */
+/** Where a quiz from a Graph Mode card comes back to: this screen, with that
+ *  concept's card open again (`lib/graphMode/href.ts`). */
 export function graphModeConceptHref(conceptId?: string): string {
   return graphModeHref({ node: conceptId });
 }
 
-/** The hovered id once the pointer has rested on it (as the home graph
- *  peeks), cleared at once when it leaves. */
+/** The hovered id once the pointer has rested on it (as the home graph peeks). */
 function usePeek(hoverId: string | null): string | null {
   const [peek, setPeek] = React.useState<string | null>(null);
   React.useEffect(() => {
-    if (!hoverId) {
-      setPeek(null);
-      return;
-    }
+    if (!hoverId) return;
     const t = window.setTimeout(() => setPeek(hoverId), PEEK_DELAY_MS);
-    return () => window.clearTimeout(t);
+    return () => {
+      window.clearTimeout(t);
+      setPeek(null);
+    };
   }, [hoverId]);
   return hoverId ? peek : null;
+}
+
+const CARD_TOOLS: { tool: MapTool; kind: "route" | "trace" | "whatif"; label: string }[] = [
+  { tool: "route", kind: "route", label: "Route here" },
+  { tool: "trace", kind: "trace", label: "What's under this?" },
+  { tool: "what_if", kind: "whatif", label: "What if I master this?" },
+];
+
+/**
+ * Graph Mode's own actions on a concept's card: each tool the server says
+ * has an answer for this concept. Choosing one closes the card so the map
+ * shows the answer, and Clov says it.
+ */
+function CardMapTools({ gm, id, onPick }: { gm: GraphModeState; id: string; onPick: () => void }) {
+  const tools = gm.model.concepts.get(id)?.tools ?? [];
+  const items = CARD_TOOLS.filter((t) => tools.includes(t.tool));
+  if (!items.length) return null;
+  return (
+    <section aria-label="On the map" data-testid="graph-mode-card-tools">
+      <h4 className="m-0 mb-1 label-micro">On the map</h4>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {items.map((it) => (
+          <li key={it.kind}>
+            <button
+              type="button"
+              onClick={() => {
+                onPick();
+                gm.act({ kind: it.kind, id });
+              }}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-0 py-1 text-left text-sm hover:text-accent"
+            >
+              {it.label}
+              <span className="text-text-muted"><Icon name="chev" size={12} /></span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 /**
  * A concept's card: the home graph's ConceptCard (Learn this, Quick quiz,
  * recent quizzes, add and delete), with Graph Mode's map tools added. Click
- * opens it, hover peeks it; while What-if is on a click picks instead.
+ * opens it, hover peeks it; while What-if or the lasso is on, neither does.
  */
 function GraphModeCard({ gm, data, reload }: { gm: GraphModeState; data: GraphModeData; reload: () => void }) {
   const { userId } = useUser();
   const history = useConceptHistory(userId);
   const peekId = usePeek(gm.hoverId);
-  const openId = gm.whatIfOn ? null : gm.selectedId;
-  const id = openId ?? peekId;
+  const quiet = gm.whatIfOn || gm.lassoOn;
+  const openId = quiet ? null : gm.selectedId;
+  const id = openId ?? (quiet ? null : peekId);
   const node = id ? data.nodes.find((n) => n.id === id && !n.is_subject_root) : undefined;
-  if (!node) return null;
+  const c = node && gm.model.concepts.get(node.id);
+  if (!node || !c) return null;
   const close = () => gm.selectConcept(null);
   return (
     <ConceptCard
@@ -77,7 +134,7 @@ function GraphModeCard({ gm, data, reload }: { gm: GraphModeState; data: GraphMo
       node={node}
       state={openId === node.id ? "open" : "peek"}
       mastery={node.mastery_score}
-      facts={conceptFacts(gm.model, node.id, gm.stages.get(node.id))}
+      facts={{ stage: gm.stages.get(c.id) ?? c.stage, needs: c.pre.length, unlocks: c.post.length }}
       userId={userId}
       reload={reload}
       onClose={close}
@@ -88,78 +145,160 @@ function GraphModeCard({ gm, data, reload }: { gm: GraphModeState; data: GraphMo
   );
 }
 
-export function GraphModeMap({ data, width, height, reload = () => {}, pending = false }: {
+/** What Clov's next live turn is about, as ids the server can check (7.5). */
+function clovAbout(gm: GraphModeState): ClovAbout | null {
+  const first = (ids: readonly string[]) => gm.model.concepts.get(ids[0] ?? "");
+  const cap = (ids: readonly string[]) => ids.slice(0, CONTEXT_MAX_IDS);
+  const about = (context: GraphContext, c = first(context.target_id ? [context.target_id] : context.node_ids)): ClovAbout | null =>
+    c ? { topic: c.name, courseId: c.courseId || undefined, context } : null;
+  if (gm.tool.kind === "route") return about({ kind: "route", node_ids: cap(gm.tool.route.stops.map((c) => c.id)), target_id: gm.tool.route.to.id });
+  if (gm.tool.kind === "trace") return about({ kind: "trace", node_ids: cap(gm.tool.chain.map((c) => c.id)), target_id: gm.tool.chain[0].id });
+  if (gm.whatIf?.picked.length) return about({ kind: "what_if", node_ids: cap(gm.whatIf.picked.map((c) => c.id)) });
+  if (gm.circled?.length) return about({ kind: "lasso", node_ids: cap(gm.circled) });
+  const talk = (gm.clov.message.focus ?? []).filter((id) => gm.model.concepts.has(id));
+  if (talk.length === 1) return about({ kind: "concept", node_ids: talk, target_id: talk[0] });
+  if (talk.length) return about({ kind: "lens", node_ids: cap(talk) });
+  if (gm.selectedId) return about({ kind: "concept", node_ids: [gm.selectedId], target_id: gm.selectedId });
+  const lit = gm.ready.length ? gm.ready.map((c) => c.id) : [...gm.model.concepts.keys()];
+  return about({ kind: "lens", node_ids: cap(lit) });
+}
+
+type MapProps = {
   data: GraphModeData;
-  width: number;
-  height: number;
-  /** Re-read the map after a card adds or deletes a concept. */
+  semester?: string;
+  /** Re-read the map after a card adds or deletes a concept, or the plan changes. */
   reload?: () => void;
   /** Drawing the dashboard's last graph while this screen's own load runs.
    *  The shape of the map is real; the lenses, the tiles and the card wait
    *  for data this preview does not carry. */
   pending?: boolean;
-}) {
+};
+
+/** The camera, as the state hook asks for it: frame some concepts, or the whole map. */
+function useCamera(gm: GraphModeState, stage: Stage, cameraRef: React.RefObject<CameraCtx | null>) {
+  const { placed, model } = gm;
+  const { frameOn, fit, getLive } = stage;
+  React.useEffect(() => {
+    cameraRef.current = {
+      overview: fit,
+      frame: (ids) => {
+        const s = getLive().view.s;
+        const items = ids.flatMap((id) => {
+          const at = placed.pos.get(id);
+          const c = model.concepts.get(id);
+          return at ? [{ ...at, r: rOf(!c, c?.p ?? 0, s) }] : [];
+        });
+        frameOn(items);
+      },
+    };
+  }, [cameraRef, placed, model, frameOn, fit, getLive]);
+}
+
+export function GraphModeMap({ data, semester = "", reload = () => {}, pending = false }: MapProps) {
   const router = useRouter();
-  const gm = useGraphMode(data);
+  const { userId } = useUser();
+  const reduced = usePrefersReducedMotion();
+  const camera = React.useRef<CameraCtx | null>(null);
+  const gm = useGraphMode(data, { userId, semester, pending, camera, reload });
+  const chat = useClovChat(userId);
   // Clov's Start/Review chips open the tutor; with Tutor hidden (hide_tutor)
-  // /learn redirects to the dashboard, so the chips are left out.
-  const canLearn = useFlag("hide_tutor") !== "on";
-  // Graph Mode opens on the whole map; the home screen's graph keeps its own zoom.
-  const [view, setView] = React.useState<View>(() => fitView(gm.placed.bounds, width, height));
+  // /learn redirects to the dashboard, so the chips and the input are left out.
+  const tutorOff = useFlag("hide_tutor") === "on";
+  const multiQuiz = useFlag("quiz_multi_concept") === "on";
+  const quizOff = useFlag("hide_quiz") === "on";
+  const lasso = multiQuiz && !quizOff;
+
+  // The stage's pointer handlers need the state, and the state needs the
+  // stage's camera: each reaches the other through a ref, read on an event.
+  const reach = React.useRef<{ gm: GraphModeState; stage: Stage | null }>({ gm, stage: null });
+  const onTap = React.useCallback((local: Pt) => {
+    const { gm: g, stage: st } = reach.current;
+    if (st) g.tapAt(inWorld(st.getLive(), local), st.getLive().view.s);
+  }, []);
+  const onLasso = React.useCallback((pts: Pt[]) => {
+    const { gm: g, stage: st } = reach.current;
+    if (!st) return;
+    const inside = [...g.model.concepts.keys()].filter((id) => {
+      const at = g.placed.pos.get(id);
+      return !!at && inPoly(onScreen(st.getLive(), at), pts);
+    });
+    g.finishLasso(inside, pts.length);
+  }, []);
+  const stage = useStage({ bounds: gm.placed.bounds, reduced, lasso: gm.lassoOn, onTap, onLasso });
+  React.useEffect(() => {
+    reach.current = { gm, stage };
+  });
+  useCamera(gm, stage, camera);
+
+  const { looks, facts } = useLooks(gm, stage, data.nodes, reduced, data.server?.constants.pretend ?? PRETEND);
+
+  // Clov's fixed lines and its live answers share one panel: a new fixed
+  // line (a click on the map, a lens, a tool) ends the live turn on screen.
+  const { clear } = chat;
+  React.useEffect(() => clear, [gm.clov.turn, clear]);
 
   const focusOn = React.useCallback((id: string) => {
-    const p = gm.placed.pos.get(id);
-    if (p) setView((v) => centreOn(p, width, height, Math.max(v.s, FOCUS_SCALE)));
+    camera.current?.frame([id]);
     gm.selectConcept(id);
-  }, [gm, width, height]);
+  }, [gm]);
 
-  const onAction = React.useCallback((a: Action) => {
-    const out = gm.act(a);
-    if (out.learn) {
-      router.push(learnHrefForNode({ name: out.learn.name, course_id: out.learn.courseId, is_subject_root: false }));
-    }
+  const onChip = React.useCallback((chip: Chip) => {
+    const out = gm.act(chip.action as Action);
+    if (out.learn) router.push(learnHrefForNode({ name: out.learn.name, course_id: out.learn.courseId, is_subject_root: false }));
   }, [gm, router]);
 
-  // `?node=<id>` (a quiz from a card coming back): centre on it with its
-  // card open, once. Read off the location, not useSearchParams, so the
-  // page needs no Suspense boundary.
+  const onAsk = React.useCallback((text: string) => {
+    const about = clovAbout(gm);
+    gm.clov.hold();
+    if (about) void chat.ask(text, about);
+  }, [gm, chat]);
+
+  // `?node=<id>` (a quiz from a card coming back): frame it with its card
+  // open, once. Read off the location, not useSearchParams, so the page
+  // needs no Suspense boundary.
   const landed = React.useRef(false);
   React.useEffect(() => {
-    if (landed.current) return;
+    if (landed.current || pending) return;
     landed.current = true;
     const id = new URLSearchParams(window.location.search).get("node");
     if (id && gm.model.concepts.has(id)) focusOn(id);
-  }, [gm.model, focusOn]);
+  }, [gm.model, focusOn, pending]);
+
+  // The panels enter a frame after the map does (M1), and leave with Hide panels.
+  const [entered, setEntered] = React.useState(false);
+  React.useEffect(() => {
+    const raf = window.requestAnimationFrame(() => setEntered(true));
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+  const on = entered && gm.panelsShown && !pending;
+  const chips = tutorOff ? { ...gm, clov: { ...gm.clov, message: { ...gm.clov.message, chips: gm.clov.message.chips.filter((c) => c.action.kind !== "learn") } } } : gm;
 
   return (
-    <>
-      <GraphModeCanvas gm={gm} nodes={data.nodes} view={view} setView={setView} width={width} height={height} showTiles={!pending} />
-      {!pending && (
-        <>
-          <LensPanel gm={gm} />
-          <LensDetail gm={gm} onFocus={focusOn} />
-          <KeyPanel gm={gm} />
-          <ClovPanel gm={gm} onAction={onAction} canLearn={canLearn} />
-          <GraphModeCard gm={gm} data={data} reload={reload} />
-        </>
-      )}
+    <div
+      ref={(el) => stage.bind.root(el)}
+      data-color-mode={gm.colorMode}
+      onPointerMove={stage.onMove}
+      onPointerUp={stage.onUp}
+      onPointerCancel={stage.onUp}
+      className="absolute left-0 top-0 size-full overflow-hidden"
+    >
+      <GraphModeBackdrop />
+      <GraphModeCanvas gm={gm} stage={stage} nodes={data.nodes} looks={looks} reduced={reduced} />
+      <GraphModeOverlay gm={gm} stage={stage} looks={looks} facts={facts} />
+      <GraphModePointer gm={gm} stage={stage} looks={looks} cardOpen={!!gm.selectedId} />
+      <LensPanel gm={gm} on={on} onHover={stage.hoverPane} />
+      <LensResult gm={gm} on={on} onHover={stage.hoverPane} onOpen={focusOn} />
+      <MapPanel gm={gm} stage={stage} nodes={data.nodes} looks={looks} on={on} onHover={stage.hoverPane} />
+      <ClovPanel gm={chips} chat={chat} on={on} reduced={reduced} tutorOff={tutorOff} onHover={stage.hoverPane} onChip={onChip} onAsk={onAsk} />
+      {!pending && <GraphModeCard gm={gm} data={data} reload={reload} />}
       {pending && (
-        <p
-          data-testid="graph-mode-pending"
-          aria-live="polite"
-          className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-md bg-bg-panel px-3 py-1.5 text-sm text-text-muted shadow-md"
-        >
+        <p data-testid="graph-mode-pending" aria-live="polite" className="pointer-events-none absolute left-1/2 top-5 -translate-x-1/2 rounded-md bg-bg-panel px-3 py-1.5 text-sm text-text-muted shadow-md">
           Drawing your map…
         </p>
       )}
-      <GraphModeToolbar
-        gm={gm}
-        scale={view.s}
-        onZoom={(f) => setView((v) => zoomAt(v, f, { x: width / 2, y: height / 2 }))}
-        onFit={() => setView(fitView(gm.placed.bounds, width, height))}
-        onFind={focusOn}
-      />
-    </>
+      <Toast text={gm.toast} />
+      <GraphModeToolbar gm={gm} stage={stage} on={entered} onHover={stage.hoverPane} onFind={focusOn} lasso={lasso} onQuiz={() => {}} />
+    </div>
   );
 }
 
@@ -167,9 +306,6 @@ export function GraphModeMap({ data, width, height, reload = () => {}, pending =
  * The term this map is drawn for. `?semester=` is the dashboard handing its
  * selected term over, and it is ready at once; without it, fall back to this
  * device's stored term and wait for that read, as the dashboard does.
- *
- * Both render `["", false]` on the first pass, server and client alike, so
- * nothing here can cause a hydration mismatch.
  */
 function useHandedOverSemester(): [string, boolean] {
   const [stored, , storedReady] = useActiveSemester();
@@ -182,33 +318,52 @@ function useHandedOverSemester(): [string, boolean] {
   return [stored, storedReady];
 }
 
+/** While Graph Mode covers the window, the app shell under it takes no focus or clicks. */
+function useInertShell(marker: React.RefObject<HTMLElement | null>) {
+  React.useEffect(() => {
+    const main = marker.current?.closest("main");
+    const shell = main?.closest<HTMLElement>("[data-shell-frame]") ?? main?.parentElement;
+    if (!shell) return;
+    shell.setAttribute("inert", "");
+    return () => shell.removeAttribute("inert");
+  }, [marker]);
+}
+
 function GraphModeBody() {
   const { userId } = useUser();
   const [semester, semesterReady] = useHandedOverSemester();
   const load = useGraphModeData(userId, semester, semesterReady);
-  const [ref, size] = useGraphSize({ w: 1200, h: 800 });
+  const marker = React.useRef<HTMLSpanElement | null>(null);
+  useInertShell(marker);
   // The dashboard's last graph, drawn while this screen's own load runs. The
   // same element stays mounted when the real data lands, so the map does not
   // flash or lose the view the student has panned to.
   const preview = load.status === "loading" ? load.preview : null;
   const data = load.status === "ready" ? load.data : preview;
+  const centred = "grid size-full place-items-center";
   return (
-    <div ref={ref} className="relative h-full min-h-120 w-full overflow-hidden bg-bg" data-testid={SCOPE}>
-      <h1 className="sr-only">Graph Mode</h1>
-      {load.status === "loading" && !preview && (
-        <p className="grid h-full place-items-center text-md text-text-muted">Drawing your map…</p>
+    <>
+      <span ref={marker} hidden />
+      {createPortal(
+        <div data-testid={SCOPE} className={cn("fixed left-0 top-0 z-50 h-dvh w-dvw overflow-hidden bg-bg text-text [background-image:var(--gm-stage)]")}>
+          <h1 className="sr-only">Graph Mode</h1>
+          {load.status === "loading" && !preview && <p className={cn(centred, "text-md text-text-muted")}>Drawing your map…</p>}
+          {load.status === "error" && (
+            <div className={centred}>
+              <EmptyState title="Your map didn't load" action={<Button onClick={load.retry}>Try again</Button>} />
+            </div>
+          )}
+          {data && (data.nodes.some((n) => !n.is_subject_root) ? (
+            <GraphModeMap data={data} semester={semester} reload={load.refresh} pending={!!preview} />
+          ) : (
+            <div className={centred}>
+              <EmptyState title="Nothing on your map yet" body="Upload a lecture or add a course and its concepts appear here." />
+            </div>
+          ))}
+        </div>,
+        document.body,
       )}
-      {load.status === "error" && (
-        <div className="grid h-full place-items-center">
-          <EmptyState title="Your map didn't load" action={<Button onClick={load.retry}>Try again</Button>} />
-        </div>
-      )}
-      {data && size && (
-        data.nodes.some((n) => !n.is_subject_root)
-          ? <GraphModeMap data={data} width={size.w} height={size.h} reload={load.refresh} pending={!!preview} />
-          : <div className="grid h-full place-items-center"><EmptyState title="Nothing on your map yet" body="Upload a lecture or add a course and its concepts appear here." /></div>
-      )}
-    </div>
+    </>
   );
 }
 

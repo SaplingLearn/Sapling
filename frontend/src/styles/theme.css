@@ -32,6 +32,41 @@
   --shadow-md: 0 4px 12px rgba(25, 37, 11, 0.06), 0 1px 2px rgba(25, 37, 11, 0.04);
   --shadow-lg: 0 20px 48px rgba(25, 37, 11, 0.10), 0 4px 8px rgba(25, 37, 11, 0.04);
   --shadow-inset: inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(42,39,31,0.04);
+  /* Graph Mode: a glass panel's lift, and the soft halo a fog panel sits in. */
+  --shadow-gm-card: 0 12px 32px rgba(42, 39, 31, 0.10), 0 1px 2px rgba(42, 39, 31, 0.06);
+  --shadow-gm-fog: 0 0 44px 30px var(--gm-fog);
+}
+
+/* Graph Mode's motion (docs/design/graph-mode-spec.html, section 6): signal
+   rings and motes round a concept, Clov's typing, bars popping in, and the
+   dotted lines that flow along a trace, a what-if or a bridge. */
+@theme {
+  --animate-gm-ring: gm-ring 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  --animate-gm-rise: gm-rise 2.6s ease-out infinite;
+  --animate-gm-fall: gm-fall 3.2s ease-in infinite;
+  --animate-gm-halo: gm-halo 1.8s ease-in-out infinite;
+  --animate-gm-glow: gm-glow 1.6s ease-in-out infinite;
+  --animate-gm-shake: gm-shake 3.4s ease-in-out infinite;
+  --animate-gm-dot: gm-dot 1s ease-in-out infinite;
+  --animate-gm-caret: gm-caret 1s steps(1) infinite;
+  --animate-gm-drift: gm-drift 9s ease-in-out infinite;
+  --animate-gm-spin: gm-spin 16s linear infinite;
+  --animate-gm-pop: gm-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-gm-flow: gm-flow 0.5s linear infinite;
+
+  @keyframes gm-ring { 0% { transform: scale(0.75); opacity: 0.8; } 100% { transform: scale(2.3); opacity: 0; } }
+  @keyframes gm-rise { 0% { transform: translateY(4px); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(-34px); opacity: 0; } }
+  @keyframes gm-fall { 0% { transform: translateY(0); opacity: 0; } 25% { opacity: 0.85; } 100% { transform: translateY(26px); opacity: 0; } }
+  @keyframes gm-halo { 0%, 100% { opacity: 0.35; transform: scale(1); } 50% { opacity: 0.75; transform: scale(1.18); } }
+  @keyframes gm-glow { 0%, 100% { opacity: 0.5; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.1); } }
+  @keyframes gm-shake { 0%, 82%, 100% { transform: translateX(0); } 85% { transform: translateX(-2px); } 88% { transform: translateX(2px); } 91% { transform: translateX(-1.5px); } 94% { transform: translateX(1px); } }
+  @keyframes gm-dot { 0%, 100% { opacity: 0.3; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-2px); } }
+  @keyframes gm-caret { 50% { opacity: 0; } }
+  @keyframes gm-drift { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(10px, -14px); } }
+  @keyframes gm-spin { to { transform: rotate(360deg); } }
+  @keyframes gm-pop { 0% { opacity: 0; transform: translateY(6px) scale(0.97); } 100% { opacity: 1; transform: none; } }
+  /* One dash period per cycle: the element sets --gm-period to its own. */
+  @keyframes gm-flow { to { stroke-dashoffset: calc(var(--gm-period, 10) * -1); } }
 }
 
 /* Aliases onto tokens.css. inline: utilities read the token directly. */
@@ -72,6 +107,17 @@
   --color-bg-inset: var(--bg-inset);
   --color-bg-topbar: var(--bg-topbar);
   --color-border: var(--border);
+  --color-gm-glass: var(--gm-glass);
+  --color-gm-fog: var(--gm-fog);
+  --color-gm-halo: var(--gm-halo);
+  --color-gm-grid: var(--gm-grid);
+  --color-gm-line: var(--gm-line);
+  --color-gm-needs: var(--gm-needs);
+  --color-gm-bridge: var(--gm-bridge);
+  --color-gm-bridge-line: var(--gm-bridge-line);
+  --color-gm-exam: var(--gm-exam);
+  --color-gm-loss: var(--gm-loss);
+  --color-gm-wand: var(--gm-wand);
   --color-border-strong: var(--border-strong);
   --color-text: var(--text);
   --color-text-dim: var(--text-dim);

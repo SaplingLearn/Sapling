@@ -3,21 +3,17 @@
 /**
  * Everything Graph Mode reads, in ONE call: `GET /api/graph-mode/{id}/map`
  * (`backend/services/graph_mode/map.py`). The server returns the graph, the
- * student's courses, and every field the map draws that used to be derived
- * here — each concept's stage, what it needs and unlocks, whether it is
- * ready, the signals it wears — plus the term's exams with what they cover,
- * the bridges, and the thresholds behind all of it.
+ * student's courses, and every field the map draws: each concept's status,
+ * what it needs and unlocks, whether it is ready, how far it leads, the
+ * signals it wears and the tools that answer for it; plus the term's exams
+ * with what they cover, the three lenses' lists, the bridges, the plan and
+ * the thresholds behind all of it. The browser derives none of these.
  *
- * This replaces three calls (graph + courses + every calendar item). Exams now
- * come from the server, which reads them with the backend's own strict rule
- * rather than the client re-deriving it from the calendar.
- *
- * The TypeScript port under `lib/graphMode/` is still here: it draws the
- * instant preview while this call is in flight (handoff §5), and is deleted
- * once the parity fixtures confirm the Python answers identically.
+ * While the call is in flight the screen draws the dashboard's last graph
+ * (`lib/graph/lastGraph.ts`): the shape of the map, with no status on it.
  */
 import React from "react";
-import type { Assignment, EnrolledCourse } from "@/lib/api";
+import type { EnrolledCourse } from "@/lib/api";
 import { getGraphMap } from "@/lib/graphMode/api";
 import { apiToGraphNode, type GraphEdge, type GraphNode } from "@/lib/data";
 import { lastGraph } from "@/lib/graph/lastGraph";
@@ -33,6 +29,11 @@ const EXTRAS: (keyof ConceptExtras)[] = [
   "unlocks",
   "ready",
   "signals",
+  "slip",
+  "further",
+  "further_open",
+  "ago",
+  "tools",
 ];
 
 function withExtras(node: ApiNode, courses: EnrolledCourse[]): GraphNode {
@@ -53,17 +54,14 @@ export type GraphModeData = {
   nodes: GraphNode[];
   edges: GraphEdge[];
   courses: EnrolledCourse[];
-  /** Kept for the preview path only, which has no calendar. The server's
-   *  exams arrive on `server` instead. */
-  assignments: Assignment[];
   /** The map payload as the server sent it; null while previewing the
    *  dashboard's last graph, which carries none of these fields. */
   server: GraphMap | null;
 };
 
-/** `preview` is the dashboard's last graph, drawn while the real load runs
- *  (see `lib/graph/lastGraph.ts`). It has no calendar, so the lenses and the
- *  status tiles wait for `ready`. */
+/** `preview` is the dashboard's last graph, drawn while the real load runs.
+ *  It carries none of the server's fields, so the lenses and the status tiles
+ *  wait for `ready`. */
 type Load =
   | { status: "loading"; preview: GraphModeData | null }
   | { status: "error" }
@@ -90,7 +88,7 @@ export function useGraphModeData(
       const seen = lastGraph(semester);
       setLoad({
         status: "loading",
-        preview: seen ? { ...seen, courses: [], assignments: [], server: null } : null,
+        preview: seen ? { ...seen, courses: [], server: null } : null,
       });
     }
     getGraphMap(userId, semester || undefined)
@@ -103,7 +101,6 @@ export function useGraphModeData(
             courses,
             nodes: ((map.nodes || []) as unknown as ApiNode[]).map((n) => withExtras(n, courses)),
             edges: ((map.edges || []) as unknown as ApiEdge[]).map(apiToGraphEdge),
-            assignments: [],
             server: map,
           },
         });

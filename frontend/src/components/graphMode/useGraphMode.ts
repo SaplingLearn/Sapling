@@ -1,214 +1,408 @@
 "use client";
 
 /**
- * Graph Mode's state: which lens is on, what Clov is saying, and the one tool
- * (trace, route, what-if, key filter) that is currently drawn on the map. The
- * tools are exclusive: starting one clears the others, as in the prototype.
+ * Graph Mode's state: which lens is open, what Clov is saying, the one tool
+ * drawn on the map, what is circled or hovered, and how the panels are
+ * folded. Everything a lens or a tool FOUND is the server's answer (the map
+ * payload and the tool routes); this hook only holds what the student chose
+ * and turns it into the `Scene` the canvas draws.
  */
 import React from "react";
-import { buildModel, type Concept, type GraphModel } from "@/lib/graphMode/model";
-import { atRisk } from "@/lib/graphMode/forecast";
-import { stageOf, type Stage } from "@/lib/graphMode/status";
-import { routeTo, traceChain, whatIf, type Route } from "@/lib/graphMode/paths";
-import { examSlips, examsFrom, serverExams, type Exam, type ExamRow } from "@/lib/graphMode/exams";
+import { courseLabel } from "@/lib/graph/nodeStyle";
+import { useGraphColorMode } from "@/lib/graph/colorMode";
+import { addToPlan } from "@/lib/graphMode/api";
+import { conceptsFor, mapModel, reach, type MapConcept } from "@/lib/graphMode/mapModel";
 import {
-  conceptMessage, keyMessage, routeMessage, traceMessage, welcome, whatIfMessage,
-  type Action, type ClovMessage,
+  bridgeMessage, bridgesLensMessage, conceptMessage, courseMessage, examDateLabel, examLensMessage, keyMessage,
+  noteQueue, readyLensMessage, routeMessage, spotMessage, traceMessage, welcome, whatIfMessage,
+  type Action, type BridgeFacts, type ClovMessage, type LensKey,
 } from "@/lib/graphMode/messages";
-import { placeGraph, type Placed } from "./layout";
+import type { Scene } from "@/lib/graphMode/scene";
+import type { Stage } from "@/lib/graphMode/status";
+import type { Pt } from "@/lib/graphMode/camera";
+import type { ExamLens, ServerExam } from "@/lib/graphMode/types";
+import { placeGraph } from "./layout";
 import type { GraphModeData } from "./useGraphModeData";
+import { useMapTools } from "./useMapTools";
 
-// Bridges was a third lens: the same idea in two courses. It matched on
-// concept NAME, which finds nothing in practice — concepts are generated
-// per course from that course's own material, so two courses almost never
-// produce the same string (measured: 0 matches across the rich seed). A
-// real version is a semantic question over `course_chunks` embeddings,
-// which is its own feature.
-export type Lens = "ready" | "exam";
-type Tool = { kind: "none" } | { kind: "trace"; chain: Concept[] } | { kind: "route"; route: Route } | { kind: "key"; stage: Stage };
+/** What the state asks of the camera; the screen fills it in. */
+export type CameraCtx = { frame: (ids: string[]) => void; overview: () => void };
 
-const NONE: Tool = { kind: "none" };
+export type ExamView = ServerExam & { date: Date; lens: ExamLens | null };
 
-export type GraphModeState = ReturnType<typeof useGraphMode>;
+export type FoldKey = "lens" | "result" | "map";
 
-function readyRows(m: GraphModel): Concept[] {
-  return [...m.concepts.values()].filter((c) => c.ready).sort((a, b) => b.down - a.down || b.p - a.p).slice(0, 3);
+/** Lasso quizzes take this many concepts (7.8). */
+export const LASSO_MIN = 2;
+export const LASSO_MAX = 6;
+/** A click on empty map reads the concepts this close, on screen (M35). */
+const SPOT_RADIUS = 115;
+const SPOT_MAX = 6;
+const TOAST_MS = 2600;
+/** An exam this close moves its course up Clov's notes (7.5). */
+const EXAM_SOON_DAYS = 14;
+
+type Options = {
+  userId: string | null | undefined;
+  semester: string;
+  /** Drawing the dashboard's last graph while this screen's own read runs. */
+  pending: boolean;
+  camera: React.RefObject<CameraCtx | null>;
+  /** Re-read the map after something stored changed (the plan). */
+  reload: () => void;
+};
+
+function useToast() {
+  const [toast, setToast] = React.useState<string | null>(null);
+  const timer = React.useRef(0);
+  const notify = React.useCallback((text: string) => {
+    window.clearTimeout(timer.current);
+    setToast(text);
+    timer.current = window.setTimeout(() => setToast(null), TOAST_MS);
+  }, []);
+  React.useEffect(() => () => window.clearTimeout(timer.current), []);
+  return { toast, notify };
 }
 
-/** `lit`: the student picked the lens. Graph Mode opens on Ready now (its
- *  panels are up, as in the design) without fading the map; picking a lens
- *  lights what it found. */
-function useLensData(model: GraphModel, data: GraphModeData, lens: Lens | null, examId: string | null, lit: boolean) {
-  // The server's exams where we have them: it reads them with the backend's
-  // own strict rule and knows each course's topic checklist, which the client
-  // cannot. `examsFrom` is the preview's fallback only.
-  const exams = React.useMemo(
-    () => (data.server ? serverExams(data.server.exams) : examsFrom(data.assignments, data.courses)),
-    [data],
-  );
-  const ready = React.useMemo(() => readyRows(model), [model]);
-  const exam: Exam | null = exams.find((e) => e.id === examId) ?? exams[0] ?? null;
-  const slips: ExamRow[] = React.useMemo(() => (exam ? examSlips(model, exam) : []), [model, exam]);
-  const examRisk = React.useMemo(() => {
-    const out = new Set<string>();
-    if (!lit || lens !== "exam" || !exam) return out;
-    // Where the server named the concepts (a topic checklist links them to
-    // this exam), light only those. Without one it said so with
-    // `coverage: "course"`, and the whole course is the honest answer.
-    const covered = exam.conceptIds ? new Set(exam.conceptIds) : null;
-    const onExam = (c: Concept) => (covered ? covered.has(c.id) : c.courseId === exam.courseId);
-    for (const c of model.concepts.values()) if (onExam(c) && atRisk(c, exam.days)) out.add(c.id);
-    return out;
-  }, [model, lit, lens, exam]);
-  const lensFocus = React.useMemo<Set<string> | null>(() => {
-    if (!lit) return null;
-    if (lens === "ready") return new Set([...model.concepts.values()].filter((c) => c.ready).map((c) => c.id));
-    if (lens === "exam") return examRisk;
-    return null;
-  }, [lit, lens, model, examRisk]);
-  return { exams, exam, slips, ready, examRisk, lensFocus };
+/** The lenses' answers, read off the map payload. */
+function useLensFacts(data: GraphModeData, model: ReturnType<typeof mapModel>) {
+  const server = data.server;
+  return React.useMemo(() => {
+    const lenses = server?.lenses ?? null;
+    const exams: ExamView[] = (server?.exams ?? []).map((e) => ({
+      ...e,
+      date: new Date(`${e.due}T00:00:00`),
+      lens: lenses?.exam.exams.find((x) => x.id === e.id) ?? null,
+    }));
+    const bridges: BridgeFacts[] = [];
+    for (const b of server?.bridges ?? []) {
+      const learn = model.concepts.get(b.a);
+      const known = model.concepts.get(b.b);
+      if (learn && known) bridges.push({ id: b.id, learn, known, why: b.why });
+    }
+    // The biggest lift first: the widest gap between what is known and what is not.
+    bridges.sort((x, y) => (y.known.p - y.learn.p) - (x.known.p - x.learn.p));
+    const planned = new Set((server?.plan ?? []).map((p) => p.node_id));
+    return {
+      lenses,
+      exams,
+      bridges,
+      planned,
+      ready: conceptsFor(model, lenses?.ready.ids ?? []),
+      examSoon: new Set(exams.filter((e) => e.days <= EXAM_SOON_DAYS).map((e) => e.course_id)),
+    };
+  }, [server, model]);
 }
 
-export function useGraphMode(data: GraphModeData) {
-  const model = React.useMemo(() => buildModel(data.nodes, data.edges), [data]);
-  const placed: Placed = React.useMemo(() => placeGraph(data.nodes, data.edges), [data]);
-  const courseName = React.useCallback(
-    (id: string) => data.courses.find((c) => c.course_id === id)?.course_code || model.courses.get(id)?.name || "this course",
-    [data.courses, model],
-  );
+/** What Clov is saying, and the notes it cycles through when left alone (M34). */
+function useClov(queue: ClovMessage[], readyCount: number, camera: Options["camera"]) {
+  const [message, setMessage] = React.useState<ClovMessage>(() => welcome(readyCount));
+  const [open, setOpen] = React.useState(true);
+  // Bumped per message, so the panel restarts its typing even for equal text.
+  const [turn, setTurn] = React.useState(0);
+  const auto = React.useRef(true);
+  const at = React.useRef(-1);
 
-  const [lens, setLensState] = React.useState<Lens | null>("ready");
-  const [lensLit, setLensLit] = React.useState(false);
-  const [examId, setExamId] = React.useState<string | null>(null);
-  const [tool, setTool] = React.useState<Tool>(NONE);
-  const [pretend, setPretend] = React.useState<ReadonlySet<string> | null>(null);
-  const [selectedId, setSelectedId] = React.useState<string | null>(null);
-  const [hoverId, setHoverId] = React.useState<string | null>(null);
-  const [message, setMessage] = React.useState<ClovMessage>(() => welcome(model));
+  const say = React.useCallback((m: ClovMessage, stay = false) => {
+    auto.current = false;
+    setMessage(m);
+    setTurn((n) => n + 1);
+    setOpen(true);
+    if (!stay && m.focus?.length) camera.current?.frame(m.focus);
+  }, [camera]);
 
-  const lensData = useLensData(model, data, lens, examId, lensLit);
-  // The server decides a concept's stage (`services/graph_mode/status.py`).
-  // `stageOf` is used only where the server has not spoken: the preview, and
-  // a concept the exam lens is overriding — that override is the lens's, and
-  // the server cannot know which exam the student has picked.
-  const serverStage = React.useMemo(() => {
-    const out = new Map<string, Stage>();
-    for (const n of data.nodes) {
-      const stage = (n as { stage?: Stage }).stage;
-      if (stage) out.set(n.id, stage);
-    }
-    return out;
-  }, [data.nodes]);
-  const stages = React.useMemo(() => {
-    const out = new Map<string, Stage>();
-    for (const c of model.concepts.values()) {
-      const risk = lensData.examRisk.has(c.id);
-      const fromServer = risk ? undefined : serverStage.get(c.id);
-      out.set(c.id, fromServer ?? stageOf(c, risk));
-    }
-    return out;
-  }, [model, serverStage, lensData.examRisk]);
-  const wi = React.useMemo(() => (pretend ? whatIf(model, pretend) : null), [model, pretend]);
+  /** The next note in the queue; `byHand` is the student pressing "Another tip". */
+  const nextNote = React.useCallback((byHand: boolean) => {
+    if (!queue.length || (!byHand && !auto.current)) return;
+    if (byHand) auto.current = false;
+    at.current = (at.current + 1) % queue.length;
+    const m = queue[at.current];
+    setMessage(m);
+    setTurn((n) => n + 1);
+    if (m.focus?.length) camera.current?.frame(m.focus);
+  }, [queue, camera]);
 
-  const clearTools = React.useCallback(() => {
-    setTool(NONE);
-    setPretend(null);
+  /** Typing in the input, or folding the panel, stops the cycle. */
+  const hold = React.useCallback(() => {
+    auto.current = false;
   }, []);
 
-  const say = React.useCallback((m: ClovMessage) => setMessage(m), []);
+  return { message, turn, open, setOpen, say, nextNote, hold };
+}
 
-  const startWhatIf = React.useCallback((id?: string) => {
-    setTool(NONE);
-    const next = new Set<string>(id ? [id] : []);
-    setPretend(next);
-    say(whatIfMessage(whatIf(model, next), courseName));
+export function useGraphMode(data: GraphModeData, { userId, semester, pending, camera, reload }: Options) {
+  const model = React.useMemo(() => mapModel(data.nodes), [data.nodes]);
+  const placed = React.useMemo(() => placeGraph(data.nodes, data.edges), [data.nodes, data.edges]);
+  const courseName = React.useCallback(
+    (id: string) => data.courses.find((c) => c.course_id === id)?.course_code || courseLabel(model.courses.get(id)?.name ?? "") || "this course",
+    [data.courses, model],
+  );
+  const facts = useLensFacts(data, model);
+  const { toast, notify } = useToast();
+  const tools = useMapTools({ model, userId, semester, notify });
+  const [colorMode, setColorMode] = useGraphColorMode();
+
+  const queue = React.useMemo(() => noteQueue(model, facts.examSoon), [model, facts.examSoon]);
+  const clov = useClov(queue, facts.lenses?.ready.count ?? 0, camera);
+  const { say } = clov;
+
+  const [lens, setLensState] = React.useState<LensKey | null>("ready");
+  const [examId, setExamId] = React.useState<string | null>(null);
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [hoverId, setHoverId] = React.useState<string | null>(null);
+  const [rowFocus, setRowFocus] = React.useState<string[] | null>(null);
+  // Which panel row is pointed at: the pointer line starts from it (M36).
+  const [rowKey, setRowKey] = React.useState<string | null>(null);
+  const pointRow = React.useCallback((key: string | null, ids: string[] | null) => {
+    setRowKey(key);
+    setRowFocus(ids);
+  }, []);
+  const [bridgeHover, setBridgeHover] = React.useState<string | null>(null);
+  const [keyHover, setKeyHover] = React.useState<Stage | null>(null);
+  const [circled, setCircled] = React.useState<string[] | null>(null);
+  const [lassoOn, setLassoOn] = React.useState(false);
+  const [fold, setFold] = React.useState<Record<FoldKey, boolean>>({ lens: false, result: false, map: false });
+  const [panelsShown, setPanelsShown] = React.useState(true);
+  const [mapTab, setMapTab] = React.useState<"map" | "key">("map");
+
+  const exam = facts.exams.find((e) => e.id === examId) ?? facts.exams[0] ?? null;
+  const examOn = lens === "exam" && !pending ? exam : null;
+  const whatIfOn = tools.pretendIds !== null;
+
+  /** Each concept's status as drawn now: the server's, with what the open
+   *  lens or the what-if says on top (7.1: slipping before the picked exam is
+   *  drawn as Fading; what a what-if opens is drawn as Ready). */
+  const stages = React.useMemo(() => {
+    const out = new Map<string, Stage>();
+    const risk = new Set(examOn?.lens?.at_risk ?? []);
+    const opens = new Set(tools.whatIf?.opens.map((c) => c.id) ?? []);
+    for (const c of model.concepts.values()) {
+      out.set(c.id, opens.has(c.id) ? "ready" : risk.has(c.id) ? "fading" : c.stage);
+    }
+    return out;
+  }, [model, examOn, tools.whatIf]);
+
+  const examFacts = React.useCallback((e: ExamView) => {
+    const then = e.lens?.then ?? {};
+    const slipping = conceptsFor(model, e.lens?.at_risk ?? [])
+      .map((concept) => ({ concept, then: then[concept.id] ?? concept.p }))
+      .sort((a, b) => (b.concept.p - b.then) - (a.concept.p - a.then));
+    return { name: `${courseName(e.course_id)} ${e.title}`, date: examDateLabel(e.date), covered: e.concept_ids.length, slipping };
+  }, [model, courseName]);
+
+  const setLens = React.useCallback((next: LensKey | null) => {
+    const to = lens === next ? null : next;
+    tools.clear();
+    setCircled(null);
+    setLassoOn(false);
+    setLensState(to);
+    if (to === "ready") say(readyLensMessage(facts.ready, courseName));
+    if (to === "exam" && exam) say(examLensMessage(examFacts(exam)));
+    if (to === "bridges") {
+      // Bridges span courses, so show the whole map.
+      say(bridgesLensMessage(facts.bridges, courseName), true);
+      camera.current?.overview();
+    }
+  }, [lens, tools, say, facts, courseName, exam, examFacts, camera]);
+
+  const pickExam = React.useCallback((id: string) => {
+    setExamId(id);
+    const e = facts.exams.find((x) => x.id === id);
+    if (e) say(examLensMessage(examFacts(e)));
+  }, [facts.exams, examFacts, say]);
+
+  const togglePretend = React.useCallback(async (id: string) => {
+    const cur = tools.pretendIds ?? [];
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    const answer = await tools.setPicked(next);
+    if (answer) say(whatIfMessage(answer, courseName), true);
+  }, [tools, say, courseName]);
+
+  const startWhatIf = React.useCallback(async (id?: string) => {
+    setCircled(null);
+    setLassoOn(false);
+    setSelectedId(null);
+    const answer = await tools.setPicked(id ? [id] : []);
+    if (answer) say(whatIfMessage(answer, courseName), true);
+  }, [tools, say, courseName]);
+
+  const endTools = React.useCallback(() => {
+    tools.clear();
+    setCircled(null);
+    // The concepts picked while pretending were selections too: none should
+    // open as a card once the tool is gone.
+    setSelectedId(null);
+    say(welcome(facts.lenses?.ready.count ?? 0), true);
+  }, [tools, say, facts.lenses]);
+
+  const planThese = React.useCallback(async () => {
+    const ids = tools.pretendIds ?? [];
+    if (!userId || !ids.length) return;
+    try {
+      const out = await addToPlan(userId, ids, "what_if");
+      const n = out.added.length;
+      notify(n ? `Added ${n} ${n === 1 ? "concept" : "concepts"} to your plan. ${n === 1 ? "It leads" : "They lead"} the Ready now list.` : "Those are already in your plan.");
+      tools.clear();
+      reload();
+    } catch {
+      notify("Your plan didn't save. Try again.");
+    }
+  }, [tools, userId, notify, reload]);
+
+  const selectConcept = React.useCallback((id: string | null) => {
+    const c = id ? model.concepts.get(id) : null;
+    if (c && whatIfOn) {
+      void togglePretend(c.id);
+      return;
+    }
+    setSelectedId(c ? c.id : null);
+    if (c) say(conceptMessage(c, stages.get(c.id)));
+  }, [model, whatIfOn, togglePretend, say, stages]);
+
+  const selectCourse = React.useCallback((courseId: string) => {
+    const mine = [...model.concepts.values()].filter((c) => c.courseId === courseId);
+    const m = courseMessage(courseName(courseId), mine);
+    say({ ...m, focus: mine.slice(0, 14).map((c) => c.id) });
   }, [model, courseName, say]);
 
-  const togglePretend = React.useCallback((id: string) => {
-    const next = new Set(pretend ?? []);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setPretend(next);
-    say(whatIfMessage(whatIf(model, next), courseName));
-  }, [pretend, model, courseName, say]);
+  const pickKey = React.useCallback((stage: Stage) => {
+    if (tools.tool.kind === "key" && tools.tool.stage === stage) {
+      tools.pickKey(null);
+      return;
+    }
+    tools.pickKey(stage);
+    setCircled(null);
+    const list = [...model.concepts.values()].filter((c) => stages.get(c.id) === stage).sort((a, b) => a.p - b.p);
+    say(keyMessage(stage, list));
+  }, [tools, model, stages, say]);
 
-  const act = React.useCallback((a: Action): { learn?: Concept } => {
+  const act = React.useCallback((a: Action): { learn?: MapConcept } => {
     switch (a.kind) {
       case "learn":
         return { learn: model.concepts.get(a.id) };
-      case "route": {
-        const r = routeTo(model, a.id);
-        if (r) {
-          setPretend(null);
-          setTool({ kind: "route", route: r });
-          say(routeMessage(r));
-        }
+      case "route":
+        setCircled(null);
+        void tools.route(a.id).then((r) => r && say(routeMessage(r)));
         return {};
-      }
-      case "trace": {
-        const chain = traceChain(model, a.id);
-        if (chain) {
-          setPretend(null);
-          setTool({ kind: "trace", chain });
-          say(traceMessage(chain));
-        }
+      case "trace":
+        setCircled(null);
+        void tools.trace(a.id).then((chain) => chain && say(traceMessage(chain)));
         return {};
-      }
       case "whatif":
-        startWhatIf(a.id);
+        void startWhatIf(a.id);
+        return {};
+      case "concept": {
+        const c = model.concepts.get(a.id);
+        if (c) say({ ...conceptMessage(c, stages.get(c.id)), q: `More on ${c.name}` });
+        return {};
+      }
+      case "lens":
+        if (lens !== a.lens) setLens(a.lens);
+        return {};
+      case "plan":
+        void planThese();
         return {};
       case "endWhatIf":
       case "clear":
-        clearTools();
-        // The concepts picked while pretending were selections too: none
-        // should open as a card once the tool is gone.
-        setSelectedId(null);
-        say(welcome(model));
+        endTools();
         return {};
     }
-  }, [model, say, startWhatIf, clearTools]);
+  }, [model, tools, say, startWhatIf, stages, lens, setLens, planThese, endTools]);
 
-  const selectConcept = React.useCallback((id: string | null) => {
-    setSelectedId(id);
-    const c = id ? model.concepts.get(id) : null;
-    if (!c) return;
-    if (pretend) {
-      togglePretend(c.id);
-      return;
-    }
-    say(conceptMessage(model, c, stages.get(c.id) ?? "new", !!traceChain(model, c.id)));
-  }, [model, stages, pretend, togglePretend, say]);
+  const toggleLasso = React.useCallback(() => {
+    const on = !lassoOn;
+    setLassoOn(on);
+    if (!on) return;
+    tools.clear();
+    setCircled(null);
+    notify("Draw a loop around the concepts you want to quiz together");
+  }, [lassoOn, tools, notify]);
 
-  const pickKey = React.useCallback((stage: Stage) => {
-    if (tool.kind === "key" && tool.stage === stage) {
-      setTool(NONE);
-      return;
-    }
-    setPretend(null);
-    setTool({ kind: "key", stage });
-    const list = [...model.concepts.values()].filter((c) => stages.get(c.id) === stage).sort((a, b) => a.p - b.p);
-    say(keyMessage(stage, list));
-  }, [tool, model, stages, say]);
+  /** A finished loop: the concepts inside it, and how many points it had. */
+  const finishLasso = React.useCallback((ids: string[], points: number) => {
+    if (points < 6) return notify("Draw a loop around the concepts you want to quiz");
+    if (ids.length < LASSO_MIN) return notify(`Circle at least ${LASSO_MIN} concepts to quiz them together.`);
+    if (ids.length > LASSO_MAX) return notify(`That loop holds ${ids.length} concepts. Circle ${LASSO_MAX} or fewer to quiz them together.`);
+    tools.clear();
+    setCircled(ids);
+    setLassoOn(false);
+  }, [tools, notify]);
 
-  const setLens = React.useCallback((next: Lens | null) => {
-    setLensState((cur) => (cur === next ? null : next));
-    setLensLit(true);
-    // A lens answers for the whole map: drop a key filter that would hide it.
-    setTool((t) => (t.kind === "key" ? NONE : t));
-  }, []);
+  /** A click on empty map: close an open card, else have Clov read the spot. */
+  const tapAt = React.useCallback((world: Pt, zoom: number) => {
+    if (selectedId) return setSelectedId(null);
+    if (whatIfOn || pending) return;
+    const far = SPOT_RADIUS / zoom;
+    const near = (c: MapConcept) => {
+      const p = placed.pos.get(c.id);
+      return p ? Math.hypot(p.x - world.x, p.y - world.y) : Infinity;
+    };
+    const hits = [...model.concepts.values()].filter((c) => near(c) < far).sort((a, b) => near(a) - near(b)).slice(0, SPOT_MAX);
+    if (!hits.length) return notify("Nothing there yet. Click closer to some concepts.");
+    if (hits.length === 1) return say({ ...conceptMessage(hits[0], stages.get(hits[0].id)), q: "What about this one?" });
+    say(spotMessage(hits, courseName));
+  }, [selectedId, whatIfOn, pending, placed, model, notify, say, stages, courseName]);
 
-  const focus: ReadonlySet<string> | null = React.useMemo(() => {
-    if (tool.kind === "trace") return new Set(tool.chain.map((c) => c.id));
-    if (tool.kind === "route") return new Set(tool.route.stops.map((c) => c.id));
-    if (tool.kind === "key") return new Set([...stages].filter(([, s]) => s === tool.stage).map(([id]) => id));
-    if (wi && wi.picked.length) return new Set([...wi.picked, ...wi.opens].map((c) => c.id));
-    return lensData.lensFocus;
-  }, [tool, stages, wi, lensData.lensFocus]);
+  const pointBridge = React.useCallback((b: BridgeFacts) => say(bridgeMessage(b, courseName), true), [say, courseName]);
+
+  const toggleFold = React.useCallback((key: FoldKey) => setFold((f) => ({ ...f, [key]: !f[key] })), []);
+  const allFolded = fold.lens && fold.result && fold.map && !clov.open;
+  const foldAll = React.useCallback(() => {
+    const to = !allFolded;
+    setFold({ lens: to, result: to, map: to });
+    clov.setOpen(!to);
+  }, [allFolded, clov]);
+
+  const keyStage = keyHover ?? (tools.tool.kind === "key" ? tools.tool.stage : null);
+  const hoverable = hoverId && !whatIfOn && !lassoOn ? model.concepts.get(hoverId) : null;
+  // The bridges being pointed at: a hovered row's, else every bridge ending
+  // on the hovered concept, else the one Clov is on.
+  const activeBridges = React.useMemo(() => {
+    if (lens !== "bridges") return [];
+    if (bridgeHover) return facts.bridges.filter((b) => b.id === bridgeHover);
+    const onHovered = hoverId ? facts.bridges.filter((b) => b.learn.id === hoverId || b.known.id === hoverId) : [];
+    if (onHovered.length) return onHovered;
+    const clovOn = clov.open ? clov.message.bridgeId : null;
+    return facts.bridges.filter((b) => b.id === clovOn);
+  }, [lens, bridgeHover, hoverId, facts.bridges, clov.open, clov.message]);
+
+  const scene: Scene = React.useMemo(() => {
+    const ids = (cs: MapConcept[]) => new Set(cs.map((c) => c.id));
+    const bridgeEnds = new Set(facts.bridges.flatMap((b) => [b.learn.id, b.known.id]));
+    const onBridge = lens === "bridges" && !!hoverable && bridgeEnds.has(hoverable.id);
+    return {
+      hover: hoverable && !onBridge
+        ? { id: hoverable.id, up: ids(reach(model, hoverable.id, "pre")), down: ids(reach(model, hoverable.id, "post")) }
+        : null,
+      rowFocus: rowFocus ? new Set(rowFocus) : null,
+      keyStage,
+      talk: new Set(clov.open ? clov.message.focus ?? [] : []),
+      trace: tools.tool.kind === "trace" ? tools.tool.chain.map((c) => c.id) : null,
+      route: tools.tool.kind === "route"
+        ? { stops: ids(tools.tool.route.stops), from: tools.tool.route.from?.id ?? null }
+        : null,
+      whatIf: tools.whatIf ? { picked: ids(tools.whatIf.picked), opens: ids(tools.whatIf.opens), further: tools.whatIfFurther } : null,
+      circled: circled ? new Set(circled) : null,
+      lens: pending ? null : lens,
+      ready: new Set(facts.lenses?.ready.ids ?? []),
+      exam: examOn ? { courseId: examOn.course_id, covered: new Set(examOn.concept_ids), atRisk: new Set(examOn.lens?.at_risk ?? []) } : null,
+      bridge: lens === "bridges"
+        ? { ends: bridgeEnds, active: new Set(activeBridges.flatMap((b) => [b.learn.id, b.known.id])) }
+        : null,
+    };
+  }, [facts, lens, hoverable, model, rowFocus, keyStage, clov.open, clov.message, tools, circled, pending, examOn, activeBridges]);
 
   return {
-    model, placed, courseName, stages, focus, message, say,
-    lens, setLens, examId, setExamId, ...lensData,
-    tool, wi, whatIfOn: pretend !== null, startWhatIf, act,
-    selectedId, selectConcept, hoverId, setHoverId, pickKey,
+    model, placed, courseName, stages, scene, pending,
+    ...facts, lens, setLens, exam, examOn, pickExam, activeBridges, pointBridge, setBridgeHover,
+    tool: tools.tool, whatIf: tools.whatIf, whatIfOn, startWhatIf, togglePretend, endTools, planThese, act,
+    selectedId, selectConcept, selectCourse, hoverId, setHoverId, rowFocus, rowKey, pointRow,
+    pickKey, keyStage, setKeyHover, mapTab, setMapTab,
+    circled, setCircled, lassoOn, toggleLasso, finishLasso, tapAt,
+    clov, toast, notify,
+    fold, toggleFold, allFolded, foldAll, panelsShown, setPanelsShown,
+    colorMode, setColorMode,
   };
 }
+
+export type GraphModeState = ReturnType<typeof useGraphMode>;

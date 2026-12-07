@@ -1,0 +1,332 @@
+"use client";
+
+/**
+ * Graph Mode's frame loop (build spec 6.3, 6.4 M7–M11): one
+ * `requestAnimationFrame` loop that eases the view toward the camera, leans
+ * the map plane and the panels, and writes the result straight to the DOM as
+ * transforms and CSS variables. React re-renders only when the zoom changes
+ * (sizes on the map depend on it); a pan or a tilt costs no render.
+ *
+ * All the maths is `lib/graphMode/camera.ts`. The loop stops while the tab is
+ * hidden. Under reduced motion there is no tilt, sway or flying: the view
+ * jumps to where the camera is.
+ */
+import React from "react";
+import {
+  CX, CY, OPEN_CAM, OPEN_ZOOM,
+  fly as flyCam, frameK, frameOn as frameCam, overlayTransform, panBy, pointerNorm, project, restHud, ringOf,
+  stageOffset, stepHover, stepHud, stepLean, stepView, toLocal, toScreen, toWorld, viewTarget, wheelFactor,
+  worldTransform, zoomBy as zoomCam,
+  type Bounds, type Cam, type Hud, type Pt, type View,
+} from "@/lib/graphMode/camera";
+
+/** The panels that turn to face the pointer while hovered. */
+export type PaneKey = "lens" | "map" | "result" | "clov" | "bar";
+const PANES: PaneKey[] = ["lens", "map", "result", "clov", "bar"];
+
+/** Everything the loop holds, live. Read it in a frame callback, never in render. */
+export type StageLive = {
+  cam: Cam;
+  view: View;
+  lean: number;
+  hud: Hud;
+  hover: Record<PaneKey, number>;
+  /** The pointer, −1..1 across half the window. */
+  ptr: Pt;
+  /** The 1440×900 stage's top-left in the window. */
+  off: Pt;
+  size: { w: number; h: number };
+  /** Seconds since the loop started. */
+  t: number;
+};
+
+export type FrameFn = (live: StageLive, k: number) => void;
+
+type Drag =
+  | { kind: "pan"; p0: Pt; c0: Pt; moved: boolean }
+  | { kind: "lasso"; pts: Pt[] };
+
+export type StageOptions = {
+  bounds: Bounds;
+  reduced: boolean;
+  /** Lasso mode: a drag draws a loop instead of panning. */
+  lasso: boolean;
+  /** A click on empty map that did not drag, as a local point. */
+  onTap: (local: Pt) => void;
+  /** A finished loop, as local points. */
+  onLasso: (pts: Pt[]) => void;
+};
+
+/** Zoom changes smaller than this redraw nothing. */
+const ZOOM_EPS = 0.0008;
+const LEAN_EPS = 0.004;
+
+function initialLive(reduced: boolean): StageLive {
+  const view: View = { ...viewTarget(OPEN_CAM), rx: reduced ? 0 : 9, ry: 0 };
+  return {
+    cam: { ...OPEN_CAM },
+    view,
+    lean: 0,
+    hud: restHud(view),
+    hover: { lens: 0, map: 0, result: 0, clov: 0, bar: 0 },
+    ptr: { x: 0, y: 0 },
+    off: { x: 0, y: 0 },
+    size: { w: 1440, h: 900 },
+    t: 0,
+  };
+}
+
+/** Write one frame to the DOM. */
+function paint(live: StageLive, root: HTMLElement | null, world: HTMLElement | null, twin: HTMLElement | null, twinInner: HTMLElement | null) {
+  if (world) world.style.transform = worldTransform(live.view);
+  if (twin) twin.style.transform = overlayTransform(live.view);
+  if (twinInner) twinInner.style.transform = `translate(${live.view.tx.toFixed(1)}px, ${live.view.ty.toFixed(1)}px)`;
+  if (!root) return;
+  const s = root.style;
+  s.setProperty("--px", live.hud.x.toFixed(2));
+  s.setProperty("--py", live.hud.y.toFixed(2));
+  s.setProperty("--pz", live.hud.z.toFixed(2));
+  s.setProperty("--rx", live.hud.rx.toFixed(2));
+  s.setProperty("--ry", live.hud.ry.toFixed(2));
+  s.setProperty("--gx", `${(-live.ptr.x * 30).toFixed(1)}px`);
+  for (const key of PANES) s.setProperty(`--h-${key}`, live.hover[key].toFixed(3));
+}
+
+export function useStage(opts: StageOptions) {
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
+  const worldRef = React.useRef<HTMLDivElement | null>(null);
+  const twinRef = React.useRef<HTMLDivElement | null>(null);
+  const twinInnerRef = React.useRef<HTMLDivElement | null>(null);
+  const lassoRef = React.useRef<SVGPathElement | null>(null);
+
+  const live = React.useRef<StageLive>(initialLive(opts.reduced));
+  const frames = React.useRef(new Set<FrameFn>());
+  const drag = React.useRef<Drag | null>(null);
+  const hovered = React.useRef<PaneKey | null>(null);
+  const options = React.useRef(opts);
+  React.useEffect(() => {
+    options.current = opts;
+  });
+
+  const [zoom, setZoom] = React.useState({ s: OPEN_ZOOM, lean: 0 });
+  const [camZoom, setCamZoom] = React.useState(OPEN_ZOOM);
+  const [off, setOff] = React.useState<Pt>({ x: 0, y: 0 });
+  const [panning, setPanning] = React.useState(false);
+  const drawn = React.useRef({ s: OPEN_ZOOM, lean: 0 });
+
+  // The window: the stage is a fixed 1440×900 box centred in it.
+  React.useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth || 1440;
+      const h = el.clientHeight || 900;
+      const next = stageOffset(w, h);
+      live.current.size = { w, h };
+      live.current.off = next;
+      setOff((cur) => (cur.x === next.x && cur.y === next.y ? cur : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // The loop.
+  React.useEffect(() => {
+    let raf = 0;
+    let last = 0;
+    const step = (now: number) => {
+      raf = window.requestAnimationFrame(step);
+      const dt = last ? (now - last) / 1000 : 0;
+      last = now;
+      const k = frameK(dt);
+      const L = live.current;
+      const { reduced } = options.current;
+      L.t += Math.min(0.05, dt);
+      if (reduced) {
+        L.view = { ...viewTarget(L.cam), rx: 0, ry: 0 };
+        L.lean = stepLean(L.lean, L.view.s, 1e3);
+      } else {
+        L.view = stepView(L.view, L.cam, L.ptr, k, drag.current?.kind === "pan" && drag.current.moved);
+        L.lean = stepLean(L.lean, L.view.s, k);
+        L.hud = stepHud(L.hud, L.view, L.ptr, k);
+        for (const key of PANES) L.hover[key] = stepHover(L.hover[key], hovered.current === key, k);
+      }
+      paint(L, rootRef.current, worldRef.current, twinRef.current, twinInnerRef.current);
+      if (Math.abs(L.view.s - drawn.current.s) > ZOOM_EPS || Math.abs(L.lean - drawn.current.lean) > LEAN_EPS) {
+        drawn.current = { s: L.view.s, lean: L.lean };
+        setZoom(drawn.current);
+      }
+      for (const fn of frames.current) fn(L, k);
+    };
+    const start = () => {
+      if (raf || document.hidden) return;
+      last = 0;
+      raf = window.requestAnimationFrame(step);
+    };
+    const stop = () => {
+      window.cancelAnimationFrame(raf);
+      raf = 0;
+    };
+    const onVisibility = () => (document.hidden ? stop() : start());
+    document.addEventListener("visibilitychange", onVisibility);
+    start();
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      stop();
+    };
+  }, []);
+
+  const setCam = React.useCallback((next: Cam) => {
+    live.current.cam = next;
+    setCamZoom(next.s);
+  }, []);
+
+  const fly = React.useCallback((x: number, y: number, s: number | null = null) => {
+    setCam(flyCam(live.current.cam, x, y, s, options.current.bounds));
+  }, [setCam]);
+
+  /** Frame a set of concepts (world points with their drawn radius), clear of Clov. */
+  const frameOn = React.useCallback((items: { x: number; y: number; r: number }[]) => {
+    if (!items.length) return;
+    setCam(frameCam(ringOf(items, live.current.view.s), live.current.cam, options.current.bounds));
+  }, [setCam]);
+
+  const zoomBy = React.useCallback((f: number, at?: Pt) => {
+    setCam(zoomCam(live.current.cam, f, options.current.bounds, at));
+  }, [setCam]);
+
+  const fit = React.useCallback(() => fly(CX, CY, OPEN_ZOOM), [fly]);
+
+  const onFrame = React.useCallback((fn: FrameFn) => {
+    frames.current.add(fn);
+    return () => {
+      frames.current.delete(fn);
+    };
+  }, []);
+
+  const local = React.useCallback((e: { clientX: number; clientY: number }): Pt => {
+    const rect = rootRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    return toLocal(e.clientX, e.clientY, rect, live.current.off);
+  }, []);
+
+  // Wheel zoom about the cursor. Not passive: the page must not scroll under it.
+  React.useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      // A panel's own scrolling list keeps its wheel.
+      if ((e.target as Element | null)?.closest?.("[data-gm-scroll]")) return;
+      e.preventDefault();
+      zoomBy(wheelFactor(e.deltaY), local(e));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoomBy, local]);
+
+  const drawLasso = (pts: Pt[] | null) => {
+    const path = lassoRef.current;
+    if (!path) return;
+    path.setAttribute("d", pts && pts.length > 1 ? `M${pts.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join("L")}Z` : "M0,0");
+    path.style.opacity = pts ? "1" : "0";
+  };
+
+  const onWorldDown = React.useCallback((e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || (e.target as Element).closest("button")) return;
+    const p = local(e);
+    if (options.current.lasso) {
+      drag.current = { kind: "lasso", pts: [p] };
+      drawLasso([p]);
+    } else {
+      drag.current = { kind: "pan", p0: p, c0: { x: live.current.cam.x, y: live.current.cam.y }, moved: false };
+    }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // A synthetic pointer (tests) has nothing to capture.
+    }
+  }, [local]);
+
+  const onMove = React.useCallback((e: React.PointerEvent<HTMLElement>) => {
+    const p = local(e);
+    live.current.ptr = pointerNorm(p, live.current.off);
+    const d = drag.current;
+    if (!d) return;
+    if (d.kind === "lasso") {
+      const q = d.pts[d.pts.length - 1];
+      if (Math.hypot(p.x - q.x, p.y - q.y) > 5) {
+        d.pts.push(p);
+        drawLasso(d.pts);
+      }
+      return;
+    }
+    const dx = p.x - d.p0.x;
+    const dy = p.y - d.p0.y;
+    if (!d.moved && Math.hypot(dx, dy) > 4) {
+      d.moved = true;
+      setPanning(true);
+    }
+    if (d.moved) setCam(panBy(d.c0, live.current.cam, dx, dy, options.current.bounds));
+  }, [local, setCam]);
+
+  const onUp = React.useCallback(() => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d) return;
+    if (d.kind === "lasso") {
+      drawLasso(null);
+      options.current.onLasso(d.pts);
+      return;
+    }
+    setPanning(false);
+    if (!d.moved) options.current.onTap(d.p0);
+  }, []);
+
+  const hoverPane = React.useCallback((key: PaneKey | null) => {
+    hovered.current = key;
+  }, []);
+
+  // The elements the loop writes to, handed out as callback refs (stable for
+  // the life of the screen), and the live state behind a getter: both are
+  // read on events and frames, never in render.
+  const bind = React.useMemo(() => ({
+    root: (el: HTMLDivElement | null) => {
+      rootRef.current = el;
+    },
+    world: (el: HTMLDivElement | null) => {
+      worldRef.current = el;
+    },
+    twin: (el: HTMLDivElement | null) => {
+      twinRef.current = el;
+    },
+    twinInner: (el: HTMLDivElement | null) => {
+      twinInnerRef.current = el;
+    },
+    lasso: (el: SVGPathElement | null) => {
+      lassoRef.current = el;
+    },
+  }), []);
+  const getLive = React.useCallback(() => live.current, []);
+  const getRoot = React.useCallback(() => rootRef.current, []);
+
+  return {
+    bind, getLive, getRoot,
+    zoom, camZoom, off, panning,
+    fly, frameOn, zoomBy, fit, onFrame, hoverPane,
+    onWorldDown, onMove, onUp,
+  };
+}
+
+export type Stage = ReturnType<typeof useStage>;
+
+/** A world point → where it shows in the stage box, through the tilt. */
+export function onScreen(live: StageLive, p: Pt): Pt {
+  return project(toScreen(p, live.view), live.view);
+}
+
+/** A local point → the world point under it (ignoring the tilt, as the prototype does). */
+export function inWorld(live: StageLive, p: Pt): Pt {
+  return toWorld(p, live.view);
+}

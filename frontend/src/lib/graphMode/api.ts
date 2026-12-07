@@ -9,7 +9,7 @@
  * Every path is behind the `graph_mode` flag: with it off the whole router
  * 404s, exactly as if the feature were not deployed.
  */
-import { fetchJSON } from "@/lib/api";
+import { consumeChatStream, fetchJSON, type StreamChatHandlers } from "@/lib/api";
 import type { GraphMap } from "./types";
 
 function query(semester?: string): string {
@@ -63,4 +63,37 @@ export const getExamSlips = (
     `/api/graph-mode/${userId}/exams/${assignmentId}/slips${query(semester)}${
       semester ? "&" : "?"
     }limit=${limit}`,
+  );
+
+/** "Plan these": store concepts as the student's plan (7.7). */
+export const addToPlan = (userId: string, nodeIds: string[], source: "what_if" | "card") =>
+  fetchJSON<{ added: string[]; already: string[] }>(`/api/graph-mode/${userId}/plan`, {
+    method: "POST",
+    body: JSON.stringify({ node_ids: nodeIds, source }),
+  });
+
+/** What Clov's turn is about, as ids: the server rebuilds the facts itself (7.5). */
+export type GraphContext = {
+  kind: "route" | "trace" | "what_if" | "concept" | "lens" | "lasso";
+  node_ids: string[];
+  target_id?: string;
+};
+
+/** Clov is the tutor, in the mode a "why" question wants. */
+const CLOV_MODE = "socratic";
+
+/** Open Clov's tutor session on what the map is showing. */
+export const startClov = (userId: string, topic: string, courseId: string | undefined, context: GraphContext, handlers: StreamChatHandlers = {}) =>
+  consumeChatStream(
+    "/api/learn/start-session/stream",
+    { user_id: userId, topic, mode: CLOV_MODE, use_shared_context: true, course_id: courseId, graph_context: context },
+    handlers,
+  );
+
+/** A follow-up in Clov's session. `graph_context` rides every turn: without it the tutor would get its write tools back. */
+export const askClov = (sessionId: string, userId: string, message: string, context: GraphContext, turnId: string, handlers: StreamChatHandlers = {}) =>
+  consumeChatStream(
+    "/api/learn/chat/stream",
+    { session_id: sessionId, user_id: userId, message, mode: CLOV_MODE, use_shared_context: true, turn_id: turnId, graph_context: context },
+    handlers,
   );

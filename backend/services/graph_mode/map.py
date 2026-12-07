@@ -29,7 +29,7 @@ from . import signals as signals_mod
 from .exams import exams_from
 from .lenses import build_lenses, concept_slips
 from .model import GraphModel, build_model
-from .paths import tools_for
+from .paths import PRETEND, tools_for
 from .status import GROWING_WEEK, KEY_ORDER, STAGE_NAME, stage_of, stage_reason
 
 logger = logging.getLogger(__name__)
@@ -359,6 +359,8 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
             "mastered": 0.75,
             "review_after_days": REVIEW_AFTER_DAYS,
             "growing_week": GROWING_WEEK,
+            #: What a pretend-mastered concept counts as in what-if.
+            "pretend": PRETEND,
             "stage_names": dict(STAGE_NAME),
             "key_order": list(KEY_ORDER),
         },

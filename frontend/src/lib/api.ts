@@ -390,7 +390,7 @@ export interface StreamChatHandlers {
 
 const STREAM_IDLE_MS = 45_000;
 
-async function consumeChatStream(
+export async function consumeChatStream(
   path: string,
   payload: Record<string, unknown>,
   { onToken, onGraphUpdate, onProgress, signal }: StreamChatHandlers,

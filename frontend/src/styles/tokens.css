@@ -95,6 +95,24 @@
     radial-gradient(46% 42% at 6% 2%, rgba(226, 190, 196, 0.34) 0%, rgba(255, 255, 255, 0) 72%),
     radial-gradient(56% 66% at 100% 100%, rgba(197, 215, 178, 0.55) 0%, rgba(255, 255, 255, 0) 72%),
     linear-gradient(160deg, #fbf7ef 0%, #faf8f3 50%, #f4f3ea 100%);
+  /* Graph Mode's surfaces (docs/design/graph-mode-spec.html, section 4). Its
+     page is the dashboard stage's own wash; glass holds the Lenses and lens
+     result, fog the Map and Clov; halo sits behind text on the map. */
+  --gm-stage: var(--surface-stage);
+  --gm-glass: rgba(253, 252, 249, 0.86);
+  --gm-fog:   rgba(250, 248, 243, 0.66);
+  --gm-halo:  #faf8f3;
+  --gm-grid:  rgba(68, 93, 34, 0.20);
+  --gm-line:  rgba(42, 39, 31, 0.10);
+  /* On the map: links down to what a concept needs, a bridge's arc and its
+     arrowhead, the By exam day lens, and the share an exam forecast loses. */
+  --gm-needs:       #9a6b2f;
+  --gm-bridge:      #8a6430;
+  --gm-bridge-line: #a87a3e;
+  --gm-exam:        #7a6f58;
+  --gm-loss:        #8a5a3a;
+  /* The What if wand while it is on. */
+  --gm-wand:        #2f6a40;
   --border:    rgba(42, 39, 31, 0.10);
   --border-strong: rgba(42, 39, 31, 0.18);
   --text:      var(--ink-800);

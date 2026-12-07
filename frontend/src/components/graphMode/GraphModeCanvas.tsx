@@ -1,282 +1,413 @@
 "use client";
 
 /**
- * Graph Mode's map: one SVG, panned by dragging the background and zoomed
- * with the wheel. The world (links, routes, nodes, labels) is drawn in plan
- * units under the view transform; the status tiles and route pins are drawn
- * in screen pixels on top, so they stay the same size at every zoom and sit
- * on the rim of their concept, never over it.
+ * Graph Mode's map: the world layer. Course washes, the links, the lines a
+ * tool draws (route, trace, what-if, bridge arc), the travelling dots and
+ * every node, all in world units under the view transform `useStage` writes
+ * each frame (build spec U4–U6, M13, M16–M29).
+ *
+ * Text that must stay readable rides on the twin layer (`GraphModeOverlay`);
+ * the dotted ground is `GraphModeBackdrop`.
  */
 import React from "react";
-import { TIER_OPACITY, masteryFillFor, tierFor, truncateLabel } from "@/lib/graph/nodeStyle";
-import { useGraphColorMode } from "@/lib/graph/colorMode";
-import { isOnMap } from "@/lib/graphMode/status";
-import type { Concept } from "@/lib/graphMode/model";
+import { cn } from "@/lib/cn";
 import type { GraphNode } from "@/lib/data";
-import { tileOffset, zoomAt, type Pt, type View } from "./layout";
-import { TileGlyph } from "./StatusTile";
+import { MASTERY_PALETTE } from "@/lib/graph/nodeStyle";
+import type { Pt } from "@/lib/graphMode/camera";
+import { bridgeArc, chainPath, hoverPaths, linkOpacity, linkPaths, linkWidths, ownPaths, whatIfPath } from "@/lib/graphMode/lines";
+import type { Look } from "@/lib/graphMode/look";
+import { pulseAt, pulsesFor, type Pulse } from "@/lib/graphMode/pulses";
+import { linkDim } from "@/lib/graphMode/scene";
+import { StatusTile } from "./StatusTile";
 import type { GraphModeState } from "./useGraphMode";
+import type { Stage } from "./useStage";
 
 type Props = {
   gm: GraphModeState;
+  stage: Stage;
   nodes: GraphNode[];
-  view: View;
-  setView: React.Dispatch<React.SetStateAction<View>>;
-  width: number;
-  height: number;
-  /** Off while the real map is still loading: the preview draws the shape of
-   *  the graph, never a status it cannot yet stand behind. */
-  showTiles?: boolean;
+  looks: Look[];
+  reduced: boolean;
 };
 
-/** Labels fade in from this zoom; focused and hovered concepts are always named. */
-const LABEL_FROM = 0.6;
+const ABS = "absolute left-0 top-0";
 
-function useWheelZoom(ref: React.RefObject<SVGSVGElement | null>, setView: Props["setView"]) {
-  React.useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const box = el.getBoundingClientRect();
-      setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.0015), { x: e.clientX - box.left, y: e.clientY - box.top }));
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [ref, setView]);
+/** The signal motions (6.2): rings and motes round the one concept playing them. */
+function NodeMotion({ look }: { look: Look }) {
+  const { r, motion } = look;
+  if (!motion) return null;
+  const ring = { left: -(r + 5), top: -(r + 5), width: 2 * r + 10, height: 2 * r + 10 };
+  const wide = { left: -(r + 13), top: -(r + 13), width: 2 * r + 26, height: 2 * r + 26 };
+  const m1 = -r * 0.6 - 2;
+  const m2 = r * 0.6 - 2;
+  const pulse = "absolute rounded-full animate-gm-ring motion-reduce:animate-none";
+  const mote = "absolute size-1 rounded-full motion-reduce:hidden";
+  switch (motion) {
+    case "grow":
+      return (
+        <>
+          <div aria-hidden="true" style={ring} className={cn(pulse, "border-[1.5px] border-positive")} />
+          <div aria-hidden="true" style={ring} className={cn(pulse, "border-[1.5px] border-positive [animation-delay:1.4s] motion-reduce:hidden")} />
+          <div aria-hidden="true" style={{ left: m1, top: -r - 4 }} className={cn(mote, "animate-gm-rise bg-sap-400")} />
+          <div aria-hidden="true" style={{ left: -2, top: -r - 4 }} className={cn(mote, "animate-gm-rise bg-positive [animation-delay:.9s]")} />
+          <div aria-hidden="true" style={{ left: m2, top: -r - 4 }} className={cn(mote, "animate-gm-rise bg-sap-300 [animation-delay:1.7s]")} />
+        </>
+      );
+    case "fade":
+      return (
+        <>
+          <div aria-hidden="true" style={ring} className="absolute rounded-full border-[1.5px] border-dashed border-ink-400 opacity-85 animate-gm-spin motion-reduce:animate-none" />
+          <div aria-hidden="true" style={{ left: m1, top: r }} className={cn(mote, "animate-gm-fall bg-ink-300")} />
+          <div aria-hidden="true" style={{ left: m2, top: r }} className={cn(mote, "animate-gm-fall bg-ink-400 [animation-delay:1.6s]")} />
+        </>
+      );
+    case "knot":
+      return (
+        <>
+          <div aria-hidden="true" style={ring} className="absolute rounded-full border-2 border-state-struggle opacity-55 animate-gm-halo motion-reduce:animate-none" />
+          <div aria-hidden="true" style={ring} className={cn(pulse, "border-[1.5px] border-state-struggle [animation-duration:3.2s] motion-reduce:hidden")} />
+        </>
+      );
+    case "spin":
+      return (
+        <>
+          <div aria-hidden="true" style={ring} className="absolute box-border rounded-full border-[2.5px] border-transparent border-r-warn border-t-warn animate-gm-spin [animation-duration:1.2s] motion-reduce:animate-none" />
+          <div aria-hidden="true" style={wide} className="absolute box-border rounded-full border-[1.5px] border-transparent border-b-warn opacity-60 animate-gm-spin [animation-direction:reverse] [animation-duration:2.4s] motion-reduce:animate-none" />
+        </>
+      );
+    case "plateau":
+      return (
+        <div
+          aria-hidden="true"
+          style={wide}
+          className="absolute rounded-full bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--state-progress)_55%,transparent),transparent)] animate-gm-halo [animation-duration:4.5s] motion-reduce:animate-none"
+        />
+      );
+    case "ready":
+      return (
+        <>
+          <div aria-hidden="true" style={ring} className={cn(pulse, "border-2 border-info [animation-duration:2.2s]")} />
+          <div aria-hidden="true" style={{ left: m2, top: m1 }} className={cn(mote, "animate-gm-glow bg-info")} />
+          <div aria-hidden="true" style={{ left: m1, top: m2 }} className={cn(mote, "animate-gm-glow bg-info [animation-delay:.8s]")} />
+        </>
+      );
+  }
 }
 
-function usePan(setView: Props["setView"], onTap: () => void) {
-  const drag = React.useRef<{ x: number; y: number; moved: boolean } | null>(null);
-  return {
-    onPointerDown: (e: React.PointerEvent<SVGSVGElement>) => {
-      if ((e.target as Element).closest("[data-gm-node]")) return;
-      drag.current = { x: e.clientX, y: e.clientY, moved: false };
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-    },
-    onPointerMove: (e: React.PointerEvent<SVGSVGElement>) => {
-      const d = drag.current;
-      if (!d) return;
-      const dx = e.clientX - d.x;
-      const dy = e.clientY - d.y;
-      if (!d.moved && Math.hypot(dx, dy) < 4) return;
-      d.moved = true;
-      d.x = e.clientX;
-      d.y = e.clientY;
-      setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
-    },
-    onPointerUp: () => {
-      if (drag.current && !drag.current.moved) onTap();
-      drag.current = null;
-    },
-  };
-}
+const BADGE_TONE = {
+  ready: "bg-info/13 text-info",
+  exam: "bg-ink-400/16 text-gm-exam",
+  quiet: "text-text-muted",
+  bridges: "bg-state-progress/18 text-gm-bridge",
+} as const;
 
-function Links({ gm, view }: { gm: GraphModeState; view: View }) {
-  const { placed, hoverId, focus, model } = gm;
-  const hov = hoverId ? model.concepts.get(hoverId) : null;
+const HALO = "[text-shadow:0_0_6px_var(--gm-halo),0_0_2px_var(--gm-halo)]";
+
+function NodeLabel({ look }: { look: Look }) {
+  if (look.hub) {
+    return (
+      <>
+        <div
+          style={{ top: look.labelTop, fontSize: look.fontSize, color: look.fill }}
+          className={cn("pointer-events-none absolute left-0 -translate-x-1/2 whitespace-nowrap font-serif font-semibold", HALO)}
+        >
+          {look.label}
+        </div>
+        {look.badge && (
+          <div
+            data-testid="graph-mode-hub-badge"
+            style={{ top: look.badge.top, fontSize: look.badge.fontSize, padding: `${look.badge.padY}px ${look.badge.padX}px` }}
+            className={cn("pointer-events-none absolute left-0 -translate-x-1/2 whitespace-nowrap rounded-full font-bold", BADGE_TONE[look.badge.tone])}
+          >
+            {look.badge.text}
+          </div>
+        )}
+      </>
+    );
+  }
   return (
-    <g fill="none" strokeLinecap="round">
-      {placed.links.map((e) => {
-        const a = placed.pos.get(e.source);
-        const b = placed.pos.get(e.target);
-        if (!a || !b) return null;
-        const needs = hov && e.target === hov.id && hov.pre.includes(e.source);
-        const leads = hov && e.source === hov.id && hov.post.includes(e.target);
-        const dim = focus && !(focus.has(e.source) && focus.has(e.target));
-        const stroke = needs ? "var(--warn)" : leads ? "var(--info)" : "var(--ink-300)";
+    <div
+      style={{ top: look.labelTop, fontSize: look.fontSize, opacity: look.labelOpacity }}
+      className={cn(
+        "pointer-events-none absolute left-0 -translate-x-1/2 whitespace-nowrap text-text-dim transition-opacity duration-300",
+        look.bold ? "font-bold" : "font-medium",
+        HALO,
+      )}
+    >
+      {look.label}
+    </div>
+  );
+}
+
+type NodeProps = { look: Look; gm: GraphModeState };
+
+function MapNode({ look, gm }: NodeProps) {
+  const { r, hit } = look;
+  const { setHoverId, selectConcept, selectCourse } = gm;
+  const enter = () => setHoverId(look.id);
+  const leave = () => setHoverId((cur) => (cur === look.id ? null : cur));
+  return (
+    <div
+      data-testid="graph-node"
+      data-node-id={look.id}
+      data-hub={look.hub || undefined}
+      style={{ transform: `translate(${look.x.toFixed(1)}px, ${look.y.toFixed(1)}px)`, opacity: look.vis }}
+      className={cn(ABS, "transition-opacity duration-[450ms]")}
+    >
+      <NodeMotion look={look} />
+      {look.ghost != null && (
+        <div
+          aria-hidden="true"
+          data-testid="graph-mode-ghost"
+          style={{ left: -look.ghost / 2, top: -look.ghost / 2, width: look.ghost, height: look.ghost, borderWidth: look.line }}
+          className="absolute box-border rounded-full border-dashed border-ink-400 opacity-85"
+        />
+      )}
+      {look.selected && (
+        <div
+          aria-hidden="true"
+          data-testid="graph-mode-picked"
+          style={{ left: -(r + 5), top: -(r + 5), width: 2 * r + 10, height: 2 * r + 10, borderWidth: look.line, boxShadow: `0 0 0 ${look.line}px color-mix(in srgb, var(--sap-300) 35%, transparent)` }}
+          className="absolute box-border rounded-full border-solid border-brand-forest-bright"
+        />
+      )}
+      <div className={cn(ABS, look.motion === "knot" && "animate-gm-shake motion-reduce:animate-none")}>
+        <svg aria-hidden="true" width="2" height="2" style={{ filter: look.filter ?? undefined }} className={cn(ABS, "overflow-visible transition-[filter] duration-[600ms]")}>
+          <path
+            data-testid="graph-node-circle"
+            d={look.d}
+            strokeLinejoin="round"
+            style={{ fill: look.fill, fillOpacity: look.fillOpacity, stroke: look.fill, strokeOpacity: look.strokeOpacity, strokeWidth: look.strokeWidth }}
+          />
+        </svg>
+      </div>
+      {look.tile && (
+        <div
+          aria-hidden="true"
+          data-testid="graph-mode-status-tile"
+          data-node-id={look.id}
+          data-stage={look.tile.stage}
+          style={{ left: look.tile.x, top: look.tile.y, transform: `scale(${look.tile.k.toFixed(3)})` }}
+          className="pointer-events-none absolute size-0"
+        >
+          <div className={cn("absolute -left-2.5 -top-2.5 size-5 rounded-[6px] shadow-[0_2px_5px_color-mix(in_srgb,var(--ink-800)_20%,transparent)] transition-transform duration-[250ms]", look.tile.hovered && "scale-[1.18]")}>
+            <StatusTile stage={look.tile.stage} size={20} />
+          </div>
+        </div>
+      )}
+      <button
+        type="button"
+        aria-label={look.name}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
+        onFocus={enter}
+        onBlur={leave}
+        onClick={() => (look.hub ? selectCourse(look.courseId) : selectConcept(look.id))}
+        style={{ left: -hit, top: -hit, width: 2 * hit, height: 2 * hit }}
+        className="absolute cursor-pointer touch-none rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest-bright"
+      />
+      <NodeLabel look={look} />
+    </div>
+  );
+}
+
+/** A soft wash of each course's colour behind its cluster (M13). */
+function Washes({ nodes, pos, mastery }: { nodes: GraphNode[]; pos: ReadonlyMap<string, Pt>; mastery: boolean }) {
+  return (
+    <>
+      {nodes.filter((n) => n.is_subject_root).map((n) => {
+        const at = pos.get(n.id);
+        if (!at) return null;
+        const tint = mastery ? "color-mix(in srgb, var(--sap-300) 10%, transparent)" : `color-mix(in srgb, ${n.color} 8.5%, transparent)`;
         return (
-          <line
-            key={`${e.source}>${e.target}>${e.relationship_type ?? ""}`}
-            x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-            stroke={stroke}
-            strokeOpacity={needs || leads ? 0.95 : dim ? 0.12 : 0.55}
-            strokeWidth={(needs || leads ? 2.2 : 1.2) / Math.max(view.s, 0.6)}
+          <div
+            key={n.id}
+            aria-hidden="true"
+            style={{ left: at.x, top: at.y, "--gm-wash": tint } as React.CSSProperties}
+            className="pointer-events-none absolute -ml-[450px] -mt-[450px] size-[900px] rounded-full bg-[radial-gradient(closest-side,var(--gm-wash),transparent)] transition-opacity duration-[800ms]"
           />
         );
       })}
-    </g>
+    </>
   );
 }
 
-function RouteRoad({ gm, view }: { gm: GraphModeState; view: View }) {
-  if (gm.tool.kind !== "route") return null;
-  const { route } = gm.tool;
-  const pts = [route.from, ...route.stops].filter((c): c is Concept => !!c).map((c) => gm.placed.pos.get(c.id)).filter((p): p is Pt => !!p);
-  if (pts.length < 2) return null;
-  const d = pts.map((p) => `${p.x},${p.y}`).join(" ");
+const PULSE_FILL: Record<Pulse["tone"], string> = { grow: "fill-positive", ready: "fill-info", fade: "fill-ink-400" };
+
+/** The dots travelling along links while the map is at rest (M25). */
+function Pulses({ gm, stage, reduced }: Pick<Props, "gm" | "stage" | "reduced">) {
+  const { model, placed, scene, pending } = gm;
+  const pulses = React.useMemo(() => pulsesFor(model), [model]);
+  const show = !reduced && !pending && !scene.lens && !scene.keyStage && !scene.trace && !scene.circled && !scene.route && !scene.whatIf;
+  const refs = React.useRef<(SVGGElement | null)[]>([]);
+  const { onFrame } = stage;
+  React.useEffect(() => {
+    if (!show) return;
+    return onFrame((live) => {
+      pulses.forEach((p, i) => {
+        const g = refs.current[i];
+        const a = placed.pos.get(p.from);
+        const b = placed.pos.get(p.to);
+        if (!g || !a || !b) return;
+        const { along, glow } = pulseAt(p.speed, i, live.t);
+        g.setAttribute("transform", `translate(${(a.x + (b.x - a.x) * along).toFixed(1)} ${(a.y + (b.y - a.y) * along).toFixed(1)})`);
+        g.style.opacity = glow.toFixed(3);
+      });
+    });
+  }, [show, pulses, placed, onFrame]);
+  if (!show) return null;
   return (
-    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-      <polyline points={d} stroke="var(--bg-panel)" strokeWidth={11 / view.s} />
-      <polyline points={d} stroke="var(--info)" strokeWidth={5 / view.s} />
-    </g>
-  );
-}
-
-function WhatIfFlow({ gm, view }: { gm: GraphModeState; view: View }) {
-  if (!gm.wi) return null;
-  return (
-    <g fill="none" stroke="var(--positive)" strokeWidth={2.4 / view.s} strokeDasharray={`${6 / view.s} ${5 / view.s}`} strokeLinecap="round">
-      {gm.wi.opens.flatMap((o) => o.pre.map((id) => {
-        const a = gm.placed.pos.get(id);
-        const b = gm.placed.pos.get(o.id);
-        return a && b ? <line key={`${id}>${o.id}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} /> : null;
-      }))}
-    </g>
-  );
-}
-
-type Mark = { root: boolean; dim: boolean; picked: boolean; ring: boolean; near: string | null; named: boolean };
-
-/** How one node is drawn this frame, from the hover, focus and what-if state. */
-function markFor(gm: GraphModeState, n: GraphNode, view: View): Mark {
-  const hov = gm.hoverId ? gm.model.concepts.get(gm.hoverId) : null;
-  const root = !!n.is_subject_root;
-  const picked = !!gm.wi?.picked.some((c) => c.id === n.id);
-  const ring = n.id === gm.selectedId || n.id === gm.hoverId || picked;
-  let near: string | null = null;
-  if (hov?.pre.includes(n.id)) near = "var(--warn)";
-  else if (hov?.post.includes(n.id)) near = "var(--info)";
-  const inFocus = gm.focus?.has(n.id) ?? false;
-  return {
-    root, picked, ring, near,
-    dim: !root && !!gm.focus && !inFocus,
-    named: root || ring || !!near || inFocus || view.s >= LABEL_FROM,
-  };
-}
-
-function NodeMark({ gm, n, p, r, view, mastery }: { gm: GraphModeState; n: GraphNode; p: Pt; r: number; view: View; mastery: boolean }) {
-  const m = markFor(gm, n, view);
-  const fs = (m.root ? 14 : 12) / view.s;
-  const edge = (m.ring || m.near ? 2.5 : 1.25) / Math.max(view.s, 0.6);
-  // The dashboard's two colour modes, read from the same stored key: `course`
-  // carries the tier in the opacity, `mastery` carries it in the hue and so
-  // draws every mark opaque. A course root keeps its own colour either way
-  // (masteryFillFor), so the courses stay recognisable.
-  const fill = m.picked ? "var(--positive)" : mastery ? masteryFillFor(n) : n.color;
-  const fillOpacity = m.root || mastery ? 1 : m.picked ? 0.9 : TIER_OPACITY[tierFor(n.mastery_score)];
-  return (
-    <g
-      data-gm-node=""
-      data-testid="graph-node"
-      data-node-id={n.id}
-      role={m.root ? undefined : "button"}
-      aria-label={m.root ? undefined : `${n.name}, ${Math.round(n.mastery_score * 100)}%`}
-      className={m.root ? undefined : "cursor-pointer"}
-      opacity={m.dim ? 0.18 : 1}
-      onPointerEnter={() => !m.root && gm.setHoverId(n.id)}
-      onPointerLeave={() => gm.setHoverId(null)}
-      onClick={() => !m.root && gm.selectConcept(n.id)}
-    >
-      <circle
-        data-testid="graph-node-circle"
-        cx={p.x} cy={p.y} r={r}
-        fill={fill}
-        fillOpacity={fillOpacity}
-        stroke={m.near ?? (m.ring ? "var(--text)" : "var(--ink-0)")}
-        strokeWidth={edge}
-      />
-      {m.named && (
-        <text
-          x={p.x} y={p.y + r + fs * 1.15}
-          textAnchor="middle"
-          fontSize={fs}
-          fontWeight={m.root ? 700 : 500}
-          fill="var(--text)"
-          stroke="var(--bg)"
-          strokeWidth={3 / view.s}
-          paintOrder="stroke"
-          className="pointer-events-none font-sans"
+    <>
+      {pulses.map((p, i) => (
+        <g
+          key={`${p.from}>${p.to}`}
+          data-testid="graph-mode-pulse"
+          data-tone={p.tone}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
+          className={cn("opacity-0", PULSE_FILL[p.tone])}
         >
-          {truncateLabel(n.name, m.root ? 28 : 22)}
-        </text>
+          <circle r="9" className="opacity-25" />
+          <circle r="3.6" />
+        </g>
+      ))}
+    </>
+  );
+}
+
+/** The dotted lines that flow: one dash period per cycle, at the prototype's px per second. */
+const FLOW = "animate-gm-flow motion-reduce:animate-none";
+
+function ToolLines({ gm, s, looks }: { gm: GraphModeState; s: number; looks: ReadonlyMap<string, Look> }) {
+  const { placed, scene, tool, activeBridges } = gm;
+  const pos = placed.pos;
+  const trace = tool.kind === "trace" ? chainPath(tool.chain.map((c) => c.id), pos) : "";
+  const route = tool.kind === "route"
+    ? chainPath([...(tool.route.from ? [tool.route.from.id] : []), ...tool.route.stops.map((c) => c.id)], pos)
+    : "";
+  const pretend = scene.whatIf ? whatIfPath(placed.links, pos, scene.whatIf.picked) : "";
+  const arcs = activeBridges.flatMap((b) => {
+    const from = pos.get(b.known.id);
+    const to = pos.get(b.learn.id);
+    if (!from || !to) return [];
+    return [bridgeArc(from, to, looks.get(b.known.id)?.r ?? 0, looks.get(b.learn.id)?.r ?? 0, s)];
+  });
+  const arc = arcs.map((a) => a.d).join("");
+  const heads = arcs.map((a) => a.head).join("");
+  const fade = "transition-opacity duration-[400ms]";
+  return (
+    <>
+      {arc && (
+        <g data-testid="graph-mode-bridge-arc">
+          <path d={arc} fill="none" strokeLinecap="round" style={{ strokeWidth: 7 / s }} className="stroke-bg-panel/90" />
+          <path
+            d={arc}
+            fill="none"
+            strokeLinecap="round"
+            style={{ strokeWidth: 2.6 / s, strokeDasharray: `${7 / s} ${5 / s}`, "--gm-period": 12 / s } as React.CSSProperties}
+            className={cn("stroke-gm-bridge-line [animation-duration:857ms]", FLOW)}
+          />
+          <path d={heads} strokeLinejoin="round" style={{ strokeWidth: 2.6 / s }} className="fill-gm-bridge stroke-gm-bridge" />
+        </g>
       )}
-    </g>
+      {pretend && (
+        <path
+          data-testid="graph-mode-whatif-line"
+          d={pretend}
+          fill="none"
+          strokeLinecap="round"
+          style={{ strokeWidth: 3.2 / s, strokeDasharray: `0.01 ${9 / s}`, "--gm-period": 9 / s } as React.CSSProperties}
+          className={cn("stroke-positive [animation-duration:300ms]", FLOW, fade)}
+        />
+      )}
+      {route && (
+        <g data-testid="graph-mode-route-line" className={fade}>
+          <path d={route} fill="none" strokeLinecap="round" strokeLinejoin="round" style={{ strokeWidth: 9 / s }} className="stroke-bg-panel/95" />
+          <path d={route} fill="none" strokeLinecap="round" strokeLinejoin="round" style={{ strokeWidth: 3.6 / s }} className="stroke-brand-forest" />
+        </g>
+      )}
+      {trace && (
+        <g data-testid="graph-mode-trace-line" className={fade}>
+          <path d={trace} fill="none" strokeLinecap="round" strokeLinejoin="round" style={{ strokeWidth: 12 / s }} className="stroke-warn/18" />
+          <path
+            d={trace}
+            fill="none"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            style={{ strokeWidth: 3.4 / s, strokeDasharray: `0.01 ${10 / s}`, "--gm-period": 10 / s } as React.CSSProperties}
+            className={cn("stroke-warn [animation-duration:417ms]", FLOW)}
+          />
+        </g>
+      )}
+    </>
   );
 }
 
-function Nodes({ gm, nodes, view, mastery }: { gm: GraphModeState; nodes: GraphNode[]; view: View; mastery: boolean }) {
-  return (
-    <g>
-      {nodes.map((n) => {
-        const p = gm.placed.pos.get(n.id);
-        return p ? <NodeMark key={n.id} gm={gm} n={n} p={p} r={gm.placed.radius.get(n.id) ?? 10} view={view} mastery={mastery} /> : null;
-      })}
-    </g>
-  );
-}
-
-/** Status tiles and route pins, in screen pixels. */
-function Overlay({ gm, view }: { gm: GraphModeState; view: View }) {
-  const { placed, stages, focus, tool } = gm;
-  const filter = tool.kind === "key" ? tool.stage : null;
-  const toScreen = (p: Pt) => ({ x: view.x + p.x * view.s, y: view.y + p.y * view.s });
-  const stops = tool.kind === "route" ? tool.route.stops : [];
-  return (
-    <g className="pointer-events-none">
-      {[...stages].map(([id, stage]) => {
-        if (!isOnMap(stage) || (filter && stage !== filter) || (focus && !focus.has(id))) return null;
-        const p = placed.pos.get(id);
-        if (!p) return null;
-        const s = toScreen(p);
-        const off = tileOffset((placed.radius.get(id) ?? 10) * view.s);
-        return (
-          // Up and to the right, on the rim: the caption sits below the dot.
-          <g
-            key={id}
-            data-testid="graph-mode-status-tile"
-            data-node-id={id}
-            data-stage={stage}
-            transform={`translate(${s.x + off - 10} ${s.y - off - 10})`}
-          >
-            <TileGlyph stage={stage} />
-          </g>
-        );
-      })}
-      {stops.map((c, i) => {
-        const p = placed.pos.get(c.id);
-        if (!p) return null;
-        const s = toScreen(p);
-        const r = (placed.radius.get(c.id) ?? 10) * view.s;
-        return (
-          <g key={c.id} transform={`translate(${s.x} ${s.y - r - 16})`}>
-            <circle r={11} fill="var(--info)" stroke="var(--ink-0)" strokeWidth={2} />
-            <text textAnchor="middle" dy="0.35em" fontSize={11} fontWeight={700} fill="var(--ink-0)" className="font-sans">
-              {i === stops.length - 1 ? "★" : i + 1}
-            </text>
-          </g>
-        );
-      })}
-    </g>
-  );
-}
-
-export function GraphModeCanvas({ gm, nodes, view, setView, width, height, showTiles = true }: Props) {
-  const ref = React.useRef<SVGSVGElement | null>(null);
-  useWheelZoom(ref, setView);
-  const pan = usePan(setView, () => gm.selectConcept(null));
-  // Shared with the dashboard through GRAPH_COLOR_STORAGE_KEY, so switching
-  // screens keeps the colours the student chose.
-  const [colorMode] = useGraphColorMode();
+function Links({ gm, stage, nodes, looks, reduced }: Props) {
+  const { s, lean } = stage.zoom;
+  const { placed, scene, colorMode, hoverId, rowFocus } = gm;
   const mastery = colorMode === "mastery";
+  const byId = React.useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const lookById = React.useMemo(() => new Map(looks.map((l) => [l.id, l])), [looks]);
+  const courseColor = React.useMemo(() => {
+    const out = new Map<string, string>();
+    for (const n of nodes) if (n.is_subject_root) out.set(n.course_id || n.id, n.color);
+    return out;
+  }, [nodes]);
+  const paths = React.useMemo(
+    () => linkPaths(placed.links, placed.pos, (id) => byId.get(id)?.course_id || id),
+    [placed, byId],
+  );
+  const widths = linkWidths(s, lean);
+  const opacity = linkOpacity(mastery, lean, linkDim(scene));
+  const hover = scene.hover ? hoverPaths(placed.links, placed.pos, scene.hover) : null;
+  // The hovered node's own links, when hovering does not light a neighbourhood
+  // (a course, or a bridge's end), or the one concept a row points at.
+  const ownId = scene.hover ? null : hoverId ?? (rowFocus?.length === 1 ? rowFocus[0] : null);
+  const own = ownId ? ownPaths(placed.links, placed.pos, ownId) : "";
+  const ownColor = mastery ? MASTERY_PALETTE.hub : byId.get(ownId ?? "")?.color;
   return (
-    <svg
-      ref={ref}
-      width={width}
-      height={height}
-      data-testid="graph-mode-canvas"
-      aria-label="Knowledge map"
-      className="block cursor-grab touch-none select-none active:cursor-grabbing"
-      data-color-mode={colorMode}
-      {...pan}
-    >
-      <g transform={`translate(${view.x} ${view.y}) scale(${view.s})`}>
-        <Links gm={gm} view={view} />
-        <WhatIfFlow gm={gm} view={view} />
-        <RouteRoad gm={gm} view={view} />
-        <Nodes gm={gm} nodes={nodes} view={view} mastery={mastery} />
-      </g>
-      {showTiles && <Overlay gm={gm} view={view} />}
+    <svg aria-hidden="true" width="1440" height="900" className={cn(ABS, "overflow-visible")}>
+      {paths.map((p) => (
+        <path
+          key={`${p.anchor ? "a" : "e"}:${p.courseId}`}
+          d={p.d}
+          fill="none"
+          strokeLinecap="butt"
+          style={{
+            stroke: mastery ? MASTERY_PALETTE.hub : courseColor.get(p.courseId) ?? "var(--ink-400)",
+            strokeWidth: p.anchor ? widths.anchor : widths.edge,
+            strokeOpacity: p.anchor ? opacity.anchor : opacity.edge,
+          }}
+          className="transition-[stroke-opacity] duration-[400ms]"
+        />
+      ))}
+      {own && <path d={own} fill="none" strokeLinecap="round" strokeWidth="4.6" strokeOpacity="0.9" style={{ stroke: ownColor }} />}
+      {hover?.up && <path data-testid="graph-mode-needs-links" d={hover.up} fill="none" strokeLinecap="round" strokeOpacity="0.8" style={{ strokeWidth: 3 / s }} className="stroke-gm-needs" />}
+      {hover?.down && <path data-testid="graph-mode-unlocks-links" d={hover.down} fill="none" strokeLinecap="round" strokeOpacity="0.8" style={{ strokeWidth: 3 / s }} className="stroke-info" />}
+      <ToolLines gm={gm} s={s} looks={lookById} />
+      <Pulses gm={gm} stage={stage} reduced={reduced} />
     </svg>
+  );
+}
+
+export function GraphModeCanvas(props: Props) {
+  const { gm, stage, nodes, looks } = props;
+  const cursor = gm.lassoOn ? "cursor-crosshair" : stage.panning ? "cursor-grabbing" : "cursor-grab";
+  return (
+    <div
+      ref={(el) => stage.bind.world(el)}
+      data-testid="graph-mode-canvas"
+      onPointerDown={stage.onWorldDown}
+      style={{ left: stage.off.x, top: stage.off.y }}
+      className={cn("absolute h-[900px] w-[1440px] touch-none origin-[720px_450px]", cursor)}
+    >
+      <Washes nodes={nodes} pos={gm.placed.pos} mastery={gm.colorMode === "mastery"} />
+      <Links {...props} />
+      {looks.map((look) => (
+        <MapNode key={look.id} look={look} gm={gm} />
+      ))}
+    </div>
   );
 }

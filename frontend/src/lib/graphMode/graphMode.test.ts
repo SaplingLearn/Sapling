@@ -1,13 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { GraphEdge, GraphNode } from "@/lib/data";
-import type { EnrolledCourse } from "@/lib/api";
 import { buildModel, joinNames, minutesLabel } from "./model";
-import { atRisk, project } from "./forecast";
 import { tierFor } from "@/lib/graph/nodeStyle";
 import { ON_MAP, STAGES, isFading, stageOf } from "./status";
 import { ST_LABEL, TC } from "@/components/study/studyModel";
-import { routeTo, stopMinutes, traceChain, whatIf } from "./paths";
-import { examSlips, examsFrom } from "./exams";
 
 const NOW = Date.parse("2026-12-03T12:00:00Z");
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -49,22 +45,7 @@ describe("buildModel", () => {
   it("survives a prerequisite cycle", () => {
     const cyc = buildModel([node("x", "k", 0.2), node("y", "k", 0.2)], [pre("x", "y"), pre("y", "x")], NOW);
     expect(cyc.concepts.get("x")!.desc).toBe(1);
-    expect(routeTo(cyc, "x")!.stops).toHaveLength(2);
-  });
-});
-
-describe("forecast", () => {
-  it("never changes a concept that was never studied", () => {
-    expect(project({ p: 0.6, ago: null }, 30)).toBe(0.6);
-  });
-  it("forgets faster for weaker concepts", () => {
-    const weak = project({ p: 0.5, ago: 10 }, 14) / 0.5;
-    const strong = project({ p: 0.95, ago: 10 }, 14) / 0.95;
-    expect(weak).toBeLessThan(strong);
-  });
-  it("flags a drop of a tier or ten points", () => {
-    expect(atRisk({ p: 0.5, ago: 20 }, 14)).toBe(true);
-    expect(atRisk({ p: 0.1, ago: 20 }, 14)).toBe(false);
+    expect(cyc.concepts.get("y")!.desc).toBe(1);
   });
 });
 
@@ -96,48 +77,6 @@ describe("stageOf", () => {
       expect(STAGES[st].bg).toBe(TC[st]);
     }
     expect(ON_MAP).toEqual(["review", "fading", "growing", "ready"]);
-  });
-});
-
-describe("paths", () => {
-  const m = buildModel(NODES, EDGES, NOW);
-  it("traces the weakest link down", () => {
-    expect(traceChain(m, "d")!.map((c) => c.id)).toEqual(["d", "b"]);
-    expect(traceChain(m, "a")).toBeNull();
-  });
-  it("routes through unmastered prerequisites in build order", () => {
-    const r = routeTo(m, "d")!;
-    expect(r.stops.map((c) => c.id)).toEqual(["b", "d"]);
-    expect(r.from?.id).toBe("a");
-    expect(r.skipped.map((c) => c.id).sort()).toEqual(["a", "c"]);
-    expect(r.total).toBe(stopMinutes(0.5) + stopMinutes(0));
-  });
-  it("what-if opens what the pretend unlocks", () => {
-    const w = whatIf(m, new Set(["b"]));
-    expect(w.opens.map((c) => c.id)).toEqual(["d"]);
-    expect(w.courses[0].to).toBeGreaterThan(w.courses[0].from);
-  });
-});
-
-describe("exams", () => {
-  const courses = [{ course_id: "cs1", course_name: "Intro" } as EnrolledCourse];
-  it("reads upcoming exams off the calendar", () => {
-    const row = (id: string, title: string, due_date: string, assignment_type?: string) =>
-      ({ id, user_id: "u", title, course_name: "Intro", due_date, assignment_type });
-    const ex = examsFrom([
-      row("1", "Final", "2026-12-15", "other"),
-      row("2", "HW 3", "2026-12-05", "homework"),
-      row("3", "Old", "2026-11-01", "exam"),
-      row("4", "Final draft of essay", "2026-12-06", "other"),
-      row("5", "Unit test", "2026-12-08", "exam"),
-    ], courses, new Date(2026, 11, 3, 9));
-    expect(ex.map((e) => [e.title, e.days])).toEqual([["Unit test", 5], ["Final", 12]]);
-  });
-  it("lists what slips the most before it", () => {
-    const m = buildModel(NODES, EDGES, NOW);
-    const rows = examSlips(m, { id: "1", title: "Final", courseId: "cs1", due: new Date(), days: 12 });
-    expect(rows[0].concept.id).toBe("b");
-    expect(rows[0].then).toBeLessThan(rows[0].now);
   });
 });
 
