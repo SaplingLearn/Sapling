@@ -30,6 +30,7 @@ from sse_starlette.sse import EventSourceResponse
 from services.agent_events import SSE_CACHE_CONTROL
 from services.auth_guard import require_self
 from services.quiz_v2 import items as item_service
+from services.quiz_v2 import prefs
 from services.quiz_v2 import sessions as session_service
 from services.quiz_v2 import wire
 from services.quiz_v2.catalog import config_payload
@@ -320,12 +321,26 @@ async def skip_item(item_id: str, request: Request,
     """Move the item to the end, once. Unlocks after three hints (§9.2)."""
     body = await _body(request)
     return await run_in_threadpool(
-        item_service.skip,
+        wire.skip,
         item_id,
         user_id=user_id,
         hints_taken=int(body.get("hints_taken") or 0),
         last_position=int(body.get("last_position") or 0),
     )
+
+
+@router.get("/prefs")
+async def get_prefs(user_id: str = Depends(self_user)) -> dict:
+    """The student's own quiz settings (handoff §6.5, §8)."""
+    return await run_in_threadpool(prefs.read, user_id)
+
+
+@router.patch("/prefs")
+async def set_prefs(request: Request, user_id: str = Depends(self_user)) -> dict:
+    """Settings → Quiz → "Hints and skip"."""
+    body = await _body(request)
+    return await run_in_threadpool(
+        prefs.save, user_id, skip_anytime=body.get("skip_anytime") is True)
 
 
 @router.post("/items/{item_id}/self-assess")

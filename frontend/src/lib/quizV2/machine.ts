@@ -68,6 +68,15 @@ export interface QuizV2State {
   hints: QuizV2Hint[];
   /** The last graded result, shown on the feedback card. */
   result: QuizV2AnswerResult | null;
+  /** What this question's FIRST attempt moved, when a second is coming
+   *  (handoff §6.1: "attempt 1 wrong or partly right changes no XP"). The
+   *  evidence was real and the server has counted it; it is just not
+   *  announced until the question has its final verdict, and then as one
+   *  number for the whole question. */
+  held: { xp: number; before: Record<string, number> } | null;
+  /** Settings → Quiz → "Skip anytime" (handoff §6.5): Skip needs no hints
+   *  first. The server enforces the same setting. */
+  skipAnytime: boolean;
   /** What the session asks about, named: the preview's focus list. */
   concepts: QuizV2SessionConcept[];
   /** §6.3's running total for the header star, seeded by the session read
@@ -126,6 +135,8 @@ export const initialState: QuizV2State = {
   wager: null,
   hints: [],
   result: null,
+  held: null,
+  skipAnytime: false,
   step: null,
   stepDetail: null,
   tips: [],
@@ -286,14 +297,113 @@ export function mergeMastery(
 
 const freshItem = (): Pick<
   QuizV2State,
-  "draft" | "wager" | "hints" | "result" | "attempt"
+  "draft" | "wager" | "hints" | "result" | "attempt" | "held"
 > => ({
   draft: null,
   wager: null,
   hints: [],
   result: null,
   attempt: 1,
+  held: null,
 });
+
+/**
+ * A graded answer (handoff §6.1, §6.3).
+ *
+ * A first attempt that can be tried again is not the question's verdict
+ * yet, so what it moved is HELD: the header's total stays where it was and
+ * nothing floats. The final attempt then announces the question as a
+ * whole — both attempts' XP in one number, and the concept's mastery from
+ * where it stood before the first.
+ */
+function graded(state: QuizV2State, result: QuizV2AnswerResult): QuizV2State {
+  const base = { ...state, phase: "feedback" as const, mastery: mergeMastery(state.mastery, result) };
+  if (result.can_try_again) {
+    const before = { ...(state.held?.before ?? {}) };
+    for (const change of result.mastery?.concepts ?? []) {
+      if (!(change.concept_id in before)) before[change.concept_id] = change.before;
+    }
+    return {
+      ...base,
+      held: { xp: (state.held?.xp ?? 0) + result.xp.delta, before },
+      result: {
+        ...result,
+        xp: { ...result.xp, delta: 0, total: result.xp.total - result.xp.delta },
+      },
+    };
+  }
+  const held = state.held;
+  const whole: QuizV2AnswerResult = held
+    ? {
+        ...result,
+        xp: { ...result.xp, delta: result.xp.delta + held.xp },
+        mastery: {
+          ...result.mastery,
+          concepts: result.mastery.concepts.map((change) => ({
+            ...change,
+            before: held.before[change.concept_id] ?? change.before,
+          })),
+        },
+      }
+    : result;
+  // The header's star keeps the new total after this card is gone. Without
+  // a delta: the float belongs to the answer, not to the next question.
+  return { ...base, held: null, result: whole, xp: { ...whole.xp, delta: 0 } };
+}
+
+/**
+ * Put the student on the next question that needs an answer, looking from
+ * `from`, or on whatever follows the last one.
+ */
+function settle(state: QuizV2State, from: number): QuizV2State {
+  // Past anything already answered: a resumed session's questions are in
+  // the plan's order, and the ones written late were answered late.
+  const next = nextUnanswered(state.items, from);
+  const item = state.items[next];
+  const writing = state.round === "main" && state.generation === "running";
+  // While questions are still being written the student waits for the next
+  // one rather than finishing. So does a question they skipped: it comes
+  // back at the END (§6.5), and the end has not been written yet.
+  if (writing && (!item || item.is_returning)) {
+    return { ...state, phase: "building", index: next, ...freshItem() };
+  }
+  if (item) return { ...state, phase: "answering", index: next, ...freshItem() };
+  return { ...state, phase: endOfRound(state), ...freshItem() };
+}
+
+/**
+ * Skip (handoff §6.5): the question moves to the end and comes back once,
+ * tagged "Returning".
+ *
+ * Moved in the list, not just passed over: `settle` only looks forward, so
+ * a question left where it was would never be asked again and the quiz
+ * would end with it unanswered.
+ */
+function skipped(state: QuizV2State): QuizV2State {
+  const item = state.items[state.index];
+  if (!item) return state;
+  const last = state.items.reduce((max, each) => Math.max(max, each.position), 0);
+  const items = [
+    ...state.items.slice(0, state.index),
+    ...state.items.slice(state.index + 1),
+    { ...item, is_returning: true, position: last + 1 },
+  ];
+  // The index stays: the next question has slid into this place.
+  return settle({ ...state, items }, state.index);
+}
+
+/** How many questions at the end of the list are skipped ones waiting to
+ *  come back, not counting any the student is already on. */
+function returningTail(state: QuizV2State): number {
+  const floor = state.phase === "building" ? state.index : state.index + 1;
+  let count = 0;
+  for (let i = state.items.length - 1; i >= floor; i -= 1) {
+    const item = state.items[i];
+    if (!item.is_returning || answered(item)) break;
+    count += 1;
+  }
+  return count;
+}
 
 /**
  * Where a loaded session puts the student (§9.1, §9.6; handoff §10.3).
@@ -323,6 +433,7 @@ function loaded(state: QuizV2State, view: QuizV2SessionView): QuizV2State {
     items,
     concepts: conceptsOf(view),
     xp: xpOf(view),
+    skipAnytime: view.prefs?.skip_anytime === true,
     generation,
     wanted: wantedOf(session, items),
     begun,
@@ -343,9 +454,7 @@ function loaded(state: QuizV2State, view: QuizV2SessionView): QuizV2State {
     };
   }
   if (!begun) return { ...next, index: 0, phase: "preview" };
-  if (index < items.length) return { ...next, phase: "answering" };
-  if (generation === "running") return { ...next, phase: "building" };
-  return { ...next, phase: endOfRound(next) };
+  return settle(next, index);
 }
 
 /**
@@ -363,28 +472,16 @@ function withItems(state: QuizV2State, incoming: readonly QuizV2Item[]): QuizV2S
     .filter((item) => !known.has(item.id))
     .sort((a, b) => a.position - b.position);
   if (fresh.length === 0) return state;
-  const next = { ...state, items: [...state.items, ...fresh] };
+  // Ahead of any skipped question that is waiting to come back: "at the
+  // end" means after the questions still being written, too.
+  const split = state.items.length - returningTail(state);
+  const next = {
+    ...state,
+    items: [...state.items.slice(0, split), ...fresh, ...state.items.slice(split)],
+  };
   // Someone was waiting for exactly this.
-  if (next.phase === "building" && next.begun && next.index < next.items.length) {
-    return { ...next, phase: "answering" };
-  }
+  if (next.phase === "building" && next.begun) return settle(next, next.index);
   return next;
-}
-
-/** On to the next question, or to whatever follows the last one. */
-function advance(state: QuizV2State): QuizV2State {
-  // Past anything already answered: a resumed session's questions are in
-  // the plan's order, and the ones written late were answered late.
-  const next = nextUnanswered(state.items, state.index + 1);
-  if (next < state.items.length) {
-    return { ...state, phase: "answering", index: next, ...freshItem() };
-  }
-  if (state.round === "main" && state.generation === "running") {
-    // The student has caught up with the writer. Wait for the next
-    // question instead of ending a quiz that is not over.
-    return { ...state, phase: "building", index: next, ...freshItem() };
-  }
-  return { ...state, phase: endOfRound(state), ...freshItem() };
 }
 
 /** The writing failed. What that means depends on whether the student has
@@ -399,9 +496,9 @@ function generationFailed(state: QuizV2State, code: string, retryable: boolean):
 /** The writer has stopped. Anyone waiting on it stops waiting. */
 function generationOver(state: QuizV2State): QuizV2State {
   const next: QuizV2State = { ...state, generation: "done" };
-  if (next.phase === "building" && next.begun && next.index >= next.items.length) {
-    return { ...next, phase: endOfRound(next) };
-  }
+  // Nothing more is coming, so a skipped question's turn is now, and with
+  // none left the round is over.
+  if (next.phase === "building" && next.begun) return settle(next, next.index);
   return next;
 }
 
@@ -438,12 +535,7 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
       return { ...state, wager: event.wager };
 
     case "answer/graded":
-      return {
-        ...state,
-        phase: "feedback",
-        result: event.result,
-        mastery: mergeMastery(state.mastery, event.result),
-      };
+      return graded(state, event.result);
 
     case "hint/received":
       // Idempotent per rung (§9.2): asking for H2 twice is one help event,
@@ -465,8 +557,10 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
       };
 
     case "item/next":
+      return settle(state, state.index + 1);
+
     case "item/skipped":
-      return advance(state);
+      return skipped(state);
 
     case "retry/offered":
       return {
@@ -540,26 +634,31 @@ export const hintsTaken = (state: QuizV2State): number => state.hints.length;
 export const canHint = (state: QuizV2State): boolean =>
   state.phase === "answering" && state.hints.length < HINTS_PER_ITEM;
 
-/** §9.2: a skip available from the start is a skip button; a skip after
- *  three hints is a way out. A returning item cannot be skipped again —
- *  it has already come back once, and a second skip would loop. */
-export const canSkip = (state: QuizV2State): boolean => {
-  const item = currentItem(state);
-  return (
-    state.phase === "answering" &&
-    state.hints.length >= HINTS_PER_ITEM &&
-    !item?.is_returning
-  );
-};
+/**
+ * Whether this question HAS a Skip at all (handoff §6.5).
+ *
+ * Not in the retry round, not on a question that has already come back
+ * once (a second skip would loop), and not on the last question of the
+ * main round: "it comes back at the end" is this question, now.
+ */
+export const offersSkip = (state: QuizV2State): boolean =>
+  state.round === "main" && !currentItem(state)?.is_returning && !isLastItem(state);
 
-/** §9.2: once, after a WRONG main-round answer. Not after a partial one —
- *  a student being shown which halves of a case were right would be
- *  resubmitting against the feedback. */
+/** §9.2: a skip available from the start is a skip button; a skip after
+ *  three hints is a way out. "Skip anytime" is the student's own setting
+ *  that removes the lock. */
+export const canSkip = (state: QuizV2State): boolean =>
+  state.phase === "answering" &&
+  offersSkip(state) &&
+  (state.skipAnytime || state.hints.length >= HINTS_PER_ITEM);
+
+/** Handoff §6.2: once, after a wrong or partly right main-round answer.
+ *  The server says so, and holds the answer back until the second attempt
+ *  is in, so there is nothing on screen to resubmit against. */
 export const canTryAgain = (state: QuizV2State): boolean =>
   state.phase === "feedback" &&
   state.round === "main" &&
   state.attempt < MAX_ATTEMPTS &&
-  state.result?.outcome === "wrong" &&
   state.result?.can_try_again === true;
 
 /** §5.4: the self-assess card replaces the verdict when we could not check

@@ -18,6 +18,7 @@ import { cn } from "@/lib/cn";
 import { Pill, quizStyles as s } from "./kit";
 import type { Pace } from "@/lib/quizV2/stopwatch";
 import { format } from "@/lib/quizV2/stopwatch";
+import { useCountTo } from "@/lib/quizV2/useCountTo";
 import type { QuizV2Wager } from "@/lib/quizV2/types";
 
 /**
@@ -280,6 +281,8 @@ export function QuizXpChip({
   enabled: boolean;
   className?: string;
 }) {
+  // Counts to the new total, down as well as up (handoff §6.3).
+  const shown = useCountTo(total);
   if (!enabled) return null;
   const showsDelta = typeof delta === "number" && delta !== 0;
   return (
@@ -291,7 +294,7 @@ export function QuizXpChip({
         <path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z" fill="currentColor" />
       </svg>
       <span className="text-base font-bold tracking-[-0.02em] tabular-nums">
-        {total.toLocaleString()} XP
+        {shown.toLocaleString()} XP
       </span>
       {showsDelta ? (
         <span

@@ -20,6 +20,7 @@ import {
   isLastItem,
   needsSelfAssess,
   needsWager,
+  offersSkip,
   progress,
   reduce,
   showsXp,
@@ -622,8 +623,103 @@ describe("Skip (§9.2)", () => {
   it("is refused on an item that has already come back", () => {
     // A second skip would loop.
     const state = withHints(HINTS_PER_ITEM);
-    const returning = { ...state, items: [item("qi_1", { is_returning: true })] };
+    const returning = { ...state, items: [item("qi_1", { is_returning: true }), item("qi_2")] };
     expect(canSkip(returning)).toBe(false);
+    expect(offersSkip(returning)).toBe(false);
+  });
+
+  it("needs no hints when the student has chosen Skip anytime", () => {
+    // Settings → Quiz → "Hints and skip" (handoff §6.5).
+    expect(canSkip({ ...withHints(0), skipAnytime: true })).toBe(true);
+  });
+
+  it("reads that choice from the session", () => {
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: sessionRow({ status: "in_progress", generation_json: { state: "done" } }),
+          items: [item("qi_1"), item("qi_2", { position: 1 })],
+          resume_position: 0,
+          prefs: { skip_anytime: true },
+        },
+      },
+    ]);
+    expect(state.skipAnytime).toBe(true);
+    expect(canSkip(state)).toBe(true);
+  });
+
+  it("is not offered on the last question", () => {
+    // "It comes back at the end" would be this question, now.
+    const state = { ...withHints(HINTS_PER_ITEM), index: 2 };
+    expect(offersSkip(state)).toBe(false);
+    expect(canSkip(state)).toBe(false);
+  });
+
+  it("is not offered in the retry round", () => {
+    const state = { ...withHints(HINTS_PER_ITEM), round: "retry" as const };
+    expect(offersSkip(state)).toBe(false);
+  });
+
+  it("moves the question to the end, where it comes back", () => {
+    // It used to be passed over and never asked again: the quiz ended with
+    // it unanswered.
+    const state = run([{ type: "item/skipped" }], withHints(HINTS_PER_ITEM));
+    expect(state.items.map((i) => i.id)).toEqual(["qi_2", "qi_3", "qi_1"]);
+    expect(currentItem(state)?.id).toBe("qi_2");
+    expect(state.items[2].is_returning).toBe(true);
+    expect(state.hints).toEqual([]);
+  });
+
+  it("asks the skipped question after the rest", () => {
+    const answeredItem = (id: string) =>
+      item(id, { responses: [{ round: "main", outcome: "correct" }] as never });
+    const state = run([{ type: "item/skipped" }], withHints(HINTS_PER_ITEM));
+    const later = run([{ type: "item/next" }], {
+      ...state,
+      items: [answeredItem("qi_2"), answeredItem("qi_3"), state.items[2]],
+    });
+    expect(later.phase).toBe("answering");
+    expect(currentItem(later)?.id).toBe("qi_1");
+    expect(currentItem(later)?.is_returning).toBe(true);
+  });
+
+  it("keeps a skipped question behind the ones still being written", () => {
+    const state = run(
+      [
+        { type: "session/start" },
+        { type: "item/skipped" },
+        { type: "generation/items", items: [item("qi_0"), item("qi_1", { position: 1 }), item("qi_2", { position: 2 })] },
+      ],
+      { ...beingWritten([item("qi_0"), item("qi_1", { position: 1 })]), skipAnytime: true },
+    );
+    expect(state.items.map((i) => i.id)).toEqual(["qi_1", "qi_2", "qi_0"]);
+    expect(currentItem(state)?.id).toBe("qi_1");
+  });
+
+  it("waits for the writer rather than handing a skipped question straight back", () => {
+    // The only question so far was skipped, and more are coming.
+    const waiting = run(
+      [{ type: "session/start" }, { type: "item/skipped" }],
+      { ...beingWritten([item("qi_0")]), skipAnytime: true },
+    );
+    expect(waiting.phase).toBe("building");
+
+    const next = run(
+      [{ type: "generation/items", items: [item("qi_0"), item("qi_1", { position: 1 })] }],
+      waiting,
+    );
+    expect(next.phase).toBe("answering");
+    expect(currentItem(next)?.id).toBe("qi_1");
+  });
+
+  it("and brings it back when the writer stops with nothing more", () => {
+    const state = run(
+      [{ type: "session/start" }, { type: "item/skipped" }, { type: "generation/done", short: true }],
+      { ...beingWritten([item("qi_0")]), skipAnytime: true },
+    );
+    expect(state.phase).toBe("answering");
+    expect(currentItem(state)?.id).toBe("qi_0");
   });
 });
 
@@ -641,12 +737,13 @@ describe("Try again (§9.2)", () => {
     expect(canTryAgain(afterAnswer({ outcome: "correct" }))).toBe(false);
   });
 
-  it("is not offered after a PARTIAL one", () => {
-    // They are being shown which halves were right; resubmitting would be
-    // answering against the feedback.
+  it("is offered after a partly right one", () => {
+    // Handoff §6.2: "Almost there · Attempt 1 of 2". The server holds back
+    // which parts were right until the second attempt is in, so there is
+    // nothing to resubmit against.
     expect(
       canTryAgain(afterAnswer({ outcome: "partial", can_try_again: true })),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("is not offered when the server says no", () => {
@@ -805,6 +902,58 @@ describe("XP (§9.4)", () => {
       answering(),
     );
     expect(showsXp(state)).toBe(false);
+  });
+});
+
+describe("XP is announced once per question (handoff §6.1, §6.3)", () => {
+  const first = result({
+    outcome: "wrong",
+    can_try_again: true,
+    xp: { delta: -6, total: 94, enabled: true },
+    mastery: { moved: true, concepts: [{ concept_id: "n1", name: "Meiosis", before: 0.52, after: 0.5 }] },
+  });
+  const second = result({
+    outcome: "correct",
+    xp: { delta: 10, total: 104, enabled: true },
+    mastery: { moved: true, concepts: [{ concept_id: "n1", name: "Meiosis", before: 0.5, after: 0.58 }] },
+  });
+
+  it("a first attempt that can be tried again moves nothing on screen", () => {
+    // "Attempt 1 wrong or partly right changes no XP."
+    const state = run([{ type: "answer/graded", result: first }], answering());
+    expect(state.result?.xp).toEqual({ delta: 0, total: 100, enabled: true });
+    expect(state.held?.xp).toBe(-6);
+  });
+
+  it("the final attempt announces the whole question", () => {
+    const state = run(
+      [
+        { type: "answer/graded", result: first },
+        { type: "attempt/again" },
+        { type: "answer/graded", result: second },
+      ],
+      answering(),
+    );
+    // -6 then +10: one number, and the total the server ended on.
+    expect(state.result?.xp).toEqual({ delta: 4, total: 104, enabled: true });
+    // From where the concept stood before the FIRST attempt.
+    expect(state.result?.mastery.concepts[0]).toMatchObject({ before: 0.52, after: 0.58 });
+    expect(state.held).toBeNull();
+  });
+
+  it("the header keeps the new total on the next question, with nothing floating", () => {
+    // It used to fall back to the total the session opened with.
+    const state = run(
+      [{ type: "answer/graded", result: result({ xp: { delta: 10, total: 110, enabled: true } }) }, { type: "item/next" }],
+      answering(),
+    );
+    expect(state.result).toBeNull();
+    expect(state.xp).toEqual({ delta: 0, total: 110, enabled: true });
+  });
+
+  it("nothing is carried into the next question", () => {
+    const state = run([{ type: "answer/graded", result: first }, { type: "item/skipped" }], answering());
+    expect(state.held).toBeNull();
   });
 });
 

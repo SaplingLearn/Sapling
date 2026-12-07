@@ -96,6 +96,7 @@ def test_a_forbidden_request_never_reaches_the_service(client, rendered):
 
 @pytest.mark.parametrize("path", [
     "/api/quiz/v2/setup",
+    "/api/quiz/v2/prefs",
     "/api/quiz/v2/resume",
     "/api/quiz/v2/history",
     "/api/quiz/v2/sessions/qs_1",
@@ -126,6 +127,11 @@ def test_every_get_refuses_a_swapped_id(client, path):
 ])
 def test_every_post_refuses_a_swapped_id(client, path):
     assert client.post(f"{path}?user_id={OTHER}", json={}).status_code == 403
+
+
+def test_the_prefs_patch_refuses_a_swapped_id(client):
+    assert client.patch(f"/api/quiz/v2/prefs?user_id={OTHER}",
+                        json={"skip_anytime": True}).status_code == 403
 
 
 # ── the flag ────────────────────────────────────────────────────────────────

@@ -131,7 +131,8 @@ def answer(
         # a student their answer.
         if body.get("client_request_id") and body["client_request_id"] == stored.get(
                 "feedback", {}).get("client_request_id"):
-            return _answer_payload(found, stored, key=store.item_key(item_id))
+            return _replayed(found, stored, existing, round_name, attempt,
+                             key=store.item_key(item_id))
         raise errors.already_answered()
 
     _check_attempt_allowed(round_name, attempt, existing)
@@ -190,7 +191,7 @@ def answer(
             None,
         )
         if stored is not None:
-            return _answer_payload(found, stored, key=key)
+            return _replayed(found, stored, again, round_name, attempt, key=key)
         raise errors.already_answered()
 
     mastery = _commit(found, graded, commit_evidence, hints_used=hints_used,
@@ -205,20 +206,38 @@ def answer(
         _feed(found, graded, key, body, feed_misconceptions,
               hints_used=hints_used, attempt=attempt)
 
+    again = _can_try_again(round_name, attempt, graded.outcome)
+    shown = _answer_payload(found, {
+        "id": response_id,
+        "round": round_name,
+        "attempt": attempt,
+        "outcome": graded.outcome,
+        "credit": graded.credit,
+        "feedback": _feedback_json(graded, body.get("client_request_id"),
+                                   found.get("payload")),
+    }, key=key)
     return {
-        **_answer_payload(found, {
-            "id": response_id,
-            "round": round_name,
-            "attempt": attempt,
-            "outcome": graded.outcome,
-            "credit": graded.credit,
-            "feedback": _feedback_json(graded, body.get("client_request_id"),
-                                       found.get("payload")),
-        }, key=key),
+        **(_held_back(shown) if again else shown),
         "mastery": mastery,
         "xp": xp,
-        "can_try_again": _can_try_again(round_name, attempt, graded),
+        "can_try_again": again,
     }
+
+
+def _replayed(found: dict, stored: dict, existing: list[dict], round_name: str,
+              attempt: int, *, key: dict) -> dict:
+    """A stored answer, shown again to the request that made it.
+
+    Shown exactly as it was the first time: a first attempt that could
+    still be tried again came back with the answer held back, and a retried
+    request must not be the way around that. Once the second attempt
+    exists the question is over and the whole answer is shown.
+    """
+    shown = _answer_payload(found, stored, key=key)
+    taken = {int(r.get("attempt") or 0) for r in _answered(existing, round_name)}
+    open_still = (_can_try_again(round_name, attempt, stored.get("outcome"))
+                  and (attempt + 1) not in taken)
+    return {**_held_back(shown), "can_try_again": True} if open_still else shown
 
 
 def _report_answer(found, graded, *, user_id, round_name, attempt,
@@ -254,12 +273,19 @@ def _report_answer(found, graded, *, user_id, round_name, attempt,
         )
 
 
-def _check_attempt_allowed(round_name: str, attempt: int, existing: list[dict]) -> None:
-    """Spec §9.2: Try again is one extra attempt, after a WRONG answer.
+#: The first-attempt outcomes that earn a second (handoff §6.2).
+TRY_AGAIN_AFTER = frozenset({"wrong", "partial"})
 
-    Not after a partial one: a student who got half of a five-part case is
-    being told which halves were right, and letting them resubmit would turn
-    the feedback into the answer.
+
+def _check_attempt_allowed(round_name: str, attempt: int, existing: list[dict]) -> None:
+    """Try again is one extra attempt, after a wrong or partly right answer.
+
+    Partly right is included (handoff §1.4, §6.2: "Almost there · Attempt 1
+    of 2"). The earlier rule refused it because the feedback on a partial
+    answer says which parts were right, and resubmitting against that turns
+    the feedback into the answer. That is now prevented at the source: a
+    first attempt that can be tried again is answered with the verdict
+    only (`_held_back`), so there is nothing to resubmit against.
     """
     if attempt == 1:
         return
@@ -267,16 +293,42 @@ def _check_attempt_allowed(round_name: str, attempt: int, existing: list[dict]) 
         raise errors.attempt_not_allowed()
     first = next((r for r in _answered(existing, round_name)
                   if int(r.get("attempt") or 0) == 1), None)
-    if first is None or first.get("outcome") != "wrong":
+    if first is None or first.get("outcome") not in TRY_AGAIN_AFTER:
         raise errors.attempt_not_allowed()
 
 
-def _can_try_again(round_name: str, attempt: int, graded: Grade) -> bool:
+def _can_try_again(round_name: str, attempt: int, outcome) -> bool:
     return (
         round_name == store.MAIN
         and attempt < MAX_ATTEMPTS
-        and graded.outcome == "wrong"
+        and outcome in TRY_AGAIN_AFTER
     )
+
+
+def _held_back(payload: dict) -> dict:
+    """An answer response with everything that would give the answer away
+    removed (spec invariant 6: "the key is not shown until after attempt
+    2").
+
+    What is left is the verdict and the credit: enough to say "not quite
+    yet". The key, the explanation, the per-part marks and their expected
+    values, and the named misconception all describe the right answer, and
+    a student with one attempt left must not be handed any of them — in the
+    response body any more than on the screen. The stored row keeps the
+    whole feedback, which the summary reads once the question is over.
+    """
+    feedback = payload.get("feedback") or {}
+    return {
+        **payload,
+        "key": {},
+        "feedback": {
+            "verdict": feedback.get("verdict"),
+            "explanation": "",
+            "parts": [],
+            "misconception": None,
+            "unchecked_reason": feedback.get("unchecked_reason"),
+        },
+    }
 
 
 def _unchecked(graded: Grade, reason: str) -> Grade:
@@ -536,14 +588,17 @@ def _answer_text(payload: dict, key: dict) -> str:
 # ── Skip (spec §9.2) ────────────────────────────────────────────────────────
 
 
-def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int) -> dict:
+def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int,
+         anytime: bool = False) -> dict:
     """Move the item to the end, once.
 
     Locked until all three hints are spent: a skip available from the start
-    is a skip button; a skip after three hints is a way out.
+    is a skip button; a skip after three hints is a way out. `anytime` is
+    the student's own setting that removes the lock (handoff §6.5); the
+    caller reads it, so this stays a rule with no database in it.
     """
     found = _item(item_id, user_id)
-    if hints_taken < SKIP_AFTER_HINTS:
+    if hints_taken < SKIP_AFTER_HINTS and not anytime:
         raise errors.skip_locked()
     if found.get("is_returning"):
         # It has already come back once. A second skip would loop.

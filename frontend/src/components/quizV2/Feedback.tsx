@@ -313,7 +313,10 @@ export function Feedback({
               sentence. §6.3: green for a gain, neutral grey for a loss or
               zero — NEVER the banner's own red, even on a "wrong" card, and
               the "· Concept 52% → 64%" tail names what moved. */}
-          {xp.enabled && (
+          {/* Not on a first attempt that can be tried again: that is not
+              the question's verdict yet, and its XP is announced once,
+              with the final one (handoff §6.1). */}
+          {xp.enabled && !attempt1Retryable && (
             <span
               className={cn("text-[15px] font-bold tracking-[-0.02em]", xpTone(xp.delta))}
               data-testid="quiz-v2-xp"

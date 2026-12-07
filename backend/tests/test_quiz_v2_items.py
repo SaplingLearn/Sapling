@@ -266,6 +266,94 @@ def test_try_again_is_not_offered_after_a_correct_one(fake):
     assert answer(fake)["can_try_again"] is False
 
 
+def _partly_right(monkeypatch):
+    """Make the grader say "half right", whatever was sent."""
+    from services.quiz_v2.grading.result import Grade, PartMark
+
+    monkeypatch.setattr(items.grading, "grade", lambda *_a, **_k: Grade(
+        credit=0.5, outcome="partial", feedback="One of the two is right.",
+        parts=[PartMark(label="Part 1", correct=True, credit=1.0, expected="crossing over"),
+               PartMark(label="Part 2", correct=False, credit=0.0, expected="prophase I")],
+        misconception="mixes up mitosis and meiosis",
+    ))
+
+
+def test_try_again_is_offered_after_a_partly_right_answer(fake, monkeypatch):
+    """Handoff §6.2: "Almost there · Attempt 1 of 2"."""
+    _partly_right(monkeypatch)
+    out = answer(fake)
+    assert out["outcome"] == "partial"
+    assert out["can_try_again"] is True
+
+
+def test_a_second_attempt_after_a_partly_right_answer_is_allowed(fake, monkeypatch):
+    _partly_right(monkeypatch)
+    answer(fake)
+    monkeypatch.undo()
+    monkeypatch.setattr(items, "store", fake)
+    assert answer(fake, body=body(attempt=2))["outcome"] == "correct"
+
+
+# ── nothing that gives the answer away before the last attempt (invariant 6) ─
+
+
+def test_a_wrong_first_attempt_is_answered_with_the_verdict_only(fake):
+    """The student has one attempt left. The key in the response body is the
+    key on the screen for anyone who opens the network tab."""
+    out = answer(fake, body=body(correct=False))
+    assert out["outcome"] == "wrong"
+    assert out["key"] == {}
+    assert out["feedback"]["explanation"] == ""
+    assert out["feedback"]["parts"] == []
+    assert out["feedback"]["verdict"] == "wrong"
+
+
+def test_a_partly_right_first_attempt_does_not_say_which_parts(fake, monkeypatch):
+    """Which halves were right IS the answer to a two-part question. This is
+    what makes trying again after a partial answer safe to allow."""
+    _partly_right(monkeypatch)
+    out = answer(fake)
+    assert out["feedback"]["parts"] == []
+    assert out["feedback"]["misconception"] is None
+    assert out["feedback"]["explanation"] == ""
+    assert out["key"] == {}
+
+
+def test_the_stored_row_keeps_the_whole_feedback(fake, monkeypatch):
+    """Held back from the response, not from the record: the summary reads
+    it once the question is over."""
+    _partly_right(monkeypatch)
+    answer(fake)
+    assert len(fake.responses[0]["feedback"]["parts"]) == 2
+
+
+def test_the_final_attempt_shows_everything(fake):
+    answer(fake, body=body(correct=False))
+    out = answer(fake, body=body(correct=False, attempt=2))
+    assert out["can_try_again"] is False
+    assert out["key"] == ITEMS["mc"]["key"]
+
+
+def test_a_retried_request_is_not_a_way_around_it(fake):
+    """The same submission sent twice gets the same held-back answer."""
+    answer(fake, body=body(correct=False, client_request_id="abc"))
+    out = answer(fake, body=body(correct=False, client_request_id="abc"))
+    assert out["key"] == {}
+    assert out["can_try_again"] is True
+
+
+def test_a_replayed_first_attempt_shows_everything_once_the_second_exists(fake):
+    answer(fake, body=body(correct=False, client_request_id="abc"))
+    answer(fake, body=body(correct=False, attempt=2))
+    out = answer(fake, body=body(correct=False, client_request_id="abc"))
+    assert out["key"] == ITEMS["mc"]["key"]
+
+
+def test_the_retry_round_shows_its_one_answer_in_full(fake):
+    out = answer(fake, body=body(correct=False, round="retry", wager=None))
+    assert out["key"] == ITEMS["mc"]["key"]
+
+
 def test_a_second_attempt_after_a_wrong_answer_is_allowed(fake):
     answer(fake, body=body(correct=False))
     out = answer(fake, body=body(attempt=2))
@@ -368,6 +456,19 @@ def test_skip_is_locked_until_all_three_hints_are_spent(fake):
     hints is a way out."""
     with pytest.raises(QuizV2Error) as caught:
         items.skip("qi_1", user_id="u1", hints_taken=2, last_position=5)
+    assert caught.value.code is QuizV2ErrorCode.SKIP_LOCKED
+
+
+def test_skip_anytime_removes_the_lock(fake):
+    """Settings → Quiz → "Skip anytime" (handoff §6.5)."""
+    out = items.skip("qi_1", user_id="u1", hints_taken=0, last_position=5, anytime=True)
+    assert out["returning"] is True
+
+
+def test_skip_anytime_still_lets_a_question_come_back_only_once(fake):
+    items.skip("qi_1", user_id="u1", hints_taken=0, last_position=5, anytime=True)
+    with pytest.raises(QuizV2Error) as caught:
+        items.skip("qi_1", user_id="u1", hints_taken=0, last_position=6, anytime=True)
     assert caught.value.code is QuizV2ErrorCode.SKIP_LOCKED
 
 

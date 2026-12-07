@@ -32,6 +32,7 @@ from services.quiz_v2 import (
     misconceptions as misconception_rules,
     passages,
     planner,
+    prefs,
     retry as retry_rules,
     sessions as session_service,
     store,
@@ -1074,7 +1075,22 @@ async def session_view(session_id: str, *, user_id: str) -> dict:
         logger.warning("quiz_v2: concept names unavailable", exc_info=True)
         rendered["concepts"] = []
     rendered["xp"] = await asyncio.to_thread(_session_xp, user_id)
+    # The student's own settings ride with the session, so the Skip key
+    # knows whether it is locked without a request of its own.
+    rendered["prefs"] = await asyncio.to_thread(prefs.read, user_id)
     return rendered
+
+
+def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int) -> dict:
+    """Skip, under the student's own "Hints and skip" setting (handoff §6.5).
+
+    Read here, at the press, and not when the session was built: a student
+    who changes the setting mid-quiz has changed this quiz.
+    """
+    return item_service.skip(
+        item_id, user_id=user_id, hints_taken=hints_taken,
+        last_position=last_position, anytime=prefs.skip_anytime(user_id),
+    )
 
 
 def _session_xp(user_id: str) -> dict:
@@ -1741,4 +1757,5 @@ __all__ = [
     "retry",
     "session_view",
     "setup",
+    "skip",
 ]

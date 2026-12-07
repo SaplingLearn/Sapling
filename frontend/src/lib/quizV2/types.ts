@@ -229,6 +229,9 @@ export interface QuizV2Created {
 export interface QuizV2SessionView {
   session: QuizV2Session;
   items: QuizV2Item[];
+  /** The student's own quiz settings (handoff §6.5). Absent on an older
+   *  server, which is the default: hints before skip. */
+  prefs?: { skip_anytime?: boolean };
   /** Where a resume lands: the first unanswered position, or `null` when
    *  every item is answered. */
   resume_position: number | null;

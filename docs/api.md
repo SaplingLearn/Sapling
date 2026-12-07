@@ -546,7 +546,9 @@ retrying is a property of the code, not of the raise site.
 - `GET /api/quiz/v2/history/{session_id}` — keys revealed; the session is over
 - `POST /api/quiz/v2/items/{item_id}/answer` — grade, commit evidence, then reveal
 - `POST /api/quiz/v2/items/{item_id}/hint` — H1–H3 only, leak-checked
-- `POST /api/quiz/v2/items/{item_id}/skip` — unlocks after three hints
+- `POST /api/quiz/v2/items/{item_id}/skip` — unlocks after three hints, or at once with the student's "Skip anytime" setting
+- `GET /api/quiz/v2/prefs` — the student's own quiz settings: `{skip_anytime}`
+- `PATCH /api/quiz/v2/prefs` — set them (body `{skip_anytime: bool}`)
 - `POST /api/quiz/v2/items/{item_id}/self-assess` — for `ungraded`; never evidence
 - `POST /api/quiz/v2/items/{item_id}/dialogue` — one turn, up to six
 - `POST /api/quiz/v2/items/{item_id}/report`

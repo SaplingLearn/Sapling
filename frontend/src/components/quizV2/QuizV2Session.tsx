@@ -36,6 +36,7 @@ import {
   currentItem,
   needsSelfAssess,
   needsWager,
+  offersSkip,
   progress as progressOf,
 } from "@/lib/quizV2/machine";
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
@@ -729,17 +730,18 @@ function Controls({
               </>
             ) : (
               <>
-                <SkipButton
-                  open={canSkip}
-                  onSkip={() => {
-                    if (!canSkip) {
-                      say("warn", "Use all 3 hints to unlock Skip.");
-                      return;
-                    }
-                    onSkip();
-                    say("info", "Skipped. It comes back at the end.");
-                  }}
-                />
+                {/* §6.5: no Skip in the retry round, on a question that has
+                    already come back, or on the last one. */}
+                {offersSkip(state) && (
+                  <SkipButton
+                    open={canSkip}
+                    onSkip={() => {
+                      if (!canSkip) return say("warn", "Use all 3 hints to unlock Skip.");
+                      onSkip();
+                      return say("info", "Skipped. It comes back at the end.");
+                    }}
+                  />
+                )}
                 <CheckButton
                   ready={canCheck}
                   checking={checking}

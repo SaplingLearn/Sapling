@@ -16,6 +16,8 @@ import { AnalyticsPreference } from "../settings/AnalyticsPreference";
 import { CosmeticsManager } from "../settings/CosmeticsManager";
 import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
 import { QuizPrefsSection } from "./QuizPrefsSection";
+import { QuizV2PrefsSection } from "./QuizV2PrefsSection";
+import { useFlag } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
 import {
   updateSettings,
@@ -43,6 +45,10 @@ import { cn } from "@/lib/cn";
 
 export function Settings() {
   const toast = useToast();
+  // The old quiz block hides itself under hide_quiz; v2's follows it.
+  const quizV2Flag = useFlag("quiz_v2") === "on";
+  const quizHidden = useFlag("hide_quiz") === "on";
+  const quizV2 = quizV2Flag && !quizHidden;
   const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl, refreshProfile } = useUser();
   const [tab, setTab] = React.useState<SettingsTab>("profile");
   // `/settings?tab=data` opens on that section: the section list on
@@ -532,8 +538,10 @@ export function Settings() {
                   options={VISIBILITIES.map(o => ({ value: o, label: sentenceCase(o) }))}
                 />
               </SettingRow>
-              {/* Quiz defaults (hidden under hide_quiz): its own titled block. */}
-              <QuizPrefsSection />
+              {/* Quiz defaults (hidden under hide_quiz): its own titled block.
+                  With quiz_v2 on the old defaults are dead (v2 reads none of
+                  them), so its block is replaced, not shown beside. */}
+              {quizV2 ? <QuizV2PrefsSection /> : <QuizPrefsSection />}
             </div>
           )}
 

@@ -419,7 +419,8 @@ payload `{blocks: string[]}` (includes decoys) · key `{sequence: int[]}` · ans
 `ungraded` when the grader could not decide (§5.4). `skipped` when the student skipped and never
 answered the returning copy.
 
-Attempt 2: after a wrong main-round answer the student may **Try again** once (simulation behaviour).
+Attempt 2: after a wrong or partly right main-round answer the student may **Try again** once
+(design handoff §6.2; §15.16).
 Attempt-2 credit drives the score; for mastery it is the learning system's same-session recheck
 (§8.2), with no extra multiplier, and XP follows mastery (§9.4).
 
@@ -769,8 +770,8 @@ Back/× everywhere returns to where the student came from (`?from=hub|guide|tree
 | Wager | required before Check in the main round (`unsure`/`fairly`/`certain`, keys 1–3). Not in retry. |
 | Check | enabled when the type's "answered" rule holds (§4). Enter = Check. |
 | Hint | up to 3, H key. They are ladder rungs H1–H3 (§19.3); a correct answer after any hint is assisted (half weight), so it earns less mastery and therefore less XP. |
-| Skip | unlocked after 3 hints; item returns at the end once (`returning`). |
-| Try again | once, after a wrong main-round answer (attempt 2, a same-session recheck; the key is shown only after it). |
+| Skip | unlocked after 3 hints, or always with the student's "Skip anytime" setting (§15.16); item returns at the end once (`returning`). Not offered in the retry round or on the last question. |
+| Try again | once, after a wrong or partly right main-round answer (attempt 2, a same-session recheck). The first attempt's response carries the verdict only: the key, the explanation and the per-part marks come with the final attempt (§15.16). |
 | How to answer (?) | animated preview from `qtype-previews.js`. |
 | Study guide | opens the guide section for the concept in a side sheet (does not pause the stopwatch). |
 | Report a problem | from the feedback card; the item is excluded from mastery and XP. |
@@ -1023,6 +1024,30 @@ New questions found during implementation are added here as they are answered by
       they have and the session is served short.
     The writer's three hints are now stored with each question (they were dropped before the
     store, so Hint answered "not available" on every generated item).
+
+16. **Try again after a partly right answer; the answer is held back until the last attempt;
+    "Skip anytime"** (2026-12-06; design handoff §1.4, §6.1, §6.2, §6.5). Decided by Claude Code
+    during the takeover, pending owner review.
+    - §5.1 and §9.2 allowed a second attempt after a WRONG answer only, because a partial answer's
+      feedback says which parts were right and resubmitting against it turns the feedback into the
+      answer. The handoff gives a partly right first attempt a second one too ("Almost there ·
+      Attempt 1 of 2"). Both hold once the cause is removed: a first attempt that can be tried
+      again is answered with the verdict and the credit ONLY. The key, the explanation, the
+      per-part marks with their expected values and the named misconception are left out of the
+      response body, not merely off the screen. They were all in it before, for a wrong first
+      attempt as well, which contradicted invariant 6 for anyone who opened the network tab. The
+      stored row keeps the whole feedback; the final attempt and the summary show it.
+    - Evidence is unchanged: the first attempt is still evidence and the second is still a
+      same-session recheck (§8.2). What changed is the announcement. The first attempt's XP and
+      mastery movement are not shown; the final attempt shows one number for the whole question
+      and the concept's mastery from where it stood before the first attempt (handoff §6.1:
+      "attempt 1 wrong or partly right changes no XP").
+    - "Skip anytime" is the student's own setting (`user_settings.quiz_skip_anytime`, default
+      off; `GET`/`PATCH /api/quiz/v2/prefs`; Settings → Quiz → "Hints and skip"). A column on
+      `user_settings` and not a flag, because it is a preference every student has, not a gate.
+      The skip endpoint reads it when Skip is pressed, so the lock is the server's.
+    - A skipped question is moved to the end of the client's list as well as the server's. It
+      used to be passed over and never asked again.
 
 ---
 

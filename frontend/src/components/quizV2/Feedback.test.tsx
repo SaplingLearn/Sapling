@@ -269,6 +269,15 @@ it("does not offer it when the server says it may not", () => {
   expect(screen.getByTestId("quiz-v2-next")).toBeInTheDocument();
 });
 
+it("announces no XP on a first attempt that can be tried again", () => {
+  // Handoff §6.1: "Attempt 1 wrong or partly right changes no XP." The
+  // question's XP is announced once, with its final verdict.
+  render(<Feedback result={result({ outcome: "partial", can_try_again: true })} attemptLabel="Attempt 1 of 2" />);
+  expect(screen.getByTestId("quiz-v2-verdict")).toHaveTextContent("Almost there");
+  expect(screen.getByTestId("quiz-v2-attempt")).toHaveTextContent("Attempt 1 of 2");
+  expect(screen.queryByTestId("quiz-v2-xp")).toBeNull();
+});
+
 it("withholds the key while Try again is still on offer", () => {
   // Showing the answer and then asking for a second attempt makes the
   // attempt a copying exercise, and the recheck it records meaningless.

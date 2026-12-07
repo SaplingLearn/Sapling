@@ -47,6 +47,9 @@ function state(over: Partial<QuizV2State> = {}): QuizV2State {
   };
 }
 
+/** A question with another after it, so there is somewhere to skip to. */
+const TWO = [ITEM, { ...ITEM, id: "qi_2", position: 1 }];
+
 function result(over: Partial<QuizV2AnswerResult> = {}): QuizV2AnswerResult {
   return {
     outcome: "wrong",
@@ -241,7 +244,7 @@ it("holds Skip until three hints, and says what unlocks it", () => {
   // nowhere at the third hint: a control that materialises is one the
   // student never knew they had.
   const { unmount } = render(
-    <QuizV2Session {...props({ hints: [{ rung: 1, text: "a" }] as never })} />,
+    <QuizV2Session {...props({ items: TWO, hints: [{ rung: 1, text: "a" }] as never })} />,
   );
   const skip = screen.getByTestId("quiz-v2-skip");
   expect(skip).toHaveAttribute("aria-disabled", "true");
@@ -249,14 +252,30 @@ it("holds Skip until three hints, and says what unlocks it", () => {
   expect(screen.getByTestId("quiz-v2-toast")).toHaveTextContent("Use all 3 hints to unlock Skip.");
   unmount();
 
-  renderSession({ hints: [{ rung: 1 }, { rung: 2 }, { rung: 3 }] as never });
+  renderSession({ items: TWO, hints: [{ rung: 1 }, { rung: 2 }, { rung: 3 }] as never });
   expect(screen.getByTestId("quiz-v2-skip")).toHaveAttribute("aria-disabled", "false");
+});
+
+it("needs no hints when the student chose Skip anytime", () => {
+  renderSession({ items: TWO, skipAnytime: true });
+  expect(screen.getByTestId("quiz-v2-skip")).toHaveAttribute("aria-disabled", "false");
+});
+
+it("has no Skip on the last question", () => {
+  // "It comes back at the end" would be this question, now.
+  renderSession({ hints: [{ rung: 1 }, { rung: 2 }, { rung: 3 }] as never });
+  expect(screen.queryByTestId("quiz-v2-skip")).toBeNull();
+});
+
+it("has no Skip in the retry round", () => {
+  renderSession({ items: TWO, round: "retry" });
+  expect(screen.queryByTestId("quiz-v2-skip")).toBeNull();
 });
 
 it("says a skipped question is coming back", () => {
   // §9.2 re-serves it at the end. A student who thinks they threw the
   // question away will not skip the next one they are stuck on.
-  renderSession({ hints: [{ rung: 1 }, { rung: 2 }, { rung: 3 }] as never });
+  renderSession({ items: TWO, hints: [{ rung: 1 }, { rung: 2 }, { rung: 3 }] as never });
   fireEvent.click(screen.getByTestId("quiz-v2-skip"));
   expect(screen.getByTestId("quiz-v2-toast")).toHaveTextContent("It comes back at the end.");
 });
