@@ -149,11 +149,14 @@ export function QuizV2Error({
  */
 export function QuizV2LeaveDialog({
   answered = 0,
+  total,
   onLeave,
   onStay,
 }: {
-  /** How many questions already count. 0 says "nothing is lost" instead. */
+  /** How many questions already count. */
   answered?: number;
+  /** How many the session has. Without it the count is left out. */
+  total?: number;
   onLeave: () => void;
   onStay: () => void;
 }) {
@@ -174,10 +177,11 @@ export function QuizV2LeaveDialog({
         >
           Leave session?
         </h2>
-        <p className="mb-5.5 text-base leading-relaxed text-text">
-          {answered > 0
-            ? `Your ${answered} answered ${answered === 1 ? "question counts" : "questions count"} either way, and you can pick this session back up from where you stopped.`
-            : "Nothing is lost — you can pick this session back up from where you stopped."}
+        {/* The simulation's sentence, word for word
+            (`leaveText`, Quiz Simulation.dc.html:1529), in its 15px/1.55. */}
+        <p className="mb-5.5 text-[15px] leading-[1.55] text-text-dim">
+          {total ? `You've answered ${answered} of ${total}. ` : ""}
+          Your progress is saved and you can pick up where you left off.
         </p>
         <div className="flex justify-end gap-3">
           <Raised size="lg" onClick={onLeave} data-testid="quiz-v2-leave-confirm">

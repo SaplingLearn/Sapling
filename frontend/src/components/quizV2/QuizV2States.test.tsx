@@ -97,25 +97,25 @@ it("retries and reconfigures", () => {
 
 // ── leaving (§9.6) ──────────────────────────────────────────────────────────
 
-it("leads with what already counts", () => {
+it("says the simulation's sentence: how far they are, and that it is saved", () => {
   // The fear that stops a student leaving is losing the eight questions
-  // they have already done. Name them.
-  render(<QuizV2LeaveDialog answered={8} onLeave={vi.fn()} onStay={vi.fn()} />);
-  const dialog = screen.getByTestId("quiz-v2-leave-dialog");
-  expect(dialog).toHaveTextContent("Your 8 answered questions count either way");
-  expect(dialog).toHaveTextContent("pick this session back up");
-});
-
-it("counts one answer singular", () => {
-  render(<QuizV2LeaveDialog answered={1} onLeave={vi.fn()} onStay={vi.fn()} />);
+  // they have already done. `leaveText`, Quiz Simulation.dc.html:1529.
+  render(<QuizV2LeaveDialog answered={8} total={12} onLeave={vi.fn()} onStay={vi.fn()} />);
   expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent(
-    "1 answered question counts",
+    "You've answered 8 of 12. Your progress is saved and you can pick up where you left off.",
   );
 });
 
-it("says nothing is lost when nothing is answered yet", () => {
+it("counts from nought, as the simulation does on the first question", () => {
+  render(<QuizV2LeaveDialog total={12} onLeave={vi.fn()} onStay={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent("You've answered 0 of 12.");
+});
+
+it("still says it is saved when it cannot count", () => {
   render(<QuizV2LeaveDialog onLeave={vi.fn()} onStay={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent("Nothing is lost");
+  const dialog = screen.getByTestId("quiz-v2-leave-dialog");
+  expect(dialog).toHaveTextContent("Your progress is saved");
+  expect(dialog).not.toHaveTextContent("answered");
 });
 
 it("focuses the safe choice", async () => {

@@ -1058,6 +1058,7 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
           // What already counts, so leaving is a decision rather than a
           // fear: the answers are evidence whether or not they finish.
           answered={progressOf(state).done}
+          total={progressOf(state).total}
           onLeave={leaveTo}
           onStay={() => setLeaving(false)}
         />
