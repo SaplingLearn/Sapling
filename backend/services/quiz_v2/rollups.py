@@ -83,13 +83,23 @@ def _weight(weights: Mapping[str, float] | None, node_id: str) -> float:
     return value if value > 0 else DEFAULT_WEIGHT
 
 
-def is_due(state, *, n_scheduled: int = 0, exam_within_days: int | None = None) -> bool:
+def _below_retention_target(
+    state, *, n_scheduled: int = 0, exam_within_days: int | None = None
+) -> bool:
     """Spec §8.5: retrievability below the scope's retention target.
 
-    A concept with no state is NOT due: it has never been learned, so there
-    is nothing to have forgotten. It is "not started", which the readiness
-    mean already counts as zero — counting it as due too would charge it
-    twice and make a fresh course look like a backlog.
+    Private to `readiness_for`, and NOT the app's definition of "due". That
+    is `learning/learner_next.is_due` (the scheduled review date has
+    passed), which the planner's `stale` and the quick-reviews card ask
+    through `reviews.is_due_state`. This is the check the "exam ready" claim
+    was written with — it raises the bar inside an exam window, which a
+    stored date cannot — and it stays only as long as `readiness_for` does:
+    nothing serves that function, and both go together.
+
+    A concept with no state is not counted: it has never been learned, so
+    there is nothing to have forgotten. It is "not started", which the
+    readiness mean already counts as zero — counting it here too would
+    charge it twice and make a fresh course look like a backlog.
     """
     if state is None:
         return False
@@ -106,11 +116,9 @@ def _retrievability(state) -> float | None:
     `LearnerState` has no `retrievability` field — it carries the two
     numbers R is computed FROM (`fsrs_s`, `fsrs_last_review_at`) and decays
     `p_known` at read, not R. So reading the attribute alone always found
-    `None`, `is_due` always returned False, and every caller inherited it:
-    no concept was ever stale for the planner (§16.3's stale bonus, §16.5's
-    "It's been a while"), the quick-reviews pane always said nothing was
-    due, and `Readiness.exam_ready` lost the "and none due" half that is
-    the whole reason it does not stay green after a cram.
+    `None`, the check above always returned False, and
+    `Readiness.exam_ready` lost the "and none due" half that is the whole
+    reason it does not stay green after a cram.
 
     The attribute is still honoured first, because a caller may hand in a
     projection that has already computed it — and because that is what the
@@ -172,7 +180,9 @@ def readiness_for(
             mastered += 1
         if shown >= PROFICIENT_AT:
             proficient += 1
-        if is_due(state, n_scheduled=n_scheduled, exam_within_days=exam_within_days):
+        if _below_retention_target(
+            state, n_scheduled=n_scheduled, exam_within_days=exam_within_days
+        ):
             due += 1
 
     return Readiness(
@@ -212,6 +222,5 @@ __all__ = [
     "PROFICIENT_AT",
     "Readiness",
     "by_scope",
-    "is_due",
     "readiness_for",
 ]

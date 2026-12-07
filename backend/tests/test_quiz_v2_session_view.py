@@ -303,6 +303,82 @@ def test_a_concept_with_no_course_leaves_the_session_without_one(monkeypatch):
     assert course is None
 
 
+# ── a concept is due when its review date has passed (§8.5) ─────────────────
+
+
+def _needs_with_due_dates(monkeypatch, **due_at):
+    """`_concept_needs` over one concept per keyword, each with that review
+    date on its learner state (None for a state that was never scheduled),
+    plus `unseen`, which has no state at all."""
+    from learning.learner_state import LearnerState
+
+    monkeypatch.setattr(
+        "services.graph_service.get_graph",
+        lambda user_id: {"nodes": [
+            {"id": node_id, "concept_name": node_id.title(), "course_id": "c1"}
+            for node_id in (*due_at, "unseen")
+        ]},
+    )
+    monkeypatch.setattr(
+        "learning.learner_state.read_states",
+        lambda user_id, ids: {
+            node_id: LearnerState(user_id=user_id, node_id=node_id, p_known=0.6,
+                                  fsrs_due_at=when, exists=True)
+            for node_id, when in due_at.items()
+        },
+    )
+    monkeypatch.setattr("learning.misconceptions.open_for",
+                        lambda user_id, ids: [])
+    needs, _course = wire._concept_needs("u1", "c1", [*due_at, "unseen"])
+    return {need.node_id: need for need in needs}
+
+
+def test_stale_is_the_learning_systems_own_due(monkeypatch):
+    """One definition of due for the whole app: the review date FSRS
+    scheduled has passed. The quiz used to work out its own from
+    retrievability, and could call a concept fine that the Hub called due."""
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    needs = _needs_with_due_dates(
+        monkeypatch,
+        overdue=now - timedelta(days=2),
+        ahead=now + timedelta(days=2),
+        unscheduled=None,
+    )
+
+    assert needs["overdue"].stale
+    assert not needs["ahead"].stale
+    assert not needs["unscheduled"].stale
+
+
+def test_a_concept_never_learned_is_not_stale(monkeypatch):
+    """It has no state at all, so there is nothing to have forgotten.
+    Counting it as due as well as unmastered would charge it twice and make
+    a fresh course look like a backlog."""
+    needs = _needs_with_due_dates(monkeypatch)
+
+    assert not needs["unseen"].stale
+
+
+def test_due_agrees_with_the_function_the_rest_of_the_app_asks():
+    """The adapter hands the learner model's row to `learner_next.is_due`
+    and adds nothing of its own, the instant of the date included."""
+    from datetime import UTC, datetime
+
+    from learning.learner_next import ConceptState, is_due
+    from learning.learner_state import LearnerState
+    from services.quiz_v2 import reviews
+
+    at = datetime(2026, 12, 1, 18, tzinfo=UTC)
+    state = LearnerState(user_id="u1", node_id="n1", p_known=0.6, fsrs_due_at=at)
+    for now in (at.replace(hour=17), at, at.replace(hour=19)):
+        assert reviews.is_due_state(state, now) is is_due(
+            ConceptState(node_id="n1", p_known=0.6, fsrs_due_at=at), now)
+    assert reviews.is_due_state(state, at), "the date itself is due"
+    assert not reviews.is_due_state(None, at)
+
+
 # ── the picker's tiles (§7, §16.4) ──────────────────────────────────────────
 
 

@@ -7,9 +7,11 @@ about them: the items a retry round could not fit are not kept anywhere —
 and the review queue serves them" (`wire.retry`). This module is the read
 that makes that sentence true for the student.
 
-Nothing here is a new belief. `rollups.is_due` decides due, `fsrs_due_at`
-says when the rest come back, and both are the learning system's own —
-which is why this sits beside the quiz and needs no §19.4 amendment.
+Nothing here is a new belief. `learner_next.is_due` decides due — the same
+function the Hub, the Dashboard and the old quiz's launcher ask, so a concept
+cannot be due on one screen and fine on another — and `fsrs_due_at` says when
+the rest come back. Both are the learning system's own, which is why this
+sits beside the quiz and needs no §19.4 amendment.
 
 **A quick review behaves exactly like any other quiz** (owner decision,
 2026-12-05). The reference frames say "No wager, no XP lost"; that is
@@ -24,7 +26,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from services.quiz_v2 import rollups
+from learning.learner_next import ConceptState, is_due
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +59,7 @@ def plan(concepts: list, states: dict, *, now: datetime | None = None,
     """What is due now, and what is coming (`16-review-card`).
 
     `concepts` are `planner.ConceptNeed`s — they already carry `stale`,
-    which IS `rollups.is_due`, so "due" is not decided twice.
+    which IS `is_due_state` below, so "due" is not decided twice.
 
     Ordered by the weakest first rather than the most overdue: a student
     doing five of fifteen should spend them where the mastery is lowest,
@@ -75,14 +77,13 @@ def plan(concepts: list, states: dict, *, now: datetime | None = None,
             getattr(states.get(concept.node_id), "fsrs_due_at", None), now)
         if days is None or days > UPCOMING_DAYS:
             continue
-        # The schedule and the retention target are two different claims,
-        # and they can disagree: FSRS's stored date can be behind while
-        # `is_due` — which §8.5 makes authoritative, and which decays at
-        # READ — still says the concept is fine. This concept is NOT due
-        # (that branch is above), so a date in the past is a stale
-        # schedule, and printing "today" beside a card saying nothing is
-        # due is the screen contradicting itself. `days: None` means
-        # "soon", which is all that is actually known.
+        # Due and this date are the same claim now: a concept is due when
+        # its date has passed, so one that is NOT due (that branch is
+        # above) has a date still ahead of it. Less than a day ahead is
+        # "soon" rather than "in 0 days", and so is a date that passed in
+        # the moment between the read that decided `stale` and this one —
+        # printing "today" beside a card saying nothing is due would be
+        # the screen contradicting itself. `days: None` means "soon".
         upcoming.append({
             "concept_id": concept.node_id,
             "name": concept.name,
@@ -110,6 +111,30 @@ def plan(concepts: list, states: dict, *, now: datetime | None = None,
     }
 
 
-def is_due_state(state, *, n_scheduled: int = 0) -> bool:
-    """`rollups.is_due`, re-exported so a caller reads one name for it."""
-    return rollups.is_due(state, n_scheduled=n_scheduled)
+def is_due_state(state, now: datetime) -> bool:
+    """Whether this concept is due for review: `learner_next.is_due`, asked
+    of a `learner_state` row.
+
+    Due means the review date FSRS scheduled has passed. The quiz used to
+    work it out again at read time, from retrievability and a retention
+    target of its own, and the two answers could differ for the same
+    concept; the scheduled date is the one the rest of the app goes by.
+
+    `state` is what `read_states` returned for the concept, or None. It is
+    handed on as the `ConceptState` that function reads, which is the same
+    projection the old quiz's launcher makes of the same row.
+
+    A concept with no state is NOT due: it has never been learned, so there
+    is nothing to have forgotten. It is "not started", and counting it as
+    due as well would make a fresh course look like a backlog.
+    """
+    if state is None:
+        return False
+    return is_due(
+        ConceptState(
+            node_id=state.node_id,
+            p_known=state.p_known,
+            fsrs_due_at=state.fsrs_due_at,
+        ),
+        now,
+    )

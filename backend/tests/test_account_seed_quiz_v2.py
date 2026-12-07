@@ -35,7 +35,6 @@ from services.quiz_v2 import (
     grading,
     reviews as review_rules,
     retry as retry_rules,
-    rollups,
     store,
     types,
     wire,
@@ -426,8 +425,9 @@ def _states(db):
 def test_concepts_are_due_exactly_when_the_seed_says(seeded):
     nodes = {n["concept_name"]: n["id"] for n in _rows(seeded, "graph_nodes")}
     states = _states(seeded)
+    now = datetime.now(timezone.utc)
     due = {name for name, node in nodes.items()
-           if node in states and rollups.is_due(states[node], n_scheduled=9)}
+           if node in states and review_rules.is_due_state(states[node], now)}
     assert due == {"DNA Replication", "Meiosis", "Gene Regulation in Prokaryotes",
                    "Linkage and Recombination"}
     # a concept the student never studied has no state: not started, not due
@@ -438,10 +438,11 @@ def test_quick_review_plan_reads_the_seeded_state(seeded):
     graph = {n["concept_name"]: n for n in _rows(seeded, "graph_nodes")
              if n["course_id"] == _session(seeded, "finished_mixed")["course_id"]}
     states = _states(seeded)
+    now = datetime.now(timezone.utc)
     needs = [
         planner.ConceptNeed(
             node_id=n["id"], name=name, mastery=shown_mastery(states.get(n["id"])),
-            stale=rollups.is_due(states.get(n["id"]), n_scheduled=len(graph)))
+            stale=review_rules.is_due_state(states.get(n["id"]), now))
         for name, n in graph.items()
     ]
     plan = review_rules.plan(needs, states)

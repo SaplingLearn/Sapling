@@ -91,8 +91,9 @@ def learner_state_rows(user_id: str, course: Course, node_ids: dict[str, str], *
     (`bkt.decayed_p` along this FSRS stability) equals the concept's
     `graph_nodes.mastery_score` — the graph and the quiz must show one number
     (spec §9.4) — and `fsrs_due_at` is when retrievability crosses the 0.90
-    retention target (S days after the last review). A concept is DUE (`rollups.is_due`)
-    exactly when its days since review pass its stability.
+    retention target (S days after the last review). A concept is DUE
+    (`learner_next.is_due`: that date has passed) exactly when its days since
+    review pass its stability.
     """
     assert course.quiz_v2 is not None
     mastery = {c.name: c.mastery for c in course.concepts}

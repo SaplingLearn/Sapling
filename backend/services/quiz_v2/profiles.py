@@ -20,14 +20,22 @@ read returns what it found rather than raising on what it did not.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from db.connection import table
 from db.scope import runs_as_service
+from services.quiz_v2 import diagram_templates
+from services.quiz_v2.fit import RULES, Material
 
 logger = logging.getLogger(__name__)
 
 TABLE = "chunk_profiles"
+
+#: The affordances whose chunks are source text a student can be asked to
+#: read: what `passage` and `highlight` are built from (§16.2). Taken from the
+#: fit rules rather than restated, so the words counted here are always the
+#: words those two rules are about.
+PROSE_KINDS: frozenset[str] = RULES["passage"].needs | RULES["highlight"].needs
 
 #: One PostgREST read's worth of chunk ids. A deep session plans ~20
 #: concepts × 8 chunks, so this covers a whole generation in one call while
@@ -118,6 +126,59 @@ def affordances_for_concept(
     return frozenset(kinds)
 
 
+def material_for_concept(
+    profiles: dict[str, list[dict]],
+    texts: Mapping[str, str],
+    node_id: str,
+    name: str,
+) -> Material:
+    """What the planner may assume about one concept (spec §16.2, §6.3).
+
+    `profiles` and `texts` are the chunks read for the session, by chunk id.
+    Everything here is read off them and the concept's name; nothing is
+    looked up, so a session's worth of concepts costs one read however many
+    there are.
+
+    Four of `Material`'s fields decide whether a type is refused outright,
+    and each is filled from the narrowest thing that can honestly back it:
+
+    - **quantitative_course** is about the COURSE, so one chunk with a
+      quantity is enough, whichever concept it is about. A concept whose own
+      chunks hold no numbers can still be asked a calculation in a course
+      that plainly has them, and the item is labelled general.
+    - **has_diagram** is a curated template for the name (§4.16 step 1), or
+      named parts in this concept's material (step 2). The second is a
+      diagram that can be TRIED: the drawing stage draws it, checks it, and
+      substitutes the type when the check fails. Saying no here would mean
+      a concept with real visual structure could never reach that stage.
+    - **prose_words** counts only the chunks profiled as holding an argument
+      or a process about this concept. A long page of definitions is not a
+      passage, however many words it has.
+    - **affordances** are this concept's, as `affordances_for_concept` scopes
+      them.
+
+    What is left at its default is unknown, not false. Nothing stored counts
+    a concept's pairs, entities, members or stages, and `fit.py` reads zero
+    as "not measured" for exactly that reason. `prose_course` stays off
+    because nothing on a course says which discipline it belongs to; until
+    something does, a passage needs real source text behind it.
+    """
+    affordances = affordances_for_concept(profiles, node_id)
+    prose_words = sum(
+        len((texts.get(chunk_id) or "").split())
+        for chunk_id, profile in profiles.items()
+        if affordances_for_concept({chunk_id: profile}, node_id) & PROSE_KINDS
+    )
+    return Material(
+        affordances=affordances,
+        prose_words=prose_words,
+        has_diagram=(
+            diagram_templates.match(name) is not None or "structure" in affordances
+        ),
+        quantitative_course="quantity" in affordances_of(profiles.values()),
+    )
+
+
 @runs_as_service
 def save(chunk_id: str, affordances: list[dict], *, model: str | None = None) -> bool:
     """Store one chunk's profile, replacing any earlier one.
@@ -151,10 +212,12 @@ def unprofiled(chunk_ids: Sequence[str]) -> list[str]:
 
 
 __all__ = [
+    "PROSE_KINDS",
     "READ_BATCH",
     "TABLE",
     "affordances_for_concept",
     "affordances_of",
+    "material_for_concept",
     "profiles_for",
     "save",
     "unprofiled",

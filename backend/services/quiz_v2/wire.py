@@ -191,7 +191,11 @@ async def create(*, user_id: str, body: dict) -> dict:
 
         concepts, course_id = await asyncio.to_thread(
             _concept_needs, user_id, course_id,
-            body.get("concepts") or _concept_ids_of(blueprints))
+            body.get("concepts") or _concept_ids_of(blueprints),
+            # What each concept's material can carry decides which types
+            # may be planned for it (§16.2). A paper's twins are planned
+            # from the paper, so that read would be paid for and not used.
+            with_material=blueprints is None)
         if not concepts and blueprints is None:
             raise errors.not_enough_items(0)
 
@@ -320,7 +324,8 @@ def _refund_generation(user_id: str, slot) -> None:
 
 
 def _concept_needs(user_id: str, course_id, chosen: list, *,
-                   fallback: bool = True) -> tuple[list, str | None]:
+                   fallback: bool = True,
+                   with_material: bool = False) -> tuple[list, str | None]:
     """The planner's input: the chosen concepts, what is known of them, and
     the course they belong to.
 
@@ -328,6 +333,12 @@ def _concept_needs(user_id: str, course_id, chosen: list, *,
     have is dropped rather than invented — planning a quiz about a node that
     is not on their graph would produce items nothing could ever be evidence
     for.
+
+    `with_material` also reads what each concept's material can support
+    (§16.2), which is what lets the planner choose a label, a highlight, a
+    calculation, a worked problem or a passage at all. It costs a retrieval,
+    so it is off unless asked for: a session being built asks, and the
+    picker's tiles and the review card — which plan no types — do not.
 
     The COURSE comes back because the caller often does not have one. The
     app's deep links address a concept ("Quiz this concept", the hub's Up
@@ -341,7 +352,7 @@ def _concept_needs(user_id: str, course_id, chosen: list, *,
     from learning.misconceptions import open_for
     from learning.shown_mastery import shown_mastery
     from services.graph_service import get_graph
-    from services.quiz_v2 import rollups
+    from services.quiz_v2 import reviews as review_rules
 
     graph = get_graph(user_id) or {}
     nodes = {
@@ -367,21 +378,81 @@ def _concept_needs(user_id: str, course_id, chosen: list, *,
     except Exception:  # noqa: BLE001 - a missing signal plans a flatter quiz
         logger.warning("quiz_v2: misconception read failed", exc_info=True)
         open_concepts = set()
-    out = []
-    for node_id in wanted:
-        node = nodes[node_id]
-        state = states.get(node_id)
-        out.append(planner.ConceptNeed(
-            node_id=node_id,
-            name=str(node.get("concept_name") or ""),
-            mastery=shown_mastery(state),
-            stale=rollups.is_due(state, n_scheduled=len(wanted)),
-            has_misconception=node_id in open_concepts,
-        ))
     found = course_id or next(
         (str(nodes[node_id]["course_id"]) for node_id in wanted
          if nodes[node_id].get("course_id")), None)
+    names = {
+        node_id: str(nodes[node_id].get("concept_name") or "")
+        for node_id in wanted
+    }
+    # The course the concepts turned out to belong to, not the one the link
+    # carried: "Quiz this concept" arrives with none, and a retrieval with no
+    # course retrieves from nothing.
+    materials = _session_material(user_id, found, names) if with_material else {}
+    now = datetime.now(UTC)
+    out = []
+    for node_id in wanted:
+        state = states.get(node_id)
+        out.append(planner.ConceptNeed(
+            node_id=node_id,
+            name=names[node_id],
+            mastery=shown_mastery(state),
+            stale=review_rules.is_due_state(state, now),
+            has_misconception=node_id in open_concepts,
+            material=materials.get(node_id) or planner.Material(),
+        ))
     return out, found
+
+
+def _session_material(user_id: str, course_id, names: dict[str, str]) -> dict:
+    """What each concept's material can support (§16.2), by node id.
+
+    ONE retrieval for the whole session, asked about every concept at once,
+    and one read of the profiles of what came back. The per-concept
+    retrieval that decides what an item is WRITTEN from still happens, in
+    `_ground_sync`, once the plan exists; doing it here as well would be
+    every concept's embedding call made twice, the first time before the
+    loading screen has anything to say.
+
+    The price is breadth: the retrieval returns a handful of chunks for the
+    session, not for each concept, so a concept whose material did not rank
+    is planned as if it had none. That errs the safe way: a type is
+    substituted and the preview says so. Which concept a chunk supports is
+    the profiler's placement, as `affordances_for_concept` reads it, so an
+    affordance the profiler could not place counts for every concept here,
+    where the per-concept retrieval would have counted it for one.
+
+    A concept missing from the result has the empty `Material`. That is the
+    answer for a library that could not be reached, too: the planner's reply
+    to "we could not look" is the quiz an empty library gets, never an
+    error, and never a type assumed from a read that did not happen.
+    """
+    from services.quiz.grounding import _course_material
+    from services.quiz_v2 import profiles
+
+    if not names:
+        return {}
+    try:
+        found = _course_material(
+            course_id,
+            grounding.query_for(" ".join(n for n in names.values() if n)),
+            user_id=user_id,
+        )
+        if found.retrieval_failed:
+            return {}
+        texts = {
+            str(passage["id"]): str(passage.get("text") or "")
+            for passage in found.passages
+            if passage.get("id")
+        }
+        stored = profiles.profiles_for(list(texts)) if texts else {}
+    except Exception:  # noqa: BLE001 - a flatter plan beats no quiz
+        logger.warning("quiz_v2: material read failed for the plan", exc_info=True)
+        return {}
+    return {
+        node_id: profiles.material_for_concept(stored, texts, node_id, name)
+        for node_id, name in names.items()
+    }
 
 
 def _recent_hashes(user_id: str, concepts: list) -> frozenset[str]:
@@ -1154,7 +1225,7 @@ async def reviews(*, user_id: str, course_id) -> dict:
     """§16's quick reviews: what is due to be tested again.
 
     Reads the same concept needs the picker does — `stale` on a
-    `ConceptNeed` IS `rollups.is_due` — so "due" is decided in one place
+    `ConceptNeed` IS `reviews.is_due_state` — so "due" is decided in one place
     and the review card and the Builder's tiles can never disagree.
     """
     return await asyncio.to_thread(_reviews_plan, user_id, course_id)

@@ -14,7 +14,6 @@ from services.quiz_v2.rollups import (
     DEFAULT_WEIGHT,
     PROFICIENT_AT,
     by_scope,
-    is_due,
     readiness_for,
 )
 
@@ -169,29 +168,26 @@ def test_an_empty_scope_is_not_ready():
     assert not result.exam_ready
 
 
-# ── due (§8.5) ──────────────────────────────────────────────────────────────
-
-
-def test_a_concept_below_its_retention_target_is_due():
-    assert is_due(State(retrievability=0.5))
-
-
-def test_a_concept_above_its_retention_target_is_not_due():
-    assert not is_due(State(retrievability=0.99))
+# ── the scope's due count (§8.5) ────────────────────────────────────────────
+#
+# Whether ONE concept is due for review is `learner_next.is_due`, asked
+# through `reviews.is_due_state` and tested with the planner's input. What is
+# left here is the count inside a readiness answer, which keeps the retention
+# check it was written with.
 
 
 def test_an_exam_inside_the_window_raises_the_bar():
-    faded = State(retrievability=0.92)
-    assert not is_due(faded)
-    assert is_due(faded, exam_within_days=3)
+    faded = {"a": State(retrievability=0.92)}
+    assert readiness_for(["a"], faded).due == 0
+    assert readiness_for(["a"], faded, exam_within_days=3).due == 1
 
 
-def test_a_concept_never_learned_is_not_due():
+def test_a_concept_never_learned_is_not_counted_as_due():
     """It has never been learned, so there is nothing to have forgotten;
     counting it as due as well as unmastered would charge it twice and make a
     fresh course look like a backlog."""
-    assert not is_due(None)
-    assert not is_due(State(retrievability=None))
+    states = {"b": State(retrievability=None)}
+    assert readiness_for(["a", "b"], states).due == 0
 
 
 def test_due_concepts_are_counted_for_the_scope():
