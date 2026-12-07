@@ -179,17 +179,26 @@ def test_discover_is_sorted_lexicographically():
 # success while writing nothing. Static pins (no DB), so they gate in the
 # default lane alongside the order pins above.
 
-_SOURCE_CHECK_RE = re.compile(r"CHECK\s*\(\s*source\s+IN\s*\(([^)]*)\)", re.IGNORECASE)
+_SOURCE_CHECK_RE = re.compile(
+    r"(?:CONSTRAINT\s+(\w+)\s+)?CHECK\s*\(\s*source\s+IN\s*\(([^)]*)\)", re.IGNORECASE
+)
 _SOURCE_WRITE_RE = re.compile(r"""["']source["']\s*:\s*["']([a-z_]+)["']""")
 
 
 def _allowed_source_values() -> set[str]:
     """The effective assignments.source CHECK — the LAST definition in apply
-    order wins, since a later migration drops and re-adds the constraint."""
+    order wins, since a later migration drops and re-adds the constraint.
+
+    `assignments` is not the only table with a `source` column: a CHECK that is
+    named for another table (`study_plan_items_source_check`) is that table's,
+    and is skipped. The unnamed inline one is 0021's, on `assignments`."""
     allowed: set[str] = set()
     for path in discover_migrations(Path(MIGRATIONS_DIR)):
         for match in _SOURCE_CHECK_RE.finditer(path.read_text(encoding="utf-8")):
-            allowed = set(re.findall(r"'([a-z_]+)'", match.group(1)))
+            constraint = match.group(1)
+            if constraint and not constraint.lower().startswith("assignments_"):
+                continue
+            allowed = set(re.findall(r"'([a-z_]+)'", match.group(2)))
     return allowed
 
 

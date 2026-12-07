@@ -276,6 +276,13 @@ def source_db() -> FakeDB:
         "node_mastery_events": [
             {"id": "nme-1", "node_id": "node-1", "delta": 0.2, "reason": "quiz"},
         ],
+        # Graph Mode's stored plan: one open item, one done.
+        "study_plan_items": [
+            {"id": "plan-1", "user_id": UID, "node_id": "node-1", "source": "what_if",
+             "added_at": "2026-11-05T00:00:00Z", "done_at": None},
+            {"id": "plan-2", "user_id": UID, "node_id": "node-2", "source": "route",
+             "added_at": "2026-11-01T00:00:00Z", "done_at": "2026-11-03T00:00:00Z"},
+        ],
         "documents": [{
             "id": "doc-1", "user_id": UID, "offering_id": SRC_OFF_CS, "file_name": "syllabus.pdf",
             "category": "syllabus", "summary": enc(A, "Weekly homework."),
@@ -605,6 +612,16 @@ def test_round_trip_reencrypts_under_the_target_key_and_remaps_catalog(use, wipe
     nodes = {n["id"]: n["course_id"] for n in d["graph_nodes"]}
     assert nodes == {"node-1": DST_CS, "node-2": DST_BIO}
     assert d["graph_edges"][0]["source_node_id"] == "node-1"
+    # The stored plan moves whole, open and done items alike; each still names
+    # its (id-preserved) graph node.
+    assert d["study_plan_items"] == [
+        {"id": "plan-1", "user_id": UID, "node_id": "node-1", "source": "what_if",
+         "added_at": "2026-11-05T00:00:00Z", "done_at": None},
+        {"id": "plan-2", "user_id": UID, "node_id": "node-2", "source": "route",
+         "added_at": "2026-11-01T00:00:00Z", "done_at": "2026-11-03T00:00:00Z"},
+    ]
+    assert {p["node_id"] for p in d["study_plan_items"]} <= set(nodes)
+    assert counts["study_plan_items"] == 2
     # Encrypted values everywhere read back under B.
     a = d["assignments"][0]
     assert dec(KEY_B, a["points_earned"], "assignments", "points_earned", a) == "88"

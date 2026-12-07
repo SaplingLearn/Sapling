@@ -17,7 +17,8 @@ Modules:
     paths      trace / route / what-if
     exams      upcoming exams and what they cover
     signals    mix-up / stuck / resting
-    map        the one assembled payload (the only module that does I/O)
+    map        the one assembled payload (the reads behind it and every tool)
+    plan       the stored plan: read / add / remove ("Plan these")
     tools      the route / trace / what-if / exam-slips answers the routes return
     limits     input caps
     errors     the failure type the route maps to HTTP
@@ -45,6 +46,8 @@ from .model import (
     walk,
 )
 from .paths import Route, WhatIf, route_to, stop_minutes, trace_chain, what_if
+from .plan import Source as PlanSource
+from .plan import add_to_plan, get_plan, remove_from_plan
 from .signals import Activity, Signal, signals_for
 from .status import (
     GROWING_WEEK,
@@ -74,10 +77,12 @@ __all__ = [
     "GraphModeError",
     "GraphModel",
     "NoRoute",
+    "PlanSource",
     "Route",
     "Signal",
     "TooMany",
     "WhatIf",
+    "add_to_plan",
     "at_risk",
     "build_model",
     "exam_slips",
@@ -85,6 +90,7 @@ __all__ = [
     "change_keys",
     "get_exam_slips",
     "get_map",
+    "get_plan",
     "get_route",
     "get_trace",
     "get_what_if",
@@ -94,6 +100,7 @@ __all__ = [
     "minutes_label",
     "pct",
     "project",
+    "remove_from_plan",
     "route_to",
     "signals_for",
     "stage_of",

@@ -37,6 +37,8 @@ History:
     prints them; the applied step-2b/2c migrations are not regenerated.
   * 2026-11-25 document_folders joins bucket A the same way (the Library's
     folders; 20261125062932_library_folders.sql).
+  * 2026-12-07 study_plan_items joins bucket A the same way (Graph Mode's
+    stored plan; 20261207033034_study_plan_items.sql).
 """
 import json
 import sys
@@ -86,6 +88,7 @@ BUCKETS = {
         "friend_requests", "friendships",
         "flashcard_sets",
         "document_folders",
+        "study_plan_items",
     ],
     "B_via_parent": [
         "messages", "node_mastery_events", "note_concepts", "quiz_responses",
@@ -132,6 +135,9 @@ owner("flashcard_sets", own); grant("flashcard_sets", "SELECT, INSERT, UPDATE, D
 # Same shape, own migration (20261125062932_library_folders.sql).
 owner("document_folders", own)
 grant("document_folders", "SELECT, INSERT, UPDATE, DELETE")
+# Same shape, own migration (20261207033034_study_plan_items.sql).
+owner("study_plan_items", own)
+grant("study_plan_items", "SELECT, INSERT, UPDATE, DELETE")
 owner("documents", own)
 grant("documents", "SELECT, INSERT, DELETE")
 # Not the index_* lease columns (document_indexing owns them, svc), nor id /

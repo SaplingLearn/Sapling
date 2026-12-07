@@ -13,7 +13,9 @@ The whole router is behind ``require_flag("graph_mode")`` — off, every path
 
 Every route charges one per-student budget, ``abuse_limits.GRAPH_MODE_READ``
 (spec 8.3): the tools are computed answers over the map's own read, and the
-budget exists to stop a loop, not to ration a student's work.
+budget exists to stop a loop, not to ration a student's work. The three
+``/plan`` routes (the stored plan, spec 8.6) charge it too, the two that write
+included.
 
 The client is ``frontend/src/lib/graphMode/api.ts`` and the hooks under
 ``components/graphMode/``.
@@ -23,6 +25,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 import services.graph_mode as graph_mode
 from services import abuse_limits
@@ -115,5 +118,47 @@ async def get_exam_slips(
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     try:
         return await graph_mode.get_exam_slips(user_id, assignment_id, semester, limit)
+    except graph_mode.GraphModeError as err:
+        raise _answer(err) from err
+
+
+@router.get("/{user_id}/plan")
+async def get_plan(user_id: str, request: Request):
+    """The student's open plan items, oldest first."""
+    # Off the loop: the guard's account read is a blocking call
+    # (tests/test_auth_session_access_756.py pins this for every async route).
+    await run_in_threadpool(require_self, user_id, request)
+    await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
+    return await graph_mode.get_plan(user_id)
+
+
+class PlanAddBody(BaseModel):
+    # The cap (limits.MAX_PLAN_IDS) is the package's, so its sentence answers.
+    node_ids: list[str] = Field(min_length=1)
+    source: graph_mode.PlanSource
+
+
+@router.post("/{user_id}/plan")
+async def add_to_plan(user_id: str, body: PlanAddBody, request: Request):
+    """Plan these: put the picked concepts in the stored plan."""
+    await run_in_threadpool(require_self, user_id, request)
+    await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
+    try:
+        return await graph_mode.add_to_plan(user_id, body.node_ids, body.source)
+    except graph_mode.GraphModeError as err:
+        raise _answer(err) from err
+
+
+class PlanRemoveBody(BaseModel):
+    node_ids: list[str] = Field(min_length=1)
+
+
+@router.delete("/{user_id}/plan")
+async def remove_from_plan(user_id: str, body: PlanRemoveBody, request: Request):
+    """Take concepts out of the plan; answers the plan that is left."""
+    await run_in_threadpool(require_self, user_id, request)
+    await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
+    try:
+        return await graph_mode.remove_from_plan(user_id, body.node_ids)
     except graph_mode.GraphModeError as err:
         raise _answer(err) from err

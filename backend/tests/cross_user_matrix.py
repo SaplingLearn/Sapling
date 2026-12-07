@@ -80,6 +80,9 @@ FLASHCARD_SET_NAME = "MATRIX-FLASHCARD-SET-4be1 only A saved this"
 #: A Library folder of A's (the rich seed has none), in COURSE_SHARED.
 FOLDER_ID = "rich-matrix-folder-a"
 FOLDER_NAME = "MATRIX-FOLDER-0d5e only A filed this"
+#: An open Graph Mode plan item of A's (the rich seed has none), on the node
+#: `node_ids` probes: B's DELETE of that id must leave this row as it is.
+PLAN_ITEM_ID = "rich-matrix-plan-item-a"
 #: A check question in A's seeded study guide (db/seed_local_rich
 #: GUIDE_CS_MIDTERM, "rich-guide-cs-f25-mid"; "s3-i3" is its other one). The
 #: block routes are probed with a block that exists, so only the guide's
@@ -202,6 +205,7 @@ ID_SOURCES: dict[str, IdSource] = {
     "node_id": _owned(_NODE),
     "concept_node_id": _owned(_NODE),
     "anchor_node_id": _owned(_NODE),
+    "node_ids": _owned(_NODE, many=True),   # /api/graph-mode/{user_id}/plan: the concepts planned
     "assignment_id": _owned(_ASSIGNMENT),
     "assignment_ids": _owned(_ASSIGNMENT, many=True),
     "exam_id": _owned(_ASSIGNMENT),         # flashcard sets name an exam assignment
@@ -349,6 +353,14 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
         ((404,), "not enrolled in the course: academics.require_course_enrollment"),
     ("POST", "/api/learn/start-session/stream"):
         ((404,), "not enrolled in the course: academics.require_course_enrollment"),
+    # POST /plan needs no entry: A's node is not on B's map, so it is the
+    # default 404 (ConceptNotFound) with the flag on, and the router's own 404
+    # with it off.
+    ("DELETE", "/api/graph-mode/{user_id}/plan"):
+        ((200, 404), "200 with B's own plan, unchanged: an id that is not in B's plan is not "
+                     "an error, and only B's rows are read or deleted (A's item on that node "
+                     "is fingerprinted). 404 while the lane runs with `graph_mode` off: the "
+                     "whole router 404s"),
 }
 
 #: Swap cases whose correct answer is not 403.

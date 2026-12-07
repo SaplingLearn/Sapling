@@ -27,9 +27,12 @@ MAP = {
     "edges": [{"source": "n1", "target": "n2"}],
     "courses": [],
     "exams": [{"id": "e1"}],
+    "plan": [],
     "constants": {},
     "stats": {"mastered": 1, "learning": 1, "struggling": 0},
 }
+
+PLAN = f"/api/graph-mode/{UID}/plan"
 
 #: (method, path, json body, the package function the handler returns).
 ROUTES = [
@@ -38,13 +41,21 @@ ROUTES = [
     ("post", f"/api/graph-mode/{UID}/trace", {"concept_id": "n2"}, "get_trace"),
     ("post", f"/api/graph-mode/{UID}/what-if", {"pretend_ids": ["n1"]}, "get_what_if"),
     ("get", f"/api/graph-mode/{UID}/exams/e1/slips", None, "get_exam_slips"),
+    ("get", PLAN, None, "get_plan"),
+    ("post", PLAN, {"node_ids": ["n1", "n2"], "source": "what_if"}, "add_to_plan"),
+    ("delete", PLAN, {"node_ids": ["n1"]}, "remove_from_plan"),
 ]
+
+#: The package functions that can refuse a request (a `GraphModeError`); the
+#: map and the plan read answer whatever the student has.
+REFUSING = [r for r in ROUTES if r[3] not in ("get_map", "get_plan")]
 
 
 def _call(method, path, body=None, headers=None):
     if method == "get":
         return client.get(path, headers=headers)
-    return client.post(path, json=body, headers=headers)
+    # `request`, not `post`/`delete`: the plan's DELETE carries a body.
+    return client.request(method.upper(), path, json=body, headers=headers)
 
 
 @pytest.fixture
@@ -78,6 +89,9 @@ def answers(monkeypatch):
         "get_trace": AsyncMock(return_value={"chain": None}),
         "get_what_if": AsyncMock(return_value={"opens": [], "course_avgs": []}),
         "get_exam_slips": AsyncMock(return_value={"rows": [], "coverage": "course"}),
+        "get_plan": AsyncMock(return_value={"items": []}),
+        "add_to_plan": AsyncMock(return_value={"added": ["n2"], "already": ["n1"]}),
+        "remove_from_plan": AsyncMock(return_value={"items": []}),
     }
     for name, fn in fns.items():
         monkeypatch.setattr(graph_mode, name, fn)
@@ -166,11 +180,43 @@ def test_the_map_etag_changes_when_a_concept_moves_inside_its_tier(flag, budget,
     assert res.headers["etag"] != first
 
 
+def test_the_map_etag_changes_when_the_plan_does(flag, budget, answers):
+    """"Plan these" changes no concept, and the map on screen still does."""
+    first = client.get(f"/api/graph-mode/{UID}/map").headers["etag"]
+    item = {"node_id": "n2", "source": "what_if", "added_at": "2026-12-01T12:00:00+00:00"}
+    changed = dict(MAP, plan=[item])
+    answers["get_map"].side_effect = lambda *a, **k: changed
+    res = client.get(f"/api/graph-mode/{UID}/map", headers={"If-None-Match": first})
+    assert res.status_code == 200
+    assert res.headers["etag"] != first
+    assert res.json()["plan"] == [item]
+
+
 def test_the_term_is_handed_to_the_package(flag, budget, answers):
     client.get(f"/api/graph-mode/{UID}/map?semester=Fall%202026")
     assert answers["get_map"].await_args.args == (UID, "Fall 2026")
     client.post(f"/api/graph-mode/{UID}/route?semester=Fall%202026", json={"target_id": "n2"})
     assert answers["get_route"].await_args.args == (UID, "n2", "Fall 2026")
+
+
+def test_the_plan_routes_hand_the_request_to_the_package(flag, budget, answers):
+    assert client.get(PLAN).json() == {"items": []}
+    assert answers["get_plan"].await_args.args == (UID,)
+
+    added = client.post(PLAN, json={"node_ids": ["n1", "n2"], "source": "route"})
+    assert added.json() == {"added": ["n2"], "already": ["n1"]}
+    assert answers["add_to_plan"].await_args.args == (UID, ["n1", "n2"], "route")
+
+    removed = client.request("DELETE", PLAN, json={"node_ids": ["n1"]})
+    assert removed.json() == {"items": []}
+    assert answers["remove_from_plan"].await_args.args == (UID, ["n1"])
+
+
+@pytest.mark.parametrize("source", ["what_if", "ready", "route"])
+def test_a_plan_item_may_come_from_each_of_the_three_tools(flag, budget, answers, source):
+    res = client.post(PLAN, json={"node_ids": ["n1"], "source": source})
+    assert res.status_code == 200
+    assert answers["add_to_plan"].await_args.args[2] == source
 
 
 @pytest.mark.parametrize("error,status", [
@@ -181,18 +227,31 @@ def test_the_term_is_handed_to_the_package(flag, budget, answers):
     (graph_mode.GraphModeError("No."), 400),
 ])
 def test_a_domain_error_becomes_its_own_status(flag, budget, answers, error, status):
-    for name in ("get_route", "get_trace", "get_what_if", "get_exam_slips"):
-        answers[name].side_effect = error
-    for method, path, body, _fn in ROUTES[1:]:
+    assert len(REFUSING) == 6
+    for method, path, body, fn in REFUSING:
+        answers[fn].side_effect = error
         res = _call(method, path, body)
         assert res.status_code == status
         assert res.json()["detail"] == error.message
 
 
-@pytest.mark.parametrize("path,body", [
-    (f"/api/graph-mode/{UID}/route", {}),
-    (f"/api/graph-mode/{UID}/route", {"target_id": ""}),
-    (f"/api/graph-mode/{UID}/trace", {"concept_id": ""}),
+@pytest.mark.parametrize("method,path,body", [
+    ("post", f"/api/graph-mode/{UID}/route", {}),
+    ("post", f"/api/graph-mode/{UID}/route", {"target_id": ""}),
+    ("post", f"/api/graph-mode/{UID}/trace", {"concept_id": ""}),
+    # The plan: ids are required, and `source` is one of the three tools.
+    ("post", PLAN, {}),
+    ("post", PLAN, {"node_ids": ["n1"]}),
+    ("post", PLAN, {"source": "ready"}),
+    ("post", PLAN, {"node_ids": [], "source": "ready"}),
+    ("post", PLAN, {"node_ids": "n1", "source": "ready"}),
+    ("post", PLAN, {"node_ids": ["n1"], "source": "lasso"}),
+    ("post", PLAN, {"node_ids": ["n1"], "source": ""}),
+    ("delete", PLAN, None),
+    ("delete", PLAN, {}),
+    ("delete", PLAN, {"node_ids": []}),
 ])
-def test_a_malformed_body_is_refused(flag, budget, answers, path, body):
-    assert client.post(path, json=body).status_code == 422
+def test_a_malformed_body_is_refused(flag, budget, answers, method, path, body):
+    assert _call(method, path, body).status_code == 422
+    for fn in answers.values():
+        fn.assert_not_awaited()

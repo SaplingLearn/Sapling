@@ -18,6 +18,7 @@ Deleted (directly, or through the FK cascades noted):
 * study_guides
 * quiz_attempts → quiz_responses
 * quiz_context
+* study_plan_items (Graph Mode's stored plan, open and done items)
 * graph_nodes → graph_edges, node_mastery_events, note_concepts
 * xp_events, user_achievements
 * document_uploads, tutor_pending_sessions (in-flight work, never bundled)
@@ -78,6 +79,9 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     ("study_guides", "id"),
     ("quiz_attempts", "id"),
     ("quiz_context", "id"),
+    # Graph Mode's stored plan ("Plan these"). Its node_id cascades from
+    # graph_nodes; it goes first, deleted directly, like the quiz rows.
+    ("study_plan_items", "id"),
     ("graph_nodes", "id"),
     ("xp_events", "id"),
     ("user_achievements", "achievement_id"),

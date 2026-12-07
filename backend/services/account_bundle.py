@@ -259,6 +259,11 @@ SPECS: tuple[_Spec, ...] = (
     _Spec("graph_nodes"),
     _Spec("graph_edges"),
     _Spec("node_mastery_events", key="node_id", parent="graph_nodes"),
+    # Graph Mode's stored plan, open and done items alike. After graph_nodes:
+    # `node_id` references it, and travels unchanged like every other node
+    # reference (node_mastery_events.node_id, quiz_attempts.concept_node_id),
+    # because row ids are preserved. No 🔒 column, nothing from the catalog.
+    _Spec("study_plan_items"),
     # Before documents: documents.folder_id references document_folders.
     # No 🔒 column (`name` is a plaintext label, like flashcard_sets.name);
     # `course_id` is remapped (_COURSE_TABLES).

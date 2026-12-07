@@ -63,8 +63,8 @@ def _requires_function_mode():
 def matrix_world(_reset_between_tests, db_conn, seeded_user):
     """On top of the rich baseline: a private room A owns that B is not in
     (with one message by A), a public room A owns, a pending friend request
-    A -> C, a flashcard set and a Library folder of A's, and one private
-    chunk of A's. Inserted with the service-role
+    A -> C, a flashcard set, a Library folder and a Graph Mode plan item of
+    A's, and one private chunk of A's. Inserted with the service-role
     `table()`, like the seed; the autouse reset wipes them between tests.
     Returns A's id for every ID_SOURCES param, resolved over psycopg."""
     from db import seed_local_rich as seed
@@ -96,6 +96,17 @@ def matrix_world(_reset_between_tests, db_conn, seeded_user):
     table("document_folders").insert({
         "id": m.FOLDER_ID, "user_id": m.USER_A, "course_id": m.COURSE_SHARED,
         "name": m.FOLDER_NAME,
+    })
+    # An open Graph Mode plan item of A's (the seed has none), on the very
+    # node `node_ids` resolves to: B's DELETE /plan carrying that id must
+    # leave this row as it is (it is fingerprinted in _A_ROWS).
+    planned = db_conn.execute(
+        m.ID_SOURCES["node_ids"].sql, {"a": m.USER_A, "b": m.USER_B},
+    ).fetchone()
+    assert planned, "A has no graph node to plan; the seed drifted"
+    table("study_plan_items").insert({
+        "id": m.PLAN_ITEM_ID, "user_id": m.USER_A,
+        "node_id": next(iter(planned.values())), "source": "ready",
     })
 
     codes = {cid: code for cid, code, *_ in seed._COURSES}
@@ -144,6 +155,7 @@ _A_ROWS: dict[str, str] = {
     "study_guides": _OWN.format(table="study_guides", col="user_id"),
     "graph_nodes": _OWN.format(table="graph_nodes", col="user_id"),
     "graph_edges": _OWN.format(table="graph_edges", col="user_id"),
+    "study_plan_items": _OWN.format(table="study_plan_items", col="user_id"),
     "node_mastery_events": "SELECT to_jsonb(t) AS j FROM node_mastery_events t "
                            "WHERE node_id IN (SELECT id FROM graph_nodes WHERE user_id = %(a)s)",
     "enrollments": _OWN.format(table="enrollments", col="user_id"),
