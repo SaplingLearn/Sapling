@@ -6,7 +6,7 @@
     "src/components/graph/KnowledgeGraph2D.tsx": 1313,
     "src/components/screens/Admin.tsx": 1096,
     "src/components/screens/AdminAnalytics.tsx": 944,
-    "src/components/screens/Dashboard.tsx": 934,
+    "src/components/screens/Dashboard.tsx": 852,
     "src/components/screens/Gradebook/Course.tsx": 1274,
     "src/components/screens/Social.tsx": 1444,
     "src/lib/graph/radialLayout.ts": 1022

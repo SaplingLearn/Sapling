@@ -246,8 +246,9 @@ export function DashboardStage({
       </div>
 
       {/* The lines' places come from renderHeroBlock: the greeting 6–54px,
-          the quote 62–84px. */}
-      <div data-testid="dashboard-stage-hero" className="absolute left-10 top-8.5 max-w-150 isolate">
+          the quote 62–84px, both starting right of the waving squirrel
+          (HERO_TEXT_INSET), which is why the slot is 712px wide. */}
+      <div data-testid="dashboard-stage-hero" className="absolute left-10 top-8.5 max-w-178 isolate">
         <FrostOval className="-top-9.5 h-34" />
         <FrostOval className="top-4.5 h-27.5" />
         {hero}

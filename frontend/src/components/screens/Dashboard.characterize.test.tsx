@@ -465,7 +465,8 @@ describe("Dashboard legacy (topnav) wiring", () => {
     vi.mocked(useIsMobile).mockReturnValue(true);
     render(<Dashboard />);
     const coursesCard = (await screen.findByText("My courses")).closest(".card") as HTMLElement;
-    const grid = screen.getByRole("heading", { level: 1 }).parentElement!.parentElement!.parentElement as HTMLElement;
+    // hero → main column → grid (the greeting itself sits a level deeper, beside the squirrel)
+    const grid = screen.getByTestId("dashboard-hero").parentElement!.parentElement as HTMLElement;
     const slot1 = grid.children[1];
     expect(slot1.contains(coursesCard)).toBe(true);
     fireEvent.click(screen.getByText("Stats & More"));
