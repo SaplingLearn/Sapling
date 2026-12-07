@@ -31,11 +31,6 @@ from .status import GROWING_WEEK, KEY_ORDER, STAGE_NAME, stage_of, stage_reason
 
 logger = logging.getLogger(__name__)
 
-#: The week the digest reports — the same seven days as `week_delta` and
-#: every other "this week" number on the Study page. The signals read their
-#: own, longer windows (`signals.WINDOW_DAYS`, `RESTING_WINDOW_DAYS`).
-WEEK_DAYS = 7
-
 
 async def _enrollment_rows(user_id: str) -> list[dict]:
     return await run_in_threadpool(user_enrollment_ids, user_id)
@@ -292,71 +287,3 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
         "stats": graph.get("stats") or {},
     }
 
-
-async def get_week(user_id: str, semester: str | None = None) -> dict:
-    """The seven-day digest behind Graph Mode's week replay.
-
-    Per concept: how much it moved over the window, how many answers touched
-    it, and the signal it is wearing. Plus per-day gain and loss, so the
-    replay can run the week forward.
-
-    Derived entirely from ``node_mastery_events`` — no new writes, and no
-    table this feature owns. The design board asks for this as
-    ``/api/graph/{uid}/week``; it lives under ``/api/graph-mode`` instead so
-    it is covered by the same flag as everything else it is drawn with.
-    """
-    graph = await aget_graph(user_id, semester)
-    model = build_model(graph.get("nodes") or [], graph.get("edges") or [])
-    now = datetime.now(timezone.utc)
-    since = now - timedelta(days=WEEK_DAYS)
-    node_ids = list(model.concepts)
-    if not node_ids:
-        return {"concepts": [], "days": [], "window_days": WEEK_DAYS}
-
-    rows = await table("node_mastery_events").aselect(
-        "node_id,delta,created_at",
-        filters={
-            "node_id": f"in.({','.join(node_ids)})",
-            "created_at": f"gte.{since.isoformat()}",
-        },
-        order="created_at.asc",
-    ) or []
-
-    per_concept: dict[str, dict] = {}
-    per_day: dict[str, dict] = {}
-    for row in rows:
-        delta = row.get("delta") or 0.0
-        entry = per_concept.setdefault(
-            row["node_id"], {"change": 0.0, "answers": 0}
-        )
-        entry["change"] += delta
-        entry["answers"] += 1
-        day = (row.get("created_at") or "")[:10]
-        if not day:
-            continue
-        bucket = per_day.setdefault(day, {"day": day, "gain": 0.0, "loss": 0.0})
-        if delta >= 0:
-            bucket["gain"] += delta
-        else:
-            bucket["loss"] += delta
-
-    # `_activity` windows itself from `now`; `since` here is the week the
-    # digest reports, which is shorter.
-    activity = await _activity(node_ids, now)
-    concepts = []
-    for concept_id, entry in sorted(per_concept.items()):
-        concept = model.concepts[concept_id]
-        found = signals_mod.signals_for(concept, activity.get(concept_id))
-        concepts.append(
-            {
-                "concept_id": concept_id,
-                "change": round(entry["change"], 4),
-                "answers": entry["answers"],
-                "signal": found[0].key if found else None,
-            }
-        )
-    days = [
-        {"day": d["day"], "gain": round(d["gain"], 4), "loss": round(d["loss"], 4)}
-        for d in sorted(per_day.values(), key=lambda x: x["day"])
-    ]
-    return {"concepts": concepts, "days": days, "window_days": WEEK_DAYS}

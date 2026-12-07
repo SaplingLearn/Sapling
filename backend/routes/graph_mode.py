@@ -70,18 +70,6 @@ async def get_map(user_id: str, request: Request, semester: str | None = None):
     return cached_json(payload, etag)
 
 
-@router.get("/{user_id}/week")
-async def get_week(user_id: str, request: Request, semester: str | None = None):
-    """The seven-day digest behind the week replay: per concept its change,
-    answer count and signal, plus per-day gain and loss.
-
-    Derived from node_mastery_events alone — no new writes, and no table this
-    feature owns.
-    """
-    require_self(user_id, request)
-    return await graph_mode.get_week(user_id, semester)
-
-
 class RouteBody(BaseModel):
     target_id: str = Field(min_length=1)
 

@@ -80,15 +80,3 @@ export type GraphMap = {
   constants: MapConstants;
   stats: Record<string, number>;
 };
-
-/** `GET /api/graph-mode/{userId}/week` — the week replay's digest. */
-export type WeekDigest = {
-  concepts: {
-    concept_id: string;
-    change: number;
-    answers: number;
-    signal: ServerSignal["key"] | null;
-  }[];
-  days: { day: string; gain: number; loss: number }[];
-  window_days: number;
-};

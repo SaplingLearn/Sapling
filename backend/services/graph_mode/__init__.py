@@ -31,7 +31,7 @@ from .errors import (
 )
 from .exams import Exam, ExamRow, exam_slips, exams_from
 from .forecast import at_risk, project, tier_for
-from .map import get_map, get_week
+from .map import get_map
 from .model import (
     MASTERED,
     Concept,
@@ -81,7 +81,6 @@ __all__ = [
     "exam_slips",
     "exams_from",
     "get_map",
-    "get_week",
     "is_fading",
     "is_on_map",
     "join_names",

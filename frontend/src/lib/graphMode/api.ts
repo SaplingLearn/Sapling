@@ -10,7 +10,7 @@
  * 404s, exactly as if the feature were not deployed.
  */
 import { fetchJSON } from "@/lib/api";
-import type { GraphMap, WeekDigest } from "./types";
+import type { GraphMap } from "./types";
 
 function query(semester?: string): string {
   return semester ? `?semester=${encodeURIComponent(semester)}` : "";
@@ -19,10 +19,6 @@ function query(semester?: string): string {
 /** Everything Graph Mode draws, in one read. */
 export const getGraphMap = (userId: string, semester?: string) =>
   fetchJSON<GraphMap>(`/api/graph-mode/${userId}/map${query(semester)}`);
-
-/** The seven-day digest behind the week replay. */
-export const getGraphWeek = (userId: string, semester?: string) =>
-  fetchJSON<WeekDigest>(`/api/graph-mode/${userId}/week${query(semester)}`);
 
 /** Directions to a concept: every unmastered step, in build order. */
 export const getRoute = (userId: string, targetId: string, semester?: string) =>
