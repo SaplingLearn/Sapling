@@ -3,9 +3,9 @@
 /**
  * Session summary (Phase 3 step 14; spec §9.5).
  *
- * The handoff's banded layout: the headline, marks by question, time and
- * confidence, the answers breakdown, the mastery bars, what you learned,
- * and three ways onward.
+ * The simulation's `summary` frame: the headline with the session's net
+ * mastery XP, the squares and three numbers, the mastery rows with the time
+ * per question under them, what you learned beside them, and the two keys.
  *
  * **It reports, it does not congratulate.** A summary that says "Great
  * job!" after 34 of 50 is talking past the student. The numbers are the
@@ -14,8 +14,9 @@
  *
  * **Every number is the main round's** (`summary.ts`). Counting the retry
  * would have the quiz mark its own homework; the retries get their own
- * sentence instead, because "2 missed, all right on retry" is worth saying
- * and is not the same claim as getting them right first time.
+ * gold squares and a clause in the caption instead, because "2 missed, 2
+ * fixed on retry" is worth saying and is not the same claim as getting them
+ * right first time.
  */
 
 import React from "react";
@@ -25,17 +26,28 @@ import type { QuizV2Item, QuizV2MasteryChange, QuizV2Session } from "@/lib/quizV
 
 import type { HandoffCta } from "@/lib/learningHandoffs";
 
-import { percent, xpLabel } from "./Feedback";
+import { percent } from "./Feedback";
 import { Raised, quizStyles as s } from "./kit";
 import {
   AnswerSquares,
   Confetti,
   MasteryRow,
   SummaryStats,
+  SummaryXp,
   TimeChart,
-  type AnswerMark,
+  useSettled,
 } from "./summaryParts";
-import { WAGER_LABEL, answersLine, clock, mainAnswer, tally } from "./summary";
+import {
+  answersLine,
+  clock,
+  leveledUp,
+  mainAnswer,
+  markOf,
+  retryMarksOf,
+  tally,
+  timeNote,
+} from "./summary";
+import type { TimeBar } from "./summary";
 
 export interface LearnedLine {
   name: string;
@@ -45,69 +57,77 @@ export interface LearnedLine {
 export interface QuizV2SummaryProps {
   session: QuizV2Session;
   items: QuizV2Item[];
+  /** "BIO 201 · Meiosis": the course and the scope. Falls back to the
+   *  practised concepts' names. */
+  heading?: string;
+  /** Question type key to its display name, from `GET /config`'s type list,
+   *  for the time chart ("Q7 Case study"). */
+  typeNames?: Record<string, string>;
   /** §9.5's meters. Supplied by the caller: they are the learner model's,
    *  not something a client may compute. */
   mastery?: QuizV2MasteryChange[];
+  /** One short paragraph per concept, written by the server. Draws nothing
+   *  when absent: the text is never made up here. */
   learned?: LearnedLine[];
   /** §19.3.6: the exits the BACKEND decided this result earns, built into
    *  labels by `learningHandoffs.quizSummaryCtas`. An empty list is a real
    *  answer — when nothing became evidence there is no next step to offer,
    *  and the mastery section says why instead. */
   handoffs?: HandoffCta[];
-  /** `POST /complete`'s own count, when the finalise came back. Shown
-   *  beside the credit percentage because they are different claims: 9/12
-   *  right is not the same number as 78% of the marks, and a student
-   *  comparing them should see both rather than wonder which is wrong. */
+  /** `POST /complete`'s own count. Kept so the caller's wiring is unchanged;
+   *  the frame's headline number is the share answered correctly. */
   score?: { correct: number; answered: number; total: number } | null;
   xpEnabled?: boolean;
   onGraph?: () => void;
   onStudyGuide?: () => void;
   onHub?: () => void;
+  /** "Run it again": back to Session start with fresh state. */
+  onRunAgain?: () => void;
+  /** Retry what was missed, when a retry round is still on offer. */
   onRetry?: () => void;
 }
 
-/** One question's mark, as the squares draw it. */
-function markOf(item: QuizV2Item): AnswerMark {
-  const main = mainAnswer(item);
-  if (!main) return "unanswered";
-  const credit = main.credit ?? 0;
-  return credit >= 0.999 ? "correct" : credit > 0 ? "partial" : "wrong";
+/** "ordering_rank" -> "Ordering rank", for a type the caller gave no name. */
+function humanize(key: string): string {
+  const spaced = key.replace(/_/g, " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
 export function QuizV2Summary({
   session,
   items,
+  heading,
+  typeNames = {},
   mastery = [],
   learned = [],
   handoffs = [],
-  score = null,
   xpEnabled = false,
   onGraph,
   onStudyGuide,
   onHub,
+  onRunAgain,
   onRetry,
 }: QuizV2SummaryProps) {
   const t = tally(items);
-  const budgetMs = session.budget_ms ?? 0;
+  const settled = useSettled();
   const marks = items.map(markOf);
-  const perItem = items.map((item) => mainAnswer(item)?.time_ms ?? 0);
-
-  // The score that earns a celebration. Below it the summary reports
-  // plainly: confetti over 40% would be the app telling a student that
-  // was fine, which is both untrue and the thing that stops them
-  // believing the praise when it comes.
-  const celebrate = t.score >= 0.8;
+  const retryMarks = retryMarksOf(items);
+  const bars: TimeBar[] = items.map((item, i) => ({
+    ms: mainAnswer(item)?.time_ms ?? 0,
+    aimMs: item.recommended_ms ?? 0,
+    name: `Q${i + 1} ${typeNames[item.type] ?? humanize(item.type ?? "")}`,
+  }));
 
   return (
     <div className="relative flex flex-col gap-9" data-testid="quiz-v2-summary">
-      {celebrate && <Confetti />}
+      <Confetti />
       <header className={cn("flex flex-wrap items-end justify-between gap-6", s.up)}>
         <div className="flex flex-col gap-1.5">
           <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
-            {/* The concepts it asked about — the only name a session has
-                that a student would recognise (§3.2 keeps text off the
-                row itself). */}
-            {mastery.map((m) => m.name).join(" · ") || "This session"}
+            {/* The course and scope when the caller has them; otherwise the
+                concepts it asked about, the only name a session has that a
+                student would recognise (§3.2 keeps text off the row). */}
+            {heading || mastery.map((m) => m.name).join(" · ") || "This session"}
           </span>
           {/* It reports; it does not congratulate. A summary that says
               "Great job!" after 34 of 50 is talking past the student. */}
@@ -116,17 +136,7 @@ export function QuizV2Summary({
           </h1>
         </div>
         {/* §9.4: absent when the flag is off, not shown as zero. */}
-        {xpEnabled && (
-          <span
-            className="inline-flex items-center gap-2.5 font-serif text-[40px] leading-none font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums"
-            data-testid="quiz-v2-summary-xp"
-          >
-            <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" className="text-xp-gold">
-              <path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z" fill="currentColor" />
-            </svg>
-            {xpLabel(session.xp_delta ?? 0)}
-          </span>
-        )}
+        {xpEnabled && <SummaryXp total={session.xp_delta ?? 0} settled={settled} />}
       </header>
 
       <section
@@ -134,33 +144,29 @@ export function QuizV2Summary({
         className="flex flex-wrap items-center gap-10 border-y border-border py-5"
       >
         <div className="shrink-0 border-r border-border pr-10">
-          <AnswerSquares marks={marks} caption={answersLine(t)} />
+          <AnswerSquares marks={marks} retryMarks={retryMarks} caption={answersLine(t)} />
         </div>
         <SummaryStats
           stats={[
             {
-              icon: "art-check",
-              value: score ? `${score.correct} of ${score.total}` : percent(t.score),
-              // Two different claims, and a student comparing them should
-              // see both rather than wonder which is wrong.
-              label: `right · ${Math.round(t.marks.earned * 10) / 10} of ${t.marks.available} marks`,
+              path: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z",
+              value: percent(t.score),
+              label: "Answered correctly",
               testid: "quiz-v2-summary-score",
-            },
-            {
-              icon: "clock",
-              value: clock(t.timeMs),
-              label: budgetMs ? `of ${clock(budgetMs)} suggested` : "spent",
-              tone: "info",
-              testid: "quiz-v2-summary-time",
             },
             {
               icon: "art-bulb",
               value: String(t.hintsUsed),
-              label: t.confidence
-                ? `hints · mostly ${WAGER_LABEL[t.confidence].toLowerCase()}`
-                : "hints used",
+              label: "Hints used",
               tone: "warn",
               testid: "quiz-v2-summary-hints",
+            },
+            {
+              path: "M5 12h14M13 6l6 6-6 6",
+              value: String(t.returned),
+              label: "Skipped and returned",
+              tone: "info",
+              testid: "quiz-v2-summary-skipped",
             },
           ]}
         />
@@ -180,36 +186,45 @@ export function QuizV2Summary({
                     name={m.name}
                     before={m.before}
                     after={m.after}
-                    leveled={m.after >= 0.9 && m.before < 0.9}
+                    leveled={leveledUp(m.before, m.after)}
+                    conceptId={m.concept_id}
+                    settled={settled}
                     testid={`quiz-v2-summary-mastery-${m.concept_id}`}
                   />
                 ))}
               </div>
             </>
           )}
-          {perItem.some((ms) => ms > 0) && (
-            <TimeChart perItem={perItem} total={clock(t.timeMs)} />
+          {/* Only a session with a stopwatch has times to chart. */}
+          {t.timeMs > 0 && (
+            <div data-testid="quiz-v2-summary-time">
+              <TimeChart
+                bars={bars}
+                total={clock(t.timeMs)}
+                note={timeNote(bars)}
+                settled={settled}
+              />
+            </div>
           )}
         </section>
 
         {learned.length > 0 && (
           <section className="flex flex-col gap-4.5">
-            <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
+            <span className="mb-1 text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
               What you learned
             </span>
-            <ul className="flex flex-col gap-4.5" data-testid="quiz-v2-learned">
-              {learned.map((line, i) => (
-                <li
-                  key={i}
-                  className={cn("text-lg leading-relaxed text-balance text-text", s.up)}
-                  // Runtime: each line arrives after the one before it,
-                  // so they read as sentences rather than a wall.
-                  style={{ animationDelay: `${600 + i * 200}ms` }}
-                >
-                  <strong className="font-semibold">{line.name}.</strong> {line.text}
-                </li>
-              ))}
-            </ul>
+            {learned.map((line, i) => (
+              <p
+                key={i}
+                data-testid="quiz-v2-learned"
+                className={cn("m-0 text-lg leading-relaxed text-pretty text-text-dim", s.up)}
+                // Runtime: each paragraph arrives after the one before it,
+                // so they read as sentences rather than a wall.
+                style={{ animationDelay: `${600 + i * 200}ms` }}
+              >
+                <strong className="font-semibold text-text">{line.name}.</strong> {line.text}
+              </p>
+            ))}
           </section>
         )}
       </div>
@@ -238,44 +253,56 @@ export function QuizV2Summary({
         </section>
       )}
 
-      {/* The two ways out, weighted. "Run it again" is loud because a
-          student who finished a session and is still here usually wants
-          another; the hub is the quiet, always-available exit. */}
-      <footer className="flex flex-wrap items-center justify-center gap-4 border-t border-border pt-7">
+      {(onGraph || onRetry || onStudyGuide) && (
+        <div className="flex flex-wrap items-center justify-center gap-4">
+          {onRetry && (
+            <Raised size="lg" onClick={onRetry} data-testid="quiz-v2-summary-retry">
+              Retry what you missed
+            </Raised>
+          )}
+          {onGraph && (
+            <Raised size="lg" onClick={onGraph} data-testid="quiz-v2-summary-graph">
+              View in knowledge graph
+            </Raised>
+          )}
+          {onStudyGuide && (
+            <button
+              type="button"
+              onClick={onStudyGuide}
+              className="text-md text-text-muted underline"
+              data-testid="quiz-v2-summary-guide"
+            >
+              Open updated study guide
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* The two ways out. "Run it again" is the loud one because a student
+          who finished a session and is still here usually wants another; the
+          hub is the quiet, always-available exit. */}
+      <footer className="flex h-28 items-center justify-center gap-4 border-t border-border">
         {onHub && (
-          <Raised size="lg" className="w-80" onClick={onHub} data-testid="quiz-v2-summary-hub">
+          <Raised
+            size="lg"
+            className="h-15 w-80 text-[15px]"
+            onClick={onHub}
+            data-testid="quiz-v2-summary-hub"
+          >
             Back to study hub
           </Raised>
         )}
-        {onGraph && (
-          <Raised size="lg" onClick={onGraph} data-testid="quiz-v2-summary-graph">
-            View in knowledge graph
-          </Raised>
-        )}
-        {/* The one loud key, and only when there is something to retry:
-            a loud button that leads nowhere in particular is how a
-            summary ends up being clicked past. */}
-        {onRetry && (
+        {onRunAgain && (
           <Raised
             size="lg"
             tone="accent"
             fill="solid"
-            className="w-80 text-lg"
-            onClick={onRetry}
-            data-testid="quiz-v2-summary-retry"
+            className="h-15 w-80 text-[17px]"
+            onClick={onRunAgain}
+            data-testid="quiz-v2-summary-run-again"
           >
-            Retry what you missed
+            Run it again
           </Raised>
-        )}
-        {onStudyGuide && (
-          <button
-            type="button"
-            onClick={onStudyGuide}
-            className="text-md text-text-muted underline"
-            data-testid="quiz-v2-summary-guide"
-          >
-            Open updated study guide
-          </button>
         )}
       </footer>
     </div>

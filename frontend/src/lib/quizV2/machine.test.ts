@@ -974,3 +974,29 @@ describe("an unknown event", () => {
     expect(reduce(state, { type: "nope" } as unknown as QuizV2Event)).toBe(state);
   });
 });
+
+describe("the end of a session", () => {
+  const at = { ...initialState, sessionId: "qs_1", phase: "summary" as const };
+
+  it("takes the server's rows, which carry every answer", () => {
+    const session = { id: "qs_1", xp_delta: 8 } as never;
+    const items = [{ id: "i0", position: 0, responses: [{ round: "main" }] }] as never;
+    const next = reduce(at, { type: "session/finished", session, items });
+    expect(next.finished).toBe(true);
+    expect(next.session).toBe(session);
+    expect(next.items).toBe(items);
+  });
+
+  it("keeps what it holds when the completion call failed", () => {
+    const held = [{ id: "i0", position: 0 }] as never;
+    const next = reduce({ ...at, items: held }, { type: "session/finished" });
+    expect(next.finished).toBe(true);
+    expect(next.items).toBe(held);
+  });
+
+  it("does not take an empty list for a quiz with no questions", () => {
+    const held = [{ id: "i0", position: 0 }] as never;
+    const next = reduce({ ...at, items: held }, { type: "session/finished", items: [] });
+    expect(next.items).toBe(held);
+  });
+});

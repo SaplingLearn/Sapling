@@ -14,12 +14,42 @@
 
 import React from "react";
 
+import { ConceptNode } from "@/components/graph/ConceptNode";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
+import { tierFor } from "@/lib/graph/nodeStyle";
+import { useCountTo } from "@/lib/quizV2/useCountTo";
+import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
 
 import { quizStyles as s } from "./kit";
+import type { AnswerMark, TimeBar } from "./summary";
+import { clock, isOver } from "./summary";
 
-export type AnswerMark = "correct" | "partial" | "wrong" | "unanswered";
+export type { AnswerMark } from "./summary";
+
+/** How long the screen has been in before the count-ups and bars start
+ *  (the prototype's `sumReady`: 350ms after the swap). */
+const SETTLE_MS = 350;
+
+/**
+ * False for the first 350ms on the summary, true after: the numbers and bars
+ * are drawn at their start value first so that their arrival is seen.
+ * Under reduced motion there is nothing to wait for: it is true from the
+ * first paint, so a bar is drawn at its final width and never transitions.
+ */
+export function useSettled(): boolean {
+  const reduced = usePrefersReducedMotion();
+  const [late, setLate] = React.useState(false);
+  React.useEffect(() => {
+    if (reduced) return undefined;
+    const timer = window.setTimeout(() => setLate(true), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [reduced]);
+  return reduced || late;
+}
+
+/** The bars' own curve (`cubic-bezier(.3,1,.4,1)`). */
+const BAR_EASE = "ease-[cubic-bezier(.3,1,.4,1)]";
 
 const SQUARE: Record<AnswerMark, string> = {
   correct: "bg-state-mastery text-bg",
@@ -82,6 +112,10 @@ export function AnswerSquares({
   );
 }
 
+/** A fix in the retry round is gold, so it never reads as a first-time
+ *  right answer. */
+const RETRY_CORRECT = "bg-xp-gold text-bg";
+
 function Square({
   mark,
   n,
@@ -98,13 +132,18 @@ function Square({
       role="img"
       aria-label={`${retry ? "Retry " : "Question "}${n}: ${SQUARE_WORD[mark]}`}
       data-testid={`quiz-v2-square-${retry ? "retry-" : ""}${n}`}
-      className={cn("grid size-7.5 place-items-center rounded-md", SQUARE[mark], s.sq)}
+      className={cn(
+        "grid size-7.5 place-items-center rounded-md",
+        retry && mark === "correct" ? RETRY_CORRECT : SQUARE[mark],
+        s.sq,
+      )}
       // Runtime: they land one after another, left to right, so the run
-      // reads as the session replaying rather than appearing at once.
-      style={{ animationDelay: `${Math.min(index * 40, 900)}ms` }}
+      // reads as the session replaying rather than appearing at once. The
+      // retry squares carry on the same count.
+      style={{ animationDelay: `${400 + index * 80}ms` }}
     >
       {mark === "correct" && <Icon name="art-check" size={14} />}
-      {mark === "wrong" && <Icon name="x" size={14} />}
+      {mark === "wrong" && <Icon name="x" size={12} />}
       {mark === "partial" && (
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2.5" />
@@ -116,7 +155,9 @@ function Square({
 }
 
 export interface SummaryStat {
-  icon: string;
+  /** A glyph from the icon set, or `path` for one the set does not have. */
+  icon?: string;
+  path?: string;
   value: string;
   label: string;
   tone?: "accent" | "info" | "warn";
@@ -126,20 +167,20 @@ export interface SummaryStat {
 const STAT_TONE = {
   accent: "bg-sap-100 text-accent",
   info: "bg-info-soft text-info",
-  warn: "bg-warn-soft text-warn",
+  warn: "bg-warn-soft text-warn-ink",
 };
 
 /** The three headline numbers, each behind its own glyph. */
 export function SummaryStats({ stats }: { stats: SummaryStat[] }) {
   return (
-    <div className="grid min-w-0 flex-1 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-6">
+    <div className="grid min-w-0 flex-1 grid-cols-3 gap-6">
       {stats.map((stat, i) => (
         <div
           key={stat.testid}
           className={cn("flex min-w-0 items-center gap-3.5", s.up)}
           data-testid={stat.testid}
-          // Runtime: they arrive in order, after the squares have landed.
-          style={{ animationDelay: `${300 + i * 90}ms` }}
+          // Runtime: they arrive in order, after the squares have started.
+          style={{ animationDelay: `${500 + i * 120}ms` }}
         >
           <span
             className={cn(
@@ -147,15 +188,68 @@ export function SummaryStats({ stats }: { stats: SummaryStat[] }) {
               STAT_TONE[stat.tone ?? "accent"],
             )}
           >
-            <Icon name={stat.icon} size={22} />
+            {stat.path ? (
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d={stat.path} />
+              </svg>
+            ) : (
+              <Icon name={stat.icon ?? "art-check"} size={22} />
+            )}
           </span>
-          <span className="flex min-w-0 flex-col">
-            <span className="text-2xl font-semibold tabular-nums">{stat.value}</span>
-            <span className="text-sm text-text-muted">{stat.label}</span>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="font-serif text-[30px] leading-none font-semibold tracking-[-0.01em] tabular-nums">
+              {stat.value}
+            </span>
+            <span className="text-sm leading-snug text-text-dim">{stat.label}</span>
           </span>
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * The session's net mastery XP, counting from nothing to its total.
+ *
+ * It is the NET of the session, so it can be zero or below: that still
+ * counts and still shows, and nothing else on the screen changes. A loss is
+ * neutral grey, never red (spec §9.2). A screen reader gets the final total
+ * once rather than every step of the count.
+ */
+export function SummaryXp({ total, settled }: { total: number; settled: boolean }) {
+  const shown = useCountTo(settled ? total : 0);
+  const sign = total < 0 ? "\u2212" : "+";
+  const grey = total <= 0;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-2.5 font-serif text-[40px] leading-none font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums",
+        grey && "text-text-muted",
+      )}
+      data-testid="quiz-v2-summary-xp"
+    >
+      <svg
+        width="28"
+        height="28"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        className={grey ? "text-text-muted" : "text-xp-gold"}
+      >
+        <path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z" fill="currentColor" />
+      </svg>
+      <span className="sr-only">{`${sign}${Math.abs(total)} XP`}</span>
+      <span aria-hidden="true">{`${sign}${Math.abs(shown)} XP`}</span>
+    </span>
   );
 }
 
@@ -169,18 +263,26 @@ export function SummaryStats({ stats }: { stats: SummaryStat[] }) {
  *
  * 100% fills it completely (§9.5): a bar that never quite reaches the end
  * tells a mastered student they are not.
+ *
+ * `before` and `after` are the server's shown mastery, never computed here.
  */
 export function MasteryRow({
   name,
   before,
   after,
   leveled = false,
+  conceptId,
+  settled = true,
   testid,
 }: {
   name: string;
   before: number;
   after: number;
   leveled?: boolean;
+  /** Seeds the concept's blob; without it the row draws no blob. */
+  conceptId?: string;
+  /** False draws the gain at nothing, so it can grow into place. */
+  settled?: boolean;
   testid?: string;
 }) {
   const base = Math.max(0, Math.min(before, after));
@@ -192,7 +294,16 @@ export function MasteryRow({
       data-testid={testid}
     >
       <div className="flex min-w-0 flex-col gap-2.5">
-        <div className="flex items-baseline gap-2.5">
+        <div className="flex items-center gap-2.5">
+          {conceptId && (
+            <ConceptNode
+              size={24}
+              mastery={after}
+              tier={tierFor(after)}
+              courseColor="var(--sap-500)"
+              nodeId={conceptId}
+            />
+          )}
           <span className="truncate text-lg font-semibold">{name}</span>
           <span className="text-base whitespace-nowrap text-text-muted">
             was {Math.round(before * 100)}%
@@ -202,6 +313,8 @@ export function MasteryRow({
             <span
               className={cn(
                 "inline-flex items-center rounded-full border border-accent-border bg-accent-soft px-2.5 py-0.5 text-xs tracking-wide text-sap-800 uppercase",
+                // It lands after the gain has grown into place.
+                "[animation-delay:1400ms]",
                 s.sq,
               )}
               data-testid="quiz-v2-leveled"
@@ -221,8 +334,11 @@ export function MasteryRow({
             style={{ width: `${base * 100}%` }}
           />
           <span
-            className="absolute inset-y-0 bg-sap-300 transition-[width] duration-1000"
-            style={{ left: `${base * 100}%`, width: `${gain * 100}%` }}
+            className={cn(
+              "absolute inset-y-0 bg-sap-300 transition-[width] delay-500 duration-1200",
+              BAR_EASE,
+            )}
+            style={{ left: `${base * 100}%`, width: settled ? `${gain * 100}%` : "0%" }}
           />
         </div>
       </div>
@@ -230,13 +346,22 @@ export function MasteryRow({
         <span className="font-serif text-[32px] leading-none font-semibold tabular-nums">
           {Math.round(after * 100)}%
         </span>
-        {delta !== 0 && (
+        {delta === 0 ? (
+          // Owner decision (takeover §10b): a concept that did not move says
+          // so, rather than leaving a gap that reads as a missing number.
+          <span
+            className="inline-flex items-center rounded-full bg-bg-soft px-2 py-0.5 text-xs font-bold text-text-muted"
+            data-testid="quiz-v2-steady"
+          >
+            Steady
+          </span>
+        ) : (
           <span
             // Never red: mastery going down is decay or a wrong answer,
             // both ordinary, and alarm styling teaches avoidance.
-            className={cn("text-md font-bold", delta > 0 ? "text-accent" : "text-text-muted")}
+            className={cn("text-md font-bold", delta > 0 ? "text-positive" : "text-text-muted")}
           >
-            {delta > 0 ? `+${delta}` : delta}
+            {delta > 0 ? `+${delta} pts` : `\u2212${-delta} pts`}
           </span>
         )}
       </div>
@@ -245,22 +370,32 @@ export function MasteryRow({
 }
 
 /**
- * Where the time went, one bar per question.
+ * Where the time went, one bar per question, against its recommended time.
  *
  * Not a judgement — a long bar on a hard question is the student thinking,
  * which is the point. It is here because the one thing a summary can tell
- * them that they cannot feel is WHICH question ate the session.
+ * them that they cannot feel is WHICH question ate the session. A bar over
+ * its question's recommended time is coral; the rest are green.
  */
 export function TimeChart({
-  perItem,
+  bars,
   total,
+  note,
+  settled = true,
 }: {
-  /** Milliseconds per question, in the order asked. */
-  perItem: number[];
+  /** In the order asked. */
+  bars: TimeBar[];
   /** The formatted session total. */
   total: string;
+  /** The sentence under the chart: how many ran over, and the longest. */
+  note?: string;
+  settled?: boolean;
 }) {
-  const peak = Math.max(1, ...perItem);
+  // The scale leaves 8% above the tallest of the two, so a bar at the top
+  // is not flush with the heading.
+  const peak = Math.max(1, ...bars.map((bar) => Math.max(bar.ms, bar.aimMs))) * 1.08;
+  // Every bar is labelled up to 14; past that, Q1 and every fifth.
+  const labelled = (k: number) => bars.length <= 14 || k === 0 || (k + 1) % 5 === 0;
   return (
     <div className="mt-5 flex flex-col gap-2.5" data-testid="quiz-v2-time-chart">
       <div className="flex items-baseline gap-2.5">
@@ -268,39 +403,54 @@ export function TimeChart({
           Time per question
         </span>
         <span className="flex-1" />
-        <span className="text-base tabular-nums text-text">
-          <strong className="font-bold">{total}</strong>
+        <span className="text-base text-text-dim tabular-nums">
+          <strong className="font-bold text-text">{total}</strong>
         </span>
       </div>
-      <div className="flex h-19 items-end gap-1.5 border-b border-border-strong">
-        {perItem.map((ms, i) => (
-          <span
-            key={i}
-            role="img"
-            aria-label={`Question ${i + 1}: ${Math.round(ms / 1000)} seconds`}
-            title={`Question ${i + 1}: ${Math.round(ms / 1000)}s`}
-            className="flex h-full min-w-0 flex-1 items-end"
-          >
+      <div className="flex h-19 items-end gap-1.25 border-b border-border-strong">
+        {bars.map((bar, k) => {
+          const over = isOver(bar);
+          const label = `${bar.name}: ${clock(bar.ms)}, recommended ${clock(bar.aimMs)}${over ? ", over" : ""}`;
+          return (
             <span
-              className={cn(
-                "block w-full rounded-t-xs transition-[height] duration-700",
-                // The longest question is the one worth noticing.
-                ms >= peak ? "bg-accent" : "bg-sap-300",
-              )}
-              // Runtime: the bar IS the measurement. A floor of 4% so a
-              // fast question is a short bar rather than no bar.
-              style={{ height: `${Math.max(4, (ms / peak) * 100)}%` }}
-            />
+              key={k}
+              role="img"
+              aria-label={label}
+              title={label}
+              className="flex h-full min-w-0 flex-1 items-end"
+            >
+              <span
+                className={cn(
+                  "block w-full rounded-t-xs transition-[height] duration-900",
+                  BAR_EASE,
+                  over ? "bg-state-struggle" : "bg-state-mastery",
+                )}
+                // Runtime: the bar IS the measurement; each starts a beat
+                // after the one before it.
+                style={{
+                  height: settled ? `${(bar.ms / peak) * 100}%` : "0%",
+                  transitionDelay: `${500 + k * 30}ms`,
+                }}
+              />
+            </span>
+          );
+        })}
+      </div>
+      <div aria-hidden="true" className="-mt-1 flex gap-1.25">
+        {bars.map((_, k) => (
+          <span
+            key={k}
+            className="min-w-0 flex-1 text-center text-xs whitespace-nowrap text-text-muted"
+          >
+            {labelled(k) ? `Q${k + 1}` : ""}
           </span>
         ))}
       </div>
-      <div aria-hidden="true" className="-mt-1 flex gap-1.5">
-        {perItem.map((_, i) => (
-          <span key={i} className="min-w-0 flex-1 text-center text-xs text-text-muted">
-            {i + 1}
-          </span>
-        ))}
-      </div>
+      {note && (
+        <span className="text-sm text-text-dim" data-testid="quiz-v2-time-note">
+          {note}
+        </span>
+      )}
     </div>
   );
 }
@@ -320,9 +470,9 @@ const CONFETTI_COLORS = [
 /**
  * The confetti over a finished session.
  *
- * It falls once and is gone — this is the end of a session, not a win
- * screen, and a summary that celebrates permanently is one a student
- * stops reading. It is `aria-hidden` and `pointer-events-none`: it says
+ * It falls once and is gone, whatever the score: the design celebrates the
+ * effort of finishing, and the numbers underneath say how it went. It is a
+ * thing that happens on arrival, not a state the screen stays in. It is `aria-hidden` and `pointer-events-none`: it says
  * nothing a screen reader needs and must never be between the student
  * and the two buttons underneath it.
  *
@@ -332,6 +482,10 @@ const CONFETTI_COLORS = [
  * is not counting.
  */
 export function Confetti({ pieces = 70 }: { pieces?: number }) {
+  // Skipped, not slowed, under reduced motion: a falling thing that does
+  // not fall is just clutter over the numbers.
+  const reduced = usePrefersReducedMotion();
+  if (reduced) return null;
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
       {Array.from({ length: pieces }, (_, i) => {

@@ -20,6 +20,7 @@
  * them.
  */
 
+import { tierFor } from "@/lib/graph/nodeStyle";
 import type { QuizV2Item, QuizV2Outcome, QuizV2Response, QuizV2Wager } from "@/lib/quizV2/types";
 
 export interface Tally {
@@ -31,6 +32,8 @@ export interface Tally {
   wrong: number;
   ungraded: number;
   skipped: number;
+  /** Questions the student skipped and were then asked again at the end. */
+  returned: number;
   /** Of the main-round misses, how many came right in the retry round. */
   fixedOnRetry: number;
   hintsUsed: number;
@@ -67,6 +70,7 @@ export function tally(items: QuizV2Item[]): Tally {
     wrong: 0,
     ungraded: 0,
     skipped: 0,
+    returned: 0,
     fixedOnRetry: 0,
     hintsUsed: 0,
     score: 0,
@@ -77,6 +81,7 @@ export function tally(items: QuizV2Item[]): Tally {
 
   const wagers: number[] = [];
   for (const item of items) {
+    if (item.is_returning) out.returned += 1;
     const main = mainAnswer(item);
     if (!main) {
       out.skipped += 1;
@@ -115,28 +120,86 @@ export function tally(items: QuizV2Item[]): Tally {
 }
 
 /**
- * "9 correct · 1 partial · 2 missed, all right on retry".
+ * "9 correct · 1 partly · 2 missed, 2 fixed on retry".
  *
  * Built by parts so a session with none of something says nothing about it
- * — "0 partial" is noise, and a student reading their result does not need
- * to be told what did not happen.
+ * — "0 partly" is noise, and a student reading their result does not need
+ * to be told what did not happen. The retry clause rides on the missed
+ * part, the only one a retry can change.
  */
 export function answersLine(t: Tally): string {
   const parts: string[] = [];
   if (t.correct) parts.push(`${t.correct} correct`);
-  if (t.partial) parts.push(`${t.partial} partial`);
+  if (t.partial) parts.push(`${t.partial} partly`);
   const missed = t.wrong + t.ungraded;
   if (missed) {
-    const fixed =
-      t.fixedOnRetry === 0
-        ? ""
-        : t.fixedOnRetry === missed
-          ? ", all right on retry"
-          : `, ${t.fixedOnRetry} right on retry`;
+    const fixed = t.fixedOnRetry === 0 ? "" : `, ${t.fixedOnRetry} fixed on retry`;
     parts.push(`${missed} missed${fixed}`);
   }
   if (t.skipped) parts.push(`${t.skipped} skipped`);
   return parts.join(" · ") || "Nothing answered yet";
+}
+
+/** One question as the squares draw it. */
+export type AnswerMark = "correct" | "partial" | "wrong" | "unanswered";
+
+function markOfResponse(response: QuizV2Response | null): AnswerMark {
+  if (!response) return "unanswered";
+  const credit = response.credit ?? 0;
+  return credit >= 0.999 ? "correct" : credit > 0 ? "partial" : "wrong";
+}
+
+/** The main round's mark for a question: what the first square row shows. */
+export function markOf(item: QuizV2Item): AnswerMark {
+  return markOfResponse(mainAnswer(item));
+}
+
+/** The retry round's marks, in the order the questions were asked. */
+export function retryMarksOf(items: QuizV2Item[]): AnswerMark[] {
+  return items.flatMap((item) => {
+    const retry = retryAnswer(item);
+    return retry ? [markOfResponse(retry)] : [];
+  });
+}
+
+const TIER_RANK = { unexplored: 0, struggling: 1, learning: 2, mastered: 3 } as const;
+
+/** Crossing UP into a higher mastery tier (the graph's own tiers). Going
+ *  down a tier is not a level, and staying in one is not either. */
+export function leveledUp(before: number, after: number): boolean {
+  return TIER_RANK[tierFor(after)] > TIER_RANK[tierFor(before)];
+}
+
+/** One question's time against its recommended time. */
+export interface TimeBar {
+  ms: number;
+  aimMs: number;
+  /** "Q7 Case study". */
+  name: string;
+}
+
+/** Over its recommended time. A question with no recommended time on record
+ *  has nothing to be over. */
+export function isOver(bar: TimeBar): boolean {
+  return bar.aimMs > 0 && bar.ms > bar.aimMs;
+}
+
+/** "Over the recommended time on 3 of 12 · longest: Q7 Case study, 4:10
+ *  (recommended 3:00)". A question nobody answered has no time and is not
+ *  counted either way. */
+export function timeNote(bars: TimeBar[]): string {
+  const timed = bars.filter((bar) => bar.ms > 0);
+  const over = timed.filter(isOver).length;
+  const lead =
+    over > 0
+      ? `Over the recommended time on ${over} of ${timed.length}`
+      : "Within the recommended time on every question";
+  const longest = timed.reduce<TimeBar | null>(
+    (best, bar) => (best && best.ms >= bar.ms ? best : bar),
+    null,
+  );
+  if (!longest) return lead;
+  return `${lead} · longest: ${longest.name}, ${clock(longest.ms)} (recommended ${clock(longest.aimMs)})`;
 }
 
 /** mm:ss, the way a stopwatch reads. */

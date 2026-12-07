@@ -70,7 +70,7 @@ import { QuizV2Session } from "./QuizV2Session";
 import { QuizV2Setup } from "./QuizV2Setup";
 import type { SetupChoice } from "./QuizV2Setup";
 import { QuizV2LeaveDialog } from "./QuizV2States";
-import { QuizV2Summary } from "./QuizV2Summary";
+import { FinishPane, hubAfter } from "./finishPanes";
 
 const EMPTY_CHOICE: SetupChoice = {
   concepts: [],
@@ -619,7 +619,14 @@ function RetryPane({
   );
 }
 
+/** Keyed by its session: "Run it again" and Try again open a new session
+ *  at a new URL, and a screen that kept the old one's state would go on
+ *  showing the quiz that had just ended. */
 export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
+  return <SessionScreen key={sessionId ?? "new"} sessionId={sessionId} />;
+}
+
+function SessionScreen({ sessionId }: { sessionId?: string }) {
   const router = useRouter();
   const params = useSearchParams();
   const { userId } = useUser();
@@ -841,9 +848,11 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
         const finished = await completeQuizV2Session(userId!, id);
         setScore(finished.score);
         setHandoffs(finished.handoffs ?? []);
+        dispatch({ type: "session/finished", session: finished.session, items: finished.items });
       } catch {
-        // The summary is already drawn from answers the student watched
-        // being graded. A failed finalise costs a streak, not the screen.
+        // A failed finalise costs a streak and the summary's detail, not
+        // the screen: it is drawn from what this sitting holds.
+        dispatch({ type: "session/finished" });
       }
     })();
   });
@@ -1103,13 +1112,13 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
       )}
 
       {screen === "summary" && state.session && (
-        <QuizV2Summary
-          session={state.session}
-          items={state.items}
-          mastery={state.mastery}
+        <FinishPane
+          state={state}
+          types={config?.types}
           score={score}
           handoffs={summaryCtas}
-          onHub={() => router.push("/study")}
+          onHub={() => router.push(studyVisible ? hubAfter(state.sessionId) : "/dashboard")}
+          onRunAgain={retry}
         />
       )}
 

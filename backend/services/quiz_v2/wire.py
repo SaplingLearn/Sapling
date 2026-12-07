@@ -1165,6 +1165,11 @@ async def session_view(session_id: str, *, user_id: str) -> dict:
     # The student's own settings ride with the session, so the Skip key
     # knows whether it is locked without a request of its own.
     rendered["prefs"] = await asyncio.to_thread(prefs.read, user_id)
+    if (rendered.get("session") or {}).get("status") == store.COMPLETED:
+        # A finished session is opened to read its summary.
+        rendered["items"] = _with_retry_answers(
+            rendered["items"],
+            await asyncio.to_thread(_retry_answers, session_id))
     return rendered
 
 
@@ -1512,12 +1517,15 @@ def _spares_for(rendered: dict, pool_rows: list[dict], missed: list) -> dict:
 
 async def complete(session_id: str, *, user_id: str) -> dict:
     """Spec §7: finalise and hand back the summary."""
-    # `render` re-reads the session, so `complete` is given it rather than
-    # reading it a third time.
-    session = await asyncio.to_thread(
-        session_service.complete, session_id, user_id=user_id)
     rendered = await asyncio.to_thread(
         session_service.render, session_id, user_id=user_id)
+    # The session's NET mastery XP, both rounds (handoff §6.8). It was
+    # stamped as 0 on every session: each answer records its own change and
+    # nothing added them up, so the summary's total had nothing to show.
+    retried = await asyncio.to_thread(_retry_answers, session_id)
+    net = _net_xp(rendered["items"], retried)
+    session = await asyncio.to_thread(
+        session_service.complete, session_id, user_id=user_id, xp_delta=net)
     answered = [i for i in rendered["items"] if i.get("responses")]
     correct = sum(
         1 for i in answered if i["responses"][-1].get("outcome") == "correct")
@@ -1527,10 +1535,58 @@ async def complete(session_id: str, *, user_id: str) -> dict:
         "session": session,
         "score": {"correct": correct, "answered": len(answered),
                   "total": len(rendered["items"])},
-        "items": rendered["items"],
         "concepts": concepts,
         "handoffs": _summary_handoffs(session, rendered["items"], concepts),
+        # Last, after everything above has read the main round's answers
+        # as the last ones: the summary draws each question with what
+        # happened to it in BOTH rounds.
+        "items": _with_retry_answers(rendered["items"], retried),
     }
+
+
+def _retry_answers(session_id: str) -> dict[str, list[dict]]:
+    """The retry round's answers, by the spare they were given to.
+
+    Each is keyed twice over in the value: the spare's own position says
+    which question it stood in for (`spares.position_for`). Empty on a
+    failed read: a summary without its retry squares, never a 500.
+    """
+    try:
+        rows = store.session_items(session_id, spares=True)
+        answers = store.responses_for([str(row["id"]) for row in rows])
+        return {
+            str(int(row["position"]) - spare_writer.SPARE_POSITION_BASE):
+                answers[str(row["id"])]
+            for row in rows if answers.get(str(row["id"]))
+        }
+    except Exception:  # noqa: BLE001 - see above
+        logger.warning("quiz_v2: retry answers unavailable for %s", session_id,
+                       exc_info=True)
+        return {}
+
+
+def _net_xp(items: list[dict], retried: dict[str, list[dict]]) -> int:
+    """What every answer of a session moved the student's XP by, summed
+    over both rounds."""
+    main = (r for item in items for r in item.get("responses") or [])
+    retry = (r for rows in retried.values() for r in rows)
+    return sum(int(r.get("xp_delta") or 0) for r in (*main, *retry))
+
+
+def _with_retry_answers(items: list[dict],
+                        retried: dict[str, list[dict]]) -> list[dict]:
+    """Each main-round question with its retry answers after its own.
+
+    The retry round asks a new version, so its answer is recorded against
+    that version's row. The summary is about the question the student
+    missed: "2 fixed on retry" is a fact about it, not about a row they
+    never saw listed.
+    """
+    return [
+        {**item, "responses": [*(item.get("responses") or []),
+                               *retried.get(str(item.get("position")), [])]}
+        for item in items
+    ]
 
 
 def _summary_handoffs(session: dict, items: list[dict],

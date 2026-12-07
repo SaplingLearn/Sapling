@@ -474,11 +474,11 @@ const ITEMS = [
   answered("i3", "wrong", 0),
 ];
 
-it("leads with the score and the marks", () => {
+it("leads with the share answered correctly", () => {
+  // The frame's headline is the percentage; it counts a partly right
+  // answer as the part of it that was right.
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  const score = screen.getByTestId("quiz-v2-summary-score");
-  expect(score).toHaveTextContent("50%");
-  expect(score).toHaveTextContent("1.5 of 3 marks");
+  expect(screen.getByTestId("quiz-v2-summary-score")).toHaveTextContent("50%");
 });
 
 it("shows partial marks honestly rather than rounding them away", () => {
@@ -501,19 +501,16 @@ it("draws a square per question, and says what each one means", () => {
   );
 });
 
-it("reports the time against the budget", () => {
+it("reports the time the session took", () => {
+  // Against each question's own recommended time now, not a session
+  // budget: that comparison is `timeNote`'s, pinned in summary.test.ts.
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
   expect(screen.getByTestId("quiz-v2-summary-time")).toHaveTextContent("1:30");
-  expect(screen.getByTestId("quiz-v2-summary-time")).toHaveTextContent(
-    "of 45:00 suggested",
-  );
 });
 
-it("reports hints and confidence together", () => {
+it("reports the hints used", () => {
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  const hints = screen.getByTestId("quiz-v2-summary-hints");
-  expect(hints).toHaveTextContent("3");
-  expect(hints).toHaveTextContent("fairly sure");
+  expect(screen.getByTestId("quiz-v2-summary-hints")).toHaveTextContent("3");
 });
 
 it("hides XP when the flag is off", () => {

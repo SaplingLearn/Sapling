@@ -122,7 +122,12 @@ vi.mock("./QuizV2Session", () => ({
   ),
 }));
 vi.mock("./QuizV2Summary", () => ({
-  QuizV2Summary: () => <div data-testid="quiz-v2-summary" />,
+  QuizV2Summary: ({ onHub, onRunAgain }: { onHub?: () => void; onRunAgain?: () => void }) => (
+    <div data-testid="quiz-v2-summary">
+      <button type="button" data-testid="quiz-v2-summary-hub" onClick={onHub}>Hub</button>
+      <button type="button" data-testid="quiz-v2-summary-again" onClick={onRunAgain}>Again</button>
+    </div>
+  ),
 }));
 vi.mock("./QuizV2States", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -541,6 +546,34 @@ it("still shows the summary when the finalise fails", async () => {
   });
   view("session=qs_1&from=hub");
   expect(await screen.findByTestId("quiz-v2-summary")).toBeInTheDocument();
+});
+
+it("goes back to the hub saying which quiz just ended", async () => {
+  // The hub plays its progress update for that session (handoff §8.6).
+  api.fetchSession.mockResolvedValue({
+    session: { ...SESSION, status: "completed" },
+    items: [ITEM],
+    resume_position: null,
+    concepts: [],
+  });
+  view("session=qs_1&from=hub");
+  fireEvent.click(await screen.findByTestId("quiz-v2-summary-hub"));
+  expect(push).toHaveBeenCalledWith("/study?after=qs_1");
+});
+
+it("runs the same quiz again as a new session", async () => {
+  api.fetchSession.mockResolvedValue({
+    session: { ...SESSION, status: "completed" },
+    items: [ITEM],
+    resume_position: null,
+    concepts: [],
+  });
+  view("session=qs_1&from=hub");
+  fireEvent.click(await screen.findByTestId("quiz-v2-summary-again"));
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.create.mock.calls[0][1]).toMatchObject({
+    entry: SESSION.entry, length: SESSION.length, preset: SESSION.preset,
+  });
 });
 
 // ── the config, before it has answered ──────────────────────────────────────

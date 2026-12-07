@@ -112,6 +112,11 @@ export interface QuizV2State {
   /** The student has pressed Start: the clock is running and the quiz is
    *  theirs. A generation that fails after this only ends early. */
   begun: boolean;
+  /** The server has answered the session's completion (or failed to). The
+   *  summary waits for it: the answers of this sitting are recorded on the
+   *  server, and the retry round's are recorded against other rows, so
+   *  until then the screen holds questions with no answers on them. */
+  finished: boolean;
   /** §6.1's four steps, for the loading screen. */
   step: string | null;
   stepDetail: string | null;
@@ -136,6 +141,7 @@ export const initialState: QuizV2State = {
   generation: null,
   wanted: 0,
   begun: false,
+  finished: false,
   index: 0,
   round: "main",
   attempt: 1,
@@ -183,6 +189,9 @@ export type QuizV2Event =
   | { type: "retry/start"; items: QuizV2Item[] }
   | { type: "retry/skipped" }
   | { type: "session/complete" }
+  /** The completion call is back. With no payload it failed, and the
+   *  summary is drawn from what this screen holds. */
+  | { type: "session/finished"; session?: QuizV2Session; items?: QuizV2Item[] }
   | { type: "stopwatch/tick"; elapsedMs: number; itemMs?: number };
 
 /** A fresh item's worth of per-item state. Collected here so "what resets
@@ -516,6 +525,56 @@ function generationOver(state: QuizV2State): QuizV2State {
   return next;
 }
 
+/** The events after the last main-round question: the retry round's
+ *  offer and start, and the session's end. Out of `reduce` so that stays
+ *  one readable switch. */
+function ending(
+  state: QuizV2State,
+  event: Extract<QuizV2Event, {
+    type: "retry/offered" | "retry/skipped" | "retry/start" | "session/complete" | "session/finished";
+  }>,
+): QuizV2State {
+  switch (event.type) {
+    case "retry/offered":
+      return {
+        ...state,
+        retry: {
+          items: event.items,
+          savedToReview: event.savedToReview,
+          missed: event.missed,
+          moreSaved: event.moreSaved,
+        },
+      };
+
+    case "retry/skipped":
+      return { ...state, phase: "summary" };
+
+    case "retry/start":
+      return {
+        ...state,
+        phase: "answering",
+        round: "retry",
+        items: event.items,
+        index: 0,
+        ...freshItem(),
+      };
+
+    case "session/complete":
+      return { ...state, phase: "summary" };
+
+    case "session/finished":
+      return {
+        ...state,
+        finished: true,
+        session: event.session ?? state.session,
+        // The server's rows carry every answer, both rounds, on the
+        // question it was about. An empty list is a failed read, not a
+        // quiz with no questions.
+        items: event.items?.length ? event.items : state.items,
+      };
+  }
+}
+
 export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
   switch (event.type) {
     case "generation/step":
@@ -577,31 +636,11 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
       return skipped(state);
 
     case "retry/offered":
-      return {
-        ...state,
-        retry: {
-          items: event.items,
-          savedToReview: event.savedToReview,
-          missed: event.missed,
-          moreSaved: event.moreSaved,
-        },
-      };
-
     case "retry/skipped":
-      return { ...state, phase: "summary" };
-
     case "retry/start":
-      return {
-        ...state,
-        phase: "answering",
-        round: "retry",
-        items: event.items,
-        index: 0,
-        ...freshItem(),
-      };
-
     case "session/complete":
-      return { ...state, phase: "summary" };
+    case "session/finished":
+      return ending(state, event);
 
     case "stopwatch/tick": {
       const item = state.items[state.index];
