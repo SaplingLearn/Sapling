@@ -633,8 +633,8 @@ before trusting any 🟡 above.
   or new e2e tooling unasked). Two testids moved (`quiz-v2-sequence-N` to the row's inner div;
   `quiz-v2-bucket-N` to the bucket's name button, with a new `quiz-v2-bucket-zone-N`), so
   `e2e/support/quizV2Answers.ts` needs a run before it is trusted.
-- `origin/feat/learning-loop-reland` has not been merged in (nine conflicts, awaiting the
-  owner's yes), so the PR is CONFLICTING and CI does not run on it.
+- **`main` was merged in on 2026-12-07** (it holds the learning system, #866). The PR is
+  mergeable and CI runs on it again. See "The merge of main" below.
 
 ### What was built, by slice
 
@@ -682,6 +682,33 @@ None of these could show in the unit lanes or in function mode, where the model 
   marks, named concepts the graph could not match, and about one read in eight lost most
   of the paper.
 - A hint was checked against field names no quiz key has.
+
+### The merge of main (2026-12-07)
+
+- **Ten quiz v2 migrations were renamed** to `20261206200000`–`20261206200900`. Main gathered
+  the learning system's migrations into one later file (`20261206174653_learning_system.sql`),
+  and ours sorted before it: a fresh database would have created `learning_evidence_commit`
+  from our file and then replaced it with the older definition. The bodies did not change.
+  Checked on a fresh local database: all 141 migrations applied in order and the commit
+  function has the quiz surface.
+  **A local database built from the branch before the merge has the old basenames in its
+  ledger: reset it** (`scripts/local-db-reset.sh`). No shared environment had them applied.
+- `store.update_session` refuses a column outside `SESSION_PATCH_COLS`, so main's schema-drift
+  check can read what it writes.
+- Main's hardcode ratchet now counts Tailwind arbitrary values (`rounded-[12px]`,
+  `border-[1.5px]`). The quiz screens carry 199 of them in 48 files, taken from the handoff's
+  measurements. They were recorded in `frontend/hardcode-baseline.json` as they stand; turning
+  them into tokens is its own piece of work and none may be added.
+- Main forbids fading a disabled control with opacity. Seven quiz controls were changed to
+  `--ink-400` on `--bg-subtle`, as the shared button does. **Not looked at in a browser.**
+- **Main's schema-drift check found seven reads of columns that do not exist**, all in code no
+  unit test could catch because a mocked table accepts any name: the mastery XP total
+  (`graph_nodes.is_subject_root`), three reads of `documents.title` (it is `file_name`), the
+  source drawer's `course_chunks.document_id` (it is `doc_id`), and the admin report's quiz
+  block, which named three columns the response and event tables do not have and so always
+  came back empty. All fixed. With `mastery_xp` on, the first of these would have failed every
+  read of a student's XP.
+  The check now reports 0 problems against the migrated database.
 
 ### Decided without the owner (spec §15.16–§15.23), all pending review
 
