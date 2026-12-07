@@ -332,17 +332,25 @@ def _held_back(payload: dict) -> dict:
     response body any more than on the screen. The stored row keeps the
     whole feedback, which the summary reads once the question is over.
     """
-    feedback = payload.get("feedback") or {}
     return {
         **payload,
         "key": {},
-        "feedback": {
-            "verdict": feedback.get("verdict"),
-            "explanation": "",
-            "parts": [],
-            "misconception": None,
-            "unchecked_reason": feedback.get("unchecked_reason"),
-        },
+        "feedback": held_back_feedback(payload.get("feedback")),
+    }
+
+
+def held_back_feedback(feedback: dict | None) -> dict:
+    """A feedback block reduced to what does not describe the right answer:
+    the verdict, and why it could not be checked. One definition, because
+    the answer response and the session view (`reveal.py`) must hold back
+    the same things or a reload undoes the first."""
+    feedback = feedback or {}
+    return {
+        "verdict": feedback.get("verdict"),
+        "explanation": "",
+        "parts": [],
+        "misconception": None,
+        "unchecked_reason": feedback.get("unchecked_reason"),
     }
 
 

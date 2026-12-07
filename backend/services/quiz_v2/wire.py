@@ -35,6 +35,7 @@ from services.quiz_v2 import (
     prefs,
     hub_delta as hub_rules,
     retry as retry_rules,
+    reveal,
     sessions as session_service,
     spares as spare_writer,
     store,
@@ -294,8 +295,10 @@ async def ready_items(session_id: str, *, user_id: str) -> dict:
     Smaller than the session view on purpose: it is asked for each time a
     question lands, and the names and the XP it leaves out have not moved.
     """
-    return await asyncio.to_thread(
+    found = await asyncio.to_thread(
         session_service.ready_items, session_id, user_id=user_id)
+    # Not yet answered, so without their explanations (`reveal.py`).
+    return {**found, "items": reveal.items_for_client(found["items"], None)}
 
 
 def _limit_key(user_id: str) -> str:
@@ -1336,6 +1339,10 @@ async def session_view(session_id: str, *, user_id: str) -> dict:
         rendered["items"] = _with_retry_answers(
             rendered["items"],
             await asyncio.to_thread(_retry_answers, session_id))
+    # Last, and on the way out only: a question the student can still earn
+    # credit on leaves without its explanation or its marks (invariant 6).
+    rendered["items"] = reveal.items_for_client(
+        rendered["items"], rendered.get("session"))
     return rendered
 
 
@@ -1595,7 +1602,8 @@ async def retry(session_id: str, *, user_id: str) -> dict:
     in_round = [m for m in plan.retry if m.item_id in spares
                 and spares[m.item_id].item_id in by_spare_id]
     return {
-        "items": served,
+        # Spares are new questions: not answered, so no explanation yet.
+        "items": reveal.items_for_client(served, None),
         # The intro lists what is about to be fixed: the questions the
         # student MISSED, in the round's order, each with why it was picked
         # (handoff §6.7).
@@ -1735,7 +1743,7 @@ async def complete(session_id: str, *, user_id: str) -> dict:
         # Last, after everything above has read the main round's answers
         # as the last ones: the summary draws each question with what
         # happened to it in BOTH rounds.
-        "items": merged,
+        "items": reveal.items_for_client(merged, session),
     }
 
 
@@ -1950,7 +1958,12 @@ async def history_detail(session_id: str, *, user_id: str) -> dict:
     """
     rendered = await asyncio.to_thread(
         session_service.render, session_id, user_id=user_id)
-    answered = [str(i["id"]) for i in rendered["items"] if i.get("responses")]
+    # A key only for a question that is over. "Answered" was the rule, and a
+    # first attempt that can be tried again is answered: asking for this
+    # page mid-quiz handed over the key the answer response had held back.
+    session = rendered.get("session")
+    answered = [str(i["id"]) for i in rendered["items"]
+                if i.get("responses") and not reveal.is_open(i, session)]
     # ONE read for every key, not one per question: a twenty-item session
     # was twenty round trips.
     keys = await asyncio.to_thread(store.item_keys, answered)
@@ -1958,6 +1971,7 @@ async def history_detail(session_id: str, *, user_id: str) -> dict:
         found = keys.get(str(item["id"]))
         if found is not None:
             item["key"] = found
+    rendered["items"] = reveal.items_for_client(rendered["items"], session)
     return rendered
 
 
