@@ -13,7 +13,6 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import type { EnrolledCourse } from "@/lib/api";
-import styles from "./notetaker.module.css";
 import type { Note as ApiNote, LinkedConcept as ApiLinkedConcept } from "@/lib/types";
 
 const { push, toastError } = vi.hoisted(() => ({ push: vi.fn(), toastError: vi.fn() }));
@@ -66,6 +65,7 @@ import {
   unlinkNoteConcept,
   getGraph,
 } from "@/lib/api";
+import { twStyle } from "@/test-utils/twStyle";
 
 const COURSE: EnrolledCourse = {
   enrollment_id: "e-cs",
@@ -242,8 +242,7 @@ describe("four-rail layout", () => {
       "false",
     ],
     editor: [
-      // The editor slot is styled by the CSS module (#866); its frame stays inline.
-      null,
+      "flex: 1 1 0%; min-width: 0px; display: flex; justify-content: center;",
       "width: 100%; max-width: none; display: flex; transition: max-width var(--dur-slow) var(--ease);",
     ],
     detail: [
@@ -262,8 +261,7 @@ describe("four-rail layout", () => {
       "true",
     ],
     editor: [
-      // The editor slot is styled by the CSS module (#866); its frame stays inline.
-      null,
+      "flex: 1 1 0%; min-width: 0px; display: flex; justify-content: center;",
       "width: 100%; max-width: min(1200px, 96%); display: flex; transition: max-width var(--dur-slow) var(--ease);",
     ],
     detail: [
@@ -279,14 +277,14 @@ describe("four-rail layout", () => {
   it("pins rail styles and inert in normal and fullscreen modes, toggled by the button and Escape", async () => {
     const { container } = await renderPage();
     const snapshot = (l: ReturnType<typeof layout>) => ({
-      row: l.row.getAttribute("style"),
-      list: [l.list.getAttribute("style"), String(l.list.hasAttribute("inert"))],
+      row: twStyle(l.row).cssText,
+      list: [twStyle(l.list).cssText, String(l.list.hasAttribute("inert"))],
       editor: [
-        l.editor.getAttribute("style"),
+        twStyle(l.editor).cssText,
         (l.editor.firstElementChild as HTMLElement).getAttribute("style"),
       ],
-      detail: [l.detail.getAttribute("style"), String(l.detail.hasAttribute("inert"))],
-      chat: [l.chat.getAttribute("style"), String(l.chat.hasAttribute("inert"))],
+      detail: [twStyle(l.detail).cssText, String(l.detail.hasAttribute("inert"))],
+      chat: [twStyle(l.chat).cssText, String(l.chat.hasAttribute("inert"))],
     });
     const normal = layout(container);
     expect(snapshot(normal)).toEqual(NORMAL);
@@ -352,7 +350,7 @@ describe("four-rail layout", () => {
 describe("notes list filters", () => {
   it("search matches title / body / course and the course chip filters with a count", async () => {
     await renderPage();
-    const search = screen.getByPlaceholderText("Search notes…");
+    const search = screen.getByRole("searchbox", { name: "Search notes" });
     fireEvent.change(search, { target: { value: "epsilon" } });
     expect(screen.queryByRole("button", { name: /^Recursion/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^Limits/ })).toBeInTheDocument();
@@ -468,6 +466,35 @@ describe("linked concepts", () => {
     fireEvent.click(await within(dialog).findByText("Memoization"));
     await waitFor(() => expect(linkNoteConcept).toHaveBeenCalledWith("n1", "u1", "concept-9"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Esc in the concept search clears its text first; the next Esc closes the picker", async () => {
+    vi.mocked(getGraph).mockResolvedValue({
+      nodes: [graphNode("concept-9", "Memoization")],
+      edges: [],
+      stats: {},
+    });
+    await renderPage();
+    await screen.findByText("Learning");
+    fireEvent.click(screen.getByRole("button", { name: /Link concept/ }));
+    const dialog = screen.getByRole("dialog");
+    const search = within(dialog).getByRole("searchbox", { name: "Search concepts to link" });
+    fireEvent.change(search, { target: { value: "zzz" } });
+    await within(dialog).findByText("No matching concepts.");
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // In the app React's root listener is on `document`, beside the page's
+    // own, so the clear can't stop it: the page skips an Esc already spent.
+    const spent = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    spent.preventDefault();
+    document.dispatchEvent(spent);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("unlinks a concept and re-reads the list", async () => {

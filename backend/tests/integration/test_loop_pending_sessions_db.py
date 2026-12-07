@@ -30,9 +30,7 @@ def _other_worker() -> None:
 
 @pytest.fixture(autouse=True)
 def _loop_on_and_stateless(monkeypatch):
-    import config
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     monkeypatch.setenv("SAPLING_FLAG_STATELESS_TUTOR_SESSIONS", "on")
     _other_worker()
     yield
@@ -161,13 +159,16 @@ def test_a_never_answered_loop_session_closes_on_another_worker(authed_client, d
     assert _count(db_conn, "messages", "session_id", sid) == 0, "a closed lazy session has no greeting row"
 
 
-def test_a_loop_session_ended_on_one_worker_answers_409_on_another(authed_client, db_conn):
+def test_a_loop_session_closed_on_one_worker_answers_409_on_another(authed_client, db_conn):
+    """/loop/close is the only end now (the legacy /api/learn/end-session route
+    and its `ended` tombstone left with 046208b13): the close claims the pending
+    row into a closed session, and another worker refuses to probe it."""
     sid, _ = _start(authed_client)
     _other_worker()
-    r = authed_client.post("/api/learn/end-session", json={"session_id": sid, "user_id": USER_ACTIVE})
+    r = authed_client.post(f"{LOOP}/close", json={"session_id": sid, "user_id": USER_ACTIVE})
     assert r.status_code == 200, r.text
-    assert _pending_row(db_conn, sid)["state"] == "ended"
+    assert _pending_row(db_conn, sid) is None, "claimed"
     _other_worker()
     r = authed_client.post(f"{LOOP}/probe/next", json={"session_id": sid, "user_id": USER_ACTIVE})
     assert r.status_code == 409, r.text
-    assert _count(db_conn, "sessions", "id", sid) == 0
+    assert _count(db_conn, "sessions", "id", sid) == 1, "the close's row, still closed"

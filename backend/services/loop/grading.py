@@ -8,7 +8,8 @@ import copy
 import logging
 import uuid
 from datetime import datetime, timezone
-from services.just_ask import UNGRADED_DETAIL, is_just_ask
+from services.just_ask import UNGRADED_DETAIL, grades_in_chat, is_just_ask
+from services.tutor_activity import answer_row
 from services.loop.flags import _GRADING_CLAIM, _GRADING_CLAIM_AT
 from services.loop.errors import HTTPException
 from starlette.requests import Request
@@ -173,12 +174,12 @@ async def _release_unsaved_claim(session_id: str, qh: str, claim: str) -> None:
             session_id,
             _under_claim(qh, claim, lambda e: None, release=True),
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreleased claim goes stale on its own; never fails the grade
         logger.warning("grading claim could not be released")
 
 
 async def _grade_submission(
-    body: LoopCheckAnswerBody, request: Request, *, loop_on: bool
+    body: LoopCheckAnswerBody, request: Request
 ) -> _Submission:
     """The ONLY loop-chat evidence path (spec A16; invariant 26's allow-list):
     grade ONE explicit submission and persist its evidence with ONE
@@ -195,7 +196,8 @@ async def _grade_submission(
     course_id = scope[1]
     # #117: every sync PostgREST read and write below hops off the event loop
     state = await asyncio.to_thread(_load_loop_state, body.session_id)
-    if is_just_ask(state):  # it grades nothing (services/just_ask.py)
+    if is_just_ask(state) and not grades_in_chat(state, body.question_hash):
+        # a chat grades only its quick checks (services/just_ask.py)
         raise HTTPException(status_code=409, detail=UNGRADED_DETAIL)
     _require_open(state)
     qh = body.question_hash
@@ -203,7 +205,7 @@ async def _grade_submission(
     if isinstance(entry, dict) and grade_checkpoint.KEY in entry:
         checkpoint = _open_grade_checkpoint(entry, body, course_id, kind=CHECK_KIND)
         return await asyncio.to_thread(
-            _finish_check_checkpoint, checkpoint, scope, request, loop_on=loop_on
+            _finish_check_checkpoint, checkpoint, scope, request
         )
     entry = _require_gradable(state, entry, qh)
     item = (
@@ -225,12 +227,14 @@ async def _grade_submission(
     # hint-unlock bookkeeping only: the independent-time gate never blocks grading (A16)
     arm = await asyncio.to_thread(_arm_for, body.user_id, request)  # #117
     variant = arms.variant_for(body.user_id, node_id, arm)
+    # a chosen option is an attempt even with no reason (the Tutor's card has no
+    # reason field; agents.tools.check.option_only grades it on the letter)
     genuine = not idk and _genuine(
-        text, _seconds_since(entry.get("first_shown_at"), now), band, variant
+        text or (body.option or ""), _seconds_since(entry.get("first_shown_at"), now), band, variant
     )
     # PKG-10: the hook's attempt log + marker; its change rides
     # outcome.diagnosis into the grade's compare-and-set save below
-    deps = grading_deps(body, course_id, request, kind=CHECK_KIND, loop_on=loop_on, state=state)
+    deps = grading_deps(body, course_id, request, kind=CHECK_KIND, state=state)
     # A88: a posed item a served turn revealed grades with no unassisted credit
     rung = max(
         int(entry.get("rung") or 0),
@@ -340,7 +344,6 @@ async def _grade_submission(
             checkpoint,
             scope,
             request,
-            loop_on=loop_on,
             deps=deps,
             difficulty=item.difficulty,
         )
@@ -354,7 +357,7 @@ async def _grade_submission(
 
 
 def _submission_turn(
-    sub: _Submission, body: LoopCheckAnswerBody, request: Request, *, loop_on: bool
+    sub: _Submission, body: LoopCheckAnswerBody, request: Request
 ) -> _LoopTurn:
     chat_body = ChatBody(session_id=body.session_id, user_id=body.user_id, message=sub.rendered)
     turn = _LoopTurn(
@@ -365,31 +368,32 @@ def _submission_turn(
         state=sub.state,
         verdict=sub.verdict,
         scope=sub.scope,
-        loop_on=loop_on,
         refused=sub.refused,
     )
     turn.ask_rating = sub.ask_rating
     turn.feedback_dwell_ms = sub.feedback_dwell_ms  # W2.5
+    if sub.verdict not in (None, _VERDICT_IDK) and not sub.refused:
+        turn.activity.add(answer_row())  # the activity trail's "Checked your answer"
     return turn
 
 
 # crisis support: a crisis answer leaves the item posed and ungraded (no claim, no evidence)
 async def check_answer(body: LoopCheckAnswerBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     sub = await _agent_turn_or_http_error(
-        _grade_submission(body, request, loop_on=loop_on), what="loop grader"
+        _grade_submission(body, request), what="loop grader"
     )
     return await _json_turn(
-        lambda: _submission_turn(sub, body, request, loop_on=loop_on), "loop feedback agent"
+        lambda: _submission_turn(sub, body, request), "loop feedback agent"
     )
 
 
 async def check_answer_stream(body: LoopCheckAnswerBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     sub = await _agent_turn_or_http_error(
-        _grade_submission(body, request, loop_on=loop_on), what="loop grader"
+        _grade_submission(body, request), what="loop grader"
     )
     # #117: building the feedback turn reads the session's state; off the loop
-    return _sse(await asyncio.to_thread(_submission_turn, sub, body, request, loop_on=loop_on))
+    return _sse(await asyncio.to_thread(_submission_turn, sub, body, request))

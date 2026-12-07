@@ -67,26 +67,27 @@ def _reaches(adj: dict[str, set[str]], start: str, goal: str, skip: tuple[str, s
     return False
 
 
-def sanitize_edges(
-    concept_names: Iterable[str],
-    proposed: Iterable[dict],
-    existing: Iterable[dict] = (),
-) -> list[dict]:
-    """Return the NEW edges to write, as `apply_graph_update` `new_edges`
-    dicts ({source, target, relationship_type, strength}) with canonical
-    concept names. `existing` edges (same dict shape, names) constrain the
-    result but are never returned."""
+def _canonical(concept_names: Iterable[str]) -> dict[str, str]:
+    """``normalize(name)`` -> the name as the caller spells it; the first
+    spelling of a key wins."""
     canon: dict[str, str] = {}
     for n in concept_names:
         key = normalize(n)
         if key and key not in canon:
             canon[key] = n
+    return canon
 
+
+def _index_existing(
+    existing: Iterable[dict], canon: dict[str, str]
+) -> tuple[dict[str, set[str]], dict[str, int], set[frozenset[str]], dict[str, int]]:
+    """What the edges already in the graph constrain: the directed adjacency
+    and in-degree (for the cycle and MAX_INCOMING checks), every connected
+    pair (so a pair is never doubled), and each concept's `related` count."""
     adj: dict[str, set[str]] = defaultdict(set)  # directed, canonical names
     indeg: dict[str, int] = defaultdict(int)
     pairs: set[frozenset[str]] = set()
     related_count: dict[str, int] = defaultdict(int)
-
     for e in existing:
         s, t = canon.get(normalize(e.get("source", ""))), canon.get(normalize(e.get("target", "")))
         if not s or not t or s == t:
@@ -98,7 +99,13 @@ def sanitize_edges(
         else:
             related_count[s] += 1
             related_count[t] += 1
+    return adj, indeg, pairs, related_count
 
+
+def _resolve(proposed: Iterable[dict], canon: dict[str, str]) -> list[dict]:
+    """The proposable edges whose endpoints are both known concepts, as
+    `new_edges` dicts with canonical names and a strength clamped to 0..1.
+    Strongest first; the stable sort keeps the model's order among ties."""
     resolved: list[dict] = []
     for e in proposed:
         rel = e.get("relationship_type")
@@ -112,9 +119,22 @@ def sanitize_edges(
         except (TypeError, ValueError):
             strength = 0.6
         resolved.append({"source": s, "target": t, "relationship_type": rel, "strength": strength})
-
-    # Strongest first; the stable sort keeps the model's order among ties.
     resolved.sort(key=lambda e: -e["strength"])
+    return resolved
+
+
+def sanitize_edges(
+    concept_names: Iterable[str],
+    proposed: Iterable[dict],
+    existing: Iterable[dict] = (),
+) -> list[dict]:
+    """Return the NEW edges to write, as `apply_graph_update` `new_edges`
+    dicts ({source, target, relationship_type, strength}) with canonical
+    concept names. `existing` edges (same dict shape, names) constrain the
+    result but are never returned."""
+    canon = _canonical(concept_names)
+    adj, indeg, pairs, related_count = _index_existing(existing, canon)
+    resolved = _resolve(proposed, canon)
 
     added_directed: list[dict] = []
     for e in (x for x in resolved if x["relationship_type"] in DIRECTED):

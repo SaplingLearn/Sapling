@@ -1,8 +1,7 @@
 /**
  * The pure halves of the Tutor V2 fixes (PR #866 review): which side columns
  * fit (U5), the plan in the history (U2), the "Check me" note (NC), the chat
- * Retry's log edit (F11a), the due line (F11b) and the course page's session
- * count after a failed read (F11c).
+ * Retry's log edit (F11a).
  */
 import { describe, expect, it } from "vitest";
 import type { ChatMsg } from "../chat/ChatPanel";
@@ -11,16 +10,14 @@ import { MIN_CHAT_W, PANEL_W, SIDEBAR_W, tutorColumns } from "./tutor/useTutorLa
 import { EMPTY_PLAN_COPY, PROBE_PHASE_OPENERS, planTurnText, withPlanHistory } from "./loopHistory";
 import { NO_ITEM_COPY, PLAN_DONE_COPY, PREPARING_COPY, checkMeNote } from "./checkNote";
 import { dropInterruptedTurn } from "./chatRetry";
-import { dueCountText } from "./tutor/SessionPanel";
-import { sessionsCount } from "./tutor/TutorPages";
 
 describe("tutorColumns (U5)", () => {
   const both = MIN_CHAT_W + SIDEBAR_W + PANEL_W;
-  it("unmeasured or wide: both open", () => {
-    expect(tutorColumns(null, null, null)).toEqual({ side: true, panel: true });
-    expect(tutorColumns(both, null, null)).toEqual({ side: true, panel: true });
+  it("unmeasured or wide: the sidebar open, the artifacts panel closed until asked for", () => {
+    expect(tutorColumns(null, null, null)).toEqual({ side: true, panel: false });
+    expect(tutorColumns(both + 500, null, null)).toEqual({ side: true, panel: false });
   });
-  it("too narrow for both: the panel gives way first, then the sidebar", () => {
+  it("too narrow: the sidebar gives way", () => {
     expect(tutorColumns(both - 1, null, null)).toEqual({ side: true, panel: false });
     expect(tutorColumns(MIN_CHAT_W + SIDEBAR_W - 1, null, null)).toEqual({ side: false, panel: false });
   });
@@ -41,21 +38,29 @@ describe("withPlanHistory (U2)", () => {
     { node_id: "b", concept_name: "Heaps", kind: "new", reason: "goal" as const },
   ];
   it("puts the approved plan in the opener's row", () => {
-    const out = withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "user", "hi")], plan);
+    const out = withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "user", "hi")], plan, false);
     expect(out.map((m) => m.id)).toEqual(["m0", "m1"]);
     expect(out[0].content).toBe(planTurnText(plan));
-    expect(out[0].content).toContain("1. Big\\-O \\(worst case\\) — Due for review"); // markdown-escaped
+    expect(out[0].content).toContain("1. Big\\-O \\(worst case\\) — Practice again"); // markdown-escaped
     expect(out[0].content).toContain("2. Heaps — Your selected goal");
   });
   it("an empty plan says so; an unknown one drops the opener", () => {
-    expect(withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[1])], [])[0].content).toBe(EMPTY_PLAN_COPY);
-    expect(withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "assistant", "next")], null).map((m) => m.id)).toEqual(["m1"]);
+    expect(withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[1])], [], false)[0].content).toBe(EMPTY_PLAN_COPY);
+    expect(withPlanHistory([msg("m0", "assistant", PROBE_PHASE_OPENERS[0]), msg("m1", "assistant", "next")], null, false).map((m) => m.id)).toEqual(["m1"]);
   });
   it("any other first row (a quiz-ask opener, a student's message) is left alone", () => {
     const rows = [msg("m0", "assistant", "Let's look at your quiz question. What does n do?")];
-    expect(withPlanHistory(rows, plan)).toBe(rows);
+    expect(withPlanHistory(rows, plan, false)).toBe(rows);
     const later = [msg("m0", "user", "hi"), msg("m1", "assistant", PROBE_PHASE_OPENERS[0])];
-    expect(withPlanHistory(later, plan)).toBe(later);
+    expect(withPlanHistory(later, plan, false)).toBe(later);
+  });
+  it("a taken practice exam keeps its greeting (its results show under it); the plan is the row after", () => {
+    const greeting = msg("m0", "assistant", "This session is your practice exam: 3 questions.");
+    const out = withPlanHistory([greeting, msg("m1", "user", "hi")], plan, true);
+    expect(out.map((m) => [m.id, m.content])).toEqual([["m0", greeting.content], ["m0:plan", planTurnText(plan)], ["m1", "hi"]]);
+    expect(out[1].role).toBe("assistant");
+    const rows = [greeting];
+    expect(withPlanHistory(rows, null, true)).toBe(rows); // an unknown plan: the greeting stays
   });
 });
 
@@ -89,22 +94,3 @@ describe("dropInterruptedTurn (F11a)", () => {
   });
 });
 
-describe("dueCountText (F11b)", () => {
-  it("counts reviews, not courses", () => {
-    expect(dueCountText(null)).toBe("Flashcards and retention checks");
-    expect(dueCountText(0)).toBe("Nothing due right now");
-    expect(dueCountText(1)).toBe("1 review due");
-    expect(dueCountText(4)).toBe("4 reviews due");
-  });
-});
-
-describe("sessionsCount (F11c)", () => {
-  it("counts a list that loaded", () => {
-    expect(sessionsCount(0, false)).toBe("0 sessions");
-    expect(sessionsCount(1, false)).toBe("1 session");
-  });
-  it("a failed read is never a count: not loaded, or at least what did load", () => {
-    expect(sessionsCount(0, true)).toBe("Not loaded");
-    expect(sessionsCount(2, true)).toBe("At least 2 sessions");
-  });
-});

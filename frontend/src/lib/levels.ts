@@ -21,7 +21,7 @@
  * off the graph has no skill, and everything reads the map's stored
  * (undecayed) score and its four tiers (`lib/graph/nodeStyle.ts`) as before.
  */
-import { MASTERY_PALETTE, TIER_LABEL, type MasteryTier } from "@/lib/graph/nodeStyle";
+import { TIER_LABEL, type MasteryTier } from "@/lib/graph/nodeStyle";
 
 /** The learner model's skill bands (`backend/learning/bkt.py::band`). */
 export type SkillBand = "novice" | "develop" | "profic";
@@ -57,14 +57,6 @@ export function levelFor(p: number | null | undefined): SkillLevel {
 export function levelPhrase(level: SkillLevel): string {
   return LEVEL_WORDS[level].toLowerCase();
 }
-
-/** Each level's colour, from the app's mastery palette, low to high. */
-export const LEVEL_TONE: Record<SkillLevel, string> = {
-  not_started: MASTERY_PALETTE.unexplored,
-  novice: MASTERY_PALETTE.struggling,
-  develop: MASTERY_PALETTE.learning,
-  profic: MASTERY_PALETTE.mastered,
-};
 
 /** The map tier each level is coloured as (low to high), so every surface's
  *  tier-keyed palette, legend and count serves the ladder unchanged. */

@@ -15,16 +15,15 @@ from fastapi import HTTPException
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage
 
-from agents import WORKER_LIMITS
 from agents._resilience import SINGLE_ATTEMPT_SETTING
 from agents._run import run_agent_sync
 from agents.topic_checklist import (
     CHECKLIST_LIMITS, PROMPT_VERSION, TopicOutline, checklist_model_names, normalized_name,
     topic_checklist_agent,
 )
-from agents.usage import record_agent_usage
 from db.connection import page_all, table
 from learning.bkt import in_mastered_tier, is_weak, stored_score
+from services import assessment_links
 from services.academics import (
     current_term,
     term_for_offering,
@@ -46,6 +45,11 @@ REVIEW_AFTER_DAYS = 7
 ASSESSMENT_WINDOW_DAYS = 30
 MAX_DOCUMENTS = 30
 MAX_ASSESSMENTS = 50
+#: The graph concepts the outline agent is given (id + name) to link topics
+#: to, oldest first. Far above a real course's; it only bounds the prompt.
+MAX_CONCEPTS = 200
+#: Every exam and assignment of the enrollment, for `assessment_concepts`.
+MAX_ITEMS = 200
 MAX_SOURCE_CHARS = 60000
 EDGE_READ_BATCH = 100
 GENERATION_WAIT_SECONDS = 5.0
@@ -121,6 +125,15 @@ def resolve_scope(user_id: str, course_id: str, semester: str | None) -> dict:
     }
 
 
+def _tracked_nodes(user_id: str, course_id: str) -> list[dict]:
+    """The student's tracked concepts for this course, in id order. Every
+    stored node is a concept: a course's root is built by ``get_graph`` and
+    never stored (graph_nodes_mastery_tier_check has no 'subject_root')."""
+    return list(page_all(table("graph_nodes"), "id,concept_name,mastery_score,times_studied,last_studied_at,created_at", filters={
+        "user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}",
+    }, order="id"))
+
+
 def _tracked_graph(user_id: str, course_id: str) -> tuple[list[dict], list[tuple[str, str]]]:
     """The student's tracked concepts for this course and the prerequisite
     relationships BETWEEN them, as (edge id, sentence) pairs in id order.
@@ -129,10 +142,7 @@ def _tracked_graph(user_id: str, course_id: str) -> tuple[list[dict], list[tuple
     (batched to keep each ``in.(...)`` filter short) rather than paging every
     edge the student owns across all courses.
     """
-    nodes = list(page_all(table("graph_nodes"), "id,concept_name,mastery_score,times_studied,last_studied_at", filters={
-        "user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}",
-        "mastery_tier": "neq.subject_root",
-    }, order="id"))
+    nodes = _tracked_nodes(user_id, course_id)
     node_names = {n["id"]: n["concept_name"] for n in nodes}
     ids = sorted(node_names)
     edges: list[dict] = []
@@ -176,6 +186,53 @@ def _assessments(scope: dict, columns: str) -> tuple[list[dict], bool]:
     return kept, left_out
 
 
+def _prompt_concepts(nodes: list[dict]) -> list[dict]:
+    """The outline agent's view of the graph: id and name, oldest first,
+    at most MAX_CONCEPTS."""
+    ordered = sorted(nodes, key=lambda n: (str(n.get("created_at") or ""), n["id"]))
+    return [{"id": n["id"], "name": (n["concept_name"] or "")[:120]} for n in ordered[:MAX_CONCEPTS]]
+
+
+class _SourceBudget:
+    """The evidence sources of one snapshot, under one shared character
+    budget. ``evidence=False`` is the cheap live view: ids and labels only,
+    no text read, no budget spent. ``truncated`` records that something was
+    cut — the caller sets it too, for a long assessment title."""
+
+    def __init__(self, *, evidence: bool) -> None:
+        self.evidence = evidence
+        self.sources: list[dict] = []
+        self.budget = MAX_SOURCE_CHARS
+        self.truncated = False
+
+    def add(self, source_id: str, label: str, text: str | None) -> None:
+        if len(label) > 256:
+            self.truncated = True
+            label = label[:256]
+        if not self.evidence:
+            self.sources.append({"id": source_id, "label": label})
+            return
+        text = (text or "").strip()
+        if not text:
+            return
+        # Account for IDs/labels and JSON escaping too: thousands of tiny
+        # concept names must not evade the evidence-size ceiling.
+        overhead = len(json.dumps({"id": source_id, "label": label, "text": ""}))
+        allowed = min(10000, max(0, self.budget - overhead))
+        if len(text) > allowed:
+            self.truncated = True
+        if not allowed:
+            return
+        # Ensure escaped Unicode cannot expand beyond the remaining budget.
+        while allowed and len(json.dumps(text[:allowed])) - 2 > self.budget - overhead:
+            allowed //= 2
+            self.truncated = True
+        if allowed:
+            source = {"id": source_id, "label": label, "text": text[:allowed]}
+            self.sources.append(source)
+            self.budget -= len(json.dumps(source))
+
+
 def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evidence: bool = True) -> dict:
     """Bound prompt size; never read another student's uploaded material.
 
@@ -186,36 +243,8 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     deliberately independent of the date.
     """
     course = scope["course"]
-    sources = []
-    budget = MAX_SOURCE_CHARS
-    truncated = False
-
-    def add_source(source_id: str, label: str, text: str | None):
-        nonlocal budget, truncated
-        if len(label) > 256:
-            truncated = True
-            label = label[:256]
-        if not evidence:
-            sources.append({"id": source_id, "label": label})
-            return
-        text = (text or "").strip()
-        if not text:
-            return
-        # Account for IDs/labels and JSON escaping too: thousands of tiny
-        # concept names must not evade the evidence-size ceiling.
-        overhead = len(json.dumps({"id": source_id, "label": label, "text": ""}))
-        allowed = min(10000, max(0, budget - overhead))
-        if len(text) > allowed:
-            truncated = True
-        if allowed:
-            # Ensure escaped Unicode cannot expand beyond the remaining budget.
-            while allowed and len(json.dumps(text[:allowed])) - 2 > budget - overhead:
-                allowed //= 2
-                truncated = True
-            if allowed:
-                source = {"id": source_id, "label": label, "text": text[:allowed]}
-                sources.append(source)
-                budget -= len(json.dumps(source))
+    acc = _SourceBudget(evidence=evidence)
+    add_source = acc.add
 
     add_source("course-description", "BU course description", course.get("description"))
     # Catalog RAG uses BU codes, while graph/course rows use abstract IDs.
@@ -246,7 +275,7 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
     )
     for row in assessments:
         if len(row["title"]) > 256:
-            truncated = True
+            acc.truncated = True
             row["title"] = row["title"][:256]
         notes = (decrypt_if_present(row.pop("notes", None), bind=bind("assignments", "notes", row))
                  or "") if evidence else ""
@@ -261,14 +290,17 @@ def build_snapshot(user_id: str, scope: dict, today: date | None = None, *, evid
         add_source(f"relationship:{edge_id}", "Tracked course relationship", text)
     payload = {
         "course": {"code": course["course_code"], "name": course["course_name"]},
-        "sources": sources,
+        "sources": acc.sources,
         "assessments": [{k: r[k] for k in ("id", "title", "due_date", "assignment_type")} for r in assessments],
+        # What a topic's concept_ids may name. In the hash, so a graph that
+        # gains, loses or renames a concept makes the outline stale.
+        "concepts": _prompt_concepts(nodes),
     }
     if not evidence:
         return {"payload": payload, "nodes": nodes}
     digest = hashlib.sha256(json.dumps({"version": PROMPT_VERSION, **payload}, sort_keys=True).encode()).hexdigest()
     return {"payload": payload, "hash": digest, "nodes": nodes,
-            "truncated": truncated or doc_count > MAX_DOCUMENTS or assessments_left_out}
+            "truncated": acc.truncated or doc_count > MAX_DOCUMENTS or assessments_left_out}
 
 
 def _outline_json(cache: dict):
@@ -299,11 +331,26 @@ def _parse_timestamp(value: str | None) -> datetime | None:
     return stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp
 
 
-def _linked_ids(topic_assessment_ids: list[str], enrolled: list[dict]) -> list[str]:
-    """The ids of the enrollment's assessments a topic is linked to, in due-date
-    order. An id the outline kept for an assessment since deleted is dropped."""
-    wanted = set(topic_assessment_ids)
-    return [a["id"] for a in enrolled if a["id"] in wanted]
+def _enrollment_items(enrollment_id: str) -> list[dict]:
+    """The enrollment's exams and assignments, every date, soonest first."""
+    return table("assignments").select("id,title", filters={
+        "enrollment_id": f"eq.{enrollment_id}",
+    }, order="due_date.asc,id", limit=MAX_ITEMS) or []
+
+
+def assessment_concepts(user_id: str, course_id: str, enrollment_id: str) -> dict[str, list[str]]:
+    """assignment id -> the concepts it covers, as the checklist serves them
+    (`present`), for a reader without a checklist in hand (New plan). An
+    outline that cannot be read links through the items' titles only
+    (logged), never fails the caller."""
+    outline = None
+    try:
+        cache = _cache({"enrollment_id": enrollment_id})
+        outline = TopicOutline.model_validate(_outline_json(cache)) if cache else None
+    except Exception as exc:  # noqa: BLE001 — an unreadable outline links nothing, never a failed page
+        logger.warning("topic_checklist: the outline of %s is unreadable (%s)", course_id, type(exc).__name__)
+    return assessment_links.assessment_concepts(
+        outline, _tracked_nodes(user_id, course_id), _enrollment_items(enrollment_id))
 
 
 def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> dict:
@@ -318,11 +365,10 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
     nodes = {normalized_name(n["concept_name"]): n for n in snapshot["nodes"]}
     # The upcoming window is a presentation concern only (never in the hash).
     # It governs `assessments` (what is shown as coming up, and urgency);
-    # `assessment_ids` is every exam/quiz the outline links, whatever its date,
-    # so an exam already sat still says which topics it was on.
+    # `assessment_concepts` covers every item, whatever its date, so an exam
+    # already sat still says which concepts it was on.
     window_end = (now.date() + timedelta(days=ASSESSMENT_WINDOW_DAYS)).isoformat()
-    enrolled = snapshot["payload"]["assessments"]
-    assessments = {a["id"]: a for a in enrolled
+    assessments = {a["id"]: a for a in snapshot["payload"]["assessments"]
                    if now.date().isoformat() <= a["due_date"][:10] <= window_end}
     source_labels = {s["id"]: s["label"] for s in snapshot["payload"]["sources"]}
     topics = []
@@ -350,7 +396,7 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
             and is_weak(stored_score(nodes[normalized_name(p)]["mastery_score"]))
         )]
         topics.append({
-            **topic.model_dump(exclude={"source_ids", "assessment_ids", "parent", "prerequisites"}),
+            **topic.model_dump(exclude={"source_ids", "assessment_ids", "concept_ids", "parent", "prerequisites"}),
             "id": key, "parent_id": topic_key(topic.parent) if topic.parent else None,
             "prerequisite_ids": [topic_key(p) for p in topic.prerequisites],
             "prerequisite_gaps": prereq_gaps, "status": status, "checked": key in reviewed,
@@ -358,7 +404,6 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
             "review_reasons": (["Weak mastery"] if weak else []) + (["Review overdue"] if stale else []),
             "priority": "high" if urgent and status != "mastered" or weak or prereq_gaps else "normal",
             "assessments": linked,
-            "assessment_ids": _linked_ids(topic.assessment_ids, enrolled),
             "sources": [{"id": s, "label": source_labels[s]} for s in topic.source_ids if s in source_labels],
             "node_id": node["id"] if node else None,
         })
@@ -367,6 +412,10 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
         "course_id": scope["course"]["id"], "semester": scope["semester"],
         "generated_at": cache["generated_at"] if cache else None,
         "topics": topics, "assessments": list(assessments.values()),
+        # Every exam and assignment's concepts (services/assessment_links.py):
+        # what the Study hub, the calendar and the Tutor read an item's scope from.
+        "assessment_concepts": assessment_links.assessment_concepts(
+            outline, snapshot["nodes"], _enrollment_items(scope["enrollment_id"])),
         "review_after_days": REVIEW_AFTER_DAYS,
     }
     if "hash" not in snapshot:
@@ -408,7 +457,7 @@ async def _generate(payload: dict, user_id: str, reservation: checklist_budget.R
             model_settings=cast(ModelSettings, {SINGLE_ATTEMPT_SETTING: True}),
         ), timeout=GENERATION_TIMEOUT_SECONDS)
         return ChecklistGeneration(usage, dispatches, result.output)
-    except BaseException as error:
+    except BaseException as error:  # noqa: BLE001 - a billed response must be preserved even when output validation fails
         # A response may be billed even when output validation fails. Preserve
         # actual responses and an independent count of handlers entered. Never
         # queue a duplicate analytics bill alongside the durable receipt.
@@ -425,7 +474,7 @@ def _finish_generation(generation: ChecklistGeneration, payload: dict) -> None:
             # the publish RPC stores it there as is.
             content = encrypt_json(generation.outline.model_dump(), bind=bind(
                 "topic_checklists", "content", tracker.reservation.enrollment_id))
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - the generation error is carried on the result, never raised here
             generation.error = error
     receipt = None
     no_dispatch = tracker.dispatched == 0 or tracker.nonbillable_test
@@ -451,7 +500,7 @@ def _finish_generation(generation: ChecklistGeneration, payload: dict) -> None:
     except Exception:
         if generation.error is not None and not isinstance(generation.error, Exception):
             logger.warning("Checklist cancellation left usage pending reconciliation")
-            raise generation.error
+            raise generation.error from None
         raise
     if receipt is not None:
         # #866 Z54: the bill is now a committed llm_usage row; give it what every
@@ -472,84 +521,15 @@ def _needs_generation(snapshot: dict, cache: dict | None) -> bool:
     return bool(snapshot["payload"]["sources"]) and (cache is None or cache["input_hash"] != snapshot["hash"])
 
 
-#: Gemini's own output ceiling for the 2.5 models (what a request with no
-#: max_output_tokens gets), for a slot pointed back at a gemini-* model.
-_GEMINI_DEFAULT_MAX_OUTPUT_TOKENS = 65_536
-
-
-def _main_run_settings() -> ModelSettings:
-    """The bounds main's checklist run had (#866 review of b1-budget, defect 3).
-    Main's agent carried NO model_settings, so a request went out at the slot
-    model's own ceiling and the resilience layer's per-slot timeout. The loop's
-    agent adds a fixed 8192-token cap and a 60 s timeout for its spend hold;
-    those cannot be unset per run, so a loop-off run restates main's values on
-    top: Claude's ceiling (adaptive thinking counts against it, so 8192 could
-    cut a long outline and turn it into validation retries and a 503 main never
-    gave), Gemini's own default, and the slot timeout."""
-    from agents._providers import ANTHROPIC_MAX_TOKENS, slot_provider, timeout_for
-
-    ceiling = (
-        ANTHROPIC_MAX_TOKENS
-        if slot_provider("topic_checklist") == "anthropic"
-        else _GEMINI_DEFAULT_MAX_OUTPUT_TOKENS
-    )
-    return ModelSettings(max_tokens=ceiling, timeout=timeout_for("topic_checklist"))
-
-
-async def _generate_unbudgeted(payload: dict, user_id: str) -> TopicOutline:
-    result = await asyncio.wait_for(topic_checklist_agent.run(
-        json.dumps(payload), deps=payload, usage_limits=WORKER_LIMITS,
-        model_settings=_main_run_settings(),
-    ), timeout=GENERATION_TIMEOUT_SECONDS)
-    # Attribute the usage row to the student explicitly: the per-user cost
-    # rollups and the $ai_generation mirror both key on it.
-    return record_agent_usage(
-        result, feature="topic_checklist", task="topic_checklist", user_id=user_id,
-    ).output
-
-
-def _refresh_unbudgeted(user_id: str, now: datetime, scope: dict, snapshot: dict, cache: dict | None) -> dict:
-    """A loop-off student's paid refresh, as before the learning loop: the
-    per-student rate limit, the run, its usage row, the cache write. No AI
-    budget and no spend hold (owner decision 2026-11-18)."""
-    retry = check_rate_limit(f"topic-checklist:{user_id}", limit=6, window_sec=60)
-    if retry is not None:
-        raise HTTPException(429, "Please wait before generating another checklist.", headers={"Retry-After": str(retry)})
-    try:
-        prior = TopicOutline.model_validate(_outline_json(cache)) if cache else None
-        outline = run_agent_sync(_generate_unbudgeted({**snapshot["payload"],
-            "existing_topic_names": [t.name for t in prior.topics] if prior else [],
-        }, user_id))
-        validate_evidence(outline, snapshot["payload"])
-    except Exception:
-        logger.exception("Topic checklist generation failed")
-        raise HTTPException(503, "Topic generation is temporarily unavailable. Please try again.") from None
-    cache = {
-        "enrollment_id": scope["enrollment_id"], "input_hash": snapshot["hash"],
-        "content": encrypt_json(outline.model_dump(), bind=bind(
-            "topic_checklists", "content", scope["enrollment_id"])),
-        "generated_at": now.isoformat(),
-    }
-    table("topic_checklists").upsert(cache, on_conflict="enrollment_id")
-    return present(scope, snapshot, cache, now)
-
-
-def refresh_checklist(
-    user_id: str, course_id: str, semester: str | None = None, *, learning_loop: bool = False,
-) -> dict:
+def refresh_checklist(user_id: str, course_id: str, semester: str | None = None) -> dict:
     """Regenerate the checklist when its evidence changed (a cache hit is free).
 
-    `learning_loop` is the route-entry gate's answer for this student
-    (learning/gate.py, owner decision 00: the route evaluates it once). Only a
-    learning-loop student's paid refresh reads the AI budget and takes a
-    durable spend hold (owner decision 2026-11-18: caps only when the loop is
-    on); with the loop off it is the refresh as it was before the loop.
+    A paid refresh reads the AI budget and takes a durable spend hold (owner
+    decision 2026-11-18).
     """
     now, scope, snapshot, cache = _current_checklist(user_id, course_id, semester)
     if not _needs_generation(snapshot, cache):
         return present(scope, snapshot, cache, now)
-    if not learning_loop:
-        return _refresh_unbudgeted(user_id, now, scope, snapshot, cache)
     with _generation_slot(user_id):
         # Another request may have filled this cache or changed the evidence
         # while we waited. Recheck owned scope, material and cache before any
@@ -580,7 +560,7 @@ def refresh_checklist(
             # leaves only a reclaimable prepared lease, never a possible bill.
             try:
                 checklist_budget.reconcile(reservation, no_dispatch=True)
-            except Exception:
+            except Exception:  # noqa: BLE001 - an unreleased reservation is logged; the original failure still propagates
                 logger.warning("Could not release an unused checklist reservation")
             raise
         try:

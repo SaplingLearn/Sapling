@@ -45,8 +45,8 @@
  * why the four exit destinations are still asserted from the runs that already
  * reach those screens rather than from four runs of their own:
  *
- *   Back to your tree  → the leave-and-return journey
- *   Back to dashboard  → the ask-without-abandoning journey
+ *   Back to dashboard  → the leave-and-return journey (to the concept's card)
+ *                        and the ask-without-abandoning journey
  *   Done → /quiz       → the keyboard journey (route) + the Done test (query)
  *   Cancel             → its own test (quiz home only, no generation)
  *
@@ -58,7 +58,6 @@ import { DISMISSED_KEY, STORAGE_KEY } from "@/lib/quiz/session";
 import type { AttemptsPage } from "@/lib/quiz/types";
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
-import { loopOffLane } from "./support/lane";
 import { USER_ACTIVE } from "./support/stack";
 import {
   CONCEPT_NAME,
@@ -97,10 +96,11 @@ import {
 /** The whole scripted quiz, answered correctly, in `at-end` order. */
 const ALL_CORRECT = CORRECT_LABELS.map((label, i) => ({ n: i + 1, label }));
 
-/** Where a tree-sourced quiz says it came from (§6, Tree.tsx::onQuiz). */
-const TREE_RETURN = `/tree?node=${NODE_ID}`;
-const TREE_ENTRY =
-  `/quiz?concept=${NODE_ID}&from=tree&return=${encodeURIComponent(TREE_RETURN)}`;
+/** Where a quiz from the graph's concept card says it came from (§6,
+ *  ConceptCard's Quiz: the dashboard, with that concept's card open). */
+const CARD_RETURN = `/dashboard?node=${NODE_ID}`;
+const CARD_ENTRY =
+  `/quiz?concept=${NODE_ID}&from=dashboard&return=${encodeURIComponent(CARD_RETURN)}`;
 /** …and a dashboard-sourced one (§6, Dashboard.tsx's quiz CTAs). */
 const DASHBOARD_ENTRY =
   `/quiz?concept=${NODE_ID}&from=dashboard&return=${encodeURIComponent("/dashboard")}`;
@@ -169,6 +169,26 @@ async function proposalsFromDb() {
     primary: due.find(n => n.times_studied > 0) ?? due[0],
     inCourse: (courseId: string) => due.filter(n => n.course_id === courseId),
   };
+}
+
+/** The rich seed's second course of the term (db/seed_local_rich.py COURSE_MATH). */
+const COURSE_ID_MATH = "rich-course-math210";
+
+/** "1 concept" / "2 concepts" — the quiz home's own count copy (homeView.ts). */
+function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** The student's FSRS reviews that are due now — what the learner model's
+ *  plan proposes as `due` (learning/learner_next.py: `fsrs_due_at <= now`). */
+async function dueReviewsFromDb() {
+  const rows = (await queryRaw(
+    `SELECT ls.node_id, g.course_id
+       FROM learner_state ls JOIN graph_nodes g ON g.id = ls.node_id
+      WHERE ls.user_id = $1 AND ls.fsrs_due_at <= now()`,
+    [USER_ACTIVE],
+  )) as { node_id: string; course_id: string | null }[];
+  return { count: rows.length, courseCount: new Set(rows.map(r => r.course_id).filter(Boolean)).size };
 }
 
 // ── 1. Resume ──────────────────────────────────────────────────────────────
@@ -328,13 +348,13 @@ async function otherDeviceVisit(page: Page): Promise<AttemptsPage> {
  *
  *   1. the rail shows question one as unanswered (no verdict came back);
  *   2. the origin falls back to the URL, so a quiz launched from the
- *      dashboard exits to the tree.
+ *      dashboard exits to the nav fallback instead.
  *
- * Symptom 2 is MASKED on a tree-sourced quiz, because the nav fallback
- * (`exits.ts::returnToSource` → `/tree?node=<conceptId>`) happens to produce
- * the same label and the same destination the tree entry would have. A
- * dashboard entry is the case that tells them apart, which is why this test
- * uses one.
+ * Symptom 2 is MASKED on a quiz from the concept card, because the nav
+ * fallback (`exits.ts::returnToSource` → `/dashboard?node=<conceptId>`)
+ * happens to produce the same label and the same destination the card entry
+ * would have. A plain dashboard entry (return `/dashboard`) is the case that
+ * tells them apart, which is why this test uses one.
  */
 test(
   "#537: a resumed quiz restores the verdicts and the origin it was left with",
@@ -373,8 +393,7 @@ test("leave-and-return: leaving saves the attempt, lands on the entry source, an
   test.setTimeout(180_000);
   await preAckDisclaimer(page);
 
-  await openQuizHome(page, TREE_ENTRY);
-  await expect(page.getByTestId("quiz-proposal")).toContainText("From your tree");
+  await openQuizHome(page, CARD_ENTRY);
   await startQuiz(page);
   await answerAtEnd(page, [ALL_CORRECT[0]]);
   await expectOnQuestion(page, 2);
@@ -388,12 +407,13 @@ test("leave-and-return: leaving saves the attempt, lands on the entry source, an
   );
   await page.getByTestId("quiz-leave-confirm").click();
 
-  // Back where the link came from — the tree, focused on the concept (§6/C1).
-  await expectLocation(page, TREE_RETURN);
-  await expect(page.getByTestId("tree-node-action-quiz")).toBeVisible({
+  // Back where the link came from — the concept's card, open (§6/C1).
+  await expectLocation(page, CARD_RETURN);
+  const card = page.getByTestId("stage-concept-card");
+  await expect(card.getByTestId("tree-node-action-quiz")).toBeVisible({
     timeout: SUBMIT_TIMEOUT,
   });
-  await expect(page.getByRole("heading", { level: 2, name: CONCEPT_NAME }).first()).toBeVisible();
+  await expect(card.getByRole("heading", { name: CONCEPT_NAME })).toBeVisible();
 
   // Return through quiz home (arriving as plain nav) and pick it back up.
   await openQuizHome(page, "/quiz");
@@ -402,15 +422,14 @@ test("leave-and-return: leaving saves the attempt, lands on the entry source, an
   await answerAtEnd(page, ALL_CORRECT.slice(1));
   await expectResults(page);
 
-  // This run also carries the "Back to your tree" EXIT (R-10): the secondary
-  // exit names the tree and lands on the concept that was quizzed. NOTE it
-  // does not prove the tree ORIGIN survived the round trip — the nav fallback
-  // produces the identical label and destination. The dashboard-entry resume
-  // test above owns that distinction.
+  // This run also carries the "Back to dashboard" EXIT (R-10) to the concept
+  // that was quizzed. NOTE it does not prove the card ORIGIN survived the
+  // round trip — the nav fallback produces the identical label and
+  // destination. The dashboard-entry resume test above owns that distinction.
   const backToSource = page.getByTestId("quiz-back-to-source");
-  await expect(backToSource).toHaveText("Back to your tree");
+  await expect(backToSource).toHaveText("Back to dashboard");
   await backToSource.click();
-  await expectLocation(page, TREE_RETURN);
+  await expectLocation(page, CARD_RETURN);
 
   const attempts = await appAttempts();
   expect(attempts).toHaveLength(1);
@@ -468,11 +487,10 @@ test("ask-without-abandoning: the tutor opens over the question, streams, closes
   await expect(seed).toContainText(optionTextOf(1, correct));
   await expect(seed).toContainText(explanationOf(1, correct));
 
-  // The streamed reply, byte-for-byte the function-mode constant of THIS lane
-  // (spec §11.4): the loop opener's turn by default, the legacy tutor's under
-  // the kill switch.
+  // The streamed reply, byte-for-byte the function-mode constant: the loop
+  // opener's turn.
   await expectAskReply(sheet, STREAM_TIMEOUT);
-  // Spec §13 A99: a quiz-ask session (help recorded; default lane: teach, no probe).
+  // Spec §13 A99: a quiz-ask session (help recorded; teach, no probe).
   const askedHash = await expectQuizAskSession(USER_ACTIVE);
 
   await page.getByTestId("quiz-ask-panel-close").click();
@@ -505,7 +523,7 @@ test("ask-without-abandoning: the tutor opens over the question, streams, closes
   await expectAskedAnswerKeepsItsCredit(NODE_ID, askedHash);
 
   // The dashboard exit (R-10): a quiz reached from the dashboard says so, and
-  // goes back there rather than to the tree — or, as before #537, to /learn.
+  // goes back there rather than to the nav fallback — or, as before #537, to /learn.
   const back = page.getByTestId("quiz-back-to-source");
   await expect(back).toHaveText("Back to dashboard");
   await back.click();
@@ -602,7 +620,7 @@ test("missed review: the results screen explains the wrong answer and asks for a
     r => r.url().includes("/api/quiz/generate") && r.method() === "POST",
   );
   const practise = page.getByTestId("quiz-practise-missed");
-  await expect(practise).toHaveText("Practice the one you missed");
+  await expect(practise).toHaveText("Practise the one you missed");
   await practise.click();
   const body = (await generateRequest).postDataJSON() as {
     concept_node_id: string;
@@ -668,10 +686,16 @@ test("missed review: the re-practice serves the SAME question back and says so (
   await expect(page.getByTestId("quiz-results")).toContainText("The ones you missed, again");
   // #866 K40: question 2 already counted toward the mastery in the first quiz
   // (a question counts once a day, spec §13 A100), so this round moved nothing,
-  // and the results say that rather than "grew".
-  await expect(page.getByTestId("quiz-results-unchanged")).toHaveText(
-    "These questions were in your last quiz, and a question counts toward your mastery once a day, so this round was practice.",
+  // and the results say that rather than "grew". Since the loop flags went
+  // (046208b13) the learner model's block is always on the results, and it is
+  // what says so; K40's own note stands down rather than say it twice
+  // (QuizResults.tsx::unchangedNote).
+  const learning = page.getByTestId("quiz-results-learning");
+  await expect(learning.getByTestId("quiz-results-no-change")).toHaveText(
+    "No skill meter moved this time. Each question counts toward your meters once a day, and only if it passed its checks.",
   );
+  await expect(learning.getByTestId("quiz-results-change")).toHaveCount(0);
+  await expect(page.getByTestId("quiz-results-unchanged")).toHaveCount(0);
   await expect(page.getByTestId("quiz-results-graph")).toHaveAttribute("aria-label", /node stayed at \d+% mastery$/);
 
   // Two real attempts: the practice run is a first-class attempt of its own,
@@ -691,68 +715,106 @@ test("entry points: each link shape arrives in the state it promised", async ({ 
 
   await preAckDisclaimer(page);
 
-  // (a) The tree's node panel — driven through the real page and the real
-  //     link, so `Tree.tsx::onQuiz`'s href is under test too (§6).
-  await page.goto(`/tree?node=${NODE_ID}`);
-  await page.getByTestId("tree-node-action-quiz").click();
+  // (a) The graph's concept card — driven through the real page and the real
+  //     link, so the card's Quiz href is under test too (§6).
+  await page.goto(`/dashboard?node=${NODE_ID}`);
+  await page.getByTestId("stage-concept-card").getByTestId("tree-node-action-quiz").click();
   const arrived = new URLSearchParams(
     (await locationContaining(page, `concept=${NODE_ID}`)).split("?")[1] ?? "",
   );
-  expect(arrived.get("from")).toBe("tree");
-  expect(arrived.get("return")).toBe(TREE_RETURN);
+  expect(arrived.get("from")).toBe("dashboard");
+  expect(arrived.get("return")).toBe(CARD_RETURN);
   let proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toBeVisible({ timeout: SUBMIT_TIMEOUT });
   await expect(proposal).toContainText(CONCEPT_NAME);
-  await expect(proposal).toContainText("From your tree");
 
-  // (b) A tree SUBJECT ROOT — practise the course, as a queue (R-4).
+  // (b) A tree link (an old one: the page is gone, #950) still names its
+  //     origin on a deep-linked concept.
+  await openQuizHome(page, `/quiz?concept=${NODE_ID}&from=tree`);
+  await expect(page.getByTestId("quiz-proposal")).toContainText("From your tree");
+
+  // (c) A course — practise it, as a queue (R-4).
   const csDue = ranking.inCourse(COURSE_ID_CS);
   expect(csDue.length, "CS101 has concepts due").toBeGreaterThan(0);
-  await openQuizHome(page, `/quiz?course=${COURSE_ID_CS}&from=tree`);
+  await openQuizHome(page, `/quiz?course=${COURSE_ID_CS}&from=dashboard`);
   proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toContainText(`Practice ${COURSE_CODE_CS}`);
   const queued = Math.min(csDue.length, QUEUE_MAX);
   await expect(proposal).toContainText(`${queued} ${queued === 1 ? "concept" : "concepts"} to practice`);
   await expect(proposal).toContainText(`${QUEUE_COUNT} questions each`);
 
-  // (c) Existing dashboard-origin due-review links remain supported.
-  await openQuizHome(page, "/quiz?scope=due&from=dashboard");
-  proposal = page.getByTestId("quiz-proposal");
-  await expect(proposal).toContainText("Review everything due");
-  await expect(proposal).toContainText(
-    `${ranking.count} concepts across ${ranking.courseCount} courses, ` +
-      `starting with the ${Math.min(ranking.count, QUEUE_MAX)} weakest`,
-  );
-
-  // (d) A note.
+  // (e) A note.
   await openQuizHome(page, `/quiz?concept=${NODE_ID}&from=notes&note=rich-note-cs-1`);
   proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toContainText(CONCEPT_NAME);
   await expect(proposal).toContainText("From your note");
 
-  // (e) Plain nav — no target, so the ranked primary is the offer. The name is
-  //     derived from the database through the same rule the client mirrors.
-  //     Since #849 the card has no "Ready for you" eyebrow: the suggestion is
-  //     the card without "← Back to the suggestion", which only a pick shows.
+  // (f) Plain nav — no target, so the ranked primary is the offer. Since the
+  //     loop flags went (046208b13) the ranking is the learner model's plan
+  //     (`GET /api/quiz/plan`, lib/quiz/proposals.ts::rankFromPlan: its first
+  //     concept that is one of the student's nodes), no longer the mastery-tier
+  //     rule `proposalsFromDb` mirrors. Since #849 the card has no "Ready for
+  //     you" eyebrow: the suggestion is the card without "← Back to the
+  //     suggestion", which only a pick shows.
+  const planResponse = await page.request.get(`/api/quiz/plan?user_id=${USER_ACTIVE}`);
+  expect(planResponse.ok()).toBe(true);
+  const nodeIds = new Set((await queryRaw(
+    "SELECT id FROM graph_nodes WHERE user_id = $1",
+    [USER_ACTIVE],
+  ) as { id: string }[]).map(r => r.id));
+  const planned = ((await planResponse.json()) as { concepts: { node_id: string; concept_name: string }[] })
+    .concepts.find(c => nodeIds.has(c.node_id));
+  expect(planned, "the plan proposes one of the student's concepts").toBeTruthy();
   await openQuizHome(page, "/quiz");
-  await expect(page.getByTestId("quiz-proposal")).toContainText(ranking.primary.concept_name);
+  await expect(page.getByTestId("quiz-proposal")).toContainText(planned!.concept_name);
   await expect(page.getByTestId("quiz-pick-reset")).toHaveCount(0);
+
+  // (d) Existing dashboard-origin due-review links remain supported. Since the
+  //     loop flags went (046208b13) the learner model plans every quiz home,
+  //     and "due" is an FSRS review (lib/learningCopy.ts), not a mastery tier:
+  //     the rich seed's student has none, so a concept in each of two of the
+  //     term's courses is made due here. Last, because a due review leads the
+  //     plan and would move (f)'s suggestion.
+  const dueSeed = [COURSE_ID_CS, COURSE_ID_MATH]
+    .map(course => ranking.due.find(n => n.course_id === course))
+    .filter((n): n is SeedNode => Boolean(n));
+  expect(dueSeed.length, "a concept to make due in CS101 and in MATH210").toBe(2);
+  for (const [i, node] of dueSeed.entries()) {
+    // p_known = the node's own mastery: the learn_loop oracle's mirror holds.
+    await queryRaw(
+      `INSERT INTO learner_state (user_id, node_id, p_known, fsrs_d, fsrs_s, fsrs_last_review_at, fsrs_due_at)
+       SELECT $1, id, mastery_score, 5, 10, now() - interval '12 days', now() - make_interval(days => $3::int)
+         FROM graph_nodes WHERE id = $2
+       ON CONFLICT (user_id, node_id) DO UPDATE
+         SET fsrs_d = 5, fsrs_s = 10, fsrs_last_review_at = EXCLUDED.fsrs_last_review_at,
+             fsrs_due_at = EXCLUDED.fsrs_due_at`,
+      [USER_ACTIVE, node.id, i + 1],
+    );
+  }
+  const due = await dueReviewsFromDb();
+  await openQuizHome(page, "/quiz?scope=due&from=dashboard");
+  proposal = page.getByTestId("quiz-proposal");
+  await expect(proposal).toContainText("Review everything due");
+  await expect(proposal).toContainText(
+    `${plural(due.count, "concept")} across ${plural(due.courseCount, "course")}, ` +
+      `starting with the ${Math.min(due.count, QUEUE_MAX)} most overdue`,
+  );
 });
 
 // ── 6. Exits ───────────────────────────────────────────────────────────────
 //
 // The three destinations ride on the runs that already reach them (one
-// journey per destination keeps the lane short): "Back to your tree" on
-// leave-and-return, "Back to dashboard" on ask-without-abandoning, and
-// "Done → /quiz" on the keyboard pass. Quiz home itself has no Cancel since
-// #849 (it duplicated the sidebar), so leaving a quiz you never started is the
-// sidebar's job, whatever the entry source.
+// journey per destination keeps the lane short): "Back to dashboard" on
+// leave-and-return and ask-without-abandoning, and "Done → /quiz" on the
+// keyboard pass. Quiz home itself has no Cancel since #849 (it duplicated the
+// sidebar), so leaving a quiz you never started is the sidebar's job, whatever
+// the entry source.
 
 test("exits: quiz home has no Cancel of its own; the sidebar leaves it", async ({ page }) => {
   test.setTimeout(120_000);
   await preAckDisclaimer(page);
 
-  await openQuizHome(page, TREE_ENTRY);
+  await openQuizHome(page, CARD_ENTRY);
   await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: SUBMIT_TIMEOUT });
   await expect(page.getByTestId("quiz-cancel")).toHaveCount(0);
 
@@ -912,15 +974,13 @@ function isAnswerPost(request: { method(): string; url(): string }): boolean {
 test("stated confidence: a level rides its answer to the response and the evidence, survives leave-and-resume, and a skip stores none", async ({
   page,
 }) => {
-  // The control is the learning system's (#866 K46): the default lane, where the loop is on.
-  test.skip(loopOffLane, "the loop off asks no confidence: the journey below");
   test.setTimeout(180_000);
   let answerPosts = 0;
   page.on("request", request => {
     if (isAnswerPost(request)) answerPosts += 1;
   });
   await preAckDisclaimer(page);
-  await openQuizHome(page, TREE_ENTRY);
+  await openQuizHome(page, CARD_ENTRY);
   await startQuiz(page);
 
   // ── Q1: "Sure", chosen with the mouse; nothing is chosen for the student ──
@@ -957,7 +1017,7 @@ test("stated confidence: a level rides its answer to the response and the eviden
   // ── Leave before answering it, and come back ──────────────────────────────
   await page.getByTestId("quiz-leave").click();
   await page.getByTestId("quiz-leave-confirm").click();
-  await expectLocation(page, TREE_RETURN);
+  await expectLocation(page, CARD_RETURN);
   await openQuizHome(page, "/quiz");
   await page.getByTestId("quiz-resume").click();
   await expectOnQuestion(page, 2);
@@ -1007,37 +1067,4 @@ test("stated confidence: a level rides its answer to the response and the eviden
     null,
   ]);
   for (const e of evidence) expect(e.confidence).toBeNull();
-});
-
-test("stated confidence, loop off: the quiz asks none, sends none and stores none (#866 K46)", async ({ page }) => {
-  // Owner decision 2026-11-18: with the loop off the quiz is main's, which has
-  // no "How sure are you?" (it is A132's, the learning system's).
-  test.skip(!loopOffLane, "the pre-loop quiz: the kill-switch and flag-off lanes");
-  test.setTimeout(180_000);
-  const bodies: Record<string, unknown>[] = [];
-  page.on("request", request => {
-    if (isAnswerPost(request)) bodies.push(request.postDataJSON() as Record<string, unknown>);
-  });
-  await preAckDisclaimer(page);
-  await openQuizHome(page, TREE_ENTRY);
-  await startQuiz(page);
-  for (let n = 1; n <= QUIZ_LENGTH; n += 1) {
-    await expectOnQuestion(page, n);
-    await expect(page.getByTestId("quiz-confidence")).toHaveCount(0);
-    await chooseAndSubmit(page, CORRECT_LABELS[n - 1]);
-  }
-  await expectResults(page);
-  expect(bodies).toHaveLength(QUIZ_LENGTH);
-  for (const body of bodies) expect("confidence" in body).toBe(false);
-
-  const [{ id: attemptId }] = await appAttempts();
-  const responses = await queryRaw("SELECT confidence FROM quiz_responses WHERE attempt_id = $1", [attemptId]);
-  expect(responses).toHaveLength(QUIZ_LENGTH);
-  for (const r of responses) expect(r.confidence).toBeNull();
-  const evidence = await queryRaw(
-    "SELECT student_confidence FROM node_mastery_events WHERE node_id = $1 AND event_type = 'evidence'",
-    [NODE_ID],
-  );
-  expect(evidence).toHaveLength(QUIZ_LENGTH);
-  for (const e of evidence) expect(e.student_confidence).toBeNull();
 });

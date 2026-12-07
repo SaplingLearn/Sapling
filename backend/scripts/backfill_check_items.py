@@ -12,7 +12,7 @@ already covered per `(course_id, concept_key)` are skipped (A2/A23). A re-run
 costs nothing.
 
 Run from backend/:
-    env LEARNING_LOOP_ENABLED=true python scripts/backfill_check_items.py (--course <id> | --all-courses) --project <ref> [--dry-run] [--function-mode] [--regenerate-missing-final-answer]
+    python scripts/backfill_check_items.py (--course <id> | --all-courses) --project <ref> [--dry-run] [--function-mode] [--regenerate-missing-final-answer]
 
 --regenerate-missing-final-answer (spec §13 A34, explicit): items drafted
 before check_items.final_answer existed have none, so selection never serves
@@ -23,8 +23,8 @@ never derived from reference text. With --dry-run it only reports.
 Prints `Project: <ref>` first and `coverage <course_id> <with_items>/<concepts>`
 per course. Exit 2 when --project is not the project SUPABASE_URL points at
 (a variable missing from the production env file silently falls back to
-.env.staging / backend/.env — this stops the run before any write), when
-LEARNING_LOOP_ENABLED is not true, or when the model mode is not 'real'
+.env.staging / backend/.env — this stops the run before any write), or when
+the model mode is not 'real'
 without --function-mode; exit 1 only when concepts needed items and zero
 landed (a fully covered re-run exits 0). A concept that no shared
 course-material passage mentions (CHECK_ITEM_BACKFILL_MIN_CHUNK_SCORE) is
@@ -49,7 +49,6 @@ load_dotenv(BASE / ".env.staging")
 
 sys.path.insert(0, str(BASE))
 
-import config  # noqa: E402
 from agents._providers import model_mode  # noqa: E402
 from scripts._project import project_ref  # noqa: E402
 from db.connection import SUPABASE_URL, page_all, pg_quote_value, table  # noqa: E402
@@ -183,12 +182,6 @@ def main(argv: list[str] | None = None) -> None:
             f"Refusing: --project {args.project} is not the connected project {connected}. "
             "Check the env file this run loaded (a missing variable falls back to "
             ".env.staging / backend/.env)."
-        )
-        sys.exit(2)
-    if not config.LEARNING_LOOP_ENABLED:
-        print(
-            "Refusing: LEARNING_LOOP_ENABLED is not true. Run it the runbook way: "
-            "env LEARNING_LOOP_ENABLED=true python scripts/backfill_check_items.py ..."
         )
         sys.exit(2)
     mode = model_mode()

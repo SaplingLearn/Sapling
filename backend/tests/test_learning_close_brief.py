@@ -271,7 +271,8 @@ def test_store_close_creates_missing_lazy_row_then_updates(monkeypatch):
     assert t.updates == [
         (
             {"close_json": "CIPHER", "close_phase": "teach"},
-            {"id": "eq.sess-1", "close_json": "is.null"},  # written once (review MAJOR 2)
+            # written once (review MAJOR 2), on the owner's row (it runs as service)
+            {"id": "eq.sess-1", "user_id": "eq.user_andres", "close_json": "is.null"},
         )
     ]
     assert t.upserts == []
@@ -562,7 +563,6 @@ def test_run_session_close_runs_under_close_limits_and_records_usage(monkeypatch
     assert asyncio.run(sc.run_session_close(_draft(), user_id="u", request_id="r", **context)) == out
     assert seen["limits"] is CLOSE_LIMITS
     assert seen["deps"].feature == "session_close" and seen["deps"].user_id == "u"
-    assert seen["deps"].learning_loop is True
     assert seen["deps"].session_id == session_id
     assert "<<student_text " in seen["message"]
     assert billed == [{"feature": "session_close", "task": "session_close", "user_id": "u",
@@ -1075,13 +1075,13 @@ def test_store_brief_encrypts_and_writes_through_the_insert_if_missing_helper(mo
     lb, ensured, updates = _wire_store(monkeypatch, brief="BRIEF")
     assert lb.store_brief("sess-1", "user_andres", "c1", ["n1"]) == "BRIEF"
     assert ensured == [("sess-1", "user_andres", None)]
-    assert updates == [({"loop_brief": "CIPHER(BRIEF)"}, {"id": "eq.sess-1"})]
+    assert updates == [({"loop_brief": "CIPHER(BRIEF)"}, {"id": "eq.sess-1", "user_id": "eq.user_andres"})]
 
 
 def test_store_brief_writes_an_empty_brief_so_it_is_built_once(monkeypatch):
     lb, _, updates = _wire_store(monkeypatch, brief="")
     assert lb.store_brief("sess-1", "u", "c1", []) == ""
-    assert updates == [({"loop_brief": "CIPHER()"}, {"id": "eq.sess-1"})]  # non-null: never rebuilt
+    assert updates == [({"loop_brief": "CIPHER()"}, {"id": "eq.sess-1", "user_id": "eq.u"})]  # non-null: never rebuilt
 
 
 def test_store_brief_skips_the_write_when_the_row_cannot_be_created(monkeypatch, caplog):
@@ -1112,11 +1112,8 @@ UID = "user_andres"
 
 
 def _gate(monkeypatch, value: bool):
-    import routes.learn as learn
     from services import ai_budget
 
-    monkeypatch.setattr(learn, "learning_loop_for_request", lambda uid: value)
-    setattr_loop(monkeypatch, "learning_loop_for_request", lambda uid: value)
     monkeypatch.setattr(ai_budget, "rate_limited", lambda uid: False)
     monkeypatch.setattr(
         ai_budget, "_rate_limit_decision", lambda uid: (None, None)
@@ -1274,31 +1271,6 @@ def _close_out():
 EVIDENCE_N1 = {"node_id": "n1", "p_before": 0.35, "p_after": 0.62, "correct": True}
 
 
-def test_close_route_404_when_gate_false(monkeypatch):
-    _gate(monkeypatch, False)
-    r = client.post("/api/learn/loop/close", json={"session_id": "s1", "user_id": UID})
-    assert r.status_code == 404
-    assert r.json()["detail"] == "learning loop not enabled"
-
-
-def test_close_route_gate_404_comes_before_the_rate_limit(monkeypatch):
-    """A20 inline (spec §9: only some /close bodies run a model): a gate-off student gets
-    the 404, never a 429, even when rate limited."""
-    import routes.learn_loop as loop
-    from services import ai_budget
-
-    _gate(monkeypatch, False)
-
-    def limited(uid):
-        raise AssertionError("the gate answers first")
-
-    monkeypatch.setattr(ai_budget, "enforce_rate_limit_for", limited)
-    r = client.post("/api/learn/loop/close", json={"session_id": "s1", "user_id": UID})
-    assert r.status_code == 404
-    route = next(r for r in loop.router.routes if getattr(r, "path", "") == "/close")
-    assert not any(d.call is ai_budget.enforce_rate_limit for d in route.dependant.dependencies)
-
-
 def test_close_route_stores_encrypted_close_and_emits_event(monkeypatch):
 
     tables, events, store = _wire_close(
@@ -1321,7 +1293,7 @@ def test_close_route_stores_encrypted_close_and_emits_event(monkeypatch):
     assert sessions == ["s1"]
     assert tables.writes("update", "sessions")[-1][2:] == (
         {"close_json": "CIPHER", "close_phase": "teach"},
-        {"id": "eq.s1", "close_json": "is.null"},
+        {"id": "eq.s1", "user_id": f"eq.{UID}", "close_json": "is.null"},
     )
     assert [(e, kw["payload"]) for e, kw in events] == [
         (
@@ -1506,7 +1478,8 @@ def test_close_is_idempotent_once_stored(monkeypatch):
     setattr_loop(monkeypatch, "run_session_close", _fake_run(AssertionError()))
     r = client.post("/api/learn/loop/close", json={"session_id": "s1", "user_id": UID})
     assert r.status_code == 200
-    assert r.json() == {"close": stored, "model_written": False, "close_phase": "teach"}
+    assert r.json() == {"close": stored, "model_written": False, "close_phase": "teach",
+                        "stats": {"graded_checks": 0, "right_first_time": 0, "hints_used": 0}}
     assert events == [] and not tables.writes("update", "sessions")
 
 
@@ -1813,109 +1786,12 @@ def _legacy_end_session_tables(loop_state=None):
     return factory, tables
 
 
-def test_end_session_flag_off_is_byte_identical(monkeypatch):
-
-    _gate(monkeypatch, False)
-    factory, tables = _legacy_end_session_tables({"phase": "teach"})
-    called = []
-    setattr_tutor(monkeypatch, "table", with_async_twins(factory))
-    setattr_loop(monkeypatch, "table", factory)
-    setattr_tutor(monkeypatch, "encrypt_json", lambda v, **_: "LEGACY")
-
-    async def must_not_run(*a, **k):
-        called.append(a)
-
-    setattr_loop(monkeypatch, "close_session", must_not_run)
-    r = client.post("/api/learn/end-session", json={"session_id": "s1", "user_id": UID})
-    assert r.status_code == 200
-    # Legacy summary keys present (not an exact set): PKG-14b deletes the three always-empty
-    # lists (spec §11.2), and this test must survive half B unmodified.
-    assert {"concepts_covered", "time_spent_minutes"} <= set(r.json()["summary"])
-    assert called == []
-    selects = [c.args[0] for c in tables["sessions"].select.call_args_list]
-    # ownership first; no loop_state read (the summary's own concept, #866 K47, reads legacy columns)
-    assert selects == ["user_id", "started_at,user_id,topic,offering_id"]
-    updates = [c.args[0] for c in tables["sessions"].update.call_args_list]
-    assert {"summary_json": "LEGACY"} in updates
-    assert not any("close_json" in u for u in updates)
 
 
-def test_end_session_flag_on_loop_session_closes_then_writes_legacy_summary(monkeypatch):
-
-    _gate(monkeypatch, True)
-    factory, tables = _legacy_end_session_tables({"phase": "teach"})
-    called = []
-    setattr_tutor(monkeypatch, "table", with_async_twins(factory))
-    setattr_loop(monkeypatch, "table", factory)
-    setattr_tutor(monkeypatch, "encrypt_json", lambda v, **_: "LEGACY")
-
-    async def fake_close(session_id, user_id, **kw):
-        called.append((session_id, user_id))
-        return {"close_phase": "teach"}
-
-    setattr_loop(monkeypatch, "close_session", fake_close)
-    r = client.post("/api/learn/end-session", json={"session_id": "s1", "user_id": UID})
-    assert r.status_code == 200
-    assert called == [("s1", UID)]
-    assert set(r.json()) == {"summary", "achievements_earned"}  # the legacy response
-    updates = [c.args[0] for c in tables["sessions"].update.call_args_list]
-    assert {"summary_json": "LEGACY"} in updates  # flashcards._get_session_summary still reads it
 
 
-def test_end_session_flag_on_session_without_loop_state_does_not_close(monkeypatch):
-
-    _gate(monkeypatch, True)
-    factory, _ = _legacy_end_session_tables(None)
-    called = []
-    setattr_tutor(monkeypatch, "table", with_async_twins(factory))
-    setattr_loop(monkeypatch, "table", factory)
-    setattr_tutor(monkeypatch, "encrypt_json", lambda v, **_: "LEGACY")
-
-    async def fake_close(*a, **k):
-        called.append(a)
-
-    setattr_loop(monkeypatch, "close_session", fake_close)
-    assert (
-        client.post("/api/learn/end-session", json={"session_id": "s1", "user_id": UID}).status_code
-        == 200
-    )
-    assert called == []
 
 
-def test_end_session_flag_on_pending_session_keeps_the_legacy_early_return(monkeypatch):
-    import routes.learn as learn
-
-    _gate(monkeypatch, True)
-    called = []
-
-    async def fake_close(*a, **k):
-        called.append(a)
-
-    setattr_loop(monkeypatch, "close_session", fake_close)
-    learn.PENDING_SESSIONS["s-p"] = {"user_id": UID, "mode": "socratic", "topic": "T"}
-    r = client.post("/api/learn/end-session", json={"session_id": "s-p", "user_id": UID})
-    assert r.status_code == 200 and r.json()["summary"]["time_spent_minutes"] == 0
-    assert called == [] and "s-p" not in learn.PENDING_SESSIONS
-
-
-def test_end_session_defers_legacy_end_when_close_persistence_fails(monkeypatch, caplog):
-
-    _gate(monkeypatch, True)
-    factory, tables = _legacy_end_session_tables({"phase": "teach"})
-    setattr_tutor(monkeypatch, "table", with_async_twins(factory))
-    setattr_loop(monkeypatch, "table", factory)
-    setattr_tutor(monkeypatch, "encrypt_json", lambda v, **_: "LEGACY")
-
-    async def boom(session_id, user_id, **kw):
-        raise RuntimeError("close store failed: SECRET")
-
-    setattr_loop(monkeypatch, "close_session", boom)
-    with caplog.at_level("WARNING"):
-        r = client.post("/api/learn/end-session", json={"session_id": "s1", "user_id": UID})
-    assert r.status_code == 503
-    assert any("close" in rec.getMessage() for rec in caplog.records)
-    assert not any("SECRET" in rec.getMessage() for rec in caplog.records)
-    tables["sessions"].update.assert_not_called()
 
 
 # ── PKG-07 reopen (PKG-09): a closed session takes no more loop turns ────────
@@ -2395,97 +2271,10 @@ def test_a_timed_out_close_run_stores_the_fallback(monkeypatch):
     assert events[0][1]["payload"]["model_written"] is False
 
 
-def test_end_session_rate_limited_stores_the_deterministic_close(monkeypatch):
-    """Review M3: the delegate applies the A20 inline check; rate-limited, the
-    session still ends with its deterministic close (never a 429 from end-session)."""
-    from services import ai_budget
-    from services.ai_budget import AIBudgetExceeded
-
-    tables, events, store = _wire_close(
-        monkeypatch, evidence=[EVIDENCE_N1], loop_state={"phase": "teach"}
-    )
-    tables.rows["sessions"][0]["started_at"] = "2026-09-29T00:00:00+00:00"
-    setattr_tutor(monkeypatch, "table", with_async_twins(tables))
-    setattr_tutor(monkeypatch, "encrypt_json", lambda v, **_: "LEGACY")
-
-    def limited(uid):
-        raise AIBudgetExceeded(
-            SimpleNamespace(level="hard", reset_at=None, scope="rate_limit", session_capped=False)
-        )
-
-    monkeypatch.setattr(ai_budget, "enforce_rate_limit_for", limited)
-    setattr_loop(monkeypatch, "run_session_close", _fake_run(AssertionError()))
-    r = client.post("/api/learn/end-session", json={"session_id": "s1", "user_id": UID})
-    assert r.status_code == 200
-    assert [e for e, _ in events] == ["learn.session_closed"]
-    assert events[0][1]["payload"]["model_written"] is False and store["doc"]["phase"] == "close"
 
 
-def test_end_session_while_a_check_is_graded_defers_all_end_writes(monkeypatch, caplog):
-    """A live grading claim must complete before either close or legacy end."""
-
-    tables, events, _ = _wire_close(
-        monkeypatch,
-        evidence=[EVIDENCE_N1],
-        loop_state={
-            "phase": "teach",
-            "current": "qh-1",
-            "steps": {
-                "qh-1": {
-                    "check_item_id": "ci",
-                    "first_shown_at": 1.0,
-                    "grading_claim": "g",
-                    "grading_claim_at": 1e18,
-                }
-            },
-        },
-    )
-    tables.rows["sessions"][0]["started_at"] = "2026-09-29T00:00:00+00:00"
-    setattr_tutor(monkeypatch, "table", with_async_twins(tables))
-    setattr_tutor(monkeypatch, "encrypt_json", lambda v, **_: "LEGACY")
-    with caplog.at_level("WARNING"):
-        r = client.post("/api/learn/end-session", json={"session_id": "s1", "user_id": UID})
-    assert r.status_code == 409 and events == []
-    assert not tables.writes("update", "sessions")
-    assert not any("without a close" in rec.getMessage() for rec in caplog.records)
 
 
-def test_end_session_after_a_stale_grading_claim_closes_and_ends(monkeypatch):
-    """Spec §13 A142 (A60 corrected): the 409 above never strands a student. A
-    grading claim with no saved checkpoint (a grader that died before saving
-    anything) goes stale after LOOP_GRADING_CLAIM_STALE_S; from then on the
-    same end-session closes the session (the deterministic close here) and
-    the legacy end writes ended_at."""
-    from learning.params import LOOP_GRADING_CLAIM_STALE_S
-
-    now = 2_000_000_000.0
-    tables, events, store = _wire_close(
-        monkeypatch,
-        evidence=[EVIDENCE_N1],
-        loop_state={
-            "phase": "teach",
-            "current": "qh-1",
-            "steps": {
-                "qh-1": {
-                    "check_item_id": "ci",
-                    "first_shown_at": 1.0,
-                    "grading_claim": "g",
-                    "grading_claim_at": now - LOOP_GRADING_CLAIM_STALE_S - 1,
-                }
-            },
-        },
-    )
-    tables.rows["sessions"][0]["started_at"] = "2026-09-29T00:00:00+00:00"
-    setattr_tutor(monkeypatch, "table", with_async_twins(tables))
-    setattr_tutor(monkeypatch, "encrypt_json", lambda v, **_: "LEGACY")
-    setattr_loop(monkeypatch, "_now_s", lambda: now)
-    setattr_loop(monkeypatch, "_unreleased_items", lambda doc: [])
-    setattr_loop(monkeypatch, "run_session_close", _fake_run(None))  # unavailable → deterministic
-    r = client.post("/api/learn/end-session", json={"session_id": "s1", "user_id": UID})
-    assert r.status_code == 200
-    assert [e for e, _ in events] == ["learn.session_closed"] and store["doc"]["phase"] == "close"
-    ended = [c for c in tables.writes("update", "sessions") if "ended_at" in c[2]]
-    assert len(ended) == 1 and ended[0][3].get("ended_at") == "is.null"
 
 
 def test_a_saved_grade_checkpoint_blocks_the_close_whatever_its_age(monkeypatch):
@@ -2582,10 +2371,10 @@ def test_teaching_routes_wait_while_a_close_is_being_written(monkeypatch, path, 
 
 def test_close_and_brief_columns_are_in_the_ciphertext_manifest():
     """Review M4: the `ciphertext` oracle samples both columns."""
-    from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+    from e2e_oracles.gather import ciphertext_manifest
 
     for column in ("close_json", "loop_brief"):
-        assert ("sessions", "id", column) in _CIPHERTEXT_MANIFEST, column
+        assert ("sessions", "id", column) in ciphertext_manifest(), column
 
 
 # ── fix round 2 MAJOR: only course-authored concept names reach the brief ───

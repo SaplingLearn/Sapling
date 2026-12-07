@@ -1,3 +1,4 @@
+@layer components {
 /* The typed blocks inside a guide's sections.
 
    Every block shares one frame (BlockFrame): a header with an icon tile, the
@@ -166,7 +167,7 @@
   transition: border-color var(--dur-fast) var(--ease);
 }
 .option:hover:not(:disabled) { border-color: var(--brand-forest); }
-.option:disabled { opacity: 0.6; cursor: not-allowed; }
+.option:disabled { border-color: var(--border); background: var(--bg-subtle); color: var(--ink-400); cursor: not-allowed; }
 /* A pressed concept or prompt dips a little and springs back. */
 @media (prefers-reduced-motion: no-preference) {
   .concept, .option {
@@ -213,4 +214,6 @@
   .block { break-inside: avoid; box-shadow: none; }
   .actions, .stepActions, .prompts { display: none !important; }
   .step[hidden] { display: flex !important; }
+}
+
 }

@@ -21,11 +21,11 @@ function Card({ graded, nested, onSubmit = vi.fn() }: { graded: boolean; nested?
 }
 
 describe("QuestionCard", () => {
-  it("is a region named by its one meta line, with the question and a head the tests can find", () => {
+  it("is a region named by its head row (the Graded chip and the meta), with the question and a head the tests can find", () => {
     render(<Card graded />);
-    const region = screen.getByRole("region", { name: "Question 1" });
+    const region = screen.getByRole("region", { name: /^Graded,\s?Question 1$/ });
     expect(region.getAttribute("data-graded")).toBe("true");
-    expect(screen.getByRole("heading", { name: "Question 1" }).tagName).toBe("H2");
+    expect(screen.getByRole("heading", { name: /^Graded,\s?Question 1$/ }).tagName).toBe("H2");
     expect(screen.getByTestId("head").getAttribute("data-question-hash")).toBe("qh");
     expect(screen.getByTestId("head").textContent).toContain("What is a base case?");
   });
@@ -47,12 +47,12 @@ describe("QuestionCard", () => {
     expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
-  it("not graded is the card's shape and its meta line; nested it is an h3 sub-section", () => {
+  it("not graded says so on its chip; nested it is an h3 sub-section", () => {
     render(<Card graded={false} nested />);
-    const region = screen.getByRole("region", { name: NOT_GRADED });
+    const region = screen.getByRole("region", { name: /^Not graded,\s?Not graded$/ });
     expect(region.getAttribute("data-graded")).toBe("false");
     expect(region.className).not.toContain("card");
-    expect(screen.getByRole("heading", { name: NOT_GRADED }).tagName).toBe("H3");
+    expect(screen.getByRole("heading", { name: /^Not graded,\s?Not graded$/ }).tagName).toBe("H3");
   });
 
   it("the busy label replaces the verb only while busy", () => {

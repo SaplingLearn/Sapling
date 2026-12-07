@@ -1,11 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Tutor V2 (wireframe T6, PR #866 U7a): "Tutor messages sit on the page (no
- * bubble, like Claude); your messages are bubbles on the right." ChatPanel's
- * `turnStyle="page"` draws a tutor turn under the tutor's mark with no bubble,
- * keeps the key-idea block and a readable measure, and leaves the student's
- * own bubble as it was. The default (`bubble`) is unchanged for its other
- * hosts (the quiz's Ask panel, the legacy Learn screen).
+ * The turns: a tutor turn is plain text on the page, with no avatar and no
+ * box (owner, 2026-12-05); the student's own message is an accent bubble on
+ * the right. The key idea keeps its labelled block.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
@@ -15,72 +12,53 @@ vi.mock("next/dynamic", () => ({
 }));
 
 import { ChatPanel, PageTurn, type ChatMsg } from "./ChatPanel";
-import styles from "./ChatPanel.module.css";
 
 afterEach(cleanup);
 
 const MESSAGES: ChatMsg[] = [
   { id: "t1", role: "assistant", content: "Key idea: Every recursive call needs a base case.\n\nWhat happens without one?" },
+  { id: "t2", role: "assistant", content: "Think about factorial(0)." },
   { id: "u1", role: "user", content: "It never stops?" },
 ];
 
-/** Whether an element sits in a bubble: the module's `.bubble` (its own
- *  background and border) between it and the log. */
-function hasBubble(el: HTMLElement): boolean {
-  for (let node: HTMLElement | null = el; node && node.dataset.testid !== "tutor-messages"; node = node.parentElement) {
-    if (node.classList.contains(styles.bubble)) return true;
-  }
-  return false;
-}
-
-describe("ChatPanel turnStyle=page", () => {
-  it("draws the tutor's turn on the page under its mark, with the key-idea block", () => {
-    render(<ChatPanel messages={MESSAGES} onSend={() => {}} turnStyle="page" />);
-    const turns = screen.getAllByTestId("tutor-turn");
-    expect(turns).toHaveLength(1);
-    const turn = turns[0];
-    // the tutor's mark: its avatar and name, read as "Tutor:"
-    expect(turn.querySelector(`.${styles.turnMark}`)?.textContent).toBe("Tutor:");
-    // no bubble anywhere between the text and the log
-    const text = turn.querySelector<HTMLElement>(`.${styles.turnText}`)!;
-    expect(hasBubble(text)).toBe(false);
-    // a readable measure (the module's 72ch), not the column's whole width
-    expect(text.className).toContain(styles.turnText);
-    // the key idea keeps its labelled block
-    expect(within(turn).getByTestId("tutor-key-idea").textContent).toBe("Key idea: Every recursive call needs a base case.");
-    expect(turn.textContent).toContain("What happens without one?");
+describe("ChatPanel: the design's turns", () => {
+  it("draws a tutor turn as plain text: no avatar, no box", () => {
+    render(<ChatPanel messages={MESSAGES} onSend={() => {}} />);
+    const [first, second] = screen.getAllByTestId("tutor-turn");
+    for (const turn of [first, second]) {
+      expect(turn.querySelector("svg")).toBeNull();
+      const classes = turn.firstElementChild!.className.split(/\s+/);
+      expect(classes.filter((c) => c === "border" || c.startsWith("bg-") || c.startsWith("rounded"))).toEqual([]);
+    }
+    expect(within(first).getByTestId("tutor-key-idea").textContent).toBe("Key idea: Every recursive call needs a base case.");
+    expect(first.textContent).toContain("What happens without one?");
   });
 
-  it("keeps the student's message a bubble on the right", () => {
-    render(<ChatPanel messages={MESSAGES} onSend={() => {}} turnStyle="page" />);
+  it("keeps the student's message an accent bubble on the right", () => {
+    render(<ChatPanel messages={MESSAGES} onSend={() => {}} />);
     const mine = screen.getByText("It never stops?");
-    const row = mine.parentElement!.parentElement!;
-    // the right-hand row and the accent bubble (ChatPanel.module.css [data-role="user"])
-    expect(row.className).toContain(styles.bubbleRow);
-    expect(row.dataset.role).toBe("user");
-    expect(mine.parentElement!.className).toContain(styles.bubble);
-    expect(mine.parentElement!.dataset.role).toBe("user");
+    expect(mine.dataset.role).toBe("user");
+    expect(mine).toHaveTwStyle({ alignSelf: "flex-end" });
   });
 
-  it("draws a streaming reply on the page too", () => {
-    render(<ChatPanel messages={[]} onSend={() => {}} turnStyle="page" streamingText="" streamingStatus="Checking your progress…" />);
-    const turn = screen.getByTestId("tutor-turn");
-    expect(turn.textContent).toContain("Checking your progress…");
-    expect(hasBubble(turn.querySelector<HTMLElement>(`.${styles.turnText}`)!)).toBe(false);
+  it("draws a streaming reply as a turn too, with the typing dots", () => {
+    render(<ChatPanel messages={[]} onSend={() => {}} streamingText="" />);
+    expect(screen.getByTestId("tutor-turn").textContent).toContain("Thinking…");
   });
 
   it("keeps a turn that is shown elsewhere in the log but unpainted", () => {
-    render(<ChatPanel messages={[{ ...MESSAGES[0], visuallyHidden: true }]} onSend={() => {}} turnStyle="page" />);
+    render(<ChatPanel messages={[{ ...MESSAGES[0], visuallyHidden: true }]} onSend={() => {}} />);
     const turn = screen.getByTestId("tutor-turn");
     expect(turn.dataset.visuallyHidden).toBe("true");
-    expect(turn.className).toContain(styles.visuallyHidden);
+    expect(turn.className).toContain("sr-only");
   });
 
-  it("leaves the default bubble as it was", () => {
-    render(<ChatPanel messages={MESSAGES} onSend={() => {}} />);
-    expect(screen.queryByTestId("tutor-turn")).toBeNull();
-    const block = screen.getByTestId("tutor-key-idea");
-    expect(hasBubble(block)).toBe(true);
+  it("carries content after a message and at the end of the log", () => {
+    render(<ChatPanel messages={MESSAGES} onSend={() => {}} afterMessage={(m) => (m.id === "t1" ? <p>after t1</p> : null)} tail={<p>the tail</p>} />);
+    const log = screen.getByRole("log");
+    const text = log.textContent ?? "";
+    expect(text.indexOf("after t1")).toBeLessThan(text.indexOf("Think about factorial(0)."));
+    expect(within(screen.getByTestId("chat-footer")).getByText("the tail")).toBeTruthy();
   });
 });
 
@@ -88,7 +66,7 @@ describe("PageTurn", () => {
   it("keeps a plain turn's own line breaks", () => {
     render(<PageTurn plain testId="greeting">{"Welcome.\n\nA quick check-in first."}</PageTurn>);
     const body = screen.getByTestId("greeting");
-    expect(body.className).toContain(styles.turnPlain);
+    expect(body.className).toContain("whitespace-pre-wrap");
     expect(body.textContent).toBe("Welcome.\n\nA quick check-in first.");
   });
 });

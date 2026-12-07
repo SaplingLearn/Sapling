@@ -1,74 +1,17 @@
-"""The loop's per-student feature flags (`loop_tutor_v2`, `help_gate_strict`,
-`segment_prequestion`, `self_explanation_prompts`), the loop_state keys they
-gate, and the server-side `[ACTION: ...]` cues.
+"""The loop's loop_state keys and claims, its fixed 409 details, and the
+server-side `[ACTION: ...]` cues. (Once the home of the loop's per-student
+feature flags, all retired when the learning system became the only tutor.)
 """
 from __future__ import annotations
-
-from services.feature_flags import flag_on
 
 
 #: Spec §13 A121: loop_state key — True when the last SERVED turn ended with the
 #: tutor's own open question (a model teach or feedback turn that rendered its
 #: question; never a hint, a pose, a template or a turn that posed a check).
-#: With the v2 variant on, the next teach-phase chat message is
-#: then the student's reply to it, and that turn opens with the verdict
-#: (`_LoopTurn._answer_check_due`). Kept with the flag off too, so a student
-#: turned on mid-session is judged from the right turn. A flag only: the
-#: question's text lives in the (encrypted) message history, never here.
+#: The next teach-phase chat message is then the student's reply to it, and
+#: that turn opens with the verdict (`_LoopTurn._answer_check_due`). A marker
+#: only: the question's text lives in the (encrypted) message history, never here.
 OPEN_QUESTION_KEY = "open_question"
-
-
-#: Spec §13 A121: the v2 tutor variant's flag (services/feature_flags.py) —
-#: every tutor-prompt change that needs a live eval re-record sits behind it.
-TUTOR_V2_FLAG = "loop_tutor_v2"
-
-
-def _tutor_v2_on(user_id: str | None) -> bool:
-    """The `loop_tutor_v2` flag for this student (spec §13 A121),
-    resolved ONCE per turn by `_LoopTurn._derive` and carried on the turn: it
-    picks the prompt and schema variant (`variant_run_args`), the answer check,
-    the verdict lines, the label rules and the plan focus, so one turn never
-    sees two answers. No student means off; the resolver fails closed
-    (feature_flags)."""
-    return bool(user_id) and flag_on(TUTOR_V2_FLAG, user_id)
-
-
-#: Spec §13 A134: the strict genuine-attempt rule's flag (services/feature_flags.py).
-HELP_GATE_STRICT_FLAG = "help_gate_strict"
-
-
-def _help_gate_strict_on(user_id: str | None) -> bool:
-    """The `help_gate_strict` flag for this student (spec §13 A134), read once
-    per request where it matters: POST /step/attempt counts an attempt by the
-    strict rule when on, and POST /hint words its time-alone denial by it. No
-    student means off; the resolver fails closed (feature_flags)."""
-    return bool(user_id) and flag_on(HELP_GATE_STRICT_FLAG, user_id)
-
-
-#: Spec §13 A138: the segment prequestion's flag (services/feature_flags.py).
-PREQUESTION_FLAG = "segment_prequestion"
-
-
-#: Spec §13 A139: the self-explanation prompts' flag.
-SELF_EXPLAIN_FLAG = "self_explanation_prompts"
-
-
-def _prequestion_on(user_id: str | None) -> bool:
-    """The `segment_prequestion` flag for this student (spec §13 A138), read
-    once per request where a segment can start or a prequestion be answered.
-    Off: nothing is posed, explained or written. Two reads stay (review item 9):
-    A76's release rule and `revealed_hashes` read `learning_prequestions`
-    whatever the flag says, because a prequestion answered while it was on
-    stays a release and a reveal after it goes off. No student means off; the
-    resolver fails closed (feature_flags)."""
-    return bool(user_id) and flag_on(PREQUESTION_FLAG, user_id)
-
-
-def _self_explain_on(user_id: str | None) -> bool:
-    """The `self_explanation_prompts` flag for this student (spec §13 A139),
-    read once per turn. Off: no juncture is ever a prompt and no
-    acknowledgement line is sent."""
-    return bool(user_id) and flag_on(SELF_EXPLAIN_FLAG, user_id)
 
 
 #: Spec §13 A138: the server cue of the turn that explains an answered
@@ -112,3 +55,52 @@ _ACTION_PROMPTS = {
     "confused": "The student said they are confused. Identify the likely point of confusion and re-explain with a different analogy.",
     "skip": "The student wants to skip this concept. Acknowledge and transition to the next recommended concept.",
 }
+
+
+# ── Tutor plans (docs/design/tutor-plans-backend.md) ─────────────────────────
+#
+# A plan session's keys on its loop_state, written once by its start
+# (services/plans/sessions.py) and read by the probe and the planner. A
+# session without `plan_id` is no plan session, and every rule below is off.
+
+#: the plan and the plan session (1-based) this tutor session runs
+PLAN_ID_KEY = "plan_id"
+PLAN_INDEX_KEY = "plan_index"
+#: no check-in: the probe ends at once and the plan reads the stored beliefs
+SKIP_PROBE_KEY = "skip_probe"
+#: the plan's practice exam: instead of probe items, /probe/next names a quiz on
+#: its goal's targets (the exam's sample of the plan,
+#: services/plans/split.py::exam_sample) that the chat runs; /probe/exam-done
+#: ends the check-in once it is taken
+PRACTICE_EXAM_KEY = "practice_exam"
+#: every concept of the plan, in plan order (its "Practice again" order)
+PLAN_CONCEPTS_KEY = "plan_concept_ids"
+
+
+def plan_session_state(
+    plan_id: str, index: int, concept_ids: list[str], *, skip_probe: bool, practice_exam: bool
+) -> dict:
+    """The loop_state keys a plan session starts with (ids and booleans only)."""
+    return {
+        PLAN_ID_KEY: plan_id,
+        PLAN_INDEX_KEY: index,
+        SKIP_PROBE_KEY: bool(skip_probe) and not practice_exam,  # the exam stands in for the check-in
+        PRACTICE_EXAM_KEY: bool(practice_exam),
+        PLAN_CONCEPTS_KEY: list(dict.fromkeys(concept_ids)),
+    }
+
+
+def plan_concepts(state: dict) -> list[str] | None:
+    """A plan session's concepts in plan order; None outside a plan session."""
+    if not state.get(PLAN_ID_KEY):
+        return None
+    ids = state.get(PLAN_CONCEPTS_KEY)
+    return [n for n in ids if isinstance(n, str) and n] if isinstance(ids, list) else []
+
+
+def practice_exam(state: dict) -> bool:
+    return bool(state.get(PLAN_ID_KEY)) and state.get(PRACTICE_EXAM_KEY) is True
+
+
+def skips_probe(state: dict) -> bool:
+    return bool(state.get(PLAN_ID_KEY)) and state.get(SKIP_PROBE_KEY) is True and not practice_exam(state)

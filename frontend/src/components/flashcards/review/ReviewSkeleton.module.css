@@ -1,3 +1,4 @@
+@layer components {
 /* The review stage's skeleton (ReviewSkeleton.tsx): block sizes only; the
    column, card, ratings and foot are review.module.css's own classes. */
 
@@ -33,4 +34,6 @@
   width: 84px;
   height: 24px;
   border-radius: var(--r-sm);
+}
+
 }

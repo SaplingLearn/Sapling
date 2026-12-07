@@ -5,7 +5,6 @@ import {
   answerReview,
   extractSyllabus,
   getCourses,
-  getLoopStatus,
   getReviewNext,
   getReviewSummary,
   uploadAvatar,
@@ -432,23 +431,6 @@ describe('fetchJSON coded-error envelope', () => {
 describe('learning-loop review client (PKG-12)', () => {
   const ok = (body: unknown) =>
     new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
-
-  it('getLoopStatus: 200 from the gate-only /review/active is active, same-origin with credentials', async () => {
-    const fetchMock = vi.mocked(globalThis.fetch);
-    fetchMock.mockResolvedValue(ok({ active: true }));
-    await expect(getLoopStatus('u 1')).resolves.toEqual({ active: true });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('/api/learn/loop/review/active?user_id=u+1');
-    expect(init?.credentials).toBe('include');
-  });
-
-  it('getLoopStatus: the gate 404 is inactive; any other failure rejects', async () => {
-    const fetchMock = vi.mocked(globalThis.fetch);
-    fetchMock.mockResolvedValueOnce(new Response('{"detail":"learning loop not enabled"}', { status: 404 }));
-    await expect(getLoopStatus('u1')).resolves.toEqual({ active: false });
-    fetchMock.mockResolvedValueOnce(new Response('boom', { status: 500 }));
-    await expect(getLoopStatus('u1')).rejects.toBeInstanceOf(ApiError);
-  });
 
   it('getReviewNext / answerReview hit the loop review routes, on the student\'s local day (#866 K17)', async () => {
     const fetchMock = vi.mocked(globalThis.fetch);

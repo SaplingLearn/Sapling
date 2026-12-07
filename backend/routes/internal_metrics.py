@@ -39,10 +39,10 @@ router = APIRouter()
 
 # The Postgres function behind the whole body (migration
 # 20260921055024_canopy_metrics.sql). Takes no arguments and returns ONE JSONB
-# document, which PostgREST hands back as a bare JSON object. It supersedes
-# #654's canopy_active_users() (migration 20260921041555), which this module no
-# longer calls; that function is left in the database on purpose — see the
-# newer migration's header — so the previous image keeps working mid-deploy.
+# document, which PostgREST hands back as a bare JSON object. It superseded
+# #654's canopy_active_users() (migration 20260921041555), which was kept for
+# the image that still called it mid-deploy and is dropped by
+# 20261203211239_schema_hardening_drop_dead_schema.sql.
 METRICS_RPC = "canopy_metrics"
 
 # The three sections of contract v2, and the only top-level keys allowed out.
@@ -229,10 +229,10 @@ def internal_metrics(authorization: str | None = Header(default=None)) -> dict:
     _authorize(authorization)
     try:
         document = _metrics_document()
-    except Exception:
+    except Exception as exc:
         # Includes the function not existing yet (code deployed before the
         # migration: PostgREST 404s the RPC). The traceback names the Supabase
         # URL and status, never a credential — the token is not in scope here.
         logger.exception("canopy metrics: document unavailable")
-        raise HTTPException(status_code=503, detail=_UNAVAILABLE)
+        raise HTTPException(status_code=503, detail=_UNAVAILABLE) from exc
     return document

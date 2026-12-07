@@ -58,7 +58,7 @@ DOMAIN_PACKAGES = tuple(
     for name in (
         "admin", "auth", "documents", "flashcards", "gradebook",
         "gradescope", "loop", "profile", "quiz", "social", "study", "study_guides",
-        "tutor",
+        "tutor", "tutor_artifacts",
     )
 )
 
@@ -261,7 +261,7 @@ def _scanned_paths() -> list[Path]:
 
 
 def _all_offenders() -> set[tuple[str, str, str]]:
-    sources = {p.relative_to(BACKEND).as_posix(): p.read_text() for p in _scanned_paths()}
+    sources = {p.relative_to(BACKEND).as_posix(): p.read_text(encoding="utf-8") for p in _scanned_paths()}
     return _Universe(sources).offenders()
 
 

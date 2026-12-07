@@ -87,7 +87,7 @@ def _admin_errors():
     try:
         yield
     except AdminError as e:
-        raise HTTPException(status_code=domain_status(e, _ERROR_STATUS), detail=e.detail)
+        raise HTTPException(status_code=domain_status(e, _ERROR_STATUS), detail=e.detail) from e
 
 
 def _set_fields(body) -> dict:
@@ -156,7 +156,7 @@ def unlink_role_cosmetic(body: LinkRoleCosmeticBody, request: Request):
 
 @router.delete("/roles/{role_id}")
 def delete_role(role_id: str, request: Request):
-    require_admin(request)
+    require_admin_recent(request)
     actor = get_session_user_id(request)
     if _role_slug(role_id) == "admin":
         raise HTTPException(status_code=409, detail="Cannot delete the admin role.")
@@ -341,7 +341,7 @@ def list_users(
 def unapprove_user(user_id: str, request: Request):
     """Remove a user's access. They leave Admin → Users and reappear in
     Admin → Allowlist as a signup; their account and data are kept."""
-    require_admin(request)
+    require_admin_recent(request)
     actor = get_session_user_id(request)
     with _admin_errors():
         return users.unapprove_user(user_id, actor)
@@ -362,7 +362,7 @@ def approve_allowlist(body: AllowlistEmailBody, request: Request, background_tas
     """Approve one address — the bulk path's rules for a single email (#757):
     normalised, case twins reached, `approved_at` never re-stamped, and an
     existing account let in at once."""
-    require_admin(request)
+    require_admin_recent(request)
     actor = get_session_user_id(request)
     return allowlist.approve_allowlist(body, actor, background_tasks)
 
@@ -370,7 +370,7 @@ def approve_allowlist(body: AllowlistEmailBody, request: Request, background_tas
 @router.post("/allowlist/approve-bulk")
 def approve_allowlist_bulk(body: AllowlistBulkBody, request: Request, background_tasks: BackgroundTasks):
     """Approve up to 500 addresses at once (rules: `_approve_waitlist`)."""
-    require_admin(request)
+    require_admin_recent(request)
     actor = get_session_user_id(request)
     return allowlist.approve_allowlist_bulk(body, actor, background_tasks)
 
@@ -389,7 +389,7 @@ def revoke_allowlist(body: AllowlistEmailBody, request: Request):
     by the admin repeating the revoke, never undone by the student's next
     sign-in re-reading an approved row.
     """
-    require_admin(request)
+    require_admin_recent(request)
     actor = get_session_user_id(request)
     with _admin_errors():
         return allowlist.revoke_allowlist(body, actor)

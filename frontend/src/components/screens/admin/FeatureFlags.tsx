@@ -115,12 +115,11 @@ function FlagRow({ flag, onOpen, onToggle }: {
   const sw = switchFor(flag);
   const rollout = rolloutPhrase(flag, flag.rollout_percent, flag.rollout_variant);
   const overrides = flag.targets.length;
-  // #866 K24: the server can decide above the stored settings (the learning
-  // loop's kill switch, an env override): the row says what everyone gets
+  // The server can decide above the stored settings (an env override): the
+  // row says what everyone gets
   const forced = forcedNote(flag);
-  const needs = flag.requires ? flagMeta(flag.requires).title : null;
   const m = useMotionPresets();
-  const stateLabel = variantLabel(flag, flag.forced?.variant ?? flag.default_variant);
+  const stateLabel = variantLabel(flag, flag.env_override ?? flag.default_variant);
 
   return (
     <motion.div className="flag-row" data-testid={`flag-row-${flag.key}`} onClick={onOpen} variants={m.list.item}>
@@ -144,11 +143,6 @@ function FlagRow({ flag, onOpen, onToggle }: {
             <span className="chip chip--info" tabIndex={0}>
               {overrides} override{overrides === 1 ? "" : "s"}
             </span>
-          </Tooltip>
-        )}
-        {needs && (
-          <Tooltip content={`Acts only for students who also have ${needs} on; nobody else gets it, whatever is set here.`}>
-            <span className="chip" tabIndex={0} data-testid={`flag-requires-${flag.key}`}>Needs {needs}</span>
           </Tooltip>
         )}
       </div>

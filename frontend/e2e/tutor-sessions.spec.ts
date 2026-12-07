@@ -1,28 +1,23 @@
 /**
- * Tutor V2 starts a session on what the student chose, and manages its
- * sessions (PR #866 audit K05, K30, K31). Default lane only: in the
- * kill-switch and flag-off lanes /learn is the legacy screen, which these
- * paths do not touch (a map link's extra `concept` parameter is ignored there).
+ * The Tutor starts what the student chose (PR #866 audit K05, re-routed by
+ * docs/design/tutor-plans-hierarchy.md "Where each start goes").
  *
- *  1. K05 — "Start with X" on the Tutor home, and a map concept's Learn link
- *     (`/learn?topic=X&concept=<node id>&course=<course>`, learnHrefForNode),
- *     start a session whose goal is X: sessions.loop_state.goal names the node,
- *     and the scope line says so — never a whole-course session titled X. A
- *     note's Send to tutor starts on the note's linked concepts the same way,
- *     and the Dashboard's Learn next on its recommended concept (in the
- *     loop-off lanes it keeps main's `?topic=X&mode=socratic` link).
- *  2. K30 — "Set a goal" shows the goal editor before anything starts: no
- *     session row, nothing posed. Saving starts the session on the goal, so its
- *     check-in burns no item (probe.unavailable stays empty).
- *  3. K31 — every session's list renames a session (sessions.topic) and deletes
- *     it (the row is gone), as the legacy Learn screen's recent sessions do.
+ *  1. K05 — "Learn X" on the Tutor home (ChatHome's `concept` suggestion), a
+ *     map concept's Learn link (`/learn?topic=X&concept=<node id>&course=…`,
+ *     learnHrefForNode) and the Dashboard's Learn next open New plan with X
+ *     picked ("My own pick"): nothing is started until the plan is made. A
+ *     note's Send to tutor starts a CHAT whose first message is the note's.
+ *
+ *  2. K31 — the Tutor sidebar's Chats rename and delete a chat (the owner kept
+ *     them when the All sessions page went, 2026-12-01).
  */
 import type { Browser, Page } from "@playwright/test";
 
-import { expect, loopOffLane, test } from "./support/fixtures";
+import { expect, test } from "./support/fixtures";
 import { queryRaw } from "./support/db";
 import { mintStorageState } from "./support/session";
 import { USER_LOOP } from "./support/stack";
+import { startTyped } from "./support/tutor";
 
 const COURSE = "rich-course-cs101";
 const JOURNEY_TIMEOUT_MS = 120_000;
@@ -37,68 +32,70 @@ async function signIn(browser: Browser) {
 }
 
 async function nodeId(name: string): Promise<string> {
-  const [row] = await queryRaw("SELECT id FROM graph_nodes WHERE user_id = $1 AND course_id = $2 AND concept_name = $3", [
+  const [row] = await queryRaw("SELECT id FROM graph_nodes WHERE user_id = $1 AND course_id = $2 AND lower(concept_name) = lower($3)", [
     USER_LOOP, COURSE, name,
   ]);
   expect(row, `seeded concept ${name}`).toBeTruthy();
   return String(row.id);
 }
 
-/** The session the check-in materialised (its first /probe/next writes the row). */
-async function startedSession(page: Page): Promise<{ id: string; state: Record<string, unknown> }> {
-  await expect(page.getByTestId("loop-probe-item")).toBeVisible();
-  const id = await page.getByTestId("loop-phase").getAttribute("data-session-id");
-  expect(id).toBeTruthy();
-  let state: Record<string, unknown> = {};
-  await expect.poll(async () => {
-    const [row] = await queryRaw("SELECT loop_state FROM sessions WHERE id = $1", [id]);
-    state = (row?.loop_state ?? {}) as Record<string, unknown>;
-    return !!row;
-  }).toBe(true);
-  return { id: id!, state };
+/** New plan opened on `id`: its tile is picked and the target is "My own pick";
+ *  no session was started on the way. */
+async function expectNewPlanOn(page: Page, id: string) {
+  await expect(page.getByTestId("new-plan")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId(`new-plan-concept-${id}`)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("new-plan-targets").getByRole("radio", { checked: true })).toContainText("My own pick");
+  await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-session-id", "");
+  const open = await queryRaw(
+    "SELECT id FROM sessions WHERE user_id = $1 AND loop_state <> '{}'::jsonb AND ended_at IS NULL AND close_json IS NULL", [USER_LOOP],
+  );
+  expect(open).toEqual([]);
 }
 
-const goalTargets = (state: Record<string, unknown>) =>
-  ((state.goal as { target_node_ids?: string[] } | undefined)?.target_node_ids ?? []);
+/** The chat on screen: its id, once its row is written. */
+async function openChat(page: Page): Promise<string> {
+  await expect(page.getByTestId("tutor-session-kind")).toHaveAttribute("data-kind", "chat", { timeout: 30_000 });
+  const phase = page.getByTestId("loop-phase");
+  await expect(phase).toHaveAttribute("data-session-id", /.+/, { timeout: 30_000 });
+  await expect(phase).not.toHaveAttribute("data-phase", "probe");
+  const id = (await phase.getAttribute("data-session-id"))!;
+  await expect.poll(async () => (await queryRaw("SELECT loop_state->>'origin' AS origin FROM sessions WHERE id = $1", [id]))[0]?.origin)
+    .toBe("just_ask");
+  return id;
+}
 
-test.describe("Tutor V2: a session on what the student chose", () => {
-  test.skip(loopOffLane, "loop path: default lane only");
+test.describe("Tutor: a session on what the student chose", () => {
   test.setTimeout(JOURNEY_TIMEOUT_MS);
 
-  test("K05: Start with X starts a session whose goal is X", async ({ browser }) => {
+  test("K05: Learn X opens New plan with X picked", async ({ browser }) => {
     const { context, page } = await signIn(browser);
     try {
       await page.goto("/learn");
-      const startWith = page.getByTestId("tutor-home-start-with");
+      const startWith = page.getByTestId("chat-suggest-concept");
       await expect(startWith).toBeVisible();
-      const name = ((await startWith.textContent()) ?? "").replace(/^Start with\s*/, "").trim();
+      const name = ((await startWith.textContent()) ?? "").replace(/^Learn\s*/, "").trim();
       expect(name).not.toBe("");
       await startWith.click();
-      const { state } = await startedSession(page);
-      expect(goalTargets(state)).toEqual([await nodeId(name)]);
-      await expect(page.getByTestId("loop-goal-summary")).toContainText(name);
-      await expect(page.getByTestId("loop-goal-summary")).not.toContainText("whole course");
+      await expectNewPlanOn(page, await nodeId(name));
     } finally {
       await context.close();
     }
   });
 
-  test("K05: a map concept's Learn link starts a session on that concept", async ({ browser }) => {
+  test("K05: a map concept's Learn link opens New plan with that concept picked", async ({ browser }) => {
     const { context, page } = await signIn(browser);
     try {
       const name = "Two's Complement";
       const id = await nodeId(name);
       const link = new URLSearchParams({ topic: name, concept: id, mode: "socratic", course: COURSE });
       await page.goto(`/learn?${link}`);
-      const { state } = await startedSession(page);
-      expect(goalTargets(state)).toEqual([id]);
-      await expect(page.getByTestId("loop-goal-summary")).toContainText(name);
+      await expectNewPlanOn(page, id);
     } finally {
       await context.close();
     }
   });
 
-  test("K05: Send to tutor starts a session on the note's linked concepts", async ({ browser }) => {
+  test("K05: Send to tutor starts a chat on the note", async ({ browser }) => {
     const { context, page } = await signIn(browser);
     try {
       const linked = ["Bitwise Operators", "Two's Complement"];
@@ -118,145 +115,67 @@ test.describe("Tutor V2: a session on what the student chose", () => {
       const toLearn = page.waitForURL(/\/learn\?/, { timeout: 30_000 });
       await page.getByRole("button", { name: "Send to tutor" }).click();
       await toLearn;
-      const { state } = await startedSession(page);
-      expect([...goalTargets(state)].sort()).toEqual((await Promise.all(linked.map(nodeId))).sort());
-      for (const name of linked) await expect(page.getByTestId("loop-goal-summary")).toContainText(name);
+      const id = await openChat(page);
+      // no check-in and no greeting: the note's title is the chat's first message
+      const first = page.getByTestId("tutor-messages").locator('[data-role="user"], [data-testid="tutor-turn"]').first();
+      await expect(first).toHaveAttribute("data-role", "user");
+      await expect(first).toContainText("Bit tricks");
+      const [row] = await queryRaw("SELECT plan_id FROM sessions WHERE id = $1", [id]);
+      expect(row.plan_id).toBeNull();
     } finally {
       await context.close();
     }
   });
 
-  test("K05: the Dashboard's Learn next starts a session on the recommended concept", async ({ browser }) => {
+  test("K05: the Dashboard's Learn next opens New plan with the recommended concept picked", async ({ browser }) => {
     const { context, page } = await signIn(browser);
     try {
       await page.addInitScript(() => localStorage.setItem("sapling_layout", "topnav")); // the card's layout
-      const loopStatus = page.waitForResponse((r) => r.url().includes("/api/learn/loop/review/active")); // getLoopStatus's probe
       await page.goto("/dashboard");
       const item = page.getByTestId("dashboard-learn-next-item").first();
       await expect(item).toBeVisible();
       const id = await item.getAttribute("data-node-id");
       expect(id, "a recommendation names its concept").toBeTruthy();
-      await loopStatus; // the link is the concept's once the loop is known to be on
       const toLearn = page.waitForURL(/\/learn\?/, { timeout: 30_000 });
       await item.click();
       await toLearn;
-      const { state } = await startedSession(page);
-      expect(goalTargets(state)).toEqual([id]);
-      const [row] = await queryRaw("SELECT concept_name FROM graph_nodes WHERE id = $1", [id]);
-      await expect(page.getByTestId("loop-goal-summary")).toContainText(String(row.concept_name));
+      await expectNewPlanOn(page, id!);
     } finally {
       await context.close();
     }
   });
 
-  test("K30: Set a goal comes before the session, so its check-in burns nothing", async ({ browser }) => {
-    const { context, page } = await signIn(browser);
-    try {
-      const sessionIds = async () =>
-        (await queryRaw("SELECT id FROM sessions WHERE user_id = $1", [USER_LOOP])).map((r) => String(r.id)).sort();
-      await page.goto("/learn");
-      await expect(page.getByTestId("tutor-home")).toBeVisible();
-      const before = await sessionIds();
-      await page.getByTestId("tutor-home-goal").click();
-      const editor = page.getByRole("form", { name: "Learning goal" });
-      await expect(editor).toBeVisible();
-      await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-view", "goal");
-      await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-session-id", "");
-      expect(await sessionIds()).toEqual(before); // nothing started, nothing posed
-      await editor.getByRole("checkbox", { name: "Bitwise Operators", exact: true }).check();
-      await editor.getByTestId("loop-goal-save").click();
-      const { state } = await startedSession(page);
-      expect(goalTargets(state)).toEqual([await nodeId("Bitwise Operators")]);
-      const probe = (state.probe ?? {}) as { unavailable?: string[] };
-      expect(probe.unavailable ?? []).toEqual([]); // no item posed before the goal and burnt by it
-      await expect(page.getByTestId("loop-goal-summary")).toContainText("Bitwise Operators");
-    } finally {
-      await context.close();
-    }
-  });
-
-  test("K31: every session's list renames and deletes a session", async ({ browser }) => {
+  test("K31: the sidebar's Chats rename and delete a chat", async ({ browser }) => {
     const { context, page } = await signIn(browser);
     try {
       await page.goto("/learn");
-      await page.getByTestId("loop-start-guided").click();
-      const { id } = await startedSession(page);
-      await page.getByTestId("tutor-view-all").click();
-      const list = page.getByTestId("tutor-all-sessions");
-      await expect(list.getByTestId(`tutor-session-row-${id}`)).toBeVisible();
+      await startTyped(page, "What is a bit?");
+      const id = await openChat(page);
+      const side = page.getByTestId("tutor-sidebar");
+      const row = side.getByTestId("tutor-side-chats").getByTestId(`tutor-session-row-${id}`);
+      await expect(row).toBeVisible();
+      await expect(row.getByTestId(`tutor-side-chat-${id}`)).toHaveAttribute("aria-current", "true");
 
-      await list.getByTestId(`tutor-session-rename-${id}`).click();
-      const field = list.getByTestId(`tutor-session-name-${id}`);
+      // the row's … menu (it takes the course dot's place on hover)
+      await row.hover();
+      await side.getByTestId(`tutor-session-menu-${id}`).click();
+      await page.getByTestId(`tutor-session-rename-${id}`).click();
+      const field = side.getByTestId(`tutor-session-name-${id}`);
       await field.fill("Bits before Friday");
       await field.press("Enter");
-      await expect(list.getByTestId(`tutor-session-row-${id}`)).toContainText("Bits before Friday");
+      await expect(row).toContainText("Bits before Friday");
       await expect.poll(async () => (await queryRaw("SELECT topic FROM sessions WHERE id = $1", [id]))[0]?.topic)
         .toBe("Bits before Friday");
 
-      const del = list.getByTestId(`tutor-session-delete-${id}`);
+      await row.hover();
+      await side.getByTestId(`tutor-session-menu-${id}`).click();
+      const del = page.getByTestId(`tutor-session-delete-${id}`);
       await del.click();
-      await expect(del).toHaveText("Confirm delete");
+      await expect(del).toHaveAccessibleName(/^Confirm delete/);
       await del.click();
-      await expect(list.getByTestId(`tutor-session-row-${id}`)).toHaveCount(0);
+      await expect(row).toHaveCount(0);
       await expect.poll(async () => (await queryRaw("SELECT id FROM sessions WHERE id = $1", [id])).length).toBe(0);
       await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-session-id", "");
-    } finally {
-      await context.close();
-    }
-  });
-});
-
-test.describe("Learn next with the loop off", () => {
-  test.skip(!loopOffLane, "loop-off lanes only");
-
-  test("K05: the Dashboard's Learn next opens main's link, byte for byte", async ({ browser }) => {
-    const { context, page } = await signIn(browser);
-    try {
-      await page.addInitScript(() => localStorage.setItem("sapling_layout", "topnav"));
-      await page.goto("/dashboard");
-      const item = page.getByTestId("dashboard-learn-next-item").first();
-      await expect(item).toBeVisible();
-      const name = ((await item.locator("div > div").first().textContent()) ?? "").trim();
-      expect(name).not.toBe("");
-      const seen: string[] = [];
-      page.on("framenavigated", (f) => { if (f === page.mainFrame()) seen.push(f.url()); });
-      const toLearn = page.waitForURL(/\/learn/, { timeout: 30_000 });
-      await item.click();
-      await toLearn;
-      const opened = seen.map((u) => new URL(u)).find((u) => u.pathname === "/learn");
-      expect(opened?.search).toBe(`?topic=${encodeURIComponent(name)}&mode=socratic`);
-    } finally {
-      await context.close();
-    }
-  });
-});
-
-test.describe("Tutor V2: skill meters read as the map does", () => {
-  test.skip(loopOffLane, "loop path: default lane only");
-  test.setTimeout(JOURNEY_TIMEOUT_MS);
-
-  // K21: the course page's progress meters take the map's tier for each concept
-  // (mastered / learning / struggling / unexplored), never the retired 0.75 / 0.45 cuts.
-  test("K21: every progress meter on the course page names its concept's map tier", async ({ browser }) => {
-    const { context, page } = await signIn(browser);
-    try {
-      await page.goto("/learn");
-      await page.getByTestId(`tutor-course-${COURSE}`).click();
-      const coursePage = page.getByTestId("tutor-course-page");
-      await expect(coursePage).toBeVisible();
-      const meters = coursePage.locator("[data-tier]");
-      await expect(meters.first()).toBeVisible();
-      const rows = await queryRaw(
-        "SELECT concept_name, mastery_tier FROM graph_nodes WHERE user_id = $1 AND course_id = $2",
-        [USER_LOOP, COURSE],
-      );
-      const tierOf = new Map(rows.map((r) => [String(r.concept_name), String(r.mastery_tier)]));
-      const shown = await meters.evaluateAll((els) => els.map((el) => ({
-        name: el.querySelector("span")?.getAttribute("title") ?? "",
-        tier: el.getAttribute("data-tier") ?? "",
-      })));
-      expect(shown.length).toBeGreaterThan(0);
-      for (const { name, tier } of shown) expect(tier, name).toBe(tierOf.get(name));
     } finally {
       await context.close();
     }

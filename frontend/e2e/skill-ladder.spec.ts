@@ -1,20 +1,18 @@
 /**
- * skill_ladder (Tutor redesign phase 2: one skill measure). With the learning
- * loop and the student's `skill_ladder` flag on, GET /api/graph gives each
+ * The skill ladder (Tutor redesign phase 2: one skill measure), on for every
+ * student: GET /api/graph gives each
  * concept the learner model's decayed skill (`skill`, null until the concept
  * has a graded answer of its own), and the frontend reads the whole graph on
  * the ladder (frontend/src/lib/levels.ts): Not started / Getting started /
- * Developing / Proficient, never "Mastered" for a level. With the flag off —
- * every other spec — the map's stored score and four tiers, as before.
+ * Developing / Proficient, never "Mastered" for a level.
  *
  * The journey seeds its own learner-model rows for three concepts of one
- * course (the rich seed has none) and turns the flag on for the student only;
- * the per-test reset wipes both.
+ * course (the rich seed has none); the per-test reset wipes them.
  */
 import type { Page } from "@playwright/test";
 
-import { queryRaw, setUserFlag } from "./support/db";
-import { expect, loopOffLane, test } from "./support/fixtures";
+import { queryRaw } from "./support/db";
+import { expect, test } from "./support/fixtures";
 import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
 
 type Seeded = { courseId: string; proficient: string; developing: string; notStarted: string };
@@ -53,17 +51,8 @@ async function graphNodes(page: Page): Promise<Record<string, Record<string, unk
   return Object.fromEntries(body.nodes.map((n) => [String(n.id), n]));
 }
 
-test("skill_ladder off: the graph carries no skill (the map's tiers, as before)", async ({ page }) => {
-  test.skip(loopOffLane, "the ladder needs the learning loop");
-  await seedSkills();
-  const nodes = await graphNodes(page);
-  expect(Object.values(nodes).some((n) => "skill" in n)).toBe(false);
-});
-
-test("skill_ladder on: the graph carries the learner model's skill; the Tree and Study name the ladder's levels", async ({ page }) => {
-  test.skip(loopOffLane, "the ladder needs the learning loop");
+test("the skill ladder: the graph carries the learner model's skill; the dashboard's key and Study name the ladder's levels", async ({ page }) => {
   const seeded = await seedSkills();
-  await setUserFlag("skill_ladder", USER_ACTIVE, "on");
 
   // The API: a measured concept's decayed skill; a concept with no graded answer is null.
   const nodes = await graphNodes(page);
@@ -72,20 +61,14 @@ test("skill_ladder on: the graph carries the learner model's skill; the Tree and
   expect(nodes[seeded.notStarted].skill).toBeNull();
   expect(nodes[seeded.proficient].skill_mastered).toBe(false); // the badge needs ≥ 98% and three strong answers
 
-  // The Tree: its filter says the ladder's words, and filters by them.
-  await page.goto("/tree");
+  // The dashboard's graph (the Tree page's tools live there since #950): its
+  // mastery key names the ladder's levels, never "Mastered".
+  await page.goto("/dashboard");
+  const key = page.getByTestId("dashboard-stage-tiers");
   for (const word of ["Proficient", "Developing", "Getting started", "Not started"]) {
-    await expect(page.getByRole("button", { name: word, exact: true })).toBeVisible();
+    await expect(key.getByText(word, { exact: true })).toBeVisible();
   }
-  await expect(page.getByRole("button", { name: "Mastered", exact: true })).toHaveCount(0);
-  const items = page.getByTestId("graph-container").getByTestId("graph-node-item");
-  const node = (id: string) => items.and(page.locator(`[data-node-id=${JSON.stringify(id)}]`));
-  await page.getByRole("button", { name: "Proficient", exact: true }).click();
-  await expect(node(seeded.proficient)).toHaveCount(1);
-  await expect(node(seeded.developing)).toHaveCount(0);
-  await page.getByRole("button", { name: "Not started", exact: true }).click();
-  await expect(node(seeded.notStarted)).toHaveCount(1);
-  await expect(node(seeded.proficient)).toHaveCount(0);
+  await expect(key.getByText("Mastered", { exact: true })).toHaveCount(0);
 
   // Study: the readiness legend counts the course's concepts on the ladder.
   await page.goto(`/study?course=${encodeURIComponent(seeded.courseId)}`);

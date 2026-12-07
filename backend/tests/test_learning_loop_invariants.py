@@ -13,7 +13,6 @@ import re
 import subprocess
 import warnings
 
-import dotenv
 import pytest
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -184,45 +183,6 @@ _GRAPH_WRITE = re.compile(
 )
 
 
-def reload_gate(monkeypatch, env_value: str | None):
-    """Re-evaluate `config` and `learning.gate` with LEARNING_LOOP_ENABLED set
-    to `env_value` (None = unset), and return the gate module. Hermetic:
-
-    - config.py calls load_dotenv() at import time, so a bare reload re-reads
-      backend/.env and would put back a variable this test just deleted.
-      load_dotenv is a no-op for the reload.
-    - every attribute the reload rebinds is registered with monkeypatch first,
-      so undo puts the original objects back. monkeypatch alone restores the
-      env var but not the flag computed from it, which would leak into every
-      later test.
-    """
-    import config
-    from learning import gate
-
-    for module in (config, gate):
-        for name, value in list(vars(module).items()):
-            if not name.startswith("__"):
-                monkeypatch.setattr(module, name, value)
-    if env_value is None:
-        monkeypatch.delenv("LEARNING_LOOP_ENABLED", raising=False)
-    else:
-        monkeypatch.setenv("LEARNING_LOOP_ENABLED", env_value)
-    monkeypatch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
-    importlib.reload(config)
-    importlib.reload(gate)
-    return gate
-
-
-def db_client_calls() -> list:
-    """Every call that has reached db.connection's HTTP client so far. The
-    conftest hermetic fixture swaps that client for a MagicMock, so any read
-    path (learning.gate.table, db.connection.table, rpc) shows up here, not
-    only the symbol a test spies on."""
-    import db.connection as dbconn
-
-    return list(dbconn._client.mock_calls)
-
-
 def _imports_of(path: pathlib.Path) -> list[str]:
     """Top-level names of every module `path` imports, plus everything the
     `learning` modules it imports pull in, transitively. It parses with ast, so
@@ -288,6 +248,11 @@ GRAPH_WRITER_FUNCS = (
     # #118 (spec §13 A149): the single writer's topology upserts moved into its
     # phase helpers; each is still reached only from apply_graph_update
     "_upsert_new_nodes", "_upsert_new_edges",
+    # main's audit L6 (merged 2026-12-06): a new node's non-zero starting
+    # mastery is set as the service role, since the student's token may not
+    # write the mastery columns. Reached only from _upsert_new_nodes, on the
+    # row that call created; every caller passes 0.0 today.
+    "_set_initial_mastery",
 )
 GRAPH_ENTRY = GRAPH_WRITER_FUNCS[0]
 # Writers that name neither table() nor write_state at a call site, so the
@@ -301,6 +266,7 @@ GRAPH_PRIVATE_CALLER = {
     "_calculate_void": "_apply_void",
     "_upsert_new_nodes": GRAPH_ENTRY,  # #118's phase helpers (A149)
     "_upsert_new_edges": GRAPH_ENTRY,
+    "_set_initial_mastery": "_upsert_new_nodes",
 }
 TRANSACTION_MODULE = "learning/evidence_transaction.py"
 TRANSACTION_ENTRY = "commit_evidence_transaction"
@@ -327,6 +293,9 @@ GRAPH_WRITER_SANCTIONED = frozenset({
     # only from apply_graph_update: GRAPH_PRIVATE_CALLER, spec §13 A149)
     ("graph_nodes", "upsert", "_upsert_new_nodes"),
     ("graph_edges", "upsert", "_upsert_new_edges"),
+    # a just-created node's starting mastery (main's audit L6; see
+    # GRAPH_WRITER_FUNCS): conditional on the row being untouched
+    ("graph_nodes", "update", "_set_initial_mastery"),
     # a student deletes one of their own concept nodes (owner-scoped): its
     # edges, then the node. ON DELETE CASCADE removes that node's
     # learner_state, journal, void and misconception rows in the same
@@ -1029,12 +998,22 @@ def test_inv_07_learning_tables_only_via_connection():
 #: (the brief-lock fix; 20261108224511 validates the CHECK). That migration
 #: had been applied only to throwaway local databases, no environment and no
 #: ledger row, when the edit was made.
+#: The rest (PR #866) amend the consolidated 20261206174653_learning_system.sql,
+#: applied only to local databases (no staging or prod ledger row) when each
+#: edit was made: 042f3365 drops the dead 9-argument checklist_budget_admit
+#: overload; 0b1fbd08 locks the server-only columns (unit 20261206190000).
 _AMENDED_BEFORE_ANY_APPLY = {
     "7717dc247bbc9150e469ab1960130d61425e1ffa": frozenset(
         {"20261108072715_learning_evidence_void.sql"}
     ),
     "2889732f72413c527643277cb3c24078a1081839": frozenset(
         {"20261108205812_learning_varied_practice_review.sql"}
+    ),
+    "042f3365f3b3657743f510ac899c3c1ab752b7d1": frozenset(
+        {"20261206174653_learning_system.sql"}
+    ),
+    "0b1fbd0854b807e00996d5aff94238020a917fd2": frozenset(
+        {"20261206174653_learning_system.sql"}
     ),
 }
 
@@ -1254,42 +1233,6 @@ def test_inv_10_scan_self_test(source, offends):
     assert bool(_cache_offenders("learning/x.py", source, {"clear_f_cache"})) is offends
 
 
-@pytest.mark.parametrize(
-    "raw,expected",
-    [
-        (None, True),
-        ("", True),
-        ("true", True),
-        ("1", True),
-        ("yes", True),
-        ("false", False),
-        ("FALSE", False),
-        (" False ", False),
-        ("0", False),
-        ("off", False),
-        ("no", False),
-    ],
-)
-def test_inv_11_gate_false_when_env_unset(monkeypatch, raw, expected):
-    """The name is historical: in the build phase an unset LEARNING_LOOP_ENABLED meant False.
-    Post-launch (PKG-14b, spec §7, §13 A14) the env var is a kill switch that defaults ON:
-    unset or "" → True for every user; any of false/0/off/no (any case, whitespace ignored) → False.
-    There is no student opt-in, so the gate reads no table in either case."""
-    import config
-
-    # PKG-00's helper (this module): hermetic against backend/.env (load_dotenv is a
-    # no-op for the reload) and registers every rebound attribute for undo, so the
-    # recomputed flag never leaks into later modules. None = unset.
-    gate = reload_gate(monkeypatch, raw)
-    assert config.LEARNING_LOOP_ENABLED is expected
-    assert not hasattr(gate, "table"), (
-        "post-launch learning/gate.py imports no table(): nothing to read"
-    )
-    before = db_client_calls()
-    for uid in ("user_andres", "e2e-student", "nobody"):
-        assert gate.learning_loop_active(uid) is expected
-        assert gate.learning_loop_for_request(uid) is expected
-    assert db_client_calls()[len(before) :] == [], "the post-launch gate reached the DB client"
 
 
 def test_inv_12_one_prompt_stack_per_series_agent():
@@ -1436,7 +1379,6 @@ def test_inv_28_symmetric_missingness(monkeypatch):
             request_id="r1",
             session_id="s1",
             feature="tutor",
-            learning_loop=True,
         )
         answer = check.CheckAnswer(question_hash="qh-28", selected_option=option, reason="because")
         out = asyncio.run(check.grade_answer(item, answer, deps=deps, node_id="n-28"))
@@ -1465,7 +1407,6 @@ def test_inv_28_symmetric_missingness(monkeypatch):
             request_id="r1",
             session_id="s1",
             feature="tutor",
-            learning_loop=True,
         )
         answer = check.CheckAnswer(question_hash="qh-28n", answer_text=text)
         out = asyncio.run(check.grade_answer(numeric, answer, deps=deps, node_id="n-28"))
@@ -1525,7 +1466,6 @@ def test_inv_28_symmetric_missingness(monkeypatch):
                 request_id="r1",
                 session_id="s1",
                 feature="tutor",
-                learning_loop=True,
             )
             label = answer.selected_option or answer.answer_text
             out = asyncio.run(check.grade_answer(capped_item, answer, deps=deps, node_id="n-28"))
@@ -1928,7 +1868,6 @@ def test_inv_30_answers_addressed_to_the_grader_are_never_graded(monkeypatch):
                 request_id="r1",
                 session_id="s1",
                 feature="tutor",
-                learning_loop=True,
             )
             answer = check.CheckAnswer(question_hash="qh-30", **fields)
             out = asyncio.run(check.grade_answer(item, answer, deps=deps, node_id="n-30"))
@@ -2771,51 +2710,6 @@ def test_inv_13a_spec_constants_match_function_handlers():
         sys.modules.pop("agents.function_handlers_e2e", None)
 
 
-# ── Z49: the showcase lanes photograph production's default ──────────────────
-# scripts/e2e-up.sh switches the learning_loop flag on for every student unless
-# the caller exported a value, but the showcase drivers' recipes and their
-# handler module (agents/function_handlers_showcase.py) cover the app with the
-# loop OFF — production's default, the flag ships off. Each driver boots its
-# cycle in the flag-off lane.
-
-SHOWCASE_DRIVERS = ("gallery-shots.sh", "figma-capture.sh")
-
-
-@pytest.mark.parametrize("driver", SHOWCASE_DRIVERS)
-def test_z49_showcase_drivers_boot_their_stack_with_the_loop_off(driver, tmp_path):
-    """The real driver, run against a stub e2e-cycle.sh that records what the
-    cycle (e2e-up.sh, then Playwright) would inherit: the flag-off lane and
-    the showcase handlers."""
-    root = tmp_path / "repo"
-    (root / "scripts").mkdir(parents=True)
-    script = root / "scripts" / driver
-    script.write_text((BACKEND.parent / "scripts" / driver).read_text())
-    record = tmp_path / "booted.txt"
-    stub = root / "scripts" / "e2e-cycle.sh"
-    stub.write_text(
-        "#!/usr/bin/env bash\n"
-        f'printf "flag=%s\\nkill=%s\\nhandlers=%s\\n" "${{SAPLING_FLAG_LEARNING_LOOP-unset}}" '
-        f'"${{LEARNING_LOOP_ENABLED-unset}}" "${{SAPLING_FUNCTION_HANDLERS-unset}}" > "{record}"\n'
-    )
-    python = root / "backend" / "venv" / "bin" / "python"
-    python.parent.mkdir(parents=True)
-    python.write_text("#!/bin/sh\nexit 0\n")
-    for executable in (script, stub, python):
-        executable.chmod(0o755)
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k not in ("SAPLING_FLAG_LEARNING_LOOP", "LEARNING_LOOP_ENABLED", "E2E_SLOT_LOCKED")
-    }
-    subprocess.run(["bash", str(script)], cwd=root, env=env, capture_output=True, timeout=60)
-    booted = dict(line.split("=", 1) for line in record.read_text().splitlines())
-    assert booted == {
-        "flag": "off",  # the flag-off lane: frontend/e2e/support/lane.ts's loopOffLane
-        "kill": "unset",
-        "handlers": "agents.function_handlers_showcase",
-    }
-
-
 # ── PKG-14b: the evidence-only rule (spec §11) ──────────────────────────────
 
 LEGACY_MASTERY_SYMBOLS = ("mastery_delta", "MASTERY_DELTA_PER", "get_mastery_tier")
@@ -2829,6 +2723,13 @@ INV21_TEST_FILES_NAMING_THE_DORMANT_FUNCTION = frozenset({
     "tests/integration/test_rls_policies_db.py",
     "tests/test_db_scope_report.py",
     "tests/test_db_user_scope.py",
+    # main's schema hardening (#989, L6) revokes the dormant function from
+    # `authenticated` and pins that (and its search_path) in these.
+    "tests/integration/test_permission_narrowings_db.py",
+    "tests/test_permission_narrowings_migration.py",
+    "tests/test_service_scope_allowlist.py",
+    # its REGISTRY pins the re-definitions (main's 20261203211919)
+    "tests/test_learning_migration_functions.py",
 })
 
 
@@ -2896,8 +2797,8 @@ def test_inv_31_reason_before_submit_never_writes_mastery():
 def test_inv_32_next_probe_hint_never_writes_mastery():
     """W2.4 / W2.4b: reason-before-submit prose may only choose which eligible
     check to pose next — never apply_graph_update / never p_known. Pure helper
-    is in PURE_MODULES; the flag-gated call site decrypts reasoning_encrypted
-    under the session bind when on, then prefer()s — still never mastery."""
+    is in PURE_MODULES; the call site decrypts reasoning_encrypted under the
+    session bind, then prefer()s — still never mastery."""
     assert "next_probe_hint.py" in PURE_MODULES
     pure = (LEARNING / "next_probe_hint.py").read_text()
     gate = (LOOP_PACKAGE / "next_probe_hint.py").read_text()
@@ -2917,12 +2818,3 @@ def test_inv_32_next_probe_hint_never_writes_mastery():
     assert "apply_graph_update" not in practice, (
         "activation must not call apply_graph_update (hint is routing only)"
     )
-    # Flag key registered and loop-gated; default remains off.
-    flags = (BACKEND / "services" / "feature_flags.py").read_text()
-    assert 'FlagDef("next_probe_hint"' in flags
-    assert re.search(
-        r'FlagDef\(\s*"next_probe_hint".*?False\s*\)',
-        flags,
-        re.DOTALL,
-    ), "next_probe_hint must stay client-invisible / default-off (FlagDef … False)"
-    assert "next_probe_hint" in (LEARNING / "gate.py").read_text()

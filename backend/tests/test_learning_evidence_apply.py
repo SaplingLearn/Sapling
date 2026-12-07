@@ -438,8 +438,8 @@ LEGACY_TRACE = [
                 "id": "<UUID>",
                 "user_id": "u1",
                 "concept_name": "Loops",
-                "mastery_score": 0.0,
-                "mastery_tier": "unexplored",
+                # no mastery columns: main's audit L6 (their defaults are a
+                # new concept's starting state)
                 "course_id": "c1",
             }
         ],
@@ -2062,14 +2062,17 @@ class TestEvidenceSeq:
         assert [r["evidence_seq"] for r in rows] == [0, 1, 2]
         assert len({r["created_at"] for r in rows}) == 1, "the timestamp cannot order them"
         assert rows[0]["p_before"] == pytest.approx(BKT_L0)
-        for earlier, later in zip(rows, rows[1:]):
+        for earlier, later in zip(rows, rows[1:], strict=False):
             assert later["p_before"] == pytest.approx(earlier["p_after"])
         # Replaying in evidence_seq order reproduces every posterior.
         from learning import bkt
 
         p = rows[0]["p_before"]
-        for row in sorted(rows, key=lambda r: r["evidence_seq"]):
-            p = bkt.update(p, row["channel"], row["correct"], weight=row["weight"])
+        ordered = sorted(rows, key=lambda r: r["evidence_seq"])
+        # One operation is one learning opportunity per node: only its last row
+        # on the node takes the learn step (bkt.learn_steps).
+        for row, learn in zip(ordered, bkt.learn_steps([r["node_id"] for r in ordered]), strict=True):
+            p = bkt.update(p, row["channel"], row["correct"], weight=row["weight"], learn=learn)
             assert p == pytest.approx(row["p_after"])
 
     def test_seq_follows_apply_order_across_nodes(self):

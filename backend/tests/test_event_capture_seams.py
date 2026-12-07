@@ -19,7 +19,6 @@ import ast
 import pathlib
 import re
 from collections import Counter
-from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -29,7 +28,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from services import events_service
-from tests.agent_run_fakes import run_result
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401  (fixture)
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_documents
 from tests.split_patches import patch_quiz
@@ -222,6 +221,9 @@ def test_event_taxonomy_is_pinned():
         "account.export",
         "account.import",
         "account.purge",
+        # Security review P1-03: a refused invite-code join. Emit coverage
+        # (and the no-code pin) lives in test_social_rooms.py.
+        "room.join_failed",
         # #640/#642 (ADR 0027): one row per typed-decision call. Emit
         # coverage lives in test_decisions.py / test_tutor_router.py.
         # docs/safety/crisis-support.md: the crisis screen fired. Emit
@@ -851,6 +853,7 @@ def _quiz_node_row():
     }
 
 
+@pytest.mark.usefixtures("unplanned_generation")
 def test_quiz_generate_emits_quiz_started(sink):
     from agents.quiz import Quiz, QuizQuestion
 
@@ -940,6 +943,7 @@ def test_quiz_generate_emits_quiz_started(sink):
     assert isinstance(ev["payload"]["routing_chars"], int)
 
 
+@pytest.mark.usefixtures("unplanned_generation")
 def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
     """F6: the dimensions have to actually vary with the prompt, or they
     measure nothing. Same route, a grounded run with history."""
@@ -1003,6 +1007,7 @@ def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
     assert _of_type(sink, "quiz.rag_uncovered") == []
 
 
+@pytest.mark.usefixtures("unplanned_generation")
 def test_ungrounded_generation_emits_rag_uncovered(sink):
     """E8: grounding is a decision now, not a silent accident. The course
     resolves but has zero indexed chunks — a different problem from a course
@@ -1108,6 +1113,7 @@ def test_rag_uncovered_distinguishes_no_match_from_no_material(sink):
     assert ev["payload"]["course_chunks"] == 42
 
 
+@pytest.mark.usefixtures("unplanned_generation")
 def test_rag_uncovered_calls_a_failed_retrieval_unknown_not_no_match(sink):
     """`retrieve_chunks` swallows its own failures and returns [] — the same
     value "nothing matched" returns. So a course WITH indexed material whose
@@ -1166,6 +1172,7 @@ def test_rag_uncovered_calls_a_failed_retrieval_unknown_not_no_match(sink):
     assert ev["payload"]["reason"] == "coverage_unknown"
 
 
+@pytest.mark.usefixtures("unplanned_generation")
 def test_rag_uncovered_calls_a_failed_lookup_unknown_not_unresolved(sink):
     """E8's whole job is telling problems apart, and `_resolve_bu_code`
     returns nothing both for "this course has no BU code" and for "the read
@@ -1316,87 +1323,14 @@ SECRET_MESSAGE = "my very private question about recursion and my grades"
 
 
 # Spec §11.5 (PKG-14b): the legacy /api/learn/* path, so the loop is off.
-@pytest.mark.kill_switch
-def test_chat_json_emits_message_sent_with_fingerprint(sink):
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=run_result("A reply."))
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_learn_table_factory())),
-        patch_tutor("agent_for_mode", return_value=agent),
-    ):
-        r = client.post("/api/learn/chat", json={
-            "session_id": "s1",
-            "user_id": "user_andres",
-            "message": SECRET_MESSAGE,
-            "mode": "socratic",
-            "use_shared_context": False,
-        })
-    assert r.status_code == 200
-
-    events = _of_type(sink, "chat.message_sent")
-    assert len(events) == 1
-    ev = events[0]
-    assert ev["category"] == "usage"
-    assert ev["user_id"] == "user_andres"
-    assert ev["payload"] == {"mode": "socratic", "session_id": "s1"}
-    assert ev["request_id"] == r.headers["X-Request-ID"]
-    # Content is fingerprinted; the raw message never lands anywhere.
-    assert ev["content_fp"] is not None
-    assert len(ev["content_fp"]) == 16
-    assert SECRET_MESSAGE not in str(ev)
 
 
 # Spec §11.5 (PKG-14b): the legacy /api/learn/* path, so the loop is off.
-@pytest.mark.kill_switch
-def test_chat_stream_emits_message_sent_with_explicit_request_id(sink):
-    async def fake_stream(**kwargs):
-        from services.agent_events import SaplingEvent
-
-        yield SaplingEvent(type="status", step="start", message="Starting.")
-        await kwargs["on_complete"]("Hi", {}, [])
-        yield SaplingEvent(
-            type="done", step="reply", message="Complete.",
-            data={"reply": "Hi", "graph_update": {}, "mastery_changes": []},
-        )
-
-    with (
-        patch_tutor("stream_agent_turn", fake_stream),
-        patch_tutor(
-            "_prepare_chat_run",
-            return_value=(MagicMock(), "msg", {}, MagicMock()),
-        ),
-        patch_tutor("_consume_pending"),
-        patch_tutor("arequire_session_owner"), patch_tutor("arequire_session_open"),
-        patch_tutor("_get_session_offering_id", return_value="off-1"),
-        patch_tutor("offering_course_id", return_value="c1"),
-        patch_tutor("_load_message_history", return_value=[]),
-        patch_tutor("save_message"),
-    ):
-        r = client.post("/api/learn/chat/stream", json={
-            "session_id": "s1",
-            "user_id": "user_andres",
-            "message": SECRET_MESSAGE,
-            "mode": "socratic",
-        })
-    assert r.status_code == 200
-
-    events = _of_type(sink, "chat.message_sent")
-    assert len(events) == 1
-    ev = events[0]
-    assert ev["category"] == "usage"
-    assert ev["payload"] == {"mode": "socratic", "session_id": "s1"}
-    # The on_complete hook runs outside the request contextvar scope; the
-    # route must thread its request_id through explicitly.
-    assert ev["request_id"] == r.headers["X-Request-ID"]
-    assert ev["content_fp"] is not None
-    assert SECRET_MESSAGE not in str(ev)
 
 
 # ── Sessions: session.started + session.ended ────────────────────────────────
 
 
-# Spec §11.5 (PKG-14b): the legacy /api/learn/* path, so the loop is off.
-@pytest.mark.kill_switch
 def test_consume_pending_emits_session_started(sink):
     import routes.learn as learn
 
@@ -1426,72 +1360,8 @@ def test_consume_pending_emits_session_started(sink):
     assert "Extremely Private Topic" not in str(ev)
 
 
-# Spec §11.5 (PKG-14b): the legacy /api/learn/* path, so the loop is off.
-@pytest.mark.kill_switch
-def test_end_session_pending_early_return_emits_nothing(sink):
-    import routes.learn as learn
-
-    learn.PENDING_SESSIONS["sess-p2"] = {
-        "user_id": "user_andres",
-        "mode": "socratic",
-        "topic": "T",
-        "offering_id": None,
-        "assistant_reply": "hi",
-        "graph_update": {},
-    }
-    r = client.post("/api/learn/end-session", json={
-        "session_id": "sess-p2", "user_id": "user_andres",
-    })
-    assert r.status_code == 200
-    assert _events(sink) == []
 
 
-# Spec §11.5 (PKG-14b): the legacy /api/learn/* path, so the loop is off.
-@pytest.mark.kill_switch
-def test_end_session_emits_session_ended(sink):
-    # Naive-UTC isoformat, matching what the route stores (it subtracts this
-    # from a naive utcnow); datetime.utcnow() itself is deprecated — don't copy it.
-    started_at = (
-        datetime.now(timezone.utc).replace(tzinfo=None)
-        - timedelta(minutes=30, seconds=5)
-    ).isoformat()
-
-    def factory(name):
-        mock = MagicMock()
-        if name == "sessions":
-            mock.select.return_value = [
-                {"user_id": "user_andres", "started_at": started_at},
-            ]
-        elif name == "messages":
-            mock.select.return_value = [
-                {"graph_update_json": {
-                    "updated_nodes": [{"concept_name": "A"}],
-                    "new_nodes": [{"concept_name": "B"}],
-                }},
-                {"graph_update_json": None},
-            ]
-        else:
-            mock.select.return_value = []
-        # A conditional end (#761) reports the row it closed.
-        mock.update.return_value = [{"id": "s-ended"}] if name == "sessions" else []
-        return mock
-
-    with patch_tutor("table", side_effect=with_async_twins(factory)):
-        r = client.post("/api/learn/end-session", json={
-            "session_id": "s-ended", "user_id": "user_andres",
-        })
-    assert r.status_code == 200
-
-    events = _of_type(sink, "session.ended")
-    assert len(events) == 1
-    ev = events[0]
-    assert ev["category"] == "usage"
-    assert ev["user_id"] == "user_andres"
-    assert ev["payload"] == {
-        "session_id": "s-ended",
-        "time_spent_minutes": 30,
-        "concepts_covered": 2,
-    }
 
 
 # ── Notes: note.created ──────────────────────────────────────────────────────
@@ -1590,51 +1460,6 @@ def test_unhandled_exception_emits_exactly_one_error_5xx(sink):
 
 
 # Spec §11.5 (PKG-14b): the legacy /api/learn/* path, so the loop is off.
-@pytest.mark.kill_switch
-def test_nonstream_fallback_turn_emits_chat_message_sent_exactly_once(sink):
-    """PR #465 review (F1), reworked for #151a: a streamed turn served by the
-    Rung-1 nonstream fallback (`_chat_turn_json`) is a fully persisted turn
-    and must count exactly once — the emission lives INSIDE _chat_turn_json
-    (the single JSON-turn emission site), and stream_agent_turn's
-    mutual-exclusion contract guarantees the on_complete hook (the streamed
-    route's own emission site) never also runs on that branch."""
-
-    async def fake_stream(**kwargs):
-        from services.agent_events import SaplingEvent
-        # Rung 1: the streamed agent failed before any token, no writes —
-        # real stream_agent_turn invokes ONLY nonstream_fallback here.
-        fallback_result = await kwargs["nonstream_fallback"]()
-        yield SaplingEvent(type="done", step="reply", message="Complete.",
-                           data=fallback_result)
-
-    fallback_agent = MagicMock()
-    fallback_agent.run = AsyncMock(return_value=run_result("a fallback reply"))
-
-    with (
-        patch_tutor("stream_agent_turn", fake_stream),
-        patch_tutor("_consume_pending"),
-        patch_tutor("require_session_owner"),
-        patch_tutor("table", side_effect=with_async_twins(_learn_table_factory())),
-        patch_tutor("agent_for_mode", return_value=fallback_agent),
-        patch_tutor("save_message"),
-    ):
-        client = TestClient(app)
-        r = client.post("/api/learn/chat/stream", json={
-            "session_id": "sess-fallback",
-            "user_id": "user_andres",
-            "message": "SECRET fallback message",
-            "mode": "socratic",
-        })
-    assert r.status_code == 200
-    assert "a fallback reply" in r.text
-
-    events = _of_type(sink, "chat.message_sent")
-    assert len(events) == 1
-    ev = events[0]
-    assert ev["payload"]["session_id"] == "sess-fallback"
-    assert ev["request_id"] == r.headers["X-Request-ID"]
-    assert ev["content_fp"]
-    assert "SECRET fallback message" not in str(ev)
 
 
 def test_idempotent_upload_replay_emits_no_second_document_upload(sink):

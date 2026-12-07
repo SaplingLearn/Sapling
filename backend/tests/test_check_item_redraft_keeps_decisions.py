@@ -101,11 +101,9 @@ def _run(monkeypatch, drafts, *, items: _ItemsTable, decisions: dict | None = No
     """One pass for "Learning Rate" whose drafting call answers `drafts`;
     `decisions` are the staff tables' rows (check_item_audits,
     check_item_reviews). Returns (outcome, ledger calls)."""
-    import config
     from agents.check_items import CheckItemsOutput
     from services import check_item_service as svc
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     monkeypatch.setattr(svc, "CHECK_ITEM_MC_MIN_PER_CONCEPT", 0)  # no A37 top-up here
     factory, _ = _cached_tables(decisions or {})
     ledger: list[tuple[str, str]] = []

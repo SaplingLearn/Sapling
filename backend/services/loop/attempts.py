@@ -23,7 +23,6 @@ from models import LoopAttemptBody, LoopHintBody
 from services.encryption import derive_key
 from services.check_item_service import get_check_item
 
-from services.loop.flags import _help_gate_strict_on
 from services.loop.state import (
     _arm_for,
     _gate,
@@ -138,7 +137,7 @@ def _attempt_signals(
     """The strict rule's inputs and verdict for one attempt on the step
     `entry` (gates.attempt_novelty and gates.strict_genuine_attempt): time
     alone since the latest help, novelty against the earlier counted attempts
-    and the item's stem. Computed whichever rule is in force."""
+    and the item's stem."""
     alone_s = _seconds_since(_help_anchor(entry), now)
     novel, digests = gates.attempt_novelty(
         text,
@@ -185,11 +184,10 @@ def step_attempt(body: LoopAttemptBody, request: Request) -> dict:
     differs from every earlier attempt on the item (`attempt_hashes`), so
     spamming the route cannot open the next rung; the route is rate-limited.
 
-    Spec §13 A134: with the `help_gate_strict` flag on, an attempt counts only
-    by the strict rule (gates.strict_genuine_attempt: the band's independent
-    time alone since the latest help, and something no counted attempt on the
-    item said, not a paste of the stem). Off, the response and every step key
-    the §3.3 rule writes are exactly as before A134. Either way the step keeps
+    Spec §13 A134: an attempt counts only by the strict rule
+    (gates.strict_genuine_attempt: the band's independent time alone since the
+    latest help, and something no counted attempt on the item said, not a
+    paste of the stem). The step keeps
     the counted attempts' token digests (`attempt_tokens`) and one zpd.attempt
     records the attempt's signals (spec §13 A133)."""
     _gate(body.user_id, request)
@@ -209,7 +207,6 @@ def step_attempt(body: LoopAttemptBody, request: Request) -> dict:
     standard = bool(
         _genuine(body.attempt_text, independent_s, band, variant)
     ) and not _addresses_grader(body.attempt_text, check)
-    strict_on = _help_gate_strict_on(body.user_id)
 
     def signals_of(e: dict) -> _AttemptSignals:
         return _attempt_signals(
@@ -217,7 +214,7 @@ def step_attempt(body: LoopAttemptBody, request: Request) -> dict:
         )
 
     signals = signals_of(entry)
-    genuine = signals.strict if strict_on else standard
+    genuine = signals.strict  # A134's strict genuine-attempt rule
     digest = _attempt_hash(body.attempt_text)
     counted: dict = {}
 
@@ -231,7 +228,7 @@ def step_attempt(body: LoopAttemptBody, request: Request) -> dict:
         if digest in (e.get("attempt_hashes") or []):
             return  # the same attempt again is no new work
         fresh = signals_of(e)
-        if strict_on and not fresh.strict:
+        if not fresh.strict:
             return  # A134: re-judged on the fresh document (a rung granted, an attempt counted meanwhile)
         _record_attempt(e, now, failed=True)  # the step stays open: a failed genuine attempt
         e["attempt_hashes"] = [*(e.get("attempt_hashes") or []), digest]
@@ -249,7 +246,7 @@ def step_attempt(body: LoopAttemptBody, request: Request) -> dict:
         question_hash=qh,
         concept_id=node_id,
         band=band,
-        gate="strict" if strict_on else "standard",
+        gate="strict",
         rung=Rung(min(max(rung, int(Rung.H0)), int(Rung.H6))),
         since_pose_ms=_ms_of(independent_s),
         alone_ms=_ms_of(signals.alone_s),
@@ -260,7 +257,7 @@ def step_attempt(body: LoopAttemptBody, request: Request) -> dict:
         counted=bool(counted),
     )
     wait = None if genuine else _time_still_needed(body.attempt_text, check, independent_s, signals,
-                                                   strict_on=strict_on, band=band, variant=variant)
+                                                   band=band, variant=variant)
     return {
         "genuine": genuine,
         "counted": bool(counted),
@@ -272,22 +269,19 @@ def step_attempt(body: LoopAttemptBody, request: Request) -> dict:
 
 
 def _time_still_needed(
-    text: str, check, independent_s: float, signals: _AttemptSignals, *, strict_on: bool, band: str, variant: str
+    text: str, check, independent_s: float, signals: _AttemptSignals, *, band: str, variant: str
 ) -> float | None:
     """#866 K32: the seconds until an attempt that did not count WOULD count, when
     only the independent-time gate held it back (§3.3: since the pose; A134's
-    strict rule also: since the latest help) — the text itself counts and, under
-    the strict rule, is new. None when something else is missing (the text, its
+    strict rule also: since the latest help) — the text itself counts and is
+    new. None when something else is missing (the text, its
     novelty), so the client never tells a student to wait for a try that time
     would not make count."""
     if not _genuine(text, math.inf, band, variant) or _addresses_grader(text, check):
         return None
-    waits = [signals.required_s - independent_s]
-    if strict_on:
-        if not signals.novel:
-            return None
-        waits.append(signals.required_s - signals.alone_s)
-    wait = max(waits)
+    if not signals.novel:
+        return None
+    wait = max(signals.required_s - independent_s, signals.required_s - signals.alone_s)
     # rounded UP to a tenth: a wait under 0.05 s must never read as 0 (no wait)
     return math.ceil(wait * _WAIT_TENTHS) / _WAIT_TENTHS if wait > 0 else None
 
@@ -310,7 +304,7 @@ def _mark_earnest_blocked(session_id: str, qh: str, step: StepState, entry: dict
 
     try:
         _update_loop_state(session_id, _on_step(qh, mark))
-    except Exception:
+    except Exception:  # noqa: BLE001 - A120 bookkeeping: the block stands whether or not its event lands
         logger.warning("earnest_blocked not recorded for %s", qh, exc_info=True)
 
 
@@ -327,14 +321,13 @@ def _rung_gate_denial(step: StepState, now: float) -> dict | None:
 def _hint_gate_denial(
     body: LoopHintBody, request: Request, entry: dict, step: StepState, now: float
 ) -> dict | None:
-    """`_rung_gate_denial`, worded for the strict rule (spec §13 A134). With
-    the `help_gate_strict` flag on, a step with no counted attempt since the
+    """`_rung_gate_denial`, worded for the strict rule (spec §13 A134): a step with no counted attempt since the
     rung anchor whose time alone with that help is still short of the band's
     independent-time gate answers "dwell" (LoopLearn: "Stay with this step a
     little longer before the next hint.") — the time is what is missing, not
-    the attempt. Flag off: exactly `_rung_gate_denial`, and nothing more is read."""
+    the attempt."""
     denied = _rung_gate_denial(step, now)
-    if denied != {_DENIED: _DENY_NO_ATTEMPT} or not _help_gate_strict_on(body.user_id):
+    if denied != {_DENIED: _DENY_NO_ATTEMPT}:
         return denied
     check = get_check_item(entry["check_item_id"]) if entry.get("check_item_id") else None
     node_id = _node_for_item(body.user_id, check) if check else None

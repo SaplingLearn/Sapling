@@ -5,14 +5,11 @@ import { TopBar } from "../TopBar";
 import { Icon } from "../Icon";
 import { useScrollLock } from "@/lib/useScrollLock";
 import { MiniStat } from "../MiniStat";
-import { KnowledgeGraph } from "../graph/KnowledgeGraph";
 import { useGraphSize } from "../graph/useGraphSize";
 import { CoursesKey, courseProgressFor, type CourseProgressEntry } from "../graph/CoursesKey";
 import { ManageCoursesModal } from "../ManageCoursesModal";
 import { DashboardSkeleton } from "../dashboard/DashboardSkeleton";
-import { useFlag } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
-import { retentionHref } from "@/context/RetentionDueContext";
 import { useRetentionNavDue } from "../useRetentionNav";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useLayoutPref } from "@/lib/useLayoutPref";
@@ -29,35 +26,32 @@ import {
   type Session,
   type Assignment,
 } from "@/lib/api";
-import { LEARNING_LOOP_FLAG } from "@/lib/learningLoopFlag";
 import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
-import { apiToGraphNode, learnHrefForNode, type GraphNode, type GraphEdge } from "@/lib/data";
+import { apiToGraphNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { IS_TEST_MODE, now } from "@/lib/testMode";
 import { buildQuizHref } from "@/lib/quiz/source";
-import { DashboardActions, TodayColumn } from "../dashboard/TodayColumn";
+import { DashboardActions, TodayColumn, useQuizShown } from "../dashboard/TodayColumn";
 import { LearnNextCard, type Recommendation } from "../dashboard/LearnNextCard";
 import { fetchLearnNext, type LearnNext } from "../dashboard/learnNext";
+import { DashboardStage } from "../dashboard/DashboardStage";
+import { ConceptGraph, type ConceptsProps } from "../dashboard/ConceptGraph";
+import { useCourseFocus, type CourseFocus } from "../dashboard/useCourseFocus";
 import {
   activeDaysFrom,
   assignmentUrgency,
+  getWeekDays,
+  relativeTime,
   statsFromGraph, tierWord,
   streakMarkState,
   type DashboardStats,
 } from "../dashboard/dashboardModel";
-import { StreakMark, getWeekDays } from "../dashboard/StreakMark";
-import { AnimatedNumber } from "./AnimatedNumber";
-import styles from "./Dashboard.module.css";
+import { StreakMark } from "../dashboard/StreakMark";
+import { RetentionDueCard } from "../dashboard/RetentionDueCard";
+import { cn } from "@/lib/cn";
 
 /** An assignment known to have a due date (gradebook/Gradescope items may not). */
 type DatedAssignment = Assignment & { due_date: string };
 const hasDueDate = (a: Assignment): a is DatedAssignment => !!a.due_date;
-
-// The typewriter greeting's rhythm (the pre-revamp hero's, below). Its own
-// clock, not a transition: one character per tick, a blinking caret, and a
-// short settle before the caret goes and the quote fades in.
-const TYPE_TICK_MS = 55;
-const CARET_BLINK_MS = 530;
-const TYPE_SETTLE_MS = 300;
 
 const QUOTES = [
   "Learning is the only thing the mind never exhausts, never fears, and never regrets. — da Vinci",
@@ -93,7 +87,7 @@ function getGreetingPrefix(d: Date) {
 //    the greeting settles.
 function Typewriter({
   text,
-  speed = TYPE_TICK_MS,
+  speed = 55,
   onDone,
 }: {
   text: string;
@@ -123,7 +117,7 @@ function Typewriter({
         settleTimer = setTimeout(() => {
           setDone(true);
           onDoneRef.current?.();
-        }, TYPE_SETTLE_MS);
+        }, 300);
       }
     }, speed);
     return () => {
@@ -134,14 +128,17 @@ function Typewriter({
 
   React.useEffect(() => {
     if (done) { setCursorOn(false); return; }
-    const blink = setInterval(() => setCursorOn((v) => !v), CARET_BLINK_MS);
+    const blink = setInterval(() => setCursorOn((v) => !v), 530);
     return () => clearInterval(blink);
   }, [done]);
 
   return (
     <span>
       {shown}
-      <span aria-hidden className={styles.cursor} data-on={!done && cursorOn}>
+      <span
+        aria-hidden
+        className="ml-px text-accent font-extralight [transition:opacity_0.1s]" style={{ opacity: done ? 0 : cursorOn ? 1 : 0 }}
+      >
         |
       </span>
     </span>
@@ -150,7 +147,7 @@ function Typewriter({
 
 type Navigate = (href: string) => void;
 
-function fetchDashboard(userId: string, activeSemester: string, useLearnerNext: boolean) {
+function fetchDashboard(userId: string, activeSemester: string) {
   // Empty `activeSemester` means "All semesters" — the DEFAULT — so the
   // fetch goes out unscoped. Scoping is opt-in: it only applies once the
   // user picks a term in the Courses & Semesters hub (nothing auto-resolves
@@ -161,7 +158,7 @@ function fetchDashboard(userId: string, activeSemester: string, useLearnerNext: 
     getCourses(userId),
     getUpcomingAssignments(userId),
     getSessions(userId, 10),
-    fetchLearnNext(userId, activeSemester, useLearnerNext),
+    fetchLearnNext(userId, activeSemester),
   ]);
 }
 
@@ -208,12 +205,6 @@ function useDashboardData({
   activeSemester: string;
   semesterHydrated: boolean;
 }) {
-  // Same sibling gate as Study Hub Focus / GET /api/study/{id}/next (W8.3).
-  // Both hooks run on every render: the flags load async, so a
-  // short-circuited second call would change the hook order once they land.
-  const loopFlag = useFlag(LEARNING_LOOP_FLAG);
-  const planFlag = useFlag("quiz_concept_plan");
-  const useLearnerNext = loopFlag === "on" && planFlag === "on";
   const [nodes, setNodes] = React.useState<GraphNode[]>([]);
   const [edges, setEdges] = React.useState<GraphEdge[]>([]);
   const [stats, setStats] = React.useState<DashboardStats>({
@@ -248,7 +239,7 @@ function useDashboardData({
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await fetchDashboard(userId, activeSemester, useLearnerNext);
+      const res = await fetchDashboard(userId, activeSemester);
       if (!run.isCurrent()) return;
       applyDashboardResult(res, {
         setCourses, setNodes, setEdges, setStats, setAssignments, setSessions, setLearnNext, setActiveDays,
@@ -260,7 +251,7 @@ function useDashboardData({
     } finally {
       if (run.isCurrent()) setLoading(false);
     }
-  }, [userId, activeSemester, loadReq, useLearnerNext]);
+  }, [userId, activeSemester, loadReq]);
 
   React.useEffect(() => {
     if (!userReady || !userId) return;
@@ -294,25 +285,6 @@ function useDashboardData({
   };
 }
 
-/** The "My courses" key and the graph, wired together: hovering a course row
- *  fades the other courses; hovering a concept lights its course's row;
- *  clicking a row zooms the graph to that course, clicking it again zooms
- *  back out. */
-function useCourseFocus() {
-  const [keyHoverCourse, setKeyHoverCourse] = React.useState<string | null>(null);
-  const [graphHoverCourse, setGraphHoverCourse] = React.useState<string | null>(null);
-  const [zoomRequest, setZoomRequest] = React.useState<{ courseId: string | null; seq: number } | null>(null);
-  const zoomedCourse = zoomRequest?.courseId ?? null;
-  const zoomToCourse = (courseId: string) =>
-    setZoomRequest((r) => ({ courseId: r?.courseId === courseId ? null : courseId, seq: (r?.seq ?? 0) + 1 }));
-  return {
-    keyHoverCourse, setKeyHoverCourse, graphHoverCourse, setGraphHoverCourse,
-    zoomRequest, zoomedCourse, zoomToCourse,
-  };
-}
-
-type CourseFocus = ReturnType<typeof useCourseFocus>;
-
 /** The hero greeting: "<time-of-day>, <first name>" once both are known. */
 function useGreeting(userName: string | null | undefined) {
   const firstName = userName ? userName.split(" ")[0] : "";
@@ -334,16 +306,16 @@ export function Dashboard() {
   const router = useRouter();
   const search = useSearchParams();
   const { userId, userName, userReady } = useUser();
-  // Spec §13 A126: a delayed retention check is open (the shell's one read);
-  // never while hide_study hides Study, the page the card sends the student to
+  // Spec §13 A126: a delayed retention check is open (the shell's one read); never while hide_study hides Study
   const { due: retentionDue, courseIds: retentionCourseIds } = useRetentionNavDue();
+  const quizShown = useQuizShown(); // the suggest card starts a quiz: none while Quiz is hidden
   const [activeSemester, , semesterHydrated] = useActiveSemester();
   const isMobile = useIsMobile();
   const [layoutPref] = useLayoutPref();
   // Top-nav layout keeps the pre-revamp 3-column dashboard with the
   // streak widget, Learn-next recommendations, and My Courses as a
-  // proper panel on the left. Sidebar layout uses the new 2-column
-  // design with the CoursesKey overlay inside the graph panel.
+  // proper panel on the left. Sidebar layout on desktop is the graph stage
+  // (DashboardStage); on phones, one column.
   const useLegacyPanels = layoutPref === "topnav";
 
   const [coursesOpen, setCoursesOpen] = React.useState(false);
@@ -382,6 +354,20 @@ export function Dashboard() {
   } = useDashboardData({ userId, userReady, activeSemester, semesterHydrated });
 
   useScrollLock(fullscreen);
+
+  // `?course=<id>` (the Library's and the Tutor's "See on your map", W8.1b):
+  // zoom the graph to that course, once per value. An unknown or unenrolled
+  // id is ignored, so a stale link still lands on the ordinary dashboard.
+  const focusCourseId = search.get("course");
+  const courseFocusApplied = React.useRef<string | null>(null);
+  const { focusCourse } = focus;
+  React.useEffect(() => {
+    if (!focusCourseId || !courses.length) return;
+    if (courseFocusApplied.current === focusCourseId) return;
+    if (!courses.some((c) => c.course_id === focusCourseId)) return;
+    courseFocusApplied.current = focusCourseId;
+    focusCourse(focusCourseId);
+  }, [focusCourseId, courses, focusCourse]);
 
   React.useEffect(() => {
     if (!fullscreen) return;
@@ -428,8 +414,8 @@ export function Dashboard() {
     return (
       <div>
         <TopBar title="Couldn't load dashboard" />
-        <div className={styles.error}>
-          <div className={styles.errorText}>{loadError}</div>
+        <div className="p-8 text-md">
+          <div className="text-err mb-2.5">{loadError}</div>
           <button className="btn btn--primary" onClick={load}>Retry</button>
         </div>
       </div>
@@ -438,9 +424,12 @@ export function Dashboard() {
 
   const navigate: Navigate = (href) => router.push(href);
   const highlightId = suggestNode?.id;
+  // A concept's card opens for `?node=` (a quiz coming back) or `?suggest=`
+  // (a study guide's "Open in graph"), in whichever layout draws the graph.
+  const focusNodeId = search.get("node") ?? highlightId ?? null;
 
   const graphPanel = (
-    <div className={styles.graphPanel}>
+    <div className="flex flex-col gap-4 min-w-0 flex-1 min-h-0">
       {renderGraphCard({
         stats,
         nodes,
@@ -454,7 +443,7 @@ export function Dashboard() {
           // The card grows with its content, so the graph's own height counts:
           // at least 420, as it has always opened (the pre-measurement guess
           // used to hold the card at that height).
-          <div ref={gRefCb} className={styles.graphArea}>
+          <div ref={gRefCb} className="relative flex-1 min-h-105">
             {size && renderGraphLayers({
               nodes,
               edges,
@@ -463,7 +452,7 @@ export function Dashboard() {
               focus,
               size,
               highlightId,
-              onNodeClick: (n) => router.push(learnHrefForNode(n)),
+              concepts: { userId, reload: load, focusNodeId },
             })}
           </div>
         ),
@@ -471,19 +460,7 @@ export function Dashboard() {
     </div>
   );
 
-  const relTime = (iso: string | null | undefined) => {
-    if (!iso) return "—";
-    const diff = now() - new Date(iso).getTime();
-    const mins = Math.round(diff / 60000);
-    if (mins < 1) return "just now";
-    if (mins < 60) return `${mins}m ago`;
-    const hrs = Math.round(mins / 60);
-    if (hrs < 24) return `${hrs}h ago`;
-    const days = Math.round(hrs / 24);
-    if (days === 1) return "yesterday";
-    if (days < 7) return `${days}d ago`;
-    return new Date(iso).toLocaleDateString();
-  };
+  const relTime = (iso: string | null | undefined) => relativeTime(iso, now());
 
   const courseNameFor = (id: string | null) => {
     if (!id) return null;
@@ -508,9 +485,10 @@ export function Dashboard() {
       relTime={relTime}
       navigate={navigate}
       openCourses={() => setCoursesOpen(true)}
+      variant={isMobile ? "column" : "stage"}
       courseRows={
         courseProgress.length > 0
-          ? courseProgress.map((entry) => <CourseProgressRow key={entry.course.course_id} entry={entry} spaced={false} />)
+          ? courseProgress.map((entry) => <CourseProgressRow key={entry.course.course_id} entry={entry} spacing={0} />)
           : undefined
       }
     />
@@ -529,11 +507,13 @@ export function Dashboard() {
     quote,
   });
 
-  const suggestBlock = suggestDismissed ? null : renderSuggestCard({ node: suggestNode, navigate, onDismiss: dismissSuggest });
-  const retentionBlock = renderRetentionCard({ due: retentionDue, courseIds: retentionCourseIds, navigate });
+  const suggestBlock = suggestDismissed || !quizShown ? null : renderSuggestCard({ node: suggestNode, navigate, onDismiss: dismissSuggest });
+  const retentionBlock = retentionDue ? <RetentionDueCard courseIds={retentionCourseIds} navigate={navigate} /> : null;
 
   const mainColumn = (
-    <div className={styles.mainColumn}>
+    <div
+      className="flex flex-col gap-3.5 min-w-0 min-h-0 self-stretch"
+    >
       {heroBlock}
       {renderMobileMetaRow({ isMobile, navigate })}
       {retentionBlock}
@@ -543,7 +523,7 @@ export function Dashboard() {
   );
 
   return (
-    <div className={styles.root}>
+    <div className="min-h-full flex flex-col">
       {isMobile && useLegacyPanels && renderMobileTabs({ mobileTab, setMobileTab })}
 
       {useLegacyPanels ? (
@@ -569,42 +549,36 @@ export function Dashboard() {
           }),
         })
       ) : isMobile ? (
-        <div className={styles.mobileStack}>
+        <div className="pt-2 px-5 pb-4 grid gap-4 grid-cols-[1fr] [align-items:start]">
           {mainColumn}
           {rightPanel}
         </div>
       ) : (
-        // Desktop sidebar layout: the greeting and the actions share one header
-        // row, so the graph and the right column start on the same line and
-        // stretch to the same bottom edge.
-        <div className={styles.desktop}>
-          <div className={styles.desktopHeader}>
-            <div className={styles.minW0}>{heroBlock}</div>
-            {/* Bottom-aligned with the quote: both sides of the header end on
-                one line, the same distance above the cards. */}
-            <div className={styles.headerActions}>
-              <DashboardActions navigate={navigate} />
-            </div>
-          </div>
-          {retentionBlock}
-          {suggestBlock}
-          <div className={styles.desktopGrid}>
-            {graphPanel}
-            {rightPanel}
-          </div>
-        </div>
+        // Desktop sidebar layout: the graph is the page, the Today column floats
+        // beside it (DashboardStage).
+        <DashboardStage
+          hero={heroBlock}
+          actions={<DashboardActions navigate={navigate} />}
+          suggest={<>{retentionBlock}{suggestBlock}</>}
+          panels={rightPanel}
+          nodes={nodes}
+          edges={edges}
+          highlightId={highlightId}
+          focus={focus}
+          conceptCount={stats.total || nodes.filter((n) => !n.is_subject_root).length}
+          courseCount={scopedCourses.length}
+          userId={userId}
+          reload={load}
+          focusNodeId={focusNodeId}
+        />
       )}
-
 
       {fullscreen && renderFullscreenOverlay({
         nodes,
         edges,
         highlightId,
         onClose: () => setFullscreen(false),
-        onNodeClick: (n) => {
-          setFullscreen(false);
-          router.push(learnHrefForNode(n));
-        },
+        concepts: { userId, reload: load, focusNodeId: null },
       })}
 
       <ManageCoursesModal
@@ -636,15 +610,17 @@ function renderGraphCard({
     // Flex-column so the inner gRef can flex: 1 and fill whatever
     // height the grid row decides (courses + upcoming stacked on the
     // left determines the row height via align-items: stretch).
-    <div className={`card ${styles.graphCard}`}>
-      <div className={styles.graphCardHead}>
+    <div
+      className="card p-0 overflow-hidden relative min-h-105 flex flex-col flex-1"
+    >
+      <div className="flex items-center justify-between py-4 px-5.5 border-b border-b-border">
         <div>
           <div className="label-micro">Your knowledge map</div>
-          <div className={`h-serif ${styles.graphTitle}`}>
+          <div className="h-serif text-[20px] mt-0.5">
             {`${conceptCount} ${conceptCount === 1 ? "concept" : "concepts"} across ${scopedCourses.length} ${scopedCourses.length === 1 ? "course" : "courses"}`}
           </div>
         </div>
-        <div className={styles.chips}>
+        <div className="flex gap-2.5 flex-wrap items-center">
           {useLegacyPanels && scopedCourses.slice(0, 5).map((c) => {
             const lit = (keyHoverCourse ?? graphHoverCourse ?? zoomedCourse) === c.course_id;
             return (
@@ -660,10 +636,9 @@ function renderGraphCard({
                 onFocus={() => setKeyHoverCourse(c.course_id)}
                 onBlur={() => setKeyHoverCourse(null)}
                 onClick={() => zoomToCourse(c.course_id)}
-                className={styles.chip}
-                data-lit={lit}
+                className={cn("flex items-center gap-1.5 text-xs bg-transparent border-0 py-0.5 px-1 cursor-pointer [font-family:inherit]", lit ? "text-text" : "text-text-dim", lit ? "font-semibold" : "font-normal")}
               >
-                <span className={styles.dot} style={dotColor(c.color)} />
+                <span className="w-2.5 h-2.5 rounded-[50%]" style={{ background: c.color || "var(--accent)" }} />
                 {c.course_code || c.course_name}
               </button>
             );
@@ -683,7 +658,7 @@ function renderGraphCard({
 }
 
 function renderGraphLayers({
-  nodes, edges, courseProgress, useLegacyPanels, focus, size, highlightId, onNodeClick,
+  nodes, edges, courseProgress, useLegacyPanels, focus, size, highlightId, concepts,
 }: {
   nodes: GraphNode[];
   edges: GraphEdge[];
@@ -692,7 +667,7 @@ function renderGraphLayers({
   focus: CourseFocus;
   size: { w: number; h: number };
   highlightId: string | undefined;
-  onNodeClick: (n: GraphNode) => void;
+  concepts: ConceptsProps;
 }) {
   const {
     keyHoverCourse, setKeyHoverCourse, graphHoverCourse, setGraphHoverCourse,
@@ -700,14 +675,15 @@ function renderGraphLayers({
   } = focus;
   return (
     <>
-      <KnowledgeGraph
+      <ConceptGraph
+        scope="dashboard-graph"
+        {...concepts}
         legible
         nodes={nodes}
         edges={edges}
         width={size.w}
         height={size.h}
         highlightId={highlightId}
-        onNodeClick={onNodeClick}
         focusCourseId={keyHoverCourse ?? zoomedCourse}
         onHoverCourse={setGraphHoverCourse}
         zoomRequest={zoomRequest}
@@ -740,15 +716,18 @@ function renderHeroBlock({
   quote: string;
 }) {
   return (
-    <div className={styles.hero} data-centered={centered} data-mobile={isMobile}>
-      <h1 className={`h-serif ${styles.heroTitle}`}>
+    <div
+      className={cn(centered ? "text-center" : "text-left", isMobile ? "py-3.5 px-1" : "pt-1.5 px-0 pb-4.5")}
+    >
+      <h1
+        className={cn("h-serif", "m-0 font-semibold text-text tracking-[-0.02em] leading-[1.15]", isMobile ? "text-[34px]" : "text-[42px]")}
+      >
         <Typewriter text={greetingText} onDone={onGreetingDone} />
       </h1>
       {quote && (
         <p
           aria-hidden={!greetingDone}
-          className={`body-serif ${styles.quote}`}
-          data-shown={greetingDone}
+          className={cn("body-serif", "max-w-160 text-base italic text-text-dim leading-[1.55] [transition:opacity_0.55s_var(--ease)_0.15s,_transform_0.55s_var(--ease)_0.15s]", centered ? "mt-2 mx-auto mb-0" : "mt-2 mx-0 mb-0", greetingDone ? "opacity-100" : "opacity-0", greetingDone ? "[transform:translateY(0)]" : "[transform:translateY(-6px)]")}
         >
           "{quote}"
         </p>
@@ -760,10 +739,12 @@ function renderHeroBlock({
 function renderMobileMetaRow({ isMobile, navigate }: { isMobile: boolean; navigate: Navigate }) {
   if (!isMobile) return null;
   return (
-    <div className={styles.metaRow}>
-      <div className={styles.metaActions}>
+    <div className="flex flex-col gap-2">
+      <div
+        className="flex items-center justify-end gap-2 flex-wrap"
+      >
         <button
-          className={`btn btn--sm btn--primary ${styles.startBtn}`}
+          className="btn btn--sm btn--primary py-[7px] px-3.5 text-sm"
           onClick={() => navigate("/learn")}
         >
           <Icon name="clover" size={13} /> Start learning
@@ -782,49 +763,19 @@ function renderSuggestCard({
 }) {
   if (!node) return null;
   return (
-    <div className={`card fade-in ${styles.nudge}`}>
+    <div className="card fade-in py-3.5 px-4.5 flex gap-3.5 items-center border-accent-border [background:var(--accent-soft)]">
       <Icon name="sparkle" size={16} />
-      <div className={styles.nudgeText}>
+      <div className="flex-1 text-md">
         <strong>Try this next:</strong> {node.name}
-        {node.subject && <span className={styles.dim}> · {node.subject}</span>}
+        {node.subject && <span className="text-text-dim"> · {node.subject}</span>}
       </div>
       <button
         className="btn btn--sm btn--primary"
-        onClick={() => navigate(
-          buildQuizHref(
-            { concept: node.id },
-            { kind: "dashboard", returnTo: "/dashboard" },
-          ),
-        )}
+        onClick={() => navigate(buildQuizHref({ concept: node.id }, { kind: "dashboard", returnTo: "/dashboard" }))}
       >
         Start quiz
       </button>
       <button className="btn btn--sm btn--ghost" onClick={onDismiss}>Dismiss</button>
-    </div>
-  );
-}
-
-/** Spec §13 A126: a nudge, never the check itself — opening one commits its
- *  pose, so only the student's click on Study does that. */
-function renderRetentionCard({ due, courseIds, navigate }: { due: boolean; courseIds: string[]; navigate: Navigate }) {
-  if (!due) return null;
-  return (
-    <div
-      data-testid="dashboard-retention-due"
-      role="status"
-      className={`card fade-in ${styles.nudge} ${styles.nudgeWrap}`}
-    >
-      <Icon name="bell" size={16} />
-      <div className={`${styles.nudgeText} ${styles.nudgeTextMin}`}>
-        <strong>A retention check is due.</strong> A few questions on what you studied a while ago, with no hints.
-      </div>
-      <button
-        className="btn btn--sm btn--primary"
-        data-testid="dashboard-retention-open"
-        onClick={() => navigate(retentionHref(courseIds))}
-      >
-        Check what you remember
-      </button>
     </div>
   );
 }
@@ -836,13 +787,12 @@ function renderMobileTabs({
   setMobileTab: (t: "courses" | "stats") => void;
 }) {
   return (
-    <div className={styles.mobileTabs}>
+    <div className="flex gap-1.5 pt-3.5 px-5 pb-0">
       {(["courses", "stats"] as const).map(t => (
         <button
           key={t}
           onClick={() => setMobileTab(t)}
-          className={styles.mobileTab}
-          data-active={mobileTab === t}
+          className={cn("flex-1 py-2 px-3 rounded-sm border border-border text-sm font-semibold capitalize", mobileTab === t ? "bg-accent-soft" : "bg-bg-panel", mobileTab === t ? "text-accent" : "text-text-dim")}
         >
           {t === "courses" ? "My Courses" : "Stats & More"}
         </button>
@@ -865,7 +815,9 @@ function renderLegacyGrid({
   rightPanel: React.ReactNode;
 }) {
   return (
-    <div className={styles.legacyGrid} data-mobile={isMobile}>
+    <div
+      className={cn("grid gap-4 min-h-0", isMobile ? "pt-2 px-5 pb-4" : "pt-4.5 px-8 pb-6", isMobile ? "grid-cols-[1fr]" : "grid-cols-[minmax(240px,_280px)_minmax(0,_1fr)_minmax(240px,_300px)]", isMobile ? "[align-items:start]" : "items-stretch", isMobile ? "flex-[0_0_auto]" : "flex-1")}
+    >
       {isMobile ? (
         mobileTab === "courses" ? (
           <>
@@ -899,18 +851,18 @@ function renderLegacyCoursesPanel({
   navigate: Navigate;
 }) {
   return (
-    <div className={styles.panelColumn}>
-      <div className={`card ${styles.legacyCard}`}>
-        <div className={styles.legacyCardHead}>
+    <div className="flex flex-col gap-4 min-w-0">
+      <div className="card p-(--pad-lg)">
+        <div className="flex justify-between items-center mb-3">
           <div className="label-micro">My courses</div>
           <button className="btn btn--ghost btn--sm" onClick={onOpenCourses}>
             <Icon name="cog" size={12} /> Courses & Semesters
           </button>
         </div>
         {!hasCourses ? (
-          <div className={styles.empty}>No enrolled courses yet.</div>
+          <div className="text-sm text-text-muted">No enrolled courses yet.</div>
         ) : courseProgress.length === 0 ? (
-          <div className={styles.empty}>
+          <div className="text-sm text-text-muted">
             Nothing enrolled this semester.
           </div>
         ) : null}
@@ -919,21 +871,21 @@ function renderLegacyCoursesPanel({
         ))}
       </div>
 
-      <div className={`card ${styles.legacyCard}`}>
-        <div className={styles.legacyCardHead}>
+      <div className="card p-(--pad-lg)">
+        <div className="flex justify-between items-center mb-3">
           <div className="label-micro">Upcoming</div>
           <button className="btn btn--ghost btn--sm" onClick={() => navigate("/calendar")}>Calendar →</button>
         </div>
         {assignments.length === 0 && (
-          <div className={styles.empty}>No upcoming assignments.</div>
+          <div className="text-sm text-text-muted">No upcoming assignments.</div>
         )}
         {assignments.slice(0, 4).map((a) => {
           const { chipClass, label } = assignmentUrgency(a.due_date, now());
           return (
-            <div key={a.id} className={styles.assignment}>
-              <div className={styles.assignmentBody}>
-                <div className={styles.assignmentTitle}>{a.title}</div>
-                <div className={styles.assignmentMeta}>
+            <div key={a.id} className="flex items-center gap-3 py-2 px-0 border-b border-b-border">
+              <div className="flex-1 min-w-0">
+                <div className="text-md font-medium">{a.title}</div>
+                <div className="text-xs text-text-muted">
                   {a.course_name || "—"} · {a.assignment_type || "task"}
                 </div>
               </div>
@@ -958,35 +910,35 @@ function renderLegacyRightPanel({
   navigate: Navigate;
 }) {
   return (
-    <div className={styles.panelColumn}>
+    <div className="flex flex-col gap-4 min-w-0">
       {!isMobile && (
-        <div className={styles.legacyActions}>
+        <div className="py-0 px-0.5 flex justify-end gap-2 min-h-7">
           <button
-            className={`btn btn--sm btn--primary ${styles.startBtn}`}
+            className="btn btn--sm btn--primary py-[7px] px-3.5 text-sm"
             onClick={() => navigate("/learn")}
           >
             <Icon name="clover" size={13} /> Start learning
           </button>
         </div>
       )}
-      <div className={`card ${styles.legacyCard}`}>
-        <div className={`label-micro ${styles.weekLabel}`}>This week</div>
-        <div className={`body-serif ${styles.weekLine}`}>
+      <div className="card p-(--pad-lg)">
+        <div className="label-micro mb-2">This week</div>
+        <div className="body-serif text-lg mb-3.5 text-text">
           {stats.streak > 0 ? (
-            <>You&apos;re on a <span className={`h-serif ${styles.streakDays}`}>{stats.streak}-day</span> streak.</>
+            <>You&apos;re on a <span className="h-serif text-warn font-semibold">{stats.streak}-day</span> streak.</>
           ) : (
             <>Ready when you are. Open any session to begin a streak.</>
           )}
         </div>
-        <div className={styles.weekGrid}>
+        <div className="grid grid-cols-[repeat(7,_1fr)] gap-1.5">
           {weekDays.map(d => {
             const key = d.toISOString().slice(0, 10);
             return (
-              <div key={key} className={styles.weekDay}>
-                <div className={`label-micro ${styles.weekDayLabel}`}>
+              <div key={key} className="text-center">
+                <div className="label-micro text-xs">
                   {d.toLocaleDateString("en-US", { weekday: "short" }).slice(0, 2)}
                 </div>
-                <div className={styles.weekMark}>
+                <div className="mt-1.5 grid place-items-center">
                   <StreakMark state={streakMarkState(d, today, activeDays)} day={d.getDate()} />
                 </div>
               </div>
@@ -995,15 +947,15 @@ function renderLegacyRightPanel({
         </div>
       </div>
 
-      <div className={`card ${styles.statsCard}`}>
+      <div className="card p-0 grid grid-cols-[1fr_1fr]">
         <MiniStat
           label={tierWord("mastered", !!stats.skill)}
-          value={<AnimatedNumber value={stats.mastered} />}
+          value={stats.mastered}
           sub={stats.total ? `of ${stats.total} concepts` : undefined}
         />
         <MiniStat
           label={stats.skill ? "In progress" : "Learning"}
-          value={<AnimatedNumber value={stats.learning + stats.struggling} />}
+          value={stats.learning + stats.struggling}
           sub={`${stats.unexplored} ${tierWord("unexplored", !!stats.skill).toLowerCase()}`}
         />
       </div>
@@ -1014,20 +966,22 @@ function renderLegacyRightPanel({
 }
 
 function renderFullscreenOverlay({
-  nodes, edges, highlightId, onClose, onNodeClick,
+  nodes, edges, highlightId, onClose, concepts,
 }: {
   nodes: GraphNode[];
   edges: GraphEdge[];
   highlightId: string | undefined;
   onClose: () => void;
-  onNodeClick: (n: GraphNode) => void;
+  concepts: ConceptsProps;
 }) {
   return (
-    <div className={`fade-in ${styles.fullscreen}`}>
-      <div className={styles.fullscreenHead}>
+    <div
+      className="fixed inset-0 z-150 bg-bg flex flex-col"
+    >
+      <div className="flex justify-between items-center py-3.5 px-5 border-b border-b-border">
         <div>
           <div className="label-micro">Knowledge map — fullscreen</div>
-          <div className={`h-serif ${styles.fullscreenTitle}`}>Press Esc to exit</div>
+          <div className="h-serif text-xl">Press Esc to exit</div>
         </div>
         <button className="btn btn--ghost btn--sm" onClick={onClose}>
           <Icon name="x" size={14} />
@@ -1037,54 +991,47 @@ function renderFullscreenOverlay({
         nodes={nodes}
         edges={edges}
         highlightId={highlightId}
-        onNodeClick={onNodeClick}
+        concepts={concepts}
       />
     </div>
   );
 }
 
 function FullscreenGraph({
-  nodes, edges, highlightId, onNodeClick,
+  nodes, edges, highlightId, concepts,
 }: {
   nodes: GraphNode[]; edges: GraphEdge[];
   highlightId?: string;
-  onNodeClick: (n: GraphNode) => void;
+  concepts: ConceptsProps;
 }) {
   const [ref, size] = useGraphSize<HTMLDivElement>({ w: 1200, h: 700 });
   return (
-    <div ref={ref} className={styles.fullscreenGraph}>
+    <div ref={ref} className="flex-1 relative">
       {size && (
-        <KnowledgeGraph
+        <ConceptGraph
+          scope="dashboard-fullscreen-graph"
+          {...concepts}
           legible
           nodes={nodes}
           edges={edges}
           width={size.w}
           height={size.h}
           highlightId={highlightId}
-          onNodeClick={onNodeClick}
         />
       )}
     </div>
   );
 }
 
-
-/** A course's colour as the dot's custom property (the dot falls back to
- *  --accent when the course has none). */
-function dotColor(color: string | null | undefined): React.CSSProperties | undefined {
-  return color ? ({ "--dot-color": color } as React.CSSProperties) : undefined;
-}
-
 // One "My courses" line: colour dot, course code, mastery percentage and the
-// four-segment mastery bar. The percentage counts and the segments slide when
-// a reload moves the course's mix.
+// four-segment mastery bar.
 function CourseProgressRow({
   entry,
-  spaced = true,
+  spacing = 12,
 }: {
   entry: CourseProgressEntry;
-  /** Space below the row. false when the parent spaces its rows itself. */
-  spaced?: boolean;
+  /** Space below the row. 0 when the parent spaces its rows itself. */
+  spacing?: number;
 }) {
   const { course, mastered, learning, struggling, unexplored, total, progress, skill } = entry;
   const pct = Math.round(progress * 100);
@@ -1096,39 +1043,37 @@ function CourseProgressRow({
     { key: "unexplored", count: unexplored, color: "var(--bg-soft)", opacity: 1, label: tierWord("unexplored", skill) },
   ];
 
-  return (
-    <div className={styles.courseRow} data-spaced={spaced}>
-      <div className={styles.courseHead}>
-        <span className={styles.courseName}>
-          <span className={styles.dot} style={dotColor(course.color)} />
-          <strong className={styles.ellipsis}>
+  const body = (
+    <>
+      <div className="flex justify-between items-center text-sm mb-1">
+        <span className="inline-flex items-center gap-2 min-w-0">
+          <span className="w-2.5 h-2.5 rounded-[50%] shrink-0" style={{ background: baseColor }} />
+          <strong className="overflow-hidden text-ellipsis whitespace-nowrap">
             {course.course_code || course.course_name}
           </strong>
         </span>
-        <AnimatedNumber className={`mono ${styles.coursePct}`} value={pct} format={formatPct} />
+        <span className="mono text-text-dim text-xs shrink-0 ml-2">
+          {pct}%
+        </span>
       </div>
       {total > 0 ? (
         <div
-          className={styles.bar}
+          className="flex h-2 bg-bg-soft rounded-[var(--r-full)] overflow-hidden"
           title={segments.filter(s => s.count > 0).map(s => `${s.label}: ${s.count}`).join(" · ")}
         >
           {segments.map((s) => s.count > 0 && (
             <div
               key={s.key}
-              className={styles.segment}
-              style={{
-                "--seg-w": `${(s.count / total) * 100}%`,
-                "--seg-color": s.color,
-                "--seg-opacity": s.opacity,
-              } as React.CSSProperties}
+              className="[transition:width_var(--dur)_var(--ease)]" style={{ width: `${(s.count / total) * 100}%`, background: s.color, opacity: s.opacity }}
             />
           ))}
         </div>
       ) : (
-        <div className={styles.bar} />
+        <div className="h-2 bg-bg-soft rounded-[var(--r-full)]" />
       )}
-    </div>
+    </>
   );
+
+  return <div style={{ marginBottom: spacing }}>{body}</div>;
 }
 
-const formatPct = (v: number) => `${Math.round(v)}%`;

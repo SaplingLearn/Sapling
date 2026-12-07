@@ -12,11 +12,6 @@ export type { CheckItemsStatus };
 
 export const LIBRARY_RETURN = "/library";
 
-/** Match graph_service._normalize_concept (case + whitespace fold). */
-export function normalizeConceptName(name: string): string {
-  return name.trim().replace(/\s+/g, " ").toLowerCase();
-}
-
 /**
  * Graph node ids already stamped on document concept notes (list wire, W8.1c).
  * Order follows the notes; blanks skipped.
@@ -33,43 +28,10 @@ export function conceptIdsFromNotes(
   return out;
 }
 
-type GraphNameNode = {
-  id?: string | null;
-  concept_name?: string | null;
-  course_id?: string | null;
-};
-
-/**
- * Map concept names → graph node ids for a course (upload success path).
- * Same normalize as the documents list attach.
- */
-export function conceptIdsFromNames(
-  names: readonly string[] | null | undefined,
-  nodes: readonly GraphNameNode[],
-  courseId?: string | null,
-): string[] {
-  if (!names?.length || !courseId?.trim()) return [];
-  const course = courseId.trim();
-  const byName = new Map<string, string>();
-  for (const node of nodes) {
-    const id = node.id?.trim();
-    const name = node.concept_name;
-    if (!id || !name || (node.course_id ?? "").trim() !== course) continue;
-    const key = normalizeConceptName(name);
-    if (key && !byName.has(key)) byName.set(key, id);
-  }
-  const out: string[] = [];
-  for (const name of names) {
-    const id = byName.get(normalizeConceptName(name));
-    if (id) out.push(id);
-  }
-  return out;
-}
-
-/** Course map. With a course id, open Tree filtered to that course (`?course=`). */
+/** Course map: the dashboard's graph, zoomed to the course with an id (`?course=`). */
 export function libraryTreeHref(courseId?: string | null): string {
   const id = courseId?.trim();
-  return id ? `/tree?course=${encodeURIComponent(id)}` : "/tree";
+  return id ? `/dashboard?course=${encodeURIComponent(id)}` : "/dashboard";
 }
 
 /**
@@ -99,15 +61,13 @@ export interface LibraryNextInput {
   conceptCount: number;
   /** From the documents list; null/undefined = never drafted or unknown. */
   checkItemsStatus?: CheckItemsStatus | null;
-  /** Student's `learning_loop` flag is on. */
-  loopOn: boolean;
-  /** `hide_tree` is on for this student. */
+  /** The map is hidden for this student (always false since #950: the map is the dashboard). */
   treeHidden: boolean;
   /** `hide_quiz` is on for this student. */
   quizHidden: boolean;
   /**
-   * Upload just finished and drafting has not been read back yet. With the
-   * loop on, treat as checks still drafting (post-roll runs after the SSE
+   * Upload just finished and drafting has not been read back yet: treat as
+   * checks still drafting (post-roll runs after the SSE
    * `done`).
    */
   justUploaded?: boolean;
@@ -128,23 +88,19 @@ function statusLineFor(input: LibraryNextInput): string | null {
       input.conceptCount === 1 ? "1 concept added" : `${input.conceptCount} concepts added`,
     );
   }
-  if (input.loopOn) {
-    const status = input.checkItemsStatus;
-    if (status === "pending" || (input.justUploaded && status == null)) {
-      parts.push("Checks drafting");
-    } else if (status === "done") {
-      parts.push("Checks ready");
-    }
+  const status = input.checkItemsStatus;
+  if (status === "pending" || (input.justUploaded && status == null)) {
+    parts.push("Checks drafting");
+  } else if (status === "done") {
+    parts.push("Checks ready");
   }
   return parts.length ? parts.join(" · ") : null;
 }
 
 /** Whether the Quiz CTA should open for this document. */
-export function quizReady(input: Pick<LibraryNextInput, "loopOn" | "checkItemsStatus" | "conceptCount" | "courseId" | "quizHidden">): boolean {
+export function quizReady(input: Pick<LibraryNextInput, "checkItemsStatus" | "courseId" | "quizHidden">): boolean {
   if (input.quizHidden || !input.courseId) return false;
-  if (input.loopOn) return input.checkItemsStatus === "done";
-  // Loop off: course quiz is still a real destination once concepts exist.
-  return input.conceptCount > 0;
+  return input.checkItemsStatus === "done";
 }
 
 /**

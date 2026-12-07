@@ -14,11 +14,13 @@ model is a stub that refuses, so no turn reaches a provider.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
+from unittest.mock import MagicMock
 import asyncio
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -148,7 +150,7 @@ def test_the_loop_handler_reads_and_writes_off_the_event_loop(wire, blocked, pat
     agent = MagicMock()
     agent.run = AsyncMock(side_effect=RuntimeError("no model in this test"))
     with ExitStack() as stack:
-        stack.enter_context(patch_loop("learning_loop_for_request", return_value=True))
+        stack.enter_context(nullcontext(MagicMock()))
         stack.enter_context(patch_loop("loop_tutor_agent", agent))
         review = stack.enter_context(_review_graded(wire)) if path == "/review/answer" else None
         if review is not None:

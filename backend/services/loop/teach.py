@@ -4,9 +4,22 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from fastapi import HTTPException
 from starlette.requests import Request
 from models import ActionBody, ChatBody, StartSessionBody
+from services import abuse_limits
+from services.agent_events import SaplingEvent
+from services.request_limits import aenforce_abuse_limit
 from services.tutor import _consume_pending_off_loop
+from services.tutor_activity import (
+    artifact_decided,
+    artifact_deciding,
+    artifact_finished,
+    artifact_started,
+)
+from services.tutor_attachments import attached_documents
+from services.tutor_artifacts import artifact_making, decide_artifact, might_ask_artifact, respond_artifact
 
 from services.loop.flags import _ACTION_PROMPTS
 from services.loop.state import _agate, _teaching_open
@@ -14,33 +27,95 @@ from services.loop.turn import _LoopTurn
 from services.loop.opener import _LoopOpener
 from services.loop.runner import _json_turn, _sse
 
+#: Every module of the package logs as the route always did.
+logger = logging.getLogger("routes.learn_loop")
+#: The SSE step of the artifact events.
+_ARTIFACT_STEP = "artifact"
+#: A JSON start's 422 when it carries a chat's first message.
+FIRST_MESSAGE_STREAMED = "A chat's first message is answered on the stream: POST /start-session/stream."
+
+
+# ── An artifact the student asks for (docs/design/tutor-artifacts-in-chat.md) ──
+
+
+async def _artifact_step(turn: _LoopTurn):
+    """A student chat turn's artifact step, run on the built turn before it is
+    planned (runner `prepare`): when the message asks the Tutor to make one of
+    its components, make it, and give the turn the `artifact` its answer
+    carries and Sapling's note on it (`instruction`, trusted text before the
+    student's words). Yields the stream's `progress` (while it is made) and
+    `artifact` events. Never raises: anything that goes wrong is logged and
+    the turn is an ordinary one (or carries a `failed` artifact). It is also a
+    row of the turn's activity trail: "Deciding what to make" while the
+    chooser reads a message that might ask (a model run), then "Making a cheat
+    sheet" and "Made a cheat sheet", or "Decided to just answer", or "Asked
+    which one to make" (services/tutor_activity.py)."""
+    starting = None
+    deciding = might_ask_artifact(turn.message)
+    try:
+        if deciding and (row_ev := turn.activity.put(artifact_deciding())) is not None:
+            yield row_ev
+        ask = await asyncio.to_thread(
+            decide_artifact, turn.user_id, turn.course_id, turn.session_id, turn.message, turn.concept_node
+        )
+        if ask is None:
+            if deciding and (row_ev := turn.activity.put(artifact_decided(asked=False))) is not None:
+                yield row_ev
+            return
+        starting = artifact_making(ask)
+        if starting is not None:
+            yield SaplingEvent(type="progress", step=_ARTIFACT_STEP, message=f"Making a {starting['label'].lower()}.",
+                               data=starting)
+            if (row_ev := turn.activity.put(artifact_started(starting))) is not None:
+                yield row_ev
+        made = await asyncio.to_thread(
+            respond_artifact, turn.user_id, turn.course_id, turn.session_id, turn.message, ask, turn.concept_node
+        )
+    except Exception:  # noqa: BLE001 — the artifact step never fails the turn
+        logger.warning("artifact step failed; the turn goes on without one", exc_info=True)
+        failed = artifact_finished({"status": "failed", "kind": starting.get("kind")}) if starting else None
+        if (row_ev := turn.activity.put(failed or (artifact_decided(asked=False) if deciding else None))) is not None:
+            yield row_ev
+        return
+    turn.artifact, turn.instruction = made.payload, made.note
+    yield SaplingEvent(type="artifact", step=_ARTIFACT_STEP, message="Artifact.", data=made.payload)
+    asks = made.payload.get("status") == "ask"
+    finished = artifact_decided(asked=True) if asks else artifact_finished(made.payload)
+    if (row_ev := turn.activity.put(finished)) is not None:
+        yield row_ev
+
 
 async def chat(body: ChatBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    """A student's chat turn; a message asking the Tutor to make an artifact
+    makes it first, and the answer carries it (`artifact`, `_artifact_step`)."""
+    await _agate(body.user_id, request)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     await asyncio.to_thread(_teaching_open, body.session_id, body.user_id)  # #117: off the loop
     return await _json_turn(
-        lambda: _LoopTurn(body=body, request=request, message=body.message, loop_on=loop_on),
+        lambda: _LoopTurn(body=body, request=request, message=body.message),
         "loop chat agent",
+        prepare=_artifact_step,
     )
 
 
 async def chat_stream(body: ChatBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    """The streamed chat turn; an artifact the message asks for is made first
+    (`progress`, then `artifact`, before the reply's events)."""
+    await _agate(body.user_id, request)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     await asyncio.to_thread(_teaching_open, body.session_id, body.user_id)  # #117: off the loop
     # #117: building the turn reads the session's state; off the event loop
     turn = await asyncio.to_thread(
-        _LoopTurn, body=body, request=request, message=body.message, loop_on=loop_on
+        _LoopTurn, body=body, request=request, message=body.message
     )
-    return _sse(turn)
+    return _sse(turn, prepare=_artifact_step)
 
 
 async def action(body: ActionBody, request: Request):
     """An "[ACTION: ...]" turn: in the check phase a hint at the item's current
     rung, otherwise the current phase. Assistant-only persistence; never graded
     (invariant 26)."""
-    loop_on = await _agate(body.user_id, request)
+    await _agate(body.user_id, request)
     await _consume_pending_off_loop(body.session_id, body.user_id)
     await asyncio.to_thread(_teaching_open, body.session_id, body.user_id)  # #117: off the loop
     message = f"[ACTION: {_ACTION_PROMPTS.get(body.action_type, '')}]"
@@ -58,18 +133,73 @@ async def action(body: ActionBody, request: Request):
             message=message,
             kind="action",
             persist_user_row=False,
-            loop_on=loop_on,
         ),
         "loop action agent",
     )
 
 
-# crisis support: a crisis topic or goal opens no session (nothing is stashed or
-# written). The legacy /api/learn routes that delegate here screen first themselves.
-async def start_session(body: StartSessionBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+# ── A chat that starts on the student's message (Tutor hierarchy, call 3) ──
+
+
+class _FirstChatTurn(_LoopTurn):
+    """A just-ask chat's first turn, run by its streamed start: the student's
+    message, answered on the session the start just opened (no greeting
+    before it). Its stream opens on a `session` event naming that session
+    (`_first_chat_prepare`), and its `done` names it too."""
+
+    def complete(self, reply: str, merged: dict, mastery: list) -> dict:
+        return {**super().complete(reply, merged, mastery), "session_id": self.session_id}
+
+
+async def _first_chat_prepare(turn: _LoopTurn):
+    """A chat start's stream: first the `session` event (the client keys the
+    conversation's artifacts and its log on the id before anything else
+    arrives), then the chat turn's artifact step."""
+    yield SaplingEvent(type="session", step="loop", message="Session.", data={"session_id": turn.session_id})
+    async for ev in _artifact_step(turn):
+        yield ev
+
+
+def _first_message(body: StartSessionBody) -> str | None:
+    """The student's first message a just-ask start carries, or None (a blank
+    one is none: the chat then waits for the student's first message)."""
+    return (body.message or "").strip() or None
+
+
+async def _open_chat(body: StartSessionBody, request: Request, message: str) -> ChatBody:
+    """Open the chat (its opener stashes the lazy session with no greeting and
+    runs no model) and materialise it: the first turn's body on `message`."""
+    opened = await _json_turn(
+        lambda: _LoopOpener(body=body, request=request), "loop start-session agent"
+    )
+    session_id = opened["session_id"]
+    await _consume_pending_off_loop(session_id, body.user_id)
+    await asyncio.to_thread(_teaching_open, session_id, body.user_id)  # #117: off the loop
+    return ChatBody(
+        session_id=session_id,
+        user_id=body.user_id,
+        message=message,
+        mode=body.mode,
+        use_shared_context=body.use_shared_context,
+        document_ids=body.document_ids,
+    )
+
+
+# crisis support: a crisis topic, goal or first message opens no session (nothing
+# is stashed or written). The legacy /api/learn routes that delegate here screen
+# first themselves.
+async def start_session(body: StartSessionBody, request: Request, *, practice_exam: bool = False):
+    """The session start. A just-ask chat (`origin: "just_ask"`) saves no
+    greeting; one that starts on the student's first message is answered on
+    the stream (POST /start-session/stream), so `message` here is a 422.
+    Started empty, nothing is saved until the student's first message (POST
+    /chat on the returned `session_id`). `practice_exam`: a plan's practice
+    exam session (services/plans/sessions.py), whose opener is the exam's."""
+    if _first_message(body) is not None:
+        raise HTTPException(status_code=422, detail=FIRST_MESSAGE_STREAMED)
+    await _agate(body.user_id, request)
     result = await _json_turn(
-        lambda: _LoopOpener(body=body, request=request, loop_on=loop_on),
+        lambda: _LoopOpener(body=body, request=request, practice_exam=practice_exam),
         "loop start-session agent",
     )
     out = {
@@ -79,14 +209,25 @@ async def start_session(body: StartSessionBody, request: Request):
     }
     if result.get("budget"):
         out["budget"] = result["budget"]
-    if result.get("materials_unavailable"):
-        out["materials_unavailable"] = True  # A128: present only when true
     if result.get("materials_grounded"):
         out["materials_grounded"] = True  # W4.3: present only when true
     return out
 
 
 async def start_session_stream(body: StartSessionBody, request: Request):
-    loop_on = await _agate(body.user_id, request)
+    """The streamed start. A just-ask chat with `message` streams that
+    message's turn: a `session` event naming the chat first, then POST
+    /chat/stream's events; its `done` also carries `session_id`."""
+    await _agate(body.user_id, request)
+    first = _first_message(body)
+    if first is not None:
+        await aenforce_abuse_limit(abuse_limits.TUTOR_TURN, body.user_id)
+        # a file that is not the student's own refuses the start before any chat opens
+        await asyncio.to_thread(attached_documents, body.user_id, body.document_ids)
+        chat_body = await _open_chat(body, request, first)
+        # #117: building the turn reads the session's state; off the event loop
+        return _sse(await asyncio.to_thread(
+            _FirstChatTurn, body=chat_body, request=request, message=first
+        ), prepare=_first_chat_prepare)
     # #117: the opener's reads, off the event loop
-    return _sse(await asyncio.to_thread(_LoopOpener, body=body, request=request, loop_on=loop_on))
+    return _sse(await asyncio.to_thread(_LoopOpener, body=body, request=request))

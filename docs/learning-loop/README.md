@@ -87,7 +87,7 @@ can be produced.
 flowchart LR
   subgraph Content["Content: from an upload to a servable item"]
     UP["Student uploads<br/>course material"] --> IDX["Index passages<br/>(course_chunks)"]
-    UP --> CON["Extract concepts<br/>(+ prerequisite edges, flag)"]
+    UP --> CON["Extract concepts<br/>(+ prerequisite edges)"]
     IDX --> DRAFT["Draft check items<br/>(check_items slot)"]
     CON --> DRAFT
     DRAFT --> VAL["Validate + lint<br/>(code)"]
@@ -99,10 +99,10 @@ flowchart LR
   subgraph Session["A Learn session (routes/learn_loop.py)"]
     PROBE["Probe"] --> PLAN["Plan<br/>(outer fringe)"]
     PLAN --> TEACH["Teach turn<br/>(loop_tutor tier, ceiling,<br/>leak cut, served scan)"]
-    PLAN -. flag .-> PREQ["Segment prequestion<br/>(ungraded guess,<br/>then the answer)"]
+    PLAN -.-> PREQ["Segment prequestion<br/>(ungraded guess,<br/>then the answer)"]
     PREQ -.-> TEACH
     TEACH <--> CHECK["Check<br/>(pose item, attempts,<br/>hint ladder H0–H6)"]
-    CHECK -. flag .-> SE["Why does this follow?<br/>(self-explanation,<br/>never evidence)"]
+    CHECK -.-> SE["Why does this follow?<br/>(self-explanation,<br/>never evidence)"]
     CHECK --> GRADE["grade_answer<br/>(guard → grader →<br/>second opinion)"]
     GRADE --> FB["Feedback turn"]
     FB --> TEACH
@@ -142,7 +142,6 @@ flowchart LR
   QUEUE --> RETIRE
   RETIRE --> WRITER
 
-  KILL{{"learning_loop flag off for the student (the default),<br/>or LEARNING_LOOP_ENABLED=false for everyone<br/>→ legacy tutor, loop routes 404"}} -.-> Session
 ```
 
 Every model call in the picture runs on a named slot in
@@ -155,14 +154,15 @@ same calls run against fixed, deterministic handlers.
 | Page | Read it when you need |
 |---|---|
 | [architecture.md](architecture.md) | the module map: what each file in `backend/learning/`, the loop routes, the agents, the services and the frontend do, and how they connect |
-| [flows.md](flows.md) | what happens over time: upload to servable item, a session step by step, grading and the evidence write, review, the post-test, voids, the kill switch |
+| [flows.md](flows.md) | what happens over time: upload to servable item, a session step by step, grading and the evidence write, review, the post-test, voids, the retired gate |
 | [w3-handoffs.md](w3-handoffs.md) | W3.4 / W8.5: Learn ↔ Study ↔ Quiz CTA copy + deep links (`learningHandoffs.ts`); hide_* safe |
+| [w8-tutor-chat-port-map.md](w8-tutor-chat-port-map.md) | the chat-first Tutor (once behind `tutor_chat`, now always on): which design screen is which file, and where each artifact's data comes from |
 | [w3-5-learner-minimap-spike.md](w3-5-learner-minimap-spike.md) | W3.5a: learner-constructed mini-map (wrap-up stub; never mastery / graph_edges) |
 | [data-model.md](data-model.md) | every learning table and SQL function: columns, what is append-only, what is encrypted, who writes it |
 | [invariants.md](invariants.md) | the rules you must not break, why, and which test enforces each |
-| [operations.md](operations.md) | flags, model slots and cost, migrations and their rollout order, the release verifier, every test lane with its command, running locally with real models |
-| [flag-rollout.md](flag-rollout.md) | turning on each learning-loop flag: what it changes, what must be true first, rollout steps, what to watch, rollback |
-| [w0-flag-enable-checklist.md](w0-flag-enable-checklist.md) | W0.4 / W5 operator checklist: self-target order, three E2E lane commands, PR test-plan snippet (defaults stay off) |
+| [operations.md](operations.md) | switches (the loop is always on; the flags that remain), model slots and cost, migrations and their rollout order, the release verifier, every test lane with its command, running locally with real models |
+| [flag-rollout.md](flag-rollout.md) | retired 2026-11-30 (the loop and its behaviours are always on); kept as the record of what each former flag changed and how it was readied |
+| [w0-flag-enable-checklist.md](w0-flag-enable-checklist.md) | retired 2026-11-30: the W0.4 / W5 self-target flag checklist, kept as the record |
 | [amendments.md](amendments.md) | one line per §13 amendment, by theme and in order, with the code to read |
 | [glossary.md](glossary.md) | a spec term in plain words, and its name in the code |
 | [contributing.md](contributing.md) | the checklist for changing the loop safely |
@@ -173,7 +173,7 @@ same calls run against fixed, deterministic handlers.
 [amendments.md](amendments.md#alvar-trilogy-adopted--narrowed--refused)).
 W2.3 reason-before-submit (encrypted, never evidence):
 [w2-reason-before-submit.md](w2-reason-before-submit.md).
-W2.4 low-trust next-probe hint (flagged; never mastery):
+W2.4 low-trust next-probe hint (always on; never mastery):
 [w2-next-probe-hint.md](w2-next-probe-hint.md).
 
 ## Sources of truth
@@ -196,8 +196,8 @@ and 3, the reconciliation of the spec, these pages and the code (A142;
 [amendments.md](amendments.md#where-the-spec-and-the-code-disagree) lists
 the two owner questions still open), and wave 4.
 
-**Wave 4** added four features, each behind a per-student flag that ships
-**off** and is byte-identical to the earlier code while off:
+**Wave 4** added four features. Each shipped behind a per-student flag; the
+flags were retired on 2026-11-30 and all four are always on:
 
 - A138, `segment_prequestion`: each new concept in a session opens on one
   ungraded guess, followed at once by the answer and why
@@ -212,13 +212,11 @@ the two owner questions still open), and wave 4.
   prerequisites, posed only when every component is proficient and counted
   as one half-weight observation on the apex.
 
-Neither a prequestion nor a self-explanation is ever evidence. Each flag
-waits for a live eval recording of its new prompts before it is turned on
-([operations.md](operations.md#feature-flags)).
+Neither a prequestion nor a self-explanation is ever evidence.
 
 **The quiz** (A143–A147, branch `feat/quiz-learning-system` on the wave-4
-tip) joins the learning system behind five more per-student flags, all off
-and byte-identical while off
+tip) joins the learning system; its five per-student flags were retired on
+2026-11-30 and every part is always on
 ([flows.md](flows.md#8-the-quiz-in-the-learning-system)):
 
 - A143, `quiz_concept_plan`: the quiz home proposes concepts from the learner

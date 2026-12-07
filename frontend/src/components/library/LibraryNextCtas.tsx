@@ -41,7 +41,7 @@ export function LibraryNextCtas({
               href={next.treeHref}
               className="btn btn--sm btn--ghost"
             >
-              Open Tree
+              Open knowledge map
             </Link>
           )}
           {next.quizHref && (

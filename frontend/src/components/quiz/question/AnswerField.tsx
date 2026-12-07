@@ -3,6 +3,7 @@
 // multiple choice, the written formats, and the W7.2 kits on a short_answer.
 import React, { useRef } from "react";
 import { AnswerOption } from "@/components/ui";
+import { ANSWER_ROWS_CLASS } from "@/components/learn/OptionList";
 import type { QuizActions } from "@/lib/quiz/useQuizSession";
 import type { QuestionType, QuizItem } from "@/lib/quiz/types";
 import { asBuildInteraction } from "@/lib/quiz/buildInteraction";
@@ -53,11 +54,13 @@ export interface AnswerFieldProps {
   selectable: boolean;
   actions: QuizActions;
   primary: Primary;
+  /** The Tutor's embedded run: the Tutor's compact answer rows. */
+  compact?: boolean;
 }
 
 /** Multiple choice (and any type this client doesn't know): a radiogroup of
  *  answer rows, chosen by click, A–F / 1–6 on the screen, or the arrows. */
-function ChoiceAnswer({ view, shown, selectable, actions }: AnswerFieldProps) {
+function ChoiceAnswer({ view, shown, selectable, actions, compact = false }: AnswerFieldProps) {
   const optionsRef = useRef<HTMLDivElement>(null);
   const { options, selectedIndex } = view;
 
@@ -80,7 +83,7 @@ function ChoiceAnswer({ view, shown, selectable, actions }: AnswerFieldProps) {
       </p>
       <div
         ref={optionsRef}
-        className="quiz-question__options"
+        className={compact ? `quiz-question__options ${ANSWER_ROWS_CLASS}` : "quiz-question__options"}
         role="radiogroup"
         aria-label="Answer choices"
         aria-describedby="quiz-keyboard-hint"

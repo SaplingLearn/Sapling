@@ -87,10 +87,6 @@ JSON_ROUTES = [
      {"session_id": "s1", "user_id": "u1", "message": "hi"}),
     (abuse_limits.TUTOR_TURN, "u1", "post", "/api/learn/chat/stream",
      {"session_id": "s1", "user_id": "u1", "message": "hi"}),
-    (abuse_limits.TUTOR_TURN, "u1", "post", "/api/learn/action",
-     {"session_id": "s1", "user_id": "u1", "action_type": "hint"}),
-    (abuse_limits.TUTOR_TURN, "u1", "post", "/api/learn/mode-switch",
-     {"session_id": "s1", "user_id": "u1", "new_mode": "expository"}),
     (abuse_limits.TUTOR_SESSION_START, "u1", "post", "/api/learn/start-session",
      {"user_id": "u1", "topic": "Recursion"}),
     (abuse_limits.TUTOR_SESSION_START, "u1", "post", "/api/learn/start-session/stream",
@@ -107,6 +103,8 @@ JSON_ROUTES = [
      {"user_id": "u1", "text": "edited"}),
     (abuse_limits.SOCIAL_REACTION, "u1", "post", "/api/social/rooms/r1/messages/m1/reactions",
      {"user_id": "u1", "emoji": "👍"}),
+    (abuse_limits.ROOM_JOIN, "u1", "post", "/api/social/rooms/join",
+     {"user_id": "u1", "invite_code": "ABCDEFGHJK"}),
     # Session-authenticated: keyed by the session user (the conftest stub).
     (abuse_limits.FEEDBACK_SUBMIT, "user_andres", "post", "/api/feedback",
      {"user_id": "user_andres", "type": "global", "rating": 3}),
@@ -189,6 +187,20 @@ def test_a_replayed_upload_is_not_charged():
         r = client.post("/api/documents/upload/sync", files=_pdf_upload(),
                         data={"course_id": "c1", "user_id": "u1"})
     assert r.status_code == 200 and r.json()["id"] == "doc-1"
+
+
+def test_document_restore_answers_429_once_its_budget_is_spent():
+    """A restore re-embeds every chunk of the document (the delete withdrew
+    them), so a delete/restore loop is charged like an upload: past the budget
+    the document is neither looked up, restored nor re-indexed."""
+    _exhaust(abuse_limits.DOCUMENT_RESTORE, "u1")
+    with patch_documents("_validate_user", return_value=None), \
+         patch_documents("restore_document", new=AsyncMock()) as restore, \
+         patch("db.connection._client") as db:
+        r = client.post("/api/documents/doc/d1/restore", json={"user_id": "u1"})
+    _assert_rate_limited(r, abuse_limits.DOCUMENT_RESTORE)
+    restore.assert_not_awaited()
+    _assert_no_handler_db(db)
 
 
 def test_syllabus_extract_answers_429_once_its_budget_is_spent():
@@ -308,7 +320,6 @@ OVERLONG = [
     ("post", "/api/learn/chat/stream", {"session_id": "s1", "user_id": "u1", "message": LONG}),
     ("post", "/api/learn/chat", {"session_id": "s1", "user_id": "u1", "message": "hi", "mode": "evil"}),
     ("post", "/api/learn/start-session", {"user_id": "u1", "topic": "t", "mode": "Socratic!"}),
-    ("post", "/api/learn/action", {"session_id": "s1", "user_id": "u1", "action_type": "solve-it"}),
     ("post", "/api/notes/n1/chat", {"user_id": "u1", "message": LONG}),
     ("post", "/api/notes", {"user_id": "u1", "course_id": "c1", "body": "x" * 200_001}),
     ("post", "/api/notes", {"user_id": "u1", "course_id": "c1", "title": "x" * 301}),

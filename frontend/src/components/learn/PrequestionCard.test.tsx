@@ -25,11 +25,11 @@ const mc: LoopPrequestion = {
     { letter: "B", text: "the kilo sentinel phrase" },
     { letter: "C", text: "the zulu sentinel phrase" },
   ],
-  text: "Take a guess first — this one isn't scored.\n\nWhich option names the sentinel?",
+  text: "Take a guess first.\n\nWhich option names the sentinel?",
 };
 const free: LoopPrequestion = {
   question_hash: "pq-free", format: "free", difficulty: 2, prompt: "What stops a recursion?", options: null,
-  text: "Take a guess first — this one isn't scored.\n\nWhat stops a recursion?",
+  text: "Take a guess first.\n\nWhat stops a recursion?",
 };
 
 function renderCard(pq: LoopPrequestion, over: { busy?: boolean } = {}) {
@@ -43,14 +43,11 @@ describe("PrequestionCard (spec §13 A138)", () => {
   it("caps each answer field at the grader's limit (#866 K34)", () => {
     renderCard(free);
     expect(screen.getByTestId("loop-prequestion-input")).toHaveAttribute("maxLength", "4000");
-    cleanup();
-    renderCard(mc);
-    expect(screen.getByTestId("loop-prequestion-reason")).toHaveAttribute("maxLength", "4000");
   });
 
   it("is a region named by its heading, says it is not graded, and carries the pose's attributes", () => {
     renderCard(mc);
-    const region = screen.getByRole("region", { name: PREQUESTION_HEADING });
+    const region = screen.getByRole("region", { name: new RegExp(`^Not graded,\\s?${PREQUESTION_HEADING}$`) });
     expect(region).toBe(screen.getByTestId("loop-prequestion"));
     expect(region).toHaveAttribute("data-question-hash", "pq-mc");
     expect(region).toHaveAttribute("data-format", "mc_reason");
@@ -77,9 +74,8 @@ describe("PrequestionCard (spec §13 A138)", () => {
     expect(c).toHaveAttribute("aria-checked", "true");
     fireEvent.keyDown(c, { key: "Home" });
     expect(a).toHaveAttribute("aria-checked", "true");
-    fireEvent.change(screen.getByRole("textbox", { name: "Why you think so" }), { target: { value: "  it sounds right  " } });
     fireEvent.click(screen.getByTestId("loop-prequestion-submit"));
-    expect(onGuess).toHaveBeenCalledExactlyOnceWith({ option: "A", reason: "it sounds right", no_idea: false });
+    expect(onGuess).toHaveBeenCalledExactlyOnceWith({ option: "A", no_idea: false });
   });
 
   it("a multiple-choice guess with no reason sends the option alone", () => {

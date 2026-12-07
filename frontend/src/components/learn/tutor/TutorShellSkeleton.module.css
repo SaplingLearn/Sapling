@@ -1,3 +1,4 @@
+@layer components {
 /* The Tutor's loading skeleton (TutorShellSkeleton.tsx). The frame comes from
    tutor.module.css (.shell, .side, .main, .topbar, .body, .center, .home);
    this sheet sizes each block against the loaded text it stands in for. A
@@ -198,4 +199,6 @@ div.quote {
     width: calc(var(--heading-fs) * 7.6);
     margin: var(--heading-lead) 0 calc(var(--heading-lead) + var(--sp-8));
   }
+}
+
 }

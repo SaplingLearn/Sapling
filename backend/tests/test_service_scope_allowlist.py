@@ -40,7 +40,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/admin/llm admin_llm_router", "admin_service_route"):
         "#119 llm_budgets / llm_usage are service-only",
     ("main.py", "/api/admin/flags admin_flags_router", "admin_service_route"): "feature_flags is service-only",
-    ("main.py", "gemini_test", "admin_service_route"): "admin LLM probe (records usage)",
     ("main.py", "/api/auth auth_handoff_router", "service_route"):
         "sec2 M2 handoff exchange: before a session exists; auth_handoff_consumptions is service-only",
     ("main.py", "/api/careers careers.router", "service_route"): "public; job_applications is service-only",
@@ -56,6 +55,9 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/learn/loop learn_loop.router", "service_route"):
         "learning loop (spec §13 A148): its tables are service-only (bucket E); every handler "
         "checks ownership in code, pinned by the cross-user matrix",
+    ("main.py", "/api/learn/plans learn_plans.router", "service_route"):
+        "Tutor plans: plans/plan_sessions are service-only like the loop's tables; every handler "
+        "checks ownership in code (require_self; a plan is read by its owner's id)",
     ("main.py", "/api/admin/check-items admin_check_items_router", "admin_service_route"):
         "learning-loop check-item review queue (A113): check_items/reports are service-only",
     # ── Endpoints ──
@@ -82,6 +84,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "Google redirect: no session, user from the signed state cookie",
     ("routes/gamification.py", "get_leaderboard", "service_route"):
         "cross-user projection (everyone's weekly XP); scope + privacy applied in code",
+    ("routes/onboarding.py", "get_onboarding_term", "service_route"):
+        "public catalog read (the onboarding term's label), no session",
     ("routes/onboarding.py", "search_courses", "service_route"): "public catalog search, no session",
     ("routes/onboarding.py", "save_onboarding_profile", "service_scope"):
         "users.onboarding_completed: users is SELECT-only for students",
@@ -151,6 +155,35 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/check_item_service.py", "_write_drafting", "runs_as_service"):
         "PR #866 Z66: documents.check_items_status/_at are backend bookkeeping, outside the "
         "student's column UPDATE grant; written from the upload's post-roll and the drafting pool",
+    # Schema audit 2026-12, L6: a quiz attempt's completion, score, answers, mastery
+    # snapshot and discard are server-decided; a student's token cannot UPDATE
+    # quiz_attempts (20261203211919). Each write pins user_id in its filter.
+    ("services/quiz/submission.py", "submit_quiz", "service_scope"):
+        "L6: the submit claim, the score + answers, the mastery snapshot (attempt loaded as the student first)",
+    ("services/quiz/submission.py", "_release_submit_claim", "service_scope"):
+        "L6: hands back this request's own submit claim (filter: id + user_id + its stamp)",
+    ("services/quiz/attempts.py", "abandon_attempt", "service_scope"):
+        "L6: the discard claim on an attempt the route loaded as the student",
+    ("services/quiz/attempts.py", "_sweep_abandoned", "service_scope"):
+        "L6: stamps the caller's own stale attempts abandoned (ids read as the student)",
+    # Learning system, server-only columns (20261206190000_learning_system_server_only_columns):
+    # a student's token may not INSERT or UPDATE them; each write is the backend's.
+    ("learning/loop_state_store.py", "save_loop_state", "service_scope"):
+        "sessions.loop_state/loop_state_rev are server-only; the loop handler checked the session is the caller's",
+    ("learning/session_close.py", "store_close", "service_scope"):
+        "sessions.close_json/close_phase are server-only; filter: id + user_id + close_json null",
+    ("learning/learner_brief.py", "store_brief", "service_scope"):
+        "sessions.loop_brief is server-only; filter: id + user_id",
+    ("services/tutor/pending.py", "_consume_pending", "service_scope"):
+        "materialises the caller's pending session (owner checked) with its server-only loop_state; ON CONFLICT DO NOTHING",
+    ("services/tutor/messages.py", "save_message_sync", "service_scope"):
+        "messages.activity_json is server-only; only a loop turn's reply carries it, on a session its handler checked",
+    ("services/plans/store.py", "set_session_started", "service_scope"):
+        "sessions.plan_id is server-only; the tutor session was just opened for the plan's owner",
+    ("services/plans/store.py", "release_session_start", "service_scope"):
+        "sessions.plan_id is server-only; undoes set_session_started on the same session",
+    ("services/quiz/grounding.py", "_course_chunk_coverage", "runs_as_service"):
+        "L2: a COUNT filtered on course_chunks.uploader_id, which the token cannot read; never text",
     # ── Services ──
     ("services/academics.py", "resolve_offering", "service_scope"): "on-demand course_offerings insert (catalog)",
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
@@ -178,6 +211,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "class stats over every classmate (silently wrong under a user scope)",
     ("services/document_indexing.py", "index_document", "runs_as_service"):
         "owns documents.index_* lease + shared course_chunks",
+    ("services/document_indexing.py", "requeue_document", "runs_as_service"):
+        "Trash restore resets documents.index_* (not granted to authenticated); caller checked ownership",
     ("services/document_jobs.py", "stage_upload", "runs_as_service"):
         "#116 document_uploads is service-only (bucket E): staged upload bytes",
     ("services/document_jobs.py", "enqueue_process", "runs_as_service"):
@@ -192,6 +227,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#116 document_uploads: drop a delivered outcome",
     ("services/document_jobs.py", "finish_inline", "runs_as_service"):
         "#116 document_uploads: record an inline run's outcome",
+    ("services/documents/library.py", "_restore_without_request_id", "runs_as_service"):
+        "Trash restore that collides on documents_user_request_key clears documents.request_id "
+        "(not granted to authenticated); caller checked ownership",
+    ("services/documents/persistence.py", "_persist_document", "service_scope"):
+        "the upload's documents insert carries the server's share decision (shareability, its "
+        "confidence, share_block_reason) and the index_* queue columns; routes passed require_self",
     ("services/documents_read.py", "saved_document", "runs_as_service"):
         "#116 reads back the uploader's own row the worker saved (select * incl. index columns)",
     ("services/email_service.py", "is_suppressed", "runs_as_service"): "email_suppressions/email_alert_suppressions",
@@ -214,6 +255,26 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "PR #866 C8: a deleted session's teach-prompt text, through a service-only erase RPC (A148)",
     ("services/graph_service.py", "aensure_user_exists", "runs_as_service"):
         "inserts a users row (#117 async twin)",
+    # Schema audit 2026-12, L6: mastery is server-decided. A student's token cannot
+    # write graph_nodes.mastery_* / times_studied / last_studied_at, call
+    # apply_mastery_delta or insert into node_mastery_events (20261203211919).
+    ("services/graph_service.py", "_set_initial_mastery", "runs_as_service"):
+        "L6: a starting mastery on the node the caller just created (filter: id + user_id + untouched)",
+    # Schema audit 2026-12, L5: gradescope_credentials is service-only (20261203211919).
+    # Every function refuses an id that is not the request's own session subject
+    # (credentials._own_row), which replaces the token's own-row policy.
+    ("services/gradescope/credentials.py", "_write_connection_state", "runs_as_service"):
+        "L5: sync bookkeeping on the caller's own credentials row",
+    ("services/gradescope/credentials.py", "_load_creds", "runs_as_service"):
+        "L5: the caller's own sealed Gradescope session",
+    ("services/gradescope/credentials.py", "_convert_password_row", "runs_as_service"):
+        "L5: replaces the caller's own legacy password row with its session",
+    ("services/gradescope/credentials.py", "connection_status", "runs_as_service"):
+        "L5: the caller's own connection state (no secret leaves the function)",
+    ("services/gradescope/credentials.py", "_save_creds", "runs_as_service"):
+        "L5: upsert of the caller's own credentials row",
+    ("services/gradescope/credentials.py", "delete_creds", "runs_as_service"):
+        "L5: the caller disconnects their own Gradescope account",
     ("services/gradescope/jobs.py", "stage_sync", "runs_as_service"):
         "#116 gradescope_syncs is service-only (bucket E): staged sync",
     ("services/gradescope/jobs.py", "enqueue_sync", "runs_as_service"):
@@ -256,8 +317,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#117 stateless_tutor_sessions: the async twin of _store_row",
     ("services/tutor_sessions.py", "_store_stash", "runs_as_service"):
         "#117 stateless_tutor_sessions: stash_tutor_session() is service_role-only",
-    ("services/tutor_sessions.py", "_astore_stash", "runs_as_service"):
-        "#117 stateless_tutor_sessions: the async twin of _store_stash",
     ("services/tutor_sessions.py", "_store_discard", "runs_as_service"):
         "#117 stateless_tutor_sessions: discard_tutor_session() is service_role-only",
     ("services/tutor_sessions.py", "_store_rename", "runs_as_service"):
@@ -300,8 +359,8 @@ def scan() -> set[tuple[str, str, str]]:
         p for d in ("routes", "services", "agents", "learning") for p in (BACKEND / d).rglob("*.py")
     )
     for path in files:
-        rel = str(path.relative_to(BACKEND))
-        src = path.read_text()
+        rel = path.relative_to(BACKEND).as_posix()
+        src = path.read_text(encoding="utf-8")
         tree = ast.parse(src)
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
 

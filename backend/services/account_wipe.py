@@ -17,6 +17,7 @@ Deleted (directly, or through the FK cascades noted):
 * flashcards
 * flashcard_sets (saved selections; they own no cards)
 * document_folders (library folders; their documents survive, unfiled)
+* plans → plan_sessions (the Tutor's plans; sessions.plan_id is SET NULL)
 * sessions → messages (feedback.session_id is SET NULL; feedback is kept)
 * study_guides
 * quiz_attempts → quiz_responses
@@ -41,10 +42,14 @@ account bundle never copies it to another environment), gradescope_credentials,
 user_cosmetics, social (rooms, friendships, …), feedback, issue_reports,
 events, llm_usage, admin_audit_log, the checklist budget ledger
 (checklist_budget_accounts/_reservations: spend records, see `KEPT_PER_USER`),
-and class-wide or course-shared rows (offering_concept_stats; check_items
-drafted from other students' uploads, and the review/audit/draft records). `KEPT_PER_USER` names every kept table that
-has a `user_id` column, with its reason (tests/test_account_wipe.py fails on a
-`user_id` table in neither list); the 30-day purge of a self-deleted account
+the admin-set overrides that name the account without a `user_id` column
+(feature_flag_targets, llm_budgets: account configuration like user_roles;
+only the purge removes them, its `PURGE_SCOPED_DELETES`), and class-wide or
+course-shared rows (offering_concept_stats; check_items drafted from other
+students' uploads, and the review/audit/draft records). `KEPT_PER_USER` names
+every kept table that has a `user_id` column, with its reason
+(tests/test_account_wipe.py fails on a `user_id` table in neither list); the
+30-day purge of a self-deleted account
 (services/account_purge.py) runs this wipe first and then removes most of them.
 
 Not atomic — PostgREST has no transactions. Each step selects the ids it is
@@ -91,10 +96,12 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     # (plaintext normalized names): account data, wiped here AND copied by
     # the bundle.
     ("course_concept_exclusions", "id"),
-    # What a student saved from a session (the Tutor's Saved tab): account
-    # data, wiped here AND copied by the bundle; before the sessions it
-    # references (which would cascade it anyway).
-    ("tutor_saved_items", "id"),
+    # The Tutor's lesson artifacts (§13 A154): study data, wiped and bundled.
+    ("tutor_artifacts", "id"),
+    # The Tutor's plans (plan_sessions cascade): study data, wiped and
+    # bundled. Before the sessions their plan sessions name (that FK is SET
+    # NULL, so either order works; this one leaves nothing to null).
+    ("plans", "id"),
     ("sessions", "id"),
     ("study_guides", "id"),
     ("quiz_attempts", "id"),
@@ -156,6 +163,7 @@ WIPED_BY_CASCADE: dict[str, str] = {
     "node_mastery_events": "graph_nodes",
     "note_concepts": "notes",
     "messages": "sessions",
+    "plan_sessions": "plans",
     "quiz_responses": "quiz_attempts",
     "misconception_attempts": "misconceptions",
     # Append-only (service_role: SELECT + INSERT); "a delete happens only by

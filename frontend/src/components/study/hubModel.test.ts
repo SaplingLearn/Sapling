@@ -12,7 +12,7 @@ import {
   courseLabel,
   draftsOf,
   dueThisWeek,
-  examTabs,
+  ALL_TAB, examTabs,
   focusCardsLabel,
   newDraft,
   planDates,
@@ -83,19 +83,19 @@ describe("examTabs", () => {
   const list = [assessment("old", "Exam", 1), assessment("hw", "Homework", 9), assessment("next", "Quiz", 12), assessment("later", "Exam", 20)];
 
   it("gives every exam and quiz a tab, past or not, and never homework", () => {
-    expect(examTabs(list, TODAY, null).exams.map(e => e.id)).toEqual(["old", "next", "later"]);
+    expect(examTabs(list, null).exams.map(e => e.id)).toEqual(["old", "next", "later"]);
   });
 
-  it("defaults to the next one ahead, else the most recent", () => {
-    expect(examTabs(list, TODAY, null).exam?.id).toBe("next");
-    expect(examTabs(list.slice(0, 2), TODAY, null).exam?.id).toBe("old");
-    expect(examTabs([], TODAY, null).exam).toBeNull();
+  it("defaults to All concepts (no exam)", () => {
+    expect(examTabs(list, null).exam).toBeNull();
+    expect(examTabs(list, ALL_TAB).exam).toBeNull();
+    expect(examTabs([], null).exam).toBeNull();
   });
 
-  it("follows the selection while it is still a tab", () => {
-    expect(examTabs(list, TODAY, "later").exam?.id).toBe("later");
-    expect(examTabs(list, TODAY, "gone").exam?.id).toBe("next");
-    expect(examTabs(list, TODAY, "hw").exam?.id).toBe("next"); // homework is not a tab
+  it("follows the selection while it is still a tab, else All concepts", () => {
+    expect(examTabs(list, "later").exam?.id).toBe("later");
+    expect(examTabs(list, "gone").exam).toBeNull();
+    expect(examTabs(list, "hw").exam).toBeNull(); // homework is not a tab
   });
 });
 

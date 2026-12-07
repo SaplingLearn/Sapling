@@ -1,13 +1,11 @@
 /**
  * W7 kit Sort on the planned short_answer path (function mode).
  *
- * Flags on for one student → FORMAT short_answer → `build_message` adds
+ * FORMAT short_answer → `build_message` adds
  * `KIT: sort` → first question mounts `quiz-sort`. See
  * docs/learning-loop/w7-generation-emit.md.
  */
 import { expect, test } from "./support/fixtures";
-import { setUserFlag } from "./support/db";
-import { loopOffLane } from "./support/lane";
 import { PREFS_KEY } from "@/lib/quiz/session";
 import {
   GENERATE_TIMEOUT,
@@ -17,25 +15,14 @@ import {
   openQuizHome,
   preAckDisclaimer,
 } from "./support/quiz";
-import { USER_ACTIVE } from "./support/stack";
 
 /** agents/function_handlers_e2e.py::E2E_CHECK_ITEM_FINAL_ANSWER, the planned
  *  written fixture's key. */
 const PLANNED_WRITTEN_ANSWER = "The size of each parameter update step";
 
-const LOOP_ON_ONLY = "kit Sort needs the learning loop: default lane only";
-
-const QUIZ_FLAGS = [
-  "quiz_concept_plan",
-  "quiz_planned_questions",
-  "quiz_item_gates",
-] as const;
-
 test("planned short_answer quiz mounts Sort and grades a correct placement", async ({ page }) => {
-  test.skip(loopOffLane, LOOP_ON_ONLY);
   test.setTimeout(180_000);
 
-  for (const key of QUIZ_FLAGS) await setUserFlag(key, USER_ACTIVE, "on");
   await preAckDisclaimer(page);
   await page.addInitScript(
     ([key]) => {

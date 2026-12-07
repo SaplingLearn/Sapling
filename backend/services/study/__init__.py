@@ -8,7 +8,7 @@ is the HTTP layer over these.
 - ``goal``: the student's daily goal on ``user_settings.daily_goal_minutes``
   (``read_daily_goal`` / ``set_daily_goal``) and its bounds.
 - ``next``: ``get_next``, the learner-next buckets for Focus / Quick Reviews
-  (W8.3; gated on ``learning_loop`` + ``quiz_concept_plan``).
+  (W8.3).
 
 There is no ``errors.py``: the daily/goal handlers have no failure of their
 own to report (the goal's range is the route's body validation). ``get_next``

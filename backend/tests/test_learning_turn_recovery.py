@@ -148,6 +148,22 @@ def test_late_interruption_after_legitimate_close_is_info_only_without_reopening
     seams.flush.assert_not_called()
 
 
+def test_late_interruption_after_the_session_row_is_gone_is_info_only(
+    gate_on, seams, caplog
+):
+    """A session deleted while its turn was failing: no row to time, no traceback."""
+    turn = SimpleNamespace(session_id="s1", activity_id="cancelled-worker")
+    with (
+        patch_loop("update_loop_state", return_value=None),
+        caplog.at_level(logging.INFO, logger="routes.learn_loop"),
+    ):
+        services.loop.turn._LoopTurn.touch_served_at(turn)
+    records = [r for r in caplog.records if "Tutor interruption timing" in r.getMessage()]
+    assert len(records) == 1 and records[0].levelno == logging.INFO
+    assert records[0].getMessage() == "Tutor interruption timing skipped: session row gone"
+    assert records[0].exc_info is None
+
+
 @pytest.mark.parametrize("failure", [
     (503, "this session is closed"),
     (409, "loop state changed, retry"),
@@ -193,7 +209,7 @@ def test_cancelled_real_route_turn_keeps_durable_interruption(gate_on, seams):
             turn = services.loop.turn._LoopTurn(
                 body=ChatBody(session_id="s1", user_id="u1", message="hello"),
                 request=Request({"type": "http", "headers": []}),
-                message="hello", loop_on=True,
+                message="hello",
             )
 
             async def consume():

@@ -48,8 +48,7 @@ a `Refused` verdict from the `deterministic` backend: no model verdict is used,
 nothing may be recorded for either outcome, and grade_answer turns it into
 GradeOutcome.refused.
 
-The seam reads no learning-loop gate: its only caller, grade_answer, returns
-before any seam call when `deps.learning_loop` is False. Nothing under
+Its only caller is grade_answer (the loop's grading route helper). Nothing under
 backend/learning/ imports this module (spec §12: no LLM inside learning/).
 """
 
@@ -61,7 +60,8 @@ import os
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Literal, get_args
+from collections.abc import Callable
+from typing import Any, Literal, Protocol, TypedDict, cast, get_args
 
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai.usage import RunUsage
@@ -169,6 +169,23 @@ class _BudgetCapped:
 
 
 BUDGET_CAPPED = _BudgetCapped()
+
+
+class _YesNoAnswer(Protocol):
+    """The shape `decision_request` asks for on every yes/no decision. The
+    output_type is chosen per decision, so `_run_decision` can only promise
+    BaseModel; the caller that picked the decision knows which shape came back."""
+
+    answer: str
+    confidence: float
+
+
+class _ChoiceAnswer(Protocol):
+    """The same, for the choice decisions (`match_wrong_reason`)."""
+
+    choice: str
+    confidence: float
+
 # A decision run degrades on exactly what grade() degrades on (UsageLimitExceeded,
 # UnexpectedModelBehavior, ModelAPIError ⊃ ModelHTTPError, httpx.TransportError): one
 # tuple, so a provider outage is an honest None on every decision, never a route 500.
@@ -402,7 +419,7 @@ def _emit(event_type: str, category: str, deps, payload: dict) -> None:
             request_id=deps.request_id,
             payload=payload,
         )
-    except Exception:  # pragma: no cover - log_event itself never raises
+    except Exception:  # pragma: no cover - log_event itself never raises  # noqa: BLE001
         logger.debug("decision event %s dropped", event_type, exc_info=True)
 
 
@@ -611,7 +628,8 @@ async def match_wrong_reason(
             return _unavailable("match_wrong_reason", sel, deps, budget=out is BUDGET_CAPPED)
         # the model answers with the key it was SHOWN (agents.learning_decision.option_keys)
         shown = option_keys(state.wrong)
-        key, conf, ms = shown.get(out.choice, NO_MATCH), out.confidence, _ms(t0)
+        picked = cast(_ChoiceAnswer, out)
+        key, conf, ms = shown.get(picked.choice, NO_MATCH), picked.confidence, _ms(t0)
         served = _answered_by(sel, _decision_provider())
     key = key if key in state.wrong else NO_MATCH
     verdict = Pick(
@@ -663,20 +681,21 @@ async def _yes_no_decision(
     if out is None or out is BUDGET_CAPPED:
         return _unavailable(decision, sel, deps, budget=out is BUDGET_CAPPED)
     ms = _ms(t0)
+    answered = cast(_YesNoAnswer, out)
     if sel.shadow:
-        _shadow(decision, state, deps, out.answer, out.confidence)
+        _shadow(decision, state, deps, answered.answer, answered.confidence)
     backend = _answered_by(sel, _decision_provider())  # A116
-    if out.answer == "unclear":
+    if answered.answer == "unclear":
         verdict = YesNo(
             backend=backend,
-            confidence=out.confidence,
+            confidence=answered.confidence,
             latency_ms=ms,
             fallback=sel.fallback_reason is not None,
             value=unclear_value,
             p_yes=P_YES_UNCLEAR,
         )
     else:
-        verdict = _yes_no(out.answer == "yes", out.confidence, sel, ms, backend)
+        verdict = _yes_no(answered.answer == "yes", answered.confidence, sel, ms, backend)
     _made(decision, verdict, deps)
     return verdict
 
@@ -711,7 +730,7 @@ def decision_request(decision: str, state) -> tuple[str, type[BaseModel]]:
     raise ValueError(f"no decision-agent request for {decision!r}")
 
 
-async def _run_decision(decision: str, state, deps):
+async def _run_decision(decision: str, state, deps) -> BaseModel | _BudgetCapped | None:
     """The ONLY learning_decision_agent.run site; PKG-06b makes ai_budget.check(deps.user_id, "decision")
     its first statement (inv 23); a hard cap → BUDGET_CAPPED, no run (the callers report
     decision.fallback{reason: budget}, A39). A failure grade() degrades on (`_DECISION_FAILURES`: the
@@ -801,7 +820,21 @@ class _JevOut:
         return bool(self.input_tokens or self.output_tokens)
 
 
-def jev_request(decision: str, state) -> tuple[dict, dict[str, _jev.Question], object]:
+#: One Jev answer set reduced to the seam's terms: (value, confidence, probs, p_yes).
+_Decode = Callable[[dict[str, Any]], tuple[str | None, float, dict[str, float], float]]
+
+
+class _JevBilling(TypedDict):
+    """What a billed Jev response costs, carried onto every `_JevOut` of that
+    run — a TypedDict so `_JevOut(..., **billing)` is checked field by field."""
+
+    latency_ms: int
+    input_tokens: int
+    output_tokens: int
+    model: str | None
+
+
+def jev_request(decision: str, state) -> tuple[dict, dict[str, _jev.Question], _Decode]:
     """(state payload, Choice questions, decode) for one decision. The payload is the
     State's own text fields under fixed labels — never an identifier (invariant 25),
     never deps. Public so tests/evals/decisions.py measures exactly what is sent."""
@@ -815,14 +848,14 @@ def jev_request(decision: str, state) -> tuple[dict, dict[str, _jev.Question], o
         options = {alias: _flat(state.wrong[key]) for alias, key in shown.items()}
         options[NO_MATCH] = _NONE_OPTION
 
-        def decode(answers):
+        def decode_choice(answers):
             a = answers["q"]
             to_key = {**shown, NO_MATCH: NO_MATCH}
             probs = {to_key[k]: p for k, p in a.probabilities.items() if k in to_key}
             return to_key[a.choice], a.confidence, probs, P_YES_UNCLEAR
 
         payload = {"question": state.question, "student_answer": state.answer}
-        return payload, {"q": _jev.Question(instr[decision] + _DATA_RULE, options)}, decode
+        return payload, {"q": _jev.Question(instr[decision] + _DATA_RULE, options)}, decode_choice
     if decision in ("item_answerable", "judge_leak"):
         if decision == "item_answerable":
             payload = {f"passage_{i}": p for i, p in enumerate(state.passages, start=1)}
@@ -834,11 +867,11 @@ def jev_request(decision: str, state) -> tuple[dict, dict[str, _jev.Question], o
                 "hint_rung": f"H{state.rung}",
             }
 
-        def decode(answers):
+        def decode_yes_no(answers):
             a = answers["q"]
             return a.choice, a.confidence, dict(a.probabilities), a.probabilities.get("yes", 0.0)
 
-        return payload, {"q": _jev.Question(instr[decision] + _DATA_RULE, dict(_YES_NO_OPTIONS))}, decode
+        return payload, {"q": _jev.Question(instr[decision] + _DATA_RULE, dict(_YES_NO_OPTIONS))}, decode_yes_no
     if decision in ("grade_rubric_items", "reason_is_correct"):
         if decision == "grade_rubric_items":
             answer = state.answer
@@ -898,18 +931,18 @@ async def _call_jev(decision: str, state) -> _JevOut:
             model=exc.model,
             error_code=exc.code,
         )
-    except Exception as exc:  # a bug below the seam is still only "Jev answered nothing"
+    except Exception as exc:  # a bug below the seam is still only "Jev answered nothing"  # noqa: BLE001
         logger.warning("jev call failed unexpectedly (%s): %s", decision, type(exc).__name__)
         return _JevOut(None, error_code="bad_answer")
-    billing = dict(
-        latency_ms=result.latency_ms,
-        input_tokens=result.input_tokens,
-        output_tokens=result.output_tokens,
-        model=result.model,
-    )
+    billing: _JevBilling = {
+        "latency_ms": result.latency_ms,
+        "input_tokens": result.input_tokens,
+        "output_tokens": result.output_tokens,
+        "model": result.model,
+    }
     try:
         value, conf, probs, p_yes = decode(result.answers)
-    except Exception:  # pragma: no cover - ask() already validated every answer
+    except Exception:  # pragma: no cover - ask() already validated every answer  # noqa: BLE001
         return _JevOut(None, error_code="bad_answer", **billing)
     return _JevOut(value, conf, probs, p_yes, **billing)
 
@@ -989,7 +1022,7 @@ def _shadow(decision: str, state, deps, primary_value, primary_confidence: float
         )
         _SHADOW_TASKS.add(task)
         task.add_done_callback(_SHADOW_TASKS.discard)
-    except Exception:  # pragma: no cover - scheduling itself failed; the decision stands
+    except Exception:  # pragma: no cover - scheduling itself failed; the decision stands  # noqa: BLE001
         logger.warning("decision shadow not scheduled for %s", decision, exc_info=True)
 
 
@@ -1032,7 +1065,7 @@ async def _run_shadow(decision, state, sdeps, primary_value: str, primary_confid
             shadow_input_tokens=out.input_tokens,
             error_code=out.error_code,
         )
-    except Exception:  # a shadow never fails anything
+    except Exception:  # a shadow never fails anything  # noqa: BLE001
         logger.warning("decision shadow failed for %s", decision, exc_info=False)
 
 
@@ -1061,7 +1094,7 @@ async def shutdown_shadows(timeout_s: float = JEV_SHADOW_DRAIN_S) -> int:
                 timeout_s,
             )
         return len(still)
-    except Exception:  # pragma: no cover - shutdown is best effort
+    except Exception:  # pragma: no cover - shutdown is best effort  # noqa: BLE001
         logger.warning("decision shadow drain failed at shutdown", exc_info=True)
         return 0
 

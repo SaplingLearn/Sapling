@@ -10,6 +10,7 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("@/context/UserContext", () => ({
@@ -46,6 +47,7 @@ import {
 import { updateDocument } from "@/lib/libraryApi";
 import { Library } from "./Library";
 import { ToastProvider } from "../ToastProvider";
+import { twStyle } from "@/test-utils/twStyle";
 
 const COURSE = {
   enrollment_id: "e1", course_id: "c1", course_code: "MATH210",
@@ -320,8 +322,8 @@ describe("what the redesign adds, end to end", () => {
     fireEvent.click(row);
     expect(row.getAttribute("aria-selected")).toBe("true");
     // A neutral tint with no outline: never the selection bar's green.
-    expect(row.style.background).not.toBe("");
-    expect(row.style.boxShadow).toBe("");
+    expect(twStyle(row).background).not.toBe("");
+    expect(twStyle(row).boxShadow).toBe("");
 
     fireEvent.click(screen.getByLabelText("Select all"));
     expect(row.getAttribute("aria-selected")).toBe("false");
@@ -360,5 +362,46 @@ describe("what the redesign adds, end to end", () => {
     fireEvent.click(screen.getByLabelText("Select Determinants Lecture 7"));
     await screen.findByTestId("library-bulk-bar");
     expect(screen.queryByTestId("library-bulk-menu")).toBeNull();
+  });
+});
+
+describe("the Sort and Type menus inside the search field", () => {
+  const SLIDES = {
+    ...DOC, id: "d2", file_name: "Eigenvalues Slides.pdf", category: "slides" as const,
+    created_at: "2026-11-06T00:00:00Z",
+  };
+
+  it("Type narrows the list and the trigger shows the choice", async () => {
+    vi.mocked(getDocuments).mockResolvedValue({ documents: [DOC, SLIDES] } as never);
+    await renderLibrary();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("library-type"));
+    await user.click(screen.getByTestId("library-type-slides"));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByTestId("library-type")).toHaveAccessibleName("Type: Slides");
+    await waitFor(() => expect(screen.queryByTestId("library-doc-d1")).toBeNull());
+    expect(screen.getByTestId("library-doc-d2")).toBeTruthy();
+  });
+
+  it("Sort reorders the list", async () => {
+    vi.mocked(getDocuments).mockResolvedValue({ documents: [DOC, SLIDES] } as never);
+    await renderLibrary();
+    const order = () => screen.getAllByTestId(/^library-doc-d\d$/).map(el => el.dataset.testid);
+    expect(order()).toEqual(["library-doc-d2", "library-doc-d1"]);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("library-sort"));
+    await user.click(screen.getByTestId("library-sort-oldest"));
+    expect(screen.getByTestId("library-sort")).toHaveAccessibleName("Sort: Oldest First");
+    expect(order()).toEqual(["library-doc-d1", "library-doc-d2"]);
+  });
+
+  it("the arrows walk the open menu, not the list behind it", async () => {
+    await renderLibrary();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("library-sort"));
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(screen.getByTestId("library-doc-d1")).toHaveAttribute("aria-selected", "false");
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("library-sort")).toHaveFocus();
   });
 });

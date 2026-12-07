@@ -5,7 +5,7 @@
  * so both tutors ask the same things and send the same `selected_options`.
  */
 import React from "react";
-import styles from "./sessionFeedbackOptions.module.css";
+import { cn } from "@/lib/cn";
 
 export const HELPFULNESS = [
   "Explanations clicked",
@@ -40,8 +40,8 @@ export function ChipPicker({ label, options, selected, onToggle, disabled = fals
 }) {
   return (
     <div>
-      <div className={`label-micro ${styles.label}`}>{label}</div>
-      <div role="group" aria-label={label} className={styles.group}>
+      <div className="label-micro mb-2">{label}</div>
+      <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
         {options.map((o, i) => {
           const isSel = selected.includes(o);
           return (
@@ -52,7 +52,7 @@ export function ChipPicker({ label, options, selected, onToggle, disabled = fals
               disabled={disabled}
               data-testid={testIdPrefix ? `${testIdPrefix}-${i}` : undefined}
               onClick={() => onToggle(o)}
-              className={styles.chip}
+              className={cn("py-1.25 px-2.75 text-sm rounded-full border", isSel ? "bg-accent-soft text-accent border-accent-border" : "bg-transparent text-text-dim border-border")}
             >
               {o}
             </button>

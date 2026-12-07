@@ -268,7 +268,7 @@ def test_prefer_pose_ignores_foreign_and_self_edges():
 
 def _mc(correct="B", tags=None, gate=None, **extra):
     options = []
-    for label, text in zip("ABCD", ("one", "two", "three", "four")):
+    for label, text in zip("ABCD", ("one", "two", "three", "four"), strict=True):
         option = {"label": label, "text": text, "correct": label == correct}
         if tags and tags.get(label):
             option["misconception"] = tags[label]

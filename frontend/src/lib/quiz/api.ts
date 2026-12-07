@@ -67,6 +67,9 @@ export const generateQuiz = (p: {
   sourceAttemptId?: string | null;
   /** #760: lets the session cancel or time out a generation it gave up on. */
   signal?: AbortSignal;
+  /** A set the student asked for by name: quiz that concept as asked, with
+   *  no weak-prerequisite redirect. Sent only when true. */
+  explicitConcept?: boolean;
 }): Promise<GenerateResult> =>
   fetchJSON<GenerateResult>("/api/quiz/generate", {
     method: "POST",
@@ -85,6 +88,7 @@ export const generateQuiz = (p: {
       ...(p.sessionMode && p.sessionMode !== "practice"
         ? { session_mode: p.sessionMode }
         : {}),
+      ...(p.explicitConcept ? { explicit_concept: true } : {}),
     }),
   });
 
@@ -181,9 +185,7 @@ export const listAttempts = (
  * `GET /api/quiz/plan` — learning-loop spec §13 A143: the concepts the learner
  * model proposes, in its order (reviews due by FSRS first, then open
  * misconceptions, then concepts ready to learn), each with its reason and skill
- * meter. 404 while the `quiz_concept_plan` flag is off, so call it only when
- * `useFlag("quiz_concept_plan")` is on; any failure leaves the home on its own
- * ranking. `courseId` scopes the plan to one course (the home's `?course=`
+ * meter. Any failure leaves the home on its own ranking. `courseId` scopes the plan to one course (the home's `?course=`
  * queue); without it the plan spans every course, at most
  * QUIZ_PLAN_MAX_CONCEPTS of each.
  */

@@ -38,22 +38,17 @@ export const COURSE_CS = "rich-course-cs101";
 /** `E2E_QUIZ_CORRECT_LABELS` — correct options at indexes 1, 2, 0. KEEP IN SYNC
  *  with the handler module and `backend/tests/test_e2e_function_handlers.py`. */
 export const CORRECT_LABELS = ["B", "C", "A"] as const;
-/** The scripted quiz is always three questions, whatever `num_questions` asked
- *  for (the handler says so explicitly). Requesting 3 keeps `delivered_count ===
- *  requested_count`, so the "only N were ready" toast stays out of the way of
- *  journeys that are not about it. */
+/** The quiz length the journeys pin. Every quiz is planned by the learner
+ *  model (spec §13 A144), one planned question per requested one, so asking
+ *  for 3 keeps `delivered_count === requested_count` and the "only N were
+ *  ready" toast out of the way of journeys that are not about it. */
 export const SCRIPTED_QUESTION_COUNT = 3;
-/** Stem prefix of the scripted questions — the loud guard that the stack really
- *  booted with SAPLING_MODEL_MODE=function. */
-export const scriptedStem = (n: number) => `E2E deterministic question ${n}`;
+/** Stem prefix of the planned questions (`E2E_PLANNED_STEM`, up to its concept
+ *  tag) — the loud guard that the stack really booted with
+ *  SAPLING_MODEL_MODE=function. */
+export const scriptedStem = (n: number) => `E2E planned question ${n} [e2e-function-model]`;
 
-/** Must match `E2E_TUTOR_REPLY`. */
-export const TUTOR_REPLY =
-  "[e2e-function-model] Deterministic tutor reply: every recursive function " +
-  "needs a base case so it can stop calling itself.";
-
-/** The "Ask about this" sheet's reply in this lane — one definition, in
- *  support/quiz.ts (PKG-14b, spec §11.4). */
+/** The "Ask about this" sheet's reply — one definition, in support/quiz.ts. */
 export {
   ASK_PANEL_REPLY,
   ASK_PANEL_REPLY_TAIL,

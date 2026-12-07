@@ -149,6 +149,17 @@ def _durable_checklist_site(py: Path, fn: ast.AST, functions: list) -> bool:
     )
 
 
+def _durable_checklist_caller(py: Path, node: ast.AST, fn: ast.AST, functions: list) -> bool:
+    """The durable checklist path's one caller: `refresh_checklist` runs
+    `_generate`, whose receipt-and-settlement chain (`_durable_checklist_site`)
+    is the instrumentation, so that call is not a second, unrecorded run."""
+    if fn is None or fn.name != "refresh_checklist":
+        return False
+    calls = {_terminal(n.func) for n in ast.walk(node) if isinstance(n, ast.Call)}
+    generate = next((f for f in functions if f.name == "_generate"), None)
+    return "_generate" in calls and _durable_checklist_site(py, generate, functions)
+
+
 def _module_offenders(py: Path, source: str | None = None) -> list[str]:
     """Uninstrumented agent-run call sites in one module, as ``path:line``.
     ``source`` (tests) replaces the file's text."""
@@ -195,7 +206,12 @@ def _module_offenders(py: Path, source: str | None = None) -> list[str]:
             deferred_to_callers = innermost is not None and innermost.name in runners and (
                 any(_returned_call(s) is node for s in ast.walk(innermost)) or not records(innermost)
             )
-            if not deferred_to_callers and not any(records(f) for f in stack) and not _durable_checklist_site(py, innermost, functions):
+            if (
+                not deferred_to_callers
+                and not any(records(f) for f in stack)
+                and not _durable_checklist_site(py, innermost, functions)
+                and not _durable_checklist_caller(py, node, innermost, functions)
+            ):
                 offenders.append(f"{py.relative_to(BACKEND) if py.is_absolute() else py}:{node.lineno}")
         for child in ast.iter_child_nodes(node):
             walk(child, stack)
@@ -319,4 +335,4 @@ def test_every_streamed_turn_passes_its_usage_callbacks():
                 }
                 missing = needed[_terminal(node.func)] - given
                 assert not missing, f"{py.relative_to(BACKEND)}:{node.lineno} passes no {sorted(missing)}"
-    assert calls >= 3  # the two chat_tutor streams and the loop's structured stream
+    assert calls >= 1  # the loop's structured stream

@@ -14,8 +14,10 @@
  * the page under the row to its exam, the readiness band with Up Next and the
  * roadmap (`aria-controls`). One tab is in the Tab order, the selected one;
  * the arrow keys, Home and End move along the row and select the tab they
- * land on, which only re-draws what is on the page. With no exam there are no
- * tabs, and the row holds only its "+ Add Exam or Deadline" link.
+ * land on, which only re-draws what is on the page. The first tab is "All
+ * concepts" (`ALL_TAB`), the whole course and the default (owner,
+ * 2026-12-05); with no exam it is the only tab, followed by the row's
+ * "+ Add Exam or Deadline" link.
  */
 import React from "react";
 import { Icon } from "../Icon";
@@ -23,15 +25,15 @@ import { HUB_EASE, HUB_SWITCH_MS, HUB_WHOLE, reducedMotion } from "./hubMotion";
 import { READINESS_ID, ROADMAP_ID } from "./hubUi";
 import et from "./ExamTabs.module.css";
 import s from "./StudyHub.module.css";
+import { ALL_TAB } from "./hubModel";
 import { countdown, countFg, daysTo, fmtDow, type AssessType, type Assessment } from "./studyModel";
+import { cn } from "@/lib/cn";
 
 const TYPE_DOT: Record<AssessType, string> = { Exam: et.dotExam, Quiz: et.dotQuiz, Homework: et.dotHomework };
 
 /* The title darkens as the line arrives, on the hub's clock (the app-wide
    reduced-motion reset collapses it). */
 const TITLE_FADE = { "--tab-fade": `${HUB_SWITCH_MS}ms` } as React.CSSProperties;
-/* The line grows from its left edge when it slides in (useSlidingLine). */
-const TAB_LINE: React.CSSProperties = { transformOrigin: "0 50%" };
 
 /** What every tab re-scopes. */
 const TAB_PANELS = `${READINESS_ID} ${ROADMAP_ID}`;
@@ -49,13 +51,13 @@ export function tabStep(key: string, at: number, count: number): number | null {
 }
 
 /** `tabStop`: this tab is the row's one stop in the Tab order (roving tabindex). */
-function ExamTab({ exam, on, tabStop, today, onSelect }: { exam: Assessment; on: boolean; tabStop: boolean; today: Date; onSelect: () => void }) {
+function ExamTab({ id, title, sub, on, tabStop, onSelect }: { id: string; title: string; sub: string; on: boolean; tabStop: boolean; onSelect: () => void }) {
   return (
-    <button type="button" role="tab" aria-selected={on} aria-controls={TAB_PANELS} tabIndex={tabStop ? 0 : -1} data-tab={exam.id}
+    <button type="button" role="tab" aria-selected={on} aria-controls={TAB_PANELS} tabIndex={tabStop ? 0 : -1} data-tab={id}
       className={on ? `${et.tab} ${et.tabOn}` : `${et.tab} ${s.hoverTab}`} onClick={onSelect} style={TITLE_FADE}>
-      <span className={et.tabTitle}>{exam.title}</span>
-      <span className={et.tabDate}>{fmtDow(exam.iso, today)}</span>
-      {on && <span data-tab-line="" aria-hidden="true" className={et.tabLine} style={TAB_LINE} />}
+      <span className={et.tabTitle}>{title}</span>
+      <span className={et.tabDate}>{sub}</span>
+      {on && <span data-tab-line="" aria-hidden="true" className={cn(et.tabLine, "[transform-origin:0_50%]")} />}
     </button>
   );
 }
@@ -89,13 +91,13 @@ function useSlidingLine(list: React.RefObject<HTMLElement | null>, selectedId: s
 
 /** The tab list's keys: an arrow, Home or End selects the tab it lands on and
  *  moves focus there (the tab that had focus leaves the Tab order with it). */
-function tabKeys(exams: Assessment[], onSelectExam: (id: string) => void) {
+function tabKeys(ids: string[], onSelectExam: (id: string) => void) {
   return (e: React.KeyboardEvent<HTMLElement>) => {
-    const at = exams.findIndex(x => x.id === (e.target as HTMLElement).dataset.tab);
-    const to = at < 0 ? null : tabStep(e.key, at, exams.length);
+    const at = ids.indexOf((e.target as HTMLElement).dataset.tab ?? "");
+    const to = at < 0 ? null : tabStep(e.key, at, ids.length);
     if (to === null) return;
     e.preventDefault();
-    const id = exams[to].id;
+    const id = ids[to];
     onSelectExam(id);
     [...e.currentTarget.querySelectorAll<HTMLElement>("[data-tab]")].find(t => t.dataset.tab === id)?.focus();
   };
@@ -155,7 +157,10 @@ export interface ExamTabsProps {
   today: Date;
   bellOpen: boolean;
   onBell: (open: boolean) => void;
+  /** An exam's id, or `ALL_TAB` for "All concepts". */
   onSelectExam: (id: string) => void;
+  /** The course's concepts: the count under "All concepts". */
+  conceptCount: number;
   /** A deadline picked in the bell: an exam or quiz selects its tab. */
   onPickDeadline: (item: Assessment) => void;
   /** Opens the dates editor on a new row. */
@@ -167,20 +172,25 @@ export interface ExamTabsProps {
 export function ExamTabs(props: ExamTabsProps) {
   const { exams, exam, soon, today, bellOpen, onBell, onAdd } = props;
   const tabs = React.useRef<HTMLDivElement | null>(null);
-  useSlidingLine(tabs, exam?.id ?? null);
-  // The selected tab is the row's Tab stop; the first one if none is.
-  const stop = exams.some(e => e.id === exam?.id) ? exam?.id : exams[0]?.id;
-  // The tab list only once there are tabs: the "+ Add" link that stands in
-  // for them is no tab (axe aria-required-children), but keeps their place.
-  const tablist = exams.length > 0 ? { role: "tablist", "aria-label": "Exams", onKeyDown: tabKeys(exams, props.onSelectExam) } : {};
+  // The selected tab, which is also the row's one Tab stop: an exam, or All concepts.
+  const on = exam && exams.some(e => e.id === exam.id) ? exam.id : ALL_TAB;
+  useSlidingLine(tabs, on);
+  const ids = [ALL_TAB, ...exams.map(e => e.id)];
+  const n = props.conceptCount;
   return (
     <div className={`${s.areaTabs} ${et.row}`}>
-      <div ref={tabs} key={props.courseId} className={`${s.paneEnter} ${et.list}`} {...tablist}>
-        {exams.map(e => <ExamTab key={e.id} exam={e} on={e.id === exam?.id} tabStop={e.id === stop} today={today} onSelect={() => props.onSelectExam(e.id)} />)}
-        {exams.length === 0 && (
-          <button onClick={onAdd} className={et.addLink}>+ Add Exam or Deadline</button>
-        )}
+      <div ref={tabs} key={props.courseId} className={`${s.paneEnter} ${et.list}`} role="tablist" aria-label="Exams" onKeyDown={tabKeys(ids, props.onSelectExam)}>
+        <ExamTab id={ALL_TAB} title="All concepts" sub={`${n} ${n === 1 ? "concept" : "concepts"}`} on={on === ALL_TAB} tabStop={on === ALL_TAB}
+          onSelect={() => props.onSelectExam(ALL_TAB)} />
+        {exams.map(e => (
+          <ExamTab key={e.id} id={e.id} title={e.title} sub={fmtDow(e.iso, today)} on={e.id === on} tabStop={e.id === on} onSelect={() => props.onSelectExam(e.id)} />
+        ))}
       </div>
+      {/* With no exam yet, the link to add one follows All concepts (no tab:
+          axe aria-required-children keeps it out of the tab list). */}
+      {exams.length === 0 && (
+        <button onClick={onAdd} className={et.addLink}>+ Add Exam or Deadline</button>
+      )}
       {/* Add an exam right where the exams are listed: the "+" follows the
           last tab and opens the editor on a new row. (With no exams yet the
           row's "+ Add Exam or Deadline" link does the same.) */}

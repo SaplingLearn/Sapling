@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  conceptIdsFromNames,
   conceptIdsFromNotes,
   libraryNext,
   libraryQuizHref,
   libraryTreeHref,
-  normalizeConceptName,
   quizReady,
 } from "./libraryNext";
 
-describe("conceptIdsFromNotes / conceptIdsFromNames", () => {
+describe("conceptIdsFromNotes", () => {
   it("reads stamped node ids off concept notes in note order", () => {
     expect(conceptIdsFromNotes(null)).toEqual([]);
     expect(conceptIdsFromNotes([])).toEqual([]);
@@ -23,30 +21,15 @@ describe("conceptIdsFromNotes / conceptIdsFromNames", () => {
     ).toEqual(["n1", "n3"]);
   });
 
-  it("maps names to graph node ids with the same normalize as the backend", () => {
-    expect(normalizeConceptName("  Linear   Regression ")).toBe("linear regression");
-    const nodes = [
-      { id: "n-rec", concept_name: "Recursion", course_id: "c1" },
-      { id: "n-other", concept_name: "Recursion", course_id: "c2" },
-      { id: "n-loops", concept_name: "  Loops ", course_id: "c1" },
-    ];
-    expect(conceptIdsFromNames(["recursion", "Loops"], nodes, "c1")).toEqual([
-      "n-rec",
-      "n-loops",
-    ]);
-    expect(conceptIdsFromNames(["Recursion"], nodes, "c2")).toEqual(["n-other"]);
-    expect(conceptIdsFromNames(["Missing"], nodes, "c1")).toEqual([]);
-    expect(conceptIdsFromNames(["Recursion"], nodes, null)).toEqual([]);
-  });
 });
 
 describe("libraryTreeHref / libraryQuizHref", () => {
   it("opens Tree with course when present, else the bare graph", () => {
-    expect(libraryTreeHref()).toBe("/tree");
-    expect(libraryTreeHref(null)).toBe("/tree");
-    expect(libraryTreeHref("  ")).toBe("/tree");
-    expect(libraryTreeHref("c1")).toBe("/tree?course=c1");
-    expect(libraryTreeHref("c 1")).toBe("/tree?course=c%201");
+    expect(libraryTreeHref()).toBe("/dashboard");
+    expect(libraryTreeHref(null)).toBe("/dashboard");
+    expect(libraryTreeHref("  ")).toBe("/dashboard");
+    expect(libraryTreeHref("c1")).toBe("/dashboard?course=c1");
+    expect(libraryTreeHref("c 1")).toBe("/dashboard?course=c%201");
   });
 
   it("prefers concept-scoped Quiz when node ids exist; else course + start", () => {
@@ -69,7 +52,6 @@ describe("libraryNext", () => {
   const base = {
     courseId: "c1",
     conceptCount: 3,
-    loopOn: true,
     treeHidden: false,
     quizHidden: false,
   };
@@ -77,7 +59,7 @@ describe("libraryNext", () => {
   it("says concepts added and checks drafting while pending", () => {
     const next = libraryNext({ ...base, checkItemsStatus: "pending" });
     expect(next.statusLine).toBe("3 concepts added · Checks drafting");
-    expect(next.treeHref).toBe("/tree?course=c1");
+    expect(next.treeHref).toBe("/dashboard?course=c1");
     expect(next.quizHref).toBeNull();
   });
 
@@ -113,23 +95,13 @@ describe("libraryNext", () => {
     expect(libraryNext({ ...base, checkItemsStatus: "done", quizHidden: true }).quizHref).toBeNull();
   });
 
-  it("omits drafting copy when the learning loop is off", () => {
-    const next = libraryNext({
-      ...base,
-      loopOn: false,
-      checkItemsStatus: "pending",
-    });
-    expect(next.statusLine).toBe("3 concepts added");
-    expect(quizReady({ ...base, loopOn: false, checkItemsStatus: "pending" })).toBe(true);
-  });
-
   it("needs a course for Quiz", () => {
     expect(quizReady({ ...base, courseId: null, checkItemsStatus: "done" })).toBe(false);
   });
 
-  it("opens bare Tree when the document has no course", () => {
+  it("opens the bare map (the dashboard) when the document has no course", () => {
     expect(libraryNext({ ...base, courseId: null, checkItemsStatus: "pending" }).treeHref).toBe(
-      "/tree",
+      "/dashboard",
     );
   });
 });

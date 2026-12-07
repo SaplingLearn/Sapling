@@ -19,10 +19,10 @@ without a validated cut-point" (a candidate for an A/B test, not a research
 finding); "reopen" means the row changed a package that was already built;
 "owner decision" means the product owner decided it, not a reviewer.
 
-**Numbering.** Rows run from A1 to A153. **A56–A59 and A64–A69 were never
+**Numbering.** Rows run from A1 to A156. **A56–A59 and A64–A69 were never
 assigned** (packages built in parallel reserved number ranges; nothing in the
 repository cites those numbers; since A142 the spec's table says so where
-they would be). There are 142 rows, all indexed below. A143–A147 are one
+they would be). There are 143 rows, all indexed below. A143–A147 are one
 package, the quiz in the learning system (five flags, all off by default).
 
 **Status markers.** Most rows are in force. These are not, or not wholly:
@@ -198,6 +198,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A147 | quiz results | The quiz results show each skill meter that moved, what is due and the next step (review, or Learn), behind `quiz_results_routing` | `backend/services/quiz_learning.py::results_block` |
 | A152 | guide ask | A study guide's Ask opens a `guide_ask` session that teaches from the first turn (extends A99) | `backend/services/guide_ask.py::guide_ask_state` |
 | A153 | model agreement | Proficiency holds between reviews; the check-in closes a strand, not itself; asking is no attempt; an idk is no slip; the review band decays from the last evidence (extends A120, A122) | `backend/learning/learner_state.py::planning_p` |
+| A154 | one opportunity per operation | A quiz's answers are evidence, but only a concept's last observation in one operation takes BKT's learn step: 2 of 5 right no longer reads 35% → 97% (amends §3.1) | `backend/learning/bkt.py::learn_steps` |
 
 ### Safety and integrity (21)
 
@@ -421,6 +422,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A151 | Safety and integrity | help ledger | Help asked after a locked quiz answer does not floor that answer (amends A99) |
 | A152 | Teaching policy | guide ask | A study guide's Ask teaches from the first turn through `guide_ask` (extends A99) |
 | A153 | Learner model | model agreement | Planning, probe, attempts, slips and review bands agree with the learner model (extends A120, A122) |
+| A154 | Learner model | one opportunity per operation | One learn step per concept per graded operation (amends §3.1) |
 
 ## Where the spec and the code disagree
 
@@ -471,3 +473,38 @@ in §13:
   `guide_ask` session (extends A99).
 - **A153**: proficiency holds between reviews, the check-in closes a strand
   instead of itself, and a message that only asks is no attempt (proposed).
+- **A154**: the chat-first Tutor (`tutor_chat`): one message box to start,
+  an artifacts pane over what already exists, lesson artifacts made on request
+  (worked example, step-through, diagram, cheat sheet; slot `tutor_artifact`,
+  table `tutor_artifacts`) and a read-only mistake log, all crisis-screened and
+  integrity-guarded. Code: `services/tutor_artifacts/`, `routes/tutor_artifacts.py`.
+
+### Owner decision: the loop is a clean swap (2026-11-30)
+
+- **A155**: the learning loop is always on for every student. The
+  `learning_loop` flag, the `LEARNING_LOOP_ENABLED` kill switch (and
+  `SAPLING_FLAG_LEARNING_LOOP`), `backend/learning/gate.py` and every flag
+  that sat under the loop (the wave-4 and quiz flags, `item_reports`,
+  `retention_due_badge`, `probe_matched_pretest`, `upload_prereq_edges`,
+  `loop_tutor_v2`, `help_gate_strict`, `next_probe_hint`, the tutor redesign
+  flags through `tutor_chat`, and `course_setup`) are deleted; each behaves
+  as it did with its flag on. The legacy tutor path behind `/api/learn` is
+  gone, and no loop route answers 404 for "learning loop not enabled".
+  Migration `20261201050014_drop_loop_flags.sql` deletes the stored
+  flag rows. Rollback is a code revert and redeploy. Supersedes the gate in
+  spec §7 and the kill switch of A14 and §11.6.
+  The same day the owner dropped Course setup from the product:
+  `/api/learn/setup` and `services/course_setup.py` are deleted, and
+  `apply_graph_update` no longer reads `course_concept_exclusions` (the table
+  stays, unread). Four routes the new frontend no longer calls are deleted:
+  `GET /api/learn/loop/review/active`, `POST /api/learn/end-session` (its body
+  still ends a session for `POST /close`), `POST /api/learn/action` (the
+  loop's own `/action` stays) and `POST /api/learn/mode-switch`.
+- **A156**: a lesson artifact made while a check is open is made and counts
+  as help on that check at its hint-ladder step: a worked example and a
+  step-through at H4 (no unassisted credit), a diagram and a cheat sheet at
+  H2 (assisted). The checks are the student's open ones on the course
+  (`services/loop/posed.py::open_checks`), whatever session the request
+  names; unreadable checks or a lost help row make nothing (503). Owner
+  decision 2026-12-03; amends A125 and A154. Code:
+  `services/tutor_artifacts/generation.py::OPEN_CHECK_RUNG`.

@@ -12,6 +12,7 @@ Run from repo root:
 Resume-safe: already-ingested chunks are skipped via upsert on_conflict=id.
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -33,9 +34,12 @@ from services.encryption_canary import abort_unless_key_verified  # noqa: E402
 
 # ── Config ─────────────────────────────────────────────────────────────────────
 
-CATALOG_FILE  = Path(__file__).parent.parent / "data" / "bu_catalog_fall_2026.json"
+# The catalog's semester tag: `--semester-tag`, else CATALOG_SEMESTER_TAG, else
+# "fall_2026" (the default, so existing chunk rows and the file read are unchanged).
+DEFAULT_SEMESTER_TAG = "fall_2026"
 EMBED_MODEL   = "gemini-embedding-001"
-SEMESTER_TAG  = "fall_2026"
+SEMESTER_TAG  = os.getenv("CATALOG_SEMESTER_TAG", "").strip() or DEFAULT_SEMESTER_TAG
+CATALOG_FILE  = Path(__file__).parent.parent / "data" / f"bu_catalog_{SEMESTER_TAG}.json"
 BATCH_SIZE    = 50    # courses per Supabase upsert batch
 EMBED_BATCH   = 100   # texts per Gemini embed_content call
 RATE_DELAY    = 3.0   # 100 texts / 3s = ~2,000 texts/min (limit is 3,000/min)
@@ -107,11 +111,48 @@ def embed_batch(texts: list[str]) -> list[list[float]]:
 
 # ── Main ───────────────────────────────────────────────────────────────────────
 
+SECOND_TAG_REFUSAL = (
+    "The catalog already holds rows under another semester tag. Chunk ids hash "
+    "the course code plus its text and nothing is ever deleted, so every course "
+    "whose text changed would end up with two catalog chunks (the old term's and "
+    "this one's), and the tutor and the quiz would read both. Clear the stale "
+    "rows first, or pass --allow-second-tag to ingest anyway."
+)
+
+
+def other_tag_present(tag: str) -> bool:
+    """True when a catalog chunk is stored under a semester tag other than
+    ``tag``: the state in which an ingest leaves duplicates behind."""
+    rows = table("course_chunks").select(
+        "id", filters={"category": "eq.catalog", "semester": f"neq.{tag}"}, limit=1,
+    )
+    return bool(rows)
+
+
 def main() -> None:
+    global SEMESTER_TAG, CATALOG_FILE
+    parser = argparse.ArgumentParser(description="Embed and upsert the BU catalog chunks.")
+    parser.add_argument(
+        "--semester-tag",
+        default=SEMESTER_TAG,
+        help="catalog semester tag; reads data/bu_catalog_<tag>.json (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--allow-second-tag",
+        action="store_true",
+        help="ingest although the catalog holds rows under another tag (leaves two "
+             "catalog chunks for every course whose text changed)",
+    )
+    args = parser.parse_args()
+    SEMESTER_TAG = args.semester_tag
+    CATALOG_FILE = CATALOG_FILE.with_name(f"bu_catalog_{SEMESTER_TAG}.json")
     # Abort unless ENCRYPTION_KEY opens this database's key canary
     # (services/encryption_canary.py): a wrong key writes unreadable rows.
     # Before the (billable) embedding pass, not just before the upsert.
     abort_unless_key_verified("scripts.ingest_catalog")
+    # Also before the embedding pass: refusing after it would bill for nothing.
+    if not args.allow_second_tag and other_tag_present(SEMESTER_TAG):
+        sys.exit(SECOND_TAG_REFUSAL)
     with open(CATALOG_FILE, encoding="utf-8") as f:
         catalog: list[dict] = json.load(f)
 
@@ -169,7 +210,7 @@ def main() -> None:
         time.sleep(RATE_DELAY)
 
     # Attach embeddings to records
-    for rec, vec in zip(records, embeddings):
+    for rec, vec in zip(records, embeddings, strict=True):
         rec["embedding"] = vec
 
     # ADR 0025 / #484: encrypt AFTER embedding (the embed pass above reads

@@ -128,54 +128,32 @@ function ruleClause(r: FlagRule, roleName: (id: string) => string | undefined): 
     case "default": return "the default for everyone";
     case "env_override": return `forced by the ${r.detail} environment variable`;
     case "fail_closed": return `fell back to off (${r.detail})`;
-    // #866 K24: the learning loop's gate over its own flags (learning/gate.py)
-    case "kill_switch": return `the ${r.detail} kill switch turns the learning loop off for everyone`;
     default: return null;
   }
 }
 
-/** The explain endpoint's answer, in words. `roleName` maps a role id. A
- *  learning-loop flag the loop is off for names what turned the loop off for
- *  them (#866 K24). */
+/** The explain endpoint's answer, in words. `roleName` maps a role id. */
 export function explainPhrase(
   flag: AdminFlag,
   r: FlagRule,
   roleName: (id: string) => string | undefined,
 ): string {
   const v = variantLabel(flag, r.variant);
-  if (r.step === "requires") {
-    const needs = flagMeta(r.master?.key ?? r.detail).title;
-    const why = r.master ? ruleClause(r.master, roleName) : null;
-    return why ? `${v}: needs ${needs}, which is off for them — ${why}` : `${v}: needs ${needs} on`;
-  }
   const why = ruleClause(r, roleName);
   return why ? `${v}: ${why}` : `${v} (${r.step}${r.detail ? `: ${r.detail}` : ""})`;
 }
 
-/** #866 K24: a row whose answer for everyone the server decides above its
- *  stored settings — the chip's words and its tooltip — or null. */
+/** A row whose answer for everyone the server decides above its stored
+ *  settings (a SAPLING_FLAG_<KEY> env override): the chip's words and its
+ *  tooltip, or null. */
 export function forcedNote(flag: AdminFlag): { chip: string; tip: string } | null {
-  const f = flag.forced;
-  if (!f) return null;
-  const v = variantLabel(flag, f.variant);
-  const tail = "whatever is set here; a change here applies once that is lifted.";
-  if (f.step === "kill_switch") {
-    return { chip: "Kill switch on", tip: `${v} for every student: the server's ${f.detail} kill switch turns the learning loop off, ${tail}` };
-  }
-  if (f.step === "requires") {
-    const needs = flagMeta(f.master?.key ?? f.detail).title;
-    return { chip: `${needs} off`, tip: `${v} for every student: it needs ${needs}, which the server's ${f.master?.detail ?? "settings"} forces off, ${tail}` };
-  }
-  if (f.only_with) {
-    const needs = flagMeta(f.only_with).title;
-    const off = variantLabel(flag, flag.variants[0]);
-    return {
-      chip: "Set on the server",
-      tip: `${v} for every student with ${needs} on: the server's ${f.detail} environment variable forces it, `
-        + `${tail} Students without ${needs} get ${off}.`,
-    };
-  }
-  return { chip: "Set on the server", tip: `${v} for every student: the server's ${f.detail} environment variable forces it, ${tail}` };
+  if (!flag.env_override) return null;
+  const v = variantLabel(flag, flag.env_override);
+  return {
+    chip: "Set on the server",
+    tip: `${v} for every student: the server's SAPLING_FLAG_${flag.key.toUpperCase()} environment variable forces it, `
+      + "whatever is set here; a change here applies once that is lifted.",
+  };
 }
 
 const MS_PER_SECOND = 1000;

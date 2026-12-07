@@ -68,6 +68,44 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
             ),
         ),
     },
+    # main's dormant mastery move (not a loop function; no backend code calls
+    # it): in scope because main's schema hardening re-created it on
+    # 2026-12-03 (#989, L6).
+    ("apply_mastery_delta", 6): {
+        "20261106055333_state_machines_audit.sql": Change(
+            requires=("FOR UPDATE", "GREATEST(0.0, LEAST(1.0, v_before + COALESCE(p_delta, 0.0)))"),
+        ),
+        # L6: owner resolved from the session, SECURITY DEFINER, empty path
+        "20261203211919_schema_hardening_permission_narrowings.sql": Change(
+            requires=("SECURITY DEFINER", "app_auth.effective_reader(p_user_id)", "g.user_id = v_owner"),
+            forbids=("g.user_id = p_user_id",),
+        ),
+    },
+    # main's RAG search (not a loop function): re-created by main on
+    # 2026-12-03 (school scope, the hardening's reader and definer rights).
+    ("match_course_chunks", 4): {
+        "20260920072705_course_chunk_visibility.sql": Change(
+            requires=("c.visibility = 'shared'", "course_chunk_contributors k"),
+        ),
+        # #760: a chunk with only trashed sources is not served; the inline
+        # check became app_auth.chunk_has_live_source (20261203060408)
+        "20261106055333_state_machines_audit.sql": Change(
+            requires=("c.embedding IS NOT NULL",),
+        ),
+        # shared rows only within the reader's school; the live-source helper
+        "20261203060408_course_chunks_school_scope.sql": Change(
+            requires=("app_auth.chunk_in_reader_school(", "app_auth.chunk_has_live_source(c.id)"),
+            forbids=("FROM course_chunk_sources s",),
+        ),
+        # the reader resolved once; a stable order (H2)
+        "20261203101453_schema_hardening_security.sql": Change(
+            requires=("app_auth.effective_reader(filter_user_id)", "ORDER BY n.distance + 0, n.id"),
+        ),
+        # definer rights, and a token session must name its reader
+        "20261203211919_schema_hardening_permission_narrowings.sql": Change(
+            requires=("SECURITY DEFINER", "app_auth.is_token_session()"),
+        ),
+    },
     ("learning_evidence_commit", 5): {
         "20261019131339_learning_evidence_transaction.sql": Change(
             requires=(
@@ -205,14 +243,6 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
             requires=("WHERE g.id = p_node_id AND g.user_id = p_user_id", "IF v_owned IS NOT TRUE THEN")
         ),
     },
-    ("checklist_budget_admit", 9): {
-        "20261019125459_checklist_budget.sql": Change(
-            requires=("WHERE e.id=p_enrollment_id AND e.user_id=p_user_id",)
-        ),
-        "20261108033310_checklist_budget_no_course_soft_delete.sql": Change(
-            forbids=("c.deleted_at IS NULL",)
-        ),
-    },
     ("checklist_budget_admit", 12): {
         # PR #866 B1: the hold and its models are the caller's, checked
         "20261118194745_checklist_budget_any_model.sql": Change(
@@ -271,6 +301,10 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
         "20261111030007_tutor_pending_loop_state.sql": Change(
             requires=("COALESCE(r.loop_state, '{}'::jsonb)",)
         ),
+        # Tutor hierarchy: a just-ask chat starts with no greeting row
+        "20261206010106_tutor_pending_no_greeting.sql": Change(
+            requires=("IF r.assistant_reply IS NOT NULL THEN",)
+        ),
     },
     ("discard_tutor_session", 5): {
         # a tombstone keeps no content
@@ -287,6 +321,11 @@ _HEAD = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.I
 )
 _DOLLAR = re.compile(r"\$([A-Za-z_]*)\$")
+#: A drop of one overload by its argument types (20261206180000 drops the dead
+#: 9-argument checklist_budget_admit): its definitions leave the history.
+_DROP = re.compile(
+    r"DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.I
+)
 
 
 def _strip_comments(sql: str) -> str:
@@ -318,12 +357,17 @@ def _arity(sql: str, open_paren: int) -> tuple[int, int]:
 
 
 def definitions() -> dict[tuple[str, int], list[tuple[str, str]]]:
-    """(name, arity) -> [(migration, definition text)] in apply order."""
+    """(name, arity) -> [(migration, definition text)] in apply order. A
+    function a later migration drops is not in it (nothing runs it)."""
     out: dict[tuple[str, int], list[tuple[str, str]]] = {}
     for path in sorted(MIGRATIONS.glob("*.sql")):
         sql = _strip_comments(path.read_text())
-        for m in _HEAD.finditer(sql):
+        events = sorted([*_HEAD.finditer(sql), *_DROP.finditer(sql)], key=lambda m: m.start())
+        for m in events:
             arity, after = _arity(sql, m.end() - 1)
+            if m.re is _DROP:
+                out.pop((m.group(1).lower(), arity), None)
+                continue
             opener = _DOLLAR.search(sql, after)
             close = sql.index(opener.group(0), opener.end())
             text = sql[m.start() : close + len(opener.group(0))]
@@ -397,6 +441,13 @@ def test_the_last_definition_keeps_every_earlier_change():
                 assert marker not in last, (
                     f"{key[0]}: {last_migration} brings back {marker!r}, removed by {migration}"
                 )
+
+
+def test_a_dropped_overload_leaves_the_history():
+    """20261206180000 drops the dead 9-argument checklist_budget_admit: only
+    the 12-argument one the backend calls is still defined."""
+    admits = {key for key in definitions() if key[0] == "checklist_budget_admit"}
+    assert admits == {("checklist_budget_admit", 12)}
 
 
 def test_the_parser_reads_signatures_and_bodies():

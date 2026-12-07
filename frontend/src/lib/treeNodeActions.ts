@@ -1,5 +1,6 @@
 /**
- * Knowledge Tree node → tool deep links (W8.2 coherence spine).
+ * Knowledge-graph node → tool deep links (W8.2 coherence spine); the
+ * dashboard's concept card offers them.
  *
  * Reuses the same builders as Study's `useToolNav` / Quiz entry
  * (`learnHrefForNode`, `buildQuizHref`, `flashcardsHref`, `studyGuideHref`) —
@@ -15,9 +16,11 @@ export type TreeNodeActionKey = "teach" | "quiz" | "cards" | "guide";
 
 export type TreeNodeRef = Pick<GraphNode, "id" | "name" | "course_id" | "is_subject_root">;
 
-/** Where Quiz (and similar) should return: this node's open panel, or the bare tree for a course root. */
+/** Where Quiz (and similar) should return: this node's open card on the
+ *  dashboard's graph (the Tree page's tools live there), or the bare
+ *  dashboard for a course root. */
 export function treeReturnTo(node: Pick<TreeNodeRef, "id" | "is_subject_root">): string {
-  return node.is_subject_root ? "/tree" : `/tree?node=${encodeURIComponent(node.id)}`;
+  return node.is_subject_root ? "/dashboard" : `/dashboard?node=${encodeURIComponent(node.id)}`;
 }
 
 /** Course id on the node, or peeled from a subject-root id. */
@@ -82,24 +85,22 @@ export type TreeNodeAction = {
 };
 
 /**
- * Actions offered for a selected tree node.
- *
- * Always: Learn (the loop-off app keeps "Learn this") + Quiz (when quiz is shown).
- * When `learning_loop` is on and Study is shown: Cards + Guide — the W8.2 spine.
+ * Actions offered for a selected tree node, each only while its destination
+ * is shown: Learn (the Tutor, `hide_tutor`), Quiz (`hide_quiz`), and Cards +
+ * Guide (Study, `hide_study`) — the W8.2 spine.
  */
 export function treeNodeActions(
   node: TreeNodeRef,
-  opts: { loopOn: boolean; quizShown: boolean; studyShown: boolean },
+  opts: { quizShown: boolean; studyShown: boolean; tutorShown?: boolean },
 ): TreeNodeAction[] {
-  const teachLabel = opts.loopOn ? LEARNING_COPY.learn : "Learn this";
-  const quizLabel = opts.loopOn ? "Quiz" : "Quick quiz";
-  const out: TreeNodeAction[] = [
-    { key: "teach", label: teachLabel, href: treeTeachHref(node), primary: true },
-  ];
-  if (opts.quizShown) {
-    out.push({ key: "quiz", label: quizLabel, href: treeQuizHref(node) });
+  const out: TreeNodeAction[] = [];
+  if (opts.tutorShown !== false) {
+    out.push({ key: "teach", label: LEARNING_COPY.learn, href: treeTeachHref(node), primary: true });
   }
-  if (opts.loopOn && opts.studyShown) {
+  if (opts.quizShown) {
+    out.push({ key: "quiz", label: "Quiz", href: treeQuizHref(node) });
+  }
+  if (opts.studyShown) {
     out.push({ key: "cards", label: "Cards", href: treeCardsHref(node) });
     out.push({ key: "guide", label: "Guide", href: treeGuideHref(node) });
   }

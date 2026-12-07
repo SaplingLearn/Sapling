@@ -13,7 +13,7 @@ import pytest
 
 from db import backfill_encryption as bf
 from services import encryption_canary
-from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+from e2e_oracles.gather import ciphertext_manifest
 from services.encryption import decrypt, decrypt_json, encrypt, encrypt_json
 
 
@@ -118,22 +118,11 @@ def test_oauth_tokens_skip_empty_strings(db):
     assert db.rows["oauth_tokens"][0]["access_token"] == ""
 
 
-# Encrypted columns the ciphertext oracle does not sample (it cannot read the
-# OAuth tokens' table in the E2E stack, and bio/location are optional profile
-# fields the seed leaves empty), but which ARE encrypted at write.
-_ENCRYPTED_OUTSIDE_MANIFEST = {
-    ("oauth_tokens", "access_token"),
-    ("oauth_tokens", "refresh_token"),
-    ("user_profiles", "bio"),
-    ("user_profiles", "location"),
-}
-
-
 def test_every_targeted_column_is_a_known_encrypted_column(db):
     for runner in bf.RUNNERS.values():
         runner(apply=False)
     targeted = {(t, c) for t, cols in db.selected for c in cols[1:]}
-    known = {(t, c) for t, _pk, c in _CIPHERTEXT_MANIFEST} | _ENCRYPTED_OUTSIDE_MANIFEST
+    known = {(t, c) for t, _pk, c in ciphertext_manifest()}
     assert targeted - known == set()
 
 

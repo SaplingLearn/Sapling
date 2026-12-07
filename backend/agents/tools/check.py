@@ -33,14 +33,20 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from pydantic import BaseModel
 
 from agents.deps import SaplingDeps
 from agents.grader import GradeResult
 from learning.answer_guard import Refusal
-from learning.evidence import Evidence, GraderBackend, StudentConfidence, stated_confidence
+from learning.evidence import (
+    Channel,
+    Evidence,
+    GraderBackend,
+    StudentConfidence,
+    stated_confidence,
+)
 from learning.misconceptions import (
     Attempt,
     Verdict,
@@ -62,12 +68,31 @@ if TYPE_CHECKING:
 logger = logging.getLogger("sapling.agents.tools.check")
 
 #: The item's format → its evidence channel (spec §3.1 channel table).
-CHANNEL_FOR_FORMAT: dict[str, str] = {
+CHANNEL_FOR_FORMAT: dict[str, Channel] = {
     "free": "free_response",
     "teachback": "teachback_llm",
     "mc_reason": "mc_reasoned",
 }
 _MC_REASON = "mc_reason"
+#: An mc_reason answer with no reason (`option_only`): a plain multiple-choice observation.
+OPTION_ONLY_CHANNEL: Channel = "mc"
+
+
+class _EvidenceBase(TypedDict):
+    """The Evidence fields every grade in `grade_check_answer` shares, so that
+    `Evidence(**base)` is checked field by field instead of collapsing to the
+    dict literal's joined value type."""
+
+    node_id: str
+    channel: Channel
+    max_rung: int
+    session_id: str | None
+    check_item_id: str | None
+    question_hash: str | None
+    same_session_recheck: bool
+    student_confidence: float | None
+    #: A141, set only for a multi-concept item: every other dict is as before.
+    multi_concept: NotRequired[bool]
 _NUMERIC = "numeric"
 
 
@@ -120,6 +145,22 @@ def _norm(text: str | None) -> str:
 
 def _option_matches(selected: str | None, correct_option: str | None) -> bool:
     return bool(_norm(selected)) and _norm(selected) == _norm(correct_option)
+
+
+def option_only(item, answer: CheckAnswer) -> bool:
+    """An mc_reason answer that names an option and gives no reason, on an item
+    whose key letter is stored. The Tutor's question card has no reason field
+    (the owner's 2026-12 design), so this is the ordinary mc_reason submission
+    there. It is graded on the letter alone in code (`grade_answer`): no grader
+    run, no llm_usage row, on the plain `mc` channel (params.CHANNELS: G 0.25,
+    not strong), because a bare letter is guessable and says nothing about why.
+    An item with no stored key keeps the grader path (fail closed)."""
+    return (
+        item.format == _MC_REASON
+        and not (answer.reason or "").strip()
+        and bool(_norm(answer.selected_option))
+        and bool(_norm(getattr(item, "correct_option", None)))
+    )
 
 
 def _parse_number(text: str | None) -> float | None:
@@ -225,7 +266,7 @@ async def match_wrong_key(item, *, prior, answer_text: str | None, deps: Sapling
     state = decisions.WrongReasonState(question=item.prompt, answer=answer_text or "", wrong=wrong)
     try:
         pick = await decisions.match_wrong_reason(state, deps=deps, prior=prior)
-    except Exception as exc:  # the seam has its own fallbacks; this is the last guard
+    except Exception as exc:  # the seam has its own fallbacks; this is the last guard  # noqa: BLE001
         logger.warning("match_wrong_reason failed for item %s: %s", item.id, type(exc).__name__)
         return None
     if pick is None:  # unavailable (PKG-05b); never after a returned grade
@@ -266,10 +307,10 @@ async def apply_misconception_rule(
     row, but the confrontation marker is never set or cleared — the probe stays
     a diagnostic (no teaching or feedback turn depends on it); a later check on
     the concept that matches the key again confronts it.
-    None (inert, nothing read or written) unless the loop is on and the caller
+    None (inert, nothing read or written) unless the caller
     loaded a loop state (the check route and the probe do; the review passes
     none)."""
-    if not deps.learning_loop or deps.loop_state is None:
+    if deps.loop_state is None:
         return None
     log = attempts_of(deps.loop_state)
     node_id = evidence.node_id  # the student's graph node; items are course assets (A2)
@@ -381,20 +422,18 @@ async def grade_answer(
     `node_id` its apex concept's node; the Evidence carries the flag, so its
     weight is WEIGHT_MULTI_CONCEPT's partial observation.
     """
-    if not deps.learning_loop:
-        return GradeOutcome(unavailable=True)
     if not 0 <= max_rung <= LADDER_MAX_RUNG:
         raise ValueError(f"max_rung {max_rung} is off the ladder (0..{LADDER_MAX_RUNG})")
-    base = dict(
-        node_id=node_id,
-        channel=CHANNEL_FOR_FORMAT[item.format],
-        max_rung=max_rung,
-        session_id=deps.session_id,
-        check_item_id=item.id,
-        question_hash=item.question_hash,
-        same_session_recheck=same_session_recheck,
-        student_confidence=stated_confidence(answer.confidence, idk=answer.idk),
-    )
+    base: _EvidenceBase = {
+        "node_id": node_id,
+        "channel": CHANNEL_FOR_FORMAT[item.format],
+        "max_rung": max_rung,
+        "session_id": deps.session_id,
+        "check_item_id": item.id,
+        "question_hash": item.question_hash,
+        "same_session_recheck": same_session_recheck,
+        "student_confidence": stated_confidence(answer.confidence, idk=answer.idk),
+    }
     if multi_concept:  # A141: set only then, so every other dict is as before
         base["multi_concept"] = True
 
@@ -408,6 +447,17 @@ async def grade_answer(
             item=item,
             confront=confront,
         )
+
+    if option_only(item, answer):
+        # The letter against the stored key, in code: nothing for a model to judge
+        # (no reason), so no grader run and no wrong-reason match (A22: the
+        # option -> key map alone never records a key). Weaker channel: `mc`.
+        correct = _option_matches(answer.selected_option, item.correct_option)
+        outcome = GradeOutcome(correct=correct, grader_backend="deterministic")
+        ev = Evidence(
+            correct=correct, grader_backend="deterministic", **{**base, "channel": OPTION_ONLY_CHANNEL}
+        )
+        return await _record(deps, outcome, ev, item=item, confront=confront)
 
     if item.format == _MC_REASON:  # the reason check runs for BOTH option outcomes (A22)
         result, backend = await _reason_grade(

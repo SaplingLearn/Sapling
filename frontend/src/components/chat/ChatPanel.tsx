@@ -2,16 +2,19 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
-import { AnimatePresence, motion } from "framer-motion";
-import styles from "./ChatPanel.module.css";
-import { useMotionPresets } from "@/lib/motion";
-import { Icon } from "../Icon";
 import { CHAT_MESSAGE_MAX } from "@/lib/inputLimits";
 import { CrisisSupportCard } from "../safety/CrisisSupportCard";
 import type { CrisisSupport } from "@/lib/crisisSupport";
+import { cn } from "@/lib/cn";
 import type { MarkdownProfile } from "./inertMarkdown";
 import { MATERIALS_GROUNDED_HINT, MATERIALS_GROUNDED_LABEL } from "@/lib/loopTrustChrome";
+import styles from "./ChatPanel.module.css";
+import { COMPOSER_FIELD, ComposerCard, ROUND_QUIET, RoundSend, RoundStop, useAutoGrow, type ComposerAnswer } from "./ComposerFrames";
+import { ActivityTrail, ThinkingRow, type OpenableActivityItem } from "./ActivityTrail";
+import { AttachButton, AttachedChips, SentFiles, useAttached, type AttachedFile, type AttachSource } from "./AttachPicker";
+import type { TutorActivityRow } from "@/lib/tutorActivity";
+
+export type { ComposerAnswer } from "./ComposerFrames";
 
 // MarkdownChat statically imports mermaid, katex, highlight.js, and the
 // remark/rehype stack. Static-importing it from a client component still
@@ -50,9 +53,9 @@ export interface ChatMsg {
   role: ChatRole;
   content: string;
   loading?: boolean;
-  /** Replaces the "Thinking…" placeholder while `loading` — what the tutor
-   *  is doing before its first word (see `tutorStepLabel`). */
-  loadingLabel?: string;
+  /** The tutor's activity trail of this turn (lib/tutorActivity.ts): quiet
+   *  rows above its text, as it streams and after, and after a reload. */
+  activity?: readonly TutorActivityRow[];
   /** ADR 0020: the turn was stopped or failed mid-stream. The partial text
    *  stays in `content` (possibly empty when stopped pre-token); the bubble
    *  renders an "Interrupted" marker and — when `retryText` is set — a Retry
@@ -70,21 +73,22 @@ export interface ChatMsg {
    *  and read in order — but is not painted, so nothing renders twice. Clearing
    *  the flag only paints it: no node is added, so nothing is announced again. */
   visuallyHidden?: boolean;
+  /** The student's message arrived with its page (a session started from a
+   *  page fades in whole): it does not rise out of the composer as well. */
+  still?: boolean;
   /** W4.3: this turn's prompt included the student's course passages — calm
    *  "Grounded in your materials" chrome (no cite list; loop teach only). */
   materialsGrounded?: boolean;
+  /** The Library files the student's message carried (chat/AttachPicker.tsx). */
+  attachments?: readonly AttachedFile[];
 }
-
-/** Kept in the accessibility tree, painted nowhere (ChatPanel.module.css). */
-const VISUALLY_HIDDEN = styles.visuallyHidden;
 
 interface ChatPanelProps {
   messages: ChatMsg[];
-  onSend: (text: string) => void;
-  onAction?: (action: "hint" | "confused" | "skip") => void;
+  /** A message, and the Library files picked for it with "+". */
+  onSend: (text: string, files: readonly AttachedFile[]) => void;
   disabled?: boolean;
   placeholder?: string;
-  header?: React.ReactNode;
   // Optional seed for the input. Bump `draftSeedKey` to apply.
   draftSeed?: string;
   draftSeedKey?: number;
@@ -93,9 +97,10 @@ interface ChatPanelProps {
    *  Rendered as a live bubble below the settled messages, then replaced by
    *  the real message once the `done` event lands. */
   streamingText?: string | null;
-  /** What the tutor is doing while `streamingText` is still empty, e.g.
-   *  "Searching your course materials…"; null/undefined = "Thinking…". */
-  streamingStatus?: string | null;
+  /** The streaming turn's activity trail so far (its rows above the text). */
+  streamingActivity?: readonly TutorActivityRow[];
+  /** A document or an artifact a trail row lists, opened beside the chat. */
+  onOpenActivity?: (item: OpenableActivityItem) => void;
   /** Abort the in-flight turn. Shown only while streaming. */
   onStop?: () => void;
   /** Re-dispatch an interrupted turn (ADR 0020). Receives the interrupted
@@ -103,60 +108,80 @@ interface ChatPanelProps {
   onRetry?: (m: ChatMsg) => void;
   /** The composer's textarea, for a parent that moves keyboard focus to it. */
   composerRef?: React.RefObject<HTMLTextAreaElement | null>;
-  /** Wireframe T6: a "+" next to Send that opens where material is added. */
-  /** Content between the conversation and the composer: the learning loop's
-   *  check card and its next-step actions sit under the latest turn. */
-  footer?: React.ReactNode;
-  attachHref?: string;
-  /** How a tutor turn is drawn: in a bubble beside its avatar (default), or
-   *  on the page under the tutor's mark (`PageTurn`; the Tutor V2 layout).
-   *  The student's own messages are bubbles on the right either way. */
-  turnStyle?: "bubble" | "page";
+  /** Content the log carries after a message (an answered check under the
+   *  turn that posed it). */
+  afterMessage?: (m: ChatMsg) => React.ReactNode;
+  /** Quiet lines a tutor turn carries under its text, inside the turn (a
+   *  graded answer's verdict under the feedback that answers it). */
+  turnFoot?: (m: ChatMsg) => React.ReactNode;
+  /** The start of the log, before the first message (what was said before any). */
+  head?: React.ReactNode;
+  /** The end of the log: the open card and the action rows under the latest turn. */
+  tail?: React.ReactNode;
+  /** The composer's "+": the Library files a message can carry (chat/AttachPicker.tsx). */
+  attach?: AttachSource;
+  /** A muted line over the composer. */
+  note?: string | null;
+  /** What is typed in the composer, as it is typed (a written answer's draft). */
+  onDraft?: (text: string) => void;
+  /** The composer's cap: the server's bound on what it is for (a chat message by default). */
+  maxLength?: number;
+  /** The id of what describes the composer (the open question a written
+   *  answer is typed for). */
+  describedBy?: string;
   /** Which markdown a tutor turn may use (`inertMarkdown.tsx`). "rich" (the
    *  default) for every host but the learning loop, whose transcript repeats
    *  class material verbatim from code — a check pose, an H2 passage, a worked
    *  sibling, a reference — and so is drawn "inert" (Z08). */
   markdown?: MarkdownProfile;
-  /** An action under a settled tutor turn (the Tutor's Save, `saved_items`);
-   *  null for a turn without one. Keep it stable (Message is memoised). */
-  messageAction?: (m: ChatMsg) => React.ReactNode;
+  /** The composer answers an open written check: its Hint (and Skip) in the foot. */
+  answer?: ComposerAnswer;
+  /** A conversation that can only be read (a finished session): this bar
+   *  stands where the composer would. */
+  footer?: React.ReactNode;
 }
 
 export function ChatPanel({
   messages,
   onSend,
-  onAction,
   disabled,
   placeholder = "Ask or respond…",
-  header,
   draftSeed,
   draftSeedKey,
   streamingText,
-  streamingStatus,
+  streamingActivity,
+  onOpenActivity,
   onStop,
   onRetry,
   composerRef,
-  attachHref,
-  footer,
-  turnStyle = "bubble",
+  afterMessage,
+  turnFoot,
+  head,
+  tail,
+  attach,
+  note,
+  onDraft,
+  maxLength = CHAT_MESSAGE_MAX,
+  describedBy,
   markdown = "rich",
-  messageAction,
+  answer,
+  footer,
 }: ChatPanelProps) {
-  const onPage = turnStyle === "page";
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const isStreaming = streamingText !== null && streamingText !== undefined;
+  const hasTail = !!tail;
 
   // Whether the student is reading the latest turn: then the log stays pinned
-  // to it when its box resizes (a footer appearing or growing shrinks the log
-  // after the messages rendered); scrolled up to read history, it is left alone.
+  // to it when its box resizes (a card appearing or growing at its end); scrolled
+  // up to read history, it is left alone.
   const pinned = useRef(true);
+  const lastTop = useRef(0);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
     pinned.current = true;
   }, [messages, streamingText]);
-  const m = useMotionPresets();
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -164,20 +189,36 @@ export function ChatPanel({
       if (pinned.current) el.scrollTop = el.scrollHeight;
     });
     ro.observe(el);
+    for (const child of Array.from(el.children)) ro.observe(child);
     return () => ro.disconnect();
-  }, []);
+    // Observed again when the log gains a row: a child that arrives after the
+    // first render (the action row under a resumed session's last turn) was
+    // never watched, so what grew inside it (a note, a card) stayed below the fold.
+  }, [messages.length, isStreaming, hasTail]);
+
+  const rows = messages.map((msg) => (
+    <React.Fragment key={msg.id}>
+      <Message m={msg} onRetry={onRetry} markdown={markdown} onOpenActivity={onOpenActivity} foot={msg.role === "assistant" ? turnFoot?.(msg) : undefined} />
+      {afterMessage?.(msg)}
+    </React.Fragment>
+  ));
 
   return (
-    <div className={styles.panel}>
-      {header && <div>{header}</div>}
+    <div className="flex h-full min-h-0 flex-col">
       {/* Focusable (tabIndex 0): the log scrolls on its own, and a scrolling
           region must be reachable from the keyboard (WCAG 2.1.1) — the arrow
           keys then scroll the history. */}
       <div
         ref={scrollRef}
         onScroll={(e) => {
+          // Only scrolling UP lets go of the latest turn. A scroll that moves
+          // down but stops short of the end (focus moving to a row the log
+          // just grew) is not the student reading history: the log stays
+          // pinned and the resize that follows brings the end into view.
           const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 8) pinned.current = true;
+          else if (el.scrollTop < lastTop.current) pinned.current = false;
+          lastTop.current = el.scrollTop;
         }}
         role="log"
         aria-live="polite"
@@ -186,56 +227,28 @@ export function ChatPanel({
         aria-label="Conversation"
         data-testid="tutor-messages"
         tabIndex={0}
-        // With a footer the log only takes the height it needs (.log).
-        className={styles.log}
-        data-has-footer={!!footer}
+        className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-8 outline-none", CHAT_COLUMN)}
       >
-        {messages.map(msg => <Message key={msg.id} m={msg} onRetry={onRetry} onPage={onPage} markdown={markdown} action={messageAction} />)}
-        {streamingText !== null && streamingText !== undefined && (
-          // Reuse Message/MarkdownChat exactly as settled assistant messages
-          // do, so a streaming reply never styles differently from a
-          // finished one. The `loading` flag reuses the same "Thinking…"
-          // affordance Learn.tsx already shows for in-flight assistant
-          // turns (see ChatMsg loading: true) rather than inventing a new
-          // typing indicator. The scroll container above already declares
-          // role="log" aria-live="polite" aria-relevant="additions", so this
-          // bubble's appearance is announced without a second, nested
-          // aria-live region on the bubble itself.
+        {head}
+        {rows}
+        {isStreaming && (
+          // Reuse Message exactly as settled assistant messages do, so a
+          // streaming reply never styles differently from a finished one. The
+          // log already declares role="log" aria-live="polite", so this
+          // bubble's appearance is announced without a nested live region.
           <Message
             key="streaming"
-            onPage={onPage}
             markdown={markdown}
-            m={{
-              id: "streaming",
-              role: "assistant",
-              content: streamingText,
-              loading: streamingText === "",
-              loadingLabel: streamingStatus ?? undefined,
-            }}
+            onOpenActivity={onOpenActivity}
+            m={{ id: "streaming", role: "assistant", content: streamingText, loading: streamingText === "", activity: streamingActivity }}
           />
         )}
+        {tail && <div data-testid="chat-footer" className="flex flex-col gap-4">{tail}</div>}
       </div>
-
-      {/* The footer (the loop's check card and next steps) rises in under
-          the latest turn when it appears; it is there at once on first paint. */}
-      <AnimatePresence initial={false}>
-        {footer && (
-          <motion.div
-            key="chat-footer"
-            data-testid="chat-footer"
-            className={styles.footer}
-            initial={m.fadeUp.initial}
-            animate={m.fadeUp.animate}
-            transition={m.fadeUp.transition}
-          >
-            {footer}
-          </motion.div>
-        )}
-      </AnimatePresence>
-      {footer && <div aria-hidden className={styles.spacer} />}
-      <ChatInputBar
+      {footer ? (
+        <div data-testid="tutor-readonly-footer" className={cn("flex shrink-0 flex-wrap items-center gap-3 border-t border-t-border bg-bg-panel py-3.5", CHAT_COLUMN)}>{footer}</div>
+      ) : <ChatInputBar
         onSend={onSend}
-        onAction={onAction}
         disabled={disabled || isStreaming}
         placeholder={placeholder}
         draftSeed={draftSeed}
@@ -243,15 +256,24 @@ export function ChatPanel({
         streaming={isStreaming}
         onStop={onStop}
         composerRef={composerRef}
-        attachHref={attachHref}
-      />
+        attach={attach}
+        note={note}
+        onDraft={onDraft}
+        maxLength={maxLength}
+        describedBy={describedBy}
+        answer={answer}
+      />}
     </div>
   );
 }
 
+/** A card or an action row under a tutor turn, lined up with its text. */
+export function ChatIndent({ children }: { children: React.ReactNode }) {
+  return <div className="box-border max-w-[85%]">{children}</div>;
+}
+
 interface ChatInputBarProps {
-  onSend: (text: string) => void;
-  onAction?: (action: "hint" | "confused" | "skip") => void;
+  onSend: (text: string, files: readonly AttachedFile[]) => void;
   disabled?: boolean;
   placeholder: string;
   draftSeed?: string;
@@ -259,16 +281,16 @@ interface ChatInputBarProps {
   streaming?: boolean;
   onStop?: () => void;
   composerRef?: React.RefObject<HTMLTextAreaElement | null>;
-  attachHref?: string;
+  attach?: AttachSource;
+  note?: string | null;
+  onDraft?: (text: string) => void;
+  maxLength: number;
+  describedBy?: string;
+  answer?: ComposerAnswer;
 }
-
-/** The composer's controls share one 32px square (Attach, Send; Stop is 32
- *  tall): ChatPanel.module.css `.control` + `.iconControl`. */
-const COMPOSER_ICON = `${styles.control} ${styles.iconControl} ${styles.pressable}`;
 
 const ChatInputBar = React.memo(function ChatInputBar({
   onSend,
-  onAction,
   disabled,
   placeholder,
   draftSeed,
@@ -276,9 +298,15 @@ const ChatInputBar = React.memo(function ChatInputBar({
   streaming,
   onStop,
   composerRef,
-  attachHref,
+  attach,
+  note,
+  onDraft,
+  maxLength,
+  describedBy,
+  answer,
 }: ChatInputBarProps) {
   const [text, setText] = useState<string>(draftSeed ?? "");
+  const attached = useAttached();
   const barRef = useRef<HTMLDivElement>(null);
   const ownInputRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = composerRef ?? ownInputRef;
@@ -287,7 +315,6 @@ const ChatInputBar = React.memo(function ChatInputBar({
   // textarea or Send) puts focus back in the textarea when the reply ends —
   // unless something else (a posed check, a dialog) has taken focus by then.
   const refocus = useRef(false);
-  const m = useMotionPresets();
 
   // Apply the seed when the parent bumps the key (e.g. after a mode switch) —
   // never on mount: useState already starts from it, and a mount-time reset
@@ -311,93 +338,62 @@ const ChatInputBar = React.memo(function ChatInputBar({
     const trimmed = text.trim();
     if (!trimmed || disabled) return;
     refocus.current = !!barRef.current?.contains(document.activeElement);
-    onSend(trimmed);
+    onSend(trimmed, attached.picked);
+    attached.clear();
     setText("");
+    onDraft?.("");
   };
 
+  useAutoGrow(inputRef, text);
+  const ready = !disabled && !!text.trim();
+
+  const field = (
+    <textarea
+      ref={inputRef}
+      data-testid="tutor-input"
+      maxLength={maxLength}
+      aria-label={answer ? answer.label : "Message"}
+      aria-describedby={describedBy}
+      value={text}
+      onChange={(e) => { setText(e.target.value); onDraft?.(e.target.value); }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          submit();
+        }
+      }}
+      disabled={disabled}
+      placeholder={placeholder}
+      className={COMPOSER_FIELD}
+      rows={1}
+    />
+  );
+  // Stopping a reply that is still arriving: Send turns into Stop.
+  const stop = streaming && onStop ? <RoundStop onStop={onStop} /> : null;
+  // "+": Library files picked for this message, shown as chips above the field
+  const plus = attach && <AttachButton source={attach} picked={attached.picked} onToggle={attached.toggle} className={ROUND_QUIET} />;
+
   return (
-    <div ref={barRef} className={styles.bar}>
-      {onAction && (
-        <div className={styles.actions}>
-          <button data-testid="tutor-action-hint" className={`btn btn--sm ${styles.pressable}`} onClick={() => onAction("hint")} disabled={disabled} title="Ask for a small nudge">
-            <Icon name="sparkle" size={12} /> Hint
-          </button>
-          <button data-testid="tutor-action-confused" className={`btn btn--sm ${styles.pressable}`} onClick={() => onAction("confused")} disabled={disabled} title="Say you're stuck">
-            <Icon name="bolt" size={12} /> I&apos;m confused
-          </button>
-          <button data-testid="tutor-action-skip" className={`btn btn--sm ${styles.pressable}`} onClick={() => onAction("skip")} disabled={disabled} title="Skip this concept">
-            <Icon name="chev" size={12} /> Skip
-          </button>
-        </div>
-      )}
-      <div
-        className={styles.composer}
-      >
-        <textarea
-          ref={inputRef}
-          data-testid="tutor-input"
-          maxLength={CHAT_MESSAGE_MAX}
-          aria-label="Message"
-          value={text}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-          disabled={disabled}
-          placeholder={placeholder}
-          className={styles.input}
-          rows={1}
-        />
-        {/* Stop scales in as a reply starts streaming (no exit: it leaves
-            the moment the reply ends, as before). */}
-        {streaming && onStop && (
-          <motion.button
-            data-testid="tutor-stop"
-            className={`btn btn--sm ${styles.control} ${styles.pressable}`}
-            onClick={onStop}
-            aria-label="Stop response"
-            initial={m.scaleIn.initial}
-            animate={m.scaleIn.animate}
-            transition={m.scaleIn.transition}
-          >
-            Stop
-          </motion.button>
-        )}
-        {attachHref && (
-          // Attach sits next to Send (wireframe T6): material is added in the
-          // Library, where an upload is classified and indexed for the tutor.
-          <Link
-            href={attachHref}
-            data-testid="tutor-attach"
-            aria-label="Attach material"
-            title="Attach material"
-            className={`btn btn--sm btn--ghost ${COMPOSER_ICON}`}
-          >
-            <Icon name="plus" size={15} />
-          </Link>
-        )}
-        <button
-          data-testid="tutor-send"
-          className={`btn btn--primary btn--sm ${COMPOSER_ICON} ${styles.sendControl}`}
-          onClick={submit}
-          disabled={disabled || !text.trim()}
-          aria-label="Send"
-        >
-          <Icon name="send" size={14} />
-        </button>
-      </div>
+    // The card floats on the page at the foot of the conversation; the log
+    // fades out under its top edge. The column's side padding stays on this
+    // element (e2e/tutor-layout.spec.ts lines it up with the log's).
+    <div ref={barRef} data-testid="tutor-composer" className={cn("relative flex shrink-0 flex-col gap-2 pt-1 pb-5", CHAT_COLUMN)}>
+      <span aria-hidden className={cn("pointer-events-none absolute inset-x-0 bottom-full h-6", styles.fade)} />
+      {note && <span className="px-1 text-sm text-text-muted" data-testid="tutor-composer-note">{note}</span>}
+      {/* An open written check: the same card, its Hint (and Skip) where "+" sits. */}
+      <ComposerCard testId={answer ? "loop-answer-box" : undefined} graded={answer?.graded} field={field}
+        left={answer ? <>{answer.hint}{answer.skip}</> : plus}
+        head={answer ? undefined : <AttachedChips files={attached.picked} onRemove={attached.remove} />}
+        right={stop ?? <RoundSend testId="tutor-send" ready={ready} onClick={submit} disabled={!ready} />} />
     </div>
   );
 });
 
 /** The loop tutor's turn carries a "Key idea:" paragraph the server adds
  *  (routes/learn_loop.py) — first in a teaching turn, after "The answer: …" in
- *  feedback. It shows as the design's key-idea block (a label over the idea, an
- *  accent rule beside it) where it stands; the text still reads "Key idea: …"
- *  to a screen reader and to `textContent`. */
+ *  feedback. It shows as the design's key-idea block (a label over the idea)
+ *  where it stands; the text still reads "Key idea: …" to a screen reader and
+ *  to `textContent`. */
 const KEY_IDEA = /^Key idea:\s*/;
 
 export type TurnPart = { kind: "text"; text: string } | { kind: "key"; text: string };
@@ -428,9 +424,9 @@ function AssistantBody({ content, profile }: { content: string; profile: Markdow
   return (
     <>
       {parts.map((p, i) => p.kind === "key" ? (
-        <div key={i} data-testid="tutor-key-idea" className={styles.keyIdea} data-first={i === 0}>
-          <span className={`label-micro ${styles.keyIdeaLabel}`}>
-            Key idea<span className={VISUALLY_HIDDEN}>: </span>
+        <div key={i} data-testid="tutor-key-idea" className="mb-2.5 flex flex-col gap-1 rounded-md border border-sap-200 bg-sap-50 px-3.5 py-3">
+          <span className="label-micro block text-sap-900">
+            Key idea<span className="sr-only">: </span>
           </span>
           <MarkdownChat profile={profile}>{p.text}</MarkdownChat>
         </div>
@@ -441,140 +437,112 @@ function AssistantBody({ content, profile }: { content: string; profile: Markdow
   );
 }
 
+/** The conversation's side padding: a third of the room beyond a 46rem
+ *  column on each side (owner: 2026-12-05 a centred 46rem was too narrow and
+ *  half of it too wide; 2026-12-06 narrower again), so the log, the composer
+ *  and the read-only footer stay centred; never less than the Tutor's gutter.
+ *  The log still scrolls at the window's edge. */
+export const CHAT_COLUMN = "px-[max(var(--tutor-gutter,var(--sp-16)),calc((100%_-_--spacing(184))/3))]";
+
+/** A tutor turn's text: plain on the page, no box and no avatar (owner,
+ *  2026-12-05), as modern AI chats draw the assistant. The student's own
+ *  message keeps its accent bubble on the right. */
+export const BUBBLE = "box-border max-w-full self-start font-sans text-base leading-[1.6] text-text [overflow-wrap:anywhere]";
+
 /**
- * A tutor turn on the page (Tutor V2, wireframe T6: "tutor messages sit on the
- * page — no bubble, like Claude; your messages are bubbles on the right"): the
- * tutor's mark and name, then its text at a readable measure. `plain` keeps a
- * plain-text turn's own line breaks; a markdown turn lays out its own.
+ * A tutor turn: its text, then whatever sits under it. Also drawn outside the
+ * log (`PageTurn`).
  */
-export function PageTurn({ children, testId, plain = false }: { children: React.ReactNode; testId?: string; plain?: boolean }) {
+/** The student's message: on the right, at most 70% of the column (a chat quiz's typed answer wears it too). */
+export const USER_BUBBLE = "box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]";
+
+/** A tutor turn's place in the log: on the left, at most 85% of the column. */
+export const TUTOR_ROW = "fade-in flex min-w-0 max-w-[85%] flex-col gap-2 self-start";
+
+export function TutorRow({ children, testId, hidden = false }: { children: React.ReactNode; testId?: string; hidden?: boolean }) {
   return (
-    <div className={styles.pageTurn}>
-      <div className={styles.turnMark}>
-        <span className={styles.turnAvatar} aria-hidden>
-          <Icon name="sparkle" size={12} />
-        </span>
-        Tutor<span className={VISUALLY_HIDDEN}>:</span>
-      </div>
-      <div className={plain ? `${styles.turnText} ${styles.turnPlain}` : styles.turnText} data-testid={testId}>
-        {children}
-      </div>
+    <div className={cn(TUTOR_ROW, hidden && "sr-only")} data-testid={testId} data-visually-hidden={hidden ? "true" : undefined}>
+      {children}
     </div>
   );
 }
 
-/** A message's text and its trust chrome (interrupted + Retry, "from your
- *  materials"). A plain render call, so React sees the tree the inline JSX
- *  produced. */
-function renderMessageBody(m: ChatMsg, isUser: boolean, markdown: MarkdownProfile, onRetry?: (m: ChatMsg) => void) {
+/** One tutor turn outside the log, in a bubble. `plain` keeps a plain-text
+ *  turn's own line breaks; a markdown turn lays out its own. */
+export function PageTurn({ children, testId, plain = false }: { children: React.ReactNode; testId?: string; plain?: boolean }) {
   return (
-    <>
-      {m.loading ? (
-        <span className={styles.thinking}>{m.loadingLabel || "Thinking…"}</span>
-      ) : isUser ? (
-        <div className={styles.userText}>{m.content}</div>
-      ) : (
-        // The tutor speaks in Spectral; the per-session DisclaimerModal
-        // covers AI disclosure once up front so each message stays clean
-        // (no "AI-Powered" pill — that anti-pattern is off the table).
-        // ADR 0020: an interrupted turn keeps its partial text visible,
-        // just dimmed — never blanked.
-        <div className={m.interrupted ? styles.dimmed : undefined}>
-          {m.content ? <AssistantBody content={m.content} profile={markdown} /> : null}
-        </div>
-      )}
-      {m.interrupted && !isUser && (
-        // The marker fades in where the reply stopped (enter only).
-        <motion.div
-          data-testid="tutor-interrupted"
-          className={`${styles.trust} ${styles.interrupted}`}
-          data-after-text={!!m.content}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-        >
-          <span className={styles.interruptedLabel}>Interrupted</span>
-          {onRetry && m.retryText && (
-            <button
-              data-testid="tutor-retry"
-              className="btn btn--sm"
-              onClick={() => onRetry(m)}
-              aria-label="Retry this turn"
-            >
-              Retry
-            </button>
-          )}
-        </motion.div>
-      )}
-      {m.materialsGrounded && !isUser && !m.interrupted && (
-        <div
-          data-testid="loop-materials-grounded"
-          role="status"
-          title={MATERIALS_GROUNDED_HINT}
-          aria-label={`${MATERIALS_GROUNDED_LABEL}. ${MATERIALS_GROUNDED_HINT}`}
-          className={styles.trust}
-          data-after-text={!!m.content}
-        >
-          {MATERIALS_GROUNDED_LABEL}
-        </div>
-      )}
-    </>
+    <TutorRow>
+      <div className={cn(BUBBLE, plain && "whitespace-pre-wrap")} data-testid={testId}>{children}</div>
+    </TutorRow>
   );
 }
 
 const Message = React.memo(function Message({
   m,
   onRetry,
-  onPage,
   markdown = "rich",
-  action,
+  onOpenActivity,
+  foot,
 }: {
   m: ChatMsg;
-  /** ChatPanel's `messageAction`. */
-  action?: (m: ChatMsg) => React.ReactNode;
   onRetry?: (m: ChatMsg) => void;
-  /** A tutor turn sits on the page (`PageTurn`) rather than in a bubble. */
-  onPage?: boolean;
   /** The markdown a tutor turn may use (ChatPanel's `markdown`). */
   markdown?: MarkdownProfile;
+  onOpenActivity?: (item: OpenableActivityItem) => void;
+  /** Quiet lines under the turn's text (ChatPanel's `turnFoot`). */
+  foot?: React.ReactNode;
 }) {
   const isUser = m.role === "user";
   if (m.crisisSupport && !isUser) {
-    // Sapling speaking, not the tutor: no tutor avatar, no serif bubble.
+    // Sapling speaking, not the tutor: a card of its own.
     return (
-      <div className={`fade-in ${styles.crisisRow}`}>
+      <div className="fade-in w-full max-w-160 self-stretch">
         <CrisisSupportCard support={m.crisisSupport} />
       </div>
     );
   }
-  const body = <>{renderMessageBody(m, isUser, markdown, onRetry)}{!isUser && !m.visuallyHidden && action?.(m)}</>;
-  // In the log but not painted (`visuallyHidden`): the row's own attributes.
-  const hidden = m.visuallyHidden ? { attr: "true", cls: ` ${VISUALLY_HIDDEN}` } : { attr: undefined, cls: "" };
-  if (onPage && !isUser) {
+  if (isUser) {
     return (
-      <div
-        className={`fade-in ${styles.pageRow}${hidden.cls}`}
-        data-testid="tutor-turn"
-        data-visually-hidden={hidden.attr}
-      >
-        <PageTurn>{body}</PageTurn>
-      </div>
+      <>
+        <div data-role="user" data-visually-hidden={m.visuallyHidden ? "true" : undefined}
+          className={cn(!m.still && "chat-sent", USER_BUBBLE, m.visuallyHidden && "sr-only")}>
+          {m.content}
+        </div>
+        <SentFiles files={m.attachments} hidden={m.visuallyHidden} />
+      </>
     );
   }
+  // A row still running carries its own moving mark: no "Thinking…" under it.
+  const working = m.activity?.some((r) => r.status === "running");
   return (
-    <div
-      className={`fade-in ${styles.bubbleRow}${hidden.cls}`}
-      data-role={m.role}
-      data-visually-hidden={hidden.attr}
-    >
-      {!isUser && (
-        <div className={styles.bubbleAvatar}>
-          <Icon name="sparkle" size={14} />
+    <TutorRow testId="tutor-turn" hidden={m.visuallyHidden}>
+      {m.activity && <ActivityTrail rows={m.activity} onOpen={onOpenActivity} />}
+      {m.loading && !working && <ThinkingRow />}
+      {!m.loading && (m.content || m.interrupted) && (
+        <div className={BUBBLE}>
+          {/* ADR 0020: an interrupted turn keeps its partial text visible, just dimmed — never blanked. */}
+          <div className={cn(m.interrupted && "opacity-70")}>
+            {m.content ? <AssistantBody content={m.content} profile={markdown} /> : null}
+          </div>
+          {m.interrupted && (
+            <div data-testid="tutor-interrupted" className={cn("flex items-center gap-2.5 text-sm text-text-muted", m.content && "mt-2")}>
+              <span className="italic">Interrupted</span>
+              {onRetry && m.retryText && (
+                <button data-testid="tutor-retry" type="button" className="btn btn--sm" onClick={() => onRetry(m)} aria-label="Retry this turn">
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
-      {/* The tutor speaks in the body serif, the student in the sans UI voice. */}
-      <div className={styles.bubble} data-role={m.role}>
-        {body}
-      </div>
-    </div>
+      {m.materialsGrounded && !m.interrupted && (
+        <span data-testid="loop-materials-grounded" role="status" title={MATERIALS_GROUNDED_HINT}
+          aria-label={`${MATERIALS_GROUNDED_LABEL}. ${MATERIALS_GROUNDED_HINT}`} className="text-sm text-text-muted">
+          {MATERIALS_GROUNDED_LABEL}
+        </span>
+      )}
+      {foot}
+    </TutorRow>
   );
 });

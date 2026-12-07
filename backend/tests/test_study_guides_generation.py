@@ -280,7 +280,7 @@ def test_each_section_is_saved_before_its_event_and_checks_are_withheld(world, f
     events, rows = run(_follow(world))
 
     sent = [(Section.model_validate(e.data["section"]), row["content"])
-            for e, row in zip(events, rows) if (e.type, e.step) == ("progress", "section")]
+            for e, row in zip(events, rows, strict=True) if (e.type, e.step) == ("progress", "section")]
     assert [section.id for section, _ in sent] == ["s1", "s2", "s3"]
     for number, (section, saved) in enumerate(sent, start=1):
         stored = saved.sections[number - 1]
@@ -915,7 +915,7 @@ def test_a_failed_first_section_is_not_saved_until_a_later_one_is_written(world,
 
     events, rows = run(_follow(world, "regenerate"))
 
-    sections = [(e, row) for e, row in zip(events, rows) if (e.type, e.step) == ("progress", "section")]
+    sections = [(e, row) for e, row in zip(events, rows, strict=True) if (e.type, e.step) == ("progress", "section")]
     (failed, held), (written, saved) = sections
     # The reader is told about the failed section, and the row still holds
     # the old guide.

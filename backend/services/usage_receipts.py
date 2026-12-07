@@ -202,7 +202,7 @@ def prepare_checklist_usage_receipt(
             cached_tokens=cached,
             thinking_tokens=thinking,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - a pricing error can echo the row; refuse without chaining it
         raise UsageReceiptUnavailable("Usage pricing is unavailable") from None
     cost = row["cost_usd"]
     if cost is None or not Decimal(str(cost)).is_finite() or Decimal(str(cost)) <= 0:

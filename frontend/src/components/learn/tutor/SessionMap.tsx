@@ -47,12 +47,15 @@ export function SessionMap({
   edges,
   highlightId,
   practicedNodeIds,
+  height = SESSION_MAP_HEIGHT,
 }: {
   nodes: GraphNode[];
   edges: GraphEdge[];
   highlightId?: string;
   /** Node ids graded this session: a graded turn's on screen, or named by GET /status (a resume). */
   practicedNodeIds?: ReadonlySet<string> | readonly string[];
+  /** Its height: the rail's 240 by default; the concept-map artifact sizes it to its frame. */
+  height?: number;
 }) {
   const graph = useMemo(() => sessionMapGraph(nodes, edges), [nodes, edges]);
   const hasConcepts = graph.nodes.length > 0;
@@ -74,7 +77,7 @@ export function SessionMap({
           nodes={graph.nodes}
           edges={graph.edges}
           width={width}
-          height={SESSION_MAP_HEIGHT}
+          height={height}
           highlightId={highlightId}
           practicedIds={practicedNodeIds}
           colorMode="mastery"

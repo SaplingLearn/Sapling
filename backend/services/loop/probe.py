@@ -13,12 +13,13 @@ from learning.checks import is_servable, posttest_reserves, pretest_form
 from learning.goals import goal_version
 from learning.loop_state_store import reported_hashes, revealed_hashes, seen_hashes
 from learning.help_ledger import record_posed
-from learning.params import BKT_L0, PROBE_MAX_SKILLS, PROBE_SESSION_CAP
-from models import ProbeNextBody
+from learning.params import BKT_L0, PROBE_ITEMS_PER_SKILL_MAX, PROBE_MAX_SKILLS, PROBE_SESSION_CAP
+from db.connection import table
+from models import PRACTICE_EXAM_QUESTIONS, ProbeExamDoneBody, ProbeNextBody
 from services.tutor import _consume_pending
-from services.feature_flags import flag_on
 
-from services.loop.flags import _GRADING_CLAIM
+from services.loop.errors import HTTPException
+from services.loop.flags import _GRADING_CLAIM, practice_exam, skips_probe
 from services.loop.state import (
     _gate,
     _load_loop_state,
@@ -37,13 +38,13 @@ from services.loop.planning import (
     _goal_scope_for,
     _learning_scope_payload,
     _plan_prereq_edges,
+    _plan_node_names,
     _plan_states,
     _preparing,
     _probe_course_has_items,
     _probe_doc,
     _probe_history,
     _probe_items,
-    PROBE_MATCHED_PRETEST_FLAG,
     _probe_plan_read_limit,
     _require_phase,
     _unanchored_skills,
@@ -61,6 +62,18 @@ STOP_ITEM_BANK_EXHAUSTED = "item_bank_exhausted"
 STOP_SESSION_LIMIT = "session_limit"
 STOP_OBSERVED_BOUNDARIES = "observed_boundaries"
 STOP_COVERAGE_LIMIT = "coverage_limit"
+#: Tutor plans: a plan session without a check-in plans from the stored beliefs
+STOP_CHECK_IN_SKIPPED = "check_in_skipped"
+#: Tutor plans: the practice exam was taken (a quiz in the chat, not probe items)
+STOP_PRACTICE_EXAM = "practice_exam"
+
+#: /probe/exam-done outside a practice exam's check-in.
+NOT_A_PRACTICE_EXAM = "This session has no practice exam to finish."
+#: /probe/exam-done naming an attempt that is not one of the student's finished quizzes.
+NOT_EXAM_ATTEMPTS = "These are not your finished practice exam quizzes."
+#: The probe document's record of a taken practice exam: one entry per quiz,
+#: in the order taken — `{concept_id, score, total}` (ids and numbers only).
+EXAM_RESULTS_KEY = "exam_results"
 
 #: The help ledger's source for an item the probe posed (A93).
 _LEDGER_SOURCE = "probe"
@@ -90,9 +103,16 @@ def _fixed_skills(state: dict) -> list | None:
     return (state.get("probe") or {}).get("skills") if isinstance(state.get("probe"), dict) else None
 
 
-def _finish_without_items(body: ProbeNextBody, state: dict, course_id, version, request_id) -> dict:
+def _finish_without_items(
+    body: ProbeNextBody, state: dict, course_id, version, request_id, *, stop: str | None = None,
+    exam_results: list[dict] | None = None,
+) -> dict:
     """A course with no check items: the probe ends at once (`no_check_items`,
-    A23/A26), recording the goal scope it would have covered."""
+    A23/A26), recording the goal scope it would have covered. Tutor plans: so
+    does a plan session without a check-in (`stop` STOP_CHECK_IN_SKIPPED) and
+    one whose practice exam was taken (STOP_PRACTICE_EXAM, its `exam_results`
+    kept on the probe document): the plan that follows reads the stored
+    beliefs (the exam's quiz moved them)."""
     empty_scope = []
     if state.get("goal"):
         goal_states = _plan_states(body.user_id, course_id)
@@ -104,13 +124,17 @@ def _finish_without_items(body: ProbeNextBody, state: dict, course_id, version, 
         _check_goal_version(doc, version)
         pr = _probe_doc(doc)
         pr["scope"] = empty_scope
-        pr["stop_reason"] = STOP_ITEM_BANK_EXHAUSTED
+        pr["stop_reason"] = stop or STOP_ITEM_BANK_EXHAUSTED
         pr["skills"] = []
         pr["current"] = None
+        if exam_results is not None:
+            pr[EXAM_RESULTS_KEY] = exam_results
         doc["phase"] = PLAN_PHASE
 
     saved = _update_loop_state(body.session_id, finish_empty)
     _emit_probe_done(saved, body.user_id, request_id)
+    if stop:
+        return {"done": True, "phase": PLAN_PHASE, **_learning_scope_payload(saved, body.session_id)}
     return {
         "done": True,
         "phase": PLAN_PHASE,
@@ -126,9 +150,9 @@ def _probe_skills(state: dict, fixed: list | None, states: dict, edges, scope) -
     """The probe's skills: on the first call the goal targets, the outer fringe
     of the course graph and the goal scope, capped at PROBE_MAX_SKILLS; after
     it the fixed set, still inside the graph and the scope."""
+    targets = list((state.get("goal") or {}).get("target_node_ids") or [])
     if fixed is None:
         fringe = planner.outer_fringe(states, edges)
-        targets = list((state.get("goal") or {}).get("target_node_ids") or [])
         candidates = targets + fringe + ([n for n in states if n in scope] if scope is not None else [])
         return list(dict.fromkeys(n for n in candidates if scope is None or n in scope))[:PROBE_MAX_SKILLS]
     return [s for s in fixed if isinstance(s, str) and s in states and (scope is None or s in scope)]
@@ -150,14 +174,11 @@ def _probe_bank(body: ProbeNextBody, state: dict, course_id, fixed, version) -> 
         for qh in posttest_reserves([it for it in items if it.node_id == n])
     }
     by_hash = {it.question_hash: it for it in items}
-    # spec §13 A130 (flag probe_matched_pretest, off by default): the skills
-    # whose next graded answer is their pretest — no graded probe answer in
-    # this session and no anchor in the journal — start on a form parallel to
-    # their post-test reserves. Off: no anchors read, nothing steered.
+    # spec §13 A130: the skills whose next graded answer is their pretest —
+    # no graded probe answer in this session and no anchor in the journal —
+    # start on a form parallel to their post-test reserves.
     unanchored = (
-        _unanchored_skills(body.user_id, skills, _probe_history(state))
-        if items and flag_on(PROBE_MATCHED_PRETEST_FLAG, body.user_id)
-        else frozenset()
+        _unanchored_skills(body.user_id, skills, _probe_history(state)) if items else frozenset()
     )
     return _ProbeBank(
         version=version, now=_now_s(), skills=skills, scope=scope, states=states, items=items,
@@ -284,6 +305,31 @@ def _pose_next(pr: dict, item, bank: _ProbeBank, out: dict) -> None:
     out["new"] = True
 
 
+def _question_bound(pr: dict, bank: _ProbeBank, practice_hashes: set, current_hash: str) -> tuple[int, int]:
+    """(this question's number, an upper bound on how many the check-in asks),
+    for the card's "Question N of up to M". N counts answered questions plus
+    the one posed. M adds what could still follow it, the least of: the
+    session cap's room, the per-skill caps' room and the fresh servable items
+    left. The probe may stop sooner (its stop rules); never later. Code only."""
+    asked = {h.get("question_hash") for h in pr["history"]}
+    spent = set(pr["presented"]) | asked | set(pr["unavailable"]) | {current_hash}
+    per_node = Counter(h.get("node_id") for h in pr["history"])
+    cur_node = (pr.get("current") or {}).get("node_id")
+    if cur_node:
+        per_node[cur_node] += 1
+    never = bank.reserves | practice_hashes | bank.revealed | spent
+    fresh = Counter(
+        it.node_id for it in bank.items
+        if it.node_id in pr["skills"] and it.question_hash not in never and is_servable(it)
+    )
+    skill_room = sum(
+        min(fresh[n], max(0, PROBE_ITEMS_PER_SKILL_MAX - per_node[n])) for n in pr["skills"]
+    )
+    room = min(max(0, PROBE_SESSION_CAP - len(spent)), skill_room)
+    number = len(asked) + 1
+    return number, number + room
+
+
 def _start_probe_doc(doc: dict, bank: _ProbeBank) -> dict:
     """The checks every selection write makes first, and the probe document
     with its skill set, scope and presented list in place."""
@@ -317,6 +363,7 @@ def _select(doc: dict, bank: _ProbeBank, out: dict) -> None:
     practice_hashes = set(practice.values())
     pr["available_difficulties"] = _available_difficulties(pr, bank, practice_hashes)
     if _serve_current_again(pr, cur, bank, out):
+        out["bound"] = _question_bound(pr, bank, practice_hashes, out["item"].question_hash)
         return
     asked = {h.get("question_hash") for h in pr["history"]}
     if len(set(pr["presented"]) | asked | set(pr["unavailable"])) >= PROBE_SESSION_CAP:
@@ -327,11 +374,14 @@ def _select(doc: dict, bank: _ProbeBank, out: dict) -> None:
         _end_probe(doc, pr, out, _exhausted_reason(pr))
         return
     _pose_next(pr, item, bank, out)
+    out["bound"] = _question_bound(pr, bank, practice_hashes, item.question_hash)
 
 
-def _pose_response(body: ProbeNextBody, item, saved: dict) -> dict:
+def _pose_response(body: ProbeNextBody, item, saved: dict, bound: tuple[int, int] | None = None) -> dict:
     pose = _pose_payload(item)  # prompt + letter/text options only (A22), never the key
+    number = {"number": bound[0], "max_questions": bound[1]} if bound else {}
     return {
+        **number,
         "done": False,
         "check_item_id": item.id,
         "question_hash": pose["question_hash"],
@@ -369,6 +419,12 @@ def probe_next(body: ProbeNextBody, request: Request) -> dict:
     request_id = _request_id(request)
     version = goal_version(state)
     fixed = _fixed_skills(state)
+    if fixed is None and practice_exam(state):  # Tutor plans: the exam is a quiz in the chat
+        if _quiz_hidden(body.user_id):  # no Quiz, no exam: the plan follows from the stored beliefs
+            return _finish_without_items(body, state, course_id, version, request_id, stop=STOP_CHECK_IN_SKIPPED)
+        return _exam_response(body, state, course_id)
+    if fixed is None and skips_probe(state):  # Tutor plans: no check-in
+        return _finish_without_items(body, state, course_id, version, request_id, stop=STOP_CHECK_IN_SKIPPED)
     if fixed is None and not _probe_course_has_items(course_id):
         return _finish_without_items(body, state, course_id, version, request_id)
     bank = _probe_bank(body, state, course_id, fixed, version)
@@ -382,4 +438,104 @@ def probe_next(body: ProbeNextBody, request: Request) -> dict:
     item = out["item"]
     if out.get("new"):  # A93: posed — in the scan set until graded
         _ledger(record_posed, body.user_id, item.question_hash, source=_LEDGER_SOURCE, session_id=body.session_id)
-    return _pose_response(body, item, saved)
+    return _pose_response(body, item, saved, out.get("bound"))
+
+
+# ── Tutor plans: the practice exam ─────────────────────────────────────────
+
+
+def _quiz_hidden(user_id: str) -> bool:
+    """Whether Quiz is hidden from the student (the practice kind's flag in the
+    artifact registry): its exam is a quiz, so it goes with it."""
+    from services.tutor_artifacts import artifact_hidden
+
+    return artifact_hidden("practice", user_id)
+
+
+def _exam_concepts(body: ProbeNextBody, state: dict, course_id) -> list[str]:
+    """The exam's concepts: its goal's targets (the plan session's concepts,
+    the plan's sample `services/plans/split.py::exam_sample`) still on the
+    course graph, in plan order, one per question at most."""
+    targets = list((state.get("goal") or {}).get("target_node_ids") or [])
+    live = _plan_states(body.user_id, course_id)
+    return [n for n in dict.fromkeys(targets) if n in live][:PRACTICE_EXAM_QUESTIONS]
+
+
+def _exam_response(body: ProbeNextBody, state: dict, course_id) -> dict:
+    """A practice exam's /probe/next: no probe item, the exam instead. The
+    chat runs it as a quiz (the quiz's own generate, answer and submit: its
+    grading moves mastery) and calls /probe/exam-done when it is submitted."""
+    return {
+        "done": False,
+        "exam": {"concept_ids": _exam_concepts(body, state, course_id), "questions": PRACTICE_EXAM_QUESTIONS},
+        **_learning_scope_payload(state, body.session_id),
+    }
+
+
+def _in_words(names: list[str]) -> str:
+    """"A", "A and B", "A, B and C"."""
+    return names[0] if len(names) < 2 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def practice_exam_greeting(user_id: str, target_ids: list[str]) -> str:
+    """A practice exam session's opener (the exam stands in for the check-in),
+    a template: what it covers and that it is marked at the end. Its concepts
+    are the goal's targets still on the student's graph, one quiz each, at
+    most PRACTICE_EXAM_QUESTIONS (`_exam_concepts`); its questions are the
+    chat's split of PRACTICE_EXAM_QUESTIONS over them (frontend
+    chatQuizModel.ts::examPlan: the same number each, at least one). One
+    `graph_nodes` read."""
+    names = _plan_node_names(user_id, list(dict.fromkeys(target_ids)))
+    concepts = [n for n in dict.fromkeys(target_ids) if n in names][:PRACTICE_EXAM_QUESTIONS]
+    total = len(concepts) * (max(1, PRACTICE_EXAM_QUESTIONS // len(concepts)) if concepts else 0)
+    named = [names[n] for n in concepts if names[n]]
+    on = f" on {_in_words(named)}" if named and len(named) == len(concepts) else ""
+    count = f"{total} question{'' if total == 1 else 's'}"
+    return (f"This session is your practice exam: {count}{on}. "
+            "Answer each one; you'll see how you did at the end.")
+
+
+def _exam_results(user_id: str, attempt_ids: list[str]) -> list[dict]:
+    """The exam's quizzes as their scores, in the order taken: each one the
+    student's own finished quiz attempt (422 NOT_EXAM_ATTEMPTS otherwise).
+    One `quiz_attempts` read of plaintext scalars."""
+    ids = list(dict.fromkeys(attempt_ids))
+    rows = table("quiz_attempts").select(
+        "id,concept_node_id,score,total",
+        filters={"user_id": f"eq.{user_id}", "id": f"in.({','.join(ids)})", "completed_at": "not.is.null"},
+    ) or []
+    by_id = {r["id"]: r for r in rows if r.get("id")}
+    if any(i not in by_id for i in ids):
+        raise HTTPException(status_code=422, detail=NOT_EXAM_ATTEMPTS)
+    return [{"concept_id": by_id[i].get("concept_node_id"), "score": int(by_id[i].get("score") or 0),
+             "total": int(by_id[i].get("total") or 0)} for i in ids]
+
+
+def exam_results_of(state: dict) -> list[dict] | None:
+    """A taken practice exam's results (`EXAM_RESULTS_KEY`), or None."""
+    pr = state.get("probe")
+    results = pr.get(EXAM_RESULTS_KEY) if isinstance(pr, dict) else None
+    return results if isinstance(results, list) else None
+
+
+def probe_exam_done(body: ProbeExamDoneBody, request: Request) -> dict:
+    """POST /probe/exam-done (Tutor plans): the practice exam's quizzes were
+    taken, so its check-in ends and the plan follows from the beliefs they
+    left (STOP_PRACTICE_EXAM). Their scores are kept on the probe document
+    (`EXAM_RESULTS_KEY`) and answered as `practice_exam_results`, so the
+    exam's results stay in the session's transcript. Only a practice exam
+    session in its `probe` phase (409 otherwise); a second call, the phase
+    already `plan`, is a 409 too. No model call: the cheap per-user read
+    limit, as probe_next."""
+    _gate(body.user_id, request)
+    _probe_plan_read_limit(body.user_id)
+    _consume_pending(body.session_id, body.user_id)
+    _, course_id = _session_scope(body.session_id, body.user_id)
+    state = _load_loop_state(body.session_id)
+    _require_phase(state, PROBE_PHASE)
+    if not practice_exam(state) or _fixed_skills(state) is not None:
+        raise HTTPException(status_code=409, detail=NOT_A_PRACTICE_EXAM)
+    results = _exam_results(body.user_id, body.attempt_ids)
+    out = _finish_without_items(body, state, course_id, goal_version(state), _request_id(request),
+                                stop=STOP_PRACTICE_EXAM, exam_results=results)
+    return {**out, "practice_exam_results": results}

@@ -10,7 +10,6 @@ import {
   getLoopPlan,
   markRetentionShown,
   getLoopSessionStatus,
-  getLoopStatus,
   listLoopSessions,
   listLoopSessionsFor,
   nextLoopCheck,
@@ -42,21 +41,6 @@ const bodyOf = (i = 0) => JSON.parse(String(initOf(i).body));
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status });
 
 afterEach(() => vi.restoreAllMocks());
-
-describe('getLoopStatus', () => {
-  it('404 (flag off) resolves inactive instead of throwing', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ detail: 'learning loop not enabled' }, 404));
-    await expect(getLoopStatus('u')).resolves.toEqual({ active: false });
-  });
-  it('active passes through', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ active: true }));
-    await expect(getLoopStatus('u')).resolves.toEqual({ active: true });
-  });
-  it("a 5xx still throws (fail closed is the caller's job)", async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('boom', { status: 503 }));
-    await expect(getLoopStatus('u')).rejects.toBeTruthy();
-  });
-});
 
 describe('loop JSON clients (routes/learn_loop.py shapes; no model_pref, spec §13 A15/A26)', () => {
   it('listLoopSessions reads GET /sessions and unwraps the list', async () => {
@@ -278,6 +262,25 @@ describe('streamLoopChat', () => {
     const seen: unknown[] = [];
     await streamLoopChat('s', 'u', 'm', { onBudget: (b) => seen.push(b) });
     expect(seen).toEqual([{ level: 'soft', reset_at: null, scope: null, session_capped: false }]);
+  });
+
+  it('an artifact the message asked for: progress(artifact) to onArtifactMaking, then onArtifact, and done.artifact', async () => {
+    const made = { status: 'made', kind: 'sheet', label: 'Cheat sheet', id: 'a1', title: 'Recursion', topic: 'recursion',
+      concept: null, row: { id: 'a1', course_id: 'c', session_id: 's', kind: 'sheet', title: 'Recursion', topic: 'recursion', content: {}, created_at: null } };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(sseBody([
+      ev('progress', { type: 'progress', step: 'artifact', message: '', data: { kind: 'sheet', label: 'Cheat sheet' } }),
+      ev('artifact', { type: 'artifact', step: 'artifact', message: '', data: made }),
+      ev('phase', { type: 'phase', step: 'loop', message: '', data: { phase: 'teach' } }),
+      ev('done', { type: 'done', step: 'reply', message: '', data: { reply: 'Ready.', graph_update: {}, mastery_changes: [], artifact: made } }),
+    ])));
+    const seen: string[] = [];
+    const res = await streamLoopChat('s', 'u', 'make me a cheat sheet', {
+      onProgress: (step) => seen.push(`progress:${step}`),
+      onArtifactMaking: (m) => seen.push(`making:${m.kind}`),
+      onArtifact: (a) => seen.push(`artifact:${a.status}`),
+    });
+    expect(seen).toEqual(['making:sheet', 'artifact:made']);
+    expect(res.artifact).toEqual(made);
   });
 });
 

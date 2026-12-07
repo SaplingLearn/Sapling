@@ -576,7 +576,8 @@ def test_easier_raises_the_next_items_ceiling_one_rung_and_the_gate_still_holds(
     r = routes.client.post(
         "/api/learn/loop/hint", json={"session_id": "s1", "user_id": "u1", "question_hash": "qh-2"}
     )
-    assert r.json() == {"denied": "no_genuine_attempt"}  # more help allowed, never help before effort
+    # more help allowed, never help before effort (A134's strict wording: time alone is short)
+    assert r.json() == {"denied": "dwell"}
 
 
 def test_band_control_reads_happen_after_the_flush(loop):
@@ -690,7 +691,6 @@ def _v2_teach_message(seams) -> str:
     """The next teach turn's model message with `loop_tutor_v2` on."""
     from tests.test_learning_turn_template import _chat, _names
 
-    seams.v2.return_value = True
     with _names(_FOCUS_NAMES):
         _, seen = _chat()
     return seen["msg"]

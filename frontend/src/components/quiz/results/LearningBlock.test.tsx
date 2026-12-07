@@ -1,36 +1,23 @@
 // @vitest-environment jsdom
 /**
- * The quiz results' learning block (learning-loop spec §13 A147 / W7.7,
- * `quiz_results_routing`): the skill meters that moved, what is due, and the
- * next steps on the Tree / Study / Tutor spine — review only where the
- * learning loop is on.
+ * The quiz results' learning block (learning-loop spec §13 A147 / W7.7): the
+ * skill meters that moved, what is due, and the next steps on the Tree /
+ * Study / Tutor spine.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
 import type { QuizLearning } from "@/lib/quiz/types";
 
-const loop = vi.hoisted(() => ({ status: true as boolean | "error" | null, calls: [] as [string, boolean][] }));
 const nav = vi.hoisted(() => ({ studyShown: true, flags: {} as Record<string, string> }));
 
-vi.mock("@/components/learn/useLoopStatus", () => ({
-  useLoopStatus: (userId: string, ready: boolean) => {
-    loop.calls.push([userId, ready]);
-    return { status: ready ? loop.status : null, retry: () => {} };
-  },
-}));
 vi.mock("@/components/useRetentionNav", () => ({ useStudyNavShown: () => nav.studyShown }));
 vi.mock("@/context/FlagsContext", () => ({ useFlag: (key: string) => nav.flags[key] ?? "off" }));
-vi.mock("@/context/UserContext", () => ({
-  useUser: () => ({ userId: "user_andres", userReady: true }),
-}));
 
 import { LearningBlock, changeLine, conceptTreeHref, dueIn, learnHref, reviewHref, ownChange, skillMove } from "./LearningBlock";
 
 afterEach(() => {
   cleanup();
-  loop.status = true;
-  loop.calls = [];
   nav.studyShown = true;
   nav.flags = {};
 });
@@ -100,20 +87,19 @@ describe("LearningBlock", () => {
       "/learn?topic=Loops&concept=n2&mode=socratic&course=cs111",
     );
     const tree = screen.getByTestId("quiz-next-step-tree");
-    expect(tree.getAttribute("href")).toBe("/tree?node=n1");
+    expect(tree.getAttribute("href")).toBe("/dashboard?node=n1");
     expect(tree.textContent).toBe("See on your map");
-    expect(loop.calls.at(-1)).toEqual(["user_andres", true]);
   });
 
-  it("falls back to Learn when the review queue is not there", () => {
-    loop.status = false;
+  it("falls back to Learn when the review queue is not there (Study hidden)", () => {
+    nav.studyShown = false;
     renderBlock();
     expect(screen.queryByTestId("quiz-next-step-review")).toBeNull();
     expect(screen.getByTestId("quiz-next-step-learn").className).toBe("btn btn--primary");
     expect(screen.getByTestId("quiz-next-step-tree").className).toBe("btn");
   });
 
-  it("does not probe the loop for a Learn step, and says when the concept comes back", () => {
+  it("a Learn step says when the concept comes back", () => {
     const now = Date.now();
     renderBlock(
       {
@@ -122,7 +108,6 @@ describe("LearningBlock", () => {
         review: { due_count: 0, next_due_at: new Date(now + 3 * 86_400_000 - 60_000).toISOString() },
       },
     );
-    expect(loop.calls.every(([, ready]) => ready === false)).toBe(true);
     expect(screen.getByTestId("quiz-results-due").textContent).toBe(
       "Nothing is due for review right now. Recursion comes back for review in 3 days.",
     );
@@ -143,17 +128,13 @@ describe("LearningBlock", () => {
     expect(screen.queryByTestId("quiz-next-step-learn")).toBeNull();
     expect(screen.getByTestId("quiz-next-step-tree")).toBeTruthy();
     cleanup();
-    nav.flags = { hide_tree: "on" };
-    renderBlock();
-    expect(screen.getByTestId("quiz-next-step-review")).toBeTruthy();
-    expect(screen.getByTestId("quiz-next-step-learn")).toBeTruthy();
-    expect(screen.queryByTestId("quiz-next-step-tree")).toBeNull();
-    cleanup();
     nav.studyShown = false;
-    nav.flags = { hide_tutor: "on", hide_tree: "on" };
+    nav.flags = { hide_tutor: "on" };
     renderBlock({ changes: [], review: { due_count: 0, next_due_at: null }, next_step: "none", learn: null });
-    expect(screen.queryByTestId("quiz-learning-next")).toBeNull();
-    expect(screen.queryByText("Next:")).toBeNull();
+    // The map is never hidden (#950), so it is the one next step left.
+    expect(screen.queryByTestId("quiz-next-step-learn")).toBeNull();
+    expect(screen.queryByTestId("quiz-next-step-review")).toBeNull();
+    expect(screen.getByTestId("quiz-next-step-tree")).toBeTruthy();
   });
 
   it("still offers Tree when the server names no next step", () => {
@@ -162,7 +143,7 @@ describe("LearningBlock", () => {
     expect(screen.queryByTestId("quiz-next-step-learn")).toBeNull();
     expect(screen.queryByTestId("quiz-next-step-review")).toBeNull();
     const tree = screen.getByTestId("quiz-next-step-tree");
-    expect(tree.getAttribute("href")).toBe("/tree?node=n1");
+    expect(tree.getAttribute("href")).toBe("/dashboard?node=n1");
     expect(tree.className).toBe("btn btn--primary");
   });
 });
@@ -202,6 +183,6 @@ describe("the block's words", () => {
   it("Study and Tree hrefs reuse the shared handoff builders", () => {
     expect(reviewHref("cs111")).toBe("/study?course=cs111");
     expect(reviewHref(null)).toBe("/study");
-    expect(conceptTreeHref("n1")).toBe("/tree?node=n1");
+    expect(conceptTreeHref("n1")).toBe("/dashboard?node=n1");
   });
 });

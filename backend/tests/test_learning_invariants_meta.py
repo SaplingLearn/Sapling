@@ -1,11 +1,8 @@
-"""PKG-00 review fixes: tests for the helpers that the invariants module (and
-its inv_11 gate truth table) rely on, kept in their own module.
+"""PKG-00 review fixes: tests for the helpers that the invariants module
+relies on, kept in their own module. (The gate reload helpers and their tests
+went with learning/gate.py and the LEARNING_LOOP_ENABLED kill switch,
+2026-11-30.)
 
-- config.py calls load_dotenv() at import time, so reloading config re-reads
-  backend/.env. A .env that turns the loop on would put back the variable an
-  "env unset" test had just deleted.
-- A reload rebinds config.LEARNING_LOOP_ENABLED. monkeypatch restores the env
-  var, but not the module attribute computed from it.
 - `_imports_of` must see every alias, relative imports, imports inside
   functions, and anything a pure module pulls in through another learning
   module.
@@ -13,72 +10,8 @@ its inv_11 gate truth table) rely on, kept in their own module.
 
 from __future__ import annotations
 
-import os
 
-import dotenv
-import pytest
 import test_learning_loop_invariants as inv
-
-
-@pytest.fixture(autouse=True)
-def _leave_config_and_gate_as_found():
-    """These tests exercise the helpers' own clean-up. If a helper regresses,
-    this keeps the damage inside this module."""
-    import config
-    from learning import gate
-
-    saved = {config: dict(vars(config)), gate: dict(vars(gate))}
-    yield
-    for module, attrs in saved.items():
-        vars(module).update(attrs)
-
-
-@pytest.fixture
-def dotenv_turns_loop_off(monkeypatch):
-    """Stands in for a backend/.env that holds LEARNING_LOOP_ENABLED=false —
-    post-launch (PKG-14b) the dangerous direction: the default is ON, so a
-    .env that refills the variable would silently turn an "unset" case off.
-    Like load_dotenv's default (override=False), it only fills a missing var."""
-
-    def fake_load_dotenv(*args, **kwargs):
-        if "LEARNING_LOOP_ENABLED" not in os.environ:
-            monkeypatch.setenv("LEARNING_LOOP_ENABLED", "false")
-        return True
-
-    monkeypatch.setattr(dotenv, "load_dotenv", fake_load_dotenv)
-
-
-def test_gate_reload_ignores_a_dotenv_that_turns_the_loop_off(monkeypatch, dotenv_turns_loop_off):
-    """(Formerly ..._turns_the_loop_on: the build-phase default was OFF.)"""
-    gate = inv.reload_gate(monkeypatch, None)
-    assert gate.config.LEARNING_LOOP_ENABLED is True
-
-
-def test_inv_11_holds_when_a_dotenv_turns_the_loop_off(dotenv_turns_loop_off):
-    with pytest.MonkeyPatch.context() as mp:
-        inv.test_inv_11_gate_false_when_env_unset(mp, None, True)
-
-
-def test_gate_reload_restores_the_flag_afterwards(monkeypatch):
-    import config
-
-    monkeypatch.delenv("LEARNING_LOOP_ENABLED", raising=False)
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
-    with pytest.MonkeyPatch.context() as mp:
-        inv.reload_gate(mp, "false")
-    assert config.LEARNING_LOOP_ENABLED is True, "a 'false' case left the flag OFF"
-
-
-@pytest.mark.parametrize("raw,expected", [(" False ", False), ("no", False), (None, True)])
-def test_inv_11_restores_the_flag_afterwards(monkeypatch, raw, expected):
-    """Whatever case inv_11 last ran, every later test sees the flag it found."""
-    import config
-
-    monkeypatch.delenv("LEARNING_LOOP_ENABLED", raising=False)
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", not expected)
-    with pytest.MonkeyPatch.context() as mp:
-        inv.test_inv_11_gate_false_when_env_unset(mp, raw, expected)
-    assert config.LEARNING_LOOP_ENABLED is (not expected), "inv_11 leaked its case's flag"
 
 
 def _learning_pkg(tmp_path, **files):

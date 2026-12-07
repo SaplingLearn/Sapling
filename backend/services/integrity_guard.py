@@ -6,7 +6,8 @@ could paste an open check into the notes chat, get its answer there, then
 submit it for full unassisted credit. Every student-facing surface that hands a
 model text the student typed or pasted at request time now runs this guard —
 the notes chat, summary and concept extraction (routes/notes.py) and the
-flashcard generators (routes/flashcards.py):
+flashcard generators (routes/flashcards.py) and the Tutor's lesson artifacts
+and mistake log (routes/tutor_artifacts.py, A154):
 
 1. ONE bounded read per request of the student's posed-and-ungraded items: the
    loop's own scan set, `services/loop/posed.py::posed_items` (A93/A101 — every open
@@ -32,12 +33,14 @@ flashcard generators (routes/flashcards.py):
    grades as assisted; items beyond the window: a marker at the window's edge
    (A88 (c), A93). Once per request, only when model text is served.
 
+A lesson artifact made while a check is open is not this guard's to refuse:
+it is made and counts as help on that check at its hint-ladder step (spec §13
+A156, services/tutor_artifacts/generation.py), on top of the two checks above.
+
 Every write follows the accepted DB-down rule (an ERROR is logged; a refusal or
 a withholding stands). Event `learn.outside_leak` {surface, stage,
 question_hashes, count, help_recorded}: hashes and enums only, never the
-student's or the model's text (learning.zpd_events). The guard is part of the
-loop: the route passes `learning_loop_for_request`, and under the kill switch
-the guard reads, refuses and withholds nothing (§11.6 restores the pre-loop app).
+student's or the model's text (learning.zpd_events).
 """
 
 from __future__ import annotations
@@ -54,17 +57,14 @@ from learning.reveal_store import record_unscanned
 
 # The PKG-06 layer (learning.leak, learning.zpd_events — reached through
 # learning.served_scan and learning.stem_match) is imported inside the methods
-# that run only on an ACTIVE guard, i.e. after the route's learning-loop gate
-# returned True: booting the app, or any request under the kill switch, loads
-# none of it (tests/test_learning_zpd_policy.py's inertness scan and app-load
-# probe; tests/test_learning_outside_integrity.py pins the inactive path).
+# that use it, so booting the app loads none of it.
 
 logger = logging.getLogger(__name__)
 
 #: the help ledger's `source` for the guard's rows (learning.help_ledger.SOURCES)
 SOURCE = "outside"
 #: the surfaces the guard runs on (learn.outside_leak's `surface`)
-SURFACES = ("note_chat", "note_summary", "note_concepts", "flashcards")
+SURFACES = ("note_chat", "note_summary", "note_concepts", "flashcards", "tutor_artifacts")
 
 # In-band replies (the notes chat answers in its own panel).
 REFUSED_REPLY = (
@@ -111,7 +111,6 @@ class Guard:
     user_id: str
     surface: str
     request_id: str | None = None
-    active: bool = False
     items: list = field(default_factory=list)
     overflow: datetime | None = None
     unreadable: bool = False
@@ -136,7 +135,7 @@ class Guard:
             return [], True
         try:
             if self._scan is None:
-                from learning.served_scan import ScanSet  # active guard only (module comment)
+                from learning.served_scan import ScanSet  # lazy (module comment)
 
                 self._scan = ScanSet.build(self.items, given=self.given)
             return self._scan.stated(text), True
@@ -156,8 +155,6 @@ class Guard:
         element; only the elements that state a key are withheld, and the help
         rows and the event cover all of them. `own(text)` True: the element is
         the student's own text (a concept name their note holds), not scanned."""
-        if not self.active:
-            return [True] * len(texts)
         keep: list[bool] = []
         stated: set[str] = set()
         scanned = True
@@ -213,7 +210,7 @@ class Guard:
 
     def _emit(self, stage: str, hashes, recorded: bool) -> None:
         """learn.outside_leak (stage: zpd_events.OutsideStage)."""
-        from learning import zpd_events  # active guard only (module comment)
+        from learning import zpd_events  # lazy (module comment)
 
         zpd_events.emit_outside_leak(
             user_id=self.user_id,
@@ -229,7 +226,7 @@ class Guard:
     def own_text(self, text: str) -> bool:
         """`text` (a concept name) is a whole run of the student's own request
         text, up to inflection: the note named it, so naming it adds nothing."""
-        from learning.stem_match import Folded, tokens  # active guard only (module comment)
+        from learning.stem_match import Folded, tokens  # lazy (module comment)
 
         run = tuple(t.value for t in tokens(text))
         if not run:
@@ -244,20 +241,16 @@ def open_guard(
     *,
     surface: str,
     texts: Sequence[str | None],
-    active: bool,
     request_id: str | None = None,
 ) -> Guard:
     """The request's guard: ONE read of the student's posed items and the
     pre-call check of `texts` — the text the student typed or pasted, as the
     model will read it. Quoted → `refused`, a help row on each quoted item and
-    learn.outside_leak (stage `request`). Inactive (`active` False: the loop is
-    off): reads nothing, refuses nothing, withholds nothing. Synchronous (the
+    learn.outside_leak (stage `request`). Synchronous (the
     reads are DB calls): async routes run it in a worker thread."""
     if surface not in SURFACES:
         raise ValueError(f"unknown integrity surface {surface!r}")
-    guard = Guard(user_id=user_id, surface=surface, request_id=request_id, active=bool(active))
-    if not guard.active:
-        return guard
+    guard = Guard(user_id=user_id, surface=surface, request_id=request_id)
     guard.given = "\n\n".join(t for t in texts if t)
     got = _posed(user_id)
     if got is None:  # posed_items logged it: served under an 'unscanned' marker
@@ -266,7 +259,7 @@ def open_guard(
     pairs, guard.overflow = got
     guard.items = [item for item, _at in pairs]
     try:
-        from learning.stem_match import StemSet  # active guard only (module comment)
+        from learning.stem_match import StemSet  # lazy (module comment)
 
         guard.quoted = StemSet.build(guard.items).quoted(guard.given)
     except Exception:

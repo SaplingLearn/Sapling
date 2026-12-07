@@ -110,7 +110,7 @@ def planned_sections(
     ]
     shares = plan.weights([section.tier for section in sections], use_history=use_history)
     return [
-        section.model_copy(update={"weight": share}) for section, share in zip(sections, shares)
+        section.model_copy(update={"weight": share}) for section, share in zip(sections, shares, strict=True)
     ]
 
 

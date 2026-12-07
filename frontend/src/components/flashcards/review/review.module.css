@@ -1,3 +1,4 @@
+@layer components {
 /* The review: one centred column, and the one place on the page that is
    allowed colour. Every colour is an app token (globals.css) or a tint of one:
    the mastery-state three for how a card was rated, the course's own colour
@@ -100,7 +101,7 @@
   background: var(--rate-bg); color: var(--rate-fg);
   font: inherit; font-size: var(--fs-md); font-weight: 600;
   text-transform: capitalize; cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .rate[data-kind="forgot"] { --rate-bg: var(--err-soft); --rate-fg: var(--err); }
 .rate[data-kind="hard"] { --rate-bg: var(--warn-soft); --rate-fg: var(--warn); }
@@ -108,10 +109,10 @@
 .rate:hover:not(:disabled) { background: color-mix(in srgb, var(--rate-fg) 14%, var(--rate-bg)); }
 /* Press: the button gives under the finger (motion only when it is welcome). */
 @media (prefers-reduced-motion: no-preference) {
-  .rate { transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), transform var(--dur-instant) var(--ease-out); }
+  .rate { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-instant) var(--ease-out); }
   .rate:active:not(:disabled) { transform: scale(0.97); }
 }
-.rate:disabled { opacity: 0.45; cursor: not-allowed; }
+.rate:disabled, .rate[data-kind]:disabled { --rate-bg: var(--bg-subtle); --rate-fg: var(--ink-400); cursor: not-allowed; }
 .key {
   font-size: var(--fs-2xs); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-xs);
   background: color-mix(in srgb, var(--rate-fg) 14%, transparent); color: inherit;
@@ -144,8 +145,100 @@
   .stage { padding-top: var(--sp-10); }
 }
 
+/* ── embedded (the Tutor's artifacts pane) ───────────────────────────────────
+   Inside another surface the review lays out by ITS width, not the viewport's:
+   the pane is resizable from a narrow column to most of the room. The named
+   container keeps these queries off any container the page itself declares.
+   Every rule here is scoped under .embedded, so the Flashcards page is as it
+   was. */
+
+.embedded {
+  container: fc-review / inline-size;
+  display: flex; flex-direction: column; gap: var(--sp-8); outline: none;
+  font-family: var(--font-sans);
+}
+/* The one link out, and what rating here means: the study guide's bar. */
+.embeddedBar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-4) var(--sp-6);
+  font-size: var(--fs-sm); line-height: 1.4; color: var(--text-muted);
+}
+.embeddedBar > span { flex: 1 1 180px; min-width: 0; }
+.embedded .stage { padding: 0; gap: var(--sp-7); }
+/* The pane sets the width; the column fills it. */
+.embedded .column, .embedded .card, .embedded .rates, .embedded .foot, .embedded .summary { max-width: none; }
+
+/* The card scales with the pane: an index card's proportions at any width,
+   its text a step up as it widens. The two faces share one grid cell, so the
+   card is as tall as its longer side (a long answer never spills out). */
+.embedded .stage {
+  --fc-card-text: clamp(var(--fs-xl), 4.2cqi, var(--fs-4xl));
+  --fc-card-answer-text: clamp(var(--fs-lg), 3.4cqi, var(--fs-3xl));
+  --fc-card-height: clamp(220px, 58cqi, 400px);
+}
+.embedded .card, .embedded .cardInner { min-height: var(--fc-card-height); }
+.embedded .cardInner { display: grid; }
+.embedded .face {
+  grid-area: 1 / 1; min-height: var(--fc-card-height);
+  padding: clamp(var(--sp-9), 5cqi, var(--sp-16));
+}
+.embedded .faceBack { position: relative; inset: auto; }
+.embedded .face .faceText { overflow-wrap: anywhere; }
+.embedded .card { border-radius: var(--r-lg); }
+.embedded .card:focus-visible { outline: 2px solid var(--brand-forest); outline-offset: 3px; }
+.embedded .card:hover .face:not(.faceBack) { border-color: var(--border-strong); }
+/* Which side is up, said on the answer as the topic chip says it on the question. */
+.faceSide { margin-bottom: var(--sp-6); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-dim); }
+.embedded .faceHint { margin-top: var(--sp-8); }
+
+.steps { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: calc(-1 * var(--sp-5)); }
+.steps button { gap: var(--sp-2); color: var(--text-dim); }
+.steps button:hover:not(:disabled) { color: var(--text); }
+.steps button:disabled { color: var(--ink-400); cursor: default; background: transparent; }
+/* The one chevron the icon set has, turned to point forward. */
+.forward { display: inline-flex; transform: scaleX(-1); }
+.embedded .foot { flex-wrap: wrap; }
+.embeddedKeys { width: 100%; text-align: center; font-size: var(--fs-xs); color: var(--text-muted); }
+.embedded .summary { padding: var(--sp-16) var(--sp-8); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--shadow-sm); }
+.embedded .summaryTitle { outline: none; }
+.embedded .message { padding: var(--sp-16) var(--sp-8); border: 1px dashed var(--border-strong); border-radius: var(--r-lg); width: 100%; }
+
+/* In a chat (the cards a turn made, Tutor): the same review at the
+   conversation's size, a turn among turns rather than a page. A smaller
+   card, no keys on the rating buttons (only the card takes keys
+   there), and a quieter end. */
+.embedded.inChat .stage {
+  gap: var(--sp-6);
+  --fc-card-text: var(--fs-xl);
+  --fc-card-answer-text: var(--fs-lg);
+  --fc-card-height: clamp(150px, 30cqi, 200px);
+}
+.embedded.inChat .face { padding: var(--sp-9) var(--sp-10); box-shadow: none; }
+.embedded.inChat .faceHead { margin-bottom: var(--sp-4); }
+.embedded.inChat .faceHint { margin-top: var(--sp-5); }
+.embedded.inChat .faceSide { margin-bottom: var(--sp-4); }
+.embedded.inChat .key { display: none; }
+.embedded.inChat .summary { padding: var(--sp-10) var(--sp-8); box-shadow: none; }
+.embedded.inChat .summaryTitle { font-size: var(--fs-xl); }
+
+@container fc-review (max-width: 520px) {
+  .embedded .stage { gap: var(--sp-6); }
+  .embedded .faceHead { margin-bottom: var(--sp-5); }
+  .embedded .rates { gap: var(--sp-3); }
+  /* The full shortcut line needs a keyboard next to the card; a narrow pane
+     keeps only the digits on the rating buttons. */
+  .embedded .embeddedKeys { display: none; }
+  .embedded .summary { padding: var(--sp-12) var(--sp-7); }
+  .embedded .summaryActions { flex-direction: column; align-items: stretch; }
+  .embedded .summaryActions > * { justify-content: center; }
+}
+@container fc-review (max-width: 380px) {
+  .embedded .key { display: none; }
+}
+
 /* The app-wide reduced-motion reset already collapses these; said here too so
    the flip and the strip do not depend on it. */
 @media (prefers-reduced-motion: reduce) {
   .cardInner, .segment, .progressFill, .rate { transition: none; }
+}
+
 }

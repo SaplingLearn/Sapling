@@ -102,7 +102,8 @@ export function ConceptMapBlockView({ block }: { block: ConceptMapBlock }) {
   const m = useMotionPresets();
   const [picked, setPicked] = React.useState<number | null>(null);
   const selected = picked === null ? undefined : block.nodes[picked];
-  const treeHref = selected ? `/tree?suggest=${encodeURIComponent(selected.concept)}` : "/tree";
+  // The dashboard's graph; `?suggest=` opens the concept's card on it.
+  const graphHref = selected ? `/dashboard?suggest=${encodeURIComponent(selected.concept)}` : "/dashboard";
   const quizHref =
     selected && quizShown ? guideConceptQuizHref(guide.id, selected.concept) : null;
 
@@ -114,8 +115,8 @@ export function ConceptMapBlockView({ block }: { block: ConceptMapBlock }) {
       label="Concept map"
       title={block.title}
       actions={
-        <Link href={treeHref} className={s.treeLink}>
-          Open in Tree
+        <Link href={graphHref} className={s.treeLink}>
+          Open in graph
         </Link>
       }
       footer={

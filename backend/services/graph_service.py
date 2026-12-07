@@ -79,6 +79,7 @@ def _reshape_enrollment(r: dict) -> dict:
             "course_code": course.get("course_code", ""),
             "course_name": course.get("course_name", ""),
             "department": course.get("department", ""),
+            "description": course.get("description"),
             # Free-text school retired in the academics split; school_id is unpopulated.
             "school": "",
         },
@@ -88,7 +89,7 @@ def _reshape_enrollment(r: dict) -> dict:
 _ENROLLED_COURSES_SELECT = (
     "id,offering_id,color,nickname,enrolled_at,"
     "course_offerings!inner(course_id,"
-    "courses!inner(course_code,course_name,department),terms!inner(label))"
+    "courses!inner(course_code,course_name,department,description),terms!inner(label))"
 )
 
 
@@ -368,9 +369,9 @@ def _skill_node_ids(graph: dict) -> list[str]:
 
 
 def get_graph(user_id: str, semester: str | None = None, *, skill: bool = False) -> dict:
-    """The student's graph. `skill` (the route's learning-loop gate, resolved
-    once at entry; owner decision 00) adds each concept's skill; off, the
-    response is the pre-loop one, byte for byte."""
+    """The student's graph. `skill` (the graph route always asks for it) adds
+    each concept's learner-model skill; internal readers leave it off and skip
+    the learner-state read."""
     ensure_user_exists(user_id)
     enrolled_courses = _user_enrolled_courses(user_id)
     allowed_course_ids = _semester_course_ids(user_id, semester)
@@ -681,6 +682,8 @@ def _course_entry(group: tuple[str, dict, list[str], list[str]], node_count: int
         "course_name": course.get("course_name", ""),
         "school": course.get("school", ""),
         "department": course.get("department", ""),
+        # the catalog's one-line blurb (courses.description; plaintext catalog data)
+        "description": (course.get("description") or "").strip() or None,
         "color": r.get("color"),
         "nickname": r.get("nickname"),
         "term": r.get("term", ""),
@@ -728,8 +731,9 @@ def add_course(
     the caller is enrolling into (the active tab in the Courses & Semesters hub).
     When given and resolvable it picks that term's offering, so the course shows
     up under the tab the user was viewing instead of being silently dropped into
-    the date-derived current term. When omitted/unresolvable it falls back to the
-    current term.
+    the date-derived current term. Omitted, it is the term new enrollments
+    default to (``academics.onboarding_term``); a label that names no term is
+    an error, never a silent fallback.
 
     Single return contract: ``{course_id, already_existed, ...}`` —
     ``already_existed=True`` carries ``term`` (the label the course is already
@@ -745,6 +749,8 @@ def add_course(
         return {"course_id": course_id, "error": "Course not found in catalog"}
 
     from services.academics import (
+        latest_term_offering,
+        onboarding_term,
         resolve_offering,
         user_offering_ids_for_course,
         term_for_offering,
@@ -756,16 +762,30 @@ def add_course(
     # rejected instead of silently creating a second enrollment.)
     existing_offerings = user_offering_ids_for_course(user_id, course_id)
     if existing_offerings:
-        existing_term = term_for_offering(existing_offerings[0]) or {}
+        existing_term = term_for_offering(
+            latest_term_offering(existing_offerings) or existing_offerings[0]
+        ) or {}
         return {
             "course_id": course_id,
             "already_existed": True,
             "term": existing_term.get("label", ""),
         }
 
-    # Resolve the requested semester label → term id. An unknown label yields
-    # None, which resolve_offering treats as "current term".
-    term_id = term_id_for_label(term) if term else None
+    # Resolve the requested semester label → term id. A label that names no
+    # term is refused: it used to fall through to the current term, so a client
+    # asking for a semester that was not seeded yet got a success and an
+    # enrollment filed under a different one.
+    if term:
+        term_id = term_id_for_label(term)
+        if not term_id:
+            return {"course_id": course_id, "error": "Unknown semester"}
+    else:
+        # No term named: the one a student signing up today would enroll into
+        # (the current term, or the upcoming one once the current has ended),
+        # the same answer onboarding uses and GET /api/semesters reports as
+        # `enroll_term_id`.
+        enroll = onboarding_term()
+        term_id = enroll["id"] if enroll else None
     offering_id = resolve_offering(course_id, term_id=term_id, create=True)
     if not offering_id:
         return {"course_id": course_id, "error": "No term available to enroll into"}
@@ -1175,6 +1195,9 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
     seen_checks: set[tuple[str, str]] = set()
     exposed_hashes: set[str] = set()
     seq = 0  # next evidence_seq: counts journaled rows only
+    # One learning opportunity per concept per operation (bkt.learn_steps): the
+    # replay derives the same flags from the operation's rows.
+    learns = iter(bkt.learn_steps(owned))
 
     for ev in evidences:
         row = by_id.get(ev.node_id)
@@ -1195,7 +1218,7 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
         p_before, p_after = evidence_replay.observe(
             st, channel=ev.channel, correct=ev.correct, idk=ev.idk, assisted=ev.assisted,
             max_rung=ev.max_rung, weight=w, recheck=ev.same_session_recheck, now=now,
-            retention=retention,
+            retention=retention, learn=next(learns),
         )
         prepared.state_rows[st.node_id] = state_row(st, now)
         st.exists = True
@@ -1460,22 +1483,28 @@ def _existing_nodes_by_name(existing_rows: list[dict]) -> dict[str, dict]:
     return by_name
 
 
-def _without_excluded(user_id: str, course_id: str | None, new_nodes: list[NewNode]) -> list[NewNode]:
-    """The batch less the concepts the student removed from that course in the
-    Tutor's course setup (services/course_setup.py), so an upload never brings
-    one back. Flag `course_setup` off for the student (or their loop): the
-    batch as it came, and no exclusion read.
-    An edge naming a dropped concept then has no endpoint and is skipped."""
-    if not new_nodes:
-        return new_nodes
-    from services import course_setup
 
-    if not course_setup.course_setup_on(user_id):
-        return new_nodes
-    excluded = course_setup.excluded_keys(user_id, (course_id or n.course_id for n in new_nodes))
-    if not excluded:
-        return new_nodes
-    return [n for n in new_nodes if ((course_id or n.course_id), _normalize_concept(n.concept_name)) not in excluded]
+
+@runs_as_service  # mastery is server-decided (audit L6); pinned to the caller's own, just-created row
+def _set_initial_mastery(user_id: str, node_id: str, score: float) -> None:
+    """Give a node that was JUST created a non-zero starting mastery.
+
+    A student's token cannot write the mastery columns, so the create in
+    ``_upsert_new_nodes`` leaves them at their defaults (0.0 / 'unexplored')
+    and this sets the rest as the service role. Every caller passes 0.0
+    today; the path exists for a ``GraphUpdate`` that carries a real value.
+
+    Conditional on the row still being untouched (score 0, never studied):
+    if the create merged into a concept that already existed, the mastery
+    the student earned there is not replaced by a starting value.
+    """
+    table("graph_nodes").update(
+        {"mastery_score": score, "mastery_tier": bkt.tier_for(score)},
+        filters={
+            "id": f"eq.{node_id}", "user_id": f"eq.{user_id}",
+            "mastery_score": "eq.0", "times_studied": "eq.0",
+        },
+    )
 
 
 def _upsert_new_nodes(
@@ -1507,13 +1536,16 @@ def _upsert_new_nodes(
         # pre-existing (user_id, course_id, concept_name) the row is merged rather
         # than duplicated. Read the canonical id back from the representation so
         # later edge/update writes target the surviving row.
+        #
+        # No mastery columns (audit L6). The student's token cannot write
+        # them, and their defaults (0.0 / 'unexplored' / 0 / NULL) are a new
+        # concept's starting state. It also means a merge into an existing
+        # row no longer resets the mastery that row had earned.
         returned = table("graph_nodes").upsert(
             {
                 "id": new_id,
                 "user_id": user_id,
                 "concept_name": name,
-                "mastery_score": init_m,
-                "mastery_tier": bkt.tier_for(init_m),
                 "course_id": node_course_id,
             },
             on_conflict="user_id,course_id,concept_name",
@@ -1521,6 +1553,10 @@ def _upsert_new_nodes(
         canonical_id = new_id
         if returned and isinstance(returned, list) and isinstance(returned[0], dict):
             canonical_id = returned[0].get("id", new_id)
+        if init_m > 0 and canonical_id == new_id:
+            # Only on the row this call created; _set_initial_mastery also
+            # refuses a row that has any mastery of its own.
+            _set_initial_mastery(user_id, new_id, init_m)
         # Track in-batch inserts so subsequent new_edges in the
         # same call resolve against just-created nodes.
         inserted_in_batch[norm] = {
@@ -1571,11 +1607,8 @@ def _refresh_touched_course_contexts(user_id: str, touched_courses: set) -> None
     Best-effort — the graph is already written — but a failure is logged, not
     swallowed.
     """
-    # Function-level on purpose: course_context_service runs the course-summary
-    # agent, so a top-level import drags the agents stack into every
-    # graph_service importer and closes a loop (agents.tools.graph ->
-    # graph_service -> course_context_service -> agents.course_summary). It
-    # sits OUTSIDE the try below: an ImportError is a bug and propagates; only
+    # Function-level, as it always was (course_context_service imports
+    # graph_service's neighbours; a top-level import risks a cycle). It sits OUTSIDE the try below: an ImportError is a bug and propagates; only
     # the refresh's runtime failure is logged and passed over.
     from services import course_context_service
 
@@ -1715,7 +1748,7 @@ def apply_graph_update(
     existing_rows = _existing_node_rows(user_id, course_id)
     by_name = _existing_nodes_by_name(existing_rows)
     inserted_in_batch = _upsert_new_nodes(
-        user_id, _without_excluded(user_id, course_id, update.new_nodes), course_id, by_name, touched_courses,
+        user_id, update.new_nodes, course_id, by_name, touched_courses,
     )
 
     def _lookup(name: str) -> dict | None:

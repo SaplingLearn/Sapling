@@ -279,7 +279,9 @@ def create_assignment(body: CreateAssignmentBody, request: Request):
             body.points_possible, bind=bind("assignments", "points_possible", new_id)),
         "points_earned": encrypt_if_present(
             body.points_earned, bind=bind("assignments", "points_earned", new_id)),
-        "due_date": body.due_date,
+        # A validated ISO day (models.IsoDay). Blank is "no date": the column
+        # is nullable and "" is not a DATE literal.
+        "due_date": body.due_date or None,
         "assignment_type": body.assignment_type,
         "notes": encrypt_if_present(body.notes, bind=bind("assignments", "notes", new_id)),
         "source": "manual",
@@ -318,6 +320,8 @@ def update_assignment_route(assignment_id: str, body: UpdateAssignmentBody, requ
     }
     ENCRYPTED_FIELDS = {"points_possible", "points_earned", "notes"}
     patch_data = {k: v for k, v in incoming.items() if k in ALLOWED}
+    if patch_data.get("due_date") == "":
+        patch_data["due_date"] = None  # a cleared date, as the calendar PATCH reads it
     for k in ENCRYPTED_FIELDS:
         if k in incoming:
             patch_data[k] = encrypt_if_present(
@@ -363,9 +367,9 @@ def apply_syllabus(body: SyllabusApplyBody, request: Request):
     try:
         apply_syllabus_to_enrollment(enr, body)
     except DocumentNotOwned as e:
-        raise HTTPException(status_code=403, detail=e.detail)
+        raise HTTPException(status_code=403, detail=e.detail) from e
     except InvalidCategoryWeights as e:
-        raise HTTPException(status_code=400, detail=e.detail)
+        raise HTTPException(status_code=400, detail=e.detail) from e
 
     # Return the refreshed course payload so the client can swap state in.
     refreshed = get_course(body.course_id, request, user_id=body.user_id, semester=body.semester)

@@ -138,23 +138,6 @@ export function errorCodeOf(err: unknown): string | undefined {
   return undefined;
 }
 
-const NOT_FOUND_TEXT = /\bnot found\b/i;
-
-/**
- * Whether an error means "that thing doesn't exist" rather than "something
- * broke" — the difference between friendly guidance and a red toast.
- *
- * An explicit status decides it. The wording fallback only covers the call
- * sites that still throw a bare `Error` without one; it is a safety net, not
- * the primary path, so rewording a server message can't silently turn
- * guidance back into an error toast.
- */
-export function isNotFound(err: unknown): boolean {
-  const { detail, status } = extractErrorDetail(err);
-  if (status !== undefined) return status === 404;
-  return NOT_FOUND_TEXT.test(detail ?? rawMessage(err));
-}
-
 const STATUS_COPY: Record<number, string> = {
   400: "That request wasn't valid. Check your selection and try again.",
   401: "Your session expired — sign in again.",

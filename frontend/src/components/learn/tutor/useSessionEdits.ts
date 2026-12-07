@@ -7,17 +7,17 @@ import type { TutorSessionRow } from "./sessions";
 type Toast = { success: (m: string) => void; error: (m: string) => void };
 
 /**
- * Rename and delete a session from the Tutor's lists (#866 K31), as the legacy
+ * Rename and delete a session from the Tutor's sidebar (#866 K31), as the legacy
  * Learn screen's recent sessions do (PATCH / DELETE /api/learn/sessions/{id},
  * which serve loop sessions, a lazy one included). A rename shows at once and
  * is put back if the server refuses it; a delete leaves the lists once the
  * server has done it, and `onDeleted` lets the screen let go of it.
  */
-export function useSessionEdits({ userId, toast, renameRecent, dropRecent, setOpenSessions, onDeleted }: {
+export function useSessionEdits({ userId, toast, lists: { renameRecent, dropRecent }, setOpenSessions, onDeleted }: {
   userId: string;
   toast: Toast;
-  renameRecent: (id: string, topic: string) => void;
-  dropRecent: (id: string) => void;
+  /** useTutorLists' own copy of the recents, edited before the next read. */
+  lists: { renameRecent: (id: string, topic: string) => void; dropRecent: (id: string) => void };
   setOpenSessions: Dispatch<SetStateAction<LoopOpenSession[] | null>>;
   onDeleted: (id: string) => void;
 }) {

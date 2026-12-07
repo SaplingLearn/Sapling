@@ -27,10 +27,16 @@ no caller changes and no write changes:
   fallback for ``strength``), so an entry the old code skipped (blank name) is
   still skipped by the consumer, and a value it defaulted is defaulted
   identically;
-* ``course_id`` and ``relationship_type`` are written to the DB verbatim,
-  exactly as before — the old code never checked them, so neither does the
-  model (``Any``: a value the old code would have written is still written,
-  rather than becoming a new validation failure).
+* ``course_id`` is written to the DB verbatim, exactly as before — the old
+  code never checked it, so neither does the model (``Any``: a value the old
+  code would have written is still written, rather than becoming a new
+  validation failure);
+* ``relationship_type`` is one of ``RELATIONSHIP_TYPES``, the four values
+  ``graph_edges.relationship_type``'s CHECK allows. Each of them is written as
+  before. Anything else (None, blank, a string outside the list, a non-string)
+  could never be written — the upsert failed on the constraint part-way
+  through the batch, after the nodes were stored — and is now the default
+  ``"related"``, logged: lenient like the rest, never a validation failure.
 
 Input the old code crashed on (a list that is ``None``, an entry that is not a
 mapping, a truthy non-string name) still raises — but now while validating,
@@ -46,9 +52,18 @@ cassettes depend on it. This model is internal and never shown to an LLM.
 
 from __future__ import annotations
 
-from typing import Any
+import logging
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, field_validator
+
+logger = logging.getLogger(__name__)
+
+#: graph_edges_relationship_type_check.
+RelationshipType = Literal["related", "prerequisite", "builds_on", "part_of"]
+RELATIONSHIP_TYPES: tuple[str, ...] = get_args(RelationshipType)
+#: What an edge with no (usable) relationship is: the column's own default.
+DEFAULT_RELATIONSHIP: RelationshipType = "related"
 
 
 def _coerce_unit(value, default: float = 0.0) -> float:
@@ -106,8 +121,9 @@ class NewEdge(_Lenient):
     target: str = ""
     #: ``float(x or 0.5)`` (so 0 → 0.5, as before), junk → 0.5, clamped to [0, 1].
     strength: float = 0.5
-    #: Written verbatim.
-    relationship_type: Any = "related"
+    #: One of ``RELATIONSHIP_TYPES`` (case and outer whitespace forgiven);
+    #: anything else → ``DEFAULT_RELATIONSHIP``.
+    relationship_type: RelationshipType = DEFAULT_RELATIONSHIP
 
     @field_validator("source", "target", mode="before")
     @classmethod
@@ -118,6 +134,18 @@ class NewEdge(_Lenient):
     @classmethod
     def _strength(cls, v):
         return max(0.0, min(1.0, _float_or(v, 0.5)))
+
+    @field_validator("relationship_type", mode="before")
+    @classmethod
+    def _relationship(cls, v):
+        if isinstance(v, str) and v.strip().lower() in RELATIONSHIP_TYPES:
+            return v.strip().lower()
+        if v is not None:
+            logger.warning(
+                "graph edge relationship_type %.64r is not one the column allows; "
+                "stored as %r", v, DEFAULT_RELATIONSHIP,
+            )
+        return DEFAULT_RELATIONSHIP
 
 
 class GraphUpdate(_Lenient):

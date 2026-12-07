@@ -148,7 +148,7 @@ def test_stale_withdrawal_completion_cannot_count_feedback_twice(gate_on, seams)
     seams.item.return_value = None
     turn = _LoopTurn(
         body=ChatBody(session_id="s1", user_id="u1", message="Continue"),
-        request=MagicMock(), message="Continue", loop_on=True,
+        request=MagicMock(), message="Continue",
     )
     turn.plan(routes.NORMAL)
     assert turn.tier == "none"

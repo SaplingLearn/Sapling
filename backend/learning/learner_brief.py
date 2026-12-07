@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 
 from db.connection import pg_quote_value, table
+from db.scope import service_scope
 from learning.bkt import band
 from learning.learner_state import read_states
 from learning.misconceptions import KEY_PATTERN, open_for, open_keys
@@ -162,7 +163,7 @@ def _read_closes(user_id: str, course_id: str | None) -> list[tuple[str, dict]]:
             continue
         try:
             close = decrypt_json_column(row.get("close_json"), bind=bind("sessions", "close_json", row))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a brief is advisory: an unreadable close is skipped, not fatal
             logger.warning(
                 "learner_brief: close %s skipped (%s)", row.get("id"), type(exc).__name__
             )
@@ -252,7 +253,7 @@ def _open_misconception_keys(
 def _section(name: str, build) -> str:
     try:
         return build() or ""
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - a brief is advisory: a section that cannot be built is left out
         logger.warning("learner_brief: %s section skipped (%s)", name, type(exc).__name__)
         return ""
 
@@ -323,8 +324,11 @@ def store_brief(
     if not ensure_session_row(session_id, user_id, row_defaults):
         logger.warning("learner_brief: sessions row %s missing; brief not stored", session_id)
         return brief
-    table("sessions").update(
-        {"loop_brief": encrypt_if_present(brief, bind=bind("sessions", "loop_brief", session_id))},
-        filters={"id": f"eq.{session_id}"},
-    )
+    # loop_brief is server-only (20261206190000 unit): the service role writes it,
+    # and the filter pins the row to its owner.
+    with service_scope():
+        table("sessions").update(
+            {"loop_brief": encrypt_if_present(brief, bind=bind("sessions", "loop_brief", session_id))},
+            filters={"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"},
+        )
     return brief

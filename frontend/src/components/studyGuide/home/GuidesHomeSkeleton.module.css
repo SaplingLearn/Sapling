@@ -1,3 +1,4 @@
+@layer components {
 /* The Study Guides toolbar in outline (GuidesHomeSkeleton.tsx): each block
    the size of the control it stands in for (home.module.css .toolbar). A
    block's radius sits on `:global(.skeleton).x` so it outranks the
@@ -17,3 +18,5 @@
 .sort { width: 128px; }
 .saved { width: 100px; }
 .newGuide { width: 196px; margin-left: auto; }
+
+}

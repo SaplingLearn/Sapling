@@ -60,7 +60,7 @@ def _verify(name, prompt, correct, others, expected):
 
 def _solve(name, prompt, options, expected, *, numeric=False, passages=PASSAGE):
     item = SolveItem(
-        "q1", "free" if not options else "mc_reason", prompt, tuple(zip("ABCD", options)),
+        "q1", "free" if not options else "mc_reason", prompt, tuple(zip("ABCD", options, strict=False)),
         "numeric" if numeric else "free",
     )
     return Case(

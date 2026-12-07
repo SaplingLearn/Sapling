@@ -18,6 +18,12 @@ class GradescopeCredsError(Exception):
         self.detail = detail
 
 
+class CredentialsOwnerMismatch(PermissionError):
+    """A request reached a credentials row that is not the signed-in
+    student's. Never expected: every route checks ``require_self`` first, so
+    this is a route that forgot to, refused here rather than answered (500)."""
+
+
 class GradescopeLinkError(Exception):
     """A course link cannot be resolved or written. ``detail`` is the
     client-facing message, unchanged; the route maps each subclass to the

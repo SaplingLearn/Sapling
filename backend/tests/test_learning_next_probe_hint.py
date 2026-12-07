@@ -10,7 +10,6 @@ import pytest
 
 from learning import check_reason, next_probe_hint
 from learning.checks import is_servable
-from services.feature_flags import REGISTRY
 from services.loop import next_probe_hint as gated
 from tests.split_patches import patch_loop
 from tests.test_learn_loop_routes import NOW, _iso, _plan_state, _step
@@ -74,27 +73,8 @@ def test_prefer_below_overlap_floor_is_none():
     assert next_probe_hint.prefer("because the answer is forty two", cands) is None
 
 
-@pytest.mark.parametrize("on", [False, True])
-def test_gated_flag_off_is_noop(on):
-    cands = [("qh-aa", "recursion base case inductive step")]
-    text = "I mixed up the recursion base case with the inductive step"
-    with patch("services.loop.next_probe_hint.flag_on", return_value=on) as flag:
-        got = gated.preferred_next_question_hash("user_1", text, cands)
-    flag.assert_called_once_with(gated.NEXT_PROBE_HINT_FLAG, "user_1")
-    if on:
-        assert got == "qh-aa"
-    else:
-        assert got is None
-
-
-def test_gated_no_user_is_off_without_flag_read():
-    with patch("services.loop.next_probe_hint.flag_on") as flag:
-        assert gated.preferred_next_question_hash(None, "recursion base case", []) is None
-    flag.assert_not_called()
-
-
-def test_gated_decrypts_reasoning_when_flag_on():
-    """W2.4b: flag on opens step reasoning_encrypted under the session bind."""
+def test_gated_decrypts_reasoning():
+    """W2.4b: it opens step reasoning_encrypted under the session bind."""
     plain = "I mixed up the recursion base case with the inductive step"
     sealed = check_reason.seal("sess-hint", plain)
     assert sealed and plain not in sealed
@@ -103,56 +83,22 @@ def test_gated_decrypts_reasoning_when_flag_on():
         ("qh-zz", "linked list pointer traversal"),
         ("qh-aa", "recursion base case and inductive step"),
     ]
-    with patch("services.loop.next_probe_hint.flag_on", return_value=True):
-        assert (
-            gated.preferred_next_question_hash(
-                "user_1", None, cands, session_id="sess-hint", state=state
-            )
-            == "qh-aa"
+    assert (
+        gated.preferred_next_question_hash(
+            "user_1", None, cands, session_id="sess-hint", state=state
         )
-    with patch("services.loop.next_probe_hint.flag_on", return_value=False) as flag:
-        assert (
-            gated.preferred_next_question_hash(
-                "user_1", None, cands, session_id="sess-hint", state=state
-            )
-            is None
+        == "qh-aa"
+    )
+    # Wrong session bind → open fails soft → prefer(None) → None.
+    assert (
+        gated.preferred_next_question_hash(
+            "user_1", None, cands, session_id="other-sess", state=state
         )
-    flag.assert_called_once_with(gated.NEXT_PROBE_HINT_FLAG, "user_1")
-    # Wrong session bind → open fails soft → prefer(None) → None even when on.
-    with patch("services.loop.next_probe_hint.flag_on", return_value=True):
-        assert (
-            gated.preferred_next_question_hash(
-                "user_1", None, cands, session_id="other-sess", state=state
-            )
-            is None
-        )
+        is None
+    )
 
 
-def test_gated_flag_off_skips_decrypt():
-    """Flag off must not open ciphertext (no scoring, no decrypt side path)."""
-    sealed = check_reason.seal("s1", "recursion base case inductive step")
-    state = {"steps": {"qh-1": {check_reason.KEY: sealed, "graded_at": 1.0}}}
-    cands = [("qh-aa", "recursion base case inductive step")]
-    with (
-        patch("services.loop.next_probe_hint.flag_on", return_value=False),
-        patch("services.loop.next_probe_hint.check_reason.latest_plaintext") as latest,
-    ):
-        assert gated.preferred_next_question_hash(
-            "user_1", None, cands, session_id="s1", state=state
-        ) is None
-    latest.assert_not_called()
-
-
-def test_flag_description_promises_only_the_text_that_is_read():
-    """Only the graded step's reason-before-submit text reaches the hint; a
-    self-explanation reply never does (w2-next-probe-hint.md, Non-goals)."""
-    flag = REGISTRY["next_probe_hint"]
-    assert flag.variants == ("off", "on")
-    assert "reason-before-submit" in flag.description
-    assert "self-explain" not in flag.description
-
-
-# ── W2.4: the activation itself, with the flag on ───────────────────────────
+# ── W2.4: the activation itself ─────────────────────────────────────────────
 
 REASON = "I mixed up the recursion base case with the inductive step"
 
@@ -184,28 +130,15 @@ def _reasoned_state(**steps) -> dict:
     return _plan_state(steps={"qh-prior": prior, **steps})
 
 
-def _activate(state: dict, *, on: bool = True) -> str | None:
+def _activate(state: dict) -> str | None:
     from services.loop.practice import _activate_next_item
 
-    with patch("services.loop.next_probe_hint.flag_on", return_value=on):
-        return _activate_next_item("u1", "c1", state, now=NOW, session_id="s1")
+    return _activate_next_item("u1", "c1", state, now=NOW, session_id="s1")
 
 
 def test_activation_poses_the_overlapping_servable_item(seams):
     seams.list_items.return_value = [PLAIN, NEXT_BEST, BEST]
     assert _activate(_reasoned_state()) == "qh-best"
-
-
-def test_activation_flag_off_is_the_ordinary_pick_without_a_decrypt(seams):
-    seams.list_items.return_value = [PLAIN, NEXT_BEST, BEST]
-    off, no_prose = _reasoned_state(), _reasoned_state()
-    del no_prose["steps"]["qh-prior"][check_reason.KEY]
-    with patch("services.loop.next_probe_hint.check_reason.open") as opened:
-        assert _activate(off, on=False) == "qh-plain"
-    opened.assert_not_called()
-    # the same document a session with no reasoning at all gets with the flag on
-    assert _activate(no_prose) == "qh-plain"
-    assert off["steps"]["qh-plain"] == no_prose["steps"]["qh-plain"]
 
 
 @pytest.mark.parametrize("why", sorted(UNSERVABLE))
@@ -229,13 +162,11 @@ def test_activation_re_checks_the_hinted_hash_itself(seams, why):
 
 
 def test_activation_with_only_an_unservable_overlap_poses_nothing_on_the_concept(seams):
-    """Flag on, the one overlapping row is unservable: the concept is as empty
-    as it is with the flag off."""
-    for on in (False, True):
-        seams.list_items.return_value = [BEST.model_copy(update={"rubric": []})]
-        state = _reasoned_state()
-        assert _activate(state, on=on) is None
-        assert not state.get("current") and state["plan"]["done"] is True
+    """The one overlapping row is unservable: the concept is empty."""
+    seams.list_items.return_value = [BEST.model_copy(update={"rubric": []})]
+    state = _reasoned_state()
+    assert _activate(state) is None
+    assert not state.get("current") and state["plan"]["done"] is True
 
 
 @pytest.mark.parametrize("site", ["seen", "revealed", "reported", "session", "reserve"])
@@ -273,7 +204,8 @@ def test_activation_hint_writes_no_mastery_and_no_prose(seams):
     with patch("services.graph_service.apply_graph_update") as graph:
         assert _activate(hinted) == "qh-best"
     graph.assert_not_called()
-    assert _activate(plain, on=False) == "qh-plain"
+    with patch_loop("preferred_next_question_hash", return_value=None):  # no hint: the ordinary pick
+        assert _activate(plain) == "qh-plain"
     hinted_step = hinted["steps"].pop("qh-best")
     plain_step = plain["steps"].pop("qh-plain")
     assert hinted_step == {**plain_step, "check_item_id": BEST.id}

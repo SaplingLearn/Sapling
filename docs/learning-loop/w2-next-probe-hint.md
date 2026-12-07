@@ -14,9 +14,10 @@ choose **which eligible check to pose next**. Never evidence. Never mastery.
 
 ## Flag
 
-- Key: `next_probe_hint` (`off` \| `on`, default **off**, server-only)
-- Loop-gated: in `learning/gate.py::LOOP_FLAGS` (requires `learning_loop`)
-- Kill switch: `SAPLING_FLAG_NEXT_PROBE_HINT=off`
+Retired on 2026-11-30: the hint is always on, for every student, as it was
+with the `next_probe_hint` flag on (the flag, `learning/gate.py` and the
+`learning_loop` flag it required were deleted). The "flag gate" and "decrypt
+only when flag on" lines in this page describe the code before that.
 
 ## Hard invariants
 

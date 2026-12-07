@@ -10,25 +10,54 @@
  * type (blocks/). What it shows is derived in readerModel.ts.
  */
 import React from "react";
+import Link from "next/link";
 
 import { useUser } from "@/context/UserContext";
+import { Toggle } from "@/components/ui";
 
 import { ReaderLoadingLayout } from "./GuideReaderSkeleton";
 import { GuideView } from "./GuideView";
 import "./print.css";
 import s from "./reader.module.css";
 import type { ViewMode } from "./readerModel";
-import { ReaderTopBar } from "./ReaderTopBar";
+import { MODES, ReaderTopBar } from "./ReaderTopBar";
 import { useBarHeight } from "./useBarHeight";
 import { useGuide } from "./useGuide";
+
+export const OPEN_IN_STUDY = "Open in Study";
+
+/** The embedded reader's own bar: Read / Skim, and the one link out to Study. */
+function EmbeddedBar({ mode, onMode, href }: { mode: ViewMode; onMode: (mode: ViewMode) => void; href: string | null }) {
+  return (
+    <div className={s.embeddedBar}>
+      <div role="group" aria-label="View mode">
+        <Toggle testid="guide-mode" options={MODES} value={mode} onChange={onMode} />
+      </div>
+      {href && (
+        <Link href={href} className="btn btn--sm" data-testid="guide-reader-open">
+          {OPEN_IN_STUDY}
+        </Link>
+      )}
+    </div>
+  );
+}
 
 export function GuideReader({
   guideId,
   now,
+  embedded,
 }: {
   guideId: string;
   /** Test seam: a fixed "now" for the exam countdown. */
   now?: Date;
+  /**
+   * The reader inside another surface (the Tutor's artifacts pane): the same
+   * guide, read marks and check answers, without the page's top bar, export or
+   * ask box; it lays out by its container's width, and `href` (null where
+   * Study is hidden) is the one link out to this guide in Study. `onAsk`
+   * (the pane beside a chat): "Ask tutor" asks in that chat, never leaving it.
+   */
+  embedded?: { href: string | null; onAsk?: (message: string) => void };
 }) {
   const { userId } = useUser();
   const [mode, setMode] = React.useState<ViewMode>("read");
@@ -38,9 +67,14 @@ export function GuideReader({
   useBarHeight(page);
 
   return (
-    // `data-guide-reader` is what print.css keys the app shell's print rules on.
-    <div ref={page} className={s.page} data-guide-reader="">
-      <ReaderTopBar mode={mode} onMode={setMode} />
+    // `data-guide-reader` is what print.css keys the app shell's print rules
+    // on: only where the page IS the reader.
+    <div
+      ref={page}
+      className={embedded ? s.embedded : s.page}
+      {...(embedded ? { "data-testid": "guide-reader-embedded" } : { "data-guide-reader": "" })}
+    >
+      {embedded ? <EmbeddedBar mode={mode} onMode={setMode} href={embedded.href} /> : <ReaderTopBar mode={mode} onMode={setMode} />}
       {error ? (
         <p className={s.loadError} role="alert" data-testid="guide-load-error">
           {error}
@@ -55,6 +89,8 @@ export function GuideReader({
           onToggleRead={toggleRead}
           onSave={save}
           onFeedback={sendFeedback}
+          embedded={!!embedded}
+          onAsk={embedded?.onAsk}
         />
       ) : (
         <ReaderLoadingLayout />

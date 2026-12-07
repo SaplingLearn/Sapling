@@ -627,7 +627,7 @@ def _deps():
     from agents.deps import SaplingDeps
 
     return SaplingDeps(
-        user_id=UID, course_id="course-1", supabase=None, request_id="req-1", learning_loop=True
+        user_id=UID, course_id="course-1", supabase=None, request_id="req-1"
     )
 
 

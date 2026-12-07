@@ -4,21 +4,13 @@ Extracts the key concepts from document text into a typed list.
 Downstream consumers: graph_service.apply_graph_update (Prompt 11
 registers this as a tool) and the achievements pipeline.
 
-Two variants (spec §13 A118), picked per upload by the `upload_prereq_edges`
-flag — resolved ONCE by the upload route
-(services/concept_prereqs.py::upload_prereqs_on) and passed down to
-`extraction_run_args`:
-
-- off (the default, and wherever no student is known): the agent exactly as
-  it was before A118 — the same system prompt, the same output schema
-  (`BaseConceptList`, the pre-A118 `ConceptList` field for field) and the bare
-  document text. No recorded eval covers anything else, so a flag-off upload
-  must send the model byte-identical requests (pinned in
-  tests/test_upload_prereq_edges.py).
-- on: the same system prompt plus PREREQUISITE_INSTRUCTIONS, the `ConceptList`
-  schema with `prerequisites`, and the course's existing concept names in the
-  message (`build_message`). services/concept_prereqs.py validates the
-  relations and writes them as prerequisite edges.
+Every upload extracts with the prerequisite variant (spec §13 A118,
+`extraction_run_args`): the agent's system prompt plus
+PREREQUISITE_INSTRUCTIONS, the `ConceptList` schema with `prerequisites`, and
+the course's existing concept names in the message (`build_message`).
+services/concept_prereqs.py validates the relations and writes them as
+prerequisite edges. The agent's own default output schema (`BaseConceptList`)
+stays the pre-A118 one.
 """
 
 from __future__ import annotations
@@ -194,23 +186,12 @@ concept_extraction_agent = Agent[SaplingDeps, BaseConceptList](
 )
 
 
-def extraction_run_args(
-    text: str, *, prerequisites: bool, existing_concepts: Sequence[str] = (),
-) -> dict:
+def extraction_run_args(text: str, *, existing_concepts: Sequence[str] = ()) -> dict:
     """`concept_extraction_agent.run(**extraction_run_args(...), deps=...,
-    usage_limits=...)`: the per-run arguments of the A118 variant
-    `prerequisites` picks — the upload's single resolution of the
-    upload_prereq_edges flag, never re-read here. The run's `.output` is a
-    `BaseConceptList` off and a `ConceptList` on.
-
-    Off: the document text alone, so the run is exactly the pre-A118 call —
-    the agent's own system prompt and output schema, a byte-identical
-    request; `existing_concepts` is ignored (callers do not read them). On:
-    `build_message`'s course-concepts context, the `ConceptList` schema,
+    usage_limits=...)`: the per-run arguments of the A118 prerequisite variant
+    — `build_message`'s course-concepts context, the `ConceptList` schema,
     PREREQUISITE_INSTRUCTIONS after the system prompt, and that prompt's
-    version for the run's metadata."""
-    if not prerequisites:
-        return {"user_prompt": text}
+    version for the run's metadata. The run's `.output` is a `ConceptList`."""
     return {
         "user_prompt": build_message(text, existing_concepts),
         "output_type": ConceptList,

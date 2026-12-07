@@ -12,13 +12,15 @@ real store validates it.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+from unittest.mock import MagicMock
 import json
 import math
 import re
 from contextlib import ExitStack
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import HTTPException
@@ -63,9 +65,6 @@ def legacy_owner_guard_for_delegation_fixtures(monkeypatch):
 
     setattr_tutor(monkeypatch, "require_session_owner", lambda *args, **kwargs: None)
     setattr_tutor(monkeypatch, "arequire_session_owner", _passes)
-    # #761's open-session check reads that same absent row; its 409/404 contract
-    # is pinned by tests/test_tutor_session_lifecycle.py.
-    setattr_tutor(monkeypatch, "arequire_session_open", _passes)
 
 
 T0 = 1_790_000_000.0  # when the active item was first shown (float seconds, PKG-06's store)
@@ -174,8 +173,12 @@ NO_MODEL_ROUTES = [
     "/status",
     "/hint",
     "/check/next",
+    # Tutor hierarchy: a chat's quick check — no model, the loop-action budget inline
+    "/chat/check",
     "/probe/next",
     "/probe/answer",
+    # Tutor plans: the practice exam, taken as a quiz in the chat, ends here
+    "/probe/exam-done",
     "/plan",
     "/plan/approve",
     # PKG-09: runs the close model only with evidence, past an INLINE A20 check
@@ -199,10 +202,12 @@ RATE_LIMITED_NO_MODEL = [
     "/report",
     # spec §13 A139: a self-explanation reply writes a row, state and an event
     "/self-explain",
+    # Tutor hierarchy: skipping a chat's quick check writes state
+    "/chat/check/skip",
 ]
 #: PKG-12: no review route carries the dependency — /review/answer checks the rate
 #: limit inline for a check answer only (tests/test_learning_review.py).
-REVIEW_ROUTES = ["/review/next", "/review/answer", "/review/summary", "/review/active"]
+REVIEW_ROUTES = ["/review/next", "/review/answer", "/review/summary"]
 
 
 def _sse_events(text: str) -> list[dict]:
@@ -295,7 +300,7 @@ def no_rate_limit():
 
 @pytest.fixture
 def gate_on():
-    with patch_loop("learning_loop_for_request", return_value=True) as g:
+    with nullcontext(MagicMock()) as g:
         yield g
 
 
@@ -364,14 +369,8 @@ def seams():
         )
         ns.scope = p("_session_scope", return_value=("off-1", "c1"))
         ns.item = p("get_check_item", return_value=ITEM)
-        # spec §13 A121: the probe-phase opener's one read (check-in vs plan intro),
-        # and the loop_tutor_v2 flag — off, the default, unless a test turns it on
+        # spec §13 A121: the probe-phase opener's one read (check-in vs plan intro)
         ns.has_items = p("course_has_items", return_value=True)
-        ns.v2 = p("_tutor_v2_on", return_value=False)
-        # spec §13 A138 / A139: the segment prequestion and the self-explanation
-        # prompts — off, the default, unless a test turns one on
-        ns.pq_flag = p("_prequestion_on", return_value=False)
-        ns.se_flag = p("_self_explain_on", return_value=False)
         ns.list_items = p("list_items", return_value=[])
         ns.node = p("_node_for_item", return_value="node-1")
         ns.prereq = p("_prereq_proficient", return_value=True)
@@ -495,21 +494,6 @@ _EVERY_ENDPOINT = [
         {"session_id": "s1", "user_id": "u1", "question_hash": "qh-1", "answer": "n == 0"},
     ),
 ]
-
-
-@pytest.mark.parametrize("method,path,body", _EVERY_ENDPOINT)
-def test_every_loop_endpoint_404s_when_gate_false(method, path, body):
-    # The gate's own body tells this 404 from FastAPI's default for an unmounted path.
-    with (
-        patch_loop("learning_loop_for_request", return_value=False) as gate,
-        patch_loop("_consume_pending") as consume,
-    ):
-        r = client.get(path) if method == "GET" else client.post(path, json=body)
-    assert r.status_code == 404
-    # spec §7 body; the house error envelope adds its request_id
-    assert r.json()["detail"] == "learning loop not enabled"
-    gate.assert_called_once_with("u1")
-    consume.assert_not_called()  # nothing is materialised for a student the loop is dark for
 
 
 def _loop_prefix() -> str | None:
@@ -861,7 +845,6 @@ def test_prepare_loop_run_uses_the_tier_slot_and_loop_limits():
             tier="deep",
             item=None,
             context=policy.ContextPolicy(5, True, 0, False, "none"),
-            learning_loop=True,
             loop_turn=limits,
         )
     assert agent is loop_tutor_agent
@@ -882,7 +865,7 @@ def test_prepare_loop_run_uses_the_tier_slot_and_loop_limits():
         else LOOP_PRO_THINKING_BUDGET + LOOP_MAX_VISIBLE_TOKENS
     )
     assert (
-        deps.learning_loop is True and deps.loop_state == {"x": 1} and deps.feature == "loop_tutor"
+        deps.loop_state == {"x": 1} and deps.feature == "loop_tutor"
     )
     assert deps.course_id == "c1" and deps.session_id == "s1"
     assert deps.loop_turn is limits, "the structured turn's limits ride on deps"
@@ -899,7 +882,6 @@ def test_prepare_loop_run_uses_the_tier_slot_and_loop_limits():
             tier="lite",
             item=None,
             context=policy.ContextPolicy(5, True, 0, False, "auto"),
-            learning_loop=True,
             loop_turn=limits,
         )
     assert re.fullmatch(
@@ -1218,8 +1200,9 @@ def test_leak_path_on_a_model_turn_serves_the_ladder_line_persists_it_and_emits(
             json={"session_id": "s1", "user_id": "u1", "message": "ok"},
         )
     done = _sse_events(r.text)[-1]["data"]
+    # spec §13 A121: the grader's verdict leads the feedback turn
     assert (
-        done["reply"] == LADDER_FALLBACK_LINES[3]
+        done["reply"] == "Correct.\n\n" + LADDER_FALLBACK_LINES[3]
         and done["leak_redacted"] is True
         and done["phase"] == "feedback"
     )
@@ -1241,7 +1224,7 @@ def test_leak_path_on_a_model_turn_serves_the_ladder_line_persists_it_and_emits(
         and leak_kw["user_id"] == "u1"
     )
     assistant_row = [c for c in seams.save_msg.call_args_list if c.args[1] == "assistant"][0]
-    assert assistant_row.args[2] == LADDER_FALLBACK_LINES[3], "the served line is what persists"
+    assert assistant_row.args[2] == done["reply"], "the served line is what persists"
     assert ITEM.reference_answer not in json.dumps(seams.zpd.emit_zpd_leak.call_args.kwargs)
 
 
@@ -1780,7 +1763,7 @@ def test_check_answer_grades_flushes_once_then_one_feedback_turn(gate_on, seams)
     assert answer.question_hash == "qh-1"
     kw = seams.grade.call_args.kwargs
     assert kw["max_rung"] == 1 and kw["node_id"] == "node-1"
-    assert kw["deps"].learning_loop is True and kw["deps"].feature == "loop_check"
+    assert kw["deps"].feature == "loop_check"
     assert kw["deps"].session_id == "s1" and kw["deps"].course_id == "c1"
     seams.flush.assert_called_once_with(kw["deps"], "c1")
     assert "[VERDICT: correct]" in seen["msg"] and ITEM.reference_answer not in seen["msg"]
@@ -2027,7 +2010,8 @@ def test_check_answer_wrong_releases_the_answer_in_the_feedback_turn(gate_on, se
 
     assert "[VERDICT: not_yet]" in seen["msg"] and _ANSWER_RELEASED in seen["msg"]
     assert ITEM.reference_answer not in seen["msg"], "m1: the model is never handed the answer"
-    assert body["reply"].startswith(released_lead(ITEM.reference_answer)), "served from code"
+    # spec §13 A121: the verdict, then the released answer served from code
+    assert body["reply"].startswith("Not yet.\n\n" + released_lead(ITEM.reference_answer)), "served from code"
     assert seams.detect.call_args.kwargs["rung"] == Rung.H6
     entry = seams.store["doc"]["steps"]["qh-1"]
     assert entry["wrong"] == 1 and entry["last_correct"] is False and entry["attempts"] == 1
@@ -2135,8 +2119,9 @@ def test_check_answer_stream_grades_before_streaming(gate_on, seams):
         )
     evs = _sse_events(r.text)
     assert order == ["grade", "stream"]
-    assert [e["type"] for e in evs] == ["phase", "status", "token", "learner_state", "done"]
+    assert [e["type"] for e in evs] == ["phase", "tool", "status", "token", "learner_state", "done"]
     assert evs[0]["data"] == {"phase": "feedback"}
+    assert evs[1]["data"]["label"] == "Checked your answer"  # the activity trail
     done = evs[-1]["data"]
     assert done["verdict"] == "correct" and done["graded"] is True and done["unavailable"] is False
 
@@ -2307,39 +2292,6 @@ def test_step_attempt_text_the_screen_refuses_is_not_genuine(gate_on, seams):
     assert ok.json()["genuine"] is True, "an item's own rubric id is course vocabulary"
 
 
-# ── A38 00: the gate is read once, at route entry ─────────────────────────
-
-
-def test_the_gate_is_read_once_and_rides_on_deps(gate_on, seams):
-    agent, seen = _json_agent()
-    with (
-        patch_loop("loop_tutor_agent", agent),
-        patch_loop("record_agent_usage", side_effect=lambda r, **k: r),
-    ):
-        client.post("/api/learn/loop/check/answer", json=_answer(answer="n == 0 returns 1"))
-    gate_on.assert_called_once_with("u1")
-    assert seams.grade.call_args.kwargs["deps"].learning_loop is True
-    assert seen["kw"]["deps"].learning_loop is True
-
-
-def test_a_delegated_legacy_request_reads_the_gate_once(seams):
-    """The legacy route's route-entry read is carried into the loop handler: no
-    second user_settings read on a delegated request (HANDOFF-07 (h))."""
-    agent, seen = _json_agent()
-    with (
-        patch("routes.learn.learning_loop_for_request", return_value=True) as legacy_gate,
-        patch_loop("learning_loop_for_request") as loop_gate,
-        patch_loop("loop_tutor_agent", agent),
-        patch_loop("record_agent_usage", side_effect=lambda r, **k: r),
-    ):
-        r = client.post(
-            "/api/learn/chat", json={"session_id": "s1", "user_id": "u1", "message": "?"}
-        )
-    assert r.status_code == 200
-    legacy_gate.assert_called_once_with("u1")
-    loop_gate.assert_not_called()
-
-
 # ── A39: the tutor call-count cap ─────────────────────────────────────────
 
 
@@ -2496,7 +2448,57 @@ def test_an_mc_reason_reply_is_leak_checked_with_its_correct_option(gate_on, sea
 
     assert seams.detect.call_args.kwargs["correct_option"] == "B"
     assert seams.zpd.emit_zpd_leak.call_args.kwargs["detector"] == "option"
-    assert _sse_events(r.text)[-1]["data"]["reply"] in LADDER_FALLBACK_LINES.values()
+    reply = _sse_events(r.text)[-1]["data"]["reply"]
+    assert reply.removeprefix("Correct.\n\n") in LADDER_FALLBACK_LINES.values()
+
+
+@pytest.mark.parametrize("option,verdict", [("B", "correct"), ("A", "not_yet")])
+def test_an_option_only_mc_answer_is_graded_on_its_letter_through_the_route(
+    gate_on, seams, monkeypatch, option, verdict
+):
+    """The Tutor's card has no reason field: option + empty reason, through the
+    REAL grade_answer, is graded against the stored key with no grader run, on
+    the plain `mc` channel, and the graded result names the key letter."""
+    import agents.grader as g
+    from agents.tools.check import grade_answer
+
+    async def _no_grader(*a, **kw):
+        raise AssertionError("an option-only answer never reaches the grader")
+
+    monkeypatch.setattr(g, "grade", _no_grader)
+    seams.item.return_value = MC_ITEM
+    seams.store["doc"]["steps"]["qh-1"]["check_item_id"] = MC_ITEM.id
+    seams.grade.side_effect = grade_answer
+    agent_p, usage_p, _ = _feedback_agent()
+    with agent_p, usage_p:
+        r = client.post("/api/learn/loop/check/answer", json=_answer(option=option, reason=""))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["graded"] is True and body["verdict"] == verdict
+    assert body["correct_option"] == "B"
+    [ev] = seams.flush.call_args.args[0].pending_evidence
+    assert ev["channel"] == "mc" and ev["grader_backend"] == "deterministic"
+    assert ev["correct"] is (verdict == "correct")
+    # a chosen option is a genuine attempt (hint unlocking), reason or not
+    assert seams.store["doc"]["steps"]["qh-1"].get("attempted_at")
+
+
+def test_correct_option_rides_only_a_graded_mc_result(gate_on, seams):
+    """The key letter is never on a free item's result, nor on a submission that
+    graded nothing (a hint request keeps the item open)."""
+    agent_p, usage_p, _ = _feedback_agent()
+    with agent_p, usage_p:
+        free = client.post("/api/learn/loop/check/answer", json=_answer(answer="n == 0 returns 1")).json()
+    assert free["graded"] is True and "correct_option" not in free
+    seams.item.return_value = MC_ITEM
+    seams.store["doc"] = _state()
+    seams.store["doc"]["steps"]["qh-1"]["check_item_id"] = MC_ITEM.id
+    agent_p, usage_p, _ = _feedback_agent()
+    with agent_p, usage_p:
+        asked = client.post(
+            "/api/learn/loop/check/answer", json=_answer(option="A", reason="just tell me the answer")
+        ).json()
+    assert asked["graded"] is False and "correct_option" not in asked
 
 
 # ── The structured turn (PKG-07 unblock S1, lane A wiring) ────────────────
@@ -2517,11 +2519,14 @@ def test_a_model_turn_runs_with_turn_limits_and_serves_the_render(gate_on, seams
         ).json()
     from services.loop.served import released_lead
 
-    assert body["reply"] == released_lead(ITEM.reference_answer) + render_turn(out), (
+    # spec §13 A121: the verdict leads; the released answer is served from code
+    # above the model's render (m1)
+    assert body["reply"].startswith("Not yet.\n\n" + released_lead(ITEM.reference_answer)), (
         "the released answer is served from code above the model's render (m1)"
     )
+    assert out["body"] in body["reply"]
     deps = seen["kw"]["deps"]
-    assert deps.loop_turn == turn_limits("feedback", Rung.H3, True)
+    assert deps.loop_turn == turn_limits("feedback", Rung.H3, True, v2=True)
 
 
 def test_the_model_ceiling_is_clamped_below_h6_until_the_answer_is_released(gate_on, seams):
@@ -2564,9 +2569,10 @@ def test_the_stream_is_the_structured_stream_with_a_leak_strip_transform(gate_on
     from services.loop.served import LADDER_FALLBACK_LINES
 
     xf, final = got["transform"], got["transform_final"]
-    assert xf("Fine. What next?") == "Fine. What next?", "clean text passes untouched"
-    assert xf("Fine. " + ITEM.reference_answer) == "Fine.", "the stream stops before a leak"
-    assert final(ITEM.reference_answer) == LADDER_FALLBACK_LINES[3], "never masked in place"
+    lead = "Correct.\n\n"  # spec §13 A121: the grader's verdict leads the feedback turn
+    assert xf("Fine. What next?") == lead + "Fine. What next?", "clean text passes untouched"
+    assert xf("Fine. " + ITEM.reference_answer) == lead + "Fine.", "the stream stops before a leak"
+    assert final(ITEM.reference_answer) == lead + LADDER_FALLBACK_LINES[3], "never masked in place"
     assert got["run_kwargs"]["deps"] is got["deps"] and got["deps"].loop_turn is not None
 
 
@@ -3049,6 +3055,8 @@ def test_start_session_stashes_pending_with_loop_flag(gate_on, seams):
     with (
         patch_loop("loop_tutor_agent", agent),
         patch_loop("stream_structured_turn", MagicMock(side_effect=AssertionError)),
+        # not enrolled in the topic's course: the current-term offering (#988)
+        patch("services.academics.enrolled_offering_for_course", return_value=None),
         topic_p,
         offering_p,
         graph_p,
@@ -3092,6 +3100,32 @@ def test_start_session_stashes_pending_with_loop_flag(gate_on, seams):
     seams.save_msg.assert_not_called()  # the opener persists nothing (lazy session)
     seams.save.assert_not_called()
     seams.scope.assert_not_called()
+
+
+@pytest.mark.parametrize("enrolled,expected", [("off-fall", "off-fall"), (None, "off-1")])
+def test_a_topic_only_session_lands_on_the_enrolled_offering(gate_on, seams, enrolled, expected):
+    """#988 (main's multi-semester fix, ported to the loop opener): after a term
+    rollover the topic's course is last term's, so a topic-derived session goes
+    to the offering the student is enrolled in, and no current-term offering is
+    resolved (or created) for it. Not enrolled: the current-term resolution,
+    never a gate."""
+    from services.tutor_sessions import PENDING_SESSIONS
+
+    topic_p, offering_p, graph_p = _opener_patches()
+    with (
+        patch("services.academics.enrolled_offering_for_course", return_value=enrolled) as gate,
+        topic_p,
+        offering_p as ro,
+        graph_p,
+    ):
+        r = client.post(
+            "/api/learn/loop/start-session",
+            json={"user_id": "u1", "topic": "Recursion", "model_pref": "smart"},
+        )
+    assert r.status_code == 200
+    gate.assert_called_once_with("u1", "c1")
+    assert (ro.call_count == 0) == (enrolled is not None)
+    assert PENDING_SESSIONS.pop(r.json()["session_id"])["offering_id"] == expected
 
 
 @pytest.mark.parametrize("path", ["/api/learn/loop/start-session", "/api/learn/loop/start-session/stream"])
@@ -3138,6 +3172,45 @@ def test_a_probe_opener_for_a_course_without_check_items_introduces_the_plan(gat
         assert reply == want
         pending_session = PENDING_SESSIONS.pop(sid)
         assert pending_session["assistant_reply"] == want
+
+
+@pytest.mark.parametrize("quiz_hidden", [False, True])
+def test_a_practice_exam_sessions_opener_is_the_exams_own_template(gate_on, seams, monkeypatch, quiz_hidden):
+    """Tutor plans: the plan's practice exam session (its start says so,
+    services/plans/sessions.py) opens on the exam's template, stored as the
+    session's greeting — what the exam covers, no model run. With Quiz hidden
+    no exam runs, so the session opens on the check-in's template as before."""
+    import asyncio
+
+    from learning.turn_shape import LOOP_PROBE_OPENER
+    from models import LoopGoal, StartSessionBody
+    from services.loop import teach
+    from services.tutor_sessions import PENDING_SESSIONS
+    from starlette.requests import Request
+
+    agent = MagicMock()
+    agent.run = AsyncMock(side_effect=AssertionError("the exam's opener ran the model"))
+    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: quiz_hidden and key == "hide_quiz")
+    body = StartSessionBody(user_id="u1", topic="Midterm 2",
+                            goal=LoopGoal(text="", target_node_ids=["A", "B", "gone", "C"]))
+    request = Request({"type": "http", "method": "POST", "path": "/", "headers": [], "query_string": b""})
+    topic_p, offering_p, graph_p = _opener_patches()
+    with (
+        patch_loop("loop_tutor_agent", agent),
+        patch_loop("_plan_states", return_value={"A": 0.3, "B": 0.3, "C": 0.3, "gone": 0.3}),
+        patch_loop("_plan_node_names", return_value={"A": "Recursion", "B": "Trees", "C": "Heaps"}),
+        topic_p,
+        offering_p,
+        graph_p,
+    ):
+        out = asyncio.run(teach.start_session(body, request, practice_exam=True))
+    want = LOOP_PROBE_OPENER if quiz_hidden else (
+        "This session is your practice exam: 3 questions on Recursion, Trees and Heaps. "
+        "Answer each one; you'll see how you did at the end."
+    )
+    assert out["initial_message"] == want
+    assert PENDING_SESSIONS.pop(out["session_id"])["assistant_reply"] == want
+    seams.model_tier.assert_not_called()
 
 
 def test_start_session_stream_done_carries_session_and_graph_state(gate_on, seams):
@@ -3425,14 +3498,6 @@ def test_check_next_pauses_a_novice_concept_at_the_hard_level(gate_on, seams):
     assert seams.ai_budget.check.call_args.args == ("u1", "tutor", "novice")
 
 
-def test_check_next_is_not_rate_limited_and_404s_when_gate_false():
-    declared = _declared()
-    assert ai_budget.enforce_rate_limit not in declared["/api/learn/loop/check/next"]
-    with patch_loop("learning_loop_for_request", return_value=False):
-        r = client.post("/api/learn/loop/check/next", json={"session_id": "s1", "user_id": "u1"})
-    assert r.status_code == 404
-
-
 def test_feedback_counts_the_check_and_advances_after_the_per_concept_cap(gate_on, seams):
     from learning.params import LOOP_CHECKS_PER_CONCEPT
 
@@ -3570,131 +3635,26 @@ _LEGACY = [
         "/api/learn/start-session/stream",
         {"user_id": "u1", "topic": "Recursion"},
     ),
-    ("action", "/api/learn/action", {"session_id": "s1", "user_id": "u1", "action_type": "hint"}),
 ]
 
 
 @pytest.mark.parametrize("handler,path,body", _LEGACY)
-def test_legacy_route_delegates_when_gate_true(handler, path, body):
+def test_legacy_route_delegates_to_the_loop(handler, path, body):
     from fastapi.responses import JSONResponse
 
     async def _loop(b, request):
         return JSONResponse({"delegated": handler})
 
     with (
-        patch("routes.learn.learning_loop_for_request", return_value=True) as gate,
         patch_loop(handler, side_effect=_loop) as loop,
         patch_tutor("_consume_pending") as consume,
-        patch_tutor("_prepare_chat_run") as prep,
     ):
         r = client.post(path, json=body)
     assert r.status_code == 200 and r.json() == {"delegated": handler}
-    gate.assert_called_once_with("u1")
     assert loop.call_count == 1
     consume.assert_not_called()
-    prep.assert_not_called()
 
 
-@pytest.mark.parametrize("handler,path,body", _LEGACY)
-def test_legacy_route_is_untouched_when_gate_false(handler, path, body):
-    """Gate false: the delegation line is a no-op and the loop handler is never
-    reached (the legacy body below runs; its own suites pin what it does)."""
-    with (
-        patch("routes.learn.learning_loop_for_request", return_value=False) as gate,
-        patch_loop(handler) as loop,
-        patch_tutor("_prepare_chat_run", side_effect=RuntimeError("legacy body reached")),
-        patch_tutor("_consume_pending"),
-        patch_tutor("_get_session_offering_id", return_value=""),
-        patch_tutor("_load_message_history", return_value=[]),
-        patch_tutor("_get_course_id_for_topic", return_value=""),
-    ):
-        # the legacy body raises at its first step (the sentinel above): proof it ran
-        TestClient(app, raise_server_exceptions=False).post(path, json=body)
-    gate.assert_called_once_with("u1")
-    loop.assert_not_called()
-
-
-def test_legacy_end_session_pass_through_and_override():
-    # #761: the pending store is services.tutor_sessions' (discard_pending pops it)
-    pending = {"s1": {"user_id": "u1"}}
-    with (
-        patch("routes.learn.learning_loop_for_request", return_value=True),
-        patch_loop("end_session", return_value=None),
-        patch_tutor("PENDING_SESSIONS", pending),
-        patch("services.tutor_sessions.PENDING_SESSIONS", pending),
-    ):
-        r = client.post("/api/learn/end-session", json={"session_id": "s1", "user_id": "u1"})
-    assert r.status_code == 200 and r.json()["summary"]["time_spent_minutes"] == 0, (
-        "None → legacy body runs"
-    )
-    # A fresh session: "s1" now carries #761's "ended" tombstone, which (rightly)
-    # short-circuits a repeat end before any delegation.
-    with (
-        patch("routes.learn.learning_loop_for_request", return_value=True),
-        patch_loop("end_session", return_value={"summary": {"loop": True}}),
-    ):
-        r = client.post("/api/learn/end-session", json={"session_id": "s2", "user_id": "u1"})
-    assert r.json() == {"summary": {"loop": True}}
-
-
-def test_legacy_chat_call_sequence_unchanged_when_gate_false():
-    """Snapshot: with the gate false the legacy /chat performs exactly the
-    pre-series call sequence. Any new table read or loop call is a regression."""
-    calls: list[str] = []
-
-    def factory(name):
-        calls.append(name)
-        m = MagicMock()
-        m.select.return_value = []
-        m.insert.return_value = []
-        return m
-
-    turn = {"reply": "legacy", "graph_update": {}, "mastery_changes": []}
-    with (
-        patch("routes.learn.learning_loop_for_request", return_value=False) as gate,
-        patch_tutor("table", side_effect=with_async_twins(factory)),
-        patch_tutor("_chat_via_agent", return_value=(turn, ("default", None))),
-        patch_loop("chat") as loop_chat,
-    ):
-        r = client.post(
-            "/api/learn/chat", json={"session_id": "s1", "user_id": "u1", "message": "hi"}
-        )
-    assert r.status_code == 200 and r.json() == turn
-    gate.assert_called_once_with("u1")
-    loop_chat.assert_not_called()
-    assert calls == ["sessions", "messages", "messages", "messages"], (
-        "offering lookup, history load, user row, assistant row — nothing else"
-    )
-
-
-def test_the_real_gate_reads_nothing_on_the_legacy_path_with_the_flag_unset(monkeypatch):
-    """Flag off: learning_loop_for_request returns False without a user_settings read
-    (PKG-00), so the delegated legacy routes stay byte-identical."""
-    import config
-
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-    calls: list[str] = []
-
-    def factory(name):
-        calls.append(name)
-        m = MagicMock()
-        m.select.return_value = []
-        return m
-
-    turn = {"reply": "legacy", "graph_update": {}, "mastery_changes": []}
-    with (
-        # PKG-14b: the post-launch gate imports no table at all; spy on the
-        # one DB entry point instead (the assertion below is unchanged).
-        patch("db.connection.table", side_effect=factory),
-        patch_tutor(
-            "table", side_effect=with_async_twins(lambda n: MagicMock(select=MagicMock(return_value=[])))
-        ),
-        patch_tutor("_chat_via_agent", return_value=(turn, ("default", None))),
-    ):
-        r = client.post(
-            "/api/learn/chat", json={"session_id": "s1", "user_id": "u1", "message": "hi"}
-        )
-    assert r.status_code == 200 and calls == []
 
 
 @pytest.mark.real_course_enrollment
@@ -4604,7 +4564,7 @@ def _report_body(**over) -> dict:
 
 @pytest.fixture
 def reports(seams):
-    """The report store faked; the `item_reports` flag on. Spec §13 A123: a
+    """The report store faked. Spec §13 A123: a
     report never retires (nor deletes) anything, so the retire path is a trap."""
     from learning import item_reports
 
@@ -4617,7 +4577,6 @@ def reports(seams):
         return item_reports.ReportOutcome(first=True, reporters=1, quarantine=False)
 
     with (
-        patch_loop("flag_on", return_value=True) as flag,
         patch('learning.item_reports.record_report', side_effect=record),
         patch(
             "services.check_item_service.retire_course_item",
@@ -4628,7 +4587,6 @@ def reports(seams):
             side_effect=AssertionError("a report never deletes an item (A123)"),
         ),
     ):
-        ns.flag = flag
         yield ns
 
 
@@ -4646,22 +4604,6 @@ def test_activation_excludes_reported_items(seams):
     assert _activate_next_item("u1", "c1", st, now=NOW) == ITEM.question_hash
     assert "qh-reported" in seams.select_item.call_args.kwargs["exclude_hashes"]
     seams.reported_hashes.assert_called_with("u1")
-
-
-def test_report_is_404_when_the_flag_is_off(gate_on, seams, reports):
-    reports.flag.return_value = False
-    r = client.post(REPORT, json=_report_body())
-    assert r.status_code == 404
-    assert reports.calls == [] and seams.save.call_count == 0
-    reports.flag.assert_called_with("item_reports", "u1")
-
-
-def test_report_is_404_when_the_loop_gate_is_off(seams, reports):
-    with patch_loop("learning_loop_for_request", return_value=False):
-        r = client.post(REPORT, json=_report_body())
-    assert r.status_code == 404 and r.json()["detail"] == "learning loop not enabled"
-    reports.flag.assert_not_called()  # the gate first, then the flag
-    assert reports.calls == []
 
 
 def test_report_records_then_takes_the_check_off_the_card(gate_on, seams, reports):

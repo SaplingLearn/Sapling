@@ -13,7 +13,6 @@ from learning.params import BKT_L0, PLAN_ORDER
 from models import PlanApproveBody
 from services import events_service
 
-from services.loop.flags import _prequestion_on
 from services.loop.state import (
     _gate,
     _load_loop_state,
@@ -34,7 +33,7 @@ from services.loop.planning import (
     _require_phase,
     _update_if_changed,
 )
-from services.loop.pose import _NO_POSE, _pose_prequestion, _posed_prequestion
+from services.loop.pose import _pose_prequestion, _posed_prequestion
 
 #: Every module of the package logs as the route always did (the ops-log
 #: mirror and the tests key on this logger name).
@@ -72,7 +71,8 @@ def plan_get(request: Request, user_id: str, session_id: str) -> dict:
         _require_phase(doc, "plan")
         _check_goal_version(doc, version)
         _refuse_while_closing(doc, _now_s())
-        plan_doc = doc.get("plan") if isinstance(doc.get("plan"), dict) else {}
+        plan_doc_raw = doc.get("plan")
+        plan_doc = plan_doc_raw if isinstance(plan_doc_raw, dict) else {}
         plan_doc["proposed"], plan_doc["proposed_kinds"] = list(ids), dict(kinds)
         plan_doc["goal_version"] = version
         if view.scope is not None:
@@ -155,20 +155,22 @@ def plan_approve(body: PlanApproveBody, request: Request) -> dict:
     chosen = list(body.concept_ids)
     out: dict = {}
     # spec §13 A138: the first concept's segment starts here — its prequestion
-    # is posed (or skipped) in the approval's own write; flag read once
-    pq_on = _prequestion_on(body.user_id)
+    # is posed (or skipped) in the approval's own write
 
     def approve(doc: dict) -> None:
         _require_phase(doc, "plan")
         _refuse_while_closing(doc, _now_s())
-        plan_doc = doc.get("plan") if isinstance(doc.get("plan"), dict) else {}
+        plan_doc_raw = doc.get("plan")
+        plan_doc = plan_doc_raw if isinstance(plan_doc_raw, dict) else {}
         version = goal_version(doc)
         if version and (body.goal_version != version or plan_doc.get("goal_version") != version):
             raise HTTPException(status_code=409, detail="Goal changed; review the current plan")
         if view is not None:
             if plan_doc.get("scope_signature") != view.signature:
                 raise HTTPException(status_code=409, detail="Goal prerequisites changed; review the current plan")
-            allowed = view.scope & view.ready - set(attempted_nodes(doc))
+            # Tutor plans: a plan session's "Practice again" reviews are approvable too
+            allowed = (view.scope or frozenset()) | view.practice_again
+            allowed = allowed & view.ready - set(attempted_nodes(doc))
             if not set(chosen) <= allowed:
                 raise HTTPException(status_code=409, detail="Goal prerequisites changed; review the current plan")
             if _goal_practice_unavailable(body.user_id, course_id, doc, chosen):
@@ -195,14 +197,14 @@ def plan_approve(body: PlanApproveBody, request: Request) -> dict:
         doc["teach_turns"] = 0
         doc["concept_checks"] = 0
         doc["phase"] = "teach"
-        out["pose"] = _pose_prequestion(body.user_id, course_id, doc, now=_now_s()) if pq_on else _NO_POSE
+        out["pose"] = _pose_prequestion(body.user_id, course_id, doc, now=_now_s())
 
     _update_loop_state(body.session_id, approve, require_open=bool(snapshot.get("goal")))
     prequestion = _posed_prequestion(body.user_id, body.session_id, _request_id(request), out["pose"])
     # PKG-09 post-hoc (spec §13 A19): the learner brief is built once per session, here.
     try:
         store_brief(body.session_id, body.user_id, course_id or None, chosen)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the brief is advisory: the first loop turn builds it if this write fails
         logger.warning(
             "learner brief not stored at plan approval (%s); the first loop turn builds it",
             type(exc).__name__,

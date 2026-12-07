@@ -7,7 +7,7 @@
  */
 import React from "react";
 import type { EnrolledCourse } from "@/lib/api";
-import type { ChecklistTopic } from "@/lib/topicChecklistApi";
+import type { AssessmentConcepts, ChecklistTopic } from "@/lib/topicChecklistApi";
 import {
   assessmentsForCourse,
   cardCounts,
@@ -44,18 +44,19 @@ export function useHubView(input: {
   cards: FlashcardRow[];
   records: StudyRecords;
   outline: ChecklistTopic[];
+  /** Each exam's concepts, from the same checklist read. */
+  links: AssessmentConcepts;
   /** That outline is the selected course's, not a previous course's or none yet. */
   outlineReady: boolean;
   st: HubState;
   today: Date;
   /**
-   * W8.3: learner-next buckets when `learning_loop` + `quiz_concept_plan`
-   * are on. `null` = flags off or the read failed → graph-tier Focus /
-   * Quick Reviews. Settled empty buckets still mean the loop is on.
+   * W8.3: learner-next buckets. `null` = not read yet or the read failed →
+   * graph-tier Focus / Quick Reviews.
    */
   learnerNext?: StudyNext | null;
 }) {
-  const { course, graph, cards, records, outline, outlineReady, st, today, learnerNext = null } = input;
+  const { course, graph, cards, records, outline, links, outlineReady, st, today, learnerNext = null } = input;
   const { assignments, attempts, guides } = records;
   const cid = course.course_id;
   const label = courseLabel(course);
@@ -63,7 +64,7 @@ export function useHubView(input: {
   // Dated work: the bell lists what is ahead, the tabs are the exams and quizzes.
   const list = React.useMemo(() => assessmentsForCourse(assignments, cid), [assignments, cid]);
   const upcoming = React.useMemo(() => upcomingOf(list, today), [list, today]);
-  const { exams, exam } = React.useMemo(() => examTabs(list, today, st.exam), [list, today, st.exam]);
+  const { exams, exam } = React.useMemo(() => examTabs(list, st.exam), [list, st.exam]);
 
   // Concepts, in the outline's categories when it has some.
   const topics = React.useMemo(
@@ -79,7 +80,7 @@ export function useHubView(input: {
   // rather than showing the whole course's figure with "No topics are linked
   // to <exam> yet." and then jumping when the outline lands.
   const scopePending = !outlineReady && exam !== null;
-  const scope = React.useMemo(() => examScope(topics, outline, exam), [topics, outline, exam]);
+  const scope = React.useMemo(() => examScope(topics, links, exam), [topics, links, exam]);
   const upNext = React.useMemo(() => {
     if (scopePending) return { queue: [], fallback: false };
     if (learnerNext) {
@@ -94,9 +95,9 @@ export function useHubView(input: {
   }, [scopePending, topics, scope, learnerNext]);
   const marks = conceptMarks(byId, upNext.queue[0] || null, st.topic, st.hover);
   const band = React.useMemo(() => {
-    const full = readinessBand(topics, outline, exam, label, today);
+    const full = readinessBand(topics, links, exam, label, today);
     return scopePending ? { ...full, concepts: [], note: null } : full;
-  }, [scopePending, topics, outline, exam, label, today]);
+  }, [scopePending, topics, links, exam, label, today]);
 
   // Reviews are picked over the whole course, whichever exam is selected.
   // With learner-next on, Quick Reviews is the FSRS-due set (same as quiz plan).
@@ -129,7 +130,7 @@ export function useHubView(input: {
     reviews,
     /** True when Quick Reviews is the FSRS-due set from learner-next. */
     reviewsFsrsDue: learnerNext != null,
-    /** W8.3b: Quiz deep link for Due Reviews; null while flags off / empty. */
+    /** W8.3b: Quiz deep link for Due Reviews; null while unread / empty. */
     reviewsQuizHref,
     recent,
   };

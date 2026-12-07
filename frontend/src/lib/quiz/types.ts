@@ -325,7 +325,7 @@ export interface GenerateSource {
 
 /**
  * W7.6: generate preferred a weak prerequisite (fringe readiness). Present
- * only with `quiz_concept_plan` on and a real prereq edge; empty/upload-flat
+ * only with a real prereq edge; empty/upload-flat
  * graphs omit it. `redirected` means the attempt was written under the
  * prereq, not the requested dependent.
  */
@@ -416,7 +416,7 @@ export type SubmitGamification =
   | (SubmitAward & GamificationMe)
   | (SubmitAward & { [K in keyof GamificationMe]?: undefined });
 
-/** Learning-loop spec §13 A143 (`quiz_concept_plan`): why the learner model
+/** Learning-loop spec §13 A143: why the learner model
  *  proposes a concept — an FSRS review is due, the student holds an open
  *  misconception on it, or everything it builds on is proficient. */
 export type PlanReason = "due" | "misconception" | "ready";
@@ -442,8 +442,8 @@ export interface QuizPlan {
   concepts: PlannedConcept[];
 }
 
-/** Learning-loop spec §13 A147 (`quiz_results_routing`): what the quiz did to
- *  the learner model, in the submit reply. Absent while the flag is off. */
+/** Learning-loop spec §13 A147: what the quiz did to the learner model, in
+ *  the submit reply. */
 export interface QuizLearning {
   /** Each skill meter that moved (the quizzed concept first, then the
    *  prerequisites and dependents its evidence reached). */
@@ -483,7 +483,7 @@ export interface SubmitResult {
   mastery_after: number;
   /** PKG-14b: `mastery_after − mastery_before` of the evidence the submit applied. */
   p_delta?: number;
-  /** Spec §13 A147: present only with `quiz_results_routing` on. */
+  /** Spec §13 A147: what the quiz did to the learner model. */
   learning?: QuizLearning;
   /** #866 K40: why no question of this submit could move the mastery
    *  (backend services/quiz/unmoved.py). Present only then: absent, a

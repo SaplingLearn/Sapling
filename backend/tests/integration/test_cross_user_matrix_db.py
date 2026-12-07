@@ -63,7 +63,8 @@ def _requires_function_mode():
 def matrix_world(_reset_between_tests, db_conn, seeded_user):
     """On top of the rich baseline: a private room A owns that B is not in
     (with one message by A), a public room A owns, a pending friend request
-    A -> C, a flashcard set, a Library folder and a saved tutor reply of A's, and one private
+    A -> C, a flashcard set, a Library folder and a
+    lesson artifact of A's, and one private
     chunk of A's. Inserted with the service-role
     `table()`, like the seed; the autouse reset wipes them between tests.
     Returns A's id for every ID_SOURCES param, resolved over psycopg."""
@@ -114,19 +115,24 @@ def matrix_world(_reset_between_tests, db_conn, seeded_user):
         "id": m.FOLDER_ID, "user_id": m.USER_A, "course_id": m.COURSE_SHARED,
         "name": m.FOLDER_NAME,
     })
-    # A tutor reply A saved (the seed has none): what `saved_item_id` probes.
-    # Title and text are 🔒 columns, sealed to the row like the service does.
     from services import encryption
 
-    def _sealed(column: str, text: str) -> str:
-        return encryption.encrypt_if_present(
-            text, bind=encryption.bind("tutor_saved_items", column, {"id": m.SAVED_ITEM_ID}),
-        )
+    # A lesson artifact the Tutor made for A (the seed has none): what
+    # `artifact_id` probes. Title, topic and body are 🔒 columns, sealed to the
+    # row like services/tutor_artifacts/store.py does.
 
-    table("tutor_saved_items").insert({
-        "id": m.SAVED_ITEM_ID, "user_id": m.USER_A, "session_id": a_session["id"],
-        "course_id": a_node["course_id"], "title": _sealed("title", "Saved reply"),
-        "content": _sealed("content", m.SAVED_ITEM_TEXT),
+    def _artifact_bind(column: str):
+        return encryption.bind("tutor_artifacts", column, {"id": m.ARTIFACT_ID})
+
+    table("tutor_artifacts").insert({
+        "id": m.ARTIFACT_ID, "user_id": m.USER_A, "course_id": a_node["course_id"],
+        "session_id": a_session["id"], "kind": "sheet",
+        "title": encryption.encrypt_if_present("Cheat sheet", bind=_artifact_bind("title")),
+        "topic": encryption.encrypt_if_present(m.ARTIFACT_TOPIC, bind=_artifact_bind("topic")),
+        "content": encryption.encrypt_json(
+            {"takeaways": ["A recursive function needs a base case."], "columns": [], "rows": [], "traps": []},
+            bind=_artifact_bind("content"),
+        ),
     })
 
     codes = {cid: code for cid, code, *_ in seed._COURSES}
@@ -172,7 +178,7 @@ _A_ROWS: dict[str, str] = {
     "flashcards": _OWN.format(table="flashcards", col="user_id"),
     "flashcard_sets": _OWN.format(table="flashcard_sets", col="user_id"),
     "document_folders": _OWN.format(table="document_folders", col="user_id"),
-    "tutor_saved_items": _OWN.format(table="tutor_saved_items", col="user_id"),
+    "tutor_artifacts": _OWN.format(table="tutor_artifacts", col="user_id"),
     "study_guides": _OWN.format(table="study_guides", col="user_id"),
     "graph_nodes": _OWN.format(table="graph_nodes", col="user_id"),
     "graph_edges": _OWN.format(table="graph_edges", col="user_id"),
@@ -344,7 +350,7 @@ def _report(results: list[dict], title: str) -> None:
              "no longer leaks: remove it from KNOWN_LEAKS") for r in bad]
     widths = [max(len(h), *(len(row[i]) for row in rows)) for i, h in enumerate(header)]
     widths[-1] = len(header[-1])
-    line = lambda cols: "  ".join(c.ljust(w) for c, w in zip(cols, widths))  # noqa: E731
+    line = lambda cols: "  ".join(c.ljust(w) for c, w in zip(cols, widths, strict=True))  # noqa: E731
     table_txt = "\n".join([line(header), line(["-" * w for w in widths])] + [line(r) for r in rows])
     pytest.fail(f"{title}: {len(bad)} of {len(results)} cases failed\n{table_txt}", pytrace=False)
 

@@ -96,10 +96,8 @@ def test_an_upload_drafting_run_reads_and_writes_as_the_service_role(enforced, m
     """Z14: the run inside the upload request's scope (the post-roll, or the
     pool that copies its context) — the document read, the item count, the
     redraft ledger, the run's end mark — never goes out as the student."""
-    import config
     from agents.check_items import CheckItemsUnavailable
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     rec = _Recorder({"documents": [{"id": "doc-1", "user_id": "u1"}]})
     monkeypatch.setattr(svc, "table", rec)
     chunk = {"id": "c1", "chunk_index": 0, "doc_id": "doc-1",

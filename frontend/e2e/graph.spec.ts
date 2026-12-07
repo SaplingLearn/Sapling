@@ -1,7 +1,7 @@
 /**
  * Journey #395 — graph render integrity vs the database.
  *
- * Loads /tree (the knowledge-graph view) and asserts the RENDERED graph
+ * Loads /dashboard (whose stage is the knowledge graph) and asserts the RENDERED graph
  * matches what raw SQL says the database holds (support/db.ts::queryRaw):
  *
  *   - counts — one rendered node per `graph_nodes` row plus one synthesized
@@ -11,11 +11,13 @@
  *     node, but the layout (lib/graph/radialLayout.ts) ignores those and
  *     links each course only to a few of its starting concepts
  *     (`startingConcepts`: at most six, the biggest strands first);
- *   - mastery classification — each node's DB `mastery_score` maps through
- *     the canonical thresholds (backend/learning/bkt.py::tier_for) to the
- *     class the UI renders: the 2D graph encodes the tier as the node
- *     circle's opacity, and the /tree tier filter partitions nodes by the
- *     same field.
+ *   - mastery classification — each node renders the class of its LEARNER-
+ *     MODEL skill, not of the map's stored `mastery_score`: the graph route
+ *     sends each concept's `skill` (the belief in `learner_state` once the
+ *     concept has a graded answer of its own, `opps > 0`; else null, "Not
+ *     started"), and `lib/levels.ts::applySkill` makes that the node's tier
+ *     (graph_service._attach_skill; Tutor redesign phase 2, one measure).
+ *     The 2D graph encodes the tier as the node circle's opacity.
  *
  * DATA assertions only. Force-layout geometry is nondeterministic by nature
  * (#383's test mode seeds the PRNG, but positions stay out of scope) —
@@ -49,6 +51,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import type { GraphEdge } from "@/lib/data";
 import { startingConcepts } from "@/lib/graph/radialLayout";
+import { LEVEL_TIER, levelFor } from "@/lib/levels";
 
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
@@ -56,42 +59,23 @@ import { USER_ACTIVE } from "./support/stack";
 
 type Tier = "mastered" | "learning" | "struggling" | "unexplored";
 
-const TIERS: Tier[] = ["mastered", "learning", "struggling", "unexplored"];
-
-/** Mirror of backend/learning/bkt.py::tier_for — the one score→tier map
- *  (learning/params.py 0.95 / 0.30 / 0.10, PKG-14b; pinned by
- *  backend/tests/test_mastery_tier_unification.py). */
-function tierFor(score: number): Tier {
-  if (score >= 0.95) return "mastered";
-  if (score >= 0.3) return "learning";
-  if (score >= 0.1) return "struggling";
-  return "unexplored";
-}
-
 /**
  * Mirror of KnowledgeGraph2D's `masteryOpacity` — how the 2D graph ENCODES
  * the mastery class on the `graph-node-circle` mark. Kept in lockstep with
  * frontend/src/components/graph/KnowledgeGraph2D.tsx (a redesign that retunes
  * these constants updates this table in the same PR).
  *
- * Since #537 the graph's copy of both this table and `tierFor` above lives in
- * `frontend/src/lib/graph/nodeStyle.ts` (`TIER_OPACITY` / `tierFor`), which
+ * Since #537 the graph's copy of this table lives in
+ * `frontend/src/lib/graph/nodeStyle.ts` (`TIER_OPACITY`), which
  * KnowledgeGraph2D and the quiz screens both import — that is the file to diff
- * against when either constant moves.
+ * against when it moves. The skill → tier map is the app's own
+ * (`lib/levels.ts` `LEVEL_TIER` / `levelFor`, imported above).
  */
 const TIER_OPACITY: Record<Tier, number> = {
   mastered: 1,
   learning: 0.78,
   struggling: 0.55,
   unexplored: 0.28,
-};
-
-/** /tree tier-filter pill labels — the mastery enum surfaced 1:1 (Tree.tsx TIER_META). */
-const TIER_PILL: Record<Tier, string> = {
-  mastered: "Mastered",
-  learning: "Learning",
-  struggling: "Struggling",
-  unexplored: "Unexplored",
 };
 
 /** SVG label for a concept node (KnowledgeGraph2D truncates names >18 chars). */
@@ -110,6 +94,9 @@ type NodeRow = {
   concept_name: string;
   course_id: string | null;
   mastery_score: number;
+  /** The learner model's belief once the concept has a graded answer of its
+   *  own (learner_state, opps > 0), else null: what the graph is coloured by. */
+  skill: number | null;
 };
 
 type CourseRow = {
@@ -124,15 +111,24 @@ type CourseRow = {
  * exactly the state the page under test reads.
  */
 async function graphExpectations() {
+  // The skill is the stored belief: the backend decays it to now at read
+  // (learning/bkt.py::decayed_p), which can move a long-unreviewed belief
+  // down a band. The seed's rows are its own, so no seeded belief is old.
   const nodes = (
     (await queryRaw(
-      `SELECT id, concept_name, course_id, mastery_score
-         FROM graph_nodes
-        WHERE user_id = $1
-        ORDER BY concept_name`,
+      `SELECT g.id, g.concept_name, g.course_id, g.mastery_score,
+              CASE WHEN ls.opps > 0 THEN ls.p_known END AS skill
+         FROM graph_nodes g
+         LEFT JOIN learner_state ls ON ls.user_id = g.user_id AND ls.node_id = g.id
+        WHERE g.user_id = $1
+        ORDER BY g.concept_name`,
       [USER_ACTIVE],
     )) as NodeRow[]
-  ).map((r) => ({ ...r, mastery_score: Number(r.mastery_score) }));
+  ).map((r) => ({
+    ...r,
+    mastery_score: Number(r.mastery_score),
+    skill: r.skill == null ? null : Number(r.skill),
+  }));
 
   const edges = (await queryRaw(
     `SELECT source_node_id, target_node_id, relationship_type
@@ -213,7 +209,7 @@ test("renders exactly one node per DB graph node plus one subject root per enrol
   const g = await graphExpectations();
   expect(g.nodes.length).toBeGreaterThan(0); // journey guard: seeded graph present
 
-  await page.goto("/tree");
+  await page.goto("/dashboard");
   const { svgNodes, svgEdges, items } = graphLocators(page);
 
   // Node count, at both render layers: the SVG (one graph-node group per
@@ -234,11 +230,11 @@ test("renders exactly one node per DB graph node plus one subject root per enrol
   }
 });
 
-test("renders every DB concept node exactly once, classified by its DB mastery score", async ({ page }) => {
+test("renders every DB concept node exactly once, classified by its learner-model skill", async ({ page }) => {
   const g = await graphExpectations();
   expect(g.nodes.length).toBeGreaterThan(0); // journey guard: seeded graph present
 
-  await page.goto("/tree");
+  await page.goto("/dashboard");
   const { svgNodes, svgEdges, items } = graphLocators(page);
 
   // Every DB concept node renders exactly once — in the SVG and in the a11y
@@ -287,7 +283,9 @@ test("renders every DB concept node exactly once, classified by its DB mastery s
   const byId = new Map(rendered.map((r) => [r.id, r]));
 
   for (const n of g.nodes) {
-    const tier = tierFor(n.mastery_score);
+    // "Not started" (no graded answer) is the unexplored class, whatever
+    // the map's stored score says.
+    const tier = LEVEL_TIER[levelFor(n.skill)];
     const got = byId.get(n.id);
     expect(got, `node ${n.id} ("${n.concept_name}") is not in the rendered SVG`).toBeDefined();
     expect(
@@ -296,36 +294,7 @@ test("renders every DB concept node exactly once, classified by its DB mastery s
     ).toBe(conceptLabel(n.concept_name));
     expect(
       Number(got!.opacity),
-      `node ${n.id} ("${n.concept_name}", mastery_score ${n.mastery_score}) must render as "${tier}"`,
+      `node ${n.id} ("${n.concept_name}", skill ${n.skill}, map score ${n.mastery_score}) must render as "${tier}"`,
     ).toBeCloseTo(TIER_OPACITY[tier], 5);
-  }
-});
-
-test("tier filter partitions nodes exactly by the DB-derived mastery classification", async ({ page }) => {
-  const g = await graphExpectations();
-
-  const byTier = new Map<Tier, NodeRow[]>(TIERS.map((t) => [t, []]));
-  for (const n of g.nodes) byTier.get(tierFor(n.mastery_score))!.push(n);
-  // Journey guard: the rich seed covers every tier; an empty bucket would
-  // make this test vacuous for that class.
-  for (const tier of TIERS) {
-    expect(byTier.get(tier)!.length, `seed has no "${tier}" node`).toBeGreaterThan(0);
-  }
-
-  await page.goto("/tree");
-  const { items } = graphLocators(page);
-
-  // Selecting each tier must show exactly the concepts whose DB score maps
-  // to that tier — and none of the others. Membership is checked by node id.
-  // (Subject-root hubs stay visible by design; concept ids never collide
-  // with the synthetic subject_root__* ids.)
-  for (const tier of TIERS) {
-    await page.getByRole("button", { name: TIER_PILL[tier], exact: true }).click();
-    for (const n of g.nodes) {
-      await expect(
-        byNodeId(items, n.id),
-        `tier filter "${tier}": node ${n.id} ("${n.concept_name}", score ${n.mastery_score})`,
-      ).toHaveCount(tierFor(n.mastery_score) === tier ? 1 : 0);
-    }
   }
 });

@@ -19,7 +19,7 @@ export type Course = {
 // darker (from #8a9a5b -> #7a874f and #c89c4a -> #a87d2e) so the nodes
 // stay legible on the light theme. Brand --accent (#8a9a5b) remains
 // unchanged elsewhere; this palette is only the backend-color fallback.
-const COURSE_PALETTE = [
+export const COURSE_PALETTE = [
   "#7a874f", "#3e6f8a", "#7b4b99", "#b4562c",
   "#3f8a7c", "#a87d2e", "#a06b8e", "#6b8a3e",
 ];

@@ -1,3 +1,4 @@
+@layer components {
 /* The admin pages' loading skeletons (AdminSkeletons.tsx,
    AdminPageSkeletons.tsx). The frames reuse each page's own stylesheet
    (Admin.module.css, AdminAnalytics.module.css, AdminCheckItems.module.css,
@@ -277,4 +278,6 @@
 .queue {
   display: grid;
   gap: var(--sp-8);
+}
+
 }

@@ -276,31 +276,30 @@ const SETTINGS: RecipeBook = {
       await mockCosmetics(page, { owned: true, catalog: true });
       await openSettings(page, "cosmetics");
       await text(page, "Sprout Ring");
-      await text(page, "Owned · 3");
+      await text(page, "Yours");
     },
   },
   "settings/cosmetics-owned-empty": {
     run: async (page) => {
       await mockCosmetics(page, { owned: false, catalog: true });
       await openSettings(page, "cosmetics");
-      await text(page, "No frames unlocked yet.");
+      await text(page, /You haven't unlocked any frames yet/);
     },
   },
   "settings/cosmetics-catalog": {
     run: async (page) => {
       await mockCosmetics(page, { owned: true, catalog: true, equipped: "fx-frame-canopy" });
       await openSettings(page, "cosmetics");
-      await page.getByRole("button", { name: /^Catalog · / }).click();
-      await text(page, "🔒 locked");
-      await text(page, /2 locked · earn achievements/);
+      // One list since the Settings simplification: locked items sit under "Still to unlock".
+      await text(page, "Still to unlock");
+      await text(page, /^Unlock: |^Locked$/);
     },
   },
   "settings/cosmetics-catalog-empty": {
     run: async (page) => {
       await mockCosmetics(page, { owned: false, catalog: false });
       await openSettings(page, "cosmetics");
-      await page.getByRole("button", { name: /^Catalog · / }).click();
-      await text(page, "Nothing in the catalog yet.");
+      await text(page, "There are no frames to unlock yet.");
     },
   },
   "settings/cosmetics-equipped": {
@@ -1626,7 +1625,7 @@ async function dashboard(page: Page): Promise<void> {
 
 async function openReport(page: Page): Promise<void> {
   await dashboard(page);
-  await page.getByRole("button", { name: "Report", exact: true }).click();
+  await page.getByTestId("nav-report-issue").click();
   await text(page, "Report an issue");
 }
 
@@ -1650,12 +1649,12 @@ const CHROME: RecipeBook = {
   "shell/sidebar-expanded": {
     run: async (page) => {
       await dashboard(page);
+      await page.getByRole("button", { name: "Expand sidebar" }).click();
       await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeVisible({ timeout: T });
     },
   },
   "shell/sidebar-collapsed": {
     run: async (page) => {
-      await storage(page, { sapling_sidenav_collapsed: "1" });
       await dashboard(page);
       await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible({ timeout: T });
     },
@@ -1747,7 +1746,7 @@ const CHROME: RecipeBook = {
   "fab/report": {
     run: async (page) => {
       await dashboard(page);
-      await expect(page.getByRole("button", { name: "Report", exact: true })).toBeVisible({ timeout: T });
+      await expect(page.getByTestId("nav-report-issue")).toBeVisible({ timeout: T });
     },
   },
   "modal/report-issue": {

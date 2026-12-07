@@ -100,10 +100,8 @@ class _Failures:
 
 @pytest.fixture
 def env(monkeypatch):
-    import config
     from services import check_item_service as svc
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     monkeypatch.setattr(svc, "CHECK_ITEM_MC_MIN_PER_CONCEPT", 0)  # no A37 top-up here
     with (
         patch.object(svc, "_withdrawn_sources", return_value=[]),
@@ -270,23 +268,6 @@ class TestBoundedRedraft:
         row = {"course_id": "course-2", "concept_key": _KEY, "failures": n, "source_fp": fp}
         _, calls, _ = _run(env, _Failures([row]), _invalid())
         assert calls == 1
-
-    def test_flag_off_touches_nothing(self, monkeypatch):
-        import config
-        from services import check_item_service as svc
-
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-        with patch.object(svc, "table") as t, patch.object(svc, "draft_items") as d:
-            out = svc.generate_for_concepts(
-                user_id="u1",
-                course_id="course-1",
-                concept_names=["Learning Rate"],
-                chunks=[_CHUNK],
-                flex=True,
-            )
-        assert tuple(out) == (0, 0, 0, 0, 0)
-        t.assert_not_called()
-        d.assert_not_called()
 
 
 # ── A38 fix round (M2): an allowlist, per-concept outcomes, and an expiry ────

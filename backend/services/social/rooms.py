@@ -12,13 +12,15 @@ caller checks (``require_self`` / the session user) and maps
 from __future__ import annotations
 
 import logging
-import random
-import string
+import secrets
 import uuid
 from datetime import datetime, timezone
 
+import httpx
+
 from db.connection import page_all, table
 from models import CreateRoomBody, JoinRoomBody, LeaveRoomBody, PublicJoinBody
+from services import events_service
 from services.profiles import live_user_ids
 from services.social.errors import Forbidden, InvalidRequest, NotFound
 from services.social_cache_service import invalidate as invalidate_summary
@@ -95,13 +97,60 @@ def _live_members(member_rows) -> list[str]:
     return [i for i in ids if i in live]
 
 
+#: Invite-code characters: upper-case letters and digits minus the look-alikes
+#: 0/O and 1/I/L, so a code read off a screen or typed by hand is unambiguous.
+INVITE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+#: 31**10 is about 8e14 codes. A code is the only key to a private room (its
+#: decrypted messages and its members' graphs), so it must not be guessable;
+#: the per-student join budget (abuse_limits.ROOM_JOIN) caps the guessing
+#: rate. Codes minted before this (6 characters over A-Z0-9) stay valid:
+#: join_room looks a code up as typed and checks no length or alphabet.
+INVITE_CODE_LENGTH = 10
+#: rooms.invite_code is UNIQUE (0001). A collision is astronomically unlikely
+#: at this length, but a 23505 on the insert retries with a fresh code rather
+#: than failing the create.
+_INVITE_CODE_ATTEMPTS = 3
+
+#: Postgres unique_violation. PostgREST answers it with a 409, as it does a
+#: foreign-key violation, so only the body's SQLSTATE tells the two apart.
+_UNIQUE_VIOLATION = "23505"
+
+
+def new_invite_code() -> str:
+    """A fresh invite code from the OS CSPRNG (``secrets``), never ``random``."""
+    return "".join(secrets.choice(INVITE_CODE_ALPHABET) for _ in range(INVITE_CODE_LENGTH))
+
+
+def _is_unique_violation(exc: httpx.HTTPStatusError) -> bool:
+    if exc.response is None or exc.response.status_code != 409:
+        return False
+    try:
+        body = exc.response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("code") == _UNIQUE_VIOLATION
+
+
+def _insert_room(row: dict) -> str:
+    """Insert `row` under a fresh invite code; return the code it landed with.
+    The id is a uuid4, so a unique violation here is the invite code."""
+    for attempt in range(1, _INVITE_CODE_ATTEMPTS + 1):
+        invite_code = new_invite_code()
+        try:
+            table("rooms").insert({**row, "invite_code": invite_code})
+            return invite_code
+        except httpx.HTTPStatusError as exc:
+            if not _is_unique_violation(exc) or attempt == _INVITE_CODE_ATTEMPTS:
+                raise
+            logger.warning("room invite code collided; retrying (attempt %d)", attempt)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
 def create_room(body: CreateRoomBody):
-    invite_code = "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
     room_id = str(uuid.uuid4())
-    table("rooms").insert({
+    invite_code = _insert_room({
         "id": room_id,
         "name": body.room_name,
-        "invite_code": invite_code,
         "created_by": body.user_id,
         # #405 semantics: owner_id is REAL ownership (transferable later),
         # seeded to the creator; is_public gates the invite-less public join.
@@ -228,15 +277,34 @@ def join_public_room(room_id: str, body: PublicJoinBody):
     return {"joined": True, "room_id": room_id}
 
 
+#: The event a refused invite-code join emits (see events_service).
+JOIN_FAILED_EVENT = "room.join_failed"
+
+
+def _record_join_failure(user_id: str, outcome: str) -> None:
+    """Make a refused invite-code join countable, so guessing shows up.
+
+    User id and outcome only, never the code that was tried: a near miss
+    would point at a real room's code. Never raises (log_event cannot).
+    """
+    logger.info("room join refused user=%s outcome=%s", user_id, outcome)
+    events_service.log_event(
+        JOIN_FAILED_EVENT, category="audit", user_id=user_id,
+        payload={"outcome": outcome},
+    )
+
+
 def join_room(body: JoinRoomBody):
     room_rows = table("rooms").select(
         "id,name,topic,course,owner_id,created_by,invite_code,created_at,updated_at,is_public",
         filters={"invite_code": f"eq.{body.invite_code.strip().upper()}"},
     )
     if not room_rows:
+        _record_join_failure(body.user_id, "not_found")
         raise NotFound("Room not found")
     room = room_rows[0]
     if _is_banned(room["id"], body.user_id):
+        _record_join_failure(body.user_id, "banned")
         raise Forbidden("You were removed from this room")
 
     existing = table("room_members").select(

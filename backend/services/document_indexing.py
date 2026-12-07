@@ -31,6 +31,7 @@ from db.connection import table
 from db.scope import runs_as_service
 from services.academics import offering_course_id
 from services.chunk_visibility import (
+    PRIVATE,
     decide_visibility,
     record_sources,
     withdraw_document_chunks,
@@ -229,6 +230,27 @@ def index_document(
 
 #: Job type that runs `index_document` on the worker (`python -m worker`).
 DOCUMENT_INDEX_JOB = "document.index"
+
+
+@runs_as_service  # #115: index_* are this module's columns, not granted to `authenticated`
+async def requeue_document(doc_id: str, user_id: str) -> None:
+    """Put one of ``user_id``'s documents back in the indexing queue:
+    ``pending``, a fresh attempt budget, no lease, no error.
+
+    For a document coming back out of the Trash (``library.restore_document``),
+    whose chunks the delete withdrew. The caller has already checked that the
+    student owns the row; the ``user_id`` filter keeps this to that row anyway.
+    """
+    await table("documents").aupdate(
+        {
+            "index_status": PENDING,
+            "index_attempts": 0,
+            "index_leased_at": None,
+            "index_error": None,
+        },
+        filters={"id": f"eq.{doc_id}", "user_id": f"eq.{user_id}"},
+        prefer_return_minimal=True,
+    )
 
 
 def schedule_document_index(doc_id: str, user_id: str | None = None) -> None:
@@ -455,6 +477,17 @@ def _run(row: dict) -> IndexOutcome:
         confidence=row.get("shareability_confidence"),
         screen=screen_from_stored(row.get("share_block_reason"), text),
     )
+    if visibility == PRIVATE and _feeds_shared_chunks(doc_id):
+        # A re-index that now decides PRIVATE (a share-screen rule added since,
+        # a stored shareability or confidence that no longer passes) writes its
+        # chunks under the private id namespace, which never meets the shared
+        # ids an earlier index wrote. Without this the old shared copy stays in
+        # every classmate's retrieval, so the tighter decision never applies.
+        # Withdraw first, as a deletion does: this uploader's contributions
+        # leave the pool, rows nobody else holds are deleted, and a row a
+        # classmate also uploaded stays theirs. The index below then writes
+        # the private copy back.
+        withdraw_document_chunks(doc_id, user_id)
 
     # Spec §13 A128: the breaker is already open, so every embed call would be
     # refused — the process's outage, never this document's failure. Checked
@@ -540,6 +573,46 @@ def _index_with_retries(
             # the document once the breaker closes — no sleep, no hot retry.
             break
     return best, error
+
+
+#: Ids per `in.(…)` read, as in services/chunk_visibility.py (quoted sha256 ids).
+_ID_BATCH = 50
+
+
+def _feeds_shared_chunks(doc_id: str) -> bool:
+    """Whether any SHARED course_chunks row came from this document: through
+    the source ledger (#758), or `doc_id` on the row itself for rows written
+    before the ledger. A failed read answers yes, so the caller withdraws: the
+    safe direction, since the index right after writes the private copy back."""
+    try:
+        if table("course_chunks").select(
+            "id", filters={"doc_id": f"eq.{doc_id}", "visibility": "eq.shared"}, limit=1,
+        ):
+            return True
+        ids = [
+            r["chunk_id"]
+            for r in table("course_chunk_sources").select(
+                "chunk_id", filters={"doc_id": f"eq.{doc_id}"},
+            ) or []
+            if r.get("chunk_id")
+        ]
+        for i in range(0, len(ids), _ID_BATCH):
+            if table("course_chunks").select(
+                "id",
+                filters={
+                    "id": f"in.({','.join(ids[i:i + _ID_BATCH])})",
+                    "visibility": "eq.shared",
+                },
+                limit=1,
+            ):
+                return True
+        return False
+    except httpx.HTTPError:
+        logger.warning(
+            "[RAG] could not tell whether doc %s fed shared chunks; withdrawing", doc_id,
+            exc_info=True,
+        )
+        return True
 
 
 def _observe_course_relevance(

@@ -94,7 +94,7 @@ def _load_sdk():
     if _SDK is None:
         try:
             import typesafe_sdk
-        except Exception:  # ImportError, or the SDK failing at its own import
+        except Exception:  # ImportError, or the SDK failing at its own import  # noqa: BLE001
             logger.warning("typesafe_sdk unavailable; Jev is absent")
             raise JevUnavailable("jev_absent") from None
         _SDK = typesafe_sdk
@@ -324,7 +324,7 @@ async def aclose_clients() -> None:
         if loop is not None and ref() is loop:
             try:
                 await client.aclose()
-            except Exception:  # pragma: no cover - shutdown is best effort
+            except Exception:  # pragma: no cover - shutdown is best effort  # noqa: BLE001
                 logger.debug("jev client close failed", exc_info=True)
 
 
@@ -389,7 +389,7 @@ async def ask(state: dict[str, str], questions: dict[str, Question]) -> Result:
         except (asyncio.TimeoutError, sdk.TypeSafeError) as exc:
             # `from None`: the SDK error can quote the body, which can echo the state
             raise JevUnavailable(_code(exc, sdk), latency_ms=elapsed()) from None
-        except Exception as exc:  # not the SDK's: still only "Jev answered nothing"
+        except Exception as exc:  # not the SDK's: still only "Jev answered nothing"  # noqa: BLE001
             logger.warning("jev call raised %s", type(exc).__name__)
             raise JevUnavailable("bad_answer", latency_ms=elapsed()) from None
         result = _parse(resp, questions, elapsed())

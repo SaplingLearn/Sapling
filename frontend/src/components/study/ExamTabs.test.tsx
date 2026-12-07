@@ -8,18 +8,19 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ExamTabs, tabStep, type ExamTabsProps } from "./ExamTabs";
+import { ALL_TAB } from "./hubModel";
 import { HUB_EASE, HUB_SWITCH_MS } from "./hubMotion";
 import type { Assessment } from "./studyModel";
 
 const TODAY = new Date(2026, 10, 8, 12);
 const exam = (id: string, title: string, iso: string): Assessment => ({ id, type: "Exam", rawType: "exam", title, iso });
 const EXAMS = [exam("e1", "Exam 1", "2026-11-01"), exam("e2", "Midterm 2", "2026-11-18"), exam("fin", "Final", "2026-12-15")];
-/** Where each tab sits in the row: left edge and width. */
-const PLACE: Record<string, [number, number]> = { e1: [0, 60], e2: [88, 90], fin: [206, 45] };
+/** Where each tab sits in the row: left edge and width. All concepts comes first. */
+const PLACE: Record<string, [number, number]> = { [ALL_TAB]: [0, 80], e1: [108, 60], e2: [196, 90], fin: [314, 45] };
 
 const tabsProps = (selected: string | null, over: Partial<ExamTabsProps> = {}): ExamTabsProps => ({
   courseId: "c1", courseLabel: "CS101", exams: EXAMS, exam: EXAMS.find(e => e.id === selected) ?? null,
-  upcoming: [], soon: 0, today: TODAY, bellOpen: false, onBell: () => {}, onSelectExam: () => {},
+  upcoming: [], soon: 0, today: TODAY, bellOpen: false, onBell: () => {}, onSelectExam: () => {}, conceptCount: 12,
   onPickDeadline: () => {}, onAdd: () => {}, onManage: () => {}, ...over,
 });
 
@@ -70,7 +71,7 @@ describe("ExamTabs' selected line", () => {
     expect(slides[0].frames).toEqual([{ transform: "translateX(88px) scaleX(1.5)" }, { transform: "none" }]);
     // The whole length of the switch: the line never waits for the content swap.
     expect(slides[0].timing).toEqual({ delay: 0, duration: HUB_SWITCH_MS, easing: HUB_EASE });
-    expect(lines()[0].style.transformOrigin).toBe("0 50%");
+    expect(lines()[0]).toHaveTwStyle({ transformOrigin: "0 50%" });
   });
 
   it("a second switch mid-slide cancels the first and starts from the tab just left", () => {
@@ -84,12 +85,25 @@ describe("ExamTabs' selected line", () => {
     expect(screen.getByRole("tab", { name: /Final/ }).contains(lines()[0])).toBe(true);
   });
 
-  it("does not slide in from a tab that is no longer there, or to no tab at all", () => {
+  it("does not slide in from a tab that is no longer there", () => {
     const { rerender } = render(<ExamTabs {...tabsProps("e2")} />);
     rerender(<ExamTabs {...tabsProps("fin", { exams: [EXAMS[2]] })} />);
+    // The last exam went: the line is simply under All concepts.
     rerender(<ExamTabs {...tabsProps(null, { exams: [] })} />);
     expect(slides).toEqual([]);
-    expect(lines()).toEqual([]);
+    expect(lines()).toHaveLength(1);
+    expect(screen.getByRole("tab", { name: /All concepts/ }).contains(lines()[0])).toBe(true);
+  });
+
+  it("slides between All concepts and an exam like between two exams", () => {
+    const { rerender } = render(<ExamTabs {...tabsProps(null)} />);
+    expect(slides).toEqual([]);
+    rerender(<ExamTabs {...tabsProps("e2")} />);
+    // From All concepts (0, 80 wide) to Midterm 2 (196, 90 wide).
+    expect(slides[0].frames).toEqual([{ transform: `translateX(-196px) scaleX(${80 / 90})` }, { transform: "none" }]);
+    rerender(<ExamTabs {...tabsProps(null)} />);
+    expect(slides[1].frames[0]).toEqual({ transform: `translateX(196px) scaleX(${90 / 80})` });
+    expect(screen.getByRole("tab", { name: /All concepts/ }).contains(lines()[0])).toBe(true);
   });
 
   it("under reduced motion the line is simply under the new tab", () => {
@@ -125,9 +139,32 @@ describe("ExamTabs' tabs (WAI-ARIA tabs, automatic activation)", () => {
     expect(tabStops()).toEqual(["e2"]);
   });
 
-  it("with no tab selected, the first one is the Tab stop", () => {
-    render(<ExamTabs {...tabsProps(null)} />);
-    expect(tabStops()).toEqual(["e1"]);
+  it("All concepts is the first tab, and with no exam selected it is the selected tab and the Tab stop", () => {
+    const onSelect = vi.fn();
+    render(<ExamTabs {...tabsProps(null, { onSelectExam: onSelect })} />);
+    expect(screen.getAllByRole("tab").map(t => t.dataset.tab)).toEqual([ALL_TAB, "e1", "e2", "fin"]);
+    const all = screen.getByRole("tab", { selected: true });
+    expect(all.dataset.tab).toBe(ALL_TAB);
+    expect(all.contains(lines()[0])).toBe(true);
+    expect(tabStops()).toEqual([ALL_TAB]);
+    // Clicking it asks for the whole course back.
+    fireEvent.click(all);
+    expect(onSelect).toHaveBeenCalledWith(ALL_TAB);
+  });
+
+  it("an exam that is not in the row selects All concepts", () => {
+    render(<ExamTabs {...tabsProps("e2", { exams: [EXAMS[0]] })} />);
+    expect(screen.getByRole("tab", { selected: true }).dataset.tab).toBe(ALL_TAB);
+    expect(tabStops()).toEqual([ALL_TAB]);
+  });
+
+  it("All concepts says how many concepts the course has", () => {
+    const { rerender } = render(<ExamTabs {...tabsProps(null)} />);
+    expect(screen.getByRole("tab", { name: /All concepts/ }).textContent).toBe("All concepts12 concepts");
+    rerender(<ExamTabs {...tabsProps(null, { conceptCount: 1 })} />);
+    expect(screen.getByRole("tab", { name: /All concepts/ }).textContent).toBe("All concepts1 concept");
+    rerender(<ExamTabs {...tabsProps(null, { conceptCount: 0 })} />);
+    expect(screen.getByRole("tab", { name: /All concepts/ }).textContent).toBe("All concepts0 concepts");
   });
 
   it("the arrow keys, Home and End select the tab they land on and move focus to it", () => {
@@ -140,26 +177,41 @@ describe("ExamTabs' tabs (WAI-ARIA tabs, automatic activation)", () => {
     expect(document.activeElement).toBe(tab("fin"));
     expect(tab("fin").getAttribute("aria-selected")).toBe("true");
     expect(tabStops()).toEqual(["fin"]);
-    // The arrows wrap round the row.
+    // The arrows wrap round the row, All concepts included.
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tab(ALL_TAB));
+    expect(tab(ALL_TAB).getAttribute("aria-selected")).toBe("true");
+    expect(tabStops()).toEqual([ALL_TAB]);
     fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
     expect(document.activeElement).toBe(tab("e1"));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(tab(ALL_TAB));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
     expect(document.activeElement).toBe(tab("fin"));
     fireEvent.keyDown(document.activeElement!, { key: "Home" });
-    expect(document.activeElement).toBe(tab("e1"));
+    expect(document.activeElement).toBe(tab(ALL_TAB));
     fireEvent.keyDown(document.activeElement!, { key: "End" });
     expect(document.activeElement).toBe(tab("fin"));
-    expect(onSelect.mock.calls.map(([id]) => id)).toEqual(["fin", "e1", "fin", "e1", "fin"]);
+    expect(onSelect.mock.calls.map(([id]) => id)).toEqual(["fin", ALL_TAB, "e1", ALL_TAB, "fin", ALL_TAB, "fin"]);
     // Any other key is the page's.
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    expect(onSelect).toHaveBeenCalledTimes(5);
+    expect(onSelect).toHaveBeenCalledTimes(7);
     expect(list.contains(document.activeElement)).toBe(true);
   });
 
-  it("with no exam there is no tab list: the add link stands alone", () => {
-    render(<ExamTabs {...tabsProps(null, { exams: [] })} />);
-    expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.getByRole("button", { name: "+ Add Exam or Deadline" })).toBeTruthy();
+  it("with no exam the tab list holds only All concepts, and the add link follows it outside the list", () => {
+    const onAdd = vi.fn();
+    render(<ExamTabs {...tabsProps(null, { exams: [], onAdd })} />);
+    const list = screen.getByRole("tablist", { name: "Exams" });
+    expect(screen.getAllByRole("tab").map(t => t.dataset.tab)).toEqual([ALL_TAB]);
+    expect(screen.getByRole("tab", { selected: true }).dataset.tab).toBe(ALL_TAB);
+    const add = screen.getByRole("button", { name: "+ Add Exam or Deadline" });
+    expect(list.contains(add)).toBe(false);
+    // It comes after the list, and there is no "+" button beside it.
+    expect(list.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add exam or deadline" })).toBeNull();
+    fireEvent.click(add);
+    expect(onAdd).toHaveBeenCalledTimes(1);
   });
 });
 

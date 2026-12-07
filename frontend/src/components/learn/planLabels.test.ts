@@ -4,20 +4,24 @@
  * its badge (the bug: "Related practice" beside "New", on every concept).
  */
 import { describe, expect, it } from "vitest";
-import { planGoalReason, planKind } from "./planLabels";
+import { planTurnText } from "./loopHistory";
+import { planGoalReason, planKindLabel } from "./planLabels";
 
-describe("planKind", () => {
+describe("planKindLabel: one label per kind, the plan board's words", () => {
   it("names each kind the planner sends", () => {
-    expect(planKind("review")?.label).toBe("Due for review");
-    expect(planKind("new")?.label).toBe("New");
-    expect(planKind("started")?.label).toBe("Keep practicing");
-    expect(planKind("sibling")?.label).toBe("Related practice");
+    expect(["review", "new", "started", "sibling"].map((k) => planKindLabel(k))).toEqual(["Practice again", "New", "Keep going", "Practice again"]);
   });
 
   it("knows nothing else, prototype names included", () => {
-    expect(planKind("related")).toBeNull();
-    expect(planKind("constructor")).toBeNull();
-    expect(planKind("")).toBeNull();
+    expect(planKindLabel("related")).toBeNull();
+    expect(planKindLabel("constructor")).toBeNull();
+    expect(planKindLabel("toString")).toBeNull();
+    expect(planKindLabel("")).toBeNull();
+  });
+
+  it("the transcript's plan says the same words as the plan card", () => {
+    const plan = [{ node_id: "a", concept_name: "Stacks", kind: "review" }, { node_id: "b", concept_name: "Queues", kind: "sibling" }];
+    expect(planTurnText(plan)).toBe("Here's today's plan. What to practise again comes first, then what's new.\n\n1. Stacks — Practice again\n2. Queues — Practice again");
   });
 });
 
@@ -35,21 +39,3 @@ describe("planGoalReason", () => {
     expect(planGoalReason("toString")).toBeNull();
   });
 });
-
-describe("planKindLabel: one label per kind, the board's under plan_v2", () => {
-  it("the badge's words off, the board's on; an unknown kind has none either way", async () => {
-    const { planKindLabel } = await import("./planLabels");
-    expect(["review", "new", "started", "sibling"].map((k) => planKindLabel(k))).toEqual(["Due for review", "New", "Keep practicing", "Related practice"]);
-    expect(["review", "new", "started", "sibling"].map((k) => planKindLabel(k, true))).toEqual(["Quick review", "New", "Practice", "Practice"]);
-    expect(planKindLabel("mystery", true)).toBeNull();
-    expect(planKindLabel("toString", true)).toBeNull();
-  });
-
-  it("the transcript's plan says the same words as the plan card", async () => {
-    const { planTurnText } = await import("./loopHistory");
-    const plan = [{ node_id: "a", concept_name: "Stacks", kind: "review" }, { node_id: "b", concept_name: "Queues", kind: "sibling" }];
-    expect(planTurnText(plan, true)).toBe("Here's today's plan. Quick reviews come first, then what's new, then practice.\n\n1. Stacks — Quick review\n2. Queues — Practice");
-    expect(planTurnText(plan)).toContain("1. Stacks — Due for review");
-  });
-});
-

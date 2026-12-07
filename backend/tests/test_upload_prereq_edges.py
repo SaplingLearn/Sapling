@@ -24,7 +24,6 @@ id order when there are no prerequisites. Pins, in order:
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import io
 import itertools
@@ -32,14 +31,13 @@ import json
 import logging
 from collections import defaultdict
 from types import SimpleNamespace
-from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
 import services.concept_prereqs as cp
-from agents import WORKER_LIMITS
 from agents._providers import clear_function_handlers, model_for, register_function_handler
 from agents.concept_extraction import (
     EXISTING_CONCEPTS_PROMPT_MAX,
@@ -62,19 +60,13 @@ from tests.split_patches import patch_documents
 
 client = TestClient(app)
 
-FLAG_ENV = "SAPLING_FLAG_UPLOAD_PREREQ_EDGES"
 USER, COURSE = "u1", "c-1"
 
-# The concept extraction request as it was before A118, captured from
-# cf9dc75c (the commit before it) by running that agent in function mode: the
-# flag-off variant must send exactly this, pinned by digest. Change these only
-# with a recorded eval behind the change. Since #890 (f9ad4e5f) every upload
-# worker's system prompt ends with the untrusted-document guard and its user
-# prompt is the document inside the envelope (services/prompt_safety.py): the
-# flag-off variant is that request, byte for byte, and A118 adds nothing to it.
+# The concept extraction agent's system prompt and default output schema as
+# they were before A118 (captured from cf9dc75c, the guard of #890 included):
+# A118 adds per-run instructions and a schema, never edits these. Change these
+# only with a recorded eval behind the change.
 PRE_A118_PROMPT_SHA256 = "e8ad6c7cacebcd19bf921e09eb0b1cc0032847c7ba2739f398d5ad1ddd52ee20"
-PRE_A118_PROMPT_VERSION = "e8ad6c7caceb"  # the agent metadata: the sha's first 12
-PRE_A118_OUTPUT_TOOL = ("final_result", "The final response which ends this conversation")
 # sha256 of the output tool's JSON schema (json.dumps, sort_keys=True).
 PRE_A118_SCHEMA_SHA256 = "28cd48497ca87a194eb030d792e56453c582e4985769938571da1bcf1f21763f"
 
@@ -247,93 +239,6 @@ def _named_edges(fake: _FakeDB) -> set[tuple[str, str]]:
     }
 
 
-# ── The flag: one resolution per upload ──────────────────────────────────────
-
-
-@pytest.fixture
-def flag_reads(monkeypatch):
-    """Every resolution of upload_prereq_edges, by user id: a spy on
-    feature_flags.explain, which every flag_on/flag_variant goes through."""
-    from services import feature_flags as ff
-
-    real, reads = ff.explain, []
-
-    def spy(key, user_id, *args, **kwargs):
-        if key == cp.UPLOAD_PREREQ_EDGES_FLAG:
-            reads.append(user_id)
-        return real(key, user_id, *args, **kwargs)
-
-    monkeypatch.setattr(ff, "explain", spy)
-    return reads
-
-
-def test_the_flag_is_off_while_the_learning_loop_is(monkeypatch, flag_reads):
-    """K55 (#866 audit): prerequisite edges reshape the learning dynamics
-    (and the loop-off Study hub's roadmap order), so they follow the
-    uploader's learning-loop gate too: loop off — the kill switch or the
-    student's flag — is the pre-loop upload, whatever this flag says, and
-    the flag is not even read."""
-    monkeypatch.setenv(FLAG_ENV, "on")
-    monkeypatch.setattr(cp, "learning_loop_for_uploader", lambda user_id: False)
-    assert cp.upload_prereqs_on("u1") is False
-    assert flag_reads == []
-    monkeypatch.setattr(cp, "learning_loop_for_uploader", lambda user_id: user_id == "u1")
-    assert cp.upload_prereqs_on("u1") is True
-    assert cp.upload_prereqs_on("u2") is False
-
-
-@pytest.fixture
-def loop_on(monkeypatch):
-    """A118 is a learning-loop amendment: it acts only while the loop is on
-    for the uploader (the kill switch, then their learning_loop flag)."""
-    import config
-
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
-    monkeypatch.setenv("SAPLING_FLAG_LEARNING_LOOP", "on")
-
-
-def test_the_flag_is_per_student_and_off_without_one(monkeypatch, flag_reads, loop_on):
-    from services import feature_flags as ff
-
-    monkeypatch.setattr(cp, "learning_loop_for_uploader", lambda user_id: True)
-    monkeypatch.setenv(FLAG_ENV, "on")
-    assert cp.upload_prereqs_on("u1") is True
-    # No student is known: off, without even asking the flag store.
-    assert cp.upload_prereqs_on(None) is False
-    assert cp.upload_prereqs_on("") is False
-    assert flag_reads == ["u1"]
-
-    monkeypatch.delenv(FLAG_ENV)
-    snap = ff.Snapshot(  # default on, one user ruled off
-        flags={"upload_prereq_edges": {"key": "upload_prereq_edges", "default_variant": "on",
-                                       "rollout_percent": 0, "rollout_variant": None}},
-        targets={"upload_prereq_edges": [{"flag_key": "upload_prereq_edges", "target_type": "user",
-                                          "target_id": "u-out", "variant": "off"}]},
-    )
-    monkeypatch.setattr(ff, "_get_snapshot", lambda fresh=False: snap)
-    assert cp.upload_prereqs_on("u1") is True
-    assert cp.upload_prereqs_on("u-out") is False
-    assert cp.upload_prereqs_on(None) is False  # a stored default never reaches no-one
-
-
-def test_the_loop_gate_and_its_kill_switch_cover_a118(monkeypatch, flag_reads):
-    """#866 Z42: upload_prereq_edges needs the learning loop on for the
-    uploader, like the quiz's loop flags (#884). The env kill switch stops it
-    without a flag read; the uploader's learning_loop flag off stops it too."""
-    import config
-
-    monkeypatch.setenv(FLAG_ENV, "on")
-    monkeypatch.setenv("SAPLING_FLAG_LEARNING_LOOP", "on")
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-    assert cp.upload_prereqs_on("u1") is False
-    assert flag_reads == []  # the kill switch is read first
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
-    monkeypatch.setenv("SAPLING_FLAG_LEARNING_LOOP", "off")
-    assert cp.upload_prereqs_on("u1") is False
-    monkeypatch.setenv("SAPLING_FLAG_LEARNING_LOOP", "on")
-    assert cp.upload_prereqs_on("u1") is True
-
-
 # ── The extraction request, per variant ──────────────────────────────────────
 
 _TEXT = (
@@ -356,7 +261,7 @@ def _deck_payload() -> dict:
     }
 
 
-def _request(monkeypatch, *, prerequisites: bool, existing=()):
+def _request(monkeypatch, *, existing=()):
     """Run the real agent in function mode and capture what it sends the model:
     system prompt parts, user prompt, run instructions, output tool + schema."""
     monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
@@ -379,9 +284,7 @@ def _request(monkeypatch, *, prerequisites: bool, existing=()):
     try:
         with concept_extraction_agent.override(model=model_for("concepts")):
             result = concept_extraction_agent.run_sync(
-                **extraction_run_args(
-                    _TEXT, prerequisites=prerequisites, existing_concepts=existing,
-                ),
+                **extraction_run_args(_TEXT, existing_concepts=existing),
                 deps=SaplingDeps(user_id=USER, course_id=COURSE, supabase=None, request_id="r"),
             )
     finally:
@@ -389,26 +292,8 @@ def _request(monkeypatch, *, prerequisites: bool, existing=()):
     return seen, result
 
 
-def test_flag_off_request_is_byte_identical_to_pre_a118(monkeypatch):
-    seen, result = _request(monkeypatch, prerequisites=False, existing=["Arrays"])
-    assert len(seen["system"]) == 1
-    assert _sha256(seen["system"][0]) == PRE_A118_PROMPT_SHA256
-    assert seen["instructions"] is None
-    assert seen["user"] == [_TEXT]  # the bare text: the course's concepts are not sent
-    assert seen["tool"] == PRE_A118_OUTPUT_TOOL
-    assert _sha256(seen["schema"]) == PRE_A118_SCHEMA_SHA256
-    assert result.metadata == {"prompt_version": PRE_A118_PROMPT_VERSION,
-                               "agent": "concept_extraction"}
-    # The answer is read through the pre-A118 schema: relations are not kept.
-    assert type(result.output) is BaseConceptList
-    assert not hasattr(result.output, "prerequisites")
-    assert extraction_run_args(_TEXT, prerequisites=False, existing_concepts=["Arrays"]) == {
-        "user_prompt": _TEXT,
-    }
-
-
-def test_flag_on_request_adds_the_instructions_the_schema_and_the_context(monkeypatch):
-    seen, result = _request(monkeypatch, prerequisites=True, existing=["Linked Lists", "Arrays"])
+def test_the_request_adds_the_instructions_the_schema_and_the_context(monkeypatch):
+    seen, result = _request(monkeypatch, existing=["Linked Lists", "Arrays"])
     # the pre-A118 system prompt, unchanged; the instructions come after it
     assert len(seen["system"]) == 1 and _sha256(seen["system"][0]) == PRE_A118_PROMPT_SHA256
     assert seen["instructions"] == PREREQUISITE_INSTRUCTIONS
@@ -610,15 +495,6 @@ def test_edge_payload_follows_edge_prereq_source_is_prereq(monkeypatch, source_i
     assert edge["strength"] == cp.UPLOAD_PREREQ_STRENGTH
 
 
-def test_the_write_never_reads_the_flag(db, monkeypatch):
-    """The upload resolved upload_prereq_edges once, before extraction; the
-    write is only called when that answer was yes and must not ask again."""
-    _seed_deck(db)
-    with patch.object(cp, "flag_on", side_effect=AssertionError("re-read")) as flag:
-        assert cp.write_document_prerequisites(USER, COURSE, _concepts(DECK, DECK_RELATIONS)) == 8
-    flag.assert_not_called()
-
-
 def test_the_write_goes_through_apply_graph_update_oriented(db):
     _seed_deck(db)
     with patch.object(cp, "apply_graph_update", wraps=cp.apply_graph_update) as agu:
@@ -694,12 +570,11 @@ def test_a_failed_write_is_logged_never_raised(db, monkeypatch, caplog):
 
 
 def test_no_relations_or_no_course_costs_nothing():
-    with patch.object(cp, "flag_on") as flag, patch.object(cp, "table") as t:
+    with patch.object(cp, "table") as t:
         assert cp.write_document_prerequisites(USER, COURSE, _concepts(DECK)) == 0
         assert cp.write_document_prerequisites(USER, None, _concepts(DECK, DECK_RELATIONS)) == 0
         legacy = SimpleNamespace(concepts=_concepts(DECK).concepts)  # pre-A118 DBOS checkpoint
         assert cp.write_document_prerequisites(USER, COURSE, legacy) == 0
-    flag.assert_not_called()
     t.assert_not_called()
 
 
@@ -850,29 +725,9 @@ def graph_reads(db, monkeypatch):
 
 
 @pytest.mark.parametrize("route", sorted(UPLOADS))
-def test_upload_flag_off_is_the_pre_a118_upload(db, graph_reads, flag_reads, monkeypatch, route):
-    monkeypatch.delenv(FLAG_ENV, raising=False)
-    _seed_deck(db)
-    cpt_run, agu, write, result = UPLOADS[route]()
-    # The pre-A118 call, argument for argument: the document in its envelope
-    # (#890), the agent's own prompt and schema — no instructions, no
-    # output_type, no context.
-    assert cpt_run.call_args_list == [
-        call(wrap_document_input(_TEXT), deps=ANY, usage_limits=WORKER_LIMITS),
-    ]
-    graph_reads.assert_not_called()  # no course-concepts read, no edge read
-    write.assert_not_called()  # not even a no-op step: the pre-A118 sequence
-    agu.assert_not_called()
-    assert flag_reads == [USER]  # resolved once, for the uploader
-    if result is not None:  # the SSE result serializes exactly as before A118
-        assert set(result["concepts"]) == {"concepts"}
-
-
-@pytest.mark.parametrize("route", sorted(UPLOADS))
-def test_upload_flag_on_extracts_with_context_and_writes_oriented_edges(
-    db, graph_reads, flag_reads, monkeypatch, route,
+def test_upload_extracts_with_context_and_writes_oriented_edges(
+    db, graph_reads, monkeypatch, route,
 ):
-    monkeypatch.setenv(FLAG_ENV, "on")
     _seed_deck(db)
     db.add_node("n-arrays", "Arrays")
     cpt_run, agu, write, result = UPLOADS[route]()
@@ -893,37 +748,5 @@ def test_upload_flag_on_extracts_with_context_and_writes_oriented_edges(
     assert [(e["source"], e["target"], e["relationship_type"]) for e in update["new_edges"]] == [
         (p, d, "prerequisite") for p, d in DECK_EDGES
     ]
-    assert flag_reads == [USER]  # once: the write does not ask again
     if result is not None:
         assert len(result["concepts"]["prerequisites"]) == len(DECK_RELATIONS)
-
-
-def test_a_pipeline_run_with_no_resolution_is_the_pre_a118_pipeline(
-    db, graph_reads, flag_reads, monkeypatch,
-):
-    """process_document without `prerequisites` (no student-scoped resolution
-    behind it) runs flag-off even with the flag on everywhere, and never reads
-    the flag itself."""
-    from agents.document import process_document
-
-    monkeypatch.setenv(FLAG_ENV, "on")
-    _seed_deck(db)
-    cls_run, sum_run, cpt_run = _agent_runs()
-    deps = SaplingDeps(user_id=USER, course_id=COURSE, supabase=None, request_id="r")
-    with (
-        patch("agents.classifier.classifier_agent.run", cls_run),
-        patch("agents.summary.summary_agent.run", sum_run),
-        patch("agents.concept_extraction.concept_extraction_agent.run", cpt_run),
-        patch("agents.document.apply_concepts_to_graph", AsyncMock(return_value=9)),
-        patch("agents.document.write_document_prerequisites") as write,
-        patch.object(cp, "apply_graph_update") as agu,
-    ):
-        result = asyncio.run(process_document(_TEXT, deps))
-    assert cpt_run.call_args_list == [
-        call(wrap_document_input(_TEXT), deps=deps, usage_limits=WORKER_LIMITS),
-    ]
-    assert result.model_dump()["concepts"].keys() == {"concepts"}
-    graph_reads.assert_not_called()
-    write.assert_not_called()
-    agu.assert_not_called()
-    assert flag_reads == []

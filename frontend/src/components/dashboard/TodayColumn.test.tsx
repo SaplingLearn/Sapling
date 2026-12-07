@@ -113,6 +113,12 @@ describe("buildTodayPlan", () => {
     expect(quiz?.href).toContain("concept=n3");
   });
 
+  it("has no quiz item while Quiz is hidden (hide_quiz)", () => {
+    const nodes = [node("n3", "Determinants", "struggling", 0.2)];
+    expect(buildTodayPlan({ ...base, nodes }).some((i) => i.key.startsWith("quiz-"))).toBe(true);
+    expect(buildTodayPlan({ ...base, nodes, quizShown: false }).some((i) => i.key.startsWith("quiz-"))).toBe(false);
+  });
+
   it("falls back to a learning concept and marks it done once studied today", () => {
     const plan = buildTodayPlan({ ...base, nodes: [node("n1", "Matrices", "learning", 0.4, TODAY)] });
     expect(plan.find((i) => i.key === "quiz-n1")).toMatchObject({ meta: "MATH210 · reviewed today", done: true });
@@ -256,6 +262,22 @@ describe("TodayColumn", () => {
     render(<TodayColumn {...props} stats={{ ...props.stats, streak: 0 }} />);
     expect(screen.queryByText(/Today counted/)).toBeNull();
     expect(screen.getByText("Nice work today.")).toBeInTheDocument();
+  });
+
+  it("orders the cards streak, courses, plan in the column, and streak, plan, courses on the stage", () => {
+    const order = () =>
+      Array.from(document.querySelectorAll("[data-testid='dashboard-streak'], [data-testid='dashboard-mastery'], [data-testid='dashboard-plan']"))
+        .map((el) => el.getAttribute("data-testid"));
+    const { unmount } = render(<TodayColumn {...props} />);
+    expect(order()).toEqual(["dashboard-streak", "dashboard-mastery", "dashboard-plan"]);
+    // The column stretches the courses card to the graph's height; the stage keeps each card at its own height.
+    expect(screen.getByTestId("dashboard-mastery").className).toContain("flex-1");
+    unmount();
+
+    render(<TodayColumn {...props} variant="stage" />);
+    expect(screen.getByTestId("dashboard-today-column")).toHaveAttribute("data-variant", "stage");
+    expect(order()).toEqual(["dashboard-streak", "dashboard-plan", "dashboard-mastery"]);
+    expect(screen.getByTestId("dashboard-mastery").className).not.toContain("flex-1");
   });
 
   it("invites a first session when there is no streak yet", () => {

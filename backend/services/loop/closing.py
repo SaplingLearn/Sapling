@@ -15,7 +15,6 @@ from services.loop.errors import HTTPException
 from services import abuse_limits
 from services.request_limits import aenforce_abuse_limit
 from starlette.requests import Request
-from agents._run import run_agent_sync
 from agents.session_close import run_session_close, shape_close
 from db.connection import pg_quote_value, table
 from learning.void_store import voided_by_node, voided_event_ids
@@ -32,7 +31,7 @@ from learning.session_close import (
     store_close,
 )
 from models import CloseBody, EndSessionBody
-from services.tutor_sessions import PENDING_SESSIONS, claim_pending, release_claim_tombstone
+from services.tutor_sessions import claim_pending, release_claim_tombstone
 from services import ai_budget, events_service
 from services.academics import offering_course_id
 from services.ai_budget import AIBudgetExceeded
@@ -50,12 +49,13 @@ from services.loop.state import (
     _GRADING_IN_FLIGHT,
     _grading_in_flight,
     _live,
+    _load_loop_state,
     _loop_phase,
     _now_s,
     _request_id,
     _update_loop_state,
 )
-from services.loop.flags import _CLOSE_CLAIM, _CLOSE_CLAIM_AT
+from services.loop.flags import _CLOSE_CLAIM, _CLOSE_CLAIM_AT, PLAN_ID_KEY
 from services.loop.served import _item_check_kwargs
 from services.loop.guard import option_text
 
@@ -67,8 +67,6 @@ logger = logging.getLogger("routes.learn_loop")
 CLOSE_PHASE = "close"
 #: `close_session`'s rate_limit mode that answers a rate-limited close with the 429.
 RATE_LIMIT_RAISE = "raise"
-#: ... and the mode that answers it with the deterministic close.
-RATE_LIMIT_FALLBACK = "fallback"
 _SESSION_NOT_FOUND = "Session not found"
 
 
@@ -191,7 +189,7 @@ def _finish_close(session_id: str, claim: str, *, closed: bool) -> None:
 
     try:
         _update_loop_state(session_id, finish)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the close is already stored; its loop-state stamp is bookkeeping
         logger.warning("session close: loop state not updated (%s)", type(exc).__name__)
 
 
@@ -374,6 +372,7 @@ async def close_session(
     claim = ""
     if pending is not None:
         phase = CLOSE_PHASE
+        doc = pending.get("loop_state") or {}
         record = fallback_close(build_close([], [], [], measured_before=()))
         row_defaults = {
             "mode": pending.get("mode"),
@@ -408,7 +407,24 @@ async def close_session(
     if not stored:  # another close's write landed first: serve it, emit nothing
         return await asyncio.to_thread(_reread_close, session_id)
     _log_session_closed(session_id, user_id, request_id, record)
+    await asyncio.to_thread(_after_plan_session, session_id, doc)  # once: this call stored the close
     return {"close": record.model_dump(), "model_written": record.model_written, "close_phase": phase}
+
+
+def _after_plan_session(session_id: str, doc: dict) -> None:
+    """Tutor plans: a plan session's stored close hands it to the plan layer
+    (`services.plans.after_session`: finish it, replan the rest, finish the
+    plan after its last). Called once per stored close, never for a close that
+    found one stored; a session with no `plan_id` reads nothing. Never raises
+    into the close: the close is already stored and served."""
+    if not doc.get(PLAN_ID_KEY):
+        return
+    try:
+        from services import plans  # lazy: the plan layer imports the loop
+
+        plans.after_session(session_id)
+    except Exception:  # noqa: BLE001 — never fails the close: it is stored and served
+        logger.warning("session close: the plan session was not finished", exc_info=True)
 
 
 async def _owned_session_row(session_id: str, user_id: str) -> dict:
@@ -494,7 +510,7 @@ async def _store_claimed_close(
         return await asyncio.to_thread(  # #117: off the event loop
             store_close, session_id, user_id, record, phase, row_defaults=row_defaults
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the claim is handed back and the store failure answered as 502, unchained
         if claim:
             await asyncio.to_thread(_finish_close, session_id, claim, closed=False)
         logger.warning("session close not stored (%s)", type(exc).__name__)
@@ -519,10 +535,10 @@ def _log_session_closed(session_id: str, user_id: str, request_id: str, record: 
 
 
 async def close(body: CloseBody, request: Request) -> dict:
-    """POST /api/learn/loop/close (spec §9): require_self + the gate's 404; the
+    """POST /api/learn/loop/close (spec §9): require_self first; the
     A20 rate limit is checked inline, only when this close would run the model
-    (spec §9: "inline where only some bodies run one"), so a gate-off student
-    gets the 404 and a zero-evidence close always works."""
+    (spec §9: "inline where only some bodies run one"), so a zero-evidence
+    close always works."""
     if not body.user_id:
         body.user_id = await guard_off_loop(get_session_user_id, request)
     await _agate(body.user_id, request)
@@ -539,11 +555,35 @@ async def close(body: CloseBody, request: Request) -> dict:
     await asyncio.to_thread(
         _end_closed_session, body.session_id, body.user_id, request, pending=seen.get("pending", False)
     )
-    return closed
+    stats = await asyncio.to_thread(_stats_of, body.session_id)
+    return {**closed, "stats": stats} if stats is not None else closed
+
+
+def session_stats(doc: dict | None) -> dict:
+    """The session summary's three readouts, counted in code off the loop
+    document's check steps (the probe's answers are not checks): graded
+    checks, how many were right on the first graded answer, and the hint rungs
+    shown (`rungs`, one per hint the student opened)."""
+    steps = [e for e in ((doc or {}).get("steps") or {}).values() if isinstance(e, dict)]
+    graded = [e for e in steps if e.get("graded_at") is not None]
+    return {
+        "graded_checks": len(graded),
+        "right_first_time": sum(1 for e in graded if e.get("first_attempt_correct") is True),
+        "hints_used": sum(len([r for r in e.get("rungs") or [] if isinstance(r, dict)]) for e in steps),
+    }
+
+
+def _stats_of(session_id: str) -> dict | None:
+    """`session_stats` of the stored document; None when it cannot be read."""
+    try:
+        return session_stats(_load_loop_state(session_id))
+    except (httpx.HTTPError, RuntimeError, ValueError):  # the DB client's failures; a readout, never a failed close
+        logger.warning("session stats unavailable for the close response")
+        return None
 
 
 def _end_closed_session(session_id: str, user_id: str, request: Request, *, pending: bool) -> None:
-    """PR #866 K04: Wrap up (/close) ends the session, as /end-session does —
+    """PR #866 K04: Wrap up (/close) ends the session —
     `ended_at`, the session XP, the streak, `session.ended`, the summary and the
     session achievements — through the legacy end body itself (never its loop
     delegate, which would close again). That body ends only a session whose
@@ -569,40 +609,3 @@ def _legacy_end(body: EndSessionBody, request: Request) -> dict | None:
     return tutor.end_session(body, request)
 
 
-def end_session(body: EndSessionBody, request: Request) -> None:
-    """The legacy end_session's loop delegate (PKG-07's pass-through, filled by
-    PKG-09): a materialised session with loop state gets its real close first
-    (A20 inline check: rate-limited, the deterministic close; the run bounded by
-    CLOSE_RUN_TIMEOUT_S); the legacy body then runs unchanged (ended_at, XP,
-    the `summary_json` `flashcards._get_session_summary` reads, achievements).
-    A pending session keeps the legacy early return. A check still being
-    graded — a live grading claim, or a saved grade checkpoint (ADR 0038) —
-    propagates the close's 409, and a close that was not acknowledged is a
-    503: either way the legacy handler never sets ended_at over an unsettled
-    grade (spec §13 A142 corrects A60, which said the session ended without a
-    close). Nobody is stuck: a claim with no checkpoint goes stale after
-    LOOP_GRADING_CLAIM_STALE_S, and a checkpoint is finished by the student's
-    explicit retry (`pending_grade`), after which the end goes through.
-    The legacy handler is sync (a worker thread), so the async close runs
-    through the sanctioned `run_agent_sync` seam. Always returns None."""
-    if body.session_id in PENDING_SESSIONS:
-        return None
-    try:
-        rows = table("sessions").select(
-            "loop_state", filters={"id": f"eq.{body.session_id}", **NOT_REVIEW}, limit=1
-        )
-        if rows and rows[0].get("loop_state"):
-            run_agent_sync(
-                close_session(
-                    body.session_id,
-                    body.user_id,
-                    request_id=_request_id(request),
-                    rate_limit=RATE_LIMIT_FALLBACK,  # A20 inline: rate-limited → the deterministic close
-                )
-            )
-    except HTTPException:
-        raise
-    except Exception:
-        logger.warning("loop session close was not acknowledged; end deferred")
-        raise HTTPException(status_code=503, detail="Session close unavailable; retry ending the session") from None
-    return None

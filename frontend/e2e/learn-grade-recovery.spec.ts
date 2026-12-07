@@ -12,8 +12,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Browser, Page } from "@playwright/test";
 
-import { expect, loopOffLane, test } from "./support/fixtures";
-import { queryRaw } from "./support/db";
+import { expect, test } from "./support/fixtures";
+import { SUPABASE_URL, queryRaw } from "./support/db";
 import { decryptText } from "./support/decrypt";
 import { LOOP_STREAM_CAPTURE_SCRIPT, loopStreamCompleted, markLoopStream, readLoopStream } from "./support/loop-streams";
 import { mintStorageState } from "./support/session";
@@ -129,11 +129,9 @@ async function holdGrade(kind: Kind, originalAnswer: string): Promise<Fixture> {
   const backend = path.resolve(__dirname, "..", "..", "backend");
   const python = process.env.E2E_SEED_PYTHON?.trim() || path.join(backend, "venv", "bin", "python");
   return new Promise((resolve, reject) => {
-    // The fixture runs the app in-process, so it needs the lane's per-student
-    // `learning_loop` flag itself: scripts/e2e-up.sh exports it to the stack's
-    // backend, not to this Playwright process (default lane only, see the skip).
-    const env = { ...process.env, SAPLING_FLAG_LEARNING_LOOP: process.env.SAPLING_FLAG_LEARNING_LOOP ?? "on" };
-    const child = spawn(python, ["-c", PY_HOLD_GRADE], { cwd: backend, timeout: 45_000, env });
+    // The stack's PostgREST, explicitly (backend/.env names the dev database).
+    if (!SUPABASE_URL) return reject(new Error("hold-grade fixture: no E2E stack (no SUPABASE_URL)"));
+    const child = spawn(python, ["-c", PY_HOLD_GRADE], { cwd: backend, timeout: 45_000, env: { ...process.env, SUPABASE_URL } });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => { stdout += chunk; });
@@ -183,7 +181,6 @@ async function expectNoOverflow(page: Page) {
 for (const kind of ["check", "probe"] as const) {
   for (const width of [1440, 390]) {
     test(`${kind} saved grade survives withdrawal and reload, then commits once at ${width}px`, async ({ browser }, testInfo) => {
-      test.skip(loopOffLane, "loop recovery: default lane only");
       test.setTimeout(120_000);
       const originalAnswer = `Synthetic original saved answer ${randomUUID()}`;
       const fixture = await holdGrade(kind, originalAnswer);
@@ -209,14 +206,18 @@ for (const kind of ["check", "probe"] as const) {
         if (request.method() === "POST" && path.startsWith("/api/learn/loop/")) posts.push({ path, body: request.postDataJSON() });
       });
       try {
-        await page.goto(`/learn?course=rich-course-cs101&resume=${fixture.session_id}`);
+        // A reload of /learn lands on the Tutor home (owner, 2026-12-01: the
+        // consumed ?resume= is dropped from the URL), so a fresh page load
+        // reopens the session by its link, as learn-loop.spec.ts' `reopen` does.
+        const reopen = () => page.goto(`/learn?course=rich-course-cs101&resume=${fixture.session_id}`);
+        await reopen();
         await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-session-id", fixture.session_id);
         await expect(page.getByTestId("loop-pending-grade")).toBeVisible();
         await expect(page.getByTestId("loop-recover-grade")).toBeEnabled();
         if (kind === "check") await expect(page.getByTestId("loop-close-button")).toBeDisabled();
         else await expect(page.getByTestId("loop-close-button")).toHaveCount(0);
         await expectNoOverflow(page);
-        await page.reload();
+        await reopen();
         await expect(page.getByTestId("loop-pending-grade")).toBeVisible();
         expect(posts.filter((post) => /\/(chat|check\/answer|probe\/answer|start-session)/.test(post.path))).toEqual([]);
         const base = { session_id: fixture.session_id, user_id: USER_LOOP };
@@ -300,7 +301,7 @@ for (const kind of ["check", "probe"] as const) {
         expect(duplicate.status()).toBe(409);
         expect(await learningRows(fixture)).toEqual(result);
         expect(await sessionRow(fixture)).toEqual(final);
-        await page.reload();
+        await reopen();
         await expect(page.getByTestId("loop-phase")).toHaveAttribute("data-session-id", fixture.session_id);
         await expect(page.getByTestId("loop-pending-grade")).toHaveCount(0);
         expect(await learningRows(fixture)).toEqual(result);

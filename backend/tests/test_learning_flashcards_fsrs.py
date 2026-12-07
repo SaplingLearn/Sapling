@@ -433,27 +433,6 @@ class TestFlashcardFsrsUpdate:
         assert spy.call_args.kwargs == {"now": NOW, "retention": params.FSRS_RETENTION_EXAM}
         assert calls["select_cols"].endswith(",offering_id")
 
-    def test_a_loop_off_rating_reads_no_course_and_keeps_the_default(self, monkeypatch):
-        """#866 K54, loop off: no Study review to agree with — the rating is as
-        before the fix (the default target, the same columns read)."""
-        import learning.flashcard_fsrs as helper
-
-        monkeypatch.setenv("SAPLING_FLAG_LEARNING_LOOP", "off")
-        spy = MagicMock(wraps=helper.flashcard_fsrs_update)
-        side_effect, calls = _rate_tables(SEEN_ROW)
-        retention = MagicMock()
-        with (
-            _frozen_clock(),
-            patch_in(_LIST_MODULES, "table", side_effect=side_effect),
-            patch_in(_LIST_MODULES, "flashcard_fsrs_update", new=spy),
-            patch_in(_LIST_MODULES, "check_achievements", new=MagicMock()),
-            patch("learning.review.card_retention", new=retention),
-        ):
-            r = client.post("/api/flashcards/rate", json={"user_id": USER_ID, "card_id": "card-1", "rating": 2})
-        assert r.status_code == 200, r.text
-        assert spy.call_args.kwargs == {"now": NOW}
-        assert "offering_id" not in calls["select_cols"].split(",")
-        retention.assert_not_called()
 
 class TestListFlashcards:
     def test_reads_the_students_cards_newest_first(self):

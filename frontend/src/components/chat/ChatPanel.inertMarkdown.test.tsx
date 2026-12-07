@@ -34,7 +34,7 @@ const ROWS: ChatMsg[] = [{ id: "h2", role: "assistant", content: CLASS_MATERIAL 
 
 describe("ChatPanel markdown=inert (the learning loop's transcript)", () => {
   it("shows class material's links with where they point, and follows, fetches and embeds nothing", () => {
-    render(<ChatPanel messages={ROWS} onSend={() => {}} turnStyle="page" markdown="inert" />);
+    render(<ChatPanel messages={ROWS} onSend={() => {}} markdown="inert" />);
     const log = screen.getByTestId("tutor-messages");
     expect(log.querySelector("a")).toBeNull();
     expect(log.querySelector("img")).toBeNull();

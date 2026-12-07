@@ -14,35 +14,47 @@ from typing import Any
 import httpx
 from starlette.concurrency import run_in_threadpool
 
-from db.connection import table
+from db.connection import is_unique_violation, table
+from db.scope import runs_as_service
 from services.academics import offering_course_id
 from services.check_item_service import (
     forget_drafting,
     report_withdrawal_failure,
     retire_items_for_documents,
 )
-from services.document_indexing import PENDING, schedule_document_index
+from services.document_indexing import requeue_document, schedule_document_index
 from services.encryption import bind, decrypt_if_present, decrypt_json
 
 logger = logging.getLogger(__name__)
 
 
-#: Columns the Library reads, as they are once the redesign's migration has
-#: run. check_items_status (A128 / W8.1): student-readable drafting bookkeeping,
-#: so the Library can show "Checks drafting" / offer Quiz when items are ready.
+#: Columns the Library reads. check_items_status (A128 / W8.1): student-readable
+#: drafting bookkeeping, so the Library can show "Checks drafting" / offer Quiz
+#: when items are ready.
 _LIBRARY_COLS = (
     "id,user_id,offering_id,folder_id,file_name,category,summary,"
     "concept_notes,page_count,created_at,processed_at,check_items_status"
 )
 
-#: What the Library read before it, for the window where the code is deployed
-#: and the migration has not run. The two new columns are display-only — a
-#: document with no `folder_id` is loose in its course and one with no
-#: `page_count` shows an em dash — so losing them is a thinner page, while a
-#: 400 would be no page at all.
+#: The two of them that 20261125062932_library_folders.sql adds. That
+#: migration is newer than the last production promotion (2026-11-17), so
+#: this code can run against a `documents` table without them. Both are
+#: display-only (a document with no `folder_id` is loose in its course, one
+#: with no `page_count` shows an em dash), so the read drops them rather than
+#: failing: a thinner page, where a 400 would be no page at all.
+#:
+#: The upload's insert tolerates the same migration
+#: (`persistence._DROPPABLE_COLUMNS`). The two go together: delete this, the
+#: fallback in `_read_documents` and that one once 20261125062932 is on
+#: production. No other column is read around; one that is absent is schema
+#: drift and fails the read.
+_UNPROMOTED_COLS = ("folder_id", "page_count")
+
+#: `_LIBRARY_COLS` without them (a literal, so the schema-drift check can
+#: read it; a test holds the two lists together).
 _LIBRARY_COLS_LEGACY = (
     "id,user_id,offering_id,file_name,category,summary,"
-    "concept_notes,created_at,processed_at"
+    "concept_notes,created_at,processed_at,check_items_status"
 )
 
 #: The PostgREST wording for "that column does not exist" (the same markers
@@ -50,13 +62,15 @@ _LIBRARY_COLS_LEGACY = (
 _MISSING_COLUMN_MARKERS = ("PGRST204", "does not exist", "Could not find the")
 
 
-def _is_missing_column(exc: Exception) -> bool:
-    """Does this error say a column is absent, rather than the read failing?
+def _is_missing_unpromoted_column(exc: Exception) -> bool:
+    """Does this error say one of `_UNPROMOTED_COLS` is absent, rather than
+    another column being absent or the read failing?
 
     Reads the RESPONSE BODY, not `str(exc)`: `db/connection.py` raises through
     httpx's `raise_for_status()`, whose message never carries the payload that
     names the column. A guard written against the exception string would never
-    fire — exactly how the insert side's first escape hatch shipped dead.
+    fire, which is exactly how the insert side's first escape hatch shipped
+    dead.
     """
     body = ""
     response = getattr(exc, "response", None)
@@ -67,22 +81,26 @@ def _is_missing_column(exc: Exception) -> bool:
             # A streamed body that was never read (or was closed unread) has
             # no text to give; the exception string is still checked below.
             body = ""
-    return any(m in body or m in str(exc) for m in _MISSING_COLUMN_MARKERS)
+    text = body or str(exc)
+    return (any(marker in text for marker in _MISSING_COLUMN_MARKERS)
+            and any(col in text for col in _UNPROMOTED_COLS))
 
 
 async def _read_documents(
     filters: dict, order: str, extra: str = "",
 ) -> list[dict[str, Any]]:
-    """Read the Library's columns, falling back to the pre-migration set.
+    """Read the Library's columns, without `_UNPROMOTED_COLS` where their
+    migration has not run.
 
-    Only a missing column is caught; any other failure is the caller's to
-    surface, so a real outage still reads as one.
+    Only that is caught. Any other failure, another absent column included,
+    is the caller's to surface, so a real outage or real drift still reads as
+    one.
     """
     try:
         return await table("documents").aselect(
             _LIBRARY_COLS + extra, filters=filters, order=order) or []
     except Exception as exc:
-        if not _is_missing_column(exc):
+        if not _is_missing_unpromoted_column(exc):
             raise
         logger.warning(
             "documents is missing the Library's new columns; reading without them "
@@ -112,7 +130,7 @@ async def _hydrate(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
             try:
                 d["concept_notes"] = decrypt_json(
                     notes_raw, bind=bind("documents", "concept_notes", d))
-            except Exception:
+            except Exception:  # noqa: BLE001 - one corrupted row degrades to its plaintext shape, not a 500 for the list
                 # decrypt_json re-raises when both decrypt AND plaintext
                 # parse fail (a genuinely corrupted row) — degrade that one
                 # row instead of 500ing the whole list (matches
@@ -242,13 +260,11 @@ async def soft_delete_document(document_id: str, user_id: str) -> None:
 
 async def _withdraw_check_items(document_id: str, user_id: str) -> None:
     """Learning loop PKG-04 (A23): check items drafted from this document's
-    text leave the class pool with it. Never gated on the loop (withdrawal
-    holds under the kill switch, and for a student whose learning_loop flag
-    is off) and never fails the delete — but a failure is reported (Z34),
+    text leave the class pool with it. Never fails the delete — but a failure is reported (Z34),
     never only logged: an operator re-runs the idempotent withdrawal."""
     try:
         await run_in_threadpool(retire_items_for_documents, [document_id])
-    except Exception:
+    except Exception:  # noqa: BLE001 - withdrawal failure is reported on the document, not raised at the deleter
         logger.warning("Retiring check items for doc %s failed", document_id, exc_info=True)
         await run_in_threadpool(report_withdrawal_failure, user_id, document_id)
 
@@ -258,6 +274,18 @@ async def update_document_row(document_id: str, user_id: str, updates: dict) -> 
     updated = await table("documents").aupdate(
         updates, filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"})
     return updated[0] if updated else {"id": document_id, **updates}
+
+
+@runs_as_service  # #115: documents.request_id is not in authenticated's column UPDATE grant
+async def _restore_without_request_id(document_id: str, user_id: str) -> None:
+    """Clear ``deleted_at`` and ``request_id`` together on one of
+    ``user_id``'s documents. Only for the collision ``restore_document``
+    describes; the caller has checked that the student owns the row, and the
+    ``user_id`` filter keeps this to that row anyway."""
+    await table("documents").aupdate(
+        {"deleted_at": None, "request_id": None},
+        filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"},
+    )
 
 
 async def restore_document(document_id: str, user_id: str) -> None:
@@ -277,23 +305,35 @@ async def restore_document(document_id: str, user_id: str) -> None:
 
     Never raises on the indexing half: the restore itself has happened by
     then, and the lifespan sweeper drains any row left pending.
+
+    One live document holds a (user_id, request_id) key
+    (``documents_user_request_key``), and a document in the Trash does not
+    hold its own. If the upload that made this document was retried while it
+    sat there, the retry saved a new document under the same X-Request-ID and
+    the key refuses this one coming back with it. The id is only that
+    upload's idempotency key, and the newer document is what a replay answers
+    with now, so the restored one gives it up.
     """
-    await table("documents").aupdate(
-        {"deleted_at": None},
-        filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"},
-    )
-    await run_in_threadpool(forget_drafting, document_id)
     try:
         await table("documents").aupdate(
-            {
-                "index_status": PENDING,
-                "index_attempts": 0,
-                "index_leased_at": None,
-                "index_error": None,
-            },
+            {"deleted_at": None},
             filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}"},
-            prefer_return_minimal=True,
         )
+    except httpx.HTTPStatusError as exc:
+        if not is_unique_violation(exc):
+            raise
+        logger.info(
+            "restoring document %s without its request id: a newer upload holds the key",
+            document_id,
+        )
+        await _restore_without_request_id(document_id, user_id)
+    await run_in_threadpool(forget_drafting, document_id)
+    try:
+        # The index_* columns belong to document_indexing and are not granted
+        # to `authenticated`, so the reset runs there, as the service role.
+        # Written here as the student, it was refused under db_user_scope
+        # =enforce and the restored document was never indexed again.
+        await requeue_document(document_id, user_id)
         await run_in_threadpool(schedule_document_index, document_id, user_id)
     except Exception:
         logger.exception(

@@ -140,7 +140,7 @@ def _observation(posed: dict, outcome, *, qh, node_id, idk, floor, recheck, synt
     evidence = outcome.evidence or {}
     return {
         "node_id": node_id, "question_hash": qh, "difficulty": int(posed["difficulty"]),
-        "channel": posed["channel"], "correct": bool(outcome.correct),
+        "channel": evidence.get("channel") or posed["channel"], "correct": bool(outcome.correct),
         "idk": bool(evidence.get("idk", idk)),
         "independent": floor == 0 and not recheck and not synthetic_idk and not previously_seen,
         "max_rung": int(floor), "same_session_recheck": bool(recheck),
@@ -154,11 +154,11 @@ async def _release_unsaved_claim(session_id: str, qh: str, claim: str) -> None:
         await asyncio.to_thread(
             _update_loop_state, session_id, _under_probe_claim(qh, claim, _release)
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreleased claim goes stale on its own; never fails the grade
         logger.warning("probe grading claim could not be released")
 
 
-async def _probe_submission(body: ProbeAnswerBody, request: Request, *, loop_on: bool) -> dict:
+async def _probe_submission(body: ProbeAnswerBody, request: Request) -> dict:
     """Grade ONE explicit probe answer (A16) and persist its evidence with ONE
     flush_pending — invariant 26's probe writer. Grading is a CLAIM on the posed
     item (PKG-07's C2 discipline, A52): taken by compare-and-set before
@@ -180,7 +180,7 @@ async def _probe_submission(body: ProbeAnswerBody, request: Request, *, loop_on:
     posed = _posed(state, qh)
     if grade_checkpoint.KEY in posed:
         checkpoint = _open_grade_checkpoint(posed, body, course_id, kind=PROBE_KIND)
-        return await asyncio.to_thread(_finish_probe_checkpoint, checkpoint, request, loop_on=loop_on)
+        return await asyncio.to_thread(_finish_probe_checkpoint, checkpoint, request)
     if posed.get(_GRADING_CLAIM):
         raise HTTPException(status_code=409, detail=_ALREADY_GRADED)
     skills = list(_probe_doc(state).get("skills") or [])
@@ -201,7 +201,7 @@ async def _probe_submission(body: ProbeAnswerBody, request: Request, *, loop_on:
     # spec §13 A120: the probe feeds the §3.3 slip/misconception rule too —
     # the hook appends this answer to the session attempt log on a copy;
     # the change rides the checkpoint into the claimed save below
-    deps = grading_deps(body, course_id, request, kind=PROBE_KIND, loop_on=loop_on, state=state)
+    deps = grading_deps(body, course_id, request, kind=PROBE_KIND, state=state)
     # PKG-10 (spec §13 A76, fix round 3): a probe item is the next graded item
     # on its concept after a release too — the same rule as the check route
     recheck = await asyncio.to_thread(
@@ -280,7 +280,7 @@ async def _probe_submission(body: ProbeAnswerBody, request: Request, *, loop_on:
         checkpointed = True
         await asyncio.to_thread(_save_grade_checkpoint, checkpoint)
         return await asyncio.to_thread(
-            _finish_probe_checkpoint, checkpoint, request, loop_on=loop_on, deps=deps
+            _finish_probe_checkpoint, checkpoint, request, deps=deps
         )
     except BaseException as exc:
         if not checkpointed:
@@ -323,7 +323,7 @@ def _corrective_reference(checkpoint):
     try:
         item = get_check_item(checkpoint.continuation["check_item_id"])
         return item, (item.reference_answer if item is not None else None)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo the item; answer 503 without chaining it
         raise HTTPException(status_code=503, detail=_CORRECTIVE_UNAVAILABLE) from None
 
 
@@ -375,7 +375,7 @@ def _write_probe_misconception(checkpoint, diagnosis, item) -> None:
             checkpoint.user_id, GradeOutcome(diagnosis=diagnosis), _item_like(item),
             CheckAnswer.model_validate(checkpoint.continuation["answer"]),
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - the misconception record is a diagnosis and never fails a saved grade
         logger.warning("probe misconception not recorded after saved grade")
 
 
@@ -394,8 +394,8 @@ def _probe_dwell_ms(checkpoint) -> int:
     )
 
 
-def _finish_probe_checkpoint(checkpoint, request, *, loop_on, deps=None):
-    receipt = _flush_grade_checkpoint(checkpoint, request, loop_on=loop_on, deps=deps)
+def _finish_probe_checkpoint(checkpoint, request, *, deps=None):
+    receipt = _flush_grade_checkpoint(checkpoint, request, deps=deps)
     unwritten = _unwritten(receipt)
     if unwritten is not None:
         return unwritten
@@ -434,9 +434,8 @@ def _finish_probe_checkpoint(checkpoint, request, *, loop_on, deps=None):
 async def probe_answer(body: ProbeAnswerBody, request: Request) -> dict:
     """Behaviour 11: grade_answer only (A16) — no tutor turn, no tutor budget
     (A20); the rate limit is the one model-cost guard here (spec §9), checked
-    inline AFTER the gate (PKG-12's pattern) so a gate-off student gets the
-    404, never a 429."""
-    loop_on = await _agate(body.user_id, request)
+    inline AFTER the ownership check (PKG-12's pattern)."""
+    await _agate(body.user_id, request)
     # crisis support: before the rate limit; the probe item stays posed, ungraded
     if crisis := await crisis_support.screen_async(
         request, body.user_id, "loop_probe_answer", body.answer, body.reason
@@ -447,5 +446,5 @@ async def probe_answer(body: ProbeAnswerBody, request: Request) -> dict:
     await asyncio.to_thread(ai_budget.enforce_rate_limit_for, body.user_id)  # #117
     await _consume_pending_off_loop(body.session_id, body.user_id)
     return await _agent_turn_or_http_error(
-        _probe_submission(body, request, loop_on=loop_on), what="probe grader"
+        _probe_submission(body, request), what="probe grader"
     )

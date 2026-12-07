@@ -2,7 +2,7 @@
  * W3.4 / W8.5: the Learn ↔ Study ↔ Quiz handoffs.
  *
  * Labels come from `lib/learningCopy.ts`, the one glossary, so they stay the
- * same across wrap-up, Quiz results, Study Hub Focus, retention empty states
+ * same across Quiz results, Study Hub Focus, retention empty states
  * and LoopNotices. Hrefs reuse `studyHref` / `buildQuizHref` /
  * Learn query params — no second planner. Callers pass hide_* visibility and
  * omit a null / filtered CTA (NavFeatureGate would only bounce to /dashboard).
@@ -106,58 +106,8 @@ export function handoffTreeHref(opts: {
   if (opts.nodeId?.trim()) p.set("node", opts.nodeId.trim());
   else if (opts.courseId?.trim()) p.set("course", opts.courseId.trim());
   const q = p.toString();
-  return q ? `/tree?${q}` : "/tree";
-}
-
-/**
- * Wrap-up / close CTAs. Review stays the Hub handoff; Practice is the Quiz cue
- * stream (due[] queue or course+start) when Study and Quiz are both visible;
- * "Quiz this concept" only when a measured concept id is known. Retention +
- * "New session" stay beside these in ClosePanel.
- */
-export function closeHandoffCtas(input: {
-  courseId: string | null;
-  quizConceptId?: string | null;
-  /** Learner-next due ids when known; empty → course+start Practice href. */
-  dueConceptIds?: readonly string[];
-  visibility: HandoffVisibility;
-}): HandoffCta[] {
-  const { courseId, quizConceptId, dueConceptIds, visibility } = input;
-  const out: HandoffCta[] = [];
-  if (visibility.study) {
-    out.push({
-      key: "study",
-      label: LEARNING_COPY.review,
-      href: handoffStudyHref(courseId),
-      testId: "loop-close-study-link",
-    });
-  }
-  // Practice needs a Study return target and a visible Quiz surface.
-  if (visibility.study && visibility.quiz && courseId) {
-    out.push({
-      key: "quiz",
-      label: LEARNING_COPY.practiceDue,
-      href: handoffPracticeDueHref(courseId, dueConceptIds ?? []),
-      testId: "loop-close-practice-link",
-    });
-  }
-  if (visibility.quiz && quizConceptId) {
-    out.push({
-      key: "quiz",
-      label: LEARNING_COPY.quizConcept,
-      href: handoffQuizConceptHref(quizConceptId, { courseId }),
-      testId: "loop-close-quiz-link",
-    });
-  }
-  if (visibility.tree) {
-    out.push({
-      key: "tree",
-      label: LEARNING_COPY.seeOnMap,
-      href: handoffTreeHref({ courseId }),
-      testId: "loop-close-tree-link",
-    });
-  }
-  return out;
+  // The map is the dashboard's graph (the Tree page is gone; /tree redirects).
+  return q ? `/dashboard?${q}` : "/dashboard";
 }
 
 /** Retention empty / finished: Review + Open Tutor, hide_* filtered. */

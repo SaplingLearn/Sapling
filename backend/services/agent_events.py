@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 # "status"/"progress"/"result" are the document-pipeline vocabulary (ADR 0006).
 # "token"/"graph_update"/"done" extend it for chat streams; "error" is shared.
-# "phase"/"check"/"hint_offer"/"learner_state"/"budget" are the learning-loop
+# "phase"/"check"/"hint_offer"/"learner_state"/"budget"/"artifact" are the learning-loop
 # stream events (PKG-07, spec §9) — yielded by services/loop/runner.py AROUND
 # chat_stream.stream_agent_turn, never from inside the rung ladder.
 SaplingEventType = Literal[
@@ -23,6 +23,17 @@ SaplingEventType = Literal[
     # PKG-07 unblock S1: discard every token streamed so far this turn (an
     # output retry superseded it, or the caller's transform rewrote it).
     "retract",
+    # A chat turn's artifact the student asked for (made, could not be made,
+    # or which one?), sent before the reply's events
+    # (docs/design/tutor-artifacts-in-chat.md).
+    "artifact",
+    # One row of the tutor's activity trail (a tool call, the passages it
+    # read, an artifact it made, its reasoning), sent when it starts and again
+    # when it ends (docs/design/tutor-activity-trail.md).
+    "tool",
+    # A chat start's first event: the session it opened, so the client keys
+    # the conversation on it before the turn's own events arrive.
+    "session",
 ]
 
 

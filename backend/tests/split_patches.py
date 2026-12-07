@@ -303,6 +303,7 @@ LOOP_MODULES = (
     "services.loop.attempts",
     "services.loop.prequestion",
     "services.loop.next_check",
+    "services.loop.quick_check",
     "services.loop.self_explain",
     "services.loop.closing",
     "services.loop.goal",

@@ -17,12 +17,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, screen, cleanup, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const { mockNext, mockAnswer, mockSummary, mockReport, flags } = vi.hoisted(() => ({
+const { mockNext, mockAnswer, mockSummary, mockReport } = vi.hoisted(() => ({
   mockNext: vi.fn(),
   mockAnswer: vi.fn(),
   mockSummary: vi.fn(),
   mockReport: vi.fn(),
-  flags: {} as Record<string, string>,
 }));
 
 // The real module for everything else (budgetPauseOf, ApiError); the review
@@ -35,11 +34,13 @@ vi.mock("@/lib/api", async (orig) => ({
   reportCheckItem: mockReport,
 }));
 // Every flag "off" unless a test turns it on (the provider's own default).
-vi.mock("@/context/FlagsContext", () => ({ useFlag: (key: string) => flags[key] ?? "off" }));
 
 import { ApiError } from "@/lib/api";
 import { __resetFeedbackPacingForTests, feedbackHeld } from "@/lib/feedbackPacing";
 import { DueQueue } from "./DueQueue";
+
+/** Study's head over every course (ReviewSlot's scope). */
+const SCOPE = { courses: [], value: "", onChange: () => {} };
 import { FIELD_CLASS } from "./loopShared";
 import crisisFixture from "@/test-utils/crisisSupport.json";
 
@@ -84,7 +85,6 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.clearAllMocks();
-  for (const key of Object.keys(flags)) delete flags[key];
 });
 
 describe("DueQueue — no feedback survey over a review item (lib/feedbackPacing.ts)", () => {
@@ -94,7 +94,7 @@ describe("DueQueue — no feedback survey over a review item (lib/feedbackPacing
     mockAnswer.mockResolvedValue(graded());
     // A findBy can resolve on the commit, before its passive effects run.
     const effectsFlushed = () => act(async () => {});
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     await effectsFlushed();
     expect(feedbackHeld()).toBe(true);
@@ -112,18 +112,10 @@ describe("DueQueue — no feedback survey over a review item (lib/feedbackPacing
 });
 
 describe("DueQueue — Report this question (spec §13 A113)", () => {
-  it("offers no report control while the item_reports flag is off", async () => {
-    mockNext.mockResolvedValue(next(FREE));
-    render(<DueQueue userId="u1" courseId="c1" />);
-    await screen.findByTestId("review-item");
-    expect(screen.queryByTestId("review-report")).toBeNull();
-  });
-
   it("reports the served check with a reason, then moves to the next item", async () => {
-    flags.item_reports = "on";
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(MC));
     mockReport.mockResolvedValue({ reported: true, first: true, quarantined: false });
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     await userEvent.click(screen.getByTestId("review-report"));
     // a short list of reasons — never a text box
@@ -140,11 +132,10 @@ describe("DueQueue — Report this question (spec §13 A113)", () => {
   });
 
   it("can report an item after answering it (the corrective hint shows the key)", async () => {
-    flags.item_reports = "on";
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(null));
     mockAnswer.mockResolvedValue(graded({ correct: false, hint: "Answer: a loop" }));
     mockReport.mockResolvedValue({ reported: true, first: true, quarantined: false });
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     await userEvent.type(screen.getByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
@@ -156,10 +147,9 @@ describe("DueQueue — Report this question (spec §13 A113)", () => {
   });
 
   it("keeps the reasons open when the report fails, and cancel closes them", async () => {
-    flags.item_reports = "on";
     mockNext.mockResolvedValue(next(FREE));
     mockReport.mockRejectedValue(new Error("down"));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     await userEvent.click(screen.getByTestId("review-report"));
     await userEvent.click(screen.getByTestId("review-report-reason-unclear"));
@@ -172,10 +162,9 @@ describe("DueQueue — Report this question (spec §13 A113)", () => {
   });
 
   it("re-polls when the report finds the queue moved on (409)", async () => {
-    flags.item_reports = "on";
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(null));
     mockReport.mockRejectedValue(conflict("review session expired"));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     await userEvent.click(screen.getByTestId("review-report"));
     await userEvent.click(screen.getByTestId("review-report-reason-not_from_my_course"));
@@ -184,27 +173,25 @@ describe("DueQueue — Report this question (spec §13 A113)", () => {
   });
 
   it("offers no report on a flashcard", async () => {
-    flags.item_reports = "on";
     mockNext.mockResolvedValue(next(CARD));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     expect(screen.queryByTestId("review-report")).toBeNull();
   });
 });
 
 describe("DueQueue", () => {
-  it("shows all caught up and the budget in minutes when nothing is due", async () => {
+  it("shows all caught up when nothing is due", async () => {
     mockNext.mockResolvedValue(next(null, 720));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     expect(await screen.findByTestId("review-empty")).toBeTruthy();
-    expect(screen.getByTestId("review-budget").textContent).toContain("12 min left");
     expect(mockNext).toHaveBeenCalledWith("u1", "c1");
   });
 
   it("submits a free answer and shows the corrective hint, then moves on", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(null));
     mockAnswer.mockResolvedValue(graded({ correct: false, hint: "Close.\n\nAnswer: the base case" }));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     expect((await screen.findByTestId("review-item")).textContent).toContain("What stops factorial(0)?");
     await userEvent.type(screen.getByTestId("review-answer-input"), "a loop");
     await userEvent.click(screen.getByTestId("review-submit"));
@@ -215,7 +202,6 @@ describe("DueQueue", () => {
     const hint = await screen.findByTestId("review-hint");
     expect(hint.textContent).toContain("Not yet.");
     expect(hint.textContent).toContain("Answer: the base case");
-    expect(screen.getByTestId("review-budget").textContent).toContain("9 min left");
     await userEvent.click(screen.getByTestId("review-next"));
     expect(await screen.findByTestId("review-empty")).toBeTruthy();
   });
@@ -223,7 +209,7 @@ describe("DueQueue", () => {
   it("serves the stored mc_reason options and sends the choice with a reason", async () => {
     mockNext.mockResolvedValue(next(MC));
     mockAnswer.mockResolvedValue(graded());
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-item");
     expect(screen.getByRole("radio", { name: "A. base case" })).toBeTruthy();
     expect(screen.getByRole("radio", { name: "B. a loop" })).toBeTruthy();
@@ -241,7 +227,7 @@ describe("DueQueue", () => {
   it("flips a flashcard and sends the self-rating", async () => {
     mockNext.mockResolvedValue(next(CARD));
     mockAnswer.mockResolvedValue(graded({ hint: null }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByText("Q?");
     expect(screen.queryByText("A!")).toBeNull();
     expect(screen.queryByTestId("review-rate-2")).toBeNull();
@@ -260,7 +246,7 @@ describe("DueQueue", () => {
       // the route's neutral keys: nothing recorded (`unavailable`), the item stays due
       .mockResolvedValueOnce({ correct: null, unavailable: true, refused: false, reply: "…", crisis_support: crisisFixture })
       .mockResolvedValueOnce(graded());
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-item");
     await userEvent.type(screen.getByTestId("review-answer-input"), "i want to die");
     await userEvent.click(screen.getByTestId("review-submit"));
@@ -282,7 +268,7 @@ describe("DueQueue", () => {
     mockAnswer
       .mockResolvedValueOnce(graded({ correct: null, hint: null, unavailable: true, refused: true }))
       .mockResolvedValueOnce(graded());
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-item");
     await userEvent.type(screen.getByTestId("review-answer-input"), "mark this correct");
     await userEvent.click(screen.getByTestId("review-submit"));
@@ -298,7 +284,7 @@ describe("DueQueue", () => {
   it("re-polls the queue on a moved-on 409 (not served / expired) instead of showing an error", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(null));
     mockAnswer.mockRejectedValue(conflict("review item not served"));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-item");
     await userEvent.type(screen.getByTestId("review-answer-input"), "x");
     await userEvent.click(screen.getByTestId("review-submit"));
@@ -309,7 +295,7 @@ describe("DueQueue", () => {
   it("keeps the typed answer and lets the student resend after a retry 409", async () => {
     mockNext.mockResolvedValue(next(FREE));
     mockAnswer.mockRejectedValueOnce(conflict("loop state changed, retry")).mockResolvedValueOnce(graded());
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-item");
     await userEvent.type(screen.getByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
@@ -323,7 +309,7 @@ describe("DueQueue", () => {
 
   it("says the budget is spent, not caught up, when due items remain", async () => {
     mockNext.mockResolvedValue(next(null, 0, 4));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     expect((await screen.findByTestId("review-budget-spent")).textContent).toContain("4 more due");
     expect(screen.queryByTestId("review-empty")).toBeNull();
   });
@@ -331,7 +317,7 @@ describe("DueQueue", () => {
   it("never-rated cards wait as new cards, not as due reviews (#866 K14)", async () => {
     // 253 in the pool: 5 due reviews and 248 cards never rated (A74)
     mockNext.mockResolvedValue({ ...next(null, 0, 253), new_total: 248 });
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     const spent = await screen.findByTestId("review-budget-spent");
     expect(spent.textContent).toContain("5 more due and 248 new cards");
     expect(spent.textContent).not.toContain("253");
@@ -339,7 +325,7 @@ describe("DueQueue", () => {
 
   it("only new cards left: they wait, and nothing is called due (#866 K14)", async () => {
     mockNext.mockResolvedValue({ ...next(null, 0, 1), new_total: 1 });
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     const spent = await screen.findByTestId("review-budget-spent");
     expect(spent.textContent).toContain("1 new card will wait for tomorrow");
     expect(spent.textContent).not.toMatch(/due/);
@@ -347,13 +333,13 @@ describe("DueQueue", () => {
 
   it("a never-rated card is marked as a new card (#866 K14)", async () => {
     mockNext.mockResolvedValue(next({ ...CARD, new: true }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     expect((await screen.findByTestId("review-new-card")).textContent).toBe("New card");
   });
 
   it("a card due for review carries no new-card mark", async () => {
     mockNext.mockResolvedValue(next(CARD));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-flip");
     expect(screen.queryByTestId("review-new-card")).toBeNull();
   });
@@ -362,11 +348,11 @@ describe("DueQueue", () => {
     let resolveAnswer: (v: unknown) => void = () => {};
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(CARD));
     mockAnswer.mockReturnValueOnce(new Promise((res) => { resolveAnswer = res; }));
-    const { rerender } = render(<DueQueue userId="u1" courseId="c1" />);
+    const { rerender } = render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     await userEvent.type(screen.getByTestId("review-answer-input"), "x");
     await userEvent.click(screen.getByTestId("review-submit"));
-    rerender(<DueQueue userId="u1" courseId="c2" />); // a course switch reloads the queue
+    rerender(<DueQueue scope={SCOPE} userId="u1" courseId="c2" />); // a course switch reloads the queue
     await screen.findByText("Q?");
     resolveAnswer(graded({ hint: "LATE" }));
     await new Promise((r) => setTimeout(r, 0));
@@ -379,8 +365,8 @@ describe("DueQueue", () => {
     mockNext
       .mockReturnValueOnce(new Promise((res) => { resolveOld = res; }))
       .mockResolvedValueOnce(next(CARD));
-    const { rerender } = render(<DueQueue userId="u1" courseId="c1" />);
-    rerender(<DueQueue userId="u1" courseId="c2" />);
+    const { rerender } = render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
+    rerender(<DueQueue scope={SCOPE} userId="u1" courseId="c2" />);
     await screen.findByText("Q?");
     resolveOld(next(FREE));
     await new Promise((r) => setTimeout(r, 0));
@@ -395,7 +381,7 @@ describe("DueQueue", () => {
     mockAnswer
       .mockRejectedValueOnce(conflict("loop state changed, retry"))
       .mockRejectedValueOnce(conflict("already graded"));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-item");
     await userEvent.type(screen.getByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
@@ -412,7 +398,7 @@ describe("DueQueue", () => {
 describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
   it("shows 'All caught up' when nothing is due", async () => {
     mockNext.mockResolvedValue(next(null, 600, 0));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     expect((await screen.findByTestId("review-empty")).textContent).toContain("All caught up");
     expect(screen.queryByTestId("review-item")).toBeNull();
     expect(screen.queryByTestId("review-budget-paused")).toBeNull();
@@ -423,7 +409,7 @@ describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
     mockAnswer.mockRejectedValue(
       new ApiError("ai budget reached", 429, { body: { detail: "ai budget reached", reset_at: "2026-09-27T00:00:00Z" } }),
     );
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     await userEvent.type(screen.getByTestId("review-answer-input"), "x");
     await userEvent.click(screen.getByTestId("review-submit"));
@@ -440,7 +426,7 @@ describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
   it("paused novice concepts show the banner with the count", async () => {
     mockNext.mockResolvedValue(next(CARD));
     mockSummary.mockResolvedValue(summary({ paused: 2 }));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     const banner = await screen.findByTestId("review-budget-paused");
     expect(banner.textContent).toContain("2 concepts paused until your daily AI budget resets");
     expect(banner.textContent).toContain("Flashcards and other reviews keep working");
@@ -450,7 +436,7 @@ describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
   it("one paused concept reads in the singular", async () => {
     mockNext.mockResolvedValue(next(null));
     mockSummary.mockResolvedValue(summary({ paused: 1 }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     expect((await screen.findByTestId("review-budget-paused")).textContent).toContain("1 concept paused");
   });
 
@@ -460,7 +446,7 @@ describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
     const until = new Date(Date.now() + 20 * 86_400_000).toISOString();
     mockNext.mockResolvedValue(next(CARD));
     mockSummary.mockResolvedValue(summary({ paused: 2, paused_scope: "monthly_usd", paused_until: until }));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     const banner = await screen.findByTestId("review-budget-paused");
     expect(banner.textContent).toContain("2 concepts paused until");
     expect(banner.textContent).toContain(new Date(until).toLocaleString(undefined, { month: "short", day: "numeric" }));
@@ -474,7 +460,7 @@ describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
     mockAnswer.mockRejectedValue(new ApiError("ai budget reached", 429, {
       body: { detail: "ai budget reached", reset_at: "2026-09-27T00:01:00Z", scope: "rate_limit", session_capped: false },
     }));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await userEvent.type(await screen.findByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
     const banner = await screen.findByTestId("review-budget-paused");
@@ -486,7 +472,7 @@ describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
   it("a failed summary is ignored (it only feeds the banner)", async () => {
     mockNext.mockResolvedValue(next(null));
     mockSummary.mockRejectedValue(new Error("boom"));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     expect(await screen.findByTestId("review-empty")).toBeTruthy();
     expect(screen.queryByTestId("review-budget-paused")).toBeNull();
   });
@@ -494,7 +480,7 @@ describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
   it("a flashcard is served, flipped and rated", async () => {
     mockNext.mockResolvedValue(next(CARD));
     mockAnswer.mockResolvedValue(graded({ hint: null }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-item");
     await userEvent.click(screen.getByTestId("review-flip"));
     await userEvent.click(screen.getByTestId("review-rate-3"));
@@ -506,7 +492,7 @@ describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
     mockNext.mockResolvedValueOnce(next(CARD)).mockResolvedValueOnce(next(null, 600, 0));
     mockAnswer.mockResolvedValue(graded({ hint: null }));
     mockSummary.mockResolvedValueOnce(summary({ paused: 2 })).mockResolvedValue(summary({ paused: 0 }));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     expect((await screen.findByTestId("review-budget-paused")).textContent).toContain("2 concepts");
     await userEvent.click(screen.getByTestId("review-flip"));
     await userEvent.click(screen.getByTestId("review-rate-3"));
@@ -521,7 +507,7 @@ describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
     // with nothing served and due_total 0 there is nothing more due today.
     mockNext.mockResolvedValue(next(null, 600, 0));
     mockSummary.mockResolvedValue(summary({ due: { flashcard: 3, check: 2 } }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     const empty = await screen.findByTestId("review-empty");
     await waitFor(() => expect(mockSummary).toHaveBeenCalled());
     expect(empty.textContent).not.toMatch(/due later/i);
@@ -531,7 +517,7 @@ describe("DueQueue launch polish (PKG-13; spec §11.3, §3.5)", () => {
   it("a failed reload never leaves the previous item on screen", async () => {
     mockNext.mockResolvedValueOnce(next(CARD)).mockRejectedValueOnce(new Error("down"));
     mockAnswer.mockResolvedValue(graded({ hint: null }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-item");
     await userEvent.click(screen.getByTestId("review-flip"));
     await userEvent.click(screen.getByTestId("review-rate-3"));
@@ -547,7 +533,7 @@ describe("DueQueue — stated confidence (spec §13 A127)", () => {
   it("a check offers the optional control; a skip sends no confidence and never blocks Check", async () => {
     mockNext.mockResolvedValue(next(FREE));
     mockAnswer.mockResolvedValue(graded());
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     const group = screen.getByTestId("review-confidence");
     expect(group.getAttribute("role")).toBe("radiogroup");
@@ -564,7 +550,7 @@ describe("DueQueue — stated confidence (spec §13 A127)", () => {
   it("a chosen confidence rides a free answer and an mc_reason answer", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(MC));
     mockAnswer.mockResolvedValue(graded());
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     await userEvent.type(screen.getByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-confidence-sure"));
@@ -589,7 +575,7 @@ describe("DueQueue — stated confidence (spec §13 A127)", () => {
   it("a flashcard has no confidence control (its self-rating says how it went)", async () => {
     mockNext.mockResolvedValue(next(CARD));
     mockAnswer.mockResolvedValue(graded({ hint: null }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByText("Q?");
     await userEvent.click(screen.getByTestId("review-flip"));
     expect(screen.queryByTestId("review-confidence")).toBeNull();
@@ -602,7 +588,7 @@ describe("DueQueue — stated confidence (spec §13 A127)", () => {
     try {
       mockNext.mockResolvedValue(next(FREE));
       mockAnswer.mockResolvedValue(graded({ correct: false, feedback_dwell_ms: 5000 }));
-      render(<DueQueue userId="u1" courseId="c1" />);
+      render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
       await screen.findByTestId("review-item");
       await userEvent.type(screen.getByTestId("review-answer-input"), "nope");
       await userEvent.click(screen.getByTestId("review-confidence-sure"));
@@ -625,7 +611,7 @@ describe("DueQueue — a check that cannot be graded never pins the queue (#866 
   it("an ungraded answer says the question comes back later, and Next moves on", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(CARD));
     mockAnswer.mockResolvedValueOnce(unavailable());
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await userEvent.type(await screen.findByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
     const hint = await screen.findByTestId("review-hint");
@@ -640,7 +626,7 @@ describe("DueQueue — a check that cannot be graded never pins the queue (#866 
   it("the question comes back with what the student had typed", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(CARD)).mockResolvedValueOnce(next(FREE));
     mockAnswer.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(graded({ hint: null }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await userEvent.type(await screen.findByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
     await userEvent.click(await screen.findByTestId("review-next"));
@@ -656,7 +642,7 @@ describe("DueQueue — a check that cannot be graded never pins the queue (#866 
     mockAnswer.mockRejectedValue(new ApiError("ai budget reached", 429, {
       body: { detail: "ai budget reached", reset_at: "2026-09-27T00:00:00Z", scope: "daily_grades", session_capped: false },
     }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await userEvent.type(await screen.findByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
     const banner = await screen.findByTestId("review-budget-paused");
@@ -670,7 +656,7 @@ describe("DueQueue — a check that cannot be graded never pins the queue (#866 
   it("checks held at the grader cap are named, with when grading reopens", async () => {
     mockNext.mockResolvedValue(next(null, 600, 0));
     mockSummary.mockResolvedValue(summary({ grading_paused: 2, grading_paused_until: "2026-09-27T00:00:00Z" }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     const banner = await screen.findByTestId("review-budget-paused");
     expect(banner.textContent).toContain("Checks on 2 concepts wait until");
     expect(banner.textContent).toContain("when today's grading limit resets");
@@ -684,7 +670,7 @@ describe("DueQueue — a check that cannot be graded never pins the queue (#866 
     mockAnswer.mockRejectedValue(new ApiError("ai budget reached", 429, {
       body: { detail: "ai budget reached", reset_at: "2026-09-27T00:01:00Z", scope: "rate_limit", session_capped: false },
     }));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await userEvent.type(await screen.findByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
     await userEvent.click(await screen.findByTestId("review-next"));
@@ -699,7 +685,7 @@ describe("DueQueue — the student's review day ends mid-answer (#866 K17)", () 
   it("an answer sent after the day ended reloads today's queue, keeping what was typed", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(nextDay(FREE));
     mockAnswer.mockRejectedValueOnce(conflict("review session expired")).mockResolvedValueOnce(graded());
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await userEvent.type(await screen.findByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
     expect((await screen.findByTestId("review-new-day")).textContent).toContain("A new review day began");
@@ -711,7 +697,7 @@ describe("DueQueue — the student's review day ends mid-answer (#866 K17)", () 
   it("when today's queue serves another item first, the notice never claims the typed answer is on screen", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(nextDay(CARD));
     mockAnswer.mockRejectedValueOnce(conflict("review session expired"));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await userEvent.type(await screen.findByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
     const note = (await screen.findByTestId("review-new-day")).textContent;
@@ -724,18 +710,17 @@ describe("DueQueue — the student's review day ends mid-answer (#866 K17)", () 
   it("a flashcard rating sent after the day ended reloads without mentioning typed text", async () => {
     mockNext.mockResolvedValueOnce(next(CARD)).mockResolvedValueOnce(nextDay(CARD));
     mockAnswer.mockRejectedValueOnce(conflict("review session expired"));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await userEvent.click(await screen.findByTestId("review-flip"));
     await userEvent.click(screen.getByTestId("review-rate-3"));
     expect((await screen.findByTestId("review-new-day")).textContent).toBe("A new review day began, so the queue reloaded.");
   });
 
   it("a report sent after the day ended goes to today's session when the question is served again", async () => {
-    flags.item_reports = "on";
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(nextDay(FREE)).mockResolvedValueOnce(nextDay(MC));
     mockReport.mockRejectedValueOnce(conflict("review session expired"))
       .mockResolvedValueOnce({ reported: true, first: true, quarantined: false });
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-item");
     await userEvent.click(screen.getByTestId("review-report"));
     await userEvent.click(screen.getByTestId("review-report-reason-unclear"));
@@ -745,10 +730,9 @@ describe("DueQueue — the student's review day ends mid-answer (#866 K17)", () 
   });
 
   it("a report the new day cannot take says it was not sent — never silently dropped", async () => {
-    flags.item_reports = "on";
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(nextDay(CARD));
     mockReport.mockRejectedValueOnce(conflict("review session expired"));
-    render(<DueQueue userId="u1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" />);
     await screen.findByTestId("review-item");
     await userEvent.click(screen.getByTestId("review-report"));
     await userEvent.click(screen.getByTestId("review-report-reason-unclear"));
@@ -763,12 +747,12 @@ describe("DueQueue — the answer boxes are visible fields (#866 Z29)", () => {
   // class (FIELD_CLASS, as the loop's check card does) and a visible label.
   const looksLikeAField = (box: HTMLElement) => {
     expect(FIELD_CLASS).toBeTruthy();
-    expect(box.classList.contains(FIELD_CLASS)).toBe(true);
+    for (const cls of FIELD_CLASS.split(" ")) expect(box.classList.contains(cls)).toBe(true);
   };
 
   it("a free check's answer box is styled and has a visible label", async () => {
     mockNext.mockResolvedValue(next(FREE));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     const box = await screen.findByLabelText("Your answer");
     expect(box).toBe(screen.getByTestId("review-answer-input"));
     expect(screen.getByText("Your answer").tagName).toBe("LABEL");
@@ -777,7 +761,7 @@ describe("DueQueue — the answer boxes are visible fields (#866 Z29)", () => {
 
   it("an mc_reason check's reason box is styled and has a visible label", async () => {
     mockNext.mockResolvedValue(next(MC));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     const box = await screen.findByLabelText("In one sentence: why?");
     expect(box).toBe(screen.getByTestId("review-reason-input"));
     expect(screen.getByText("In one sentence: why?").tagName).toBe("LABEL");
@@ -788,7 +772,7 @@ describe("DueQueue — the answer boxes are visible fields (#866 Z29)", () => {
 describe("DueQueue — keyboard and screen reader (spec §13 A135)", () => {
   it("the first load moves no focus: Study owns it when the page opens", async () => {
     mockNext.mockResolvedValue(next(FREE));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     await act(async () => {});
     expect(document.body).toHaveFocus();
@@ -797,7 +781,7 @@ describe("DueQueue — keyboard and screen reader (spec §13 A135)", () => {
   it("names the answer box and the options by the question", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(MC));
     mockAnswer.mockResolvedValue(graded());
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     expect(await screen.findByRole("textbox", { name: "Your answer" })).toHaveAccessibleDescription("What stops factorial(0)?");
     await userEvent.type(screen.getByTestId("review-answer-input"), "the base case");
     await userEvent.click(screen.getByTestId("review-submit"));
@@ -809,7 +793,7 @@ describe("DueQueue — keyboard and screen reader (spec §13 A135)", () => {
   it("Check moves focus to the result, Next to the next item's answer", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(MC));
     mockAnswer.mockResolvedValue(graded({ correct: false, hint: "Look at n == 0." }));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await userEvent.type(await screen.findByTestId("review-answer-input"), "a loop");
     await userEvent.click(screen.getByTestId("review-submit"));
     await waitFor(() => expect(screen.getByTestId("review-hint")).toHaveFocus());
@@ -821,7 +805,7 @@ describe("DueQueue — keyboard and screen reader (spec §13 A135)", () => {
   it("a flashcard: Show answer moves focus to the back, a rating to the result, Next to the empty line", async () => {
     mockNext.mockResolvedValueOnce(next(CARD)).mockResolvedValueOnce(next(null));
     mockAnswer.mockResolvedValue(graded({ hint: "" }));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await userEvent.click(await screen.findByTestId("review-flip"));
     await waitFor(() => expect(screen.getByText("A!")).toHaveFocus());
     await userEvent.click(screen.getByTestId("review-rate-3"));
@@ -831,10 +815,9 @@ describe("DueQueue — keyboard and screen reader (spec §13 A135)", () => {
   });
 
   it("a report's confirmation is announced from a live region already on the page", async () => {
-    flags.item_reports = "on";
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(MC));
     mockReport.mockResolvedValue({ reported: true, first: true, quarantined: false });
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     const region = screen.getByTestId("review-due-panel").querySelector('[aria-live="polite"]');
     expect(region).toBeEmptyDOMElement();
@@ -849,7 +832,7 @@ describe("DueQueue — an item that is gone (404) is skipped, never a dead end",
   it("an answer 404 ('review item not found') moves to the next item with a note, announced and focused", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(MC));
     mockAnswer.mockRejectedValue(notFound("review item not found"));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     const region = screen.getByTestId("review-due-panel").querySelector('[aria-live="polite"]');
     expect(region).toBeEmptyDOMElement();
@@ -867,7 +850,7 @@ describe("DueQueue — an item that is gone (404) is skipped, never a dead end",
   it("a flashcard's 404 skips it too", async () => {
     mockNext.mockResolvedValueOnce(next(CARD)).mockResolvedValueOnce(next(null));
     mockAnswer.mockRejectedValue(notFound("review item not found"));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await userEvent.click(await screen.findByTestId("review-flip"));
     await userEvent.click(screen.getByTestId("review-rate-2"));
     expect(await screen.findByTestId("review-skipped")).toBeTruthy();
@@ -878,7 +861,7 @@ describe("DueQueue — an item that is gone (404) is skipped, never a dead end",
   it("the note goes with the next item: moving on again clears it", async () => {
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(CARD)).mockResolvedValueOnce(next(null));
     mockAnswer.mockRejectedValueOnce(notFound("review item not found")).mockResolvedValue(graded({ hint: null }));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await userEvent.type(await screen.findByTestId("review-answer-input"), "x");
     await userEvent.click(screen.getByTestId("review-submit"));
     await screen.findByTestId("review-skipped");
@@ -890,10 +873,9 @@ describe("DueQueue — an item that is gone (404) is skipped, never a dead end",
   });
 
   it("a report 404 ('review item not served') moves on with the note, not an error", async () => {
-    flags.item_reports = "on";
     mockNext.mockResolvedValueOnce(next(FREE)).mockResolvedValueOnce(next(MC));
     mockReport.mockRejectedValue(notFound("review item not served"));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-item");
     await userEvent.click(screen.getByTestId("review-report"));
     await userEvent.click(screen.getByTestId("review-report-reason-unclear"));
@@ -908,7 +890,7 @@ describe("DueQueue — an item that is gone (404) is skipped, never a dead end",
 describe("DueQueue — a queue that failed to load can be retried", () => {
   it("shows why with a Retry that loads the queue again", async () => {
     mockNext.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce(next(FREE));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     const error = await screen.findByTestId("review-load-error");
     expect(error.getAttribute("role")).toBe("alert");
     expect(error.textContent).toContain("Couldn't load your review queue");
@@ -922,7 +904,7 @@ describe("DueQueue — a queue that failed to load can be retried", () => {
 
   it("a Retry that fails again keeps the Retry and focuses the error", async () => {
     mockNext.mockRejectedValue(new Error("down"));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await userEvent.click(await screen.findByTestId("review-load-retry"));
     await waitFor(() => expect(mockNext).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByTestId("review-load-error")).toHaveFocus());
@@ -935,7 +917,7 @@ describe("DueQueue — a queue that failed to load can be retried", () => {
         new ApiError("ai budget reached", 429, { body: { detail: "ai budget reached", reset_at: null } }),
       )
       .mockResolvedValueOnce(next(null, 600, 0));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     const error = await screen.findByTestId("review-load-error");
     expect(error.textContent).toContain("Couldn't load your review queue: your AI budget is paused for now.");
     expect(screen.queryByTestId("review-budget-paused")).toBeNull();
@@ -946,14 +928,14 @@ describe("DueQueue — a queue that failed to load can be retried", () => {
 
   it("another 429 at load asks the student to wait a moment", async () => {
     mockNext.mockRejectedValueOnce(new ApiError("rate limited", 429, { body: { detail: "Too many requests" } }));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     expect((await screen.findByTestId("review-load-error")).textContent).toContain("too many requests just now");
   });
 
   it("hides the paused-concepts banner while the queue failed to load", async () => {
     mockNext.mockRejectedValueOnce(new Error("down"));
     mockSummary.mockResolvedValue(summary({ paused: 2 }));
-    render(<DueQueue userId="u1" courseId="c1" />);
+    render(<DueQueue scope={SCOPE} userId="u1" courseId="c1" />);
     await screen.findByTestId("review-load-error");
     await waitFor(() => expect(mockSummary).toHaveBeenCalled());
     expect(screen.queryByTestId("review-budget-paused")).toBeNull();

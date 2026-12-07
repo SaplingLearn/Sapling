@@ -135,6 +135,21 @@ def test_swapping_a_value_between_two_users_fails(events):
     assert all(alice_ct not in repr(kw) and "Alice" not in repr(kw) for _, kw in events)
 
 
+def test_refusal_warning_never_logs_an_email_row_key(events, caplog):
+    """newsletter_emails.first_name binds to the plaintext email: a refusal
+    there logs a fingerprint of the key, not the address (P5). An opaque id
+    key (user_profiles) is still logged as is, for forensics."""
+    moved = encrypt("Alice", bind=ALICE)
+    waitlist = bind("newsletter_emails", "first_name", {"email": "victim@example.edu"})
+    with caplog.at_level("WARNING", logger="services.encryption"):
+        assert decrypt_if_present(moved, bind=waitlist) is None
+        assert decrypt_if_present(moved, bind=BOB) is None
+    text = caplog.text
+    assert "victim@example.edu" not in text
+    assert "newsletter_emails.first_name" in text and "row_key=sha256:" in text
+    assert "row_key=user_bob" in text
+
+
 @pytest.mark.parametrize("victim", [
     bind("messages", "content", {"session_id": "s2"}),          # another session
     bind("oauth_tokens", "access_token", {"user_id": "user_alice"}),  # another table

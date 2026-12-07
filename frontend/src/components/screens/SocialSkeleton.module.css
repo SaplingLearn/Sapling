@@ -1,3 +1,4 @@
+@layer components {
 /* Study Rooms while they load (SocialSkeleton.tsx): the room pane (header,
    messages, composer) and the right-hand aside (header, friends, room list),
    at Social.tsx's loaded sizes. */
@@ -191,4 +192,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-7);
+}
+
 }

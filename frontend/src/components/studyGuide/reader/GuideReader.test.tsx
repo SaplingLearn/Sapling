@@ -481,12 +481,12 @@ describe("the concept map and the tutor", () => {
     mocks.chatWithFallback.mockResolvedValue("Sure.");
     const user = await open();
     expect(screen.queryByTestId("guide-concept-prompt-s1-i7-0")).not.toBeInTheDocument();
-    expect(within(block("s1-i7")).getByRole("link", { name: "Open in Tree" })).toHaveAttribute("href", "/tree");
+    expect(within(block("s1-i7")).getByRole("link", { name: "Open in graph" })).toHaveAttribute("href", "/dashboard");
 
     await user.click(screen.getByTestId("guide-concept-s1-i7-1"));
 
     expect(within(block("s1-i7")).getByText("Ask the tutor about Loops")).toBeInTheDocument();
-    expect(within(block("s1-i7")).getByRole("link", { name: "Open in Tree" })).toHaveAttribute("href", "/tree?suggest=Loops");
+    expect(within(block("s1-i7")).getByRole("link", { name: "Open in graph" })).toHaveAttribute("href", "/dashboard?suggest=Loops");
     expect(screen.getByTestId("guide-concept-prompt-s1-i7-0")).toHaveTextContent("Explain it a simpler way");
     expect(screen.getByTestId("guide-concept-prompt-s1-i7-1")).toHaveTextContent("Give me another example");
     // W7.9: quizzing is the Quiz tool's link now, not a tutor prompt.

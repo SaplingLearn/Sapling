@@ -136,11 +136,9 @@ def _generate(
     check_items table, the drafting call answered by `drafts`, the A119 check
     passing, the solve and the key match stubbed. Returns (outcome, table,
     log_event mock, {"solve": [...], "match": [...]} calls, top-up calls)."""
-    import config
     from services import check_item_service as svc
     from tests.alignment_fakes import aligned_as_drafted
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     monkeypatch.setattr(svc, "CHECK_ITEM_MC_MIN_PER_CONCEPT", mc_floor)
     monkeypatch.setattr(svc, "_align_screened", aligned_as_drafted)
     table_ = items if items is not None else _ItemsTable()
@@ -462,7 +460,7 @@ class TestGenerationWrite:
         (sent_items,) = [c["items"] for c in calls["solve"]]
         rows = {r["question_hash"]: r for r in _stored(table_)}
         stored_letters = set()
-        for draft, sent in zip(drafts, sent_items):
+        for draft, sent in zip(drafts, sent_items, strict=True):
             row = rows[question_hash(draft.prompt)]
             stored_letter = decrypt_if_present(row["correct_option"], bind=bind("check_items", "correct_option", row))
             stored_letters.add(stored_letter)

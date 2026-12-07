@@ -12,7 +12,7 @@ from learning.self_explain_store import close_prompt as close_self_explain_promp
 from models import SelfExplainBody
 from services.tutor import save_message_sync as save_message
 
-from services.loop.flags import _NO_OPEN_SELF_EXPLAIN, _prequestion_on, _self_explain_on
+from services.loop.flags import _NO_OPEN_SELF_EXPLAIN
 from services.loop.state import (
     _closing,
     _gate,
@@ -44,13 +44,11 @@ def self_explain_reply(body: SelfExplainBody, request: Request) -> dict:
     empty reply is a skip). Stored encrypted with its juncture
     (learning_self_explanations) and saved as the student's message; never
     graded, never evidence, never a misconception — no model reads it here (the
-    next tutor turn may acknowledge it, flag-on prompt only). Then, when the
+    next tutor turn may acknowledge it). Then, when the
     prompt closed a segment, the next segment's prequestion is posed (A138:
     the self-explanation comes first, one open prompt at a time)."""
     _gate(body.user_id, request)
     _, course_id = _session_scope(body.session_id, body.user_id)
-    if not _self_explain_on(body.user_id):
-        raise HTTPException(status_code=409, detail=_NO_OPEN_SELF_EXPLAIN)
     state = _load_loop_state(body.session_id)
     _require_teaching(state)
     now = _now_s()
@@ -76,7 +74,6 @@ def self_explain_reply(body: SelfExplainBody, request: Request) -> dict:
         raise HTTPException(status_code=503, detail="Your explanation could not be saved; try again") from exc
     if outcome == SELF_EXPLAIN_LOST:
         raise HTTPException(status_code=409, detail=_NO_OPEN_SELF_EXPLAIN)
-    pq_on = _prequestion_on(body.user_id)
     out: dict = {}
 
     def close(doc: dict) -> None:
@@ -93,7 +90,7 @@ def self_explain_reply(body: SelfExplainBody, request: Request) -> dict:
         self_explain.close_open(doc)
         if reply:
             self_explain.set_ack(doc, body.prompt_id)
-        out["pose"] = _pose_prequestion(body.user_id, course_id, doc, now=now) if pq_on else _NO_POSE
+        out["pose"] = _pose_prequestion(body.user_id, course_id, doc, now=now)
 
     try:
         _update_loop_state(body.session_id, close, require_open=True, require_existing=True)
@@ -108,7 +105,7 @@ def self_explain_reply(body: SelfExplainBody, request: Request) -> dict:
         if reply:
             try:
                 save_message(body.session_id, "user", reply)
-            except Exception:
+            except Exception:  # noqa: BLE001 - A139 bookkeeping: the reply is accepted whether or not its row lands
                 logger.warning("self-explanation reply row not saved", exc_info=True)
         _emit_self_explanation(
             body.user_id,

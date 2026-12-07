@@ -243,7 +243,8 @@ def _pretests(anchor_ids: Iterable[str]) -> dict[str, bool]:
     probed: dict[str, set[str]] = {}
     for batch in _batches(sessions):
         for row in table("sessions").select("id,history:loop_state->probe->history", filters={"id": _in(batch)}) or []:
-            history = row.get("history") if isinstance(row.get("history"), list) else []
+            history_raw = row.get("history")
+            history = history_raw if isinstance(history_raw, list) else []
             probed[str(row.get("id"))] = {
                 h["question_hash"] for h in history if isinstance(h, dict) and isinstance(h.get("question_hash"), str)
             }

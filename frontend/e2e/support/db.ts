@@ -53,7 +53,9 @@ const FROM_ENV = Boolean(process.env.E2E_DB_URL?.trim());
 const DB_URL = FROM_ENV
   ? process.env.E2E_DB_URL!.trim()
   : STACK.dbUrl || (IN_CI ? "postgresql://postgres:postgres@127.0.0.1:54322/postgres" : "");
-const SUPABASE_URL = FROM_ENV
+/** The stack's PostgREST URL (for a Python fixture: pass it explicitly, never
+ *  leave it to backend/.env, which names the dev database). */
+export const SUPABASE_URL = FROM_ENV
   ? process.env.SUPABASE_URL?.trim() ||
     (STACK.dbUrl === DB_URL ? STACK.supabaseUrl || "" : "") ||
     (IN_CI ? "http://127.0.0.1:54321" : "")
@@ -304,6 +306,7 @@ export async function queryRaw(
 ): Promise<Record<string, unknown>[]> {
   return withDb(async (client) => (await client.query(sql, params)).rows);
 }
+
 
 /**
  * Insert a users row exactly as a first Google sign-in leaves it (#715):

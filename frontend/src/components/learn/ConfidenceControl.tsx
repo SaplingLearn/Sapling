@@ -8,16 +8,20 @@
 // maps the label onto the §3.3 misconception rule's scale and keeps it with the
 // evidence for the admin's calibration report.
 //
-// Accessibility: a labelled radio group (the WAI-ARIA radio pattern, shared
-// with the multiple-choice options through `useRadioGroup`). One tab stop —
-// the chosen level, or the first while none is — the arrow keys move AND
-// choose (wrapping; Home / End for the ends), Space / Enter chooses the
-// focused level, and every level shows a focus ring (`.option:focus-visible`).
-// "Clear" takes a choice back, so skipping stays possible after a click. Every
-// testid is `${testIdPrefix}…`, written at the call site.
+// Design (Chat.dc.html `.x-qfoot`): the card's foot row opens with the three
+// levels as a `seg` — no visible label; clicking the chosen level again takes
+// it back, so skipping stays possible after a click.
+//
+// Accessibility: a radio group named "How sure?" (the WAI-ARIA radio pattern,
+// shared with the multiple-choice options' keys through `useRadioGroup`). One
+// tab stop — the chosen level, or the first while none is — the arrow keys
+// move AND choose (wrapping; Home / End for the ends), and Space / Enter
+// choose the focused level (A127 (b)) — they never take it back: a level the
+// arrows just chose stays chosen when Enter or Space follows (a keyboard
+// activation is a click with `detail` 0; only a pointer's click on the chosen
+// level clears it). Every testid is `${testIdPrefix}…`.
 import React from "react";
 import type { StudentConfidence } from "@/lib/api";
-import styles from "./ConfidenceControl.module.css";
 import { useRadioGroup } from "./useRadioGroup";
 
 /** The three levels, in scale order (backend params.STUDENT_CONFIDENCE_LEVELS). */
@@ -41,43 +45,22 @@ export function ConfidenceControl({
   onChange: (value: StudentConfidence | null) => void;
   disabled?: boolean;
 }) {
-  const labelId = React.useId();
   const group = useRadioGroup(LEVELS, value, onChange);
-
   return (
-    <div className={styles.row}>
-      <span id={labelId} className={styles.label}>
-        How sure?
-      </span>
-      <div role="radiogroup" aria-labelledby={labelId} data-testid={testIdPrefix} className={styles.group}>
-        {CONFIDENCE_LEVELS.map((o, i) => (
-          <button
-            key={o.level}
-            {...group.optionProps(i)}
-            type="button"
-            data-testid={`${testIdPrefix}-${o.level}`}
-            className={styles.option}
-            disabled={disabled}
-            onClick={() => onChange(o.level)}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-      {value !== null && (
+    <div role="radiogroup" aria-label="How sure?" data-testid={testIdPrefix} className="seg">
+      {CONFIDENCE_LEVELS.map((o, i) => (
         <button
+          key={o.level}
+          {...group.optionProps(i)}
           type="button"
-          data-testid={`${testIdPrefix}-clear`}
-          className={`btn btn--sm btn--ghost ${styles.clear}`}
+          data-testid={`${testIdPrefix}-${o.level}`}
+          className="seg__opt label-micro"
           disabled={disabled}
-          onClick={() => {
-            onChange(null);
-            group.focusFirst(); // the button goes: keep the keyboard in the group
-          }}
+          onClick={(e) => onChange(value === o.level && e.detail > 0 ? null : o.level)}
         >
-          Clear
+          {o.label}
         </button>
-      )}
+      ))}
     </div>
   );
 }

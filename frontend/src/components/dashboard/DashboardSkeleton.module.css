@@ -1,3 +1,4 @@
+@layer components {
 /* The Dashboard's loading skeleton (DashboardSkeleton.tsx). The cards reuse
    Dashboard.module.css and TodayColumn.module.css; this sheet holds the page
    layout (which Dashboard.tsx switches with `useIsMobile`, and this switches
@@ -461,4 +462,6 @@
   /* On a phone the main column comes first, then My courses. */
   .legacyGrid > :first-child { order: 1; }
   .legacyRight { display: none; }
+}
+
 }

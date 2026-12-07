@@ -14,10 +14,9 @@
  *   learningCopy.test.ts and by the Tutor's render test.
  */
 
-/** "1 concept", "3 concepts"; `many` for an irregular plural. */
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
+/** "1 concept", "3 concepts": the one copy is `lib/plural.ts`. */
+import { plural } from "./plural";
+export { plural };
 
 export const LEARNING_COPY = {
   /** Starts a session (the Tutor's sidebar, home and wrap-up alike). */
@@ -31,6 +30,8 @@ export const LEARNING_COPY = {
   learnConcept: (name: string) => `Learn ${name}`,
   /** Opens the Tutor home (no concept, no session). */
   openTutor: "Open Tutor",
+  /** Starts a session on a lecture file (the Material artifact; Artifacts.dc.html). */
+  startOnMaterial: "Start a session on this",
   /** Approves the plan and starts teaching it. */
   startPlan: "Start this plan",
   /** The place FSRS reviews live (Study's review queue and flashcards). */

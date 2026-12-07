@@ -1,12 +1,11 @@
-"""Spec §13 A130: the matched pretest probe start, behind the
-`probe_matched_pretest` flag (off by default).
+"""Spec §13 A130: the matched pretest probe start (always on since the
+`probe_matched_pretest` flag was retired, 2026-11-30).
 
 A concept's FIRST graded evidence is its anchor and, when the probe graded it,
 its pretest (A112); the delayed post-test then poses the protected reserve
 that best matches that pretest item (A126, `item_match`). Left to its own
 first-item rule the probe asks a new student a teachback item at difficulty 1
-while the reserves sit at difficulty 2, so most pairs are unmatched. With the
-flag on, the first item on a concept with no graded evidence yet is the
+while the reserves sit at difficulty 2, so most pairs are unmatched. The first item on a concept with no graded evidence yet is the
 concept's pretest form (`checks.pretest_form`): a non-reserve item parallel to
 the reserves — the same format and difficulty, else the same difficulty —
 ranked by A129's quality order.
@@ -219,28 +218,6 @@ def test_graded_strands():
 # ── the route ────────────────────────────────────────────────────────────────
 
 
-def test_the_flag_is_server_only_off_first_and_off_unconfigured(monkeypatch):
-    """Off until an admin turns it on (no migration seeds a row): the
-    measurement protocol changes only at a trial boundary."""
-    from services import feature_flags as ff
-    from services.loop.planning import PROBE_MATCHED_PRETEST_FLAG
-
-    monkeypatch.delenv("SAPLING_FLAG_PROBE_MATCHED_PRETEST", raising=False)
-    fd = ff.REGISTRY[PROBE_MATCHED_PRETEST_FLAG]
-    assert fd.variants == ("off", "on") and not fd.client_visible
-    assert ff.flag_on(PROBE_MATCHED_PRETEST_FLAG, "u1") is False
-
-
-def _flag(on: bool):
-    """routes.learn_loop.flag_on with only the A130 flag answered."""
-
-    def flag_on(key, user_id):
-        assert key == "probe_matched_pretest", key
-        return on
-
-    return flag_on
-
-
 def _bank(node="A"):
     """The full grid bound to `node` (the route's binding)."""
     from tests.test_learning_probe_planner import _ci
@@ -256,28 +233,10 @@ def one_strand(probe):  # noqa: F811
     return probe
 
 
-def test_flag_off_is_byte_identical(one_strand, monkeypatch):
-    """Off: no anchors read, no form computed, the probe called exactly as
-    before A130 — and the item and the saved document are the heuristic's."""
-
-    anchors = MagicMock(side_effect=AssertionError("the anchors are never read with the flag off"))
-    form = MagicMock(side_effect=AssertionError("no pretest form with the flag off"))
-    setattr_loop(monkeypatch, "posttest_anchors", anchors)
-    setattr_loop(monkeypatch, "pretest_form", form)
-    setattr_loop(monkeypatch, "flag_on", _flag(False))
-    with patch.object(learning.probe, "next_probe_item", wraps=learning.probe.next_probe_item) as nxt:
-        body = client.post(f"{LOOP}/probe/next", json=NEXT).json()
-    assert "pretest_forms" not in nxt.call_args.kwargs
-    assert body["question_hash"] == "t1"  # the band heuristic's first item for a new student
-    doc = one_strand.store["doc"]["probe"]
-    assert doc["practice_reserves"] == {"A": max({"f1", "f3", "t1", "t2", "t3", "m1", "m3"})}
-
-
-def test_flag_on_asks_the_pretest_form_first(one_strand, monkeypatch):
+def test_the_probe_asks_the_pretest_form_first(one_strand, monkeypatch):
 
     anchors = MagicMock(return_value=([], False))
     setattr_loop(monkeypatch, "posttest_anchors", anchors)
-    setattr_loop(monkeypatch, "flag_on", _flag(True))
     body = client.post(f"{LOOP}/probe/next", json=NEXT).json()
     assert body["question_hash"] == "t2"  # parallel (same difficulty) to both reserves
     anchors.assert_called_once_with(user_id="u1")
@@ -299,14 +258,12 @@ def test_an_anchored_concept_is_not_steered(one_strand, monkeypatch):
     anchors the concept: its pretest is fixed, so the heuristic stands."""
 
     setattr_loop(monkeypatch, "posttest_anchors", MagicMock(return_value=([{"node_id": "A"}], False)))
-    setattr_loop(monkeypatch, "flag_on", _flag(True))
     assert client.post(f"{LOOP}/probe/next", json=NEXT).json()["question_hash"] == "t1"
 
 
 def test_an_unread_anchor_steers_nothing(one_strand, monkeypatch, caplog):
 
     setattr_loop(monkeypatch, "posttest_anchors", MagicMock(side_effect=RuntimeError("db down")))
-    setattr_loop(monkeypatch, "flag_on", _flag(True))
     with caplog.at_level("WARNING"):
         assert client.post(f"{LOOP}/probe/next", json=NEXT).json()["question_hash"] == "t1"
     assert any("no matched pretest" in r.getMessage() for r in caplog.records)
@@ -317,7 +274,6 @@ def test_teaching_keeps_the_form_when_it_is_the_only_fresh_item(one_strand, monk
     teaching keeps it and the probe falls back to what is left."""
 
     setattr_loop(monkeypatch, "posttest_anchors", MagicMock(return_value=([], False)))
-    setattr_loop(monkeypatch, "flag_on", _flag(True))
     others = {"f1", "f3", "t1", "t3", "m1", "m3"}
     one_strand.seen.return_value = others  # seen elsewhere: the probe's second pass only
     body = client.post(f"{LOOP}/probe/next", json=NEXT).json()

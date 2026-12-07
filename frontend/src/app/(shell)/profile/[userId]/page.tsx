@@ -32,7 +32,7 @@ export default function PublicProfilePage() {
       <div className={profilePageClass}>
         {loading && <ProfileSkeleton />}
         {error && !loading && (
-          <div className="card" style={{ padding: 28, textAlign: "center", color: "var(--err)" }}>
+          <div className="card p-7 text-center text-err">
             Couldn&apos;t load this profile. {error}
           </div>
         )}

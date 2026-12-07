@@ -22,6 +22,17 @@
   #677 and #705 (spec §13 A45); main later used 0030 for the Claude provider
   swap, so this ADR was renumbered 0040 when #866 landed.
 
+> **Note (2026-11-30).** The loop was rolled out behind a per-student
+> `learning_loop` feature flag, with a flag for each newer behaviour under it
+> and `LEARNING_LOOP_ENABLED` as the env kill switch. The owner then made it
+> a clean swap: the `learning_loop` flag, every flag under it and the
+> `LEARNING_LOOP_ENABLED` kill switch (with `backend/learning/gate.py`) were
+> deleted, the legacy tutor path behind `/api/learn` went with them, and
+> migration `20261201050014_drop_loop_flags.sql` removed the stored
+> flag rows. The loop is always on for every student; rollback is a code
+> revert and redeploy. Passages below that describe the kill switch or what
+> it restores are the record of the decision as taken.
+
 ## Context
 
 Before the series, a student's mastery score moved two ways, and neither was

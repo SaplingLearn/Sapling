@@ -1,5 +1,5 @@
-"""The quiz in the learning system: the reads and model calls behind the five
-quiz flags (learning loop spec §13 A143-A147). The decisions are pure and live
+"""The quiz in the learning system: its reads and model calls (learning loop
+spec §13 A143-A147). The decisions are pure and live
 in learning/quiz_plan.py and learning/quiz_gates.py; this module reads the
 student's state for them, runs the item checks, and writes misconceptions.
 
@@ -32,11 +32,9 @@ import httpx
 
 from db.connection import page_all, pg_quote_value, table
 from db.scope import runs_as_service
-from learning import item_keys, quiz_gates, quiz_plan
-from learning.gate import LEARNING_LOOP_FLAG
-from learning.gate import learning_loop_for_request
+from learning import bkt, item_keys, quiz_gates, quiz_plan
 from learning.evidence import PREREQ_RELATIONSHIP_TYPE
-from learning.learner_state import planning_p, read_states
+from learning.learner_state import planning_p, read_states, unmeasured_state
 from learning.params import (
     BKT_L0,
     EDGE_PREREQ_SOURCE_IS_PREREQ,
@@ -45,40 +43,11 @@ from learning.params import (
     RUNG_NO_CREDIT_MIN,
 )
 from services import events_service, prompt_dimensions
-from services.feature_flags import flag_on
 
 logger = logging.getLogger("sapling.quiz_learning")
 
-#: The five flags (services/feature_flags.py REGISTRY).
-CONCEPT_PLAN_FLAG = "quiz_concept_plan"
-PLANNED_QUESTIONS_FLAG = "quiz_planned_questions"
-ITEM_GATES_FLAG = "quiz_item_gates"
-MISCONCEPTIONS_FLAG = "quiz_misconceptions"
-RESULTS_ROUTING_FLAG = "quiz_results_routing"
 #: Decimal places of p_known on the wire (the concept plan and learner-next).
 P_KNOWN_WIRE_DIGITS = 4
-
-
-
-def quiz_flags(user_id: str | None, *keys: str) -> tuple[bool, ...]:
-    """The quiz learning flags `keys` for this student, resolved once for the
-    request (a route-entry helper: the routes call it first thing, in the
-    threadpool). Each is on only when the learning loop is on for the student
-    too — the env kill switch, then their `learning_loop` flag — and that gate
-    is read first: off, no quiz flag is read and every answer is False, so the
-    quiz is the pre-loop quiz (tests/test_quiz_learning_flags_off.py)."""
-    if not learning_loop_for_request(user_id):
-        return tuple(False for _ in keys)
-    return tuple(flag_on(key, user_id) for key in keys)
-
-
-def stated_confidence_on(user_id: str | None) -> bool:
-    """A132's "How sure are you?" has no flag of its own: it is the learning
-    system's, asked for and kept only while the loop is on for the student
-    (owner decision 2026-11-18, #866 K46). `quiz_flags` on the loop's own flag:
-    the gate first, so the kill switch reads nothing."""
-    (on,) = quiz_flags(user_id, LEARNING_LOOP_FLAG)
-    return on
 
 
 #: The model slot every quiz check runs on (agents/_providers.py).
@@ -173,7 +142,7 @@ def _open_misconceptions(user_id: str) -> list[dict]:
                 "last_seen_at": f"gte.{since}",
             },
         ) or []
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A146 never raises: unreadable misconceptions mean none
         logger.warning("quiz: open misconceptions unreadable: %s", type(exc).__name__)
         return []
     return [r for r in rows if quiz_plan.is_key(r.get("wrong_key")) and r.get("node_id")]
@@ -246,12 +215,12 @@ def concept_plan(user_id: str, course_id: str | None = None, now: datetime | Non
 @dataclass(frozen=True)
 class PrereqGuidance:
     """What `/generate` should pose, and the session banner when a requested
-    concept waits on a weak prerequisite (`quiz_concept_plan`).
+    concept waits on a weak prerequisite.
 
     `pose_node_id` is the concept the attempt is written under (the weak
     parent when redirected, else the request). `banner` is the wire block the
     question screen renders; None when there is nothing to say (ready, or no
-    edges — upload graphs without `upload_prereq_edges`)."""
+    prerequisite edges)."""
 
     pose_node_id: str
     banner: dict | None  # prereq_id/name, dependent_id/name, course_id, redirected
@@ -259,8 +228,7 @@ class PrereqGuidance:
 
 def prereq_guidance(user_id: str, requested_node_id: str, course_id: str | None) -> PrereqGuidance | None:
     """W7.6: Learn's fringe/repair preference for one generate. None on a
-    failed read (caller keeps the request as-is); never raises. Call only
-    when `quiz_concept_plan` is on for the student (`quiz_flags`)."""
+    failed read (caller keeps the request as-is); never raises."""
     try:
         nodes = _nodes(user_id, course_id)
         by_id = {n.id: n for n in nodes}
@@ -326,7 +294,7 @@ def _bank_keys(course_id: str | None, concept_name: str) -> list[tuple[str, str]
 
     try:
         items = list_items(course_id, _normalize_concept(concept_name))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A147 is advisory: unreadable bank keys mean no tagged distractors
         logger.warning("quiz: check-item keys unreadable: %s", type(exc).__name__)
         return []
     return [(w.key, w.text) for item in items for w in item.common_wrong or []]
@@ -351,7 +319,7 @@ def generation_plan(
         state = read_states(user_id, [node_id]).get(node_id)
         if state is not None:
             p_known = state.p_known
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A143 degrades: an unreadable learner state falls back to the prior plan
         logger.warning("quiz: learner state unreadable for the plan: %s", type(exc).__name__)
         if source == quiz_plan.FROM_LEARNER_MODEL:
             source = FROM_PRIOR
@@ -539,7 +507,7 @@ async def gate_questions(
 
     outcomes: dict[str, str] = {}
     pairs = []
-    for qid, question in zip(ids, questions):
+    for qid, question in zip(ids, questions, strict=True):
         if solved is None:
             continue
         s = solved.get(qid)
@@ -559,7 +527,7 @@ async def gate_questions(
             same = item_keys.collect_matches((m.item, m.same) for m in matched.matches)
 
     grounded = bool(passages)
-    for qid, question in zip(ids, questions):
+    for qid, question in zip(ids, questions, strict=True):
         alignment = quiz_gates.alignment_of(concepts.get(qid), concept_name)
         if not independent:
             key = quiz_gates.KEY_NOT_INDEPENDENT
@@ -648,7 +616,7 @@ def record_generation_dimensions(plan: GenerationPlan | None, gate) -> None:
 
 
 def ungated_practice(questions: Iterable[dict]) -> None:
-    """A145: under the gates flag, a question that reaches an attempt without
+    """A145: a question that reaches an attempt without
     a gate of its own (a re-served one stored before the gates) is served as
     practice — never evidence — rather than checked again."""
     for question in questions:
@@ -704,7 +672,7 @@ def exposure_before(user_id: str, node_id: str, hashes: Sequence[str], now: date
             if wanted
             else []
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - fail closed: an unread journal is a release
         logger.warning("quiz: journal unreadable before the submit: %s", type(exc).__name__)
         return None
     from learning.prequestion_store import releases
@@ -750,7 +718,7 @@ def misconceptions_after_submit(
     resolved: list[str] = []
     # Fail closed: an unread journal is a release (nothing closes).
     released = exposure.released if exposure is not None else True
-    for question, result, confidence in zip(questions, results, stated):
+    for question, result, confidence in zip(questions, results, stated, strict=True):
         qh = question.get("question_hash")
         ev = by_hash.get(qh) if qh else None
         correct = bool(result.get("correct"))
@@ -764,7 +732,7 @@ def misconceptions_after_submit(
                     key = quiz_gates.misconception_to_record(question, result.get("selected"), confidence)
                     if key:
                         recorded += _record(user_id, node_id, question, result, key, request_id, record)
-        except Exception as exc:  # a diagnosis, never the submit's failure
+        except Exception as exc:  # a diagnosis, never the submit's failure  # noqa: BLE001
             logger.warning("quiz: misconception step failed: %s", type(exc).__name__)
         if not correct:
             # /answer returned this question's key: whatever the gate said, the
@@ -859,16 +827,33 @@ class SkillSnapshot:
     p_known: dict[str, float]
 
 
+def _unmeasured_starts(user_id: str, node_ids: Sequence[str]) -> dict[str, float]:
+    """The belief evidence starts from on nodes with no learner state: their
+    stored map score, else the prior (learner_state.unmeasured_state, the
+    writer's one rule; #866 K03, A150)."""
+    if not node_ids:
+        return {}
+    rows = table("graph_nodes").select(
+        "id,mastery_score",
+        filters={"user_id": f"eq.{user_id}", "id": f"in.({','.join(pg_quote_value(n) for n in node_ids)})"},
+    ) or []
+    scores = {row["id"]: bkt.stored_score(row.get("mastery_score")) for row in rows}
+    return {n: unmeasured_state(user_id, n, scores.get(n, 0.0)).p_known for n in node_ids}
+
+
 def skill_snapshot(user_id: str, node_id: str, order: Sequence[str] | None = None) -> SkillSnapshot | None:
-    """Decayed p_known of the node and its prerequisite neighbours (BKT_L0 for
-    a node with no learner state). None on a failed read."""
+    """Decayed p_known of the node and its prerequisite neighbours; a node with
+    no learner state reads the belief the writer would start it from (its
+    stored score, else BKT_L0), so the results' "from" is what the update
+    really started at. None on a failed read."""
     try:
         nodes = list(order) if order is not None else [node_id, *_neighbours(user_id, node_id)]
         states = read_states(user_id, nodes)
-    except Exception as exc:
+        starts = _unmeasured_starts(user_id, [n for n in nodes if n not in states])
+    except Exception as exc:  # noqa: BLE001 - A143 is advisory: no snapshot means no results routing
         logger.warning("quiz: skill snapshot unreadable: %s", type(exc).__name__)
         return None
-    return SkillSnapshot(tuple(nodes), {n: (states[n].p_known if n in states else BKT_L0) for n in nodes})
+    return SkillSnapshot(tuple(nodes), {n: (states[n].p_known if n in states else starts[n]) for n in nodes})
 
 
 def _pause_novice(user_id: str) -> bool:
@@ -962,7 +947,7 @@ def results_block(
                 names[row["id"]] = row.get("concept_name") or ""
         states = _concept_states(user_id, nodes, now) if nodes else []
         edges = _prereq_edges(user_id, [n.id for n in nodes]) if nodes else []
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - A143 is advisory: an unreadable block is simply not returned
         logger.warning("quiz: results block unreadable: %s", type(exc).__name__)
         return None
     if after is None:
@@ -1010,6 +995,6 @@ def course_concept_names(user_id: str, course_id: str | None) -> list[str]:
         return []
     try:
         return [n.name for n in _nodes(user_id, course_id) if n.name]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - concept names are advisory: none means the plan runs without them
         logger.warning("quiz: concept names unreadable: %s", type(exc).__name__)
         return []

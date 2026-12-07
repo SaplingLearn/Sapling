@@ -377,15 +377,15 @@ def test_concepts_are_ordered_by_importance_whatever_the_model_sent():
 
 
 def test_the_per_request_override_model_is_built_once_per_process():
-    """The browser sends a fast/smart pref on every tutor turn; a fresh model
-    per turn meant fresh, never-closed provider connection pools."""
+    """The browser sends a fast/smart pref on every quiz; a fresh model per
+    request meant fresh, never-closed provider connection pools."""
     from agents._providers import override_model
-    from routes.learn import _resolve_model_pref
+    from routes.quiz import _resolve_model_pref
 
     a = _resolve_model_pref("smart")
     b = _resolve_model_pref("smart")
     assert a is b
-    assert a is override_model("claude-sonnet-5-5", "chat_tutor")
+    assert a is override_model("claude-sonnet-5-5", "quiz")
     assert _resolve_model_pref("fast") is not a
 
 

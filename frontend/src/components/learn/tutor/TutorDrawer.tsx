@@ -57,7 +57,7 @@ export function TutorDrawer({ label, onClose, children }: { label: string; onClo
         aria-modal="true"
         aria-label={label}
         data-testid="tutor-drawer"
-        className={styles.drawer}
+        className={`${styles.drawer} [&>nav]:w-full`}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
       >

@@ -24,11 +24,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:  # circular-import guard: these modules import agents.deps
-    from agents.tools.chat_context import (
-        CourseMaterial,
-        CourseProgress,
-        SessionMessage,
-    )
+    from agents.tools.chat_context import CourseMaterial
     from agents.tools.graph_read import ConceptMastery, GraphNeighborhood
 
 
@@ -57,14 +53,6 @@ class TutorRetrieval(Protocol):
     async def concept_mastery(
         self, user_id: str, course_id: str | None
     ) -> list["ConceptMastery"]: ...
-
-    async def progress(
-        self, user_id: str, course_id: str | None
-    ) -> "CourseProgress": ...
-
-    async def session_history(
-        self, session_id: str, last_n: int
-    ) -> list["SessionMessage"]: ...
 
 
 class SupabaseRetrieval:
@@ -100,20 +88,6 @@ class SupabaseRetrieval:
         from agents.tools.graph_read import read_concepts_for_user
 
         return await read_concepts_for_user(user_id, course_id)
-
-    async def progress(
-        self, user_id: str, course_id: str | None
-    ) -> "CourseProgress":
-        from agents.tools.chat_context import read_user_progress
-
-        return await read_user_progress(user_id, course_id)
-
-    async def session_history(
-        self, session_id: str, last_n: int
-    ) -> list["SessionMessage"]:
-        from agents.tools.chat_context import read_session_history
-
-        return await read_session_history(session_id, last_n)
 
 
 # Module-level singleton: the wrappers' `ctx.deps.retrieval or _SUPABASE`

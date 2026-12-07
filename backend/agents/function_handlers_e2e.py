@@ -32,7 +32,15 @@ from __future__ import annotations
 import json
 import re
 
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ThinkingPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 
 from agents._decision_fixtures import DECISION_ANSWERS
 from agents._providers import (
@@ -65,36 +73,6 @@ from learning.turn_shape import (
 # resets the knob, so in-process pytest runs stay unpaced.
 set_function_stream_delay_ms(150)
 
-# Asserted verbatim by frontend/e2e/tutor.spec.ts (rendered reply + decrypted
-# messages.content readback). Keep the two literals in sync.
-E2E_TUTOR_REPLY = (
-    "[e2e-function-model] Deterministic tutor reply: every recursive function "
-    "needs a base case so it can stop calling itself."
-)
-
-# Slow lane for mid-stream journeys (#356). A tutor message carrying the
-# trigger substring streams this LONG reply instead — ~1000 chars ≈ 40+ paced
-# chunks ≈ a 6-second window to press Stop or switch sessions inside.
-# Asserted verbatim by frontend/e2e/streaming.spec.ts (including the final
-# sentence as the completion sentinel). Keep the literals in sync.
-E2E_SLOW_STREAM_TRIGGER = "E2E_SLOW_STREAM"
-E2E_TUTOR_SLOW_REPLY = (
-    "[e2e-function-model] Deterministic SLOW tutor reply for mid-stream "
-    "journeys. Recursion solves a problem by reducing it to a smaller copy "
-    "of itself, and every recursive function needs two ingredients: a base "
-    "case that stops the descent, and a recursive step that makes real "
-    "progress toward that base case on every call. Picture the call stack "
-    "as a tower of postponed promises: each frame waits for the smaller "
-    "problem beneath it to resolve before it can finish its own work. When "
-    "the base case finally answers, the tower unwinds in reverse order and "
-    "every waiting frame completes with the value it was promised. If the "
-    "recursive step ever fails to shrink the problem, the tower grows "
-    "without bound until the runtime refuses to add another frame and the "
-    "program crashes with a stack overflow. That is the whole discipline in "
-    "one sentence: shrink toward a base case you are certain to reach. This "
-    "is the final sentence of the slow deterministic reply."
-)
-
 
 def _last_user_prompt_text(messages) -> str:
     """The most recent user-prompt text in a pydantic-ai message history.
@@ -116,23 +94,14 @@ def _last_user_prompt_text(messages) -> str:
     return ""
 
 
-def _chat_tutor_handler(messages, info) -> ModelResponse:
-    if E2E_SLOW_STREAM_TRIGGER in _last_user_prompt_text(messages):
-        return ModelResponse(parts=[TextPart(content=E2E_TUTOR_SLOW_REPLY)])
-    return ModelResponse(parts=[TextPart(content=E2E_TUTOR_REPLY)])
-
-
-register_function_handler("chat_tutor", _chat_tutor_handler)
-
-
 # ── Quiz (#393) ────────────────────────────────────────────────────────────
 #
 # Fixed three-question quiz. The correct options sit at indexes 1, 2, 0;
 # routes/quiz.py assigns wire labels in options order, so the correct labels
 # are B, C, A. frontend/e2e/quiz.spec.ts clicks exactly that sequence and
 # backend/tests/test_e2e_function_handlers.py pins it — KEEP ALL THREE IN
-# SYNC (E2E_QUIZ_CORRECT_LABELS is that contract, exported like
-# E2E_TUTOR_REPLY above). The count deliberately ignores the requested
+# SYNC (E2E_QUIZ_CORRECT_LABELS is that contract, exported like the
+# other E2E_* constants). The count deliberately ignores the requested
 # num_questions: the route stores whatever the agent returns, and a fixed
 # count keeps the journey's mastery math (3 correct × +0.03 = +0.09)
 # byte-stable across runs. The `concept` field is fixed too (the route
@@ -157,8 +126,36 @@ _E2E_QUIZ_QUESTIONS = [
         "explanation": f"Scripted E2E fixture: option {label} is the marked answer for question {n}.",
         "concept": "Recursion",
     }
-    for n, label in zip((1, 2, 3), E2E_QUIZ_CORRECT_LABELS)
+    for n, label in zip((1, 2, 3), E2E_QUIZ_CORRECT_LABELS, strict=True)
 ]
+
+
+# The written-answer fixture (frontend/e2e/quiz-written.spec.ts, a11y.spec.ts's
+# "quiz: a written answer"): a numeric or symbolic quiz is all that kind; a
+# mixed one cycles short_answer, numeric, symbolic by question number. Served
+# by the plain quiz handler AND the planned one (a planned quiz with FORMAT
+# numeric, symbolic or mixed), so the journeys see it whichever path runs. Its
+# keys are E2E_WRITTEN_ANSWERS, and the A145 blind solve (`_e2e_solution`)
+# answers each with its own key, so the gate keeps it.
+E2E_WRITTEN_KINDS = ("short_answer", "numeric", "symbolic")
+E2E_WRITTEN_ANSWERS = {"short_answer": "base case", "numeric": "0.5", "symbolic": "2x+2"}
+E2E_WRITTEN_ACCEPTED = "termination condition"  # short_answer's accepted alternative
+_E2E_WRITTEN_STEM_RE = re.compile(r"E2E written question \d+: enter the (short_answer|numeric|symbolic) fixture answer\.")
+
+
+def _e2e_written_kind(question_format: str, n: int) -> str:
+    return E2E_WRITTEN_KINDS[(n - 1) % len(E2E_WRITTEN_KINDS)] if question_format == "mixed" else question_format
+
+
+def _e2e_written_question(n: int, kind: str) -> dict:
+    return {
+        "question": f"E2E written question {n}: enter the {kind} fixture answer.",
+        "type": kind,
+        "options": [],
+        "correct_answer": E2E_WRITTEN_ANSWERS[kind],
+        "accepted_answers": [E2E_WRITTEN_ACCEPTED] if kind == "short_answer" else [],
+        "explanation": "Scripted written-answer fixture.",
+    }
 
 
 def _quiz_handler(messages, info) -> ModelResponse:
@@ -176,15 +173,11 @@ def _quiz_handler(messages, info) -> ModelResponse:
     requested = re.search(r"question_format: (short_answer|numeric|symbolic|mixed)\.", prompt)
     questions = _E2E_QUIZ_QUESTIONS
     if requested:
-        formats = ["short_answer", "numeric", "symbolic"] if requested[1] == "mixed" else [requested[1]] * 3
-        answers = {"short_answer": "base case", "numeric": "0.5", "symbolic": "2x+2"}
-        questions = [{
-            "question": f"E2E written question {n}: enter the {kind} fixture answer.",
-            "type": kind, "difficulty": "medium", "options": [],
-            "correct_answer": answers[kind],
-            "accepted_answers": ["termination condition"] if kind == "short_answer" else [],
-            "explanation": "Scripted written-answer fixture.", "concept": "Recursion",
-        } for n, kind in enumerate(formats, 1)]
+        questions = [
+            {**_e2e_written_question(n, _e2e_written_kind(requested[1], n)),
+             "difficulty": "medium", "concept": "Recursion"}
+            for n in (1, 2, 3)
+        ]
     return ModelResponse(
         parts=[
             ToolCallPart(
@@ -212,8 +205,11 @@ register_function_handler("quiz", _quiz_handler)
 # QUESTION line's TARGET no distractor carries yet goes on the first untagged
 # distractor (the seeded loop course's key, `wrong_token`, is no E2E option's,
 # so a target on it tags the first distractor — the one a journey picks). A
-# written item (FORMAT short_answer, or mixed: even slots) answers
-# E2E_CHECK_ITEM_FINAL_ANSWER too, so the solve agrees with it in code.
+# written item of FORMAT short_answer answers E2E_CHECK_ITEM_FINAL_ANSWER too,
+# so the solve agrees with it in code. FORMAT numeric, symbolic or mixed is the
+# written-answer fixture above (`_e2e_written_question`, the plain handler's):
+# the planned path runs for every quiz, and those formats are the ones the
+# written journeys ask for (a model on FORMAT mixed picks its own variety).
 # Opt-in `KIT: sort` (first written slot only): the quiz's `kit_slot` names
 # that slot and its `kit` is E2E_KIT_SORT_INTERACTION as a JSON string (the kit
 # rides the quiz, not the question: agents/quiz_planned.py::PlannedQuiz), the
@@ -264,7 +260,11 @@ def _e2e_planned(prompt: str) -> dict:
     kit_args: dict = {}
     for slot_text, _difficulty, target in _PLANNED_SLOT_RE.findall(prompt):
         n = int(slot_text)
-        written = fmt in ("short_answer", "numeric", "symbolic") or (fmt == "mixed" and n % 2 == 0)
+        if fmt in ("numeric", "symbolic", "mixed"):
+            items.append({"slot": n, **_e2e_written_question(n, _e2e_written_kind(fmt, n)),
+                          "option_misconceptions": []})
+            continue
+        written = fmt == "short_answer"
         if written:
             if kit == "sort" and not kit_args:
                 kit_args = {"kit_slot": n, "kit": json.dumps(E2E_KIT_SORT_INTERACTION)}
@@ -315,9 +315,7 @@ def _e2e_planned(prompt: str) -> dict:
 # The SSE /api/documents/upload journey runs: classifier → (summary ∥
 # concepts) → graph merge → persist. The classifier is scripted as a
 # NON-syllabus category so syllabus extraction never runs and no assignment
-# side effects fire. `course_summary` covers the post-roll
-# update_course_context task so it completes through the real agent instead
-# of its template fallback.
+# side effects fire.
 #
 # These agents have structured `output_type`s, so each handler emits its
 # fixed payload through the agent's OUTPUT tool (`info.output_tools[0]`) —
@@ -406,17 +404,6 @@ register_function_handler(
         ],
     }),
 )
-register_function_handler(
-    "course_summary",
-    _structured_output({
-        "summary": (
-            "Scripted E2E course summary: the class is progressing "
-            "steadily; review the struggling concepts listed above."
-        ),
-    }),
-)
-
-
 # ── Concept description (#446) ──────────────────────────────────────────────
 #
 # `POST /api/graph/{user}/concept-description` (routes/graph.py) runs
@@ -828,7 +815,10 @@ def _e2e_solution(item: str, block: str) -> dict:
     answer_line = _ANSWER_LINE_RE.search(block)
     wants = answer_line.group(1) if answer_line else ""
     answer = ""
-    if wants.startswith("the letter"):
+    written = _E2E_WRITTEN_STEM_RE.search(block)
+    if written:  # the written-answer fixture: each item solved to its own key
+        answer = E2E_WRITTEN_ANSWERS[written.group(1)]
+    elif wants.startswith("the letter"):
         answer = next(
             (letter for letter, text in _OPTION_LINE_RE.findall(block)
              if text.strip() == E2E_CHECK_ITEM_FINAL_ANSWER),
@@ -1042,7 +1032,6 @@ E2E_LOOP_TUTOR_TURN = {
 E2E_LOOP_TUTOR_REPLY = render_turn(E2E_LOOP_TUTOR_TURN)
 
 
-
 # ── Learning loop tutor by phase (PKG-13) ──────────────────────────────────
 #
 # One handler, fixed turns keyed on the PHASE of the run: the hint turn, the
@@ -1177,8 +1166,69 @@ E2E_LOOP_SELF_EXPLAIN_ACK_PATTERN = "The student has answered your last 'why' qu
 E2E_LOOP_SELF_EXPLAIN_ACK_BODY = "Thanks for putting that step into your own words."
 
 
+# ── The Tutor's activity trail (docs/design/tutor-activity-trail.md) ───────
+#
+# A student message carrying E2E_ACTIVITY_TOKEN makes the loop tutor's first
+# request of that run reason (E2E_ACTIVITY_THINKING, a ThinkingPart) and call
+# its `search_course_materials` read tool once (E2E_ACTIVITY_QUERY); the
+# request after the tool round answers with the ordinary turn above. So the
+# trail is deterministic: "Thought for 1s" (its text the constant) and
+# "Searched your course files" over the seeded student's documents in the
+# chat's course. Only on that token: every other E2E turn is one request, as
+# before. frontend/e2e/tutor-activity.spec.ts asserts it; keep in sync with
+# tests/test_e2e_function_handlers.py.
+E2E_ACTIVITY_TOKEN = "E2E_ACTIVITY"
+E2E_ACTIVITY_THINKING = (
+    "[e2e-function-model] The student asks about recursion; their course files come first."
+)
+E2E_ACTIVITY_QUERY = "recursion base case"
+E2E_ACTIVITY_TOOL = "search_course_materials"
+
+# A student message carrying Library files (the composer's "+",
+# services/tutor_attachments.py): the attached files' block opens with this
+# header (copied from ATTACHED_HEADER; tests/test_e2e_function_handlers.py
+# pins it), and the turn's body says the file was read. Function mode has no
+# embeddings, so the block is each file's own text (the fallback), and the
+# turn's trail carries "Read your attached files". frontend/e2e/tutor-attach.spec.ts.
+E2E_ATTACHED_PATTERN = "FILES THE STUDENT ATTACHED TO THIS MESSAGE"
+E2E_ATTACHED_BODY = "I read the file you attached before answering."
+
+
+def _tool_returned_this_run(messages) -> bool:
+    """True once this run (the messages after its last user prompt) has a tool result."""
+    start = 0
+    for i in range(len(messages) - 1, -1, -1):
+        m = messages[i]
+        if isinstance(m, ModelRequest) and any(isinstance(p, UserPromptPart) for p in m.parts):
+            start = i
+            break
+    return any(
+        isinstance(m, ModelRequest) and any(isinstance(p, ToolReturnPart) for p in m.parts)
+        for m in messages[start:]
+    )
+
+
+def _activity_request(messages, info, prompt: str) -> ModelResponse | None:
+    """The activity token's first request: think, then search the course files."""
+    offered = {t.name for t in (getattr(info, "function_tools", None) or [])}
+    if E2E_ACTIVITY_TOKEN not in prompt or E2E_ACTIVITY_TOOL not in offered:
+        return None
+    if _tool_returned_this_run(messages):
+        return None
+    return ModelResponse(parts=[
+        ThinkingPart(content=E2E_ACTIVITY_THINKING),
+        ToolCallPart(
+            tool_name=E2E_ACTIVITY_TOOL,
+            args={"query": E2E_ACTIVITY_QUERY},
+            tool_call_id="e2e-activity-search",
+        ),
+    ])
+
+
 def _loop_tutor_handler(messages, info) -> ModelResponse:
     prompt = _last_user_prompt_text(messages)
+    if (activity := _activity_request(messages, info, prompt)) is not None:
+        return activity
     if E2E_LOOP_PHASE_PATTERNS["hint"] in prompt:
         turn = E2E_LOOP_HINT_TURN
     elif E2E_LOOP_PHASE_PATTERNS["feedback"] in prompt:
@@ -1195,6 +1245,8 @@ def _loop_tutor_handler(messages, info) -> ModelResponse:
         turn = E2E_LOOP_TUTOR_TURN
     if E2E_LOOP_SELF_EXPLAIN_ACK_PATTERN in prompt:
         turn = {**turn, "body": E2E_LOOP_SELF_EXPLAIN_ACK_BODY}
+    elif E2E_ATTACHED_PATTERN in prompt:
+        turn = {**turn, "body": E2E_ATTACHED_BODY}
     return ModelResponse(parts=[TextPart(content=json.dumps(turn))])
 
 
@@ -1267,15 +1319,17 @@ register_function_handler(
 
 
 def _topic_checklist_handler(messages, info) -> ModelResponse:
-    # Fixed course-fixture topics, with evidence IDs taken from the request so
-    # the production reference validator is exercised rather than bypassed.
+    # Fixed course-fixture topics, with evidence IDs and concept ids taken
+    # from the request so the production reference validator is exercised
+    # rather than bypassed.
     payload = json.loads(_last_user_prompt_text(messages))
     topics = []
     for name in ("Recursion", "Variables and Types"):
         source = next((s for s in payload["sources"] if s["text"] == name), None)
         if source:
+            concept_ids = [c["id"] for c in payload.get("concepts", []) if c["name"] == name]
             topics.append({"name": name, "description": f"Study {name.lower()} using your course materials.",
-                           "importance": 0.9, "source_ids": [source["id"]]})
+                           "importance": 0.9, "source_ids": [source["id"]], "concept_ids": concept_ids})
     return _structured_output({"topics": topics})(messages, info)
 
 
@@ -1482,3 +1536,123 @@ def _study_guide_handler(messages, info) -> ModelResponse:
 
 
 register_function_handler("study_guide", _study_guide_handler)
+
+
+# ── The Tutor's lesson artifacts (§13 A154) ─────────────────────────────────
+#
+# ONE text agent (agents/tutor_artifact.py, task "tutor_artifact") writes every
+# artifact the artifacts pane makes (POST /api/learn/artifacts, request path).
+# It answers with one JSON object of the kind's shape; the kind is read off the
+# task line ("TASK: make A WORKED EXAMPLE..."), so each kind gets its own fixed
+# artifact, valid against models/tutor_artifact.py. Backend contract test:
+# tests/test_e2e_function_handlers.py. Keep in sync.
+
+E2E_TUTOR_ARTIFACTS: dict[str, dict] = {
+    "example": {
+        "title": "[e2e-function-model] Summing a list recursively",
+        "problem": "Find sum([2, 3, 4]) with a recursive function.",
+        "steps": [
+            {"title": "Base case", "math": "sum([]) = 0", "why": "An empty list adds up to nothing."},
+            {"title": "Recursive step", "math": "sum([2, 3, 4]) = 2 + sum([3, 4])", "why": "Take the first item off and sum the rest."},
+            {"title": "Unwind", "math": "2 + (3 + (4 + 0)) = 9", "why": "Each call returns to the one that made it."},
+        ],
+        "result": "sum([2, 3, 4]) returns 9.",
+    },
+    "trace": {
+        "title": "[e2e-function-model] fact(2), step by step",
+        "code": "def fact(n):\n    if n == 0:\n        return 1\n    return n * fact(n - 1)",
+        "steps": [
+            {"line": 0, "frames": [{"call": "fact(2)", "state": "running"}], "caption": "fact(2) starts."},
+            {"line": 3, "frames": [{"call": "fact(2)", "state": "waiting"}, {"call": "fact(1)", "state": "running"}], "caption": "fact(2) waits on fact(1)."},
+            {"line": 2, "frames": [{"call": "fact(2)", "state": "waiting"}, {"call": "fact(1)", "state": "waiting"}, {"call": "fact(0)", "state": "returned", "value": "1"}], "caption": "fact(0) is the base case and returns 1."},
+        ],
+        "tags": {"1": "base case", "3": "recursive step"},
+    },
+    "diagram": {
+        "title": "[e2e-function-model] Finding 7: array against linked list",
+        "tracks": [
+            {"label": "Array", "steps": [{"cells": [{"label": "3"}, {"label": "7"}], "caption": "Index 1 is one jump."}]},
+            {"label": "Linked list", "steps": [
+                {"cells": [{"label": "3"}, {"label": "7"}], "caption": "Start at the head."},
+                {"cells": [{"label": "3"}, {"label": "7"}, {"label": "9"}], "caption": "Append 9 after 7."},
+            ]},
+        ],
+        "table_title": "What each one costs",
+        "columns": ["Array", "Linked list"],
+        "rows": [{"label": "Read by index", "cells": ["O(1)", "O(n)"], "emphasis": True},
+                 {"label": "Insert at front", "cells": ["O(n)", "O(1)"]}],
+    },
+    "sheet": {
+        "title": "[e2e-function-model] Recursion cheat sheet",
+        "takeaways": ["Every recursive function needs a base case.", "Each call works on a smaller input."],
+        "columns": [], "rows": [],
+        "traps": [{"title": "No base case", "fix": "Write the base case first, then the step."}],
+        "traps_source": "general",
+        "template": {
+            "title": "Recursive function",
+            "code": "def f(n):\n    if n == 0:\n        return base\n    return combine(n, f(n - 1))",
+            "tags": {"1": "base case", "3": "recursive step"},
+        },
+    },
+}
+
+_E2E_ARTIFACT_KIND = {
+    "A WORKED EXAMPLE": "example", "A STEP-THROUGH": "trace", "A DIAGRAM": "diagram", "A CHEAT SHEET": "sheet",
+}
+
+
+def _tutor_artifact_handler(messages, info) -> ModelResponse:
+    task = _last_user_prompt_text(messages)
+    kind = next((k for marker, k in _E2E_ARTIFACT_KIND.items() if f"TASK: make {marker}" in task), "example")
+    return ModelResponse(parts=[TextPart(content=json.dumps(E2E_TUTOR_ARTIFACTS[kind]))])
+
+
+register_function_handler("tutor_artifact", _tutor_artifact_handler)
+
+
+# ── Artifacts asked for in a chat (docs/design/tutor-artifacts-in-chat.md) ────
+#
+# The chooser (agents/artifact_request.py, task "artifact_request") reads ONE
+# student message. In function mode it answers by fixed trigger phrases in that
+# message (never the task text, which names every component), checked in this
+# order; the topic is the words after the last " on " / " about " / " for ",
+# without trailing punctuation ("" when there are none). The component is then
+# made by its real maker, which in this lane is the tutor_artifact / flashcard
+# handler above. Journeys type e.g. "Make me a cheat sheet on Gradient Descent".
+# Backend contract test: tests/test_e2e_function_handlers.py. Keep in sync.
+
+E2E_ARTIFACT_TRIGGERS: tuple[tuple[str, str], ...] = (
+    ("cheat sheet", "sheet"),
+    ("flashcard", "flashcards"),
+    ("worked example", "example"),
+    ("walk me through", "trace"),
+    ("step-through", "trace"),
+    ("diagram", "diagram"),
+    ("quiz me", "practice"),
+    ("study guide", "guide"),
+)
+#: A message asking for "something" (no kind): the chooser offers these.
+E2E_ARTIFACT_VAGUE = "make me something"
+E2E_ARTIFACT_VAGUE_CHOICES = ["sheet", "flashcards", "example"]
+
+
+def _e2e_artifact_ask(message: str) -> dict:
+    text = message.lower()
+    kind = next((k for phrase, k in E2E_ARTIFACT_TRIGGERS if phrase in text), None)
+    found = re.search(r".*\b(?:on|about|for)\s+(.+)$", message.strip(), re.IGNORECASE | re.DOTALL)
+    topic = found.group(1).strip().rstrip(".!?").strip() if found else ""
+    if kind is not None:
+        return {"asks": True, "kind": kind, "topic": topic, "choices": []}
+    if E2E_ARTIFACT_VAGUE in text:
+        return {"asks": True, "kind": None, "topic": topic, "choices": E2E_ARTIFACT_VAGUE_CHOICES}
+    return {"asks": False, "kind": None, "topic": "", "choices": []}
+
+
+def _artifact_request_handler(messages, info) -> ModelResponse:
+    from agents.artifact_request import student_message
+
+    args = _e2e_artifact_ask(student_message(_last_user_prompt_text(messages)))
+    return ModelResponse(parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=args)])
+
+
+register_function_handler("artifact_request", _artifact_request_handler)

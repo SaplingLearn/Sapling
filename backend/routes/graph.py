@@ -4,16 +4,15 @@ import uuid
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Query
-from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 from typing import Optional
 from pydantic_ai.exceptions import AgentRunError
 
-from learning.gate import learning_loop_for_request
 from services import abuse_limits, cache, llm_budget
-from services.academics import require_course_enrollment
+from services.academics import (
+    CourseAtAnotherSchool, require_course_enrollment, require_courses_in_account_school,
+)
 from services.auth_guard import guard_off_loop, require_self
-from services.feature_flags import flag_on
 from services.flashcards.concept_topic import topic_is_graph_concept
 from services.request_limits import enforce_abuse_limit
 from services.graph_service import (
@@ -37,10 +36,11 @@ logger = logging.getLogger(__name__)
 #: logged under the request id instead.
 DESCRIBE_FAILED_DETAIL = "Couldn't describe this concept right now. Try again in a moment."
 
-router = APIRouter()
+#: `detail.code` of the 409 an add-course answers for a course at a school
+#: the account is not in (`academics.require_courses_in_account_school`).
+COURSE_AT_ANOTHER_SCHOOL = "course_at_another_school"
 
-#: One skill measure on the graph (services/feature_flags.py).
-SKILL_LADDER_FLAG = "skill_ladder"
+router = APIRouter()
 
 # #117 (docs/design/async-db-client.md §4.1 wave 1): the read handlers are
 # `async def` over the graph_service `a*` twins; the write and LLM handlers
@@ -51,18 +51,8 @@ SKILL_LADDER_FLAG = "skill_ladder"
 @router.get("/{user_id}")
 async def get_user_graph(user_id: str, request: Request, semester: str | None = Query(None)):
     await guard_off_loop(require_self, user_id, request)
-    # ONCE at entry and off the event loop (owner decision 00): with the loop
-    # and the student's skill_ladder flag on, each concept also carries the
-    # learner model's skill; else (the kill switch reads nothing) the graph
-    # as it was.
-    skill = await run_in_threadpool(_skill_ladder_for, user_id)
-    return await aget_graph(user_id, semester, skill=skill)
-
-
-def _skill_ladder_for(user_id: str) -> bool:
-    """The learning loop's route-entry gate, then the student's `skill_ladder`
-    flag (it is one of the loop's flags, learning/gate.py::LOOP_FLAGS)."""
-    return learning_loop_for_request(user_id) and flag_on(SKILL_LADDER_FLAG, user_id)
+    # Each concept also carries the learner model's skill (one skill measure).
+    return await aget_graph(user_id, semester, skill=True)
 
 
 @router.get("/{user_id}/recommendations")
@@ -109,6 +99,15 @@ async def list_courses(user_id: str, request: Request):
 def create_course(user_id: str, body: AddCourseBody, request: Request):
     require_self(user_id, request)
     enforce_abuse_limit(abuse_limits.GRAPH_EDIT, user_id)  # may re-summarise inline
+    # An account belongs to one school (M6): its first course fixes it. Checked
+    # before add_course, which would otherwise mint an offering first.
+    try:
+        require_courses_in_account_school(user_id, [body.course_id])
+    except CourseAtAnotherSchool:
+        raise HTTPException(status_code=409, detail={
+            "code": COURSE_AT_ANOTHER_SCHOOL,
+            "message": "That course is at a different school from the courses you already have.",
+        }) from None
     result = add_course(user_id, body.course_id, body.color, body.nickname, body.term)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
@@ -233,14 +232,17 @@ def describe_concept(user_id: str, body: ConceptDescriptionBody, request: Reques
     if not concept:
         raise HTTPException(status_code=400, detail="concept is required")
     course_label = (body.course_label or "").strip()[:_MAX_COURSE_LABEL_LEN] or None
+    # Every caller describes one of the student's OWN concepts (the map's
+    # focus card, the quiz home's rows); anything else would make this a
+    # free general-purpose model call. Checked BEFORE the shared cache: the
+    # cache serves every student, so reading it first answered a concept off
+    # the caller's map, and a hit-vs-404 told them someone had looked that
+    # concept up (security review P1-07).
+    if not topic_is_graph_concept(user_id, concept, None):
+        raise HTTPException(status_code=404, detail="That concept isn't on your map.")
     cache_key = _description_cache_key(concept, course_label) if cache.enabled() else None
     if cache_key and (hit := cache.get_str(cache_key)):
         return {"description": hit}
-    # Every caller describes one of the student's OWN concepts (the map's
-    # focus card, the quiz home's rows); anything else would make this a
-    # free general-purpose model call.
-    if not topic_is_graph_concept(user_id, concept, None):
-        raise HTTPException(status_code=404, detail="That concept isn't on your map.")
     deps = SaplingDeps(
         user_id=user_id,
         course_id=None,

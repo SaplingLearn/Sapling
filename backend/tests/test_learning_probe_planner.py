@@ -66,7 +66,7 @@ def test_expected_success_monotone_in_p():
 
     grid = [i / 20 for i in range(21)]
     vals = [expected_success(p, 2, "free_response") for p in grid]
-    assert all(a <= b for a, b in zip(vals, vals[1:]))
+    assert all(a <= b for a, b in zip(vals, vals[1:], strict=False))
     assert 0.0 <= min(vals) and max(vals) <= 1.0
 
 
@@ -561,7 +561,6 @@ def probe():
             return project_planning_history(rows, user_id, course_id, nodes)
 
         ns.history = p("read_planning_history", side_effect=canonical_history)
-        ns.gate = p("learning_loop_for_request", return_value=True)
         p("load_loop_state", side_effect=_load)
         stack.enter_context(patch("learning.loop_state_store.load_loop_state", side_effect=_load))
         ns.save = stack.enter_context(
@@ -741,29 +740,6 @@ GATED_ROUTES = [
 
 
 @pytest.mark.parametrize("method,path,body", GATED_ROUTES)
-def test_gate_false_is_404_and_reads_nothing(method, path, body):
-    reads = []
-    with (
-        patch_loop("learning_loop_for_request", return_value=False) as gate,
-        patch_loop("table", side_effect=lambda name: reads.append(name) or _Boom()),
-        patch_loop("_consume_pending") as consume,
-        patch_loop("load_loop_state") as load,
-        patch_loop("ai_budget") as budget,
-        patch_loop("check_rate_limit") as reads_limit,
-    ):
-        r = (
-            client.post(f"{LOOP}{path}", json=body)
-            if method == "post"
-            else client.get(f"{LOOP}{path}")
-        )
-    assert r.status_code == 404 and r.json()["detail"] == "learning loop not enabled"
-    gate.assert_called_once_with(UID)  # route entry, once (A38 00)
-    assert reads == [] and not consume.called and not load.called
-    # the rate limits run AFTER the gate: a gate-off student never gets a 429
-    assert not budget.enforce_rate_limit_for.called and not reads_limit.called
-
-
-@pytest.mark.parametrize("method,path,body", GATED_ROUTES)
 def test_probe_routes_reject_foreign_session(probe, method, path, body):
     """HANDOFF-06: the store keys on the session id alone — every PKG-08 route
     checks the session is the requester's (PKG-07's _session_scope) before it
@@ -799,6 +775,8 @@ def test_probe_next_serves_an_item_without_the_key(probe):
         "difficulty",
         "prompt",
         "options",
+        "number",
+        "max_questions",
     }
     assert body["options"] is None  # a free item
     assert "SECRET" not in r.text and not set(ANSWER_KEYS) & set(body)
@@ -832,7 +810,8 @@ def test_probe_next_serves_mc_reason_options_without_the_key(probe):
         _ci("A-m", "A", "mc_reason", 2, "h-A-m", options=opts, correct_option="B"),
         _ci("A-practice", "A", "free", 2, "h-A-z"),
     ]
-    r = client.post(f"{LOOP}/probe/next", json=NEXT)
+    with patch_loop("_unanchored_skills", return_value=frozenset()):  # no A130 pretest form
+        r = client.post(f"{LOOP}/probe/next", json=NEXT)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["format"] == "mc_reason" and body["question_hash"] == "h-A-m"
@@ -849,6 +828,33 @@ def test_probe_next_never_serves_the_posttest_reserve(probe):
     assert len(practice) == len(reserves)
     assert not practice & (set(served) | reserves)
     assert len(served) == len(probe.full) - len(reserves) - len(practice)
+
+
+def test_probe_next_numbers_each_question_with_an_upper_bound_it_never_exceeds(probe):
+    """The check-in card's "Question N of up to M": N counts up from 1 and M is
+    an upper bound — the probe never asks more than any M it announced."""
+    numbers, bounds = [], []
+    for _ in range(len(probe.full) + 1):
+        body = client.post(f"{LOOP}/probe/next", json=NEXT).json()
+        if body["done"]:
+            break
+        assert "number" in body and "max_questions" in body
+        numbers.append(body["number"])
+        bounds.append(body["max_questions"])
+        pr = probe.store["doc"]["probe"]
+        pr["history"].append({**pr["current"], "correct": True, "idk": False, "p_after": 0.5})
+        pr["current"] = None
+    assert numbers and numbers == list(range(1, len(numbers) + 1))
+    assert all(n <= m for n, m in zip(numbers, bounds, strict=True))
+    assert len(numbers) <= min(bounds) and bounds == sorted(bounds, reverse=True)
+    assert max(bounds) <= P.PROBE_SESSION_CAP
+
+
+def test_probe_next_serves_the_same_number_again_for_an_unanswered_question(probe):
+    first = client.post(f"{LOOP}/probe/next", json=NEXT).json()
+    again = client.post(f"{LOOP}/probe/next", json=NEXT).json()
+    assert again["question_hash"] == first["question_hash"]
+    assert (again["number"], again["max_questions"]) == (first["number"], first["max_questions"])
 
 
 def test_probe_next_never_serves_either_posttest_reserve_of_a_full_bank(probe):
@@ -994,8 +1000,6 @@ def test_probe_answer_persists_grade_answer_evidence_exactly_once(probe):
         answer.answer_text == "because" and answer.idk is False and answer.question_hash == "h-A-3"
     )
     assert kw["node_id"] == "A" and kw["deps"].user_id == UID and kw["deps"].session_id == "s1"
-    assert kw["deps"].learning_loop is True  # the route-entry gate, carried (A38 00)
-    probe.gate.assert_called_once_with(UID)
     assert probe.agu.call_count == 1
     uid, update, course = probe.agu.call_args.args
     assert uid == UID and course == "c1"
@@ -1080,6 +1084,32 @@ def test_probe_answer_forwards_option_and_reason(probe):
     answer = probe.grade.await_args.args[1]
     assert answer.selected_option == "B" and answer.reason == "slope is constant"
     assert answer.idk is False
+
+
+@pytest.mark.parametrize("option,correct", [("B", True), ("C", False)])
+def test_probe_answer_option_only_is_graded_on_its_letter(probe, monkeypatch, option, correct):
+    """The check-in card has no reason field: option + empty reason, through
+    the REAL grade_answer, is graded against the stored key with no grader run."""
+    import agents.grader as g
+    from agents.tools.check import grade_answer
+    from learning.checks import Option
+
+    async def _no_grader(*a, **kw):
+        raise AssertionError("an option-only answer never reaches the grader")
+
+    monkeypatch.setattr(g, "grade", _no_grader)
+    options = [Option(letter=x, text=f"opt {x}", wrong_key=None if x == "B" else f"wk-{x}") for x in "ABCD"]
+    probe.full = [
+        _ci("A-i3", "A", "mc_reason", 2, "h-A-3", options=options, correct_option="B"),
+        *_node_items("A", 3),
+    ]
+    _answer_doc(probe)
+    probe.grade.side_effect = grade_answer
+    r = client.post(f"{LOOP}/probe/answer", json=_answer(option=option, reason=""))
+    assert r.status_code == 200, r.text
+    assert r.json()["graded"] is True and r.json()["correct"] is correct
+    [ev] = probe.agu.call_args.args[1]["evidence"]
+    assert ev["channel"] == "mc" and ev["grader_backend"] == "deterministic"
 
 
 def test_probe_answer_over_the_grader_bound_is_422_and_stays_current(probe):
@@ -1260,7 +1290,6 @@ def test_probe_answer_rate_limited_is_429_and_grades_nothing(probe):
     r = client.post(f"{LOOP}/probe/answer", json=_answer(answer="x"))
     assert r.status_code == 429 and "ai budget reached" in r.text
     probe.ai_budget.enforce_rate_limit_for.assert_called_once_with(UID)
-    probe.gate.assert_called_once_with(UID)  # the gate first, then the limit
     probe.grade.assert_not_awaited()
     probe.agu.assert_not_called()
 
@@ -1341,7 +1370,7 @@ def test_probe_answer_double_submit_writes_once(probe):
     async def one(i):
         try:
             return await _probe_submission(
-                ProbeAnswerBody(**_answer(answer=f"because {i}")), request, loop_on=True
+                ProbeAnswerBody(**_answer(answer=f"because {i}")), request
             )
         except HTTPException as exc:
             return exc
@@ -1505,7 +1534,7 @@ def test_plan_get_returns_ordered_sections_and_stores_proposal(probe):
     assert body["prereq_edges"] == []
     plan_doc = probe.store["doc"]["plan"]
     assert plan_doc["proposed"] == ids
-    assert plan_doc["proposed_kinds"] == dict(zip(ids, kinds))
+    assert plan_doc["proposed_kinds"] == dict(zip(ids, kinds, strict=True))
     assert probe.store["doc"]["phase"] == "plan"
     assert probe.due.call_args.args[0] == UID
     assert set(probe.due.call_args.args[1]) == set(probe.states.return_value)
@@ -1639,9 +1668,9 @@ def test_plan_approve_stores_order_emits_event_moves_to_teach(probe):
     assert doc["plan"]["cursor"] == 0 and doc["concept"] == "R1"  # A27: PKG-07 activates from here
     assert doc["teach_turns"] == 0 and doc["concept_checks"] == 0
     assert doc["current"] is None and doc["steps"] == {}  # nothing activated here
-    assert probe.events.call_count == 1
-    assert probe.events.call_args.args[0] == "learn.plan_approved"
-    kw = probe.events.call_args.kwargs
+    # spec §13 A138: the approval also poses (or skips) the first segment's prequestion
+    (approved,) = [c for c in probe.events.call_args_list if c.args[0] == "learn.plan_approved"]
+    kw = approved.kwargs
     assert kw["category"] == "usage" and kw["user_id"] == UID
     assert kw["payload"] == {"concept_ids": ["R1", "N2"], "n_reviews_first": 1}
 
@@ -1874,7 +1903,9 @@ def test_plan_approve_stores_the_learner_brief(probe):
         )
     assert r.status_code == 200 and r.json() == {"phase": "teach", "concept_ids": ["R1", "N2"]}
     assert calls == [("s1", UID, "c1", ["R1", "N2"])]  # the course is _session_scope's
-    assert probe.events.call_count == 1  # the brief adds no event
+    # the brief adds no event (the other is A138's prequestion pose or skip)
+    assert [c.args[0] for c in probe.events.call_args_list].count("learn.plan_approved") == 1
+    assert not any("brief" in c.args[0] for c in probe.events.call_args_list)
     assert "loop_brief" not in json.dumps(probe.store["doc"])  # never in loop_state (A19)
 
 

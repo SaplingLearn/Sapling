@@ -1,3 +1,4 @@
+@layer components {
 /* The Grades landing's skeletons (LandingSkeleton.tsx), at Landing.tsx's
    sizes: --pad-xl page padding, a 24px grid gap (COURSE_CARD_GRID_GAP) and
    244px cards (COURSE_CARD_HEIGHT), the toggle and Transcript at their small
@@ -48,4 +49,6 @@
 :global(.skeleton).card {
   height: 244px;
   border-radius: var(--r-md);
+}
+
 }

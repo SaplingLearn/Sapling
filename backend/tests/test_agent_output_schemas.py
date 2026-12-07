@@ -92,6 +92,9 @@ _SKIP_PREFIX = "function_handlers"
 # output validation to retry; the streaming tutor's failure handling belongs
 # to chat_stream's rung ladder, never a hidden re-roll.
 EXPECTED_STRUCTURED_AGENTS = {
+    # docs/design/tutor-artifacts-in-chat.md: does a chat message ask for an artifact,
+    # and which (flat 4-field ArtifactAsk, a closed kind list); retries=2 (no tools)
+    "artifact_request_agent",
     "check_items_agent",  # learning loop PKG-04 (15-field draft + A37 option objects; see the exceptions)
     "check_items_topup_agent",  # A37 top-up: the same CheckItemsOutput, one concept's mc_reason items
     # A140 varied drafter and top-up: VariedCheckItemsOutput (the draft's two derived
@@ -115,7 +118,6 @@ EXPECTED_STRUCTURED_AGENTS = {
     "concept_edges_agent",
     "concept_prune_agent",
     "concept_scan_agent",
-    "course_summary_agent",
     "decision_agent",  # main observe-only generic seam
     "learning_decision_agent",  # learning loop: flat yes/no default; pick per run
     "flashcard_agent",
@@ -140,16 +142,16 @@ EXPECTED_STRUCTURED_AGENTS = {
     "syllabus_extraction_agent",
 }
 EXPECTED_TEXT_AGENTS = {
-    "expository_agent",
-    "health_probe_agent",
     "note_chat_agent",
     "ocr_vision_agent",
-    "socratic_agent",
     # The section writer answers in text because its items (models/study_guide.py)
     # are far past the budget below; services/study_guides/markup.py parses it.
     "study_guide_block_agent",
     "study_guide_section_agent",
-    "teachback_agent",
+    # The Tutor's lesson artifacts (§13 A154): one JSON object per kind, too deep
+    # for the budget below; models/tutor_artifact.py parses it in the agent's
+    # output validator.
+    "tutor_artifact_agent",
 }
 
 OUTPUT_RETRY_BUDGET = 2  # structured agents: 1 initial + 2 validation retries
@@ -363,13 +365,13 @@ def test_the_grader_span_checks_per_run_output_is_within_budget():
 
 
 def test_the_concept_extractions_flag_on_output_is_within_budget():
-    """Spec §13 A118: with upload_prereq_edges on, concept_extraction_agent
-    runs with its own output type (ConceptList, `prerequisites` added), which
-    the roster walk above never sees — the agent declares the pre-A118
-    BaseConceptList. Held to the same budget here."""
+    """Spec §13 A118: every upload runs concept_extraction_agent with its own
+    output type (ConceptList, `prerequisites` added), which the roster walk
+    above never sees — the agent declares the pre-A118 BaseConceptList. Held
+    to the same budget here."""
     from agents.concept_extraction import ConceptList, extraction_run_args
 
-    assert extraction_run_args("t", prerequisites=True)["output_type"] is ConceptList
+    assert extraction_run_args("t")["output_type"] is ConceptList
     assert schema_violations(ConceptList) == []
 
 

@@ -35,7 +35,7 @@ def subscribe(body: SubscribeRequest, background_tasks: BackgroundTasks, request
             {"email": body.email},
             on_conflict="email",
         )
-    except Exception:
+    except Exception as exc:
         # #199: never echo the raw DB/PostgREST exception text to the client —
         # it leaks internal detail (host/table/driver). Log the full error
         # server-side and return a generic message.
@@ -43,7 +43,7 @@ def subscribe(body: SubscribeRequest, background_tasks: BackgroundTasks, request
         raise HTTPException(
             status_code=500,
             detail="Could not process subscription. Please try again later.",
-        )
+        ) from exc
     # "You're on the list". Deduped per address in email_sends, so signing up
     # twice (or a re-submit) never sends it twice; runs after the response.
     email_service.queue_waitlist_confirmation(background_tasks, body.email)

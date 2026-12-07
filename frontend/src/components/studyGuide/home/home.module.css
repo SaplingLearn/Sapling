@@ -1,3 +1,4 @@
+@layer components {
 /* The Study Guides home: a toolbar (search, sort and Saved on the left, New
    study guide on the right) over the student's guides as a grid of paper
    cards.
@@ -27,37 +28,12 @@
 
 /* ── the toolbar ─────────────────────────────────────────────────────────── */
 
-/* Three controls of one height and one corner. */
+/* Search (sort inside it), Saved and New: one height, one corner. */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-
-.search {
-  flex: 0 1 354px; min-width: 0; height: 50px; box-sizing: border-box;
-  display: inline-flex; align-items: center; gap: 10px; padding: 0 14px;
-  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg-panel);
-  color: var(--text-muted);
-  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
-}
-.search:focus-within { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
-.searchInput {
-  flex: 1 1 0; width: 0; min-width: 0; padding: 0; border: 0; outline: none; background: none;
-  font: inherit; font-size: var(--fs-base); color: var(--text);
-}
-.searchInput::placeholder { color: var(--text-muted); }
-/* Escape clears; the native clear button would be a second, unstyled control. */
-.searchInput::-webkit-search-cancel-button { display: none; }
-
-.sortOwner { position: relative; flex-shrink: 0; }
-.sortOwner .sort {
-  height: 50px; padding: 0 16px; gap: 10px; border-radius: var(--r-md);
-  font-size: var(--fs-base); font-weight: 700; white-space: nowrap; cursor: pointer;
-}
-.sort svg { color: var(--text-dim); }
-.sortChevron { display: grid; transition: transform var(--dur-fast) var(--ease); }
-.sort[aria-expanded="true"] .sortChevron { transform: rotate(180deg); }
 
 /* Saved: pressed, the grid keeps only the guides saved to the Library. */
 .toolbar .savedOnly {
-  flex-shrink: 0; height: 50px; padding: 0 16px; gap: 8px; border-radius: var(--r-md);
+  flex-shrink: 0; height: 56px; padding: 0 18px; gap: 8px; border-radius: var(--r-md);
   font-size: var(--fs-base); font-weight: 700; white-space: nowrap; cursor: pointer;
 }
 .savedOnly svg { color: var(--text-dim); }
@@ -69,26 +45,12 @@
 .toolbar .newGuide { margin-left: auto; flex-shrink: 0; }
 /* The toolbar's primary button, and the empty state's. */
 .newGuide:global(.btn) {
-  height: 50px; padding: 0 20px; gap: 10px; border-radius: var(--r-md);
+  height: 56px; padding: 0 22px; gap: 10px; border-radius: var(--r-md);
   font-size: var(--fs-lg); font-weight: 700; white-space: nowrap;
   box-shadow: 0 6px 16px color-mix(in srgb, var(--sap-900) 20%, transparent);
 }
 
 /* The reader's three-dot menu, under the sort button. */
-.menu {
-  position: absolute; left: 0; top: calc(100% + 6px); z-index: 8; width: 210px; padding: 6px;
-  display: flex; flex-direction: column; gap: 2px;
-  border-radius: var(--r-md); background: var(--bg-panel); border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-}
-.menuItem {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  width: 100%; min-height: 44px; padding: 0 12px; border-radius: var(--r-sm);
-  font-size: var(--fs-base); font-weight: 500; color: var(--text); text-align: left; white-space: nowrap;
-}
-.menuItem:hover { background: var(--bg-subtle); }
-.menuItem svg { color: var(--text-dim); }
-.menuItem[aria-checked="true"] { font-weight: 700; }
 
 /* ── the grid ────────────────────────────────────────────────────────────── */
 
@@ -193,10 +155,6 @@
 @container guideshome (max-width: 980px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* Search takes the row; sort, Saved and New share the next one. */
-@container guideshome (max-width: 720px) {
-  .search { flex-basis: 100%; }
-}
 /* One column has no neighbour to line up with: a one-line title takes one line. */
 @container guideshome (max-width: 660px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
@@ -208,6 +166,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .search, .sortChevron, .savedOnly, .card { transition: none; }
+  .savedOnly, .card { transition: none; }
   .card:hover { transform: none; }
+}
+
 }

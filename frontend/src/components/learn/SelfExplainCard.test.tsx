@@ -32,7 +32,7 @@ function renderCard(over: { busy?: boolean; nested?: boolean; inputRef?: React.R
 describe("SelfExplainCard (spec §13 A139)", () => {
   it("is a region named by its heading, says it is not graded, and names its juncture and prompt", () => {
     renderCard();
-    const region = screen.getByRole("region", { name: SELF_EXPLAIN_HEADING });
+    const region = screen.getByRole("region", { name: new RegExp(`^Not graded,\\s?${SELF_EXPLAIN_HEADING}$`) });
     expect(region).toBe(screen.getByTestId("loop-self-explain"));
     expect(region).toHaveAttribute("data-juncture", "worked_example");
     expect(region).toHaveAttribute("data-prompt-id", "se-1");
@@ -40,7 +40,7 @@ describe("SelfExplainCard (spec §13 A139)", () => {
     expect(region.getAttribute("data-graded")).toBe("false");
     expect(screen.getByTestId("loop-self-explain-prompt").textContent).toBe(prompt.prompt);
     expect(screen.getByTestId("loop-self-explain-input")).toHaveAttribute("maxLength", String(LOOP_ANSWER_MAX)); // #866 K34
-    expect(screen.getByRole("heading", { name: SELF_EXPLAIN_HEADING }).tagName).toBe("H2");
+    expect(screen.getByRole("heading", { name: new RegExp(`^Not graded,\\s?${SELF_EXPLAIN_HEADING}$`) }).tagName).toBe("H2");
   });
 
   it("the reply box is described by the prompt; Send waits for text and sends it trimmed", () => {
@@ -92,7 +92,7 @@ describe("SelfExplainCard (spec §13 A139)", () => {
 
   it("nested under a hint it is a sub-section, and it never takes focus on its own", () => {
     renderCard({ nested: true });
-    expect(screen.getByRole("heading", { name: SELF_EXPLAIN_HEADING }).tagName).toBe("H3");
+    expect(screen.getByRole("heading", { name: new RegExp(`^Not graded,\\s?${SELF_EXPLAIN_HEADING}$`) }).tagName).toBe("H3");
     expect(screen.getByRole("textbox", { name: "Your explanation" })).not.toHaveFocus();
   });
 

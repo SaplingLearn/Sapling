@@ -236,12 +236,7 @@ describe("DocumentUploadModal SSE error UX", () => {
     expect(pending.signal?.aborted).toBe(false);
   });
 
-  it("Quiz CTA is concept-scoped when getGraph resolves uploaded names (W8.1c)", async () => {
-    mockedGraph.mockResolvedValue({
-      nodes: [{ id: "node-bp", concept_name: "Backprop", course_id: "c-1" }],
-      edges: [],
-      stats: {},
-    });
+  it("a finished upload says its checks are drafting, with no Quiz until they are ready (W8.1)", async () => {
     mockedUpload.mockResolvedValue(PROCESSED);
 
     const user = userEvent.setup();
@@ -249,12 +244,8 @@ describe("DocumentUploadModal SSE error UX", () => {
     await addFile(user);
     await user.click(screen.getByRole("button", { name: /start upload/i }));
 
-    const quiz = await screen.findByTestId("upload-next-0-quiz");
-    expect(quiz).toHaveAttribute(
-      "href",
-      "/quiz?concept=node-bp&from=link&return=%2Flibrary&start=1",
-    );
-    expect(mockedGraph).toHaveBeenCalledWith("u1");
+    await waitFor(() => expect(screen.getByTestId("upload-modal-file-row-0")).toHaveTextContent("Checks drafting"));
+    expect(screen.queryByTestId("upload-next-0-quiz")).toBeNull();
   });
 
   it("surfaces request_id with a copy button on failed rows", async () => {

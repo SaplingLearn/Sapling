@@ -52,9 +52,8 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 
 import { queryRaw, setUserFlag } from "./support/db";
-import { expect, loopOffLane, test } from "./support/fixtures";
-import { mintStorageState } from "./support/session";
-import { BACKEND_URL, FRONTEND_URL, USER_ACTIVE } from "./support/stack";
+import { expect, test } from "./support/fixtures";
+import { BACKEND_URL, USER_ACTIVE } from "./support/stack";
 
 const FIXTURE_PDF = path.join(__dirname, "fixtures", "upload-journey.pdf");
 const FIXTURE_NAME = "upload-journey.pdf";
@@ -66,12 +65,9 @@ const SCRIPTED_CATEGORY = "lecture_notes";
 const SCRIPTED_ABSTRACT_SNIPPET = "deterministic fixture content";
 const SCRIPTED_CONCEPTS = ["Gradient Descent", "Learning Rate"];
 // E2E_DOC_PREREQUISITES (learning-loop spec §13 A118): [prerequisite,
-// dependent]. Only an uploader with the upload_prereq_edges flag on gets the
-// prerequisite extraction (which reads them) and the edge write — off in this
-// lane unless a journey turns it on.
+// dependent]. Every upload runs the prerequisite extraction (which reads them)
+// and the edge write.
 const SCRIPTED_PREREQUISITES = [["Gradient Descent", "Learning Rate"]];
-
-const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
 
 /**
  * USER_ACTIVE's prerequisite edges between the scripted concepts, by name.
@@ -255,19 +251,6 @@ test("upload → SSE → document appears in library and Postgres", async ({
   expect(doc.summary ?? "").not.toContain(SCRIPTED_ABSTRACT_SNIPPET);
   expect(doc.summary ?? "").not.toContain("gradient descent");
 
-  // PKG-14b kill-switch drill (spec §11.1 item 3b, §11.6): with the loop off
-  // for the uploader (the kill switch, or the learning_loop flag off) the
-  // upload hook drafts NO check items (the ingest hook reads the loop gate per
-  // uploader). The default lane drafts them; its count is the
-  // check-items journeys' business, not this one's.
-  if (loopOffLane) {
-    const drafted = (await queryRaw(
-      "SELECT count(*)::int AS n FROM check_items WHERE $1 = ANY(source_document_ids)",
-      [doc.id],
-    )) as { n: number }[];
-    expect(drafted[0].n).toBe(0);
-  }
-
   // Phase-3 side effect: the scripted concepts were merged into the
   // course knowledge graph (plaintext columns — safe to assert exactly).
   const nodes = await queryRaw(
@@ -280,10 +263,9 @@ test("upload → SSE → document appears in library and Postgres", async ({
   expect(nodes.map((n) => n.concept_name as string).sort()).toEqual(
     [...SCRIPTED_CONCEPTS].sort(),
   );
-  // A118: upload_prereq_edges is off here (no flag row), so the upload ran
-  // the pre-A118 extraction (the scripted relation is ignored) and wrote
-  // nodes only. The flag-on journey is at the end of the file.
-  expect(await scriptedPrerequisiteEdges()).toEqual([]);
+  // A118: the upload wrote the scripted prerequisite relation as an edge
+  // (its once-only write on Re-analyze is the journey at the end of the file).
+  expect((await scriptedPrerequisiteEdges()).map((e) => [e.source, e.target])).toEqual(SCRIPTED_PREREQUISITES);
 
   // ── Document appears in the library ───────────────────────────────────
   await doneButton.click();
@@ -304,7 +286,9 @@ test("upload → SSE → document appears in library and Postgres", async ({
   // W8.1: where to go next with it — its concepts on the Tree.
   await expect(details.getByTestId("library-next-tree")).toBeVisible();
   // The dialog closes on a click on its scrim (fixed, the whole viewport).
-  await page.mouse.click(5, 5);
+  // Top edge, clear of the side rail: the framed shell's rail (z 40) sits
+  // over the dialog's scrim (z 30) in the left corner.
+  await page.mouse.click(700, 5);
   await expect(details).toBeHidden();
 
   // ── Library course scope matches the seeded course (#435) ─────────────
@@ -338,8 +322,7 @@ test("upload → SSE → document appears in library and Postgres", async ({
 });
 
 /**
- * Journey (learning-loop spec §13 A118): with upload_prereq_edges on for the
- * uploader, the upload writes the scripted prerequisite relation as ONE
+ * Journey (learning-loop spec §13 A118): the upload writes the scripted prerequisite relation as ONE
  * `prerequisite` edge, oriented source = prerequisite; Re-analyze — the same
  * file under a fresh request id, so the whole pipeline re-runs — re-derives
  * that edge and writes nothing (the same row, the same id). Before A118 an
@@ -347,39 +330,15 @@ test("upload → SSE → document appears in library and Postgres", async ({
  * loop (propagation, bands, the planner's fringe) was inert on upload-built
  * graphs.
  */
-test("with upload_prereq_edges on, an upload writes its prerequisite edge once (A118), and none with the loop off", async ({
-  browser,
-  page,
-}) => {
-  // #866 K55/Z42: A118 is a learning-loop amendment, so the edges follow the
-  // uploader's loop gate — with the loop off (both off lanes) the upload is the
-  // pre-loop upload and writes no edge, whatever this flag says. Both halves
-  // run: the off lanes pin that the flag alone writes nothing.
+test("an upload writes its prerequisite edge once (A118)", async ({ page }) => {
   await expectFunctionMode();
 
-  // Turn the flag on for this student through the API the /admin tab uses.
-  const adminState = await mintStorageState(USER_ADMIN, "Ada Admin");
-  const adminCtx = await browser.newContext({ storageState: adminState });
-  const res = await adminCtx.request.put(
-    `${FRONTEND_URL}/api/admin/flags/upload_prereq_edges/targets`,
-    { data: { target_type: "user", target_id: USER_ACTIVE, variant: "on" } },
-  );
-  expect(res.ok()).toBeTruthy();
-  await adminCtx.close();
-
   await uploadFixture(page);
+  // The just-uploaded row: its checks are still drafting (the post-roll runs
+  // after the stream's `done`), so it offers no Quiz yet.
+  await expect(page.getByTestId("upload-next-0-status")).toContainText("Checks drafting");
+  await expect(page.getByTestId("upload-next-0-quiz")).toHaveCount(0);
   const first = await scriptedPrerequisiteEdges();
-  if (loopOffLane) {
-    // The loop is off for the uploader: the flag on, still no edge (K55) —
-    // between concepts the upload did write, so the empty answer is not vacuous.
-    const nodes = (await queryRaw(
-      "SELECT DISTINCT concept_name FROM graph_nodes WHERE user_id = $1 AND concept_name = ANY($2::text[])",
-      [USER_ACTIVE, SCRIPTED_CONCEPTS],
-    )) as { concept_name: string }[];
-    expect(nodes.map((n) => n.concept_name).sort()).toEqual([...SCRIPTED_CONCEPTS].sort());
-    expect(first).toEqual([]);
-    return;
-  }
   expect(first.map((e) => [e.source, e.target])).toEqual(SCRIPTED_PREREQUISITES);
 
   // Re-analyze. The second documents row is persisted AFTER the graph phase
@@ -405,7 +364,6 @@ test("with upload_prereq_edges on, an upload writes its prerequisite edge once (
 test("an upload by a student under db_user_scope=enforce drafts its check items (#866 Z14, Z66)", async ({
   page,
 }) => {
-  test.skip(loopOffLane, "loop path: drafting runs only with the loop on for the uploader");
   await expectFunctionMode();
   await setUserFlag("db_user_scope", USER_ACTIVE, "enforce");
 

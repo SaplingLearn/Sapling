@@ -114,11 +114,8 @@ const HANDLER_VARIABLES = [
   "FEATURE_FLAGS_VERSION_CHECK_S",
   // config.py (read on import; the worker does not configure Logfire yet)
   "LOGFIRE_TOKEN",
-  // config.py, the learning loop: its kill switch (document.process picks the
-  // loop's index-then-draft post-roll by it and the uploader's learning_loop
-  // flag; check_items.document drafts only with it on), its gate clock, and the per-student AI caps
+  // config.py, the learning loop: its gate clock and the per-student AI caps
   // (services/ai_budget.py) that check-item generation is held to
-  "LEARNING_LOOP_ENABLED",
   "LEARNING_GATE_TIME_SCALE",
   "STUDENT_DAILY_BUDGET_USD",
   "BUDGET_NOVICE_MULTIPLIER",
@@ -156,43 +153,8 @@ const FLAG_KILL_SWITCHES = [
   "stateless_rate_limit",
   "stateless_locks",
   "stateless_tutor_sessions",
-  // the learning loop's server flags (the upload's prerequisite edges and the
-  // drafting flags are read on the worker's document.process and
-  // check_items.document paths; learning_loop, the uploader's, picks the
-  // document.process post-roll's index-then-draft chain)
-  "learning_loop",
-  "item_reports",
-  "retention_due_badge",
-  "probe_matched_pretest",
-  "upload_prereq_edges",
-  "loop_tutor_v2",
-  "help_gate_strict",
-  "segment_prequestion",
-  "self_explanation_prompts",
-  "next_probe_hint",
-  "varied_isomorphs",
-  "multi_concept_items",
-  // the quiz in the learning system (A143-A147)
-  "quiz_concept_plan",
-  "skill_ladder",
-  "hint_ladder",
-  "verdict_v2",
-  "wrapup_v2",
-  "plan_v2",
-  "new_session_v2",
-  "session_v2",
-  "course_page_v2",
-  "review_v2",
-  "milestones",
-  "just_ask",
-  "saved_items",
-  // the Tutor's course setup: apply_graph_update reads it on the worker's
-  // document.process too (a removed concept stays out of the upload)
-  "course_setup",
-  "quiz_planned_questions",
-  "quiz_item_gates",
-  "quiz_misconceptions",
-  "quiz_results_routing",
+  // the "What's clicking?" feedback pulse (frontend only; shared so the switch reads the same everywhere)
+  "feedback_pulse",
   // services/spend_alerts.py: the API's hourly admin alert emails. No job
   // reads it; shared so the switch reads the same on every service.
   "spend_alerts",
@@ -207,6 +169,9 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
+  // services/rag_service.py: own-term-first ordering of retrieved chunks. No
+  // job reads it today; shared so the switch reads the same everywhere.
+  "rag_term_preference",
 ].map((key) => `SAPLING_FLAG_${key.toUpperCase()}`);
 
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,

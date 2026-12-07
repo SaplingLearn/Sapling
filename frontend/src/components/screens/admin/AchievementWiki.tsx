@@ -2,7 +2,6 @@
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { BadgeArt } from "@/components/growth/BadgeArt";
-import { Icon } from "@/components/Icon";
 import { CustomSelect } from "@/components/CustomSelect";
 import { AchievementsTabSkeleton, XpRulesSkeleton } from "./AdminSkeletons";
 import { useToast } from "@/components/ToastProvider";
@@ -24,13 +23,13 @@ import type {
   AdminUserListItem as AdminUser,
 } from "@/lib/types";
 import { sentenceCase } from "@/lib/sentenceCase";
+import { SearchField } from "@/components/ui/SearchField";
+import { SearchFieldDivider, SearchFieldMenu } from "@/components/ui/SearchFieldMenu";
 
 const RARITIES: RarityTier[] = ["common", "uncommon", "rare", "epic", "legendary"];
 
 /** The badge preview's size on a catalog card (BadgeArt's `size`, px). */
 const CARD_BADGE_PX = 64;
-/** The search field's icon (Icon's `size`, px). */
-const SEARCH_ICON_PX = 14;
 
 // ── Icon validation (client-side convenience only — the server enforces the
 // same rules and is the real gate). Specific messages beat "invalid image". ─
@@ -127,30 +126,35 @@ export function AchievementWiki() {
       </div>
 
       <div className={`card ${w.filters}`}>
-        <div className={w.search}>
-          <div className={w.searchIcon}>
-            <Icon name="search" size={SEARCH_ICON_PX} />
-          </div>
-          <input
-            placeholder="Search name, slug, description…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            className={`${w.field} ${w.searchField}`}
-          />
-        </div>
-        <CustomSelect
-          ariaLabel="Category filter"
+        <SearchField
+          testid="admin-achievements-search"
+          label="Search achievements"
+          placeholder="Search name, slug, description…"
           size="sm"
-          value={categoryFilter}
-          onChange={setCategoryFilter}
-          options={[{ value: "all" as const, label: "All categories" }, ...CAT_ORDER.map(c => ({ value: c, label: CAT_META[c].label }))]}
-        />
-        <CustomSelect
-          ariaLabel="Rarity filter"
-          size="sm"
-          value={rarityFilter}
-          onChange={setRarityFilter}
-          options={[{ value: "all" as const, label: "All rarities" }, ...RARITIES.map(r => ({ value: r, label: r }))]}
+          value={search}
+          onChange={setSearch}
+          className="min-w-50 max-w-150"
+          trailing={
+            <>
+              <SearchFieldMenu
+                label="Category"
+                size="sm"
+                testid="admin-achievements-category"
+                value={categoryFilter}
+                onChange={setCategoryFilter}
+                options={[{ value: "all" as const, label: "All" }, ...CAT_ORDER.map(c => ({ value: c, label: CAT_META[c].label }))]}
+              />
+              <SearchFieldDivider />
+              <SearchFieldMenu
+                label="Rarity"
+                size="sm"
+                testid="admin-achievements-rarity"
+                value={rarityFilter}
+                onChange={setRarityFilter}
+                options={[{ value: "all" as const, label: "All" }, ...RARITIES.map(r => ({ value: r, label: sentenceCase(r) }))]}
+              />
+            </>
+          }
         />
         {filtersActive && (
           <button

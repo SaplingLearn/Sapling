@@ -1,14 +1,13 @@
 "use client";
 // "Report this question" (learning-loop spec §13 A113; GitHub #695). The loop's
-// check card (LoopLearn) and Study's review queue (DueQueue) render it while the
-// `item_reports` flag is on. A check item's key comes from a classmate's upload
+// check card (LoopLearn) and Study's review queue (DueQueue) render it. A check item's key comes from a classmate's upload
 // and no instructor reviews it, so a student can say what is wrong with one —
 // a reason from this short list, never free text (the server stores enums only).
 // The parent sends the report and moves the student on; this control only asks
 // why. Every testid is `${testIdPrefix}…`, written at the call site.
 import React from "react";
 import type { LoopReportReason } from "@/lib/api";
-import styles from "./ReportQuestion.module.css";
+import { Button } from "@/components/ui";
 
 export const REPORT_REASONS: readonly { reason: LoopReportReason; label: string }[] = [
   { reason: "wrong_answer", label: "The answer is wrong" },
@@ -48,15 +47,16 @@ export function ReportQuestion({
 
   if (!open) {
     return (
-      <button
-        type="button"
+      <Button
         data-testid={testIdPrefix}
-        className={`btn btn--sm btn--ghost ${styles.open}`}
+        size="sm"
+        variant="ghost"
+        className="self-start text-sm text-text-muted"
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
         Report this question
-      </button>
+      </Button>
     );
   }
   return (
@@ -64,31 +64,30 @@ export function ReportQuestion({
       role="group"
       aria-label="What's wrong with this question?"
       data-testid={`${testIdPrefix}-reasons`}
-      className={styles.reasons}
+      className="flex flex-wrap items-center gap-1.5 text-md"
     >
-      <span className={styles.question}>What&apos;s wrong with it?</span>
+      <span className="text-text-muted">What&apos;s wrong with it?</span>
       {REPORT_REASONS.map((r) => (
-        <button
+        <Button
           key={r.reason}
-          type="button"
           data-testid={`${testIdPrefix}-reason-${r.reason}`}
-          className="btn btn--sm"
+          size="sm"
           disabled={busy || disabled}
           aria-busy={busy}
           onClick={() => void send(r.reason)}
         >
           {r.label}
-        </button>
+        </Button>
       ))}
-      <button
-        type="button"
+      <Button
         data-testid={`${testIdPrefix}-cancel`}
-        className="btn btn--sm btn--ghost"
+        size="sm"
+        variant="ghost"
         disabled={busy}
         onClick={() => setOpen(false)}
       >
         Cancel
-      </button>
+      </Button>
     </div>
   );
 }

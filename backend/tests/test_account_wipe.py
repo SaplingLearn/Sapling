@@ -20,7 +20,7 @@ U, OTHER = "user_wipe", "user_keep"
 
 WIPED = (
     "enrollments", "documents", "document_folders", "notes", "flashcards", "flashcard_sets",
-    "course_concept_exclusions", "tutor_saved_items", "sessions", "study_guides", "quiz_attempts", "quiz_context", "graph_nodes", "xp_events",
+    "course_concept_exclusions", "tutor_artifacts", "plans", "sessions", "study_guides", "quiz_attempts", "quiz_context", "graph_nodes", "xp_events",
     "user_achievements", "document_uploads", "tutor_pending_sessions",
     # the learning loop (owner decision: erase)
     "learner_state", "misconceptions", "posttest_poses", "posttest_skips",
@@ -49,6 +49,7 @@ CASCADES = {
     "gradescope_syncs": ("enrollment_id", "enrollments", "id"),
     "topic_checklists": ("enrollment_id", "enrollments", "id"),
     "messages": ("session_id", "sessions", "id"),
+    "plan_sessions": ("plan_id", "plans", "id"),
     "quiz_responses": ("attempt_id", "quiz_attempts", "id"),
     "graph_edges": ("source_node_id", "graph_nodes", "id"),
     "node_mastery_events": ("node_id", "graph_nodes", "id"),
@@ -194,7 +195,9 @@ def _seed_user(db, uid, *, n=1):
         db.add("course_concept_exclusions", id=f"{p}-cx{i}", user_id=uid)
         db.add("sessions", id=f"{p}-ses{i}", user_id=uid)
         db.add("messages", id=f"{p}-msg{i}", session_id=f"{p}-ses{i}")
-        db.add("tutor_saved_items", id=f"{p}-saved{i}", user_id=uid, session_id=f"{p}-ses{i}")
+        db.add("tutor_artifacts", id=f"{p}-art{i}", user_id=uid, session_id=f"{p}-ses{i}")
+        db.add("plans", id=f"{p}-plan{i}", user_id=uid)
+        db.add("plan_sessions", plan_id=f"{p}-plan{i}", idx=1, session_id=f"{p}-ses{i}")
         db.add("study_guides", id=f"{p}-sg{i}", user_id=uid)
         db.add("quiz_attempts", id=f"{p}-qa{i}", user_id=uid)
         db.add("quiz_responses", id=f"{p}-qr{i}", attempt_id=f"{p}-qa{i}")
@@ -266,7 +269,8 @@ def test_wipes_the_scope_and_keeps_everything_else(db):
     assert counts == {
         "enrollments": 2, "documents": 2, "document_folders": 2, "course_chunks": 2,
         "course_chunk_contributors": 0, "notes": 2, "flashcards": 2, "flashcard_sets": 2,
-        "course_concept_exclusions": 2, "tutor_saved_items": 2, "sessions": 2,
+        "course_concept_exclusions": 2, "tutor_artifacts": 2, "plans": 2,
+        "sessions": 2,
         "study_guides": 2, "quiz_attempts": 2, "quiz_context": 2, "graph_nodes": 2,
         "xp_events": 2, "user_achievements": 2, "document_uploads": 2,
         "tutor_pending_sessions": 2,
@@ -493,7 +497,7 @@ def _create_table_body(name: str) -> str:
         re.S | re.I,
     )
     bodies = [m.group(1) for f in sorted(_MIGRATIONS.glob("*.sql"))
-              for m in pattern.finditer(f.read_text())]
+              for m in pattern.finditer(f.read_text(encoding="utf-8"))]
     assert bodies, f"no CREATE TABLE {name} in the migrations"
     return bodies[-1]
 
@@ -539,7 +543,7 @@ def test_wiped_but_not_bundled_tables_are_exactly_the_named_exceptions():
     from services.account_bundle import SPECS
 
     assert set(aw.wiped_tables()) - {s.name for s in SPECS} == set(WIPED_NOT_BUNDLED)
-    claude_md = (Path(__file__).resolve().parents[2] / "CLAUDE.md").read_text()
+    claude_md = (Path(__file__).resolve().parents[2] / "CLAUDE.md").read_text(encoding="utf-8")
     exception = claude_md[claude_md.index("Exception: in-flight staging tables"):]
     exception = exception[:exception.index("\n")]
     for name in (
@@ -563,7 +567,7 @@ def test_consent_records_are_kept_and_never_bundled_for_a_documented_reason():
     doc = account_bundle.__doc__
     assert "environment" in doc[doc.index("`legal_acceptances`"):][:200]
 
-    claude_md = (Path(__file__).resolve().parents[2] / "CLAUDE.md").read_text()
+    claude_md = (Path(__file__).resolve().parents[2] / "CLAUDE.md").read_text(encoding="utf-8")
     entry = next(
         line for line in claude_md.splitlines()
         if line.startswith("- backend/routes/admin_accounts.py")
@@ -623,7 +627,7 @@ def schema_user_id_columns() -> dict[str, bool]:
     Shared with tests/test_account_purge.py."""
     tables: dict[str, bool] = {}
     for path in sorted(_MIGRATIONS.glob("*.sql")):
-        sql = re.sub(r"--[^\n]*", "", path.read_text())
+        sql = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
         for m in _STATEMENT.finditer(sql):
             if m.group("create"):
                 tables[m.group("create").lower()] = bool(

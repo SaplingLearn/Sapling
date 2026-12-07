@@ -1,7 +1,8 @@
 import math
 import re
+from datetime import date
 from typing import Annotated, Optional, Union, List, Literal
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from services.email_shape import is_email_shape
 from services.quiz.config import QUIZ_MIN_QUESTIONS, QUIZ_MAX_QUESTIONS
@@ -23,6 +24,11 @@ ID_MAX = 256
 CHAT_MESSAGE_MAX = 8000
 #: A tutor session's topic as sent on start (a concept or course name).
 TOPIC_MAX = 500
+#: A tutor session's name when the student renames it (the route's own 400).
+SESSION_NAME_MAX = 120
+#: Library files one tutor message carries (the composer's "+",
+#: services/tutor_attachments.py).
+ATTACHED_DOCUMENTS_MAX = 5
 #: One study-room message.
 ROOM_MESSAGE_MAX = 4000
 #: A profile bio.
@@ -89,10 +95,21 @@ class StartSessionBody(BaseModel):
     # Checked against the student's own note; never trusted on its own.
     from_note_id: Optional[Id] = None
 
+    # Tutor hierarchy (owner's call 3): a "Just ask" chat starts on the student's
+    # own message, answered as the session's first turn (no canned greeting).
+    # Only with origin "just_ask"; screened like a chat message.
+    message: Optional[str] = Field(default=None, max_length=CHAT_MESSAGE_MAX)
+    # The Library files that first message carries (ChatBody.document_ids).
+    document_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_DOCUMENTS_MAX)
+
     @model_validator(mode="after")
     def _quiz_ask_names_its_question(self) -> "StartSessionBody":
         if self.origin == "quiz_ask" and (not self.quiz_attempt_id or self.quiz_question_index is None):
             raise ValueError("a quiz_ask session names its quiz_attempt_id and quiz_question_index")
+        if self.message is not None and self.origin != "just_ask":
+            raise ValueError("only a just_ask chat starts on the student's message")
+        if self.document_ids and self.message is None:
+            raise ValueError("files are attached to a just_ask chat's first message")
         return self
 
 
@@ -118,6 +135,10 @@ class ChatBody(BaseModel):
     # student wrote included, is screened as typed.
     quiz_attempt_id: Optional[Id] = None
     quiz_question_index: Optional[int] = Field(default=None, ge=0)
+    # Files the student attached to this message from their Library (the
+    # composer's "+"): ids only. The server reads each as the student's own
+    # live document or refuses the turn (services/tutor_attachments.py).
+    document_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_DOCUMENTS_MAX)
 
     @model_validator(mode="after")
     def _quotes_a_whole_question(self) -> "ChatBody":
@@ -222,8 +243,8 @@ class LoopReportBody(BaseModel):
 
 class RenameSessionBody(BaseModel):
     user_id: Id
-    # The route answers 1-120 characters (the frontend's maxLength) with its
-    # own 400; this only bounds what is parsed at all.
+    # The route answers 1-SESSION_NAME_MAX characters (the frontend's
+    # maxLength) with its own 400; this only bounds what is parsed at all.
     topic: str = Field(max_length=TOPIC_MAX)
 
 
@@ -326,6 +347,28 @@ class LoopCheckNextBody(BaseModel):
     user_id: str
 
 
+class LoopChatCheckBody(BaseModel):
+    """Tutor hierarchy /api/learn/loop/chat/check ("Check me on <concept>" in a
+    just-ask chat): poses ONE check item on the course concept `node_id`; no
+    model call. Unknown fields are a 422."""
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: str
+    node_id: str = Field(..., min_length=1, max_length=ID_MAX)
+
+
+class LoopChatCheckSkipBody(BaseModel):
+    """Tutor hierarchy /api/learn/loop/chat/check/skip: the student skips the
+    chat's open quick check (`question_hash`); nothing is graded. Unknown fields
+    are a 422."""
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: str
+    question_hash: str = Field(..., min_length=1, max_length=ID_MAX)
+
+
 # PKG-08 (probe + plan; spec §9). No course_id: the course is the session's
 # (services/loop/state.py::_session_scope), never the client's.
 
@@ -334,6 +377,21 @@ class ProbeNextBody(BaseModel):
     """PKG-08 /api/learn/loop/probe/next — the next probe item (no model call)."""
     session_id: str
     user_id: str
+
+
+#: Tutor plans: a plan's practice exam is a quiz of at most this many
+#: questions, taken in the chat (the owner's "Tutor artifacts: what goes
+#: where", 2026-12-06): at most this many quizzes, one per concept.
+PRACTICE_EXAM_QUESTIONS = 5
+
+
+class ProbeExamDoneBody(ProbeNextBody):
+    """Tutor plans /api/learn/loop/probe/exam-done — the practice exam was
+    taken: its quizzes' attempts (the Quiz section's own), in the order taken."""
+    model_config = ConfigDict(extra="forbid")
+    attempt_ids: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_\-]{1,128}$")]] = Field(
+        ..., min_length=1, max_length=PRACTICE_EXAM_QUESTIONS
+    )
 
 
 class ProbeAnswerBody(BaseModel):
@@ -424,6 +482,12 @@ class GenerateQuizBody(BaseModel):
     # on the evidence path. Stored on the attempt; submit trusts the row, not
     # a later client flip. See learning/quiz_session_mode.py.
     session_mode: Literal["practice", "exam_twin"] = "practice"
+    # The student asked for practice on THIS concept by name (a practice set
+    # the Tutor made in a chat, docs/design/tutor-artifacts-in-chat.md): quiz
+    # it as asked, never W7.6's weak prerequisite instead. Default false keeps
+    # every other caller (the plan's and the loop's own practice, /quiz) on
+    # the prerequisite rule.
+    explicit_concept: bool = False
     # G5 (#537): "practise the ones you missed" — the attempt whose missed
     # questions should be RE-SERVED verbatim instead of regenerated. The
     # server derives which items those were from that attempt's own
@@ -529,12 +593,39 @@ class SubmitQuizBody(BaseModel):
 #: Assignments one save may carry (a syllabus lists far fewer).
 ASSIGNMENTS_PER_SAVE_MAX = 500
 
+#: assignments.assignment_type is CHECK-constrained to these. The same six are
+#: `services/assignment_types.ASSIGNMENT_TYPES` (the write-side guard for rows
+#: no request model saw); tests/test_assignment_types.py pins the two together.
+AssignmentType = Literal["homework", "exam", "reading", "project", "quiz", "other"]
+
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ].*)?")
+
+
+def iso_day(value: str) -> str:
+    """A due date as the DATE column stores it: ``YYYY-MM-DD``, the day of an
+    ISO date or datetime. Blank stays blank (each caller decides what no date
+    means). Anything else raises, so the request is a 422 rather than a
+    Postgres date error on the write."""
+    text = value.strip()
+    if not text:
+        return ""
+    if not _ISO_DAY.fullmatch(text):
+        raise ValueError("must be an ISO date (YYYY-MM-DD)")
+    try:
+        return date.fromisoformat(text[:10]).isoformat()
+    except ValueError:
+        raise ValueError("must be a real calendar date (YYYY-MM-DD)") from None
+
+
+#: A client-sent `assignments.due_date`, normalised by `iso_day`.
+IsoDay = Annotated[str, Field(max_length=64), AfterValidator(iso_day)]
+
 
 class AssignmentItem(BaseModel):
     title: str = Field(max_length=500)
     course_id: Id = ""  # Changed from course_name to course_id
-    due_date: str = Field(max_length=64)
-    assignment_type: str = Field(default="other", max_length=64)
+    due_date: IsoDay  # "" = no date: the save drops the row uncounted
+    assignment_type: AssignmentType = "other"
     notes: Optional[str] = Field(default=None, max_length=LONG_TEXT_MAX)
 
 
@@ -565,8 +656,8 @@ class UpdateCalendarAssignmentBody(BaseModel):
     Omitted fields are left alone; ``due_date: ""`` clears the date."""
     user_id: Optional[Id] = None
     title: Optional[str] = Field(default=None, max_length=500)
-    due_date: Optional[str] = Field(default=None, max_length=64)
-    assignment_type: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None
+    assignment_type: Optional[AssignmentType] = None
 
 
 # ── Graph (Courses) ─────────────────────────────────────────────────────────
@@ -719,14 +810,6 @@ class ExportBody(BaseModel):
     assignment_ids: list[Id] = Field(max_length=ASSIGNMENTS_PER_SAVE_MAX)
 
 
-# ── Learn (mode switch) ─────────────────────────────────────────────────────
-
-class ModeSwitchBody(BaseModel):
-    session_id: Id
-    user_id: Id = "user_andres"
-    new_mode: TutorMode
-
-
 # ── Feedback ──────────────────────────────────────────────────────────────────
 
 class SubmitFeedbackBody(BaseModel):
@@ -739,12 +822,32 @@ class SubmitFeedbackBody(BaseModel):
     topic: Optional[ShortText] = None
 
 
+#: The most screenshots one issue report carries: the report UI's own cap
+#: (ReportIssueFlow's MAX_SCREENSHOTS).
+MAX_ISSUE_SCREENSHOTS = 5
+
+#: A storage path exactly as POST /api/issue-reports/screenshot returns it
+#: (storage_service.upload_issue_screenshot): `<user id>/<uuid4>.<ext>`, the
+#: extension one the upload sniffs. Nothing else (a URL, a `javascript:` or
+#: `../` string) can be stored, so a future admin view that renders these can
+#: never be handed a link (P1-09). The route also requires the user id segment
+#: to be the caller's own.
+IssueScreenshotPath = Annotated[str, StringConstraints(
+    max_length=ID_MAX + 64,
+    pattern=(
+        r"^[^/\s]+/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+        r"\.(?:png|jpg|gif|webp)$"
+    ),
+)]
+
+
 class SubmitIssueReportBody(BaseModel):
     user_id: Id
     topic: ShortText
     description: LongText
-    # The report UI attaches at most 5 (ReportIssueFlow's MAX_SCREENSHOTS).
-    screenshot_urls: list[Url] = Field(default_factory=list, max_length=10)
+    screenshot_urls: list[IssueScreenshotPath] = Field(
+        default_factory=list, max_length=MAX_ISSUE_SCREENSHOTS,
+    )
 
 
 # ── Documents ──────────────────────────────────────────────────────────────────
@@ -792,8 +895,9 @@ class OnboardingBody(BaseModel):
     first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     last_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
     year: OnboardingYear
-    # The redesigned onboarding (school -> year + courses) no longer asks for
-    # majors or a learning style; both stay accepted for older clients.
+    # Onboarding's studies screen asks for the year and, optionally, up to two
+    # majors and two minors. It no longer asks for a learning style, which
+    # stays accepted for older clients.
     majors: list[ShortText] = Field(default_factory=list, max_length=20)
     minors: list[ShortText] = Field(default_factory=list, max_length=20)
     # Abstract catalog course ids; enrollment resolves each to an offering of
@@ -824,10 +928,22 @@ class OnboardingBody(BaseModel):
 
 # ── Profile & Settings ───────────────────────────────────────────────────────
 
+#: A full name as onboarding can store it: an 80-character first name, a
+#: space, an 80-character last name.
+DISPLAY_NAME_MAX = 161
+
+
 class UpdateProfileBody(BaseModel):
-    # Profile fields now live on user_profiles (see migration 0024). `display_name`
-    # was a user_settings duplicate of the profile `name` and was dropped; profile
-    # name is set during onboarding / OAuth, not via this patch body.
+    # Profile fields live on user_profiles (see migration 0024).
+    #
+    # `display_name` is the profile `name`: the Settings page's "Display name"
+    # field sends it. It was dropped from this body with the user_settings
+    # duplicate, and since an unknown field is ignored the page kept answering
+    # 200 while saving nothing. A name is required, so "" is a 422, never a
+    # cleared name.
+    display_name: Optional[
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=DISPLAY_NAME_MAX)]
+    ] = None
     username: Optional[str] = Field(default=None, max_length=64)
     bio: Optional[str] = Field(default=None, max_length=BIO_MAX)
     location: Optional[ShortText] = None
@@ -837,6 +953,13 @@ class UpdateProfileBody(BaseModel):
     @classmethod
     def _http_website_only(cls, v: Optional[str]) -> Optional[str]:
         return None if v is None else normalise_website(v)
+
+    @field_validator("display_name")
+    @classmethod
+    def _one_line_name(cls, v: Optional[str]) -> Optional[str]:
+        # One space between words, no line breaks or tabs: the name is shown
+        # on one line everywhere.
+        return None if v is None else " ".join(v.split())
 
 
 PROFILE_WEBSITE_MAX = 512
@@ -980,10 +1103,16 @@ class CreateAchievementBody(BaseModel):
     is_secret: bool = False
 
 
+#: achievement_triggers.trigger_threshold: an INT column with a CHECK (>= 0,
+#: achievement_triggers_trigger_threshold_check). A value outside it is a 422,
+#: not a database error.
+TriggerThreshold = Annotated[int, Field(ge=0, le=2_147_483_647)]
+
+
 class CreateAchievementTriggerBody(BaseModel):
     achievement_id: Id
     trigger_type: ShortText
-    trigger_threshold: int
+    trigger_threshold: TriggerThreshold
 
 
 class GrantAchievementBody(BaseModel):
@@ -993,7 +1122,7 @@ class GrantAchievementBody(BaseModel):
 
 class UpdateAchievementTriggerBody(BaseModel):
     trigger_type: Optional[ShortText] = None
-    trigger_threshold: Optional[int] = None
+    trigger_threshold: Optional[TriggerThreshold] = None
 
 
 class LinkAchievementCosmeticBody(BaseModel):
@@ -1078,7 +1207,7 @@ class UpdateCosmeticBody(BaseModel):
 # Enrollment / gradebook key on the abstract course_id + an optional `semester`
 # (a term label, e.g. "Spring 2026"; default = current term). The route maps
 # (course_id, semester) -> the user's enrollment via services.academics.
-AssignmentType = Literal["homework", "exam", "reading", "project", "quiz", "other"]
+# `AssignmentType` is defined with the calendar bodies above.
 
 
 class CategoryItem(BaseModel):
@@ -1111,7 +1240,7 @@ class CreateAssignmentBody(BaseModel):
     category_id: Optional[Id] = None
     points_possible: Optional[float] = Field(default=None, gt=0)
     points_earned: Optional[float] = Field(default=None, ge=0)
-    due_date: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None  # "" or null = no date (the route stores NULL)
     assignment_type: Optional[AssignmentType] = None
     notes: Optional[LongText] = None
     curve_class_mean: Optional[float] = Field(default=None, ge=0, le=1)
@@ -1126,7 +1255,7 @@ class UpdateAssignmentBody(BaseModel):
     category_id: Optional[Id] = None
     points_possible: Optional[float] = Field(default=None, gt=0)
     points_earned: Optional[float] = Field(default=None, ge=0)
-    due_date: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None  # "" or null = no date (the route stores NULL)
     assignment_type: Optional[AssignmentType] = None
     notes: Optional[LongText] = None
     curve_class_mean: Optional[float] = Field(default=None, ge=0, le=1)
@@ -1169,6 +1298,28 @@ class SyllabusApplyBody(BaseModel):
     doc_id: Id
     categories: list[CategoryItem] = Field(max_length=100)
     assignments: list[dict] = Field(max_length=ASSIGNMENTS_PER_SAVE_MAX)            # uses the same shape as syllabus extraction
+
+    @field_validator("assignments")
+    @classmethod
+    def _due_dates_are_days(cls, v: list[dict]) -> list[dict]:
+        """The review step lets the student edit each date, and the rows go
+        into a DATE column after the categories were already replaced: a date
+        Postgres would refuse is a 422 here. Blank means no date. (An
+        out-of-list `assignment_type` is the extraction's, not the student's:
+        the write coerces it, `services/assignment_types.py`.)"""
+        out = []
+        for i, item in enumerate(v):
+            due = item.get("due_date")
+            if due is not None:
+                if not isinstance(due, str) or len(due) > 64:
+                    raise ValueError(f"assignments[{i}].due_date must be an ISO date (YYYY-MM-DD)")
+                try:
+                    due = iso_day(due) or None
+                except ValueError as e:
+                    raise ValueError(f"assignments[{i}].due_date {e}") from None
+                item = {**item, "due_date": due}
+            out.append(item)
+        return out
 
 
 # ── Newsletter & Allowlist (Admin) ──────────────────────────────────────────

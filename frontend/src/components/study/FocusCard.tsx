@@ -198,7 +198,8 @@ export function FocusCard({ concept, upNext, masteredExam, prereqs, cardCount, q
                   ? <Icon name="clover" size={14} />
                   : <Glyph name={ac.icon} size={14} />}
               </span>
-              {ac.label}
+              {/* its own box, so a label too long for a stacked card ends in "…" (a flex row cannot) */}
+              <span className={s.ellipsis}>{ac.label}</span>
             </HandoffLink>
           ))}
         </nav>

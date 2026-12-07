@@ -142,7 +142,7 @@ def _call(name: str, params: dict) -> dict:
         if not isinstance(result, dict) or not isinstance(result.get("status"), str):
             raise ValueError("Invalid budget acknowledgment")
         return result
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - a PostgREST body can echo parameters; answer unavailable without chaining
         # #866 debug: the 503 below names no cause, so say which RPC failed
         # (the class only: a PostgREST error body can echo parameters).
         _logger.warning("checklist_budget_%s failed: %s", name, type(error).__name__)

@@ -1,3 +1,4 @@
+@layer components {
 /* A public profile while it loads (ProfileSkeleton.tsx): ProfileView's
    column (ProfileView.tsx) block for block, under the page's own inset. */
 
@@ -114,4 +115,6 @@
 :global(.skeleton).tile {
   height: 92px;
   border-radius: var(--r-md);
+}
+
 }

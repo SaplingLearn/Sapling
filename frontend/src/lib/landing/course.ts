@@ -20,11 +20,10 @@ export type MasteryTier = 'mastered' | 'learning' | 'struggling' | 'unexplored';
  * The four tier colours. Non-negotiable — every act keys off these exact
  * values.
  *
- * `unexplored` is byte-identical to the app's `--state-neutral` /
- * `--fallback-muted` (#9a9a9a) today, but it is kept literal here for the
- * same reason `--fallback-muted` exists in globals.css: it is a distinct
- * concept, so a future change to the app's neutral state must not silently
- * move a landing-page mastery tier.
+ * `unexplored` equals the app's `--fallback-muted` (#9a9a9a; the app's
+ * `--state-neutral` moved to `--ink-400`), kept literal here for the same
+ * reason `--fallback-muted` exists: it is a distinct concept, so a change to
+ * the app's neutral state does not move a landing-page mastery tier.
  */
 export const XTIER: Record<MasteryTier, string> = {
   mastered: '#68951F',

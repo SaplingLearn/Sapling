@@ -80,15 +80,14 @@ def test_health_labels_prefix_as_such_not_full_artifact_identity():
 @pytest.mark.parametrize(
     "status,body", [(401, {}), (403, {}), (404, {"detail": "Not Found"}), (200, {"active": False})]
 )
-def test_unauthenticated_or_missing_route_is_not_kill_switch_proof(status, body):
+def test_unauthenticated_or_missing_route_is_not_loop_proof(status, body):
     with pytest.raises(verify.VerificationError):
-        verify.probe_loop(lambda url: (status, body), "https://stage.example", "qa", "disabled")
+        verify.probe_loop(lambda url: (status, body), "https://stage.example", "qa", "enabled")
 
 
 @pytest.mark.parametrize(
     "expectation,status,body",
     [
-        ("disabled", 404, {"detail": "learning loop not enabled"}),
         ("enabled", 200, {"active": True}),
     ],
 )
@@ -298,10 +297,28 @@ def test_real_repository_learning_rpc_signatures_are_readable_and_new_rpc_is_dis
     )
     assert verify.required_rpcs(tmp_path) == {"reserve_example": ["p_user text, p_count integer"]}
     (tmp_path / "20261019000001_budget_drop.sql").write_text(
-        "DROP FUNCTION reserve_example(text, integer);"
+        "CREATE FUNCTION public.reserve_example(p_user text) RETURNS boolean AS $$ SELECT true $$ LANGUAGE sql;\n"
+        "DROP FUNCTION IF EXISTS public.reserve_example(text, int4);"
     )
-    with pytest.raises(verify.VerificationError, match="DDL changed"):
-        verify.required_rpcs(tmp_path)
+    # A drop by exact types removes the one signature it names.
+    assert verify.required_rpcs(tmp_path) == {"reserve_example": ["p_user text"]}
+    # A drop that names no declared signature, a CASCADE or a list fails closed.
+    for drop in (
+        "DROP FUNCTION reserve_example(text, integer);",
+        "DROP FUNCTION reserve_example(text) CASCADE;",
+        "DROP FUNCTION reserve_example(text), other_example();",
+    ):
+        (tmp_path / "20261019000002_budget_drop.sql").write_text(drop)
+        with pytest.raises(verify.VerificationError, match="DDL changed"):
+            verify.required_rpcs(tmp_path)
+
+
+def test_the_dropped_checklist_admit_overload_is_not_required():
+    """The learning system's hardening unit drops the dead 9-argument
+    checklist_budget_admit; only the 12-argument one is required."""
+    rpcs = verify.required_rpcs(verify.BACKEND / "db" / "migrations")
+    [admit] = rpcs["checklist_budget_admit"]
+    assert admit.endswith("p_held_usd numeric, p_held_tokens bigint, p_models text[]")
 
 
 def test_logs_export_only_category_counts_and_absence_is_not_delivery_proof(tmp_path):
@@ -327,10 +344,7 @@ ACCOUNTING_HOOK_SOURCES = {
         "agent_usage_capture",
         "agent_retry_observability",
     ),
-    "services/chat_stream.py": (
-        "legacy_stream_usage",
-        "structured_stream_usage",
-    ),
+    "services/chat_stream.py": ("structured_stream_usage",),
     "services/loop/continuation.py": ("loop_continuation_usage",),  # #118: the loop's split
 }
 #: one stage per emitting module: the message is the same template everywhere

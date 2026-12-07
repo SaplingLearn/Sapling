@@ -1,3 +1,4 @@
+@layer components {
 /* Flashcards' route skeleton (FlashcardsLoading.tsx): the header's controls as
    placeholders, at the sizes of the real ones. */
 
@@ -28,4 +29,6 @@
 @media (max-width: 767px) {
   :global(.h-serif).title { --title-size: 34px; }
   :global(.skeleton).picker { width: 100%; }
+}
+
 }

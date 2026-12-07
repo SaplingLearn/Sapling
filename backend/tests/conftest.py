@@ -23,7 +23,6 @@ a plain `pytest tests/` never calls a model, whatever keys backend/.env holds.
 It likewise skips every `analysis` test (offline research tooling, e.g. the
 learning_trial power simulation) unless RUN_ANALYSIS=1.
 """
-import inspect
 import sys
 import os
 from contextlib import contextmanager
@@ -100,12 +99,6 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers",
-        "kill_switch: legacy /api/learn path with the loop off (spec §11.5), under "
-        "LEARNING_LOOP_ENABLED=false. A test that takes `loop_off_via` as an argument runs "
-        "twice: under the kill switch and with the student's learning_loop flag off.",
-    )
-    config.addinivalue_line(
-        "markers",
         "analysis: offline research/analysis tooling (learning_trial), not app behaviour. "
         "Skipped unless RUN_ANALYSIS=1.",
     )
@@ -164,56 +157,6 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if billable(item.get_closest_marker("live_llm")):
             item.add_marker(skip)
-
-
-#: How a `kill_switch` test turns the loop off: the env kill switch, or the
-#: student's `learning_loop` flag off under an open switch. A kill_switch test
-#: runs once, under the kill switch; one that takes `loop_off_via` as its own
-#: argument runs both ways. That flag off is the kill switch's app is pinned by
-#: tests/test_learning_loop_flag.py (every loop route, the legacy tutor's
-#: hand-off, the quiz flags) over the one gate both go through.
-LOOP_OFF_VIA = ("kill_switch", "flag_off")
-
-
-def pytest_generate_tests(metafunc):
-    # `fixturenames` holds every autouse fixture's closure, and `_kill_switch`
-    # (autouse) requests `loop_off_via`, so test only the function's own args.
-    if (
-        metafunc.definition.get_closest_marker("kill_switch")
-        and "loop_off_via" in inspect.signature(metafunc.function).parameters
-    ):
-        metafunc.parametrize("loop_off_via", LOOP_OFF_VIA, indirect=True)
-
-
-@pytest.fixture
-def loop_off_via(request):
-    """`kill_switch` tests that take it as an argument: parametrized over
-    LOOP_OFF_VIA (pytest_generate_tests); any other test: the env kill switch."""
-    return getattr(request, "param", "kill_switch")
-
-
-@pytest.fixture(autouse=True)
-def _kill_switch(request, monkeypatch, loop_off_via):
-    """The learning loop's switches for the hermetic and integration suites.
-
-    The loop is on for a student only when the env kill switch is not thrown AND
-    their `learning_loop` flag is on (learning/gate.py); the flag ships off. The
-    suites test the loop, so the flag is on here (its env override, the
-    resolver's first step, so no test depends on the flag store), and the env
-    switch keeps its code default. A test that wants the flag off sets
-    SAPLING_FLAG_LEARNING_LOOP=off itself.
-
-    Spec §11.5 (PKG-14b): tests marked kill_switch drive the legacy /api/learn/*
-    path, under the env kill switch (or, when they take `loop_off_via`, also
-    with the switch open and the student's flag off)."""
-    monkeypatch.setenv("SAPLING_FLAG_LEARNING_LOOP", "on")
-    if request.node.get_closest_marker("kill_switch"):
-        if loop_off_via == "flag_off":
-            monkeypatch.setenv("SAPLING_FLAG_LEARNING_LOOP", "off")
-        else:
-            import config
-
-            monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
 
 
 @pytest.fixture(autouse=True)
@@ -345,6 +288,9 @@ def _llm_budget_off(request, monkeypatch):
         return
     monkeypatch.setenv("SAPLING_FLAG_LLM_BUDGET", "off")
     monkeypatch.setenv("SAPLING_FLAG_LLM_OUTAGE_DRILL", "off")
+    # `rag_term_preference` likewise: read on a retrieval that named its
+    # reader. tests/test_rag_term_preference.py turns it on per test.
+    monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
 
 
 @pytest.fixture(autouse=True)
@@ -398,6 +344,18 @@ def _reset_ocr_fallback_warning():
     extraction_service.reset_docling_fallback_state()
     yield
     extraction_service.reset_docling_fallback_state()
+
+
+@pytest.fixture(autouse=True)
+def _pin_ocr_languages(monkeypatch):
+    """The OCR routes allowlist `lang` against the language packs the HOST's
+    Tesseract has installed, and the default is `eng`. A machine whose
+    Tesseract lacks the English pack (it happens: some distro packages ship
+    only `osd` plus one other) then answers 400 before the code under test
+    runs. Pin the list so the suite does not depend on the host; a test of the
+    list itself sets its own (tests/test_parser_bombs.py `installed`)."""
+    from services.extraction_backends import tesseract_backend
+    monkeypatch.setattr(tesseract_backend, "_installed_langs", frozenset({"eng"}))
 
 
 @pytest.fixture(autouse=True)
@@ -558,7 +516,7 @@ def assert_keyless_projection():
             f"questions actually served ({len(served)})"
         )
 
-        for i, (q, sq) in enumerate(zip(served, stored)):
+        for i, (q, sq) in enumerate(zip(served, stored, strict=True)):
             leaked = set(q.keys()) - _KEYLESS_QUESTION_KEYS
             assert not leaked, (
                 f"generate response question {i} carries unexpected key(s): {leaked}"
@@ -574,7 +532,7 @@ def assert_keyless_projection():
                 f"question {i}: served {len(q['options'])} options, "
                 f"stored {len(sq['options'])}"
             )
-            for j, (opt, sopt) in enumerate(zip(q["options"], sq["options"])):
+            for j, (opt, sopt) in enumerate(zip(q["options"], sq["options"], strict=True)):
                 option_drift = set(opt.keys()) ^ set(_KEYLESS_OPTION_KEYS)
                 assert not option_drift, (
                     f"question {i} option {j} key drift (missing or "

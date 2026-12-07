@@ -8,83 +8,48 @@ repository root unless they start with `cd`.
 
 ## Switches
 
-### Who gets the loop: the `learning_loop` flag and the kill switch
+### The loop is always on
 
-The loop is on for a student only when **both** say yes
-(`backend/learning/gate.py::learning_loop_active`):
+Since 2026-11-30 the learning loop is the only learning system: it is on for
+every student, with no per-student flag and no env kill switch. The
+`learning_loop` feature flag, the `LEARNING_LOOP_ENABLED` kill switch (and
+`SAPLING_FLAG_LEARNING_LOOP`) and `backend/learning/gate.py` were deleted, and
+migration `20261201050014_drop_loop_flags.sql` removed their stored
+`feature_flags` / `feature_flag_targets` rows along with those of every flag
+that sat under the loop. There is no pre-loop app left to fall back to:
 
-1. the env kill switch `LEARNING_LOOP_ENABLED` is not thrown, and
-2. the student's `learning_loop` feature flag is `on`.
+- the routes in `backend/routes/learn.py` always hand off to the loop, and no
+  `/api/learn/loop/*` route answers 404 for "learning loop not enabled";
+- Study's review queue, the retention check and the retention badge are
+  always served;
+- the integrity guard on notes, flashcards and tutor artifacts always runs;
+- every upload drafts check items (varied and multi-concept) and extracts and
+  writes prerequisite edges;
+- the quiz always uses the concept plan, planned questions, the item gates,
+  misconception record and resolve, and the results block.
 
-The flag ships **off**: with no configuration, every student gets the pre-loop
-app. The owner turns it on from the admin Flags page (`/admin`, the
-`learning_loop` row), in this order: a user rule for their own account; then
-the class (a user rule per student, or a role the class's students hold); then
-everyone (the stored default `on`, or a percentage rollout first). Turning it
-off again is the same page: the student is back on the pre-loop app on their
-next request (flag snapshots converge within about 5 s across replicas; an
-open browser tab follows within `ACCOUNT_REFRESH_MS` or on reload). Nothing
-is migrated or deleted either way: sessions, goals and evidence are there when
-it comes back on.
-
-The kill switch, `LEARNING_LOOP_ENABLED`, parsed once at import by
-`backend/config.py` (`backend/config.py::LEARNING_LOOP_ENABLED`), is the
-emergency brake on top:
-
-| Value | Loop |
-|---|---|
-| unset, empty, `true`, `1`, `yes`, anything else | not thrown: the `learning_loop` flag decides per student (an unrecognised spelling logs a warning) |
-| `false`, `0`, `off`, `no` (any case, whitespace ignored) | **off** for every student, whatever the flag says |
-
-Off — by the switch, or by the student's flag — means the same app for that
-student: the legacy routes in `backend/routes/learn.py` do not delegate to
-the loop (their bodies, in `backend/services/tutor/`, run the legacy tutor),
-every `/api/learn/loop/*` route answers
-`404 {"detail": "learning loop not enabled"}` (the status probe
-`/review/active` answers `200 {"active": false}`), the quiz learning flags
-read as off (`backend/services/quiz_learning.py::quiz_flags`), the integrity
-guard on notes and flashcards is off, their uploads draft no check items,
-and the frontend renders the legacy Learn screen and no review queue,
-retention check or retention badge. A flag-off student's frontend does not
-call the loop at all (`frontend/src/components/learn/useLoopStatus.ts`,
-`frontend/src/context/RetentionDueContext.tsx`), unless its flag read failed
-(a remembered "off" shows the legacy screen and asks the status probe in the
-background, which hands the page to the loop only if it is active) or the legacy screen is
-answered by the loop because the flag turned on since the tab read it. The switch is read at
-process start, so a change needs a redeploy; the flag needs none. The legacy
-tutor that runs instead writes no mastery: quiz and flashcard evidence still
-flow through the single writer. The navigation flag `hide_tutor` is **not** a
-loop switch: it hides the nav entry but is deliberately not enforced on
-`/api/learn/loop`, which also serves Study's review and post-test
-(`NAV_FEATURES_NOT_ENFORCED` in `backend/services/feature_flags.py`). The
-drill is in the readiness record, "Kill-switch and rollback drill".
+Rolling the loop back is a code revert and redeploy; there is no switch to
+throw. The navigation flag `hide_tutor` is **not** a loop switch: it hides
+the nav entry but is deliberately not enforced on `/api/learn/loop`, which
+also serves Study's review and post-test (`NAV_FEATURES_NOT_ENFORCED` in
+`backend/services/feature_flags.py`).
 
 Decisions about work that has no student request behind it, shared state and
 staff tools:
 
-- **Upload-time check-item drafting is the uploader's.** The upload resolves
-  the uploader's gate once (`learning_loop_for_uploader`, in the upload routes
-  and in the worker's `document.process` post-roll) before it schedules
-  anything: off, the upload indexes and drafts nothing, exactly the pre-loop
-  upload, so a flag-off student's upload spends no drafting call. Items are
-  course assets, so an on student's upload drafts items the whole course
-  shares (a flag-off classmate is never served them). Material uploaded by
-  flag-off students before their class is turned on has no items yet:
-  `backend/scripts/backfill_check_items.py` (with `--course` and the course
-  id) drafts them, run per course as each class is turned on. A queued `check_items.document` job runs
-  as scheduled even if the uploader's flag is turned off meanwhile.
-- **The class summary stays on the kill switch.** `offering_summary` is one
-  row per offering, shared by students on and off the flag; switching its
-  regime per student would rewrite it on every refresh. With the switch open
-  it is written in the loop's regime (numbers, no prose, no model call); the
-  prose has no reader, so a flag-off student sees no difference and no model
-  runs on their behalf.
-- **Staff tools are not behind the flag**: the admin learning-loop analytics
-  (`/api/admin/analytics/learning-loop`, cost per gain, help abuse), the
-  check-item review queue and the key audit read what the loop stored and run
-  no student-facing model; staff see them whatever their own flag says.
-  Withdrawal (a deleted document, an opted-out uploader) retires items with
-  the loop off as well.
+- **Upload-time check-item drafting runs for every upload.** Items are course
+  assets, so one student's upload drafts items the whole course shares.
+  Material uploaded before the loop was on for everyone may have no items
+  yet: `backend/scripts/backfill_check_items.py` (with `--course` and the
+  course id) drafts them, run per course.
+- **The class summary is numbers only.** `offering_summary` is one row per
+  offering; the course-context service writes it in the loop's regime
+  (numbers, no `course_summary` prose, no model call).
+- **Staff tools** (the admin learning-loop analytics at
+  `/api/admin/analytics/learning-loop`, cost per gain, help abuse, the
+  check-item review queue and the key audit) read what the loop stored and
+  run no student-facing model. Withdrawal (a deleted document, an opted-out
+  uploader) retires items.
 
 `LEARNING_GATE_TIME_SCALE` (default 1.0) scales every gate time; only the
 E2E lanes set it (0.01). Production never sets it (A5).
@@ -96,39 +61,36 @@ Declared in `backend/services/feature_flags.py::REGISTRY`, configured in the
 first match wins: `SAPLING_FLAG_<KEY>` env override → fail closed (an
 unknown flag or an unreadable store gives `off`) → user rule → role rule →
 percentage rollout → stored default. Reads come from a 30-second snapshot
-(`FEATURE_FLAGS_SNAPSHOT_TTL_S`; the E2E stack sets 0). Every loop flag ships
-`off`, and every one of them acts only for a student the loop is on for.
+(`FEATURE_FLAGS_SNAPSHOT_TTL_S`; the E2E stack sets 0).
+
+The loop's own flags were all retired on 2026-11-30. Each behaviour below is
+now always on, for every student, exactly as it was with its flag on:
+
+| Former flag | What is now always on |
+|---|---|
+| `item_reports` | Students see "Report this question" on loop and review cards; `POST /api/learn/loop/report` accepts reports. Two reporters put an item on a reversible hold (A123); reports keep excluding their items (A113). |
+| `retention_due_badge` | A "retention check due" badge on Study and the Dashboard, and `GET /posttest/due`: the delayed post-test is pushed, not pulled (A126). |
+| `probe_matched_pretest` | The probe opens a new concept on a form parallel to its post-test reserves, so pre/post pairs match (A130). One extra `posttest_anchors` read per `/probe/next`. |
+| `upload_prereq_edges` | Uploads ask concept extraction for prerequisite relations and write validated prerequisite edges (A118). |
+| `loop_tutor_v2` | The tutor's v2 turn template: verdict first, "Key idea:" only on new content, the plan's current concept on every teach turn (A121). |
+| `help_gate_strict` | The strict genuine-attempt rule for hints: time alone with the latest hint, novelty, no stem paste (A134). |
+| `segment_prequestion` | Each new concept in a session opens on one ungraded guess at a vetted question, and the answer and an explanation follow at once (A138); the segment's first graded check is a half-weight re-check (A76). |
+| `self_explanation_prompts` | At a worked example, a shown solution or a first unhelped correct answer, the turn's question becomes "why does this follow?" with a reply box; replies are stored for analysis only (A139). |
+| `varied_isomorphs` | Items are drafted with varied scenarios and representations and a stored surface descriptor; picks prefer a surface not yet met; difficulty-1 items stay out of the review interleave (A140). |
+| `multi_concept_items` | Uploads also draft items combining a concept with its direct prerequisites; a student proficient in every component is served one, at most once a session per concept, counted as a half-weight observation on the apex (A141). |
+| `quiz_concept_plan` | The quiz home proposes concepts from the learner model — FSRS-due reviews first, then open misconceptions, then the ready fringe — and "Review everything due" is the FSRS-due set (`GET /api/quiz/plan`; A143). |
+| `quiz_planned_questions` | Code chooses each quiz question's difficulty and misconception target; the planned writer (`backend/agents/quiz_planned.py`) only writes them, tagging distractors with the named keys (A144). |
+| `quiz_item_gates` | Each generated quiz question passes A119's concept check and A124's blind solve on `quiz_check` before it is served; only a verified one is evidence (A145). Two to three `quiz_check` model calls per generated quiz. |
+| `quiz_misconceptions` | A "Sure" wrong answer on a verified question's tagged distractor records that misconception; a correct, unassisted first answer to a verified question listing an open key closes it (A146). |
+| `quiz_results_routing` | The quiz results show each skill meter that moved, what is due, and the next step (A147). |
+| `next_probe_hint`, `skill_ladder`, `hint_ladder`, `verdict_v2`, `wrapup_v2`, `plan_v2`, `new_session_v2`, `session_v2`, `course_page_v2`, `review_v2`, `milestones`, `just_ask`, `saved_items`, `tutor_chat` | The redesigned tutor, plan, review and course surfaces those flags gated. (`course_setup`'s surface was dropped from the product on 2026-11-30, with its `/api/learn/setup` routes.) |
+
+The flags that remain and touch the loop's surfaces:
 
 | Flag | What `on` does | Visible to client | Who turns it on, and when |
 |---|---|---|---|
-| `learning_loop` | The learning loop itself for this student: the loop tutor and `/api/learn/loop/*`, the hand-off from `/api/learn`, Study's review queue and retention check, the quiz learning flags (each needs this one too), the integrity guard on notes and flashcards, check-item drafting on their uploads. Off: the kill switch's pre-loop app for that student (see above). | yes | Owner, from the Flags page: own account, then a class, then everyone. |
-| `item_reports` | Students see "Report this question" on loop and review cards; `POST /api/learn/loop/report` accepts reports. Two reporters put an item on a reversible hold (A123). Reports already made keep excluding their items whatever the flag says (A113). | yes | Owner, any time. |
-| `retention_due_badge` | A "retention check due" badge on Study and the Dashboard, and `GET /posttest/due` (404 while off). Turns the delayed post-test from pull to push (A126). | yes | Owner, **at a trial boundary only**, recorded, kept for the whole cohort: it changes the measurement protocol. |
-| `probe_matched_pretest` | The probe opens a new concept on a form parallel to its post-test reserves, so pre/post pairs match (A130). One extra `posttest_anchors` read per `/probe/next`. | no | Owner, **at a trial boundary only**, as above. |
-| `upload_prereq_edges` | Uploads ask concept extraction for prerequisite relations and write validated prerequisite edges (A118). Changes propagation, bands, wheelspin repair and plan order for upload-built graphs. Off: the upload is byte-identical to before. | no | Owner, after reviewing the effect on plan order. |
-| `loop_tutor_v2` | The tutor's v2 turn template: verdict first, "Key idea:" only on new content, the plan's current concept on every teach turn (A121). Off: the tutor request is byte-identical. | no | Only after the `loop_tutor` and `misconception_confront` eval datasets are re-recorded live with `LOOP_EVAL_VARIANT=v2` and pass. |
-| `help_gate_strict` | The strict genuine-attempt rule for hints: time alone with the latest hint, novelty, no stem paste (A134). | no | Owner's pedagogy decision, judged by the help-abuse report's "by gate" rows. |
-| `segment_prequestion` | Each new concept in a session opens on one ungraded guess at a vetted question, and the answer and an explanation follow at once (A138). It makes the segment's first graded check a half-weight re-check (A76). | no | Only after the explaining turn's prompt is recorded live in the `loop_tutor` evals (owner-approved spend). |
-| `self_explanation_prompts` | At a worked example, a shown solution or a first unhelped correct answer, the turn's question becomes "why does this follow?" with a reply box; replies are stored for analysis only (A139). | no | Only after the acknowledgement line is recorded live in the `loop_tutor` evals; judge it by the admin "Do students explain their steps?" panel. |
-| `varied_isomorphs` | The uploader's items are drafted with varied scenarios and representations and a stored surface descriptor; the student's picks prefer a surface not yet met; difficulty-1 items are kept out of the review interleave (A140). Read per uploader for drafting and per student for picks. | no | Only after the varied drafter's eval dataset is recorded live and passes. |
-| `multi_concept_items` | The uploader's uploads also draft items combining a concept with its direct prerequisites; a student proficient in every component is served one, at most once a session per concept, counted as a half-weight observation on the apex (A141). | no | Only after the combination drafter and its alignment check are recorded live; it drafts nothing unless the uploader also has `upload_prereq_edges`. |
 | `crisis_support` | A message stating suicidal ideation, self-harm or acute danger gets a fixed resources card instead of a model turn, on every tutor, loop and notes surface. | no | Owner, after reviewing the copy (`docs/safety/crisis-support.md`). |
-| `quiz_concept_plan` | The quiz home proposes concepts from the learner model — FSRS-due reviews first, then open misconceptions, then the ready fringe — and "Review everything due" is the FSRS-due set (`GET /api/quiz/plan`, 404 off; A143). Reads only. | yes | Owner, any time: no model call, no write. |
-| `quiz_planned_questions` | Code chooses each quiz question's difficulty and misconception target; the planned writer (`backend/agents/quiz_planned.py`) only writes them, tagging distractors with the named keys (A144). | no | Only after `backend/tests/evals/quiz_generation_planned.py` is recorded live and passes (then it joins `run_all.py`). |
-| `quiz_item_gates` | Each generated quiz question passes A119's concept check and A124's blind solve on `quiz_check` before it is served; a misaligned or disputed one is never served, and only a verified one is evidence (A145). Two to three model calls per quiz. | no | After the live smoke of the checks on quiz questions (`backend/tests/evals/quiz_item_gates.py`) is recorded and passes, and the cost is measured (`quiz.items_gated`; the cost projection's quiz section). Before or with `quiz_planned_questions`. |
-| `quiz_misconceptions` | A "Sure" wrong answer on a verified quiz question's tagged distractor records that misconception; a correct, unassisted first answer to a verified question listing an open key closes it (A146). | no | After `quiz_planned_questions` and `quiz_item_gates` are on (it acts only on questions generated under both) and the tag yield is measured. |
-| `quiz_results_routing` | The quiz results show each skill meter that moved, what is due, and the next step: the review queue, or Learn on the weakest ready concept (A147). Reads only. | no | Owner, any time. |
 | `decision_router` | Main's observe-only tutor router (ADR 0027). Not part of the loop; acts on nothing. | no | — |
-
-A flag is resolved once per request, turn or upload and the answer carried
-down (`backend/services/loop/flags.py::_tutor_v2_on`,
-`backend/services/loop/flags.py::_help_gate_strict_on`,
-`backend/services/loop/flags.py::_prequestion_on`,
-`backend/services/loop/flags.py::_self_explain_on`;
-`backend/services/check_item_service.py::drafting_flags` reads the two
-drafting flags once per run for the uploader, and the backfill, which has no
-student, always drafts plain). All four wave-4 flags are off by default and,
-off, byte-identical to the code before them.
 
 ## Model slots
 
@@ -208,7 +170,7 @@ active student-month, per session and per matched pre/post pair, each with
 its n. It needs `llm_usage.course_id` (A137's migration) to attribute
 session-less spend.
 
-The projection predates wave 4. With its flags on, a prequestion adds one
+The projection predates wave 4, whose behaviours are now always on: a prequestion adds one
 explaining tutor turn per segment (a normal, budget-checked turn; a template
 at the hard level), a self-explanation prompt adds none (code serves it; only
 the next turn carries a one-line acknowledgement), and multi-concept drafting
@@ -296,8 +258,8 @@ readiness record before merging. The ordered lists:
   code ahead of it still grades as before, since A76's release read fails
   closed to "no release");
   `backend/db/migrations/20261108185101_learning_varied_practice.sql` (A140,
-  A141: four nullable `check_items` columns; before either flag is turned
-  on, and either side of the code while both are off);
+  A141: four nullable `check_items` columns; before the code that drafts
+  varied and multi-concept items, which now runs on every upload);
   `backend/db/migrations/20261108205812_learning_varied_practice_review.sql`
   (A141: the closed multi-concept CHECK, added NOT VALID, and
   `node_mastery_events.multi_concept` with `learning_evidence_commit`
@@ -368,30 +330,23 @@ readiness record, "Safe additional verifier".
 
 | Lane | Proves for the loop | Command | CI |
 |---|---|---|---|
-| **Unit** (hermetic) | Policy, math, the invariant scans, routes over a mocked database, agents on function-mode handlers, cassette hash pins (the unit and integration suites run with the `learning_loop` flag on, `backend/tests/conftest.py::_kill_switch`) | `cd backend && python -m pytest tests/ -q` (CI adds `--ignore=tests/evals --ignore=tests/test_docling_integration.py --ignore=tests/test_ocr_pipeline.py --ignore=tests/test_extraction_backends.py`) | `.github/workflows/ci.yml`, every PR and push to main |
+| **Unit** (hermetic) | Policy, math, the invariant scans, routes over a mocked database, agents on function-mode handlers, cassette hash pins | `cd backend && python -m pytest tests/ -q` (CI adds `--ignore=tests/evals --ignore=tests/test_docling_integration.py --ignore=tests/test_ocr_pipeline.py --ignore=tests/test_extraction_backends.py`) | `.github/workflows/ci.yml`, every PR and push to main |
 | **Integration** (real local Postgres) | SQL functions, locks, races, migration replay, the evidence transaction, voids, post-test claims, recovery | `supabase start`; `cd backend && SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres python -m db.migrate`; then `SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e RUN_INTEGRATION=1 python -m pytest -m integration -q` | `.github/workflows/integration.yml`, every PR and push to main |
 | **Eval replay** | Recorded model outputs still pass every evaluator against current prompts and schemas (a changed prompt makes a recording stale) | `cd backend && python tests/evals/run_all.py` (one dataset: `python tests/evals/loop_tutor.py`) | `.github/workflows/evals.yml`, PRs touching `backend/agents/**`, `backend/tests/evals/**`, `backend/learning/**`, `backend/routes/learn_loop.py`, the learning decision seam and the few services the datasets read (A142) |
 | **Eval record** (live, billable, owner-run) | Re-records cassettes against live models | `SAPLING_EVAL_MODE=record python tests/evals/run_all.py`, then `SAPLING_EVAL_UPDATE_BASELINES=1 python tests/evals/run_all.py`; commit cassettes and `baselines.json` together | none |
-| **E2E default lane** | The browser journey on function-mode models: probe → plan → check → hint → feedback → close, resume, budget pause, review, retention check, recovery; with each wave-4 flag turned on for a seeded student, the prequestion and self-explanation journeys (`frontend/e2e/learn-loop.spec.ts`) and varied and multi-concept practice (`frontend/e2e/learn-varied-practice.spec.ts`) | `make e2e` (full suite + oracles in a free slot); held stack: `make e2e-up` then `cd frontend && npx playwright test` (or a subset) then `source .e2e/env.sh && cd backend && venv/bin/python -m e2e_oracles` then `make e2e-down`. `e2e-up` defaults `SAPLING_FLAG_LEARNING_LOOP=on`. | `.github/workflows/e2e.yml` matrix `lane: default` |
-| **E2E kill-switch lane** | The legacy Learn screen and tutor return when `LEARNING_LOOP_ENABLED` is thrown (`false`/`0`/`off`/`no`); `/api/learn/loop/*` 404s | Same as default, with `LEARNING_LOOP_ENABLED=false` exported in the **same shell** for the stack and Playwright: `LEARNING_LOOP_ENABLED=false make e2e` (or that export before `make e2e-up` + Playwright). Keep it out of `.env` under `backend/`. | `e2e.yml` matrix `lane: kill-switch` |
-| **E2E flag-off lane** | Production's default: kill switch unset, every student's `learning_loop` flag forced off (`SAPLING_FLAG_LEARNING_LOOP=off`); same pre-loop app as the kill switch for each student (`frontend/e2e/support/lane.ts::loopOffLane`) | `SAPLING_FLAG_LEARNING_LOOP=off make e2e` (or that export before held `make e2e-up` + Playwright). Showcase drivers boot this lane. | `e2e.yml` matrix `lane: flag-off` |
+| **E2E default lane** | The browser journey on function-mode models: probe → plan → check → hint → feedback → close, resume, budget pause, review, retention check, recovery; the prequestion and self-explanation journeys (`frontend/e2e/learn-loop.spec.ts`) and varied and multi-concept practice (`frontend/e2e/learn-varied-practice.spec.ts`) | `make e2e` (full suite + oracles in a free slot); held stack: `make e2e-up` then `cd frontend && npx playwright test` (or a subset) then `source .e2e/env.sh && cd backend && venv/bin/python -m e2e_oracles` then `make e2e-down`. | `.github/workflows/e2e.yml` matrix `lane: default` |
 | **Accessibility and keyboard** | WCAG 2.1 A/AA scans of every student surface; a keyboard-only loop journey (A135) | `cd frontend && npx playwright test e2e/a11y.spec.ts e2e/learn-keyboard.spec.ts` (on a held default-lane stack) | inside `e2e.yml` |
-| **Oracles** | Database-level judges after a run: evidence without learner state, any `zpd.leak`, mirror drift, a graded step without evidence, a seeded answer served before release, and more | `source .e2e/env.sh && cd backend && venv/bin/python -m e2e_oracles` (`--check learn_loop` for the loop judge) | inside `e2e.yml`, all three lanes |
+| **Oracles** | Database-level judges after a run: evidence without learner state, any `zpd.leak`, mirror drift, a graded step without evidence, a seeded answer served before release, and more | `source .e2e/env.sh && cd backend && venv/bin/python -m e2e_oracles` (`--check learn_loop` for the loop judge) | inside `e2e.yml` |
 | **Live opt-in** | A few billable schema checks; none exercises a loop slot | `RUN_LIVE_QUIZ=1`, `RUN_LIVE_TOPIC_CHECKLIST=1`, `RUN_LIVE_TUTOR_TOOLS=1`, `RUN_LIVE_STREAM_RUNGS=1`, `RUN_LIVE_OCR=1`, `RUN_LIVE_OCR_PIPELINE=1` with real keys | none |
 | **Learning-trial analysis** | The trial's analysis code on synthetic data | `cd backend && python -m learning_trial power --fast` | via the unit lane |
 
 What no lane proves: that a real provider's output is as good as the recorded
 one (replay is frozen; eight loop slots were recorded on Gemini), that a
 hosted deploy and a rolling restart behave, or that students learn. The
-readiness record lists what still needs owner infrastructure. As of W0.1–W0.3 on #866, the flag-path and gate recordings that block
-`segment_prequestion` / `self_explanation_prompts` / varied / combo / item
-gates are in tree (`flag-rollout.md` "shared blocker"); enable is still
-operator-only (self-target first — [w0-flag-enable-checklist.md](w0-flag-enable-checklist.md)).
-The quiz's planned writer (`backend/tests/evals/quiz_generation_planned.py`)
-and remaining quiz-pack enables still follow their own "Before" lines in
-`flag-rollout.md`. The quiz journeys with the quiz flags on are in
-`frontend/e2e/quiz-learning.spec.ts`; the flag-off pins are
-`backend/tests/test_quiz_learning_flags_off.py`.
+readiness record lists what still needs owner infrastructure. The loop's
+flags were retired on 2026-11-30, so there is no flag-off or kill-switch lane:
+every lane runs the loop with every former sub-flag's behaviour on. The quiz
+journeys are in `frontend/e2e/quiz-learning.spec.ts`.
 
 ### Hermetic guards
 
@@ -412,10 +367,8 @@ A137).
 
 1. `cp backend/.env.local.example backend/.env`, then set `ANTHROPIC_API_KEY`
    and `GEMINI_API_KEY` (the Gemini key serves embeddings and the eight loop
-   slots still on Gemini). Leave `LEARNING_LOOP_ENABLED` and
-   `SAPLING_MODEL_MODE` unset (switch open, and real), and turn the loop on
-   for your student: `SAPLING_FLAG_LEARNING_LOOP=on` in the backend's
-   environment, or a user rule on the admin Flags page.
+   slots still on Gemini). Leave `SAPLING_MODEL_MODE` unset (real models).
+   The loop is on for every student; there is nothing to switch on.
 2. Install: `python -m venv backend/venv && backend/venv/bin/pip install -r backend/requirements.txt`;
    `cp frontend/.env.local.example frontend/.env.local && (cd frontend && npm ci)`.
 3. `scripts/local-up.sh`: starts local Supabase, migrates, creates buckets,
@@ -440,27 +393,19 @@ Local E2E runs in numbered **slots** (`scripts/lib/e2e-slot.sh`), never on the
 dev app's `:3000`/`:5000`. Prefer a full cycle:
 
 ```sh
-make e2e                          # default lane: up → Playwright suite + oracles → down
-LEARNING_LOOP_ENABLED=false make e2e
-SAPLING_FLAG_LEARNING_LOOP=off make e2e
+make e2e                          # up → Playwright suite + oracles → down
 ```
 
 Or hold a stack for interactive Playwright (`make e2e-up` → test →
-`make e2e-down`). Export lane env in the same shell for both halves
-(`frontend/e2e/support/lane.ts`; `global-setup.ts` asserts agreement). Do not
-put `LEARNING_LOOP_ENABLED` in `.env` under `backend/` (`scripts/e2e-up.sh`
-refuses).
+`make e2e-down`).
 
 `scripts/e2e-up.sh` exports `LEARNING_GATE_TIME_SCALE=0.01`, zero flag-cache
-TTLs, blank PostHog tokens, and defaults `SAPLING_FLAG_LEARNING_LOOP=on`
-(override with `=off` for the flag-off lane). It switches on no other loop
-flag. A held stack does not set function mode itself — export
+TTLs and blank PostHog tokens. A held stack does not set function mode itself — export
 `SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e`
 first, or the stack calls live models. Cycles via `scripts/e2e-cycle.sh` /
 `make e2e` apply the seam for you.
 
-Operator enable order and a pasteable PR test-plan block:
-[w0-flag-enable-checklist.md](w0-flag-enable-checklist.md). Full slot / explore
+Full slot / explore
 guide: [docs/e2e-exploration.md](../e2e-exploration.md).
 
 ## Observability

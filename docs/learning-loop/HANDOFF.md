@@ -9,6 +9,8 @@
 
 ---
 
+> **Note (2026-11-30):** superseded on flags. The learning loop is now always on for every student: the `learning_loop` flag, every flag under it (`loop_tutor_v2`, the quiz flags, the prompt flags, `next_probe_hint`, `tutor_chat` and the rest) and the `LEARNING_LOOP_ENABLED` kill switch were deleted, so the enable steps, flag-off digests and kill-switch / flag-off lanes below no longer apply. The rest is kept as the record of the handoff.
+
 ## 0. Non-negotiable constraints (read first)
 
 1. **Never flip population flag defaults.** Do not set `REGISTRY` / `default_variant: "on"` for `learning_loop`, `loop_tutor_v2`, quiz child flags, or prompt-change flags. Operator enables via Admin → Flags only ([`w0-flag-enable-checklist.md`](./w0-flag-enable-checklist.md), [`flag-rollout.md`](./flag-rollout.md)).

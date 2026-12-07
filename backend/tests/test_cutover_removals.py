@@ -26,21 +26,6 @@ def test_onboarding_ignores_learning_style():
     assert "learning_style" not in inspect.getsource(onboarding.save_onboarding_profile)
 
 
-@pytest.mark.kill_switch
-def test_kill_switch_marker_turns_the_loop_off(loop_off_via):
-    """Both ways (tests/conftest.py LOOP_OFF_VIA): the env kill switch, or the
-    student's learning_loop flag off under an open switch."""
-    import os
-
-    import config
-    from learning.gate import learning_loop_active
-
-    if loop_off_via == "kill_switch":
-        assert config.LEARNING_LOOP_ENABLED is False
-    else:
-        assert config.LEARNING_LOOP_ENABLED is True
-        assert os.environ["SAPLING_FLAG_LEARNING_LOOP"] == "off"
-    assert learning_loop_active("anyone") is False
 
 
 def _route(path: str):
@@ -62,14 +47,13 @@ def _route(path: str):
         "/api/learn/start-session/stream",
         "/api/learn/chat",
         "/api/learn/chat/stream",
-        "/api/learn/action",
     ],
 )
 def test_no_delegating_route_reads_the_rate_limit_as_a_dependency(path):
     """A20 on the delegating routes (A93 review): the rate-limit read is never a
     route dependency, which FastAPI would run before the handler's require_self.
-    The behaviour (no read on the loop-off path, the replay and the 409 before
-    the read on the loop path) is pinned by the request tests below."""
+    The behaviour (the replay and the 409 before the read) is pinned by the
+    request tests below."""
     from services import ai_budget
 
     route = _route(path)
@@ -77,23 +61,15 @@ def test_no_delegating_route_reads_the_rate_limit_as_a_dependency(path):
     assert ai_budget.enforce_rate_limit not in deps, path
 
 
-# ── legacy client (kill-switch path) ─────────────────────────────────────────
+# ── the /api/learn tutor routes (they always hand off to the loop) ─────────────
 
 
 @pytest.fixture
 def legacy_client():
-    """TestClient over the real app with the legacy chat_tutor run site patched:
-    `agent_runs` records every agent the route builds (routes.learn.agent_for_mode)."""
+    """TestClient over the real app with the tutor package's table patched."""
     from main import app
 
     client = TestClient(app)
-    client.agent_runs = []
-
-    def _agent_for_mode(mode):
-        client.agent_runs.append(mode)
-        agent = MagicMock()
-        agent.run = AsyncMock(side_effect=AssertionError("agent ran past the budget check"))
-        return agent
 
     def _table(name):
         m = MagicMock()
@@ -102,10 +78,7 @@ def legacy_client():
         m.insert.return_value = []
         return m
 
-    with (
-        patch_tutor("agent_for_mode", side_effect=_agent_for_mode),
-        patch_tutor("table", side_effect=with_async_twins(_table)),
-    ):
+    with patch_tutor("table", side_effect=with_async_twins(_table)):
         yield client
 
 
@@ -147,28 +120,6 @@ def ai_budget_reads(monkeypatch):
     return reads
 
 
-@pytest.mark.kill_switch
-@pytest.mark.parametrize(
-    "path,body",
-    [
-        ("/api/learn/chat", None),
-        ("/api/learn/chat/stream", None),
-        ("/api/learn/start-session", {"user_id": "user_andres", "topic": "Recursion", "mode": "socratic"}),
-        ("/api/learn/start-session/stream", {"user_id": "user_andres", "topic": "Recursion", "mode": "socratic"}),
-        ("/api/learn/action", {"session_id": "s1", "user_id": "user_andres", "action_type": "hint", "mode": "socratic"}),
-    ],
-)
-def test_loop_off_tutor_routes_make_no_ai_budget_reads(
-    legacy_client, legacy_chat_body, ai_budget_reads, path, body,
-):
-    """Owner decision 2026-11-18 ("caps only when the loop is on"): with the loop
-    off (the kill switch, or the student's flag), every legacy tutor route runs as
-    it did before the loop — straight to the tutor agent, under main's own limits
-    — and makes no ai_budget read: no 429 at the loop's caps, no tutor-call count."""
-    r = legacy_client.post(path, json=body or legacy_chat_body)
-    assert r.status_code != 429, r.text
-    assert legacy_client.agent_runs, "the legacy tutor agent was never reached"
-    assert ai_budget_reads == []
 
 
 def _must_not_hand_off(why: str):
@@ -189,7 +140,6 @@ def test_loop_path_replays_a_persisted_turn_before_the_rate_limit(
     from routes import learn
 
     replay = {"reply": "saved", "graph_update": {}, "mastery_changes": [], "replayed": True}
-    monkeypatch.setattr(learn, "learning_loop_for_request", lambda uid: True)
     monkeypatch.setattr(learn, "_loop_delegate", lambda name: _must_not_hand_off("the loop ran a replayed turn"))
     with patch_tutor("_persisted_turn", new=AsyncMock(return_value=replay)):
         r = legacy_client.post("/api/learn/chat", json={**legacy_chat_body, "turn_id": "turn-0001"})
@@ -214,29 +164,22 @@ def test_loop_path_answers_the_ended_session_409_before_the_rate_limit(
         )
         return m
 
-    monkeypatch.setattr(learn, "learning_loop_for_request", lambda uid: True)
     monkeypatch.setattr(learn, "_loop_delegate", lambda name: _must_not_hand_off("an ended session was handed off"))
     with patch_tutor("table", side_effect=with_async_twins(_table)):
         client = TestClient(app)
-        for path in ("/api/learn/chat", "/api/learn/chat/stream", "/api/learn/action"):
-            body = legacy_chat_body if path != "/api/learn/action" else {
-                "session_id": "s1", "user_id": "user_andres", "action_type": "hint", "mode": "socratic",
-            }
-            r = client.post(path, json=body)
+        for path in ("/api/learn/chat", "/api/learn/chat/stream"):
+            r = client.post(path, json=legacy_chat_body)
             assert r.status_code == 409, (path, r.text)
     assert ai_budget_reads == []
 
 
 def test_loop_path_delegates_after_only_the_rate_limit_read(monkeypatch, legacy_client, legacy_chat_body):
-    """Loop on for this student (the suite turns the `learning_loop` flag on; it
-    ships off): the legacy handler reads the rate limit, then delegates to the
-    loop, whose own budget code runs. The legacy handler itself never runs
+    """The /api/learn handler reads the rate limit, then delegates to the loop,
+    whose own budget code runs. The handler itself never runs
     `ai_budget.check`."""
-    import config
     from routes import learn
     from services import ai_budget
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)  # the code default, pinned
     seen = []
     monkeypatch.setattr(ai_budget, "check", lambda *a, **k: seen.append(a) or _hard())
 

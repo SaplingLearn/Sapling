@@ -89,19 +89,18 @@ describe("TopNav — desktop group labels", () => {
     mockedUsePathname.mockReturnValue("/dashboard");
     render(<TopNav />);
     const learn = screen.getByRole("button", { name: /^Learn/ });
-    // Active state = data-active, which TopNav.module.css styles (weight
-    // 700, full ink). The attribute is the source of truth for the state.
-    expect(learn).toHaveAttribute("data-active", "true");
+    // Active state = font-weight 700 (font-bold).
+    expect(learn).toHaveTwStyle({ fontWeight: 700 });
   });
 
   it("highlights the Organize group when on /library", () => {
     mockedUsePathname.mockReturnValue("/library");
     render(<TopNav />);
     const organize = screen.getByRole("button", { name: /^Organize/ });
-    expect(organize).toHaveAttribute("data-active", "true");
+    expect(organize).toHaveTwStyle({ fontWeight: 700 });
     // And Learn should NOT be active in this case.
     const learn = screen.getByRole("button", { name: /^Learn/ });
-    expect(learn).toHaveAttribute("data-active", "false");
+    expect(learn).toHaveTwStyle({ fontWeight: 500 });
   });
 
   it.each(["/flashcards", "/study/guide", "/quiz"])(
@@ -110,7 +109,7 @@ describe("TopNav — desktop group labels", () => {
       mockedUsePathname.mockReturnValue(path);
       render(<TopNav />);
       const learn = screen.getByRole("button", { name: /^Learn/ });
-      expect(learn).toHaveAttribute("data-active", "true");
+      expect(learn).toHaveTwStyle({ fontWeight: 700 });
     },
   );
 
@@ -118,7 +117,7 @@ describe("TopNav — desktop group labels", () => {
     mockedUsePathname.mockReturnValue("/gradebook");
     render(<TopNav />);
     const tools = screen.getByRole("button", { name: /^Tools/ });
-    expect(tools).toHaveAttribute("data-active", "true");
+    expect(tools).toHaveTwStyle({ fontWeight: 700 });
   });
 });
 
@@ -146,7 +145,6 @@ describe("TopNav — dropdown behavior", () => {
     // jsdom when an icon stub sits next to the label.
     expect(screen.getByText("Tutor")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Quiz" })).toBeNull();
-    expect(screen.getByText("Tree")).toBeTruthy();
     expect(screen.getByText("Study")).toBeTruthy();
   });
 

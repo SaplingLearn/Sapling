@@ -1,3 +1,4 @@
+@layer components {
 /* One course's gradebook skeleton (CourseSkeleton.tsx), at Course.tsx's,
    GradePredictorPanel.tsx's and AssignmentList.tsx's own sizes. */
 
@@ -154,3 +155,5 @@
 .rowTitle { width: 42%; height: 15px; }
 .rowMeta { width: 24%; height: 11px; }
 .score { width: 64px; height: 15px; }
+
+}

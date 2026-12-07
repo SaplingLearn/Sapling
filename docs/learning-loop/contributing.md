@@ -38,14 +38,12 @@ can find.
   `variants[0] == "off"` (the fail-closed answer) and `client_visible` only
   when the frontend must branch on it. Never gate with a new env var or a
   `user_settings` column (repository rule).
-- Resolve it **once** per request, turn or upload and carry the answer down
-  (see `backend/services/loop/flags.py::_tutor_v2_on`,
-  `backend/services/loop/flags.py::_help_gate_strict_on` and
-  `backend/services/concept_prereqs.py`). Resolving twice in one request can
-  mix two behaviours in one turn.
-- A flag that changes **what is measured** — which item is the pretest
-  (`probe_matched_pretest`), when the post-test is offered
-  (`retention_due_badge`) — is switched at a trial boundary, recorded, and
+- Resolve it **once** per request, turn or upload and carry the answer down.
+  Resolving twice in one request can mix two behaviours in one turn. (The
+  loop's own flags, the old worked examples, were all retired on 2026-11-30:
+  the loop and every behaviour they gated are always on.)
+- A flag that changes **what is measured** — as `probe_matched_pretest` and
+  `retention_due_badge` once did — is switched at a trial boundary, recorded, and
   kept for the whole cohort (readiness record, wave-2 items 4–5).
 
 ### 3. Keep the flag-off request byte-identical when a recorded prompt changes
@@ -172,8 +170,7 @@ hash column instead, as `question_hash` does.
 - Integration tests for SQL functions, locks and races.
 - Eval replay for a prompt or schema change; a live re-record (owner-run, it
   costs money) when the request changed.
-- The E2E default lane **and** the kill-switch lane for anything a student
-  sees, plus the oracles; the accessibility lane for UI.
+- The E2E lane for anything a student sees, plus the oracles; the accessibility lane for UI.
 
 ### 10. Pair a bug fix with a regression journey
 

@@ -36,6 +36,37 @@ function promoteWarnings(block) {
   return { ...block, rules: Object.fromEntries(rules) };
 }
 
+// ── Design system (Tailwind migration) ──────────────────────────────────
+// Styling goes through Tailwind classes on the tokens in src/styles/theme.css
+// (bg-bg-panel, text-text-dim, text-md, rounded-md ...). These keep new code
+// from growing the patterns the migration removed. Code that predates the
+// rules is held by eslint-suppressions.json and only shrinks.
+const DESIGN_SYNTAX = [
+  {
+    // A literal in a style object is a value known at build time: a class.
+    // Inline style is for values computed at runtime (a position, a width
+    // from data, a course colour), or a CSS variable a class reads.
+    selector:
+      'JSXAttribute[name.name="style"] > JSXExpressionContainer > ObjectExpression > Property[key.name!=/^--/][key.value!=/^--/] > Literal',
+    message:
+      "Static inline style: use a Tailwind class (tokens in src/styles/theme.css). Keep `style` for values only known at runtime.",
+  },
+  {
+    selector: 'JSXAttribute[name.name="className"] Literal[value=/-\\[#[0-9a-fA-F]{3,8}\\]/]',
+    message:
+      "Raw hex colour in a class: use a colour token (bg-sap-100, text-moss-700 ...), or add one to src/styles/tokens.css and theme.css.",
+  },
+  {
+    selector: 'JSXAttribute[name.name="role"][value.value="menu"]',
+    message: "Hand-built menu: use Menu / MenuContent / MenuItem from @/components/ui/Menu.",
+  },
+  {
+    selector: 'JSXAttribute[name.name="className"] Literal[value=/(^|\\s)fixed\\s+inset-0(\\s|$)/]',
+    message:
+      "Hand-built overlay: use Dialog, Sheet or PanelModal, or useOverlayBehaviour for a custom panel (focus trap, Escape, scroll lock).",
+  },
+];
+
 // Next 16 removed `next lint`, so linting runs through the ESLint CLI (eslint 9
 // flat config). eslint-config-next 16 ships native flat-config arrays, spread
 // directly here (this replaces the old
@@ -57,6 +88,10 @@ const eslintConfig = [
       "out/**",
       "dist/**",
       "next-env.d.ts",
+      // Generated: the Storybook build and the design system it feeds.
+      "storybook-static/**",
+      "design-system/project/**",
+      "design-system-previews/**",
     ],
   },
   ...nextCoreWebVitals,
@@ -99,7 +134,14 @@ const eslintConfig = [
       // optimizer configured, so next/image would not help and could break
       // them. Off rather than left as permanent warning noise.
       "@next/next/no-img-element": "off",
+      "no-restricted-syntax": ["error", ...DESIGN_SYNTAX],
     },
+  },
+  {
+    // The primitives themselves, and tests, are where those shapes belong.
+    name: "design-system/exempt",
+    files: ["src/components/ui/**", "src/components/Dialog.tsx", "**/*.test.tsx", "**/__fixtures__/**"],
+    rules: { "no-restricted-syntax": "off" },
   },
   {
     name: "max-lines/tests-exempt",
@@ -124,7 +166,7 @@ const eslintConfig = [
   // a split. The ratchet skips the same glob (EXEMPT_GLOB).
   {
     name: "complexity/landing-engine-exempt",
-    files: ["src/lib/landing/engine/**"],
+    files: ["src/lib/landing/engine/**", "scripts/codemods/**"],
     rules: { complexity: "off" },
   },
   // Generated from complexity-baseline.json at load: `complexity` is off for
@@ -198,6 +240,9 @@ const eslintConfig = [
       "src/components/quiz/results/LearningBlock.tsx",
       "src/components/ui/AnswerOption.tsx",
       "src/components/ui/SegmentedControl.tsx",
+      // The shared search input: every screen's search box (and its ×) will
+      // render inside it, so a testid-less control here un-anchors them all.
+      "src/components/ui/SearchField.tsx",
       "src/components/ui/Sheet.tsx",
       "src/components/graph/KnowledgeGraph.tsx",
       "src/components/graph/KnowledgeGraph2D.tsx",
@@ -211,6 +256,15 @@ const eslintConfig = [
       // Learning loop (PKG-13): the loop-path Learn screen and its budget banner.
       "src/components/learn/LoopLearn.tsx",
       "src/components/learn/BudgetPausedBanner.tsx",
+      // LoopLearn's own render branches, split out of it: the log's tail per
+      // phase, the conversation, the open check, the two non-session pages and
+      // a plan session's sidebar. Enrolled with it, so a control that moves
+      // into one of them does not leave the gate.
+      "src/components/learn/LoopTail.tsx",
+      "src/components/learn/LoopConversation.tsx",
+      "src/components/learn/LoopCheckCard.tsx",
+      "src/components/learn/LoopPages.tsx",
+      "src/components/learn/LoopSidebars.tsx",
       // LoopLearn's actions between checks, moved out of it. No backlog.
       "src/components/learn/TeachActions.tsx",
       // The plan card (approve / retry; W3.1's dependency block renders inside it)
@@ -218,6 +272,40 @@ const eslintConfig = [
       // control already carries a testid: no backlog.
       "src/components/learn/PlanPanel.tsx",
       "src/components/learn/tutor/SessionPanel.tsx",
+      // The Tutor hierarchy (docs/design/tutor-plans-hierarchy.md): the Tutor
+      // sidebar (board 11), a plan session's sidebar (board 13) and the
+      // session's bar (boards 3, 11). Every control carries a testid: no backlog.
+      "src/components/learn/tutor/TutorSidebar.tsx",
+      "src/components/learn/tutor/PlanSidebar.tsx",
+      "src/components/learn/tutor/SessionTopBar.tsx",
+      // A chat's ⋯ menu, log end and answer box, and the cards that stand in
+      // for the session column. New files, no backlog.
+      "src/components/learn/tutor/ChatParts.tsx",
+      "src/components/learn/tutor/ShellCards.tsx",
+      // What is answered in the chat itself (a chat's quiz and cards, the
+      // plan's practice exam) and the turn's artifacts. New files, no backlog.
+      "src/components/learn/tutor/TurnArtifacts.tsx",
+      "src/components/learn/tutor/inChat/*.tsx",
+      "src/components/learn/chat/artifacts/ArtifactCard.tsx",
+      "src/components/chat/ComposerFrames.tsx",
+      // The chat-first Tutor (`tutor_chat`): its message box, New session, the
+      // course page, the artifacts pane and its viewers. New files, no backlog.
+      "src/components/learn/chat/MessageBox.tsx",
+      "src/components/learn/chat/ChatHome.tsx",
+      "src/components/learn/chat/ChatCourse.tsx",
+      // Tutor plans (docs/design/tutor-plans-ui.md): the course page's
+      // sections, Plans, New plan and their shared parts. New files, no backlog.
+      "src/components/learn/chat/course/*.tsx",
+      "src/components/learn/plans/*.tsx",
+      "src/components/learn/plans/plansPage/*.tsx",
+      "src/components/learn/plans/newPlan/*.tsx",
+      "src/components/learn/plans/parts/*.tsx",
+      "src/components/learn/chat/ConceptTile.tsx",
+      "src/components/learn/chat/artifacts/ArtifactPane.tsx",
+      "src/components/learn/chat/artifacts/MakeSomething.tsx",
+      "src/components/learn/chat/artifacts/SessionViews.tsx",
+      "src/components/learn/chat/artifacts/StudyViews.tsx",
+      "src/components/learn/chat/artifacts/LessonViews.tsx",
       // "Report this question" (spec §13 A113), shared by the loop and review
       // surfaces; its testids are passed in. New file, no baselined backlog.
       "src/components/learn/ReportQuestion.tsx",
@@ -304,9 +392,8 @@ const eslintConfig = [
       // controls are baselined in eslint-suppressions.json, so the rule
       // covers new elements only. Shrink that baseline as testids are added.
       "src/components/screens/Settings.tsx",
-      // Settings' switch and its analytics card, moved out of Settings.tsx.
+      // Settings' analytics card, moved out of Settings.tsx.
       // Every control already carries a testid: no backlog.
-      "src/components/screens/SettingsToggle.tsx",
       "src/components/screens/AnalyticsPreference.tsx",
     ],
     rules: {
@@ -318,6 +405,7 @@ const eslintConfig = [
           message:
             "E2E surface (#382): every <button>/<input>/<textarea> in this file needs a data-testid. See docs/frontend-testids.md for the naming convention.",
         },
+        ...DESIGN_SYNTAX,
       ],
     },
   },

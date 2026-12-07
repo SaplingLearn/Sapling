@@ -21,6 +21,7 @@ from pydantic_ai.usage import RunUsage
 from agents import LOOP_LIMITS
 from learning.turn_shape import render_partial, render_turn
 from services.chat_stream import stream_structured_turn
+from services.tutor_activity import TurnActivity
 from tests.test_chat_stream import (
     _TURN,
     _loop_agent,
@@ -268,6 +269,7 @@ def _route_turn(model):
         render_partial=render_partial,
         record_relayed=MagicMock(),
         begin_activity=MagicMock(),
+        activity=TurnActivity(),  # the turn's activity trail (services/tutor_activity.py)
         touch_served_at=MagicMock(),
         complete=MagicMock(side_effect=lambda reply, graph, mastery: {"reply": reply}),
     )

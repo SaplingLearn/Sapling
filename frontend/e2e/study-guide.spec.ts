@@ -380,8 +380,11 @@ test("a guide is made in the dialog, written, read, answered, saved and found ag
   await requireFunctionMode();
   // The same key the Courses & Semesters hub writes (lib/useActiveSemester.ts;
   // semester-scope.spec.ts drives that hub). Here the term is the fixture.
+  // The epoch beside it marks the choice as made on purpose: a bare label for
+  // a term that has ended is a leftover, and the app clears it.
   await page.addInitScript(term => {
     window.localStorage.setItem("sapling_active_semester", term);
+    window.localStorage.setItem("sapling_active_semester_epoch", "pending");
   }, TERM);
 
   const documents = await classDocuments();
@@ -511,7 +514,7 @@ test("a guide is made in the dialog, written, read, answered, saved and found ag
   expect([...written.material_ids].sort()).toEqual([...documentIds].sort());
   expect(written.generated_at).not.toBeNull();
   // Ciphertext, not JSON: a string, and none of the guide's words in it. Both
-  // halves are needed, as in tutor.spec.ts: the decrypt helper echoes
+  // halves are needed: the decrypt helper echoes
   // plaintext back, so decrypt-equality alone would not prove encryption.
   expect(written.content_type).toBe("string");
   expect(written.content_cipher).not.toContain(GUIDE_TITLE);
@@ -700,6 +703,9 @@ test("regenerating one block rewrites that block and nothing else", async ({ pag
 
   await expect(keyTerms).toContainText(KEY_TERMS.title);
   await expect(keyTerms).toContainText(KEY_TERMS.onlyTerm);
+  // Prose draws through a lazily loaded Markdown, empty until it arrives:
+  // read the neighbours only once they hold their text.
+  for (const block of [comparison, conceptMap, passage]) await expect(block).not.toBeEmpty();
   const before = {
     comparison: await comparison.textContent(),
     conceptMap: await conceptMap.textContent(),

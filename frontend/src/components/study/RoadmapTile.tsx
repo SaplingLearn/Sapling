@@ -9,31 +9,20 @@
  */
 import React from "react";
 import Link from "next/link";
-import { Icon } from "../Icon";
 import { tileActionsHint, tileCardsLabel, type RoadmapTile as Tile, type TileRelation } from "./hubModel";
 import { Glyph, TOOL, WarnIcon, shownTools } from "./hubUi";
 import rm from "./Roadmap.module.css";
 import s from "./StudyHub.module.css";
-import { SC, TC, ring, stLabel, type Concept } from "./studyModel";
+import { NEXT_TAG, RoadmapTileFace } from "./RoadmapParts";
+import type { Concept } from "./studyModel";
 import type { SetHub } from "./useHubState";
 import type { ToolKey, ToolNav } from "./useToolNav";
 
 /* The small tags that ride a tile's top edge (Roadmap.module.css `.tag`). */
-const NEXT_TAG = `${rm.tag} ${rm.tagNext}`;
 const RELATION_TAG: Record<Exclude<TileRelation, "">, string> = {
   "Needed First": `${rm.tag} ${rm.tagNeeded}`,
   Unlocks: `${rm.tag} ${rm.tagUnlocks}`,
 };
-
-/* A dimmed tile (the legend's filter, or a concept the highlighted one does not
-   rest on or unlock) recedes without its words losing AA (spec §13 A135: never
-   an opacity dim on text; the whole tile at 30% put them near 1.5:1). Its fill
-   drops to the page (.tileDim), its ring and gap mark fade, and its name and
-   status go to --text-muted, AA on every tile fill and on the page. The fade
-   itself (`.faded`, and the transitions) is Roadmap.module.css's. */
-const DIM_TEXT = "var(--text-muted)";
-/** The mastery ring's geometry, in its 28px box's units. */
-const RING = { box: 28, r: 11.5, stroke: 3, core: 7.5 } as const;
 
 /**
  * The open tile menu closes on Esc (focus returns to its "..." button) or on a
@@ -67,24 +56,6 @@ function useMenuDismiss(open: boolean, owner: React.RefObject<HTMLDivElement | n
   }, [open, owner, close]);
 }
 
-/** The mastery ring, filled in the concept's status colour once it is started.
- *  `faded` on a dimmed tile: the ring is a picture, so it may fade (text may not). */
-function TileRing({ concept, faded }: { concept: Concept; faded: boolean }) {
-  const color = TC[concept.st];
-  return (
-    <span className={faded ? `${rm.ring} ${rm.faded}` : rm.ring}>
-      <svg width={RING.box} height={RING.box} viewBox={`0 0 ${RING.box} ${RING.box}`} aria-hidden="true" className={rm.ringSvg}>
-        <circle cx={RING.box / 2} cy={RING.box / 2} r={RING.r} fill="none" stroke="var(--bg-soft)" strokeWidth={RING.stroke} />
-        <circle cx={RING.box / 2} cy={RING.box / 2} r={RING.r} fill="none" stroke={color} strokeWidth={RING.stroke} strokeLinecap="round" strokeDasharray={ring(concept.m, RING.r)} className={s.ring} />
-        <circle cx={RING.box / 2} cy={RING.box / 2} r={RING.core} fill={concept.st === "new" ? "transparent" : color} />
-      </svg>
-      <span className={rm.ringCheck}>
-        {concept.st === "mastered" && <Icon name="check" size={10} />}
-      </span>
-    </span>
-  );
-}
-
 /** What rides the tile besides its name: "Next", how it relates to the hot
  *  concept, and the mark for a prerequisite that is not mastered yet. */
 function TileMarks({ tile }: { tile: Tile }) {
@@ -93,7 +64,7 @@ function TileMarks({ tile }: { tile: Tile }) {
     <>
       {isNext && !isSel && <span className={NEXT_TAG}>Next</span>}
       {rel && <span className={RELATION_TAG[rel]}>{rel}</span>}
-      {!!t.gap && !rel && <span title={t.gap} className={dim ? `${rm.gapMark} ${rm.faded}` : rm.gapMark}><WarnIcon size={14} /></span>}
+      {!!t.gap && !rel && <span title={t.gap} className={rm.gapMark}><WarnIcon size={14} muted={dim} /></span>}
     </>
   );
 }
@@ -136,8 +107,6 @@ const tileClass = (isSel: boolean, isNext: boolean, dim: boolean) => {
   return isNext ? `${s.tile} ${s.tileNext}${dimmed}` : `${s.tile}${dimmed}`;
 };
 
-const statusLine = (t: Concept) => (t.st === "new" ? stLabel("new", t.ladder) : `${stLabel(t.st, t.ladder)} · ${t.m}%`);
-
 export function RoadmapTile({ tile, menuOpen, cardCount, quizShown, nav, set, closeTileMenu }: {
   tile: Tile;
   menuOpen: boolean;
@@ -163,11 +132,7 @@ export function RoadmapTile({ tile, menuOpen, cardCount, quizShown, nav, set, cl
       onMouseEnter={() => set({ hover: t.id })} onMouseLeave={() => set({ hover: null })}>
       {/* No handler of its own: its click bubbles to the tile's. */}
       <button type="button" aria-pressed={isSel} className={s.tileSelect} data-testid={`study-tile-select-${t.id}`}>
-        <TileRing concept={t} faded={dim} />
-        <span className={rm.tileText}>
-          <span className={rm.tileName} style={{ color: dim ? DIM_TEXT : undefined }}>{t.name}</span>
-          <span className={rm.tileStatus} style={{ color: dim ? DIM_TEXT : SC[t.st] }}>{statusLine(t)}</span>
-        </span>
+        <RoadmapTileFace concept={t} dim={dim} />
       </button>
       <TileMarks tile={tile} />
       <button type="button" className={s.tileMore} data-testid={`tile-actions-${t.id}`} data-tile-actions=""

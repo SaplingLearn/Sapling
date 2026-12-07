@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator, Callable
 from pydantic_ai import capture_run_messages
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.usage import RunUsage
@@ -35,6 +36,11 @@ _LOOP_STEP = "loop"
 _REPLY_STEP = "reply"
 #: The pose fields a `check` event carries (never the key, A22).
 _CHECK_EVENT_FIELDS = ("question_hash", "format", "difficulty")
+
+#: A step run on a built turn before it runs (it may set the turn's
+#: `instruction` and `artifact`), yielding the events a stream sends first.
+#: It never raises: a turn is never failed by it.
+Prepare = Callable[[_LoopTurn], AsyncIterator[SaplingEvent]]
 
 
 # ── Run sites ──────────────────────────────────────────────────────────────
@@ -86,6 +92,8 @@ async def _run_turn_json(turn: _LoopTurn) -> dict:
                 # requests the provider answered — record them, then propagate
                 if result is None and not recorded and usage.requests:
                     turn.record_usage(UnfinishedRun(usage))
+        # the activity trail's tool calls and reasoning, as a stream sends them
+        turn.activity.from_messages(result.new_messages() if result is not None else list(messages))
         if result is not None:
             turn.record_usage(result)
             reply = turn.render(result.output)
@@ -158,7 +166,7 @@ async def _template_events(turn: _LoopTurn) -> list[SaplingEvent]:
     terminal error when it could not be persisted."""
     try:
         extra = await asyncio.to_thread(turn.complete, turn.text, {}, [])  # #117
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the turn was served; persistence failure becomes a refusal event (#866 K11)
         # Behaviour 19: stream_agent_turn's on_complete guard, for the template path
         logger.warning("Deterministic loop turn failed to persist", exc_info=True)
         refused = refusal_event(exc, turn.request_id)  # #866 K11
@@ -264,7 +272,7 @@ async def _stream_turn(turn: _LoopTurn):
             logger.exception("Loop turn could not be planned")
         yield sapling_event_to_sse(await _unplanned_event(turn, refused))
         return
-    for ev in turn.pre_events():
+    for ev in [*turn.pre_events(), *turn.activity.drain()]:  # drain: the plan's passages row
         yield sapling_event_to_sse(ev)
     if turn.paused:
         await asyncio.shield(asyncio.to_thread(turn.touch_served_at))
@@ -302,6 +310,7 @@ async def _stream_turn(turn: _LoopTurn):
             transform_final=turn.serve,
             render_final=turn.render,
             render_partial=turn.render_partial,
+            activity=turn.activity,
         ):
             if ev.type == "token":
                 await relayed.token(turn, ev)
@@ -333,21 +342,40 @@ def _stream_error(turn: _LoopTurn, message: str) -> SaplingEvent:
     )
 
 
-def _sse(turn: _LoopTurn) -> EventSourceResponse:
+async def _prepared_stream(turn: _LoopTurn, prepare: Prepare):
+    """`prepare`'s events (a chat turn's artifact step, teach.py) first, then
+    the turn's own stream, closed here however this one ends (a disconnect
+    still runs its `finally`, `_settle_stream`, now)."""
+    async for ev in prepare(turn):
+        yield sapling_event_to_sse(ev)
+    inner = _stream_turn(turn)
+    try:
+        async for chunk in inner:
+            yield chunk
+    finally:
+        await inner.aclose()
+
+
+def _sse(turn: _LoopTurn, prepare: Prepare | None = None) -> EventSourceResponse:
     return EventSourceResponse(
-        _stream_turn(turn),
+        _stream_turn(turn) if prepare is None else _prepared_stream(turn, prepare),
         headers={"X-Request-ID": turn.request_id, "Cache-Control": SSE_CACHE_CONTROL},
     )
 
 
-async def _json_turn(make, what: str) -> dict:
+async def _json_turn(make, what: str, prepare: Prepare | None = None) -> dict:
     """Build the turn INSIDE the guardrail mapping (a read failure is a 502,
     like the legacy JSON routes) and run it; a paused turn becomes PKG-06b's
-    429."""
+    429. `prepare` (a chat turn's artifact step, teach.py) runs on the built
+    turn before it is run; its events are the stream's only."""
 
     async def _turn() -> dict:
         # #117: building the turn reads the session's state; off the event loop
-        return await _run_turn_json(await asyncio.to_thread(make))
+        turn = await asyncio.to_thread(make)
+        if prepare is not None:
+            async for _ev in prepare(turn):
+                pass
+        return await _run_turn_json(turn)
 
     try:
         return await _agent_turn_or_http_error(_turn(), what=what)

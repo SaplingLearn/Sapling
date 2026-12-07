@@ -25,9 +25,7 @@ COURSE_OTHER = "rich-course-bio110"
 
 @pytest.fixture(autouse=True)
 def _exercise_active_loop(monkeypatch):
-    import config
-
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
+    pass
 
 
 def _node(name, *, owner=USER_ACTIVE, course=COURSE_CS):

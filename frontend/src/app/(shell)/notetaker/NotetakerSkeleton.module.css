@@ -1,3 +1,4 @@
+@layer components {
 /* The notetaker's skeleton (NotetakerSkeleton.tsx): block sizes only; the
    rails come from lib/notes/notetakerLayout.ts and the cards from
    notetaker.module.css. */
@@ -72,3 +73,5 @@
 
 .info { width: 70%; height: 11px; }
 .info:nth-child(2) { width: 54%; }
+
+}

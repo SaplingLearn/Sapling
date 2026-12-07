@@ -20,7 +20,7 @@ _STAGES = {
         # one llm_usage write path, events_service._warn_zero_token_usage)
         "agent_retry_observability",
     ),
-    "services.chat_stream": ("legacy_stream_usage", "structured_stream_usage"),
+    "services.chat_stream": ("structured_stream_usage",),
     "routes.learn_loop": ("loop_continuation_usage",),
 }
 _RECORDS = {
@@ -172,7 +172,7 @@ class AccountingLogfireHandler(logging.Handler):
                 attributes={**attributes, "logger.name": record.name},
                 exc_info=False,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - a log handler must never recurse or raise into its caller
             # Do not recursively log through this handler or change the caller.
             # The ordinary stderr handler still receives the original record.
             return

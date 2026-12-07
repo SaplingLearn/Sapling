@@ -1,18 +1,15 @@
 """/api/learn/loop/* — the learning-loop tutor routes (PKG-07; spec §7, §9; A15–A20, A27).
 
-Mounted at /api/learn/loop. Every endpoint is require_self + gate-404; every
+Mounted at /api/learn/loop. Every endpoint is require_self first; every
 model-calling endpoint also carries the A20 rate-limit dependency (and a
-student-text endpoint the crisis screen ahead of it). The legacy learn routes
-delegate to the same bodies (routes/learn.py) when the gate is true.
+student-text endpoint the crisis screen ahead of it). The /api/learn tutor
+routes delegate to the same bodies (routes/learn.py).
 
 Split into ``services/loop/`` in #118. Each handler below is a thin wrapper
 over the same-named function in that package, which holds the handler's body
 verbatim; the wrapper keeps the FastAPI signature, the dependencies and the
 docstring OpenAPI publishes. The route-level dependencies stay here:
-`_kill_switch_first` (the spec §7 404 before anything else: the gate — the env
-kill switch, then the session student's `learning_loop` flag — resolved once,
-off the event loop, and carried to the handler) and `_screened` /
-`_rate_limited` (each carries the abuse budget a turn, a start or a
+`_screened` / `_rate_limited` (each carries the abuse budget a turn, a start or a
 no-model write is charged, audit Z02; the routes without a dependency charge
 theirs inline, after their gate and any inline crisis screen). A test patch must
 target the module that LOOKS UP the name now (``patch_loop`` in
@@ -21,14 +18,14 @@ target the module that LOOKS UP the name now (``patch_loop`` in
 
 from __future__ import annotations
 
-import config
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from learning import gate as loop_gate
 from models import (
     ActionBody,
     ChatBody,
     CloseBody,
     LoopAttemptBody,
+    LoopChatCheckBody,
+    LoopChatCheckSkipBody,
     LoopCheckAnswerBody,
     LoopCheckNextBody,
     LoopHintBody,
@@ -41,6 +38,7 @@ from models import (
     PosttestStartBody,
     PrequestionAnswerBody,
     ProbeAnswerBody,
+    ProbeExamDoneBody,
     ProbeNextBody,
     ReviewAnswerBody,
     SelfExplainBody,
@@ -51,76 +49,40 @@ from pydantic import ValidationError
 from services import abuse_limits, crisis_support
 from services.ai_budget import enforce_rate_limit
 from services.request_limits import AbuseLimit, aenforce_abuse_limit
+from services.auth_guard import guard_off_loop
 from services.csrf_origin import require_same_origin_fetch
 import services.loop as loop_service
 from routes._docs import same_doc
-from services.loop import _NOT_ENABLED
 from services.tutor import note_title_version
-
-
-def _loop_gate_for_session(request: Request) -> bool | None:
-    """The learning-loop gate for the SESSION user, resolved once per request and
-    carried on `request.state.learning_loop` as `(user_id, answer)` (owner
-    decision 00) — the value the handler's `_gate` (require_self first, which
-    proves the body's user IS the session user) then reads instead of resolving
-    again. `(None, False)` is the kill switch: off for everyone.
-
-    A sync function, so as a dependency it runs in FastAPI's threadpool: the
-    `learning_loop` flag read may reach the flag store and never runs on the
-    event loop (an `async def` handler without this dependency resolves the
-    gate in the threadpool itself: `services/loop/state.py::_agate`). The env
-    kill switch is read first and, thrown, answers False with no read of any
-    kind (no session lookup, no flag). None when no session user
-    can be named (no cookie, an unapproved account): nothing is carried and the
-    handler's own require_self answers. Called through the module
-    (`loop_gate.…`), so a test that patches the loop's own gate name patches
-    only what the handler reads."""
-    carried = getattr(request.state, "learning_loop", None)
-    if isinstance(carried, tuple) and len(carried) == 2:
-        return carried[1]
-    if not config.LEARNING_LOOP_ENABLED:
-        request.state.learning_loop = (None, False)
-        return False
-    from services.auth_guard import get_session_user_id
-
-    try:
-        user_id = get_session_user_id(request)
-    except HTTPException:
-        return None
-    loop_on = loop_gate.learning_loop_for_request(user_id)
-    request.state.learning_loop = (user_id, loop_on)
-    return loop_on
 
 
 router = APIRouter()
 
 
-def _kill_switch_first(request: Request) -> None:
-    """The loop-off 404 BEFORE the rate limit (spec §7: every loop route 404s when the
-    loop is off). Route dependencies run in order and before the handler's `_gate`,
-    so a bare `enforce_rate_limit` dependency answered a thrown kill switch with 401
-    (no session) or 429 instead of the 404. Off means the env kill switch (no
-    session needed, no read of any kind) or the session student's `learning_loop`
-    flag (read once, here, in the threadpool: a sync dependency). With
-    no session and the switch not thrown it lets the request through to the
-    limiter and the handler's `_gate` (require_self, then the gate's 404), as
-    before the flag existed."""
-    if _loop_gate_for_session(request) is False:
-        raise HTTPException(status_code=404, detail=_NOT_ENABLED)
+def _session_student(request: Request) -> str | None:
+    """The session student, or None when no session user can be named (no
+    cookie, an unapproved account): the handler's own require_self answers
+    then. Sync (the account read may hit the store): `guard_off_loop` runs it."""
+    from services.auth_guard import get_session_user_id
+
+    try:
+        return get_session_user_id(request)
+    except HTTPException:
+        return None
 
 
 def _charged(limit: AbuseLimit):
     """The abuse budget `limit` (services/abuse_limits.py), charged to the
-    session student once `_kill_switch_first` has named them (audit Z02). The
-    A20 limiter counts llm_usage rows, so it never trips on a request that runs
-    no model; this is the atomic claim the legacy routes take before they
-    delegate here. With no session named, nothing is charged and the handler's
+    session student (audit Z02). The A20 limiter counts llm_usage rows, so it
+    never trips on a request that runs no model; this is the atomic claim the
+    /api/learn routes take before they delegate here. With no session student
+    (no cookie, an unapproved account), nothing is charged and the handler's
     require_self answers."""
 
     async def abuse_charge(request: Request) -> None:
-        carried = getattr(request.state, "learning_loop", None)
-        if isinstance(carried, tuple) and len(carried) == 2 and carried[0]:
-            await aenforce_abuse_limit(limit, carried[0])
+        user_id = await guard_off_loop(_session_student, request)
+        if user_id:
+            await aenforce_abuse_limit(limit, user_id)
 
     abuse_charge.abuse_limit = limit  # type: ignore[attr-defined]  # read by the route pins
     return Depends(abuse_charge)
@@ -131,19 +93,18 @@ _SAME_ORIGIN = [Depends(require_same_origin_fetch)]
 
 
 def _rate_limited(limit: AbuseLimit) -> list:
-    """The kill switch, the abuse budget `limit`, then the A20 rate limit."""
-    return [Depends(_kill_switch_first), _charged(limit), Depends(enforce_rate_limit)]
+    """The abuse budget `limit`, then the A20 rate limit."""
+    return [_charged(limit), Depends(enforce_rate_limit)]
 
 
 def _screened(surface: str, *fields: str, respond, limit: AbuseLimit = abuse_limits.TUTOR_TURN) -> list:
     """`_rate_limited` for a route that takes student-written text: the crisis
-    screen sits between the kill switch and the limits
+    screen sits ahead of the limits
     (docs/safety/crisis-support.md). A crisis turn is answered with the card
     before any limiter is read, so it never meets a 429 and consumes no unit;
     any other request is charged one turn (`limit`), then meets the A20 rate
     limit."""
     return [
-        Depends(_kill_switch_first),
         crisis_support.screened(surface, *fields, respond=respond),
         _charged(limit),
         Depends(enforce_rate_limit),
@@ -183,8 +144,9 @@ def _start_screened(respond) -> list:
     error answer, the rate limit's 429 included — and the start Send to tutor
     hands over records no second card that day. Without a named note every
     field is screened as before."""
-    typed = crisis_support.screened("loop_start", "topic", "goal.text", respond=respond).dependency
-    goal = crisis_support.screened("loop_start", "goal.text", respond=respond).dependency
+    # a just-ask chat's first `message` is typed text too (Tutor hierarchy, call 3)
+    typed = crisis_support.screened("loop_start", "topic", "goal.text", "message", respond=respond).dependency
+    goal = crisis_support.screened("loop_start", "goal.text", "message", respond=respond).dependency
 
     async def crisis_screen(request: Request) -> None:
         start = await _note_handoff(request)
@@ -206,7 +168,6 @@ def _start_screened(respond) -> list:
 
     crisis_screen.surface = "loop_start"  # type: ignore[attr-defined]  # read by the ordering tests
     return [
-        Depends(_kill_switch_first),
         Depends(crisis_screen),
         _charged(abuse_limits.TUTOR_SESSION_START),
         Depends(enforce_rate_limit),
@@ -363,6 +324,18 @@ def check_next(body: LoopCheckNextBody, request: Request) -> dict:
     return loop_service.check_next(body, request)
 
 
+@router.post("/chat/check")
+@same_doc(loop_service.chat_check)
+def chat_check(body: LoopChatCheckBody, request: Request) -> dict:
+    return loop_service.chat_check(body, request)
+
+
+@router.post("/chat/check/skip", dependencies=_rate_limited(abuse_limits.LOOP_ACTION))
+@same_doc(loop_service.chat_check_skip)
+def chat_check_skip(body: LoopChatCheckSkipBody, request: Request) -> dict:
+    return loop_service.chat_check_skip(body, request)
+
+
 @router.post(
     "/prequestion/answer",
     dependencies=_screened("loop_prequestion_answer", "answer", "reason", respond=crisis_support.turn_response),
@@ -411,6 +384,12 @@ def probe_next(body: ProbeNextBody, request: Request) -> dict:
     return loop_service.probe_next(body, request)
 
 
+@router.post("/probe/exam-done")
+@same_doc(loop_service.probe_exam_done)
+def probe_exam_done(body: ProbeExamDoneBody, request: Request) -> dict:
+    return loop_service.probe_exam_done(body, request)
+
+
 @router.post("/probe/answer")
 @same_doc(loop_service.probe_answer)
 async def probe_answer(body: ProbeAnswerBody, request: Request) -> dict:
@@ -453,7 +432,3 @@ def review_summary(
     return loop_service.review_summary(request, user_id, course_id, tz_offset_min)
 
 
-@router.get("/review/active")
-@same_doc(loop_service.review_active)
-def review_active(request: Request, user_id: str = Query(...)) -> dict:
-    return loop_service.review_active(request, user_id)

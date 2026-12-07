@@ -8,12 +8,7 @@ policy bands and wheelspin prerequisite repair, the novice exit to the lowest
 prerequisite, and the planner's KST outer fringe (learning/planner.py), which
 then ordered the deck's concepts by node id.
 
-Everything here sits behind the `upload_prereq_edges` flag, resolved ONCE per
-upload, for the uploading student, by `upload_prereqs_on` (the upload route
-calls it before extraction and passes the answer down; nothing re-reads it).
-Off — and wherever no student is known — an upload is byte-identical to
-before A118: the pre-A118 extraction request, no `course_concept_names` read,
-no edge write. On, the concept extraction agent's prerequisite variant
+Every upload runs it: the concept extraction agent's prerequisite variant
 (agents/concept_extraction.py::extraction_run_args) also names direct
 (prerequisite, dependent) relations between the concepts it extracted and,
 optionally, the course's existing concepts (listed in its message from
@@ -83,19 +78,13 @@ from typing import TYPE_CHECKING
 from agents.concept_extraction import EXISTING_CONCEPTS_PROMPT_MAX
 from db.connection import page_all, table
 from learning.evidence import PREREQ_RELATIONSHIP_TYPE
-from learning.gate import learning_loop_for_uploader
 from learning.params import EDGE_PREREQ_SOURCE_IS_PREREQ
-from services.feature_flags import flag_on
 from services.graph_service import _normalize_concept, apply_graph_update
 
 if TYPE_CHECKING:
     from agents.concept_extraction import BaseConceptList
 
 logger = logging.getLogger(__name__)
-
-#: The flag that gates the prerequisite extraction variant AND the edge write
-#: (services/feature_flags.py::REGISTRY); read only through upload_prereqs_on.
-UPLOAD_PREREQ_EDGES_FLAG = "upload_prereq_edges"
 
 #: † At most this many NEW prerequisite edges per document (rule 8). A typical
 #: lecture's direct prerequisites number about one per concept, and the
@@ -307,29 +296,11 @@ def edge_payload(prerequisite: str, dependent: str) -> dict:
     }
 
 
-def upload_prereqs_on(user_id: str | None) -> bool:
-    """The upload_prereq_edges flag for the uploading student (A118).
-
-    Resolved ONCE per upload, before extraction, by the upload route, which
-    passes the answer down: it picks the extraction variant, the
-    course-concepts read and the edge write, so one upload never sees two
-    answers. No student → off, whatever the stored default says. The edges
-    reshape the learning dynamics (and the Study hub's roadmap order), so the
-    uploader's learning-loop gate comes first: loop off — the kill switch or
-    the student's flag — is the pre-loop upload and the flag is not read
-    (K55; audit Z42). Blocking on a cold flag cache: call it off the event loop."""
-    return (
-        bool(user_id)
-        and learning_loop_for_uploader(user_id)
-        and flag_on(UPLOAD_PREREQ_EDGES_FLAG, user_id)
-    )
-
-
 def course_concept_names(user_id: str, course_id: str | None) -> list[str]:
-    """The existing concept names the flag-on extraction message lists (A118):
+    """The existing concept names the extraction message lists (A118):
     the EXISTING_CONCEPTS_PROMPT_MAX most recently created nodes of this
     student's course graph — a document's DIRECT prerequisites are most often
-    the material just before it. Read only when upload_prereqs_on said yes.
+    the material just before it.
     Context, never a gate: a failed read is logged and reads as none."""
     if not user_id or not course_id:
         return []
@@ -344,7 +315,7 @@ def course_concept_names(user_id: str, course_id: str | None) -> list[str]:
             order="created_at.desc,id.desc",
             limit=EXISTING_CONCEPTS_PROMPT_MAX,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - A118 scope is advisory: extraction runs without the existing concepts
         logger.warning(
             "existing-concepts read failed for user=%s course=%s; extracting "
             "without them", user_id, course_id, exc_info=True,
@@ -417,16 +388,15 @@ def write_document_prerequisites(
     """Write one document's prerequisite edges (A118); returns how many new
     edges were written.
 
-    The upload route calls it only when its one upload_prereqs_on resolution
-    said yes — it never reads the flag itself. Runs after the upload merged the
+    The upload pipeline calls it (agents/document.py). Runs after the upload merged the
     document's concepts as nodes, so they are in scope. Best-effort, like any
     enrichment of an upload that already succeeded: a failure is logged and
     returns 0, never raised — a re-upload writes what is missing,
     idempotently. Blocking I/O: call it off the event loop."""
     relations = [
         (r.prerequisite, r.dependent)
-        # getattr: the flag-off BaseConceptList (and a DBOS checkpoint taken
-        # before A118) carries no relations.
+        # getattr: a BaseConceptList (a DBOS checkpoint taken before A118)
+        # carries no relations.
         for r in (getattr(concepts, "prerequisites", None) or [])
     ]
     # No course, no scope: the upload routes always send one (a required form

@@ -53,6 +53,11 @@ export interface QuizResultsProps {
    * renders at all stays `queueOf(session.scope).length > session.queueIndex + 1`.
    */
   nextConcept?: { id: string; name: string } | null;
+  /** Inside the Tutor's artifacts pane: there is no source page to go back
+   *  to, so Done (back to the run's start) is the one way out; and no "Ask
+   *  about this" on a missed item (the tutor's chat is beside it, as on the
+   *  question screen). */
+  embedded?: boolean;
 }
 
 const pct = (value: number) => Math.round(value * 100);
@@ -90,8 +95,7 @@ export function missedEyebrow(
 
 /**
  * The line under the concept's name: the mastery before and after, and the
- * tier move. With the learner model's block on the screen (A147,
- * `quiz_results_routing`) its skill-meter levels ("still proficient") are the
+ * tier move. With the learner model's block on the screen (A147) its skill-meter levels ("still proficient") are the
  * screen's one word for a level, so the tier move — the same belief cut at
  * other points ("learning" up to 95%) — stays off this line (#866 K42).
  */
@@ -180,6 +184,7 @@ export function QuizResults({
   neighbourhood,
   prefersReducedMotion,
   nextConcept,
+  embedded = false,
 }: QuizResultsProps) {
   // AskPanel needs the viewer's id and the seam (`QuizResultsProps`) is fixed,
   // so it comes off the same context `QuizScreen` reads. The context has a
@@ -282,7 +287,7 @@ export function QuizResults({
       </div>
 
       {/* Spec §13 A147: the learner model's account of this quiz — only when
-          the submit reply carries one (`quiz_results_routing`). */}
+          the submit reply carries one. */}
       {result.learning && (
         <LearningBlock
           learning={result.learning}
@@ -299,7 +304,7 @@ export function QuizResults({
       ) : (
         <MissedList
           items={missed}
-          onAsk={(item, trigger) => {
+          onAsk={embedded ? undefined : (item, trigger) => {
             askTrigger.current = trigger;
             setAsking(item);
           }}
@@ -329,8 +334,8 @@ export function QuizResults({
             {/* The prototype's `practiseLabel`: an uncounted plural. The count
                 is already on the eyebrow above ("3 to look at"). */}
             {missed.length === 1
-              ? "Practice the one you missed"
-              : "Practice the ones you missed"}
+              ? "Practise the one you missed"
+              : "Practise the ones you missed"}
           </Button>
         ) : (
           <Button
@@ -349,9 +354,11 @@ export function QuizResults({
           </Button>
         )}
 
-        <Button data-testid="quiz-back-to-source" onClick={() => actions.exit()}>
-          {sourceLabel(session.source.kind)}
-        </Button>
+        {!embedded && (
+          <Button data-testid="quiz-back-to-source" onClick={() => actions.exit()}>
+            {sourceLabel(session.source.kind)}
+          </Button>
+        )}
 
         <span className="quiz-results__exits-spacer" />
 

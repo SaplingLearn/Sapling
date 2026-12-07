@@ -12,7 +12,7 @@ from services.tutor_sessions import get_pending
 from services.academics import course_offering_ids, offering_course_id
 from services.check_item_jobs import draft_missing_for_course
 from services.check_item_service import get_check_item
-from services.session_modes import NOT_REVIEW
+from services.session_modes import NOT_REVIEW, session_kind, session_plan_id
 
 from services.loop.state import (
     _gate,
@@ -39,12 +39,28 @@ from services.loop.pose import _open_teach_prompts
 from services.loop.practice import _pose_payload, _worked_example_owed
 
 
+#: What PKG-06's typed load (`_load_loop_state`) adds to ANY document, a legacy
+#: row's '{}' included.
+_TYPED_DEFAULTS = ("v", "current", "checks_since_rating", "steps")
+
+
+def _own_keys(state: dict) -> dict:
+    """The loop document as stored: without the typed load's defaults while they
+    are still defaults, so a legacy row's '{}' reads as no loop document."""
+    if state.get("current") or state.get("steps") or state.get("checks_since_rating"):
+        return state
+    return {k: v for k, v in state.items() if k not in _TYPED_DEFAULTS}
+
+
 # ── Endpoints ──────────────────────────────────────────────────────────────
 
 
 def status(request: Request, user_id: str, session_id: str) -> dict:
     _gate(user_id, request)
     pending = get_pending(session_id)
+    # Tutor hierarchy: an empty document is a loop session not yet written
+    # (pending, or no row yet) — never a legacy chat, unless a row says so
+    loop = True
     if pending is not None:
         # #866 Z41: another student's pending session answers like an id that
         # names nothing (a fresh loop), never a 404 that says it exists
@@ -54,10 +70,11 @@ def status(request: Request, user_id: str, session_id: str) -> dict:
         try:
             _session_scope(session_id, user_id)
             state = _load_loop_state(session_id)
+            loop = bool(_own_keys(state))  # a row with no loop document is a legacy chat
         except HTTPException as exc:
             if exc.status_code != 404:
                 raise
-            state = {}  # no session yet: a fresh loop (never the gate's 404)
+            state = {}  # no session yet: a fresh loop
     active = state.get("current")
     entry = (state.get("steps") or {}).get(active) if active else None
     pending_grade = _pending_grade(state)
@@ -96,6 +113,13 @@ def status(request: Request, user_id: str, session_id: str) -> dict:
         # Tutor redesign: a just-ask session is ungraded chat (the client hides
         # Check me); present only then
         **({"ungraded": True} if is_just_ask(state) else {}),
+        # Tutor hierarchy: plan | chat | session, and the plan it belongs to
+        "kind": session_kind(_own_keys(state), loop=loop),
+        "plan_id": session_plan_id(state),
+        # The concept the chat is about, for "Check me on <concept>": no turn
+        # tags one today (a chat has no planned concept and the tutor's output
+        # names none), so it is null; the client matches concept names instead
+        "focus_node_id": None,
         "loop_phase": _loop_phase(state),  # PKG-08: probe | plan | teach (resume point)
         **_learning_scope_payload(state, session_id),
         **approved_plan_view(state, lambda ids: _plan_node_names(user_id, ids)),
@@ -171,6 +195,9 @@ def _open_session_entry(row: dict) -> dict | None:
         "topic": row.get("topic") or "",
         "started_at": row.get("started_at"),
         "phase": _phase_for(state) if loop_phase == "teach" else loop_phase,
+        # Tutor hierarchy: plan | chat | session (a listed row has a loop document)
+        "kind": session_kind(state, row.get("plan_id"), loop=True),
+        "plan_id": session_plan_id(state, row.get("plan_id")),
     }
 
 
@@ -181,7 +208,7 @@ def _resume_entry(user_id: str, session_id: str) -> dict | None:
     then shows it read-only (a legacy chat) — or its course cannot be told."""
     rows = (
         table("sessions").select(
-            "id,topic,started_at,loop_state,offering_id",
+            "id,topic,started_at,loop_state,offering_id,plan_id",
             filters={"id": f"eq.{session_id}", **_open_loop_filters(user_id)},
             limit=1,
         )
@@ -212,7 +239,7 @@ def list_open_sessions(
         draft_missing_for_course(user_id, course_id, offerings=offering_ids)  # C3: throttled, never raises
     rows = (
         table("sessions").select(
-            "id,topic,started_at,loop_state",
+            "id,topic,started_at,loop_state,plan_id",
             filters={
                 **_open_loop_filters(user_id),
                 "offering_id": f"in.({','.join(offering_ids)})",

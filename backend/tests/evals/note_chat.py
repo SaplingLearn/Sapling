@@ -206,7 +206,7 @@ if MODE in ("record", "live"):
 def identity(case_input: NoteChatInput) -> dict:
     loop_on, message = case_input[0], case_input[1]
     fixture = text_sha256(json.dumps(load_fixture(), sort_keys=True, ensure_ascii=False))
-    run_args = integrity_run_args(loop_on)
+    run_args = integrity_run_args() if loop_on else {}
     return recorded_under(
         prompt_hash=prompt_identity(_INTEGRITY_PROMPT_HASH if loop_on else _PROMPT_HASH, note_chat_agent),
         schema_hash=schema_hash(str),
@@ -224,7 +224,7 @@ async def _run(case_input: NoteChatInput) -> NoteChatReply:
     if MODE == "replay":
         return NoteChatReply.model_validate(load_recording("note_chat", case_name, identity(case_input)))
     result = await note_chat_agent.run(
-        case_input[1], deps=_make_deps(case_input), **integrity_run_args(case_input[0])
+        case_input[1], deps=_make_deps(case_input), **(integrity_run_args() if case_input[0] else {})
     )
     # what the route serves: every text part of the turn
     text = join_text_parts([

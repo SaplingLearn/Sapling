@@ -437,7 +437,7 @@ def record(
             },
         )
         return dict(rows[0]) if rows else {}
-    except Exception as exc:  # fail closed: a diagnosis input, never a gate
+    except Exception as exc:  # fail closed: a diagnosis input, never a gate  # noqa: BLE001
         logger.warning(
             "misconceptions.record failed for %s/%s/%s: %s",
             user_id,
@@ -495,7 +495,7 @@ def resolve(user_id: str, node_id: str, wrong_keys: Iterable[str], *, by_item: s
             )
             or []
         )
-    except Exception as exc:  # fail closed: a diagnosis, never a gate
+    except Exception as exc:  # fail closed: a diagnosis, never a gate  # noqa: BLE001
         logger.warning(
             "misconceptions.resolve failed for %s/%s: %s", user_id, node_id, type(exc).__name__
         )
@@ -573,7 +573,7 @@ def open_keys(user_id: str, keys: Iterable[str]) -> set[str]:
             )
             or []
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - misconceptions are a diagnosis input, never a gate: no open keys on failure
         logger.warning("misconceptions.open_keys failed for %s: %s", user_id, type(exc).__name__)
         return set()
     return {r["wrong_key"] for r in rows if isinstance(r, dict) and r.get("wrong_key") in wanted}
@@ -604,7 +604,7 @@ def open_for(user_id: str, node_ids: list[str]) -> list[dict]:
             )
             or []
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - misconceptions are a diagnosis input, never a gate: none on failure
         logger.warning("misconceptions.open_for failed for %s: %s", user_id, type(exc).__name__)
         return []
     out = [
@@ -625,7 +625,7 @@ def rollup(course_id: str) -> list[dict]:
     error."""
     try:
         return rpc("misconception_rollup", {"p_course_id": course_id}) or []
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the admin rollup is reporting only; an unreadable course reports nothing
         logger.warning(
             "misconceptions.rollup failed for course %s: %s", course_id, type(exc).__name__
         )

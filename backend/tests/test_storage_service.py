@@ -55,6 +55,38 @@ class TestValidateUpload:
         from services.storage_service import _validate_upload
         assert _validate_upload(JPEG_BYTES, "image/png") == "image/jpeg"
 
+    @pytest.mark.parametrize("width,height", [(60000, 60000), (9000, 9000)])
+    def test_refuses_a_pixel_bomb_header(self, width, height):
+        """A tiny PNG whose header declares more than MAX_IMAGE_PIXELS is
+        refused (413) before it reaches a public bucket every viewer's
+        browser would decode it from. 60000^2 trips PIL's own bomb error,
+        9000^2 (81 MP) only the 64 MP ceiling."""
+        from services.storage_service import _validate_upload
+        data = _png(width, height)
+        assert len(data) < 100
+        with pytest.raises(HTTPException) as exc:
+            _validate_upload(data, "image/png")
+        assert exc.value.status_code == 413
+
+    def test_accepts_a_real_photo_sized_header(self):
+        """A 48 MP phone photo (8000 x 6000) is under the ceiling."""
+        from services.storage_service import _validate_upload
+        assert _validate_upload(_png(8000, 6000), "image/png") == "image/png"
+
+
+def _png(width: int, height: int) -> bytes:
+    """A PNG signature, IHDR declaring ``width`` x ``height``, and an empty
+    IDAT: enough for PIL to read the size, nothing for it to decode."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return (struct.pack(">I", len(body)) + kind + body
+                + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF))
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", b"")
+
 
 class TestUploadAvatar:
     def test_returns_public_url(self):

@@ -1,3 +1,4 @@
+@layer components {
 /* The Flashcards home and builder.
 
    HOME: one olive hero that asks what to study, then the student's sets as
@@ -57,7 +58,7 @@
   font: inherit; font-size: var(--fs-base); color: var(--text);
 }
 .promptField::placeholder { color: color-mix(in srgb, var(--text-muted) 70%, var(--bg-panel)); }
-.promptField:disabled { opacity: 0.7; }
+.promptField:disabled { background: var(--bg-subtle); color: var(--ink-400); }
 /* On olive the app's forest focus ring disappears: a paper ring instead. */
 .hero :focus-visible { outline: 2px solid var(--sidenav-fg); outline-offset: 2px; }
 .promptGo {
@@ -65,14 +66,15 @@
   display: inline-flex; align-items: center; gap: var(--sp-4);
   border: 0; border-radius: var(--r-md); background: var(--brand-forest); color: var(--text-on-fill);
   font: inherit; font-size: var(--fs-base); font-weight: 600; white-space: nowrap; cursor: pointer;
-  transition: filter var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+  transition: filter var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 .promptGo:hover:not(:disabled) { filter: brightness(1.08); }
 @media (prefers-reduced-motion: no-preference) {
-  .promptGo, .idea, .mixBtn { transition-property: filter, opacity, background-color, transform; }
+  .promptGo, .idea, .mixBtn { transition-property: filter, color, background-color, transform; }
   .promptGo:active:not(:disabled), .idea:active, .mixBtn:active:not(:disabled) { transform: scale(0.97); }
 }
-.promptGo:disabled { opacity: 0.6; cursor: not-allowed; }
+/* Disabled on the olive: the hero's own quiet wash, not an opacity. */
+.promptGo:disabled { background: var(--sidenav-wash); color: var(--sidenav-fg); cursor: not-allowed; }
 .ideas { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-top: var(--sp-6); }
 .idea {
   height: 26px; padding: 0 var(--sp-6); max-width: 100%;
@@ -131,12 +133,12 @@
   --deck-soft: var(--info-soft);
   --deck-ink: color-mix(in srgb, var(--info) 75%, var(--text));
 }
-/* A deep ochre (amber deepened with brown), not the pale --state-progress
-   tan: every band carries white text and white controls (4.8:1 here), so no
-   palette is the odd one out. */
+/* A deep ochre (amber deepened with brown): every band carries white text
+   and white controls (4.8:1 here), so no palette is the odd one out. The soft
+   wash is a fifth of --state-progress, which keeps --deck-ink on it at 4.96:1. */
 .deck[data-palette="amber"], .column[data-palette="amber"], .trayMixSeg[data-palette="amber"] {
   --deck: color-mix(in srgb, var(--c-amber) 60%, var(--c-brown));
-  --deck-soft: color-mix(in srgb, var(--state-progress) 28%, var(--bg-panel));
+  --deck-soft: color-mix(in srgb, var(--state-progress) 20%, var(--bg-panel));
   --deck-ink: color-mix(in srgb, var(--deck) 80%, var(--text));
 }
 /* The plum pair the Study hub uses for its quiz tool. */
@@ -283,12 +285,12 @@
 .play {
   width: 34px; height: 34px; flex-shrink: 0; display: grid; place-items: center; pointer-events: auto;
   border: 0; border-radius: 50%; background: var(--deck-ink); color: var(--bg-panel); cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+  transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 .play svg { margin-left: var(--sp-1); }
 .play:hover:not(:disabled) { transform: scale(1.08); }
 .play:active:not(:disabled) { transform: scale(0.96); transition-duration: var(--dur-instant); }
-.play:disabled { opacity: 0.5; cursor: not-allowed; }
+.play:disabled { background: var(--bg-subtle); color: var(--ink-400); cursor: not-allowed; }
 .play:focus-visible { outline: 2px solid var(--deck-ink); outline-offset: 2px; }
 
 /* The last cell: build a set by hand. */
@@ -330,12 +332,15 @@
   height: 30px; padding: 0 var(--sp-6); border: 0; border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--text-on-fill) 14%, transparent); color: var(--text-on-fill);
   font: inherit; font-size: var(--fs-md); font-weight: 500; white-space: nowrap; cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .mixBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--text-on-fill) 24%, transparent); }
-.mixBtn:disabled { opacity: 0.6; cursor: not-allowed; }
+
 .mixBtn:focus-visible { outline: 2px solid var(--text-on-fill); outline-offset: 2px; }
 .mixPrimary, .mixPrimary:hover:not(:disabled) { background: var(--text-on-fill); color: var(--text); font-weight: 600; }
+/* Disabled on the dark bar: the plain button's wash and a muted light ink
+   (--ink-300), never an opacity. */
+.mixBtn:disabled, .mixPrimary:disabled { background: color-mix(in srgb, var(--text-on-fill) 14%, transparent); color: var(--ink-300); cursor: not-allowed; }
 
 @keyframes fcPop {
   from { opacity: 0; transform: translateY(-6px) scale(0.98); }
@@ -508,7 +513,6 @@
 .trayActions { display: flex; gap: var(--sp-4); margin-top: var(--sp-5); }
 .start { flex: 1; min-width: 0; height: 38px; justify-content: center; font-weight: 600; }
 .save { height: 38px; white-space: nowrap; }
-.save:disabled { opacity: 0.5; cursor: not-allowed; }
 .status { min-height: 34px; margin-top: var(--sp-4); font-size: var(--fs-sm); line-height: 17px; color: var(--text-dim); }
 
 /* Below this the tray no longer leaves the map a usable column, so it goes
@@ -543,4 +547,6 @@
   .deck:hover .face, .deck:focus-within .face, .play:hover:not(:disabled), .play:active:not(:disabled) { transform: none; }
   .deck:hover .layer, .deck:focus-within .layer { transform: translateY(12px); }
   .deck:hover .layerTwo, .deck:focus-within .layerTwo { transform: translateY(6px); }
+}
+
 }

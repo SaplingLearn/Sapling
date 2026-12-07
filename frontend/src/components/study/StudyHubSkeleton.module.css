@@ -1,3 +1,4 @@
+@layer components {
 /* The Study hub's loading skeleton (StudyHubSkeleton.tsx). The frame and the
    panels' own layout come from their stylesheets (StudyHub, ExamTabs,
    ReadinessBand, FocusCard, Roadmap, DailyGoalCard); this sheet sizes each
@@ -336,4 +337,6 @@
   .header { padding: var(--sp-7) 0; }
   .title { font-size: calc(var(--fs-5xl) + var(--sp-1)); }
   :global(.skeleton).picker { flex: 1 1 100%; width: auto; }
+}
+
 }

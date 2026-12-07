@@ -335,7 +335,7 @@ def _usage(user_id: str, *, fresh: bool = False) -> _Usage | None:
     summary: _Usage | None
     try:
         rows = _load_rows(user_id, _month_start(now))
-    except Exception as exc:  # fail open — see HANDOFF-06b Open questions (b)
+    except Exception as exc:  # fail open — see HANDOFF-06b Open questions (b)  # noqa: BLE001
         logger.warning("ai_budget: llm_usage read failed for %s: %s", user_id, exc)
         summary = None
     else:
@@ -381,7 +381,7 @@ def count_tutor_call(user_id: str) -> int:
     local = _local_calls(user_id, day, bump=True)
     try:
         stored = _as_count(rpc(_TUTOR_CALLS_RPC, {"p_user_id": user_id, "p_day": day}))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the counter falls back to the in-process count for any store failure
         logger.warning(
             "ai_budget: tutor call counter increment failed for %s, counting in-process: %s",
             user_id,
@@ -452,7 +452,7 @@ def _tutor_calls_today(user_id: str, now: datetime) -> int:
             "calls", filters={"user_id": f"eq.{user_id}", "day": f"eq.{day}"}
         )
         stored = _as_count(rows[0]["calls"]) if rows else 0
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the counter falls back to the in-process count for any store failure
         logger.warning(
             "ai_budget: tutor call counter read failed for %s, using the in-process count: %s",
             user_id,
@@ -630,7 +630,7 @@ def check(
             usage = _usage(user_id, fresh=True)
             if usage is not None and not (usage.day_usd.is_finite() and usage.month_usd.is_finite()):
                 raise ValueError("Non-finite generation spend summary")
-        except Exception:
+        except Exception:  # noqa: BLE001 - fail closed: an unreadable ledger is not proof of remaining budget
             # An unreadable/malformed ledger is not proof of remaining budget.
             logger.warning("ai_budget: generation usage summary unavailable", exc_info=True)
             raise AIBudgetUnavailable("Generation budget usage is temporarily unavailable.") from None
@@ -769,7 +769,7 @@ def _check_platform() -> None:
             order=_USAGE_ORDER,
         )
         spent = sum((_exact(row.get("cost_usd")) for row in rows), Decimal(0))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the platform-spend alert is advisory and never fails a request
         logger.warning("ai_budget: platform spend read failed: %s", exc)
         return
     if spent >= _exact(config.PLATFORM_ALERT_FRACTION) * _exact(budget):

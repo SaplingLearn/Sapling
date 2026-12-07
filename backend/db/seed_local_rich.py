@@ -105,12 +105,9 @@ ENR_SECOND_HIST_F25 = "rich-enr-second-hist200-f25"
 COURSE_CS_CODE = "CS101"
 
 # Learning loop (PKG-13): the loop users — a prerequisite chain, shared check
-# items and (for the capped user) today's spend. The gate is the env kill switch
-# and the per-student `learning_loop` feature flag (the E2E stack turns it on
-# for every student), never a settings row: the `learning_loop_beta` writes
-# below are a retired build-phase staff/QA toggle — inert fixture data nothing
-# reads after PKG-14b. The E2E lane is chosen by LEARNING_LOOP_ENABLED in the
-# shell (unset = default lane; false = kill switch).
+# items and (for the capped user) today's spend. The loop is on for every
+# student; the `learning_loop_beta` writes below are a retired build-phase
+# staff/QA toggle — inert fixture data nothing reads after PKG-14b.
 USER_LOOP = "rich-user-loop"
 USER_CAPPED = "rich-user-capped"
 LOOP_USERS = (USER_LOOP, USER_CAPPED)
@@ -1171,7 +1168,9 @@ _MESSAGES = [
 
 
 def seed_sessions(writer=h) -> None:
-    for sess_id, user_id, off_id, mode, topic, name, summary in _SESSIONS:
+    # The label in each tuple is not stored: sessions.name is a dead column
+    # on its way out (account_bundle.RETIRED_COLUMNS); the title is `topic`.
+    for sess_id, user_id, off_id, mode, topic, _label, summary in _SESSIONS:
         writer.insert_if_absent(
             "sessions",
             sess_id,
@@ -1180,7 +1179,6 @@ def seed_sessions(writer=h) -> None:
                 "offering_id": off_id,
                 "mode": mode,
                 "topic": topic,
-                "name": name,
                 # 🔒 summary_json
                 "summary_json": encrypt_json(summary,
                                              bind=bind("sessions", "summary_json", sess_id)),
@@ -1199,6 +1197,50 @@ def seed_sessions(writer=h) -> None:
                                               bind=bind("messages", "content", sess_id)),
             },
         )
+
+
+#: One finished Tutor plan for the active student, so every lane that needs
+#: "one of A's plans" has one: the cross-user matrix probes the /api/learn
+#: plan routes with it (tests/cross_user_matrix.py ID_SOURCES["plan_id"]).
+#: Finished, so the student has no active plan and "New plan" stays open; the
+#: plan journeys run as the loop student and never see it. Fixed dates keep
+#: the dataset's digest stable.
+PLAN_CS_ACTIVE = "rich-plan-cs-algorithms"
+_PLAN_CONCEPTS = ["rich-node-cs-recursion", "rich-node-cs-algorithms"]
+
+
+def seed_plans() -> None:
+    h.insert_if_absent(
+        "plans",
+        PLAN_CS_ACTIVE,
+        {
+            "user_id": USER_ACTIVE,
+            "course_id": COURSE_CS,
+            "target_kind": "course",
+            "target_title": "CS 101",
+            "status": "finished",
+            "concept_ids": _PLAN_CONCEPTS,
+            "prerequisite_ids": [],
+            "check_in": False,
+            "practice_exam": False,
+            "readiness_start": {"rich-node-cs-recursion": 0.25, "rich-node-cs-algorithms": 0.8},
+            "readiness_end": {"rich-node-cs-recursion": 0.25, "rich-node-cs-algorithms": 0.8},
+            "created_at": "2026-01-20T15:00:00+00:00",
+            "ended_at": "2026-01-27T15:00:00+00:00",
+        },
+    )
+    h.insert_by_keys(
+        "plan_sessions",
+        {
+            "plan_id": PLAN_CS_ACTIVE,
+            "idx": 1,
+            "kind": "learn",
+            "concept_ids": _PLAN_CONCEPTS,
+            "check_in": False,
+            "finished_at": "2026-01-27T15:00:00+00:00",
+        },
+        "plan_id,idx",
+    )
 
 
 def _seed_embedding(text: str) -> list[float]:
@@ -1271,7 +1313,7 @@ def seed_learning_loop() -> None:
                 },
                 on_conflict="user_id,course_id,concept_name",
             )
-        for (pre, _, _), (dep, _, _) in zip(LOOP_NODES, LOOP_NODES[1:]):
+        for (pre, _, _), (dep, _, _) in zip(LOOP_NODES, LOOP_NODES[1:], strict=False):
             pre_id, dep_id = loop_node_id(uid, pre), loop_node_id(uid, dep)
             src, tgt = (pre_id, dep_id) if EDGE_PREREQ_SOURCE_IS_PREREQ else (dep_id, pre_id)
             h.upsert(
@@ -1444,7 +1486,7 @@ _SUMMARY_ORDER = [
     "topic_checklists",
     "flashcards", "study_guides", "quiz_attempts", "quiz_context",
     "sessions", "messages", "feedback", "issue_reports",
-    "offering_concept_stats", "llm_usage",
+    "offering_concept_stats", "llm_usage", "plans", "plan_sessions",
 ]
 
 
@@ -1561,6 +1603,8 @@ def main(argv: list[str] | None = None) -> None:
         # The deterministic loop QA users/assets belong only to the shared
         # test fixture, never to a signed-in developer's owner dataset.
         seed_learning_loop()
+        # Fixture-only like the loop users: an owner's account gets no plan.
+        seed_plans()
         h.print_summary(_SUMMARY_ORDER, "Seed summary (rich local dataset):")
         return
 

@@ -39,15 +39,9 @@ read) is asked once per document before its drafting starts, on every path
 ledger, drafts nothing — the document is indexed, its `pending` mark is taken
 back, and draft on enable claims it once the budget has room.
 
-The loop gate is the uploader's AT RUN TIME too: the job re-reads it
-(`learning_loop_for_uploader`) before drafting, so the env kill switch or the
-uploader's flag turned off after the enqueue drafts nothing — the document is
-indexed (indexing is the upload's, whatever the loop says) and its `pending`
-mark is taken back.
-
 Draft on enable (owner decision, PR #866 C3): an upload made while the loop
-was off for its uploader drafted nothing, so a student who gets the loop
-later had no check items to be checked on. `draft_missing_for_course` runs
+was still behind its flag (or one the budget or a full queue skipped) drafted
+nothing, so its course had no check items to be checked on. `draft_missing_for_course` runs
 when they start or reopen a loop session for a course: it claims their
 undrafted uploads in it (`check_item_service.claim_undrafted_documents`, the
 `pending` mark the loop's "preparing" state reads) and schedules each on this
@@ -67,7 +61,6 @@ from concurrent.futures import Future
 import httpx
 
 from db.connection import table
-from learning.gate import learning_loop_for_uploader
 from services import ai_budget, jobs
 from services.encryption import bind, decrypt_json
 from services.feature_flags import flag_on
@@ -110,7 +103,7 @@ def enqueue_for_document(doc_id: str, *, user_id: str, course_id: str) -> bool:
             dedupe_key=_dedupe_key(doc_id),
         )
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - a failed enqueue runs the chain in-process (PKG-04)
         logger.warning(
             "check items: enqueue failed for doc %s; indexing and drafting in-process",
             doc_id, exc_info=True,
@@ -130,7 +123,7 @@ def _concept_names(doc_id: str) -> list[str] | None:
     try:
         notes = (decrypt_json(raw, bind=bind("documents", "concept_notes", rows[0]))
                  if isinstance(raw, str) else (raw or []))
-    except Exception:
+    except Exception:  # noqa: BLE001 - unreadable concept notes draft nothing rather than failing the upload
         logger.warning("check items: concept notes of doc %s unreadable; drafting none", doc_id)
         notes = []
     names = [n.get("name") for n in notes if isinstance(n, dict)] if isinstance(notes, list) else []
@@ -139,27 +132,14 @@ def _concept_names(doc_id: str) -> list[str] | None:
 
 def _draft_document(doc_id: str, user_id: str, course_id: str) -> None:
     """One document's index-then-draft chain for its uploader — the job's
-    body, and the in-process fallback's: the loop gate re-read NOW (off: index
-    only, and the `pending` mark taken back), then the concept names, then
-    the chain under the uploader's attribution, never refused by the budget.
-    Only an unreadable document row, or (loop off) a failed indexing, raises;
-    every step of the chain logs its own failure."""
+    body, and the in-process fallback's: the concept names, then the chain
+    under the uploader's attribution, never refused by the budget. Only an
+    unreadable document row raises; every step of the chain logs its own
+    failure."""
     from services import documents  # lazy: its post-roll imports this module
     from services import llm_budget
-    from services.check_item_service import clear_drafting
     from services.request_context import acting_for
 
-    if not learning_loop_for_uploader(user_id):
-        logger.info("check_items.document: the loop is off for the uploader of doc %s; "
-                    "indexing only, nothing drafted", doc_id)
-        from services.document_indexing import index_document
-
-        clear_drafting(doc_id)
-        # A failure raises: the queue retries the job (index_document claims
-        # the row, so a retry is safe), and the sweeper re-drives the row anyway.
-        with acting_for(user_id), llm_budget.background_work():
-            index_document(doc_id)
-        return
     names = _concept_names(doc_id)
     if names is None:
         logger.info("check_items.document: doc %s is gone; nothing to index or draft", doc_id)
@@ -171,8 +151,8 @@ def _draft_document(doc_id: str, user_id: str, course_id: str) -> None:
 @jobs.job_handler(CHECK_ITEMS_DOCUMENT_JOB)
 def _run_check_items_document_job(payload: dict) -> None:
     """Worker side of `enqueue_for_document`: the in-process chain, run for
-    the uploader (`_draft_document`). Only an unreadable document row, or
-    with the loop off a failed indexing, raises (the queue retries those)."""
+    the uploader (`_draft_document`). Only an unreadable document row raises
+    (the queue retries it)."""
     payload = payload or {}
     doc_id, user_id, course_id = (payload.get(k) for k in ("doc_id", "user_id", "course_id"))
     if not all(isinstance(v, str) and v for v in (doc_id, user_id, course_id)):

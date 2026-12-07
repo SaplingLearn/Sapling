@@ -19,7 +19,6 @@ from pydantic import BaseModel, Field
 
 from models import Id, LongText, ShortText
 
-from learning.gate import learning_loop_for_request
 from routes._errors import domain_status
 from services import abuse_limits, crisis_support
 from services.auth_guard import require_self
@@ -87,9 +86,10 @@ class GenerateFlashcardsBody(BaseModel):
 class FlashcardRatingBody(BaseModel):
     user_id: Id
     card_id: Id
-    # 1 = forgot, 2 = hard, 3 = easy: FSRS Again/Hard/Good via
-    # learning.params.FLASHCARD_RATING_TO_FSRS (PKG-11); any other value is a 422.
-    rating: int
+    #: 1 = forgot, 2 = hard, 3 = easy: the review screen's three buttons, and
+    #: all `flashcards.last_rating` holds. FSRS Again/Hard/Good via
+    #: learning.params.FLASHCARD_RATING_TO_FSRS (PKG-11); any other value is a 422.
+    rating: int = Field(ge=1, le=3)
 
 
 #: Cards one import may carry (a large Anki deck is a few thousand).
@@ -252,7 +252,6 @@ async def _generate(body: GenerateFlashcardsBody, request: Request) -> dict:
             return generation.generate(
                 body.user_id, topic=body.topic, count=body.count, session_id=body.session_id,
                 semester=body.semester, course_id=body.course_id,
-                loop_on=learning_loop_for_request(body.user_id),  # spec §13 A125
             )
 
     return await run_in_threadpool(run)
@@ -277,7 +276,6 @@ def rate_card(body: FlashcardRatingBody, request: Request):
     with _flashcard_errors():
         return {"ok": True, **cards.rate_card(
             body.user_id, body.card_id, body.rating,
-            loop_on=learning_loop_for_request(body.user_id),  # #866 K54
         )}
 
 
@@ -358,7 +356,6 @@ def import_parse(body: ImportParseBody, request: Request):
     require_self(body.user_id, request)
     return _rate_limited_import(
         import_flow.import_parse, body.user_id, body.source, body.payload, body.options,
-        loop_on=learning_loop_for_request(body.user_id),
     )
 
 
@@ -374,7 +371,6 @@ def import_generate(body: ImportGenerateBody, request: Request):
     return _rate_limited_import(
         import_flow.import_generate, body.user_id, source=body.source, text=body.text,
         document_id=body.document_id, count=body.count, difficulty=body.difficulty,
-        loop_on=learning_loop_for_request(body.user_id),
     )
 
 
@@ -385,7 +381,6 @@ def import_cleanup(body: ImportCleanupBody, request: Request):
     require_self(body.user_id, request)
     return _rate_limited_import(
         import_flow.import_cleanup, body.user_id, _card_inputs(body.cards),
-        loop_on=learning_loop_for_request(body.user_id),
     )
 
 
@@ -397,5 +392,4 @@ def import_cloze(body: ImportClozeBody, request: Request):
     require_self(body.user_id, request)
     return _rate_limited_import(
         import_flow.import_cloze, body.user_id, body.paragraph,
-        loop_on=learning_loop_for_request(body.user_id),
     )

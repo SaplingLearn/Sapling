@@ -1,3 +1,4 @@
+@layer components {
 /* The New study guide dialog: the form on the left, the outline it plans on
    the right. Under ~700px of dialog the outline goes below the form. The
    dialog is portalled to <body>, so it sets its own text defaults. */
@@ -48,7 +49,9 @@
 }
 .tile:hover { border-color: var(--border-strong); }
 .tile[aria-pressed="true"] { border-color: var(--accent-border); background: var(--accent-soft); }
-.tile[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+/* Disabled: muted inks, never an opacity (owner, 2026-12-06). */
+.tile[aria-disabled="true"], .tile[aria-disabled="true"]:hover { border-color: var(--border); background: var(--bg-subtle); color: var(--ink-400); cursor: not-allowed; }
+.tile[aria-disabled="true"] :global(.label-micro) { color: var(--ink-400); }
 .tileCheck {
   width: 16px; height: 16px; flex-shrink: 0; box-sizing: border-box;
   display: grid; place-items: center;
@@ -98,4 +101,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tile, .outlineBody { transition: none; }
+}
+
 }

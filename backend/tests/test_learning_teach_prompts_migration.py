@@ -10,10 +10,10 @@ from unittest.mock import patch
 
 
 def test_the_student_text_columns_are_in_the_ciphertext_oracle():
-    from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+    from e2e_oracles.gather import ciphertext_manifest
 
-    assert ("learning_prequestions", "id", "guess_json") in _CIPHERTEXT_MANIFEST
-    assert ("learning_self_explanations", "id", "reply_text") in _CIPHERTEXT_MANIFEST
+    assert ("learning_prequestions", "id", "guess_json") in ciphertext_manifest()
+    assert ("learning_self_explanations", "id", "reply_text") in ciphertext_manifest()
 
 
 # ── the admin report's field (A139) ────────────────────────────────────────

@@ -11,7 +11,9 @@
 //   * it went DOWN: nothing fails (slack only warns, so two PRs that each
 //     convert part of a file cannot leave main red between them), but lock the
 //     gain in: `npm run hardcode:shrink`, and commit hardcode-baseline.json.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as ratchet from "./hardcode-ratchet.mjs";
@@ -64,7 +66,8 @@ describe("the src/ tree against hardcode-baseline.json", () => {
   });
 
   it("still finds the landing sections it skips in globals.css", () => {
-    const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8");
+    // The landing sections moved with the rest of the shared rules (ADR 0031).
+    const css = fs.readFileSync(path.join(ROOT, "src/styles/components.css"), "utf8");
     for (const { banner } of ratchet.GLOBALS_LANDING_SECTIONS) {
       expect(css.includes(banner), `globals.css lost the banner "${banner}"; update GLOBALS_LANDING_SECTIONS`).toBe(true);
     }
@@ -136,7 +139,7 @@ describe("TS / TSX", () => {
 
   it("counts colours in string literals, not in comments", () => {
     expect(scan(`// #866 is the PR, rgb(1, 2, 3)\nconst a = "#7A4A78"; const b = \`rgb(1, 2, 3)\`; /* #abc */`))
-      .toEqual({ color: 2, "inline-style": 0, url: 0 });
+      .toEqual({ color: 2, "inline-style": 0, url: 0, "tw-arbitrary": 0 });
   });
 
   it("does not take a URL fragment or an entity for a colour", () => {
@@ -145,7 +148,7 @@ describe("TS / TSX", () => {
 
   it("counts literal numbers, lengths and colours in a style attribute", () => {
     const code = `<div style={{ padding: 12, margin: "4px 8px", color: "#fff", gap: 0, flex: 1, opacity: 0.5, zIndex: 20, top: -4, background: "var(--bg)" }} />`;
-    expect(scan(code)).toEqual({ color: 0, "inline-style": 6, url: 0 });
+    expect(scan(code)).toEqual({ color: 0, "inline-style": 6, url: 0, "tw-arbitrary": 0 });
   });
 
   it("follows conditionals and CSSProperties-typed objects", () => {
@@ -171,6 +174,66 @@ describe("TS / TSX", () => {
   });
 });
 
+describe("Tailwind arbitrary values (tw-arbitrary)", () => {
+  const tw = (classes: string) => ratchet.countTwArbitrary(classes).n;
+
+  it.each([
+    ["text-[13px]", 1],
+    ["p-[18px] w-[372px]", 2],
+    ["text-[12px]/[16px]", 2],
+    ["bg-[#445d22]", 1],
+    ["rounded-[10px]", 1],
+    ["[transition:opacity_200ms_ease]", 1],
+    ["shadow-[0_8px_20px_rgba(25,31,19,0.07)]", 3],
+    ["hover:mt-[3px] -mt-[2px] !p-[4px]", 3],
+    ["[&_svg]:text-[11px]", 1],
+    ["w-[calc(100%-12px)]", 1],
+  ])("counts the raw units and colours in %s", (classes, n) => {
+    expect(tw(classes)).toBe(n);
+  });
+
+  it.each([
+    "grid-cols-[--spacing(9.5)_minmax(0,1fr)]",
+    "rounded-[var(--r-full)] text-[length:var(--fs-sm)]",
+    "w-[calc(100%-var(--sp-4))] top-[6%] h-[100dvh]",
+    "p-[0px] leading-[1.3] tracking-[0.01em]",
+    "data-[state=open]:bg-bg-subtle min-[900px]:flex aria-[pressed=true]:text-text",
+    "[--tile-w:372px]",
+    "querySelector('[data-testid=x]') items[0] [docs](url)",
+  ])("allows tokens, percentages, variants and a named local value: %s", (classes) => {
+    expect(tw(classes)).toBe(0);
+  });
+
+  it("counts a colour in an arbitrary value there, not again under color", () => {
+    expect(scan(`<i className="bg-[#fff] [color:rgb(1,2,3)] text-text" />`)).toMatchObject({ color: 0, "tw-arbitrary": 2 });
+    expect(scan(`const c = "#fff"; const k = "p-[3px]";`, "x.ts")).toMatchObject({ color: 1, "tw-arbitrary": 1 });
+  });
+
+  it("leaves a style object's strings to inline-style", () => {
+    expect(scan(`<div style={{ padding: "4px" }} className="p-[4px]" />`)).toMatchObject({ "inline-style": 1, "tw-arbitrary": 1 });
+  });
+
+  const scan = (code: string, file = "x.tsx") => ratchet.scanTs(code, file).counts;
+});
+
+describe("which files are measured", () => {
+  it("takes tracked and untracked sources, never ignored ones", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hardcode-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+      git("init", "-q");
+      fs.mkdirSync(path.join(dir, "src"));
+      fs.writeFileSync(path.join(dir, ".gitignore"), "src/ignored.tsx\n");
+      for (const f of ["tracked.tsx", "untracked.tsx", "ignored.tsx", "untracked.test.tsx"]) fs.writeFileSync(path.join(dir, "src", f), `const c = "#fff";\n`);
+      git("add", "src/tracked.tsx");
+      expect(ratchet.sourceFiles(dir)).toEqual(["src/tracked.tsx", "src/untracked.tsx"]);
+      expect(ratchet.measure(dir)).toEqual({ "src/tracked.tsx::color": 1, "src/untracked.tsx::color": 1 });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("the ratchet", () => {
   it("fails on growth and on a new key, never on a drop", () => {
     expect(ratchet.compare({ "a::color": 3 }, { "a::color": 4, "b::url": 1 })).toHaveLength(2);
@@ -189,7 +252,7 @@ describe("the ratchet", () => {
   it("summarizes per category and per file, largest first", () => {
     const s = ratchet.summarize({ "a::color": 1, "b::color": 2, "b::url": 2 });
     expect(s.total).toBe(5);
-    expect(s.totals).toEqual({ color: 3, "css-size": 0, "inline-style": 0, url: 2 });
+    expect(s.totals).toEqual({ color: 3, "css-size": 0, "inline-style": 0, url: 2, "tw-arbitrary": 0 });
     expect(s.files[0]).toMatchObject({ file: "b", total: 4 });
   });
 });

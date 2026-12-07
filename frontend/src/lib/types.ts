@@ -77,11 +77,6 @@ export interface ChatResponse {
   mastery_changes: MasteryChange[];
 }
 
-export interface SessionSummary {
-  concepts_covered: string[];
-  time_spent_minutes: number;
-}
-
 export interface QuizQuestion {
   id: number;
   question: string;

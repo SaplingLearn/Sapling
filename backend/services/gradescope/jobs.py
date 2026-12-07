@@ -201,7 +201,8 @@ class SyncOutcome:
     @classmethod
     def from_row(cls, row: dict) -> "SyncOutcome":
         if row.get("stage") == DONE:
-            counts = row.get("counts") if isinstance(row.get("counts"), dict) else {}
+            counts_raw = row.get("counts")
+            counts = counts_raw if isinstance(counts_raw, dict) else {}
             return cls.done(**{k: int(counts.get(k) or 0) for k in COUNT_KEYS})
         return cls.failed(row.get("error_code") or ERR_WORKER)
 

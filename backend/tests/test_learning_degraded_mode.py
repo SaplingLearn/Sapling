@@ -269,7 +269,7 @@ def test_function_mode_never_reaches_the_breaker(breaker, monkeypatch):
     monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
     for _ in range(5):
         assert rag_service.retrieve_chunks_detailed("q", course_id="CS1") == rag_service.Retrieval(
-            chunks=[]
+            chunks=[], skipped=True
         )
     breaker.client.models.embed_content.assert_not_called()
     assert breaker.breaker.state() == "closed"
@@ -437,9 +437,14 @@ def test_context_blocks_tell_a_failed_retrieval_from_an_empty_one():
     with patch_loop("_get_course_info", return_value={"course_code": "CS111"}):
         for got, want in (
             (Retrieval(chunks=[], failed=True), {"retrieval": "failed"}),
-            (Retrieval(chunks=[]), {}),
+            # a retrieval that ran reports its passages to the activity trail
+            # ("Read your course files · No results"); a failed one does not
+            (Retrieval(chunks=[]), {"passages": []}),
             # W4.3: passages in the prompt → materials_grounded (never decorative cites)
-            (Retrieval(chunks=[{"chunk_text": "r", "similarity": 0.9}]), {"materials_grounded": True}),
+            (
+                Retrieval(chunks=[{"chunk_text": "r", "similarity": 0.9}]),
+                {"materials_grounded": True, "passages": [{"chunk_text": "r", "similarity": 0.9}]},
+            ),
         ):
             out: dict = {}
             with patch_loop("retrieve_chunks_detailed", return_value=got):
@@ -487,7 +492,7 @@ def test_source_chunks_mark_materials_grounded():
             context=policy.ContextPolicy(0, False, 2, False, "none"),
             out=out,
         )
-    assert out == {"materials_grounded": True}
+    assert out == {"materials_grounded": True, "passages": [{"chunk_text": "SRC"}]}
     assert len(blocks) == 1 and "SRC" in blocks[0]
 
 
@@ -508,30 +513,36 @@ def _teach_json_turn(message="hi"):
         )
 
 
-def test_a_failed_retrieval_serves_the_turn_and_the_note_once_per_session(gate_on, seams):
+_UNREACHED = {"id": "passages", "kind": "passages", "status": "done",
+              "label": "Couldn't reach your course files", "count": None, "detail": None, "items": []}
+
+
+def test_a_failed_retrieval_serves_the_turn_and_says_so_on_each(gate_on, seams):
+    """The turn's activity trail says it could not reach the course files, on
+    every turn it happens (no separate once-a-session note); the concept is
+    marked once."""
     seams.store["doc"] = {"phase": "teach", "concept": "node-1"}
     seams.blocks.side_effect = _failing_retrieval
 
     first = _teach_json_turn()
     assert first.status_code == 200 and first.json()["reply"], "never blocks the turn"
-    assert first.json()["materials_unavailable"] is True
+    assert _UNREACHED in first.json()["activity"] and "materials_unavailable" not in first.json()
     doc = seams.store["doc"]
-    assert doc["materials_notice"] is True and doc["retrieval_failed"] == ["node-1"]
+    assert doc["retrieval_failed"] == ["node-1"] and "materials_notice" not in doc
 
     second = _teach_json_turn("and then?")
-    assert second.status_code == 200 and "materials_unavailable" not in second.json()
+    assert second.status_code == 200 and _UNREACHED in second.json()["activity"]
     assert seams.store["doc"]["retrieval_failed"] == ["node-1"], "one mark per concept"
 
 
-def test_a_clean_or_empty_retrieval_serves_no_note(gate_on, seams):
+def test_a_clean_or_empty_retrieval_says_nothing_of_it(gate_on, seams):
     seams.store["doc"] = {"phase": "teach", "concept": "node-1"}
     r = _teach_json_turn()  # seams' _context_blocks reports nothing: clean
-    assert "materials_unavailable" not in r.json()
-    assert "materials_notice" not in seams.store["doc"]
+    assert _UNREACHED not in r.json().get("activity", [])
     assert "retrieval_failed" not in seams.store["doc"]
 
 
-def test_the_streamed_turn_carries_the_note_on_done(gate_on, seams):
+def test_the_streamed_turn_carries_the_row_on_done(gate_on, seams):
     seams.store["doc"] = {"phase": "teach", "concept": "node-1"}
     seams.blocks.side_effect = _failing_retrieval
     with patch_loop("stream_structured_turn", _fake_stream()):
@@ -539,8 +550,10 @@ def test_the_streamed_turn_carries_the_note_on_done(gate_on, seams):
             "/api/learn/loop/chat/stream",
             json={"session_id": "s1", "user_id": "u1", "message": "hi"},
         )
-    done = _sse_events(r.text)[-1]["data"]
-    assert done["materials_unavailable"] is True and done["reply"]
+    events = _sse_events(r.text)
+    assert {"type": "tool", "step": "activity", "message": _UNREACHED["label"], "data": _UNREACHED} in events
+    done = events[-1]["data"]
+    assert _UNREACHED in done["activity"] and done["reply"] and "materials_unavailable" not in done
 
 
 def test_the_failed_concept_tags_the_step_it_activates(gate_on, seams):
@@ -608,12 +621,11 @@ def test_emit_zpd_step_payload_key_is_omitted_unless_failed(monkeypatch):
     assert "retrieval" not in seen[0] and seen[1]["retrieval"] == "failed"
 
 
-def test_the_opener_carries_the_note_into_the_lazy_session(gate_on, seams):
+def test_the_opener_carries_the_mark_into_the_lazy_session(gate_on, seams):
     """A MODEL opener whose retrieval failed — since spec §13 A121, a quiz-ask
-    session's first teach turn (A99) — serves the note and carries its key into
-    the lazy session. A121's probe-phase opener is a template: it runs no
-    model and assembles no context, so it never retrieves and never serves
-    the note."""
+    session's first teach turn (A99) — carries the concept's mark into the
+    lazy session. A121's probe-phase opener is a template: it runs no model
+    and assembles no context, so it never retrieves."""
     from services.tutor_sessions import PENDING_SESSIONS
     from tests.test_quiz_ask_session import _opener
 
@@ -621,11 +633,8 @@ def test_the_opener_carries_the_note_into_the_lazy_session(gate_on, seams):
     agent, _ = _json_agent("Welcome. Ready?")
     r, _record = _opener("/api/learn/loop/start-session", agent=agent)
     body = r.json()
-    assert body["materials_unavailable"] is True
-    pending = PENDING_SESSIONS.pop(body["session_id"])
-    assert pending["loop_state"]["materials_notice"] is True, (
-        "the materialised session never serves the note a second time"
-    )
+    assert r.status_code == 200 and "materials_unavailable" not in body
+    PENDING_SESSIONS.pop(body["session_id"])
 
     seams.blocks.reset_mock()
     topic_p, offering_p, graph_p = _routes._opener_patches()
@@ -773,10 +782,8 @@ def test_a_call_over_failed_index_passages_is_unsourced():
 @pytest.fixture
 def documents(monkeypatch):
     """The documents table as check_item_service writes and reads it."""
-    import config
     from services import check_item_service as svc
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     writes: list[tuple[dict, dict]] = []
     reads: list[dict] = []
     state = {"rows": []}
@@ -830,16 +837,6 @@ def test_a_drafting_run_that_raises_records_failed_and_re_raises(documents, monk
             "doc-1", user_id="u1", course_id="c1", concept_names=["A"], flex=True
         )
     assert _statuses(documents) == ["failed"]
-
-
-def test_the_loop_off_records_nothing(documents, monkeypatch):
-    import config
-
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-    documents.svc.generate_for_document(
-        "doc-1", user_id="u1", course_id="c1", concept_names=["A"], flex=True
-    )
-    assert documents.writes == []
 
 
 def test_a_status_write_that_fails_never_fails_drafting(monkeypatch, caplog):

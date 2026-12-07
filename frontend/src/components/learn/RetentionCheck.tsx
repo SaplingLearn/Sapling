@@ -14,8 +14,10 @@ import {
 import { extractErrorDetail } from "@/lib/errorMessage";
 import { useFeedbackHold } from "@/lib/feedbackPacing";
 import { retentionEmptyHandoffCtas } from "@/lib/learningHandoffs";
+import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui";
 import styles from "./LoopLearn.module.css";
-import own from "./RetentionCheck.module.css";
+import { PRESS_CLASS } from "./loopShared";
 import { useCrisisSupport } from "../safety/CrisisSupportCard";
 import { RetentionPauseBanner, retentionErrorText } from "./retentionPause";
 import { OptionList } from "./OptionList";
@@ -60,23 +62,23 @@ export function RetentionCheck({ userId, courses, initialCourseId = "" }: {
   // The link's course is not one of the student's: say which course shows instead.
   const fellBack = !!initialCourseId && selected === initialCourseId && !!courseId && courseId !== selected;
   const shown = courses.find((course) => course.course_id === courseId);
-  // review_v2 (the Review board): a check due for the course names it
-  const readyHere = useFlag("review_v2") === "on" && !!shown && dueCourseIds.includes(courseId);
+  // The Review board: a check due for the course names it
+  const readyHere = !!shown && dueCourseIds.includes(courseId);
   return (
-    <section aria-label="Retention check" className={`card ${styles.retention} ${own.flush}`}>
-      <h2 className={own.title} data-testid="retention-title">
+    <section aria-label="Retention check" className={cn("card", styles.retention, "m-0")}>
+      <h2 className="m-0 text-xl" data-testid="retention-title">
         {readyHere ? `Retention check ready for ${shown.course_code || shown.course_name}` : "Retention check"}
       </h2>
-      <p className={own.copy}>See what you remember after some time away. There are no hints here.</p>
+      <p className="m-0 text-md">See what you remember after some time away. There are no hints here.</p>
       <label>Course
         {/* #866 Z29: the answer boxes' field style — Tailwind's preflight strips a select's border and fill */}
-        <select aria-label="Retention course" aria-describedby={fellBack ? noteId : undefined} data-testid="retention-course" value={courseId} onChange={(event) => setSelected(event.target.value)} className={`${styles.scopeText} ${own.select}`}>
+        <select aria-label="Retention course" aria-describedby={fellBack ? noteId : undefined} data-testid="retention-course" value={courseId} onChange={(event) => setSelected(event.target.value)} className={cn(styles.scopeText, "mt-1 block min-w-0")}>
           {!courseId && <option value="">Add a course first</option>}
           {courses.map((course) => <option key={course.course_id} value={course.course_id}>{course.course_name}</option>)}
         </select>
       </label>
       {fellBack && (
-        <p id={noteId} data-testid="retention-course-fallback" className={own.copy}>
+        <p id={noteId} data-testid="retention-course-fallback" className="m-0 text-md">
           The course in your link isn&apos;t one of your courses, so this check is set to {shown?.course_name ?? "your first course"}. Pick another course above if you meant a different one.
         </p>
       )}
@@ -95,9 +97,9 @@ type Handoff = ReturnType<typeof retentionEmptyHandoffCtas>[number];
 function renderHandoffs(links: readonly Handoff[], keyOf: (link: Handoff) => string, testIdOf: (link: Handoff) => string) {
   if (links.length === 0) return null;
   return (
-    <p className={own.handoffs}>
+    <p className="mx-0 mt-2 mb-0 flex flex-wrap gap-2.5">
       {links.map((link) => (
-        <CtaLink key={keyOf(link)} cta={link} testId={testIdOf(link)} variant="plain" className={own.handoffLink} />
+        <CtaLink key={keyOf(link)} cta={link} testId={testIdOf(link)} variant="plain" className="font-medium text-accent" />
       ))}
     </p>
   );
@@ -242,30 +244,30 @@ function RetentionSession({ userId, courseId }: { userId: string; courseId: stri
         column stretched it into something that read as a text field), and the
         live region below it takes no gap while it is empty. */}
     <div>
-      <button type="button" data-testid="retention-open" className={`${item ? "btn btn--sm" : "btn btn--sm btn--primary"} ${own.press}`} disabled={!courseId || busy} onClick={() => void open()}>{busy ? "Checking…" : "Open eligible retention checks"}</button>
+      <Button data-testid="retention-open" size="sm" variant={item ? "secondary" : "primary"} className={PRESS_CLASS} disabled={!courseId || busy} onClick={() => void open()}>{busy ? "Checking…" : "Open eligible retention checks"}</Button>
       {/* Always in the DOM, so each status line is announced when it appears. */}
       <div aria-live="polite">
-        {skipped && <p data-testid="retention-skipped" className={own.statusLine}>That question is no longer available, so it was skipped.</p>}
+        {skipped && <p data-testid="retention-skipped" className="mx-0 mt-2.5 mb-0 text-md">That question is no longer available, so it was skipped.</p>}
         {items?.length === 0 && (
-          <div ref={statusRef} tabIndex={-1} data-testid="retention-empty" className={own.statusLine}>
-            <p className={own.bare}>Nothing is ready yet. Retention checks open a few days after you first study a concept.</p>
+          <div ref={statusRef} tabIndex={-1} data-testid="retention-empty" className="mx-0 mt-2.5 mb-0 text-md">
+            <p className="m-0">Nothing is ready yet. Retention checks open a few days after you first study a concept.</p>
             {renderHandoffs(emptyHandoffs, (link) => link.testId, (link) => link.testId)}
           </div>
         )}
         {items && items.length > 0 && !item && (
-          <div ref={statusRef} tabIndex={-1} data-testid="retention-finished" className={own.statusLine}>
-            <p className={own.bare}>That&apos;s the set. More open as time passes.</p>
+          <div ref={statusRef} tabIndex={-1} data-testid="retention-finished" className="mx-0 mt-2.5 mb-0 text-md">
+            <p className="m-0">That&apos;s the set. More open as time passes.</p>
             {renderHandoffs(emptyHandoffs, (link) => `fin-${link.testId}`, (link) => `retention-finished-${link.key}-link`)}
           </div>
         )}
       </div>
     </div>
-    {error && <p ref={errorRef} tabIndex={-1} role="alert" className={own.copy}>{error}</p>}
+    {error && <p ref={errorRef} tabIndex={-1} role="alert" className="m-0 text-md">{error}</p>}
     <RetentionPauseBanner pause={pause} focusRef={pauseRef} />
     {/* Keyed on the question: the next one rises in as a new card. */}
     {/* Keyed on the question: the next one rises in as a new card. The
         question is the shared card (learn/question), bare in this panel. */}
-    {item && <motion.div key={`${index}:${item.question_hash}`} {...m.fadeUp} ref={itemRef} data-testid="retention-item" className={own.item}>
+    {item && <motion.div key={`${index}:${item.question_hash}`} {...m.fadeUp} ref={itemRef} data-testid="retention-item" className="flex min-w-0 flex-col gap-2">
       <QuestionCard
         bare
         graded
@@ -276,7 +278,7 @@ function RetentionSession({ userId, courseId }: { userId: string; courseId: stri
           // Present while the question is, so the result is announced when it is written.
           <div aria-live="polite">
             {/* The verdict lands with a pulse (right) or a shake (wrong). */}
-            {result !== null && <motion.p {...m.pulse(result ? "correct" : "wrong")} ref={resultRef} tabIndex={-1} data-testid="retention-result" className={own.result}>{result ? "Right. You remembered this one." : "Not quite. It's worth a review before it comes back."}</motion.p>}
+            {result !== null && <motion.p {...m.pulse(result ? "correct" : "wrong")} ref={resultRef} tabIndex={-1} data-testid="retention-result" className="mx-0 mt-2 mb-0">{result ? "Right. You remembered this one." : "Not quite. It's worth a review before it comes back."}</motion.p>}
           </div>
         }
       >
@@ -301,7 +303,7 @@ function RetentionSession({ userId, courseId }: { userId: string; courseId: stri
             submit={{ label: SUBMIT_ANSWER, busyLabel: CHECKING, busy, disabled: !canSubmit, onClick: submitIfReady, testId: "retention-submit" }}
             optOut={{ label: DONT_KNOW, disabled: busy, onClick: () => void submit(true), testId: "retention-idk" }}
           />
-        </> : <button data-testid="retention-next" type="button" className={`btn btn--sm ${own.next} ${own.press}`} onClick={() => { setSkipped(false); advance(); }}>Continue</button>}
+        </> : <Button data-testid="retention-next" size="sm" className={cn("self-start", PRESS_CLASS)} onClick={() => { setSkipped(false); advance(); }}>Continue</Button>}
       </QuestionCard>
     </motion.div>}
   </>;

@@ -12,11 +12,8 @@ import logging
 from collections.abc import Callable
 from typing import NamedTuple
 
-from starlette.concurrency import run_in_threadpool
 
 from db.connection import table
-from models import StartSessionBody
-from services.academics import offering_course_id, require_course_enrollment, resolve_offering
 from services.encryption import bind, decrypt_if_present
 
 logger = logging.getLogger(__name__)
@@ -155,24 +152,6 @@ def _get_course_id_for_topic_sync(topic: str, user_id: str) -> str:
     return ""
 
 
-async def _get_session_offering_id(session_id: str) -> str:
-    """Get the offering_id a session is scoped to, if any.
-
-    Sessions key on the offering (0025); the abstract course id (the graph
-    key) is derived from it via ``offering_course_id`` where needed.
-    """
-    rows = await table("sessions").aselect("offering_id", filters={"id": f"eq.{session_id}"}, limit=1)
-    if rows and rows[0].get("offering_id"):
-        return rows[0]["offering_id"]
-    return ""
-
-
-async def _session_course_id(session_id: str) -> str | None:
-    """The abstract course (the graph key) behind a session's offering."""
-    offering_id = await _get_session_offering_id(session_id)
-    return await run_in_threadpool(offering_course_id, offering_id) if offering_id else ""
-
-
 def _get_course_info(course_id: str) -> dict:
     """Get course info (code and name) for a course_id."""
     if not course_id:
@@ -225,13 +204,3 @@ def _get_catalog_chunk(course_code: str) -> str:
     except Exception as e:
         logger.warning("[RAG] Failed to load catalog chunk for %r: %s", course_code, e)
     return ""
-
-
-def _session_offering(body: StartSessionBody, course_id: str) -> str:
-    """The offering a new session row keys on. A client-named
-    ``body.course_id`` passes the #115 enrollment gate (404 unless the student
-    is enrolled) and lands on the offering it returns; a topic-derived course
-    keeps the current-term resolution."""
-    if body.course_id:
-        return require_course_enrollment(body.user_id, body.course_id)
-    return resolve_offering(course_id, create=True) if course_id else ""

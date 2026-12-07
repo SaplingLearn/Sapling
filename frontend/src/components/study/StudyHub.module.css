@@ -1,3 +1,4 @@
+@layer components {
 /* The hub speaks the Dashboard's visual language (globals.css tokens, .btn,
    .chip, .label-micro, the display face for titles and figures) WITHOUT its
    cards: sections sit open on the page and are told apart by hairlines, micro
@@ -29,7 +30,7 @@
 .hoverIcon:hover { background: var(--bg-soft) !important; color: var(--text) !important; }
 .hoverTab:hover { border-bottom-color: var(--sap-300) !important; }
 .hoverTabOn:hover { border-bottom-color: var(--brand-forest); }
-.hoverSeg { transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.hoverSeg { transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .hoverSeg:hover { transform: scale(1.15); }
 .hoverLegend:hover { background: var(--bg-subtle) !important; color: var(--text) !important; }
 .hoverMore:hover { background: var(--bg-subtle) !important; color: var(--text) !important; }
@@ -122,9 +123,9 @@
 .tileNext { background: var(--sap-50); box-shadow: inset 0 0 0 var(--tile-ring) var(--brand-forest); }
 .tileNext:hover { background: var(--sap-100); }
 .tileSel, .tileSel:hover { background: var(--sap-100); box-shadow: inset 0 0 0 var(--tile-ring) var(--brand-forest); }
-/* A dimmed tile's fill drops to the page; its ring fades and its words go to
-   --text-muted (RoadmapTile.tsx). The tile itself is never faded: an opacity
-   on it would dim its text below AA. */
+/* A dimmed tile's fill drops to the page; its marks go to --ink-400 and its
+   words to --text-muted (RoadmapParts.tsx). Nothing on it is faded: an
+   opacity would take its text below AA and its marks below 3:1. */
 .tileDim { background: transparent; }
 
 /* The readiness ring and the mastery bars grow to their value instead of
@@ -179,8 +180,7 @@
      fixed one charged the whole loss to the main column when the side nav
      expanded). */
   grid-template-columns: minmax(0, 1fr) clamp(280px, 24cqi, 340px);
-  /* Row 2 is the loop's review cards (areaReviews, empty when there are
-     none). The rail spans rows 3-5; when it is taller than the main column,
+  /* Row 2 is empty (the loop's reviews sit in the rail). The rail spans rows 3-5; when it is taller than the main column,
      its extra height goes to the roadmap row (1fr), not into the gaps under
      the exam tabs and the readiness band. */
   grid-template-rows: auto auto auto auto 1fr;
@@ -191,10 +191,6 @@
 }
 
 .areaHeader  { grid-column: 1 / 3; grid-row: 1; }
-.areaReviews { grid-column: 1 / 3; grid-row: 2; padding-bottom: var(--sp-9); }
-/* Loop off (or its status not read yet): LoopReviews renders nothing, and the
-   empty row must not leave its 18px under the header. */
-.areaReviews:empty { display: none; }
 .areaTabs    { grid-column: 1; grid-row: 3; }
 .areaReady   { grid-column: 1; grid-row: 4; }
 .areaRoadmap { grid-column: 1; grid-row: 5; }
@@ -284,10 +280,15 @@
   .focusMain { flex: 1 1 var(--focus-text-min); }
   .focusActions { flex: 0 0 auto; }
 }
-/* Stacked: the actions share the row equally, so a longer label ("Review 12
-   flashcards") shortens with an ellipsis instead of wrapping to a second row. */
+/* Stacked: three equal thirds cut every label ("Start q…", "Review …"), so
+   the lead action takes a full row and the others share the row under it,
+   each as wide as its label:
+   whole labels, and the height set by how many actions there are, never by
+   a label's length. A label still too long ends in "…" (FocusCard's span). */
 @container focus (max-width: 479.98px) {
-  .focusAct { flex: 1 1 0; min-width: 0; justify-content: center; overflow: hidden; text-overflow: ellipsis; }
+  .focusActions { flex-wrap: wrap; }
+  .focusAct { flex: 1 1 auto; min-width: 0; justify-content: center; overflow: hidden; }
+  .focusAct:first-child { flex-basis: 100%; }
 }
 /* The block is the side nav's olive (--sidenav-bg), so the two green surfaces
    on the page are one colour. Its buttons: the lead one inverted (paper, with
@@ -318,7 +319,7 @@
     grid-template-rows: auto;
     padding: var(--sp-9) var(--sp-12) var(--sp-12);
   }
-  .areaHeader, .areaReviews, .areaTabs, .areaReady, .areaRoadmap, .areaRail {
+  .areaHeader, .areaTabs, .areaReady, .areaRoadmap, .areaRail {
     grid-column: 1;
     grid-row: auto;
   }
@@ -366,3 +367,5 @@
 /* The hub's own title: a step past --fs-5xl, the one place it is this large. */
 .emptyTitle { margin: 0; font-size: calc(var(--fs-5xl) + var(--sp-5)); letter-spacing: -0.02em; }
 .emptyLead { font-size: var(--fs-base); color: var(--text-dim); }
+
+}

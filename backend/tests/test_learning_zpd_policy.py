@@ -3606,11 +3606,11 @@ _PKG06_SANCTIONED_IMPORTS = {
     "agents/loop_tutor.py": ("learning.ladder", frozenset({"Rung", "intent"})),
     # Spec §13 A38 (the grader-hint owner decision): grade() runs every hint through
     # leak.detect_leak before serving it. detect_leak alone: pure, no model, no DB; grade()
-    # itself runs only behind the learning-loop gate (grade_answer returns first when off).
+    # itself runs only from the loop's grading route helper (grade_answer).
     "agents/grader.py": ("learning.leak", frozenset({"detect_leak"})),
     # PKG-10 fix round F3 (spec §13 A75): validate_draft refuses a drafted wrong reason
     # that states the final answer (strict detect_leak) — a lazy import inside
-    # checks._wrong_text_answer_reasons; drafting runs only with LEARNING_LOOP_ENABLED.
+    # checks._wrong_text_answer_reasons (check-item drafting).
     # Fix round 4 (spec §13 A77): the lint is the serve-time confrontation check —
     # confront_text_states_answer alone (rounds 2–3's detect_leak / leak_spans /
     # in_answer_position / quantifies_given imports are gone with their heuristic).
@@ -3638,9 +3638,8 @@ _PKG06_SANCTIONED_IMPORTS = {
 }
 # PKG-07 (spec §7, §9): the loop route WIRES the layer — gates, ladder, policy, leak,
 # the loop_state store and the zpd_events emitters — so every PKG-06 import in it is
-# sanctioned. It is reached only through the /api/learn/loop router, which 404s unless
-# learning_loop_active, and through routes/learn.py's lazy `_loop_delegate`, which runs
-# only after that gate returned True.
+# sanctioned. It is reached only through the /api/learn/loop router and through
+# routes/learn.py's lazy `_loop_delegate`.
 #
 # PKG-12 (spec §3.2, §13 A38 06(q)): the review queue keeps its successive-relearning
 # counters in its review session's loop_state, so it reaches the loop_state store
@@ -3656,22 +3655,24 @@ _PKG06_SANCTIONED_IMPORTS = {
 # Spec §13 A125: services/integrity_guard.py is the loop's integrity guard on the AI
 # surfaces outside it (routes/notes.py, routes/flashcards.py, agents/tools/graph.py
 # through deps). Its PKG-06 reach — the served scan, learning/stem_match.py (leak's
-# stem rule) and the zpd_events emitter — is imported INSIDE the methods of an ACTIVE
-# guard only, i.e. after the route's learning_loop_for_request returned True; an
-# inactive guard (the kill switch) imports nothing of it. The app-load probe below
-# proves boot loads none of it; tests/test_learning_outside_integrity.py proves an
-# inactive guard does not either. learning/stem_match.py is reached only from there.
+# stem rule) and the zpd_events emitter — is imported INSIDE the guard's methods.
+# The app-load probe below proves boot loads none of it. learning/stem_match.py is reached only from there.
 #
 # Spec §13 A149: services/loop/posed.py is the A93/A101 scan set (`posed_items`,
 # moved out of routes/learn_loop.py so the guard reads it without importing a
 # route). It reads the loop_state store's `seen_hashes`; only the loop route
-# (at import) and an ACTIVE guard (inside `_posed`) import it.
+# (at import) and the guard (inside `_posed`) import it.
 _PKG06_SANCTIONED_IMPORTERS = frozenset(
     {
         "learning/review.py",
         "learning/served_scan.py",
         "services/integrity_guard.py",
         "learning/stem_match.py",
+        # The local-only dev seed (refuses any non-loopback DB): it writes a
+        # closed and an open loop session exactly as the app stores them
+        # (loop_state_store, policy.LoopState, session_close.store_close). The
+        # app never imports it, which the app-load probe below still proves.
+        "db/seed_local_artifacts.py",
     }
 )
 #: PKG-07: the loop wires the whole layer. Its handler bodies and their helpers
@@ -3805,15 +3806,13 @@ def test_importing_the_app_loads_no_pkg06_module():
     agents/loop_tutor.py. The probe stubs exactly that module before
     `import main`, so it still proves that NOTHING ELSE loads a PKG-06 module
     or a services/loop/ module: the loaded set with the loop route stubbed
-    stays the ai_budget pair. The
-    loop route itself is dark behind the gate (every endpoint 404s unless
-    learning_loop_active; tests/test_learn_loop_routes.py)."""
+    stays the ai_budget pair."""
     import os
     import subprocess
     import sys
 
     env = {
-        k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "LEARNING_LOOP_ENABLED")
+        k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY",)
     }
     env.update(
         {
@@ -3850,7 +3849,7 @@ def test_importing_the_app_loads_no_pkg06_module():
     )
     assert proc.returncode == 0, "importing main failed:\n" + proc.stderr
     lines = dict(line.split("=", 1) for line in proc.stdout.splitlines() if "_LOADED=" in line)
-    assert "learning.gate" in lines["LEARNING_LOADED"].split(","), lines  # not vacuous
+    assert "learning.bkt" in lines["LEARNING_LOADED"].split(","), lines  # not vacuous
     assert "services.ai_budget" in lines["APP_LOADED"].split(","), lines  # the real module, no stub
     loaded = set(filter(None, lines["PKG06_LOADED"].split(",")))
     assert loaded == _PKG06_SANCTIONED_APP_LOADS, (
@@ -3978,5 +3977,3 @@ def test_loop_state_round_trips_attempts_and_confront():
     assert "attempts" not in again and "confront" not in again
     recovered = LoopState.recover({**doc, "steps": "not an object"}).to_json()
     assert recovered["attempts"] == doc["attempts"] and recovered["confront"] == doc["confront"]
-
-

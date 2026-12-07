@@ -30,24 +30,12 @@ def _tool_names(tools) -> set:
     return {getattr(t, "name", None) or getattr(t, "__name__", None) for t in tools}
 
 
-def test_build_tools_default_is_the_legacy_six():
-    """PKG-14b (spec §7, §11.2): the legacy seven minus update_mastery_tool."""
-    from agents.chat_tutor import _build_tools
-
-    assert _tool_names(_build_tools()) == {
-        "search_course_materials",
-        "read_session_history_tool",
-        "read_user_progress_tool",
-        "apply_graph_update_tool",
-        "read_graph_neighborhood",
-        "read_concepts_for_user",
-    }
 
 
 def test_build_tools_learning_loop_is_the_two_read_tools():
-    from agents.chat_tutor import _build_tools
+    from agents.loop_tutor import _build_tools
 
-    assert _tool_names(_build_tools(learning_loop=True)) == {
+    assert _tool_names(_build_tools()) == {
         "search_course_materials",
         "read_graph_neighborhood",
     }
@@ -96,8 +84,7 @@ def test_e2e_loop_handler_is_registered_for_every_slot(slot):
 
 
 def test_loop_agent_is_one_prompt_stack_with_two_read_tools():
-    from agents.chat_tutor import _ACADEMIC_INTEGRITY
-    from agents.loop_tutor import _LOOP_SYSTEM_PROMPT, loop_tutor_agent
+    from agents.loop_tutor import _ACADEMIC_INTEGRITY, _LOOP_SYSTEM_PROMPT, loop_tutor_agent
     from services.prompt_safety import INJECTION_GUARD_PROMPT
 
     assert loop_tutor_agent.output_type is not str  # the structured turn (S1)
@@ -665,7 +652,6 @@ def _loop_deps(loop_turn=None):
         course_id="c1",
         supabase=None,
         request_id="r1",
-        learning_loop=True,
         loop_turn=loop_turn,
     )
 

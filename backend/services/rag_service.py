@@ -24,6 +24,7 @@ from db.scope import runs_as_service
 from services.chunk_visibility import SHARED, record_contributors
 from services.encryption import bind, decrypt_if_present, encrypt_if_present
 from services.events_service import log_event
+from services.feature_flags import flag_on
 
 logger = logging.getLogger(__name__)
 
@@ -426,6 +427,10 @@ class Retrieval(NamedTuple):
     #: empty result and for the #439 seam skip, which is a deliberate mode
     #: rather than a fault.
     failed: bool = False
+    #: True for the #439 seam skip (no embedding outside real model mode): the
+    #: query never reached the index, so the empty result says nothing about
+    #: the course (the activity trail shows no "Read your course files" row).
+    skipped: bool = False
 
 
 #: At most this many chunks from any ONE classmate's uploads per retrieval
@@ -505,6 +510,83 @@ def cap_per_uploader(
     return out
 
 
+#: Flag: serve the reader's own term first (services/feature_flags.py).
+TERM_PREFERENCE_FLAG = "rag_term_preference"
+#: The affinity read is an extra round trip on every retrieval, so it is
+#: bounded well under the client default; past it the order stays as ranked.
+TERM_AFFINITY_TIMEOUT_S = 2.0
+#: After a failed affinity read (the function not migrated yet, a timeout)
+#: retrievals skip it for this long, so an outage costs one bounded wait per
+#: window and one WARNING, not one of each per retrieval.
+TERM_AFFINITY_BACKOFF_S = 30.0
+_term_affinity_down_until = 0.0
+
+
+def reset_term_affinity_backoff() -> None:
+    """Forget a failed affinity read (tests)."""
+    global _term_affinity_down_until
+    _term_affinity_down_until = 0.0
+
+
+def _term_affinity(chunk_ids: list[str], reader_id: str) -> dict[str, int]:
+    """`chunk_term_affinity()` for these ids: 0 = the reader's term, their own
+    material or not term-bound, 1 = an earlier term only, 2 = a later term
+    only. NOT `runs_as_service`: under db_user_scope=enforce it runs as the
+    student, where the function answers for the JWT's user whatever
+    `p_reader` says."""
+    rows = rpc(
+        "chunk_term_affinity", {"p_chunk_ids": chunk_ids, "p_reader": reader_id},
+        timeout=TERM_AFFINITY_TIMEOUT_S,
+    ) or []
+    out: dict[str, int] = {}
+    for r in rows:
+        if not isinstance(r, dict) or not isinstance(r.get("chunk_id"), str):
+            continue
+        value = r.get("affinity")
+        if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 2:
+            out[r["chunk_id"]] = value
+    return out
+
+
+def prefer_reader_term(rows: list[dict], *, reader_id: str | None) -> list[dict]:
+    """``rows`` (rank order) with the reader's own term first.
+
+    A stable sort on the affinity alone, so rank order holds inside each
+    group: same-term, own and catalog rows first, then rows sourced only from
+    an earlier term, then only from a later one. An id missing from the
+    answer counts as the first group. A preference, not a filter: every
+    row is still returned, and the caller's cap and top-k decide what is
+    served.
+
+    Off (the `rag_term_preference` flag, or no reader) this returns ``rows``
+    untouched and makes no call. Any failure, the flag read included, logs one
+    WARNING per outage and returns ``rows`` untouched: retrieval never fails
+    or reorders on a guess because of it.
+    """
+    global _term_affinity_down_until
+    if not reader_id or len(rows) < 2:
+        return rows
+    try:
+        if not flag_on(TERM_PREFERENCE_FLAG, reader_id):
+            return rows
+        if time.monotonic() < _term_affinity_down_until:
+            return rows
+        ids = [r["id"] for r in rows if isinstance(r.get("id"), str) and r["id"]]
+        if not ids:
+            return rows
+        affinity = _term_affinity(ids, reader_id)
+    except Exception as exc:  # noqa: BLE001 — a ranking preference must never fail retrieval
+        _term_affinity_down_until = time.monotonic() + TERM_AFFINITY_BACKOFF_S
+        logger.warning(
+            "[RAG] term affinity unavailable (%s); keeping similarity order for %.0f s",
+            type(exc).__name__, TERM_AFFINITY_BACKOFF_S,
+        )
+        return rows
+    if not any(affinity.values()):
+        return rows
+    return sorted(rows, key=lambda r: affinity.get(str(r.get("id")), 0))
+
+
 def retrieve_chunks(
     query: str,
     course_id: str | None = None,
@@ -551,6 +633,10 @@ def retrieve_chunks_detailed(
         }
         rows = rpc("match_course_chunks", params)
         kept = [r for r in rows if r.get("similarity", 0) >= min_similarity]
+        # Own term first (flag `rag_term_preference`), BEFORE the cap and the
+        # top-k cut, so another term's rows only fill the slots the reader's
+        # own term leaves. Off: no call, same order.
+        kept = prefer_reader_term(kept, reader_id=user_id)
         kept = cap_per_uploader(kept, reader_id=user_id, k=k)
         # The single decrypt boundary for retrieval (#484). Every consumer —
         # `format_rag_context`, the quiz's catalog de-dup, the benchmarks —
@@ -570,7 +656,7 @@ def retrieve_chunks_detailed(
         # NOT `failed`: the seam being off is a configured mode, and marking
         # it as a fault would make every function-mode E2E run report broken
         # retrieval.
-        return Retrieval(chunks=[])
+        return Retrieval(chunks=[], skipped=True)
     except EmbeddingUnavailable:
         # Spec §13 A128: the breaker is open — an outage, so `failed`, but no
         # call went out and the breaker already logged and counted the open
@@ -637,6 +723,82 @@ def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
         if r.get("visibility") == SHARED or r.get("uploader_id") == user_id or r["id"] in contributed
     }
     return [visible[c] for c in ids if c in visible]
+
+
+#: A document's chunks ranked for an attached-file turn, at most this many
+#: across the documents (each one's embedding is read back to rank it here).
+_DOCUMENT_SCAN_MAX = 400
+#: Chunk ids per PostgREST `in.(...)` read (64-char hex ids keep the URL short).
+_ID_READ_BATCH = 100
+
+
+def _document_chunk_ids(document_ids: list[str]) -> dict[str, str]:
+    """{chunk id: document id} for the chunks the documents produced (the #758
+    `course_chunk_sources` ledger), at most `_DOCUMENT_SCAN_MAX`."""
+    in_docs = f"in.({','.join(pg_quote_value(d) for d in document_ids)})"
+    rows = table("course_chunk_sources").select(
+        "chunk_id,doc_id", filters={"doc_id": in_docs}, limit=_DOCUMENT_SCAN_MAX,
+    ) or []
+    return {r["chunk_id"]: r["doc_id"] for r in rows if r.get("chunk_id") and r.get("doc_id")}
+
+
+def _chunk_embeddings(chunk_ids: list[str]) -> dict[str, list[float]]:
+    out: dict[str, list[float]] = {}
+    for i in range(0, len(chunk_ids), _ID_READ_BATCH):
+        batch = chunk_ids[i : i + _ID_READ_BATCH]
+        in_ids = f"in.({','.join(pg_quote_value(c) for c in batch)})"
+        for row in table(_CHUNKS_TABLE).select("id,embedding", filters={"id": in_ids}) or []:
+            if row.get("id") and row.get("embedding") is not None:
+                out[row["id"]] = parse_vector(row["embedding"])
+    return out
+
+
+def retrieve_document_chunks(
+    query: str, document_ids: list[str], *, user_id: str, k_per_document: int = 3,
+) -> Retrieval:
+    """The passages of the named documents most relevant to `query`: up to
+    `k_per_document` of each, best first, each row carrying its `doc_id`
+    (the files a student attached to a tutor message, services/tutor_attachments.py).
+
+    The caller has already checked the documents are the reader's own; the
+    rows still pass `chunks_for_ids`' visibility rule for `user_id` (and its
+    decrypt boundary), so a stale ledger row can never serve a classmate's
+    private text. No similarity floor: the student chose these files, so their
+    best passages come back even for a loose question ("summarise this").
+    A document with no indexed chunks simply has none here; the caller falls
+    back to its text. `skipped` / `failed` as `retrieve_chunks_detailed`'s.
+    """
+    ids = [d for d in dict.fromkeys(document_ids) if d]
+    if not ids:
+        return Retrieval(chunks=[])
+    try:
+        sources = _document_chunk_ids(ids)
+        if not sources:
+            return Retrieval(chunks=[])
+        wanted = _embed_query(query)
+        vectors = _chunk_embeddings(list(sources))
+        ranked = sorted(vectors, key=lambda cid: _cosine_similarity(wanted, vectors[cid]), reverse=True)
+        picked: list[str] = []
+        taken: dict[str, int] = {}
+        for cid in ranked:
+            doc = sources[cid]
+            if taken.get(doc, 0) < k_per_document:
+                taken[doc] = taken.get(doc, 0) + 1
+                picked.append(cid)
+        rows = chunks_for_ids(picked, user_id=user_id)
+        scores = {cid: _cosine_similarity(wanted, vectors[cid]) for cid in picked}
+        return Retrieval(chunks=[
+            {**r, "doc_id": sources[r["id"]], "similarity": scores[r["id"]]} for r in rows
+        ])
+    except _EmbeddingDisabled as e:
+        logger.info("[RAG] retrieve_document_chunks skipped: %s", e)
+        return Retrieval(chunks=[], skipped=True)
+    except EmbeddingUnavailable:
+        logger.debug("[RAG] retrieve_document_chunks refused: the embeddings breaker is open")
+        return Retrieval(chunks=[], failed=True)
+    except Exception as e:  # noqa: BLE001 — best-effort: the caller falls back to the documents' text
+        logger.warning("[RAG] retrieve_document_chunks failed: %s", e, exc_info=True)
+        return Retrieval(chunks=[], failed=True)
 
 
 class ChunkIndexResult(NamedTuple):
@@ -739,7 +901,7 @@ def _embed_records(records: list[dict], doc_id: str) -> tuple[bool, bool, str | 
         texts = [r["chunk_text"] for r in batch]
         try:
             vecs = _embed_documents_batch(texts)
-            for rec, vec in zip(batch, vecs):
+            for rec, vec in zip(batch, vecs, strict=True):
                 rec["embedding"] = vec
         except _EmbeddingDisabled as e:
             embedding_disabled = True

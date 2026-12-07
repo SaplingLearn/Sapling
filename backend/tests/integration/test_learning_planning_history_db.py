@@ -58,11 +58,9 @@ def _prepare():
 def test_final_tagged_evidence_survives_new_session_and_real_goal_plan(
     authed_client, db_conn, monkeypatch
 ):
-    import config
     from learning.planning_history import read_planning_history
     from learning import planner
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     foundation, target = _prepare()
     first = _write(foundation, f"miss-1-{uuid.uuid4()}", correct=False, rung=2)
     second = _write(foundation, f"miss-2-{uuid.uuid4()}", correct=False, rung=2, recheck=True)
@@ -101,9 +99,7 @@ def test_final_tagged_evidence_survives_new_session_and_real_goal_plan(
 def test_legacy_null_event_is_not_upgraded_by_current_saved_independence(
     authed_client, db_conn, monkeypatch
 ):
-    import config
 
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
     foundation, target = _prepare()
     _write(foundation, f"miss-{uuid.uuid4()}", correct=False, rung=2)
     legacy = _write(foundation, f"legacy-{uuid.uuid4()}", correct=True, tagged=False)

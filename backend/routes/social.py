@@ -68,7 +68,7 @@ def _social_errors():
     try:
         yield
     except SocialError as e:
-        raise HTTPException(status_code=domain_status(e, _ERROR_STATUS), detail=e.detail)
+        raise HTTPException(status_code=domain_status(e, _ERROR_STATUS), detail=e.detail) from e
 
 
 @router.post("/rooms/create")
@@ -98,6 +98,9 @@ def join_public_room(room_id: str, body: PublicJoinBody, request: Request):
 @router.post("/rooms/join")
 def join_room(body: JoinRoomBody, request: Request):
     require_self(body.user_id, request)
+    # Every attempt is charged, before the lookup, so a wrong guess spends
+    # the budget exactly as a right one does (P1-03: a code is a room's key).
+    enforce_abuse_limit(abuse_limits.ROOM_JOIN, body.user_id)
     with _social_errors():
         return rooms.join_room(body)
 

@@ -1,6 +1,6 @@
 """FixtureRetrieval — an offline TutorRetrieval over tutor_course.json.
 
-Implements the ADR 0023 retrieval seam for the chat_tutor evals: every read
+Implements the ADR 0023 retrieval seam for the tutor evals: every read
 tool the tutor can call is served from the committed synthetic course
 fixture, so record/live eval runs are Supabase-free and byte-deterministic
 given the same model output.
@@ -14,8 +14,6 @@ Semantics deliberately mirror the Supabase-backed pure functions:
     at all, which is the point).
   - concept_mastery    — mastery ASC (weakest first), like the
     `graph_nodes` read's `order=mastery_score.asc`.
-  - progress           — same 0.7/0.4 thresholds as `read_user_progress`.
-  - session_history    — newest-first, last `n`.
 """
 
 from __future__ import annotations
@@ -26,8 +24,6 @@ from typing import Any
 
 from agents.tools.chat_context import (
     CourseMaterial,
-    CourseProgress,
-    SessionMessage,
     _score_material,
     _tokenize,
 )
@@ -169,51 +165,3 @@ class FixtureRetrieval:
             )
             for c in rows
         ]
-
-    async def progress(self, user_id: str, course_id: str | None) -> CourseProgress:
-        empty = CourseProgress(
-            total_concepts=0,
-            mastered_count=0,
-            weak_count=0,
-            in_progress_count=0,
-            avg_mastery=0.0,
-        )
-        if not self._owns(user_id):
-            return empty
-        if course_id is not None and not self._course_matches(course_id):
-            return empty
-        scores = [c["mastery"] for c in self.fixture.get("concepts", [])]
-        if not scores:
-            return empty
-        mastered = sum(1 for m in scores if m >= 0.7)
-        weak = sum(1 for m in scores if m < 0.4)
-        return CourseProgress(
-            total_concepts=len(scores),
-            mastered_count=mastered,
-            weak_count=weak,
-            in_progress_count=len(scores) - mastered - weak,
-            avg_mastery=round(sum(scores) / len(scores), 4),
-        )
-
-    async def session_history(
-        self, session_id: str, last_n: int
-    ) -> list[SessionMessage]:
-        if not session_id:
-            return []
-        n = max(0, int(last_n))
-        msgs = self.fixture.get("messages", [])[-n:] if n else []
-        out = []
-        for m in reversed(msgs):  # newest first, like the Supabase read
-            role = {"user": "user", "assistant": "model", "model": "model"}.get(
-                (m.get("role") or "").lower()
-            )
-            if role is None or not m.get("content"):
-                continue
-            out.append(
-                SessionMessage(
-                    role=role,
-                    content=m["content"],
-                    created_at=m.get("created_at") or "",
-                )
-            )
-        return out

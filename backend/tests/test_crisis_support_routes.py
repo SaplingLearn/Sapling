@@ -95,6 +95,12 @@ def _start_goal(text):
             "goal": {"text": text, "target_node_ids": ["n1"]}}
 
 
+def _start_chat(text):
+    """A just-ask chat's start on the student's first message (the topic is calm)."""
+    return {"user_id": "u1", "topic": "Ask anything", "course_id": "c1", "origin": "just_ask",
+            "message": text}
+
+
 def _answer(text):
     return {"session_id": "s1", "user_id": "u1", "question_hash": "qh", "answer": text}
 
@@ -142,6 +148,9 @@ CASES: list[Case] = [
     # the learning loop's goal on a tutor start is typed text too
     Case("tutor_start", "/api/learn/start-session", _start_goal, "services.tutor.start_session",
          async_next=True, neutral=START),
+    # Tutor hierarchy: a chat's first message on the start is typed text too
+    Case("tutor_start", "/api/learn/start-session", _start_chat, "services.tutor.start_session",
+         async_next=True, neutral=START),
     # /api/learn/loop/* — the learning loop
     Case("loop_chat", "/api/learn/loop/chat", _chat, "services.loop.teach._consume_pending_off_loop",
          async_next=True, neutral=TURN),
@@ -153,6 +162,8 @@ CASES: list[Case] = [
          stream=True, neutral={"session_id": None, **TURN}),
     Case("loop_start", "/api/learn/loop/start-session", _start_goal, "services.loop.teach._LoopOpener",
          neutral=START),
+    Case("loop_start", "/api/learn/loop/start-session/stream", _start_chat, "services.loop.teach._LoopOpener",
+         stream=True, neutral={"session_id": None, **TURN}),
     Case("loop_goal", "/api/learn/loop/goal",
          lambda t: {"session_id": "s1", "user_id": "u1", "goal": {"text": t, "target_node_ids": ["n1"]}},
          "services.loop.goal._probe_plan_read_limit"),
@@ -1798,9 +1809,7 @@ def test_every_covered_loop_route_is_pinned():
 
 def test_a_screen_dependency_precedes_every_rate_limit_dependency():
     """Structural pin: on every loop route that carries both, the crisis screen
-    comes before the rate limit, and after only the kill switch."""
-    from routes import learn_loop
-
+    comes first, before the rate limit."""
     screened_paths = set()
     for path, route in _loop_routes():
         calls = [d.call for d in route.dependant.dependencies]
@@ -1810,9 +1819,7 @@ def test_a_screen_dependency_precedes_every_rate_limit_dependency():
         screened_paths.add(path)
         assert len(screens) == 1, path
         assert ai_budget.enforce_rate_limit in calls, path
-        assert calls.index(learn_loop._kill_switch_first) < screens[0] < calls.index(
-            ai_budget.enforce_rate_limit
-        ), path
+        assert screens[0] == 0 and screens[0] < calls.index(ai_budget.enforce_rate_limit), path
     assert screened_paths == SCREENED_BY_DEPENDENCY
 
 
@@ -1884,7 +1891,11 @@ def test_the_screen_precedes_every_limiter_on_the_route(path, route):
 # action's answer, pinned by the CONTENT cases.)
 
 #: The route modules whose handlers run a model on the student's request.
+#: (The Tutor's artifacts are made in the conversation, screened with its
+#: message: routes/tutor_artifacts.py runs no model.)
 MODEL_ROUTE_MODULES = ("learn", "notes", "flashcards", "quiz", "graph", "study_guide")
+#: A model route module mounted somewhere other than /api/<module, dashed>.
+_MODULE_PREFIX: dict[str, str] = {}
 
 NOT_SCREENED: dict[str, str] = {
     "learn PATCH /sessions/{session_id}": "renames a session; no model",
@@ -1963,7 +1974,7 @@ def test_no_student_text_reaches_a_model_unscreened():
         seen.add(key)
         screened = "crisis_support.screen" in inspect.getsource(route.endpoint)
         module, _, path = key.split(" ", 2)
-        prefix = "/api/" + module.replace("_", "-")
+        prefix = _MODULE_PREFIX.get(module, "/api/" + module.replace("_", "-"))
         if screened and prefix + path not in covered:
             untested.append(key)
         if not screened and key not in NOT_SCREENED:
@@ -2175,7 +2186,7 @@ def test_the_frontend_fixture_has_the_payload_shape():
     from pathlib import Path
 
     fixture_path = Path(__file__).resolve().parents[2] / "frontend/src/test-utils/crisisSupport.json"
-    fixture = json.loads(fixture_path.read_text())
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
     payload = crisis_support.client_payload(crisis_copy.DEFAULT_CAMPUS_COUNSELING)
 
     def shape(value):
@@ -2245,26 +2256,18 @@ def test_the_event_never_reaches_posthog(monkeypatch, sink):
     assert len(_crisis_rows(sink)) == 1  # our own row is kept
 
 
-# ── The function-mode seam ──────────────────────────────────────────────────
-
-
 def test_function_mode_the_scripted_model_is_never_called_on_a_crisis_message(monkeypatch, flag):
     """Under SAPLING_MODEL_MODE=function a crisis turn needs no handler: the
     path makes no model call, so the scripted model is never reached. A
-    handler is registered for EVERY task, counting calls; the control turn
-    (a tutor session opener with the learning loop off, the shortest real
-    model path) proves the harness does see a model call when one is made."""
+    handler is registered for EVERY task, counting calls."""
     from typing import get_args
 
-    import config
 
     from pydantic_ai.messages import ModelResponse, TextPart
 
     from agents._providers import (
-        AgentTask, clear_function_handlers, model_for, register_function_handler,
+        AgentTask, clear_function_handlers, register_function_handler,
     )
-    from agents.chat_tutor import socratic_agent
-
     monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
     monkeypatch.delenv("SAPLING_FUNCTION_HANDLERS", raising=False)
     flag("on")
@@ -2282,7 +2285,6 @@ def test_function_mode_the_scripted_model_is_never_called_on_a_crisis_message(mo
         register_function_handler(task, handler_for(task))
     try:
         with (
-            socratic_agent.override(model=model_for("chat_tutor")),
             patch("services.tutor.course._get_course_id_for_topic", AsyncMock(return_value="")),
             patch("routes.notes.get_note", AsyncMock(return_value=_note(None, CRISIS) | {"body": CRISIS})),
         ):
@@ -2290,13 +2292,9 @@ def test_function_mode_the_scripted_model_is_never_called_on_a_crisis_message(mo
                 r = client.post(case.path, json=case.body(CRISIS))
                 assert r.status_code == 200 and "crisis_support" in r.text, case.path
             assert calls == [], "the scripted model must never run on a crisis message"
-
-            # with the loop on, the tutor start delegates to the loop's opener
-            monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-            r = client.post("/api/learn/start-session", json={"user_id": "u1", "topic": "Recursion"})
-            assert r.status_code == 200, r.text
-            assert r.json()["initial_message"] == "scripted reply"
-            assert calls == ["chat_tutor"], "control: the seam is observed when a model runs"
     finally:
         clear_function_handlers()
         PENDING_SESSIONS.clear()
+
+
+# ── The function-mode seam ──────────────────────────────────────────────────

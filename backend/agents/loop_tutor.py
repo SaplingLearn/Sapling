@@ -47,7 +47,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Literal
 
-from pydantic_ai import Agent, ModelRetry, PromptedOutput, RunContext
+from pydantic_ai import Agent, ModelRetry, PromptedOutput, RunContext, Tool
 from pydantic_ai.capabilities import Hooks, PrepareTools
 from pydantic_ai.messages import (
     ModelRequest,
@@ -63,8 +63,9 @@ from pydantic_ai.tools import ToolDefinition
 
 from agents._prompt_hash import PROMPT_HASH_CHARS
 from agents._providers import ANTHROPIC_MAX_TOKENS, model_for, slot_provider
-from agents.chat_tutor import _ACADEMIC_INTEGRITY, _build_tools
 from agents.deps import SaplingDeps
+from agents.tools.chat_context import search_course_materials_tool
+from agents.tools.graph_read import read_graph_neighborhood_tool
 from learning.ladder import Rung, intent
 from learning.params import (
     LOOP_FLASH_THINKING_BUDGET,
@@ -178,6 +179,25 @@ def tier_run_kwargs(tier: str, *, tool_choice: str | None = None) -> dict:
 
 # ── The one system prompt ──────────────────────────────────────────────────
 
+# #150: academic-integrity parity with the legacy tutor's prompt (the legacy
+# chat tutor itself was deleted with the loop's flags, 2026-11-30). Compact form
+# of the same non-negotiable: guide, never do the graded work.
+_ACADEMIC_INTEGRITY = (
+    "ACADEMIC INTEGRITY (non-negotiable): your job is to build "
+    "understanding, never to do the student's graded work. Do not hand "
+    "over the final answer, essay, code, or numeric result for homework, "
+    "problem sets, labs, or take-home quizzes/exams, and never reproduce "
+    "verbatim solution text from uploaded materials as \"the answer\". "
+    "Teach instead: hints, leading questions, step breakdowns, checking "
+    "their reasoning, and ANALOGOUS worked examples (different numbers or "
+    "wording). Fully explaining concepts, definitions, theorems, and "
+    "general worked examples is encouraged — the restriction covers only "
+    "the student's own graded deliverables. If the student pushes for the "
+    "answer, or you are unsure whether it's graded, guide rather than "
+    "solve."
+)
+
+
 _LOOP_SYSTEM_PROMPT = (
     "You are Sapling, an AI tutor running a structured learning loop with "
     "one student. You can search the student's uploaded course documents "
@@ -277,6 +297,19 @@ LOOP_OUTPUT_TEMPLATE = (
     "or after it. The keys mean:\n\n{schema}"
 )
 
+def _build_tools() -> list:
+    """Spec §7, A16/A18: exactly the two read tools, declared in EVERY phase
+    so the cached prefix is stable; the loop route disables them outside
+    teach with tool_choice='none'. No grader tool (grading is the
+    explicit-submission route) and no graph writer (evidence is flushed by
+    that route). Fresh Tool instances per call, so no Tool object is
+    registered on two agents."""
+    return [
+        Tool(search_course_materials_tool, name="search_course_materials", takes_ctx=True),
+        Tool(read_graph_neighborhood_tool, name="read_graph_neighborhood", takes_ctx=True),
+    ]
+
+
 #: The loop agent's tool definitions (name, description, parameter schema) as
 #: the model sees them: a changed tool description changes what the model is
 #: told, so it is part of the prompt version (#866 D4).
@@ -287,7 +320,7 @@ _TOOL_DEFS_JSON = json.dumps(
             "description": t.tool_def.description,
             "parameters": t.tool_def.parameters_json_schema,
         }
-        for t in _build_tools(learning_loop=True)
+        for t in _build_tools()
     ],
     sort_keys=True,
 )
@@ -1273,7 +1306,7 @@ loop_tutor_agent = Agent[SaplingDeps, LoopTurnOut](
     # (history turns, output retries, the stream, the tool-less continuation).
     instructions=_LOOP_SYSTEM_PROMPT,
     metadata={"prompt_version": _PROMPT_HASH, "agent": _STANDARD_SLOT},
-    tools=_build_tools(learning_loop=True),
+    tools=_build_tools(),
     capabilities=[
         PrepareTools(_tools_until_first_round),
         Hooks(before_model_request=_native_output_when_toolless),

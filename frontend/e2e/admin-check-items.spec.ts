@@ -5,8 +5,8 @@
  * (/api/admin/check-items) changes what students are served, and a retire
  * voids their results, so the decision must be on the record staff read for
  * "who did what": the admin_audit_log rows the Audit tab lists. The seeded
- * admin approves one of the rich seed's check items (course assets, seeded in
- * every lane: the review queue is a staff tool, never behind the loop's flag);
+ * admin approves one of the rich seed's check items (course assets; the
+ * review queue is a staff tool);
  * the row is asserted in the database and on the Audit tab.
  */
 import { queryRaw } from "./support/db";

@@ -110,7 +110,6 @@ def _deps(**over) -> SaplingDeps:
         request_id="r1",
         session_id="s1",
         feature="tutor",
-        learning_loop=True,
     )
     kw.update(over)
     return SaplingDeps(**kw)
@@ -801,15 +800,6 @@ def _run(check, deps, answer, **kw):
     return asyncio.run(c.grade_answer(state["item"], answer, deps=deps, node_id=NODE, **kw))
 
 
-def test_grade_answer_is_inert_when_learning_loop_false(check):
-    _, state = check
-    deps = _deps(learning_loop=False)
-    for answer in (_answer(), _answer(idk=True, answer_text="")):
-        out = _run(check, deps, answer)
-        assert out.unavailable is True and out.evidence is None and out.correct is None
-    assert deps.pending_evidence == [] and state["grade_calls"] == []
-
-
 def test_idk_is_incorrect_on_the_items_channel_without_grader(check):
     _, state = check
     deps = _deps()
@@ -894,6 +884,48 @@ def test_mc_reason_without_an_option_is_incorrect_but_still_graded(check):
     out = _run(check, deps, _answer(selected_option=None, reason="because it stops"))
     assert state["grade_calls"] == [("mc_reason", "Selected option: \nReason: because it stops")]
     assert out.correct is False and deps.pending_evidence[0]["correct"] is False
+
+
+@pytest.mark.parametrize("option,correct", [("A", True), (" a ", True), ("C", False)])
+@pytest.mark.parametrize("reason", ["", "   "])
+def test_mc_reason_with_no_reason_grades_the_option_in_code(check, option, correct, reason):
+    """The Tutor's question card has no reason field: an option alone is graded
+    against the stored key with no grader run, on the plain `mc` channel."""
+    _, state = check
+    state["item"] = _mc_item()
+    deps = _deps()
+    out = _run(check, deps, _answer(answer_text="", selected_option=option, reason=reason))
+    assert state["grade_calls"] == []  # no model call
+    [ev] = deps.pending_evidence
+    assert out.correct is correct and ev["correct"] is correct and not out.unavailable
+    assert ev["channel"] == "mc" and ev["grader_backend"] == "deterministic"
+    assert out.grader_backend == "deterministic" and out.confidence is None
+    assert out.wrong_key is None and out.matched_wrong_key is None  # A22: no reason, no key
+    assert out.verdict is None  # no loop state loaded: the misconception hook is inert
+
+
+def test_mc_reason_with_no_reason_keeps_its_help_weighting(check):
+    _, state = check
+    state["item"] = _mc_item()
+    deps = _deps()
+    _run(check, deps, _answer(answer_text="", selected_option="A", reason=""), max_rung=1)
+    [ev] = deps.pending_evidence
+    assert ev["correct"] is True and ev["assisted"] is True and ev["weight"] < 1.0
+
+
+def test_mc_reason_with_no_reason_and_no_stored_key_keeps_the_grader(check):
+    _, state = check
+    state["item"] = _mc_item(correct_option=None)
+    _run(check, _deps(), _answer(answer_text="", selected_option="A", reason=""))
+    assert state["grade_calls"] == [("mc_reason", "Selected option: A\nReason: ")]
+
+
+def test_mc_reason_with_a_reason_still_runs_the_grader(check):
+    _, state = check
+    state["item"] = _mc_item()
+    deps = _deps()
+    _run(check, deps, _answer(selected_option="A", reason="because it stops"))
+    assert len(state["grade_calls"]) == 1 and deps.pending_evidence[0]["channel"] == "mc_reasoned"
 
 
 def test_wrong_key_only_when_the_reason_matches_the_chosen_option(check):
@@ -1499,9 +1531,8 @@ def test_grading_ref_detector(source, hits):
 def test_nothing_calls_the_grading_helpers_yet():
     """Behaviour 9 (flag inertness), pinned: no application module outside
     SANCTIONED_GRADING_CALLERS imports the grader or the check helper, or calls
-    grade_answer / flush_pending. grade_answer's `deps.learning_loop` early
-    return is the runtime half; this is the static half, so an ungated caller
-    cannot land while the suite stays green."""
+    grade_answer / flush_pending, so an unsanctioned caller cannot land while
+    the suite stays green."""
     import test_learning_loop_invariants as inv
 
     found, scanned = [], set()

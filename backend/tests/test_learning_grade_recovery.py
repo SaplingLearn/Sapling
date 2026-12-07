@@ -11,7 +11,7 @@ from starlette.requests import Request
 from learning import grade_checkpoint
 from learning.evidence import PlanningPersistenceUnavailable
 from learning.evidence_transaction import EvidenceObservationSuperseded
-from models import ChatBody, LoopCheckAnswerBody, EndSessionBody
+from models import ChatBody, LoopCheckAnswerBody
 from tests import test_learn_loop_routes as routes
 from tests.split_patches import patch_loop
 import services.loop.checkpoint
@@ -27,7 +27,7 @@ gate_on, seams, no_rate_limit = routes.gate_on, routes.seams, routes.no_rate_lim
 def submit(answer="The base case returns 1"):
     return asyncio.run(services.loop.grading._grade_submission(
         LoopCheckAnswerBody(**routes._answer(answer=answer)),
-        Request({"type": "http", "headers": []}), loop_on=True,
+        Request({"type": "http", "headers": []}),
     ))
 
 
@@ -234,24 +234,10 @@ def test_replay_checks_current_session_fences_before_flushing(gate_on, seams, ch
         seams.store["doc"]["steps"]["qh-1"]["grading_claim"] = "other"
     seams.flush.reset_mock()
     with pytest.raises(HTTPException):
-        services.loop.checkpoint._finish_check_checkpoint(saved, ("off-1", "c1"), Request({"type": "http", "headers": []}), loop_on=True)
+        services.loop.checkpoint._finish_check_checkpoint(saved, ("off-1", "c1"), Request({"type": "http", "headers": []}))
     seams.flush.assert_not_called()
 
 
-@pytest.mark.parametrize("failure", [HTTPException(409, "a check is being graded; close again in a moment"), RuntimeError("DB unavailable")])
-def test_legacy_end_does_not_close_over_an_unacknowledged_grade(gate_on, seams, failure):
-    handle = seams.events  # no writes to the real table in this hermetic test
-
-    def fail_close(coro, *args, **kwargs):
-        coro.close()  # the fake runner owns the coroutine it refuses to execute
-        raise failure
-
-    with patch_loop("table") as table, patch_loop("run_agent_sync", side_effect=fail_close):
-        table.return_value.select.return_value = [{"loop_state": routes._state()}]
-        with pytest.raises(HTTPException) as error:
-            services.loop.closing.end_session(EndSessionBody(session_id="s1", user_id="u1"), Request({"type": "http", "headers": []}))
-    assert error.value.status_code in (409, 503)
-    handle.log_event.assert_not_called()
 
 
 @pytest.mark.parametrize("path", ["/api/learn/loop/chat", "/api/learn/loop/chat/stream"])
@@ -281,7 +267,7 @@ def test_stale_withdrawn_turn_cannot_clear_a_new_saved_grade(gate_on, seams):
     seams.item.return_value = None
     turn = services.loop.turn._LoopTurn(
         body=ChatBody(session_id="s1", user_id="u1", message="continue"),
-        request=Request({"type": "http", "headers": []}), message="continue", loop_on=True,
+        request=Request({"type": "http", "headers": []}), message="continue",
     )
     assert turn.withdrawn == "qh-1" and turn.active is None
     seams.item.return_value = routes.ITEM

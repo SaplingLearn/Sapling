@@ -47,9 +47,17 @@ IS_LOCAL = APP_ENV in LOCAL_APP_ENVS
 # millisecond). The guard (services/auth_guard.py) refuses a session older than
 # SESSION_MAX_AGE_SECONDS whatever its `exp` says, and the frontend BFF mints cookies with the same
 # lifetime (frontend/src/lib/sessionToken.ts SESSION_MAX_AGE; keep them equal).
-SESSION_MAX_AGE_SECONDS = 7 * 24 * 3600
-# Admin routes need a session issued within this window (step-up: an older one
-# answers 401 `reauth_required` and the admin signs in with Google again).
+# The frontend middleware RENEWS a live session (a fresh `iat`) when a student
+# uses the app, so this is the longest a student can stay away and still be
+# signed in, not how long a session lasts.
+SESSION_MAX_AGE_SECONDS = 14 * 24 * 3600
+# However often it is renewed, a session ends this long after the Google
+# sign-in it descends from (its `auth_time` claim, carried across renewals;
+# the twin is frontend/src/lib/sessionToken.ts SESSION_ABSOLUTE_MAX_AGE).
+SESSION_ABSOLUTE_MAX_AGE_SECONDS = 90 * 24 * 3600
+# Admin routes need a Google sign-in within this window (step-up: an older one
+# answers 401 `reauth_required` and the admin signs in with Google again). A
+# renewal is not a sign-in: the window is measured from `auth_time`.
 ADMIN_REAUTH_WINDOW_SECONDS = int(os.getenv("ADMIN_REAUTH_WINDOW_SECONDS", str(12 * 3600)))
 # The stricter window for destructive admin actions: account wipe/seed/copy,
 # role changes, email broadcasts and feature-flag changes.
@@ -62,26 +70,6 @@ ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS = int(
 # a non-school address is a "Non-BU" label in Admin → Allowlist
 # (services/open_access.py), never a refusal.
 
-# Learning loop series (docs/superpowers/specs/2026-09-26-learning-loop-design.md §7,
-# post-launch parse — PKG-14b). The env var is the emergency kill switch on top of
-# the per-student `learning_loop` feature flag (default off; learning/gate.py): the
-# loop is on for a student only when this is not thrown AND their flag is on.
-_raw = os.getenv("LEARNING_LOOP_ENABLED", "").strip().lower()
-# Kill switch (spec §13 A14): any falsy spelling turns the loop off for everyone;
-# unset or empty means the switch is not thrown (the flag decides).
-LEARNING_LOOP_ENABLED = _raw not in {"false", "0", "off", "no"}
-if _raw not in {"false", "0", "off", "no", "", "true", "1", "on", "yes"}:
-    # Still not thrown (the §7 table is unchanged), but say so: a typo such as
-    # "disabled" or "n" would otherwise leave the switch open with no trace
-    # (PKG-14 review).
-    import logging
-
-    logging.getLogger(__name__).warning(
-        "LEARNING_LOOP_ENABLED=%r is not a recognised spelling; the kill switch is NOT "
-        "thrown (the learning_loop flag decides per student). Use false/0/off/no to "
-        "turn the loop off for everyone.",
-        _raw,
-    )
 # Spec §13 A5: every GATE_* seconds constant is scaled by this factor (production never
 # sets it; the E2E lane sets 0.01 so hint gates open in seconds). learning.params stays
 # config-free (invariant 2), so the loop (services/loop/) reads it here and passes

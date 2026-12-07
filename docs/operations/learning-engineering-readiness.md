@@ -6,6 +6,14 @@ actual commands, exit codes and immutable proof paths for each rehearsal. Keep
 credentials, learner prose, question keys, cookies and raw model output out of
 reports. The private pilot and its data/window are not a disposable test stack.
 
+**2026-11-30: the loop is always on.** The `learning_loop` flag, every flag
+under it and the `LEARNING_LOOP_ENABLED` kill switch were deleted from the
+code (migration `20261201050014_drop_loop_flags.sql` removed their
+stored rows). Every behaviour a loop flag once gated runs for every student.
+There is no switch to throw and no pre-loop app to fall back to: rolling the
+loop back is a code revert and redeploy. The per-flag rollout steps below are
+kept as the record of how each behaviour was readied; none remains to do.
+
 The lifecycle spans session state, evidence writes and provider operations;
 ordinary analytics still use queued best-effort telemetry. Audit each durable
 boundary against the selected candidate. A healthy page or HTTP 200 does not establish delivered
@@ -16,7 +24,7 @@ ADRs [0040](../decisions/0040-learning-loop-cutover.md),
 [0035](../decisions/0035-durable-planning-observations.md) and
 [0036](../decisions/0036-durable-tutor-turn-recovery.md), plus
 [0037](../decisions/0037-atomic-learning-evidence.md), define the applicable
-learning, kill-switch, provenance and durability contracts.
+learning, provenance and durability contracts (0040's kill switch is retired).
 
 ## Current pilot notification decision
 
@@ -40,7 +48,8 @@ rollout, rollback and restore checks.
 - `evals.yml` replays the configured cassette baselines; passing replay does not
   calibrate new items or a live provider.
 - `e2e.yml` runs on main or manual dispatch, not automatically for every PR. It
-  runs default and kill-switch lanes, uses function mode, uploads artifacts and
+  runs the default lane (the kill-switch and flag-off lanes went with the
+  switches), uses function mode, uploads artifacts and
   tears down in `always()`. A flaky/retried result is surfaced but is not turned
   into a failing job by its summary step. Inspect retries explicitly.
 - `migrate-staging.yml` applies migrations only on main. It skips successfully
@@ -79,10 +88,8 @@ python scripts/learning_release_verify.py --probe \
   --output /private/new-staging-health.json
 ```
 
-`--expect-loop` reads the loop's state for that one account: `enabled` needs
-the kill switch open AND the account's `learning_loop` flag on (the flag ships
-off, so give the QA account a user rule on the admin Flags page first);
-`disabled` holds when either is off. Use a normally authenticated, approved
+`--expect-loop enabled` checks that the loop's status route answers for that
+one account (the loop is always on; `disabled` no longer exists). Use a normally authenticated, approved
 staging QA account. The tool neither
 mints tokens nor calls test-login. The token file holds the value of that
 browser session's `__Host-sapling_session` cookie (the plain `sapling_session`
@@ -131,9 +138,12 @@ rollout ordering" below.
 
 Acceptance requires no pending/orphan filenames, required learning column types
 and the named argument/type signatures declared by learning/budget migrations.
-New static RPC declarations are discovered from those migrations. Unsupported or
-drop/recreate declarations require a reviewed signature-inventory update rather
-than a guessed pass. Keep the critical-column contract current when adding a
+New static RPC declarations are discovered from those migrations. A
+`DROP FUNCTION` of one RPC by its exact argument types (no CASCADE, no list)
+removes the one declared signature it names (the hardening unit's drop of the
+dead 9-argument `checklist_budget_admit`); any other drop, and any unsupported
+declaration, requires a reviewed signature-inventory update rather than a
+guessed pass. Keep the critical-column contract current when adding a
 migration. Compare applied file hashes with the **previously approved** reference;
 do not create a fresh reference from the candidate and call it history proof.
 
@@ -176,7 +186,6 @@ or erase evidence to make a migration or browser test pass.
 | --- | --- | --- | --- |
 | Candidate identity | Actual checked-out CI ref/tree, immutable image and matching backend/frontend artifact | CI, unit tests, build, reported health prefix | Host/image identity and environment config |
 | Existing-data migration | Before/after ledger/schema captures, all files accounted for, critical columns/RPCs, no old-row deletion, app-compatible transitions | Isolated non-reset DB migration/replay tests and metadata audit | Staging snapshot/backup, restore rehearsal and approved promotion ordering |
-| Kill switch | Explicit off/redeploy gives authenticated gate 404 and legacy UI; re-enable gives status 200 and loop UI | Both browser lanes plus explicit status probes | Real staging host drill, including frontend cache/bundle and redeploy timing |
 | Learning lifecycle | Same goal/version on resume; prerequisite scope; independent/unknown distinction; genuine attempt/help; strict lesson and feedback `done` with no SSE `error`; close/Study | Fixture browser, API/DB/oracles | Bounded real-provider smoke and repeated failure/recovery evaluation |
 | Pending feedback recovery | Failed delivery preserves verdict/evidence; Check me stays blocked; Retry feedback does not regrade; successful delivery precedes next item | Deterministic error, retry, stale request and cross-tab tests | Actual provider failure/recovery on disposable authorized QA, with no replay/reset |
 | Persistence/restart | Same owner/scope/durable evidence after normal process restart; pending turn timing denies false independent-time credit; stale completions are fenced; interrupted grades reconcile without regrading | Isolated DB and cold-worker/process-restart rehearsal | Host termination/rolling-deploy behavior; lazy unmaterialised openers and every grading boundary must be tested explicitly |
@@ -196,8 +205,7 @@ Playwright test then truncates every
 mutable table and re-seeds before it runs (`frontend/e2e/support/db.ts::resetDb`),
 over a direct connection that refuses a non-local host. Never point either at the
 active pilot, staging or production.
-Keep the default and kill-switch reports separate, including skips, retries,
-oracle findings, exact source, all setup phases and teardown status.
+Keep each run's report, including skips, retries, oracle findings, exact source, all setup phases and teardown status.
 
 ### Fresh replay when a candidate migration changed
 
@@ -260,7 +268,7 @@ change. A green parent process without setup and teardown evidence is incomplete
 | Saved-grade restart recovery | `backend/tests/test_learning_grade_recovery.py` and real-DB `test_learning_grade_recovery_db.py`: fail before/after evidence acknowledgment, cold reload, identical operation recovery without another grade, owner/goal/close guards, withdrawal handling and one session continuation. |
 | Tutor delivery and interruption | Native wire tests in `test_loop_tutor_native_output.py`, feedback/recovery tests and `test_learning_turn_recovery_db.py`; actual bounded provider lesson and feedback must each finish with one nonempty `done`, no terminal SSE `error`, and metadata-only usage proof. HTTP 200 or navigation alone is insufficient. |
 | Desktop/mobile complete journey | `frontend/e2e/learn-loop.spec.ts` plus component/client tests: current goal, prerequisite approval, genuine attempt/help, feedback, resume and explicit saved-grade recovery, early close and return to Study. Run default and kill-switch lanes with retries visible, oracles and teardown; inspect representative narrow captures. |
-| Operational release and rollback | Read-only health/model-mode/flag/metadata/log verifier; owner-run old-worker drain, live kill/re-enable, compatible rollback on the same DB, and the selected failure-response policy. Verify an actual operations sink when outbound notifications are enabled. A local pass does not authorize deployment. |
+| Operational release and rollback | Read-only health/model-mode/flag/metadata/log verifier; owner-run old-worker drain, compatible rollback on the same DB, and the selected failure-response policy. Verify an actual operations sink when outbound notifications are enabled. A local pass does not authorize deployment. |
 
 Engineering completion is assessed against these concrete behavior and integrity
 requirements, with any unsupported environment drill recorded as an explicit
@@ -279,7 +287,7 @@ unfinished engineering requirement.
    proof that the deployed SQL body matches the reviewed artifact.
 2. Use an owner-approved maintenance/ingress control to pause paid checklist
    refresh during cutover. The checklist route has no dedicated server kill
-   switch; hiding navigation or disabling the learning loop does not stop it.
+   switch; hiding navigation does not stop it.
    Drain **all old backend workers** before reopening that traffic. Old workers
    bypass the new reservation protocol and may still have queued usage. Inspect
    that exposure; do not invoke `flush_now()` as an accounting workaround or
@@ -358,16 +366,14 @@ unfinished engineering requirement.
    loop never says "preparing" — the pre-A128 behaviour. Apply it to retire
    those warnings. Rolling back to pre-A128 code leaves the two columns
    unread; nothing to drain.
-4. A126's `retention_due_badge` flag ships off. Turning it on moves the
-   delayed post-test from pull to push for the students it reaches — a change
-   to the measurement protocol — so switch it on at a trial boundary, record
-   when, and keep it on for the whole cohort.
-5. A130's `probe_matched_pretest` flag ships off. Turning it on changes which
-   item is each new concept's pretest (the probe opens on a form parallel to
-   the post-test reserves), so it follows the same rule: switch it on at a
-   trial boundary, record when, keep it on for the cohort. It needs no
-   migration; with it on, each `/probe/next` makes one `posttest_anchors`
-   read while some skill could still be steered.
+4. A126's retention badge (once the `retention_due_badge` flag) is always on:
+   the delayed post-test is pushed, not pulled. It changed the
+   measurement protocol, so a trial analysis notes the date it reached its
+   cohort.
+5. A130's matched pretest (once `probe_matched_pretest`) is always on: the
+   probe opens each new concept on a form parallel to the post-test reserves.
+   Same protocol note as item 4. Each `/probe/next` makes one
+   `posttest_anchors` read while some skill could still be steered.
 
 ### Learning-loop wave-3 rollout ordering
 
@@ -435,19 +441,13 @@ off.
    deploys code before its manual migrations, and refusing boot would turn
    that correct state into an outage. `--db-audit` requires both tables' 26
    columns (`REQUIRED_COLUMNS`).
-2. The flags `segment_prequestion` and `self_explanation_prompts` ship OFF.
-   Off, the loop is byte-identical to the wave-4 base: every tutor request,
-   served text and response (pinned by
-   `tests/test_learning_teach_prompts_flag_off.py` against f9eca612). Each
-   flag sends an unrecorded tutor-prompt line when on (the prequestion's
-   explaining turn; the acknowledgement of a self-explanation reply), so turn
-   either on only after that path is recorded live in the loop_tutor evals and
-   passes. Turning `segment_prequestion` on also makes a segment's first graded
+2. The prequestion and self-explanation prompts (once the flags
+   `segment_prequestion` and `self_explanation_prompts`) are always on. The
+   prequestion also makes a segment's first graded
    check an A76 re-check (`WEIGHT_SAME_SESSION_RECHECK`): the price of showing
    a worked answer before teaching. Judge `self_explanation_prompts` by the
    Learning loop panel's "Do students explain their steps?" section.
-3. Rollback: the flags off (the admin flags API, or `SAPLING_FLAG_*`). The
-   tables stay; nothing reads them but A76's release rule, the revealed set
+3. Rollback: a code revert (there is no flag). The tables stay; nothing reads them but A76's release rule, the revealed set
    and the admin report, and rows written meanwhile keep their meaning: an
    answered prequestion stays a release and a reveal.
 
@@ -457,24 +457,18 @@ Varied practice (spec §13 A140, A141; `feat/learning-varied-practice`):
 
 1. `20261108185101_learning_varied_practice.sql` adds four nullable
    `check_items` columns (`surface_representation`, `surface_context`,
-   `apex_key`, `component_keys`) and their CHECKs. Apply it before either
-   flag is turned on. It may land before or after the code: no request-path
-   read selects the columns while `varied_isomorphs` and
-   `multi_concept_items` are off, and nothing writes them. With a flag on and
-   the migration missing, a varied drafting write fails its batch
+   `apex_key`, `component_keys`) and their CHECKs. Apply it before the code:
+   varied and multi-concept drafting now run on every upload. With the
+   migration missing, a varied drafting write fails its batch
    (`learn.check_items_failed`, StorageError; a later run drafts it again),
    the surface and multi-concept reads fail and every pick keeps its plain
    order, and the admin `multi_concept` report is `null`. `--db-audit`
    requires the four columns.
-2. Both flags ship off and are per student. `varied_isomorphs` changes the
-   uploader's drafting prompt and output schema and the student's picks;
-   `multi_concept_items` adds a drafting call per combination and changes
-   what a proficient student is posed. Turn either on only after its eval
-   dataset is recorded live and passes (the varied drafter and top-up; the
-   combination drafter and its alignment check) — recording is owner-approved
-   spend. `multi_concept_items` drafts nothing unless the uploader also has
-   `upload_prereq_edges` (A118): combinations come only from prerequisite
-   edges.
+2. Both behaviours (once `varied_isomorphs` and `multi_concept_items`) are
+   always on, for every upload and student: the varied drafting prompt and
+   schema and the surface-preferring picks, and a drafting call per
+   combination. Combinations come only from prerequisite edges, which every
+   upload now writes (A118).
 3. Rollback: older code never reads the four columns. A stored multi-concept
    item's key matches no concept, so older code never serves it (its
    `course_has_items` would count it). Its answers stay valid evidence: the
@@ -529,11 +523,10 @@ id `quiz:<question_hash>`. `REQUIRED_COLUMNS` does not change.
    (`learning_evidence_voids`) and A142 (the seven-argument
    `misconception_record`) added, so those must be in place first — they are,
    wherever wave 4 was applied.
-2. Five flags ship OFF and are per student. Off, every quiz generation
-   request, served question, evidence row, stored row and response is
-   byte-identical to 50e9ded8 (`backend/tests/test_quiz_learning_flags_off.py`),
-   so the `quiz_generation` cassettes replay. Turn them on in this order, each
-   when its condition holds:
+2. The five quiz flags were retired on 2026-11-30; every part is always on,
+   for every student. Each generated quiz now makes two to three extra
+   `quiz_check` model calls (the item gates). The conditions each flag was
+   once switched on under, kept as the record:
    - `quiz_concept_plan` and `quiz_results_routing`: reads only, no model
      call — the owner's call, any time.
    - `quiz_item_gates`: after the live smoke of the A119 and A124 agents on quiz
@@ -549,75 +542,40 @@ id `quiz:<question_hash>`. `REQUIRED_COLUMNS` does not change.
      as plain ones are today.
    - `quiz_misconceptions`: after both above, once the tag rate is measured;
      it acts only on questions generated under both.
-3. Rollback: the flags off (the admin flags API, or `SAPLING_FLAG_*`).
-   Questions generated meanwhile keep their stored gate, plan and tags: an
-   unverified one stays out of evidence whatever the flags say, and nothing
+3. Rollback: a code revert (there are no flags). Questions generated
+   meanwhile keep their stored gate, plan and tags: an unverified one stays
+   out of evidence, and nothing
    else reads the fields. Misconceptions recorded meanwhile stay open (the
    loop's readers see them) until a correct answer closes them or they age out
    after `MISCONCEPTION_RECENT_DAYS`.
 
-### Turning the learning loop on: the `learning_loop` flag
+### The learning loop is always on
 
-The whole learning system is behind one per-student flag, `learning_loop`
-(`backend/services/feature_flags.py`), **default off**, client-visible. The
-loop is on for a student only when the `LEARNING_LOOP_ENABLED` kill switch is
-open AND their flag is on. Before this flag, an unset `LEARNING_LOOP_ENABLED`
-meant the loop was on for everyone, so production had to be pinned
-`LEARNING_LOOP_ENABLED=false` before a promote. That is no longer needed: a
-deploy with the variable unset turns the loop on for nobody until the flag
-is. Leave the variable unset in every environment (or remove a `false` pin
-once the flag is deployed and verified off), and keep it as the emergency
-brake: `false` + redeploy turns the loop off for everyone whatever the flag
-says. It is listed among the worker's variables and the flag among its kill
-switches (`.railway/railway.ts`), because the worker's upload post-roll reads
-both.
+The per-student `learning_loop` flag and the `LEARNING_LOOP_ENABLED` kill
+switch were retired on 2026-11-30: the loop is on for every student, and
+there is nothing to turn on. Material uploaded before the loop reached a
+course may have no check items: run `backend/scripts/backfill_check_items.py
+--course <course id>` (dry run first) for that course. Staff tools (the admin
+learning-loop analytics, the check-item review queue, the key audit) read
+what the loop stored.
 
-Order, all from the admin Flags page (`/admin`, the `learning_loop` row), no
-deploy:
+### Rollback drill
 
-1. Confirm the flag resolves off for a student account (the explain view;
-   `GET /api/flags` shows `"learning_loop": "off"`), and that Learn, Study and
-   the quiz look as before.
-2. A user rule `on` for the owner's own account. Walk Learn, Study's review
-   queue and a retention check, and an upload in a course with material
-   (drafting starts for the owner's uploads only).
-3. A class: a user rule per student of the offering, or a role the class's
-   students hold. Run `backend/scripts/backfill_check_items.py --course
-   <course id>` (dry run first) for that course: the material its flag-off
-   students uploaded earlier has no check items, because a flag-off upload
-   drafts nothing.
-4. Everyone: a percentage rollout, then the stored default `on`. Backfill the
-   remaining courses the same way.
-
-Rollback at any step is the same page (the rule removed, or the default back
-to `off`): those students are back on the pre-loop app at their next request,
-with nothing deleted. Every quiz learning flag needs `learning_loop` on as
-well, so the quiz flags may be configured ahead of it and take effect only
-for students the loop is on for. Staff tools (the admin learning-loop
-analytics, the check-item review queue, the key audit) are not behind the
-flag.
-
-### Kill-switch and rollback drill
+There is no kill switch: the only way back from the loop is a code rollback.
 
 1. Capture candidate and rollback artifact identities, approved environment,
    migration inventory and a normally authenticated QA account's existing session,
    goal/version and durable evidence IDs. Keep encrypted payloads private.
-2. Rehearse on isolated infrastructure first. On staging, the owner changes
-   `LEARNING_LOOP_ENABLED=false` and redeploys: it is read at process startup.
-   No navigation flag is this server kill switch: there is no `hide_learn`, and
-   `hide_tutor` only hides the Tutor nav entry — it gates no API, and
-   `/api/learn/loop` still serves quiz-ask sessions, Study's daily review and the
-   delayed post-test (`services/feature_flags.py::NAV_FEATURES_NOT_ENFORCED`).
-   The per-student flag is the routine way to turn the loop off for some or
-   all students (no redeploy); the drill exercises the kill switch, which
-   must hold with the QA account's `learning_loop` flag on.
-3. Run the authenticated status verifier with `--expect-loop disabled` and a
-   browser drill of Learn and Study. Confirm the legacy tutor has no mastery
-   writer; no quiz/flashcard deltas or legacy tier thresholds are restored.
-   Do not infer this from a 401, health 200 or a hidden nav link.
-4. Re-enable/redeploy and run `--expect-loop enabled`, then inspect the same
-   pre-existing session/goal/evidence. Verify the browser's authoritative retry
-   state for 5xx/network failures; those failures must not render legacy UI.
+2. Rehearse on isolated infrastructure first. No navigation flag turns the
+   loop off: there is no `hide_learn`, and `hide_tutor` only hides the Tutor
+   nav entry — it gates no API, and `/api/learn/loop` still serves quiz-ask
+   sessions, Study's daily review and the delayed post-test
+   (`services/feature_flags.py::NAV_FEATURES_NOT_ENFORCED`).
+3. After any redeploy, run the authenticated status verifier with
+   `--expect-loop enabled`, then inspect the same pre-existing
+   session/goal/evidence. Verify the browser's authoritative retry state for
+   5xx/network failures.
+4. Do not infer loop health from a 401, health 200 or a hidden nav link.
 5. A code rollback is a separate owner action. Additive migrations remain in
    place. Do not run invented down migrations or delete the planning journal.
    Check the old artifact against the new schema before switching it. An older

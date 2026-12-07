@@ -4,6 +4,7 @@ Hermetic: every table() is a mock, the grader helper is patched."""
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
 from db.migration_units import MIGRATION_UNITS
 import asyncio
 import copy
@@ -12,7 +13,7 @@ import re
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -827,10 +828,9 @@ def test_serve_flashcard_decrypts_front_and_back(monkeypatch):
 def _deps():
     """Stand-in for the SaplingDeps the route builds with PKG-07's deps builder."""
     deps = MagicMock()
-    deps.user_id, deps.session_id, deps.learning_loop, deps.pending_evidence = (
+    deps.user_id, deps.session_id, deps.pending_evidence = (
         USER,
         "sess-1",
-        True,
         [],
     )
     return deps
@@ -1770,7 +1770,7 @@ def test_peek_review_session_never_inserts(monkeypatch):
 
 
 # ── Task 5: routes /review/next, /review/answer, /review/summary ─────────────
-# The gate is PKG-07's `_gate` (require_self + learning_loop_for_request, read once);
+# The gate is PKG-07's `_gate` (require_self);
 # ownership is the review session's (one per user, course and UTC day — the id is
 # derived from the requesting user, and a row of another user's is a 403); the node
 # is resolved server-side with PKG-07's `_node_for_item` (A2).
@@ -1795,11 +1795,8 @@ def client(monkeypatch):
 
 
 @contextmanager
-def _loop(on=True):
-    with (
-        patch_loop("require_self", return_value=None),
-        patch_loop("learning_loop_for_request", return_value=on),
-    ):
+def _loop():
+    with patch_loop("require_self", return_value=None):
         yield
 
 
@@ -2241,7 +2238,7 @@ def test_review_answer_concurrent_double_submit_writes_once(monkeypatch, store):
     )
 
     def request():
-        return SimpleNamespace(state=SimpleNamespace(learning_loop=True, request_id="r"))
+        return SimpleNamespace(state=SimpleNamespace(request_id="r"))
 
     async def both():
         return await asyncio.gather(
@@ -2723,35 +2720,8 @@ def test_a_course_the_student_is_not_enrolled_in_is_404(client, method, path, bo
     assert r.status_code == 404 and r.json()["detail"] == "Course not found"
 
 
-def test_review_active_is_the_cheap_gate_only_probe(client):
-    """The probe ANSWERS the gate: 200 either way (PKG-13 reopen). A 404 for "off"
-    made every legacy student's /learn and /study visit log an `error.4xx` event
-    (request_context), so the error rollups counted the gate as a failure."""
-    from services import events_service
-
-    logged = []
-    with patch.object(events_service, "log_event", lambda et, **kw: logged.append(et)):
-        with _loop(), patch("learning.review.table", side_effect=_no_table):
-            on = client.get(f"{REVIEW}/active?user_id={USER}")
-        with _loop(False), patch("learning.review.table", side_effect=_no_table):
-            off = client.get(f"{REVIEW}/active?user_id={USER}")
-    assert on.status_code == 200 and on.json() == {"active": True}
-    assert off.status_code == 200 and off.json() == {"active": False}
-    assert not [e for e in logged if e.startswith("error.")]
 
 
-def test_review_active_still_refuses_another_student(client):
-    from fastapi import HTTPException
-
-    def _refuse(user_id, request):
-        raise HTTPException(status_code=403, detail="Forbidden")
-
-    with (
-        patch_loop("require_self", _refuse),
-        patch_loop("learning_loop_for_request") as gate,
-    ):
-        r = client.get(f"{REVIEW}/active?user_id={USER}")
-    assert r.status_code == 403 and gate.call_count == 0
 
 
 def test_review_graded_is_emitted_only_when_the_record_was_saved(monkeypatch, store):
@@ -3003,7 +2973,6 @@ def review_report(monkeypatch):
     # REAL loader (peek_review_session → _session_view) over the CAS store's
     # document — "open" included (spec §13 A115), never a hand-built view
     _session(monkeypatch, {"sr": {}, "review": {"spent_s": 0, "served_hashes": ["qh-1"]}})
-    setattr_loop(monkeypatch, "flag_on", lambda key, uid: True)
     setattr_loop(monkeypatch, "events_service", ns.events)
 
     def record(user_id, course_id, question_hash, *, reason, surface):
@@ -3340,7 +3309,6 @@ def _a127_deps():
         request_id="req-1",
         session_id="sess-1",
         feature="loop_review",
-        learning_loop=True,
     )
 
 

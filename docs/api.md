@@ -6,8 +6,6 @@ Every route is mounted under `/api/<name>` in `backend/main.py`. Unless noted, r
 
 - `POST` `/api/learn/start-session` — Start a tutoring session
 - `POST` `/api/learn/chat` — Send a chat message
-- `POST` `/api/learn/action` — Send a structured action (e.g. quiz, recap)
-- `POST` `/api/learn/end-session` — End a session
 - `GET` `/api/learn/sessions/{user_id}` — List past sessions
 
 **Graph**
@@ -374,12 +372,6 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 
 </details>
 
-<details><summary><code>/api/gemini-test</code> (1)</summary>
-
-- `GET /api/gemini-test`
-
-</details>
-
 <details><summary><code>/api/gradebook</code> (12)</summary>
 
 - `POST /api/gradebook/assignments`
@@ -440,13 +432,10 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 
 </details>
 
-<details><summary><code>/api/learn</code> (11)</summary>
+<details><summary><code>/api/learn</code> (8)</summary>
 
-- `POST /api/learn/action`
 - `POST /api/learn/chat`
 - `POST /api/learn/chat/stream`
-- `POST /api/learn/end-session`
-- `POST /api/learn/mode-switch`
 - `PATCH /api/learn/sessions/{session_id}`
 - `DELETE /api/learn/sessions/{session_id}`
 - `GET /api/learn/sessions/{session_id}/resume`

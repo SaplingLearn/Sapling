@@ -1,3 +1,4 @@
+@layer components {
 /* Blocks for a TopBar (TopBar.tsx) whose title, subtitle or actions are not
    known yet: its 30px serif title, its 13px subtitle 4px under it, and its
    small buttons (`.btn--sm`, about 28px tall) and small Toggle (about 32px).
@@ -34,4 +35,6 @@
   width: 244px;
   height: 32px;
   border-radius: var(--r-full);
+}
+
 }

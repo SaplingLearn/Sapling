@@ -71,10 +71,27 @@ ignore_imports =
     db.local_study_data.guides -> services.study_guides.plan
     db.local_study_data.guides -> services.study_guides.signals
     db.local_study_data.guides -> services.study_guides.verify
+    # The local Tutor-artifacts seed writes each kind through the app's own
+    # writer for it (the note, study-guide, lesson-artifact and session-close
+    # stores, the loop-state store via learning), validates the lesson bodies
+    # and the guide against their contract models, and resolves the course's
+    # offering as the app does, so what it seeds is what the app would store.
+    db.seed_local_artifacts -> services.academics
+    db.seed_local_artifacts -> services.encryption
+    db.seed_local_artifacts -> services.encryption_canary
+    db.seed_local_artifacts -> services.notes_service
+    db.seed_local_artifacts -> services.study_guides.store
+    db.seed_local_artifacts -> services.tutor_artifacts.store
+    db.seed_local_artifacts -> learning.session_close
+    db.seed_local_artifacts -> models.study_guide
+    db.seed_local_artifacts -> models.tutor_artifact
     db.seed_showcase -> services.encryption
     db.seed_showcase_loop -> services.encryption
     db.seed_showcase_loop -> services.encryption_canary
     db.seed_staging -> services.encryption
+    # The security range's personas (docs/security/sec-range.md) layer on the
+    # rich seed and encrypt their account columns the same way.
+    db.seed_sec_personas -> services.encryption
     # sec2 M14/M13: every encrypting ops script checks the key canary before
     # it writes (services/encryption_canary.py); the AAD backfill also seals
     # through services.encryption like the app does.
@@ -82,6 +99,7 @@ ignore_imports =
     db.seed_showcase -> services.encryption_canary
     db.seed_local_rich -> services.encryption_canary
     db.seed_local_study -> services.encryption_canary
+    db.seed_sec_personas -> services.encryption_canary
     db.e2e_staging_http -> services.encryption_canary
     db.backfill_encryption -> services.encryption_canary
     db.backfill_encryption_aad -> services.encryption_canary
@@ -117,6 +135,7 @@ source_modules =
     services.study
     services.study_guides
     services.tutor
+    services.tutor_artifacts
 forbidden_modules =
     services.admin.*
     services.auth.*
@@ -131,6 +150,7 @@ forbidden_modules =
     services.study.*
     services.study_guides.*
     services.tutor.*
+    services.tutor_artifacts.*
 allow_indirect_imports = True
 
 [importlinter:contract:learning-trial-offline]

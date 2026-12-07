@@ -14,7 +14,7 @@ flowchart TB
     ADM["AdminCheckItems,<br/>AdminAnalytics learning-loop panel"]
   end
   subgraph RT["backend/routes/"]
-    LEARN["learn.py<br/>(legacy tutor, delegates when the gate is on)"]
+    LEARN["learn.py<br/>(always delegates to the loop)"]
     LOOP["routes/learn_loop.py → services/loop/<br/>/api/learn/loop/*"]
     QZ["quiz.py, flashcards.py"]
     DOCS["documents.py<br/>(upload → drafting)"]
@@ -42,8 +42,8 @@ flowchart TB
   DB[("Supabase Postgres<br/>tables + SQL functions")]
 
   LL --> LOOP
-  LL -.legacy calls.-> LEARN
-  LEARN -->|gate on| LOOP
+  LL -./api/learn calls.-> LEARN
+  LEARN -->|delegates| LOOP
   DQ --> LOOP
   ADM --> ADMR
   LOOP --> PURE
@@ -109,10 +109,9 @@ Two tests police imports, and they are the reason the layout above holds:
   only `learning.policy` and `learning.ladder` (through the AI budget's type
   imports). The scans are `test_zpd_layer_is_inert_nothing_imports_it` and
   `test_importing_the_app_loads_no_pkg06_module` in
-  `backend/tests/test_learning_zpd_policy.py`. Why: the loop router answers
-  404 before anything else when the loop is off (the kill switch, or the
-  student's `learning_loop` flag), so with the layer
-  reachable only through it, nothing of the tutoring policy runs anywhere.
+  `backend/tests/test_learning_zpd_policy.py`. Why: with the layer reachable
+  only through the loop router, nothing of the tutoring policy runs outside a
+  loop request.
 
 Some modules are pure by construction but are not in `PURE_MODULES`: the
 check-item core (`backend/learning/checks.py`), the answer guard
@@ -168,7 +167,6 @@ but not yet alone. The layer decides how much help a turn may give.
 | `backend/learning/learner_brief.py` | IO | Builds and stores the bounded learner brief. |
 | `backend/learning/session_close.py` | IO | Close draft, deterministic fallback, normalisation, encrypted store; the insert-if-missing session helper. |
 | `backend/learning/review.py` | IO | The daily review queue: due items, budget, interleaving, claims, grading. |
-| `backend/learning/gate.py` | config, feature flags | The gate: the kill switch, then the student's `learning_loop` flag — `learning_loop_active`, `learning_loop_for_request`, `learning_loop_for_uploader`. `LOOP_FLAGS` names the flags that act only where the loop is on; `served_flag` / `forced_for_everyone` are the admin Flags page's view of a flag under the gate (#866 K24). |
 | `backend/learning/prequestion.py` | pure (listed) | The segment prequestion (A138): when a segment opens, the skip rules, the item choice with its pool rule, the pose and the answer lead. |
 | `backend/learning/prequestion_store.py` | IO (encryption) | `learning_prequestions`: one row per answered prequestion, the guess encrypted; also the release read A76's re-check rule makes. |
 | `backend/learning/self_explain.py` | pure (listed) | Self-explanation prompts (A139): the junctures decided in code, the four prompts, the once-per-concept cap. |
@@ -222,15 +220,12 @@ function in the `backend/services/loop/` package. The package's docstring
 (`backend/services/loop/__init__.py`) states the rules; the main ones:
 
 - Every route is `require_self` (the session user must be the `user_id` in the
-  request) and gated: when `learning.gate.learning_loop_for_request` is false
-  it answers `404 {"detail": "learning loop not enabled"}`. The one exception
-  is `GET /review/active`, the frontend's status probe, which answers
-  `200 {"active": false}` instead (A78). The gate is read once per request,
-  at entry (`backend/services/loop/state.py::_gate`).
+  request; `backend/services/loop/state.py::_gate`). There is no loop gate any
+  more: since 2026-11-30 the loop is on for every student, and no route
+  answers 404 for "learning loop not enabled".
 - Every route that can run a model carries the rate limit
   (`_RATE_LIMITED`); routes that take student text also run the crisis screen
-  first (`_screened`). Both stay in the route, after the kill switch
-  (`backend/routes/learn_loop.py::_kill_switch_first`).
+  first (`_screened`). Both stay in the route.
 - `loop_state` is written only through `update_loop_state` (compare-and-set)
   with a closure that has no side effects; events and message rows follow the
   save.
@@ -246,7 +241,7 @@ The package's modules, lowest first (each imports only the ones above it):
 
 | Module | Main contents |
 |---|---|
-| `constants`, `flags` | Fixed texts and details; the per-student flags (`_tutor_v2_on`, `_help_gate_strict_on`, `_prequestion_on`, `_self_explain_on`) |
+| `constants`, `flags` | Fixed texts and details; `flags` keeps the loop-state keys, claims, 409 details and `[ACTION: ...]` cues (its per-student flags were retired) |
 | `state` | The route-entry gate, `_load_loop_state`, `_update_loop_state`, phase helpers, `_require_no_pending_feedback`, the closing and grading guards |
 | `history`, `learner` | The turn's history and learner brief; `_learner_view`, `_band_for`, `_ceiling_for`, `_genuine` |
 | `context`, `continuation` | `_context_blocks`, `_prepare_loop_run`, failed-retrieval notices (A128); the tool-less continuation |
@@ -277,20 +272,17 @@ The package's modules, lowest first (each imports only the ones above it):
 | `POST /check/answer`, `/check/answer/stream` | `check_answer`, `check_answer_stream` | Grade an explicit answer; the loop chat's only evidence path |
 | `POST /action` | `action` | An `[ACTION: …]` turn (never graded) |
 | `POST /rating` | `rating` | The student's "too easy / about right / too hard" rating |
-| `POST /report` | `report_item` | "Report this question" (flag `item_reports`) |
+| `POST /report` | `report_item` | "Report this question" (A113, A123) |
 | `POST /close` | `close` | Close the session (summary, self-evaluation, if-then plan) |
 | `GET /review/next`, `POST /review/answer` | `review_next`, `review_answer` | The daily review queue |
-| `GET /review/summary`, `GET /review/active` | `review_summary`, `review_active` | Read-only summary; the loop status probe the frontend uses |
+| `GET /review/summary` | `review_summary` | Read-only summary |
 | `POST /posttest/start`, `/posttest/answer`, `/posttest/shown` | `posttest_start`, `posttest_answer`, `posttest_shown` | The delayed, tool-removed post-test |
-| `GET /posttest/due` | `posttest_due` | Is a retention check due (flag `retention_due_badge`) |
-| `POST /prequestion/answer`, `/prequestion/answer/stream` | `prequestion_answer`, `prequestion_answer_stream` | Record the segment prequestion's guess (never graded) and serve the turn that explains the answer (flag `segment_prequestion`, A138) |
-| `POST /self-explain` | `self_explain_reply` | Store a reply to a self-explanation prompt, or a skip (never graded; flag `self_explanation_prompts`, A139) |
+| `GET /posttest/due` | `posttest_due` | Is a retention check due (A126) |
+| `POST /prequestion/answer`, `/prequestion/answer/stream` | `prequestion_answer`, `prequestion_answer_stream` | Record the segment prequestion's guess (never graded) and serve the turn that explains the answer (A138) |
+| `POST /self-explain` | `self_explain_reply` | Store a reply to a self-explanation prompt, or a skip (never graded; A139) |
 
-`end_session` has no route of its own: `backend/routes/learn.py` calls it
-when the legacy end-session route delegates. The legacy routes
-(`start-session`, `chat`, `chat/stream`, `start-session/stream`, `action`,
-`end-session`) each evaluate `learning_loop_for_request` once
-(`backend/routes/learn.py::_loop_for`) and, when it is true, hand the tutor
+The `/api/learn` turn routes (`start-session`, `chat`, `chat/stream`,
+`start-session/stream`) always hand the tutor
 body in `backend/services/tutor/` (main's #118 layout, spec §13 A149) the
 loop handler of the same name, built by
 `backend/routes/learn.py::_loop_delegate`; the body calls it after its crisis
@@ -375,7 +367,7 @@ Two non-agent helpers matter as much as the agents:
 | `backend/services/prompt_safety.py` | The untrusted-content envelope for course text and student-derived text. |
 | `backend/services/quiz_ask.py` | The quiz "Ask about this" session, which starts in teach on the quiz's concept (A99). |
 | `backend/services/quiz_learning.py` | The quiz in the learning system (A143–A147): the concept plan, the generation plan, the item gates on `quiz_check`, the misconception record and resolve after submit, and the results block. |
-| `backend/services/concept_prereqs.py` | Prerequisite edges from uploads, behind `upload_prereq_edges` (A118). |
+| `backend/services/concept_prereqs.py` | Prerequisite edges from every upload (A118). |
 | `backend/services/session_modes.py` | `NOT_REVIEW`: keeps review sessions out of tutor-session readers (A73). |
 | `backend/services/exam_proximity.py` | Days to the next exam: retention target and brief goal line (A13). |
 | `backend/services/events_service.py` | `EVENT_TAXONOMY` and `log_event`; every `zpd.*`, `learn.*`, `review.*` event goes through it. |
@@ -387,33 +379,31 @@ Two non-agent helpers matter as much as the agents:
 
 | File | Role |
 |---|---|
-| `frontend/src/components/screens/Learn.tsx` | Chooses LoopLearn or the legacy tutor from the loop status probe. A failed probe shows a retry state, never the legacy tree. |
-| `frontend/src/components/learn/useLoopStatus.ts` | The probe (`GET /api/learn/loop/review/active`): `{active: true}` → LoopLearn; `{active: false}` (or a 404 from an older backend) → legacy; a 5xx, network error or 2.5 s timeout → `"error"`, a retry state. |
-| `frontend/src/components/learn/LoopLearn.tsx` | The loop screen. The phase is server-driven; answers go only to `/check/answer/stream`; no model toggle is sent. |
-| `frontend/src/components/learn/loopState.ts` | The UI reducer over loop events (`reduceLoopEvent`). |
+| `frontend/src/components/screens/Learn.tsx` | The Learn screen: renders LoopLearn (the legacy tutor is gone). |
+| `frontend/src/components/learn/LoopLearn.tsx` | The loop screen: composition and layout only. The phase is server-driven; answers go only to `/check/answer/stream`; no model toggle is sent. Its render branches are `LoopTail` / `LoopConversation` / `LoopCheckCard` / `LoopPages` / `LoopSidebars` beside it. |
+| `frontend/src/lib/learn/` | Everything LoopLearn knows, in the shape of `lib/quiz/`. Pure (no React, each with a colocated test): `machine` (the reducer over loop events, `reduceLoopEvent` — was `components/learn/loopState.ts`), `types`, `predicates`, `copy`, `messages`, `composer`, `chatLog`, `graphView`, `focus`, `notices`, `panels`. State hooks, one per concern: `useLoopCore` (the gen/epoch refs every concern checks before it writes), `useLoopShell`, `useLoopPicker`, `useLoopGraph`, `useLoopDegraded`, `useLoopSession`, `useLoopGoal`, `useLoopProbe`, `useLoopPlan`, `useLoopAttempt`, `useLoopChat`, `useLoopPrompts`, `useLoopClose`. Flow hooks over them, each owning its routes: `useLoopSync` (the reads + the one error router), `useLoopTurns` (every SSE turn), `useLoopSessionFlow` (start / resume / list / wrap up), `useLoopAnswers` (probe, goal, plan), `useLoopChecks` (check/next, hint, answer, skip, the saved-grade recovery), `useLoopPrompting` (A138, A139). |
 | `frontend/src/components/learn/LearningScope.tsx` | Goal editor and diagnosis summary. |
 | `frontend/src/components/learn/ConfidenceControl.tsx` | The 3-point stated confidence (A127). |
 | `frontend/src/components/learn/ReportQuestion.tsx` | "Report this question" (A113). |
-| `frontend/src/components/learn/PrequestionCard.tsx` | The segment prequestion card: "Take a guess first — this one isn't scored", a choice or a text box, "No idea" (A138). |
+| `frontend/src/components/learn/PrequestionCard.tsx` | The segment prequestion card: "Not graded · Quick guess" over the lead "Take a guess first.", a choice or a text box, "No idea" (A138). |
 | `frontend/src/components/learn/SelfExplainCard.tsx` | The reply box for a "why does this follow?" prompt, with a skip (A139). |
 | `frontend/src/components/learn/OptionList.tsx` | The multiple-choice options as one accessible radio group, shared by the cards (A135, A138). |
 | `frontend/src/components/learn/BudgetPausedBanner.tsx` | The budget-pause banner (A20, A26). |
 | `frontend/src/components/learn/DueQueue.tsx` | The daily review queue on Study. |
 | `frontend/src/components/learn/RetentionCheck.tsx` | The delayed post-test on Study; records page-visibility telemetry (A126). |
-| `frontend/src/context/RetentionDueContext.tsx`, `frontend/src/components/RetentionDueDot.tsx` | The "retention check due" badge, behind `retention_due_badge`. |
-| `frontend/src/components/screens/Study.tsx` | Mounts DueQueue and RetentionCheck when the loop is active. |
+| `frontend/src/context/RetentionDueContext.tsx`, `frontend/src/components/RetentionDueDot.tsx` | The "retention check due" badge (A126). |
+| `frontend/src/components/screens/Study.tsx` | The Study hub; its review slot (`learn/review/ReviewSlot.tsx`) mounts DueQueue and RetentionCheck. |
 | `frontend/src/components/screens/AdminCheckItems.tsx` | The staff review queue: flagged, reported and held items; approve, retire, audit, statistics. A multi-concept item reads "Combines A + B" (A141). |
 | `frontend/src/components/screens/AdminAnalytics.tsx` | The admin learning-loop panel (`GET /api/admin/analytics/learning-loop`), with `frontend/src/components/screens/admin/HelpAbusePanel.tsx`, `frontend/src/components/screens/AdminLoopCost.tsx`, `frontend/src/components/screens/admin/SelfExplanationPanel.tsx` ("Do students explain their steps?", A139) and `frontend/src/components/screens/admin/MultiConceptPanel.tsx` (A141). |
 | `frontend/src/lib/api.ts` | Every `/api/learn/loop/*` call. |
-| `frontend/src/lib/quiz/useQuizHome.ts`, `frontend/src/lib/quiz/proposals.ts` | The quiz home: with `quiz_concept_plan` on, the proposals and the due queue from `GET /api/quiz/plan` (A143). |
+| `frontend/src/lib/quiz/useQuizHome.ts`, `frontend/src/lib/quiz/proposals.ts` | The quiz home: the proposals and the due queue from `GET /api/quiz/plan` (A143). |
 | `frontend/src/components/quiz/results/LearningBlock.tsx` | The quiz results' skill meters, due line and next step (A147). |
 
 ## How the pieces connect
 
-- **Gate.** Every request reads the gate once at entry: the kill switch, then
-  the student's `learning_loop` flag (default off). Off: the legacy tutor
-  runs, `/api/learn/loop/*` answers 404, and the frontend renders the legacy
-  Learn screen. See [flows.md](flows.md#7-the-kill-switch-and-the-learning_loop-flag).
+- **No gate.** The loop is on for every student (the `learning_loop` flag,
+  its sub-flags and the `LEARNING_LOOP_ENABLED` kill switch were retired on
+  2026-11-30). See [flows.md](flows.md#7-the-loop-is-always-on-the-retired-gate).
 - **State.** A session's state is `sessions.loop_state` (JSON, versioned by
   `loop_state_rev`); a student's knowledge is `learner_state` plus the
   `node_mastery_events` journal. The first is per session and saved by

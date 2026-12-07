@@ -138,8 +138,8 @@ section is derived from it.
   `backend/learning/params.py::EDGE_PREREQ_SOURCE_IS_PREREQ` (the source is
   the prerequisite). The evidence commit takes a `SHARE` lock on the table
   and compares the exact course-local prerequisite edge list with the plan's.
-  Upload edges come from `backend/services/concept_prereqs.py` behind
-  `upload_prereq_edges` (A118).
+  Upload edges come from `backend/services/concept_prereqs.py`, on every
+  upload (A118).
 - Topology writes stay in `backend/services/graph_service.py`, in exactly
   three functions (invariant 1, A142): `apply_graph_update` (new nodes and
   edges), `delete_node` (a student's own node; `ON DELETE CASCADE` removes its
@@ -202,7 +202,8 @@ Course-asset questions, created in
   `(course_id, concept_key, format, difficulty)`, by source documents, and by
   `(course_id, apex_key)` for multi-concept items.
 - **Wave-4 columns** (`backend/db/migrations/20261108185101_learning_varied_practice.sql`):
-  all four nullable and written only when their flag is on for the uploader.
+  all four nullable; written by varied and multi-concept drafting, which
+  runs on every upload.
   CHECKs keep the surface descriptor whole (both or neither,
   `check_items_surface_whole`) and its representation known, and give a
   multi-concept row its shape (`check_items_multi_concept_shape`): two or
@@ -334,8 +335,7 @@ models the learner reads them, except A76's release rule (below).
   `backend/learning/prequestion_store.py::store_answer`, under the answer
   route's claim, and read back at once: the row is the answer's commit point
   (the first stored guess stands; the transcript and the event are built from
-  it). `service_role` holds `SELECT` and `INSERT` only. Its other readers,
-  whatever the flag says now: A76, because an answered prequestion is a release
+  it). `service_role` holds `SELECT` and `INSERT` only. Its other readers: A76, because an answered prequestion is a release
   of that item's answer, so the next graded item on the concept (decided by
   time: nothing graded on the concept since) and the item's class-mates for a
   day count as re-checks (`backend/learning/prequestion_store.py::releases`);

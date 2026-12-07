@@ -3,8 +3,7 @@ backend/services/documents/post_roll.py
 
 An upload's best-effort side effects after the document is saved (#118,
 moved from routes/documents.py): the course-context refresh, the
-achievement check, the indexing — with the learning loop on, the ordered
-index-then-draft check-item chain (PKG-04, `_index_then_check_items`; the
+achievement check, the ordered index-then-draft check-item chain (PKG-04, `_index_then_check_items`; the
 `check_items.document` job's body is `_index_then_draft`) — and the SSE
 route's fire-and-forget post-roll tasks with their shutdown drain.
 """
@@ -14,20 +13,18 @@ import asyncio
 import logging
 
 from agents._providers import model_mode
-from learning.gate import learning_loop_for_uploader
 from services import check_item_jobs, jobs
 from services.achievement_service import check_achievements
 from services.check_item_service import (
     DRAFTING_FAILED,
     DRAFTING_PENDING,
     clear_drafting,
-    drafting_flags,
     generate_for_document,
     mark_drafting,
     queue_generation_for_document,
 )
 from services.course_context_service import refresh_course_context
-from services.document_indexing import index_document, schedule_document_index
+from services.document_indexing import index_document
 
 logger = logging.getLogger(__name__)
 
@@ -53,17 +50,10 @@ async def _stream_index_steps(
     the indexer reads everything else off the stored row, which is what lets
     the sweeper re-drive this same work if the attempt dies with the process.
 
-    Learning loop PKG-04: with the loop on, index then draft check items from
-    the chunks it wrote — one ordered task (see upload_document_sync). In
-    function mode (the E2E lane) post-response handlers stay unregistered, so
-    the chain runs inline here with the check_items handler, and no step is
-    left to spawn.
-
-    "Loop on" is the UPLOADER's gate (the env kill switch, then their
-    `learning_loop` flag), read once per upload in a worker thread: off is the
-    pre-loop upload, indexing alone, and no drafting call."""
-    if not await asyncio.to_thread(learning_loop_for_uploader, user_id):
-        return [("index_document", schedule_document_index, doc_id, user_id)]
+    Learning loop PKG-04: index then draft check items from the chunks it
+    wrote — one ordered task (see upload_document_sync). In function mode (the
+    E2E lane) post-response handlers stay unregistered, so the chain runs
+    inline here with the check_items handler, and no step is left to spawn."""
     if model_mode() == "function":
         await asyncio.to_thread(
             _index_then_check_items, doc_id, user_id, course_id, concept_names
@@ -80,9 +70,7 @@ def _index_then_check_items(
 ) -> None:
     """PKG-04: check items cite the chunks indexing writes (and the A23 source
     rule reads their visibility), so the two run in ORDER inside one post-roll
-    task. Only scheduled when the loop is on for the uploader
-    (`learning_loop_for_uploader`); the loop-off path still schedules the
-    indexing alone (`schedule_document_index`, byte-identical).
+    task.
 
     #116: with `jobs_queue` on for the uploader the whole chain moves to the
     worker as ONE `check_items.document` job (services/check_item_jobs.py),
@@ -134,19 +122,14 @@ def _index_then_draft(
         clear_drafting(doc_id)
         return
     try:
-        # spec §13 A140/A141: the uploader's drafting flags, resolved ONCE for
-        # this run; with both off the call is exactly the one it always was
-        flags = drafting_flags(user_id)
-        extra = {"flags": flags} if any(flags) else {}
         if here:
             generate_for_document(
                 doc_id, user_id=user_id, course_id=course_id,
-                concept_names=concept_names, flex=True, **extra,
+                concept_names=concept_names, flex=True,
             )
         else:
             queue_generation_for_document(
                 doc_id, user_id=user_id, course_id=course_id, concept_names=concept_names,
-                **extra,
             )
     except Exception:
         logger.exception("Check items for doc %s failed", doc_id)
@@ -181,7 +164,32 @@ def _spawn_post_roll(*tasks: tuple) -> None:
         task.add_done_callback(lambda t, _label=label: _log_post_roll_exc(t, _label))
 
 
-async def drain_post_roll(timeout: float = POST_ROLL_DRAIN_TIMEOUT_S) -> None:
+def hold_task(coro, label: str, *, log_failure: bool = True) -> asyncio.Task:
+    """Run ``coro`` as a task this module holds: referenced until it is done
+    (the loop itself only holds a weak reference) and waited for by
+    `drain_post_roll` at shutdown.
+
+    For work that must outlive the request that started it. A request is
+    cancelled when its client goes away; a task created here is not the
+    request's, so the cancellation does not reach it. The caller awaits it
+    through ``asyncio.shield`` (or reads what it produces) and decides, when
+    it is itself cancelled, whether to cancel the task too.
+
+    ``log_failure=False``: the caller awaits the task and handles what it
+    raises; its exception is only marked retrieved here, so a caller that was
+    cancelled first does not leave "exception was never retrieved" behind.
+    """
+    task = asyncio.create_task(coro, name=f"post_roll:{label}")
+    _POST_ROLL_TASKS.add(task)
+    task.add_done_callback(_POST_ROLL_TASKS.discard)
+    if log_failure:
+        task.add_done_callback(lambda t: _log_post_roll_exc(t, label))
+    else:
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+    return task
+
+
+async def drain_post_roll(timeout: float = POST_ROLL_DRAIN_TIMEOUT_S) -> None:  # noqa: ASYNC109 - bounds the WAIT; a cancel scope would kill the tasks it is draining
     """Wait (bounded) for in-flight post-roll tasks — called from the app
     lifespan at shutdown so an upload's indexing / course-context refresh is
     not cut off by a deploy. Only this loop's tasks are awaited. Never raises.

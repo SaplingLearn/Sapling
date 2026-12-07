@@ -1741,7 +1741,7 @@ class TestRepairAndOptions:
         other = [lettered_options(d, slot_key=b"another server" * 2)[1] for d in drafts]
         chance = len(drafts) / len(letters)
         for guess in (public, other):
-            hits = sum(a == b for a, b in zip(mine, guess))
+            hits = sum(a == b for a, b in zip(mine, guess, strict=True))
             assert abs(hits - chance) < chance / 3, hits
 
     def test_lettering_needs_the_server_secret(self):
@@ -3788,12 +3788,41 @@ _CHUNK = {"id": "c1", "chunk_index": 0, "chunk_text": "learning rate text", "doc
 
 
 def _gen_patches(factory, fake_draft):
-    """table + draft_items patched on the service, log_event spied."""
+    """table + the drafters patched on the service, log_event spied. An
+    upload's run drafts with the varied drafter (spec §13 A140, always on), so
+    it is routed to the same fake; the multi-concept pass (A141) finds no
+    combination to draft."""
+    from contextlib import ExitStack, contextmanager
+
+    async def varied(names, passages, *, used=None, deps, flex):
+        return await fake_draft(names, passages, deps=deps, flex=flex)
+
+    @contextmanager
+    def drafters():
+        with ExitStack() as stack:
+            mock = stack.enter_context(
+                patch("services.check_item_service.draft_items", side_effect=fake_draft)
+            )
+            stack.enter_context(
+                patch("services.check_item_service.draft_items_varied", side_effect=varied)
+            )
+            stack.enter_context(
+                patch("services.check_item_service.generate_combos_for_document",
+                      return_value=svc_nothing())
+            )
+            yield mock
+
     return (
         patch("services.check_item_service.table", side_effect=factory),
-        patch("services.check_item_service.draft_items", side_effect=fake_draft),
+        drafters(),
         patch("services.check_item_service.log_event"),
     )
+
+
+def svc_nothing():
+    from services.check_item_service import GenerationOutcome
+
+    return GenerationOutcome(*([0] * len(GenerationOutcome._fields)))
 
 
 @pytest.fixture
@@ -3814,38 +3843,10 @@ class TestGenerate:
         with patch("services.check_item_service._withdrawn_sources", return_value=[]):
             yield
 
-    def test_flag_off_is_inert(self, monkeypatch):
-        import config
-        from services import check_item_service as svc
-
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-        with (
-            patch("services.check_item_service.table") as t,
-            patch("services.check_item_service.draft_items") as d,
-        ):
-            out = svc.generate_for_concepts(
-                user_id="u1",
-                course_id="course-1",
-                concept_names=["Learning Rate"],
-                chunks=[_CHUNK],
-                flex=True,
-            )
-            doc_out = svc.generate_for_document(
-                "doc-1",
-                user_id="u1",
-                course_id="course-1",
-                concept_names=["Learning Rate"],
-                flex=True,
-            )
-        assert out == doc_out == (0, 0, 0, 0, 0)
-        t.assert_not_called()
-        d.assert_not_called()
 
     def test_no_chunks_is_inert(self, monkeypatch):
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         with (
             patch("services.check_item_service.table") as t,
             patch("services.check_item_service.draft_items") as d,
@@ -3858,11 +3859,9 @@ class TestGenerate:
         d.assert_not_called()
 
     def test_batches_concepts_and_stores_per_concept(self, monkeypatch):
-        import config
         from learning.params import CHECK_ITEM_CONCEPTS_PER_CALL
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables({"check_items": []})
         names = ["Learning Rate", "Momentum", "Batch Size", "Epoch"]
         batches = []
@@ -3899,10 +3898,8 @@ class TestGenerate:
         assert all(r["source_document_ids"] == ["doc-1"] for r in stored)
 
     def test_max_concepts_keeps_the_first_unique_names(self, monkeypatch):
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, _ = _cached_tables({"check_items": []})
         batches = []
 
@@ -3923,11 +3920,9 @@ class TestGenerate:
         assert batches == [["A", "B"]] and out.concepts_attempted == 2
 
     def test_covered_concept_makes_zero_agent_calls(self, monkeypatch):
-        import config
         from learning.params import CHECK_ITEM_INITIAL_PER_CONCEPT
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         full = [{"id": f"i{n}"} for n in range(CHECK_ITEM_INITIAL_PER_CONCEPT)]
         factory, mocks = _cached_tables({"check_items": full})
         t, d, e = _gen_patches(factory, None)
@@ -3944,12 +3939,10 @@ class TestGenerate:
         assert out == (0, 0, 0, 1, 0)
 
     def test_unavailable_batch_emits_one_event_and_continues(self, monkeypatch):
-        import config
         from agents.check_items import CheckItemsUnavailable
         from learning.params import CHECK_ITEM_CONCEPTS_PER_CALL
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, _ = _cached_tables({"check_items": []})
         names = [f"Concept {n}" for n in range(CHECK_ITEM_CONCEPTS_PER_CALL + 1)]
         answers = iter([CheckItemsUnavailable(reason="UsageLimitExceeded"), _drafts_for(names[-1])])
@@ -3982,10 +3975,8 @@ class TestGenerate:
     def test_storage_failure_is_one_event_per_concept_and_the_rest_continue(
         self, monkeypatch, caplog
     ):
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables({"check_items": []})
         mocks_t = factory("check_items")
         writes = iter([RuntimeError("pg down"), None])
@@ -4014,10 +4005,8 @@ class TestGenerate:
         assert ev.call_args[1]["payload"]["reason"] == "StorageError"
 
     def test_draft_for_a_concept_outside_the_batch_is_dropped(self, monkeypatch, caplog):
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables({"check_items": []})
 
         async def fake_draft(concepts, passages, *, deps, flex):
@@ -4039,10 +4028,8 @@ class TestGenerate:
         assert any("Not Asked For" in r.getMessage() for r in caplog.records)
 
     def test_relevance_floor_drops_a_concept_no_passage_mentions(self, monkeypatch):
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, _ = _cached_tables({"check_items": []})
         batches = []
 
@@ -4075,10 +4062,8 @@ class TestGenerate:
         passages, so an item may use (and cite) another concept's passage —
         here the Momentum drafts cite doc-1's c1. Withdrawing either document
         must reach every item of that call."""
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables({"check_items": []})
         shown = []
 
@@ -4116,11 +4101,9 @@ class TestGenerate:
     def test_a_citation_of_a_passage_the_call_never_showed_is_dropped(self, monkeypatch):
         """source_chunk_ids name only passages the call showed, so every cited
         chunk's document is in source_document_ids (A23 withdrawal)."""
-        import config
         from agents.check_items import CheckItemsOutput
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables({"check_items": []})
 
         async def fake_draft(concepts, passages, *, deps, flex):
@@ -4148,10 +4131,8 @@ class TestGenerate:
         assert row["source_document_ids"] == ["doc-1"]
 
     def test_generate_for_document_falls_back_to_extracted_text(self, monkeypatch):
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables(
             {"documents": [_doc()], "course_chunks": [], "check_items": []}
         )
@@ -4174,12 +4155,10 @@ class TestGenerate:
         assert doc_read["filters"] == {"id": "eq.doc-1", "deleted_at": "is.null"}
 
     def test_an_unindexed_document_is_never_sent_whole_to_every_call(self, monkeypatch):
-        import config
         from learning.params import CHECK_ITEM_CONCEPTS_PER_CALL, CHECK_ITEM_MAX_CHUNKS
         from services.encryption import encrypt_if_present
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         paragraphs = [f"Topic {i} " + " ".join(["word"] * 60) + "." for i in range(30)]
         text = "\n\n".join(paragraphs)
         factory, _ = _cached_tables(
@@ -4208,11 +4187,9 @@ class TestGenerate:
             assert set(texts) <= set(paragraphs)
 
     def test_generate_for_document_caps_concepts_per_upload(self, monkeypatch):
-        import config
         from learning.params import CHECK_ITEM_MAX_CONCEPTS_PER_DOC
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, _ = _cached_tables({"documents": [_doc()], "course_chunks": [], "check_items": []})
         drafted = []
 
@@ -4229,10 +4206,8 @@ class TestGenerate:
         assert drafted == names[:CHECK_ITEM_MAX_CONCEPTS_PER_DOC]
 
     def test_missing_document_yields_zero(self, monkeypatch):
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables({"documents": []})
         t, d, _ = _gen_patches(factory, None)
         with t, d as draft:
@@ -4253,10 +4228,8 @@ class TestGenerate:
     def test_completed_work_or_opted_out_document_yields_zero_items(
         self, monkeypatch, over, visibility
     ):
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables({"documents": [_doc(**over)], "course_chunks": [_CHUNK]})
         t, d, e = _gen_patches(factory, None)
         with (
@@ -4286,10 +4259,8 @@ class TestWithdrawalDuringDrafting:
         `table`. `settings_reads` feeds user_settings in order — the source
         read's consent, then the pre-write re-check's, then the post-write
         one's; None = no rows every time (opted in, 0037's default)."""
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         # unindexed: the one extracted-text passage, doc_id doc-1
         factory, mocks = _cached_tables({"course_chunks": [], "check_items": []})
         factory("documents").select.side_effect = list(doc_reads)
@@ -4371,10 +4342,8 @@ class TestWithdrawalDuringDrafting:
         after batch. A document found withdrawn by one call's re-check is
         never sent to a later call, and later concepts are drafted from the
         passages that remain (or count unmatched when none does)."""
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables({"check_items": []})
         shared_text = "alpha beta gamma delta epsilon zeta"
         chunks = [
@@ -4421,10 +4390,8 @@ class TestWithdrawalDuringDrafting:
         assert out == (written_first + 6, 6, 0, 0, 1)
 
     def test_a_failed_recheck_drops_its_call_but_prunes_nothing(self, monkeypatch):
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables({"check_items": []})
         chunks = [
             {"id": "c1", "chunk_index": 0, "chunk_text": "alpha beta", "doc_id": "doc-1"},
@@ -4590,10 +4557,8 @@ class TestMcTopUp:
     def _run(self, monkeypatch, main, topup, *, items=None, names=("Learning Rate",), **kw):
         """generate_for_concepts over a stateful check_items table; `main`
         and `topup` answer the pass's call and the top-up call(s)."""
-        import config
         from services import check_item_service as svc
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         table_ = items if items is not None else _ItemsTable()
         factory, _ = _cached_tables({})
         topups: list[dict] = []
@@ -4701,7 +4666,7 @@ class TestMcTopUp:
         main = CheckItemsOutput(items=[_draft(), _mc("Learning Rate", 1)])
         out, items, topups, ev = self._run(monkeypatch, main, None, items=earlier)
         assert topups == [] and self._topup_events(ev) == []
-        read = [f for f, c in zip(items.selects, items.columns) if "format" in c]
+        read = [f for f, c in zip(items.selects, items.columns, strict=True) if "format" in c]
         assert read == [{"course_id": "eq.course-1", "concept_key": "eq.learning rate"}]
         # A124: plus what says whether a key hold withdraws a stored item
         assert [c for c in items.columns if "format" in c] == [
@@ -4813,27 +4778,6 @@ class TestMcTopUp:
         )
         assert topups == [] and out.unavailable == 1 and items.upserts == []
 
-    def test_flag_off_makes_no_topup_call(self, monkeypatch):
-        import config
-        from services import check_item_service as svc
-
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-        with (
-            patch("services.check_item_service.table") as t,
-            patch("services.check_item_service.draft_items") as d,
-            patch("services.check_item_service.draft_mc_topup") as top,
-        ):
-            out = svc.generate_for_concepts(
-                user_id="u1",
-                course_id="course-1",
-                concept_names=["Learning Rate"],
-                chunks=[_CHUNK],
-                flex=True,
-            )
-        assert out == (0, 0, 0, 0, 0)
-        t.assert_not_called()
-        d.assert_not_called()
-        top.assert_not_called()
 
     def test_topup_shows_only_the_concepts_own_passages_and_records_their_documents(
         self, monkeypatch
@@ -5012,8 +4956,7 @@ class TestMcTopUp:
 
 
 # ── the upload's index-then-draft chain (PKG-04) ───────────────────────────
-# Which route runs it, and when, is tests/test_document_upload_jobs.py's
-# (LOOP_MODES: the flag-off upload is the pre-loop upload).
+# Which route runs it, and when, is tests/test_document_upload_jobs.py's.
 
 
 @pytest.mark.parametrize("mode", ["function", "real"])
@@ -5173,23 +5116,12 @@ class TestWithdrawal:
         }
         assert any(r.levelname == "ERROR" for r in caplog.records)
 
-    def test_retire_is_never_gated_on_the_flag(self, monkeypatch):
-        import config
-        from services import check_item_service as svc
-
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-        factory, mocks = _cached_tables({})
-        with patch("services.check_item_service.table", side_effect=factory):
-            svc.retire_items_for_documents(["doc-1"])
-        mocks["check_items"].delete.assert_called_once()
 
     def test_deleting_a_document_retires_its_items_even_with_the_flag_off(self, monkeypatch):
-        import config
         from fastapi.testclient import TestClient
         from main import app
         from routes import documents
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)  # withdrawal is never gated
         factory, _ = _cached_tables({"documents": [{"id": "doc-1"}]})
         # #117/#118: the delete is async and its write moved into
         # services/documents/library.py — every table handle answers the a* twins
@@ -5235,9 +5167,7 @@ class TestWithdrawal:
         assert r.status_code == 200
 
     def test_opting_out_retires_the_uploaders_items(self, monkeypatch):
-        import config
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)  # never gated
         tpr = _profile_route_helpers()
         for body, retired in (
             ({"share_class_context": False}, True),
@@ -5286,9 +5216,7 @@ _NODES = [{"course_id": "course-1", "concept_name": "A"}]
 
 class TestBackfill:
     def _wire(self, backfill, monkeypatch, *, nodes=_NODES, chunks=(_CHUNK,)):
-        import config
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         factory, mocks = _cached_tables(
             {"graph_nodes": list(nodes), "documents": [{"id": "doc-1"}]}
         )
@@ -5299,18 +5227,9 @@ class TestBackfill:
         monkeypatch.setattr(backfill, "coverage", lambda c: (1, 1))
         return mocks
 
-    def test_refuses_when_flag_off(self, backfill, monkeypatch, capsys):
-        import config
-
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", False)
-        with pytest.raises(SystemExit) as e:
-            backfill.main(["--course", "course-1", "--project", "proj-a"])
-        assert e.value.code == 2 and "LEARNING_LOOP_ENABLED" in capsys.readouterr().out
 
     def test_refuses_outside_real_mode_without_function_mode(self, backfill, monkeypatch):
-        import config
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         monkeypatch.setattr(backfill, "model_mode", lambda: "function")
         with pytest.raises(SystemExit) as e:
             backfill.main(["--course", "course-1", "--project", "proj-a"])
@@ -5328,9 +5247,7 @@ class TestBackfill:
         gen.assert_called_once()
 
     def test_exactly_one_of_course_or_all_courses(self, backfill, monkeypatch):
-        import config
 
-        monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", True)
         for argv in (
             [],
             ["--project", "proj-a"],

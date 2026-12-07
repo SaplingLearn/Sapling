@@ -100,7 +100,7 @@ def grading_failure_http(exc: BaseException) -> HTTPException | None:
     return None
 
 
-def grading_deps(body, course_id, request, *, kind: str, loop_on: bool, state: dict) -> SaplingDeps:
+def grading_deps(body, course_id, request, *, kind: str, state: dict) -> SaplingDeps:
     """The deps one graded answer runs grade_answer under: billed to its kind's
     feature, with a copy of the loop state for the grade hook's attempt log
     (its change rides the checkpoint into the claimed save)."""
@@ -111,7 +111,6 @@ def grading_deps(body, course_id, request, *, kind: str, loop_on: bool, state: d
         request_id=_request_id(request),
         session_id=body.session_id,
         feature=_FEATURE_FOR_KIND[kind],
-        learning_loop=loop_on,
         loop_state=copy.deepcopy(state),
     )
 
@@ -332,7 +331,7 @@ def _committed_receipt(checkpoint):
     return receipt
 
 
-def _flush_grade_checkpoint(checkpoint, request, *, loop_on, deps=None):
+def _flush_grade_checkpoint(checkpoint, request, *, deps=None):
     guard, orphan = _flush_guard(checkpoint)
     # The durable claim excludes goal changes and close. A conditional write
     # also checks ended_at/close_json before any replay can write evidence.
@@ -343,7 +342,6 @@ def _flush_grade_checkpoint(checkpoint, request, *, loop_on, deps=None):
         user_id=checkpoint.user_id, course_id=checkpoint.course_id, supabase=None,
         request_id=_request_id(request), session_id=checkpoint.session_id,
         feature=_FEATURE_FOR_KIND[CHECK_KIND if checkpoint.kind == CHECK_KIND else PROBE_KIND],
-        learning_loop=loop_on,
     )
     deps.pending_evidence = copy.deepcopy(checkpoint.evidence)
     try:
@@ -447,7 +445,7 @@ def _graded_difficulty(difficulty: int | None, checkpoint) -> int | None:
     ]
     try:
         item = get_check_item(ids[0]) if ids else None
-    except Exception:
+    except Exception:  # noqa: BLE001 - band control is advisory: an unreadable item takes no difficulty step
         logger.warning("graded item unreadable; band control takes no difficulty step")
         return None
     return item.difficulty if item is not None else None
@@ -486,7 +484,7 @@ def _band_verdict(user_id: str, node_id: str, difficulty: int | None) -> _BandOu
             policy.BandAction.WHEELSPIN,
         ) or (adjusts and band == "novice")
         prerequisites = _prerequisites(user_id, node_id) if checks_prereqs else []
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - band control is advisory: it is skipped rather than failing the grade
         logger.warning("band control skipped for this grade: %s", type(exc).__name__)
         return None
     target = policy.repair_target(prerequisites)
@@ -626,14 +624,15 @@ def _write_check_misconception(checkpoint, state: dict, diagnosis) -> None:
         if item is not None:
             _write_misconception(checkpoint.user_id, GradeOutcome(diagnosis=diagnosis),
                                  _item_like(item), CheckAnswer.model_validate(checkpoint.continuation["answer"]))
-    except Exception:
+    except Exception:  # noqa: BLE001 - the misconception rollup is a diagnosis and never fails a saved grade
         logger.warning("optional misconception rollup unavailable after saved grade")
 
 
 def _check_dwell_ms(c) -> int:
     """W2.5: high stated confidence + wrong → Continue holds for corrective feedback."""
     verdict = c["verdict"]
-    answer = c.get("answer") if isinstance(c.get("answer"), dict) else {}
+    answer_raw = c.get("answer")
+    answer = answer_raw if isinstance(answer_raw, dict) else {}
     return policy.hypercorrection_feedback_dwell_ms(
         correct=verdict == "correct",
         student_confidence=stated_confidence(
@@ -644,8 +643,8 @@ def _check_dwell_ms(c) -> int:
     )
 
 
-def _finish_check_checkpoint(checkpoint, scope, request, *, loop_on, deps=None, difficulty=None):
-    receipt = _check_receipt(_flush_grade_checkpoint(checkpoint, request, loop_on=loop_on, deps=deps))
+def _finish_check_checkpoint(checkpoint, scope, request, *, deps=None, difficulty=None):
+    receipt = _check_receipt(_flush_grade_checkpoint(checkpoint, request, deps=deps))
     c = checkpoint.continuation
     graded = copy.deepcopy(c["graded"])
     committed = _committed_grade_observation(checkpoint, receipt, graded["node_id"])

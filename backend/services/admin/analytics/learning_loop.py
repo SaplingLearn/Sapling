@@ -400,7 +400,7 @@ def _funnel_reads(from_iso: str, to_iso: str) -> _FunnelReads | None:
                 order="user_id.asc,node_id.asc,window_days.asc",
             ):
                 skips[(row.get("user_id"), row.get("node_id"), row.get("window_days"))] = row.get("reason")
-    except Exception:
+    except Exception:  # noqa: BLE001 - an admin report section that cannot be read is omitted, not an error
         logger.warning("learning-gain funnel unavailable", exc_info=True)
         return None
     return _FunnelReads(due, poses, skips, truncated)
@@ -447,7 +447,7 @@ def _help_abuse(
         return HelpAbuse(
             **help_abuse_report(ledger, attempts, steps, valid, courses), truncated=truncated
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - an admin report section that cannot be built is omitted, not an error
         logger.warning("admin learning-loop: the help-abuse report could not be built", exc_info=True)
         return None
 
@@ -467,7 +467,7 @@ def _self_explanation(valid: list[dict], from_iso: str, to_iso: str) -> SelfExpl
             order="prompted_at.asc,id.asc",
         )
         return SelfExplanation(**self_explanation_report(prompts, valid), truncated=truncated)
-    except Exception:
+    except Exception:  # noqa: BLE001 - an admin report section that cannot be built is omitted, not an error
         logger.warning("admin learning-loop: the self-explanation report could not be built", exc_info=True)
         return None
 #: Spec §13 A141: a loop check posed a multi-concept item (services/varied_practice.py)
@@ -524,7 +524,7 @@ def _multi_concept(from_iso: str, to_iso: str, retired) -> tuple[MultiConcept | 
             evidence_truncated = evidence_truncated or cut
         report = multi_concept_report(items, [_payload(e) for e in served], evidence)
         return MultiConcept(**report), served_truncated or evidence_truncated
-    except Exception:
+    except Exception:  # noqa: BLE001 - an admin report section that cannot be built is omitted, not an error
         logger.warning("admin learning-loop: the multi-concept report could not be built", exc_info=True)
         return None, False
 
@@ -543,7 +543,7 @@ def _http_error_text(exc: BaseException) -> str:
     """The message plus, for db.connection's httpx.HTTPStatusError, its body."""
     try:
         return f"{exc} {exc.response.text}"  # type: ignore[attr-defined]
-    except Exception:
+    except Exception:  # noqa: BLE001 - formats an error for the report; never masks the error it is describing
         return str(exc)
 
 
@@ -606,7 +606,7 @@ def _cost_per_gain(
             retired=retired,
         )
         return _CostRead(CostPerGain(**report), truncated)
-    except Exception:
+    except Exception:  # noqa: BLE001 - an admin report section that cannot be read is omitted, not an error
         logger.warning("admin_analytics: the loop's spend could not be read", exc_info=True)
         return _CostRead(None, False)
 

@@ -17,9 +17,7 @@ from services.check_item_service import get_check_item, list_items
 from services.loop.flags import (
     _ANSWER_CLAIM,
     OPEN_QUESTION_KEY,
-    _prequestion_on,
     PREQUESTION_SOURCE,
-    _self_explain_on,
 )
 from services.loop.learner import _band_for, _concept_key_for_node
 from services.loop.reveals import _ledger, _persist_reveals
@@ -72,7 +70,7 @@ def _pose_prequestion(user_id: str, course_id: str, state: dict, *, now: float) 
             key = _concept_key_for_node(user_id, node)
             bank = list_items(course_id, key) if key and course_id else []
             item, reason = prequestion_rules.choose(bank, excluded)
-    except Exception:
+    except Exception:  # noqa: BLE001 - A138 is optional: the segment opens without a prequestion
         logger.warning("prequestion: the concept could not be read; the segment opens without one", exc_info=True)
         return _NO_POSE
     records = dict(prequestion_rules.records(state))
@@ -151,7 +149,7 @@ def _posed_prequestion(user_id: str, session_id: str, request_id: str, pose: _Po
     _ledger(record_posed, user_id, pose.item.question_hash, source=PREQUESTION_SOURCE, session_id=session_id)
     try:
         save_message(session_id, "assistant", prequestion_rules.pose_text(pose.item))
-    except Exception:
+    except Exception:  # noqa: BLE001 - the card is already posed; only its transcript row is lost
         # the card is posed (the write above): only the transcript row is lost;
         # the explaining turn carries the question in its own prefix block
         logger.warning("prequestion pose row not saved", exc_info=True)
@@ -195,15 +193,14 @@ def _self_explain_payload(prompt: dict) -> dict:
 def _open_teach_prompts(user_id: str, state: dict) -> dict:
     """GET /status's spec §13 A138 / A139 keys: the plan concept's prequestion
     card while it is open (posed, or answered with its explanation owed —
-    `answered: true`) and the open self-explanation prompt, each behind its
-    flag and present only when there is one. Reads one item at most."""
+    `answered: true`) and the open self-explanation prompt, each present only
+    when there is one. Reads one item at most."""
     keys: dict = {}
     rec = prequestion_rules.record_for(state, state.get("concept"))
     if (
         rec is not None
         and rec.get("status") in (prequestion_rules.POSED, prequestion_rules.ANSWERED)
         and not state.get("current")
-        and _prequestion_on(user_id)
     ):
         item = get_check_item(rec["check_item_id"]) if rec.get("check_item_id") else None
         if item is not None:
@@ -211,7 +208,7 @@ def _open_teach_prompts(user_id: str, state: dict) -> dict:
                 item, answered=rec.get("status") == prequestion_rules.ANSWERED
             )
     prompt = self_explain.open_prompt(state)
-    if prompt is not None and _self_explain_on(user_id):
+    if prompt is not None:
         keys["self_explain"] = _self_explain_payload(prompt)
     return keys
 

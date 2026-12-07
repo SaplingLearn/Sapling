@@ -1,4 +1,4 @@
-"""POST /goal (A143): the session's learning goal.
+"""POST /goal (A143): the session's learning goal; and a Tutor plan session's keys.
 """
 from __future__ import annotations
 
@@ -71,3 +71,16 @@ def set_goal(body: LoopGoalBody, request: Request) -> dict:
 
     saved = _update_loop_state(body.session_id, change, require_open=True)
     return {"phase": "probe", **_learning_scope_payload(saved, body.session_id)}
+
+
+def record_plan_session(session_id: str, keys: dict) -> dict:
+    """Tutor plans (services/plans/sessions.py): a plan session's keys
+    (`flags.plan_session_state`: ids and booleans) on its loop state, written
+    once by its start, right after the session row exists and before the
+    student's first turn. The loop's one write path; 409 when the session has
+    no row or is closed."""
+
+    def mark(doc: dict) -> None:
+        doc.update(keys)
+
+    return _update_loop_state(session_id, mark, require_open=True, require_existing=True)

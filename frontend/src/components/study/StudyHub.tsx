@@ -13,10 +13,10 @@
  *   flashcards ......... getFlashcards
  *   study guides ....... listGuides
  *   daily minutes/goal . getStudyDaily / setStudyDailyGoal (routes/study.py)
- *   learner-next ....... getStudyNext (W8.3; learning_loop + quiz_concept_plan)
+ *   learner-next ....... getStudyNext (W8.3)
  *   roadmap categories . getTopicChecklist, and refreshTopicChecklist when the
  *                        course has no current outline (routes/topic_checklist.py)
- *   exam coverage ...... the same checklist (a topic's assessment_ids + node_id)
+ *   exam coverage ...... the same checklist (`assessment_concepts`)
  *
  * Its three tool buttons leave for pages of their own (@/lib/toolHrefs):
  * Study Guide -> /study/guide, Flashcards -> /flashcards, Quiz -> /quiz.
@@ -26,7 +26,7 @@ import { useFlagMap } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
 import type { StudyNext } from "@/lib/studyApi";
-import type { ChecklistTopic } from "@/lib/topicChecklistApi";
+import type { AssessmentConcepts, ChecklistTopic } from "@/lib/topicChecklistApi";
 import { DailyGoalCard } from "./DailyGoalCard";
 import { DatesEditorModal } from "./DatesEditorModal";
 import { ExamTabs } from "./ExamTabs";
@@ -60,16 +60,12 @@ export interface StudyHubProps {
   isMobile: boolean;
   /** Test seam: a fixed "now". */
   today?: Date;
-  /** The learning loop's review cards (Study.tsx's LoopReviews), drawn under
-   *  the page header across both columns, so they sit below the title and the
-   *  course picker rather than above them. */
-  reviews?: React.ReactNode;
-  /** `review_v2`: the same reviews as compact rows in the rail, under Quick
+  /** The learning loop's reviews as compact rows in the rail, under Quick
    *  Reviews (each opens in a modal), so the hub keeps its layout. */
   railReviews?: React.ReactNode;
 }
 
-export function StudyHub({ courses, coursesReady = true, semester, semesterReady, initialCourseId, isMobile, today: todayProp, reviews, railReviews }: StudyHubProps) {
+export function StudyHub({ courses, coursesReady = true, semester, semesterReady, initialCourseId, isMobile, today: todayProp, railReviews }: StudyHubProps) {
   // hide_quiz (#620) hides Quiz everywhere it is offered:
   // shown only once the flags are in and it is not hidden.
   const { flags, ready: flagsReady } = useFlagMap();
@@ -88,21 +84,21 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
     setCourseId(id);
     set(COURSE_PICKED);
   };
-  const { outline, ready: outlineReady, reload: reloadOutline } = useCourseOutline(userId, course?.course_id || "", semester, semesterReady);
+  const { outline, links, ready: outlineReady, reload: reloadOutline } = useCourseOutline(userId, course?.course_id || "", semester, semesterReady);
   const learnerNext = useStudyNext(userId, course?.course_id || "");
 
   // The hub paints nothing real until it knows the student's courses AND has
   // their concepts: without this it rendered the "Add a course" empty state,
   // then the chrome, then the roadmap, in three visible steps.
   if (!coursesReady || !semesterReady) return <StudyHubSkeleton />;
-  if (!course) return <NoCourses reviews={reviews ?? railReviews} />;
+  if (!course) return <NoCourses reviews={railReviews} />;
   if (!graph) return <StudyHubSkeleton />;
 
   return (
     <HubPage courses={courses} course={course} onPickCourse={pickCourse} userId={userId} today={today} isMobile={isMobile} quizShown={quizShown}
       tutorShown={tutorShown}
-      graph={graph} cards={cards} records={records} outline={outline} outlineReady={outlineReady} reloadOutline={reloadOutline}
-      learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} reviews={reviews} railReviews={railReviews} />
+      graph={graph} cards={cards} records={records} outline={outline} links={links} outlineReady={outlineReady} reloadOutline={reloadOutline}
+      learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} railReviews={railReviews} />
   );
 }
 
@@ -136,23 +132,24 @@ function HubPage(props: {
   cards: FlashcardRow[];
   records: StudyRecords;
   outline: ChecklistTopic[];
+  /** Each exam's concepts, from the same read. */
+  links: AssessmentConcepts;
   /** That outline is the SELECTED course's, not a previous course's. */
   outlineReady: boolean;
   /** Re-reads a course's outline after its exams changed. */
   reloadOutline: (courseId: string) => void;
-  /** W8.3 learner-next; null while flags off or the read has not settled. */
+  /** W8.3 learner-next; null while the read has not settled. */
   learnerNext: StudyNext | null;
   st: HubState;
   set: SetHub;
   closeTileMenu: (conceptId: string) => void;
-  reviews?: React.ReactNode;
   railReviews?: React.ReactNode;
 }) {
   const { course, userId, today, isMobile, quizShown, tutorShown, records, st, set } = props;
   const cid = course.course_id;
   const view = useHubView({
     course, graph: props.graph, cards: props.cards, records,
-    outline: props.outline, outlineReady: props.outlineReady, st, today,
+    outline: props.outline, links: props.links, outlineReady: props.outlineReady, st, today,
     learnerNext: props.learnerNext,
   });
   const nav = useToolNav(cid);
@@ -177,8 +174,8 @@ function HubPage(props: {
     if (view.byId.has(id)) set({ topic: id, recentOpen: false });
   };
   const reviewsHref = nav.cardsHref(view.reviews.map(x => x.t.name));
-  // W8.3b: Due Reviews offer Quiz beside Flashcards when learner-next is on
-  // and quiz is shown. Flag-off / hide_quiz keeps the single Flashcards CTA.
+  // W8.3b: Due Reviews offer Quiz beside Flashcards when learner-next has a due
+  // bucket and quiz is shown; else the single Flashcards CTA.
   const dueQuizHref = view.reviewsQuizHref && quizShown ? view.reviewsQuizHref : null;
   const { focus } = view;
   // A change of exam moves the band and the Up Next block to their new state
@@ -191,11 +188,10 @@ function HubPage(props: {
       <div className={nav.leaving ? `${s.hub} ${s.hubType} ${s.leaving}` : `${s.hub} ${s.hubType}`}>
         <HubHeader courses={props.courses} courseId={cid} onPickCourse={props.onPickCourse} upcomingIn={upcomingIn}
           isMobile={isMobile} quizShown={quizShown} onTool={tool => nav.leaveTo(nav.toolHome(tool))} />
-        {props.reviews && <div className={s.areaReviews}>{props.reviews}</div>}
 
         <ExamTabs courseId={cid} courseLabel={view.label} exams={view.exams} exam={view.exam} upcoming={view.upcoming} soon={view.soon} today={today}
           bellOpen={st.menu === "bell"} onBell={open => set({ menu: open ? "bell" : null })}
-          onSelectExam={selectExam} onPickDeadline={pickDeadline} onAdd={() => openDates(true)} onManage={() => openDates(false)} />
+          onSelectExam={selectExam} conceptCount={view.topics.length} onPickDeadline={pickDeadline} onAdd={() => openDates(true)} onManage={() => openDates(false)} />
 
         {/* Re-keyed on the course only: a course change turns the page (the
             entrance), a change of exam is tweened in place by useFlip. Positioned
@@ -224,10 +220,13 @@ function HubPage(props: {
         <aside aria-label="Activity" className={`${s.areaRail} ${s.rail}`}>
           <section aria-label="Daily goal" className={s.dailyGoal}>
             <DailyGoalCard daily={records.daily} onSave={records.saveGoal} />
-            <QuickReviews reviews={view.reviews} courseLabel={view.label} fsrsDue={view.reviewsFsrsDue}
-              reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
+            {/* One review row (owner, 2026-12-01): the learning loop's Review,
+                when the page passes it, takes Quick Reviews' place. */}
+            {props.railReviews ?? (
+              <QuickReviews reviews={view.reviews} courseLabel={view.label} fsrsDue={view.reviewsFsrsDue}
+                reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
+            )}
           </section>
-          {props.railReviews}
           <RecentActivity rows={view.recent} onPickConcept={pickConcept} onShowAll={() => set({ recentOpen: true })} />
         </aside>
 

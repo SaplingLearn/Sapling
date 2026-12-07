@@ -1,3 +1,4 @@
+@layer components {
 /* The Achievements screen while it loads (AchievementsSkeleton.tsx). Every
    size here is the loaded block's (Achievements.tsx, HeroCard.tsx,
    BadgeGrid.tsx), so nothing moves when the data lands. 30px and 38px (the
@@ -217,3 +218,5 @@
 .line { width: 100%; height: 11px; }
 .lineShort { width: 66%; height: 11px; }
 .badgeFoot { width: 46%; height: 10px; margin-top: var(--sp-3); }
+
+}

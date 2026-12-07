@@ -1,3 +1,4 @@
+@layer components {
 /* Quiz home (§5 B1) — the proposal, the topic list beside it, and
  * the two settings dialogs.
  *
@@ -70,26 +71,20 @@
   --quiz-home-toolbar-top: var(--sp-7);
   --quiz-home-toolbar-gap: var(--sp-6);
   --quiz-home-pill-gap: var(--sp-3);
-  /* The search pill copies the course pills' box (`Pill size="md"`: 7px 15px,
-     14px text) so the two sit at one height whatever the line metrics. */
-  --quiz-home-pill-pad: 7px 15px;
-  --quiz-home-pill-fs: 14px;
   /* The eyebrows here sit over 34px and 18px type, a step above
      `.label-micro`'s 13px. */
   --quiz-home-eyebrow-fs: 14px;
-  --quiz-home-search-w: 240px;
-  --quiz-home-search-min: 160px;
   --quiz-home-course-dot: 8px;
   --quiz-home-due-top: var(--sp-8);
 
   /* ── The swap (a picked concept becoming the card) ────────────────── */
-  --quiz-home-fade-dur: var(--dur);
-  --quiz-home-enter-dur: var(--dur-slow);
+  --quiz-home-fade-dur: 280ms;
+  --quiz-home-enter-dur: 320ms;
   --quiz-home-enter-rise: var(--sp-3);
   /* How long the returned row's tint lingers: a cue to find, not a
      transition. useHomeCard.ts's RETURNED_TINT_MS clears it at the same time. */
   --quiz-home-returned-dur: 1400ms;
-  --quiz-home-enter-ease: var(--ease-emphasized);
+  --quiz-home-enter-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* The fade over the list's last rows, saying there is more below. */
   --quiz-home-scroll-fade: var(--sp-14);
   --quiz-home-scroll-top: var(--sp-9);
@@ -97,9 +92,6 @@
      the columns stack it is capped here instead of at the proposal. */
   --quiz-home-topics-min: 360px;
   --quiz-home-topics-stacked-max: 440px;
-  /* Map pane (W7.10): fills the side column; stacked gets a bounded height. */
-  --quiz-home-map-min: 280px;
-  --quiz-home-map-stacked-max: 420px;
   --quiz-home-row-pad: var(--sp-7) var(--sp-4);
   --quiz-home-row-bleed: calc(-1 * var(--sp-4));
   --quiz-home-row-gap: var(--sp-7);
@@ -202,58 +194,6 @@
   flex-shrink: 0;
 }
 
-/* The search, drawn as a pill so it reads as one of the toolbar's controls
-   rather than a form field dropped into the list. */
-.quiz-home__search {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--quiz-home-pill-gap);
-  /* Shrinks before the toolbar wraps; on its own line it stays this wide. */
-  flex: 1 1 var(--quiz-home-search-min);
-  max-width: var(--quiz-home-search-w);
-  min-width: var(--quiz-home-search-min);
-  margin-left: auto;
-  padding: var(--quiz-home-pill-pad);
-  border: 1px solid var(--border);
-  border-radius: var(--r-full);
-  color: var(--text-muted);
-  transition:
-    border-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
-  /* The focus halo's width, matching `.field:focus`. */
-  --quiz-home-halo-w: 3px;
-}
-
-.quiz-home__search:focus-within {
-  border-color: var(--accent-border);
-  box-shadow: 0 0 0 var(--quiz-home-halo-w) var(--focus-halo);
-}
-
-.quiz-home__search-input {
-  /* Zero basis: an input's default ~20ch width would otherwise be the
-     search's minimum and wrap the toolbar long before the pills fill it. */
-  flex: 1 1 0;
-  width: 0;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: none;
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: var(--quiz-home-pill-fs);
-}
-
-.quiz-home__search-input::placeholder {
-  color: var(--text-muted);
-}
-
-/* The native clear button is a second, unstyled control inside the pill;
-   Escape clears instead. */
-.quiz-home__search-input::-webkit-search-cancel-button {
-  display: none;
-}
-
 /* The rows bleed past the column (`--quiz-home-row-bleed`); the scroller is
    widened by the same amount so the bleed fits inside it rather than adding a
    horizontal scrollbar. */
@@ -285,17 +225,6 @@
   color: var(--text-muted);
 }
 
-/* Full course graph in the side pane (W7.10). Fills leftover column height;
-   stacked, capped like the topic list. Course identity uses --quiz-accent on
-   nodes; Start/Adjust stay brand forest via `.btn--primary`. */
-.quiz-home__map {
-  flex: 1 1 0;
-  min-height: var(--quiz-home-map-min);
-  margin-top: var(--quiz-home-scroll-top);
-  position: relative;
-  overflow: hidden;
-}
-
 /* Stacked below the width both columns need side by side: the lead's 500px,
    two 56px gaps and the hairline, and the list's 320px minimum = 933px.
    (A container condition cannot read the tokens; they are spelled out here.) */
@@ -319,12 +248,6 @@
   .quiz-home__topics-scroll {
     flex: none;
     max-height: var(--quiz-home-topics-stacked-max);
-  }
-
-  .quiz-home__map {
-    flex: none;
-    height: var(--quiz-home-map-stacked-max);
-    max-height: var(--quiz-home-map-stacked-max);
   }
 }
 
@@ -742,4 +665,6 @@
   .quiz-home__row[data-returned="true"] {
     animation: none;
   }
+}
+
 }

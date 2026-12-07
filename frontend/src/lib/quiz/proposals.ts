@@ -337,7 +337,7 @@ export function entrySelection(
 
 // ── The learner model's plan (learning-loop spec §13 A143) ──────────────────
 //
-// With `quiz_concept_plan` on, the backend ranks the concepts from the learner
+// The backend ranks the concepts from the learner
 // model (`GET /api/quiz/plan`, `backend/learning/quiz_plan.py`): reviews whose
 // FSRS date has passed first, most overdue first; then concepts the student
 // holds an open misconception on; then concepts whose prerequisites are
@@ -358,7 +358,7 @@ export function planReasonCopy(reason: PlanReason): string {
       return "Due for review — bring it back before it fades.";
     case "misconception":
       // Never "this round checks it": a round targets the misconception only
-      // with quiz_planned_questions on (server-only), in a multiple-choice or
+      // in a multiple-choice or
       // mixed format, and only if a tagged distractor survives (#866 K43).
       return "You've mixed this one up before — worth practicing again.";
     default:

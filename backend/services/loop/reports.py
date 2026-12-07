@@ -16,7 +16,6 @@ from models import LoopRatingBody, LoopReportBody
 from services import events_service
 from services.auth_guard import get_session_user_id
 from services.check_item_service import get_check_item
-from services.feature_flags import flag_on
 
 from services.loop.constants import _SESSION_MISMATCH, _WITHDRAWN_ITEM
 from services.loop.flags import _GRADING_CLAIM, _GRADING_CLAIM_AT
@@ -52,8 +51,8 @@ def rating(body: LoopRatingBody, request: Request) -> dict:
     zpd.rating {rating, checks_since_last} and resets the session's counter in
     ONE compare-and-set write; the rating is stored nowhere else. Accepted only
     on an open session whose counter reached ZPD_RATING_EVERY_N_CHECKS (else a
-    409, nothing written). Runs no model but is rate-limited (A20); require_self,
-    the gate's 404 and the session owner check run first."""
+    409, nothing written). Runs no model but is rate-limited (A20); require_self
+    and the session owner check run first."""
     if not body.user_id:
         body.user_id = get_session_user_id(request)
     _gate(body.user_id, request)
@@ -100,12 +99,6 @@ _REPORTED = "learn.check_item_reported"
 
 
 _QUARANTINED = "learn.check_item_quarantined"
-
-
-def _report_flag(user_id: str) -> None:
-    """The `item_reports` flag (spec §13 A113): off → the route's 404."""
-    if not flag_on(item_reports.ITEM_REPORTS_FLAG, user_id):
-        raise HTTPException(status_code=404, detail="Not found")
 
 
 def _posed_loop_item(body: LoopReportBody) -> CheckItem:
@@ -185,13 +178,12 @@ def report_item(body: LoopReportBody, request: Request) -> dict:
     stored. Idempotent: a repeat records nothing new. The report that reaches
     ITEM_REPORT_QUARANTINE_MIN_REPORTERS quarantines the course item (A123:
     `quarantined` — held from every student until staff decide; nothing is
-    deleted). Runs no model but is rate-limited (A20); require_self, the gate's
-    404, the `item_reports` flag's 404 and the owner checks run first. 503
+    deleted). Runs no model but is rate-limited (A20); require_self and the
+    owner checks run first. 503
     when the report could not be recorded (nothing changed; retry)."""
     if not body.user_id:
         body.user_id = get_session_user_id(request)
     _gate(body.user_id, request)
-    _report_flag(body.user_id)
     loop = body.surface == "loop"
     review_now = None if loop else _review_now()
     item = _posed_loop_item(body) if loop else _served_review_item(body, review_now)
@@ -204,7 +196,7 @@ def report_item(body: LoopReportBody, request: Request) -> dict:
             reason=body.reason,
             surface=body.surface,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - a PostgREST body can echo the item; answer 503 without chaining it
         logger.warning("check item report not recorded (course=%s)", item.course_id, exc_info=True)
         raise HTTPException(status_code=503, detail="report not recorded; retry") from None
     # stop serving it to the reporter on the surface it came from (a refresh,

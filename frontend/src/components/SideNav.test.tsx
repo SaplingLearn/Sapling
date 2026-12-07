@@ -12,6 +12,8 @@
  *   4. Active is marked (weight + brand color), inactive is not
  *   5. Collapsed swaps section labels for separator rules and keeps the
  *      expand/collapse affordances and their aria-labels
+ *   6. The rail floats: a fixed 64px slot, opened over the page from the
+ *      toggle, closed by Escape, a press outside or a navigation
  *
  * Module mocks mirror TopNav.test.tsx: next/navigation, next/link, useUser,
  * and the presentational Avatar/Icon are stubbed so the tests can drive route
@@ -51,35 +53,25 @@ vi.mock("./Avatar", () => ({
 vi.mock("./Icon", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
 }));
+vi.mock("./ReportIssueFlow", () => ({
+  ReportIssueFlow: ({ onClose }: { onClose: () => void }) => (
+    <div role="dialog" aria-label="Report an issue"><button onClick={onClose}>Close</button></div>
+  ),
+}));
 
-import { SideNav, SIDE_NAV_EXPANDED, SIDE_NAV_COLLAPSED } from "./SideNav";
-import styles from "./SideNav.module.css";
-import fs from "node:fs";
-import path from "node:path";
-
-/* The rail's static styling (every rule but the collapse geometry) lives in
-   SideNav.module.css, which jsdom does not apply: assert the class an element
-   carries and what that class's rule declares. */
-const MODULE_CSS = fs.readFileSync(path.join(__dirname, "SideNav.module.css"), "utf8");
-function ruleFor(selector: string): string {
-  const at = MODULE_CSS.indexOf(`\n${selector} {`);
-  if (at < 0) throw new Error(`no rule for ${selector} in SideNav.module.css`);
-  return MODULE_CSS.slice(at, MODULE_CSS.indexOf("}", at));
-}
-const hasClass = (el: Element, name: string) => el.classList.contains(styles[name]);
+import { SideNav, SIDE_NAV_EXPANDED, SIDE_NAV_COLLAPSED, HOVER_OPEN_MS, HOVER_CLOSE_MS } from "./SideNav";
 import { usePathname } from "next/navigation";
+import { twStyle } from "@/test-utils/twStyle";
 
 const mockedUsePathname = vi.mocked(usePathname);
 
-const COLLAPSE_KEY = "sapling_sidenav_collapsed";
-
-/** The rail reads its collapse pref from localStorage in an effect, so the
- *  pref has to be in place BEFORE render for the collapsed-state tests. */
+/** The rail renders closed (the 64px icon rail); `collapsed = false` opens
+ *  it from its toggle, the only way it widens. */
 function renderRail(collapsed = false) {
-  window.localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0");
   act(() => {
     render(<SideNav />);
   });
+  if (!collapsed) act(() => screen.getByRole("button", { name: "Expand sidebar" }).click());
   return document.querySelector("[data-app-sidenav]") as HTMLElement;
 }
 
@@ -100,7 +92,6 @@ beforeEach(() => {
   mockedUsePathname.mockReturnValue("/dashboard");
   mockUser.isAdmin = false;
   mockUser.isAuthenticated = true;
-  window.localStorage.clear();
 });
 
 afterEach(() => {
@@ -126,7 +117,7 @@ describe("SideNav — structure", () => {
     for (const label of ["Learn", "Organize", "Community", "Tools"]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
-    for (const item of ["Dashboard", "Tutor", "Tree", "Study", "Library", "Calendar", "Social", "Achievements", "Grades", "Notetaker", "Course Planner"]) {
+    for (const item of ["Dashboard", "Tutor", "Study", "Library", "Calendar", "Social", "Achievements", "Grades", "Notetaker", "Course Planner"]) {
       expect(screen.getByText(item)).toBeTruthy();
     }
     expect(screen.queryByRole("link", { name: "Quiz" })).toBeNull();
@@ -165,7 +156,7 @@ describe("SideNav — interactive row height floor", () => {
     const rows = navRows(rail);
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
-      const min = smallestHeight(row.style.minHeight);
+      const min = smallestHeight(twStyle(row).minHeight);
       // Guards the helper itself: an unparseable value must fail loudly here
       // rather than slip through as a NaN comparison below.
       expect(Number.isFinite(min)).toBe(true);
@@ -176,7 +167,7 @@ describe("SideNav — interactive row height floor", () => {
   it("keeps every collapsed nav row at or above the 36px floor", () => {
     const rail = renderRail(true);
     for (const row of navRows(rail)) {
-      const min = smallestHeight(row.style.minHeight);
+      const min = smallestHeight(twStyle(row).minHeight);
       expect(Number.isFinite(min)).toBe(true);
       expect(min).toBeGreaterThanOrEqual(MIN_HIT_TARGET);
     }
@@ -191,15 +182,15 @@ describe("SideNav — the logo", () => {
     let rail = renderRail(false);
     let home = screen.getByRole("link", { name: "Sapling — home" });
     expect(home.getAttribute("href")).toBe("/dashboard");
-    expect(symbolOf(rail).style.opacity).toBe("0");
+    expect(symbolOf(rail)).toHaveTwStyle({ opacity: "0" });
     cleanup();
     rail = renderRail(true);
     home = screen.getByRole("link", { name: "Sapling — home" });
-    expect(symbolOf(rail).style.opacity).toBe("1");
+    expect(symbolOf(rail)).toHaveTwStyle({ opacity: "1" });
     expect(home.contains(symbolOf(rail))).toBe(true);
     // Reachable in the narrow rail too: it is the only logo left on screen.
     expect(home.getAttribute("tabindex")).toBeNull();
-    expect(home.style.pointerEvents).toBe("");
+    expect(twStyle(home).pointerEvents).toBe("");
   });
 });
 
@@ -219,19 +210,12 @@ describe("SideNav — the account footer", () => {
   it("opens the account footer with one full-width rule", () => {
     const rail = renderRail();
     const footer = footerOf(rail);
-    expect(hasClass(footer, "footer")).toBe(true);
-    expect(ruleFor(".footer")).toMatch(/border-top: 1px solid var\(--border\)/);
+    expect(footer).toHaveTwStyle({ borderTop: "1px solid var(--border)" });
 
-    // The profile block (the one holding the avatar) owns no rule of its own:
-    // nothing between the avatar and the footer draws a top border.
-    const ruled = MODULE_CSS.split("}")
-      .filter((r) => /border-top:/.test(r))
-      .map((r) => r.split("{")[0].split("*/").pop()!.trim());
-    expect(ruled).toEqual([".footer"]);
-    let node: HTMLElement | null = screen.getByTestId("avatar").parentElement;
+    // The profile block (the one holding the avatar) owns no rule of its own.
+    let node: HTMLElement | null = screen.getByTestId("avatar").closest("div");
     while (node && node !== footer) {
-      expect(node.style.borderTop).toBe("");
-      expect(hasClass(node, "footer")).toBe(false);
+      expect(twStyle(node).borderTopWidth).toBe("");
       node = node.parentElement;
     }
     expect(node).toBe(footer);
@@ -253,22 +237,55 @@ describe("SideNav — the account footer", () => {
     // Wide rail: a labelled row. Narrow rail: the chevron alone (the label
     // stays mounted so it can fade, but is invisible and aria-hidden).
     const collapseLabel = within(collapse).getByText("Collapse");
-    expect(collapseLabel.style.opacity).toBe("1");
+    expect(collapseLabel).toHaveTwStyle({ opacity: "1" });
     cleanup();
     rail = renderRail(true);
     const expand = screen.getByRole("button", { name: "Expand sidebar" });
     expect(footerOf(rail).firstElementChild).toBe(expand);
-    expect(within(expand).getByText("Collapse").style.opacity).toBe("0");
+    expect(within(expand).getByText("Collapse")).toHaveTwStyle({ opacity: "0" });
+  });
+
+  it("puts Report, a bug icon, directly above the profile block, Admin or not", () => {
+    for (const admin of [false, true]) {
+      mockUser.isAdmin = admin;
+      const rail = renderRail(true);
+      const report = screen.getByTestId("nav-report-issue");
+      expect(report.parentElement).toBe(footerOf(rail));
+      expect(report.nextElementSibling?.contains(screen.getByRole("link", { name: "Settings" }))).toBe(true);
+      expect(report.getAttribute("aria-label")).toBe("Report an issue");
+      expect(report.getAttribute("title")).toBe("Report an issue");
+      expect(within(report).getByTestId("icon-bug")).toBeTruthy();
+      // Built like Collapse: same row geometry and colours.
+      const collapse = screen.getByRole("button", { name: "Expand sidebar" });
+      expect(report.className).toBe(collapse.className);
+      expect(report.getAttribute("style")).toBe(collapse.getAttribute("style"));
+      cleanup();
+    }
+  });
+
+  it("labels Report in the wide rail and drops the tooltip there", () => {
+    renderRail(false);
+    const report = screen.getByTestId("nav-report-issue");
+    expect(within(report).getByText("Report an issue")).toHaveTwStyle({ opacity: "1" });
+    expect(report.getAttribute("title")).toBeNull();
+  });
+
+  it("opens the report dialog outside the rail, and closes it", () => {
+    const rail = renderRail(true);
+    act(() => screen.getByTestId("nav-report-issue").click());
+    const dialog = screen.getByRole("dialog", { name: "Report an issue" });
+    expect(document.body.contains(dialog)).toBe(true);
+    expect(rail.contains(dialog)).toBe(false);
+    act(() => screen.getByRole("button", { name: "Close" }).click());
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("pins the footer and scrolls only the destinations, scrollbar hidden", () => {
     const rail = renderRail();
-    expect(hasClass(rail, "rail")).toBe(true);
-    expect(ruleFor(".rail")).toMatch(/overflow: hidden/);
+    expect(rail).toHaveTwStyle({ overflow: "hidden" });
     const scroller = rail.querySelector<HTMLElement>("[data-sidenav-scroll]")!;
-    expect(hasClass(scroller, "scroll")).toBe(true);
-    expect(ruleFor(".scroll")).toMatch(/overflow-y: auto/);
-    expect(ruleFor(".scroll")).toMatch(/scrollbar-width: none/);
+    expect(scroller).toHaveTwStyle({ overflowY: "auto" });
+    expect(twStyle(scroller).cssText || "").toMatch(/scrollbar-width:\s*none/);
     expect(scroller.contains(screen.getByText("Tutor"))).toBe(true);
     expect(scroller.contains(footerOf(rail))).toBe(false);
   });
@@ -279,19 +296,15 @@ describe("SideNav — active vs inactive", () => {
     mockedUsePathname.mockReturnValue("/quiz");
     renderRail();
     const study = screen.getByText("Study").closest("a")!;
-    const tree = screen.getByText("Tree").closest("a")!;
+    const tutor = screen.getByText("Tutor").closest("a")!;
 
     // The selected row is a plain neutral fill in the ink scale; an unselected one
     // has no background at all. Asserting the TOKEN rather than a computed
     // colour keeps this honest if the scale is retuned.
-    expect(study).toHaveAttribute("data-active", "true");
-    expect(tree).toHaveAttribute("data-active", "false");
-    const activeRule = ruleFor('.row[data-active="true"]');
-    expect(activeRule).toMatch(/font-weight: 600/);
-    expect(activeRule).toMatch(/background: var\(--sidenav-active-bg\)/);
-    expect(ruleFor(".rail")).toMatch(/--sidenav-active-bg: var\(--bg-soft\)/);
-    expect(ruleFor(".row")).toMatch(/font-weight: 400/);
-    expect(ruleFor(".row")).toMatch(/background: transparent/);
+    expect(twStyle(study).cssText || "").toMatch(/font-weight:\s*600/);
+    expect(twStyle(study).cssText || "").toMatch(/--bg-soft/);
+    expect(twStyle(tutor).cssText || "").toMatch(/font-weight:\s*400/);
+    expect(twStyle(tutor).cssText || "").not.toMatch(/--bg-soft/);
   });
 
   it.each(["/flashcards", "/flashcards/deck-1", "/study/guide"])(
@@ -300,7 +313,8 @@ describe("SideNav — active vs inactive", () => {
       mockedUsePathname.mockReturnValue(path);
       renderRail();
       const study = screen.getByText("Study").closest("a")!;
-      expect(study).toHaveAttribute("data-active", "true");
+      expect(twStyle(study).cssText || "").toMatch(/font-weight:\s*600/);
+      expect(twStyle(study).cssText || "").toMatch(/--bg-soft/);
     },
   );
 
@@ -308,7 +322,7 @@ describe("SideNav — active vs inactive", () => {
     mockedUsePathname.mockReturnValue("/");
     renderRail();
     const dashboard = screen.getByText("Dashboard").closest("a")!;
-    expect(dashboard).toHaveAttribute("data-active", "true");
+    expect(twStyle(dashboard).cssText || "").toMatch(/font-weight:\s*600/);
   });
 });
 
@@ -319,18 +333,18 @@ describe("SideNav — collapsed state", () => {
         .filter(isNavRow);
     renderRail(false);
     for (const r of rows()) {
-      expect(r.style.justifyContent).toBe("");
-      expect(r.style.marginLeft).toBe("0px");
-      expect(r.style.paddingLeft).toBe("12px");
-      expect(hasClass(r, "row")).toBe(true);
+      expect(twStyle(r).justifyContent).toBe("");
+      expect(r).toHaveTwStyle({ marginLeft: "0px" });
+      expect(r).toHaveTwStyle({ paddingLeft: "12px" });
+      expect(twStyle(r).transition).toMatch(/padding/);
     }
     cleanup();
     renderRail(true);
     // 64px rail − 2×6px padding = 52px; a 15px icon centred → 18.5px.
     for (const r of rows()) {
-      expect(r.style.justifyContent).toBe("");
-      expect(r.style.marginLeft).toBe("0px");
-      expect(r.style.paddingLeft).toBe("18.5px");
+      expect(twStyle(r).justifyContent).toBe("");
+      expect(r).toHaveTwStyle({ marginLeft: "0px" });
+      expect(r).toHaveTwStyle({ paddingLeft: "18.5px" });
     }
   });
 
@@ -341,15 +355,15 @@ describe("SideNav — collapsed state", () => {
     // rail they are invisible and hidden from assistive tech...
     for (const label of ["Learn", "Tools"]) {
       const el = screen.getByText(label);
-      expect(el.style.opacity).toBe("0");
+      expect(el).toHaveTwStyle({ opacity: "0" });
       expect(el.closest("[aria-hidden='true']")).toBeTruthy();
     }
     // ...and a hairline shows at each of the 3 group boundaries instead; the
     // footer keeps its own border-top rule in the narrow state too.
     const rules = Array.from(rail.querySelectorAll<HTMLElement>("[data-sidenav-group-rule]"));
     expect(rules).toHaveLength(3);
-    for (const r of rules) expect(r.style.opacity).toBe("1");
-    expect(hasClass(rail.querySelector<HTMLElement>("[data-sidenav-footer]")!, "footer")).toBe(true);
+    for (const r of rules) expect(r).toHaveTwStyle({ opacity: "1" });
+    expect(rail.querySelector<HTMLElement>("[data-sidenav-footer]")!).toHaveTwStyle({ borderTop: "1px solid var(--border)" });
 
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Collapse sidebar" })).toBeNull();
@@ -364,47 +378,179 @@ describe("SideNav — collapsed state", () => {
   });
 });
 
-describe("SideNav — on the Tutor the rail gives its width to the chat", () => {
-  const slot = () => document.querySelector("[data-app-sidenav-slot]") as HTMLElement;
+describe("SideNav — floating over the page", () => {
+  function renderFloating() {
+    const view = render(<SideNav />);
+    return { ...view, rail: document.querySelector("[data-app-sidenav]") as HTMLElement };
+  }
+  const toggle = (name: "Expand sidebar" | "Collapse sidebar") => screen.getByRole("button", { name });
 
-  it("shows the narrow rail on /learn even when the stored preference is expanded", () => {
-    mockedUsePathname.mockReturnValue("/learn");
-    const rail = renderRail(false);
+  it("is the rail in a fixed 64px slot", () => {
+    const { rail } = renderFloating();
+    const slot = document.querySelector("[data-sidenav-slot]") as HTMLElement;
+    expect(slot.contains(rail)).toBe(true);
+    expect(twStyle(slot).width).toBe("64px");
+    expect(rail.getAttribute("data-floating")).toBe("closed");
     expect(rail.style.width).toBe(`${SIDE_NAV_COLLAPSED}px`);
-    // The fixed slot holds the page's layout width; the rail floats in it.
-    expect(slot().style.width).toBe(`${SIDE_NAV_COLLAPSED}px`);
-    expect(hasClass(rail, "railFloating")).toBe(true);
-    expect(ruleFor(".railFloating")).toMatch(/position: absolute/);
-    // The rail manages itself here: no Collapse control.
-    expect(screen.queryByRole("button", { name: /collapse sidebar|expand sidebar/i })).toBeNull();
+    expect(twStyle(rail).position).toBe("absolute");
+    expect(toggle("Expand sidebar").getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("opens over the page on hover and closes when the pointer leaves", () => {
-    mockedUsePathname.mockReturnValue("/learn");
-    const rail = renderRail(false);
-    act(() => { fireEvent.mouseEnter(slot()); });
+  it("opens over the page from the toggle", () => {
+    const { rail } = renderFloating();
+    act(() => toggle("Expand sidebar").click());
+    expect(rail.getAttribute("data-floating")).toBe("open");
     expect(rail.style.width).toBe(`${SIDE_NAV_EXPANDED}px`);
-    // Still the 64px slot underneath: the chat never moves.
-    expect(slot().style.width).toBe(`${SIDE_NAV_COLLAPSED}px`);
-    act(() => { fireEvent.mouseLeave(slot()); });
-    expect(rail.style.width).toBe(`${SIDE_NAV_COLLAPSED}px`);
+    // the slot keeps its width: the page beside it never moves
+    expect(twStyle(document.querySelector("[data-sidenav-slot]") as HTMLElement).width).toBe("64px");
+    expect(toggle("Collapse sidebar").getAttribute("aria-expanded")).toBe("true");
+    act(() => toggle("Collapse sidebar").click());
+    expect(rail.getAttribute("data-floating")).toBe("closed");
   });
 
-  it("opens for keyboard focus and closes when focus leaves the rail", () => {
-    mockedUsePathname.mockReturnValue("/learn");
-    const rail = renderRail(false);
-    const tutor = screen.getByRole("link", { name: /tutor/i });
-    act(() => { tutor.focus(); });
-    expect(rail.style.width).toBe(`${SIDE_NAV_EXPANDED}px`);
-    act(() => { fireEvent.blur(slot(), { relatedTarget: document.body }); });
-    expect(rail.style.width).toBe(`${SIDE_NAV_COLLAPSED}px`);
+  it("Escape closes it and keeps the event from whatever is behind it", () => {
+    const { rail } = renderFloating();
+    act(() => toggle("Expand sidebar").click());
+    const behind = vi.fn();
+    document.addEventListener("keydown", behind);
+    act(() => { toggle("Collapse sidebar").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    document.removeEventListener("keydown", behind);
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+    expect(behind).not.toHaveBeenCalled();
   });
 
-  it("keeps the stored preference everywhere else", () => {
+  it("a press outside the nav closes it; a press inside does not", () => {
+    const { rail } = renderFloating();
+    act(() => toggle("Expand sidebar").click());
+    act(() => { rail.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+  });
+
+  it("navigating closes it", () => {
+    const { rail, rerender } = renderFloating();
+    act(() => toggle("Expand sidebar").click());
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    mockedUsePathname.mockReturnValue("/study");
+    rerender(<SideNav />);
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+  });
+
+  it("coming back to the path it was opened on does not reopen it", () => {
+    const { rail, rerender } = renderFloating();
+    act(() => toggle("Expand sidebar").click());
+    mockedUsePathname.mockReturnValue("/study");
+    rerender(<SideNav />);
+    expect(rail.getAttribute("data-floating")).toBe("closed");
     mockedUsePathname.mockReturnValue("/dashboard");
-    const rail = renderRail(false);
-    expect(rail.style.width).toBe(`${SIDE_NAV_EXPANDED}px`);
-    expect(slot()).toBeNull();
-    expect(screen.getByRole("button", { name: /collapse sidebar/i })).toBeTruthy();
+    rerender(<SideNav />);
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+  });
+
+  it("Escape closes it with focus outside the nav too, unless something above the page took the key", () => {
+    const { rail } = renderFloating();
+    const press = (init: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init });
+      return e;
+    };
+    // a menu or a select's list handled it first: the nav stays open
+    act(() => toggle("Expand sidebar").click());
+    const taken = press();
+    taken.preventDefault();
+    act(() => { document.body.dispatchEvent(taken); });
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    // a modal dialog is open: its Escape, not the nav's
+    const modal = document.createElement("div");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    document.body.appendChild(modal);
+    act(() => { document.body.dispatchEvent(press()); });
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    modal.remove();
+    // otherwise Escape from the page closes it
+    act(() => { document.body.dispatchEvent(press()); });
+    expect(rail.getAttribute("data-floating")).toBe("closed");
   });
 });
+
+describe("SideNav — opens on hover", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  function renderRailOnly() {
+    render(<SideNav />);
+    return document.querySelector("[data-app-sidenav]") as HTMLElement;
+  }
+  const state = (rail: HTMLElement) => rail.getAttribute("data-floating");
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+  const enter = (rail: HTMLElement, pointerType = "mouse") => act(() => { fireEvent.pointerEnter(rail, { pointerType }); });
+  const leave = (rail: HTMLElement, pointerType = "mouse") => act(() => { fireEvent.pointerLeave(rail, { pointerType }); });
+
+  it("a pointer resting on the rail opens it; leaving closes it after a grace", () => {
+    const rail = renderRailOnly();
+    enter(rail);
+    wait(HOVER_OPEN_MS - 1);
+    expect(state(rail)).toBe("closed");
+    wait(1);
+    expect(state(rail)).toBe("open");
+    expect(rail.style.width).toBe(`${SIDE_NAV_EXPANDED}px`);
+    // the slot keeps its width: the page beside it never moves
+    expect(twStyle(document.querySelector("[data-sidenav-slot]") as HTMLElement).width).toBe("64px");
+    leave(rail);
+    wait(HOVER_CLOSE_MS - 1);
+    expect(state(rail)).toBe("open");
+    wait(1);
+    expect(state(rail)).toBe("closed");
+  });
+
+  it("a pointer passing over does not open it, and coming back within the grace keeps it open", () => {
+    const rail = renderRailOnly();
+    enter(rail);
+    wait(HOVER_OPEN_MS / 2);
+    leave(rail);
+    wait(HOVER_OPEN_MS * 2);
+    expect(state(rail)).toBe("closed");
+    enter(rail);
+    wait(HOVER_OPEN_MS);
+    leave(rail);
+    wait(HOVER_CLOSE_MS / 2);
+    enter(rail);
+    wait(HOVER_CLOSE_MS * 2);
+    expect(state(rail)).toBe("open");
+  });
+
+  it("touch is not hover", () => {
+    const rail = renderRailOnly();
+    enter(rail, "touch");
+    wait(HOVER_OPEN_MS * 2);
+    expect(state(rail)).toBe("closed");
+  });
+
+  it("opened from the toggle, it stays open when the pointer leaves", () => {
+    const rail = renderRailOnly();
+    act(() => screen.getByRole("button", { name: "Expand sidebar" }).click());
+    leave(rail);
+    wait(HOVER_CLOSE_MS * 2);
+    expect(state(rail)).toBe("open");
+  });
+
+  it("navigating closes a hover-opened rail, and a hover still pending does not open it on the new page", () => {
+    const { rerender } = render(<SideNav />);
+    const rail = document.querySelector("[data-app-sidenav]") as HTMLElement;
+    enter(rail);
+    wait(HOVER_OPEN_MS);
+    expect(state(rail)).toBe("open");
+    mockedUsePathname.mockReturnValue("/study");
+    rerender(<SideNav />);
+    expect(state(rail)).toBe("closed");
+    // the pointer is back on the rail, then a navigation lands before the delay
+    leave(rail);
+    enter(rail);
+    mockedUsePathname.mockReturnValue("/library");
+    rerender(<SideNav />);
+    wait(HOVER_OPEN_MS * 2);
+    expect(state(rail)).toBe("closed");
+  });
+});
+

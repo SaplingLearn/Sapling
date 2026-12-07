@@ -1,7 +1,6 @@
 "use client";
 // "Due today" — the learning loop's daily review queue on Study (PKG-12; spec §3.2,
-// §11.3). Driven by /api/learn/loop/review/next → /review/answer → next. Rendered only
-// when the loop is on for the student (Study.tsx probes getLoopStatus first). Launch
+// §11.3). Driven by /api/learn/loop/review/next → /review/answer → next. Launch
 // polish (PKG-13): the budget pause banner (a 429 "ai budget reached", or novice
 // concepts paused at the tutor hard level per /review/summary — spec §3.5, re-read
 // with every load), a real "All caught up" state, and a testid on every control.
@@ -12,7 +11,7 @@
 // in the corrective `hint` after a wrong answer; an mc_reason item's options are shown
 // in their stored order and the UI never infers which one is correct (A22).
 //
-// "Report this question" (spec §13 A113; #695), while the `item_reports` flag is on:
+// "Report this question" (spec §13 A113; #695):
 // a check item — answered or not — can be reported with a reason from a short list;
 // the server stops serving it to this student and the panel moves to the next item.
 //
@@ -35,21 +34,7 @@
 // the options are a radio group named by it.
 import React from "react";
 import { motion } from "framer-motion";
-import {
-  answerReview,
-  budgetPauseOf,
-  getReviewNext,
-  getReviewSummary,
-  reportCheckItem,
-  type LoopBudgetPause,
-  type LoopReportReason,
-  type ReviewAnswerResponse,
-  type ReviewItemPayload,
-  type ReviewNextResponse,
-  type ReviewSummaryResponse,
-  type StudentConfidence,
-} from "@/lib/api";
-import { useFlag } from "@/context/FlagsContext";
+import { answerReview, budgetPauseOf, getReviewNext, getReviewSummary, reportCheckItem, type LoopBudgetPause, type LoopReportReason, type ReviewAnswerResponse, type ReviewItemPayload, type ReviewNextResponse, type ReviewSummaryResponse, type StudentConfidence } from "@/lib/api";
 import { extractErrorDetail } from "@/lib/errorMessage";
 import { useFeedbackHold } from "@/lib/feedbackPacing";
 import { HYPERCORRECTION_DWELL_COPY, useHypercorrectionDwell } from "@/lib/hypercorrectionDwell";
@@ -62,12 +47,14 @@ import { ReviewHead, reviewProgress, type ReviewScope } from "./review/ReviewHea
 import { answerPauseMessage, gradingPausedMessage, pausedConceptsMessage } from "./reviewPauseCopy";
 import { useCrisisSupport } from "../safety/CrisisSupportCard";
 import { type MotionPresets, useMotionPresets } from "@/lib/motion";
-import styles from "./DueQueue.module.css";
+import { cn } from "@/lib/cn";
+import { Button, Chip } from "@/components/ui";
+import { PRESS_CLASS } from "./loopShared";
 
 // #866 Z29: Tailwind's preflight strips a textarea's border, padding and fill, so
 // each answer box takes the loop's field style and a visible label (as the
 // loop's check card does); the label sits close to its box in the card's gap.
-const START_BUTTON = `btn btn--sm ${styles.start} ${styles.press}`;
+const START_BUTTON = cn("self-start", PRESS_CLASS);
 
 // Review 409s (routes/learn_loop.py): "loop state changed, retry" — a concurrent write
 // won; it can come BEFORE the grade (nothing recorded) or AFTER it (the record lost its
@@ -87,9 +74,8 @@ const RATINGS: { n: number; label: string }[] = [
   { n: 3, label: "easy" },
 ];
 
-/** `scope` (`review_v2`, Study's ReviewsSlot): the rebuilt head, with the course chips and "3 of 9". */
-export function DueQueue({ userId, courseId, scope }: { userId: string; courseId?: string; scope?: ReviewScope }) {
-  const reportsOn = useFlag("item_reports") === "on";
+/** `scope` (Study's ReviewSlot): the head, with the course chips and "3 of 9". */
+export function DueQueue({ userId, courseId, scope }: { userId: string; courseId?: string; scope: ReviewScope }) {
   // docs/safety/crisis-support.md: an answer the crisis screen answered
   const crisis = useCrisisSupport();
   // Why the panel moved past the last item, said above the next one: it was
@@ -113,7 +99,7 @@ export function DueQueue({ userId, courseId, scope }: { userId: string; courseId
   // The budget pause from a review call's 429; cleared by the next graded answer.
   const [pause, setPause] = React.useState<LoopBudgetPause | null>(null);
   const [summary, setSummary] = React.useState<ReviewSummaryResponse | null>(null);
-  // review_v2's "3 of 9": answers recorded this visit
+  // The head's "3 of 9": answers recorded this visit
   const [done, setDone] = React.useState(0);
   // Every load bumps the sequence; a response for an older sequence (a slow poll, or
   // an answer to an item the panel has since moved past) is dropped, never attached
@@ -320,28 +306,19 @@ export function DueQueue({ userId, courseId, scope }: { userId: string; courseId
     <div
       ref={panelRef}
       data-testid="review-due-panel"
-      className={`card ${styles.panel}`}
+      className="card flex min-w-0 flex-col gap-3 p-4"
     >
       {crisis.dialog}
-      {scope ? <ReviewHead scope={scope} progress={reviewProgress(done - (answered ? 1 : 0), next?.in_budget, !!item)} /> : (
-        <div className={styles.head}>
-          <h2 className={`h-serif ${styles.title}`}>Due today</h2>
-          <div className={styles.spacer} />
-          {next && (
-            <span data-testid="review-budget" className="chip chip--accent">
-              {Math.max(0, Math.round(next.remaining_budget_s / 60))} min left
-            </span>
-          )}
-        </div>
-      )}
+      <ReviewHead scope={scope} progress={reviewProgress(done - (answered ? 1 : 0), next?.in_budget, !!item)} />
 
       {/* Its "review keeps working" would contradict a queue that did not load. */}
       {!loadFailed && renderPauseBanner(pause, summary)}
 
-      {error && <div ref={errorRef} tabIndex={-1} role="alert" data-testid={loadFailed ? "review-load-error" : undefined} className={styles.note}>{error}</div>}
+      {error && <div ref={errorRef} tabIndex={-1} role="alert" data-testid={loadFailed ? "review-load-error" : undefined} className="text-md text-text-muted">{error}</div>}
       {loadFailed && (
-        <button
+        <Button
           data-testid="review-load-retry"
+          size="sm"
           className={START_BUTTON}
           disabled={busy}
           onClick={() => {
@@ -350,7 +327,7 @@ export function DueQueue({ userId, courseId, scope }: { userId: string; courseId
           }}
         >
           Try again
-        </button>
+        </Button>
       )}
       {/* Always in the DOM, so the note is announced when it appears. */}
       <div aria-live="polite">{renderNotice(notice, m)}</div>
@@ -359,11 +336,11 @@ export function DueQueue({ userId, courseId, scope }: { userId: string; courseId
 
       {/* Keyed on the item: the next one due rises in as a new card. */}
       {item && (
-        <motion.div key={item.id} {...m.fadeUp} data-testid="review-item" className={styles.item}>
+        <motion.div key={item.id} {...m.fadeUp} data-testid="review-item" className="flex flex-col gap-2.5">
           {item.kind === "check"
             ? renderCheckItem({
                 item, choice, setChoice, reason, setReason, answer, setAnswer,
-                answered, confidence, setConfidence, busy, canSubmit, retryable, reportsOn,
+                answered, confidence, setConfidence, busy, canSubmit, retryable,
                 onSubmit: () => submit(), onReport: report,
               })
             : renderFlashcardItem({
@@ -376,13 +353,13 @@ export function DueQueue({ userId, courseId, scope }: { userId: string; courseId
               })}
 
           {result && (
-            <motion.div {...resultMotion(result, m)} ref={resultRef} tabIndex={-1} data-testid="review-hint" className={styles.result}>
+            <motion.div {...resultMotion(result, m)} ref={resultRef} tabIndex={-1} data-testid="review-hint" className="text-base whitespace-pre-wrap">
               {resultText(result)}
             </motion.div>
           )}
 
           {alreadyGraded && !result && (
-            <motion.div {...m.fade} ref={resultRef} tabIndex={-1} data-testid="review-graded" className={styles.status}>
+            <motion.div {...m.fade} ref={resultRef} tabIndex={-1} data-testid="review-graded" className="text-base text-text-muted">
               Your answer is already recorded.
             </motion.div>
           )}
@@ -391,8 +368,9 @@ export function DueQueue({ userId, courseId, scope }: { userId: string; courseId
               the question comes back after the rest (a refusal stays: own words) */}
           {showsNext(answered, pause, result) && (
             <>
-              <button
+              <Button
                 data-testid="review-next"
+                size="sm"
                 className={START_BUTTON}
                 disabled={busy || hypercorrectionHold}
                 onClick={() => {
@@ -401,9 +379,9 @@ export function DueQueue({ userId, courseId, scope }: { userId: string; courseId
                 }}
               >
                 Next
-              </button>
+              </Button>
               {hypercorrectionHold && (
-                <span role="status" data-testid="loop-feedback-dwell" className={styles.note}>
+                <span role="status" data-testid="loop-feedback-dwell" className="text-md text-text-muted">
                   {HYPERCORRECTION_DWELL_COPY}
                 </span>
               )}
@@ -461,7 +439,7 @@ const NOTICE_TESTID: Record<Notice, string> = {
 function renderNotice(notice: Notice | null, m: MotionPresets) {
   if (!notice) return null;
   return (
-    <motion.div {...m.fade} data-testid={NOTICE_TESTID[notice]} role="status" className={styles.note}>
+    <motion.div {...m.fade} data-testid={NOTICE_TESTID[notice]} role="status" className="text-md text-text-muted">
       {NOTICE_TEXT[notice]}
     </motion.div>
   );
@@ -552,11 +530,11 @@ function renderNothingServed(
 ) {
   if (!next || item) return null;
   return next.due_total > 0 ? (
-    <div ref={statusRef} tabIndex={-1} data-testid="review-budget-spent" className={styles.status}>
+    <div ref={statusRef} tabIndex={-1} data-testid="review-budget-spent" className="text-base text-text-muted">
       That&apos;s today&apos;s review time. {stillWaiting(next)}
     </div>
   ) : (
-    <div ref={statusRef} tabIndex={-1} data-testid="review-empty" className={styles.status}>
+    <div ref={statusRef} tabIndex={-1} data-testid="review-empty" className="text-base text-text-muted">
       {heldBack > 0 ? "Nothing else is due right now." : "All caught up — nothing is due right now."}
     </div>
   );
@@ -607,7 +585,6 @@ interface CheckItemView {
   busy: boolean;
   canSubmit: boolean;
   retryable: boolean;
-  reportsOn: boolean;
   onSubmit: () => void;
   onReport: (reason: LoopReportReason) => Promise<boolean>;
 }
@@ -616,7 +593,7 @@ interface CheckItemView {
  *  review panel. Its concept is the one meta line; the answer is one field
  *  (or the options and their one-sentence why), then the one verb. */
 function renderCheckItem(view: CheckItemView) {
-  const { item, choice, setChoice, reason, setReason, answer, setAnswer, answered, confidence, setConfidence, busy, canSubmit, retryable, reportsOn, onSubmit, onReport } = view;
+  const { item, choice, setChoice, reason, setReason, answer, setAnswer, answered, confidence, setConfidence, busy, canSubmit, retryable, onSubmit, onReport } = view;
   const submitIfReady = () => { if (canSubmit) onSubmit(); };
   return (
     <QuestionCard bare graded animateIn={false} meta={item.concept_name || "Question"} prompt={item.prompt}>
@@ -652,9 +629,7 @@ function renderCheckItem(view: CheckItemView) {
               submit={{ label: retryable ? "Try again" : SUBMIT_ANSWER, busyLabel: CHECKING, busy, disabled: !canSubmit, onClick: onSubmit, testId: "review-submit" }}
             />
           )}
-          {reportsOn && (
-            <ReportQuestion key={item.id} testIdPrefix="review-report" disabled={busy} onReport={onReport} />
-          )}
+          <ReportQuestion key={item.id} testIdPrefix="review-report" disabled={busy} onReport={onReport} />
         </>
       )}
     </QuestionCard>
@@ -675,42 +650,44 @@ function renderFlashcardItem({ item, flipped, backRef, flipRef, answered, busy, 
   return (
     <>
       {(item.new || item.topic) && (
-        <div className={styles.tags}>
+        <div className="flex flex-wrap gap-1.5">
           {/* #866 K14: a never-rated card is a new card, not a review that is due */}
-          {item.new && <span data-testid="review-new-card" className="chip chip--accent">New card</span>}
-          {item.topic && <span className="chip">{item.topic}</span>}
+          {item.new && <Chip data-testid="review-new-card" variant="accent">New card</Chip>}
+          {item.topic && <Chip>{item.topic}</Chip>}
         </div>
       )}
-      <div className={styles.face}>{item.front}</div>
+      <div className="text-lg whitespace-pre-wrap">{item.front}</div>
       {flipped ? (
         <>
           {/* The back rises in under the front as the card turns. */}
-          <motion.div {...m.fadeUp} ref={backRef} tabIndex={-1} className={`${styles.face} ${styles.back}`}>{item.back}</motion.div>
+          <motion.div {...m.fadeUp} ref={backRef} tabIndex={-1} className="text-lg whitespace-pre-wrap text-text-dim">{item.back}</motion.div>
           {!answered && (
-            <div className={styles.ratings}>
+            <div className="flex gap-2">
               {RATINGS.map((r) => (
-                <button
+                <Button
                   key={r.n}
                   data-testid={`review-rate-${r.n}`}
-                  className={`btn btn--sm ${styles.press}`}
+                  size="sm"
+                  className={PRESS_CLASS}
                   disabled={busy}
                   onClick={() => onRate(r.n)}
                 >
                   {r.label}
-                </button>
+                </Button>
               ))}
             </div>
           )}
         </>
       ) : (
-        <button
+        <Button
           ref={flipRef}
           data-testid="review-flip"
+          size="sm"
           className={START_BUTTON}
           onClick={onFlip}
         >
           Show answer
-        </button>
+        </Button>
       )}
     </>
   );

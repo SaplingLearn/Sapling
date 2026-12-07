@@ -38,7 +38,7 @@ def _course(n: int) -> dict:
         "color": "#3366cc",
         "concepts": [
             {"name": nm, "mastery": m, "description": f"Description of {nm}."}
-            for nm, m in zip(names, masteries)
+            for nm, m in zip(names, masteries, strict=True)
         ],
         "edges": [
             {"source": names[i], "target": names[i + 1], "relationship": "builds_on",
@@ -507,7 +507,7 @@ def test_quiz_attempts_store_the_real_wire_shape(db):
     answers = decrypt_json(first["answers_json"], bind=bind("quiz_attempts", "answers_json", first))
     graded = [
         a["selected_label"] == next(o["label"] for o in q["options"] if o["correct"])
-        for a, q in zip(answers, questions)
+        for a, q in zip(answers, questions, strict=True)
     ]
     assert graded == [True, True, False, True]
     responses = [r for r in db.rows["quiz_responses"] if r["attempt_id"] == first["id"]]

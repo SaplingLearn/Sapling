@@ -11,13 +11,12 @@ underscores included) are unchanged, and routes/quiz.py re-exports them.
 import logging
 from datetime import datetime, timedelta, timezone
 
-from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
 from db.connection import table
+from db.scope import service_scope
 from models import AnswerQuestionBody
-from services import quiz_learning
-from services.auth_guard import require_self, guard_off_loop
+from services.auth_guard import get_session_user_id, guard_off_loop, require_self
 from services.quiz.config import QUIZ_ATTEMPT_ABANDON_TTL_HOURS
 from services.quiz.errors import QuizAPIError, QuizErrorCode
 from services.encryption import bind, encrypt_json, decrypt_json_column
@@ -96,7 +95,15 @@ def _load_owned_attempt(attempt_id: str, request: Request, columns: str = "*") -
     answer_question, submit_quiz, abandon_attempt). `columns` is a projection
     knob, not a policy one: `user_id` must be in it, because the ownership
     check is the whole point.
+
+    The session is checked BEFORE the read: a request with none is a 401, not
+    a lookup. Read first, it told a caller with no session which attempt ids
+    exist (404 vs 401), and under `db_user_scope=enforce` the subjectless read
+    was refused as a 500 (found by the security range, `make sec`). A
+    signed-in stranger still gets 404 for an unknown id and 403 for another
+    student's: the ids are random UUIDs, so that says nothing guessable.
     """
+    get_session_user_id(request)
     rows = table("quiz_attempts").select(columns, filters={"id": f"eq.{attempt_id}"})
     if not rows:
         raise _attempt_not_found()
@@ -107,6 +114,7 @@ def _load_owned_attempt(attempt_id: str, request: Request, columns: str = "*") -
 
 async def _aload_owned_attempt(attempt_id: str, request: Request, columns: str = "*") -> dict:
     """`_load_owned_attempt` on the async seam (#117), for `async def` routes."""
+    await guard_off_loop(get_session_user_id, request)
     rows = await table("quiz_attempts").aselect(columns, filters={"id": f"eq.{attempt_id}"})
     if not rows:
         raise _attempt_not_found()
@@ -223,68 +231,67 @@ def _sweep_abandoned(user_id: str, *, active_attempt_ids: set[str] | None = None
         if not stale:
             return
         filters["id"] = f"in.({','.join(sorted(stale))})"
-        table("quiz_attempts").update(
-            {"abandoned_at": datetime.now(timezone.utc).isoformat()},
-            filters=filters,
-            # The sweep is a side effect of a READ; without this PostgREST's
-            # global Prefer: return=representation drags every swept row
-            # back in full — including the encrypted questions_json /
-            # answers_json blobs — on each history page load.
-            prefer_return_minimal=True,
-        )
+        # Service role (audit L6): a student's token cannot UPDATE
+        # quiz_attempts. `filters` already pins `user_id`.
+        with service_scope():
+            table("quiz_attempts").update(
+                {"abandoned_at": datetime.now(timezone.utc).isoformat()},
+                filters=filters,
+                # The sweep is a side effect of a READ; without this PostgREST's
+                # global Prefer: return=representation drags every swept row
+                # back in full — including the encrypted questions_json /
+                # answers_json blobs — on each history page load.
+                prefer_return_minimal=True,
+            )
     except Exception:
         logger.exception("quiz: abandon sweep failed user=%s", user_id)
 
 
-#: Columns added after the attempt-insert path shipped. Each is stripped on a
-#: PostgREST schema-cache miss so a billed generation still lands a row (same
-#: seatbelt as `exam_days_away` / H3). Ordering is still: migration before code.
-_ATTEMPT_OPTIONAL_COLUMNS = ("exam_days_away", "session_mode")
+#: The columns a new attempt row may carry. The INSERT is the student's own
+#: write (its policy also checks that the concept node is theirs), and their
+#: token holds INSERT on exactly these: everything an attempt earns later
+#: (completion, score, answers, the mastery snapshot, a discard) is written by
+#: the service role (audit L6). PostgREST refuses a whole row for one key
+#: outside the grant, so a new column goes here AND into the grant in a
+#: migration (pattern: 20261203*_schema_hardening_permission_narrowings.sql).
+#: `session_mode` (an Exam Twin start, learning/quiz_session_mode.py) is granted
+#: by the learning system's hardening unit
+#: (20261206174653_learning_system.sql, unit 20261206180000_learning_system_hardening).
+ATTEMPT_INSERT_COLUMNS = frozenset({
+    "id", "user_id", "concept_node_id", "difficulty", "questions_json",
+    "exam_days_away", "session_mode", "created_at",
+})
 
 
 def _insert_attempt(attempt_row: dict) -> None:
-    """Write the attempt, surviving a schema that predates optional columns.
+    """Write the attempt row. A refused insert raises: `generate_quiz` refunds
+    the slot, records `quiz.generation_failed` and answers a retryable 502
+    (#760).
 
-    The omit-when-None rule alone does NOT make a pre-migration environment
-    safe, and the failure is nastier than it looks: it strikes exactly the
-    students the feature is FOR (the ones with a dated upcoming exam, or an
-    Exam Twin start), so it presents as a random partial outage rather than
-    an obvious missing migration. And it strikes late — the agent has already
-    run and been billed — so an unhandled 400 here loses the generated quiz,
-    writes no attempt row, emits no `quiz.generation_failed`, and never
-    refunds the rate-limit slot.
-    #
-    Ordering is still the rule (migration before code, as with
-    20260814051517). This is the seatbelt for the window where PostgREST has
-    not yet reloaded its schema cache, not a licence to deploy first.
+    A key outside `ATTEMPT_INSERT_COLUMNS` is refused here, before the
+    database is asked: under the service role it would be written, and under
+    a student's token it would fail only in production.
+
+    There is no retry without `exam_days_away`. The column has been in every
+    environment since 20260822090747; the retry that covered the deploy
+    window ran on ANY failure and would have hidden a schema that really lost
+    the column, with quizzes still working and the measurement gone.
     """
-    try:
-        table("quiz_attempts").insert(attempt_row)
-        return
-    except Exception:
-        if not any(c in attempt_row for c in _ATTEMPT_OPTIONAL_COLUMNS):
-            raise
-    retry = {k: v for k, v in attempt_row.items() if k not in _ATTEMPT_OPTIONAL_COLUMNS}
-    logger.warning(
-        "quiz: attempt insert failed with optional columns present; retrying "
-        "without %s quiz_id=%s",
-        [c for c in _ATTEMPT_OPTIONAL_COLUMNS if c in attempt_row],
-        attempt_row.get("id"),
-    )
-    table("quiz_attempts").insert(retry)
+    extra = sorted(set(attempt_row) - ATTEMPT_INSERT_COLUMNS)
+    if extra:
+        raise ValueError(
+            f"quiz attempt insert names server-decided column(s) {extra}; "
+            "see ATTEMPT_INSERT_COLUMNS"
+        )
+    table("quiz_attempts").insert(attempt_row)
 
 
 async def _stated(body: AnswerQuestionBody, user_id: str, written: bool) -> float | None:
     """The confidence an answer stores (learning-loop spec §13 A132), or None.
 
-    The stated confidence is the learning system's: the quiz asks for it only
-    while the loop is on for the student, and only then is it kept (owner
-    decision 2026-11-18, #866 K46: with the loop off the quiz is main's, which
-    stores none). The gate is read only when a level was sent, off the event
-    loop."""
+    The stated confidence is the learning system's (owner decision
+    2026-11-18, #866 K46)."""
     if body.confidence is None:
-        return None
-    if not await run_in_threadpool(quiz_learning.stated_confidence_on, user_id):
         return None
     return stated_confidence(
         body.confidence, idk=written and quiz_evidence.is_idk_answer(body.answer_text)
@@ -465,14 +472,20 @@ async def abandon_attempt(attempt_id: str, request: Request):
         # status only asks whether it is set — and a consumer that wants "when
         # did this go quiet" wants `created_at` plus the last response, which
         # is what `_attempt_status` already computes.
-        claimed = await table("quiz_attempts").aupdate(
-            {"abandoned_at": now},
-            filters={
-                "id": f"eq.{attempt_id}",
-                "completed_at": "is.null",
-                "abandoned_at": "is.null",
-            },
-        )
+        #
+        # Service role (audit L6): a student's token cannot UPDATE
+        # quiz_attempts, so the owner the route just checked goes in the
+        # filter in place of the row-level policy.
+        with service_scope():
+            claimed = await table("quiz_attempts").aupdate(
+                {"abandoned_at": now},
+                filters={
+                    "id": f"eq.{attempt_id}",
+                    "user_id": f"eq.{attempt['user_id']}",
+                    "completed_at": "is.null",
+                    "abandoned_at": "is.null",
+                },
+            )
         if claimed:
             # `now` is the value this request WROTE, so preferring the echoed
             # column and falling back to it is the same timestamp either way.

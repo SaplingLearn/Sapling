@@ -16,7 +16,10 @@ the first docstring and the migration's header comment listed more):
   text quoted its stem (the model was not called) or the model's text stated its
   key (withheld) — at INTEGRITY_HELP_RUNG (spec §13 A125,
   services/integrity_guard.py; the one row written for help that was sought,
-  not served: a refusal and a withholding are yes/no answers about the item).
+  not served: a refusal and a withholding are yes/no answers about the item);
+- a lesson artifact made while the item is an open check of a live session on
+  the artifact's course, at the ladder step its kind stands for (spec §13 A156,
+  services/tutor_artifacts/generation.py; source `outside`, with the session).
 
 A served-text reveal is a 'reveal' row (reveal_store), which `max_help` reads as
 RUNG_NO_CREDIT_MIN. What writes NO help row, on purpose: a POST-GRADE release —

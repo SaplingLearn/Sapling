@@ -24,13 +24,7 @@ from fastapi.testclient import TestClient
 from main import app
 from services.xp_service import idempotency_key
 from tests.split_patches import patch_documents
-from tests.split_patches import patch_tutor
 
-import pytest
-
-# Spec §11.5 (PKG-14b): this module drives the legacy /api/learn/* path (or the
-# upload hook's flag-off branch), so it runs as an explicit kill-switch test.
-pytestmark = pytest.mark.kill_switch
 
 client = TestClient(app)
 
@@ -276,66 +270,3 @@ class TestNoteCreatedAward:
         assert payload["source_id"] == note_id
 
 
-# ── POST /api/learn/end-session → session_completed ──────────────────────────
-
-def _session_table_factory(user_id: str):
-    def factory(name):
-        mock = MagicMock()
-        if name == "sessions":
-            mock.select.return_value = [{
-                "user_id": user_id,
-                "started_at": "2026-07-31T00:00:00",
-            }]
-        else:
-            mock.select.return_value = []
-        # A conditional end (#761) reports the row it closed.
-        mock.update.return_value = [{"id": "closed"}] if name == "sessions" else []
-        return mock
-    return factory
-
-
-class TestSessionCompletedAward:
-    def test_end_session_awards_xp_keyed_on_the_session_id(self):
-        session_id = "sess-xp-1"
-        session_user_id = "user-xp-session"
-        xp_table, xp_handles = _xp_tables("session_completed")
-        with (
-            patch_tutor("table", side_effect=_session_table_factory(session_user_id)),
-            patch("services.xp_service.table", side_effect=xp_table),
-        ):
-            r = client.post("/api/learn/end-session", json={
-                "session_id": session_id, "user_id": session_user_id,
-            })
-        assert r.status_code == 200
-        xp_handles["xp_events"].insert.assert_called_once()
-        payload = xp_handles["xp_events"].insert.call_args[0][0]
-        assert payload["user_id"] == session_user_id
-        assert payload["rule_key"] == "session_completed"
-        assert payload["source_type"] == "session"
-        # The real earning id is the session id the request ended — known
-        # independently here, not whatever the table mock happens to echo.
-        assert payload["source_id"] == session_id
-
-    def test_pending_session_early_return_does_not_award(self):
-        """A PENDING (never-materialized) session ended before any `sessions`
-        row exists returns the empty summary immediately (routes/learn.py,
-        the `if body.session_id in PENDING_SESSIONS` branch) — no row is
-        ever persisted, so no XP should be awarded. Cleanest failed-action
-        case to drive: no table mocking is needed at all, since the early
-        return happens before the route touches the database."""
-        import routes.learn as learn
-
-        learn.PENDING_SESSIONS["sess-xp-pending"] = {
-            "user_id": "user-xp-pending",
-            "mode": "socratic",
-            "topic": "T",
-            "offering_id": None,
-            "assistant_reply": "hi",
-            "graph_update": {},
-        }
-        with patch_tutor("award_xp_safe") as award_mock:
-            r = client.post("/api/learn/end-session", json={
-                "session_id": "sess-xp-pending", "user_id": "user-xp-pending",
-            })
-        assert r.status_code == 200
-        award_mock.assert_not_called()

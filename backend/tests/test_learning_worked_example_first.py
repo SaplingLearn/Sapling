@@ -281,7 +281,8 @@ def test_the_first_hint_is_the_worked_example_with_no_attempt_before_it(worked):
 
 def test_after_the_worked_example_h5_keeps_the_attempt_and_dwell_gate(worked):
     _hint()
-    assert _hint() == {"denied": "no_genuine_attempt"}  # nothing after H4 is free
+    # nothing after H4 is free; A134's strict wording: time alone with H4 is short
+    assert _hint() == {"denied": "dwell"}
     entry = worked.store["doc"]["steps"]["qh-1"]
     later = routes.NOW + 30
     entry.update(attempted_at=[later - 1], attempts=1)  # a failed genuine attempt after H4
@@ -293,16 +294,6 @@ def test_after_the_worked_example_h5_keeps_the_attempt_and_dwell_gate(worked):
         assert _hint() == {"denied": "ceiling"}  # §3.3: the not-known novice row stops at H5
 
 
-def test_past_the_worked_example_the_gate_denies_before_any_read(worked):
-    """/hint carries no rate limit, so a denied request stays as cheap as before
-    A122: once the worked example is granted (H4), the ordinary gate answers
-    before any item, node, learner-state or prerequisite read."""
-    _hint()
-    for mock in (worked.item, worked.node, worked.read_states, worked.prereq):
-        mock.reset_mock()
-    assert _hint() == {"denied": "no_genuine_attempt"}
-    for mock in (worked.item, worked.node, worked.read_states, worked.prereq):
-        mock.assert_not_called()
 
 
 @pytest.mark.parametrize("change", ["exam", "develop", "flag_off"])
@@ -313,7 +304,8 @@ def test_without_the_worked_example_row_the_ordinary_gate_answers(worked, change
         worked.p_known["node-1"] = 0.5
     else:
         worked.store["doc"]["steps"]["qh-1"].pop("worked_first")
-    assert _hint() == {"denied": "no_genuine_attempt"}
+    # A134's strict wording: the band's time alone since the pose is short
+    assert _hint() == {"denied": "dwell"}
     assert worked.store["doc"]["steps"]["qh-1"]["rung"] == 0
 
 
@@ -335,11 +327,14 @@ def test_the_worked_example_is_the_leak_checked_sibling_template(worked):
             "/api/learn/loop/action", json={"session_id": "s1", "user_id": "u1", "action_type": "hint"}
         ).json()
     assert body["tier"] == "none" and body["phase"] == "hint"
-    assert body["reply"] == f"{shown.prompt}\n\n{shown.reference_answer}"
+    # spec §13 A139: the worked example's self-explanation prompt closes it
+    from learning import self_explain as se
+
+    assert body["reply"] == f"{shown.prompt}\n\n{shown.reference_answer}\n\n{se.WORKED_EXAMPLE_PROMPT}"
     assert routes.ITEM.final_answer not in body["reply"]
     assert worked.detect.call_args.kwargs == {
         "reference": routes.ITEM.reference_answer,
-        "emitted": body["reply"],
+        "emitted": f"{shown.prompt}\n\n{shown.reference_answer}",  # the example, before its prompt
         "rung": Rung.H4,
         "final_answer": routes.ITEM.final_answer,
         "canonical_answer": None,

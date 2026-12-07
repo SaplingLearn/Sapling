@@ -311,6 +311,21 @@ FUNCTION = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([a-z_][a-z0-9_]*)\s*\((.*?)\)\s*RETURNS\b",
     re.I | re.S,
 )
+#: A drop of one learning RPC by its exact argument types, and nothing else
+#: (no CASCADE, no list of functions): the inventory removes the signature it
+#: names. Any other DROP FUNCTION fails closed.
+DROP_FUNCTION = re.compile(
+    r"\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(?:public\.)?([a-z_][a-z0-9_]*)\s*\(([^()]*)\)\s*;",
+    re.I,
+)
+_TYPE_ALIASES = {
+    "int": "integer",
+    "int4": "integer",
+    "int8": "bigint",
+    "bool": "boolean",
+    "timestamptz": "timestamp with time zone",
+    "float8": "double precision",
+}
 
 
 class VerificationError(ValueError):
@@ -344,16 +359,25 @@ def _arguments(value: str) -> str:
                 "Unsupported learning RPC declaration; review signature explicitly"
             )
         kind = " ".join(found[2].lower().split())
-        kind = {
-            "int": "integer",
-            "int4": "integer",
-            "int8": "bigint",
-            "bool": "boolean",
-            "timestamptz": "timestamp with time zone",
-            "float8": "double precision",
-        }.get(kind, kind)
-        args.append(f"{found[1].lower()} {kind}")
+        args.append(f"{found[1].lower()} {_TYPE_ALIASES.get(kind, kind)}")
     return ", ".join(args)
+
+
+def _types(signature: str) -> tuple[str, ...]:
+    """The argument types of a normalized signature ("p_a text, p_b bigint")."""
+    return tuple(arg.split(" ", 1)[1] for arg in signature.split(", ")) if signature else ()
+
+
+def _drop(found: dict[str, set[str]], name: str, value: str) -> None:
+    """Remove the one declared signature a DROP FUNCTION's types name."""
+    kinds = tuple(" ".join(k.lower().split()) for k in value.split(",")) if value.strip() else ()
+    kinds = tuple(_TYPE_ALIASES.get(k, k) for k in kinds)
+    named = [sig for sig in found.get(name, ()) if _types(sig) == kinds]
+    if len(named) != 1:
+        raise VerificationError("Learning RPC DDL changed; signature inventory needs review")
+    found[name].discard(named[0])
+    if not found[name]:
+        del found[name]
 
 
 def required_rpcs(directory: Path) -> dict[str, list[str]]:
@@ -368,10 +392,16 @@ def required_rpcs(directory: Path) -> dict[str, list[str]]:
         sql = re.sub(r"/\*.*?\*/|--[^\n]*", "", text, flags=re.S)
         matches = list(FUNCTION.finditer(sql))
         declared = re.findall(r"\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\b", sql, re.I)
-        if len(matches) != len(declared) or re.search(r"\bDROP\s+FUNCTION\b", sql, re.I):
+        drops = list(DROP_FUNCTION.finditer(sql))
+        dropped = re.findall(r"\bDROP\s+FUNCTION\b", sql, re.I)
+        if len(matches) != len(declared) or len(drops) != len(dropped):
             raise VerificationError("Learning RPC DDL changed; signature inventory needs review")
-        for match in matches:
-            found.setdefault(match[1].lower(), set()).add(_arguments(match[2]))
+        # In statement order: a drop removes what the units before it declared.
+        for match in sorted(matches + drops, key=lambda m: m.start()):
+            if match.re is DROP_FUNCTION:
+                _drop(found, match[1].lower(), match[2])
+            else:
+                found.setdefault(match[1].lower(), set()).add(_arguments(match[2]))
     if not found:
         raise VerificationError("No learning RPC signatures found")
     return {name: sorted(signatures) for name, signatures in sorted(found.items())}
@@ -466,20 +496,16 @@ def probe_health(fetch, base: str, expected_commit: str, expected_mode: str) -> 
 def probe_loop(fetch, base: str, user_id: str, expectation: str) -> dict:
     query = urlencode({"user_id": user_id, "session_id": PROBE_SESSION_ID})
     status, body = fetch(base + "/api/learn/loop/status?" + query)
-    matched = (expectation == "enabled" and status == 200 and body.get("active") is True) or (
-        expectation == "disabled"
-        and status == 404
-        and body.get("detail") == "learning loop not enabled"
-    )
+    matched = expectation == "enabled" and status == 200 and body.get("active") is True
     if not matched:
         raise VerificationError(
-            "Authenticated loop state did not match; 401 or generic 404 is not flag proof"
+            "Authenticated loop state did not match; 401 or 404 is not loop proof"
         )
     return {
         "status": "passed",
         "expected_loop": expectation,
         "http_status": status,
-        "scope": "Authenticated read-only status for this user (the kill switch and their learning_loop flag); does not certify other users, browser fallback, old sessions or zero model writes.",
+        "scope": "Authenticated read-only status for this user (the loop answers for them); does not certify other users, browser fallback, old sessions or zero model writes.",
     }
 
 
@@ -736,12 +762,10 @@ def _parse_args(argv) -> argparse.Namespace:
     parser.add_argument("--user-id")
     parser.add_argument(
         "--expect-loop",
-        choices=("enabled", "disabled"),
+        choices=("enabled",),
         help=(
-            "The loop's state for --user-id: enabled = the LEARNING_LOOP_ENABLED kill "
-            "switch is open AND that user's learning_loop flag is on (it ships off: give "
-            "the QA account a user rule first); disabled = either is off. The probe "
-            "cannot tell which one turned it off."
+            "The loop's state for --user-id: enabled = the loop's status route answers "
+            "for that user (the loop is always on; there is no flag or kill switch)."
         ),
     )
     parser.add_argument(
@@ -913,7 +937,7 @@ def main(argv=None) -> int:
     report = _new_report()
     try:
         _run_checks(args, report)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - the CLI's top-level handler: every failure becomes the JSON report's status
         report["status"] = "failed"
         report["error_type"] = type(error).__name__
         report["error"] = (

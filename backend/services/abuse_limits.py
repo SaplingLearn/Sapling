@@ -22,7 +22,7 @@ _HOUR = 60 * 60
 
 # ── AI tutor (routes/learn.py) ──────────────────────────────────────────────
 
-#: Tutor turns — /chat, /chat/stream, /action, /mode-switch share one budget.
+#: Tutor turns — /chat, /chat/stream and the loop's turn routes share one budget.
 #: A fast typist sends a turn every few seconds; 20 a minute is far past that.
 TUTOR_TURN = abuse_limit(
     "tutor-turn", limit=20, window_sec=_MINUTE,
@@ -48,6 +48,13 @@ LOOP_ACTION = abuse_limit(
     detail="You're moving through the tutor faster than we can keep up.",
 )
 
+# ── The Tutor's artifacts (services/tutor_artifacts/chat.py, §13 A154) ─────
+#: Making an artifact the student asked for in a conversation: one model call
+#: (or a deck's generation) per ask.
+TUTOR_ARTIFACT = abuse_limit(
+    "tutor-artifact", limit=10, window_sec=_MINUTE,
+    detail="You've asked for a lot of artifacts in a short time.",
+)
 # ── Notes agent actions (routes/notes.py) ───────────────────────────────────
 
 #: summarize / extract-concepts / chat on a note share one budget: each is a
@@ -71,6 +78,13 @@ NOTE_LOOKUP = abuse_limit(
 DOCUMENT_UPLOAD = abuse_limit(
     "doc-upload", limit=30, window_sec=10 * _MINUTE,
     detail="You've uploaded a lot of documents in a short time.",
+)
+#: /doc/{id}/restore: taking a document out of the Trash re-embeds every chunk
+#: (the delete withdrew them), so a delete/restore loop is an unbounded
+#: embedding bill without it. The Trash restores one document per click.
+DOCUMENT_RESTORE = abuse_limit(
+    "doc-restore", limit=30, window_sec=10 * _MINUTE,
+    detail="You've restored a lot of documents in a short time.",
 )
 #: Syllabus extraction (routes/calendar.py /extract): OCR plus a model call.
 SYLLABUS_EXTRACT = abuse_limit(
@@ -147,6 +161,14 @@ SOCIAL_MESSAGE_SEND = abuse_limit(
 SOCIAL_MESSAGE_EDIT = abuse_limit(
     "social-edit", limit=30, window_sec=_MINUTE,
     detail="You're editing messages too quickly.",
+)
+#: Invite-code joins (POST /rooms/join), per student. A code is the only key
+#: to a private room, so this caps how fast anyone can guess one. Every
+#: attempt counts, found or not: a budget on successful joins alone would
+#: never stop a guesser. Ten in ten minutes is past any real student's pace.
+ROOM_JOIN = abuse_limit(
+    "room-join", limit=10, window_sec=10 * _MINUTE,
+    detail="You've tried a lot of invite codes in a short time.",
 )
 #: Reaction toggles (each is a write and a live update for the room).
 SOCIAL_REACTION = abuse_limit(

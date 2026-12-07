@@ -210,6 +210,25 @@ PROBE_STOP_DELTA = 0.05
 PLAN_MAX_CONCEPTS = 5
 PLAN_MAX_COUPLED = 2
 PLAN_ORDER = ("due_reviews", "new_material", "interleaved_siblings")
+# Tutor plans (docs/design/tutor-plans-backend.md, learning/plan_split.py): the
+# load one concept puts on a plan session, by where the student is on it —
+# never started (no belief), started (below Proficient), or Proficient (belief
+# >= BAND_DEVELOP_MAX, the bkt.band "profic" cut). Unitless and internal: they
+# size sessions, nothing shows them, and no session is timed (owner,
+# 2026-12-06, dropped every "about N min").
+PLAN_COST_NEW = 10
+PLAN_COST_STARTED = 7
+PLAN_COST_PROFICIENT = 3
+# The load plan_split fills a learn session up to, beside PLAN_MAX_CONCEPTS:
+# a capacity for an even split, not a length the student picks or a timer.
+# It was New plan's "How long each" (20/30/45, 30 by default) until the owner
+# dropped that choice (2026-12-06); 30 keeps every split as the default made it.
+PLAN_SESSION_CAPACITY = 30
+# The load a plan's practice exam is sampled up to (plan_split.practice_sample):
+# its concepts are the plan's weakest, spread across its learn sessions, each at
+# practice cost, so the exam stays about one and a half sessions' worth however
+# big the plan is (owner, 2026-12-06: it was the whole plan, 12 concepts in a big one).
+PLAN_PRACTICE_CAPACITY = 45
 STEP_MAX_SENTENCES = 5
 STEP_QUESTIONS_PER_TURN = 1
 LOOP_HISTORY_MAX_MESSAGES = 20

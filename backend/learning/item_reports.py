@@ -49,9 +49,6 @@ from learning.multi_concept import components_of
 from learning.params import ITEM_REPORT_QUARANTINE_MIN_REPORTERS, ITEM_REPORT_REASONS
 from services.timestamps import parse_ts
 
-#: The feature flag (services/feature_flags.py REGISTRY) behind the student
-#: control and POST /api/learn/loop/report; the frontend reads it with useFlag.
-ITEM_REPORTS_FLAG = "item_reports"
 REPORTS = "check_item_reports"  # loop_state_store.reported_hashes reads it too
 REVIEWS = "check_item_reviews"
 _REPORT_RPC = "check_item_report_quarantine"

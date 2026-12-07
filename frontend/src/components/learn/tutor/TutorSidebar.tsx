@@ -1,211 +1,237 @@
 "use client";
-import React, { useMemo } from "react";
+import React from "react";
 import type { EnrolledCourse } from "@/lib/api";
+import type { Plan } from "@/lib/plans/types";
+import { cn } from "@/lib/cn";
+import { GLYPH_BUTTON } from "./glyphButton";
+import { SearchField } from "@/components/ui/SearchField";
 import { Icon } from "../../Icon";
-import { ChevRight, SidebarGlyph } from "./TutorIcons";
-import { WHEN_GROUPS, courseColor, dotColor, sessionTitle, whenGroup, type TutorSessionRow } from "./sessions";
-import styles from "./tutor.module.css";
-import { HandoffLink } from "@/components/ui/HandoffLink";
-import { useFlag } from "@/context/FlagsContext";
-import { LEARNING_COPY } from "@/lib/learningCopy";
-import { countdown, useMilestones } from "./milestones";
+import { ChatGlyph, NewSessionGlyph, PlanGlyph, SidebarGlyph } from "./TutorIcons";
+import { courseColor, dotColor } from "./sessions";
+import { SidebarSessionRow } from "./SidebarSessionRow";
+import { SectionAction } from "./SectionAction";
+import { SECTION_LABEL } from "./sectionLabel";
+import { Button } from "@/components/ui";
+import {
+  chatSideWhen, planMarkOf, planProgressWords, rowCourseOf, sidebarChats, sidebarPlans, type RowCourse, type SidebarChat,
+} from "./sidebarModel";
 
-/** How many recents the sidebar shows before "View all sessions". */
-const RECENTS_LIMIT = 12;
-/** `milestones`: how far ahead, and how many per course, the sidebar lists. */
-const MILESTONE_DAYS = 30;
-const MILESTONES_SHOWN = 2;
+export type { SidebarChat } from "./sidebarModel";
+
+/** A sidebar row (board 11 `.tz-row`): 34px, the current one raised. A course
+ *  row centres its one line; a plan or chat row (`ROW_STACK`) sets its glyph
+ *  and course dot on the title's first line (owner, 2026-12-05). */
+const ROW_BASE = "flex min-h-8.5 w-full cursor-pointer gap-2.25 rounded-sm border border-transparent bg-transparent px-2 py-1.25 text-left font-sans text-md text-text-dim transition-colors hover:bg-bg-soft hover:text-text aria-[current=true]:border-border aria-[current=true]:bg-bg-panel aria-[current=true]:font-semibold aria-[current=true]:text-text aria-[current=true]:shadow-sm";
+const ROW = `${ROW_BASE} items-center`;
+const ROW_STACK = `${ROW_BASE} items-start`;
+/** A glyph or dot box one title line high, so it sits on that line. */
+const ON_TITLE_LINE = "grid h-lh shrink-0 place-items-center";
+const ROW_TEXT = "flex min-w-0 flex-1 flex-col gap-px";
+const ROW_META = "min-w-0 flex-1 truncate text-sm font-normal text-text-muted";
+const SECTION = "flex flex-col gap-0.5";
+const QUIET = "px-2 py-1 text-sm text-text-muted";
+function SectionHead({ label, onAll, allTestId }: { label: string; onAll?: () => void; allTestId?: string }) {
+  return (
+    <div className="flex items-center justify-between px-2 pb-1">
+      <span className={SECTION_LABEL}>{label}</span>
+      {onAll && allTestId && <SectionAction label="All" onClick={onAll} testId={allTestId} ariaLabel={`All ${label.toLowerCase()}`} />}
+    </div>
+  );
+}
+
+/** A plan's sessions as small marks (board 11 `.tz-mini`): done forest, the
+ *  next one a lighter green still 3:1 on the sidebar (sap-500; sap-300 was
+ *  1.85:1), the rest the soft track (the row's "session 2 of 4" says it in words). */
+function PlanMarks({ plan }: { plan: Plan }) {
+  return (
+    <span aria-hidden="true" className="flex shrink-0 gap-0.5">
+      {plan.sessions.map((s) => {
+        const mark = planMarkOf(s);
+        return <i key={s.index} data-mark={mark} className={cn("block h-1 w-2 rounded-full bg-bg-soft", mark === "done" && "bg-brand-forest", mark === "current" && "bg-sap-500")} />;
+      })}
+    </span>
+  );
+}
 
 /**
- * The Tutor's own sidebar (wireframe "AI tutor structure layout V2", B):
- * New session, a session search, the student's courses (like projects) and
- * their recent sessions grouped by day. Open sessions of the course on screen
- * keep the `loop-session-<id>` test ids the picker strip had.
+ * A plan or chat row's words: the title with its course's dot at the line's
+ * right end, then the meta line ("session 2 of 4", "today") and `trail` (a
+ * plan's marks) under the dot. The course's code is no longer shown (owner,
+ * 2026-12-05): a screen reader hears it before the meta line, and the dot's
+ * tooltip names the course.
  */
-export function TutorSidebar({
-  courses,
-  courseId,
-  sessions,
-  currentSessionId,
-  currentCourseView,
-  query,
-  setQuery,
-  newDisabled,
-  showNew,
-  onNew,
-  onCourse,
-  onOpen,
-  onAll,
-  onHide,
-  onRetryRecent,
-  dueCount = null,
-  dueHref = null,
-  onMilestone,
-}: {
+function RowWords({ title, titleClass, meta, course, trail }: {
+  title: string; titleClass?: string; meta: string; course: RowCourse; trail?: React.ReactNode;
+}) {
+  return (
+    <span className={ROW_TEXT}>
+      <span className="flex min-w-0 items-start gap-2">
+        <span className={cn("min-w-0 flex-1 truncate", titleClass)}>{title}</span>
+        <span data-course-dot="" className={cn(ON_TITLE_LINE, "w-2 group-hover/row:invisible group-focus-within/row:invisible group-data-[menu=open]/row:invisible")} title={course.name || undefined} aria-hidden>
+          <span className="size-2 rounded-full bg-(--dot)" style={dotColor(course.color)} />
+        </span>
+      </span>
+      <span className="flex min-w-0 items-center gap-2">
+        <span className={ROW_META}>{course.code && <span className="sr-only">{course.code} · </span>}{meta}</span>
+        {trail}
+      </span>
+    </span>
+  );
+}
+
+export type TutorSidebarProps<C extends SidebarChat> = {
   courses: EnrolledCourse[] | null;
+  /** The course whose page is on screen (its row is current); null elsewhere. */
   courseId: string | null;
-  sessions: TutorSessionRow[];
-  currentSessionId: string | null;
-  /** The course page on screen (its row is marked current). */
-  currentCourseView: string | null;
+  /** The student's plans, every course's (the in-progress ones are listed); null until read. */
+  plans: readonly Plan[] | null;
+  /** The recent chats, every course's, newest first. */
+  chats: readonly C[];
+  /** The chat on screen (its row is current). */
+  currentChatId: string | null;
   query: string;
   setQuery: (q: string) => void;
   newDisabled: boolean;
-  /** False on a phone, where the TopBar carries New session. */
+  /** False on a phone, where the TopBar carries New. */
   showNew: boolean;
-  onNew: () => void;
+  onNewPlan: () => void;
+  onNewChat: () => void;
   onCourse: (courseId: string) => void;
-  onOpen: (row: TutorSessionRow) => void;
-  onAll: () => void;
+  /** A plan row: go into the plan (its next session, started or resumed). */
+  onPlan: (planId: string) => void;
+  /** "All" over the plans: the Plans page (board 10). */
+  onPlans: () => void;
+  onChat: (chatId: string) => void;
+  /** "All" over the chats. */
+  onAllChats: () => void;
+  /** Rename and delete a chat (#866 K31); absent, its rows have neither. */
+  onRename?: (chat: C, title: string) => void;
+  onDelete?: (chat: C) => void;
   onHide: () => void;
-  /** Present when the recents failed to load: they say so, never "None yet". */
-  onRetryRecent?: (() => void) | null;
-  /** `session_v2`: the sidebar's Review, with the review queue's count (the panel's due box moves here). */
-  dueCount?: number | null;
-  /** Where Review goes; null while `hide_study` hides Study. */
-  dueHref?: string | null;
-  /** `milestones`: opens a milestone's page (its course, then it). */
-  onMilestone?: (courseId: string, milestoneId: string) => void;
-}) {
-  const milestonesOn = useFlag("milestones") === "on" && !!onMilestone;
-  const { items: milestones } = useMilestones(milestonesOn);
-  const reviewHere = useFlag("session_v2") === "on" && !!dueHref;
-  const byId = useMemo(() => new Map((courses ?? []).map((c, i) => [c.course_id, { c, i }])), [courses]);
-  const q = query.trim().toLowerCase();
-  const shown = sessions
-    .filter((s) => !q || sessionTitle(s, byId.get(s.courseId ?? "")?.c).toLowerCase().includes(q))
-    .slice(0, RECENTS_LIMIT);
-  const hasOpenHere = sessions.some((s) => s.open && s.courseId === courseId);
+  /** Present when the chats failed to load: they say so, never "No chats yet". */
+  onRetryChats?: (() => void) | null;
+};
 
+type WithCourse = { courseOf: (courseId: string | null) => RowCourse };
+
+/**
+ * The Tutor's own sidebar (board 11; docs/design/tutor-plans-hierarchy.md
+ * rule 4): "Tutor" and its hide button, New plan and New chat, a search over
+ * the plans and chats, then Courses, Plans (in progress, every course's) and
+ * Chats (recent, every course's). Nothing else: nothing here is "due".
+ */
+export function TutorSidebar<C extends SidebarChat>(props: TutorSidebarProps<C>) {
+  const { courses, query, setQuery, newDisabled, showNew, onNewPlan, onNewChat, onHide } = props;
+  const courseOf = (id: string | null) => rowCourseOf(courses, id);
   return (
-    <nav aria-label="Tutor sessions" className={styles.side} data-testid="tutor-sidebar">
-      <div className={styles.sideInner}>
-        <div className={styles.sideHead}>
-          <h2 className="h-serif">Tutor</h2>
-          <button type="button" className={styles.iconBtn} onClick={onHide} aria-label="Hide tutor sidebar" data-testid="tutor-sidebar-hide">
+    <nav aria-label="Tutor" data-testid="tutor-sidebar"
+      className="flex w-63 min-w-0 shrink-0 flex-col overflow-hidden border-r border-r-border bg-bg-subtle">
+      {/* The head (title, New, search) stays put; only the lists scroll (PR #866 review). */}
+      <div className="flex shrink-0 flex-col gap-4.5 px-3 pt-4 pb-4.5">
+        <div className="flex items-center justify-between px-1.5">
+          <h2 className="h-serif m-0 text-2xl font-medium tracking-[-0.01em]">Tutor</h2>
+          <button type="button" onClick={onHide} aria-label="Hide tutor sidebar" data-testid="tutor-sidebar-hide"
+            className={cn(GLYPH_BUTTON, "size-7.5")}>
             <SidebarGlyph />
           </button>
         </div>
         {showNew && (
-          <button
-            type="button"
-            data-testid="loop-new-session"
-            className={`btn btn--primary ${styles.sideNew}`}
-            onClick={onNew}
-            disabled={newDisabled}
-          >
-            <Icon name="sparkle" size={14} /> New session
-          </button>
-        )}
-        <label className={styles.search}>
-          <Icon name="search" size={14} />
-          <input
-            type="search"
-            data-testid="tutor-session-search"
-            placeholder="Search sessions"
-            aria-label="Search sessions"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-
-        {courses && courses.length > 0 && (
-          <div className={styles.sideSec}>
-            <span className="label-micro">Courses</span>
-            {courses.map((c, i) => (
-              <button
-                key={c.course_id}
-                type="button"
-                data-testid={`tutor-course-${c.course_id}`}
-                className={styles.sideRow}
-                aria-current={currentCourseView === c.course_id ? "true" : undefined}
-                onClick={() => onCourse(c.course_id)}
-              >
-                <span className={styles.cdot} style={dotColor(courseColor(c, i))} aria-hidden />
-                {c.course_code && <span className={styles.code}>{c.course_code}</span>}
-                <span className={styles.rowText}>{c.nickname || c.course_name}</span>
-              </button>
-            )).flatMap((row, i) => {
-              // `milestones`: the course's next dated work within a month, under it
-              const c = courses[i];
-              const mine = (milestones ?? []).filter((m) => m.courseId === c.course_id && m.days <= MILESTONE_DAYS).slice(0, MILESTONES_SHOWN);
-              return [row, ...mine.map((m) => (
-                <button key={`m:${m.id}`} type="button" className={`${styles.sideRow} ${styles.sideMilestone}`}
-                  data-testid={`tutor-milestone-${m.id}`} onClick={() => onMilestone?.(c.course_id, m.id)}>
-                  <span className={styles.rowText}>{m.title}</span>
-                  <span className={styles.sideDays}>{countdown(m.days)}</span>
-                </button>
-              ))];
-            })}
+          <div className="flex gap-1.5">
+            <Button data-testid="tutor-side-new-plan" variant="primary" size="sm" className="flex-1 justify-center" onClick={onNewPlan} disabled={newDisabled}>
+              <Icon name="plus" size={13} /> New plan
+            </Button>
+            <Button data-testid="tutor-side-new-chat" size="sm" className="flex-1 justify-center" onClick={onNewChat} disabled={newDisabled}>
+              <ChatGlyph size={14} /> New chat
+            </Button>
           </div>
         )}
-
-        <div className={styles.sideSec}>
-          <span className="label-micro">Recents</span>
-          {/* One list per day group; a list only while it lists something
-              (spec §13 A135). */}
-          <div data-testid="loop-session-picker" className={styles.sideStack}>
-            {WHEN_GROUPS.map((g) => {
-              const rows = shown.filter((s) => whenGroup(s.startedAt) === g);
-              if (rows.length === 0) return null;
-              const labelId = `tutor-recents-${g.replace(/\W+/g, "-").toLowerCase()}`;
-              return (
-                <React.Fragment key={g}>
-                  <div id={labelId} className={styles.sideWhen}>{g}</div>
-                  <ul aria-labelledby={labelId} className={`${styles.sideStack} ${styles.bare}`}>
-                    {rows.map((s) => {
-                      const entry = byId.get(s.courseId ?? "");
-                      const title = sessionTitle(s, entry?.c);
-                      const current = s.id === currentSessionId;
-                      // The picker's ids, kept for the open sessions of this course.
-                      const testId = s.open && s.courseId === courseId ? `loop-session-${s.id}` : `tutor-recent-${s.id}`;
-                      return (
-                        <li key={s.id}>
-                          <button
-                            type="button"
-                            data-testid={testId}
-                            className={styles.sideRow}
-                            aria-current={current ? "true" : undefined}
-                            title={current ? "Current session" : s.open ? `Resume “${title}”` : `Open “${title}” (wrapped up)`}
-                            onClick={() => { if (!current) onOpen(s); }}
-                          >
-                            <span className={`${styles.sdot} ${s.open ? styles.sdotOn : ""}`} aria-hidden />
-                            <span className={styles.rowText}>{title}</span>
-                            <span className={styles.sr}>{s.open ? "in progress" : "wrapped up"}</span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </React.Fragment>
-              );
-            })}
-            {shown.length === 0 && !onRetryRecent && (
-              <span className={styles.sideNote}>
-                {q ? "No sessions match." : hasOpenHere ? "" : "None yet"}
-              </span>
-            )}
-            {onRetryRecent && (
-              <span role="status" data-testid="tutor-recents-error" className={styles.sideNote}>
-                Couldn&apos;t load your past sessions.{" "}
-                <button type="button" className={styles.textLink} onClick={onRetryRecent}>Try again</button>
-              </span>
-            )}
-          </div>
-          <div className={styles.sideFoot}>
-            <button type="button" className={styles.textLink} data-testid="tutor-view-all" onClick={onAll}>
-              View all sessions <ChevRight />
-            </button>
-          </div>
-        </div>
-        {reviewHere && (
-          <HandoffLink variant="plain" href={dueHref!} testId="tutor-side-review" className={`${styles.sideRow} ${styles.sideReview}`}>
-            <Icon name="book" size={14} />
-            <span className={styles.rowText}>{LEARNING_COPY.review}</span>
-            {(dueCount ?? 0) > 0 && <span className={styles.sideCount} data-testid="tutor-side-review-count">{dueCount}<span className={styles.sr}> due</span></span>}
-          </HandoffLink>
-        )}
+        <SearchField size="sm" value={query} onChange={setQuery} label="Search plans and chats" placeholder="Search plans and chats"
+          testid="tutor-session-search" className="flex-none" />
+      </div>
+      {/* Only the lists scroll; their last rows fade out at the bottom edge, so a
+          long list reads as one that goes on rather than one cut off mid-row. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-y-auto px-3 pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-var(--spacing)*8),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
+        <CourseList courses={courses} courseId={props.courseId} onCourse={props.onCourse} />
+        <PlanList plans={props.plans} query={query} onPlan={props.onPlan} onPlans={props.onPlans} courseOf={courseOf} />
+        <ChatList {...props} courseOf={courseOf} />
       </div>
     </nav>
+  );
+}
+
+function CourseList({ courses, courseId, onCourse }: Pick<TutorSidebarProps<SidebarChat>, "courses" | "courseId" | "onCourse">) {
+  if (!courses || courses.length === 0) return null;
+  return (
+    <section aria-label="Courses" className={SECTION}>
+      <SectionHead label="Courses" />
+      {courses.map((c) => (
+        <button key={c.course_id} type="button" data-testid={`tutor-course-${c.course_id}`} className={ROW}
+          aria-current={courseId === c.course_id ? "true" : undefined} onClick={() => onCourse(c.course_id)}>
+          <span className="size-2.25 shrink-0 rounded-full bg-(--dot)" style={dotColor(courseColor(c))} aria-hidden />
+          <span className="min-w-0 flex-1 truncate">
+            {c.course_code && <><b className="font-semibold text-text">{c.course_code}</b>{" "}</>}
+            <span className={c.course_code ? "text-sm font-normal text-text-muted" : undefined}>{c.nickname || c.course_name}</span>
+          </span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+function PlanList({ plans, query, onPlan, onPlans, courseOf }: Pick<TutorSidebarProps<SidebarChat>, "plans" | "query" | "onPlan" | "onPlans"> & WithCourse) {
+  const shown = plans ? sidebarPlans(plans, query) : null;
+  return (
+    <section aria-label="Plans" data-testid="tutor-side-plans" className={SECTION}>
+      <SectionHead label="Plans" onAll={onPlans} allTestId="tutor-side-plans-all" />
+      {shown?.map((p) => (
+        <button key={p.id} type="button" data-testid={`tutor-side-plan-${p.id}`} className={ROW_STACK} onClick={() => onPlan(p.id)}>
+          <span className={cn(ON_TITLE_LINE, "w-4 text-brand-forest")} data-glyph="plan"><PlanGlyph size={14} /></span>
+          <RowWords title={p.target.title} titleClass="text-text" meta={planProgressWords(p)} course={courseOf(p.course_id)}
+            trail={<PlanMarks plan={p} />} />
+        </button>
+      ))}
+      {shown?.length === 0 && <div className={QUIET}>{query.trim() ? "No plans match." : "No plans yet."}</div>}
+    </section>
+  );
+}
+
+function ChatList<C extends SidebarChat>({ chats, query, currentChatId, onChat, onAllChats, onRename, onDelete, onRetryChats, courseOf }: TutorSidebarProps<C> & WithCourse) {
+  const shown = sidebarChats(chats, query);
+  return (
+    <section aria-label="Chats" data-testid="tutor-side-chats" className={SECTION}>
+      <SectionHead label="Chats" onAll={onAllChats} allTestId="tutor-side-chats-all" />
+      {shown.length > 0 && (
+        <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+          {shown.map((c) => {
+            const current = c.id === currentChatId;
+            const open = (
+              <button type="button" data-testid={`tutor-side-chat-${c.id}`} aria-current={current ? "true" : undefined}
+                className={ROW_STACK}
+                onClick={() => { if (!current) onChat(c.id); }}>
+                {/* an older plan-less loop session (it wraps up, it is no chat) wears the session spark */}
+                <span className={cn(ON_TITLE_LINE, "w-4 text-text-muted")} data-glyph={c.kind === "session" ? "session" : "chat"}>
+                  {c.kind === "session" ? <NewSessionGlyph size={13} /> : <ChatGlyph size={14} />}
+                </span>
+                <RowWords title={c.title} meta={chatSideWhen(c.when)} course={courseOf(c.courseId)} />
+              </button>
+            );
+            return (
+              <li key={c.id}>
+                {onRename && onDelete
+                  ? <SidebarSessionRow row={c} title={c.title} onRename={onRename} onDelete={onDelete}>{open}</SidebarSessionRow>
+                  : open}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {shown.length === 0 && !onRetryChats && <div className={QUIET}>{query.trim() ? "No chats match." : "No chats yet."}</div>}
+      {onRetryChats && (
+        <div role="status" data-testid="tutor-recents-error" className={QUIET}>
+          Couldn&apos;t load your chats.{" "}
+          <button type="button" data-testid="tutor-recents-retry" className="cursor-pointer border-0 bg-transparent p-0 text-sm text-accent underline" onClick={onRetryChats}>Try again</button>
+        </div>
+      )}
+    </section>
   );
 }

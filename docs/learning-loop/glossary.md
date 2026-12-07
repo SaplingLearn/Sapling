@@ -79,7 +79,7 @@ structure), as Sapling teaches it — not as a fluency stop rule:
 | Serve quality | The tie-break every picker applies: a confirmed key first, then clean lint, then sourced over unsourced, A129. | `backend/learning/checks.py::serve_quality` |
 | Surface descriptor | How a varied item presents its idea: a representation (`verbal`, `symbolic`, `numeric`, `visual`, `applied`; plaintext) and a scenario label of at most four words (encrypted), A140. | `backend/learning/surface.py::surface_of` |
 | Cue familiarity | How many of an item's surface parts (representation, scenario) the student has already met on the concept; pickers prefer the least familiar among items otherwise equal. An item with no descriptor is neutral. A140. | `backend/learning/surface.py::familiarity_by_hash` |
-| Definitional item | A difficulty-1 check item (recall or definition). With `varied_isomorphs` on, review never interleaves it, A140. | `backend/learning/params.py::INTERLEAVE_DEFINITIONAL_DIFFICULTY` |
+| Definitional item | A difficulty-1 check item (recall or definition). Review never interleaves it, A140. | `backend/learning/params.py::INTERLEAVE_DEFINITIONAL_DIFFICULTY` |
 | Multi-concept item, combination | One question that combines an **apex** concept with one or two of its direct prerequisites (its **components**) and can be answered only by using them all; stored under the components' joined keys, A141. | `backend/learning/multi_concept.py::combo_key` |
 | Component gate | A multi-concept item is posed only when every component is proficient: p ≥ 0.95 with a strong unassisted observation behind it. | `backend/learning/multi_concept.py::gate_open` |
 | Ideas-combined dial | When a multi-concept item may replace a concept's next check: at most once a session per concept, after a graded check on the concept, while its difficulty is at the top, never in a goal session. | `backend/learning/multi_concept.py::dial_open` |
@@ -114,9 +114,9 @@ structure), as Sapling teaches it — not as a fluency stop rule:
 | Feedback turn | One tutor turn after a graded answer, opening with the verdict, never ending on the answer. | `backend/services/loop/turn.py::_LoopTurn` |
 | Close | The end-of-session record: a summary, a self-evaluation prompt and an "If …, then …" plan, stored encrypted on `sessions.close_json`. | `backend/learning/session_close.py::build_close` |
 | Segment | The stretch of a session spent on one concept, from the moment the plan's cursor reaches it until it moves on. | `backend/learning/prequestion.py::segment_open` |
-| Segment prequestion | One ungraded guess at a vetted question when a segment opens, followed at once by the answer and why. Never evidence; the item becomes revealed. A138, flag `segment_prequestion`. | `backend/learning/prequestion.py::choose` |
+| Segment prequestion | One ungraded guess at a vetted question when a segment opens, followed at once by the answer and why. Never evidence; the item becomes revealed. A138 (once flag `segment_prequestion`; always on). | `backend/learning/prequestion.py::choose` |
 | Pool rule | A prequestion item is taken only if enough fresh items stay for the segment's graded checks (`PREQUESTION_MIN_CHECKS_LEFT`). | `backend/learning/params.py::PREQUESTION_MIN_CHECKS_LEFT` |
-| Self-explanation prompt | A "why does this follow?" question that replaces the turn's own question at a code-decided juncture; the reply is stored for diagnosis only, never evidence. A139, flag `self_explanation_prompts`. | `backend/learning/self_explain.py::PROMPTS` |
+| Self-explanation prompt | A "why does this follow?" question that replaces the turn's own question at a code-decided juncture; the reply is stored for diagnosis only, never evidence. A139 (once flag `self_explanation_prompts`; always on). | `backend/learning/self_explain.py::PROMPTS` |
 | Juncture | Where a self-explanation prompt may appear: a worked example (H4), a released solution (H5, H6 or answer feedback), or a first unhelped correct answer. At most one per concept per session. | `backend/learning/self_explain.py::juncture` |
 
 ## Help: the ladder and its gates
@@ -128,7 +128,7 @@ structure), as Sapling teaches it — not as a fluency stop rule:
 | No credit | A correct answer after H4–H6 (the student saw a worked example or more): weight 0, no upward belief change, FSRS Again. | `backend/learning/params.py::RUNG_NO_CREDIT_MIN` |
 | Ceiling | The highest rung a turn may reach, computed in code from band, phase, attempts and mode — never from the student's text. | `backend/learning/policy.py::ceiling_with_reason` |
 | Genuine attempt | An attempt that counts toward unlocking the next rung: non-empty text or shown work, not a plea alone such as "just tell me", made after the band's independent time (45 s; 90 s for a novice). | `backend/learning/gates.py::is_genuine_attempt` |
-| Strict attempt | The stricter rule behind the `help_gate_strict` flag: time alone with the latest hint, and something new, A134. | `backend/learning/gates.py::strict_genuine_attempt` |
+| Strict attempt | The stricter rule (once the `help_gate_strict` flag, now always applied): time alone with the latest hint, and something new, A134. | `backend/learning/gates.py::strict_genuine_attempt` |
 | Rung unlock | The next rung opens after a dwell time on the current one and a genuine attempt since it was shown. | `backend/learning/gates.py::rung_unlock` |
 | H6 gate | The full solution only after two genuine attempts on a taught, practice, ungraded item, never in exam mode, A32. | `backend/learning/gates.py::h6_allowed` |
 | Deterministic content | Help assembled by code, not a model: the H2 passages, an H4 sibling, the H6 reference. | `backend/learning/ladder.py::deterministic_content` |
@@ -179,7 +179,7 @@ structure), as Sapling teaches it — not as a fluency stop rule:
 | Reserve | Up to two items per concept protected for the post-test: never used in the probe, checks or review. | `backend/learning/checks.py::posttest_reserve_hashes` |
 | Pose TTL | An unanswered post-test pose is void after 24 hours, A89. | `backend/learning/params.py::POSTTEST_POSE_TTL_HOURS` |
 | Skip reason | Why a due window had nothing to pose: `no_items`, `exhausted`, `reported`. | `backend/learning/checks.py::posttest_skip_reason` |
-| Pretest, matched pretest | The concept's first graded answer, used as the "before" of a pair; behind `probe_matched_pretest` the probe asks a form parallel to the reserves, A130. | `backend/learning/checks.py::pretest_form` |
+| Pretest, matched pretest | The concept's first graded answer, used as the "before" of a pair; the probe asks a form parallel to the reserves, A130. | `backend/learning/checks.py::pretest_form` |
 | Learning-gain pair | One (student, concept, window) with both a pretest and a post-test outcome. | `backend/learning/learning_gain.py::learning_gain` |
 | Funnel | Per window: due, posed, answered, expired, skipped — so missing outcomes are counted, A126. | `backend/learning/learning_gain.py::posttest_funnel` |
 | Calibration | Does BKT's predicted chance of a correct unassisted answer match how often students were correct (Brier score, ECE). | `backend/learning/calibration.py::calibration` |
@@ -226,8 +226,8 @@ structure), as Sapling teaches it — not as a fluency stop rule:
 
 | Spec term | Plain words | Code |
 |---|---|---|
-| Kill switch | `LEARNING_LOOP_ENABLED=false` (or `0`, `off`, `no`) turns the loop off for everyone at the next process start, whatever the `learning_loop` flag says; unset leaves the flag to decide. | `backend/learning/gate.py::learning_loop_active` |
-| `learning_loop` flag | The per-student feature flag the loop is behind (default off): on for a student only with the kill switch open. Off is the kill switch's pre-loop app for that student. | `backend/services/feature_flags.py::REGISTRY`, `backend/learning/gate.py` |
+| Kill switch (retired) | `LEARNING_LOOP_ENABLED` once turned the loop off for everyone. It was deleted on 2026-11-30 with the `learning_loop` flag; the loop is always on and rollback is a code revert. | — |
+| `learning_loop` flag (retired) | The per-student flag the loop was once behind, with a flag for each newer behaviour under it. All were deleted on 2026-11-30 (migration `20261201050014_drop_loop_flags.sql`); the loop and each behaviour are on for every student. | — |
 | Feature flag | A per-student switch declared in code and configured in the database; `off` is always the safe default. | `backend/services/feature_flags.py::REGISTRY` |
 | Release fence | The rule that a migration a code change depends on is applied before the code ships. | `docs/operations/learning-engineering-readiness.md` |
 | Package (PKG-*nn*), hand-off | The build units of the original series and their completion notes; the spec's "affects" column cites them. | `docs/superpowers/specs/2026-09-26-learning-loop-design.md` |

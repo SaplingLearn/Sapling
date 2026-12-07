@@ -122,6 +122,8 @@ def test_recovered_validation_retry_is_logged(monkeypatch, caplog):
 
 
 def test_quiz_route_degrades_to_typed_502_after_bounded_retries(monkeypatch):
+    from agents.quiz_planned import quiz_planned_agent
+
     """The issue's acceptance criterion at the HTTP boundary: persistent
     malformed output exhausts the bounded retries and surfaces as the
     route's TYPED 502 (JSON detail + request-correlatable log), never a raw
@@ -154,6 +156,8 @@ def test_quiz_route_degrades_to_typed_502_after_bounded_retries(monkeypatch):
         patch_quiz("table", side_effect=with_async_twins(factory)),
         patch_quiz("_course_material", return_value=CourseMaterial()),
         quiz_agent.override(model=model_for("quiz")),
+        # spec §13 A144: every quiz is planned, so the planned writer runs
+        quiz_planned_agent.override(model=model_for("quiz")),
     ):
         r = client.post("/api/quiz/generate", json={
             "user_id": "user_andres",

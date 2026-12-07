@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Spec §13 A126: the shell's ONE "retention check due" read — behind the
- * `retention_due_badge` flag, once per signed-in student, then only on a slow
+ * Spec §13 A126: the shell's ONE "retention check due" read — once per
+ * signed-in student, then only on a slow
  * visible-tab cadence or an explicit refresh; a failed read hides the badge.
  */
 import React from "react";
@@ -10,11 +10,6 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 
 const user = vi.hoisted(() => ({ state: { userId: "u1", isAuthenticated: true } }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => user.state }));
-const flags = vi.hoisted(() => ({ value: "on", loop: "on" }));
-vi.mock("@/context/FlagsContext", () => ({
-  useFlag: (key: string) =>
-    key === "retention_due_badge" ? flags.value : key === "learning_loop" ? flags.loop : "off",
-}));
 const api = vi.hoisted(() => ({ fetchRetentionDue: vi.fn() }));
 vi.mock("@/lib/api", () => api);
 
@@ -44,8 +39,6 @@ describe("RetentionDueProvider", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     user.state = { userId: "u1", isAuthenticated: true };
-    flags.value = "on";
-    flags.loop = "on";
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -59,22 +52,8 @@ describe("RetentionDueProvider", () => {
     expect(api.fetchRetentionDue).toHaveBeenCalledWith("u1");
   });
 
-  it("fetches nothing while the flag is off or nobody is signed in", async () => {
-    flags.value = "off";
-    renderShell();
-    await act(async () => {});
-    cleanup();
-    flags.value = "on";
+  it("fetches nothing while nobody is signed in", async () => {
     user.state = { userId: "", isAuthenticated: false };
-    renderShell();
-    await act(async () => {});
-    expect(api.fetchRetentionDue).not.toHaveBeenCalled();
-    expect(screen.getByTestId("due").textContent).toBe("none");
-  });
-
-  it("fetches nothing while the student's learning_loop flag is off, the badge flag on", async () => {
-    flags.loop = "off";
-    api.fetchRetentionDue.mockResolvedValue({ due: true, course_ids: ["c1"] });
     renderShell();
     await act(async () => {});
     expect(api.fetchRetentionDue).not.toHaveBeenCalled();

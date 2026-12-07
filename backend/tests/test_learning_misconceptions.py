@@ -81,9 +81,9 @@ class TestMigration:
     def test_evidence_text_is_in_the_ciphertext_manifest(self):
         """The E2E `ciphertext` oracle samples the encrypted column (the PKG-04 /
         PKG-09 precedent)."""
-        from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+        from e2e_oracles.gather import ciphertext_manifest
 
-        assert ("misconceptions", "id", "evidence_text") in _CIPHERTEXT_MANIFEST
+        assert ("misconceptions", "id", "evidence_text") in ciphertext_manifest()
 
 
 # ── the rule (pure) ─────────────────────────────────────────────────────────
@@ -584,7 +584,6 @@ def _loop_deps(state=None, **over):
         supabase=None,
         request_id="r",
         session_id="s1",
-        learning_loop=True,
         loop_state=_fresh_loop_state() if state is None else state,
     )
     kw.update(over)
@@ -666,19 +665,17 @@ def test_hook_slip_records_nothing():
     assert grade.diagnosis["confront"] is None and grade.diagnosis["attempt"]["correct"] is True
 
 
-def test_hook_is_inert_without_loop_or_loop_state():
+def test_hook_is_inert_without_loop_state():
     from agents.deps import SaplingDeps
     from agents.tools import check as check_mod
     from agents.tools.check import GradeOutcome
 
-    off = SaplingDeps(user_id="u1", course_id="c1", supabase=None, request_id="r")
     no_state = SaplingDeps(
-        user_id="u1", course_id="c1", supabase=None, request_id="r", learning_loop=True
+        user_id="u1", course_id="c1", supabase=None, request_id="r"
     )
-    off_with_state = _loop_deps(learning_loop=False)
     item = MagicMock(id="ci1", question_hash="h1", difficulty=1)
     with _no_store_write():
-        for deps in (off, no_state, off_with_state):
+        for deps in (no_state,):
             grade = GradeOutcome(correct=False, confidence=0.9, wrong_key="k1")
             verdict = _run(
                 check_mod.apply_misconception_rule(
@@ -686,7 +683,7 @@ def test_hook_is_inert_without_loop_or_loop_state():
                 )
             )
             assert verdict is None and grade.diagnosis is None
-    assert no_state.loop_state is None and "attempts" not in off_with_state.loop_state
+    assert no_state.loop_state is None
 
 
 def test_hook_uses_student_confidence_not_grader_confidence():

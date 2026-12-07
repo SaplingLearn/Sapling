@@ -1,16 +1,15 @@
 // @vitest-environment jsdom
 /**
- * `review_v2`: the learning loop's Review queue and retention check as two
- * compact rows in Study's rail, under Quick Reviews, each opening its own
+ * The learning loop's Review queue and retention check as two
+ * compact rows in Study's rail, in Quick Reviews' place, each opening its own
  * component in the hub's modal, so the hub keeps its layout.
  */
 import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockNext, mockSummary, loop, retention } = vi.hoisted(() => ({
+const { mockNext, mockSummary, retention } = vi.hoisted(() => ({
   mockNext: vi.fn(), mockSummary: vi.fn(),
-  loop: { status: true as boolean | "error" | null, retry: vi.fn() },
   retention: { courseIds: [] as string[] },
 }));
 vi.mock("@/lib/api", async (orig) => ({
@@ -23,9 +22,9 @@ vi.mock("@/context/RetentionDueContext", async (orig) => ({
   ...(await orig<typeof import("@/context/RetentionDueContext")>()),
   useRetentionDue: () => ({ courseIds: retention.courseIds, due: retention.courseIds.length > 0, refresh: () => {} }),
 }));
-vi.mock("../useLoopStatus", () => ({ useLoopStatus: () => loop }));
 
 import type { EnrolledCourse } from "@/lib/api";
+import { quickReviewEstimate } from "../../study/hubModel";
 import { RAIL_COPY, RailReviews } from "./RailReviews";
 
 const COURSES = [{ course_id: "c1", course_code: "CS101", course_name: "Introduction to Computer Science" }] as EnrolledCourse[];
@@ -35,7 +34,6 @@ const summary = (flashcard: number, check: number, fresh = 0) => ({
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  loop.status = true;
   retention.courseIds = [];
   mockSummary.mockResolvedValue(summary(5, 3, 1));
   mockNext.mockResolvedValue({ item: null, remaining_budget_s: 600, session_id: "s", retention_target: 0.9, due_total: 0, in_budget: 0 });
@@ -49,7 +47,8 @@ afterEach(() => {
 describe("Study's rail rows", () => {
   it("Review with the Tutor's count (due cards and checks, new cards aside) and the retention check, nothing open yet", async () => {
     render(<RailReviews courses={COURSES} retentionCourse="" />);
-    expect((await screen.findByTestId("study-rail-review-count")).textContent?.trim()).toBe("7 due");
+    expect((await screen.findByTestId("study-rail-review-count")).textContent?.trim()).toBe(quickReviewEstimate(7));
+    expect(screen.getByTestId("study-rail-review").textContent).toContain("7 reviews due"); // one row, titled with what is due
     expect(screen.getByTestId("study-rail-retention").textContent?.trim()).toBe(RAIL_COPY.retention);
     expect(screen.queryByRole("dialog")).toBeNull(); // the hub keeps its layout: nothing inline
     expect(screen.queryByTestId("review-due-panel")).toBeNull();
@@ -83,20 +82,11 @@ describe("Study's rail rows", () => {
     expect(await screen.findByRole("dialog", { name: RAIL_COPY.retention })).toBeTruthy();
   });
 
-  it("nothing due: Review without a count; the loop off: no rows; a failed status read: a retry", async () => {
+  it("nothing due: Review without a count", async () => {
     mockSummary.mockResolvedValue(summary(0, 0));
     render(<RailReviews courses={COURSES} retentionCourse="" />);
     await waitFor(() => expect(mockSummary).toHaveBeenCalled());
     expect(screen.getByTestId("study-rail-review")).toBeTruthy();
     expect(screen.queryByTestId("study-rail-review-count")).toBeNull();
-    cleanup();
-    loop.status = false;
-    render(<RailReviews courses={COURSES} retentionCourse="" />);
-    expect(screen.queryByTestId("study-reviews")).toBeNull();
-    cleanup();
-    loop.status = "error";
-    render(<RailReviews courses={COURSES} retentionCourse="" />);
-    fireEvent.click(screen.getByTestId("review-status-retry"));
-    expect(loop.retry).toHaveBeenCalled();
   });
 });

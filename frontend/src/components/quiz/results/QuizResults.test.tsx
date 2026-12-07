@@ -223,7 +223,7 @@ describe("QuizResults", () => {
     );
     expect(screen.getByTestId("quiz-next-step-tree")).toHaveAttribute(
       "href",
-      "/tree?node=recursion",
+      "/dashboard?node=recursion",
     );
   });
 
@@ -530,7 +530,7 @@ describe("QuizResults", () => {
   it("falls back to practising the missed questions, and calls practiseMissed", () => {
     const { acts } = renderResults();
     const button = screen.getByTestId("quiz-practise-missed");
-    expect(button).toHaveTextContent("Practice the one you missed");
+    expect(button).toHaveTextContent("Practise the one you missed");
     fireEvent.click(button);
     expect(acts.practiseMissed).toHaveBeenCalledTimes(1);
   });
@@ -547,7 +547,7 @@ describe("QuizResults", () => {
     });
     expect(screen.getByTestId("quiz-missed-list")).toHaveTextContent("2 to look at");
     expect(screen.getByTestId("quiz-practise-missed")).toHaveTextContent(
-      "Practice the ones you missed",
+      "Practise the ones you missed",
     );
   });
 
@@ -699,5 +699,27 @@ describe("QuizResults", () => {
     const after = growthMark(container);
     expect(after.grow).toBe(1);
     expect(after.r).toBeCloseTo(markRadius(0.46, false, 2.5), 5);
+  });
+});
+
+describe("embedded (the Tutor's practice run)", () => {
+  it("keeps the score, the missed item and Done, without a source to go back to or an Ask sheet", () => {
+    render(
+      <QuizResults session={session()} actions={actions()} concept={CONCEPT} embedded prefersReducedMotion
+        neighbourhood={{ siblings: [] }} />,
+    );
+    expect(screen.getByTestId("quiz-results-score").textContent).toBe("2 of 3 correct");
+    expect(screen.getByTestId("quiz-missed-102")).toBeTruthy();
+    expect(screen.queryByTestId("quiz-missed-ask-102")).toBeNull();
+    expect(screen.queryByTestId("quiz-back-to-source")).toBeNull();
+    expect(screen.getByTestId("quiz-done")).toBeTruthy();
+  });
+
+  it("still offers Ask on /quiz", () => {
+    render(
+      <QuizResults session={session()} actions={actions()} concept={CONCEPT} prefersReducedMotion neighbourhood={{ siblings: [] }} />,
+    );
+    expect(screen.getByTestId("quiz-missed-ask-102")).toBeTruthy();
+    expect(screen.getByTestId("quiz-back-to-source")).toBeTruthy();
   });
 });

@@ -4,8 +4,9 @@
 // globals.css defines the design tokens (colours, the spacing / type / radius
 // / shadow / z-index scales, motion), and src/lib/designTokens.ts mirrors the
 // ones code needs as numbers. docs/frontend-design-tokens.md says which is
-// which. This script counts, per git-tracked source file under src/, the
-// values written out by hand instead:
+// which. This script counts, per source file under src/ (git-tracked, and
+// untracked files git does not ignore, so a file not yet added is measured
+// too), the values written out by hand instead:
 //
 //   color         a raw colour (#hex, rgb[a](), hsl[a]()) in a CSS declaration
 //                 or in a TS/TSX string literal.
@@ -23,6 +24,17 @@
 //   url           an http(s):// URL or `localhost` in a TS/TSX string literal
 //                 (the SVG/XML namespace URIs are not configuration and are
 //                 skipped).
+//   tw-arbitrary  in a TS/TSX string literal, a Tailwind arbitrary value
+//                 (`w-[372px]`, `text-[13px]/[18px]`, `bg-[#…]`) or arbitrary
+//                 property (`[transition:opacity_200ms]`): each non-zero
+//                 px/rem length, each non-zero ms/s time and each colour
+//                 inside the brackets. `--spacing(n)`, `var(--…)`, percentages
+//                 and a calc() of those carry none, so they are not counted;
+//                 neither is a variant's brackets (`data-[state=open]:`,
+//                 `min-[900px]:`) or a custom property set in one
+//                 (`[--tile-w:372px]`, the TSX twin of a CSS module's named
+//                 local value). A colour counted here is not counted again
+//                 under `color`.
 //
 // Not measured: tests (*.test.*), __snapshots__/, __fixtures__/, JSON
 // (golden files included), lib/designTokens.ts (the token mirror itself), the
@@ -60,7 +72,7 @@ import ts from "typescript";
 export const FRONTEND = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const BASELINE_FILE = "hardcode-baseline.json";
 export const KEY = "hardcode";
-export const CATEGORIES = ["color", "css-size", "inline-style", "url"];
+export const CATEGORIES = ["color", "css-size", "inline-style", "url", "tw-arbitrary"];
 
 const SOURCE = /\.(css|[cm]?[jt]sx?)$/;
 const TS_SOURCE = /\.[cm]?[jt]sx?$/;
@@ -103,7 +115,10 @@ export function blankGlobalsLanding(css) {
   return out;
 }
 
-const GLOBALS = "src/app/globals.css";
+// The app stylesheet: globals.css is an import list since the Tailwind
+// migration (ADR 0031), and the tokens, the Tailwind theme and the shared
+// rules live in src/styles. Token definitions in any of them are not counted.
+const GLOBALS = new Set(["src/app/globals.css", "src/styles/tokens.css", "src/styles/theme.css", "src/styles/base.css", "src/styles/components.css"]);
 const TOKEN_MIRROR = "src/lib/designTokens.ts";
 
 /** Whether a frontend-relative path is measured at all. */
@@ -130,6 +145,40 @@ const nonZero = (re, text) => [...text.matchAll(re)].filter((m) => Number(m[1]) 
 
 export function countColors(text) {
   return countMatches(HEX, text) + countMatches(COLOR_FN, text);
+}
+
+/**
+ * Tailwind arbitrary values in one string of class names: `{ n, rest }`, `n`
+ * the hits (each raw length, time or colour inside an arbitrary value) and
+ * `rest` the string without the tokens that carry one, for the `color` count.
+ */
+export function countTwArbitrary(text) {
+  let n = 0;
+  const rest = [];
+  for (const token of text.split(/(\s+)/)) {
+    const values = arbitraryValues(token).map((v) => v.replace(/_/g, " "));
+    if (values.length === 0) { rest.push(token); continue; }
+    for (const v of values) n += countColors(v) + nonZero(LENGTH, v) + nonZero(TIME, v);
+  }
+  return { n, rest: rest.join("") };
+}
+
+/** The values in one class token's arbitrary brackets, its variants left out. */
+function arbitraryValues(token) {
+  // The utility is the part after the last top-level `:` (the rest are variants).
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < token.length; i++) {
+    const c = token[i];
+    if (c === "[" || c === "(") depth++;
+    else if (c === "]" || c === ")") depth--;
+    else if (c === ":" && depth === 0) start = i + 1;
+  }
+  const utility = token.slice(start).replace(/^!|!$/g, "");
+  const property = /^\[([a-z-]+):(.+)\]$/.exec(utility);
+  if (property) return property[1].startsWith("--") ? [] : [property[2]];
+  const value = /^-?[a-z][\w.-]*-\[([^\]]+)\](?:\/\[([^\]]+)\])?$/.exec(utility);
+  return value ? [value[1], value[2]].filter(Boolean) : [];
 }
 
 export function countUrls(text) {
@@ -255,7 +304,7 @@ function isStyleObject(node, sf) {
 export function scanTs(code, fileName = "x.tsx") {
   const kind = /x$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true, kind);
-  const counts = { color: 0, "inline-style": 0, url: 0 };
+  const counts = { color: 0, "inline-style": 0, url: 0, "tw-arbitrary": 0 };
   const hits = [];
   const claimed = new Set(); // string nodes counted as inline-style
   const styleObjects = new Set();
@@ -312,8 +361,11 @@ export function scanTs(code, fileName = "x.tsx") {
     if (STRINGISH.has(node.kind) && !claimed.has(node)) {
       const inModuleSpecifier = node.parent && (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent));
       if (!inModuleSpecifier) {
-        add(node, "color", countColors(node.text ?? ""));
-        add(node, "url", countUrls(node.text ?? ""));
+        const text = node.text ?? "";
+        const tw = countTwArbitrary(text);
+        add(node, "tw-arbitrary", tw.n);
+        add(node, "color", countColors(tw.rest));
+        add(node, "url", countUrls(text));
       }
     }
     ts.forEachChild(node, strings);
@@ -324,24 +376,28 @@ export function scanTs(code, fileName = "x.tsx") {
 
 // ── the tree ──────────────────────────────────────────────────────────────
 
-/** Git-tracked, measured files under `root`, relative to it (posix). */
-export function trackedFiles(root = FRONTEND) {
-  const out = execFileSync("git", ["ls-files", "-z", "--", "src"], { cwd: root, encoding: "utf8" });
-  return out.split("\0").filter((rel) => rel && isMeasured(rel) && fs.existsSync(path.join(root, rel))).sort();
+/**
+ * Measured files under `root`, relative to it (posix): the git-tracked ones
+ * and the untracked ones git does not ignore, so a new file is measured
+ * before it is added.
+ */
+export function sourceFiles(root = FRONTEND) {
+  const out = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "src"], { cwd: root, encoding: "utf8" });
+  return [...new Set(out.split("\0"))].filter((rel) => rel && isMeasured(rel) && fs.existsSync(path.join(root, rel))).sort();
 }
 
 /** Hits in one file, by its path relative to `root`. */
 export function scanFile(rel, root = FRONTEND) {
   const text = fs.readFileSync(path.join(root, rel), "utf8");
   if (TS_SOURCE.test(rel)) return scanTs(text, rel);
-  return scanCss(text, { isGlobals: rel === GLOBALS });
+  return scanCss(text, { isGlobals: GLOBALS.has(rel) });
 }
 
 /** `{ "<file>::<category>": count }` for every non-zero count in the tree. */
 export function measure(root = FRONTEND) {
   /** @type {Record<string, number>} */
   const current = {};
-  for (const rel of trackedFiles(root)) {
+  for (const rel of sourceFiles(root)) {
     const { counts } = scanFile(rel, root);
     for (const [category, n] of Object.entries(counts)) if (n) current[`${rel}::${category}`] = n;
   }
@@ -400,7 +456,7 @@ export function summarize(current) {
 }
 
 export const COMMENT =
-  "Hardcode ratchet (scripts/hardcode-ratchet.mjs): today's count of hand-written design values per `<file>::<category>` under src/ (categories: color, css-size, inline-style, url; see docs/frontend-design-tokens.md). A count may not rise and a new key may not appear: use a token. Entries may only be lowered or deleted (npm run hardcode:shrink).";
+  "Hardcode ratchet (scripts/hardcode-ratchet.mjs): today's count of hand-written design values per `<file>::<category>` under src/ (categories: color, css-size, inline-style, url, tw-arbitrary; see docs/frontend-design-tokens.md). A count may not rise and a new key may not appear: use a token. Entries may only be lowered or deleted (npm run hardcode:shrink).";
 
 export function loadBaseline(root = FRONTEND) {
   return JSON.parse(fs.readFileSync(path.join(root, BASELINE_FILE), "utf8"));
@@ -415,10 +471,10 @@ function table(current, top) {
   const { totals, total, files } = summarize(current);
   const lines = [
     `hardcode: ${total} hand-written values in ${files.length} files  (${CATEGORIES.map((c) => `${c} ${totals[c]}`).join(", ")})`,
-    `  ${"total".padStart(5)} ${"color".padStart(6)} ${"size".padStart(5)} ${"style".padStart(6)} ${"url".padStart(4)}  file`,
+    `  ${"total".padStart(5)} ${"color".padStart(6)} ${"size".padStart(5)} ${"style".padStart(6)} ${"url".padStart(4)} ${"tw".padStart(4)}  file`,
   ];
   for (const f of files.slice(0, top)) {
-    lines.push(`  ${String(f.total).padStart(5)} ${String(f.color).padStart(6)} ${String(f["css-size"]).padStart(5)} ${String(f["inline-style"]).padStart(6)} ${String(f.url).padStart(4)}  ${f.file}`);
+    lines.push(`  ${String(f.total).padStart(5)} ${String(f.color).padStart(6)} ${String(f["css-size"]).padStart(5)} ${String(f["inline-style"]).padStart(6)} ${String(f.url).padStart(4)} ${String(f["tw-arbitrary"]).padStart(4)}  ${f.file}`);
   }
   if (files.length > top) lines.push(`  … ${files.length - top} more (--top N)`);
   return lines.join("\n");

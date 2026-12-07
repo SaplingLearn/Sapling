@@ -59,13 +59,25 @@ export interface ReviewProps {
   fromHome: boolean;
   onRated: () => void;
   onDeleted: (cardId: string) => void;
-  onAllSets: () => void;
+  /** Back to the home's sets; absent in `embedded`, where there is no home to go back to. */
+  onAllSets?: () => void;
   /** Where to open: a review read back after a reload (reviewSession.ts). */
   initial?: ReviewProgress;
   /** Told where the review is whenever that changes. Must be stable. */
   onProgress?: (progress: ReviewProgress) => void;
   /** Study hub when that nav is visible (W8.4 handoff); absent → no Study link. */
   studyHref?: string | null;
+  /**
+   * The review inside another surface (the Tutor's artifacts pane): no way back
+   * to the sets, keys heard only while the review has focus (the page around it
+   * has its own), it lays out by its container's width, and `href` is the one
+   * link out, to this deck in Flashcards (null where Flashcards is hidden).
+   * `inChat`: the cards a chat turn made, in the conversation itself: a
+   * smaller card, no delete and no shortcut line, and only the card takes
+   * keys (Space or Enter flip it) so the arrows and the composer stay the
+   * page's.
+   */
+  embedded?: { href: string | null; inChat?: boolean };
 }
 
 const FROM_THE_TOP: ReviewProgress = { idx: 0, ratings: {}, round: null, done: false };
@@ -74,7 +86,84 @@ const FROM_THE_TOP: ReviewProgress = { idx: 0, ratings: {}, round: null, done: f
 const typingIn = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 
-export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, initial = FROM_THE_TOP, onProgress, studyHref = null }: ReviewProps) {
+export const OPEN_IN_FLASHCARDS = "Open in Flashcards";
+
+/** A button or link of the review's own (not the card): Space is its key. */
+const ownControl = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && !!target.closest("button, a") && !target.closest("[data-fc-card]");
+
+/** Space, the arrows and 1/2/3 drive the review: from anywhere on the page,
+ *  or (embedded) only while focus is inside the review's own root, where Space
+ *  on one of its buttons presses that button instead of flipping. */
+function useReviewKeys(root: React.RefObject<HTMLDivElement | null>, embedded: boolean, onKey: (e: KeyboardEvent) => void, off = false) {
+  React.useEffect(() => {
+    if (off) return;
+    const target: HTMLElement | Window | null = embedded ? root.current : window;
+    if (!target) return;
+    const listener = (e: Event) => {
+      const k = e as KeyboardEvent;
+      if (embedded && k.code === "Space" && ownControl(k.target)) return;
+      onKey(k);
+    };
+    target.addEventListener("keydown", listener);
+    return () => target.removeEventListener("keydown", listener);
+  }, [root, embedded, onKey, off]);
+}
+
+/**
+ * Embedded, the review's keys work only while focus is inside it, so focus
+ * must not fall out of it when the control that held it goes away: a rating
+ * button disabled while it saves, the card replaced by the next one, the deck
+ * ending. Whenever the review moves on and focus has dropped to the page body
+ * from inside it, it goes to the card (or, with no card up, the given
+ * fallback). A click outside the review lets it go.
+ */
+function useKeepFocus(root: React.RefObject<HTMLDivElement | null>, on: boolean, moved: unknown[]) {
+  const inside = React.useRef(false);
+  React.useEffect(() => {
+    if (!on) return;
+    const track = (e: Event) => { inside.current = !!root.current?.contains(e.target as Node); };
+    document.addEventListener("focusin", track);
+    document.addEventListener("pointerdown", track);
+    return () => {
+      document.removeEventListener("focusin", track);
+      document.removeEventListener("pointerdown", track);
+    };
+  }, [root, on]);
+  React.useEffect(() => {
+    const el = root.current;
+    if (!on || !el || !inside.current) return;
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (!lost) return;
+    const to = el.querySelector<HTMLElement>("[data-fc-card], [data-fc-focus]") ?? el;
+    to.focus({ preventScroll: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `moved` is the list of what moving on means
+  }, [root, on, ...moved]);
+}
+
+export function Review(props: ReviewProps) {
+  const { embedded } = props;
+  const root = React.useRef<HTMLDivElement>(null);
+  if (!embedded) return <ReviewBody {...props} root={root} />;
+  return (
+    // tabIndex -1: a click anywhere in the review focuses it, so its keys work
+    // without listening on the whole page.
+    <div ref={root} className={embedded.inChat ? `${rv.embedded} ${rv.inChat}` : rv.embedded} tabIndex={-1} role="group" aria-label="Flashcard review"
+      data-testid="flashcards-review-embedded" data-in-chat={embedded.inChat ? "true" : undefined}>
+      {embedded.href && (
+        <div className={rv.embeddedBar}>
+          <span>Ratings here schedule these cards in Flashcards.</span>
+          <Link href={embedded.href} className="btn btn--sm" data-testid="flashcards-review-open">
+            {OPEN_IN_FLASHCARDS}
+          </Link>
+        </div>
+      )}
+      <ReviewBody {...props} root={root} />
+    </div>
+  );
+}
+
+function ReviewBody({ deck, accent, fromHome, onRated, onDeleted, onAllSets, initial = FROM_THE_TOP, onProgress, studyHref = null, embedded, root }: ReviewProps & { root: React.RefObject<HTMLDivElement | null> }) {
   const toast = useToast();
   const { userId } = useUser();
   /** The cards of a "review the ones you missed" round; null: the whole deck. */
@@ -177,23 +266,22 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
 
   // Keyboard: Space or up/down flips; left/right move between cards; 1/2/3 rate when flipped.
   const canRate = flipped && !!card && !done;
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // A held key auto-repeats: one physical press = one action.
-      if (typingIn(e.target) || e.repeat) return;
-      const intent = keyIntent(e);
-      if (!intent) return;
-      if (intent.kind === "rate") {
-        if (canRate) rate(intent.n);
-        return;
-      }
-      e.preventDefault();
-      if (intent.kind === "flip") setFlipped(f => !f);
-      else step(intent.by);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+  const onKey = React.useCallback((e: KeyboardEvent) => {
+    // A held key auto-repeats: one physical press = one action.
+    if (typingIn(e.target) || e.repeat) return;
+    const intent = keyIntent(e);
+    if (!intent) return;
+    if (intent.kind === "rate") {
+      if (canRate) rate(intent.n);
+      return;
+    }
+    e.preventDefault();
+    if (intent.kind === "flip") setFlipped(f => !f);
+    else step(intent.by);
   }, [canRate, rate, step]);
+  const inChat = !!embedded?.inChat;
+  useReviewKeys(root, !!embedded, onKey, inChat);
+  useKeepFocus(root, !!embedded, [idx, done, round, rating, deck.length]);
 
   const stage = { "--fc-accent": accent } as React.CSSProperties;
 
@@ -203,7 +291,9 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
         <div className={rv.message}>
           <div className={`h-serif ${rv.messageTitle}`}>No cards left here</div>
           <div className={rv.messageNote}>Every card in this deck was deleted.</div>
-          <button type="button" className={`btn btn--primary ${rv.messageAction}`} onClick={onAllSets}>Back to all sets</button>
+          {onAllSets && !embedded && (
+            <button type="button" className={`btn btn--primary ${rv.messageAction}`} onClick={onAllSets}>Back to all sets</button>
+          )}
         </div>
       </div>
     );
@@ -220,9 +310,10 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
           missedIds={missed(active, ratings)}
           onAgain={() => begin(null)}
           onMissed={ids => begin(ids)}
-          onAllSets={fromHome ? onAllSets : undefined}
-          studyHref={studyHref}
+          onAllSets={fromHome && !embedded ? onAllSets : undefined}
+          studyHref={embedded ? null : studyHref}
           enter={entered.current}
+          embedded={!!embedded}
         />
       </div>
     );
@@ -231,7 +322,7 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
   return (
     <div className={rv.stage} style={stage}>
       <Progress deck={active} ratings={ratings} idx={idx} />
-      <FlipCard flipped={flipped} onFlip={() => setFlipped(f => !f)} card={card} enter={entered.current} />
+      <FlipCard flipped={flipped} onFlip={() => setFlipped(f => !f)} card={card} enter={entered.current} embedded={!!embedded} inChat={inChat} />
       <div className={rv.rates}>
         {RATING_OPTIONS.map(r => (
           <button key={r.n} type="button" className={rv.rate} data-kind={r.kind} onClick={() => rate(r.n)}
@@ -242,12 +333,32 @@ export function Review({ deck, accent, fromHome, onRated, onDeleted, onAllSets, 
         ))}
       </div>
       <div className={rv.foot}>
-        <span>Space or ↑ ↓ to flip · ← → to go back and forth · 1 / 2 / 3 to rate</span>
-        <button type="button" onClick={remove} className={`btn btn--sm btn--ghost ${rv.delete}`} title="Delete this card">
-          <Icon name="x" size={11} /> Delete card
-        </button>
+        {embedded
+          ? <StepButtons onStep={step} first={idx === 0} last={idx >= active.length - 1} busy={rating} />
+          : <span className={rv.keys}>Space or ↑ ↓ to flip · ← → to go back and forth · 1 / 2 / 3 to rate</span>}
+        {!inChat && (
+          <button type="button" onClick={remove} className={`btn btn--sm btn--ghost ${rv.delete}`} title="Delete this card">
+            <Icon name="x" size={11} /> Delete card
+          </button>
+        )}
       </div>
+      {embedded && !inChat && <span className={`${rv.keys} ${rv.embeddedKeys}`}>Space flips · ← → move · 1 2 3 rate</span>}
     </div>
+  );
+}
+
+/** Embedded: Back and Next for a pointer, the arrows' twins. Moving on
+ *  without rating leaves the card unrated, as the arrows do. */
+function StepButtons({ onStep, first, last, busy }: { onStep: (by: -1 | 1) => void; first: boolean; last: boolean; busy: boolean }) {
+  return (
+    <span className={rv.steps}>
+      <button type="button" className="btn btn--sm btn--ghost" onClick={() => onStep(-1)} disabled={first || busy} data-testid="flashcards-review-back">
+        <Icon name="chev-left" size={14} /> Back
+      </button>
+      <button type="button" className="btn btn--sm btn--ghost" onClick={() => onStep(1)} disabled={last || busy} data-testid="flashcards-review-next">
+        Next <span className={rv.forward} aria-hidden="true"><Icon name="chev-left" size={14} /></span>
+      </button>
+    </span>
   );
 }
 
@@ -304,9 +415,19 @@ function Progress({ deck, ratings, idx }: { deck: Card[]; ratings: Ratings; idx:
 /** `enter`: the card arrives (rises in) — false for the first card of the
  *  review, which is there with the page. Keyed by card, so the next card is
  *  a new element and plays the entrance. */
-function FlipCard({ flipped, onFlip, card, enter }: { flipped: boolean; onFlip: () => void; card: Card; enter: boolean }) {
+function FlipCard({ flipped, onFlip, card, enter, embedded = false, inChat = false }: { flipped: boolean; onFlip: () => void; card: Card; enter: boolean; embedded?: boolean; inChat?: boolean }) {
   const m = useMotionPresets();
   const topic = (card.topic ?? "").trim();
+  // Embedded, the card is a button a keyboard can reach (Enter or Space flip
+  // it) and only the face that is up is read out.
+  const asButton = embedded ? {
+    role: "button",
+    tabIndex: 0,
+    "aria-pressed": flipped,
+    "data-fc-card": "",
+    // In a chat no listener above it hears Space, so the card takes it too.
+    onKeyDown: (e: React.KeyboardEvent) => { if ((e.key === "Enter" || (inChat && e.key === " ")) && !e.repeat) { e.preventDefault(); onFlip(); } },
+  } : {};
   return (
     <motion.div
       key={card.id}
@@ -315,9 +436,10 @@ function FlipCard({ flipped, onFlip, card, enter }: { flipped: boolean; onFlip: 
       initial={enter ? (m.fadeUp.initial as Target) : false}
       animate={m.fadeUp.animate}
       transition={m.fadeUp.transition}
+      {...asButton}
     >
       <div className={rv.cardInner} data-flipped={flipped} data-testid="flashcards-card">
-        <div className={rv.face}>
+        <div className={rv.face} aria-hidden={embedded && flipped ? true : undefined}>
           {topic && (
             <div className={rv.faceHead}>
               <span className={rv.topic} data-testid="flashcards-topic">{topic}</span>
@@ -326,9 +448,10 @@ function FlipCard({ flipped, onFlip, card, enter }: { flipped: boolean; onFlip: 
           <div className={`h-serif ${rv.faceText}`}>
             <MarkdownChat>{card.front}</MarkdownChat>
           </div>
-          <div className={rv.faceHint}>Click or press Space to reveal</div>
+          <div className={rv.faceHint}>{inChat ? "Click to see the answer" : embedded ? "Click, or press Space, to see the answer" : "Click or press Space to reveal"}</div>
         </div>
-        <div className={`${rv.face} ${rv.faceBack}`}>
+        <div className={`${rv.face} ${rv.faceBack}`} aria-hidden={embedded && !flipped ? true : undefined}>
+          {embedded && <div className={rv.faceSide}>Answer</div>}
           <div className={`h-serif ${rv.faceText}`}>
             <MarkdownChat>{card.back}</MarkdownChat>
           </div>
@@ -343,7 +466,7 @@ function FlipCard({ flipped, onFlip, card, enter }: { flipped: boolean; onFlip: 
 /** How the session went, and what next. Ratings schedule cards; they do not
  *  establish concept mastery (W8.4). */
 function Summary({
-  counts, missedIds, onAgain, onMissed, onAllSets, studyHref, enter,
+  counts, missedIds, onAgain, onMissed, onAllSets, studyHref, enter, embedded = false,
 }: {
   counts: Tally;
   missedIds: string[];
@@ -354,6 +477,8 @@ function Summary({
   studyHref?: string | null;
   /** The deck was just finished here (not reopened finished after a reload). */
   enter: boolean;
+  /** In the Tutor's pane: the title takes the focus the last card held. */
+  embedded?: boolean;
 }) {
   const m = useMotionPresets();
   const shown = TALLY_ORDER.filter(kind => counts[kind] > 0);
@@ -365,7 +490,7 @@ function Summary({
       animate={m.fadeUp.animate}
       transition={m.fadeUp.transition}
     >
-      <div className={`h-serif ${rv.summaryTitle}`}>Deck complete</div>
+      <div className={`h-serif ${rv.summaryTitle}`} {...(embedded ? { "data-fc-focus": "", tabIndex: -1 } : {})}>Deck complete</div>
       <p className={rv.summaryNote} data-testid="flashcards-review-note">{REVIEW_DONE_NOTE}</p>
       <div className={rv.stack} role="img" aria-label={`This session: ${tallyLabel(counts)}`}>
         {shown.map(kind => (

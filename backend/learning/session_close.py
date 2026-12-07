@@ -33,6 +33,7 @@ from typing import Any, Literal, get_args
 from pydantic import BaseModel
 
 from db.connection import table
+from db.scope import service_scope
 from learning.params import (
     CLOSE_IF_THEN_MAX_CHARS,
     CLOSE_PHASES,
@@ -340,9 +341,12 @@ def store_close(
         raise LookupError(f"store_close: sessions row {session_id} missing")
     # Review MAJOR 2: written once — the update matches only while close_json is
     # still null (`is.null`, never an equality filter on the ciphertext, inv 9).
-    rows = table("sessions").update(
-        {"close_json": encrypt_json(record.model_dump(), bind=bind("sessions", "close_json", session_id)),
-         "close_phase": phase},
-        filters={"id": f"eq.{session_id}", "close_json": "is.null"},
-    )
+    # close_json/close_phase are server-only (20261206190000 unit): the service
+    # role writes them, and the filter pins the row to its owner.
+    with service_scope():
+        rows = table("sessions").update(
+            {"close_json": encrypt_json(record.model_dump(), bind=bind("sessions", "close_json", session_id)),
+             "close_phase": phase},
+            filters={"id": f"eq.{session_id}", "user_id": f"eq.{user_id}", "close_json": "is.null"},
+        )
     return bool(rows)

@@ -66,7 +66,7 @@ def _emit(
 ) -> None:
     try:
         payload = build()
-    except Exception:
+    except Exception:  # noqa: BLE001 - best effort: an event whose payload cannot be built is dropped, not raised
         logger.warning("%s: payload could not be built; event dropped", event_type, exc_info=True)
         return
     # The request id is the events row's own column value too: never capped.

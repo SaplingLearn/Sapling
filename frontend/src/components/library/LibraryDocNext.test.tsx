@@ -25,7 +25,7 @@ describe("LibraryDocNext", () => {
     render(<LibraryDocNext doc={DOC} />);
     expect(screen.getByTestId("library-next-status").textContent).toContain("Checks ready");
     expect(screen.getByTestId("library-next-quiz").getAttribute("href")).toContain("n1");
-    expect(screen.getByTestId("library-next-tree").getAttribute("href")).toBe("/tree?course=c1");
+    expect(screen.getByTestId("library-next-tree").getAttribute("href")).toBe("/dashboard?course=c1");
   });
 
   it("offers no quiz while the checks are drafting", () => {
@@ -36,9 +36,8 @@ describe("LibraryDocNext", () => {
   });
 
   it("links to no hidden destination", () => {
-    state.flags = { learning_loop: "on", hide_tree: "on", hide_quiz: "on" };
+    state.flags = { learning_loop: "on", hide_quiz: "on" };
     render(<LibraryDocNext doc={DOC} />);
-    expect(screen.queryByTestId("library-next-tree")).toBeNull();
     expect(screen.queryByTestId("library-next-quiz")).toBeNull();
   });
 });

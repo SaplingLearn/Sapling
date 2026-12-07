@@ -1,8 +1,7 @@
 """The learner model's skill on the graph's concepts (Tutor redesign phase 2:
-one measure, `frontend/src/lib/levels.ts`). The route resolves the learning
-loop's gate and then the student's `skill_ladder` flag once; with both on,
-each concept carries `skill` / `skill_mastered`; else the response is the
-graph as it was and the learner model is never read."""
+one measure, `frontend/src/lib/levels.ts`). The route always asks for it:
+each concept carries `skill` / `skill_mastered`. Internal readers of the graph
+(skill off) never read the learner model."""
 from __future__ import annotations
 
 from unittest.mock import patch
@@ -57,28 +56,15 @@ def _client_get(captured: dict, path: str = "/api/graph/user_a"):
         return TestClient(app).get(path)
 
 
-def test_the_route_asks_for_skill_with_the_loop_and_skill_ladder_on(monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_SKILL_LADDER", "on")
+def test_the_route_asks_for_skill(monkeypatch):
     captured: dict = {}
     resp = _client_get(captured)
     assert resp.status_code == 200
     assert captured == {"skill": True}
 
 
-def test_skill_ladder_off_is_the_graph_as_it_was_even_with_the_loop_on():
-    captured: dict = {}  # skill_ladder's default is off
-    resp = _client_get(captured)
-    assert resp.status_code == 200
-    assert captured == {"skill": False}
 
 
-@pytest.mark.kill_switch
-def test_the_route_asks_for_none_with_the_loop_off(loop_off_via, monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_SKILL_LADDER", "on")  # the loop's gate comes first
-    captured: dict = {}
-    resp = _client_get(captured)
-    assert resp.status_code == 200
-    assert captured == {"skill": False}
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])

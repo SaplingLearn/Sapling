@@ -76,12 +76,8 @@ def _submit(apply_mock, *, answers):
     return r, log_event
 
 
-@pytest.mark.parametrize("flag", [True, False])
-def test_submit_is_evidence_only_under_either_flag(monkeypatch, flag):
-    """No gate: the kill switch does not bring the flat delta back (spec §11.6)."""
-    import config
-
-    monkeypatch.setattr(config, "LEARNING_LOOP_ENABLED", flag)
+def test_submit_is_evidence_only():
+    """Graded evidence is the submit's only graph write (spec §11.6)."""
     apply_mock = MagicMock(return_value=[{"before": 0.5, "after": 0.58}, {"before": 0.58, "after": 0.51}])
     r, _ = _submit(
         apply_mock,

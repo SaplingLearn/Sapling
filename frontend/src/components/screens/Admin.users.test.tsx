@@ -9,6 +9,8 @@
  *   - "Remove access" confirms in-page first: Cancel calls nothing, confirm
  *     calls `adminRemoveUserAccess`, toasts, and reloads the list;
  *   - the backend's 409 on your own account surfaces its own sentence;
+ *   - the search field stays mounted when a query finds no one (it shows an
+ *     empty-results row instead), including while the next query loads;
  *   - Analytics labels `totals.pending` as "Awaiting approval" (waitlist
  *     signups not yet approved).
  */
@@ -134,6 +136,50 @@ describe("Admin → Users", () => {
     await waitFor(() => expect(toastSpies.error).toHaveBeenCalledWith("You cannot remove your own access."));
     expect(toastSpies.success).not.toHaveBeenCalled();
     expect(api.adminFetchUsers).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Admin → Users search", () => {
+  it("keeps the field mounted with an empty-results message when nothing matches", async () => {
+    render(<Admin />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    const field = screen.getByRole("searchbox", { name: "Search users by name or email" });
+    expect(field.getAttribute("placeholder")).toBe("Search users…");
+
+    api.adminFetchUsers.mockResolvedValue({ users: [], total: 0, page: 1, page_size: 50 });
+    fireEvent.change(field, { target: { value: "zzz" } });
+    expect(
+      await screen.findByText('No users match "zzz".', undefined, { timeout: 2000 }),
+    ).toBeTruthy();
+    expect(api.adminFetchUsers).toHaveBeenLastCalledWith({ q: "zzz", page: 1, page_size: 50 });
+    expect(screen.getByTestId("admin-users-search")).toBe(field);
+
+    // The next query's load must not swap the field for the skeleton.
+    let release: (v: unknown) => void = () => {};
+    api.adminFetchUsers.mockReturnValue(new Promise((r) => { release = r; }));
+    fireEvent.change(field, { target: { value: "zzzq" } });
+    await waitFor(
+      () => expect(api.adminFetchUsers).toHaveBeenLastCalledWith({ q: "zzzq", page: 1, page_size: 50 }),
+      { timeout: 2000 },
+    );
+    expect(screen.getByTestId("admin-users-search")).toBe(field);
+    expect((field as HTMLInputElement).value).toBe("zzzq");
+    release({ users: [ADA], total: 1, page: 1, page_size: 50 });
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    expect(screen.queryByTestId("admin-users-empty")).toBeNull();
+  });
+
+  it("says a failed load failed, not that there are no users, and can retry", async () => {
+    api.adminFetchUsers.mockRejectedValueOnce(new Error("500"));
+    render(<Admin />);
+    const empty = await screen.findByTestId("admin-users-empty");
+    expect(empty).toHaveTextContent("Couldn't load users.");
+    expect(empty).not.toHaveTextContent("No users");
+
+    api.adminFetchUsers.mockResolvedValue({ users: [ADA], total: 1, page: 1, page_size: 50 });
+    fireEvent.click(screen.getByTestId("admin-users-retry"));
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    expect(screen.queryByTestId("admin-users-empty")).toBeNull();
   });
 });
 

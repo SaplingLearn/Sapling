@@ -237,7 +237,6 @@ def _deps(**over):
         request_id="r",
         session_id="s1",
         feature="loop_check",
-        learning_loop=True,
         loop_state={},
     )
     kw.update(over)
@@ -813,7 +812,7 @@ def test_confidence_calibration_per_level_and_channel():
     assert every["overconfidence"] == pytest.approx(sum(stated) / 5 - 3 / 5)
     outcomes = [1, 0, 1, 0, 1]
     assert every["brier"] == pytest.approx(
-        sum((s - o) ** 2 for s, o in zip(stated, outcomes)) / 5
+        sum((s - o) ** 2 for s, o in zip(stated, outcomes, strict=True)) / 5
     )
     assert [c["channel"] for c in out["channels"]] == ["free_response", "mc_reasoned"]
     free = out["channels"][0]

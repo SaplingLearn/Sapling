@@ -230,7 +230,7 @@ describe("Settings → Data: product analytics opt-out", () => {
     const toggle = await openDataTab();
     await waitFor(() => expect(toggle).toBeEnabled());
     expect(toggle).toHaveAttribute("role", "switch");
-    expect(toggle).toHaveAttribute("aria-labelledby", "settings-analytics-label");
+    expect(toggle).toHaveAccessibleName("Product analytics");
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(note()).toHaveTextContent(/On — saved to your account/);
     expect(note()).not.toHaveTextContent(/nothing is being collected/i);
@@ -520,9 +520,9 @@ describe("Settings — labels and the current tab (spec §13 A135)", () => {
     vi.mocked(fetchPublicProfile).mockResolvedValue(profile());
     render(<Settings />);
     await screen.findByRole("textbox", { name: "Display name" });
-    expect(screen.getByTestId("settings-tab-profile")).toHaveAttribute("aria-current", "true");
+    expect(screen.getByTestId("settings-tab-profile")).toHaveAttribute("aria-current", "page");
     fireEvent.click(screen.getByTestId("settings-tab-data"));
-    expect(screen.getByTestId("settings-tab-data")).toHaveAttribute("aria-current", "true");
+    expect(screen.getByTestId("settings-tab-data")).toHaveAttribute("aria-current", "page");
     expect(screen.getByTestId("settings-tab-profile")).not.toHaveAttribute("aria-current");
   });
 });

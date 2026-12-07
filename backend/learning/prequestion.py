@@ -54,7 +54,7 @@ POSED, ANSWERED, RESOLVED, SKIPPED, SUPERSEDED = "posed", "answered", "resolved"
 STATUSES = (POSED, ANSWERED, RESOLVED, SKIPPED, SUPERSEDED)
 
 #: What the card shows above the question (and the saved pose row leads with).
-POSE_LEAD = "Take a guess first — this one isn't scored."
+POSE_LEAD = "Take a guess first."
 #: The rendered guess rows (the user message the answer route saves).
 NO_IDEA_TEXT = "No idea."
 GUESS_PREFIX = "My guess: "
@@ -113,7 +113,8 @@ def segment_open(state: Mapping[str, Any]) -> str | None:
         return None
     if state.get("current"):
         return None
-    steps = state.get("steps") if isinstance(state.get("steps"), dict) else {}
+    steps_raw = state.get("steps")
+    steps = steps_raw if isinstance(steps_raw, dict) else {}
     if any(isinstance(e, dict) and e.get("node_id") == concept for e in steps.values()):
         return None
     if record_for(state, concept) is not None:
@@ -145,7 +146,8 @@ def skip_reason(state: Mapping[str, Any], node_id: str, *, p_known: float) -> st
         return "review"
     if p_known >= BAND_DEVELOP_MAX:
         return "proficient"
-    steps = state.get("steps") if isinstance(state.get("steps"), dict) else {}
+    steps_raw = state.get("steps")
+    steps = steps_raw if isinstance(steps_raw, dict) else {}
     # PKG-06's rule (policy._fresh_step): a stored exam_mode other than False is exam mode
     if any(isinstance(e, dict) and e.get("exam_mode", False) is not False for e in steps.values()):
         return "exam_mode"

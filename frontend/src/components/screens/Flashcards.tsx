@@ -38,6 +38,7 @@ import React from "react";
 import { motion } from "framer-motion";
 
 import { BackLink } from "../BackLink";
+import { ReturnBackLink } from "../ReturnBackLink";
 import { AIDisclaimerChip } from "../chat/AIDisclaimerChip";
 import { Icon } from "../Icon";
 import { CoursePicker } from "../study/CoursePicker";
@@ -217,7 +218,7 @@ function PageHeader({
               hub (on the course this page is showing). */}
           {place
             ? <BackLink label={place.back} ariaLabel={place.backLabel} onClick={onBack} />
-            : <BackLink href={studyHref(courseId || null)} label="Study" />}
+            : <ReturnBackLink href={studyHref(courseId || null)} label="Study" />}
         </div>
       </header>
       <FlashcardImportModal

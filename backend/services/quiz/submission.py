@@ -21,7 +21,7 @@ from agents._run import run_agent_sync
 from agents.quiz_context import quiz_context_agent
 from agents.usage import record_agent_usage
 from db.connection import pg_quote_value, table
-from db.scope import runs_as_service
+from db.scope import runs_as_service, service_scope
 from models import SubmitQuizBody
 from services import events_service
 from services import llm_budget
@@ -159,7 +159,7 @@ def _quiz_evidence(
     """
     stated = stated or []
     out = []
-    for i, (question, result) in enumerate(zip(questions, results)):
+    for i, (question, result) in enumerate(zip(questions, results, strict=True)):
         ev = {
             "node_id": concept_node_id,
             "channel": "mc",
@@ -192,11 +192,11 @@ def _lint_gate(
     event per such item: ids, codes and the outcome only. The score and the
     results are not touched."""
     kept: list[dict] = []
-    for question, result, ev in zip(questions, results, evidence):
+    for question, result, ev in zip(questions, results, evidence, strict=True):
         flags = quiz_evidence.question_lint_flags(question)
         # Spec §13 A145: a question its item gate did not verify is no
-        # evidence either ([] for a question stored without a gate: every one
-        # while quiz_item_gates is off).
+        # evidence either ([] for a question stored without a gate: one stored
+        # before the gates shipped).
         excluded_by = quiz_evidence.evidence_exclusion(flags) + quiz_gates.evidence_exclusion(question)
         if not excluded_by:
             kept.append(ev)
@@ -279,7 +279,7 @@ def _farm_guard_outcome(user_id: str, attempt_id: str, evidence: list[dict]) -> 
     hashes = [e["question_hash"] for e in evidence if e.get("question_hash")]
     try:
         claimed = _claim_quiz_evidence(user_id, attempt_id, hashes, datetime.now(timezone.utc))
-    except Exception:
+    except Exception:  # noqa: BLE001 - #760 best effort: the score is persisted, so the attempt just moves nothing
         logger.warning("quiz: evidence claim failed; the attempt moves nothing", exc_info=True)
         return [], False
     out: list[dict] = []
@@ -322,7 +322,7 @@ def _help_floor(
     cutoffs = {h: answered_at[h] for h in hashes if answered_at and h in answered_at}
     try:
         floors = max_help_many(user_id, hashes, **({"before": cutoffs} if cutoffs else {}))
-    except Exception:
+    except Exception:  # noqa: BLE001 - fail closed: an unreadable help ledger gives hashed questions no credit
         logger.warning("quiz: help ledger unreadable; hashed questions carry no credit", exc_info=True)
         floors = dict.fromkeys(hashes, RUNG_NO_CREDIT_MIN)
     for ev in evidence:
@@ -455,7 +455,19 @@ def _grade_submission(
     return results, graded_answers, score, stated, _answered_times(questions, recorded_by_index)
 
 
-def _release_submit_claim(quiz_id: str, claim_stamp: str) -> None:
+def _attempt_filter(quiz_id: str, user_id: str) -> dict:
+    """The filter every submit write addresses its attempt with.
+
+    Completion, the score, the answers and the mastery snapshot are decided
+    by the server, so a student's database token cannot UPDATE quiz_attempts
+    (schema audit 2026-12, L6) and each of those writes runs as the service
+    role. No row-level policy stands behind a service-role write: the owner
+    `_load_owned_attempt` checked against the session is in the filter
+    instead."""
+    return {"id": f"eq.{quiz_id}", "user_id": f"eq.{user_id}"}
+
+
+def _release_submit_claim(quiz_id: str, claim_stamp: str, user_id: str) -> None:
     """Undo the submit claim when grading/scoring failed before any write.
 
     Conditional on THIS request's stamp and a still-NULL score, so it can
@@ -464,15 +476,16 @@ def _release_submit_claim(quiz_id: str, claim_stamp: str) -> None:
     which is logged loudly rather than masking the original error.
     """
     try:
-        table("quiz_attempts").update(
-            {"completed_at": None},
-            filters={
-                "id": f"eq.{quiz_id}",
-                "completed_at": f"eq.{claim_stamp}",
-                "score": "is.null",
-            },
-            prefer_return_minimal=True,
-        )
+        with service_scope():  # audit L6: see _attempt_filter
+            table("quiz_attempts").update(
+                {"completed_at": None},
+                filters={
+                    **_attempt_filter(quiz_id, user_id),
+                    "completed_at": f"eq.{claim_stamp}",
+                    "score": "is.null",
+                },
+                prefer_return_minimal=True,
+            )
     except Exception:
         logger.exception(
             "quiz: submit claim release failed; attempt stranded "
@@ -534,19 +547,20 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     # after the score is persisted and is best-effort: its failure is logged
     # and emitted, never allowed to strand the attempt scoreless.
     claim_stamp = datetime.now(timezone.utc).isoformat()
-    claimed = table("quiz_attempts").update(
-        {"completed_at": claim_stamp},
-        filters={
-            "id": f"eq.{body.quiz_id}",
-            "completed_at": "is.null",
-            # Symmetric with abandon_attempt's claim (#537 G4). Without it the
-            # two claims can BOTH win — mid-quiz in one tab, Discard in
-            # another — and the row ends up completed AND abandoned.
-            # `_refuse_if_abandoned` above is only a pre-read; the filters are
-            # what actually arbitrate.
-            "abandoned_at": "is.null",
-        },
-    )
+    with service_scope():  # audit L6: see _attempt_filter
+        claimed = table("quiz_attempts").update(
+            {"completed_at": claim_stamp},
+            filters={
+                **_attempt_filter(body.quiz_id, user_id),
+                "completed_at": "is.null",
+                # Symmetric with abandon_attempt's claim (#537 G4). Without it the
+                # two claims can BOTH win — mid-quiz in one tab, Discard in
+                # another — and the row ends up completed AND abandoned.
+                # `_refuse_if_abandoned` above is only a pre-read; the filters are
+                # what actually arbitrate.
+                "abandoned_at": "is.null",
+            },
+        )
     if not claimed:
         # Two ways to lose the claim now, and they are different sentences to
         # the student ("already submitted" vs "you discarded this"). The
@@ -562,7 +576,7 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
             current_rows = table("quiz_attempts").select(
                 "abandoned_at", filters={"id": f"eq.{body.quiz_id}"},
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - a lost claim answers already-completed rather than failing the submit
             logger.warning(
                 "quiz: submit re-read failed after a lost claim attempt=%s; "
                 "answering already-completed", body.quiz_id, exc_info=True,
@@ -580,23 +594,24 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
         total = len(questions)
         # The score lands FIRST and alone (#760): everything after it is
         # best-effort, so nothing after it can strand the attempt scoreless.
-        table("quiz_attempts").update(
-            {
-                "score": score,
-                "total": total,
-                # The reconciled set (recorded responses winning over payload),
-                # not the raw request — the attempt's stored answers must agree
-                # with the score computed from them.
-                "answers_json": encrypt_json(
-                    graded_answers, bind=bind("quiz_attempts", "answers_json", body.quiz_id)),
-                # completed_at was already stamped by the atomic claim above.
-            },
-            filters={"id": f"eq.{body.quiz_id}"},
-        )
+        with service_scope():  # audit L6: see _attempt_filter
+            table("quiz_attempts").update(
+                {
+                    "score": score,
+                    "total": total,
+                    # The reconciled set (recorded responses winning over payload),
+                    # not the raw request — the attempt's stored answers must agree
+                    # with the score computed from them.
+                    "answers_json": encrypt_json(
+                        graded_answers, bind=bind("quiz_attempts", "answers_json", body.quiz_id)),
+                    # completed_at was already stamped by the atomic claim above.
+                },
+                filters=_attempt_filter(body.quiz_id, user_id),
+            )
     except Exception:
         # Nothing else has been written: hand the attempt back so a retry
         # can grade it, rather than leave it completed with no score.
-        _release_submit_claim(body.quiz_id, claim_stamp)
+        _release_submit_claim(body.quiz_id, claim_stamp, user_id)
         raise
 
     mastery_before = node["mastery_score"]
@@ -607,20 +622,12 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     # misconceptions, no Ask (refused at quiz_ask).
     session_mode = quiz_session_mode.parse(attempt.get("session_mode"))
     exam_twin = not quiz_session_mode.writes_mastery(session_mode)
-    # Learning-loop spec §13 A146/A147: each flag resolved ONCE for this
-    # submit, for the student. Off (the default), nothing below changes. What
-    # they need from before the evidence write is read here: the skill meters
-    # the results compare against, and what the journal said about the
-    # attempt's questions and the concept (A127's first attempt, A76).
-    # Each needs the learning loop on for the student too (quiz_flags).
-    misconceptions_on, routing_on = quiz_learning.quiz_flags(
-        user_id, quiz_learning.MISCONCEPTIONS_FLAG, quiz_learning.RESULTS_ROUTING_FLAG
-    )
-    if exam_twin or not quiz_session_mode.allows_misconceptions(session_mode):
-        misconceptions_on = False
-    skills_before = (
-        quiz_learning.skill_snapshot(user_id, concept_node_id) if routing_on else None
-    )
+    # Learning-loop spec §13 A146/A147: what they need from before the
+    # evidence write is read here: the skill meters the results compare
+    # against, and what the journal said about the attempt's questions and
+    # the concept (A127's first attempt, A76).
+    misconceptions_on = not exam_twin and quiz_session_mode.allows_misconceptions(session_mode)
+    skills_before = quiz_learning.skill_snapshot(user_id, concept_node_id)
     exposure = (
         quiz_learning.exposure_before(
             user_id,
@@ -697,17 +704,18 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
 
     if mastery_written:
         try:
-            table("quiz_attempts").update(
-                {
-                    # #542 D1: the mastery snapshot — without it a
-                    # replayed/audited submit can't reconstruct what the
-                    # student saw, and history can't show progression.
-                    # Plaintext scalars (#521 rationale).
-                    "mastery_before": mastery_before,
-                    "mastery_after": mastery_score_after,
-                },
-                filters={"id": f"eq.{body.quiz_id}"},
-            )
+            with service_scope():  # audit L6: see _attempt_filter
+                table("quiz_attempts").update(
+                    {
+                        # #542 D1: the mastery snapshot — without it a
+                        # replayed/audited submit can't reconstruct what the
+                        # student saw, and history can't show progression.
+                        # Plaintext scalars (#521 rationale).
+                        "mastery_before": mastery_before,
+                        "mastery_after": mastery_score_after,
+                    },
+                    filters=_attempt_filter(body.quiz_id, user_id),
+                )
         except Exception:
             # The score and the graph both landed; only the history snapshot
             # is missing. Not worth failing the submit that earned it.
@@ -833,7 +841,7 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     try:
         from services.achievement_service import check_achievements
         check_achievements(user_id, "quizzes_completed", {})
-    except Exception:
+    except Exception:  # noqa: BLE001 - an achievement check never fails a scored submit
         logger.warning("quizzes_completed achievement check failed", exc_info=True)
 
     # G8: read AFTER the achievement pass — a badge earned by this submit pays
@@ -857,17 +865,12 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     )
 
     # Spec §13 A147, additive: how each skill meter moved, what is due, the
-    # next step. Present only with quiz_results_routing on and a block that
-    # could be built.
-    learning = (
-        quiz_learning.results_block(
-            user_id,
-            {"id": concept_node_id, "course_id": node.get("course_id"), "concept_name": concept_name},
-            skills_before,
-            tz_offset_min=body.tz_offset_min,  # #866 K17: Study's review day is local
-        )
-        if routing_on
-        else None
+    # next step. Present only when a block could be built.
+    learning = quiz_learning.results_block(
+        user_id,
+        {"id": concept_node_id, "course_id": node.get("course_id"), "concept_name": concept_name},
+        skills_before,
+        tz_offset_min=body.tz_offset_min,  # #866 K17: Study's review day is local
     )
     return {
         "score": score,

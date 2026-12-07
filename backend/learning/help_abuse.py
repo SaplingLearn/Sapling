@@ -153,7 +153,7 @@ class _Step:
             cut = next((i for i, (r, _) in enumerate(rungs) if r >= BOTTOM_OUT_RUNG), None)
             rungs = rungs if cut is None else rungs[: cut + 1]
         return [
-            max(0.0, (b[1] - a[1]).total_seconds()) for a, b in zip(rungs, rungs[1:])
+            max(0.0, (b[1] - a[1]).total_seconds()) for a, b in zip(rungs, rungs[1:], strict=False)
         ]
 
     def counted(self) -> list[Mapping]:

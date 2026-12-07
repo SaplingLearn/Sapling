@@ -11,7 +11,7 @@
  * obvious.
  *
  * Within a course the order is weakest first by the measure each row shows
- * (`shownMastery`: the plan's skill meter when `quiz_concept_plan` proposes
+ * (`shownMastery`: the plan's skill meter when the plan proposes
  * the concept, else the graph's mastery) — browse by how far along, while the
  * proposal card and Start/Adjust queues follow the plan's due → misconception
  * → ready ranking.

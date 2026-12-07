@@ -34,10 +34,9 @@ from services import log_privacy  # noqa: E402
 
 log_privacy.install()
 
-from routes import graph, learn, learn_loop, quiz, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
+from routes import graph, learn, learn_loop, learn_plans, quiz, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
 from routes.profile import router as profile_router
-from routes.saved_items import router as saved_items_router
-from routes.course_setup import router as course_setup_router
+from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.auth_handoff import router as auth_handoff_router
 from routes.admin_flags import router as admin_flags_router
 from routes.flags import router as flags_router
@@ -59,7 +58,6 @@ from routes.study import router as study_router
 from services import ai_budget
 from services.quiz import config as quiz_config, errors as quiz_errors
 from services.feature_flags import nav_feature_gate, nav_feature_path_gate
-from learning.gate import loop_off_for_everyone
 from services.llm_budget import LLMBudgetExceeded
 from db.scope import (
     ScopeUnavailable,
@@ -574,29 +572,32 @@ app.add_exception_handler(crisis_support.CrisisAnswered, crisis_support.answered
 # #115 (RLS step 2): routers whose DB calls run as the service role even when
 # the `db_user_scope` flag puts every other request under the student's own
 # token (docs/security/rls-step2-plan.md §3.2, §4.3). `_SVC` marks the
-# request; `_ADMIN_SVC` also re-checks admin first once the flag is past
-# `off`. Every router mounted below without one of these is user-scoped.
+# request; `_ADMIN_SVC` also checks admin on every request, whatever the flag
+# (P1-05; tests/test_admin_routes_guarded.py holds every /api/admin route to
+# it). Every router mounted below without one of these is user-scoped.
 _SVC = [Depends(service_route)]
 _ADMIN_SVC = [Depends(admin_service_route)]
 app.include_router(graph.router,       prefix="/api/graph")
 app.include_router(topic_checklist_router, prefix="/api/topic-checklist")
-# Before /api/learn: its `/saved/...` paths are this router's (the Tutor's Saved tab).
-app.include_router(saved_items_router, prefix="/api/learn/saved")
-# Before /api/learn too: its `/setup/...` paths are this router's (the Tutor's course setup).
-app.include_router(course_setup_router, prefix="/api/learn/setup")
+# Before /api/learn: its `/artifacts/...` paths are this router's (the Tutor's artifacts pane, §13 A154).
+app.include_router(tutor_artifacts_router, prefix="/api/learn/artifacts")
 app.include_router(learn.router,       prefix="/api/learn")
-# Learning loop: 404 unless the loop is on for the student (the LEARNING_LOOP_ENABLED kill switch, then their learning_loop flag). Service
-# role under db_user_scope (#115): the loop's tables are service-only (bucket E,
+# Learning loop (the tutor; always on). Service role under db_user_scope
+# (#115): the loop's tables are service-only (bucket E,
 # spec §13 A148) and every handler checks ownership in code (require_self /
 # the session's owner), which the cross-user matrix pins.
 # #866 Z37: hide_study 404s Study's paths of it (review queue, retention check).
 app.include_router(
     learn_loop.router,
     prefix="/api/learn/loop",
-    # off for everyone (kill switch, flag forced off): no flag is read before the loop's 404
-    dependencies=nav_feature_path_gate("/api/learn/loop", unless=loop_off_for_everyone) + _SVC,
+    dependencies=nav_feature_path_gate("/api/learn/loop") + _SVC,
 )
-app.include_router(quiz.router,        prefix="/api/quiz", dependencies=nav_feature_gate("/api/quiz"))
+# Tutor plans (docs/design/tutor-plans-backend.md; always on, like the loop).
+# Service role under db_user_scope (#115), as the loop router: plans and
+# plan_sessions are service-only like the loop's tables, and every handler
+# checks ownership in code (require_self; a plan is read by its owner's id).
+app.include_router(learn_plans.router, prefix="/api/learn/plans", dependencies=_SVC)
+app.include_router(quiz.router,       prefix="/api/quiz", dependencies=nav_feature_gate("/api/quiz"))
 app.include_router(calendar.router,    prefix="/api/calendar", dependencies=nav_feature_gate("/api/calendar"))
 # Social stays service role until step 2e: room_messages has no policies or
 # grants yet, and invite-code join / owner transfer / room teardown /
@@ -673,35 +674,6 @@ def health():
         # actually the code answering (#516). "unknown" off Railway.
         "commit": build_commit(),
     }
-
-
-@app.get("/api/gemini-test", dependencies=_ADMIN_SVC)
-def gemini_test(request: Request):
-    """Admin-only LLM connectivity check. Shows a clear error if the API
-    key is missing/wrong. The path predates the Anthropic swap (ADR 0030); it
-    now probes the agents' provider (`HEALTH_PROBE_MODEL`, a Claude model) and
-    keeps its name for existing callers.
-
-    Gated behind `require_admin` (#198): every hit makes a real, billable
-    agent round-trip, so an unauthenticated caller could burn model quota at
-    will and use the `{"ok": ...}` response as an oracle for whether the API
-    key is configured. Only admins may trigger LLM spend here.
-    """
-    from services.auth_guard import require_admin
-    require_admin(request)  # 403 unless the session belongs to an admin; 401 if unauthenticated
-    from agents._run import run_agent_sync
-    from agents.health import health_probe_agent
-    from agents.usage import record_agent_usage
-    try:
-        result = record_agent_usage(
-            run_agent_sync(
-                health_probe_agent.run('Reply with exactly the text: LLM OK')
-            ),
-            feature="health",
-        )
-        return {"ok": True, "reply": result.output.strip()}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
 
 
 if __name__ == "__main__":

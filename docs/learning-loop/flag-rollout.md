@@ -1,16 +1,14 @@
 # Turning on the learning-loop flags
 
+> **Retired 2026-11-30.** The learning loop is now always on for every student, and so is every behaviour this page describes: each flag below acts as it did when it was `on`. The `learning_loop` flag, every flag under it and the `LEARNING_LOOP_ENABLED` kill switch (with `SAPLING_FLAG_LEARNING_LOOP`) were deleted from the code, and migration `20261201050014_drop_loop_flags.sql` removed their stored rows. No rollout steps remain, and there is no flag or env var to roll back with: rolling back is a code revert and redeploy. The rest of this page is kept as the record of how each behaviour was readied; read its "how to switch" and "roll back" lines as history.
+
 Every newer learning-loop behaviour ships behind its own feature flag, off by default. With a flag off, its code path is byte-identical to before it existed. This page is the checklist for switching each one on: what it changes, what must be true first, how to roll it out, what to watch, and how to roll it back.
 
 Nothing here is switched on by this document. Turning a flag on is the owner's call.
 
-## The master flag: `learning_loop`
+## The master flag: `learning_loop` (retired)
 
-Every flag below only matters for a student who has the learning system at all. That is the per-student `learning_loop` flag (`off` | `on`, ships `off`): the loop tutor and its routes, Study's review queue and retention check, the retention badge, the quiz learning features, the integrity guard on notes and flashcards, and check-item drafting on their uploads. Off is the pre-loop app. Roll it out the same way as any flag (yourself, then a class, then everyone).
-
-Above it sits the env kill switch `LEARNING_LOOP_ENABLED`: `false`/`0`/`off`/`no` turns the loop off for everyone, whatever the flag says, with no database read. Unset means "the flag decides" — it no longer means on. `SAPLING_FLAG_LEARNING_LOOP=off` forces the flag off without touching the kill switch. Both off paths answer the loop routes as 404 (`invariants.md` §9) and each has its own E2E lane (kill switch, flag-off).
-
-The showcase drivers (`scripts/gallery-shots.sh`, `scripts/figma-capture.sh`) boot the flag-off lane: their recipes and `backend/agents/function_handlers_showcase.py` photograph production's default, the pre-loop app. Before the flag is on for everyone, give them loop recipes and showcase handlers for the loop slots, or the public gallery keeps showing the legacy tutor.
+The per-student `learning_loop` flag and the `LEARNING_LOOP_ENABLED` kill switch are gone; the loop is on for everyone and there is no pre-loop app, no kill-switch lane and no flag-off lane. The showcase drivers (`scripts/gallery-shots.sh`, `scripts/figma-capture.sh`) photograph the loop.
 
 ## How to switch a flag
 
@@ -21,7 +19,7 @@ Flags live in `backend/services/feature_flags.py::REGISTRY`; their stored config
 | 1. Try it on yourself | `PUT /api/admin/flags/{key}/targets` with your user | On for the listed users only |
 | 2. Partial rollout | `PATCH /api/admin/flags/{key}` with `rollout_percent` and `rollout_variant: "on"` | On for a stable percentage of students |
 | 3. Everyone | `PATCH /api/admin/flags/{key}` with `default_variant: "on"` | On for all students |
-| Check one student | `GET /api/admin/flags/{key}/explain` | Which rule decided their variant; for a learning-loop flag the kill switch, then their `learning_loop` flag, come first (`learning/gate.py::served_flag`) |
+| Check one student | `GET /api/admin/flags/{key}/explain` | Which rule decided their variant (the learning-loop flags no longer exist, so none of them is listed) |
 | **Roll back** | `PATCH` with `default_variant: "off"`, `rollout_percent: 0`; or set the env var `SAPLING_FLAG_<KEY>=off` on the backend | Off at once; the env var overrides everything stored |
 
 Per-student flags are resolved once per request (or once per quiz generation and submit), so a rollback takes effect on the student's next action.
@@ -36,7 +34,7 @@ Several flags change a prompt or an output schema, so their eval datasets must b
 
 ## Recommended order
 
-1. **Read-only, no eval needed:** `quiz_concept_plan`, `quiz_results_routing`, `item_reports`, `skill_ladder`, `hint_ladder`, `verdict_v2`, `wrapup_v2`, `plan_v2`, `new_session_v2`, `session_v2`, `course_page_v2`, `review_v2`, `milestones`, `just_ask`, `saved_items`, `course_setup`.
+1. **Read-only, no eval needed:** `quiz_concept_plan`, `quiz_results_routing`, `item_reports`, `skill_ladder`, `hint_ladder`, `verdict_v2`, `wrapup_v2`, `plan_v2`, `new_session_v2`, `session_v2`, `course_page_v2`, `review_v2`, `milestones`, `just_ask`, `saved_items`, `course_setup`, `tutor_chat`.
 2. **Safety, after copy review:** `crisis_support`.
 3. **Prompt changes, after their evals:** `loop_tutor_v2`, `segment_prequestion`, `self_explanation_prompts`, `quiz_planned_questions`, `quiz_item_gates`, then `quiz_misconceptions`.
 4. **Drafting changes, after their evals:** `varied_isomorphs`, `multi_concept_items`, `upload_prereq_edges`.
@@ -121,17 +119,31 @@ Several flags change a prompt or an output schema, so their eval datasets must b
 - **Watch:** sessions started per choice; tutor cost per just-ask session (every message is a model turn).
 - **Roll back:** off removes the choice and refuses new just-ask starts; open ones stay ungraded.
 
-### saved_items (Tutor redesign) — client-visible
+### saved_items (Tutor redesign) — client-visible (dropped from the product 2026-12-01)
+- **Retired:** the Tutor's final design saves no replies, so Save, the Saved list and the `/api/learn/saved` routes and service were removed. The `tutor_saved_items` table stayed until 2026-12-06, when 20261206092040_drop_tutor_saved_items.sql dropped it (the owner's "Tutor artifacts: what goes where", decision 6) and the account wipe, bundle and encryption registry stopped naming it. The history below is kept for reference.
 - **Changes:** a "Save" under each settled tutor reply keeps it (its first line as the title, the reply as the text) in the new `tutor_saved_items` table (migration 20261126055016; title and text are 🔒 columns sealed to the row; RLS bucket A; wiped and bundled with the account; cascades with its session). With `session_v2`, the session panel's head becomes two tabs, Plan and Saved (n), the Saved list opening each item and removing it; with `milestones`, a milestone's page lists what was saved in the sessions that prepared for it. `/api/learn/saved` (list, save, delete) 404s while the flag is off; a session holds at most 50.
 - **Before:** the migration is applied.
 - **Watch:** saves per session; items removed.
 - **Roll back:** off hides Save and the tab and 404s the routes; the saved rows stay.
 
-### course_setup (Tutor redesign) — client-visible
+### course_setup (Tutor redesign) — client-visible (dropped from the product 2026-11-30)
+- **Retired:** Course setup was removed with its `/api/learn/setup` routes and service; `apply_graph_update` no longer reads `course_concept_exclusions`. The history below is kept for reference.
 - **Changes:** with `course_page_v2`, the course page's Coming up offers "Set up from syllabus": a four-step setup (Course, Syllabus, Review, Done). The student uploads the syllabus (the same upload the gradebook's syllabus flow uses, which already writes its dated work to the calendar) or skips to review what is there; Review lists the course's exams and assignments, each a milestone with its date (fix it, remove it, add one) and the course's concepts, each ticked. Confirm writes only the changes through the calendar's routes, then sends the unticked concepts to `POST /api/learn/setup/exclude-concepts` (`services/course_setup.py`): each one the student has not started (no evidence) is recorded in the new `course_concept_exclusions` table (migration 20261126060659; plaintext normalized names; RLS bucket A; wiped and bundled with the account) and its graph node deleted; `apply_graph_update` then never re-creates a recorded concept for that student and course, so a later upload does not bring it back. A started concept cannot be unticked (and the route keeps it).
 - **Before:** the migration is applied; `course_page_v2` is on (the setup opens from its Coming up).
 - **Watch:** setups finished; concepts removed per setup; uploads whose concepts were dropped as excluded.
 - **Roll back:** off hides the setup and 404s the route; recorded exclusions stay but stop being applied, so a later upload may bring a removed concept back.
+
+### tutor_chat (Tutor redesign, A154) — client-visible
+- **Changes:** the chat-first Tutor (map in [w8-tutor-chat-port-map.md](w8-tutor-chat-port-map.md)). New session is one centred message box ("What are we working on?") with suggestions under it; what the student types starts a session named for it, and the check-in and plan pick its concepts as they do now (prose never sets a goal's concepts). The course page opens on the same box, then the course's sessions and artifacts, with Ready to learn, Coming up and Materials beside them; an artifact opens full screen there. The tutor's replies are drawn in boxes in the UI face. The session panel becomes Artifacts: a pane that docks beside the chat and pushes it over, goes full screen, and lists what the session and the course already hold (plan, summary, map, materials, flashcards rated in place, notes, study guides, quiz practice, saved replies) plus the mistake log, and makes worked examples, step-throughs, diagrams and cheat sheets on request (`/api/learn/artifacts`, slot `tutor_artifact`). Each kind shows only when there is something to show. On a phone there is no pane, as there is no panel.
+- **Before:** apply `20261130225430_tutor_artifacts.sql` (additive). `session_v2` and `course_page_v2` may be on or off (this replaces both while it is on).
+- **Watch:** sessions started from the box against the suggestions; artifacts made per student and their `llm_usage` (feature `tutor_artifact`); 409s from the integrity guard; flashcard ratings from the pane.
+- **Roll back:** off restores the Tutor as before and 404s `/api/learn/artifacts`; made artifacts stay stored.
+
+### calendar_v2 (calendar redesign) — client-visible, not a loop flag
+- **Changes:** the Calendar becomes the redesign on the Claude Design boards (`frontend/src/components/calendar/v2/__fixtures__`): Agenda by default (what is due this week, next week and later, soonest first, each with its course, its kind and a countdown; a small month with a dot per due date; the busiest week ahead; Google Calendar), a refined Month (arrows that point the right way, today marked, exams and quizzes set apart from homework, "+N more"), Week, and Semester (each course on its own line across eight weeks, a bar of how much is due per week, the busiest week marked). A course filter shows or hides each course. Any item opens a side panel: its details, Edit (the same form adds a date), Add to Google Calendar when connected, Delete (click twice). Export, Google sync, events and disconnect move into a More menu. With `milestones` on, an upcoming exam also shows how many of its concepts are ready, and Prepare opens its milestone page in the Tutor (`/learn?course=…&milestone=…`); the panel lists each concept's level and offers Make a study guide (unless `hide_study`). Frontend only: the calendar's own routes.
+- **Before:** nothing.
+- **Watch:** which view students use; items edited or added from the panel.
+- **Roll back:** off is the calendar as before.
 
 ### item_reports (A113, A123) — client-visible
 - **Changes:** students can report a check question. Two reports hold it from the whole course until staff approve or retire it in the admin check-items queue.

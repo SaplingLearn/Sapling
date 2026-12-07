@@ -527,7 +527,7 @@ describe("#537 browser-lane regressions", () => {
     // No target: "Back to your tree" resolves through `returnToSource`, which
     // needs the conceptId EXIT clears — so it has to be read before the reset.
     act(() => result.current.actions.exit());
-    expect(push).toHaveBeenCalledWith("/tree?node=c1");
+    expect(push).toHaveBeenCalledWith("/dashboard?node=c1");
     expect(replace).not.toHaveBeenCalled();
     // …and the History API is not used to fake a cross-route move.
     expect(locationNow()).toBe("/quiz");
@@ -785,7 +785,7 @@ describe("leave and resume", () => {
 
     expect(result.current.session.phase).toBe("paused");
     // A different route, so still a router navigation.
-    expect(push).toHaveBeenCalledWith("/tree?node=c1");
+    expect(push).toHaveBeenCalledWith("/dashboard?node=c1");
     expect(loadSession()?.attemptId).toBe("attempt-1");
     unmount();
 

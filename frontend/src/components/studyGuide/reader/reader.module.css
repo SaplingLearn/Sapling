@@ -1,3 +1,4 @@
+@layer components {
 /* The study-guide reader.
 
    The guide sits straight on the page background, like the Study hub: no
@@ -110,24 +111,9 @@
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .menuButton:hover, .menuButton[aria-expanded="true"] { background: var(--bg-soft); color: var(--text); }
-.menu {
-  position: absolute; right: 0; top: 52px; z-index: 8; width: 250px; padding: 6px;
-  display: flex; flex-direction: column; gap: 2px;
-  border-radius: var(--r-md); background: var(--bg-panel); border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-}
-.menuItem {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px;
-  border-radius: var(--r-sm); color: var(--text); font-size: var(--fs-base); font-weight: 500;
-  text-align: left; text-decoration: none;
-}
-.menuItem:hover:not(:disabled) { background: var(--bg-subtle); }
-.menuItem:disabled { opacity: 0.5; cursor: not-allowed; }
-.menuItem svg { color: var(--text-dim); }
 .menuSaved { display: flex; flex-direction: column; line-height: 1.25; }
 .menuSaved strong { color: var(--sap-800); }
 .menuSaved span { font-size: var(--fs-sm); color: var(--text-muted); }
-.menuRule { height: 1px; margin: 4px 6px; background: var(--border); }
 
 /* ── takeaways ───────────────────────────────────────────────────────────── */
 
@@ -165,7 +151,7 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 .readToggle:hover:not(:disabled) { background: var(--bg-subtle); }
-.readToggle:disabled { opacity: 0.5; cursor: not-allowed; }
+.readToggle:disabled { border-color: var(--border); background: var(--bg-subtle); color: var(--ink-400); cursor: not-allowed; }
 /* An empty ring until the section is read: the tick is there, unpainted. */
 .readMark {
   flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
@@ -257,6 +243,17 @@
   .article { font-size: var(--fs-lg); }
 }
 
+/* ── embedded (the Tutor's artifacts pane) ───────────────────────────────────
+   No top bar to sit under (--guide-bar 0), no page padding (the pane has its
+   own), and the type sizes that follow the viewport elsewhere follow the
+   reader's container (.shell) here, because the pane is resizable. */
+.embedded { --guide-bar: 0px; display: flex; flex-direction: column; gap: var(--sp-6); }
+.embeddedBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-4); font-family: var(--font-sans); }
+.embedded .shell { max-width: none; padding: 0; }
+.embedded .layout { gap: var(--sp-12); }
+.embedded .header .title { font-size: clamp(var(--fs-3xl), 6cqi, var(--fs-6xl)); }
+.embedded .sectionTitle h3 { font-size: clamp(var(--fs-2xl), 3.4cqi, var(--fs-4xl)); }
+
 /* The Study Guides home's phone padding. */
 @media (max-width: 768px) {
   .shell { padding: 16px 20px 40px; }
@@ -274,4 +271,6 @@
   .shell { max-width: none; padding: 0; }
   .layout { display: block; }
   .sectionBody[hidden] { display: flex !important; }
+}
+
 }

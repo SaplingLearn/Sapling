@@ -170,13 +170,6 @@ command -v supabase >/dev/null 2>&1 \
   || { echo "✗ supabase CLI not found. Install it first (Arch: paru -S supabase-bin) — see docs/local-supabase.md"; exit 1; }
 [ -f backend/.env ] \
   || { echo "✗ backend/.env not found. Create it first: cp backend/.env.local.example backend/.env  (then fill in GEMINI_API_KEY (+ ANTHROPIC_API_KEY for real-model mode))"; exit 1; }
-# PKG-14b (spec §11.4): the E2E lane is chosen in the SHELL. load_dotenv() would
-# fill an unset LEARNING_LOOP_ENABLED from backend/.env for the backend while
-# Playwright (this shell) sees it unset, so the two halves would disagree.
-if grep -qE '^[[:space:]]*(export[[:space:]]+)?LEARNING_LOOP_ENABLED=' backend/.env; then
-  echo "e2e-up: remove LEARNING_LOOP_ENABLED from backend/.env — the lane is chosen in the shell (spec §11.4)" >&2
-  exit 2
-fi
 # $VENV_PY is resolved in local-common.sh and accepts both the POSIX
 # (venv/bin/python) and Windows (venv/Scripts/python.exe) venv layouts.
 [ -n "${VENV_PY:-}" ] \
@@ -200,6 +193,15 @@ check_session_secrets backend/.env frontend/package.json || exit 1
 # APP_ENV is exactly local or test — warn, the stack still boots without it.
 grep -qE '^APP_ENV=(local|test)$' backend/.env \
   || echo "  ⚠ backend/.env APP_ENV is not local/test — /api/auth/test-login will 404 for E2E harnesses"
+# The stack's profile: `e2e` (default) is the test lane; `sec` is the security
+# range (docs/security/sec-range.md), sourced here so its exports precede the
+# model-mode reads below.
+E2E_PROFILE="${E2E_PROFILE:-e2e}"
+case "$E2E_PROFILE" in
+  e2e) ;;
+  sec) source "$REPO_ROOT/scripts/sec-range/profile.sh" ;;
+  *) echo "✗ E2E_PROFILE must be e2e or sec, got '$E2E_PROFILE'"; exit 1 ;;
+esac
 # RLS step 2e: study-room live chat subscribes ONLY with the backend-minted
 # Realtime token (room_messages has RLS on and no anon SELECT), signed with
 # SUPABASE_JWT_SIGNING_KEY. Without it GET /api/auth/realtime-token answers
@@ -287,6 +289,12 @@ fi
 # /api/auth/test-login, which needs the seeded rich-* users. SEED_RICH=0 skips.
 export SEED_RICH="${SEED_RICH:-1}"
 migrate_reload_seed
+# The sec profile's trust-boundary personas, on top of the rich dataset.
+if [ "${SEED_SEC_PERSONAS:-0}" = "1" ]; then
+  echo "▶ Seeding security-range personas (db.seed_sec_personas)…"
+  ( cd backend && SUPABASE_DB_URL="$LOCAL_DB_URL" "$VENV_PY" -m db.seed_sec_personas ) \
+    || { echo "✗ persona seed failed"; exit 1; }
+fi
 
 # ── Backend (uvicorn) ────────────────────────────────────────────────────────
 # Same app entry as `python main.py` but without --reload: a file-watcher
@@ -304,6 +312,11 @@ echo "▶ Starting backend (uvicorn on :$BACKEND_PORT, log: .e2e/backend.log)…
 # thing the limit exists to bound. Exported, so it beats backend/.env
 # (python-dotenv never overrides existing env); overridable for anyone who
 # wants to exercise the real guard.
+# The sec profile keeps every production limit: a rate limit is one of the
+# things the range attacks. Its `else` runs to the abuse multiplier below.
+if [ "$E2E_PROFILE" = "sec" ]; then
+  echo "  ℹ sec profile: production rate limits (QUIZ_/STUDY_GUIDE_ limits and ABUSE_RATE_LIMIT_MULTIPLIER not raised)"
+else
 export QUIZ_GENERATE_RATE_LIMIT="${QUIZ_GENERATE_RATE_LIMIT:-1000}"
 echo "  ℹ QUIZ_GENERATE_RATE_LIMIT=$QUIZ_GENERATE_RATE_LIMIT for this stack (production default is 8; #537)"
 # The study-guide limits (services/study_guides/limits.py: 20 generations, 40
@@ -313,39 +326,25 @@ export STUDY_GUIDE_GENERATE_RATE_LIMIT="${STUDY_GUIDE_GENERATE_RATE_LIMIT:-1000}
 export STUDY_GUIDE_BLOCK_RATE_LIMIT="${STUDY_GUIDE_BLOCK_RATE_LIMIT:-1000}"
 export STUDY_GUIDE_CREATE_RATE_LIMIT="${STUDY_GUIDE_CREATE_RATE_LIMIT:-1000}"
 echo "  ℹ STUDY_GUIDE_{GENERATE,BLOCK,CREATE}_RATE_LIMIT=$STUDY_GUIDE_GENERATE_RATE_LIMIT/$STUDY_GUIDE_BLOCK_RATE_LIMIT/$STUDY_GUIDE_CREATE_RATE_LIMIT for this stack (production defaults are 20/40/60)"
+# The Tutor plans' budget (backend/services/plans/service.py: 120 previews,
+# creates and edits an hour, together) is counted the same way: New plan
+# previews on every change. Same reasoning, same value.
+export PLAN_RATE_LIMIT="${PLAN_RATE_LIMIT:-1000}"
+echo "  ℹ PLAN_RATE_LIMIT=$PLAN_RATE_LIMIT for this stack (production default is 120)"
 # The abuse limits (backend/services/abuse_limits.py: tutor turns, note AI,
 # uploads, room messages, feedback, the public forms) are counted the same way,
 # and every journey runs as one seeded student from one address. One knob
 # scales them all; production sets none.
 export ABUSE_RATE_LIMIT_MULTIPLIER="${ABUSE_RATE_LIMIT_MULTIPLIER:-100}"
 echo "  ℹ ABUSE_RATE_LIMIT_MULTIPLIER=$ABUSE_RATE_LIMIT_MULTIPLIER for this stack (production: 1)"
-# Learning loop (PKG-14b, spec §7 / §11.4): the loop is on for a student only
-# when the LEARNING_LOOP_ENABLED kill switch is not thrown AND their
-# `learning_loop` feature flag is on; the flag ships off. The default lane tests
-# the loop, so unless the caller exported a value the flag is switched on for
-# every student here through its generic env override: the default lane then
-# runs the loop, and the kill-switch lane stays the kill switch's
-# (`LEARNING_LOOP_ENABLED=false make e2e-up`: the legacy Learn screen, tutor
-# and Study UI; /api/learn/loop/* 404s) whatever the flag says. An exported
-# value wins: `SAPLING_FLAG_LEARNING_LOOP=off make e2e-up` is the flag-off lane,
-# production's default (the switch unset, every student's flag off). The seeded
-# loop users are ordinary students. frontend/e2e/support/lane.ts is the one lane
-# parse Playwright uses (killSwitchLane, loopOffLane), so export the value in the
-# shell that runs both; global-setup.ts asserts the stack agrees.
-# (backend/.env must not name the variable — the preflight fails fast on it.)
-export SAPLING_FLAG_LEARNING_LOOP="${SAPLING_FLAG_LEARNING_LOOP:-on}"
-echo "  ℹ SAPLING_FLAG_LEARNING_LOOP=$SAPLING_FLAG_LEARNING_LOOP for this stack (the learning_loop flag ships off; export =off for the flag-off lane)"
-if [ -n "${LEARNING_LOOP_ENABLED+x}" ]; then
-  echo "  ℹ LEARNING_LOOP_ENABLED=$LEARNING_LOOP_ENABLED from the shell (spec §7 parse: false/0/off/no = the kill-switch lane)"
-else
-  echo "  ℹ LEARNING_LOOP_ENABLED unset: the default lane (the loop is on for every student whose flag is on)"
-fi
 # Spec §13 A5: the E2E env scales every GATE_* seconds constant (the ZPD hint
 # gates' independent-work and dwell times) by 0.01, so a journey waits a
 # fraction of a second where a student waits a minute. Production never sets it
 # (config.LEARNING_GATE_TIME_SCALE defaults to 1.0); only the loop reads it.
+# Not in the sec profile, which keeps production's timings with its limits.
 export LEARNING_GATE_TIME_SCALE="${LEARNING_GATE_TIME_SCALE:-0.01}"
 echo "  ℹ LEARNING_GATE_TIME_SCALE=$LEARNING_GATE_TIME_SCALE for this stack (spec §13 A5; production is 1.0)"
+fi
 # ADR 0029 §9: the backend caches the flag snapshot (30 s) and each user's
 # roles (60 s) per process, and the per-test TRUNCATE + re-seed writes the DB
 # directly, which clears neither — one journey's rules would leak into the
