@@ -24,6 +24,7 @@ import type { Browser, Locator, Page } from "@playwright/test";
 
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
+import { LOOP_TUTOR_REPLY } from "./support/quiz";
 import { mintStorageState } from "./support/session";
 import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
 
@@ -32,8 +33,8 @@ const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
 const COLOR_KEY = "sapling.kg.colors";
 /** `lib/graph/nodeStyle.ts::MASTERY_PALETTE`, concepts only. */
 const MASTERY_FILLS = ["#A3B06D", "#FCC98A", "#EF908F", "#DECDC1"];
-/** `agents/function_handlers_e2e.py::E2E_TUTOR_REPLY`, its opening words. */
-const TUTOR_REPLY = "[e2e-function-model] Deterministic tutor reply";
+/** Clov is a chat on the loop tutor: its fixed reply's first paragraph. */
+const TUTOR_REPLY = LOOP_TUTOR_REPLY.split("\n\n")[0];
 
 /** What the journeys read off `GET /api/graph-mode/{user}/map`. */
 type MapNode = { id: string; concept_name: string; course_id: string; is_subject_root?: boolean; stage?: string; tools?: string[]; ready?: boolean };
