@@ -19,7 +19,7 @@ import { SC } from "@/components/study/studyModel";
 import { LEVEL_STATUS } from "../../plans/parts/levels";
 import { ReadinessKey } from "../../plans/parts/ReadinessKey";
 import { SessionTimeline } from "../../plans/parts/SessionTimeline";
-import { COURSE_PAGE_COPY, sessionChip, towardLabel } from "./coursePlan";
+import { COURSE_PAGE_COPY, sessionChip, towardLabel } from "./coursePlanCopy";
 
 import { Button } from "@/components/ui";
 
