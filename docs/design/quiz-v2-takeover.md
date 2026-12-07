@@ -621,10 +621,14 @@ before trusting any 🟡 above.
   grader, the dialogue classmate, the hints' leak check, the diagram drawing and its blind
   solve, the rerank, the material profiler and the paper reader. What that found is the next
   section and spec §15.20–§15.23.
-- **No real session has been generated end to end, and nothing has been retrieved.** The
-  embeddings key (Gemini) is refused with "prepayment credits are depleted", so retrieval
-  returns nothing; every real-model check above ran on hand-written passages. A session
-  written from a student's real files has never happened.
+- **The session build was run whole against the real model, twice, with the store faked and
+  hand-written passages in place of retrieval:** 12 of 12 questions served both times, the
+  first after 13 to 14 seconds and the last after 37, one or two dropped by the checks and
+  rewritten. Of the 12, 4 were verified (two `mc`, two `tf`) and 8 were practice.
+- **Nothing has been retrieved, stored or answered for real.** The embeddings key (Gemini) is
+  refused with "prepayment credits are depleted", so retrieval returns nothing; no session
+  has been written from a student's real files, and no real session has been through the
+  database or a browser.
 - No Playwright spec was added or run in this pass (owner instruction: no whole-suite e2e runs
   or new e2e tooling unasked). Two testids moved (`quiz-v2-sequence-N` to the row's inner div;
   `quiz-v2-bucket-N` to the bucket's name button, with a new `quiz-v2-bucket-zone-N`), so
@@ -693,7 +697,9 @@ client that sends no version is not checked; one draft per session.
   and the blind solve can be compared with the key of `mc`, `tf`, `predict`, a one-question
   `data` and `calc` (plus `label`, which has its own solve). The other twenty types are
   served as practice: no mastery, no XP. That is the rule as written, now measured: 5 of 25
-  real questions verified. Widening it is a decision about what counts as verified.
+  real questions verified, and 4 of 12 in a whole session. Widening it is a decision about
+  what counts as verified. Related: the loading screen's last step reads "12 verified" for
+  a session in which 4 are; it counts questions that passed the checks.
 - **The 8 second limit on grading a written answer** (spec §5.4) against a measured median
   of 5.4 s and a slowest of 7.3 s for correct answers; one correct dialogue answer timed out.
 - **The grader does not always give a question's own model answer full marks** (0.8 twice on
