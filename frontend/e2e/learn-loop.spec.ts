@@ -450,16 +450,23 @@ test("loop user completes probe → plan → check (explicit submission) after t
   await expect(page.getByTestId("loop-close-if-then")).toContainText(CLOSE_IF_THEN);
   await expect(page.getByTestId("loop-wrapup-v2")).toBeVisible();
   await expect(page.getByTestId("loop-close-headline")).not.toBeEmpty();
+  // the summary's card is on screen, so the lead may say it is below
+  await expect(page.getByTestId("loop-close-summary")).toContainText("The full summary is below.");
   // PR #866 review U9: "How was that session?" is asked on the wrap-up itself
-  // (1 · Frustrating … 4 · Great) — never later, over the page the student
-  // went to. One click sends it; the way on (New session · Back) follows.
+  // (main's four boxes, 1 Frustrating … 4 Great session) — never later, over the
+  // page the student went to. One click sends it.
   const rating = page.getByTestId("loop-close-rating");
-  await expect(rating).toContainText("1 · Frustrating");
-  await expect(rating).toContainText("4 · Great");
-  await expect(page.getByTestId("loop-close-done")).toHaveCount(0);
+  await expect(rating).toContainText("How was that session?");
+  await expect(rating.getByRole("button", { name: "Frustrating" })).toHaveText("1");
+  await expect(rating.getByRole("button", { name: "Great session" })).toHaveText("4");
   await page.getByTestId("loop-close-rating-4").click();
   await expect(page.getByTestId("loop-close-rating-sent")).toBeVisible();
-  await expect(page.getByTestId("loop-close-done")).toBeVisible();
+  // the wrap-up is one tutor turn with no way on of its own: the composer is
+  // gone, and the read-only bar a reopened session shows stands in its place
+  await expect(page.getByTestId("loop-wrapup-v2").getByRole("button", { name: /New session|Back to/ })).toHaveCount(0);
+  await expect(page.getByTestId("tutor-composer")).toHaveCount(0);
+  await expect(page.getByTestId("tutor-readonly-footer")).toContainText("Read-only");
+  await expect(page.getByTestId("loop-readonly-new-session")).toHaveText("New session");
 
   // ── Database: the loop's writes, through apply_graph_update ──────────────
   const states = (await queryRaw(`SELECT node_id, p_known FROM learner_state WHERE user_id = $1`, [
@@ -1323,10 +1330,9 @@ test("phone learner can check in, answer a check and reach wrap-up without horiz
   await expect(page.getByTestId("loop-close-button")).toBeEnabled();
   await page.getByTestId("loop-close-button").click();
   await expect(page.getByTestId("loop-wrapup-v2")).toBeVisible();
-  // The way on follows the rating (when one is asked): New session.
+  // The way on is the read-only bar under it: New session.
   if (await page.getByTestId("loop-close-rating").isVisible()) await page.getByTestId("loop-close-rating-3").click();
-  await expect(page.getByTestId("loop-close-done")).toBeVisible();
-  await expect(page.getByTestId("loop-close-new-session")).toBeVisible();
+  await expect(page.getByTestId("loop-readonly-new-session")).toBeVisible();
   expect(await phase.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await context.close();
 });

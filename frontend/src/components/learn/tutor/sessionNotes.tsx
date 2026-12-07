@@ -19,6 +19,7 @@ import { Icon } from "@/components/Icon";
 import type { LoopBudgetPause, LoopGoalProgress } from "@/lib/api";
 import { practiceUnavailableHandoffCtas, type HandoffCta } from "@/lib/learningHandoffs";
 import { LEARNING_COPY } from "@/lib/learningCopy";
+import { nameList } from "../plan/PlanV2";
 import { tutorPauseMessage } from "../BudgetPausedBanner";
 import { PREPARING_COPY } from "../checkNote";
 import { TURN_ACTION, TURN_ACTIONS_ROW } from "../TeachActions";
@@ -65,13 +66,20 @@ const forNamed = (ids: readonly string[], names: Map<string, string>) => {
   return named.length > 0 ? ` for ${named.join(", ")}` : "";
 };
 
-/** The goal's standing, in a sentence. */
-function goalText(goal: LoopGoalProgress, names: Map<string, string>): string {
+/** "Your goal needs practice on Recursion and Stacks first.": the goal's
+ *  unresolved prerequisites, by name. Null when the session can name none of
+ *  them (a goal note that names nothing tells the student nothing). The
+ *  wrap-up carries it over as its own line (WrapUpV2). */
+export function goalPrereqLine(goal: LoopGoalProgress | null, names: Map<string, string>): string | null {
+  if (goal?.status !== "needs_more_practice") return null;
+  const named = (goal.unresolved_prerequisite_ids ?? []).flatMap((id) => names.get(id) ?? []);
+  return named.length > 0 ? `Your goal needs practice on ${nameList(named)} first.` : null;
+}
+
+/** The goal's standing, in a sentence; null when it is not worth saying. */
+function goalText(goal: LoopGoalProgress, names: Map<string, string>): string | null {
   if (goal.status === "continue_available") return "The next step toward your goal is ready: approve the new plan to continue.";
-  if (goal.status === "needs_more_practice") {
-    const named = (goal.unresolved_prerequisite_ids ?? []).flatMap((id) => names.get(id) ?? []);
-    return named.length > 0 ? `Your goal needs practice on ${named.join(", ")} first.` : "Your goal needs prerequisite practice first.";
-  }
+  if (goal.status === "needs_more_practice") return goalPrereqLine(goal, names);
   return "That’s this session’s planned practice done. It isn’t mastery yet: check what you remember after some time away.";
 }
 
@@ -101,9 +109,10 @@ export function noteSpecsOf(s: NotesInput): NoteSpec[] {
       links: practiceUnavailableHandoffCtas({ courseId: s.courseId, conceptIds: s.practiceUnavailable, visibility: { study: false, quiz: s.quizVisible } }),
     });
   }
-  if (s.goal) {
+  const goal = s.goal && goalText(s.goal, s.names);
+  if (s.goal && goal) {
     const prereqs = s.goal.unresolved_prerequisite_ids ?? [];
-    out.push({ sig: `goal:${s.goal.status}:${prereqs.join(",")}`, testId: "loop-goal-progress", text: goalText(s.goal, s.names) });
+    out.push({ sig: `goal:${s.goal.status}:${prereqs.join(",")}`, testId: "loop-goal-progress", text: goal });
   }
   if (s.noCheckItems === "none") out.push({ sig: "no-items", testId: "loop-no-check-items", text: NO_CHECK_ITEMS_COPY });
   if (s.noCheckItems === "preparing" && !s.crisisOnScreen) out.push({ sig: "preparing", testId: "loop-preparing-items", text: PREPARING_COPY });
@@ -133,8 +142,15 @@ type Recorded = { spec: NoteSpec; anchor: string | null };
  * The session's notes as tutor turns: `after(id)` draws the ones said after
  * message `id`, `first()` the ones said before any message (the head of the
  * log), `unanchored()` the ones whose message has left the log (its end).
+ *
+ * `wrappedUp`: the session is over, so none is drawn (owner, 2026-12-06).
+ * Every note is about the lesson as it runs (its pause, its practice, its
+ * goal's next step); after the wrap-up they read as lines of the wrap-up, and
+ * the reopened transcript never had them. What is worth keeping, the wrap-up
+ * says itself (`goalPrereqLine`).
  */
-export function useSessionNotes(sessionId: string | null, specs: readonly NoteSpec[], messages: readonly ChatMsg[], handlers: NoteHandlers) {
+export function useSessionNotes(sessionId: string | null, specs: readonly NoteSpec[], messages: readonly ChatMsg[], handlers: NoteHandlers,
+  wrappedUp = false) {
   const [log, setLog] = useState<{ sid: string | null; notes: Recorded[] }>({ sid: sessionId, notes: [] });
   const notes = log.sid === sessionId ? log.notes : [];
   // A note that stands for the first time this session is said now, under
@@ -147,7 +163,7 @@ export function useSessionNotes(sessionId: string | null, specs: readonly NoteSp
   const standing = new Map(specs.map((s) => [s.sig, s]));
   const shown = new Set(messages.map((m) => m.id));
 
-  const draw = (list: Recorded[]) => list.map((n) => {
+  const draw = (list: Recorded[]) => wrappedUp ? null : list.map((n) => {
     const now = standing.get(n.spec.sig);
     return <NoteTurn key={n.spec.sig} spec={now ?? n.spec} live={!!now} handlers={handlers} />;
   });

@@ -577,8 +577,8 @@ test("learning loop: a plan session's check-in, plan, teaching with the artifact
     await expect(phase).toHaveAttribute("data-phase", "close");
     await expect(page.getByTestId("loop-wrapup-v2")).toBeVisible();
     await expect(page.getByTestId("loop-close-headline")).toBeFocused();
-    // the rating (when asked), then the way on
-    await expect(page.getByTestId("loop-close-rating").or(page.getByTestId("loop-close-done"))).toBeVisible();
+    // the read-only bar stands where the composer was, with the way on
+    await expect(page.getByTestId("loop-readonly-new-session")).toBeVisible();
     // the summary: its card on the wrap-up opens it in the pane (an artifact
     // opens only when asked for, owner 2026-12-01)
     await page.getByTestId("artifact-card-summary").click();

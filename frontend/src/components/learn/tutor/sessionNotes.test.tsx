@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatMsg } from "@/components/chat/ChatPanel";
 import type { LoopGoalProgress } from "@/lib/api";
-import { goalNotice, noteSpecsOf, useSessionNotes, type NoteHandlers, type NotesInput } from "./sessionNotes";
+import { goalNotice, goalPrereqLine, noteSpecsOf, useSessionNotes, type NoteHandlers, type NotesInput } from "./sessionNotes";
 
 vi.mock("next/dynamic", () => ({ default: () => function Md({ children }: { children: React.ReactNode }) { return <div>{children}</div>; } }));
 afterEach(cleanup);
@@ -39,6 +39,11 @@ describe("noteSpecsOf", () => {
 
   it("the goal: a sentence each, prerequisites named; no remaining-concepts list", () => {
     expect(noteSpecsOf({ ...base, goal: goal("needs_more_practice", ["n2"]) })[0].text).toBe("Your goal needs practice on Stacks first.");
+    expect(noteSpecsOf({ ...base, goal: goal("needs_more_practice", ["n1", "gone", "n2"]) })[0].text)
+      .toBe("Your goal needs practice on Recursion and Stacks first.");
+    // prerequisites the session cannot name: nothing is said ("prerequisite practice" tells the student nothing)
+    expect(noteSpecsOf({ ...base, goal: goal("needs_more_practice", ["gone"]) })).toEqual([]);
+    expect(noteSpecsOf({ ...base, goal: goal("needs_more_practice") })).toEqual([]);
     const done = noteSpecsOf({ ...base, goal: goal("session_plan_finished" as LoopGoalProgress["status"]) })[0].text;
     expect(done).toContain("isn’t mastery yet");
     expect(done).not.toMatch(/left in your goal/);
@@ -47,6 +52,13 @@ describe("noteSpecsOf", () => {
   it("the preparing note waits while a crisis card is the latest thing on screen", () => {
     expect(noteSpecsOf({ ...base, noCheckItems: "preparing", crisisOnScreen: true })).toEqual([]);
     expect(noteSpecsOf({ ...base, noCheckItems: "preparing" }).map((n) => n.testId)).toEqual(["loop-preparing-items"]);
+  });
+
+  it("goalPrereqLine: the wrap-up's carried-over line, only with named prerequisites", () => {
+    expect(goalPrereqLine(goal("needs_more_practice", ["n2"]), names)).toBe("Your goal needs practice on Stacks first.");
+    expect(goalPrereqLine(goal("needs_more_practice", ["gone"]), names)).toBeNull();
+    expect(goalPrereqLine(goal("continue_available", ["n2"]), names)).toBeNull();
+    expect(goalPrereqLine(null, names)).toBeNull();
   });
 
   it("goalNotice: inside a plan session the next-step offer is not said", () => {
@@ -58,8 +70,8 @@ describe("noteSpecsOf", () => {
 const handlers: NoteHandlers = { canRefresh: true, refreshDisabled: false, onRefresh: vi.fn(), topicDisabled: false, onTopic: vi.fn() };
 const msg = (id: string, role: ChatMsg["role"] = "assistant"): ChatMsg => ({ id, role, content: id });
 
-function Log({ sid, input, messages }: { sid: string; input: NotesInput; messages: ChatMsg[] }) {
-  const notes = useSessionNotes(sid, noteSpecsOf(input), messages, handlers);
+function Log({ sid, input, messages, wrappedUp = false }: { sid: string; input: NotesInput; messages: ChatMsg[]; wrappedUp?: boolean }) {
+  const notes = useSessionNotes(sid, noteSpecsOf(input), messages, handlers, wrappedUp);
   return (
     <div>
       <div data-testid="head">{notes.first()}</div>
@@ -89,5 +101,14 @@ describe("useSessionNotes", () => {
     expect(screen.getByTestId("head")).toContainElement(screen.getByTestId("loop-no-check-items"));
     rerender(<Log sid="s2" input={base} messages={[]} />);
     expect(screen.queryByTestId("loop-no-check-items")).toBeNull();
+  });
+
+  it("once the session is wrapped up, none is drawn: the notes were about the lesson as it ran", () => {
+    const input = { ...base, practiceUnavailable: ["n1"], noCheckItems: "none" as const };
+    const { rerender } = render(<Log sid="s1" input={input} messages={[msg("a")]} />);
+    rerender(<Log sid="s1" input={input} messages={[msg("a")]} />);
+    expect(screen.getByTestId("loop-practice-unavailable")).toBeTruthy();
+    rerender(<Log sid="s1" input={input} messages={[msg("a")]} wrappedUp />);
+    expect(screen.queryByTestId("tutor-note")).toBeNull();
   });
 });

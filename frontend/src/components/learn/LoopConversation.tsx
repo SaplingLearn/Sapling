@@ -1,7 +1,8 @@
 "use client";
 // The session's conversation: every phase is one chat (Chat.dc.html). The log,
-// the composer the open question's answer is typed into, and the cards each
-// turn carries — all one ChatPanel, so a phase change never remounts it.
+// the composer the open question's answer is typed into (once the session is
+// wrapped up, the read-only bar in its place), and the cards each turn carries
+// — all one ChatPanel, so a phase change never remounts it.
 import React from "react";
 import { ChatPanel, type ChatMsg, type ComposerAnswer } from "../chat/ChatPanel";
 import type { AttachSource } from "../chat/AttachPicker";
@@ -13,7 +14,7 @@ import styles from "./LoopLearn.module.css";
 
 export function LoopConversation({ messages, composerRef, composer, onSend, onDraft, afterMessage, turnFoot,
   head, tail, streamingText, streamingActivity, onOpenActivity, onStop, onRetry, disabled, answer, attach,
-  draftSeed, draftSeedKey,
+  draftSeed, draftSeedKey, footer,
 }: {
   messages: ChatMsg[];
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -35,6 +36,8 @@ export function LoopConversation({ messages, composerRef, composer, onSend, onDr
   attach?: AttachSource;
   draftSeed: string;
   draftSeedKey: number;
+  /** A wrapped-up session: the read-only bar (ReadOnlyBar) stands where the composer was. */
+  footer?: React.ReactNode;
 }) {
   return (
     <div data-testid="loop-messages" data-conversation className={styles.fill}>
@@ -59,6 +62,7 @@ export function LoopConversation({ messages, composerRef, composer, onSend, onDr
         markdown="inert"
         draftSeed={draftSeed}
         draftSeedKey={draftSeedKey}
+        footer={footer}
       />
     </div>
   );

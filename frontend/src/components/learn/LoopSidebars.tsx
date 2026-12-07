@@ -7,9 +7,10 @@ import type { GraphNode } from "@/lib/data";
 import type { ChatMsg } from "../chat/ChatPanel";
 import { PlanSidebar } from "./tutor/PlanSidebar";
 import { todayRowsOf } from "./tutor/planSession";
-import { nextSession, skillByIdOf } from "@/lib/plans/usePlans";
+import { nextSession, skillByIdOf, startLabel as planStartLabel } from "@/lib/plans/usePlans";
 import type { PlanSession } from "@/lib/plans/types";
-import { ReadOnlyTranscript } from "./ReadOnlyTranscript";
+import { LEARNING_COPY } from "@/lib/learningCopy";
+import { ReadOnlyTranscript, type ReadOnlyBarProps } from "./ReadOnlyTranscript";
 
 type Plan = React.ComponentProps<typeof PlanSidebar>["plan"];
 
@@ -54,4 +55,29 @@ export function LoopPlanTranscript({ topic, messages, plan, sessionIndex, busy, 
   return <ReadOnlyTranscript topic={topic} messages={messages} startDisabled={!next || busy} cards={cards}
     lede={`Session ${sessionIndex} of ${plan.target.title}, done.`} startLabel={next ? `Back to session ${next.index}` : "Back to the course"}
     onStart={() => (next ? onStart(next.index) : onCourse(plan.course_id))} />;
+}
+
+/** What the read-only bar says under a session the moment it is wrapped up
+ *  (LoopConversation's `footer`; the bar a reopened session shows, ReadOnlyBar).
+ *  A plan's session: which one is done, and on to the plan's next session (or
+ *  back to the course when none is left). Any other: New session. */
+export function wrappedUpBar({ plan, sessionIndex, busy, onStartPlan, onCourse, onNew }: {
+  plan: Plan | null;
+  sessionIndex: number | null;
+  busy: boolean;
+  onStartPlan: (index: number) => void;
+  onCourse: (courseId: string) => void;
+  onNew: () => void;
+}): ReadOnlyBarProps {
+  if (!plan || !sessionIndex) {
+    return { lede: "This session is wrapped up. Start a new one to keep learning.", startLabel: LEARNING_COPY.newSession, startDisabled: busy, onStart: onNew };
+  }
+  // the plan's next session after this one (the plan read may not have marked this one done yet)
+  const next = plan.status === "active" ? plan.sessions.find((s) => s.index > sessionIndex && s.state !== "done") ?? null : null;
+  return {
+    lede: `Session ${sessionIndex} of ${plan.target.title}, done.`,
+    startLabel: next ? planStartLabel(next) : "Back to the course",
+    startDisabled: busy,
+    onStart: () => (next ? onStartPlan(next.index) : onCourse(plan.course_id)),
+  };
 }

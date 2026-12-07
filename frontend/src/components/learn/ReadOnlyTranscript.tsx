@@ -4,6 +4,8 @@
 // turns as markdown, inert as the loop draws them), and where the composer
 // would be, a bar that says it is read-only with its one action: "Start a new
 // session", or a plan's "Back to session n" (the plan sidebar's finished rows).
+// The same bar (`ReadOnlyBar`) stands under a session the moment it is wrapped
+// up, so a wrap-up reads the same live and reopened.
 // The artifacts the session made keep their cards (`cards`), under the replies
 // they were made for, each opening beside it as in a live session.
 import { LEARNING_COPY } from "@/lib/learningCopy";
@@ -30,18 +32,32 @@ export function ReadOnlyTranscript({ topic, messages, startDisabled, onStart, le
     <div data-testid="loop-readonly-transcript" className="flex h-full min-h-0 flex-col">
       <ChatPanel messages={messages} onSend={NOTHING} markdown="inert" afterMessage={cards?.after}
         tail={messages.length === 0 ? <p className="m-0 text-md text-text-muted">No messages in this session.</p> : cards?.looseCards}
-        footer={(
-          <>
-            <Chip>Read-only</Chip>
-            <span className="min-w-0 flex-1 text-base text-text-dim">
-              {lede ?? `${topic ? `“${topic}” — ` : ""}an earlier session. Start a new one to keep learning.`}
-            </span>
-            <Button data-testid="loop-readonly-new-session" variant="primary" size="sm" disabled={startDisabled}
-              onClick={onStart}>
-              {startLabel ?? LEARNING_COPY.newSession}
-            </Button>
-          </>
-        )} />
+        footer={<ReadOnlyBar startDisabled={startDisabled} onStart={onStart} startLabel={startLabel}
+          lede={lede ?? `${topic ? `“${topic}” — ` : ""}an earlier session. Start a new one to keep learning.`} />} />
     </div>
+  );
+}
+
+export type ReadOnlyBarProps = {
+  /** What the bar says the session is. */
+  lede: string;
+  /** The action's words (default: New session). */
+  startLabel?: string;
+  startDisabled: boolean;
+  onStart: () => void;
+};
+
+/** The bar where the composer would be once a session can only be read: a
+ *  session reopened here, and the one just wrapped up (LoopConversation's
+ *  `footer`). Read-only, what the session is, and its one way on. */
+export function ReadOnlyBar({ lede, startLabel, startDisabled, onStart }: ReadOnlyBarProps) {
+  return (
+    <>
+      <Chip>Read-only</Chip>
+      <span data-testid="loop-readonly-lede" className="min-w-0 flex-1 text-base text-text-dim">{lede}</span>
+      <Button data-testid="loop-readonly-new-session" variant="primary" size="sm" disabled={startDisabled} onClick={onStart}>
+        {startLabel ?? LEARNING_COPY.newSession}
+      </Button>
+    </>
   );
 }

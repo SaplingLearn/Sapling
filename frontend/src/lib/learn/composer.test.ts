@@ -82,10 +82,9 @@ describe("as the chat", () => {
       .toBe("AI features are paused until today's limit resets.");
   });
 
-  it("is held by a loading hint, an unsent explanation and a closed session", () => {
+  it("is held by a loading hint and an unsent explanation", () => {
     expect(spec({ hintBusy: true }).off).toBe(true);
     expect(spec({ explainDraftHeld: true }).off).toBe(true);
-    expect(spec({ phase: "close" }).off).toBe(true);
   });
 });
 

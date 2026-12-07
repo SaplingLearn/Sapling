@@ -68,16 +68,16 @@ import { CenteredCard } from "./CenteredCard";
 import { CheckHintButton } from "./CheckCard";
 import { goalLocked } from "./plan/PlanV2";
 import { modalOpen } from "./modalOpen";
-import { goalNotice, noteSpecsOf, useSessionNotes } from "./tutor/sessionNotes";
+import { goalNotice, goalPrereqLine, noteSpecsOf, useSessionNotes } from "./tutor/sessionNotes";
 import { SidebarReopen } from "./tutor/SidebarReopen";
-import { ReadOnlyTranscript } from "./ReadOnlyTranscript";
+import { ReadOnlyBar, ReadOnlyTranscript } from "./ReadOnlyTranscript";
 import { askFrom, conceptAt, findRow, panelPlanOf, shownLog, shownSessionId, tutorTopTitle } from "./tutor/sessionView";
 
 import { LearnerStateHook } from "./LearnerStateHook";
 import { LoopCheckCard } from "./LoopCheckCard";
 import { LoopConversation } from "./LoopConversation";
 import { LoopCourse, LoopHome } from "./LoopPages";
-import { LoopPlanSidebar, LoopPlanTranscript } from "./LoopSidebars";
+import { LoopPlanSidebar, LoopPlanTranscript, wrappedUpBar } from "./LoopSidebars";
 import { LoopTail } from "./LoopTail";
 import { CONTINUE_MESSAGE, EXPLAIN_AGAIN_MESSAGE, TEACHING } from "@/lib/learn/copy";
 import { allOf, anyOf } from "@/lib/learn/predicates";
@@ -446,7 +446,7 @@ export function LoopLearn() {
     onRefresh: () => { if (sessionId) void (state.phase === "plan" ? sync.loadPlan(sessionId, core.gen.current) : checks.checkMe()); },
     topicDisabled: sessionTransitionBusy,
     onTopic: () => void startSession(deepLink.topic, true),
-  });
+  }, sessionClosed);
 
   /** The open check: a tutor turn where it was posed (a written answer is
    *  typed in the composer), then its open "why" prompt. */
@@ -524,10 +524,9 @@ export function LoopLearn() {
         goalRef: goalState.buttonRef, artifact: artifactCard("plan"),
       }}
       close={{
-        close: closeState.close, note: closeState.note, onNew: showHome,
+        close: closeState.close, note: closeState.note,
         rating: closeState.wrapUpAsk?.sessionId === sessionId ? closeState.wrapUpAsk : null,
-        summary: artifactCard("summary"),
-        back: course ? { label: `Back to ${course.course_code || course.nickname || course.course_name}`, onClick: () => showCourse(course.course_id) } : null,
+        summary: artifactCard("summary"), goalLine: goalPrereqLine(goalState.progress, conceptNames),
       }}
       teach={{
         concept: kind === "chat" ? chatTarget?.name ?? null : undefined,
@@ -589,6 +588,9 @@ export function LoopLearn() {
       })}
       attach={composer.target === "chat" ? attachSourceOf(lists.materials, courseId, listedCourses, libraryVisible, sessionId ? tutorSessionHref(sessionId) : tutorHomeHref(courseId)) : undefined}
       draftSeed={chat.draft.text} draftSeedKey={chat.draft.key}
+      // wrapped up: the read-only bar a reopened session shows, with the way on
+      footer={sessionClosed ? <ReadOnlyBar {...wrappedUpBar({ plan: planOnScreen, sessionIndex: planSessionN, busy: sessionTransitionBusy,
+        onStartPlan: (n) => { if (planOnScreen) sw.start(planOnScreen, n); }, onCourse: showCourse, onNew: showHome })} /> : undefined}
     />
   );
 

@@ -3,6 +3,8 @@ import React, { useEffect, useState } from "react";
 import { submitFeedback } from "@/lib/api";
 import { useUser } from "@/context/UserContext";
 import { mayPrompt, recordPrompt, releaseFeedbackSlot, tryClaimFeedbackSlot } from "@/lib/feedbackPacing";
+import { cn } from "@/lib/cn";
+import { BUBBLE } from "../chat/ChatPanel";
 import { SessionRatingScale } from "./SessionRatingScale";
 
 const THANKS_COPY = "Thanks. That helps the tutor get better.";
@@ -46,11 +48,12 @@ type Sent = "idle" | "sending" | "sent" | "failed";
 
 /**
  * The wrap-up's rating (design: Chat.dc.html "Wrap-up"; shown only when
- * `claimWrapUpAsk` said so): "How was that session?" and the four buttons,
- * under the summary turn. One click sends it as the session's feedback row
- * (the shape SessionFeedbackFlow sends), then the row thanks the student.
+ * `claimWrapUpAsk` said so): the tutor asks "How was that session?" at the
+ * end of its wrap-up turn, over main's four boxes. One click sends it as the
+ * session's feedback row (the shape SessionFeedbackFlow sends), then the row
+ * thanks the student.
  */
-export function WrapUpRating({ sessionId, topic, onRated }: { sessionId: string; topic?: string; onRated?: () => void }) {
+export function WrapUpRating({ sessionId, topic }: { sessionId: string; topic?: string }) {
   const { userId } = useUser();
   const [rating, setRating] = useState<number | null>(null);
   const [sent, setSent] = useState<Sent>("idle");
@@ -63,14 +66,13 @@ export function WrapUpRating({ sessionId, topic, onRated }: { sessionId: string;
     try {
       await submitFeedback({ user_id: userId, type: "session", rating: value, selected_options: [], session_id: sessionId, topic });
       setSent("sent");
-      onRated?.();
     } catch {
       setSent("failed");
     }
   };
   return (
     <section data-testid="loop-close-rating" aria-labelledby="loop-close-rating-h" className="fade-in flex flex-col gap-2">
-      <h3 id="loop-close-rating-h" className="label-micro m-0">How was that session?</h3>
+      <p id="loop-close-rating-h" className={cn(BUBBLE, "m-0")}>How was that session?</p>
       <SessionRatingScale value={rating} onSelect={(v) => void send(v)} disabled={locked} testIdPrefix="loop-close-rating" />
       {/* Always in the DOM, so the outcome is announced (spec §13 A135). */}
       <div aria-live="polite" className="text-sm text-text-muted">

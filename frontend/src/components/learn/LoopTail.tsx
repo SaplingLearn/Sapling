@@ -67,10 +67,11 @@ export interface LoopTailProps {
   close: {
     close: LoopCloseResponse | null;
     note: string | null;
-    onNew: () => void;
     rating: WrapUpAsk | null;
+    /** The summary's artifact card, when the session has one. */
     summary: React.ReactNode;
-    back: { label: string; onClick: () => void } | null;
+    /** The goal's prerequisites by name (the wrap-up carries it over), else null. */
+    goalLine: string | null;
   };
   teach: {
     /** A chat's quick checks' concept; undefined in a plan or a session. */
@@ -164,8 +165,8 @@ export function LoopTail(p: LoopTailProps): React.ReactNode {
     );
   }
   if (p.phase === "close") {
-    return <ClosePanel close={p.close.close} note={p.close.note} names={p.names} onNew={p.close.onNew}
-      rating={p.close.rating} summary={p.close.summary} back={p.close.back} />;
+    return <ClosePanel close={p.close.close} note={p.close.note} names={p.names}
+      rating={p.close.rating} summary={p.close.summary} goalLine={p.close.goalLine} />;
   }
   const { prequestion, selfExplain } = p.prompts;
   return (

@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 /**
- * The wrap-up as a turn in the conversation (design: Chat.dc.html "Wrap-up"):
- * the lead (what moved, the summary is below), the one thing to
- * try next time, the summary's card, the rating, then New session · Back.
+ * The wrap-up as ONE tutor turn after the lesson (design: Chat.dc.html
+ * "Wrap-up"): the lead (what moved; the summary is below only when its card
+ * is), the card, the one thing to try next time, the goal's prerequisites by
+ * name, the rating. The way on is the read-only bar's.
  */
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../WrapUpRating", () => ({
-  WrapUpRating: ({ onRated }: { onRated?: () => void }) => <button data-testid="rating-stub" onClick={onRated} />,
+  WrapUpRating: () => <section data-testid="rating-stub" />,
 }));
 
 import type { LoopCloseConcept, LoopCloseResponse } from "@/lib/api";
@@ -19,47 +20,53 @@ afterEach(cleanup);
 
 const names = new Map([["rec", "Recursion"], ["bigo", "Big-O notation"]]);
 const c = (node_id: string, p_before: number, p_after: number): LoopCloseConcept => ({ node_id, p_before, p_after });
-const close = (concepts: LoopCloseConcept[]): LoopCloseResponse => ({
-  close: { summary: "s", self_eval: "", if_then: "if you get stuck on a recursive problem, write the base case first.", concepts, misconceptions: [], model_written: true },
+const close = (concepts: LoopCloseConcept[], if_then = "if you get stuck on a recursive problem, write the base case first."): LoopCloseResponse => ({
+  close: { summary: "s", self_eval: "", if_then, concepts, misconceptions: [], model_written: true },
   model_written: true, close_phase: "teach",
 });
 
-function renderWrap(rating: { sessionId: string } | null, onNew = vi.fn(), back = vi.fn()) {
-  render(
-    <WrapUpV2 close={close([c("rec", 0.24, 0.4), c("bigo", 0.82, 0.86)])} names={names} onNew={onNew} rating={rating}
-      headingRef={() => {}} summary={<div data-testid="summary-card" />} back={{ label: "Back to CS 112", onClick: back }} />,
+function renderWrap({ concepts = [c("rec", 0.24, 0.4), c("bigo", 0.82, 0.86)], summary = true, goalLine = null as string | null, if_then = undefined as string | undefined } = {}) {
+  return render(
+    <WrapUpV2 close={close(concepts, if_then)} names={names} rating={{ sessionId: "s1" }}
+      headingRef={() => {}} summary={summary ? <div data-testid="summary-card" /> : null} goalLine={goalLine} />,
   );
-  return { onNew, back };
 }
 
 describe("what the wrap-up says", () => {
-  it("leads with the biggest level-up, else holds steady, else nothing measured", () => {
-    expect(wrapHeadline([c("rec", 0.24, 0.4), c("bigo", 0.82, 0.86)], names)).toEqual({ text: "Recursion moved up to Developing", leadId: "rec" });
+  it("leads with the biggest level-up, else holds steady, else says nothing was answered", () => {
+    expect(wrapHeadline([c("rec", 0.24, 0.4), c("bigo", 0.82, 0.86)], names)).toEqual({ text: "Recursion moved up to Developing.", leadId: "rec" });
     expect(wrapHeadline([c("bigo", 0.82, 0.86)], names).text).toBe(WRAPUP_COPY.steady);
-    expect(wrapHeadline([], names).text).toBe(WRAPUP_COPY.nothingMeasured);
+    expect(wrapHeadline([], names).text).toBe("You didn't answer any questions this session, so your progress stays where it was.");
     // a concept nothing names is never led with as "A concept": the next named one leads
-    expect(wrapHeadline([c("gone", 0.1, 0.9), c("rec", 0.24, 0.4)], names)).toEqual({ text: "Recursion moved up to Developing", leadId: "rec" });
-    expect(wrapLead([c("rec", 0.24, 0.4)], names)).toBe("Nice work. Recursion moved up to Developing. The full summary is below.");
-    expect(wrapLead([c("bigo", 0.82, 0.86)], names)).toBe(`${WRAPUP_COPY.steady}. ${WRAPUP_COPY.summaryBelow}`);
+    expect(wrapHeadline([c("gone", 0.1, 0.9), c("rec", 0.24, 0.4)], names)).toEqual({ text: "Recursion moved up to Developing.", leadId: "rec" });
+  });
+
+  it("says the summary is below only when its card is", () => {
+    expect(wrapLead([c("rec", 0.24, 0.4)], names, true)).toBe("Nice work. Recursion moved up to Developing. The full summary is below.");
+    expect(wrapLead([c("rec", 0.24, 0.4)], names, false)).toBe("Nice work. Recursion moved up to Developing.");
+    expect(wrapLead([c("bigo", 0.82, 0.86)], names, true)).toBe(`${WRAPUP_COPY.steady} ${WRAPUP_COPY.summaryBelow}`);
+    expect(wrapLead([], names, false)).toBe(WRAPUP_COPY.nothingMeasured);
   });
 });
 
 describe("the turn", () => {
-  it("the lead and next time, the summary card, the rating; the way on once rated", () => {
-    const { onNew, back } = renderWrap({ sessionId: "s1" });
-    expect(screen.getByTestId("loop-close-summary").textContent).toContain("Nice work. Recursion moved up to Developing.");
+  it("is one tutor turn: the lead, the summary card, next time, the goal, the rating — and no way on of its own", () => {
+    renderWrap({ goalLine: "Your goal needs practice on Recursion first." });
+    const turn = screen.getByTestId("loop-wrapup-v2");
+    expect(screen.getByTestId("loop-close-summary").textContent).toBe("Nice work. Recursion moved up to Developing. The full summary is below.");
     expect(screen.getByTestId("loop-close-if-then").textContent).toBe(`${WRAPUP_COPY.nextTime} if you get stuck on a recursive problem, write the base case first.`);
-    expect(screen.getByTestId("summary-card")).toBeTruthy();
-    expect(screen.queryByTestId("loop-close-new-session")).toBeNull();
-    fireEvent.click(screen.getByTestId("rating-stub"));
-    fireEvent.click(screen.getByTestId("loop-close-new-session"));
-    fireEvent.click(screen.getByTestId("loop-close-back"));
-    expect(onNew).toHaveBeenCalled();
-    expect(back).toHaveBeenCalled();
+    expect(screen.getByTestId("loop-close-goal").textContent).toBe("Your goal needs practice on Recursion first.");
+    for (const id of ["loop-close-headline", "summary-card", "loop-close-if-then", "loop-close-goal", "rating-stub"]) {
+      expect(turn.contains(screen.getByTestId(id))).toBe(true);
+    }
+    // New session and the course are the read-only bar's (ReadOnlyBar), not the turn's
+    expect(turn.querySelectorAll("button")).toHaveLength(0);
   });
 
-  it("no rating asked: the way on shows at once", () => {
-    renderWrap(null);
-    expect(screen.getByTestId("loop-close-new-session").className).toContain("btn--primary");
+  it("with no summary card and nothing answered: no 'below', no next time, no goal line", () => {
+    renderWrap({ concepts: [], summary: false, if_then: "" });
+    expect(screen.getByTestId("loop-close-summary").textContent).toBe(WRAPUP_COPY.nothingMeasured);
+    expect(screen.queryByTestId("loop-close-if-then")).toBeNull();
+    expect(screen.queryByTestId("loop-close-goal")).toBeNull();
   });
 });

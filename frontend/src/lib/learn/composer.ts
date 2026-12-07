@@ -97,8 +97,9 @@ export function composerSpec(i: ComposerInput): ComposerSpec {
     placeholder: chatPlaceholder(i),
     // spec §13 A138: the open guess card is the turn's one open prompt (A121);
     // F7: a loading hint holds it too; K06: so does an open check (a chat
-    // would only re-pose it); Z60: so does an unsent self-explanation
-    off: anyOf(i.guessCardOpen, i.hintBusy, i.checkOpen, i.explainDraftHeld, i.phase === "close"),
+    // would only re-pose it); Z60: so does an unsent self-explanation. (A
+    // wrapped-up session has no composer: the read-only bar stands there.)
+    off: anyOf(i.guessCardOpen, i.hintBusy, i.checkOpen, i.explainDraftHeld),
   };
 }
 

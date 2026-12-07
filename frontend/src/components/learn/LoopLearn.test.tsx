@@ -1123,6 +1123,27 @@ describe("LoopLearn — close (A60)", () => {
     expect(api.closeLoopSession).toHaveBeenCalledWith("s2", "u1");
   });
 
+  it("the wrapped-up session: the read-only bar replaces the composer, the lesson's notes go, no summary is promised", async () => {
+    api.getLoopSessionStatus.mockResolvedValue(status({ goal: { text: "", target_node_ids: ["n1"] }, practice_unavailable_node_ids: ["n1"] }));
+    api.closeLoopSession.mockResolvedValue({ close: { ...close, concepts: [], if_then: "" }, model_written: true, close_phase: "teach" });
+    await resumedTeach();
+    expect(await screen.findByTestId("loop-practice-unavailable")).toBeTruthy();
+    expect(screen.getByTestId("tutor-input")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("loop-close-button"));
+    await screen.findByTestId("loop-close-summary");
+    // the lesson's notes were about the lesson: not lines of the wrap-up
+    expect(screen.queryByTestId("tutor-note")).toBeNull();
+    // nothing answered, and no summary card on screen: it says why, and never "below"
+    expect(screen.queryByTestId("artifact-card-summary")).toBeNull();
+    expect(screen.getByTestId("loop-close-summary").textContent).toBe("You didn't answer any questions this session, so your progress stays where it was.");
+    // the composer is gone: the bar a reopened session shows, with the one way on
+    expect(screen.queryByTestId("tutor-input")).toBeNull();
+    expect(screen.getByTestId("tutor-readonly-footer").textContent).toContain("Read-only");
+    expect(screen.getByTestId("loop-readonly-lede").textContent).toBe("This session is wrapped up. Start a new one to keep learning.");
+    expect(screen.getByTestId("loop-readonly-new-session").textContent).toBe("New session");
+    expect(within(screen.getByTestId("loop-wrapup-v2")).queryAllByRole("button")).toHaveLength(screen.queryAllByTestId(/^loop-close-rating-\d$/).length);
+  });
+
   it("a 409 while a check is being graded asks to retry, not an error toast", async () => {
     api.closeLoopSession.mockRejectedValue(
       new ApiError("x", 409, { body: { detail: "a check is being graded; close again in a moment" } }),
@@ -2160,12 +2181,19 @@ describe("explicit goal frontier continuation", () => {
     expect(screen.queryByTestId("loop-plan-approve")).toBeNull();
   });
 
-  it.each(["needs_more_practice", "session_plan_finished"] as const)("restores %s honestly without claiming the learner mastered the goal", async (completion) => {
-    api.getLoopSessionStatus.mockResolvedValue(status({ goal, goal_progress: { ...progress, status: completion, unresolved_prerequisite_ids: completion === "needs_more_practice" ? ["foundation"] : [] } }));
+  it("restores session_plan_finished honestly without claiming the learner mastered the goal", async () => {
+    api.getLoopSessionStatus.mockResolvedValue(status({ goal, goal_progress: { ...progress, status: "session_plan_finished", unresolved_prerequisite_ids: [] } }));
     await resumedTeach();
     const text = screen.getByTestId("loop-goal-progress").textContent;
-    expect(text).toContain(completion === "needs_more_practice" ? "needs prerequisite practice first" : "isn’t mastery yet");
+    expect(text).toContain("isn’t mastery yet");
     expect(text).not.toContain("goal complete");
+  });
+
+  it("restores needs_more_practice without a note when it cannot name the prerequisites", async () => {
+    // "Your goal needs prerequisite practice first." named nothing to practise (owner, 2026-12-06)
+    api.getLoopSessionStatus.mockResolvedValue(status({ goal, goal_progress: { ...progress, status: "needs_more_practice", unresolved_prerequisite_ids: ["foundation"] } }));
+    await resumedTeach();
+    expect(screen.queryByTestId("loop-goal-progress")).toBeNull();
   });
 });
 
@@ -2341,7 +2369,7 @@ describe("LoopLearn — no feedback survey mid-learning", () => {
 
     // the next session: a chat from New chat's box, answered with its start
     chat.streamChatStart.mockImplementation(chatOpens("s9", { reply: "Sure — recursion first." }));
-    fireEvent.click(screen.getByTestId("loop-close-new-session"));
+    fireEvent.click(screen.getByTestId("loop-readonly-new-session"));
     fireEvent.change(await screen.findByTestId("chat-home-box-input"), { target: { value: "What is recursion?" } });
     fireEvent.click(screen.getByTestId("chat-home-box-send"));
     await screen.findByText("Sure — recursion first.");

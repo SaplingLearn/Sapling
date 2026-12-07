@@ -156,6 +156,11 @@ test.describe("Tutor plans", () => {
       await expect.poll(async () => (await queryRaw(
         `SELECT finished_at IS NOT NULL AS done FROM plan_sessions WHERE plan_id = $1 AND idx = 1`, [plans[0].id],
       ))[0]?.done).toBe(true);
+      // the wrapped-up session gets the bar a reopened one shows: which session
+      // is done, and on to the plan's next (no composer, no second way on)
+      await expect(page.getByTestId("tutor-composer")).toHaveCount(0);
+      await expect(page.getByTestId("loop-readonly-lede")).toHaveText("Session 1 of Midterm 2, done.");
+      await expect(page.getByTestId("loop-readonly-new-session")).toHaveText("Start session 2");
       await page.getByTestId("tutor-crumb-course").click();
       await expect(page.getByTestId("plan-start")).toHaveText(/Start session 2/);
       await expect(page.getByTestId("plan-today-chip")).toContainText("session 2 of");
