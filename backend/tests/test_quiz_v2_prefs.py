@@ -81,5 +81,9 @@ def test_skip_asks_for_the_setting_when_it_is_pressed(monkeypatch):
     monkeypatch.setattr(wire.prefs, "skip_anytime", lambda user_id: True)
     monkeypatch.setattr(wire.item_service, "skip",
                         lambda item_id, **kw: seen.update(kw) or {"returning": True})
+    monkeypatch.setattr(wire.store, "get_item", lambda item_id, user_id: {
+        "id": item_id, "session": {"id": "qs_1", "version": 0}})
+    monkeypatch.setattr(wire.store, "bump_version",
+                        lambda session_id, user_id, seen: seen + 1)
     wire.skip("qi_1", user_id="u1", hints_taken=0, last_position=3)
     assert seen == {"user_id": "u1", "hints_taken": 0, "last_position": 3, "anytime": True}

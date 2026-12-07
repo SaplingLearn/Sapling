@@ -890,6 +890,7 @@ async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
     if found is None:
         raise errors.item_not_found()
     course_id = (found.get("session") or {}).get("course_id")
+    _check_version(found["session"], body.get("version"))
     answered = await asyncio.to_thread(
         item_service.answer,
         item_id,
@@ -908,6 +909,8 @@ async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
     # cannot change what just happened. Failing here loses the adaptation,
     # never the answer.
     await asyncio.to_thread(_adapt_next, found, answered, user_id=user_id)
+    answered["version"] = await asyncio.to_thread(
+        _moved_on, found["session"], user_id=user_id)
     if _is_final_miss(body, answered):
         # §9.3: the retry round asks a NEW version of a missed question.
         # Started now, while the student carries on, so it is usually
@@ -915,6 +918,79 @@ async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
         _launch(_write_spares(str(found["session_id"]), [found],
                               user_id=user_id, course_id=course_id))
     return answered
+
+
+def _check_version(session: dict, sent) -> None:
+    """Refuse a write from a tab the session has left behind (handoff §3.6).
+
+    A client that sends no number is not checked: the number is how a tab
+    says what it last saw, and one that never read it has nothing to be
+    stale against.
+    """
+    if sent is None:
+        return
+    current = int(session.get("version") or 0)
+    try:
+        seen = int(sent)
+    except (TypeError, ValueError):
+        raise errors.stale(current) from None
+    if seen != current:
+        raise errors.stale(current)
+
+
+def _moved_on(session: dict, *, user_id: str) -> int:
+    """Count this answer or skip, and say what the session is at now.
+
+    Never raises. The answer is recorded; a count that could not be
+    written leaves both tabs on the old number, which is the state before
+    this check existed.
+    """
+    current = int(session.get("version") or 0)
+    try:
+        return store.bump_version(
+            str(session["id"]), user_id=user_id, seen=current)
+    except Exception:  # noqa: BLE001 - see above
+        logger.warning("quiz_v2: version not moved for %s", session.get("id"),
+                       exc_info=True)
+        return current
+
+
+#: The largest draft kept, as JSON. A written answer stops at 2,000
+#: characters and a drawing is a few hundred points; past this it is not a
+#: draft of any question type.
+MAX_DRAFT_BYTES = 32_000
+
+
+def save_progress(session_id: str, *, user_id: str, body: dict) -> dict:
+    """`PATCH /sessions/{id}/progress`: keep the answer being written.
+
+    Saved every few seconds and when the tab is hidden, so a refresh or a
+    Leave restores it (handoff §6.9, §9.2). One draft per session, for the
+    question it names. A draft with nothing in it clears the stored one.
+    """
+    import json
+
+    session = store.get_session(session_id, user_id=user_id)
+    if session is None:
+        raise errors.session_not_found()
+    if session["status"] not in (store.IN_PROGRESS, store.RETRY):
+        # Finished, left or not begun: there is no question being answered.
+        return {"saved": False, "version": int(session.get("version") or 0)}
+    _check_version(session, body.get("version"))
+    draft = body.get("draft")
+    item_id = str(body.get("item_id") or "")
+    if not item_id or not isinstance(draft, dict) or not draft:
+        store.save_draft(session_id, user_id=user_id, draft=None)
+        return {"saved": False, "version": int(session.get("version") or 0)}
+    if len(json.dumps(draft)) > MAX_DRAFT_BYTES:
+        raise errors.answer_shape_invalid()
+    store.save_draft(session_id, user_id=user_id, draft={
+        "item_id": item_id,
+        "draft": draft,
+        "wager": body.get("wager") if isinstance(body.get("wager"), str) else None,
+        "saved_at": datetime.now(UTC).isoformat(),
+    })
+    return {"saved": True, "version": int(session.get("version") or 0)}
 
 
 def _is_final_miss(body: dict, answered: dict) -> bool:
@@ -1174,16 +1250,22 @@ async def session_view(session_id: str, *, user_id: str) -> dict:
     return rendered
 
 
-def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int) -> dict:
+def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int,
+         version=None) -> dict:
     """Skip, under the student's own "Hints and skip" setting (handoff §6.5).
 
     Read here, at the press, and not when the session was built: a student
     who changes the setting mid-quiz has changed this quiz.
     """
-    return item_service.skip(
+    found = store.get_item(item_id, user_id=user_id)
+    if found is None:
+        raise errors.item_not_found()
+    _check_version(found["session"], version)
+    skipped = item_service.skip(
         item_id, user_id=user_id, hints_taken=hints_taken,
         last_position=last_position, anytime=prefs.skip_anytime(user_id),
     )
+    return {**skipped, "version": _moved_on(found["session"], user_id=user_id)}
 
 
 def _session_xp(user_id: str) -> dict:
@@ -1535,6 +1617,11 @@ async def complete(session_id: str, *, user_id: str) -> dict:
     merged = _with_retry_answers(rendered["items"], retried)
     await asyncio.to_thread(
         _keep_hub_delta, session, merged, concepts, user_id=user_id)
+    if session.get("draft"):
+        # Nothing is being written any more; a half-written answer is not
+        # kept past the quiz it belonged to.
+        await asyncio.to_thread(
+            store.save_draft, session_id, user_id=user_id, draft=None)
     return {
         "session": session,
         "score": {"correct": correct, "answered": len(answered),

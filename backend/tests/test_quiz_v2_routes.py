@@ -131,6 +131,11 @@ def test_every_post_refuses_a_swapped_id(client, path):
     assert client.post(f"{path}?user_id={OTHER}", json={}).status_code == 403
 
 
+def test_the_progress_patch_refuses_a_swapped_id(client):
+    assert client.patch(f"/api/quiz/v2/sessions/qs_1/progress?user_id={OTHER}",
+                        json={"item_id": "qi_1", "draft": {"text": "a"}}).status_code == 403
+
+
 def test_the_prefs_patch_refuses_a_swapped_id(client):
     assert client.patch(f"/api/quiz/v2/prefs?user_id={OTHER}",
                         json={"skip_anytime": True}).status_code == 403

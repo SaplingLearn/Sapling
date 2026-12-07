@@ -307,6 +307,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         ("services/quiz_v2/store.py", name, "runs_as_service"): reason
         for name, reason in {
             "create_session": "opens the student's own session row",
+            "save_draft": "the student's own half-written answer, on their own session row",
+            "bump_version": "counts an answer on the student's own session row",
             "get_session": "filters on user_id; a wrong owner matches nothing",
             "update_session": "same filter, on the student's own row",
             "resumable_sessions": "the student's own sessions, scoped by user_id",

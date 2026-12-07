@@ -79,7 +79,7 @@ SESSION_COLS = (
     "id,user_id,course_id,entry,status,plan_json,length,preset,types,"
     "stopwatch_on,elapsed_ms,budget_ms,xp_delta,generation_json,"
     "created_at,started_at,completed_at,abandoned_at,"
-    "hub_delta_json,hub_seen_at"
+    "hub_delta_json,hub_seen_at,version"
 )
 RESPONSE_COLS = (
     "id,item_id,round,attempt,answer_json,outcome,credit,wager,hints_used,"
@@ -184,7 +184,7 @@ def get_session(session_id: str, *, user_id: str) -> dict | None:
     later.
     """
     rows = table(SESSIONS).select(
-        SESSION_COLS,
+        f"{SESSION_COLS},draft_json",
         filters={"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"},
         limit=1,
     ) or []
@@ -195,7 +195,39 @@ def get_session(session_id: str, *, user_id: str) -> dict | None:
         row.get("plan_json"), bind=_bind(SESSIONS, "plan_json", row)
     ) or {}
     row.pop("plan_json", None)
+    # The answer being written (§9.2). Read with the one session, never
+    # with a list of them: it is the student's own half-written answer.
+    row["draft"] = decrypt_json_column(
+        row.get("draft_json"), bind=_bind(SESSIONS, "draft_json", row)
+    ) if row.get("draft_json") else None
+    row.pop("draft_json", None)
     return row
+
+
+@runs_as_service
+def save_draft(session_id: str, *, user_id: str, draft: dict | None) -> None:
+    """Keep, or clear, the answer being written to the current question."""
+    row = {"id": session_id}
+    sealed = encrypt_json(
+        draft, bind=_bind(SESSIONS, "draft_json", row)) if draft else None
+    table(SESSIONS).update(
+        {"draft_json": sealed},
+        {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"})
+
+
+@runs_as_service
+def bump_version(session_id: str, *, user_id: str, seen: int) -> int:
+    """Count one more answer or skip, from the number the caller saw.
+
+    Conditional on that number: two writes that both saw 4 leave the
+    session at 5, not 6, and the next write from either tab is then
+    checked against a number only one of them holds.
+    """
+    table(SESSIONS).update(
+        {"version": int(seen) + 1},
+        {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}",
+         "version": f"eq.{int(seen)}"})
+    return int(seen) + 1
 
 
 @runs_as_service
@@ -215,6 +247,8 @@ def update_session(session_id: str, *, user_id: str,
     """
     if "plan_json" in fields or "plan" in fields:
         raise ValueError("plan_json is written once, at creation")
+    if "draft_json" in fields or "draft" in fields:
+        raise ValueError("a draft is sealed: use save_draft")
     if not fields:
         return
     filters = {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"}

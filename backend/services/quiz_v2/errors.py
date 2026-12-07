@@ -44,6 +44,9 @@ class QuizV2ErrorCode(str, Enum):
     #: Abandoned, expired past the 7-day resume window, or already completed.
     SESSION_CLOSED = "QUIZ_V2_SESSION_CLOSED"
     ITEM_NOT_FOUND = "QUIZ_V2_ITEM_NOT_FOUND"
+    #: The session has moved on since this tab last read it: it is open,
+    #: and being answered, somewhere else (handoff §3.6).
+    STALE = "QUIZ_V2_STALE"
     #: The answer body is not a valid shape for this item's type — a client
     #: bug, never a wrong answer (spec §7: 400, not 422).
     ANSWER_SHAPE_INVALID = "QUIZ_V2_ANSWER_SHAPE_INVALID"
@@ -78,6 +81,9 @@ RETRYABLE: dict[QuizV2ErrorCode, bool] = {
     QuizV2ErrorCode.SESSION_NOT_FOUND: False,
     QuizV2ErrorCode.SESSION_CLOSED: False,
     QuizV2ErrorCode.ITEM_NOT_FOUND: False,
+    # Sending the same thing again meets the same number. Reloading is
+    # what helps, and the screen offers that.
+    QuizV2ErrorCode.STALE: False,
     QuizV2ErrorCode.ANSWER_SHAPE_INVALID: False,
     QuizV2ErrorCode.WAGER_REQUIRED: False,
     QuizV2ErrorCode.ALREADY_ANSWERED: False,
@@ -136,6 +142,14 @@ def session_not_found() -> QuizV2Error:
 def session_closed() -> QuizV2Error:
     return QuizV2Error(
         410, QuizV2ErrorCode.SESSION_CLOSED, "That quiz has already finished."
+    )
+
+
+def stale(version: int) -> QuizV2Error:
+    """Handoff §3.6, §9.2: 409, with the number the session is at now."""
+    return QuizV2Error(
+        409, QuizV2ErrorCode.STALE, "This quiz is open in another tab.",
+        machine_detail={"version": int(version)},
     )
 
 

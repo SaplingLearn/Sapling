@@ -218,6 +218,19 @@ async def stopwatch(session_id: str, request: Request,
     )
 
 
+@router.patch("/sessions/{session_id}/progress")
+async def save_progress(session_id: str, request: Request,
+                        user_id: str = Depends(self_user)) -> dict:
+    """Keep the answer being written, so a refresh restores it (§9.2).
+
+    Body `{item_id, draft, wager?, version?}`. Cheap and sent often: one
+    conditional write, nothing graded, nothing counted.
+    """
+    body = await _body(request)
+    return await run_in_threadpool(
+        wire.save_progress, session_id, user_id=user_id, body=body)
+
+
 @router.post("/sessions/{session_id}/retry")
 async def retry_round(session_id: str,
                       user_id: str = Depends(self_user)) -> dict:
@@ -345,6 +358,7 @@ async def skip_item(item_id: str, request: Request,
         user_id=user_id,
         hints_taken=int(body.get("hints_taken") or 0),
         last_position=int(body.get("last_position") or 0),
+        version=body.get("version"),
     )
 
 
