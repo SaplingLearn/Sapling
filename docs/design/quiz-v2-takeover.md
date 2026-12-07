@@ -478,15 +478,19 @@ review).
 | # | Slice | Status |
 | --- | --- | --- |
 | 0 | Docs swap | ✅ done (`e9f74f8e5`) |
-| 1 | Session shell, focus mode, routes, deterministic types, per-answer grading | 🟡 in progress |
-| 2 | Generation: attempt-first + job + SSE events | ⬜ |
-| 3 | Hints, skip, wager, two attempts, XP display | ⬜ |
-| 4 | AI-graded types (short, explain, scenario, flaw fix, dialogue, sketch) | ⬜ |
-| 5 | Visual types and figures (label, data, sketch, manip, predict, position, connect) | ⬜ |
-| 6 | Retry round + Quick Reviews | ⬜ |
-| 7 | Summary + Study Hub progress update | ⬜ |
-| 8 | Builder, Setup, type picker — 19 missing frames, the largest surface | ⬜ |
-| 9 | Practice from your files | ⬜ |
+| 1 | Session shell, focus mode, routes, deterministic types, per-answer grading | 🟡 built; five types' e2e tests still `fixme` |
+| 2 | Generation: attempt-first + job + SSE events | 🟡 built, unit-tested (see §5g) |
+| 3 | Hints, skip, wager, two attempts, XP display | 🟡 built, unit-tested |
+| 4 | AI-graded types (short, explain, scenario, flaw fix, dialogue, sketch) | 🟡 states ported; no real-model grading walk |
+| 5 | Visual types and figures (label, data, sketch, manip, predict, position, connect) | 🟡 states ported |
+| 6 | Retry round + Quick Reviews | 🟡 built, unit-tested |
+| 7 | Summary + Study Hub progress update | 🟡 built, unit-tested |
+| 8 | Builder, Setup, type picker — 19 missing frames, the largest surface | 🟡 frames ported; several need data nothing serves |
+| 9 | Practice from your files | 🟡 frames ported |
+
+🟡 means the code is written and passes the unit lanes (pytest, vitest in jsdom). **None of
+slices 2–9 has been driven in a browser or by a real model.** §5g says exactly what was built,
+what was decided along the way, and what is still open.
 
 **Don't read the slice numbering as "nothing exists."** A measured inventory on 2026-12-06
 found: all 26 question types implemented on both sides (the frontend registry pins
@@ -582,6 +586,11 @@ lacks entirely — the code being *more* complete, not less.)
 | **No draft autosave** | §9.2's `PATCH /attempts/{id}/progress` | Only `POST /sessions/{id}/stopwatch` exists, and no draft-answer field exists on any of the three tables. **A refresh mid-question loses the student's in-progress written answer.** |
 | **No hub-delta** | §8.6's Study Hub progress update | No endpoint, route or service function, and no snapshot columns. Slice 7. |
 
+**All three are built as of 2026-12-06** (spec §15.18, §15.19): `version` with a 409
+`QUIZ_V2_STALE`, `PATCH /sessions/{id}/progress` with an encrypted `draft_json`, and
+`GET /sessions/{id}/hub-delta` with a snapshot and a seen stamp. The table above is the state
+they were found in.
+
 Smaller, workable as-is: `quiz_v2_sessions` has no `mode` column (`status` doubles, with
 `'retry'` as a status value); scope/settings live inside encrypted `plan_json` rather than the
 plaintext resume columns §10.7 describes.
@@ -593,6 +602,89 @@ retired — `learning/quiz_session_mode.py` still defines it and `services/quiz/
 it — but that is the flag-off path, which §10.9's rollout keeps alive until cutover, and §10.8
 says "ask before deleting". Owner has already decided: build no Exam Twin screens, delete no
 Exam Twin code in this PR.
+
+## 5g. State after the build of 2026-12-06 (written by Claude Code)
+
+Slices 2–9 and the three capability gaps were built in one pass on `feat/quiz-v2`. Read this
+before trusting any 🟡 above.
+
+### How far it was verified
+
+- Unit lanes only. Backend: ruff, the lint ratchet, the import contracts, the type ratchet
+  (one known error, `services/study_guides/verify.py:127`, not from this branch) and pytest.
+  Frontend: tsc, eslint, vitest (jsdom), max-lines, hardcode, complexity.
+- **No screen was driven in a browser. No question was written or graded by a real model.** The
+  worktree's `GEMINI_API_KEY` is rejected as invalid and its `ANTHROPIC_API_KEY` is empty. The
+  ported screens were built from the prototype's source and its measured captures
+  (`frontend/e2e/design/out/prototype/`), not compared against a running app.
+- No Playwright spec was added or run in this pass (owner instruction: no whole-suite e2e runs
+  or new e2e tooling unasked). Two testids moved (`quiz-v2-sequence-N` to the row's inner div;
+  `quiz-v2-bucket-N` to the bucket's name button, with a new `quiz-v2-bucket-zone-N`), so
+  `e2e/support/quizV2Answers.ts` needs a run before it is trusted.
+- `origin/feat/learning-loop-reland` has not been merged in (nine conflicts, awaiting the
+  owner's yes), so the PR is CONFLICTING and CI does not run on it.
+
+### What was built, by slice
+
+| Slice | Built |
+| --- | --- |
+| 2 | `POST /sessions` answers `{session_id, wanted}` at once; the build runs detached; `GET /sessions/{id}/events` (SSE) and `/items`; the client goes to `/quiz/session/[id]`, shows Session start from the plan, and "Building your quiz" when Start is pressed early or the student catches up with the writer. |
+| 3 | Try again after a wrong OR partly right first attempt; that attempt's response carries the verdict only; XP announced once per question; a skipped question returns at the end; "Skip anytime" setting (Settings → Quiz); header XP counts to its new total. |
+| 4, 5 | All 26 types to their frames' states: locked while checked, nothing revealed on a retryable first attempt, the right answer in place on the final one. Written answers stop at 2,000 characters. |
+| 6 | Retry spares written per miss (spec §15.17); the retry intro lists what was missed and why; Quick Reviews' "Due now" band; a review's done screen. |
+| 7 | The summary to its frame, drawn from the server's rows; net XP summed over both rounds; hub-delta endpoint and the hub's progress update; the resume card to its frame. |
+| 8 | Setup's six frames, the type picker dialog with previews, the Builder's frames. |
+| 9 | Practice from your files: upload, reading, blueprint, settings, library. |
+| gaps | `version`/409 and the "open in another tab" notice; draft autosave and restore; hub-delta. |
+
+### Bugs found and fixed on the way
+
+- A first attempt that could be retried was sent the answer key, the explanation and the
+  per-part marks (invariant 6).
+- A skipped question was never asked again.
+- Nothing wrote retry spares, so the retry round was always empty.
+- A quiz finished without a reload drew a summary with every question unanswered: a sitting's
+  answers were never put on the items the summary reads.
+- A session's `xp_delta` was stamped 0; every item was stored as `medium` difficulty.
+- Per-row final marks for sequence, sort, highlight and steps looked up grading parts by index;
+  the grader names them otherwise, so they never appeared.
+- Quiz v2 sessions were not counted in the Study hub's daily minutes.
+- Run it again and Try again opened a new session at a new URL while the screen kept the old
+  session's state.
+
+### Decided without the owner (spec §15.16–§15.19), all pending review
+
+Try again after a partly right answer with the answer held back; "Skip anytime" as a
+`user_settings` column; spares per miss, none for `label`; a 20 second wait at the retry intro;
+"Weak point" means under 30% shown mastery; the hub update reads a snapshot taken at
+completion; quiz v2 time counts in daily minutes; a stale write is refused with 409 and a
+client that sends no version is not checked; one draft per session.
+
+### Open: needs the owner, or needs data nothing serves
+
+- **Copy that was written here and is in no frame:** the stale dialog's second line ("Your
+  answers are saved. Reload to carry on from where it is now."), "Finishing your quiz…"
+  (screen-reader only), and several lines in Practice from your files ("Getting your
+  practice…", "Down N points since your first try").
+- **Setup / Builder data with no backend:** the exam plan, exam dates and countdowns,
+  prerequisites, "Where you stand", plain-language `/builder/interpret`, map edges; frame 7.10
+  (the diagnostic) is not built.
+- **Practice controls with no backing:** closeness, coverage, number of sets, "Mixed", the
+  fourth kind "Practice exam", the reading percentage.
+- **Summary:** "What you learned" draws nothing until the server writes it; the `heading`
+  ("BIO 201 · Meiosis") is not passed, so it falls back to the concept names.
+- **Hub update, not built because the contract does not carry it:** week-goal days, readiness,
+  tier legend counts, the new Up next card, decay since the last visit, the Quick Reviews bump.
+- **Review done screen:** "when each comes back" and the "closer look" paragraph have no source.
+- **Types:** dictation (the mic) does not exist anywhere; sketch has pen and clear only; predict
+  has no staged reveal; a ranking Sequence shows its own preview only once the planner writes a
+  `variant`, which it does not.
+- **Colour:** the retry tag and the retry intro's eyebrow use `warn` tones; the frame's
+  gold-brown (#8a5a1c) has no token.
+- **Recent quizzes on the dashboard's concept card** read the old quiz's history, so a quiz v2
+  session does not appear there.
+- **Hints shown before a refresh are not restored** (the draft and the wager are).
+- **Function mode** unlocks only `label` among the five material-gated types.
 
 ## 5c. Slice 2 is the one real architectural rewrite
 

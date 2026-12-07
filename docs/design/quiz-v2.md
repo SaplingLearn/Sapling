@@ -634,7 +634,10 @@ exemptions like the other flagged routers). Errors use the #540 envelope
 | POST | `/items/{id}/dialogue` | one turn: `{text}` → `{reply}`; ≤ 6 turns |
 | POST | `/items/{id}/report` | "Report a problem": `{reason: wrong_key|unclear|off_topic|other, note?}`; item excluded from mastery |
 | POST | `/sessions/{id}/stopwatch` | `{elapsed_ms, per_item: {id: ms}, paused}` heartbeat every 15 s and on blur |
-| POST | `/sessions/{id}/retry` | computes the retry set (§9.3) → `{items, saved_to_quick_review}` |
+| POST | `/sessions/{id}/retry` | computes the retry set (§9.3) → `{items, missed, more_saved, saved_to_quick_review}` |
+| PATCH | `/sessions/{id}/progress` | keeps the answer being written: `{item_id, draft, wager?, version?}`; read back as `session.draft` (§15.19) |
+| GET | `/sessions/{id}/hub-delta?tz_offset_min` | what a finished quiz changed on the Study hub (§15.18) |
+| POST | `/sessions/{id}/hub-delta/seen` | the hub has played that update |
 | POST | `/sessions/{id}/complete` | finalises: streak, completion achievements, summary payload (evidence and XP were already written per answer; claim-once) |
 | POST | `/sessions/{id}/abandon` | leave dialog "Leave" (progress kept, resumable 7 days) |
 | GET | `/resume?course_id` | the newest resumable session (Study hub "Resume quiz" card) |
@@ -789,7 +792,7 @@ Picks up to **5** of the main-round **wrong** items:
 3. the rest are left to the review queue: their concepts already carry the wrong observation, so FSRS
    makes them due; the intro says "N more are in your review queue" and links Due on Study.
 
-Retry items are **isomorphs** of the missed items (same concept, type, difficulty; a surface the student has not met), generated as spares with the main batch, so they are real evidence (§8.2). The rest are handed to the learning system's review queue, not a separate list (§19.2).
+Retry items are **isomorphs** of the missed items (same concept, type, difficulty; a surface the student has not met), so they are real evidence (§8.2). They are written one per miss, when the miss happens, and not with the main batch (§15.17). The rest are handed to the learning system's review queue, not a separate list (§19.2).
 
 ### 9.4 XP = mastery (owner decision, replaces activity XP)
 
@@ -1048,6 +1051,64 @@ New questions found during implementation are added here as they are answered by
       The skip endpoint reads it when Skip is pressed, so the lock is the server's.
     - A skipped question is moved to the end of the client's list as well as the server's. It
       used to be passed over and never asked again.
+
+17. **Retry spares are written per miss, not with the main batch** (2026-12-06; §9.3, design
+    handoff §6.7, §10.3). Decided by Claude Code during the takeover, pending owner review.
+    - §9.3 had the spares written alongside the main batch. Generation moved to one question at
+      a time (handoff §10.3) and the spares did not move with it: nothing wrote any, so the retry
+      round was always empty and every miss went to Quick Reviews.
+    - A final wrong answer in the main round now starts ONE spare for that question, in the
+      background, written, gated and checked like any other item (`services/quiz_v2/spares.py`).
+      The retry request writes whatever is still missing and waits at most 20 seconds; a miss
+      with no spare by then goes to Quick Reviews, as every miss did before. Writing a spare for
+      every question up front would double the writer's cost for the questions nobody misses.
+    - A `label` question has no spare: its diagram is drawn and verified by its own stage. It
+      goes to Quick Reviews.
+    - A spare takes its original's position plus 10,000, so the two can be matched and no
+      main-round or returning position can collide with it. The retry round's answers are
+      recorded on the spare's row; completion and a finished session's read list them on the
+      question they fixed, which is what the summary counts as "fixed on retry".
+    - Items now store the difficulty their slot was planned at (they were all stored `medium`),
+      because the retry round matches on it.
+    - The retry response gains `missed` (the questions the round fixes, each with its concept,
+      prompt, type and why it was picked: `sure` for a Fairly sure or Certain wager, `weak` for a
+      concept under 30% shown mastery) and `more_saved` (questions, where
+      `saved_to_quick_review` counts concepts).
+    - A session's `xp_delta` is now the sum of its answers' changes over both rounds. It was
+      stamped 0 at completion.
+
+18. **The Study hub's progress update reads a snapshot** (2026-12-06; design handoff §8.6).
+    Decided by Claude Code during the takeover, pending owner review.
+    - `GET /sessions/{id}/hub-delta` answers the session as a Recent activity row, each practised
+      concept `before` and `after`, today's minutes `before` and `after`, and `reviews_added`.
+      404 unless the session is the student's and completed.
+    - `before` is the plan's recorded starting mastery. `after` is read once, when the quiz ends,
+      and kept on the session (`hub_delta_json`: concept ids and numbers, no text). Read live it
+      would drift with decay and with the next quiz, and a link opened later would animate a
+      change this quiz did not make. A session from before the snapshot is answered from its
+      plan against mastery now.
+    - `hub_seen_at` is stamped by `POST .../hub-delta/seen`; the hub then draws the end state.
+    - Finished quiz v2 sessions now count as quiz time in the daily minutes
+      (`services/study/daily.py`), by their own stopwatch when it ran. They were not counted, so
+      a quiz v2 session never moved the daily goal. That one read degrades on failure.
+    - Not served, and so not in the update: week-goal days, readiness, tier legend counts, the
+      next Up next card, decay since the last visit.
+
+19. **Stale tabs and drafts** (2026-12-06; design handoff §3.6, §6.9, §9.2, §10.2). Decided by
+    Claude Code during the takeover, pending owner review.
+    - `quiz_v2_sessions.version` counts the answers and skips a session has taken. Answer and
+      skip responses carry it; a write that sends an older number is refused with 409
+      `QUIZ_V2_STALE` before anything is graded. A write that sends none is not checked, so an
+      older client keeps working.
+    - The check-then-count is two statements, not one transaction. Two writes inside the same
+      few milliseconds can both pass; the duplicate-answer guard (`client_request_id`, the
+      attempt rule) still refuses the second answer to one question. The version exists to
+      tell a second tab it is stale, not to serialise writes.
+    - `PATCH /sessions/{id}/progress` keeps one draft per session, for the current question
+      (`draft_json`, encrypted and bound to the session row). It is restored only on the
+      question it names, while that question is unanswered, and cleared at completion. Saving
+      a draft does not move `version`.
+    - Hints already shown are not restored on a refresh yet; the wager and the draft are.
 
 ---
 
