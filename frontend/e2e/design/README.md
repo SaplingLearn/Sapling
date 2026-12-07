@@ -7,6 +7,7 @@ Run them from `frontend/`.
 | Script | What it is for | Needs |
 | --- | --- | --- |
 | `capture-prototype.mjs` | Captures the PROTOTYPE (`docs/design/quiz-v2-reference/Quiz Simulation.dc.html`) as reference screenshots plus measured styles, one pair per state. | Nothing running: it serves the reference folder itself. |
+| `pair.mjs` | Puts the app's screenshot of a state beside the prototype's, as one picture per state in `out/pairs/`. | `capture-prototype.mjs` and `e2e/quiz-v2-design.spec.ts` to have run. |
 | `measure.mjs` | Reads named boxes in the design and in the app and prints the differences. | The design served on `DESIGN_URL` (default `:4173`) and the app. |
 | `sizes.mjs` | "How big is this, really?" for the question screen of the app, printed beside the design's own target. | The app. |
 | `shot.mjs` | One screenshot of the app's question screen at 1440x900. | The app. |
