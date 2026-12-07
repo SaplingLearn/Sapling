@@ -485,24 +485,30 @@ def _quiz_v2(from_iso: str, to_iso: str) -> QuizV2Types | None:
     from services.quiz_v2.item_stats import report as type_report
 
     try:
+        # The columns each table really has: a response is timed by
+        # `answered_at` and carries no student, an event is `type` at `at`.
+        # The names read here before were none of those, so every scan was a
+        # 400 and this block always answered None.
         items, items_truncated = _scan_range(
-            "quiz_v2_items", "id,type,created_at", from_iso, to_iso)
+            "quiz_v2_items", "id,type,session_id,created_at", from_iso, to_iso)
         responses, responses_truncated = _scan_range(
             "quiz_v2_item_responses",
-            "item_id,user_id,round,attempt,outcome,created_at",
-            from_iso, to_iso,
+            "item_id,round,attempt,outcome,answered_at",
+            from_iso, to_iso, time_column="answered_at",
         )
         reports, reports_truncated = _scan_range(
-            "quiz_v2_item_events", "item_id,event_type,created_at", from_iso,
-            to_iso, {"event_type": "eq.report"},
+            "quiz_v2_item_events", "item_id,type,at", from_iso,
+            to_iso, {"type": "eq.report"}, time_column="at",
         )
         sessions, sessions_truncated = _scan_range(
-            "quiz_v2_sessions", "generation_json,created_at", from_iso, to_iso)
+            "quiz_v2_sessions", "id,user_id,generation_json,created_at",
+            from_iso, to_iso)
     except Exception:  # noqa: BLE001 - additive block; the report stands
         logger.warning(
             "admin learning-loop: the quiz v2 type report could not be built",
             exc_info=True)
         return None
+    responses = _with_students(responses, items, sessions)
     generations = [
         (row.get("generation_json") or {}).get("dropped_by_type") or {}
         for row in sessions
@@ -512,6 +518,24 @@ def _quiz_v2(from_iso: str, to_iso: str) -> QuizV2Types | None:
         truncated=(items_truncated or responses_truncated
                    or reports_truncated or sessions_truncated),
     )
+
+
+def _with_students(responses: list[dict], items: list[dict],
+                   sessions: list[dict]) -> list[dict]:
+    """Each response with the student who gave it.
+
+    A response row names its item and nothing else; the item names its
+    session and the session its student. The type report's discrimination
+    groups answers by student. A response whose session started before the
+    range is grouped by its session, which is one student's by construction.
+    """
+    session_of = {str(i.get("id")): str(i.get("session_id") or "") for i in items}
+    student_of = {str(s.get("id")): str(s.get("user_id") or "") for s in sessions}
+    out = []
+    for response in responses:
+        session = session_of.get(str(response.get("item_id")), "")
+        out.append({**response, "user_id": student_of.get(session) or session})
+    return out
 
 
 #: Spec §13 A141: a loop check posed a multi-concept item (services/varied_practice.py)

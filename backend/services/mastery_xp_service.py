@@ -89,14 +89,20 @@ def current_total(user_id: str) -> int:
     Read-only, and recomputed rather than accumulated: decay happens at read,
     so the only honest total is the one derived from today's state.
     """
+    # `is_subject_root` is a flag the graph read adds in Python; the stored
+    # mark of a subject root is its tier. Selecting the flag as a column made
+    # every read of the total a 400 (found by the schema-drift check against
+    # a migrated database; a mocked table accepts any column name).
     nodes = list(page_all(
-        table("graph_nodes"), "id,is_subject_root",
+        table("graph_nodes"), "id,mastery_tier",
         filters={"user_id": f"eq.{user_id}"}, order="id.asc",
     ))
-    node_ids = [n["id"] for n in nodes if not n.get("is_subject_root") and n.get("id")]
-    if not node_ids:
+    concepts = [n for n in nodes
+                if n.get("mastery_tier") != "subject_root" and n.get("id")]
+    if not concepts:
         return 0
-    return mastery_xp(nodes, read_states(user_id, node_ids))
+    node_ids = [n["id"] for n in concepts]
+    return mastery_xp(concepts, read_states(user_id, node_ids))
 
 
 @runs_as_service

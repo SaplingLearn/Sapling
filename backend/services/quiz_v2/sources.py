@@ -151,8 +151,10 @@ def read_documents(document_ids: list[str]) -> list[tuple[str, str, str]]:
     wanted = [d for d in dict.fromkeys(document_ids) if d]
     if not wanted:
         return []
+    # A document's name is `file_name`; it has no `title`, and asking for one
+    # is a 400 that took every read of a paper with it.
     rows = table("documents").select(
-        "id,title,extracted_text",
+        "id,file_name,extracted_text",
         filters={"id": f"in.({','.join(wanted)})"},
     ) or []
     out = []
@@ -162,7 +164,7 @@ def read_documents(document_ids: list[str]) -> list[tuple[str, str, str]]:
             bind=encryption.bind("documents", "extracted_text", row),
         )
         if text and text.strip():
-            out.append((str(row["id"]), str(row.get("title") or ""), text))
+            out.append((str(row["id"]), str(row.get("file_name") or ""), text))
     return out
 
 

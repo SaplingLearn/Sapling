@@ -79,6 +79,20 @@ def test_a_later_round_is_not_a_fresh_attempt():
     assert stats["mc"].correct == 0
 
 
+def test_the_stored_round_is_a_word():
+    """The column holds `main` or `retry`. Reading it as a number raised on
+    the first real row, and the admin report lost the whole quiz block."""
+    stats = item_stats.tally(
+        items(("i1", "mc")),
+        [{"item_id": "i1", "outcome": "correct", "round": "retry", "attempt": 1,
+          "answered_at": "2026-12-01T10:05:00+00:00"},
+         {"item_id": "i1", "outcome": "wrong", "round": "main", "attempt": 1,
+          "answered_at": "2026-12-01T10:00:00+00:00"}],
+        [],
+    )
+    assert (stats["mc"].answered, stats["mc"].correct) == (1, 0)
+
+
 @pytest.mark.parametrize("outcome", ["partial", "wrong", "ungraded", ""])
 def test_only_full_credit_is_correct(outcome):
     """A partial is not a correct answer, and a p-value that counted it as

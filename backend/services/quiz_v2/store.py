@@ -716,10 +716,10 @@ def source_set_context(user_id: str, sets: list[dict], *,
     titles: dict[str, str] = {}
     for part in _chunks(doc_ids):
         for row in table("documents").select(
-            "id,title",
+            "id,file_name",
             filters={"id": f"in.({','.join(part)})", "user_id": f"eq.{user_id}"},
         ) or []:
-            titles[str(row["id"])] = str(row.get("title") or "")
+            titles[str(row["id"])] = str(row.get("file_name") or "")
     for s in sets:
         out[str(s["id"])]["titles"] = [
             titles[str(d)] for d in (s.get("document_ids") or []) if str(d) in titles]

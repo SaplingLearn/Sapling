@@ -57,9 +57,9 @@ def tables(monkeypatch):
             {"id": "bx", "set_id": "x1", "points": 9, "include": True},
         ],
         "documents": [
-            {"id": "d1", "user_id": SELF, "title": "Midterm 1"},
-            {"id": "d2", "user_id": SELF, "title": "Homework 4"},
-            {"id": "dx", "user_id": OTHER, "title": "Their exam"},
+            {"id": "d1", "user_id": SELF, "file_name": "Midterm 1"},
+            {"id": "d2", "user_id": SELF, "file_name": "Homework 4"},
+            {"id": "dx", "user_id": OTHER, "file_name": "Their exam"},
         ],
         "quiz_v2_items": [
             {"id": "i1", "session_id": "q1", "blueprint_id": "b1", "is_spare": False},

@@ -32,6 +32,36 @@ def node(node_id: str, root: bool = False) -> dict:
     return {"id": node_id, "is_subject_root": root}
 
 
+# ── current_total: the read against the real columns ───────────────────────
+
+
+def test_the_total_reads_columns_graph_nodes_has():
+    """`is_subject_root` is a flag the graph read adds in Python, not a
+    column. Selecting it was a 400 on every read of the total, which a mocked
+    table could not show; a subject root is stored as its tier."""
+    seen = {}
+
+    def pages(handle, columns, **kwargs):
+        seen["columns"] = columns
+        return iter([
+            {"id": "root", "mastery_tier": "subject_root"},
+            {"id": "n1", "mastery_tier": "learning"},
+        ])
+
+    def states(user_id, node_ids):
+        seen["node_ids"] = list(node_ids)
+        return {"n1": FakeState(p_known=0.5), "root": FakeState(p_known=0.9)}
+
+    with patch.object(mastery_xp_service, "page_all", pages), \
+         patch.object(mastery_xp_service, "table", lambda name: name), \
+         patch.object(mastery_xp_service, "read_states", states):
+        total = mastery_xp_service.current_total("u1")
+
+    assert seen["columns"] == "id,mastery_tier"
+    assert seen["node_ids"] == ["n1"]
+    assert total == 500
+
+
 # ── shown_mastery: the one number both the graph and the XP read ────────────
 
 

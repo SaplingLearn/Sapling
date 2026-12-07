@@ -124,9 +124,9 @@ def _chunk_text(chunk_id: str) -> tuple[str, str | None] | None:
     title = None
     if row.get("doc_id"):
         docs = table("documents").select(
-            "id,title", filters={"id": f"eq.{row['doc_id']}"}, limit=1
+            "id,file_name", filters={"id": f"eq.{row['doc_id']}"}, limit=1
         ) or []
-        title = (docs[0].get("title") if docs else None) or None
+        title = (docs[0].get("file_name") if docs else None) or None
     return text, title
 
 

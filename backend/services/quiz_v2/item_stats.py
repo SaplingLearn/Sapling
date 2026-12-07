@@ -176,6 +176,18 @@ def tally(
     return stats
 
 
+#: The stored round is a word; the main round comes first.
+_ROUND_RANK = {"main": 0, "retry": 1}
+
+
+def _round_rank(value) -> int:
+    """Where a response's round sorts. The column holds `main` or `retry`,
+    and `int("main")` raised: the whole report was lost to it."""
+    if isinstance(value, int):
+        return value
+    return _ROUND_RANK.get(str(value or ""), 0)
+
+
 def _first_attempts(responses: Iterable[Mapping]) -> list[Mapping]:
     """One row per item: the student's FIRST attempt.
 
@@ -186,8 +198,8 @@ def _first_attempts(responses: Iterable[Mapping]) -> list[Mapping]:
     best: dict[str, Mapping] = {}
     for response in sorted(
         responses,
-        key=lambda r: (int(r.get("round") or 0), int(r.get("attempt") or 0),
-                       str(r.get("created_at") or "")),
+        key=lambda r: (_round_rank(r.get("round")), int(r.get("attempt") or 0),
+                       str(r.get("answered_at") or r.get("created_at") or "")),
     ):
         item_id = str(response.get("item_id") or "")
         if item_id and item_id not in best:

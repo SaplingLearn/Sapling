@@ -63,7 +63,7 @@ def passages_for_item(item: dict[str, Any]) -> list[dict[str, str]]:
         return []
     try:
         rows = table(CHUNKS).select(
-            "id,chunk_text,document_id",
+            "id,chunk_text,doc_id",
             filters={"id": f"in.({','.join(ids)})"},
         ) or []
     except Exception:  # noqa: BLE001 - the drawer is help, not the quiz
