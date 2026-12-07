@@ -48,12 +48,12 @@ export type SessionKind = 'plan' | 'chat' | 'session';
 
 /** POST /api/learn/loop/chat/check ("Check me on <concept>" in a just-ask chat).
  *  `posed`: the check to answer (answer via streamLoopCheckAnswer, Hint via
- *  requestLoopHint + requestLoopHintTurn, Skip via skipLoopChatCheck);
- *  `open`: a check is already open in the chat (`check`, its `node_id`);
- *  `pending_grade`: an answer is still being graded; `no_check`: the concept
- *  has no check item yet ("No check for <concept_name> yet"; `preparing` while
- *  the student's upload is being drafted). Errors: 404 not a course concept,
- *  409 not a just-ask chat (or a feedback turn still owed). */
+ *  requestLoopHint + requestLoopHintTurn, Skip via skipLoopChatCheck), and
+ *  `checks_left` false when it was the concept's last; `open`: a check is
+ *  already open in the chat (`check`, its `node_id`); `pending_grade`: an
+ *  answer is still being graded; `no_check`: the concept's last check went
+ *  after GET /checkable offered it (a race). Errors: 404 not a course concept, 409
+ *  not a just-ask chat (or a feedback turn still owed). */
 export interface LoopChatCheck {
   outcome: 'posed' | 'open' | 'pending_grade' | 'no_check';
   phase: 'check' | 'teach';
@@ -61,7 +61,7 @@ export interface LoopChatCheck {
   node_id?: string | null;
   concept_name?: string;
   pending_grade?: LoopPendingGrade | null;
-  preparing?: boolean;
+  checks_left?: boolean;
 }
 /** POST /api/learn/loop/chat/check/skip: the open quick check closed ungraded
  *  (no mastery change); the chat is back in teach. 404 no such open check. */

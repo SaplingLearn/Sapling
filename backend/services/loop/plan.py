@@ -25,7 +25,7 @@ from services.loop.state import (
 from services.loop.planning import (
     _check_goal_version,
     _current_plan,
-    _goal_practice_unavailable,
+    _practice_unavailable,
     _learning_scope_payload,
     _plan_node_names,
     _plan_prereq_edges,
@@ -173,7 +173,7 @@ def plan_approve(body: PlanApproveBody, request: Request) -> dict:
             allowed = allowed & view.ready - set(attempted_nodes(doc))
             if not set(chosen) <= allowed:
                 raise HTTPException(status_code=409, detail="Goal prerequisites changed; review the current plan")
-            if _goal_practice_unavailable(body.user_id, course_id, doc, chosen):
+            if _practice_unavailable(body.user_id, course_id, doc, chosen):
                 raise HTTPException(status_code=409, detail="Fresh practice is unavailable; review the current plan")
         proposed = plan_doc.get("proposed") or []
         if len(set(chosen)) != len(chosen):

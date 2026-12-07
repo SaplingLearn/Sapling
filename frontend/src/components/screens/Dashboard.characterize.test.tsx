@@ -324,13 +324,24 @@ describe("Dashboard loading + error branches", () => {
     expect(screen.queryByText("My courses")).toBeNull();
   });
 
+  it("a revisit paints the last answer at once and refreshes underneath (read cache)", async () => {
+    const first = render(<Dashboard />);
+    await screen.findByText("My courses");
+    first.unmount();
+    vi.mocked(getGraph).mockReturnValue(new Promise(() => {}) as never);
+    render(<Dashboard />);
+    // The first render, before any read answers: no skeleton frame.
+    expect(screen.queryByTestId("stub-skeleton")).toBeNull();
+    expect(screen.getByText("My courses")).toBeInTheDocument();
+    expect(getGraph).toHaveBeenCalledTimes(2);
+  });
+
   it("a failed load shows the error with Retry, and Retry reloads", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(getGraph).mockRejectedValueOnce(new Error("boom"));
     render(<Dashboard />);
     expect(await screen.findByText("Couldn't load dashboard")).toBeInTheDocument();
     expect(screen.getByText("Error: boom")).toBeInTheDocument();
-    expect(err).toHaveBeenCalledWith("dashboard load failed", expect.any(Error));
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("My courses")).toBeInTheDocument();
@@ -358,17 +369,14 @@ describe("Dashboard streak extras", () => {
     render(<Dashboard />);
     const streak = await screen.findByTestId("dashboard-streak");
     await waitFor(() => expect(within(streak).getByText("best 7")).toBeInTheDocument());
-    // Once on mount, once more for load()'s extrasKey bump.
-    expect(fetchActivity).toHaveBeenCalledTimes(2);
+    // Once on mount (the read cache joins a read already in flight).
+    expect(fetchActivity).toHaveBeenCalledTimes(1);
     expect(fetchActivity).toHaveBeenCalledWith("u1");
-    expect(fetchGamificationMe).toHaveBeenCalledTimes(2);
-    // Fired before the dashboard fetches.
-    expect(vi.mocked(fetchActivity).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(getGraph).mock.invocationCallOrder[0],
-    );
+    expect(fetchGamificationMe).toHaveBeenCalledTimes(1);
 
+    // A course change re-reads them with the rest of the dashboard.
     await act(async () => { modal.last!.onChanged(); });
-    await waitFor(() => expect(fetchActivity).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(fetchActivity).toHaveBeenCalledTimes(2));
     expect(getGraph).toHaveBeenCalledTimes(2);
   });
 

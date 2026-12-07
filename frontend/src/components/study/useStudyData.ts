@@ -1,8 +1,9 @@
 "use client";
 /**
- * The Study hub's reads, one hook per lifetime. Each drops a reply that lands
- * after its inputs changed, so a course or term switch never shows the
- * previous one's answer.
+ * The Study hub's reads, one hook per lifetime. All but the course outline go
+ * through the read cache (lib/readCache.ts): keyed by user, term and course,
+ * so a switch never shows another one's answer, and a revisit paints the last
+ * one at once.
  *
  *   concepts/edges ..... getGraph(userId, semester)          useConceptGraph
  *   flashcards ......... getFlashcards(userId, -, semester)  useConceptGraph
@@ -14,20 +15,14 @@
  *   course outline ..... getTopicChecklist (+ refresh)       useCourseOutline
  */
 import React from "react";
-import {
-  getAllAssignments,
-  getFlashcards,
-  getGraph,
-  type Assignment,
-} from "@/lib/api";
+import type { Assignment } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
-import { listAttempts } from "@/lib/quiz/api";
 import type { AttemptSummary } from "@/lib/quiz/types";
-import { getStudyDaily, getStudyNext, setStudyDailyGoal, type StudyDaily, type StudyNext } from "@/lib/studyApi";
-import { listGuides } from "@/lib/studyGuide/api";
+import { setCached, useRead } from "@/lib/readCache";
+import { reads, STUDY_ATTEMPTS } from "@/lib/screenReads";
+import { setStudyDailyGoal, type StudyDaily, type StudyNext } from "@/lib/studyApi";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import { getTopicChecklist, refreshTopicChecklist, type AssessmentConcepts, type ChecklistTopic, type TopicChecklist } from "@/lib/topicChecklistApi";
-import { useLatestRequest } from "@/lib/useLatestRequest";
 import { useToast } from "../ToastProvider";
 import { GOAL_MAX, GOAL_MIN } from "./dailyGoalModel";
 import type { FlashcardRow } from "./hubModel";
@@ -46,26 +41,22 @@ export function useConceptGraph(
   semesterReady: boolean,
 ): { graph: StudyGraph | null; cards: FlashcardRow[] } {
   const toast = useToast();
-  const [graph, setGraph] = React.useState<StudyGraph | null>(null);
-  const [cards, setCards] = React.useState<FlashcardRow[]>([]);
+  const u = userId && semesterReady ? userId : null;
+  const graphRead = useRead(u ? reads.graph(u, semester) : null);
+  const cardsRead = useRead(u ? reads.flashcards(u, semester) : null);
+  const failed = graphRead.data === undefined && !!graphRead.error;
 
   React.useEffect(() => {
-    if (!userId || !semesterReady) return;
-    let live = true;
-    getGraph(userId, semester || undefined)
-      .then(r => { if (live) setGraph({ nodes: r.nodes || [], edges: r.edges || [] }); })
-      .catch(err => {
-        if (!live) return;
-        console.error("study graph load failed", err);
-        setGraph({ nodes: [], edges: [] });
-        toast.error(humanizeError(err, "Couldn't load your concepts."));
-      });
-    getFlashcards(userId, undefined, semester || undefined)
-      .then(r => { if (live) setCards(r.flashcards || []); })
-      .catch(err => console.error("study flashcards load failed", err));
-    return () => { live = false; };
-  }, [userId, semester, semesterReady, toast]);
+    if (!failed) return;
+    console.error("study graph load failed", graphRead.error);
+    toast.error(humanizeError(graphRead.error, "Couldn't load your concepts."));
+  }, [failed, graphRead.error, toast]);
 
+  const graph = React.useMemo<StudyGraph | null>(() => {
+    if (graphRead.data) return { nodes: graphRead.data.nodes || [], edges: graphRead.data.edges || [] };
+    return failed ? { nodes: [], edges: [] } : null;
+  }, [graphRead.data, failed]);
+  const cards = React.useMemo<FlashcardRow[]>(() => cardsRead.data?.flashcards ?? [], [cardsRead.data]);
   return { graph, cards };
 }
 
@@ -85,40 +76,16 @@ export interface StudyRecords {
  *  study guides and daily minutes. None of it is semester-scoped. */
 export function useStudyRecords(userId: string): StudyRecords {
   const toast = useToast();
-  const [assignments, setAssignments] = React.useState<Assignment[]>([]);
-  const [attempts, setAttempts] = React.useState<AttemptSummary[]>([]);
-  const [guides, setGuides] = React.useState<GuideCard[]>([]);
-  const [daily, setDaily] = React.useState<StudyDaily | null>(null);
-
-  // Latest read wins: the first load can still be in flight when a save
-  // re-reads the list, and must not land on top of the newer answer.
-  const assignmentReads = useLatestRequest();
-  const reloadAssignments = React.useCallback(async () => {
-    if (!userId) return;
-    const read = assignmentReads.begin();
-    try {
-      const r = await getAllAssignments(userId);
-      if (read.isCurrent()) setAssignments(r.assignments || []);
-    } catch (err) {
-      console.error("study assignments load failed", err);
-    }
-  }, [userId, assignmentReads]);
-
-  React.useEffect(() => {
-    if (!userId) return;
-    let live = true;
-    reloadAssignments();
-    listAttempts(userId, { limit: 100 })
-      .then(r => { if (live) setAttempts(r.attempts || []); })
-      .catch(err => console.error("study quiz history load failed", err));
-    listGuides(userId)
-      .then(r => { if (live) setGuides(r.guides || []); })
-      .catch(err => console.error("study guides load failed", err));
-    getStudyDaily(userId)
-      .then(r => { if (live) setDaily(r); })
-      .catch(err => console.error("study daily load failed", err));
-    return () => { live = false; };
-  }, [userId, reloadAssignments]);
+  const u = userId || null;
+  const assignmentsRead = useRead(u ? reads.allAssignments(u) : null);
+  const attemptsRead = useRead(u ? reads.quizAttempts(u, STUDY_ATTEMPTS) : null);
+  const guidesRead = useRead(u ? reads.guides(u) : null);
+  const dailySpec = u ? reads.studyDaily(u) : null;
+  const dailyRead = useRead(dailySpec);
+  const assignments = React.useMemo(() => assignmentsRead.data?.assignments ?? [], [assignmentsRead.data]);
+  const attempts = React.useMemo(() => attemptsRead.data?.attempts ?? [], [attemptsRead.data]);
+  const guides = React.useMemo(() => guidesRead.data?.guides ?? [], [guidesRead.data]);
+  const dailyKey = dailySpec?.key ?? null;
 
   const saveGoal = React.useCallback(async (minutes: number): Promise<boolean> => {
     const valid = Number.isFinite(minutes) && minutes >= GOAL_MIN && minutes <= GOAL_MAX;
@@ -130,16 +97,21 @@ export function useStudyRecords(userId: string): StudyRecords {
       const r = await setStudyDailyGoal(userId, minutes);
       // With no daily read to merge into (it failed), the saved goal still has
       // to show: an empty week under the goal that was just set.
-      setDaily(d => ({ ...(d ?? { today: "", days: [] }), goal_minutes: r.goal_minutes }));
+      if (dailyKey) {
+        setCached<StudyDaily>(dailyKey, d => ({ ...(d ?? { today: "", days: [] }), goal_minutes: r.goal_minutes }));
+      }
       return true;
     } catch (err) {
       console.error("daily goal save failed", err);
       toast.error(humanizeError(err, "Couldn't save your daily goal."));
       return false;
     }
-  }, [userId, toast]);
+  }, [userId, dailyKey, toast]);
 
-  return { assignments, reloadAssignments, attempts, guides, daily, saveGoal };
+  return {
+    assignments, reloadAssignments: assignmentsRead.reload, attempts, guides,
+    daily: dailyRead.data ?? null, saveGoal,
+  };
 }
 
 /**
@@ -258,25 +230,5 @@ export function useCourseOutline(
  * loading or when the read failed — the hub keeps its graph-tier ranking.
  */
 export function useStudyNext(userId: string, courseId: string): StudyNext | null {
-  const [next, setNext] = React.useState<StudyNext | null>(null);
-
-  React.useEffect(() => {
-    if (!userId || !courseId) {
-      setNext(null);
-      return;
-    }
-    let live = true;
-    // Drop the previous course's buckets until this read settles.
-    setNext(null);
-    getStudyNext(userId, courseId)
-      .then(r => { if (live) setNext(r); })
-      .catch(err => {
-        if (!live) return;
-        console.error("study next load failed", err);
-        setNext(null);
-      });
-    return () => { live = false; };
-  }, [userId, courseId]);
-
-  return next;
+  return useRead(userId && courseId ? reads.studyNext(userId, courseId) : null).data ?? null;
 }

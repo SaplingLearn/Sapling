@@ -56,7 +56,7 @@ export interface LoopSyncInput {
   chat: LoopChatState;
   close: LoopCloseState;
   /** tutor/useSessionShell.ts: what a status says about the session — its kind,
-   *  and a chat's concept. */
+   *  and a chat's concept — and, for a chat, its "Check me" concepts' read. */
   noteShellStatus: (sid: string, st: LoopSessionStatus) => void;
   /** The answered cards kept in the log, cleared when the session changes. */
   answered: { clearChecks: () => void; clearProbes: () => void };
@@ -171,7 +171,7 @@ export function useLoopSync(input: LoopSyncInput): LoopSync {
   /** Apply GET /status: the phase, and the open item's pose or none. */
   const applyStatus = useCallback((sid: string, st: LoopSessionStatus) => {
     invalidateHint();
-    applyScope(st); noteShellStatus(sid, st); // its kind, and a chat's concept
+    applyScope(st); noteShellStatus(sid, st); // its kind; a chat's concept and Check me read
     if (st.approved_plan) setApproved(st.approved_plan);
     if (st.practiced_node_ids) dispatch({ type: "practiced", nodeIds: st.practiced_node_ids }); // W3.2
     setPendingGrade(st.pending_grade ?? null);

@@ -359,24 +359,10 @@ describe("the animations are the design's", () => {
     expect(twStyle(row).animation).toContain("sapSlideUp 420ms");
   });
 
-  it("the skeleton fades out at 720ms, under content that enters later", async () => {
+  it("the skeleton shows only until the documents arrive: no timed hold", async () => {
     render(<ToastProvider><Library /></ToastProvider>);
-    const skeleton = await screen.findByTestId("library-skeleton");
-    expect(skeleton).toHaveTwStyle({ animation: "sapSkelOut 260ms ease 720ms both" });
-    expect(skeleton).not.toHaveAttribute("data-held");
-  });
-
-  it("the skeleton holds while the documents are late, and the empty state never shows", async () => {
-    let arrive: (v: unknown) => void = () => {};
-    vi.mocked(getDocuments).mockReturnValue(new Promise((r) => { arrive = r; }) as never);
-    render(<ToastProvider><Library /></ToastProvider>);
-    const skeleton = await screen.findByTestId("library-skeleton");
-    // Past the hold point (600ms), still inside the fade's 720ms delay.
-    await waitFor(() => expect(skeleton).toHaveAttribute("data-held"), { timeout: 1500 });
-    expect(screen.queryByText("Nothing Here Yet")).toBeNull();
-    arrive({ documents: [DOC] });
-    await screen.findByTestId("library-doc-d1");
-    await waitFor(() => expect(skeleton).not.toHaveAttribute("data-held"));
+    expect(screen.getByTestId("library-skeleton")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("library-skeleton")).toBeNull());
   });
 
   it("reduced motion is honoured, scoped to the page", () => {

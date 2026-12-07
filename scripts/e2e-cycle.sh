@@ -23,7 +23,8 @@
 # one (SIGKILL, OOM), it tears down the stack the hold left behind.
 #
 # Slots and their ports: scripts/lib/e2e-slot.sh. The dev app's :3000/:5000
-# are never used. LOCAL ONLY — CI runs the classic slot 0 through e2e.yml.
+# are never used. LOCAL ONLY — no CI job runs the browser lane; a cycle before
+# merge is the gate.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -51,13 +52,17 @@ while [ $# -gt 0 ]; do
     --stop) MODE=stop; shift ;;
     --hold) MODE=hold; shift ;;   # internal: what --background runs detached
     --) shift; break ;;
-    -h|--help) sed -n '2,26p' "$SELF"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$SELF"; exit 0 ;;
     *) break ;;
   esac
 done
 case "$WANT_SLOT" in
   *[!0-9]*) echo "✗ --slot / E2E_SLOT must be a slot number (1..$E2E_SLOTS_MAX), got '$WANT_SLOT'"; exit 2 ;;
 esac
+if [ -n "$WANT_SLOT" ] && { [ "$WANT_SLOT" -lt 1 ] || [ "$WANT_SLOT" -gt "$E2E_SLOTS_MAX" ]; }; then
+  echo "✗ --slot / E2E_SLOT must be 1..$E2E_SLOTS_MAX (the dev app owns the classic ports), got '$WANT_SLOT'"
+  exit 2
+fi
 
 # Detach children into their own session (and process group) where setsid
 # exists, so one group signal reaches a whole step. A background child of a
@@ -214,7 +219,7 @@ if [ "$MODE" = "run" ] && [ $# -eq 0 ]; then
 fi
 
 # The deterministic lane by default: function-mode agents replaying the E2E_*
-# handler constants (what e2e.yml and explore.sh run). A caller that exports
+# handler constants (what explore.sh runs too). A caller that exports
 # SAPLING_MODEL_MODE (e.g. =real, to look at a branch with live models) keeps it.
 export SAPLING_MODEL_MODE="${SAPLING_MODEL_MODE:-function}"
 if [ "$SAPLING_MODEL_MODE" = "function" ]; then

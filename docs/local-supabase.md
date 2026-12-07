@@ -540,7 +540,6 @@ numbered **slot** (`scripts/lib/e2e-slot.sh`):
 | 1 | :3101 | :5101 | `sapling-e2e-1` | :54421 / :54422 |
 | 2 | :3102 | :5102 | `sapling-e2e-2` | :54521 / :54522 |
 | 3 | :3103 | :5103 | `sapling-e2e-3` | :54621 / :54622 |
-| 0 (CI only) | :3000 | :5000 | `sapling` | :54321 / :54322 |
 
 - A slot is its own Supabase project (a generated copy of `supabase/config.toml`
   under `.e2e/supabase-slot-N/`, every port shifted by +100·N) with its own
@@ -558,15 +557,16 @@ numbered **slot** (`scripts/lib/e2e-slot.sh`):
   that holds its slot — never by a command that guessed which slot was its.
   While it is up, `.e2e/stack.json` tells the Playwright harness which slot to
   hit, and `source .e2e/env.sh` sets up a shell for the oracles.
-  `scripts/e2e-up.sh` / `e2e-down.sh` refuse to run outside a cycle (or CI).
+  `scripts/e2e-up.sh` / `e2e-down.sh` refuse to run outside a cycle.
   If a held cycle is killed without its teardown (SIGKILL, OOM), `make e2e-down`
   (or that checkout's next cycle) stops the stack it left behind
   (`.e2e/booted` names the slot); until then, cycles from other worktrees skip
   that slot, whose lock is free but whose ports are still taken.
 - A foreground cycle's command keeps your terminal: `scripts/e2e-cycle.sh -- bash`
   gives you a shell inside a slot, torn down when you exit it.
-- Slot 0 is refused unless `CI=true`; `e2e.yml` runs it on pushes to main only
-  (CI cost) — a PR's browser lane runs locally in a slot before merge.
+- There is no slot 0 (`E2E_SLOT=0` is refused): the classic ports are the dev
+  app's. No CI job runs the browser lane; a PR runs it locally in a slot
+  before merge, and that run is the gate.
 - **One cycle per checkout.** `.e2e/` (PIDs, logs, manifest) and
   `frontend/.next` belong to the checkout, so a second cycle in the same one is
   refused (`.e2e/cycle.lock`). Parallel runs come from separate worktrees.
@@ -599,11 +599,9 @@ the one baked into `frontend/package.json`'s `start:test` (#425): the health
 checks are all unauthenticated, so a drifted secret would otherwise boot a
 "healthy" stack where every `test-login` session fails signature verification.
 On mismatch it fails fast naming both sources (printing sha256 fingerprints,
-never the secrets). It also prints an informational note when
-`SAPLING_MODEL_MODE` is unset — `e2e-up` deliberately doesn't set the LLM-seam
-envs (a live-model stack is legitimate), but deterministic E2E runs need
-`SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e`
-exported, as `e2e.yml` does.
+never the secrets). A cycle runs the deterministic lane by default
+(`SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e`);
+export `SAPLING_MODEL_MODE=real` before it to boot a live-model stack.
 Rootless Podman is the documented runtime; Docker is auto-detected as a
 fallback (`$CONTAINER_CMD` overrides the choice).
 

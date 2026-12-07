@@ -1,14 +1,10 @@
 "use client";
 /**
- * The full-page skeleton the Library shows on first load: the header, the
- * filter row, and nine rows (or eight cards) in the layout the content will
- * take, so nothing shifts when it arrives.
- *
- * It overlays the real page and fades out at 720 ms, which is what lets the
- * content underneath run its own entrance at 880–900 ms — the two are timed
- * against each other. When the documents are late, Library.tsx holds it
- * (`held` pauses the fade inside its delay) until they land, so the empty
- * state never shows first; the route's loading.tsx paints it held.
+ * The full-page skeleton the Library shows until its documents first
+ * arrive: the header, the filter row, and nine rows (or eight cards) in the
+ * layout the content will take, so nothing shifts when it arrives. It
+ * overlays the page and is gone the moment the data is there; a revisit
+ * has the data cached and never shows it (lib/readCache.ts).
  * Its columns are the scope's own (`listColumns`): a course drops the Course
  * column, the Trash widens the last one for Restore.
  *
@@ -85,23 +81,16 @@ export function LibrarySkeleton({
   view,
   showCourse = true,
   isTrash = false,
-  held = false,
 }: {
   view: "list" | "panel";
   /** The scope shows a Course column (every scope but a single course). */
   showCourse?: boolean;
   isTrash?: boolean;
   /** Pause the fade (inside its delay): the documents are not here yet. */
-  held?: boolean;
 }) {
   const columns: Columns = { cols: listColumns({ isTrash, showCourse }), showCourse, isTrash };
   return (
-    <div
-      aria-hidden="true"
-      data-testid="library-skeleton"
-      data-held={held || undefined}
-      className="absolute inset-0 z-40 bg-ink-0 pt-9 pr-16 pb-0 pl-14 box-border flex flex-col pointer-events-none [animation:sapSkelOut_260ms_ease_720ms_both] data-held:[animation-play-state:paused]"
-    >
+    <div aria-hidden="true" data-testid="library-skeleton" className="absolute inset-0 z-40 bg-ink-0 pt-9 pr-16 pb-0 pl-14 box-border flex flex-col pointer-events-none">
       <div className="flex items-center gap-4 mb-6">
         <div className="flex flex-col gap-3.5 shrink-0">
           <Bar width={124} height={40} radius={10} style={{ flexShrink: 0 }} />

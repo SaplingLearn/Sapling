@@ -175,6 +175,8 @@ NO_MODEL_ROUTES = [
     "/check/next",
     # Tutor hierarchy: a chat's quick check — no model, the loop-action budget inline
     "/chat/check",
+    # ...and the concepts it can check, read after the chat opens (no model)
+    "/checkable",
     "/probe/next",
     "/probe/answer",
     # Tutor plans: the practice exam, taken as a quiz in the chat, ends here

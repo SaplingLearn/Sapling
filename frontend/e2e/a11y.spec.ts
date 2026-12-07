@@ -129,8 +129,10 @@ test("shell: the top navigation layout, wide and on a phone with its menu open",
   });
   await page.goto("/dashboard");
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
-  // this layout's dashboard has no plan card; its greeting types itself out
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Good (morning|afternoon|evening), Rich/);
+  // this layout's dashboard has no plan card; its greeting types itself out.
+  // The line varies with the hour and the day (lib/greeting.ts); every one
+  // ends with the name. Its accessible name leaves out the typing caret.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName(/, Rich\??$/);
   await expectAccessible(page, "shell: top navigation");
   await page.setViewportSize({ width: 390, height: 844 });
   const menu = page.getByRole("button", { name: /^Navigation menu/ });

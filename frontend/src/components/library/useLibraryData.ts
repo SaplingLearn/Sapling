@@ -14,12 +14,10 @@
  */
 import React from "react";
 
-import { deleteDocument, getCourses, getDocuments, type EnrolledCourse } from "@/lib/api";
+import { deleteDocument, type EnrolledCourse } from "@/lib/api";
 import {
   createFolder as apiCreateFolder,
   deleteFolder as apiDeleteFolder,
-  getFolders,
-  getTrashedDocuments,
   purgeDocument,
   renameFolder as apiRenameFolder,
   restoreDocument,
@@ -28,7 +26,8 @@ import {
 } from "@/lib/libraryApi";
 import type { DocFolder, Document as Doc } from "@/lib/types";
 import { humanizeError } from "@/lib/errorMessage";
-import { useLatestRequest } from "@/lib/useLatestRequest";
+import { setCached, useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 
 export interface Toast {
   msg: string;
@@ -72,17 +71,30 @@ function nameFor(ids: string[], docs: Doc[]): string {
 }
 
 export function useLibraryData(userId: string, userReady: boolean): LibraryData {
-  const [documents, setDocuments] = React.useState<Doc[]>([]);
-  const [trash, setTrash] = React.useState<Doc[]>([]);
-  const [folders, setFolders] = React.useState<DocFolder[]>([]);
-  const [courses, setCourses] = React.useState<EnrolledCourse[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [loadError, setLoadError] = React.useState(false);
+  const u = userReady && userId ? userId : null;
+  // Four reads in parallel, through the read cache (lib/readCache.ts): a
+  // revisit shows the last list at once. Folders and the Trash are
+  // secondary: the documents never wait on them, and a failed read of either
+  // leaves an empty list rather than an error page.
+  const docsSpec = u ? reads.documents(u) : null;
+  const foldersSpec = u ? reads.folders(u) : null;
+  const docsRead = useRead(docsSpec);
+  const coursesRead = useRead(u ? reads.courses(u) : null);
+  const foldersRead = useRead(foldersSpec);
+  const trashRead = useRead(u ? reads.trash(u) : null);
+  const documents = React.useMemo(() => docsRead.data?.documents ?? [], [docsRead.data]);
+  const courses = React.useMemo(() => coursesRead.data?.courses ?? [], [coursesRead.data]);
+  const folders = React.useMemo(() => foldersRead.data?.folders ?? [], [foldersRead.data]);
+  const trash = React.useMemo(() => trashRead.data?.documents ?? [], [trashRead.data]);
+  const loadError = !!(docsRead.error || coursesRead.error);
+  const loading = (docsRead.data === undefined || coursesRead.data === undefined) && !loadError;
+  const foldersKey = foldersSpec?.key ?? null;
+  const setFolders = React.useCallback((change: (prev: DocFolder[]) => DocFolder[]) => {
+    if (foldersKey) setCached<{ folders: DocFolder[] }>(foldersKey, prev => ({ folders: change(prev?.folders ?? []) }));
+  }, [foldersKey]);
+
   const [toast, setToast] = React.useState<Toast | null>(null);
   const toastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Reloads overlap (an upload finishing while a move is in flight): the
-  // latest one owns the list (#769, kept from the old Library).
-  const loadReq = useLatestRequest();
 
   const clearToast = React.useCallback(() => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -99,47 +111,14 @@ export function useLibraryData(userId: string, userReady: boolean): LibraryData 
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
 
+  const { reload: reloadDocs } = docsRead;
+  const { reload: reloadCourses } = coursesRead;
+  const { reload: reloadFolders } = foldersRead;
+  const { reload: reloadTrash } = trashRead;
   const reload = React.useCallback(async () => {
-    if (!userId) return;
-    const run = loadReq.begin();
-    try {
-      const [docs, crs] = await Promise.all([getDocuments(userId), getCourses(userId)]);
-      if (!run.isCurrent()) return;
-      setDocuments(docs.documents || []);
-      setCourses(crs.courses || []);
-      setLoadError(false);
-    } catch (err) {
-      if (!run.isCurrent()) return;
-      console.error("library load failed", err);
-      setLoadError(true);
-    } finally {
-      if (run.isCurrent()) setLoading(false);
-    }
-    // Folders and the Trash are secondary: the documents must never wait on
-    // them, and an install whose migration has not run yet still works with an
-    // empty folder list rather than an error page.
-    try {
-      const f = await getFolders(userId);
-      if (run.isCurrent()) setFolders(f.folders || []);
-    } catch (err) {
-      console.error("library folders load failed", err);
-    }
-    try {
-      const t = await getTrashedDocuments(userId);
-      if (run.isCurrent()) setTrash(t.documents || []);
-    } catch (err) {
-      console.error("library trash load failed", err);
-    }
-  }, [userId, loadReq]);
-
-  const retry = React.useCallback(() => {
-    setLoading(true);
-    void reload();
-  }, [reload]);
-
-  React.useEffect(() => {
-    if (userReady && userId) void reload();
-  }, [userReady, userId, reload]);
+    await Promise.all([reloadDocs(), reloadCourses(), reloadFolders(), reloadTrash()]);
+  }, [reloadDocs, reloadCourses, reloadFolders, reloadTrash]);
+  const retry = React.useCallback(() => { void reload(); }, [reload]);
 
   /** Run a mutation, reload, and raise its toast. Reports a failure as a toast. */
   const run = React.useCallback(async (
@@ -247,7 +226,7 @@ export function useLibraryData(userId: string, userReady: boolean): LibraryData 
       flash({ msg: humanizeError(err, "Couldn't make that folder. Try again.") });
       return null;
     }
-  }, [userId, flash]);
+  }, [userId, flash, setFolders]);
 
   const renameFolderTo = React.useCallback(async (id: string, name: string) => {
     const before = folders.find(f => f.id === id);
@@ -260,7 +239,7 @@ export function useLibraryData(userId: string, userReady: boolean): LibraryData 
       setFolders(prev => prev.map(f => (f.id === id ? before : f)));
       flash({ msg: humanizeError(err, "Couldn't rename that folder. Try again.") });
     }
-  }, [folders, userId, flash]);
+  }, [folders, userId, flash, setFolders]);
 
   const removeFolder = React.useCallback(async (id: string) => {
     const folder = folders.find(f => f.id === id);

@@ -13,7 +13,7 @@ from tests.split_patches import patch_loop
 import services.loop.planning
 import services.loop.state
 
-_REAL_PREFLIGHT = services.loop.planning._goal_practice_unavailable
+_REAL_PREFLIGHT = services.loop.planning._practice_unavailable
 
 
 @pytest.fixture
@@ -21,9 +21,13 @@ def bank(probe):
     probe.practice.side_effect = _REAL_PREFLIGHT
     probe.ai_budget.check.return_value = SimpleNamespace(pause_novice=False)
     assets = {node: _node_items(node, 3) for node in ("A", "B", "T", "K")}
+    # one inventory behind both reads: activation's per-concept list_items and
+    # the plan preflight's batched items_for_concepts (`listed` fails both)
     with (
         patch_loop("_concept_key_for_node", side_effect=lambda _u, node: node),
         patch_loop("list_items", side_effect=lambda _c, key: assets.get(key, [])) as listed,
+        patch_loop("_course_concept_keys", side_effect=lambda _u, _c: {node: node for node in assets}),
+        patch_loop("items_for_concepts", side_effect=lambda c, keys: {k: listed(c, k) for k in keys}),
         patch_loop("get_check_item", side_effect=lambda item_id: next(
             (item for items in assets.values() for item in items if item.id == item_id), None,
         )),
@@ -189,11 +193,47 @@ def test_availability_read_failure_is_retryable_not_an_empty_bank_or_state_chang
     assert not probe.agu.called and not probe.grade.called
 
 
-def test_coursewide_plan_keeps_existing_teaching_only_behavior_without_new_preflight(probe, bank):
+def _coursewide_plan() -> list[str]:
+    response = client.get(f"{LOOP}/plan", params=PLAN_Q)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "practice_unavailable_node_ids" not in body  # a goal's fact, never a whole-course plan's
+    return [concept["node_id"] for concept in body["concepts"]]
+
+
+def test_coursewide_plan_never_proposes_a_concept_with_no_check_to_pose(probe, bank):
     probe.store["doc"]["phase"] = "plan"
-    probe.practice.side_effect = AssertionError("whole-course planning must not add a bank preflight")
-    body = client.get(f"{LOOP}/plan", params=PLAN_Q).json()
-    assert body["concepts"] and "practice_unavailable_node_ids" not in body
+    assert set(_coursewide_plan()) == {"A", "B"}
+    exhaust(probe, bank, "A")  # every question seen
+    assert _coursewide_plan() == ["B"]
+    bank.assets["B"] = bank.assets["B"][:1]  # only the post-test reserve left
+    # no concept has a check left: the plan still proposes them (it never
+    # empties into teaching), so its "Set goal" is still offered
+    assert set(_coursewide_plan()) == {"A", "B"}
+    assert probe.store["doc"]["phase"] == "plan"
+    bank.assets["B"] = _node_items("B", 3)  # new questions: only those are proposed again
+    assert _coursewide_plan() == ["B"]
+
+
+def test_coursewide_plan_while_the_course_has_no_items_still_teaches(probe, bank):
+    """A128: nothing in the course is drafted yet — no preflight, the plan
+    still proposes its concepts and "Check me" says they are being prepared."""
+    probe.store["doc"]["phase"] = "plan"
+    probe.has_items.return_value = False
+    for node in bank.assets:
+        bank.assets[node] = []
+    bank.listed.side_effect = AssertionError("no bank read while the course has no items")
+    assert set(_coursewide_plan()) == {"A", "B"}
+
+
+def test_coursewide_plan_availability_read_failure_is_retryable(probe, bank):
+    probe.store["doc"]["phase"] = "plan"
+    before = copy.deepcopy(probe.store["doc"])
+    bank.listed.side_effect = RuntimeError("storage outage")
+    response = client.get(f"{LOOP}/plan", params=PLAN_Q)
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Practice availability unavailable; retry"
+    assert probe.store["doc"] == before
 
 
 def test_status_metadata_does_not_read_capacity_after_a_recorded_grade(probe, bank):

@@ -8,7 +8,7 @@
  *
  * /dashboard is middleware-protected: without a valid session cookie the
  * middleware redirects to `${BACKEND_URL}/api/auth/google` (BACKEND_URL is
- * always set under start:test), i.e. clean off :3000 into the OAuth flow —
+ * always set under start:test), i.e. clean off the frontend into the OAuth flow —
  * so `app-shell` becoming visible at /dashboard proves the session, the
  * approval gate (the seeded rich-user-active is approved), and the
  * Next → FastAPI proxy in one go.

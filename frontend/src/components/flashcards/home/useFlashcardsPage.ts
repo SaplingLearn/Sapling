@@ -17,10 +17,11 @@
 import React from "react";
 import { useSearchParams } from "next/navigation";
 import { useUser } from "@/context/UserContext";
-import { getCourses, type EnrolledCourse } from "@/lib/api";
+import type { EnrolledCourse } from "@/lib/api";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import { consumeStartParam } from "@/lib/toolHrefs";
 import { courseInTerm, useActiveSemester } from "@/lib/useActiveSemester";
-import { useLatestRequest } from "@/lib/useLatestRequest";
 import { useReviewSession } from "../review/reviewSession";
 import { useBuildSession } from "./buildSession";
 import { namesInSets } from "./decksModel";
@@ -70,31 +71,11 @@ export interface TermCourses {
 export function useTermCourses(): TermCourses {
   const { userId, userReady } = useUser();
   const [semester, , semesterReady] = useActiveSemester();
-  const [all, setAll] = React.useState<EnrolledCourse[]>([]);
-  const [status, setStatus] = React.useState<"loading" | "ready" | "failed">("loading");
-  const req = useLatestRequest();
-
-  const reloadCourses = React.useCallback(() => {
-    if (!userReady || !userId) return;
-    const run = req.begin();
-    setStatus("loading");
-    getCourses(userId)
-      .then(r => {
-        if (!run.isCurrent()) return;
-        setAll(r.courses || []);
-        setStatus("ready");
-      })
-      .catch(err => {
-        if (!run.isCurrent()) return;
-        console.error("flashcards courses load failed", err);
-        setStatus("failed");
-      });
-  }, [userReady, userId, req]);
-
-  React.useEffect(() => {
-    reloadCourses();
-    return req.cancel;
-  }, [reloadCourses, req]);
+  const read = useRead(userReady && userId ? reads.courses(userId) : null);
+  const all = React.useMemo(() => read.data?.courses ?? [], [read.data]);
+  const failed = read.data === undefined && read.error !== undefined;
+  const { reload } = read;
+  const reloadCourses = React.useCallback(() => { void reload(); }, [reload]);
 
   const courses = React.useMemo(
     () => (semester ? all.filter(c => courseInTerm(c, semester)) : all),
@@ -102,8 +83,8 @@ export function useTermCourses(): TermCourses {
   );
   return {
     courses,
-    coursesReady: status === "ready" && semesterReady,
-    coursesFailed: status === "failed",
+    coursesReady: read.data !== undefined && semesterReady,
+    coursesFailed: failed,
     reloadCourses,
     semester,
     semesterReady,
