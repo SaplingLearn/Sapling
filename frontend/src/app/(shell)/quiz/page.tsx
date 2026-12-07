@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { QuizScreen } from "@/components/quiz";
+import { QuizPageSkeleton } from "@/components/quiz/home/QuizHomeSkeleton";
 
 /**
  * `QuizScreen` reads the entry off `useSearchParams`, which App Router requires
@@ -8,7 +9,7 @@ import { QuizScreen } from "@/components/quiz";
  */
 export default function QuizPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<QuizPageSkeleton />}>
       <QuizScreen />
     </Suspense>
   );

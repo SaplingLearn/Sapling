@@ -54,7 +54,7 @@ vi.mock("../ManageCoursesModal", () => ({
     return p.open ? <div data-testid="stub-courses-modal" /> : null;
   },
 }));
-vi.mock("../Skeleton", () => ({ DashboardSkeleton: () => <div data-testid="stub-skeleton" /> }));
+vi.mock("../dashboard/DashboardSkeleton", () => ({ DashboardSkeleton: () => <div data-testid="stub-skeleton" /> }));
 vi.mock("../MiniStat", () => ({
   MiniStat: ({ label, value, sub }: { label: string; value: number; sub?: string }) => (
     <div data-testid={`stub-ministat-${label}`}>{`${value}|${sub ?? ""}`}</div>

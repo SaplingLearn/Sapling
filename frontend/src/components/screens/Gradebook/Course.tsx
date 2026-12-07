@@ -5,6 +5,7 @@ import { useOverlayBehaviour } from "@/components/Dialog";
 import Link from "next/link";
 import { TopBar } from "@/components/TopBar";
 import { FullHeightScreen } from "@/components/FullHeightScreen";
+import { CoursePageSkeleton, GradebookCourseLoading } from "./CourseSkeleton";
 import { useUser } from "@/context/UserContext";
 import { useToast } from "@/components/ToastProvider";
 import {
@@ -567,7 +568,7 @@ export function GradebookCourseScreen({ courseId }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [data, focusCategory]);
 
-  if (!userReady || !userId) return null;
+  if (!userReady || !userId) return <GradebookCourseLoading />;
 
   return (
     <FullHeightScreen>
@@ -1403,31 +1404,3 @@ function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => voi
   );
 }
 
-function CoursePageSkeleton({ segmentCount = 4 }: { segmentCount?: number }) {
-  return (
-    <div>
-      <div
-        className="flex justify-between items-end gap-8 mb-8 pb-5 border-b border-b-border"
-      >
-        <div className="flex-1">
-          <div className="skeleton w-40 h-3 rounded-xs mb-2.5" />
-          <div className="skeleton w-[55%] h-9 rounded-sm" />
-        </div>
-        <div className="skeleton w-27.5 h-11 rounded-sm" />
-      </div>
-      <div className="mb-11">
-        <div className="skeleton w-35 h-3 rounded-xs mb-3.5" />
-        <div className="skeleton w-full h-11.5 rounded-md mb-3" />
-        <div className="flex gap-1">
-          {Array.from({ length: Math.max(1, segmentCount) }).map((_, i) => (
-            <div key={i} className="skeleton flex-1 h-7 rounded-xs" />
-          ))}
-        </div>
-      </div>
-      <div className="skeleton w-55 h-4.5 rounded-xs mb-6" />
-      {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="skeleton h-16 rounded-[8px] mb-3" />
-      ))}
-    </div>
-  );
-}

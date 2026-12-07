@@ -10,7 +10,7 @@ import React, { useLayoutEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 import { ArtifactTile } from "../artifacts/ArtifactTile";
 import type { Artifact } from "../artifacts/model";
-import { COURSE_PAGE_COPY } from "./coursePlan";
+import { COURSE_PAGE_COPY } from "./coursePlanCopy";
 import { LayersGlyph } from "../../tutor/TutorIcons";
 import { CourseNote, CourseSection } from "./Section";
 import { SectionAction } from "../../tutor/SectionAction";

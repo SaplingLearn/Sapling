@@ -5,7 +5,7 @@ Paths relative to `frontend/src/`. Personas (`e2e/support/stack.ts`): `rich-user
 ## /settings (`components/screens/Settings.tsx`) — tabs `settings-tab-{profile|cosmetics|preferences|notifications|data}`
 | State id | What the user sees | Trigger | File:line | testids |
 |---|---|---|---|---|
-| settings/loading | SettingsFormSkeleton + tab rail | delay settings GET | :320 | – |
+| settings/loading | SettingsSkeleton (form) beside the real SettingsNav; the route's loading.tsx draws the whole page (`SettingsLoading`) | delay settings GET | `screens/SettingsSkeleton.tsx` | `settings-skeleton` |
 | settings/load-error | skeleton forever (console only) | 500 | :144 | – |
 | settings/saving-chip | "saving…" chip | save in flight | :308 | – |
 | settings/profile | avatar card + Change avatar; @Username, Display name, Bio, Location, Website; Sign out | default | :321-441 | – |
@@ -69,7 +69,7 @@ no-access · loading (range bar 7d/30d/90d + dates, "—", "Loading…") · popu
 | shell/topnav-mobile / -mobile-open | hamburger / X + grouped 44px rows | < 768 | TopNav.tsx:98, 438 | – |
 | shell/role-student vs admin | Admin item/shield only for admins | persona | SideNav.tsx:294 | – |
 | shell/flags-loading / flag-hidden-{feature} | flagged items held back / removed + route redirect | `/api/flags` | lib/navFeatures.ts:13-66; NavFeatureGate.tsx | nav-feature-gate |
-| shell/route-loading | content skeleton | transition | app/(shell)/loading.tsx | shell-loading |
+| shell/route-loading | the route's own skeleton | transition | app/(shell)/<route>/loading.tsx | `<route>-skeleton` |
 | shell/skip-link | "Skip to content" | Tab | ShellFrame.tsx:41 | – |
 | global/error-segment / -root | "Something interrupted us" + 4 headlines, Try again, Report this | render error | app/error.tsx; global-error.tsx; ErrorBoundary.tsx:41 | error-fallback |
 | fab/report | the rail footer's bug "Report an issue" (above the profile; the top bar's bug in the top-nav layout) | always | SideNav.tsx; ShellActions.tsx | nav-report-issue |

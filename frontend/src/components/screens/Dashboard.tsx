@@ -8,7 +8,7 @@ import { MiniStat } from "../MiniStat";
 import { useGraphSize } from "../graph/useGraphSize";
 import { CoursesKey, courseProgressFor, type CourseProgressEntry } from "../graph/CoursesKey";
 import { ManageCoursesModal } from "../ManageCoursesModal";
-import { DashboardSkeleton } from "../Skeleton";
+import { DashboardSkeleton } from "../dashboard/DashboardSkeleton";
 import { useUser } from "@/context/UserContext";
 import { useRetentionNavDue } from "../useRetentionNav";
 import { useIsMobile } from "@/lib/useIsMobile";
@@ -407,11 +407,7 @@ export function Dashboard() {
   };
 
   if (loading && !courses.length) {
-    return (
-      <div className="min-h-full flex flex-col">
-        <DashboardSkeleton />
-      </div>
-    );
+    return <DashboardSkeleton variant={useLegacyPanels ? "topnav" : "sidebar"} />;
   }
 
   if (loadError && !courses.length) {
@@ -751,7 +747,7 @@ function renderMobileMetaRow({ isMobile, navigate }: { isMobile: boolean; naviga
           className="btn btn--sm btn--primary py-[7px] px-3.5 text-sm"
           onClick={() => navigate("/learn")}
         >
-          <Icon name="sparkle" size={13} /> Start learning
+          <Icon name="clover" size={13} /> Start learning
         </button>
       </div>
     </div>
@@ -921,7 +917,7 @@ function renderLegacyRightPanel({
             className="btn btn--sm btn--primary py-[7px] px-3.5 text-sm"
             onClick={() => navigate("/learn")}
           >
-            <Icon name="sparkle" size={13} /> Start learning
+            <Icon name="clover" size={13} /> Start learning
           </button>
         </div>
       )}
