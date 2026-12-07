@@ -8,20 +8,54 @@
  * server's frames is how a stall becomes a lie — the bar reaches the end,
  * the student waits, and nothing has actually finished.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { QuizV2Loading, STEPS, progressOf, stepIndex } from "./QuizV2Loading";
+import { twStyle } from "@/test-utils/twStyle";
+import {
+  DEFAULT_TIPS,
+  QuizV2Loading,
+  STEPS,
+  TIP_FADE_MS,
+  TIP_MS,
+  progressOf,
+  stepIndex,
+  stepStates,
+} from "./QuizV2Loading";
 import { QuizV2Summary } from "./QuizV2Summary";
 import type { QuizV2Item, QuizV2Session } from "@/lib/quizV2/types";
 
+// prefers-reduced-motion, as framer-motion reports it.
+const reduced = vi.hoisted(() => ({ value: false }));
+vi.mock("framer-motion", async (orig) => ({
+  ...(await orig<typeof import("framer-motion")>()),
+  useReducedMotion: () => reduced.value,
+}));
+
 afterEach(() => cleanup());
 
-// ── the loading screen (§6.1) ───────────────────────────────────────────────
+// ── the loading screen (§6.1; Quiz Simulation.dc.html:146-181) ──────────────
+
+const STATES = (_step: string | null) =>
+  STEPS.map((x) => {
+    const row = screen.getByTestId(`quiz-v2-step-${x.key}`);
+    return row.getAttribute("data-state");
+  });
 
 it("knows the four steps in order", () => {
-  expect(STEPS.map((s) => s.key)).toEqual(["read", "concepts", "write", "check"]);
+  expect(STEPS.map((s) => s.key)).toEqual([
+    "read",
+    "concepts",
+    "write",
+    "check",
+  ]);
 });
 
 it("shows no progress before the first frame", () => {
@@ -31,40 +65,283 @@ it("shows no progress before the first frame", () => {
   expect(stepIndex(null)).toBe(-1);
 });
 
-it("counts a step that has arrived as done", () => {
-  // The frame is sent AFTER its work, so "write · 12 questions" means
-  // twelve questions exist.
-  expect(progressOf("read")).toBe(0.25);
+it("counts only the steps before the latest as done", () => {
+  // A frame that has arrived is the step being worked on.
+  expect(progressOf("read")).toBe(0);
+  expect(progressOf("concepts")).toBe(0.25);
+  expect(progressOf("write")).toBe(0.5);
   expect(progressOf("check")).toBe(1);
+});
+
+it("moves within the writing step by the count the server sends", () => {
+  expect(progressOf("write", "3 of 12")).toBeCloseTo(0.5 + 3 / 12 / 4);
+  expect(progressOf("write", "12 of 12")).toBe(0.75);
+  expect(progressOf("write", "0 of 12")).toBe(0.5);
+  // Writing over: the count has become a total.
+  expect(progressOf("write", "12 questions")).toBe(0.75);
+  // A count past the total is clamped, never beyond the step's quarter.
+  expect(progressOf("write", "14 of 12")).toBe(0.75);
+  expect(progressOf("write", "1 of 0")).toBe(0.5);
+});
+
+it("only ever goes up through the whole sequence", () => {
+  const frames: [string | null, string?][] = [
+    [null],
+    ["read"],
+    ["read", "38 slides"],
+    ["concepts"],
+    ["concepts", "9 concepts"],
+    ["write"],
+    ["write", "1 of 12"],
+    ["write", "3 of 12"],
+    ["write", "11 of 12"],
+    ["write", "12 of 12"],
+    ["write", "12 questions"],
+    ["check", "All verified"],
+    ["check", "10 verified, 2 replaced"],
+  ];
+  const values = frames.map(([step, detail]) => progressOf(step, detail));
+  values.forEach((v, i) => {
+    if (i > 0) expect(v).toBeGreaterThanOrEqual(values[i - 1]);
+    expect(v).toBeGreaterThanOrEqual(0);
+    expect(v).toBeLessThanOrEqual(1);
+  });
+  expect(values[values.length - 1]).toBe(1);
 });
 
 it("ignores a step key it does not know rather than jumping", () => {
   expect(progressOf("nonsense")).toBe(0);
 });
 
-it("shows the step and its detail from the stream", () => {
-  render(<QuizV2Loading step="concepts" detail="9 concepts" rotateTips={false} />);
-  const status = screen.getByTestId("quiz-v2-loading-status");
-  expect(status).toHaveTextContent("Finding key concepts");
-  expect(status).toHaveTextContent("9 concepts");
+it("names each kind of frame's rows as done, current or pending", () => {
+  expect(stepStates(null)).toEqual([
+    "current",
+    "pending",
+    "pending",
+    "pending",
+  ]);
+  expect(stepStates("read")).toEqual([
+    "current",
+    "pending",
+    "pending",
+    "pending",
+  ]);
+  expect(stepStates("concepts")).toEqual([
+    "done",
+    "current",
+    "pending",
+    "pending",
+  ]);
+  expect(stepStates("write")).toEqual(["done", "done", "current", "pending"]);
+  // The check frame is the last: everything is done, nothing is current.
+  expect(stepStates("check")).toEqual(["done", "done", "done", "done"]);
 });
 
-it("marks only the steps that have happened", () => {
-  render(<QuizV2Loading step="concepts" rotateTips={false} />);
-  expect(screen.getByTestId("quiz-v2-step-read")).toHaveAttribute("data-done", "true");
-  expect(screen.getByTestId("quiz-v2-step-concepts")).toHaveAttribute("data-done", "true");
-  expect(screen.getByTestId("quiz-v2-step-write")).not.toHaveAttribute("data-done");
+it("draws those states on the rows, with the prototype's three marks", () => {
+  render(<QuizV2Loading step="write" detail="3 of 12" rotateTips={false} />);
+  expect(STATES("write")).toEqual(["done", "done", "current", "pending"]);
+  expect(screen.getByTestId("quiz-v2-step-write")).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
+  expect(screen.getByTestId("quiz-v2-step-read")).toHaveAttribute(
+    "data-done",
+    "true",
+  );
+  expect(screen.getByTestId("quiz-v2-step-write")).not.toHaveAttribute(
+    "data-done",
+  );
+  expect(screen.getAllByTestId("quiz-v2-step-mark-done")).toHaveLength(2);
+  expect(screen.getAllByTestId("quiz-v2-step-mark-current")).toHaveLength(1);
+  expect(screen.getAllByTestId("quiz-v2-step-mark-pending")).toHaveLength(1);
+  // The current row is heavier, a pending one is dimmed (Sim:1396).
+  expect(twStyle(screen.getByTestId("quiz-v2-step-write")).opacity).toBe("");
+  expect(
+    screen.getByTestId("quiz-v2-step-write").children[1].className,
+  ).toContain("font-semibold");
+  expect(twStyle(screen.getByTestId("quiz-v2-step-check")).opacity).toBe("0.5");
+});
+
+it("shows the running count while writing, then the total, then the verdict", () => {
+  const { rerender } = render(
+    <QuizV2Loading step="write" detail="3 of 12" rotateTips={false} />,
+  );
+  expect(screen.getByTestId("quiz-v2-step-detail-write")).toHaveTextContent(
+    "3 of 12",
+  );
+  expect(screen.getByTestId("quiz-v2-loading-bar")).toHaveStyle({
+    width: "56%",
+  });
+  rerender(
+    <QuizV2Loading step="write" detail="12 questions" rotateTips={false} />,
+  );
+  expect(screen.getByTestId("quiz-v2-step-detail-write")).toHaveTextContent(
+    "12 questions",
+  );
+  expect(screen.getByTestId("quiz-v2-step-check")).toHaveAttribute(
+    "data-state",
+    "pending",
+  );
+  rerender(
+    <QuizV2Loading
+      step="check"
+      detail="10 verified, 2 replaced"
+      rotateTips={false}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-step-detail-check")).toHaveTextContent(
+    "10 verified, 2 replaced",
+  );
+  expect(screen.getByTestId("quiz-v2-step-detail-write")).toBeEmptyDOMElement();
+  expect(screen.getByTestId("quiz-v2-loading-bar")).toHaveStyle({
+    width: "100%",
+  });
+});
+
+it("says the prototype's own words", () => {
+  const { rerender } = render(
+    <QuizV2Loading
+      step="concepts"
+      source="From Lectures 6 and 7"
+      rotateTips={false}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-loading-title")).toHaveTextContent(
+    "Building your quiz",
+  );
+  expect(screen.getByTestId("quiz-v2-loading-source")).toHaveTextContent(
+    "From Lectures 6 and 7",
+  );
+  expect(screen.getByTestId("quiz-v2-loading-status")).toHaveTextContent(
+    "Finding key concepts…",
+  );
+  expect(screen.getByTestId("quiz-v2-step-read")).toHaveTextContent(
+    "Reading Lectures 6 and 7",
+  );
+  expect(screen.getByTestId("quiz-v2-step-write")).toHaveTextContent(
+    "Writing questions",
+  );
+  expect(screen.getByTestId("quiz-v2-step-check")).toHaveTextContent(
+    "Checking answers",
+  );
+  rerender(<QuizV2Loading step="check" rotateTips={false} />);
+  expect(screen.getByTestId("quiz-v2-loading-status")).toHaveTextContent(
+    "Ready. Starting your quiz…",
+  );
+  // No source: the generic reading label.
+  expect(screen.getByTestId("quiz-v2-step-read")).toHaveTextContent(
+    "Reading slides and notes",
+  );
+});
+
+it("reads the same when the next question is the one being written", () => {
+  render(
+    <QuizV2Loading
+      step="write"
+      detail="5 of 12"
+      waiting="next"
+      rotateTips={false}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-loading")).toHaveAttribute(
+    "data-waiting",
+    "next",
+  );
+  expect(screen.getByTestId("quiz-v2-loading-title")).toHaveTextContent(
+    "Building your quiz",
+  );
+  cleanup();
+  render(<QuizV2Loading step="read" rotateTips={false} />);
+  expect(screen.getByTestId("quiz-v2-loading")).toHaveAttribute(
+    "data-waiting",
+    "first",
+  );
 });
 
 it("tells assistive tech it is working and how far along", () => {
   render(<QuizV2Loading step="write" rotateTips={false} />);
-  const bar = screen.getByRole("progressbar");
-  expect(bar).toHaveAttribute("aria-valuenow", "75");
+  expect(screen.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "50",
+  );
+  expect(screen.getByTestId("quiz-v2-loading-pct")).toHaveTextContent("50%");
+  expect(screen.getByRole("status")).toBeInTheDocument();
 });
 
-it("shows a tip as a card, not a banner", () => {
-  // A banner reads as a warning; this is the opposite — something worth
-  // reading while you wait.
+it("has the measured sizes of the prototype's frame", () => {
+  // loading-step-1.json: 560 wide, 40/500 title, 12px bar, 17px step rows
+  // 28px marks, 76px tip; the header is the approved 60 (takeover §4).
+  render(
+    <QuizV2Loading
+      step="concepts"
+      courseLabel="BIO 201"
+      title="Meiosis"
+      source="From Lectures 6 and 7"
+      rotateTips={false}
+    />,
+  );
+  const card = twStyle(screen.getByTestId("quiz-v2-loading-card"));
+  expect(card.width).toBe("560px");
+  expect(card.gap).toBe("32px");
+  expect(twStyle(screen.getByTestId("quiz-v2-loading-header")).height).toBe(
+    "60px",
+  );
+  const title = twStyle(screen.getByTestId("quiz-v2-loading-title"));
+  expect(title.fontSize).toBe("40px");
+  expect(title.fontWeight).toBe("500");
+  expect(
+    twStyle(screen.getByTestId("quiz-v2-loading-bar").parentElement!).height,
+  ).toBe("12px");
+  const row = screen.getByTestId("quiz-v2-step-read");
+  expect(twStyle(row).gap).toBe("16px");
+  expect(twStyle(row).paddingTop).toBe("16px");
+  expect(twStyle(row.children[1]).fontSize).toBe("17px");
+  expect(
+    twStyle(screen.getByTestId("quiz-v2-step-mark-done").parentElement!).width,
+  ).toBe("28px");
+  expect(twStyle(screen.getByTestId("quiz-v2-step-mark-current")).width).toBe(
+    "24px",
+  );
+  expect(
+    twStyle(screen.getAllByTestId("quiz-v2-step-mark-pending")[0]).width,
+  ).toBe("22px");
+  expect(twStyle(screen.getByTestId("quiz-v2-tip")).minHeight).toBe("76px");
+  expect(twStyle(screen.getByTestId("quiz-v2-tip-text")).fontSize).toBe("15px");
+});
+
+it("shows the header's course and title, and a way out", () => {
+  const onLeave = vi.fn();
+  render(
+    <QuizV2Loading
+      step="read"
+      courseLabel="BIO 201"
+      title="Meiosis"
+      onLeave={onLeave}
+      rotateTips={false}
+    />,
+  );
+  const header = screen.getByTestId("quiz-v2-loading-header");
+  expect(header).toHaveTextContent("BIO 201");
+  expect(header).toHaveTextContent("Meiosis");
+  fireEvent.click(screen.getByTestId("quiz-v2-loading-leave"));
+  expect(onLeave).toHaveBeenCalled();
+});
+
+// ── the tips ────────────────────────────────────────────────────────────────
+
+it("uses the generic tips when the server sent none", () => {
+  render(<QuizV2Loading step="read" rotateTips={false} />);
+  expect(DEFAULT_TIPS.length).toBeGreaterThan(0);
+  expect(screen.getByTestId("quiz-v2-tip-text")).toHaveTextContent(
+    DEFAULT_TIPS[0].text,
+  );
+  expect(screen.getByTestId("quiz-v2-tip")).toHaveTextContent(
+    `Tip · ${DEFAULT_TIPS[0].tag}`,
+  );
+  expect(screen.getByTestId("quiz-v2-tip").getAttribute("role")).toBe("note");
+});
+
+it("puts the server's tips first", () => {
   render(
     <QuizV2Loading
       step="read"
@@ -72,27 +349,94 @@ it("shows a tip as a card, not a banner", () => {
       rotateTips={false}
     />,
   );
-  const tip = screen.getByTestId("quiz-v2-tip");
-  expect(tip).toHaveTextContent("Tip · BIO 201");
-  expect(tip).toHaveTextContent("Count chromosomes");
-  expect(tip.tagName).toBe("ASIDE");
+  expect(screen.getByTestId("quiz-v2-tip")).toHaveTextContent("Tip · BIO 201");
+  expect(screen.getByTestId("quiz-v2-tip-text")).toHaveTextContent(
+    "Count chromosomes",
+  );
 });
 
-it("shows no tip card when there are no tips", () => {
-  render(<QuizV2Loading step="read" rotateTips={false} />);
-  expect(screen.queryByTestId("quiz-v2-tip")).toBeNull();
+it("does not say 'Tip · Tip' for an untagged server tip", () => {
+  render(
+    <QuizV2Loading
+      step="read"
+      tips={[{ tag: "Tip", text: "Sleep." }]}
+      rotateTips={false}
+    />,
+  );
+  expect(
+    screen.getByTestId("quiz-v2-tip-body").firstElementChild,
+  ).toHaveTextContent(/^Tip$/);
 });
 
-it("names where the questions are coming from", () => {
-  render(<QuizV2Loading step="read" source="From Lecture 7 · Cell Division" rotateTips={false} />);
-  expect(screen.getByTestId("quiz-v2-loading-source")).toHaveTextContent("Lecture 7");
+it("holds a tip three seconds, fades it for 250ms, then swaps", () => {
+  vi.useFakeTimers();
+  try {
+    render(
+      <QuizV2Loading
+        step="read"
+        tips={[
+          { tag: "A", text: "first" },
+          { tag: "B", text: "second" },
+        ]}
+      />,
+    );
+    expect(TIP_MS).toBe(3000);
+    expect(TIP_FADE_MS).toBe(250);
+    const text = () => screen.getByTestId("quiz-v2-tip-text").textContent;
+    act(() => void vi.advanceTimersByTime(2999));
+    expect(text()).toBe("first");
+    act(() => void vi.advanceTimersByTime(1));
+    expect(text()).toBe("first");
+    expect(screen.getByTestId("quiz-v2-tip-body").className).toContain(
+      "opacity-0",
+    );
+    act(() => void vi.advanceTimersByTime(250));
+    expect(text()).toBe("second");
+    expect(screen.getByTestId("quiz-v2-tip-body").className).not.toContain(
+      "opacity-0",
+    );
+    act(() => void vi.advanceTimersByTime(3250));
+    expect(text()).toBe(DEFAULT_TIPS[0].text);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
-it("offers a way out of a generation that is taking too long", () => {
-  const onLeave = vi.fn();
-  render(<QuizV2Loading step="read" onLeave={onLeave} rotateTips={false} />);
-  fireEvent.click(screen.getByTestId("quiz-v2-loading-leave"));
-  expect(onLeave).toHaveBeenCalled();
+it("does not rotate when rotation is off", () => {
+  vi.useFakeTimers();
+  try {
+    render(<QuizV2Loading step="read" rotateTips={false} />);
+    act(() => void vi.advanceTimersByTime(20000));
+    expect(screen.getByTestId("quiz-v2-tip-text")).toHaveTextContent(
+      DEFAULT_TIPS[0].text,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("holds still under prefers-reduced-motion: no rotation, no entrance, no spin", () => {
+  reduced.value = true;
+  vi.useFakeTimers();
+  try {
+    render(<QuizV2Loading step="write" detail="3 of 12" />);
+    act(() => void vi.advanceTimersByTime(20000));
+    expect(screen.getByTestId("quiz-v2-tip-text")).toHaveTextContent(
+      DEFAULT_TIPS[0].text,
+    );
+    expect(screen.getByTestId("quiz-v2-loading-card").className).not.toMatch(
+      /up/i,
+    );
+    expect(
+      screen.getByTestId("quiz-v2-step-mark-current").className,
+    ).not.toMatch(/spin/i);
+    expect(screen.getByTestId("quiz-v2-loading-bar").className).not.toContain(
+      "transition",
+    );
+  } finally {
+    vi.useRealTimers();
+    reduced.value = false;
+  }
 });
 
 // ── the summary (§9.5) ──────────────────────────────────────────────────────
@@ -141,7 +485,9 @@ it("shows partial marks honestly rather than rounding them away", () => {
   // "2 of 3" when the truth is 1.5 is a number a student can disprove by
   // adding up their own feedback cards.
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.getByTestId("quiz-v2-summary-score")).not.toHaveTextContent("2 of 3");
+  expect(screen.getByTestId("quiz-v2-summary-score")).not.toHaveTextContent(
+    "2 of 3",
+  );
 });
 
 it("draws a square per question, and says what each one means", () => {
@@ -150,13 +496,17 @@ it("draws a square per question, and says what each one means", () => {
   // says nothing to a screen reader, so each one is labelled.
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
   expect(screen.getByTestId("quiz-v2-squares").children).toHaveLength(3);
-  expect(screen.getByTestId("quiz-v2-square-1")).toHaveAccessibleName(/Question 1: \w/);
+  expect(screen.getByTestId("quiz-v2-square-1")).toHaveAccessibleName(
+    /Question 1: \w/,
+  );
 });
 
 it("reports the time against the budget", () => {
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
   expect(screen.getByTestId("quiz-v2-summary-time")).toHaveTextContent("1:30");
-  expect(screen.getByTestId("quiz-v2-summary-time")).toHaveTextContent("of 45:00 suggested");
+  expect(screen.getByTestId("quiz-v2-summary-time")).toHaveTextContent(
+    "of 45:00 suggested",
+  );
 });
 
 it("reports hints and confidence together", () => {
@@ -196,10 +546,17 @@ it("says what the student learned", () => {
     <QuizV2Summary
       session={SESSION}
       items={ITEMS}
-      learned={[{ name: "Meiosis", text: "You can now tell meiosis I from meiosis II." }]}
+      learned={[
+        {
+          name: "Meiosis",
+          text: "You can now tell meiosis I from meiosis II.",
+        },
+      ]}
     />,
   );
-  expect(screen.getByTestId("quiz-v2-learned")).toHaveTextContent("meiosis I from meiosis II");
+  expect(screen.getByTestId("quiz-v2-learned")).toHaveTextContent(
+    "meiosis I from meiosis II",
+  );
 });
 
 it("offers the ways onward the handoff lists", () => {
@@ -215,7 +572,9 @@ it("offers the ways onward the handoff lists", () => {
       onRetry={vi.fn()}
     />,
   );
-  expect(screen.getByTestId("quiz-v2-summary-retry")).toHaveTextContent("Retry what you missed");
+  expect(screen.getByTestId("quiz-v2-summary-retry")).toHaveTextContent(
+    "Retry what you missed",
+  );
   fireEvent.click(screen.getByTestId("quiz-v2-summary-graph"));
   expect(onGraph).toHaveBeenCalled();
   fireEvent.click(screen.getByTestId("quiz-v2-summary-hub"));
@@ -238,7 +597,12 @@ it("offers the exits the backend decided this result earns", () => {
       session={SESSION}
       items={ITEMS}
       handoffs={[
-        { key: "tutor", label: "Learn Meiosis", href: "/learn?concept=n1", testId: "quiz-v2-summary-tutor-link" },
+        {
+          key: "tutor",
+          label: "Learn Meiosis",
+          href: "/learn?concept=n1",
+          testId: "quiz-v2-summary-tutor-link",
+        },
       ]}
     />,
   );

@@ -23,6 +23,9 @@ import { QuizV2Error } from "./QuizV2States";
 
 export type QuizV2Screen =
   | "setup"
+  /** A session's page before the session has been read: nothing to draw
+   *  yet, and not Setup — the student did not come here to choose. */
+  | "opening"
   | "loading"
   | "preview"
   | "retry-intro"
@@ -66,21 +69,26 @@ export function screenFor(status: string | null | undefined): QuizV2Screen {
  */
 export function screenOf(
   state: { error: unknown; phase: string; sessionId: string | null },
-  starting: boolean,
+  opening: boolean,
 ): QuizV2Screen {
   if (state.error) return "error";
   if (state.phase === "summary") return "summary";
-  // The quiz is built and waiting to be confirmed (§9.1). Its own screen,
+  // The quiz exists and is waiting to be confirmed (§9.1). Its own screen,
   // not the session's: nothing has been asked yet, so nothing is measured
   // yet, and a student who backs out here has spent no attempt.
   if (state.phase === "preview") return "preview";
   // §9.3's intro: the main round is over but the quiz is not.
   if (state.phase === "retry-intro") return "retry-intro";
+  // "Building your quiz": Start has been pressed and the next question is
+  // still being written (handoff §10.3).
+  if (state.phase === "building") return "loading";
   if (state.phase !== "loading") return "session";
-  // `loading` with no session is the state before anything was asked for:
-  // Setup, not a spinner. With one, or while the request is in flight, it
-  // is a real generation.
-  return state.sessionId === null && !starting ? "setup" : "loading";
+  // `loading` is the state before anything has been read. On a session's
+  // own page that is a session on its way; anywhere else nothing has been
+  // asked for, and that is Setup. Opening a quiz from Setup stays on Setup
+  // with its button busy: the request takes a moment, and a different
+  // screen for that moment would be a flash.
+  return opening ? "opening" : "setup";
 }
 
 /**

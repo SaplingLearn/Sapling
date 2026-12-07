@@ -9,11 +9,12 @@
  * student is being measured, and a quiz that turns out to be the wrong
  * length or about the wrong concepts has already cost them the attempt.
  *
- * **Everything here is counted, not estimated.** The quiz already exists by
- * the time this renders, so the type mix is the served items' own types and
- * the time is the session's `budget_ms` — the sum of what was actually
- * built. Setup's "about 22 min" is a forecast made before planning; this
- * number is the thing itself, and the two are allowed to differ.
+ * **Everything here is counted, not estimated.** The session and its plan
+ * exist by the time this renders, though its questions may still be being
+ * written (handoff §10.3): the type mix is the plan's own slots and the
+ * time is the session's `budget_ms`, the sum of what was planned. Setup's
+ * "about 22 min" is a forecast made before planning; this number is the
+ * plan itself, and the two are allowed to differ.
  *
  * **The stopwatch is decided HERE, not at Setup.** `POST /start` takes
  * `stopwatch_on`, which is the seam that lets the hub's "Start quiz" path
@@ -32,7 +33,6 @@ import { cn } from "@/lib/cn";
 import { quizStyles as q } from "./kit";
 import { META_ICONS, typeIconPath } from "./typeIcons";
 import type {
-  QuizV2Item,
   QuizV2Session,
   QuizV2SessionConcept,
   QuizV2TypeInfo,
@@ -51,7 +51,7 @@ export interface TypeCount {
  * the same way twice rather than shuffling between renders.
  */
 export function typeMix(
-  items: readonly QuizV2Item[],
+  items: readonly { type: string }[],
   types: readonly QuizV2TypeInfo[] = [],
 ): TypeCount[] {
   const names = new Map(types.map((t) => [t.key as string, t.name]));
@@ -98,7 +98,9 @@ function Eyebrow({ children }: { children: React.ReactNode }) {
 
 export interface QuizV2PreviewProps {
   session: QuizV2Session;
-  items: QuizV2Item[];
+  /** What the quiz is made of: its questions, or — while they are still
+   *  being written — the plan's slots. Only the type of each is read. */
+  items: readonly { type: string }[];
   concepts?: QuizV2SessionConcept[];
   /** `GET /config`'s type list, for the names. Absent → the raw keys. */
   types?: QuizV2TypeInfo[];

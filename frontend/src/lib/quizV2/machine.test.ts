@@ -100,10 +100,9 @@ describe("generation", () => {
   it("remembers that a session came up short", () => {
     // §11: so the client can say "we could only build 9 of 12" rather than
     // letting a student wonder why their quiz is shorter than they asked.
-    const state = run([
-      { type: "generation/ready", sessionId: "qs_1", short: true },
-    ]);
+    const state = run([{ type: "generation/done", short: true }]);
     expect(state.short).toBe(true);
+    expect(state.generation).toBe("done");
   });
 
   it("an error ends in the error phase with its retryability", () => {
@@ -115,6 +114,236 @@ describe("generation", () => {
       code: "QUIZ_V2_NOT_ENOUGH_ITEMS",
       retryable: false,
     });
+  });
+});
+
+/** A session row, as `GET /sessions/{id}` returns it. */
+const sessionRow = (over: Record<string, unknown> = {}) => ({
+  id: "qs_1",
+  entry: "builder",
+  status: "generating" as const,
+  length: "quick" as const,
+  preset: "learn",
+  types: ["mc" as const],
+  stopwatch_on: true,
+  elapsed_ms: 0,
+  budget_ms: 1000,
+  ...over,
+});
+
+/** A session whose questions are still being written: five planned. */
+const beingWritten = (items: QuizV2Item[] = [], over: Record<string, unknown> = {}) =>
+  run([
+    {
+      type: "session/loaded",
+      view: {
+        session: sessionRow({
+          generation_json: { state: "running", wanted: 5 },
+          plan: { slots: [0, 1, 2, 3, 4].map((position) => ({ position, type: "mc" })) },
+          ...over,
+        }),
+        items,
+        resume_position: items.length ? items[0].position : null,
+      },
+    },
+  ]);
+
+describe("questions that arrive one at a time (handoff §10.3)", () => {
+  it("a session with no questions yet still stops at Session start", () => {
+    // That screen is drawn from the plan, which exists before any question.
+    const state = beingWritten();
+    expect(state.phase).toBe("preview");
+    expect(state.generation).toBe("running");
+    expect(state.wanted).toBe(5);
+  });
+
+  it("pressing Start before the first question waits for it", () => {
+    const state = run([{ type: "session/wait" }], beingWritten());
+    expect(state.phase).toBe("building");
+    expect(state.begun).toBe(false);
+  });
+
+  it("new questions go after the ones already here, whatever their slot", () => {
+    // Slot 3 was ready before slot 1. Sorting would slide slot 1 in under
+    // a student who is answering slot 3.
+    const first = [item("qi_0", { position: 0 }), item("qi_3", { position: 3 })];
+    const state = run(
+      [
+        { type: "session/start" },
+        { type: "item/next" },
+        {
+          type: "generation/items",
+          items: [
+            item("qi_0", { position: 0 }),
+            item("qi_1", { position: 1 }),
+            item("qi_2", { position: 2 }),
+            item("qi_3", { position: 3 }),
+          ],
+        },
+      ],
+      beingWritten(first),
+    );
+    expect(state.items.map((i) => i.id)).toEqual(["qi_0", "qi_3", "qi_1", "qi_2"]);
+    expect(currentItem(state)?.id).toBe("qi_3");
+  });
+
+  it("a list with nothing new changes nothing", () => {
+    const before = beingWritten([item("qi_0")]);
+    expect(run([{ type: "generation/items", items: [item("qi_0")] }], before)).toBe(before);
+  });
+
+  it("the count is the plan's while the questions are still coming", () => {
+    // "Question 1 of 2" turning into "of 5" as the student watched would be
+    // the count being wrong twice.
+    const state = run([{ type: "session/start" }], beingWritten([item("qi_0"), item("qi_1")]));
+    expect(progress(state).total).toBe(5);
+    expect(isLastItem(run([{ type: "item/next" }], state))).toBe(false);
+  });
+
+  it("and the real number once they have stopped", () => {
+    const state = run(
+      [{ type: "session/start" }, { type: "generation/done", short: true }],
+      beingWritten([item("qi_0"), item("qi_1"), item("qi_2")]),
+    );
+    expect(progress(state).total).toBe(3);
+    expect(state.short).toBe(true);
+  });
+
+  it("a student who catches up with the writer waits rather than finishing", () => {
+    const state = run(
+      [{ type: "session/start" }, { type: "item/next" }],
+      beingWritten([item("qi_0")]),
+    );
+    expect(state.phase).toBe("building");
+    expect(currentItem(state)).toBeNull();
+  });
+
+  it("and is given the next question when it lands", () => {
+    const state = run(
+      [
+        { type: "session/start" },
+        { type: "item/next" },
+        { type: "generation/items", items: [item("qi_0"), item("qi_1", { position: 1 })] },
+      ],
+      beingWritten([item("qi_0")]),
+    );
+    expect(state.phase).toBe("answering");
+    expect(currentItem(state)?.id).toBe("qi_1");
+  });
+
+  it("and finishes if no more are coming", () => {
+    const state = run(
+      [
+        { type: "session/start" },
+        { type: "item/next" },
+        { type: "generation/done", short: true },
+      ],
+      beingWritten([item("qi_0")]),
+    );
+    expect(state.phase).toBe("summary");
+  });
+
+  it("a generation that fails before Start is an error", () => {
+    const state = run(
+      [{ type: "generation/error", code: "QUIZ_V2_NOT_ENOUGH_ITEMS", retryable: false }],
+      beingWritten(),
+    );
+    expect(state.phase).toBe("error");
+  });
+
+  it("a generation that fails under a started quiz only ends it early", () => {
+    // The questions in front of the student are real.
+    const state = run(
+      [
+        { type: "session/start" },
+        { type: "generation/error", code: "QUIZ_V2_GENERATION_FAILED", retryable: true },
+      ],
+      beingWritten([item("qi_0"), item("qi_1")]),
+    );
+    expect(state.phase).toBe("answering");
+    expect(state.error).toBeNull();
+    expect(state.generation).toBe("done");
+    expect(progress(state).total).toBe(2);
+  });
+
+  it("a failed session opens on its error, with the code it recorded", () => {
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: sessionRow({
+            status: "failed",
+            generation_json: {
+              state: "failed", error: "QUIZ_V2_NOT_ENOUGH_ITEMS", retryable: false,
+            },
+          }),
+          items: [],
+          resume_position: null,
+        },
+      },
+    ]);
+    expect(state.phase).toBe("error");
+    expect(state.error).toEqual({ code: "QUIZ_V2_NOT_ENOUGH_ITEMS", retryable: false });
+  });
+
+  it("a resume finds its place by position, which is not an index", () => {
+    // Slot 1 was never written, so position 2 is the SECOND question.
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: sessionRow({ status: "in_progress", generation_json: { state: "done" } }),
+          items: [
+            item("qi_0", { position: 0, responses: [{ round: "main", outcome: "correct" }] as never }),
+            item("qi_2", { position: 2 }),
+            item("qi_3", { position: 3 }),
+          ],
+          resume_position: 2,
+        },
+      },
+    ]);
+    expect(state.phase).toBe("answering");
+    expect(currentItem(state)?.id).toBe("qi_2");
+  });
+
+  it("a resumed quiz with everything answered and more on the way waits", () => {
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: sessionRow({
+            status: "in_progress", generation_json: { state: "running", wanted: 5 },
+          }),
+          items: [
+            item("qi_0", { responses: [{ round: "main", outcome: "correct" }] as never }),
+          ],
+          resume_position: null,
+        },
+      },
+    ]);
+    expect(state.phase).toBe("building");
+    expect(state.begun).toBe(true);
+  });
+
+  it("moving on skips a question that was already answered", () => {
+    // After a reload the list is in the plan's order, and a question that
+    // was written late was answered late.
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: sessionRow({ status: "in_progress", generation_json: { state: "done" } }),
+          items: [
+            item("qi_0", { position: 0 }),
+            item("qi_1", { position: 1, responses: [{ round: "main", outcome: "correct" }] as never }),
+            item("qi_2", { position: 2 }),
+          ],
+          resume_position: 0,
+        },
+      },
+      { type: "item/next" },
+    ]);
+    expect(currentItem(state)?.id).toBe("qi_2");
   });
 });
 
@@ -137,7 +366,7 @@ describe("resume (§9.6)", () => {
             elapsed_ms: 90_000,
             budget_ms: 1000,
           },
-          items: [item("qi_1"), item("qi_2")],
+          items: [item("qi_1", { position: 0 }), item("qi_2", { position: 1 })],
           resume_position: 1,
         },
       },
@@ -165,7 +394,7 @@ describe("resume (§9.6)", () => {
             elapsed_ms: 90_000,
             budget_ms: 1000,
           },
-          items: [item("qi_1"), item("qi_2")],
+          items: [item("qi_1", { position: 0 }), item("qi_2", { position: 1 })],
           resume_position: 1,
         },
       },

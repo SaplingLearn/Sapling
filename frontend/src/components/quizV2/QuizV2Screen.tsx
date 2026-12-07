@@ -25,13 +25,13 @@ import {
   abandonQuizV2Session,
   answerQuizV2Item,
   completeQuizV2Session,
+  createQuizV2Session,
   fetchQuizV2RetrySet,
   fetchQuizV2Config,
   fetchQuizV2ItemSource,
   fetchQuizV2Session,
   fetchQuizV2Reviews,
   fetchQuizV2Setup,
-  generateQuizV2Session,
   newClientRequestId,
   reportQuizV2Item,
   selfAssessQuizV2Item,
@@ -40,7 +40,8 @@ import {
   startQuizV2Session,
 } from "@/lib/quizV2/api";
 import { fetchQuizV2Hint } from "@/lib/quizV2/api";
-import { frameEvent, initialState, progress as progressOf, reduce } from "@/lib/quizV2/machine";
+import { initialState, progress as progressOf, reduce } from "@/lib/quizV2/machine";
+import { useQuizV2Generation } from "@/lib/quizV2/useGeneration";
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
 import type {
   QuizV2Config,
@@ -52,13 +53,13 @@ import type {
 } from "@/lib/quizV2/types";
 
 import { QuizV2Builder } from "./builder/QuizV2Builder";
-import { QuizV2Loading } from "./QuizV2Loading";
 import { QuizV2Preview } from "./QuizV2Preview";
+import { BuildingPane, isOpening, plannedOr, sessionHref } from "./sessionPanes";
 import { QuizV2Reviews } from "./QuizV2Reviews";
 import type { QuizV2ReviewPlan } from "./QuizV2Reviews";
 import { QuizV2RetryIntro } from "./QuizV2RetryIntro";
 import { readEntry } from "@/lib/quizV2/entry";
-import { codeOf, refusalFor } from "@/lib/quizV2/refusals";
+import { codeOf, creationFailure, refusalFor } from "@/lib/quizV2/refusals";
 import type { Refusal } from "@/lib/quizV2/refusals";
 import { useQuizV2Stopwatch } from "@/lib/quizV2/useStopwatch";
 import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
@@ -562,7 +563,11 @@ function PreviewPane({
   return (
     <QuizV2Preview
       session={state.session}
-      items={state.items}
+      // The PLAN's slots while the questions are still being written
+      // (handoff §10.3): Session start says what the quiz will be, and
+      // counting only what has arrived would have it say "2 questions" and
+      // then change its mind as the student read it.
+      items={plannedOr(state)}
       concepts={state.concepts}
       types={config?.types}
       lengthName={lengthName}
@@ -701,39 +706,61 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
     setRefusal(found);
   }, []);
 
-  const start = React.useCallback(async (
-    sourceSetId?: string,
-    reviewConcepts?: string[],
-  ) => {
+  /**
+   * Open a quiz and go to it (handoff §10.3).
+   *
+   * The request answers as soon as the session and its plan exist — no
+   * question has been written — and the session has its own URL (§3.6), so
+   * this navigates there and the page it lands on follows the generation.
+   * A reload in the middle of it is then just a reload.
+   */
+  const open = React.useCallback(async (body: Parameters<typeof createQuizV2Session>[1]) => {
     if (!userId || starting) return;
     setStarting(true);
     try {
-      for await (const frame of generateQuizV2Session(userId, {
-        course_id: courseId,
-        ...quizRequest(choice, entry.entry, sourceSetId, reviewConcepts),
-      })) {
-        const event = frameEvent(frame);
-        if (event) dispatch(event);
-        if (frame.event === "ready" && frame.session_id) {
-          dispatch({
-            type: "generation/ready",
-            sessionId: frame.session_id,
-            short: Boolean(frame.short),
-          });
-          // Loaded, NOT started: `session/loaded` lands on the preview
-          // (§9.1), and the clock begins only when the student confirms.
-          const view = await fetchQuizV2Session(userId, frame.session_id);
-          dispatch({ type: "session/loaded", view });
-        }
-      }
-    } catch {
-      // A thrown fetch is the network, not the pipeline: retryable, and
-      // the rate-limit slot was never spent.
-      dispatch({ type: "generation/error", code: "QUIZ_V2_GENERATION_FAILED", retryable: true });
-    } finally {
+      const created = await createQuizV2Session(userId, body);
+      router.replace(sessionHref(created.session_id, params));
+      // `starting` stays set: this screen is on its way out, and a button
+      // that woke up again for a moment would build a second quiz.
+    } catch (err) {
+      dispatch({ type: "generation/error", ...creationFailure(err) });
       setStarting(false);
     }
-  }, [userId, starting, courseId, entry.entry, choice]);
+  }, [userId, starting, router, params]);
+
+  const start = React.useCallback(
+    (sourceSetId?: string, reviewConcepts?: string[]) =>
+      open({
+        course_id: courseId,
+        ...quizRequest(choice, entry.entry, sourceSetId, reviewConcepts),
+      }),
+    [open, courseId, entry.entry, choice],
+  );
+
+  /**
+   * Try again, from the error screen.
+   *
+   * On a session's own page the choices that built it are not in this
+   * component any more — they were made on Setup, a navigation ago — so the
+   * quiz is rebuilt from what the failed session recorded about itself.
+   */
+  const retry = React.useCallback(() => {
+    const failed = state.session;
+    if (!failed) return start();
+    return open({
+      course_id: failed.course_id,
+      entry: failed.entry,
+      length: failed.length,
+      preset: failed.preset,
+      types: failed.types,
+      concepts: failed.plan?.concepts ?? [],
+      stopwatch_on: failed.stopwatch_on,
+    });
+  }, [state.session, start, open]);
+
+  // The questions arrive after the session does; keep listening while they
+  // are being written.
+  useQuizV2Generation(userId, state, dispatch);
 
   // §9.1: "Start quiz" on the hub's Up next card skips Setup. The student
   // already chose there, so asking them again on a screen they did not ask
@@ -833,12 +860,33 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
 
   const begin = React.useCallback(async () => {
     if (!userId || !state.sessionId) return;
-    // The stopwatch choice rides the start call, which is the only request
-    // that can still set it: after this the session is in progress and its
-    // clock is running one way or the other.
-    await startQuizV2Session(userId, state.sessionId, choice.stopwatchOn);
-    dispatch({ type: "session/start" });
-  }, [userId, state.sessionId, choice.stopwatchOn]);
+    if (state.items.length === 0) {
+      // Start was pressed before the first question exists. Show the
+      // building screen; the effect below starts the clock when one does.
+      dispatch({ type: "session/wait" });
+      return;
+    }
+    try {
+      // The stopwatch choice rides the start call, which is the only
+      // request that can still set it: after this the session is in
+      // progress and its clock is running one way or the other.
+      await startQuizV2Session(userId, state.sessionId, choice.stopwatchOn);
+      dispatch({ type: "session/start" });
+    } catch (err) {
+      refuse(err);
+    }
+  }, [userId, state.sessionId, state.items.length, choice.stopwatchOn, refuse]);
+
+  // The student pressed Start and has been waiting for the first question.
+  // It exists now, so start — once: the latch is what stops a re-render
+  // during the request from starting the clock twice.
+  const beginning = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const waitingToStart = state.phase === "building" && !state.begun && state.items.length > 0;
+    if (!waitingToStart || beginning.current === state.sessionId) return;
+    beginning.current = state.sessionId;
+    void begin();
+  }, [state.phase, state.begun, state.items.length, state.sessionId, begin]);
 
   const item = state.items[state.index] ?? null;
 
@@ -916,7 +964,9 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
   // The MACHINE's phase, which the session load sets from the server's
   // status. Not a local flag: a student who reloads mid-generation must
   // land where the session actually is.
-  const screen = screenOf(state, starting);
+  // A session's own page (or the hub's "Start quiz", which skips Setup)
+  // has nothing to show until the session has been read.
+  const screen = screenOf(state, isOpening(entry, starting));
   // Hoisted: four screens offer the same Back, and computing it four times
   // was four chances for them to disagree about where it goes.
   const backLabel = back?.label;
@@ -974,7 +1024,7 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
   }
 
   return (
-    <QuizV2Root {...shellProps(state, start, reconfigure, screen)}>
+    <QuizV2Root {...shellProps(state, () => void retry(), reconfigure, screen)}>
       {screen === "setup" && (
         <SetupPane
           files={files}
@@ -1015,14 +1065,7 @@ export function QuizV2Screen({ sessionId }: { sessionId?: string } = {}) {
         <RetryPane state={state} dispatch={dispatch} onReviewQueue={() => router.push("/study")} />
       )}
 
-      {screen === "loading" && (
-        <QuizV2Loading
-          step={state.step}
-          detail={state.stepDetail}
-          tips={state.tips.map((text) => ({ tag: "Tip", text }))}
-          onLeave={() => setLeaving(true)}
-        />
-      )}
+      <BuildingPane screen={screen} state={state} onLeave={() => setLeaving(true)} />
 
       {screen === "session" && item && (
         <SessionPane

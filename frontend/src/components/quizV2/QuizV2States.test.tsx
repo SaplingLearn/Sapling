@@ -236,9 +236,16 @@ it("sends a student with no session to Setup, not a spinner", () => {
   expect(screenOf({ error: null, phase: "loading", sessionId: null }, false)).toBe("setup");
 });
 
-it("shows the loading screen once a generation is actually in flight", () => {
-  expect(screenOf({ error: null, phase: "loading", sessionId: null }, true)).toBe("loading");
-  expect(screenOf({ error: null, phase: "loading", sessionId: "qs_1" }, false)).toBe("loading");
+it("draws nothing of Setup on a session's own page before it has been read", () => {
+  // The student did not come to this URL to choose anything.
+  expect(screenOf({ error: null, phase: "loading", sessionId: null }, true)).toBe("opening");
+});
+
+it("shows Building when the next question is still being written", () => {
+  // Handoff §10.3: after Start, or when the student has caught up with the
+  // writer. Not before — a session that has only been opened stops at
+  // Session start, which is drawn from its plan.
+  expect(screenOf({ error: null, phase: "building", sessionId: "qs_1" }, false)).toBe("loading");
 });
 
 it("shows the error screen above everything else", () => {

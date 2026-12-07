@@ -139,3 +139,20 @@ export function refusalFor(err: unknown): Refusal {
   if (said) return { tone: "warn", text: said, fatal: false, network: false };
   return { tone: "warn", text: "That didn't send. Try Check again.", fatal: false, network: true };
 }
+
+/**
+ * What a failed `POST /sessions` means for the error screen.
+ *
+ * A request that never reached the server is worth trying again, and so is
+ * a generation the server could not start. Everything else it said no to —
+ * the day's budget, a mix it cannot write — fails the same way on a second
+ * try, so the screen offers Setup instead.
+ */
+export function creationFailure(err: unknown): { code: string; retryable: boolean } {
+  const code = codeOf(err);
+  if (!(err instanceof ApiError)) {
+    return { code: "QUIZ_V2_GENERATION_FAILED", retryable: true };
+  }
+  if (!code) return { code: "QUIZ_V2_GENERATION_FAILED", retryable: err.status >= 500 };
+  return { code, retryable: code === "QUIZ_V2_GENERATION_FAILED" };
+}

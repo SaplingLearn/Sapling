@@ -33,6 +33,10 @@ import type {
 export type QuizV2Phase =
   | "loading"
   | "preview"
+  /** "Building your quiz": the student has pressed Start (or reached the
+   *  end of what is written so far) and the next question does not exist
+   *  yet. It ends by itself, when one does. */
+  | "building"
   | "answering"
   | "feedback"
   | "retry-intro"
@@ -81,6 +85,16 @@ export interface QuizV2State {
    *  server found and how many concepts went to the review queue. Null
    *  until it has been asked for. */
   retry: { items: QuizV2Item[]; savedToReview: number } | null;
+  /** Whether the questions are still being written (handoff §10.3). A
+   *  session is created first and its questions arrive one at a time, so
+   *  `items` grows while this is `running`. Null before any session. */
+  generation: "running" | "done" | null;
+  /** How many questions the plan asked for. The count a student is shown
+   *  until generation is over, because `items.length` is still climbing. */
+  wanted: number;
+  /** The student has pressed Start: the clock is running and the quiz is
+   *  theirs. A generation that fails after this only ends early. */
+  begun: boolean;
   /** §6.1's four steps, for the loading screen. */
   step: string | null;
   stepDetail: string | null;
@@ -102,6 +116,9 @@ export const initialState: QuizV2State = {
   xp: null,
   mastery: [],
   retry: null,
+  generation: null,
+  wanted: 0,
+  begun: false,
   index: 0,
   round: "main",
   attempt: 1,
@@ -121,9 +138,14 @@ export const initialState: QuizV2State = {
 export type QuizV2Event =
   | { type: "generation/step"; step: string; detail: string }
   | { type: "generation/tip"; text: string }
-  | { type: "generation/ready"; sessionId: string; short: boolean }
+  /** The questions that exist so far, as `GET /sessions/{id}/items` lists
+   *  them. Sent each time the stream says another one is ready. */
+  | { type: "generation/items"; items: QuizV2Item[] }
+  | { type: "generation/done"; short: boolean }
   | { type: "generation/error"; code: string; retryable: boolean }
   | { type: "session/loaded"; view: QuizV2SessionView }
+  /** Start was pressed before the first question existed. */
+  | { type: "session/wait" }
   | { type: "session/start" }
   | { type: "answer/draft"; value: Record<string, unknown> }
   | { type: "answer/wager"; wager: QuizV2Wager }
@@ -144,19 +166,37 @@ export type QuizV2Event =
  *  A function, not a frozen literal: each reset needs its OWN `hints` array,
  *  and a shared one would have every question appending to the same list.
  */
-/**
- * Where a loaded session puts the student (§9.1, §9.6).
- *
- * `ready` is a quiz that was built and never begun, so it stops at the
- * preview to be confirmed. Anything further along has already started its
- * clock — re-confirming it would be asking a student to agree to a quiz
- * they are halfway through — so a resume goes straight back to the
- * question it left off at.
- */
-function phaseFor(status: string): QuizV2Phase {
-  if (status === "completed") return "summary";
-  if (status === "ready") return "preview";
-  return "answering";
+/** The statuses a session has once the student has started on it.
+ *  `abandoned` is one of them: it is resumable (§9.6), so it is a session
+ *  to walk back into, not an ending and not a quiz to confirm again. */
+const BEGUN: readonly string[] = ["in_progress", "retry", "abandoned"];
+
+/** Has this item been answered? Only a LOADED session's items carry their
+ *  responses; a question answered in this sitting is behind `index`. */
+const answered = (item: QuizV2Item): boolean => (item.responses ?? []).length > 0;
+
+/** The first question at or after `from` that has not been answered, or
+ *  `items.length` when there is none. */
+function nextUnanswered(items: readonly QuizV2Item[], from: number): number {
+  for (let i = Math.max(0, from); i < items.length; i += 1) {
+    if (!answered(items[i])) return i;
+  }
+  return items.length;
+}
+
+/** What a session row says about its own generation. */
+function generationOf(session: QuizV2Session): "running" | "done" {
+  const state = (session.generation_json as { state?: unknown } | undefined)?.state;
+  if (state === "running") return "running";
+  if (state === undefined && session.status === "generating") return "running";
+  return "done";
+}
+
+/** How many questions the plan asked for, wherever that is written. */
+function wantedOf(session: QuizV2Session, items: readonly QuizV2Item[]): number {
+  const told = (session.generation_json as { wanted?: unknown } | undefined)?.wanted;
+  if (typeof told === "number" && told > 0) return told;
+  return session.plan?.slots?.length ?? items.length;
 }
 
 /**
@@ -197,10 +237,11 @@ const xpOf = (view: QuizV2SessionView): QuizV2Xp | null => view.xp ?? null;
 /**
  * What an SSE generation frame means to the machine (§6.1).
  *
- * `ready` maps to nothing, because it is not a state change on its own: it
- * is the server saying the session exists, and what happens next is a fetch
- * the caller has to make. Keeping that asymmetry here rather than in the
- * screen means the three frames that ARE plain events stay one lookup.
+ * `question_ready` and `ready` map to nothing, because neither is a state
+ * change on its own: each is the server saying something exists, and what
+ * happens next is a fetch the caller has to make. Keeping that asymmetry
+ * here rather than in the screen means the three frames that ARE plain
+ * events stay one lookup.
  */
 export function frameEvent(frame: QuizV2GenerationFrame): QuizV2Event | null {
   if (frame.event === "status") {
@@ -254,6 +295,116 @@ const freshItem = (): Pick<
   attempt: 1,
 });
 
+/**
+ * Where a loaded session puts the student (§9.1, §9.6; handoff §10.3).
+ *
+ * A session that has not been started stops at Session start, whether or
+ * not its questions exist yet: that screen is drawn from the plan. One the
+ * student is partway through goes straight back to the first question they
+ * have not answered — re-confirming it would be asking them to agree to a
+ * quiz they are halfway through.
+ */
+function loaded(state: QuizV2State, view: QuizV2SessionView): QuizV2State {
+  const { session, items } = view;
+  const generation = generationOf(session);
+  const begun = BEGUN.includes(session.status);
+  // §9.6: a resume lands on the first unanswered item, not at the start —
+  // re-asking what they already answered would be a second attempt they
+  // did not ask for. Found by position, which is not an index: a slot
+  // nothing was written for leaves a gap in the numbers.
+  const at = view.resume_position == null
+    ? items.length
+    : items.findIndex((item) => item.position === view.resume_position);
+  const index = at < 0 ? nextUnanswered(items, 0) : at;
+  const next: QuizV2State = {
+    ...state,
+    sessionId: session.id,
+    session,
+    items,
+    concepts: conceptsOf(view),
+    xp: xpOf(view),
+    generation,
+    wanted: wantedOf(session, items),
+    begun,
+    index,
+    elapsedMs: session.elapsed_ms ?? 0,
+    ...freshItem(),
+  };
+  if (session.status === "completed") return { ...next, phase: "summary" };
+  if (session.status === "failed") {
+    const told = (session.generation_json as { error?: unknown; retryable?: unknown } | undefined);
+    return {
+      ...next,
+      phase: "error",
+      error: {
+        code: typeof told?.error === "string" ? told.error : "QUIZ_V2_GENERATION_FAILED",
+        retryable: told?.retryable === true,
+      },
+    };
+  }
+  if (!begun) return { ...next, index: 0, phase: "preview" };
+  if (index < items.length) return { ...next, phase: "answering" };
+  if (generation === "running") return { ...next, phase: "building" };
+  return { ...next, phase: endOfRound(next) };
+}
+
+/**
+ * Take the questions that exist now (handoff §10.3).
+ *
+ * The ones already here KEEP THEIR PLACE and the new ones go after them.
+ * Questions are written a batch at a time and a later slot can be ready
+ * before an earlier one; sorting by position would slide a new question in
+ * under the student, and the one they are answering would change.
+ */
+function withItems(state: QuizV2State, incoming: readonly QuizV2Item[]): QuizV2State {
+  if (state.round !== "main") return state;
+  const known = new Set(state.items.map((item) => item.id));
+  const fresh = incoming
+    .filter((item) => !known.has(item.id))
+    .sort((a, b) => a.position - b.position);
+  if (fresh.length === 0) return state;
+  const next = { ...state, items: [...state.items, ...fresh] };
+  // Someone was waiting for exactly this.
+  if (next.phase === "building" && next.begun && next.index < next.items.length) {
+    return { ...next, phase: "answering" };
+  }
+  return next;
+}
+
+/** On to the next question, or to whatever follows the last one. */
+function advance(state: QuizV2State): QuizV2State {
+  // Past anything already answered: a resumed session's questions are in
+  // the plan's order, and the ones written late were answered late.
+  const next = nextUnanswered(state.items, state.index + 1);
+  if (next < state.items.length) {
+    return { ...state, phase: "answering", index: next, ...freshItem() };
+  }
+  if (state.round === "main" && state.generation === "running") {
+    // The student has caught up with the writer. Wait for the next
+    // question instead of ending a quiz that is not over.
+    return { ...state, phase: "building", index: next, ...freshItem() };
+  }
+  return { ...state, phase: endOfRound(state), ...freshItem() };
+}
+
+/** The writing failed. What that means depends on whether the student has
+ *  started. */
+function generationFailed(state: QuizV2State, code: string, retryable: boolean): QuizV2State {
+  // A student already in the quiz keeps it: the questions they have are
+  // real, so a failure now means "no more are coming".
+  if (state.begun) return generationOver({ ...state, short: true });
+  return { ...state, phase: "error", generation: "done", error: { code, retryable } };
+}
+
+/** The writer has stopped. Anyone waiting on it stops waiting. */
+function generationOver(state: QuizV2State): QuizV2State {
+  const next: QuizV2State = { ...state, generation: "done" };
+  if (next.phase === "building" && next.begun && next.index >= next.items.length) {
+    return { ...next, phase: endOfRound(next) };
+  }
+  return next;
+}
+
 export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
   switch (event.type) {
     case "generation/step":
@@ -262,37 +413,23 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
     case "generation/tip":
       return { ...state, tips: [...state.tips, event.text] };
 
-    case "generation/ready":
-      return { ...state, sessionId: event.sessionId, short: event.short };
+    case "generation/items":
+      return withItems(state, event.items);
+
+    case "generation/done":
+      return generationOver({ ...state, short: event.short });
 
     case "generation/error":
-      return {
-        ...state,
-        phase: "error",
-        error: { code: event.code, retryable: event.retryable },
-      };
+      return generationFailed(state, event.code, event.retryable);
 
-    case "session/loaded": {
-      const { view } = event;
-      return {
-        ...state,
-        sessionId: view.session.id,
-        session: view.session,
-        items: view.items,
-        concepts: conceptsOf(view),
-        xp: xpOf(view),
-        // §9.6: a resume lands on the first unanswered item, not at the
-        // start — re-asking what they already answered would be a second
-        // attempt they did not ask for.
-        index: view.resume_position ?? 0,
-        phase: phaseFor(view.session.status),
-        elapsedMs: view.session.elapsed_ms ?? 0,
-        ...freshItem(),
-      };
-    }
+    case "session/loaded":
+      return loaded(state, event.view);
+
+    case "session/wait":
+      return { ...state, phase: "building" };
 
     case "session/start":
-      return { ...state, phase: "answering", ...freshItem() };
+      return { ...state, phase: "answering", begun: true, ...freshItem() };
 
     case "answer/draft":
       return { ...state, draft: event.value };
@@ -328,13 +465,8 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
       };
 
     case "item/next":
-    case "item/skipped": {
-      const next = state.index + 1;
-      if (next >= state.items.length) {
-        return { ...state, phase: endOfRound(state), ...freshItem() };
-      }
-      return { ...state, phase: "answering", index: next, ...freshItem() };
-    }
+    case "item/skipped":
+      return advance(state);
 
     case "retry/offered":
       return {
@@ -436,7 +568,8 @@ export const needsSelfAssess = (state: QuizV2State): boolean =>
   state.phase === "feedback" && state.result?.outcome === "ungraded";
 
 export const isLastItem = (state: QuizV2State): boolean =>
-  state.index >= state.items.length - 1;
+  !(state.round === "main" && state.generation === "running") &&
+  nextUnanswered(state.items, state.index + 1) >= state.items.length;
 
 /** What the progress bar reads. Counts ANSWERED items rather than the
  *  index, so a skipped item that will return does not look finished. */
@@ -456,7 +589,12 @@ export const isLastItem = (state: QuizV2State): boolean =>
 export const progress = (
   state: QuizV2State,
 ): { position: number; done: number; total: number } => {
-  const total = state.items.length;
+  // While questions are still being written the quiz is as long as its
+  // plan, not as long as what has arrived: "Question 2 of 3" turning into
+  // "of 12" as the student watched would be the count lying twice.
+  const total = state.round === "main" && state.generation === "running"
+    ? Math.max(state.wanted, state.items.length)
+    : state.items.length;
   const position = Math.min(state.index, Math.max(0, total - 1));
   const marked = state.phase === "feedback" && state.result != null && !state.result.can_try_again;
   return { position, done: Math.min(total, state.index + (marked ? 1 : 0)), total };

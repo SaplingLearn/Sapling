@@ -563,6 +563,42 @@ def test_at_most_three_tips_ride_the_loading_screen(fake_store):
     assert len([f for f in frames if f["event"] == "tip"]) <= sessions.MAX_TIPS
 
 
+# ── starting (§7) ───────────────────────────────────────────────────────────
+
+
+def _session_at(fake_store, status, *, items=0):
+    fake_store.sessions["qs_1"] = {"id": "qs_1", "status": status}
+    fake_store.items = [{"id": f"qi_{n}", "position": n} for n in range(items)]
+
+
+def test_a_ready_session_starts(fake_store):
+    _session_at(fake_store, store.READY, items=1)
+    assert sessions.start("qs_1", user_id="u1")["status"] == store.IN_PROGRESS
+
+
+def test_a_session_starts_the_moment_its_first_question_is_stored(fake_store):
+    """The row is marked ready a write AFTER the question is stored. A
+    student told about the question in between must not be refused."""
+    _session_at(fake_store, store.GENERATING, items=1)
+    out = sessions.start("qs_1", user_id="u1")
+    assert out["status"] == store.IN_PROGRESS
+    assert fake_store.sessions["qs_1"]["status"] == store.IN_PROGRESS
+
+
+def test_a_session_with_no_question_yet_cannot_be_started(fake_store):
+    _session_at(fake_store, store.GENERATING)
+    with pytest.raises(QuizV2Error) as caught:
+        sessions.start("qs_1", user_id="u1")
+    assert caught.value.code is QuizV2ErrorCode.SESSION_CLOSED
+
+
+def test_starting_twice_keeps_the_first_start_time(fake_store):
+    _session_at(fake_store, store.READY, items=1)
+    first = sessions.start("qs_1", user_id="u1")["started_at"]
+    fake_store.sessions["qs_1"]["started_at"] = first
+    assert sessions.start("qs_1", user_id="u1")["started_at"] == first
+
+
 # ── the stopwatch (§9.5) ────────────────────────────────────────────────────
 
 

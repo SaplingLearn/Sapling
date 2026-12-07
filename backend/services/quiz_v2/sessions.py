@@ -1131,16 +1131,30 @@ def start(session_id: str, *, user_id: str, stopwatch_on: bool | None = None) ->
     session = _require(session_id, user_id)
     if session["status"] in (store.IN_PROGRESS, store.RETRY):
         return session
-    if session["status"] != store.READY:
-        # generating, completed, abandoned or failed: none of them can be
-        # started, and the student is told the quiz is over rather than
-        # being left on a screen whose button does nothing.
+    if not _startable(session):
+        # completed, abandoned, failed, or still without a single question:
+        # none of them can be started, and the student is told the quiz is
+        # over rather than being left on a screen whose button does nothing.
         raise errors.session_closed()
     fields: dict = {"status": store.IN_PROGRESS, "started_at": _iso(_now())}
     if stopwatch_on is not None:
         fields["stopwatch_on"] = bool(stopwatch_on)
     store.update_session(session_id, user_id=user_id, **fields)
     return {**session, **fields}
+
+
+def _startable(session: dict) -> bool:
+    """A session the student may begin: it has a question to begin with.
+
+    `ready` says so. A `generating` row is asked directly, because its
+    first question is stored a moment BEFORE the row is marked ready, and a
+    student told "your first question is here" in that moment must not be
+    refused when they press Start.
+    """
+    if session["status"] == store.READY:
+        return True
+    return (session["status"] == store.GENERATING
+            and bool(store.item_positions(str(session["id"]))))
 
 
 def heartbeat(

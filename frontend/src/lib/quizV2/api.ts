@@ -4,11 +4,12 @@
  *
  * Two things here are not thin, and both are load-bearing:
  *
- * **The SSE reader.** Generation takes about ten seconds and the student is
- * watching, so `POST /sessions` streams the four steps as they finish. This
- * reads it with `fetch` + a `ReadableStream` rather than `EventSource`,
- * because `EventSource` cannot POST and cannot send credentials the way the
- * rest of the app does.
+ * **The SSE reader.** `POST /sessions` answers with the session's id before
+ * any question exists (handoff §10.3), and the generation is followed on
+ * `GET /sessions/{id}/events`: the four steps as they finish, and each
+ * question as it is verified. This reads it with `fetch` + a
+ * `ReadableStream` rather than `EventSource`, so it sends credentials the
+ * way the rest of the app does and is cancelled with an `AbortSignal`.
  *
  * **`client_request_id`.** Every answer carries one, generated once per
  * attempt and REUSED on retry. The backend returns the stored result for a
@@ -25,9 +26,11 @@ import type {
   QuizV2AnswerRequest,
   QuizV2AnswerResult,
   QuizV2Config,
+  QuizV2Created,
   QuizV2GenerateRequest,
   QuizV2GenerationFrame,
   QuizV2Hint,
+  QuizV2Item,
   QuizV2ItemSource,
   QuizV2SourceSet,
   QuizV2SourceSetKind,
@@ -73,19 +76,47 @@ export function fetchQuizV2Setup(
 
 
 /**
- * `POST /sessions` — build a quiz, yielding each frame as it arrives (§6.1).
+ * `POST /sessions` — open a quiz (handoff §10.3).
+ *
+ * Answers as soon as the session row and its plan exist. Nothing has been
+ * written yet: the caller goes to the session's own page and follows the
+ * generation from there, so a reload in the middle of it loses nothing.
+ */
+export const createQuizV2Session = (
+  userId: string,
+  body: QuizV2GenerateRequest,
+): Promise<QuizV2Created> =>
+  fetchJSON<QuizV2Created>(withUser("/sessions", userId), {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+/** `GET /sessions/{id}/items` — the questions written so far, without keys.
+ *  Asked for each time the stream says another one is ready. */
+export const fetchQuizV2ReadyItems = (
+  userId: string,
+  sessionId: string,
+): Promise<{ items: QuizV2Item[] }> =>
+  fetchJSON<{ items: QuizV2Item[] }>(withUser(`/sessions/${sessionId}/items`, userId));
+
+/**
+ * `GET /sessions/{id}/events` — a generation, replayed from the start and
+ * then followed, yielding each frame as it arrives (§6.1).
  *
  * An async generator rather than a callback so the caller can `for await`
  * and keep its own state in one place, and so cancelling is just breaking
  * out of the loop.
  *
+ * The server reads the frames off what generation has recorded, so opening
+ * this late — after a reload, in a second tab — tells the same story.
+ *
  * A stream that ends without `ready` or `error` yields a synthetic error
  * rather than returning quietly: the loading screen's only exit is a
  * terminal frame, and a silent return leaves it spinning forever.
  */
-export async function* generateQuizV2Session(
+export async function* followQuizV2Generation(
   userId: string,
-  body: QuizV2GenerateRequest,
+  sessionId: string,
   signal?: AbortSignal,
 ): AsyncGenerator<QuizV2GenerationFrame> {
   // `API_URL` from `lib/api`, which is deliberately EMPTY: the API is
@@ -93,20 +124,17 @@ export async function* generateQuizV2Session(
   // `NEXT_PUBLIC_API_URL` fetch drops the `sapling_session` cookie. This
   // call bypasses `fetchJSON` only because it must not `res.json()` a
   // stream — not because it gets to pick its own origin.
-  const res = await fetch(`${API_URL}${withUser("/sessions", userId)}`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
-  });
+  const res = await fetch(
+    `${API_URL}${withUser(`/sessions/${sessionId}/events`, userId)}`,
+    { credentials: "include", headers: { Accept: "text/event-stream" }, signal },
+  );
 
   if (!res.ok || !res.body) {
     yield {
       event: "error",
-      code: res.status === 429 ? "QUIZ_V2_RATE_LIMITED" : "QUIZ_V2_GENERATION_FAILED",
-      // A 429 is the day's budget and retrying inside it fails the same way.
-      retryable: res.status !== 429,
+      code: res.status === 404 ? "QUIZ_V2_SESSION_NOT_FOUND" : "QUIZ_V2_GENERATION_FAILED",
+      // A session that is not there will not be there on a second try.
+      retryable: res.status !== 404,
     };
     return;
   }

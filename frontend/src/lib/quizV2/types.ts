@@ -197,14 +197,32 @@ export interface QuizV2Session {
   xp_delta?: number;
   /** Counts and enums only: served, wanted, drop reasons, gate verdicts. */
   generation_json?: Record<string, unknown>;
-  /** The plan behind the quiz. Only `notes` is read by the client: §16.4's
+  /** The plan behind the quiz, written when the session is created and
+   *  before any question is (handoff §10.3). `slots` is what Session start
+   *  counts — the type mix and the number of questions — while the
+   *  questions themselves are still being written. `notes` is §16.4's
    *  substitution lines ("Label isn't available for these concepts, so we
-   *  used Sequence instead"), which the preview has to list. */
-  plan?: { notes?: string[] };
+   *  used Sequence instead"). */
+  plan?: { notes?: string[]; slots?: QuizV2PlanSlot[]; concepts?: string[] };
   created_at?: string;
   started_at?: string | null;
   completed_at?: string | null;
   abandoned_at?: string | null;
+}
+
+/** One planned question: what it will be, before it is written. */
+export interface QuizV2PlanSlot {
+  position: number;
+  type: QuizV2TypeKey;
+  concept_node_id?: string;
+  difficulty?: string;
+}
+
+/** `POST /sessions` (handoff §10.3): the session exists; its questions are
+ *  being written and are followed on `GET /sessions/{id}/events`. */
+export interface QuizV2Created {
+  session_id: string;
+  wanted: number;
 }
 
 /** `GET /sessions/{id}` (§7, §9.6). */
@@ -360,6 +378,8 @@ export interface QuizV2Setup {
 export type QuizV2GenerationFrame =
   | { event: "status"; step: "read" | "concepts" | "write" | "check"; detail: string }
   | { event: "tip"; text: string }
+  /** One verified question has been stored (handoff §10.3). */
+  | { event: "question_ready"; item_id: string; position: number; ready: number; wanted: number }
   | { event: "ready"; session_id: string; items: number; short: boolean }
   | { event: "error"; code: string; retryable: boolean };
 

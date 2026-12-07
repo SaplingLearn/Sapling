@@ -14,7 +14,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answerQuizV2Item,
   fetchQuizV2Setup,
-  generateQuizV2Session,
+  createQuizV2Session,
+  fetchQuizV2ReadyItems,
+  followQuizV2Generation,
   newClientRequestId,
   parseFrame,
 } from "./api";
@@ -81,7 +83,7 @@ describe("the generation stream", () => {
         frame({ event: "ready", session_id: "qs_1", items: 12, short: false }),
       ]),
     );
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out.map((f) => f.event)).toEqual(["status", "status", "ready"]);
   });
 
@@ -96,7 +98,7 @@ describe("the generation stream", () => {
       `data: ${JSON.stringify({ event: "status", step: "read", detail: "2 passages" })}\r\n\r\n` +
       `data: ${JSON.stringify({ event: "ready", session_id: "qs_1", items: 5, short: false })}\r\n\r\n`;
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(sseResponse([body]));
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out.map((f) => f.event)).toEqual(["status", "ready"]);
     expect(out[1]).toEqual({ event: "ready", session_id: "qs_1", items: 5, short: false });
   });
@@ -105,7 +107,7 @@ describe("the generation stream", () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
       sseResponse([lfFrame({ event: "ready", session_id: "qs_2", items: 5, short: false })]),
     );
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out).toEqual([{ event: "ready", session_id: "qs_2", items: 5, short: false }]);
   });
 
@@ -119,7 +121,7 @@ describe("the generation stream", () => {
           lfFrame({ event: "ready", session_id: "qs_3", items: 5, short: false }),
       ]),
     );
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out.map((f) => f.event)).toEqual(["status", "status", "ready"]);
   });
 
@@ -131,7 +133,7 @@ describe("the generation stream", () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
       sseResponse([whole.slice(0, cut), whole.slice(cut)]),
     );
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out).toEqual([{ event: "ready", session_id: "qs_4", items: 5, short: false }]);
   });
 
@@ -143,7 +145,7 @@ describe("the generation stream", () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
       sseResponse([whole.slice(0, cut), whole.slice(cut)]),
     );
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out).toEqual([
       { event: "ready", session_id: "qs_1", items: 5, short: false },
     ]);
@@ -156,7 +158,7 @@ describe("the generation stream", () => {
           frame({ event: "ready", session_id: "qs_1", items: 5, short: true }),
       ]),
     );
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out).toHaveLength(2);
   });
 
@@ -168,7 +170,7 @@ describe("the generation stream", () => {
         frame({ event: "ready", session_id: "qs_1", items: 5, short: false }),
       ]),
     );
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out.map((f) => f.event)).toEqual(["ready"]);
   });
 
@@ -178,7 +180,7 @@ describe("the generation stream", () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
       sseResponse([frame({ event: "status", step: "read", detail: "1 passage" })]),
     );
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out.at(-1)).toMatchObject({ event: "error", retryable: true });
   });
 
@@ -186,31 +188,44 @@ describe("the generation stream", () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
       jsonResponse({ detail: "nope" }, 500),
     );
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out).toEqual([
       { event: "error", code: "QUIZ_V2_GENERATION_FAILED", retryable: true },
     ]);
   });
 
-  it("does not offer a retry on the day's budget", async () => {
-    // §6.7: retrying inside the window fails the same way.
+  it("does not offer a retry on a session that is not there", async () => {
+    // It will not be there on a second try either.
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
-      jsonResponse({ detail: "slow down" }, 429),
+      jsonResponse({ detail: "nope" }, 404),
     );
-    const out = await collect(generateQuizV2Session("u1", {}));
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
     expect(out).toEqual([
-      { event: "error", code: "QUIZ_V2_RATE_LIMITED", retryable: false },
+      { event: "error", code: "QUIZ_V2_SESSION_NOT_FOUND", retryable: false },
     ]);
   });
 
-  it("posts the generation request as JSON", async () => {
+  it("reads a question as it becomes ready", async () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
-      sseResponse([frame({ event: "ready", session_id: "qs_1", items: 5, short: false })]),
+      sseResponse([
+        frame({ event: "question_ready", item_id: "qi_1", position: 0, ready: 1, wanted: 5 }),
+        frame({ event: "ready", session_id: "qs_1", items: 5, short: false }),
+      ]),
     );
-    await collect(generateQuizV2Session("u1", { length: "quick", preset: "learn" }));
-    const [, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toMatchObject({ length: "quick", preset: "learn" });
+    const out = await collect(followQuizV2Generation("u1", "qs_1"));
+    expect(out[0]).toEqual({
+      event: "question_ready", item_id: "qi_1", position: 0, ready: 1, wanted: 5,
+    });
+  });
+
+  it("follows the session it was given, with a GET", async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      sseResponse([frame({ event: "ready", session_id: "qs_9", items: 5, short: false })]),
+    );
+    await collect(followQuizV2Generation("u1", "qs_9"));
+    const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(String(url)).toContain("/api/quiz/v2/sessions/qs_9/events?user_id=u1");
+    expect(init.method).toBeUndefined();
   });
 
   it("goes to the same origin as every other call", async () => {
@@ -222,7 +237,7 @@ describe("the generation stream", () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
       sseResponse([frame({ event: "ready", session_id: "qs_1", items: 5, short: false })]),
     );
-    await collect(generateQuizV2Session("u1", {}));
+    await collect(followQuizV2Generation("u1", "qs_1"));
     const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(String(url).startsWith("/api/quiz/v2/sessions")).toBe(true);
   });
@@ -231,7 +246,7 @@ describe("the generation stream", () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
       sseResponse([frame({ event: "ready", session_id: "qs_1", items: 5, short: false })]),
     );
-    await collect(generateQuizV2Session("u1", {}));
+    await collect(followQuizV2Generation("u1", "qs_1"));
     const [, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(init.credentials).toBe("include");
   });
@@ -313,5 +328,31 @@ describe("answer idempotency", () => {
     delete (stubbed as Partial<Crypto>).randomUUID;
     vi.spyOn(globalThis, "crypto", "get").mockReturnValue(stubbed);
     expect(newClientRequestId()).toMatch(/^qr-/);
+  });
+});
+
+describe("opening a session", () => {
+  it("posts the request as JSON and answers with the session's id", async () => {
+    // Handoff §10.3: the session exists before any question does, so this
+    // is an ordinary request and not a stream.
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      jsonResponse({ session_id: "qs_1", wanted: 12 }),
+    );
+    const out = await createQuizV2Session("u1", { length: "quick", preset: "learn" });
+    expect(out).toEqual({ session_id: "qs_1", wanted: 12 });
+    const [url, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(String(url)).toContain("/api/quiz/v2/sessions?user_id=u1");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toMatchObject({ length: "quick", preset: "learn" });
+  });
+
+  it("asks for the questions written so far", async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      jsonResponse({ items: [{ id: "qi_1", position: 0 }] }),
+    );
+    const out = await fetchQuizV2ReadyItems("u1", "qs_1");
+    expect(out.items).toHaveLength(1);
+    const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(String(url)).toContain("/api/quiz/v2/sessions/qs_1/items?user_id=u1");
   });
 });

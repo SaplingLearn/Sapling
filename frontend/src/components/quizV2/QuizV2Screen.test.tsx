@@ -9,9 +9,9 @@
  *
  * Three of those have already been bugs:
  *
- * - generation used to start the session the moment it finished, so §9.1's
- *   preview never appeared and a student was being measured before they
- *   agreed to anything;
+ * - the session used to start the moment it was built, so §9.1's preview
+ *   never appeared and a student was being measured before they agreed to
+ *   anything;
  * - `?start=1` without a latch builds a SECOND quiz on a re-render, which
  *   costs a student one of the twenty sessions their day allows;
  * - the screen passed the URL's `?from=` straight into the session row,
@@ -25,9 +25,15 @@ import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const push = vi.fn();
+const replace = vi.fn();
 const params = { value: new URLSearchParams() };
+// One router object for the life of the file, as Next gives one for the
+// life of a page: a new object per render would re-create every callback
+// that closes over it, and the "exactly once" tests below would be testing
+// the mock.
+const router = { push, replace, refresh: vi.fn() };
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push, refresh: vi.fn() }),
+  useRouter: () => router,
   useSearchParams: () => params.value,
 }));
 
@@ -38,7 +44,9 @@ const api = vi.hoisted(() => ({
   fetchSetup: vi.fn(),
   fetchSession: vi.fn(),
   startSession: vi.fn(),
-  generate: vi.fn(),
+  create: vi.fn(),
+  follow: vi.fn(),
+  readyItems: vi.fn(),
   abandon: vi.fn(),
   complete: vi.fn(),
 }));
@@ -50,7 +58,9 @@ vi.mock("@/lib/quizV2/api", () => ({
   startQuizV2Session: (...a: unknown[]) => api.startSession(...a),
   abandonQuizV2Session: (...a: unknown[]) => api.abandon(...a),
   completeQuizV2Session: (...a: unknown[]) => api.complete(...a),
-  generateQuizV2Session: (...a: unknown[]) => api.generate(...a),
+  createQuizV2Session: (...a: unknown[]) => api.create(...a),
+  followQuizV2Generation: (...a: unknown[]) => api.follow(...a),
+  fetchQuizV2ReadyItems: (...a: unknown[]) => api.readyItems(...a),
   answerQuizV2Item: vi.fn(),
   fetchQuizV2Hint: vi.fn(),
   newClientRequestId: () => "req_1",
@@ -90,8 +100,15 @@ vi.mock("./QuizV2Setup", () => ({
 vi.mock("./QuizV2Loading", () => ({
   QuizV2Loading: () => <div data-testid="quiz-v2-loading" />,
 }));
+// The preview's Start, handed out so a test can press it: the stub draws
+// no button, and which request Start makes is this file's question.
+const start = vi.hoisted(() => ({ current: null as null | (() => void) }));
 vi.mock("./QuizV2Preview", () => ({
-  QuizV2Preview: () => <div data-testid="quiz-v2-session-preview" />,
+  QuizV2Preview: ({ onStart }: { onStart: () => void }) => {
+    start.current = onStart;
+    return <div data-testid="quiz-v2-session-preview" />;
+  },
+  previewTitle: () => "Your quiz",
 }));
 vi.mock("./QuizV2Session", () => ({
   // The stub keeps Leave, because the screen owns what Leave DOES and the
@@ -111,7 +128,10 @@ vi.mock("./QuizV2States", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
 }));
 
+import { ApiError } from "@/lib/apiError";
+
 import { QuizV2Screen } from "./QuizV2Screen";
+import { sessionHref } from "./sessionPanes";
 
 const CONFIG = {
   types: [{ key: "mc", name: "Multiple choice", group: "Recall", recommended_ms: 45000 }],
@@ -142,17 +162,37 @@ const ITEM = {
   responses: [],
 };
 
-/** A generation that reaches `ready` with no drama. */
+/** A session that exists and has no questions yet (handoff §10.3). */
+const BEING_WRITTEN = {
+  session: {
+    ...SESSION,
+    status: "generating",
+    generation_json: { state: "running", wanted: 2 },
+    plan: { slots: [{ position: 0, type: "mc" }, { position: 1, type: "mc" }], concepts: ["n1"] },
+  },
+  items: [],
+  resume_position: null,
+  concepts: [],
+};
+
+/** A generation that writes one question and finishes, with no drama. */
 function readyStream() {
   return (async function* () {
     yield { event: "status", step: "read", detail: "" };
-    yield { event: "ready", session_id: "qs_1", items: 1, short: false };
+    yield { event: "question_ready", item_id: "qi_1", position: 0, ready: 1, wanted: 2 };
+    yield { event: "ready", session_id: "qs_1", items: 1, short: true };
   })();
 }
 
 const view = (query = "") => {
   params.value = new URLSearchParams(query);
   return render(<QuizV2Screen />);
+};
+
+/** `/quiz/session/[attemptId]`: the session's own page. */
+const viewSession = (query = "") => {
+  params.value = new URLSearchParams(query);
+  return render(<QuizV2Screen sessionId="qs_1" />);
 };
 
 beforeEach(() => {
@@ -171,7 +211,9 @@ beforeEach(() => {
     score: { correct: 1, answered: 1, total: 1 },
     items: [ITEM],
   });
-  api.generate.mockImplementation(() => readyStream());
+  api.create.mockResolvedValue({ session_id: "qs_1", wanted: 2 });
+  api.follow.mockImplementation(() => readyStream());
+  api.readyItems.mockResolvedValue({ items: [ITEM] });
 });
 
 afterEach(() => {
@@ -212,45 +254,94 @@ it("stays on the Builder while the student picks, and leaves when they say", asy
   expect(screen.queryByTestId("quiz-v2-builder")).toBeNull();
 });
 
-// ── generation stops at the preview (§9.1) ──────────────────────────────────
+// ── a quiz is opened, then followed (handoff §10.3) ─────────────────────────
 
-it("lands on the preview rather than starting the session itself", async () => {
-  view("concept=n1&start=1");
-  expect(await screen.findByTestId("quiz-v2-session-preview")).toBeInTheDocument();
-  // The clock belongs to the student's confirmation, not to the pipeline.
-  expect(api.startSession).not.toHaveBeenCalled();
-});
-
-it("shows the loading screen while a generation is in flight", async () => {
-  // Initialised rather than null: assigning inside the executor is
-  // invisible to TypeScript's flow analysis, which then narrows it away.
-  let release: () => void = () => {};
-  api.generate.mockImplementation(() =>
-    (async function* () {
-      await new Promise<void>((r) => {
-        release = r;
-      });
-      yield { event: "ready", session_id: "qs_1", items: 1, short: false };
-    })(),
+it("opens the quiz and goes to its own page", async () => {
+  // The session exists before any question does, and it has its own URL
+  // (§3.6): a reload in the middle of the writing is then just a reload.
+  view("concept=n1&start=1&from=link&return=%2Fstudy");
+  await waitFor(() =>
+    expect(replace).toHaveBeenCalledWith("/quiz/session/qs_1?from=link&return=%2Fstudy"),
   );
-  view("concept=n1&start=1");
-  expect(await screen.findByTestId("quiz-v2-loading")).toBeInTheDocument();
-  release();
+  // Nothing is followed from here: the page it is going to does that.
+  expect(api.follow).not.toHaveBeenCalled();
 });
 
-it("builds one quiz for one link, however often it re-renders", async () => {
+it("keeps where the student came from on the session's URL, and nothing else", () => {
+  const from = new URLSearchParams("concept=n1&start=1&from=hub&return=%2Fstudy&course=c1");
+  expect(sessionHref("qs 1", from)).toBe(
+    "/quiz/session/qs%201?from=hub&return=%2Fstudy&course=c1",
+  );
+  expect(sessionHref("qs_1", null)).toBe("/quiz/session/qs_1");
+});
+
+it("opens one quiz for one link, however often it re-renders", async () => {
   // A generation is one of the twenty sessions a student's day allows
   // (§6.7), so a second one is not a wasted request — it is a spent slot.
   const { rerender } = view("concept=n1&start=1");
   rerender(<QuizV2Screen />);
   rerender(<QuizV2Screen />);
-  await waitFor(() => expect(api.generate).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
 });
 
-it("never auto-starts without being asked", async () => {
+it("never opens one without being asked", async () => {
   view("concept=n1");
   expect(await screen.findByTestId("quiz-v2-setup")).toBeInTheDocument();
-  expect(api.generate).not.toHaveBeenCalled();
+  expect(api.create).not.toHaveBeenCalled();
+});
+
+it("draws nothing of Setup while a session's page is opening", async () => {
+  // The student did not come to this URL to choose anything.
+  api.fetchSession.mockReturnValue(new Promise(() => undefined));
+  viewSession();
+  expect(await screen.findByTestId("quiz-v2-opening")).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-v2-setup")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-builder")).toBeNull();
+});
+
+it("stops at Session start for a quiz that is still being written", async () => {
+  // The preview is drawn from the plan, which exists before any question.
+  api.fetchSession.mockResolvedValue(BEING_WRITTEN);
+  viewSession();
+  expect(await screen.findByTestId("quiz-v2-session-preview")).toBeInTheDocument();
+  // The clock belongs to the student's confirmation, not to the pipeline.
+  expect(api.startSession).not.toHaveBeenCalled();
+  // And it listens for the questions, on this session.
+  await waitFor(() => expect(api.follow.mock.calls[0].slice(0, 2)).toEqual(["u1", "qs_1"]));
+  await waitFor(() => expect(api.readyItems).toHaveBeenCalledWith("u1", "qs_1"));
+});
+
+it("does not follow a generation that has already finished", async () => {
+  viewSession();
+  expect(await screen.findByTestId("quiz-v2-session-preview")).toBeInTheDocument();
+  expect(api.follow).not.toHaveBeenCalled();
+});
+
+it("shows Building when Start is pressed before the first question, then starts", async () => {
+  // Initialised rather than null: assigning inside the executor is
+  // invisible to TypeScript's flow analysis, which then narrows it away.
+  let release: () => void = () => {};
+  api.fetchSession.mockResolvedValue(BEING_WRITTEN);
+  api.follow.mockImplementation(() =>
+    (async function* () {
+      await new Promise<void>((r) => {
+        release = r;
+      });
+      yield { event: "question_ready", item_id: "qi_1", position: 0, ready: 1, wanted: 2 };
+      yield { event: "ready", session_id: "qs_1", items: 1, short: true };
+    })(),
+  );
+  // The stub draws no Start button, so press it the way the screen would.
+  const { container } = viewSession();
+  await screen.findByTestId("quiz-v2-session-preview");
+  expect(container.querySelector('[data-screen="preview"]')).not.toBeNull();
+  start.current?.();
+  expect(await screen.findByTestId("quiz-v2-loading")).toBeInTheDocument();
+  expect(api.startSession).not.toHaveBeenCalled();
+
+  release();
+  expect(await screen.findByTestId("quiz-v2-session")).toBeInTheDocument();
+  expect(api.startSession).toHaveBeenCalledTimes(1);
 });
 
 // ── what the session row is told (§3.1) ─────────────────────────────────────
@@ -260,14 +351,14 @@ it("sends an entry the column actually allows", async () => {
   // CHECK over eight values, and "link" is not one of them: sending it
   // fails the INSERT, so the student gets no quiz at all.
   view("concept=n1&from=link&return=%2Fstudy&start=1");
-  await waitFor(() => expect(api.generate).toHaveBeenCalled());
-  expect(api.generate.mock.calls[0][1]).toMatchObject({ entry: "hub_up_next" });
+  await waitFor(() => expect(api.create).toHaveBeenCalled());
+  expect(api.create.mock.calls[0][1]).toMatchObject({ entry: "hub_up_next" });
 });
 
 it("asks for the concepts the link named", async () => {
   view("concepts=n1,n2&start=1");
-  await waitFor(() => expect(api.generate).toHaveBeenCalled());
-  expect(api.generate.mock.calls[0][1].concepts).toEqual(["n1", "n2"]);
+  await waitFor(() => expect(api.create).toHaveBeenCalled());
+  expect(api.create.mock.calls[0][1].concepts).toEqual(["n1", "n2"]);
 });
 
 // ── resuming (§9.6) ─────────────────────────────────────────────────────────
@@ -285,7 +376,7 @@ it("walks back into a session the link names, without starting it again", async 
   expect(await screen.findByTestId("quiz-v2-session")).toBeInTheDocument();
   await waitFor(() => expect(api.fetchSession).toHaveBeenCalledWith("u1", "qs_1"));
   expect(api.startSession).not.toHaveBeenCalled();
-  expect(api.generate).not.toHaveBeenCalled();
+  expect(api.create).not.toHaveBeenCalled();
 });
 
 it("says so rather than hanging when the session is gone", async () => {
@@ -296,19 +387,63 @@ it("says so rather than hanging when the session is gone", async () => {
 
 // ── failures ────────────────────────────────────────────────────────────────
 
-it("treats a thrown generation as retryable", async () => {
+it("treats a request that never arrived as retryable", async () => {
   // A thrown fetch is the network, not the pipeline — and the rate-limit
   // slot was never spent, so offering a retry is honest.
-  api.generate.mockImplementation(() => {
-    throw new Error("offline");
-  });
+  api.create.mockRejectedValue(new Error("offline"));
   view("concept=n1&start=1");
   // Wait for the attempt, not just for the clock: the error lands a
-  // microtask after the throw, and asserting before the generation has
-  // even been tried would pass for the wrong reason on a slow machine.
-  await waitFor(() => expect(api.generate).toHaveBeenCalled());
+  // microtask after the throw, and asserting before the request has even
+  // been tried would pass for the wrong reason on a slow machine.
+  await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(await screen.findByTestId("quiz-v2-error")).toBeInTheDocument();
   expect(screen.getByTestId("quiz-v2-error-retry")).toBeInTheDocument();
+});
+
+it("does not offer a retry on the day's budget", async () => {
+  // §6.7: retrying inside the window fails the same way.
+  api.create.mockRejectedValue(
+    new ApiError("slow down", 429, { code: "QUIZ_V2_RATE_LIMITED" }),
+  );
+  view("concept=n1&start=1");
+  const alert = await screen.findByTestId("quiz-v2-error");
+  expect(alert).toHaveAttribute("data-code", "QUIZ_V2_RATE_LIMITED");
+  expect(screen.queryByTestId("quiz-v2-error-retry")).toBeNull();
+});
+
+it("says so when the writing fails before the student has started", async () => {
+  api.fetchSession.mockResolvedValue(BEING_WRITTEN);
+  api.follow.mockImplementation(() =>
+    (async function* () {
+      yield { event: "error", code: "QUIZ_V2_GENERATION_FAILED", retryable: true };
+    })(),
+  );
+  viewSession();
+  expect(await screen.findByTestId("quiz-v2-error")).toBeInTheDocument();
+});
+
+it("rebuilds a failed quiz from what its own row says", async () => {
+  // The choices that built it were made on Setup, a navigation ago. They
+  // are not in this component; they are on the session.
+  api.fetchSession.mockResolvedValue({
+    ...BEING_WRITTEN,
+    session: {
+      ...BEING_WRITTEN.session,
+      status: "failed",
+      course_id: "c1",
+      generation_json: { state: "failed", error: "QUIZ_V2_GENERATION_FAILED", retryable: true },
+    },
+  });
+  viewSession();
+  fireEvent.click(await screen.findByTestId("quiz-v2-error-retry"));
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.create.mock.calls[0][1]).toMatchObject({
+    course_id: "c1",
+    length: "standard",
+    preset: "ai_next_exam",
+    types: ["mc"],
+    concepts: ["n1"],
+  });
 });
 
 it("shows an error screen when Setup cannot even be drawn", async () => {
