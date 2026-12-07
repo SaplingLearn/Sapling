@@ -936,7 +936,7 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
                   <Icon name="x" size={11} />
                 </button>
               </div>
-              <HowToAnswer type={item.type} typeName={typeName} />
+              <HowToAnswer type={item.type} typeName={typeName} variant={item.variant} />
             </div>
           )}
         </div>

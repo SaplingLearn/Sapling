@@ -267,6 +267,8 @@ export function DesignQuestion({ payload, draft, onDraft, locked, result }: Type
             label={role.prompt || role.key}
             testid={`quiz-v2-role-${role.key}`}
             gap={12}
+            // The frame sets a role's three choices side by side.
+            columns={role.options.length === 3 ? 3 : "auto"}
           />
         </div>
       ))}

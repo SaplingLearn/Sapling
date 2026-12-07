@@ -439,3 +439,21 @@ it("holds a written case part to 2,000 characters", () => {
   });
   expect(onDraft).toHaveBeenCalledWith({ parts: { "0": "b".repeat(2000) } });
 });
+
+it("sets a design role's three choices side by side, as the frame does", () => {
+  render(
+    <DesignQuestion
+      draft={null}
+      onDraft={vi.fn()}
+      payload={{
+        stem: "A lab wants to count cells.",
+        roles: [
+          { key: "method", prompt: "Method", options: ["Stain", "Sort", "Count"] },
+          { key: "control", prompt: "Control", options: ["None", "Blank"] },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-role-method").className).toContain("grid-cols-3");
+  expect(screen.getByTestId("quiz-v2-role-control").className).not.toContain("grid-cols-3");
+});

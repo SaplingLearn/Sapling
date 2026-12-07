@@ -63,7 +63,7 @@ export interface ChoiceGroupProps {
    *  design answers that by pairing the options rather than stacking them
    *  — the drug-X bar chart frame puts four options in two rows — which is
    *  what keeps the last one above the footer instead of under it. */
-  columns?: 1 | 2 | "auto";
+  columns?: 1 | 2 | 3 | "auto";
   /** The space between options: the simulation's 12 for the plain choice
    *  list (:319). The grouped types keep 16 until their own slice. */
   gap?: 12 | 16;
@@ -207,7 +207,10 @@ export function ChoiceGroup({
         // Two columns are a GRID so both rows share a height: paired
         // options are rarely the same length, and a flex row would leave
         // the shorter one floating against a taller neighbour.
-        twoUp ? "grid grid-cols-2 items-stretch" : "flex flex-col",
+        // Three across is the design type's roles (`session-design-*`).
+        columns === 3
+          ? "grid grid-cols-3 items-stretch"
+          : twoUp ? "grid grid-cols-2 items-stretch" : "flex flex-col",
       )}
       onKeyDown={onKeyDown}
       data-testid={testid}
