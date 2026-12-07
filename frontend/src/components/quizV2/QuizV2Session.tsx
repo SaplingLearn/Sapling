@@ -77,6 +77,7 @@ import { isTyping, useQuizShortcuts } from "./useQuizShortcuts";
 import type { Refusal } from "@/lib/quizV2/refusals";
 import { HowToAnswer } from "./previews/HowToAnswer";
 import { isAnswered, rendererFor } from "./types";
+import type { TypeProps } from "./types/contract";
 
 export interface QuizV2SessionProps {
   state: QuizV2State;
@@ -111,6 +112,8 @@ export interface QuizV2SessionProps {
   sourceLoading?: boolean;
   /** Called the first time the student asks for the drawer on this item. */
   onOpenSource?: () => void;
+  /** §4.15: the dialogue classmate's reply. The screen owns the request. */
+  onAsk?: TypeProps["onAsk"];
 }
 
 /**
@@ -299,6 +302,7 @@ export function QuizV2Session({
   source,
   sourceLoading = false,
   onOpenSource,
+  onAsk,
 }: QuizV2SessionProps) {
   const item = currentItem(state);
   const [showHow, setShowHow] = React.useState(false);
@@ -454,6 +458,7 @@ export function QuizV2Session({
         showHow={showHow}
         onToggleHow={() => setShowHow((open) => !open)}
         showing={Boolean(showing)}
+        onAsk={onAsk}
       />
 
       <HintStack hints={state.hints} />
@@ -830,8 +835,9 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
   showHow: boolean;
   onToggleHow: () => void;
   showing: boolean;
+  onAsk?: TypeProps["onAsk"];
 }>(function QuestionBlock(
-  { item, state, dispatch, done, total, typeName, showHow, onToggleHow, showing },
+  { item, state, dispatch, done, total, typeName, showHow, onToggleHow, showing, onAsk },
   ref,
 ) {
   const { Component } = rendererFor(item.type);
@@ -958,6 +964,7 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
           payload={item.payload}
           draft={state.draft}
           onDraft={(value) => dispatch({ type: "answer/draft", value })}
+          onAsk={onAsk}
           locked={state.phase !== "answering"}
           result={
             showing && revealsKey(state.result!)

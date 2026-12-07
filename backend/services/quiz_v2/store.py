@@ -589,6 +589,19 @@ def log_item_event(
         logger.warning("quiz_v2: could not log %s", event_type, exc_info=True)
 
 
+@runs_as_service
+def count_item_events(item_id: str, event_type: str) -> int:
+    """How many times one action has been recorded on an item.
+
+    The dialogue type's turn cap reads this: a turn is not stored anywhere
+    else until the answer is given, so counting the stored answer's turns
+    always said none had been spent.
+    """
+    rows = table(EVENTS).select(
+        "id", filters={"item_id": f"eq.{item_id}", "type": f"eq.{event_type}"}) or []
+    return len(rows)
+
+
 __all__ = [
     "ABANDONED",
     "COMPLETED",

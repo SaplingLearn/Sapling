@@ -35,6 +35,7 @@ import {
   newClientRequestId,
   reportQuizV2Item,
   selfAssessQuizV2Item,
+  sendQuizV2DialogueTurn,
   sendQuizV2Stopwatch,
   skipQuizV2Item,
   startQuizV2Session,
@@ -170,6 +171,11 @@ function SessionPane({
       onRefusal={onRefusal}
       source={source}
       sourceLoading={sourceLoading}
+      onAsk={(text, earlier) =>
+        userId
+          ? sendQuizV2DialogueTurn(userId, item.id, text, earlier).then((turn) => turn.reply)
+          : Promise.resolve("")
+      }
       onOpenSource={() => {
         if (!userId) return;
         setSourceLoading(true);

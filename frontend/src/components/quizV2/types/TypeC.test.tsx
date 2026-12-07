@@ -11,7 +11,7 @@
  * a select per row is the same answer, works on a phone, and reads properly
  * to a screen reader.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -29,6 +29,7 @@ import {
   flawAnswered,
   studentTurns,
 } from "./TypeC";
+import type { Draft, TypeProps } from "./contract";
 import { rendererFor } from "./index";
 
 afterEach(() => cleanup());
@@ -462,4 +463,88 @@ it("puts the student's turns on the right in the card and the classmate's on the
   expect(screen.getByTestId("quiz-v2-turn-0")).toHaveAttribute("data-role", "student");
   expect(screen.getByTestId("quiz-v2-turn-1")).toHaveAttribute("data-role", "persona");
   expect(screen.queryByTestId("quiz-v2-dialogue-reply-input")).toBeNull();
+});
+
+// ── dialogue: the classmate answers (§4.15, handoff §9.1) ───────────────────
+
+const sendLine = (text: string) => {
+  fireEvent.change(screen.getByTestId("quiz-v2-dialogue-reply-input"), { target: { value: text } });
+  fireEvent.click(screen.getByTestId("quiz-v2-dialogue-send"));
+};
+
+/** A parent that holds the draft, as the session does. */
+function Held({ onAsk, locked }: { onAsk: NonNullable<TypeProps["onAsk"]>; locked?: boolean }) {
+  const [draft, setDraft] = React.useState<Draft>(null);
+  return (
+    <DialogueQuestion payload={DIALOGUE} draft={draft} onDraft={setDraft} onAsk={onAsk} locked={locked} />
+  );
+}
+
+it("asks the classmate for a reply and adds it to the thread", async () => {
+  const onAsk = vi.fn().mockResolvedValue("But why does the air matter?");
+  render(<Held onAsk={onAsk} />);
+  sendLine("Only with air resistance.");
+  expect(onAsk).toHaveBeenCalledWith("Only with air resistance.", []);
+  expect(screen.getByTestId("quiz-v2-dialogue-typing")).toBeInTheDocument();
+  expect(await screen.findByText("But why does the air matter?")).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-v2-dialogue-typing")).not.toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-turn-1")).toHaveAttribute("data-role", "persona");
+});
+
+it("puts the student's line in the answer before the classmate replies", () => {
+  // Their line is the answer. It has to be there if they press Check first.
+  const onDraft = vi.fn();
+  const onAsk = vi.fn(() => new Promise<string>(() => {}));
+  render(<DialogueQuestion payload={DIALOGUE} draft={null} onDraft={onDraft} onAsk={onAsk} />);
+  sendLine("Only with air resistance.");
+  expect(onDraft).toHaveBeenCalledWith({
+    transcript: [{ speaker: "student", text: "Only with air resistance." }],
+  });
+});
+
+it("holds the next line until the classmate has answered", () => {
+  const onAsk = vi.fn(() => new Promise<string>(() => {}));
+  render(<Held onAsk={onAsk} />);
+  sendLine("First.");
+  sendLine("Second.");
+  expect(onAsk).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId("quiz-v2-dialogue-send")).toBeDisabled();
+});
+
+it("sends the conversation so far with each turn", async () => {
+  const onAsk = vi.fn().mockResolvedValue("Why?");
+  render(<Held onAsk={onAsk} />);
+  sendLine("First.");
+  await screen.findByText("Why?");
+  sendLine("Second.");
+  expect(onAsk).toHaveBeenLastCalledWith("Second.", [
+    { speaker: "student", text: "First." },
+    { speaker: "persona", text: "Why?" },
+  ]);
+});
+
+it("keeps the student's line when no reply comes back", async () => {
+  const onAsk = vi.fn().mockRejectedValue(new Error("offline"));
+  render(<Held onAsk={onAsk} />);
+  sendLine("Only with air resistance.");
+  await waitFor(() =>
+    expect(screen.queryByTestId("quiz-v2-dialogue-typing")).not.toBeInTheDocument());
+  expect(screen.getByTestId("quiz-v2-turn-0")).toHaveTextContent("Only with air resistance.");
+  expect(screen.queryByTestId("quiz-v2-turn-1")).not.toBeInTheDocument();
+});
+
+it("drops a reply that arrives after the answer was checked", async () => {
+  let answer: (text: string) => void = () => {};
+  const onAsk = vi.fn(() => new Promise<string>((resolve) => { answer = resolve; }));
+  const onDraft = vi.fn();
+  const first = { transcript: [{ speaker: "student", text: "Line." }] };
+  const view = render(
+    <DialogueQuestion payload={DIALOGUE} draft={null} onDraft={onDraft} onAsk={onAsk} />);
+  sendLine("Line.");
+  view.rerender(
+    <DialogueQuestion payload={DIALOGUE} draft={first} onDraft={onDraft} onAsk={onAsk} locked />);
+  answer("Too late.");
+  await waitFor(() => expect(onAsk).toHaveBeenCalled());
+  await Promise.resolve();
+  expect(onDraft).toHaveBeenCalledTimes(1);
 });

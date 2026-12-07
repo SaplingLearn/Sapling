@@ -380,10 +380,12 @@ export const sendQuizV2DialogueTurn = (
   userId: string,
   itemId: string,
   text: string,
+  /** The conversation before this turn: context for the classmate only. */
+  transcript: { speaker: string; text: string }[] = [],
 ): Promise<{ reply: string; turn: number; remaining: number; can_continue: boolean }> =>
   fetchJSON(withUser(`/items/${itemId}/dialogue`, userId), {
     method: "POST",
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, transcript }),
   });
 
 export const fetchQuizV2RetrySet = (

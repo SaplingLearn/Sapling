@@ -1724,6 +1724,16 @@ def _quiz_v2_blueprint_handler(messages, info) -> ModelResponse:
     return ModelResponse(parts=[TextPart(content=json.dumps(E2E_QUIZ_V2_BLUEPRINT))])
 
 
+#: §4.15: the dialogue classmate's reply. A question back, as the type's
+#: rule is that the classmate never explains.
+E2E_QUIZ_V2_DIALOGUE_REPLY = f"{E2E_QUIZ_V2_MARKER} But why would that be the case?"
+
+
+def _quiz_v2_dialogue_handler(messages, info) -> ModelResponse:
+    return ModelResponse(parts=[TextPart(content=E2E_QUIZ_V2_DIALOGUE_REPLY)])
+
+
+register_function_handler("quiz_v2_dialogue", _quiz_v2_dialogue_handler)
 register_function_handler("quiz_v2_relevance", _quiz_v2_relevance_handler)
 register_function_handler("quiz_v2_profile", _quiz_v2_profile_handler)
 register_function_handler("quiz_v2_diagram", _quiz_v2_diagram_handler)

@@ -400,7 +400,8 @@ async def dialogue_turn(item_id: str, request: Request,
     """
     body = await _body(request)
     return await wire.dialogue(item_id, user_id=user_id,
-                               text=str(body.get("text") or ""))
+                               text=str(body.get("text") or ""),
+                               transcript=body.get("transcript"))
 
 
 @router.post("/items/{item_id}/report")

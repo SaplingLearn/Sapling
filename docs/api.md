@@ -554,7 +554,7 @@ retrying is a property of the code, not of the raise site.
 - `GET /api/quiz/v2/prefs` — the student's own quiz settings: `{skip_anytime}`
 - `PATCH /api/quiz/v2/prefs` — set them (body `{skip_anytime: bool}`)
 - `POST /api/quiz/v2/items/{item_id}/self-assess` — for `ungraded`; never evidence
-- `POST /api/quiz/v2/items/{item_id}/dialogue` — one turn, up to six
+- `POST /api/quiz/v2/items/{item_id}/dialogue` — one turn, up to six: `{text, transcript?}` → `{reply, turn, remaining, can_continue}`. `transcript` is the conversation before this turn, context for the classmate only; `reply` is empty when none came back
 - `POST /api/quiz/v2/items/{item_id}/report`
 - `POST /api/quiz/v2/source-sets` — Practice from your files (§6.8)
 - `GET /api/quiz/v2/source-sets/{set_id}`

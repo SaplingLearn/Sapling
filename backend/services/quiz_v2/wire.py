@@ -1872,52 +1872,97 @@ async def history_detail(session_id: str, *, user_id: str) -> dict:
     return rendered
 
 
-async def dialogue(item_id: str, *, user_id: str, text: str) -> dict:
+async def dialogue(item_id: str, *, user_id: str, text: str,
+                   transcript=None) -> dict:
     """Spec §4.15: one turn, up to six. Never evidence."""
     from services.quiz_v2.dialogue import take_turn
 
     return await asyncio.to_thread(
-        take_turn, item_id, user_id=user_id, text=text,
+        take_turn, item_id, user_id=user_id, text=text, transcript=transcript,
         reply_with=_dialogue_reply(user_id),
     )
 
 
 def _dialogue_reply(user_id: str):
-    """The character's reply, through the tutor's own agent.
+    """The classmate's reply, from its own agent.
 
     Wired here rather than inside `dialogue.py` so that module stays
-    testable without a model, and so the role guard's one caller is visible
-    beside the rest of the wiring.
+    testable without a model, and so the one place the character meets the
+    item's key is visible beside the rest of the wiring.
     """
-    def reply(found, text: str) -> str:
-        from services.quiz_v2.dialogue import role_prompt
-
-        logger.debug("quiz_v2: dialogue turn on %s", found.get("id"))
-        # The character is given the ROLE and the student's words, never the
-        # key: a classmate who could read the answer key would explain it
-        # back, which is the one thing the type must not do.
-        return _character_turn(role_prompt(found["payload"]), text,
-                               user_id=user_id)
+    def reply(found, text: str, transcript: list[dict]) -> str:
+        return _character_turn(found, text, transcript, user_id=user_id)
 
     return reply
 
 
-def _character_turn(system: str, text: str, *, user_id: str) -> str:
-    """One in-character reply.
+def _character_turn(found: dict, text: str, transcript: list[dict], *,
+                    user_id: str) -> str:
+    """One in-character reply (handoff §9.1: "a turn agent seeded with the
+    question's misconception that must never state the answer").
 
-    The character agent is not wired yet — it lands with the `dialogue`
-    type's own step — so this returns an empty reply, which the client reads
-    as "the conversation is over, give your answer". That is a poorer turn
-    than a real one and is not a wrong one: the turns were never evidence,
-    and the graded answer at the end is unaffected.
+    The character is given who it is, its opening line and the belief it
+    wrongly holds. It is never given the model answer or the rubric. The
+    reply is then checked against the model answer anyway, because a model
+    told not to explain something it can work out will sometimes explain
+    it: a reply that gives the answer away is replaced by a line that says
+    the classmate is still confused.
 
-    When it is wired, it is wired HERE, with `role_prompt`'s guard as its
-    system prompt and without the key — a classmate who could read the
-    answer key would explain it back, which is the one thing this type must
-    not do.
+    Never raises. A provider failure is an empty reply, which the client
+    reads as "nothing came back": the student's turn stands and they can
+    still give their answer. The turns were never evidence.
     """
-    logger.debug("quiz_v2: dialogue character not wired; empty turn")
-    return ""
+    from agents import quiz_v2_dialogue as classmate
+    from agents._run import run_agent_sync
+    from agents.deps import SaplingDeps
+    from agents.usage import record_agent_usage
+
+    payload = found.get("payload") or {}
+    try:
+        key = store.item_key(str(found["id"]))
+        message = classmate.turn_message(
+            persona=str(payload.get("persona") or "A classmate"),
+            opening=str(payload.get("opening") or ""),
+            belief=str(key.get("held_belief") or ""),
+            transcript=transcript,
+            text=text,
+        )
+        deps = SaplingDeps(user_id=user_id, course_id=None, supabase=None,
+                           request_id=f"quiz_v2_dialogue:{found['id']}",
+                           feature="quiz_v2_dialogue")
+        result = run_agent_sync(classmate.build_agent().run(message, deps=deps))
+        record_agent_usage(result, feature="quiz_v2_dialogue",
+                           task="quiz_v2_dialogue", user_id=user_id, course_id=None)
+        said = classmate.clip(result.output)
+    except Exception:  # noqa: BLE001 - a turn is never worth failing the item
+        logger.warning("quiz_v2: no dialogue reply for %s", found.get("id"),
+                       exc_info=True)
+        return ""
+    if not said or _gives_it_away(said, str(key.get("model_answer") or "")):
+        return classmate.STILL_CONFUSED
+    return said
+
+
+def _gives_it_away(reply: str, model_answer: str) -> bool:
+    """Whether the classmate's line states the answer (invariant 6).
+
+    The loop's own leak detector, at the first rung: the strictest reading,
+    since a classmate is not a hint and is owed none of a hint's licence.
+    A detector that fails is read as a leak, so the fallback line is said.
+    """
+    if not model_answer.strip():
+        return False
+    try:
+        from learning import leak  # PKG-06: lazy, as in hints.py
+        from learning.ladder import Rung
+
+        return bool(leak.detect_leak(
+            reference=model_answer, emitted=reply, rung=Rung(1),
+            final_answer=model_answer,
+        ).leaked)
+    except Exception:  # noqa: BLE001 - unsure is treated as leaked
+        logger.warning("quiz_v2: dialogue leak check failed", exc_info=True)
+        return True
 
 
 async def create_source_set(*, user_id: str, body: dict) -> dict:

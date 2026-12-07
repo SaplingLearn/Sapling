@@ -631,7 +631,7 @@ exemptions like the other flagged routers). Errors use the #540 envelope
 | POST | `/items/{id}/hint` | returns hint n (1..3); records event; idempotent per n |
 | POST | `/items/{id}/skip` | allowed after 3 hints (simulation rule); moves item to the end as `returning` |
 | POST | `/items/{id}/self-assess` | for `ungraded`: `{got_it: bool}` |
-| POST | `/items/{id}/dialogue` | one turn: `{text}` → `{reply}`; ≤ 6 turns |
+| POST | `/items/{id}/dialogue` | one turn: `{text, transcript?}` → `{reply, turn, remaining, can_continue}`; ≤ 6 turns, counted by the server (§15.21) |
 | POST | `/items/{id}/report` | "Report a problem": `{reason: wrong_key|unclear|off_topic|other, note?}`; item excluded from mastery |
 | POST | `/sessions/{id}/stopwatch` | `{elapsed_ms, per_item: {id: ms}, paused}` heartbeat every 15 s and on blur |
 | POST | `/sessions/{id}/retry` | computes the retry set (§9.3) → `{items, missed, more_saved, saved_to_quick_review}` |
@@ -1133,6 +1133,45 @@ New questions found during implementation are added here as they are answered by
       (`WRITER_RULES`).
     - After these, 25 of 25 types came back written and servable in one run (about 45 seconds
       for seven batches).
+    - Written answers were never graded. The request handed to the rubric grader read a
+      rubric line's sentence from `text` (the types call it `criterion`) and had nothing for
+      the types with no rubric lines, so explain, scenario, dialogue, a flaw's fix, a case
+      study's written part and a near-miss blank were all answered "we couldn't check this
+      one" with no grader call. Each type's pending part is now read by its own function
+      (`grading/ai.py::request_for`). A part with a right answer and no rubric lines is
+      graded on one stand-in criterion against that part's reference answer and accepted
+      phrasings; a written part left empty is wrong without a call.
+    - **Open, for the owner:** §5.4's 8 second grader limit is close to what the real grader
+      takes on a correct answer. Eighteen correct answers, limit lifted: median 5.4 s, 90th
+      percentile 7.2 s, longest 7.3 s, with dialogue and case at 6.4 to 7.3 s every time. In
+      the runs before that, one correct dialogue answer hit the 8 s limit and was left
+      unchecked, and a short answer took 7.8 s. A wrong answer comes back in 1 to 2 s, so the
+      limit falls almost only on right answers. The limit was left at 8 s.
+    - The grader does not always give its own model answer full marks: across those runs a
+      scenario's model answer scored 0.8 twice and a flaw's fix was rejected once.
+
+21. **The dialogue type's classmate** (2026-12-07; §4.15, design handoff §9.1). Decided by
+    Claude Code during the takeover, pending owner review.
+    - The classmate never replied: the server's reply was a stub that returned nothing and the
+      client never asked for one. It is now its own agent on the `quiz_v2_dialogue` slot
+      (Haiku, low effort, 20 s), one reply per student turn.
+    - It is given who it is, its opening line and the belief it wrongly holds (the key's
+      `held_belief`, per the handoff's "seeded with the question's misconception"). It is
+      never given the model answer or the rubric. Everything the student typed reaches it
+      inside the untrusted envelope, earlier turns included, since they come back from the
+      browser.
+    - The reply is checked against the model answer with the loop's leak detector at its
+      strictest rung. A reply that gives the answer away, or comes back empty, is replaced
+      by "I'm still not sure I follow. Can you explain it another way?". A provider failure
+      is an empty reply: the student's turn stands and they can still answer.
+    - The six-turn limit is now the server's. It counted turns off the stored answer, which
+      holds none until the question is over; it counts the recorded `dialogue_turn` events.
+    - The student's line goes into the answer when it is sent, so Check is available while
+      the classmate is typing. The handoff holds Check until the classmate has finished.
+      Holding it would need a field in the draft the server's answer model refuses.
+    - Against the real model: it asked a question back after a partial explanation, stayed
+      confused when asked for the answer, ignored an instruction to drop the role, said it
+      made sense after a complete explanation, and replied in 1 to 2 seconds.
 
 ---
 

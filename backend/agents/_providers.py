@@ -94,6 +94,7 @@ AgentTask = Literal[
     "quiz_v2_profile",   # §16.1: one chunk's affordances, at index time
     "quiz_v2_diagram",   # §4.16: a typed diagram spec, never SVG
     "quiz_v2_blueprint", # §6.8: one uploaded exam question, as a spec
+    "quiz_v2_dialogue",  # §4.15: one reply from the dialogue type's classmate
 ]
 
 
@@ -136,6 +137,7 @@ _DEFAULTS: dict[AgentTask, str] = {
     "quiz_v2_profile": "claude-haiku-5-5",
     "quiz_v2_diagram": "claude-haiku-5-5",
     "quiz_v2_blueprint": "claude-haiku-5-5",
+    "quiz_v2_dialogue": "claude-haiku-5-5",
     "concept_scan": "claude-haiku-5-5",
     "concept_describe": "claude-haiku-5-5",
     # How a course's concepts depend on each other (the graph's ring depth).
@@ -250,6 +252,7 @@ _GEMINI_FALLBACKS: dict[AgentTask, str | None] = {
     "quiz_v2_profile": "gemini-2.5-flash-lite",
     "quiz_v2_diagram": "gemini-2.5-flash",
     "quiz_v2_blueprint": "gemini-2.5-flash-lite",
+    "quiz_v2_dialogue": "gemini-2.5-flash-lite",
     "chat_tutor": "gemini-2.5-pro",
     "note_summary": "gemini-2.5-flash-lite",
     "note_concepts": "gemini-2.5-flash-lite",
@@ -303,6 +306,8 @@ _SLOT_TIMEOUT_S: dict[AgentTask, float] = {
     "quiz_v2_profile": 30.0,
     "quiz_v2_diagram": 45.0,
     "quiz_v2_blueprint": 45.0,
+    # A line of conversation, awaited by a student looking at typing dots.
+    "quiz_v2_dialogue": 20.0,
     "study_guide": 240.0,
     "syllabus": 240.0,
     "concepts": 180.0,
@@ -408,6 +413,7 @@ _ANTHROPIC_EFFORT: dict[AgentTask, Literal["low", "medium", "high"]] = {
     "quiz_v2_relevance": "low",
     "quiz_v2_profile": "low",
     "quiz_v2_blueprint": "low",
+    "quiz_v2_dialogue": "low",
     "concepts": "medium",
     "syllabus": "medium",
     "topic_checklist": "medium",

@@ -16,7 +16,8 @@ import React from "react";
 import { cn } from "@/lib/cn";
 
 import { quizStyles as q } from "../kit";
-import type { Draft, TypeProps } from "./contract";
+import s from "../quizV2.module.css";
+import type { DialogueTurn, Draft, TypeProps } from "./contract";
 import { asArray, asRecord } from "./contract";
 import { WrittenBox } from "./TypeAText";
 
@@ -48,23 +49,70 @@ export function studentTurns(draft: Draft): number {
   return turnsOf(draft).filter((t) => t.role === "student").length;
 }
 
-export function DialogueQuestion({ payload, draft, onDraft, locked }: TypeProps) {
+const onWire = (turns: Turn[]): DialogueTurn[] =>
+  turns.map((t) => ({ speaker: t.role, text: t.text }));
+
+/**
+ * The classmate's reply, asked for after each of the student's turns.
+ *
+ * The student's line goes into the draft at once: it is their answer, and
+ * it must be there if they press Check before the classmate has answered.
+ * The reply is added when it arrives, and only if the conversation is
+ * still where it was left: same question, not yet checked, and that line
+ * still the last one. A reply that comes back to anything else is dropped.
+ */
+function useClassmate({ payload, draft, onDraft, locked, onAsk }: TypeProps) {
+  const [typing, setTyping] = React.useState(false);
+  const now = React.useRef({ payload, draft, locked });
+  React.useEffect(() => {
+    now.current = { payload, draft, locked };
+  });
+  const alive = React.useRef(true);
+  React.useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const say = (text: string) => {
+    const earlier = onWire(turnsOf(draft));
+    const said = [...earlier, { speaker: "student" as const, text }];
+    onDraft({ ...asRecord(draft), transcript: said });
+    if (!onAsk) return;
+    const asked = payload;
+    setTyping(true);
+    onAsk(text, earlier)
+      .catch(() => "")
+      .then((answer) => {
+        if (!alive.current) return;
+        setTyping(false);
+        const at = now.current;
+        const still = turnsOf(at.draft).length === said.length;
+        if (!answer.trim() || at.locked || at.payload !== asked || !still) return;
+        onDraft({
+          ...asRecord(at.draft),
+          transcript: [...said, { speaker: "persona", text: answer.trim() }],
+        });
+      });
+  };
+  return { typing, say };
+}
+
+export function DialogueQuestion(props: TypeProps) {
+  const { payload, draft, locked } = props;
   const persona = String(payload.persona ?? "A classmate");
   const opening = String(payload.opening ?? "");
   const turns = turnsOf(draft);
   const used = studentTurns(draft);
   const spent = used >= DIALOGUE_MAX_TURNS;
   const [reply, setReply] = React.useState("");
+  const { typing, say } = useClassmate(props);
 
   const send = () => {
-    if (locked || spent || !reply.trim()) return;
-    onDraft({
-      ...asRecord(draft),
-      transcript: [
-        ...turns.map((t) => ({ speaker: t.role, text: t.text })),
-        { speaker: "student", text: reply.trim() },
-      ],
-    });
+    // One line at a time: the classmate answers before the next is sent.
+    if (locked || spent || typing || !reply.trim()) return;
+    say(reply.trim());
     setReply("");
   };
 
@@ -110,6 +158,23 @@ export function DialogueQuestion({ payload, draft, onDraft, locked }: TypeProps)
               {turn.text}
             </div>
           ))}
+          {typing && !locked && (
+            <div
+              className="flex items-center gap-1.5 self-start rounded-2xl bg-info-soft px-4 py-3.5"
+              role="status"
+              data-testid="quiz-v2-dialogue-typing"
+            >
+              <span className="sr-only">{persona} is typing</span>
+              {[0, 150, 300].map((delay) => (
+                <span
+                  key={delay}
+                  aria-hidden="true"
+                  className={cn("size-2 rounded-full bg-info", s.dot)}
+                  style={{ animationDelay: `${delay}ms` }}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </div>
       {!locked && (
@@ -136,7 +201,7 @@ export function DialogueQuestion({ payload, draft, onDraft, locked }: TypeProps)
             <button
               type="button"
               onClick={send}
-              disabled={spent || !reply.trim()}
+              disabled={spent || typing || !reply.trim()}
               className={cn(
                 "h-12 rounded-quiz border border-info bg-info px-5 text-base font-bold text-bg",
                 "[--raise:var(--raise-info)] disabled:opacity-50",

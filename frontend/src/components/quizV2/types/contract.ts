@@ -46,6 +46,19 @@ export interface TypeProps {
     parts?: Record<string, boolean> | null;
     key?: Record<string, unknown> | null;
   } | null;
+  /**
+   * `dialogue` only (§4.15): ask the classmate for a reply to what the
+   * student just said. The session owns the request, as it owns every
+   * other; a type only says what was said. Resolves to "" when nothing
+   * came back, and may reject: either way the student's turn stands.
+   */
+  onAsk?: (text: string, earlier: DialogueTurn[]) => Promise<string>;
+}
+
+/** One line of a `dialogue` conversation, as the server names it. */
+export interface DialogueTurn {
+  speaker: "student" | "persona";
+  text: string;
 }
 
 export interface QuizV2TypeRenderer {
