@@ -111,6 +111,7 @@ JSON = "json"
 _ENCRYPTED_TABLES = (
     "user_profiles", "assignments", "topic_checklists", "documents", "notes", "flashcards",
     "sessions", "messages", "study_guides", "quiz_attempts", "quiz_responses", "quiz_context",
+    "concept_bridges",
 )
 
 ENCRYPTED: dict[str, dict[str, str]] = {
@@ -264,6 +265,11 @@ SPECS: tuple[_Spec, ...] = (
     # reference (node_mastery_events.node_id, quiz_attempts.concept_node_id),
     # because row ids are preserved. No 🔒 column, nothing from the catalog.
     _Spec("study_plan_items"),
+    # Graph Mode bridges, after the nodes both of its node columns reference.
+    # `a_node_id`/`b_node_id` travel unchanged, like graph_edges' node columns,
+    # because row ids are preserved; so is the row's own id, which `why` (🔒)
+    # is re-sealed to on the target.
+    _Spec("concept_bridges"),
     # Before documents: documents.folder_id references document_folders.
     # No 🔒 column (`name` is a plaintext label, like flashcard_sets.name);
     # `course_id` is remapped (_COURSE_TABLES).

@@ -62,6 +62,7 @@ _SKIP_PREFIX = "function_handlers"
 EXPECTED_STRUCTURED_AGENTS = {
     "topic_checklist_agent",
     "classifier_agent",
+    "concept_bridges_agent",
     "concept_describe_agent",
     "concept_extraction_agent",
     "concept_edges_agent",

@@ -19,6 +19,7 @@ U, OTHER = "user_wipe", "user_keep"
 WIPED = (
     "enrollments", "documents", "document_folders", "notes", "flashcards", "flashcard_sets",
     "sessions", "study_guides", "quiz_attempts", "quiz_context", "study_plan_items",
+    "concept_bridges",
     "graph_nodes", "xp_events",
     "user_achievements", "document_uploads", "tutor_pending_sessions",
 )
@@ -165,6 +166,8 @@ def _seed_user(db, uid, *, n=1):
         db.add("quiz_responses", id=f"{p}-qr{i}", attempt_id=f"{p}-qa{i}")
         db.add("quiz_context", id=f"{p}-qc{i}", user_id=uid)
         db.add("graph_nodes", id=f"{p}-gn{i}", user_id=uid)
+        db.add("concept_bridges", id=f"{p}-cb{i}", user_id=uid,
+               a_node_id=f"{p}-gn{i}", b_node_id=f"{p}-gn{i}-other")
         db.add("graph_edges", id=f"{p}-ge{i}", source_node_id=f"{p}-gn{i}", user_id=uid)
         db.add("node_mastery_events", id=f"{p}-me{i}", node_id=f"{p}-gn{i}")
         db.add("study_plan_items", id=f"{p}-plan{i}", user_id=uid, node_id=f"{p}-gn{i}")
@@ -216,6 +219,7 @@ def test_wipes_the_scope_and_keeps_everything_else(db):
         "course_chunk_contributors": 0, "notes": 2, "flashcards": 2, "flashcard_sets": 2,
         "sessions": 2,
         "study_guides": 2, "quiz_attempts": 2, "quiz_context": 2, "study_plan_items": 2,
+        "concept_bridges": 2,
         "graph_nodes": 2,
         "xp_events": 2, "user_achievements": 2, "document_uploads": 2,
         "tutor_pending_sessions": 2,
@@ -293,6 +297,8 @@ def test_order_enrollments_then_soft_delete_withdraw_per_doc_then_documents(db, 
     assert first["quiz_context"] < first["graph_nodes"]
     # So do the plan items that name them.
     assert first["study_plan_items"] < first["graph_nodes"]
+    # So are the bridges between them (counted, not left to the cascade).
+    assert first["concept_bridges"] < first["graph_nodes"]
     assert counts["course_chunk_contributors"] == 2
 
 

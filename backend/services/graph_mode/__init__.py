@@ -18,6 +18,8 @@ Modules:
     exams      upcoming exams and what they cover
     signals    mix-up / stuck / resting
     lenses     what each lens found: lists, counts, per-exam forecasts
+    bridges    stored bridges between courses: the refresh and the read
+    jobs       the graph.bridges.refresh job: when it is queued, the handler
     map        the one assembled payload (the reads behind it and every tool)
     plan       the stored plan: read / add / remove ("Plan these")
     tools      the route / trace / what-if / exam-slips answers the routes return
@@ -25,6 +27,7 @@ Modules:
     errors     the failure type the route maps to HTTP
 """
 
+from .bridges import get_bridges, refresh_bridges
 from .errors import (
     ConceptNotFound,
     ExamNotFound,
@@ -34,6 +37,7 @@ from .errors import (
 )
 from .exams import Exam, ExamRow, exam_slips, exams_from
 from .forecast import at_risk, project, tier_for
+from .jobs import BRIDGES_JOB, schedule_bridges_refresh
 from .lenses import LENS_ROWS, build_lenses, concept_slips, ready_order
 from .map import change_keys, get_map
 from .model import (
@@ -64,6 +68,7 @@ from .status import (
 from .tools import get_exam_slips, get_route, get_trace, get_what_if
 
 __all__ = [
+    "BRIDGES_JOB",
     "GROWING_WEEK",
     "KEY_ORDER",
     "MASTERED",
@@ -93,6 +98,7 @@ __all__ = [
     "build_lenses",
     "change_keys",
     "concept_slips",
+    "get_bridges",
     "get_exam_slips",
     "get_map",
     "get_plan",
@@ -107,7 +113,9 @@ __all__ = [
     "pct",
     "project",
     "remove_from_plan",
+    "refresh_bridges",
     "route_to",
+    "schedule_bridges_refresh",
     "signals_for",
     "stage_of",
     "stage_reason",

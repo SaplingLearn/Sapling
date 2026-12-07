@@ -233,6 +233,9 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     *_cols("flashcards", {"front": TEXT, "back": TEXT}),
     *_cols("study_guides", {"content": JSON, "previous_content": JSON, "answers": JSON}),
     ColumnSpec("room_summaries", "summary", key=("room_id",), pk=("room_id",)),
+    # Graph Mode bridges: the id is minted in Python (services/graph_mode/
+    # bridges.py), so the row key is known before the line is sealed.
+    ColumnSpec("concept_bridges", "why"),
     # The key canary: read with legacy always allowed, never backfilled (a v2
     # canary would make a rollback to pre-v2 code refuse to boot).
     ColumnSpec("encryption_key_check", "canary", backfill=False),

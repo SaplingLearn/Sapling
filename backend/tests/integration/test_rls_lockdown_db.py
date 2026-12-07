@@ -107,6 +107,8 @@ AUTHENTICATED_TABLE_GRANTS: dict[str, frozenset[str]] = {
     "user_cosmetics": _S,
     "user_roles": _S,
     "xp_events": _S,
+    # Graph Mode bridges: read-only for the student, written by the worker.
+    "concept_bridges": _S,  # 20261207033159_concept_bridges.sql
     "friendships": frozenset({"SELECT", "INSERT", "DELETE"}),
     # bucket B: owned through a parent
     "messages": _SIUD,

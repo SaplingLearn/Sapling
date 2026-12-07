@@ -89,6 +89,7 @@ BUCKETS = {
         "flashcard_sets",
         "document_folders",
         "study_plan_items",
+        "concept_bridges",
     ],
     "B_via_parent": [
         "messages", "node_mastery_events", "note_concepts", "quiz_responses",
@@ -138,6 +139,9 @@ grant("document_folders", "SELECT, INSERT, UPDATE, DELETE")
 # Same shape, own migration (20261207033034_study_plan_items.sql).
 owner("study_plan_items", own)
 grant("study_plan_items", "SELECT, INSERT, UPDATE, DELETE")
+# Read-only for the student, like xp_events: the graph.bridges.refresh job
+# writes it as service_role. Own migration (20261207033159_concept_bridges.sql).
+owner("concept_bridges", own, "S"); grant("concept_bridges", "SELECT")
 owner("documents", own)
 grant("documents", "SELECT, INSERT, DELETE")
 # Not the index_* lease columns (document_indexing owns them, svc), nor id /

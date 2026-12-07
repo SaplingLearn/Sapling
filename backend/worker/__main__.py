@@ -52,6 +52,7 @@ HANDLER_MODULES: tuple[str, ...] = (
     "services.document_indexing",       # document.index
     "services.document_jobs",           # document.process
     "services.gradescope.jobs",         # gradescope.sync
+    "services.graph_mode.jobs",         # graph.bridges.refresh
 )
 
 EXIT_BOOT_FAILED = 2

@@ -216,6 +216,8 @@ _CIPHERTEXT_MANIFEST: tuple[tuple[str, str, str], ...] = (
     ("study_guides", "id", "previous_content"),
     ("study_guides", "id", "answers"),
     ("room_summaries", "room_id", "summary"),
+    # Graph Mode bridges: the agent's one-line why.
+    ("concept_bridges", "id", "why"),
     # ADR 0025 / #484. UNIFORM across the table — document and catalog rows
     # alike — which is exactly what makes it assertable here: "chunk_text is
     # always ciphertext" is one invariant, while "ciphertext unless

@@ -162,10 +162,12 @@ const FLAG_KILL_SWITCHES = [
 /** Per-slot model overrides (agents/_providers.py: `SAPLING_MODEL_<TASK>`,
  * `SAPLING_MODEL_FALLBACK_<TASK>`) for the agent tasks a worker runs:
  * classifier/summary/concepts/syllabus (document.process), ocr_vision
- * (page OCR), course_summary (course_context.refresh). Without them a slot
- * rolled back on the API would still run the default model in the worker. */
+ * (page OCR), course_summary (course_context.refresh), concept_bridges
+ * (graph.bridges.refresh). Without them a slot rolled back on the API would
+ * still run the default model in the worker. */
 const WORKER_AGENT_TASKS = [
   "classifier", "summary", "concepts", "syllabus", "ocr_vision", "course_summary",
+  "concept_bridges",
 ];
 const MODEL_SLOT_VARIABLES = WORKER_AGENT_TASKS.flatMap((task) => [
   `SAPLING_MODEL_${task.toUpperCase()}`,
