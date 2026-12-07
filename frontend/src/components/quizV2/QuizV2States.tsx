@@ -21,6 +21,7 @@
 import React from "react";
 
 import Dialog from "@/components/Dialog";
+import { Z } from "@/lib/designTokens";
 import { cn } from "@/lib/cn";
 
 import { Raised } from "./kit";
@@ -169,6 +170,14 @@ export function QuizV2LeaveDialog({
       labelledBy="quiz-v2-leave-title"
       showCloseButton={false}
       initialFocusRef={stayRef}
+      // A modal, over a full-screen takeover (tokens.css, "Layering"). The
+      // shared dialog defaults to the menu layer, which is UNDER the
+      // session: without this it opens behind the question and the
+      // student is left with a dimmed screen and nothing to press.
+      zIndex={Z.modal}
+      // The simulation's card (:815): 460 wide, 28/30/26 inside.
+      width="460px"
+      padding="28px 30px 26px"
     >
       <div data-testid="quiz-v2-leave-dialog">
         <h2
