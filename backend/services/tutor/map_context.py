@@ -306,6 +306,10 @@ async def follow_up_turn(user_id: str, ctx: GraphContext) -> MapTurn:
     """
     rows = await table("graph_nodes").aselect("id", filters={"user_id": f"eq.{user_id}"})
     own = {r.get("id") for r in rows or []}
-    if any(i not in own for i in _ids(ctx)):
+    ids = _ids(ctx)
+    if any(i not in own for i in ids):
         raise _not_found()
+    # A follow-up is a question the student typed (the opening turn is the
+    # panel opening the session, not a question).
+    graph_mode.record_clov_asked(user_id, ctx.kind, len(ids))
     return MapTurn()

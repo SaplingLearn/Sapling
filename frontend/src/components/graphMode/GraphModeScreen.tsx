@@ -25,6 +25,7 @@ import { inPoly, rOf, type Pt } from "@/lib/graphMode/camera";
 import type { GraphContext } from "@/lib/graphMode/api";
 import { graphModeHref } from "@/lib/graphMode/href";
 import type { Action, Chip } from "@/lib/graphMode/messages";
+import { buildQuizHref } from "@/lib/quiz/source";
 import type { MapTool } from "@/lib/graphMode/types";
 import { useActiveSemester } from "@/lib/useActiveSemester";
 import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
@@ -247,6 +248,12 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
     if (out.learn) router.push(learnHrefForNode({ name: out.learn.name, course_id: out.learn.courseId, is_subject_root: false }));
   }, [gm, router]);
 
+  // One quiz over the circled concepts (7.8). It comes back here, so its
+  // back button reads "Graph Mode"; the source kind is the cards' own.
+  const onQuiz = React.useCallback((ids: string[]) => {
+    router.push(buildQuizHref({ concepts: ids }, { kind: "dashboard", returnTo: graphModeHref({}) }));
+  }, [router]);
+
   const onAsk = React.useCallback((text: string) => {
     const about = clovAbout(gm);
     gm.clov.hold();
@@ -297,7 +304,7 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
         </p>
       )}
       <Toast text={gm.toast} />
-      <GraphModeToolbar gm={gm} stage={stage} on={entered} onHover={stage.hoverPane} onFind={focusOn} lasso={lasso} onQuiz={() => {}} />
+      <GraphModeToolbar gm={gm} stage={stage} on={entered} onHover={stage.hoverPane} onFind={focusOn} lasso={lasso} onQuiz={onQuiz} />
     </div>
   );
 }

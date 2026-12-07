@@ -151,6 +151,18 @@ def _link_foundations(concepts: dict[str, Concept], edges: list[dict]) -> None:
         a.post.append(b.id)
 
 
+def _name(n: dict) -> str:
+    """A node's name. ``aget_graph`` rows carry it as ``concept_name``; the
+    browser's node shape (and the fixtures written from it) as ``name``."""
+    return n.get("concept_name") or n.get("name") or ""
+
+
+def _color(n: dict) -> str:
+    """A node's course colour: ``course_color`` on ``aget_graph`` rows,
+    ``color`` on the browser's shape."""
+    return n.get("course_color") or n.get("color") or ""
+
+
 def build_model(
     nodes: list[dict], edges: list[dict], now: datetime | None = None
 ) -> GraphModel:
@@ -163,16 +175,16 @@ def build_model(
             course_id = n.get("course_id") or n["id"]
             courses[course_id] = Course(
                 id=course_id,
-                name=n.get("name", ""),
-                color=n.get("color", ""),
+                name=_name(n),
+                color=_color(n),
                 root_id=n["id"],
             )
             continue
         concepts[n["id"]] = Concept(
             id=n["id"],
-            name=n.get("name", ""),
+            name=_name(n),
             course_id=n.get("course_id", ""),
-            color=n.get("color", ""),
+            color=_color(n),
             p=max(0.0, min(1.0, n.get("mastery_score") or 0.0)),
             st=TIER.get(n.get("mastery_tier", ""), "new"),
             week_delta=(

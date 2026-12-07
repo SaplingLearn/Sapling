@@ -66,9 +66,11 @@ async def get_route(
     await run_in_threadpool(require_self, user_id, request)
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     try:
-        return await graph_mode.get_route(user_id, body.target_id, semester)
+        answer = await graph_mode.get_route(user_id, body.target_id, semester)
     except graph_mode.GraphModeError as err:
         raise _answer(err) from err
+    graph_mode.record_action(user_id, "route", len(answer["stops"]))
+    return answer
 
 
 class TraceBody(BaseModel):
@@ -83,9 +85,11 @@ async def get_trace(
     await run_in_threadpool(require_self, user_id, request)
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     try:
-        return await graph_mode.get_trace(user_id, body.concept_id, semester)
+        answer = await graph_mode.get_trace(user_id, body.concept_id, semester)
     except graph_mode.GraphModeError as err:
         raise _answer(err) from err
+    graph_mode.record_action(user_id, "trace", len(answer.get("chain") or []))
+    return answer
 
 
 class WhatIfBody(BaseModel):
@@ -100,9 +104,12 @@ async def get_what_if(
     await run_in_threadpool(require_self, user_id, request)
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     try:
-        return await graph_mode.get_what_if(user_id, body.pretend_ids, semester)
+        answer = await graph_mode.get_what_if(user_id, body.pretend_ids, semester)
     except graph_mode.GraphModeError as err:
         raise _answer(err) from err
+    if body.pretend_ids:
+        graph_mode.record_action(user_id, "what_if", len(answer["opens"]))
+    return answer
 
 
 @router.get("/{user_id}/exams/{assignment_id}/slips")
@@ -144,9 +151,11 @@ async def add_to_plan(user_id: str, body: PlanAddBody, request: Request):
     await run_in_threadpool(require_self, user_id, request)
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     try:
-        return await graph_mode.add_to_plan(user_id, body.node_ids, body.source)
+        answer = await graph_mode.add_to_plan(user_id, body.node_ids, body.source)
     except graph_mode.GraphModeError as err:
         raise _answer(err) from err
+    graph_mode.record_action(user_id, "plan", len(answer["added"]))
+    return answer
 
 
 class PlanRemoveBody(BaseModel):

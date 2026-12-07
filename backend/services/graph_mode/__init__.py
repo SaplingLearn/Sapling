@@ -23,6 +23,7 @@ Modules:
     map        the one assembled payload (the reads behind it and every tool)
     plan       the stored plan: read / add / remove ("Plan these")
     tools      the route / trace / what-if / exam-slips answers the routes return
+    usage      the graph_mode.* usage events
     limits     input caps
     errors     the failure type the route maps to HTTP
 """
@@ -66,6 +67,7 @@ from .status import (
     stage_reason,
 )
 from .tools import get_exam_slips, get_route, get_trace, get_what_if
+from .usage import record_action, record_clov_asked
 
 __all__ = [
     "BRIDGES_JOB",
@@ -113,6 +115,8 @@ __all__ = [
     "pct",
     "project",
     "remove_from_plan",
+    "record_action",
+    "record_clov_asked",
     "refresh_bridges",
     "route_to",
     "schedule_bridges_refresh",

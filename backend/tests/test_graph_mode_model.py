@@ -222,3 +222,21 @@ def test_join_names():
 @pytest.mark.parametrize("m,want", [(0, "0 min"), (45, "45 min"), (59, "59 min"), (60, "1h"), (90, "1h 30m"), (125, "2h 5m")])
 def test_minutes_label(m, want):
     assert minutes_label(m) == want
+
+
+def test_reads_the_graph_services_own_field_names():
+    """``aget_graph`` rows name a concept ``concept_name`` and its colour
+    ``course_color``; a model built from them must not come out nameless."""
+    from services.graph_mode.model import build_model
+
+    m = build_model(
+        [
+            {"id": "root", "concept_name": "CS 111", "course_id": "c1",
+             "course_color": "#60842c", "is_subject_root": True},
+            {"id": "a", "concept_name": "Loops", "course_id": "c1",
+             "course_color": "#60842c", "mastery_score": 0.5},
+        ],
+        [],
+    )
+    assert (m.concepts["a"].name, m.concepts["a"].color) == ("Loops", "#60842c")
+    assert m.courses["c1"].name == "CS 111"

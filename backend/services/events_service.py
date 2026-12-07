@@ -76,6 +76,15 @@ study_guide.check_answered    usage     guide_id, block_id, correct, counted (fa
                                         repeat answer, which moves no mastery)
 study_guide.saved             usage     guide_id (a guide became saved to the Library;
                                         saving a saved guide again emits nothing)
+graph_mode.opened             usage     concepts, courses (Graph Mode was opened on a map
+                                        of that size)
+graph_mode.lens               usage     lens (ready | exam | bridges)
+graph_mode.action             usage     kind (route | trace | what_if | plan | lasso), count
+                                        (the concepts in the answer: stops, chain links,
+                                        concepts opened, plan items added, concepts circled)
+graph_mode.clov_asked         usage     kind (the graph_context kind the question was asked
+                                        over), count (concept ids it named). Never the
+                                        question: the tutor turn records its own fingerprint
 session.started               usage     session_id, mode, offering_id (+ content=topic -> fingerprint)
 session.ended                 usage     session_id, time_spent_minutes, concepts_covered
 rag.retrieval_failed          error     course_id, error_type
@@ -231,6 +240,12 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "study_guide.block_regenerated",
     "study_guide.check_answered",
     "study_guide.saved",
+    # Graph Mode (docs/design/graph-mode-spec.html 8.8): the screen opened, a
+    # lens picked, a map tool used, Clov asked. Ids, counts and enums only.
+    "graph_mode.opened",
+    "graph_mode.lens",
+    "graph_mode.action",
+    "graph_mode.clov_asked",
     "session.started",
     "session.ended",
     "rag.retrieval_failed",

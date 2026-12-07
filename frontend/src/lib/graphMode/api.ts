@@ -66,7 +66,7 @@ export const getExamSlips = (
   );
 
 /** "Plan these": store concepts as the student's plan (7.7). */
-export const addToPlan = (userId: string, nodeIds: string[], source: "what_if" | "card") =>
+export const addToPlan = (userId: string, nodeIds: string[], source: "what_if" | "ready" | "route") =>
   fetchJSON<{ added: string[]; already: string[] }>(`/api/graph-mode/${userId}/plan`, {
     method: "POST",
     body: JSON.stringify({ node_ids: nodeIds, source }),

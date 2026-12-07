@@ -108,7 +108,7 @@ export type MapLenses = {
 export type ServerBridge = { id: string; a: string; b: string; why: string | null; strength: number };
 
 /** An open plan item: a concept the student chose with "Plan these" and has not studied since. */
-export type PlanItem = { node_id: string; source: "what_if" | "card" | null; added_at: string | null };
+export type PlanItem = { node_id: string; source: "what_if" | "ready" | "route" | null; added_at: string | null };
 
 export type GraphMap = {
   nodes: MapNode[];

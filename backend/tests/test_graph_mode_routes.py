@@ -255,3 +255,25 @@ def test_a_malformed_body_is_refused(flag, budget, answers, method, path, body):
     assert _call(method, path, body).status_code == 422
     for fn in answers.values():
         fn.assert_not_awaited()
+
+
+# ── usage events (spec 8.8) ─────────────────────────────────────────────────
+
+
+def test_usage_events_carry_counts_and_enums_only(monkeypatch):
+    from services import events_service
+    from services.graph_mode import usage
+
+    seen: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        events_service, "log_event",
+        lambda event_type, **kw: seen.append((event_type, kw)),
+    )
+    usage.record_action("user_1", "route", 3)
+    usage.record_clov_asked("user_1", "concept", 1)
+
+    assert [(e, kw["category"], kw["user_id"], kw["payload"]) for e, kw in seen] == [
+        ("graph_mode.action", "usage", "user_1", {"kind": "route", "count": 3}),
+        ("graph_mode.clov_asked", "usage", "user_1", {"kind": "concept", "count": 1}),
+    ]
+    assert {e for e, _ in seen} <= events_service.EVENT_TAXONOMY
