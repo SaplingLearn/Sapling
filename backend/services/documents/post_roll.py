@@ -3,8 +3,8 @@ backend/services/documents/post_roll.py
 
 An upload's best-effort side effects after the document is saved (#118,
 moved from routes/documents.py): the course-context refresh, the
-achievement check, and the SSE route's fire-and-forget post-roll tasks with
-their shutdown drain.
+achievement check, the Graph Mode bridges refresh, and the SSE route's
+fire-and-forget post-roll tasks with their shutdown drain.
 """
 from __future__ import annotations
 
@@ -21,6 +21,19 @@ def _refresh_course_context(offering_id: str, user_id: str) -> None:
     """Post-upload class-aggregate refresh: inline, or a queued job when the
     `jobs_queue` flag is on for the uploader (#116)."""
     refresh_course_context(offering_id, user_id=user_id)
+
+
+def _refresh_concept_bridges(user_id: str) -> None:
+    """Post-upload: the document's concepts have landed, so the student's
+    bridges between courses may have changed. Queues `graph.bridges.refresh`
+    when `graph_mode` and `jobs_queue` are on for the uploader; otherwise
+    nothing happens, and nothing ever runs inline (services/graph_mode/jobs.py).
+    """
+    # Function-level: services.graph_mode imports the quiz and graph services,
+    # which this module's importers are imported by.
+    from services.graph_mode import schedule_bridges_refresh
+
+    schedule_bridges_refresh(user_id)
 
 
 def _check_upload_achievements(user_id: str) -> None:

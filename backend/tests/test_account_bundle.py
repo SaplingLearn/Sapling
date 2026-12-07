@@ -16,6 +16,7 @@ import uuid
 
 import httpx
 import pytest
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from services import academics, account_bundle, encryption
@@ -276,6 +277,12 @@ def source_db() -> FakeDB:
         "node_mastery_events": [
             {"id": "nme-1", "node_id": "node-1", "delta": 0.2, "reason": "quiz"},
         ],
+        # Graph Mode: a bridge between the two courses' concepts; `why` is 🔒.
+        "concept_bridges": [
+            {"id": "bridge-1", "user_id": UID, "a_node_id": "node-1", "b_node_id": "node-2",
+             "strength": 0.8, "why": enc(A, "Both break a whole into copies of itself."),
+             "source": "agent", "created_at": "2026-11-05T00:00:00Z"},
+        ],
         "documents": [{
             "id": "doc-1", "user_id": UID, "offering_id": SRC_OFF_CS, "file_name": "syllabus.pdf",
             "category": "syllabus", "summary": enc(A, "Weekly homework."),
@@ -425,6 +432,7 @@ def test_export_is_plaintext_with_natural_key_catalog(use):
     assert t["assignments"][0]["points_earned"] == "88"
     assert t["messages"][1]["content"] == "Hello"
     assert t["quiz_responses"][0]["answer_text"] == {"text": "a base case"}
+    assert t["concept_bridges"][0]["why"] == "Both break a whole into copies of itself."
     assert t["topic_checklists"][0]["content"] == {"topics": [{"name": "Recursion"}]}
     guide = t["study_guides"][0]
     assert guide["content"] == {"exam": "Midterm"}
@@ -605,6 +613,18 @@ def test_round_trip_reencrypts_under_the_target_key_and_remaps_catalog(use, wipe
     nodes = {n["id"]: n["course_id"] for n in d["graph_nodes"]}
     assert nodes == {"node-1": DST_CS, "node-2": DST_BIO}
     assert d["graph_edges"][0]["source_node_id"] == "node-1"
+    # A bridge keeps its id and its two nodes (row ids are preserved), and its
+    # line is re-sealed under B to that same row: it opens there and nowhere else.
+    [bridge] = d["concept_bridges"]
+    assert (bridge["id"], bridge["user_id"]) == ("bridge-1", UID)
+    assert (bridge["a_node_id"], bridge["b_node_id"]) == ("node-1", "node-2")
+    assert (bridge["strength"], bridge["source"]) == (0.8, "agent")
+    assert bridge["why"].startswith(encryption.V2_PREFIX)
+    assert dec(KEY_B, bridge["why"], "concept_bridges", "why", bridge) == (
+        "Both break a whole into copies of itself.")
+    with pytest.raises(InvalidTag):
+        dec(KEY_B, bridge["why"], "concept_bridges", "why", dict(bridge, id="bridge-2"))
+    assert counts["concept_bridges"] == 1
     # Encrypted values everywhere read back under B.
     a = d["assignments"][0]
     assert dec(KEY_B, a["points_earned"], "assignments", "points_earned", a) == "88"

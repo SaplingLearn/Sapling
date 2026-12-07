@@ -689,7 +689,21 @@ def add_course(
         # Best-effort: the course is added either way, but a refresh that
         # keeps failing leaves the tutor on stale context, so say so.
         logger.warning("course context refresh failed (offering=%s)", offering_id, exc_info=True)
+    _schedule_bridges_refresh(user_id)
     return {"course_id": course_id, "already_existed": False}
+
+
+def _schedule_bridges_refresh(user_id: str) -> None:
+    """Graph Mode: a course was added, so the student has new pairs of courses
+    to look for bridges between (concepts stay on the abstract course, so a
+    re-added course can arrive with its graph). Queues `graph.bridges.refresh`
+    when `graph_mode` and `jobs_queue` are on for the student; otherwise
+    nothing happens, and nothing ever runs inline. Never raises.
+    """
+    # Function-level on purpose: services.graph_mode imports this module.
+    from services.graph_mode import schedule_bridges_refresh
+
+    schedule_bridges_refresh(user_id)
 
 
 def update_course_color(user_id: str, course_id: str, color: str) -> dict:

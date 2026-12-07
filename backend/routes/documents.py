@@ -78,6 +78,7 @@ from services.documents.post_roll import (  # noqa: F401  (re-export, #118)
     _POST_ROLL_TASKS,
     _check_upload_achievements,
     _log_post_roll_exc,
+    _refresh_concept_bridges,
     _refresh_course_context,
     _spawn_post_roll,
     drain_post_roll,
@@ -393,6 +394,8 @@ async def upload_document_sync(
     # #482: this route never indexed. Gradebook syllabus uploads come through
     # it, so none of them reached RAG. Same entry point as the streaming route.
     background_tasks.add_task(schedule_document_index, doc_id, user_id)
+    # Graph Mode: the document's concepts are on the graph now.
+    background_tasks.add_task(_refresh_concept_bridges, user_id)
 
     response = dict(full_row)
     response["categories"] = _grading_categories_from(result)

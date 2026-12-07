@@ -18,6 +18,7 @@ Deleted (directly, or through the FK cascades noted):
 * study_guides
 * quiz_attempts → quiz_responses
 * quiz_context
+* concept_bridges (Graph Mode's stored bridges between courses)
 * graph_nodes → graph_edges, node_mastery_events, note_concepts
 * xp_events, user_achievements
 * document_uploads, tutor_pending_sessions (in-flight work, never bundled)
@@ -78,6 +79,10 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     ("study_guides", "id"),
     ("quiz_attempts", "id"),
     ("quiz_context", "id"),
+    # Graph Mode bridges. Both node columns cascade from graph_nodes, so the
+    # next step would empty these anyway; deleted by user_id first so the
+    # count is exact and no cascade is relied on. Copied by the bundle.
+    ("concept_bridges", "id"),
     ("graph_nodes", "id"),
     ("xp_events", "id"),
     ("user_achievements", "achievement_id"),

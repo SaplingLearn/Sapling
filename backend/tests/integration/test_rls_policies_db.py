@@ -36,6 +36,7 @@ BUCKETS: dict[str, frozenset[str]] = {
         "friend_requests", "friendships",
         "flashcard_sets",  # 20261112060028_flashcard_sets.sql
         "document_folders",  # 20261125062932_library_folders.sql
+        "concept_bridges",  # 20261207033159_concept_bridges.sql
     }),
     "B_via_parent": frozenset({
         "messages", "node_mastery_events", "note_concepts", "quiz_responses",

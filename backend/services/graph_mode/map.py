@@ -1,8 +1,10 @@
 """``get_map``: the one payload Graph Mode draws itself from.
 
-Everything else in this package is pure; this module does the reading and
-assembles the answer. It never writes — the graph itself is read through
-``graph_service.aget_graph``, and Graph Mode only adds computed fields.
+Apart from ``bridges`` (the stored bridges, read here through
+``get_bridges``), everything else in this package is pure; this module does
+the reading and assembles the answer. It never writes — the graph itself is
+read through ``graph_service.aget_graph``, and Graph Mode only adds computed
+fields.
 
 Async throughout (``a*`` verbs, ``apage_all``). The handful of cached, sync
 academics helpers are hopped off the loop with ``run_in_threadpool``, as
@@ -25,6 +27,7 @@ from services.quiz import wire_question_hash
 from services.topic_checklist_service import REVIEW_AFTER_DAYS, get_checklist
 
 from . import signals as signals_mod
+from .bridges import get_bridges
 from .exams import exams_from
 from .model import GraphModel, build_model
 from .status import GROWING_WEEK, KEY_ORDER, STAGE_NAME, stage_of, stage_reason
@@ -254,7 +257,22 @@ def change_keys(payload: dict) -> list[str]:
             f"x:{x.get('id')}:{x.get('title')}:{x.get('due')}:{x.get('days')}"
             f":{x.get('coverage')}:{covered}"
         )
+    # The id alone: a refresh writes every bridge under a new id, and which
+    # way a bridge runs follows the two masteries the node keys already carry.
+    for b in payload.get("bridges") or []:
+        keys.append(f"b:{b.get('id')}")
     return keys
+
+
+async def _bridges(user_id: str, model: GraphModel) -> list[dict]:
+    """The stored bridges on this map. A read that fails (the table not
+    migrated yet, PostgREST down) empties the lens instead of failing the
+    whole map, as an unreadable checklist does for an exam's coverage."""
+    try:
+        return await get_bridges(user_id, model)
+    except Exception:  # noqa: BLE001 - the lens is optional; the map is not
+        logger.warning("graph_mode: bridges unreadable; the lens is empty", exc_info=True)
+        return []
 
 
 async def get_map(user_id: str, semester: str | None = None) -> dict:
@@ -281,7 +299,10 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
     coverage = await _exam_coverage(user_id, course_ids, semester)
     exams = exams_from(assignments, courses, model, coverage)
 
-    activity = await _activity(list(model.concepts), datetime.now(timezone.utc))
+    activity, bridges = await asyncio.gather(
+        _activity(list(model.concepts), datetime.now(timezone.utc)),
+        _bridges(user_id, model),
+    )
 
     computed = _concept_payload(model, activity, exam_risk=set())
     for n in nodes:
@@ -305,6 +326,7 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
             }
             for e in exams
         ],
+        "bridges": bridges,
         "constants": {
             "mastered": 0.75,
             "review_after_days": REVIEW_AFTER_DAYS,

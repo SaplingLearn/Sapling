@@ -28,6 +28,7 @@ from services.documents.persistence import (
 )
 from services.documents.post_roll import (
     _check_upload_achievements,
+    _refresh_concept_bridges,
     _refresh_course_context,
     _spawn_post_roll,
 )
@@ -323,6 +324,8 @@ async def upload_event_stream(
                 # the stored row, which is what lets the sweeper re-drive
                 # this same work if the attempt below dies with the process.
                 ("index_document", schedule_document_index, doc_id, user_id),
+                # Graph Mode: the document's concepts are on the graph now.
+                ("refresh_concept_bridges", _refresh_concept_bridges, user_id),
             )
         except Exception:
             logger.exception("Post-roll spawn failed for '%s' (document %s saved)",
