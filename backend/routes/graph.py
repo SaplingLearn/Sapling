@@ -9,7 +9,9 @@ from typing import Optional
 from pydantic_ai.exceptions import AgentRunError
 
 from services import abuse_limits, cache, llm_budget
-from services.academics import require_course_enrollment
+from services.academics import (
+    CourseAtAnotherSchool, require_course_enrollment, require_courses_in_account_school,
+)
 from services.auth_guard import guard_off_loop, require_self
 from services.flashcards.concept_topic import topic_is_graph_concept
 from services.request_limits import enforce_abuse_limit
@@ -34,6 +36,10 @@ logger = logging.getLogger(__name__)
 #: logged under the request id instead.
 DESCRIBE_FAILED_DETAIL = "Couldn't describe this concept right now. Try again in a moment."
 
+#: `detail.code` of the 409 an add-course answers for a course at a school
+#: the account is not in (`academics.require_courses_in_account_school`).
+COURSE_AT_ANOTHER_SCHOOL = "course_at_another_school"
+
 router = APIRouter()
 
 # #117 (docs/design/async-db-client.md §4.1 wave 1): the read handlers are
@@ -45,7 +51,8 @@ router = APIRouter()
 @router.get("/{user_id}")
 async def get_user_graph(user_id: str, request: Request, semester: str | None = Query(None)):
     await guard_off_loop(require_self, user_id, request)
-    return await aget_graph(user_id, semester)
+    # Each concept also carries the learner model's skill (one skill measure).
+    return await aget_graph(user_id, semester, skill=True)
 
 
 @router.get("/{user_id}/recommendations")
@@ -92,6 +99,15 @@ async def list_courses(user_id: str, request: Request):
 def create_course(user_id: str, body: AddCourseBody, request: Request):
     require_self(user_id, request)
     enforce_abuse_limit(abuse_limits.GRAPH_EDIT, user_id)  # may re-summarise inline
+    # An account belongs to one school (M6): its first course fixes it. Checked
+    # before add_course, which would otherwise mint an offering first.
+    try:
+        require_courses_in_account_school(user_id, [body.course_id])
+    except CourseAtAnotherSchool:
+        raise HTTPException(status_code=409, detail={
+            "code": COURSE_AT_ANOTHER_SCHOOL,
+            "message": "That course is at a different school from the courses you already have.",
+        }) from None
     result = add_course(user_id, body.course_id, body.color, body.nickname, body.term)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])

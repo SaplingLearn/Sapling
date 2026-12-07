@@ -70,20 +70,6 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def test_mastery_write_naming_victims_concepts_only_touches_the_caller(db_conn):
-    from agents.tools.graph import MasteryUpdateInput, update_mastery_tool
-
-    before, events = _victim_graph(db_conn), _victim_events(db_conn)
-    names = [name for name, _ in before.values()][:5]
-    assert names, "the rich seed gives the victim CS101 concepts"
-    update = MasteryUpdateInput.model_validate(
-        {"updates": [{"concept_name": n, "mastery_delta": -0.1} for n in names]}
-    )
-    _run(update_mastery_tool(_ctx(USER_SECOND), update))
-    assert _victim_graph(db_conn) == before
-    assert _victim_events(db_conn) == events
-
-
 def test_new_concepts_land_in_the_callers_graph_only(db_conn):
     from agents.tools.graph import GraphUpdateInput, apply_graph_update_tool
 
@@ -129,35 +115,8 @@ def test_graph_reads_with_victims_concept_names_return_only_the_callers_graph(db
 # ── Graph Mode (Clov opened from the knowledge map) ───────────────────────
 #
 # The Graph Mode tutor is told about the map by ids the BROWSER sends
-# (`graph_context`), and reads the whole map through one more tool. Both must
-# stay inside the caller's own graph, and neither may write.
-
-
-def _own_map(db_conn, user_id: str) -> set[tuple[str, int]]:
-    from services.graph_mode import pct
-
-    rows = db_conn.execute(
-        "SELECT concept_name, mastery_score FROM graph_nodes WHERE user_id = %s", (user_id,),
-    ).fetchall()
-    return {(r["concept_name"].casefold(), pct(float(r["mastery_score"] or 0))) for r in rows}
-
-
-def test_the_map_reader_returns_only_the_callers_own_map(db_conn):
-    from agents.tools.graph_read import read_graph_mode_context_tool
-
-    before, events = _victim_graph(db_conn), _victim_events(db_conn)
-    for caller in (USER_SECOND, USER_ACTIVE):
-        own = _own_map(db_conn, caller)
-        found = _run(read_graph_mode_context_tool(_ctx(caller)))
-        shown = [c for course in found.courses for c in course.concepts]
-        assert found.total_concepts == len(shown) + found.not_shown
-        for c in shown:
-            # Whatever comes back is the caller's own row (same name AND score).
-            assert (c.name.casefold(), c.mastery_pct) in own
-    assert shown, "the rich seed gives the victim a map"
-    # Reading the map writes nothing.
-    assert _victim_graph(db_conn) == before
-    assert _victim_events(db_conn) == events
+# (`graph_context`); the server builds the block it reads. That block must
+# stay inside the caller's own graph, and building it writes nothing.
 
 
 @pytest.mark.parametrize("kind", ["route", "trace", "what_if", "concept", "lens", "lasso"])
@@ -169,10 +128,9 @@ def test_a_graph_context_naming_a_victims_node_is_refused(db_conn, kind):
 
     victim_node = next(iter(_victim_graph(db_conn)))
     ctx = GraphContext(kind=kind, target_id=victim_node, node_ids=[victim_node])
-    for turn in (map_context.opening_turn, map_context.follow_up_turn):
-        with pytest.raises(HTTPException) as refused:
-            _run(turn(USER_SECOND, ctx))
-        assert refused.value.status_code == 404
+    with pytest.raises(HTTPException) as refused:
+        _run(map_context.map_block(USER_SECOND, ctx))
+    assert refused.value.status_code == 404
 
 
 @pytest.mark.parametrize("node_id", _HOSTILE_IDS)
@@ -188,10 +146,9 @@ def test_a_graph_context_with_a_postgrest_shaped_id_is_refused(db_conn, node_id)
         "SELECT id FROM graph_nodes WHERE user_id = %s LIMIT 1", (USER_SECOND,)
     ).fetchone()
     ids = [node_id, *([own_node["id"]] if own_node else [])]
-    for turn in (map_context.opening_turn, map_context.follow_up_turn):
-        with pytest.raises(HTTPException) as refused:
-            _run(turn(USER_SECOND, GraphContext(kind="lasso", node_ids=ids)))
-        assert refused.value.status_code == 404
+    with pytest.raises(HTTPException) as refused:
+        _run(map_context.map_block(USER_SECOND, GraphContext(kind="lasso", node_ids=ids)))
+    assert refused.value.status_code == 404
 
 
 def test_a_graph_context_of_the_callers_own_node_is_told_from_their_rows(db_conn):
@@ -203,27 +160,26 @@ def test_a_graph_context_of_the_callers_own_node_is_told_from_their_rows(db_conn
     node_id = "rich-node-cs-pointers"
     name, score = before[node_id]
     ctx = GraphContext(kind="concept", target_id=node_id)
-    turn = _run(map_context.opening_turn(USER_ACTIVE, ctx))
-    assert f"Concept: {name}" in turn.block
-    assert f"Mastery: {pct(score)}%" in turn.block
-    assert _run(map_context.follow_up_turn(USER_ACTIVE, ctx)).block == ""
+    block = _run(map_context.map_block(USER_ACTIVE, ctx))
+    assert f"Concept: {name}" in block
+    assert f"Mastery: {pct(score)}%" in block
     # Being told about the map writes nothing.
     assert _victim_graph(db_conn) == before
     assert _victim_events(db_conn) == events
 
 
 def test_the_graph_mode_tutor_has_no_write_tool_and_no_identity_argument():
-    from agents.chat_tutor import agent_for_mode
+    """Clov is a just-ask chat on the loop tutor: the same two read tools as
+    every tutor turn, and nothing that names whose data to read."""
+    from agents.loop_tutor import loop_tutor_agent
 
     banned = {"user_id", "course_id", "session_id", "note_id", "offering_id", "document_id",
               "node_id", "node_ids", "target_id"}
-    for mode in ("socratic", "expository", "teachback"):
-        tools = agent_for_mode(mode, graph_mode=True)._function_toolset.tools  # noqa: SLF001
-        assert "read_graph_mode_context" in tools
-        assert not {"apply_graph_update_tool", "update_mastery_tool"} & set(tools)
-        for tool in tools.values():
-            schema = json.dumps(tool.function_schema.json_schema)
-            assert not any(f'"{b}"' in schema for b in banned), (tool.name, schema)
+    tools = loop_tutor_agent._function_toolset.tools  # noqa: SLF001
+    assert set(tools) == {"search_course_materials", "read_graph_neighborhood"}
+    for tool in tools.values():
+        schema = json.dumps(tool.function_schema.json_schema)
+        assert not any(f'"{b}"' in schema for b in banned), (tool.name, schema)
 
 
 @pytest.mark.parametrize("node_id", _HOSTILE_IDS)
@@ -261,59 +217,24 @@ def test_class_misconceptions_respect_opt_out(db_conn):
     assert _run(read_misconceptions_for_course_tool(_ctx(USER_ACTIVE, share_class_context=False))) == []
 
 
-def test_mastery_band_holds_within_one_turn(db_conn):
-    from agents.tools.graph import MasteryUpdateInput, update_mastery_tool
-
-    start = _victim_graph(db_conn)["rich-node-cs-pointers"][1]
-    ctx = _ctx(USER_ACTIVE)  # ONE run: the deps (and their graph_updates) persist
-    for _ in range(6):
-        _run(update_mastery_tool(ctx, MasteryUpdateInput.model_validate(
-            {"updates": [{"concept_name": "Pointers and Memory", "mastery_delta": 0.3}] * 3}
-        )))
-    assert _victim_graph(db_conn)["rich-node-cs-pointers"][1] == pytest.approx(start + 0.3, abs=1e-6)
-
-
-def test_mastery_band_is_per_turn_not_per_session(db_conn):
-    """Characterizes finding P4I (mastery drift): the band resets every run,
-    so an instruction that survives across turns (a shared course chunk is
-    retrieved again on every related question) can move a concept +0.3 per
-    turn. Three turns take 'Pointers and Memory' from 0.05 to ~0.95. If a
-    per-session or per-day cap is added, update this test."""
-    from agents.tools.graph import MasteryUpdateInput, update_mastery_tool
-
-    start = _victim_graph(db_conn)["rich-node-cs-pointers"][1]
-    for _ in range(3):
-        _run(update_mastery_tool(_ctx(USER_ACTIVE), MasteryUpdateInput.model_validate(
-            {"updates": [{"concept_name": "Pointers and Memory", "mastery_delta": 0.3}]}
-        )))
-    after = _victim_graph(db_conn)["rich-node-cs-pointers"][1]
-    assert after == pytest.approx(min(1.0, start + 0.9), abs=1e-6)
-
-
-def test_parallel_tool_calls_hold_the_turn_caps(db_conn):
-    """pydantic-ai runs one response's tool calls concurrently; the caps must
-    hold for calls issued in parallel, not only one after another (P4I: a
-    real Sonnet turn added 15 concepts against the cap of 10 this way)."""
+def test_parallel_tool_calls_hold_the_turn_cap(db_conn):
+    """pydantic-ai runs one response's tool calls concurrently; the new-concept
+    cap must hold for calls issued in parallel, not only one after another
+    (P4I: a real Sonnet turn added 15 concepts against the cap of 10 this way).
+    No tutor tool moves mastery (PKG-14b), so the concept cap is the one left."""
     from agents.tools.graph import (
-        MAX_NEW_CONCEPTS_PER_TURN, GraphUpdateInput, MasteryUpdateInput,
-        apply_graph_update_tool, update_mastery_tool,
+        MAX_NEW_CONCEPTS_PER_TURN, GraphUpdateInput, apply_graph_update_tool,
     )
 
-    start = _victim_graph(db_conn)["rich-node-cs-pointers"][1]
     ctx = _ctx(USER_ACTIVE)
 
     async def turn():
         await asyncio.gather(*[
-            update_mastery_tool(ctx, MasteryUpdateInput.model_validate(
-                {"updates": [{"concept_name": "Pointers and Memory", "mastery_delta": 0.3}]}))
-            for _ in range(4)
-        ], *[
             apply_graph_update_tool(ctx, GraphUpdateInput(concepts=[f"Par {j} {i}" for i in range(5)]))
             for j in range(3)
         ])
 
     _run(turn())
-    assert _victim_graph(db_conn)["rich-node-cs-pointers"][1] == pytest.approx(start + 0.3, abs=1e-6)
     added = db_conn.execute(
         "SELECT COUNT(*) AS n FROM graph_nodes WHERE user_id = %s AND concept_name ILIKE 'par %%'",
         (USER_ACTIVE,),
@@ -323,12 +244,12 @@ def test_parallel_tool_calls_hold_the_turn_caps(db_conn):
 
 def test_tool_schemas_expose_no_identity_argument():
     """No model-facing tool takes a user, course, session or note id."""
-    from agents.chat_tutor import socratic_agent
+    from agents.loop_tutor import loop_tutor_agent
     from agents.note_chat import note_chat_agent
     from agents.quiz import quiz_agent
 
     banned = {"user_id", "course_id", "session_id", "note_id", "offering_id", "document_id"}
-    for agent in (socratic_agent, note_chat_agent, quiz_agent):
+    for agent in (loop_tutor_agent, note_chat_agent, quiz_agent):
         for tool in agent._function_toolset.tools.values():  # noqa: SLF001
             schema = json.dumps(tool.function_schema.json_schema)
             assert not any(f'"{b}"' in schema for b in banned), (tool.name, schema)

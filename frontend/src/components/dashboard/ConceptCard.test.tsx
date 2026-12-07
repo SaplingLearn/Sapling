@@ -134,14 +134,14 @@ describe("ConceptCard", () => {
     }
   });
 
-  it("Learn this goes to the tutor; Quick quiz comes back to the dashboard on this concept", () => {
+  it("Learn goes to the tutor; Quiz comes back to the dashboard on this concept", () => {
     renderCard(MATRICES, "open");
-    fireEvent.click(screen.getByRole("button", { name: /Quick quiz/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Quiz/ }));
     const href = new URL(push.mock.calls[0][0], "http://x");
     expect(href.searchParams.get("concept")).toBe("m1");
     expect(href.searchParams.get("from")).toBe("dashboard");
     expect(href.searchParams.get("return")).toBe(dashboardConceptHref("m1"));
-    fireEvent.click(screen.getByRole("button", { name: /Learn this/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Learn/ }));
     expect(push.mock.calls[1][0]).toMatch(/^\/learn/);
   });
 

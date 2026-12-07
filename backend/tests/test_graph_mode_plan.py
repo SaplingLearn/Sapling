@@ -147,7 +147,7 @@ def graph(monkeypatch):
 
     state = _Graph()
 
-    async def fake_aget_graph(user_id, semester=None):
+    async def fake_aget_graph(user_id, semester=None, skill=False):
         state.calls.append((user_id, semester))
         return {"nodes": [dict(n) for n in state.nodes], "edges": [], "stats": {}}
 
@@ -479,7 +479,7 @@ def the_map(monkeypatch, graph):
     over the same graph. Returns the terms it was asked for."""
     terms = []
 
-    async def fake_aget_graph(user_id, semester=None):
+    async def fake_aget_graph(user_id, semester=None, skill=False):
         terms.append(semester)
         return {"nodes": [dict(n) for n in graph.nodes], "edges": [], "stats": {}}
 

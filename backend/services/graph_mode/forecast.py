@@ -11,31 +11,24 @@ Ported from ``frontend/src/lib/graphMode/forecast.ts``.
 
 from __future__ import annotations
 
+from learning.bkt import band, stored_score
+
 from .model import Concept
+from .skill import LEVEL_TIER
 
 #: Below this mastery a concept is not tracked for fading: little to lose.
 TRACK_MIN = 0.2
 #: A drop this large is worth a review even inside one tier.
 NOTABLE_DROP = 0.1
 
-#: The node-colour tier cuts (``lib/graph/nodeStyle.ts::tierFor``, pinned by
-#: the table test beside it). A forecast that crosses one of these is what
-#: "drops a tier" means.
-MASTERY_MASTERED_MIN = 0.75
-MASTERY_LEARNING_MIN = 0.45
-MASTERY_STRUGGLING_MIN = 0.1
-
-
 def tier_for(p: float) -> str:
-    """Which colour tier a mastery lands in — the server's ``mastery_tier``
-    vocabulary, so a forecast and a stored node compare directly."""
-    if p >= MASTERY_MASTERED_MIN:
-        return "mastered"
-    if p >= MASTERY_LEARNING_MIN:
-        return "learning"
-    if p >= MASTERY_STRUGGLING_MIN:
-        return "struggling"
-    return "unexplored"
+    """Which colour tier a skill lands in: the one ladder's cuts
+    (``learning.bkt.band``: Developing from 30%, Proficient from 80%) in the
+    ``mastery_tier`` vocabulary a map node carries, so a forecast and a node
+    compare directly. A forecast that crosses a cut is what "drops a tier"
+    means. Only a studied concept is forecast, so nothing here is
+    ``unexplored``."""
+    return LEVEL_TIER[band(stored_score(p))]
 
 
 def project(concept: Concept, days: int, practice: int = 0) -> float:

@@ -7,7 +7,11 @@ reads/writes behind GET /links, POST /link and POST /sync.
 """
 from __future__ import annotations
 
-from db.connection import table
+import logging
+
+import httpx
+
+from db.connection import is_unique_violation, table
 from services.academics import (
     current_term,
     enrollment_id_for,
@@ -21,6 +25,13 @@ from services.gradescope.errors import (
     CourseNotFound,
     NoCourseLink,
 )
+
+logger = logging.getLogger(__name__)
+
+#: Tries at replacing a link (delete, then insert) before the refusal is
+#: raised. Each lost try means another request linked the same enrollment
+#: between this one's two statements, so more than one is already rare.
+_LINK_ATTEMPTS = 3
 
 
 def _enrollment_for(user_id: str, sapling_course_id: str) -> str | None:
@@ -95,6 +106,38 @@ def course_links(user_id: str, semester: str | None = None) -> list[dict]:
     return links
 
 
+def _replace_link(replaced: list[str], enrollment_id: str, gradescope_course_id: str) -> list:
+    """Delete the links on ``replaced`` and insert the one for
+    ``enrollment_id``; the inserted rows.
+
+    Two statements, so another POST /link for the same enrollment can write
+    its link between them. ``gradescope_course_links_enrollment_key``
+    (20261203100843) then refuses this insert (409, SQLSTATE 23505) rather
+    than letting the enrollment hold two links, which every later sync
+    reported as ambiguous. The refused request replaces the link again: the
+    outcome is the one two calls made one after the other would have, a single
+    link, the later caller's. Any other error, and a refusal that outlasts
+    ``_LINK_ATTEMPTS``, is raised. Where the key does not exist the insert is
+    never refused and this is the delete-then-insert it always was.
+    """
+    on_replaced = f"in.({','.join(replaced)})"
+    for attempt in range(1, _LINK_ATTEMPTS + 1):
+        table("gradescope_course_links").delete(filters={"enrollment_id": on_replaced})
+        try:
+            return table("gradescope_course_links").insert({
+                "enrollment_id": enrollment_id,
+                "gradescope_course_id": gradescope_course_id,
+            })
+        except httpx.HTTPStatusError as exc:
+            if not is_unique_violation(exc) or attempt == _LINK_ATTEMPTS:
+                raise
+            logger.info(
+                "gradescope link for enrollment %s lost a concurrent insert; "
+                "replacing again (attempt %d)", enrollment_id, attempt,
+            )
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
 def link_course(user_id: str, sapling_course_id: str, gradescope_course_id: str,
                 semester: str | None = None) -> dict | None:
     """POST /link: create or replace the link between a Sapling course and a
@@ -111,15 +154,10 @@ def link_course(user_id: str, sapling_course_id: str, gradescope_course_id: str,
 
     # Legacy callers replace the course's mapping across terms. Semester-aware
     # callers replace only that term, preserving mappings for other enrollments.
-    all_enrollments = scoped
-    if all_enrollments:
-        table("gradescope_course_links").delete(
-            filters={"enrollment_id": f"in.({','.join(all_enrollments)})"}
-        )
-    inserted = table("gradescope_course_links").insert({
-        "enrollment_id": enrollment_id,
-        "gradescope_course_id": gradescope_course_id,
-    })
+    # The link's own enrollment is always replaced, whatever the scoped read
+    # returned: an enrollment holds one link.
+    replaced = list(dict.fromkeys([*scoped, enrollment_id]))
+    inserted = _replace_link(replaced, enrollment_id, gradescope_course_id)
     link = dict(inserted[0]) if inserted else None
     if link is not None:
         # Answer in the API's vocabulary, not the table's.

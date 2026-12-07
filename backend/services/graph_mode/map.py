@@ -34,8 +34,9 @@ from . import signals as signals_mod
 from .bridges import get_bridges
 from .exams import exams_from
 from .lenses import build_lenses, concept_slips
-from .model import GraphModel, build_model
+from .model import MASTERED, GraphModel, build_model
 from .paths import PRETEND, tools_for
+from .skill import apply_skill
 from .status import GROWING_WEEK, KEY_ORDER, STAGE_NAME, stage_of, stage_reason
 
 logger = logging.getLogger(__name__)
@@ -183,22 +184,25 @@ def _question_hashes(attempt: dict) -> list[str]:
 async def _exam_coverage(
     user_id: str, course_ids: set[str], semester: str | None
 ) -> dict[str, set[str]]:
-    """exam id → the concepts its checklist topics name.
+    """exam id → the concepts it covers, as the whole app links them.
 
     One checklist read per course, off the loop: ``get_checklist`` is a sync
-    service that decrypts the stored outline and resolves each topic to a
-    graph node. A topic lists the exams it is examined by in
-    ``assessment_ids``, so inverting that gives each exam its concepts.
+    service that decrypts the stored outline and serves
+    ``assessment_concepts`` (``services/assessment_links.py``): every exam and
+    assignment's concepts, by id, from the outline's topics or else the item's
+    title. The Study hub, the calendar and the Tutor read an item's scope from
+    the same map, so the By exam day lens agrees with them.
 
-    A course with no checklist contributes nothing, and its exams fall back to
-    the whole course (``coverage: "course"``) — the owner's decision for this
-    case (build spec 7.3). A checklist that fails to read is treated the same
-    way rather than failing the whole map: the lens degrades to the coarser
-    answer instead of disappearing.
+    An exam the map does not name (no outline, a bare "Midterm 2") falls back
+    to the whole course (``coverage: "course"``): the owner's decision for
+    this case (build spec 7.3). A checklist that fails to read is treated the
+    same way rather than failing the whole map: the lens degrades to the
+    coarser answer instead of disappearing.
     """
     out: dict[str, set[str]] = {}
-    #: A topic that names an exam but resolved to no concept: the link exists
-    #: in the checklist and was lost on the way to the map.
+    #: An upcoming item an outline topic lists that the link map still left
+    #: without a concept: the link exists in the checklist and was lost on
+    #: the way to the map.
     unresolved = 0
     for course_id in sorted(course_ids):
         try:
@@ -211,15 +215,19 @@ async def _exam_coverage(
                 exc_info=True,
             )
             continue
-        for topic in checklist.get("topics") or []:
-            node_id = topic.get("node_id")
-            if not node_id:
-                unresolved += 1 if topic.get("assessment_ids") else 0
-                continue
-            for exam_id in topic.get("assessment_ids") or []:
-                out.setdefault(exam_id, set()).add(node_id)
+        covered = checklist.get("assessment_concepts") or {}
+        for item_id, node_ids in covered.items():
+            ids = {i for i in node_ids or [] if isinstance(i, str) and i}
+            if ids:
+                out.setdefault(item_id, set()).update(ids)
+        listed = {
+            a.get("id")
+            for topic in checklist.get("topics") or []
+            for a in topic.get("assessments") or []
+        }
+        unresolved += len({i for i in listed if i and not covered.get(i)})
     # No coverage at all is normal (no checklist, or one that names no exam).
-    # No coverage while topics DO name exams means every one of them failed to
+    # No coverage while topics DO list exams means every link failed to
     # resolve to a concept, and each exam silently falls back to the whole
     # course.
     await report_empty_result_async(
@@ -229,7 +237,7 @@ async def _exam_coverage(
         expect=Expect.HAS_GRAPH,
         feature="graph_mode",
         plausible=unresolved > 0,
-        payload={"unresolved_topics": unresolved},
+        payload={"unresolved_items": unresolved},
     )
     return out
 
@@ -316,7 +324,8 @@ async def _bridges(user_id: str, model: GraphModel) -> list[dict]:
 
 async def get_map(user_id: str, semester: str | None = None) -> dict:
     """Everything Graph Mode draws, for one student and one term."""
-    graph = await aget_graph(user_id, semester)
+    # On the skill measure, as the dashboard draws it (skill.py).
+    graph = apply_skill(await aget_graph(user_id, semester, skill=True))
     nodes = graph.get("nodes") or []
     edges = graph.get("edges") or []
     model = build_model(nodes, edges)
@@ -395,7 +404,7 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
         "plan": plan,
         "bridges": bridges,
         "constants": {
-            "mastered": 0.75,
+            "mastered": MASTERED,
             "review_after_days": REVIEW_AFTER_DAYS,
             "growing_week": GROWING_WEEK,
             #: What a pretend-mastered concept counts as in what-if.

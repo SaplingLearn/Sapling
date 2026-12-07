@@ -49,6 +49,7 @@ from services.graph_service import aget_graph
 from services.tool_signals import Expect, report_empty_result_async
 
 from .model import GraphModel
+from .skill import apply_skill
 
 logger = logging.getLogger(__name__)
 
@@ -252,7 +253,7 @@ async def refresh_bridges(user_id: str) -> dict:
     """
     if not user_id:
         raise ValueError("refresh_bridges needs a user id")
-    graph = await aget_graph(user_id, await _current_semester())
+    graph = apply_skill(await aget_graph(user_id, await _current_semester(), skill=True))
     courses = courses_from(graph.get("nodes") or [])
     pairs = course_pairs(courses)
 

@@ -17,9 +17,10 @@ What is different from a single-concept quiz, and where it lives:
   (`agents.quiz.MultiConceptQuiz`); `resolve_concept` validates the tag
   against the request and the stored question carries it;
 * the attempt stores every id in the plaintext `quiz_attempts.concept_node_ids`
-  (`concept_node_id` keeps the first), and on submit `apply_concept_mastery`
-  moves each concept's mastery from its OWN questions, through
-  `apply_graph_update`.
+  (`concept_node_id` keeps the first), and on submit each question's evidence
+  names its OWN concept (`tag_evidence`), written through `apply_graph_update`
+  once per course (`write_concept_evidence`); the item gates check each
+  question against its own concept (`generation._item_gate`).
 
 A single-concept request never reaches this module.
 """
@@ -37,7 +38,6 @@ from services.academics import course_offering_ids
 from services.exam_proximity import days_until_next_exam, exam_prompt_line
 from services.graph_service import apply_graph_update
 from services.prompt_safety import neutralize_delimiters
-from services.quiz.config import mastery_after, mastery_event_type
 from services.quiz.errors import HTTPException, QuizAPIError, QuizErrorCode
 from services.quiz.grounding import (
     _RAG_K,
@@ -246,6 +246,8 @@ def _merged_material(materials: Sequence[CourseMaterial], block: str) -> CourseM
         has_catalog=any(m.has_catalog for m in materials),
         resolution_failed=all(m.resolution_failed for m in materials),
         retrieval_failed=any(m.retrieval_failed for m in materials),
+        # What the item gates' blind solve reads (A145): every concept's passages.
+        passages=tuple(p for m in materials for p in m.passages),
     )
 
 
@@ -484,10 +486,13 @@ def attempt_concept_ids(attempt: dict) -> list[str] | None:
     return [str(i) for i in ids]
 
 
-def load_attempt_concepts(user_id: str, concept_ids: Sequence[str]) -> dict[str, dict]:
-    """Every concept of the attempt, owner-scoped, by id. Refuses with the
+def load_attempt_concepts(user_id: str, concept_ids: Sequence[str] | None) -> dict[str, dict] | None:
+    """Every concept of the attempt, owner-scoped, by id (None for a
+    single-concept attempt, `concept_ids` None). Refuses with the
     single-concept submit's 404 when any is missing or someone else's: mastery
     is never written to a node this read did not prove the student owns."""
+    if not concept_ids:
+        return None
     rows = table("graph_nodes").select(
         "id,concept_name,mastery_score,course_id",
         filters=_owned_filters(user_id, concept_ids),
@@ -521,67 +526,75 @@ def _normalized_concept(name: Any) -> str:
     return _normalize_concept(str(name or ""))
 
 
-def apply_concept_mastery(
+def tag_evidence(
+    evidence: list[dict], questions: Sequence[dict], concept_ids: Sequence[str] | None,
+) -> list[dict]:
+    """Point each question's evidence at the concept the question is tagged
+    with (spec 8.7). `evidence[i]` is `questions[i]`'s, as `_quiz_evidence`
+    builds it. A question with no tag, or one outside the attempt's concepts,
+    gets no node: it moves no mastery (`tagged_only` drops it after the lint
+    gate, which reads the two lists in step). A single-concept attempt
+    (`concept_ids` None) is returned as it came."""
+    if not concept_ids:
+        return evidence
+    wanted = set(concept_ids)
+    for ev, question in zip(evidence, questions, strict=True):
+        tag = question.get("concept_node_id") if isinstance(question, dict) else None
+        ev["node_id"] = tag if tag in wanted else None
+    return evidence
+
+
+def tagged_only(evidence: list[dict]) -> list[dict]:
+    """The evidence that names a concept (every one of a single-concept attempt)."""
+    return [ev for ev in evidence if ev.get("node_id")]
+
+
+class ConceptWrite(NamedTuple):
+    """What the graph reported for a multi-concept attempt's evidence."""
+
+    #: Concept node id -> the graph's changes for it, in the order applied.
+    changes: dict[str, list[dict]]
+    #: The concepts whose course's write failed (#760: logged, never raised).
+    failed: frozenset[str] = frozenset()
+
+
+def all_written(write: ConceptWrite | None) -> bool:
+    """Whether the submit's evidence reached the graph: always for a
+    single-concept attempt that did not raise (`write` None), else when no
+    course's write failed."""
+    return write is None or not write.failed
+
+
+def write_concept_evidence(
     user_id: str,
     quiz_id: str,
+    evidence: Sequence[dict],
     *,
     nodes: dict[str, dict],
-    concept_ids: Sequence[str],
-    questions: Sequence[dict],
-    results: Sequence[dict],
     defer: Callable[[Callable[[], None]], object] | None,
-) -> list[dict]:
-    """Move each concept's mastery from its own questions; one entry per
-    concept that had any, in request order.
+) -> ConceptWrite:
+    """Write a multi-concept attempt's evidence, each one to its own concept.
 
-    The single-concept rule (`mastery_after`, `mastery_event_type`), applied
-    to each concept's score out of its own questions. Concepts of one course
-    go to `apply_graph_update` together, since it resolves names within a
-    course. Best-effort per course, exactly as the single-concept write is
-    (#760): the score has already landed, so a failed write is logged and
-    emitted and those concepts report their mastery unchanged
-    (`mastery_written: False`).
+    The single-concept write (`apply_graph_update` with `evidence`), once per
+    course: the graph resolves an evidence's node within one course, and a
+    circle can span courses. Best-effort per course, exactly as the
+    single-concept write is (#760): the score has already landed, so a failed
+    write is logged and emitted and those concepts report their mastery
+    unchanged (`ConceptWrite.failed`).
     """
-    by_concept = question_indexes_by_concept(questions, concept_ids)
-    outcomes: dict[str, dict] = {}
-    updates_by_course: dict[str | None, list[tuple[str, dict]]] = {}
-    for concept_id in concept_ids:
-        indexes = by_concept.get(concept_id)
-        if not indexes:
-            continue
-        node = nodes[concept_id]
-        score = sum(1 for i in indexes if results[i].get("correct"))
-        total = len(indexes)
-        before = node["mastery_score"]
-        predicted = mastery_after(before, score=score, total=total)
-        outcomes[concept_id] = {
-            "concept_node_id": concept_id,
-            "concept_name": node.get("concept_name"),
-            "score": score,
-            "total": total,
-            "mastery_before": before,
-            "mastery_after": predicted,
-            "mastery_written": True,
-        }
-        updates_by_course.setdefault(node.get("course_id") or None, []).append((
-            concept_id,
-            {
-                "concept_name": node["concept_name"],
-                "mastery_delta": predicted - before,
-                "reason": f"Quiz: {score}/{total} correct",
-                "event_type": mastery_event_type(score, total),
-            },
-        ))
-
-    for course_id, updates in updates_by_course.items():
+    by_course: dict[str | None, list[dict]] = {}
+    for ev in evidence:
+        by_course.setdefault(nodes[ev["node_id"]].get("course_id") or None, []).append(ev)
+    changes: dict[str, list[dict]] = {}
+    failed: set[str] = set()
+    for course_id, own in by_course.items():
+        ids = list(dict.fromkeys(ev["node_id"] for ev in own))
         try:
             applied = apply_graph_update(
-                user_id,
-                {"updated_nodes": [update for _, update in updates]},
-                course_id=course_id, defer=defer,
+                user_id, {"evidence": own}, course_id=course_id, defer=defer,
             )
         except Exception:
-            for concept_id, _ in updates:
+            for concept_id in ids:
                 logger.exception(
                     "quiz: mastery update failed after scoring quiz_id=%s concept=%s",
                     quiz_id, concept_id,
@@ -593,22 +606,59 @@ def apply_concept_mastery(
                     request_id=current_request_id(),
                     payload={"quiz_id": quiz_id, "concept_node_id": concept_id},
                 )
-                outcome = outcomes[concept_id]
-                # Mastery did not move: report it as unchanged, not as predicted.
-                outcome["mastery_after"] = outcome["mastery_before"]
-                outcome["mastery_written"] = False
+            failed.update(ids)
             continue
-        # What the GRAPH wrote, not what was predicted (#542 D1); a concept
-        # the call reported nothing recognisable for keeps the prediction.
-        written = {
-            _normalized_concept(change.get("concept")): change
-            for change in applied or []
-            if isinstance(change, dict) and change.get("after") is not None
-        }
-        for concept_id, update in updates:
-            change = written.get(_normalized_concept(update["concept_name"]))
-            if change:
-                outcome = outcomes[concept_id]
-                outcome["mastery_before"] = change.get("before", outcome["mastery_before"])
-                outcome["mastery_after"] = change["after"]
-    return list(outcomes.values())
+        # What the GRAPH wrote (#542 D1). It reports each change under the
+        # concept's name, which is unique within the course it was written in.
+        by_name = {_normalized_concept(nodes[i].get("concept_name")): i for i in ids}
+        for change in applied or []:
+            if not isinstance(change, dict) or change.get("after") is None:
+                continue
+            concept_id = by_name.get(_normalized_concept(change.get("concept")))
+            if concept_id:
+                changes.setdefault(concept_id, []).append(change)
+    return ConceptWrite(changes=changes, failed=frozenset(failed))
+
+
+def concept_results(
+    concept_ids: Sequence[str] | None,
+    nodes: dict[str, dict] | None,
+    questions: Sequence[dict],
+    results: Sequence[dict],
+    write: ConceptWrite | None,
+    *,
+    stored: bool = True,
+) -> list[dict] | None:
+    """One entry per concept the quiz had a question on, in request order:
+    its score out of its OWN questions and where its mastery went. None for a
+    single-concept attempt.
+
+    "Before" is the mastery the screens showed (the node's stored score), as
+    the single-concept results report it (#866 K19); "after" is the graph's
+    last change for the concept, or the same number when nothing was written
+    for it (an Exam Twin attempt, a failed write, or no evidence kept).
+    `stored` is the submit's own `mastery_written`, used when nothing was
+    handed to the writer (`write` None): False only when the submit failed
+    before it.
+    """
+    if not concept_ids or nodes is None:
+        return None
+    by_concept = question_indexes_by_concept(questions, concept_ids)
+    out: list[dict] = []
+    for concept_id in concept_ids:
+        indexes = by_concept.get(concept_id)
+        if not indexes:
+            continue
+        node = nodes[concept_id]
+        before = node["mastery_score"]
+        moved = write.changes.get(concept_id) if write is not None else None
+        out.append({
+            "concept_node_id": concept_id,
+            "concept_name": node.get("concept_name"),
+            "score": sum(1 for i in indexes if results[i].get("correct")),
+            "total": len(indexes),
+            "mastery_before": before,
+            "mastery_after": moved[-1]["after"] if moved else before,
+            "mastery_written": stored if write is None else concept_id not in write.failed,
+        })
+    return out

@@ -14,7 +14,8 @@ NOW = datetime(2026, 12, 3, 12, 0, 0)
 
 
 def node(id, p=0.0, course="c1", **extra):
-    tier = "mastered" if p >= 0.75 else "learning" if p >= 0.45 else "struggling" if p >= 0.1 else "unexplored"
+    # The one skill ladder (services/graph_mode/skill.py): 30% and 80%.
+    tier = "mastered" if p >= 0.8 else "learning" if p >= 0.3 else "struggling" if p > 0 else "unexplored"
     return {"id": id, "name": id, "course_id": course, "color": "#fff",
             "mastery_score": p, "mastery_tier": tier, **extra}
 
@@ -97,9 +98,9 @@ def test_trace_is_none_when_nothing_underneath_is_weak():
 
 
 def test_trace_treats_exactly_mastered_as_solid():
-    m = model([node("a", 0.75), node("b")], [pre("a", "b")])
+    m = model([node("a", 0.8), node("b")], [pre("a", "b")])
     assert trace_chain(m, "b") is None
-    m2 = model([node("a", 0.7499), node("b")], [pre("a", "b")])
+    m2 = model([node("a", 0.7999), node("b")], [pre("a", "b")])
     assert ids(trace_chain(m2, "b")) == ["b", "a"]
 
 
@@ -162,7 +163,7 @@ def test_route_to_a_mastered_concept_still_lists_it_at_the_minimum():
 
 
 def test_route_exactly_mastered_prerequisite_is_skipped():
-    m = model([node("a", 0.75), node("b", 0.1)], [pre("a", "b")])
+    m = model([node("a", 0.8), node("b", 0.1)], [pre("a", "b")])
     r = route_to(m, "b")
     assert ids(r.stops) == ["b"] and ids(r.skipped) == ["a"]
 

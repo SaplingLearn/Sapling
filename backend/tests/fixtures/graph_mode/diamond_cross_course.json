@@ -49,7 +49,7 @@
       "color": "#60842c",
       "course_id": "c1",
       "mastery_score": 0.4,
-      "mastery_tier": "struggling",
+      "mastery_tier": "learning",
       "last_studied_at": "2026-12-02T12:00:00Z"
     },
     {
@@ -180,7 +180,7 @@
     "stages": {
       "t": "mastered",
       "l": "mastered",
-      "r": "review",
+      "r": "progress",
       "u": "new",
       "m": "fading",
       "n": "new",
@@ -188,7 +188,7 @@
     },
     "exam_risk_stages": {
       "l": "fading",
-      "r": "review"
+      "r": "fading"
     },
     "concepts": {
       "t": {

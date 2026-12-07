@@ -24,8 +24,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Literal
 
-#: Mastery at or above this counts as solid (the server's "mastered" tier).
-MASTERED = 0.75
+from learning.params import BAND_DEVELOP_MAX
+
+#: Skill at or above this counts as solid: Proficient, the top level of the
+#: one ladder (``learning.params.BAND_DEVELOP_MAX``, ``lib/levels.ts``).
+MASTERED = BAND_DEVELOP_MAX
 
 #: Edge kinds that carry a build order. Everything else is ignored.
 FOUNDATION = frozenset({"prerequisite", "builds_on"})

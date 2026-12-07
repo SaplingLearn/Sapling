@@ -116,6 +116,7 @@ personalisation. It is not a privacy inventory.
 |---|---|---|---|---|---|---|---|
 | `flashcards` | `front`, `back`, `topic`, `times_reviewed`, `last_rating` | Flashcards | Partial: `front`, `back`. `topic` is plaintext. | Owner (`/api/flashcards`) | Student delete route exists. Wiped. | ANT (generation from documents, pasted text and weak concepts) | M: `0025`; C: `routes/flashcards.py:234` |
 | `flashcard_sets` | `name`, `concepts`, `options` | Saved selections | No | Owner | Student delete route exists. Wiped. | none | M: `20261112060028` |
+| `course_concept_exclusions` | `concept_key` (a normalized concept name the student removed from a course) | Course setup (the Tutor; retired 2026-11-30, the table keeps older rows and nothing writes or reads it) | No | Owner | Wiped; bundled (course remapped). Cascades with its course. | none | M: `20261126060659` |
 | `study_guides` | `content`, `previous_content`, `answers`, `goal`, `depth`, `feedback`, `material_ids`, `read_sections` | Generated study guides and the student's check answers | Partial: `content`, `previous_content`, `answers` | Owner (`/api/study-guide`) | No student delete route found. Wiped. | ANT (documents, mastery and quiz history when `use_history`) | M: `0025`, `20261112094239` |
 | `topic_checklists`, `topic_checklist_progress` | `content` (outline from the student's materials), `reviewed_at` | Topic checklist | Partial: `content` | Owner (`/api/topic-checklist`) | Cascades from enrollments. Wiped. | ANT | M: `20261019005643` |
 

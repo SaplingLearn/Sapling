@@ -34,6 +34,8 @@ vi.mock("../Avatar", () => ({ Avatar: () => null }));
 vi.mock("@/components/Avatar", () => ({ Avatar: () => null }));
 vi.mock("../ProfileView", () => ({ ProfileView: () => null }));
 vi.mock("../Skeleton", () => ({ SettingsFormSkeleton: () => null }));
+// The Quiz block has its own test (QuizPrefsSection.test.tsx); here it only has to be on Preferences.
+vi.mock("./QuizPrefsSection", () => ({ QuizPrefsSection: () => <div data-testid="settings-quiz-prefs" /> }));
 
 vi.mock("@/lib/api", () => ({
   fetchSettings: vi.fn(),
@@ -184,6 +186,11 @@ describe("Settings: Preferences is one row per choice", () => {
     expect(updateSettings).toHaveBeenCalledWith("u1", { profile_visibility: "private" });
     expect(await screen.findByText("You are left out of the directory and of matching.")).toBeInTheDocument();
     expect(screen.queryByText("Theme")).toBeNull();
+  });
+
+  it("ends with the Quiz defaults block", async () => {
+    await open("preferences");
+    expect(await screen.findByTestId("settings-quiz-prefs")).toBeInTheDocument();
   });
 });
 

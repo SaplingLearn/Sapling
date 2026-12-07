@@ -1,29 +1,25 @@
-"""What the tutor is told when it is opened from Graph Mode ("Clov", build
+"""What the tutor is told when it is asked from Graph Mode ("Clov", build
 spec 7.5 and 8.4).
 
-A tutor request that carries a ``graph_context`` is a Graph Mode turn. It
-runs on the read-only tutor (``agents.chat_tutor.agent_for_mode(...,
-graph_mode=True)``: no ``apply_graph_update_tool``, no ``update_mastery_tool``),
-and on the session's opening turn it is told what the map is showing.
+A tutor request that carries a ``graph_context`` is a Graph Mode turn: a turn
+of a "just ask" chat on the loop tutor (``services/loop/teach.py``), which
+grades nothing and whose agent has read tools only. Each such turn is told
+what the map is showing (``map_block``), after the turn's own context.
 
 The browser sends ids and nothing else. Every name and number in the block is
 rebuilt here from the student's own map through ``services.graph_mode``: the
 same ``get_map`` the screen is drawn from and the same route / trace / what-if
 answers its tools gave, so the tutor and the map cannot disagree. No text from
-the request reaches the prompt: not the ``topic``, and not a concept name,
-which is read from the student's graph row and placed inside the untrusted
-envelope with the rest of the block (concept names are generated from uploaded
-documents).
+the request reaches the block: a concept name is read from the student's
+graph row and placed inside the untrusted envelope with the rest of the block
+(concept names are generated from uploaded documents).
 
 An id that is not a concept on the student's own map is refused with a 404,
-on the opening turn and on every follow-up.
+on every turn, before anything is run or written.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from agents.tools.graph_read import map_course_labels, map_name
-from db.connection import table
 from models import GraphContext
 from services import graph_mode
 from services.prompt_safety import wrap_untrusted
@@ -44,32 +40,6 @@ _HEADER = (
     "server from their own graph; mastery is a percent, minutes are rough "
     "estimates):"
 )
-
-#: What the student just did on the map, per kind: the opening turn's whole
-#: user message. It replaces the Learn opener's "Student wants to learn
-#: about: <topic>", so the client's topic text never reaches this prompt.
-_OPENERS: dict[str, str] = {
-    "route": "The student asked for directions to the concept in the GRAPH MODE CONTEXT.",
-    "trace": "The student asked why they are stuck on the concept in the GRAPH MODE CONTEXT.",
-    "what_if": (
-        "The student asked what would change if the concepts in the GRAPH "
-        "MODE CONTEXT were mastered."
-    ),
-    "concept": "The student opened the concept in the GRAPH MODE CONTEXT.",
-    "lens": "The student is looking at the concepts a lens found, in the GRAPH MODE CONTEXT.",
-    "lasso": "The student circled the concepts in the GRAPH MODE CONTEXT.",
-}
-_OPENER_TAIL = "Open with the one note that fits it best."
-
-
-@dataclass(frozen=True)
-class MapTurn:
-    """A tutor turn asked from Graph Mode. Its existence makes the run
-    read-only; ``block`` and ``opener`` are set on the opening turn only."""
-
-    block: str = ""
-    opener: str = ""
-
 
 def _not_found() -> HTTPException:
     return HTTPException(status_code=404, detail=CONCEPT_NOT_FOUND)
@@ -279,37 +249,20 @@ async def _lines(m: _Map, user_id: str, ctx: GraphContext) -> tuple[list[str], l
     return _group_lines(m, picked, heading), picked
 
 
-async def opening_turn(user_id: str, ctx: GraphContext) -> MapTurn:
-    """The session's first turn from Graph Mode: read-only, and told the map.
+async def map_block(user_id: str, ctx: GraphContext) -> str:
+    """The block a Graph Mode turn is told: what the map is showing, by the
+    ids the turn carries. Records the question (`graph_mode.clov_asked`).
 
     Raises a 404 when any id is not a concept on the student's own map.
     """
     m = _Map(await graph_mode.get_map(user_id))
-    m.require(_ids(ctx))
+    ids = _ids(ctx)
+    m.require(ids)
     try:
         lines, about = await _lines(m, user_id, ctx)
     except graph_mode.ConceptNotFound as e:
         # The map moved between the two reads.
         raise _not_found() from e
     lines += m.exam_lines(about)
-    block = "\n".join([_HEADER, wrap_untrusted("\n".join(lines), source=MAP_SOURCE)])
-    return MapTurn(block=block, opener=f"{_OPENERS[ctx.kind]} {_OPENER_TAIL}")
-
-
-async def follow_up_turn(user_id: str, ctx: GraphContext) -> MapTurn:
-    """A later turn from Graph Mode: read-only, with no new block (the tutor
-    reads the map through ``read_graph_mode_context`` from here on).
-
-    The ids are still the student's own or the turn is refused: one read of
-    their node ids, compared here rather than sent as a filter, so no client
-    string is ever spliced into a PostgREST ``in.(...)``.
-    """
-    rows = await table("graph_nodes").aselect("id", filters={"user_id": f"eq.{user_id}"})
-    own = {r.get("id") for r in rows or []}
-    ids = _ids(ctx)
-    if any(i not in own for i in ids):
-        raise _not_found()
-    # A follow-up is a question the student typed (the opening turn is the
-    # panel opening the session, not a question).
     graph_mode.record_clov_asked(user_id, ctx.kind, len(ids))
-    return MapTurn()
+    return "\n".join([_HEADER, wrap_untrusted("\n".join(lines), source=MAP_SOURCE)])

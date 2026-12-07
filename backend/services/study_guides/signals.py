@@ -10,8 +10,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from config import get_mastery_tier
 from db.connection import pg_quote_value, table
+from learning.bkt import stored_score, tier_for_stored
 from models.study_guide import Tier
 from services.concept_edges import normalize as concept_key
 from services.encryption import bind, decrypt_json_column
@@ -20,8 +20,6 @@ from services.tool_signals import Expect, report_empty_result_async
 logger = logging.getLogger(__name__)
 
 FEATURE = "study_guide"
-#: What a concept row is, as opposed to the course's root node.
-_CONCEPTS_ONLY = {"mastery_tier": "neq.subject_root"}
 MAX_MISTAKES_PER_CONCEPT = 3
 MAX_MISTAKES = 12
 #: Digest fields that hold mistakes, most specific first.
@@ -39,10 +37,12 @@ class QuizMistake:
 
 
 async def _anodes(user_id: str, course_id: str) -> list[dict]:
-    """The student's concepts in the course, without root nodes."""
+    """The student's concepts in the course. Every stored node is a concept:
+    a course's root is built by ``get_graph`` for its payload and never stored
+    (graph_nodes_mastery_tier_check has no 'subject_root')."""
     rows = await table("graph_nodes").aselect(
         "id,concept_name,mastery_score",
-        filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}", **_CONCEPTS_ONLY},
+        filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}"},
         order="concept_name.asc,id.asc",
     ) or []
     return [row for row in rows if (row.get("concept_name") or "").strip()]
@@ -51,23 +51,33 @@ async def _anodes(user_id: str, course_id: str) -> list[dict]:
 async def amastery(user_id: str, course_id: str) -> dict[str, float]:
     """Mastery score (0 to 1) per concept name for the course."""
     nodes = await _anodes(user_id, course_id)
-    scores = {n["concept_name"]: float(n.get("mastery_score") or 0.0) for n in nodes}
+    scores = {n["concept_name"]: stored_score(n.get("mastery_score")) for n in nodes}
     await report_empty_result_async(
         "study_guide_mastery",
         user_id=user_id,
         count=len(scores),
         expect=Expect.HAS_GRAPH,
         feature=FEATURE,
-        # The probe asks about the slice that was read: a course that has only
-        # its root node has no concepts, and that is not a discrepancy.
-        scope={"course_id": f"eq.{course_id}", **_CONCEPTS_ONLY},
+        # The probe asks about the slice that was read.
+        scope={"course_id": f"eq.{course_id}"},
     )
     return scores
 
 
+async def aconcept_node(user_id: str, course_id: str, concept: str) -> dict | None:
+    """The student's node for ``concept`` in the course, matched the way the
+    tree spells it (``concept_key``): its ``id``, ``concept_name`` and
+    ``mastery_score``. None when the tree does not have it."""
+    wanted = concept_key(concept)
+    return next(
+        (n for n in await _anodes(user_id, course_id) if concept_key(n["concept_name"]) == wanted),
+        None,
+    )
+
+
 def tiers(scores: dict[str, float]) -> dict[str, Tier]:
     """Mastery tier per concept name."""
-    return {name: get_mastery_tier(score) for name, score in scores.items()}
+    return {name: tier_for_stored(score) for name, score in scores.items()}
 
 
 def _digest_mistakes(row: dict) -> list[str]:

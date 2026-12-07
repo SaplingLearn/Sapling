@@ -262,7 +262,7 @@ test("the dashboard's mastery colours carry onto the map, course roots keeping t
   expect(page.url()).not.toContain("color");
   // The toolbar's switch and the legend say so too.
   await expect(page.getByTestId("graph-mode-color-mastery")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("graph-mode-legend")).toContainText("Mastered");
+  await expect(page.getByTestId("graph-mode-legend")).toContainText("Proficient");
 
   // A concept wears its tier's colour; a course root keeps its own course
   // colour, as on the dashboard.

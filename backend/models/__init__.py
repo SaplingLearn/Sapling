@@ -1,6 +1,8 @@
+import math
 import re
+from datetime import date
 from typing import Annotated, Optional, Union, List, Literal
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from services.email_shape import is_email_shape
 from services.quiz.config import (
@@ -9,6 +11,8 @@ from services.quiz.config import (
     QUIZ_MULTI_MAX_CONCEPTS,
     QUIZ_MULTI_MIN_CONCEPTS,
 )
+from learning.evidence import StudentConfidence
+from learning.params import GRADER_ANSWER_MAX_CHARS
 
 
 # ── Request-body bounds ───────────────────────────────────────────────────────
@@ -25,6 +29,11 @@ ID_MAX = 256
 CHAT_MESSAGE_MAX = 8000
 #: A tutor session's topic as sent on start (a concept or course name).
 TOPIC_MAX = 500
+#: A tutor session's name when the student renames it (the route's own 400).
+SESSION_NAME_MAX = 120
+#: Library files one tutor message carries (the composer's "+",
+#: services/tutor_attachments.py).
+ATTACHED_DOCUMENTS_MAX = 5
 #: One study-room message.
 ROOM_MESSAGE_MAX = 4000
 #: A profile bio.
@@ -58,7 +67,8 @@ class GraphContext(BaseModel):
 
     Ids only. The server rebuilds every name and number from the student's own
     map (services/tutor/map_context.py); no text from the browser is trusted.
-    A tutor turn that carries one runs read-only.
+    A tutor turn that carries one is a turn of a "just ask" chat: it grades
+    nothing and makes no artifact (services/loop/teach.py).
     """
 
     kind: Literal["route", "trace", "what_if", "concept", "lens", "lasso"]
@@ -83,6 +93,26 @@ class GraphContext(BaseModel):
         return self.target_id or self.node_ids[0]
 
 
+class LoopGoal(BaseModel):
+    """The student confirms concept IDs; prose never silently selects a scope."""
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(default="", max_length=500)
+    target_node_ids: list[str] = Field(min_length=1, max_length=12)
+
+    @model_validator(mode="after")
+    def _distinct_targets(self) -> "LoopGoal":
+        if any(not n.strip() for n in self.target_node_ids) or len(set(self.target_node_ids)) != len(self.target_node_ids):
+            raise ValueError("target_node_ids must be non-empty and distinct")
+        self.text = self.text.strip()
+        return self
+
+
+class LoopGoalBody(BaseModel):
+    session_id: str
+    user_id: str = "user_andres"
+    goal: LoopGoal | None = None
+
+
 class StartSessionBody(BaseModel):
     user_id: Id = "user_andres"
     topic: str = Field(default="", max_length=TOPIC_MAX)
@@ -90,13 +120,44 @@ class StartSessionBody(BaseModel):
     use_shared_context: bool = True
     course_id: Optional[Id] = None  # Direct course_id lookup instead of resolving from topic
     model_pref: Optional[Literal["fast", "smart"]] = None  # "fast" (default, gemini-2.5-flash) or "smart" (gemini-2.5-pro)
+    goal: LoopGoal | None = None
+    # PKG-14 final fix round (spec §13 A99): the quiz "Ask about this" panel opens a
+    # session ABOUT one quiz question. The client names the question by its attempt
+    # and index; the server resolves the question's identity (`question_hash`) from
+    # the attempt row the student owns — never from a client-supplied hash.
+    # #866 K01: "guide_ask" is a study guide's Ask the tutor (services/guide_ask.py);
+    # the legacy path ignores it, the loop starts it teaching.
+    origin: Optional[Literal["quiz_ask", "guide_ask", "just_ask"]] = None
+    quiz_attempt_id: Optional[str] = None
+    quiz_question_index: Optional[int] = Field(default=None, ge=0)
+
     # Send to tutor's note, when the topic is still that note's title: a crisis
     # match then shows the card beside the session (docs/safety/crisis-support.md).
     # Checked against the student's own note; never trusted on its own.
     from_note_id: Optional[Id] = None
-    # Set by the Graph Mode panel (Clov): the session opens read-only, told
-    # about the map by these ids. Absent everywhere else.
+
+    # Tutor hierarchy (owner's call 3): a "Just ask" chat starts on the student's
+    # own message, answered as the session's first turn (no canned greeting).
+    # Only with origin "just_ask"; screened like a chat message.
+    message: Optional[str] = Field(default=None, max_length=CHAT_MESSAGE_MAX)
+    # Set by the Graph Mode panel (Clov), with the question the student typed
+    # there: that first turn is told what the map is showing, by these ids
+    # (services/tutor/map_context.py). Only on a just_ask chat's first message.
     graph_context: Optional[GraphContext] = None
+    # The Library files that first message carries (ChatBody.document_ids).
+    document_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_DOCUMENTS_MAX)
+
+    @model_validator(mode="after")
+    def _quiz_ask_names_its_question(self) -> "StartSessionBody":
+        if self.origin == "quiz_ask" and (not self.quiz_attempt_id or self.quiz_question_index is None):
+            raise ValueError("a quiz_ask session names its quiz_attempt_id and quiz_question_index")
+        if self.message is not None and self.origin != "just_ask":
+            raise ValueError("only a just_ask chat starts on the student's message")
+        if self.document_ids and self.message is None:
+            raise ValueError("files are attached to a just_ask chat's first message")
+        if self.graph_context is not None and self.message is None:
+            raise ValueError("a graph_context rides a just_ask chat's first message")
+        return self
 
 
 class ChatBody(BaseModel):
@@ -112,10 +173,30 @@ class ChatBody(BaseModel):
     # stored reply instead of running the turn twice. Optional: without it a
     # turn is not deduplicated across requests.
     turn_id: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9_\-]{8,128}$")
-    # Sent by the Graph Mode panel on every turn: that turn runs read-only.
-    # A product behaviour of the panel, not stored on the session ("Open in
-    # Learn" continues the same session with the normal tools).
+    # #866 K12 (docs/safety/crisis-support.md): the quiz Ask panel's first
+    # message QUOTES one quiz question (its stem, options, key and explanation),
+    # named as on the session start. The server reads that question off the
+    # student's own attempt; only text found there, filling a whole field of
+    # the message, is screened as stored material (the card beside the reply).
+    # Never trusted on its own: everything else in the message, the answer the
+    # student wrote included, is screened as typed.
+    quiz_attempt_id: Optional[Id] = None
+    quiz_question_index: Optional[int] = Field(default=None, ge=0)
+    # Files the student attached to this message from their Library (the
+    # composer's "+"): ids only. The server reads each as the student's own
+    # live document or refuses the turn (services/tutor_attachments.py).
+    document_ids: list[Id] = Field(default_factory=list, max_length=ATTACHED_DOCUMENTS_MAX)
+    # Sent by the Graph Mode panel (Clov) on every turn: the turn is told what
+    # the map is showing now, by these ids, and makes no artifact. A behaviour
+    # of the panel, not stored on the session ("Open in Learn" continues the
+    # same chat without it).
     graph_context: Optional[GraphContext] = None
+
+    @model_validator(mode="after")
+    def _quotes_a_whole_question(self) -> "ChatBody":
+        if (self.quiz_attempt_id is None) != (self.quiz_question_index is None):
+            raise ValueError("a quoted quiz question names its quiz_attempt_id and quiz_question_index")
+        return self
 
 
 class EndSessionBody(BaseModel):
@@ -123,10 +204,99 @@ class EndSessionBody(BaseModel):
     user_id: Id = ""  # Required to discard a lazy (not-yet-persisted) session safely
 
 
+class CloseBody(BaseModel):
+    session_id: str
+    user_id: str = ""  # PKG-09: resolved from the session cookie when empty, like EndSessionBody
+
+
+class PosttestStartBody(BaseModel):
+    """PKG-14 /api/learn/loop/posttest/start — rung 3 of the evaluation ladder
+    (spec §10): the tool-removed, delayed post-test items of one course."""
+    course_id: str
+    user_id: str = ""  # resolved from the session cookie when empty, like CloseBody
+
+
+class PosttestAnswerBody(BaseModel):
+    """PKG-14 /api/learn/loop/posttest/answer — one post-test answer, graded
+    through grade_answer with the ceiling forced to H0 (A16, A33 length bound).
+    Spec §13 A126: `hidden_count` / `hidden_s` are the client's page-hidden
+    telemetry for the item (hidden periods, total hidden seconds) — untrusted:
+    anything that is not a finite number reads as not reported, never a 422,
+    and the route clamps the rest (learning_gain.clamp_visibility). The grade
+    never reads them."""
+    node_id: str
+    question_hash: str
+    answer: str = Field("", max_length=GRADER_ANSWER_MAX_CHARS)
+    selected_option: Optional[str] = Field(None, max_length=GRADER_ANSWER_MAX_CHARS)
+    reason: Optional[str] = Field(None, max_length=GRADER_ANSWER_MAX_CHARS)
+    idk: bool = False
+    user_id: str = ""
+    hidden_count: Optional[float] = None
+    hidden_s: Optional[float] = None
+
+    @field_validator("hidden_count", "hidden_s", mode="before")
+    @classmethod
+    def _telemetry_or_none(cls, value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            value = float(value)
+        except (OverflowError, ValueError):
+            return None
+        return value if math.isfinite(value) else None
+
+
+class PosttestShownBody(BaseModel):
+    """Spec §13 A126 /api/learn/loop/posttest/shown — the client shows an open
+    post-test item; the server stamps its first display (served_at)."""
+    model_config = ConfigDict(extra="forbid")
+
+    node_id: str = Field(..., min_length=1, max_length=128)
+    question_hash: str = Field(..., min_length=1, max_length=128)
+    user_id: str = ""
+
+
+class LoopRatingBody(BaseModel):
+    """PKG-14 /api/learn/loop/rating — the perceived-difficulty answer the loop
+    asks for every ZPD_RATING_EVERY_N_CHECKS checks (spec §3.4, §6 zpd.rating)."""
+    session_id: str
+    user_id: str = ""  # resolved from the session cookie when empty, like CloseBody
+    rating: Literal["too_easy", "appropriate", "too_hard"]
+
+
+class LoopReportBody(BaseModel):
+    """/api/learn/loop/report (spec §13 A113; GitHub #695) — "Report this
+    question" on a check item the student was posed: on the loop's check card
+    (`surface` loop: the session's step, by `question_hash`) or in Study's
+    review queue (`surface` review: today's review session's item, by
+    `item_id`, the course scope as /review/answer takes it). The reason is an
+    enum and the body takes nothing else: no free text is ever stored.
+    Unknown fields are a 422."""
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = ""  # resolved from the session cookie when empty, like LoopRatingBody
+    surface: Literal["loop", "review"]
+    session_id: str = Field(..., min_length=1, max_length=128)
+    reason: Literal["wrong_answer", "unclear", "not_from_my_course"]
+    question_hash: Optional[str] = Field(None, max_length=128)
+    item_id: Optional[str] = Field(None, max_length=128)
+    course_id: Optional[str] = Field(None, max_length=128)
+    # #866 K17: a review report's day is the student's local one (JS getTimezoneOffset)
+    tz_offset_min: int = 0
+
+    @model_validator(mode="after")
+    def _names_its_item(self) -> "LoopReportBody":
+        if self.surface == "loop" and not self.question_hash:
+            raise ValueError("a loop report names the posed check's question_hash")
+        if self.surface == "review" and not self.item_id:
+            raise ValueError("a review report names the served item's item_id")
+        return self
+
+
 class RenameSessionBody(BaseModel):
     user_id: Id
-    # The route answers 1-120 characters (the frontend's maxLength) with its
-    # own 400; this only bounds what is parsed at all.
+    # The route answers 1-SESSION_NAME_MAX characters (the frontend's
+    # maxLength) with its own 400; this only bounds what is parsed at all.
     topic: str = Field(max_length=TOPIC_MAX)
 
 
@@ -138,6 +308,207 @@ class ActionBody(BaseModel):
     mode: TutorMode = "socratic"
     use_shared_context: bool = True
     model_pref: Optional[Literal["fast", "smart"]] = None  # "fast" (default, gemini-2.5-flash) or "smart" (gemini-2.5-pro)
+
+
+# ── Learning loop (PKG-07; spec §9, A16) ──────────────────────────────────────
+# No loop body carries model_pref: the loop picks its tier in code (spec A15).
+# Free text is bounded by the grader's own answer bound, so an over-long
+# submission is a 422 before anything is scanned or graded (HANDOFF-05/06).
+# Spec §13 A127: the check, probe and review answer bodies take an optional
+# `confidence` — the student's stated confidence, one of
+# learning.evidence.StudentConfidence ("guessing" / "fairly_sure" / "sure");
+# any other value, and any field the body does not name, is a 422. Absent =
+# skipped (recorded as absent, never as a default). The post-test takes none.
+
+
+class LoopAttemptBody(BaseModel):
+    """PKG-07 /api/learn/loop/step/attempt. `attempt_text` is judged by
+    learning.gates.is_genuine_attempt for hint unlocking only; never stored,
+    never graded."""
+    session_id: str
+    user_id: str
+    question_hash: str
+    attempt_text: str = Field("", max_length=GRADER_ANSWER_MAX_CHARS)
+
+
+class LoopHintBody(BaseModel):
+    """PKG-07 /api/learn/loop/hint — moves rung state only; the hint text
+    comes from the next tutor turn."""
+    session_id: str
+    user_id: str
+    question_hash: str
+
+
+class LoopCheckAnswerBody(BaseModel):
+    """PKG-07 /api/learn/loop/check/answer(/stream) — an explicit answer
+    submission, the ONLY loop-chat evidence path (spec A16). Unknown fields are
+    a 422 (spec §13 A127).
+
+    ``reasoning`` (W2.3): optional free/teachback "show your reasoning" prose.
+    Stored encrypted on the step; never graded and never evidence. Ignored on
+    ``mc_reason`` (that format's graded one-sentence field is ``reason``)."""
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: str
+    question_hash: str
+    answer: str = Field("", max_length=GRADER_ANSWER_MAX_CHARS)
+    option: Optional[str] = Field(None, max_length=GRADER_ANSWER_MAX_CHARS)
+    reason: str = Field("", max_length=GRADER_ANSWER_MAX_CHARS)
+    reasoning: str = Field("", max_length=GRADER_ANSWER_MAX_CHARS)
+    idk: bool = False
+    confidence: Optional[StudentConfidence] = None  # spec §13 A127; ignored on an idk
+
+
+class PrequestionAnswerBody(BaseModel):
+    """Spec §13 A138: /api/learn/loop/prequestion/answer(/stream) — the student's
+    UNGRADED guess at the segment's prequestion: `answer` (a free item),
+    `option` with an optional `reason` (a multiple-choice item), or
+    `no_idea`. Never graded and never evidence; stored encrypted. Once a guess
+    is stored the guess fields are ignored and the explanation is served again
+    (a retry). Unknown fields are a 422."""
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: str
+    question_hash: str
+    answer: str = Field("", max_length=GRADER_ANSWER_MAX_CHARS)
+    option: Optional[str] = Field(None, max_length=8)
+    reason: str = Field("", max_length=GRADER_ANSWER_MAX_CHARS)
+    no_idea: bool = False
+
+
+class SelfExplainBody(BaseModel):
+    """Spec §13 A139: /api/learn/loop/self-explain — the student's reply to the
+    open self-explanation prompt (`prompt_id`), or `skip`. Diagnostic only:
+    stored encrypted, never graded, never evidence. An empty reply is a skip.
+    Unknown fields are a 422."""
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: str
+    prompt_id: str = Field(..., min_length=1, max_length=64)
+    reply: str = Field("", max_length=GRADER_ANSWER_MAX_CHARS)
+    skip: bool = False
+
+
+class LoopCheckNextBody(BaseModel):
+    """PKG-07 /api/learn/loop/check/next ("Check me", spec §9, A27): activates
+    the current concept's next check item and returns its pose; no model call."""
+    session_id: str
+    user_id: str
+
+
+class LoopChatCheckBody(BaseModel):
+    """Tutor hierarchy /api/learn/loop/chat/check ("Check me on <concept>" in a
+    just-ask chat): poses ONE check item on the course concept `node_id`; no
+    model call. Unknown fields are a 422."""
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: str
+    node_id: str = Field(..., min_length=1, max_length=ID_MAX)
+
+
+class LoopChatCheckSkipBody(BaseModel):
+    """Tutor hierarchy /api/learn/loop/chat/check/skip: the student skips the
+    chat's open quick check (`question_hash`); nothing is graded. Unknown fields
+    are a 422."""
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: str
+    question_hash: str = Field(..., min_length=1, max_length=ID_MAX)
+
+
+# PKG-08 (probe + plan; spec §9). No course_id: the course is the session's
+# (services/loop/state.py::_session_scope), never the client's.
+
+
+class ProbeNextBody(BaseModel):
+    """PKG-08 /api/learn/loop/probe/next — the next probe item (no model call)."""
+    session_id: str
+    user_id: str
+
+
+#: Tutor plans: a plan's practice exam is a quiz of at most this many
+#: questions, taken in the chat (the owner's "Tutor artifacts: what goes
+#: where", 2026-12-06): at most this many quizzes, one per concept.
+PRACTICE_EXAM_QUESTIONS = 5
+
+
+class ProbeExamDoneBody(ProbeNextBody):
+    """Tutor plans /api/learn/loop/probe/exam-done — the practice exam was
+    taken: its quizzes' attempts (the Quiz section's own), in the order taken."""
+    model_config = ConfigDict(extra="forbid")
+    attempt_ids: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_\-]{1,128}$")]] = Field(
+        ..., min_length=1, max_length=PRACTICE_EXAM_QUESTIONS
+    )
+
+
+class ProbeAnswerBody(BaseModel):
+    """PKG-08 /api/learn/loop/probe/answer — an explicit answer to the posed probe
+    item, graded through grade_answer (A16). The answer fields are PKG-07's
+    LoopCheckAnswerBody's, so the client sends one shape to every loop check;
+    above GRADER_ANSWER_MAX_CHARS the body is a 422 and the item stays posed
+    (A33: padding is never a skip). Unknown fields are a 422 (spec §13 A127)."""
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    user_id: str
+    question_hash: str
+    answer: str = Field("", max_length=GRADER_ANSWER_MAX_CHARS)
+    option: Optional[str] = Field(None, max_length=GRADER_ANSWER_MAX_CHARS)  # mc_reason (A22)
+    reason: str = Field("", max_length=GRADER_ANSWER_MAX_CHARS)  # mc_reason (A22)
+    idk: bool = False
+    confidence: Optional[StudentConfidence] = None  # spec §13 A127; ignored on an idk
+
+
+class PlanApproveBody(BaseModel):
+    """PKG-08 /api/learn/loop/plan/approve — the student's subset of the proposed
+    plan, in the order they want it (a reorder is theirs to make)."""
+    goal_version: int | None = Field(default=None, ge=0)
+    session_id: str
+    user_id: str
+    concept_ids: List[str] = Field(..., min_length=1)
+
+
+class ReviewAnswerBody(BaseModel):
+    """PKG-12 /api/learn/loop/review/answer — one answer to a served review item
+    (spec §3.2, A16, A22, A33). The item, its node and its reference are re-loaded
+    on the server by `item_id`; no field names a node, a reference or model_pref.
+    Free text is bounded by the grader's own answer bound (an over-long answer is
+    a 422 and the item stays due). A check needs `answer` or `selected_option`
+    (which of the two its format needs is checked after the item loads); a
+    flashcard needs a legacy self-rating 1/2/3. Unknown fields are a 422: a
+    client can never pass a node, a reference or a model preference."""
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str
+    session_id: str
+    course_id: Optional[str] = None
+    kind: Literal["flashcard", "check"]
+    item_id: str
+    answer: Optional[str] = Field(None, max_length=GRADER_ANSWER_MAX_CHARS)
+    selected_option: Optional[str] = Field(None, max_length=GRADER_ANSWER_MAX_CHARS)
+    reason: Optional[str] = Field(None, max_length=GRADER_ANSWER_MAX_CHARS)
+    rating: Optional[int] = None
+    # spec §13 A127: a check's stated confidence (optional); a flashcard's own
+    # self-rating already says how it went, so a flashcard body takes none
+    confidence: Optional[StudentConfidence] = None
+    # #866 K17: JS getTimezoneOffset — the review session is the student's
+    # local day (clamped server-side; a client that sends none keeps the UTC day)
+    tz_offset_min: int = 0
+
+    @model_validator(mode="after")
+    def _answer_fits_kind(self):
+        if self.kind == "check" and not (self.answer or self.selected_option):
+            raise ValueError("a check answer needs answer or selected_option")
+        if self.kind == "flashcard" and self.rating not in (1, 2, 3):
+            raise ValueError("a flashcard answer needs rating 1, 2 or 3")
+        if self.kind == "flashcard" and self.confidence is not None:
+            raise ValueError("a flashcard answer takes no confidence")
+        return self
 
 
 # ── Quiz ──────────────────────────────────────────────────────────────────────
@@ -166,6 +537,17 @@ class GenerateQuizBody(BaseModel):
     # through to whatever SAPLING_MODEL_QUIZ resolves to (default
     # gemini-2.5-flash-lite per ADR 0008).
     model_pref: Optional[Literal["fast", "smart"]] = None
+    # W7.8: Practice (learning evidence path) vs Exam Twin (score-only,
+    # tool-light). Default practice keeps every pre-W7.8 caller byte-identical
+    # on the evidence path. Stored on the attempt; submit trusts the row, not
+    # a later client flip. See learning/quiz_session_mode.py.
+    session_mode: Literal["practice", "exam_twin"] = "practice"
+    # The student asked for practice on THIS concept by name (a practice set
+    # the Tutor made in a chat, docs/design/tutor-artifacts-in-chat.md): quiz
+    # it as asked, never W7.6's weak prerequisite instead. Default false keeps
+    # every other caller (the plan's and the loop's own practice, /quiz) on
+    # the prerequisite rule.
+    explicit_concept: bool = False
     # G5 (#537): "practise the ones you missed" — the attempt whose missed
     # questions should be RE-SERVED verbatim instead of regenerated. The
     # server derives which items those were from that attempt's own
@@ -257,14 +639,19 @@ class AnswerQuestionBody(BaseModel):
     for one question. `question_id` is the guard against confusing them:
     send the id you displayed and the route rejects a mismatch instead of
     silently grading the neighbouring question (which the idempotency rule
-    would then lock in). The response echoes both either way."""
+    would then lock in). The response echoes both either way.
+
+    `confidence` (learning-loop spec §13 A132) is the student's optional
+    stated confidence, A127's label ("guessing" / "fairly_sure" / "sure");
+    any other value, a number included, is a 422. Absent = skipped (stored as
+    absent, never as a default level); an idk written answer states none."""
 
     question_index: int = Field(ge=0)
     selected_index: Optional[int] = Field(default=None, ge=0)
     answer_text: Optional[str] = Field(default=None, min_length=1, max_length=2000)
     question_id: Optional[int] = None
     time_ms: Optional[int] = Field(default=None, ge=0)
-    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    confidence: Optional[StudentConfidence] = None
 
     @model_validator(mode="after")
     def one_answer(self):
@@ -283,6 +670,9 @@ class AnswerItem(BaseModel):
 class SubmitQuizBody(BaseModel):
     quiz_id: Id
     answers: list[AnswerItem] = Field(max_length=QUIZ_MAX_QUESTIONS * 4)
+    # #866 K17: the results' due count reads Study's review session, which is
+    # one per the student's LOCAL day (JS getTimezoneOffset; clamped where read)
+    tz_offset_min: int = 0
 
 
 # ── Calendar ──────────────────────────────────────────────────────────────────
@@ -290,12 +680,39 @@ class SubmitQuizBody(BaseModel):
 #: Assignments one save may carry (a syllabus lists far fewer).
 ASSIGNMENTS_PER_SAVE_MAX = 500
 
+#: assignments.assignment_type is CHECK-constrained to these. The same six are
+#: `services/assignment_types.ASSIGNMENT_TYPES` (the write-side guard for rows
+#: no request model saw); tests/test_assignment_types.py pins the two together.
+AssignmentType = Literal["homework", "exam", "reading", "project", "quiz", "other"]
+
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ].*)?")
+
+
+def iso_day(value: str) -> str:
+    """A due date as the DATE column stores it: ``YYYY-MM-DD``, the day of an
+    ISO date or datetime. Blank stays blank (each caller decides what no date
+    means). Anything else raises, so the request is a 422 rather than a
+    Postgres date error on the write."""
+    text = value.strip()
+    if not text:
+        return ""
+    if not _ISO_DAY.fullmatch(text):
+        raise ValueError("must be an ISO date (YYYY-MM-DD)")
+    try:
+        return date.fromisoformat(text[:10]).isoformat()
+    except ValueError:
+        raise ValueError("must be a real calendar date (YYYY-MM-DD)") from None
+
+
+#: A client-sent `assignments.due_date`, normalised by `iso_day`.
+IsoDay = Annotated[str, Field(max_length=64), AfterValidator(iso_day)]
+
 
 class AssignmentItem(BaseModel):
     title: str = Field(max_length=500)
     course_id: Id = ""  # Changed from course_name to course_id
-    due_date: str = Field(max_length=64)
-    assignment_type: str = Field(default="other", max_length=64)
+    due_date: IsoDay  # "" = no date: the save drops the row uncounted
+    assignment_type: AssignmentType = "other"
     notes: Optional[str] = Field(default=None, max_length=LONG_TEXT_MAX)
 
 
@@ -326,8 +743,8 @@ class UpdateCalendarAssignmentBody(BaseModel):
     Omitted fields are left alone; ``due_date: ""`` clears the date."""
     user_id: Optional[Id] = None
     title: Optional[str] = Field(default=None, max_length=500)
-    due_date: Optional[str] = Field(default=None, max_length=64)
-    assignment_type: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None
+    assignment_type: Optional[AssignmentType] = None
 
 
 # ── Graph (Courses) ─────────────────────────────────────────────────────────
@@ -480,14 +897,6 @@ class ExportBody(BaseModel):
     assignment_ids: list[Id] = Field(max_length=ASSIGNMENTS_PER_SAVE_MAX)
 
 
-# ── Learn (mode switch) ─────────────────────────────────────────────────────
-
-class ModeSwitchBody(BaseModel):
-    session_id: Id
-    user_id: Id = "user_andres"
-    new_mode: TutorMode
-
-
 # ── Feedback ──────────────────────────────────────────────────────────────────
 
 class SubmitFeedbackBody(BaseModel):
@@ -573,8 +982,9 @@ class OnboardingBody(BaseModel):
     first_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     last_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
     year: OnboardingYear
-    # The redesigned onboarding (school -> year + courses) no longer asks for
-    # majors or a learning style; both stay accepted for older clients.
+    # Onboarding's studies screen asks for the year and, optionally, up to two
+    # majors and two minors. It no longer asks for a learning style, which
+    # stays accepted for older clients.
     majors: list[ShortText] = Field(default_factory=list, max_length=20)
     minors: list[ShortText] = Field(default_factory=list, max_length=20)
     # Abstract catalog course ids; enrollment resolves each to an offering of
@@ -583,6 +993,9 @@ class OnboardingBody(BaseModel):
     course_ids: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]] = Field(
         default_factory=list, max_length=ONBOARDING_MAX_COURSES,
     )
+    # PKG-14b (spec §11.2): the learning-style step is gone for everyone; an older
+    # client that still sends the field is accepted and the value ignored
+    # (user_profiles.learning_style stays, dead — ADR 0040).
     learning_style: Optional[str] = Field(default=None, max_length=64)
     # Under-18 students start private: the server applies their privacy
     # settings before onboarding completes (routes/onboarding.py).
@@ -777,10 +1190,16 @@ class CreateAchievementBody(BaseModel):
     is_secret: bool = False
 
 
+#: achievement_triggers.trigger_threshold: an INT column with a CHECK (>= 0,
+#: achievement_triggers_trigger_threshold_check). A value outside it is a 422,
+#: not a database error.
+TriggerThreshold = Annotated[int, Field(ge=0, le=2_147_483_647)]
+
+
 class CreateAchievementTriggerBody(BaseModel):
     achievement_id: Id
     trigger_type: ShortText
-    trigger_threshold: int
+    trigger_threshold: TriggerThreshold
 
 
 class GrantAchievementBody(BaseModel):
@@ -790,7 +1209,7 @@ class GrantAchievementBody(BaseModel):
 
 class UpdateAchievementTriggerBody(BaseModel):
     trigger_type: Optional[ShortText] = None
-    trigger_threshold: Optional[int] = None
+    trigger_threshold: Optional[TriggerThreshold] = None
 
 
 class LinkAchievementCosmeticBody(BaseModel):
@@ -875,7 +1294,7 @@ class UpdateCosmeticBody(BaseModel):
 # Enrollment / gradebook key on the abstract course_id + an optional `semester`
 # (a term label, e.g. "Spring 2026"; default = current term). The route maps
 # (course_id, semester) -> the user's enrollment via services.academics.
-AssignmentType = Literal["homework", "exam", "reading", "project", "quiz", "other"]
+# `AssignmentType` is defined with the calendar bodies above.
 
 
 class CategoryItem(BaseModel):
@@ -908,7 +1327,7 @@ class CreateAssignmentBody(BaseModel):
     category_id: Optional[Id] = None
     points_possible: Optional[float] = Field(default=None, gt=0)
     points_earned: Optional[float] = Field(default=None, ge=0)
-    due_date: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None  # "" or null = no date (the route stores NULL)
     assignment_type: Optional[AssignmentType] = None
     notes: Optional[LongText] = None
     curve_class_mean: Optional[float] = Field(default=None, ge=0, le=1)
@@ -923,7 +1342,7 @@ class UpdateAssignmentBody(BaseModel):
     category_id: Optional[Id] = None
     points_possible: Optional[float] = Field(default=None, gt=0)
     points_earned: Optional[float] = Field(default=None, ge=0)
-    due_date: Optional[str] = Field(default=None, max_length=64)
+    due_date: Optional[IsoDay] = None  # "" or null = no date (the route stores NULL)
     assignment_type: Optional[AssignmentType] = None
     notes: Optional[LongText] = None
     curve_class_mean: Optional[float] = Field(default=None, ge=0, le=1)
@@ -966,6 +1385,28 @@ class SyllabusApplyBody(BaseModel):
     doc_id: Id
     categories: list[CategoryItem] = Field(max_length=100)
     assignments: list[dict] = Field(max_length=ASSIGNMENTS_PER_SAVE_MAX)            # uses the same shape as syllabus extraction
+
+    @field_validator("assignments")
+    @classmethod
+    def _due_dates_are_days(cls, v: list[dict]) -> list[dict]:
+        """The review step lets the student edit each date, and the rows go
+        into a DATE column after the categories were already replaced: a date
+        Postgres would refuse is a 422 here. Blank means no date. (An
+        out-of-list `assignment_type` is the extraction's, not the student's:
+        the write coerces it, `services/assignment_types.py`.)"""
+        out = []
+        for i, item in enumerate(v):
+            due = item.get("due_date")
+            if due is not None:
+                if not isinstance(due, str) or len(due) > 64:
+                    raise ValueError(f"assignments[{i}].due_date must be an ISO date (YYYY-MM-DD)")
+                try:
+                    due = iso_day(due) or None
+                except ValueError as e:
+                    raise ValueError(f"assignments[{i}].due_date {e}") from None
+                item = {**item, "due_date": due}
+            out.append(item)
+        return out
 
 
 # ── Newsletter & Allowlist (Admin) ──────────────────────────────────────────

@@ -51,7 +51,7 @@ async def test_the_payload_has_every_key_the_spec_lists(reads):
         assert key in out, key
     assert set(out["lenses"]) == {"ready", "exam", "bridges"}
     assert out["stats"] == {"mastered": 1}
-    map_mod.aget_graph.assert_awaited_once_with(UID, "Fall 2026")
+    map_mod.aget_graph.assert_awaited_once_with(UID, "Fall 2026", skill=True)
 
 
 @pytest.mark.anyio
@@ -156,3 +156,59 @@ async def test_activity_counts_only_the_answers_of_the_last_fourteen_days(monkey
     assert act.responses_14d == 4
     assert act.net_14d == pytest.approx(0.01)
     assert act.attempts == 2
+
+
+# ── Which concepts an exam covers ────────────────────────────────────────────
+
+
+def _checklists(monkeypatch, by_course):
+    """``get_checklist`` per course: a dict to serve, or an exception to raise."""
+    def fake(user_id, course_id, semester=None):
+        found = by_course[course_id]
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    reported = AsyncMock(return_value=False)
+    monkeypatch.setattr(map_mod, "get_checklist", fake)
+    monkeypatch.setattr(map_mod, "report_empty_result_async", reported)
+    return reported
+
+
+@pytest.mark.anyio
+async def test_an_exams_concepts_are_the_apps_own_assessment_links(monkeypatch):
+    """The checklist's `assessment_concepts` (services/assessment_links.py) is
+    THE link between an exam and its concepts: the Study hub and the calendar
+    read it, and so does the By exam day lens."""
+    reported = _checklists(monkeypatch, {
+        "c1": {"assessment_concepts": {"exam-1": ["n1", "n2"], "hw-1": ["n2"], "exam-9": []}, "topics": []},
+        "c2": {"assessment_concepts": {"exam-2": ["n7"]}, "topics": []},
+    })
+    out = await map_mod._exam_coverage(UID, {"c1", "c2"}, "Fall 2026")
+    assert out == {"exam-1": {"n1", "n2"}, "hw-1": {"n2"}, "exam-2": {"n7"}}
+    assert reported.await_args.kwargs["count"] == 3
+    assert reported.await_args.kwargs["plausible"] is False
+
+
+@pytest.mark.anyio
+async def test_an_unreadable_checklist_leaves_its_exams_on_the_whole_course(monkeypatch):
+    reported = _checklists(monkeypatch, {
+        "c1": RuntimeError("postgrest down"),
+        "c2": {"assessment_concepts": {"exam-2": ["n7"]}, "topics": []},
+    })
+    assert await map_mod._exam_coverage(UID, {"c1", "c2"}, None) == {"exam-2": {"n7"}}
+    reported.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_a_listed_exam_with_no_concepts_is_reported_as_a_lost_link(monkeypatch):
+    """A topic lists the exam, yet the link map names no concept for it: the
+    exam falls back to the whole course, and the empty result is reported."""
+    reported = _checklists(monkeypatch, {
+        "c1": {"assessment_concepts": {}, "topics": [{"assessments": [{"id": "exam-1"}]}, {"assessments": []}]},
+    })
+    assert await map_mod._exam_coverage(UID, {"c1"}, None) == {}
+    kwargs = reported.await_args.kwargs
+    assert reported.await_args.args == ("graph_mode.exam_coverage",)
+    assert (kwargs["count"], kwargs["plausible"], kwargs["payload"]) == (0, True, {"unresolved_items": 1})
+    assert kwargs["feature"] == "graph_mode"

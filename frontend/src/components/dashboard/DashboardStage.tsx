@@ -18,7 +18,8 @@ import { cn } from "@/lib/cn";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFlag } from "@/context/FlagsContext";
-import { MASTERY_PALETTE, TIER_LABEL, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
+import { MASTERY_PALETTE, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
+import { graphUsesSkill, tierWord } from "@/lib/levels";
 
 /** Whether the panels are showing, remembered on this device. */
 export const PANELS_STORAGE_KEY = "sapling_dashboard_panels";
@@ -148,7 +149,7 @@ function FrostOval({ className }: { className: string }) {
  * at the top-right; the concept count and the tier key sit at the
  * bottom-left. The key is also the switch for mastery colours: one press
  * colours the nodes (and the key's dots) by tier, shared with every graph.
- * A small bar left of the shell's Report button holds concept search, the
+ * A small bar in the bottom-right corner holds concept search, the
  * show/hide button for the three cards and the graph's zoom controls.
  *
  * Every concept has a card beside its node (ConceptCard): hovering peeks
@@ -201,6 +202,8 @@ export function DashboardStage({
   // Where the graph renders its zoom controls (GraphZoomControls).
   const [zoomSlot, setZoomSlot] = React.useState<HTMLDivElement | null>(null);
   const { setGraphHoverCourse, zoomRequest, zoomedCourse } = focus;
+  // On a skill graph (the learning loop on) the key names the ladder's levels.
+  const skillWords = graphUsesSkill(nodes);
   // Hovering a node peeks its card beside it; a click opens that card (not
   // straight to /learn: Learn this is one press away there).
   const concepts = useStageConcepts({ nodes, edges, focusNodeId });
@@ -289,7 +292,7 @@ export function DashboardStage({
         <FrostOval className="-top-11 h-28" />
         <FrostOval className="-top-2.5 h-29" />
         <p className="m-0 h-serif text-[20px] leading-[1.2]">
-          {conceptCount} concepts across {courseCount} courses
+          {`${conceptCount} ${conceptCount === 1 ? "concept" : "concepts"} across ${courseCount} ${courseCount === 1 ? "course" : "courses"}`}
         </p>
         <button
           type="button"
@@ -308,7 +311,7 @@ export function DashboardStage({
                   className="w-[9px] h-[9px] rounded-full bg-text motion-safe:[transition:background-color_var(--dur)_var(--ease),opacity_var(--dur)_var(--ease)]"
                   style={mastery ? { background: MASTERY_PALETTE[t] } : { opacity: TIER_OPACITY[t] }}
                 />
-                {TIER_LABEL[t]}
+                {tierWord(t, skillWords)}
               </span>
             ))}
           </span>
@@ -316,7 +319,7 @@ export function DashboardStage({
       </section>
 
       {/* Top-right: the actions, then the cards. The column ends above the
-          bottom bar and the Report button, and scrolls inside itself on a
+          bottom bar, and scrolls inside itself on a
           short screen. Leaving, the cards stay in the page (inert) while they
           fade and slide right; returning, they slide back in. */}
       <div className="absolute top-7.5 right-6 bottom-16 w-90 flex flex-col gap-4">
@@ -339,13 +342,12 @@ export function DashboardStage({
         )}
       </div>
 
-      {/* Bottom-right: one bar, left of the shell's Report button (30px,
-          20px up and 24px in: this ends 8px before it, centred on it):
+      {/* Bottom-right: one bar, its right edge on the cards column's:
           search (it grows leftward), the cards' button, then the graph's
           zoom controls. */}
       <div
         data-testid="dashboard-stage-bar"
-        className="absolute right-15.5 bottom-4.5 flex items-center gap-0.5 bg-bg-panel border border-border rounded-md shadow-md p-0.75"
+        className="absolute right-6 bottom-4.5 flex items-center gap-0.5 bg-bg-panel border border-border rounded-md shadow-md p-0.75"
       >
         <StageSearch nodes={nodes} query={concepts.query} onQuery={concepts.setQuery} onOpen={concepts.setSelected} />
         <span aria-hidden="true" className="w-px h-4 mx-0.5 bg-border" />

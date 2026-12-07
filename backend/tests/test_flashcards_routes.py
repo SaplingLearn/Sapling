@@ -312,6 +312,20 @@ class TestGenerateThreadsSemester:
         gd.assert_called_once_with(USER_ID, "Intro CS", semester=None, course_id="c1")
 
 
+class TestOnTopicOnly:
+    def test_a_deck_on_one_topic_reads_no_weak_concepts(self):
+        from services.flashcards import generate_topic_cards
+
+        with patch_flashcards("_get_course_documents", return_value=[]), \
+             patch_flashcards("_get_weak_concepts", return_value=["Other"]) as weak, \
+             patch_flashcards("generate_flashcards", return_value=[{"front": "q", "back": "a"}]) as gen, \
+             patch_flashcards("table", side_effect=_tables([])), \
+             patch_flashcards("check_achievements"):
+            generate_topic_cards(USER_ID, topic="Bitwise Operators", count=1, on_topic_only=True)
+        weak.assert_not_called()
+        assert gen.call_args.kwargs["weak_concepts"] == [] and gen.call_args.kwargs["on_topic_only"] is True
+
+
 # ── Encryption at rest (#518) ────────────────────────────────────────────────
 
 def _table_recording_flashcard_inserts(captured_inserts):
@@ -336,19 +350,20 @@ class TestGeneratedCardsAreFiledUnderTheirCourse:
     the one the student is enrolled in. A course the student is not enrolled
     in is refused."""
 
-    def _generate(self, body, *, term_offering=None, enrolled=None, fallback="off-any",
-                  term_id="term-f25", status=200):
-        """`resolve_offering` answers `term_offering` when asked for a term and
-        `fallback` when not; `enrolled` is the student's own offering."""
+    def _generate(self, body, *, held=None, enrolled=None, term_id="term-f25", status=200):
+        """`held` maps each offering of the course the student is ENROLLED in
+        to its term id; `enrolled` is the offering the enrollment gate answers
+        (the current term's, else the latest)."""
         captured: list[dict] = []
-
-        def resolve(course_id, term=None, **kwargs):
-            return term_offering if term else fallback
+        held = held or {}
 
         with patch_flashcards("_get_course_documents", return_value=[]), \
              patch_flashcards("_get_weak_concepts", return_value=[]), \
              patch_flashcards("generate_flashcards", return_value=[{"front": "Q", "back": "A"}]), \
-             patch_flashcards("resolve_offering", side_effect=resolve) as resolve_mock, \
+             patch_flashcards("user_offering_ids_for_course",
+                              return_value=list(held)) as held_mock, \
+             patch_flashcards("term_for_offering",
+                              side_effect=lambda oid: {"id": held.get(oid)}), \
              patch_flashcards("enrolled_offering_for_course", return_value=enrolled) as enrolled_mock, \
              patch_flashcards("term_id_for_label", return_value=term_id), \
              patch_flashcards("table",
@@ -359,38 +374,49 @@ class TestGeneratedCardsAreFiledUnderTheirCourse:
         self.response = r.json()
         self.response_cards = self.response.get("flashcards")
         self.enrolled_mock = enrolled_mock
-        return captured, resolve_mock
+        return captured, held_mock
 
     def test_the_selected_semesters_offering_wins(self):
         """With a semester selected the list keeps only that term's cards
         (and term-less ones): filed under the current term's offering instead,
         the cards vanished on reload and were generated (and billed) again."""
-        rows, resolve = self._generate(
+        rows, held = self._generate(
             {"topic": "Recursion", "course_id": "c1", "semester": "Fall 2025"},
-            term_offering="off-f25", enrolled="off-s26",
+            held={"off-s26": "term-s26", "off-f25": "term-f25"}, enrolled="off-s26",
         )
-        resolve.assert_called_once_with("c1", "term-f25", fallback=False)
+        held.assert_called_once_with(USER_ID, "c1")
         assert [r["offering_id"] for r in rows] == ["off-f25"]
+
+    def test_the_selected_semesters_offering_must_be_one_the_student_is_enrolled_in(self):
+        """A term holds one offering per section once the offerings sync has
+        run, and a student may hold the course in another term only: "the
+        selected term's first offering" is then a class they are not in. The
+        cards go to the offering they ARE enrolled in."""
+        rows, _ = self._generate(
+            {"topic": "Recursion", "course_id": "c1", "semester": "Fall 2025"},
+            held={"off-s26": "term-s26"}, enrolled="off-s26",
+        )
+        assert [r["offering_id"] for r in rows] == ["off-s26"]
 
     def test_a_semester_without_an_offering_of_the_course_falls_to_the_enrollment(self):
         rows, _ = self._generate(
             {"topic": "Recursion", "course_id": "c1", "semester": "Summer 2026"},
-            term_offering=None, enrolled="off-s26",
+            held={}, enrolled="off-s26",
         )
         self.enrolled_mock.assert_called_once_with(USER_ID, "c1")
         assert [r["offering_id"] for r in rows] == ["off-s26"]
 
     def test_an_unknown_semester_label_falls_to_the_enrollment(self):
-        rows, resolve = self._generate(
+        rows, held = self._generate(
             {"topic": "Recursion", "course_id": "c1", "semester": "Nonsense"},
-            term_offering="never", enrolled="off-s26", term_id=None,
+            held={"never": "term-f25"}, enrolled="off-s26", term_id=None,
         )
-        resolve.assert_not_called()
+        held.assert_not_called()
         assert [r["offering_id"] for r in rows] == ["off-s26"]
 
     def test_without_a_semester_the_students_enrolled_offering_is_stamped(self):
-        rows, resolve = self._generate({"topic": "Recursion", "course_id": "c1"}, enrolled="off-s26")
-        resolve.assert_not_called()
+        rows, held = self._generate({"topic": "Recursion", "course_id": "c1"}, enrolled="off-s26")
+        held.assert_not_called()
         assert [r["offering_id"] for r in rows] == ["off-s26"]
 
     @pytest.mark.parametrize("semester", [None, "Fall 2025"])
@@ -404,8 +430,8 @@ class TestGeneratedCardsAreFiledUnderTheirCourse:
             body["semester"] = semester
         with patch_flashcards("generate_flashcards") as agent, \
              patch_flashcards("_get_course_documents") as docs:
-            rows, resolve = self._generate(body, enrolled=None, term_offering="off-f25",
-                                           fallback="off-1", status=404)
+            rows, resolve = self._generate(body, enrolled=None,
+                                           held={"off-f25": "term-f25"}, status=404)
         assert self.response["detail"] == COURSE_NOT_ENROLLED_DETAIL
         self.enrolled_mock.assert_called_once_with(USER_ID, course_id)
         resolve.assert_not_called()
@@ -498,7 +524,6 @@ class TestFlashcardEncryption:
             return m
 
         with patch("routes.flashcards.require_self", return_value=None), \
-             patch_flashcards("resolve_offering", return_value=None), \
              patch_flashcards("table", side_effect=side_effect), \
              patch_flashcards("check_achievements"):
             r = client.post("/api/flashcards/import/commit", json={
@@ -587,12 +612,37 @@ class TestRateAndDeleteAreTheOwnersOnly:
              patch_flashcards("check_achievements"):
             r = client.post("/api/flashcards/rate",
                             json={"user_id": USER_ID, "card_id": "f1", "rating": 2})
-        assert r.status_code == 200 and r.json() == {"ok": True}
+        # PKG-11 / PKG-14b: every rating is an FSRS review (2 = hard -> FSRS Hard)
+        assert r.status_code == 200
+        assert r.json()["ok"] is True and r.json()["fsrs_rating"] == 2 and r.json()["due_at"]
         assert cards_table.select.call_args.kwargs["filters"] == self.OWN
         written, = cards_table.update.call_args.args
         assert (written["times_reviewed"], written["last_rating"]) == (3, 2)
         assert written["last_reviewed_at"]
         assert cards_table.update.call_args.kwargs["filters"] == self.OWN
+
+    @pytest.mark.parametrize("rating", [0, 4, 99, -4, 2.5, "easy", None])
+    def test_a_rating_the_review_screen_cannot_send_is_a_422_and_unwritten(self, rating):
+        """The review screen rates 1 (forgot), 2 (hard) or 3 (easy); nothing
+        else is stored in `flashcards.last_rating`."""
+        cards_table = _one_card_table([{"id": "f1", "times_reviewed": 2}])
+        with patch_flashcards("table", return_value=cards_table), \
+             patch_flashcards("check_achievements"):
+            r = client.post("/api/flashcards/rate",
+                            json={"user_id": USER_ID, "card_id": "f1", "rating": rating})
+        assert r.status_code == 422
+        cards_table.select.assert_not_called()
+        cards_table.update.assert_not_called()
+
+    @pytest.mark.parametrize("rating", [1, 2, 3])
+    def test_each_rating_the_review_screen_sends_is_stored(self, rating):
+        cards_table = _one_card_table([{"id": "f1", "times_reviewed": 0}])
+        with patch_flashcards("table", return_value=cards_table), \
+             patch_flashcards("check_achievements"):
+            r = client.post("/api/flashcards/rate",
+                            json={"user_id": USER_ID, "card_id": "f1", "rating": rating})
+        assert r.status_code == 200
+        assert cards_table.update.call_args.args[0]["last_rating"] == rating
 
     def test_rating_a_card_that_is_not_the_users_is_404_and_unwritten(self):
         cards_table = _one_card_table([])
@@ -633,11 +683,29 @@ class TestRateAndDeleteAreTheOwnersOnly:
 
 
 class TestListErrors:
+    @staticmethod
+    def _postgrest_error(status: int, body: dict) -> Exception:
+        import httpx
+
+        request = httpx.Request("GET", "http://db/rest/v1/flashcards")
+        response = httpx.Response(status, json=body, request=request)
+        return httpx.HTTPStatusError(f"{status} error", request=request, response=response)
+
     def test_a_database_without_the_table_lists_no_cards(self):
-        with patch("services.flashcards.cards.table",
-                   side_effect=RuntimeError('relation "flashcards" does not exist')):
+        missing = self._postgrest_error(
+            404, {"code": "PGRST205", "message": "Could not find the table 'public.flashcards'"})
+        with patch("services.flashcards.cards.table", side_effect=missing):
             r = client.get(f"/api/flashcards/user/{USER_ID}")
-        assert r.status_code == 200 and r.json() == {"flashcards": []}
+        assert r.status_code == 200 and r.json() == {"flashcards": [], "due_count": 0}
+
+    def test_a_not_found_that_is_not_the_missing_table_is_a_500(self):
+        """Matched on PostgREST's error code, not its text: a 404 from a proxy or
+        a missing column says "not found" too, and must not read as no deck."""
+        other = self._postgrest_error(
+            400, {"code": "42703", "message": "column flashcards.due_at not found"})
+        with patch("services.flashcards.cards.table", side_effect=other):
+            r = client.get(f"/api/flashcards/user/{USER_ID}")
+        assert r.status_code == 500
 
     def test_any_other_failure_is_a_500_with_the_error(self):
         with patch("services.flashcards.cards.table", side_effect=RuntimeError("connection reset")):
@@ -730,7 +798,6 @@ class TestWeakConceptsStayInTheRequestsCourse:
         with patch("services.flashcards.context.table", side_effect=_graph_tables(reads)), \
              patch("services.flashcards.importing._run_flashcard_agent", side_effect=fake_agent), \
              patch_flashcards("_get_course_documents", return_value=[]), \
-             patch_flashcards("resolve_offering", return_value="off-cs"), \
              patch_flashcards("enrolled_offering_for_course", return_value="off-cs"), \
              patch_flashcards("table"), \
              patch_flashcards("check_achievements"):
@@ -759,7 +826,6 @@ class TestWeakConceptsStayInTheRequestsCourse:
         with patch_flashcards("_get_course_documents", return_value=[]), \
              patch_flashcards("_get_weak_concepts", return_value=[]) as weak, \
              patch_flashcards("generate_flashcards", return_value=[]), \
-             patch_flashcards("resolve_offering", return_value=None), \
              patch_flashcards("enrolled_offering_for_course", return_value="off-cs"), \
              patch_flashcards("table"), \
              patch_flashcards("check_achievements"):
@@ -767,3 +833,21 @@ class TestWeakConceptsStayInTheRequestsCourse:
                 "user_id": USER_ID, "topic": "Recursion", "count": 1, "course_id": "c-cs",
             })
         weak.assert_called_once_with(USER_ID, "Recursion", course_id="c-cs")
+
+
+def test_a_nan_score_neither_breaks_nor_hides_the_weak_concept_list(monkeypatch):
+    """PostgREST sends a float8 NaN as the string "NaN". The filter and the sort
+    read it through one rule (stored_score): the row is a weak concept at 0.0,
+    sorted first, and the other weak concepts are still listed. Before, the
+    filter classified it and the sort compared "NaN" with floats, which raised
+    and the caller's guard returned [] for the whole course."""
+    from services.flashcards import context
+
+    rows = [
+        {"concept_name": "Heaps", "mastery_score": 0.2},
+        {"concept_name": "Graphs", "mastery_score": "NaN"},
+        {"concept_name": "Trees", "mastery_score": 0.9},
+        {"concept_name": "Tries", "mastery_score": 0.1},
+    ]
+    monkeypatch.setattr(context, "_weak_concept_candidates", lambda *a, **k: rows)
+    assert context._get_weak_concepts("u1", "CS101") == ["Graphs", "Tries", "Heaps"]

@@ -8,7 +8,8 @@
 import React from "react";
 import { cn } from "@/lib/cn";
 import type { GraphNode } from "@/lib/data";
-import { MASTERY_PALETTE, TIER_LABEL, type MasteryTier } from "@/lib/graph/nodeStyle";
+import { MASTERY_PALETTE, type MasteryTier } from "@/lib/graph/nodeStyle";
+import { tierWord } from "@/lib/levels";
 import { toWorld } from "@/lib/graphMode/camera";
 import type { Look } from "@/lib/graphMode/look";
 import { KEY_ORDER, STAGES, type Stage as Status } from "@/lib/graphMode/status";
@@ -106,7 +107,7 @@ const TIERS: MasteryTier[] = ["mastered", "learning", "struggling", "unexplored"
  *  map is coloured by mastery (the dashboard's own palette and names). */
 function Legend({ gm, nodes }: { gm: GraphModeState; nodes: GraphNode[] }) {
   const items = gm.colorMode === "mastery"
-    ? TIERS.map((t) => ({ key: t, color: MASTERY_PALETTE[t] as string, label: TIER_LABEL[t] }))
+    ? TIERS.map((t) => ({ key: t, color: MASTERY_PALETTE[t] as string, label: tierWord(t, true) }))
     : nodes.filter((n) => n.is_subject_root).map((n) => ({ key: n.id, color: n.color, label: gm.courseName(n.course_id || n.id) }));
   return (
     <div data-testid="graph-mode-legend" className="mt-2 flex flex-wrap gap-x-[11px] gap-y-1">

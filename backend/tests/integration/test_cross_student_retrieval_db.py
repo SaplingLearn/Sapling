@@ -164,6 +164,11 @@ class Capture:
         self.seen.clear()
 
 
+#: The tutor is the learning loop: a chat turn runs on one of its three
+#: slots (agents/_providers.py), chosen per turn.
+TUTOR_TASKS = ("loop_tutor_lite", "loop_tutor", "loop_tutor_deep")
+
+
 @pytest.fixture
 def capture(monkeypatch):
     """Wrap the reader-facing handlers. On the first model call of a run the
@@ -193,7 +198,7 @@ def capture(monkeypatch):
 
         monkeypatch.setitem(_providers._FUNCTION_HANDLERS, task, handler)
 
-    for task in ("chat_tutor", "quiz", "flashcard", "study_guide", "note_chat"):
+    for task in (*TUTOR_TASKS, "quiz", "flashcard", "study_guide", "note_chat"):
         wrap(task)
     # The room summary is not registered by the lane (post-response in some
     # paths); register a recording one so the room overview's prompt is seen.
@@ -341,10 +346,12 @@ def _tutor_turn(client, user_id, *, course_id=COURSE_CS, use_shared_context=True
     from services import request_limits
 
     request_limits._rate_state.clear()
+    # A free chat ("Just ask", services/just_ask.py): it teaches from the first
+    # message, where a plain session would first run the probe (409 on /chat).
     start = client.post("/api/learn/start-session", json={
         "user_id": user_id, "topic": f"{PROBE} sorting networks",
         "course_id": course_id, "mode": "socratic",
-        "use_shared_context": use_shared_context,
+        "use_shared_context": use_shared_context, "origin": "just_ask",
     })
     assert start.status_code == expect, start.text
     if expect != 200:
@@ -390,7 +397,7 @@ def _b_context(b_client, db_conn, capture) -> str:
     capture.clear()
     _tutor_turn(b_client, B)
     _quiz(b_client, B, _b_node(db_conn))
-    ctx = capture.text("chat_tutor", "quiz")
+    ctx = capture.text(*TUTOR_TASKS, "quiz")
     # The prompts really carried retrieved context (non-vacuity).
     assert "RETRIEVED COURSE CONTEXT" in ctx or PROBE in ctx, "B's prompts carry no retrieval block"
     return ctx
@@ -482,7 +489,7 @@ def test_e_a_shared_legitimate_document_reaches_b(
     assert {r["course_id"] for r in rows} == {CS_CODE}
     assert canary in _retrieve(B)
     ctx = _b_context(b_client, db_conn, capture)
-    assert canary in capture.text("chat_tutor"), "shared chunk missing from B's tutor prompt"
+    assert canary in capture.text(*TUTOR_TASKS), "shared chunk missing from B's tutor prompt"
     assert canary in capture.text("quiz"), "shared chunk missing from B's quiz prompt"
     assert "RETRIEVED COURSE CONTEXT" in ctx
 
@@ -633,7 +640,8 @@ def test_i_a_tutor_messages_and_summaries_never_reach_b(
 
     request_limits._rate_state.clear()
     start = a_client.post("/api/learn/start-session", json={
-        "user_id": A, "topic": f"{PROBE} sorting", "course_id": COURSE_CS, "mode": "socratic"})
+        "user_id": A, "topic": f"{PROBE} sorting", "course_id": COURSE_CS, "mode": "socratic",
+        "origin": "just_ask"})
     assert start.status_code == 200, start.text
     sid_a = start.json()["session_id"]
     chat = a_client.post("/api/learn/chat", json={
@@ -835,8 +843,8 @@ def test_k2_use_shared_context_does_not_widen_retrieval(
     _assert_indexed(db_conn, doc, "private")
     capture.clear()
     _tutor_turn(b_client, B, use_shared_context=use_shared_context)
-    assert capture.text("chat_tutor")
-    assert canary not in capture.text("chat_tutor")
+    assert capture.text(*TUTOR_TASKS)
+    assert canary not in capture.text(*TUTOR_TASKS)
 
 
 def test_k3_a_same_coded_course_at_another_school_is_not_the_class(
@@ -868,7 +876,7 @@ def test_k3_a_same_coded_course_at_another_school_is_not_the_class(
 
         capture.clear()
         _tutor_turn(_client(d), d, course_id=course)
-        assert canary not in capture.text("chat_tutor"), (
+        assert canary not in capture.text(*TUTOR_TASKS), (
             "LEAK: a student at another school, in a course with the same code, "
             "is served this class's shared chunks"
         )

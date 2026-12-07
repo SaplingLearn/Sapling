@@ -19,10 +19,12 @@ def test_constants():
 
 @pytest.mark.parametrize(
     "p,tier",
-    [(1.0, "mastered"), (0.75, "mastered"), (0.7499, "learning"), (0.45, "learning"),
-     (0.4499, "struggling"), (0.1, "struggling"), (0.0999, "unexplored"), (0.0, "unexplored")],
+    [(1.0, "mastered"), (0.8, "mastered"), (0.7999, "learning"), (0.3, "learning"),
+     (0.2999, "struggling"), (0.1, "struggling"), (0.0, "struggling")],
 )
 def test_tier_for_boundaries(p, tier):
+    """The one skill ladder's cuts (learning.params): Developing from 30%,
+    Proficient from 80%. A studied concept is never ``unexplored``."""
     assert tier_for(p) == tier
 
 

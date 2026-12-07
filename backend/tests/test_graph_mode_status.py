@@ -140,8 +140,8 @@ def test_key_order_and_map_tiles():
 
 def test_stage_names():
     assert STAGE_NAME == {
-        "review": "Struggling", "fading": "Fading", "growing": "Growing", "ready": "Ready",
-        "mastered": "Mastered", "progress": "Learning", "new": "Not Started",
+        "review": "Getting started", "fading": "Fading", "growing": "Growing", "ready": "Ready",
+        "mastered": "Proficient", "progress": "Developing", "new": "Not started",
     }
 
 
@@ -154,8 +154,9 @@ def test_every_stage_has_a_reason(stage):
 def test_reasons_quote_the_constants():
     assert "7+ days" in stage_reason(concept(), "fading")
     assert "8 or more points" in stage_reason(concept(), "growing")
-    assert "45%" in stage_reason(concept(), "review")
-    assert "75%" in stage_reason(concept(), "mastered")
+    assert "30%" in stage_reason(concept(), "review")
+    assert "80%" in stage_reason(concept(), "mastered")
+    assert stage_reason(concept(), "progress") == "Started, between 30% and 80%."
 
 
 @pytest.mark.parametrize("stage", ALL_STAGES)

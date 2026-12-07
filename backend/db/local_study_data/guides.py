@@ -11,7 +11,6 @@ line on a quiz mistake, so what is stored is what the app would have stored.
 """
 from __future__ import annotations
 
-from config import get_mastery_tier
 from db.local_study_data import clock, coursework, materials
 from db.local_study_data.blocks import Part
 from db.local_study_data.placement import Placement
@@ -24,6 +23,7 @@ from db.local_study_data.spec import (
     Material,
     SectionDraft,
 )
+from learning.bkt import tier_for
 from models.study_guide import (
     GUIDE_FORMAT,
     QUIZ_HISTORY_SOURCE,
@@ -238,7 +238,7 @@ def _tiers(data: ClassData, spec: GuideSpec) -> list[str]:
     every section is ``unexplored``."""
     if not spec.use_history:
         return ["unexplored"] * len(spec.sections)
-    return [get_mastery_tier(data.concept(key).score) for key in spec.sections]
+    return [tier_for(data.concept(key).score) for key in spec.sections]
 
 
 def scope_label(data: ClassData, scope: str | None) -> str:
@@ -257,7 +257,7 @@ def content(place: Placement, spec: GuideSpec) -> GuideContent:
         takeaways=list(spec.takeaways),
         sections=[
             _section(place, spec, number, key, tier, share, facts)
-            for number, (key, tier, share) in enumerate(zip(spec.sections, tiers, shares), start=1)
+            for number, (key, tier, share) in enumerate(zip(spec.sections, tiers, shares, strict=True), start=1)
         ],
         sources=_sources(place, used, facts),
         scope_label=scope_label(data, spec.scope),
@@ -303,7 +303,7 @@ def _base(place: Placement, key: str, scope: str | None, made_hours_ago: int) ->
 def _check_answers(spec: GuideSpec, written: GuideContent) -> dict | None:
     """``answers``: what was picked on a section's check, by block id."""
     answers = {}
-    for key, section in zip(spec.sections, written.sections):
+    for key, section in zip(spec.sections, written.sections, strict=True):
         if key in spec.answers:
             check = next(item for item in section.items if item.type == "check")
             picked = spec.answers[key]

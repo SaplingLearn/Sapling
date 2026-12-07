@@ -15,7 +15,8 @@ COURSES = [{"course_id": "c1", "course_name": "Biology"}, {"course_id": "c2", "c
 
 
 def node(id, p, ago=None, course="c1"):
-    tier = "mastered" if p >= 0.75 else "learning" if p >= 0.45 else "struggling" if p >= 0.1 else "unexplored"
+    # The one skill ladder (services/graph_mode/skill.py): 30% and 80%.
+    tier = "mastered" if p >= 0.8 else "learning" if p >= 0.3 else "struggling" if p > 0 else "unexplored"
     n = {"id": id, "name": id, "course_id": course, "color": "#fff", "mastery_score": p, "mastery_tier": tier}
     if ago is not None:
         n["last_studied_at"] = _days_before(ago)

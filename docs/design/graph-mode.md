@@ -38,17 +38,26 @@ using the Study page's own rules. The code imports these from
 
 | Icon | Name on screen | Rule | Shared source | On the map |
 |---|---|---|---|---|
-| thorn | **Struggling** | Server tier `struggling` | `TIER`, `ST_LABEL.review`, `TC.review` (`--state-struggle`) | yes |
+| thorn | **Getting started** | Skill under 30% (tier `struggling`) | `TIER`, `stLabel("review", true)`, `TC.review` (`--state-struggle`) | yes |
 | wilt | **Fading** | Studied, and last seen at least `REVIEW_AFTER_DAYS` (7) days ago. Also any concept that slips before the exam picked in the By exam day lens. | `REVIEW_AFTER_DAYS` and `daysSinceStudied`, the same stale rule as Quick Reviews and the topic checklist's *Needs review* | yes |
 | grow | **Growing** | `week_delta` ≥ 0.08 | The Study band's "+N% this week" (`week_delta`) | yes |
-| sprout | **Ready** | Not Started, and every prerequisite is Mastered (the Study page's "no gap") | `gapFor` rule; coloured like Roadmap's *Unlocks* tag (`--info`) | yes |
-| leaf | **Mastered** | Server tier `mastered` | `ST_LABEL`/`TC` | key and hover only |
-| bud | **Learning** | Server tier `learning` | `ST_LABEL`/`TC` | key and hover only |
-| seed | **Not Started** | Server tier `unexplored`, with a gap | `ST_LABEL`/`TC` | key and hover only |
+| sprout | **Ready** | Not started, and every prerequisite is Proficient (the Study page's "no gap") | `gapFor` rule; coloured like Roadmap's *Unlocks* tag (`--info`) | yes |
+| leaf | **Proficient** | Skill 80% and up (tier `mastered`) | `stLabel`/`TC` | key and hover only |
+| bud | **Developing** | Skill 30% to 79% (tier `learning`) | `stLabel`/`TC` | key and hover only |
+| seed | **Not started** | No graded answer yet (tier `unexplored`), with a gap | `stLabel`/`TC` | key and hover only |
 
-- **Priority:** the first match wins, in this order: Struggling > Fading >
-  Growing > Mastered > Learning > Ready > Not Started.
-- **Why only four tiles:** Mastered, Learning and Not Started already show in the
+- **One measure with the dashboard (owner, 2026-12-07).** The map is read on
+  the learner model's `skill`, exactly as the dashboard draws it
+  (`lib/levels.ts::applySkill`; the server's twin is
+  `services/graph_mode/skill.py::apply_skill` over `aget_graph(skill=True)`):
+  the same number, the same 30% / 80% cuts and the ladder's words. The spec's
+  45% / 75% cut-offs and the names Struggling / Learning / Mastered are gone
+  with the stored-score tiers main deleted; "Mastered" is main's badge
+  (`skill_mastered`), never a level. `MASTERED` (routes, what-if, ready) is
+  `BAND_DEVELOP_MAX` (0.8).
+- **Priority:** the first match wins, in this order: Getting started > Fading >
+  Growing > Proficient > Developing > Ready > Not started.
+- **Why only four tiles:** Proficient, Developing and Not started already show in the
   node's fill. Only the four statuses that ask for something get a tile, so the
   map stays readable.
 - **Concept card:** hovering or clicking a concept shows the same card as the
@@ -86,7 +95,7 @@ it. The browser keeps layout, motion and copy.
 | **Route here**, **What's under this?**, **What if I master this?** on the concept card and the toolbar's wand; the route and what-if bars | `useMapTools.ts`, `GraphModeToolbar.tsx`, `lines.ts` | `POST /route`, `/trace`, `/what-if` |
 | **Plan these** stores what is pretended; Ready now then tags it "In your plan" | `useGraphMode.ts::planThese` | `POST /plan` → `study_plan_items` |
 | **Circle to quiz** (lasso, 2 to 6 concepts, behind `quiz_multi_concept`): one quiz over the circled concepts | `GraphModeOverlay.tsx`, the lasso bar | `buildQuizHref({ concepts })`, `concept_node_ids` on the quiz |
-| **Clov** is the tutor: a fixed line per action (dots, then typed), chips, "Another tip", and a question box whose answer streams in. Read-only: the turn carries `graph_context`, so the tutor gets no write tools. Voice controls under `voice_tutor`; no question box under `hide_tutor` | `ClovPanel.tsx`, `useClovChat.ts`, `messages.ts` | `/api/learn/start-session/stream`, `/chat/stream` |
+| **Clov** is the tutor: a fixed line per action (dots, then typed), chips, "Another tip", and a question box whose answer streams in. A typed question opens a "just ask" chat on the loop tutor (`origin: "just_ask"`), and every turn carries `graph_context`: the server checks the ids are the student's and adds the map as one context block (`services/tutor/map_context.py::map_block`). Read-only: the loop tutor's two read tools, no tool of Clov's own (owner, 2026-12-07), no artifact step, and a just-ask chat grades nothing. Voice controls under `voice_tutor`; no question box under `hide_tutor` | `ClovPanel.tsx`, `useClovChat.ts`, `messages.ts` | `/api/learn/loop/start-session/stream`, `/api/learn/loop/chat/stream` |
 | Search with `/`, zoom, fit, hide panels, compress all, the Course / Mastery colour switch (shared with the dashboard), Exit | `GraphModeToolbar.tsx` | — |
 | **The transition.** The dashboard's own drawing is carried over and morphs into the map: every concept travels from where the dashboard drew it, the two looks cross-fade, the cards and side nav fade. Exit plays it backwards. A direct link, a resized window or reduced motion fades instead | `lib/graphMode/transition.ts` (pure maths), `handoff.ts`, `useMorph.ts`, `DashboardStage.tsx` (`GraphModeLink`, `arriveOnDashboard`) | `lib/graph/lastGraph.ts` |
 
@@ -141,8 +150,8 @@ It keeps the staging card's layout and adds the new design's status:
    mastery bar and %.
 2. **Status line:** the status tile, then "{status} · Studied {when}", e.g.
    "Fading · Studied 25 days ago". The words are Study's (`STAGES`, built on
-   `ST_LABEL`), so Struggling, Learning, Mastered and Not Started read the same
-   everywhere. Fading, Growing and Ready come from the rules in the table above.
+   `stLabel(st, true)`), so Getting started, Developing, Proficient and Not
+   started read the same everywhere. Fading, Growing and Ready come from the rules in the table above.
    Hovering the line shows the one-sentence reason.
 3. **Needed first N · Unlocks N**, only the sides that are non-zero.
 4. **Open only:** Learn this (primary) and Quick quiz. Each is left out while
@@ -186,7 +195,7 @@ surface that draws concepts with cards.
    They now also see `stage-concept-card-status` and `stage-concept-card-links`.
 
 The home card's status changed in one visible way: "Unexplored" now reads
-**Not Started** (or **Ready** when its prerequisites are mastered), and a
+**Not started** (or **Ready** when its prerequisites are proficient), and a
 studied concept can read **Fading** or **Growing**, the same as Study.
 
 ## Connections checked
@@ -207,8 +216,10 @@ studied concept can read **Fading** or **Growing**, the same as Study.
 - **Forecast** (`services/graph_mode/forecast.py`): a power-law forgetting
   estimate built from mastery and last-studied date. It drives only the By
   exam day lens. The copy says "slips" and never quotes a precise recall figure.
-- **An exam covers its topic checklist's concepts**, or the whole course where
-  there is no checklist; the lens then says "Covers all of <course>."
+- **An exam covers the concepts the app links it to**: the checklist's
+  `assessment_concepts` (`services/assessment_links.py`, the map the Study
+  hub, the calendar and the Tutor read), or the whole course where that names
+  none; the lens then says "Covers all of <course>."
 - **Route minutes are a rough rule:** `(0.8 − mastery) × 40 + 5`, rounded to
   5-minute steps, at least 5.
 - **Signal thresholds are starting points** (named constants in `signals.py`).

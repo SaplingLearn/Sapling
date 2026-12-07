@@ -12,6 +12,7 @@ import logging
 from typing import NamedTuple
 
 from db.connection import pg_quote_value, table
+from db.scope import runs_as_service
 from services import events_service
 from services.quiz.repetition import RecentQuestion
 from services.rag_service import retrieve_chunks_detailed, format_rag_context
@@ -139,6 +140,12 @@ class CourseMaterial(NamedTuple):
     #: That is a claim about data we never read. Same reasoning as
     #: `resolution_failed`, one layer down.
     retrieval_failed: bool = False
+    #: The retrieved document chunks in `block`, as {"id", "text"} passages:
+    #: what the A124 blind solve reads when the quiz item gates check a
+    #: generated question (learning-loop spec §13 A145). Carried, never sent:
+    #: the prompt is `block`. The catalog is no passage (it describes the
+    #: course, not the concept).
+    passages: tuple = ()
 
     @property
     def chunk_count(self) -> int:
@@ -193,10 +200,20 @@ class QuizPrompt(NamedTuple):
     #: Multi-concept only: each concept's own material by concept node id, so
     #: a question's provenance names the sources retrieved for ITS concept.
     material_by_concept: dict[str, CourseMaterial] | None = None
+    #: The recently-asked items named in the prompt (a planned top-up names
+    #: them again); a multi-concept prompt carries its own list in the message.
+    recent: tuple = ()
 
 
+@runs_as_service  # a COUNT filtered on uploader_id, which a student's token cannot read (audit L2); never text
 def _course_chunk_coverage(bu_code: str, user_id: str | None) -> int | None:
     """How many chunks are indexed for this course, or None if unknown.
+
+    Runs as the service role: the filter below names `uploader_id`, and a
+    student's token holds no SELECT on that column (PostgREST needs it for a
+    filter as much as for a select). The reader is spelled out in the filter
+    instead, from the `user_id` the route checked against the session, and
+    only a number leaves this function.
 
     Cheap: PostgREST's exact count with a one-row window — never pulls the
     table. Only called when retrieval returned nothing, so the common
@@ -319,6 +336,11 @@ def _course_material(
         course_chunks=None if chunks else _course_chunk_coverage(bu_code, user_id),
         bu_code=bu_code,
         retrieval_failed=retrieval.failed,
+        passages=tuple(
+            {"id": str(c["id"]) if c.get("id") else None, "text": c.get("chunk_text") or ""}
+            for c in chunks
+            if isinstance(c, dict)
+        ),
     )
 
 

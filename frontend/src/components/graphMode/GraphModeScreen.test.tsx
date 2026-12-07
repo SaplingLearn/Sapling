@@ -39,18 +39,18 @@ const MAP = () => ({
     { id: "root", concept_name: "Intro CS", subject: "Intro CS", course_id: "c1", is_subject_root: true, mastery_tier: "subject_root", mastery_score: 0 },
     { id: "root2", concept_name: "Discrete Maths", subject: "Discrete Maths", course_id: "c2", is_subject_root: true, mastery_tier: "subject_root", mastery_score: 0 },
     { ...base, id: "a", concept_name: "Variables", mastery_tier: "mastered", mastery_score: 0.9, last_studied_at: day(1), ago: 1,
-      stage: "mastered", stage_reason: "75% or more.", needs: [], unlocks: ["b"], ready: false, further: 2, further_open: 2 },
+      stage: "mastered", stage_reason: "80% or more.", needs: [], unlocks: ["b"], ready: false, further: 2, further_open: 2 },
     { ...base, id: "b", concept_name: "Loops", mastery_tier: "learning", mastery_score: 0.5, last_studied_at: day(25), ago: 25,
       stage: "fading", stage_reason: "Not studied in 25 days, so recall is slipping.", needs: ["a"], unlocks: ["c"], ready: false,
       further: 1, further_open: 1, tools: ["what_if"], slip: { exam_id: "ex1", then: 0.3, at_risk: true } },
     { ...base, id: "c", concept_name: "Recursion", mastery_tier: "unexplored", mastery_score: 0,
-      stage: "new", stage_reason: "Not started, and it builds on concepts that aren't mastered yet.", needs: ["b"], unlocks: [], ready: false,
+      stage: "new", stage_reason: "Not started, and it builds on concepts you're not proficient in yet.", needs: ["b"], unlocks: [], ready: false,
       tools: ["route", "what_if"] },
     { ...base, id: "d", concept_name: "Sets", subject: "Discrete Maths", course_id: "c2", mastery_tier: "unexplored", mastery_score: 0,
-      stage: "ready", stage_reason: "Not started, and everything it builds on is mastered.", needs: [], unlocks: ["e"], ready: true,
+      stage: "ready", stage_reason: "Not started, and you're proficient in everything it builds on.", needs: [], unlocks: ["e"], ready: true,
       further: 1, further_open: 1, tools: ["what_if"] },
     { ...base, id: "e", concept_name: "Induction", subject: "Discrete Maths", course_id: "c2", mastery_tier: "unexplored", mastery_score: 0,
-      stage: "ready", stage_reason: "Not started, and everything it builds on is mastered.", needs: ["d"], unlocks: [], ready: true },
+      stage: "ready", stage_reason: "Not started, and you're proficient in everything it builds on.", needs: ["d"], unlocks: [], ready: true },
   ],
   edges: [
     { source: "a", target: "b", strength: 0.6, relationship_type: "prerequisite" },
@@ -75,7 +75,7 @@ const MAP = () => ({
   },
   bridges: [{ id: "br1", a: "c", b: "e", why: "Both prove a step from the one before it.", strength: 0.8 }],
   plan: [{ node_id: "e", source: "what_if", added_at: day(0) }],
-  constants: { mastered: 0.75, review_after_days: 7, growing_week: 0.08, pretend: 0.8, stage_names: {}, key_order: [] },
+  constants: { mastered: 0.8, review_after_days: 7, growing_week: 0.08, pretend: 0.8, stage_names: {}, key_order: [] },
   stats: {},
 });
 
@@ -86,10 +86,16 @@ vi.mock("@/lib/graphMode/api", () => ({
   getWhatIf: vi.fn(async () => ({ opens: ["c"], course_avgs: [{ course_id: "c1", before: 0.47, after: 0.57 }] })),
   addToPlan: vi.fn(async () => ({ added: ["b"], already: [] })),
   reportEvent: vi.fn(),
-  startClov: vi.fn(async () => ({ session_id: "s1", reply: "Hello." })),
-  askClov: vi.fn(async (_s: string, _u: string, _m: string, _c: unknown, _t: string, h: { onToken?: (d: string) => void }) => {
+  startClov: vi.fn(async (_u: string, _t: string, _c: string | undefined, _m: string, _x: unknown, h: { onToken?: (d: string) => void; onSession?: (id: string) => void }) => {
+    h.onSession?.("s1");
     h.onToken?.("Loops repeat ");
-    return { reply: "Loops repeat a block." };
+    return { session_id: "s1", reply: "Loops repeat a block." };
+  }),
+  askClov: vi.fn(async (_s: string, _u: string, _m: string, _c: unknown, _t: string, h: { onToken?: (d: string) => void; onRetract?: (r: string) => void }) => {
+    h.onToken?.("They stop whe");
+    h.onRetract?.("leak");
+    h.onToken?.("A loop ends ");
+    return { reply: "A loop ends when its test fails." };
   }),
 }));
 
@@ -318,9 +324,16 @@ describe("GraphModeScreen", () => {
     fireEvent.change(screen.getByTestId("graph-mode-clov-input"), { target: { value: "Why do loops end?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     const context = { kind: "concept", node_ids: ["b"], target_id: "b" };
-    await waitFor(() => expect(startClov).toHaveBeenCalledWith("user_1", "Loops", "c1", context, expect.anything()));
-    await waitFor(() => expect(askClov).toHaveBeenCalledWith("s1", "user_1", "Why do loops end?", context, expect.any(String), expect.anything()));
+    // The first question opens the chat and is answered on that stream.
+    await waitFor(() => expect(startClov).toHaveBeenCalledWith("user_1", "Loops", "c1", "Why do loops end?", context, expect.anything()));
     await waitFor(() => expect(screen.getByTestId("graph-mode-clov-live").textContent).toBe("Loops repeat a block."));
+    expect(askClov).not.toHaveBeenCalled();
+    // The next one is a turn of the same chat, still carrying the context.
+    fireEvent.change(screen.getByTestId("graph-mode-clov-input"), { target: { value: "And when exactly?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(askClov).toHaveBeenCalledWith("s1", "user_1", "And when exactly?", context, expect.any(String), expect.anything()));
+    await waitFor(() => expect(screen.getByTestId("graph-mode-clov-live").textContent).toBe("A loop ends when its test fails."));
+    expect(startClov).toHaveBeenCalledTimes(1);
   });
 
   it("leaves the tutor out when it is hidden", async () => {

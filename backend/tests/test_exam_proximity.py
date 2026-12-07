@@ -9,16 +9,35 @@ ToS and privacy policy don't clearly cover that, and this feature does not need
 it. `points_earned`/`points_possible` are encrypted anyway; nothing here reads
 or decrypts them.
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
+
+import pytest
 
 from services.exam_proximity import days_until_next_exam, is_exam
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_quiz
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401  (fixture)
+
+pytestmark = pytest.mark.usefixtures("unplanned_generation")
 
 
 def _due(days_from_today: int) -> str:
     return (date(2026, 8, 22) + timedelta(days=days_from_today)).isoformat()
+
+
+def test_exam_calendar_uses_utc_when_local_evening_is_the_previous_day():
+    from services import exam_proximity
+
+    utc_now = datetime(2026, 10, 19, 1, 0, tzinfo=timezone.utc)
+    local_now = utc_now.astimezone(timezone(timedelta(hours=-4)))
+    with (
+        patch.object(exam_proximity, "datetime") as clock,
+        patch.object(exam_proximity, "date") as local_date,
+    ):
+        clock.now.side_effect = lambda tz=None: utc_now if tz is timezone.utc else local_now
+        local_date.today.return_value = local_now.date()
+        assert exam_proximity._today() == date(2026, 10, 19)
 
 
 class TestIsExam:
@@ -279,37 +298,30 @@ class TestPromptHorizon:
         assert f"in {PROMPT_HORIZON_DAYS} days" in msg
 
 
-def test_the_attempt_insert_survives_a_schema_without_the_column():
-    """Pre-migration (or before PostgREST reloads its schema cache) the column
-    is unknown and the insert 400s — and it strikes exactly the students who
-    HAVE an upcoming exam, so it looks like a random partial outage. It would
-    land after the agent already ran and was billed: quiz lost, no attempt
-    row, no failure event, no rate-limit refund. Retry without the key."""
+def test_an_attempt_insert_the_schema_refuses_is_not_retried_without_the_column():
+    """`exam_days_away` has been in every environment since 20260822090747.
+    The insert used to be retried without it on ANY failure, which is how a
+    schema that really lost the column would have gone unnoticed: quizzes
+    kept working and the measurement silently stopped. A refused insert now
+    surfaces, once, and `generate_quiz` answers it like any other failed
+    insert (refund, `quiz.generation_failed`, a retryable 502; #760)."""
     from unittest.mock import MagicMock
+
+    import pytest as _pytest
 
     from routes.quiz import _insert_attempt
 
-    calls: list = []
     tbl = MagicMock()
-
-    def _insert(row):
-        calls.append(row)
-        if "exam_days_away" in row:
-            raise RuntimeError("PGRST204: column not found")
-        return []
-
-    tbl.insert.side_effect = _insert
+    tbl.insert.side_effect = RuntimeError("PGRST204: column not found")
     with patch_quiz("table", return_value=tbl):
-        _insert_attempt({"id": "q1", "user_id": "u1", "exam_days_away": 3})
+        with _pytest.raises(RuntimeError, match="PGRST204"):
+            _insert_attempt({"id": "q1", "user_id": "u1", "exam_days_away": 3})
 
-    assert len(calls) == 2
-    assert "exam_days_away" not in calls[1]
-    assert calls[1]["id"] == "q1"
+    tbl.insert.assert_called_once_with({"id": "q1", "user_id": "u1", "exam_days_away": 3})
 
 
 def test_an_insert_failure_unrelated_to_the_column_still_raises():
-    """The retry must not become a blanket swallow — a genuine write failure
-    has to keep surfacing."""
+    """A genuine write failure has to keep surfacing."""
     from unittest.mock import MagicMock
 
     import pytest as _pytest

@@ -1,0 +1,69 @@
+"use client";
+// The session's conversation: every phase is one chat (Chat.dc.html). The log,
+// the composer the open question's answer is typed into (once the session is
+// wrapped up, the read-only bar in its place), and the cards each turn carries
+// — all one ChatPanel, so a phase change never remounts it.
+import React from "react";
+import { ChatPanel, type ChatMsg, type ComposerAnswer } from "../chat/ChatPanel";
+import type { AttachSource } from "../chat/AttachPicker";
+import type { OpenableActivityItem } from "../chat/ActivityTrail";
+import type { TutorActivityRow } from "@/lib/tutorActivity";
+import type { ComposerSpec } from "@/lib/learn/composer";
+import { anyOf } from "@/lib/learn/predicates";
+import styles from "./LoopLearn.module.css";
+
+export function LoopConversation({ messages, composerRef, composer, onSend, onDraft, afterMessage, turnFoot,
+  head, tail, streamingText, streamingActivity, onOpenActivity, onStop, onRetry, disabled, answer, attach,
+  draftSeed, draftSeedKey, footer,
+}: {
+  messages: ChatMsg[];
+  composerRef: React.RefObject<HTMLTextAreaElement | null>;
+  composer: ComposerSpec;
+  onSend: (text: string, files?: ChatMsg["attachments"]) => void;
+  onDraft?: (text: string) => void;
+  afterMessage: (m: ChatMsg) => React.ReactNode;
+  turnFoot: React.ComponentProps<typeof ChatPanel>["turnFoot"];
+  head: React.ReactNode;
+  tail: React.ReactNode;
+  streamingText: string | null;
+  streamingActivity: TutorActivityRow[];
+  onOpenActivity: (item: OpenableActivityItem) => void;
+  onStop: () => void;
+  onRetry: (m: ChatMsg) => void;
+  /** A start or a scope read is still settling: the composer waits for it. */
+  disabled: boolean;
+  answer?: ComposerAnswer;
+  attach?: AttachSource;
+  draftSeed: string;
+  draftSeedKey: number;
+  /** A wrapped-up session: the read-only bar (ReadOnlyBar) stands where the composer was. */
+  footer?: React.ReactNode;
+}) {
+  return (
+    <div data-testid="loop-messages" data-conversation className={styles.fill}>
+      <ChatPanel
+        messages={messages}
+        composerRef={composerRef}
+        onSend={onSend}
+        onDraft={onDraft}
+        maxLength={composer.max}
+        describedBy={composer.describedBy}
+        afterMessage={afterMessage} turnFoot={turnFoot} head={head}
+        tail={tail}
+        streamingText={streamingText} streamingActivity={streamingActivity} onOpenActivity={onOpenActivity}
+        onStop={onStop}
+        onRetry={onRetry}
+        disabled={anyOf(disabled, composer.off)}
+        placeholder={composer.placeholder}
+        answer={answer}
+        attach={attach}
+        // Z08: code serves class material verbatim here (a check pose, an H2
+        // passage, a worked sibling, a reference): drawn inert, never a live link
+        markdown="inert"
+        draftSeed={draftSeed}
+        draftSeedKey={draftSeedKey}
+        footer={footer}
+      />
+    </div>
+  );
+}

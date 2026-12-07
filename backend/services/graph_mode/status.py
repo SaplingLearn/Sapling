@@ -1,17 +1,19 @@
 """A concept's stage in Graph Mode, built on the Study page's own concept
 states so it reads the same on both screens.
 
-The four base statuses ARE the Study page's ``Status``; three more are derived
-from data the Study page already reads, by its rules:
+The four base statuses ARE the Study page's ``Status``, read off the learner
+model's skill (``skill.py``) and named in the one ladder's words (Getting
+started under 30%, Developing, Proficient from 80%, Not started); three more
+are derived from data the Study page already reads, by its rules:
 
-    ready    Not started, and everything it rests on is mastered.
+    ready    Not started, and everything it rests on is Proficient.
     fading   Studied, and not seen for ``REVIEW_AFTER_DAYS`` (7) — the stale
              rule of Quick Reviews and the topic checklist's Needs review.
              Staleness only: there is no retention model behind it.
     growing  Up ``GROWING_WEEK`` (8) or more points this week.
 
 Priority, first match wins:
-Struggling > Fading > Growing > Mastered > Learning > Ready > Not Started.
+Getting started > Fading > Growing > Proficient > Developing > Ready > Not started.
 
 ``REVIEW_AFTER_DAYS`` and ``GROWING_WEEK`` are the single source for both
 sides: they go out in the map payload so the TS and the Study page stop
@@ -24,6 +26,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+from learning.bkt import LEVEL_WORDS
+from learning.params import BAND_DEVELOP_MAX, BAND_NOVICE_MAX
 from services.topic_checklist_service import REVIEW_AFTER_DAYS
 
 from .model import Concept
@@ -37,17 +41,23 @@ Stage = Literal["mastered", "progress", "review", "new", "ready", "fading", "gro
 ON_MAP: tuple[Stage, ...] = ("review", "fading", "growing", "ready")
 KEY_ORDER: tuple[Stage, ...] = (*ON_MAP, "mastered", "progress", "new")
 
-#: What the key calls each stage. The four base names come from the Study
-#: page's ``ST_LABEL``; keep the two sides in step.
+#: What the key calls each stage. The four base names are the one skill
+#: ladder's words (``learning.bkt.LEVEL_WORDS``, the Study page's
+#: ``stLabel(st, true)``): "Mastered" is a badge there, never a level.
 STAGE_NAME: dict[Stage, str] = {
-    "review": "Struggling",
+    "review": LEVEL_WORDS["novice"],
     "fading": "Fading",
     "growing": "Growing",
     "ready": "Ready",
-    "mastered": "Mastered",
-    "progress": "Learning",
-    "new": "Not Started",
+    "mastered": LEVEL_WORDS["profic"],
+    "progress": LEVEL_WORDS["develop"],
+    "new": LEVEL_WORDS["not_started"],
 }
+
+
+#: The ladder's two cuts as whole percents, for the sentences below.
+_LOW = round(BAND_NOVICE_MAX * 100)
+_HIGH = round(BAND_DEVELOP_MAX * 100)
 
 
 def is_on_map(stage: Stage) -> bool:
@@ -89,7 +99,7 @@ def stage_reason(concept: Concept, stage: Stage) -> str:
     one concept at a time.
     """
     if stage == "review":
-        return "Studied, but still under 45%. Focus on it to improve."
+        return f"Studied, but still under {_LOW}%. Focus on it to improve."
     if stage == "fading":
         return (
             f"Not studied in {REVIEW_AFTER_DAYS}+ days, so recall is slipping. "
@@ -102,11 +112,11 @@ def stage_reason(concept: Concept, stage: Stage) -> str:
         )
     if stage == "ready":
         return (
-            "Not started, and everything it builds on is mastered. "
+            "Not started, and you're proficient in everything it builds on. "
             "A good place to begin."
         )
     if stage == "mastered":
-        return "75% or more."
+        return f"{_HIGH}% or more."
     if stage == "progress":
-        return "Started, between 45% and 75%."
-    return "Not started, and it builds on concepts that aren't mastered yet."
+        return f"Started, between {_LOW}% and {_HIGH}%."
+    return "Not started, and it builds on concepts you're not proficient in yet."

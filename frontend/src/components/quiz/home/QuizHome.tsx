@@ -77,6 +77,13 @@ export function QuizHome({ home, config, entry, session, actions, onPickedChange
     [home.nodes],
   );
 
+  // Spec §13 A143: the plan's skill meter per proposed concept, so a topic row
+  // reads the same measure as the card (`metaLine`).
+  const planOf = React.useMemo(
+    () => new Map(home.candidates.flatMap(c => (c.plan ? [[c.node.id, c.plan] as const] : []))),
+    [home.candidates],
+  );
+
   /** Remember the choices a dialog was started with (§5 B1.6). `setConfig`
    *  persists on its own; `start` does not. */
   const remember = (cfg: SessionConfig) => savePrefs(prefsFor(cfg));
@@ -109,14 +116,19 @@ export function QuizHome({ home, config, entry, session, actions, onPickedChange
       return;
     }
     autoStarted.current = true;
+    // W3.3c: `?scope=due&start=1` arms the due cue-stream queue (Practice);
+    // concept / course keep the Study Hub deep-link behaviour, and a
+    // `concepts=` link (Graph Mode's Circle to quiz) its one quiz.
     const named = entry.concepts
       ? mode === "concepts"
       : entry.course
         ? mode === "course"
-        : mode === "concept" && !pickedId && Boolean(arrivalConceptId && card);
+        : entry.scope === "due"
+          ? mode === "due"
+          : mode === "concept" && !pickedId && Boolean(arrivalConceptId && card);
     if (named) startCard(effectiveConfig);
     consumeStartParam();
-  }, [entry.start, entry.concepts, entry.course, session.phase, home.status, config, armed, mode, pickedId, arrivalConceptId, card, startCard, effectiveConfig]);
+  }, [entry.start, entry.concepts, entry.course, entry.scope, session.phase, home.status, config, armed, mode, pickedId, arrivalConceptId, card, startCard, effectiveConfig]);
 
   // ── Dialogs ───────────────────────────────────────────────────────────
 
@@ -138,6 +150,7 @@ export function QuizHome({ home, config, entry, session, actions, onPickedChange
       title={proposal.title}
       meta={proposal.meta}
       rationale={proposal.rationale}
+      planLine={proposal.planLine}
       definitionPending={proposal.definitionPending}
       definition={proposal.definition}
       configLine={proposal.configLine}
@@ -171,6 +184,7 @@ export function QuizHome({ home, config, entry, session, actions, onPickedChange
       onPick={proposal.choose}
       onIntent={home.prefetchDescription}
       returnedId={proposal.returnedId}
+      planOf={planOf}
     />
   );
 

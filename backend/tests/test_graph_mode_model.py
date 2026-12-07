@@ -23,7 +23,7 @@ NOW = datetime(2026, 12, 3, 12, 0, 0)
 
 def node(id, p=0.0, tier=None, course="c1", **extra):
     tier = tier or (
-        "mastered" if p >= 0.75 else "learning" if p >= 0.45 else "struggling" if p >= 0.1 else "unexplored"
+        "mastered" if p >= 0.8 else "learning" if p >= 0.3 else "struggling" if p > 0 else "unexplored"
     )
     return {"id": id, "name": id, "course_id": course, "color": "#fff",
             "mastery_score": p, "mastery_tier": tier, **extra}
@@ -37,8 +37,10 @@ def model(nodes, edges=()):
     return build_model(nodes, list(edges), NOW)
 
 
-def test_mastered_threshold_is_three_quarters():
-    assert MASTERED == 0.75
+def test_mastered_threshold_is_the_ladders_proficient_cut():
+    from learning.params import BAND_DEVELOP_MAX
+
+    assert MASTERED == BAND_DEVELOP_MAX == 0.8
 
 
 def test_empty_graph():
@@ -130,7 +132,7 @@ def test_concept_with_no_prerequisites_is_ready_unless_mastered():
 
 
 def test_exactly_the_mastered_tier_counts_as_mastered_for_ready():
-    solid = model([node("a", 0.75, "mastered"), node("b")], [edge("a", "b")])
+    solid = model([node("a", 0.8, "mastered"), node("b")], [edge("a", "b")])
     assert solid.concepts["b"].ready is True
     # readiness follows the server tier, not the raw score
     shy = model([node("a", 0.74, "learning"), node("b")], [edge("a", "b")])

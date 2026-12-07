@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import { buildModel, joinNames, minutesLabel } from "./model";
-import { tierFor } from "@/lib/graph/nodeStyle";
+import { LEVEL_TIER, levelFor } from "@/lib/levels";
 import { ON_MAP, STAGES, isFading, stageOf } from "./status";
-import { ST_LABEL, TC } from "@/components/study/studyModel";
+import { TC, stLabel } from "@/components/study/studyModel";
 
 const NOW = Date.parse("2026-12-03T12:00:00Z");
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
 
+/** A map node: on the learner model's skill, as the server sends it (0 = not started). */
 function node(id: string, course: string, p: number, extra: Partial<GraphNode> = {}): GraphNode {
   return {
     id, name: extra.name ?? id, subject: course, color: "#60842c", course_id: course,
-    mastery_score: p, mastery_tier: tierFor(p), ...extra,
+    mastery_score: p, mastery_tier: LEVEL_TIER[levelFor(p > 0 ? p : null)], ...extra,
   };
 }
 const pre = (source: string, target: string): GraphEdge => ({ source, target, strength: 0.6, relationship_type: "prerequisite" });
@@ -61,9 +62,9 @@ describe("stageOf", () => {
     expect(stageOf(m.concepts.get("d")!)).toBe("new");
     expect(isFading({ st: "new", ago: 30 })).toBe(false);
   });
-  it("puts struggling first and reads this week's gain", () => {
+  it("puts getting started first and reads this week's gain", () => {
     const g = buildModel([
-      node("s", "k", 0.3, { last_studied_at: daysAgo(30) }),
+      node("s", "k", 0.2, { last_studied_at: daysAgo(30) }),
       node("w", "k", 0.6, { last_studied_at: daysAgo(1), week_delta: 0.12 }),
       node("q", "k", 0.6, { last_studied_at: daysAgo(1), week_delta: 0.02 }),
     ], [], NOW);
@@ -71,11 +72,18 @@ describe("stageOf", () => {
     expect(stageOf(g.concepts.get("w")!)).toBe("growing");
     expect(stageOf(g.concepts.get("q")!)).toBe("progress");
   });
-  it("uses the Study page's labels and colours for the four statuses", () => {
+  it("uses the Study page's ladder words and colours for the four statuses", () => {
     for (const st of ["mastered", "progress", "review", "new"] as const) {
-      expect(STAGES[st].name).toBe(ST_LABEL[st]);
+      expect(STAGES[st].name).toBe(stLabel(st, true));
       expect(STAGES[st].bg).toBe(TC[st]);
     }
+    expect(["mastered", "progress", "review", "new"].map((st) => STAGES[st as "new"].name)).toEqual([
+      "Proficient", "Developing", "Getting started", "Not started",
+    ]);
+    // The sentences quote the ladder's cuts (30% and 80%), never the old 45/75.
+    expect(STAGES.review.why(true)).toBe("Studied, but still under 30%. Focus on it to improve.");
+    expect(STAGES.progress.why(true)).toBe("Started, between 30% and 80%.");
+    expect(STAGES.mastered.why(true)).toBe("80% or more.");
     expect(ON_MAP).toEqual(["review", "fading", "growing", "ready"]);
   });
 });

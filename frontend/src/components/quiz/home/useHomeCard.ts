@@ -13,8 +13,8 @@
 import React from "react";
 import { useToast } from "@/components/ToastProvider";
 import type { SessionConfig } from "@/lib/quiz/machine";
-import { entrySelection, queueFor, type Candidate } from "@/lib/quiz/proposals";
-import type { EntryRequest } from "@/lib/quiz/source";
+import { entrySelection, type Candidate } from "@/lib/quiz/proposals";
+import { practiceDueQueue, type EntryRequest } from "@/lib/quiz/source";
 import type { QuizSession } from "@/lib/quiz/types";
 import type { QuizHome as QuizHomeData } from "@/lib/quiz/useQuizHome";
 import type { QuizActions } from "@/lib/quiz/useQuizSession";
@@ -25,6 +25,7 @@ import {
   cardDefinition,
   cardMeta,
   cardModeFor,
+  cardPlanLine,
   cardRationale,
   cardTitle,
   conceptNamesFor,
@@ -32,6 +33,7 @@ import {
   conceptsStartRequest,
   configLineFor,
   courseFilterFor,
+  courseQueueFor,
   effectiveConfigFor,
   emptyTopicsCopy,
   entryConcepts,
@@ -78,10 +80,20 @@ function useArrival(home: QuizHomeData, entry: EntryRequest) {
   }, [home.status, unresolved, copy, toast]);
 
   const courseQueue = React.useMemo(
-    () => (entry.course ? queueFor("course", home.nodes, entry.course) : []),
-    [entry.course, home.nodes],
+    () => courseQueueFor(
+      { planned: home.planned, candidates: home.candidates, nodes: home.nodes, courseCandidates: home.courseCandidates },
+      entry.course,
+    ),
+    [entry.course, home.nodes, home.planned, home.candidates, home.courseCandidates],
   );
-  const dueQueue = React.useMemo(() => queueFor("due", home.nodes), [home.nodes]);
+  // W3.3c: Practice deep links pass learner_next due[] as `entry.queue` under
+  // `scope=due`. Otherwise the tier ranking / plan due set (spec §13 A143).
+  const dueQueue = React.useMemo(() => {
+    if (entry.scope === "due" && entry.queue?.length) {
+      return practiceDueQueue(entry.queue);
+    }
+    return home.dueQueue;
+  }, [entry.scope, entry.queue, home.dueQueue]);
   const arrival: Arrival = {
     conceptId: selection.conceptId,
     concepts: concepts ?? [],
@@ -206,9 +218,22 @@ interface SwapInputs {
   reducedMotion: boolean;
 }
 
-/** Stacked (phone), the card is above the list the student clicked in. */
+/**
+ * The columns are stacked, the card above the list the student clicked in.
+ * They stack by the page column's width (a container query in `home.css`),
+ * so this reads the laid-out grid: one track is stacked. Without a layout to
+ * read (jsdom), a narrow viewport stands in.
+ */
+function columnsStacked(proposal: HTMLElement | null): boolean {
+  const grid = proposal?.closest<HTMLElement>(".quiz-home__grid");
+  const tracks = grid ? window.getComputedStyle(grid).gridTemplateColumns : "";
+  if (tracks && tracks !== "none") return tracks.trim().split(/\s+/).length === 1;
+  return Boolean(window.matchMedia?.("(max-width: 900px)").matches);
+}
+
+/** Stacked, the card is above the list the student clicked in: bring it into view. */
 function scrollCardIntoView(proposal: HTMLElement | null, reducedMotion: boolean) {
-  if (window.matchMedia?.("(max-width: 900px)").matches) {
+  if (columnsStacked(proposal)) {
     proposal?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
   }
 }
@@ -264,15 +289,19 @@ function cardCopy(
   const conceptName = card?.node.concept_name ?? "";
   const conceptNames = conceptNamesFor(arrival.concepts ?? [], home.nodes);
   const courseCode = cardCourseCode(mode, entryCourse, card);
-  const { definition, pending } = cardDefinition(mode !== "concept", card, home);
+  const { definition, pending } = cardDefinition(queued, card, home);
+  // One skill meter on the card: when the plan line states it, the meta line
+  // keeps only the band (cardMeta).
+  const planLine = cardPlanLine(mode, pickedId, arrival.conceptId, card);
   return {
     accent: card?.color ?? null,
     queued,
     conceptName,
     courseCode,
     title: cardTitle(mode, courseCode, conceptName, conceptNames),
-    meta: cardMeta(mode, arrival.courseQueue.length, home.due, card, conceptNames),
+    meta: cardMeta(mode, arrival.courseQueue.length, home.due, card, home.planned, planLine !== null, conceptNames),
     rationale: cardRationale(mode, pickedId, arrival.conceptId, card, entry.source.kind),
+    planLine,
     definition,
     definitionPending: pending,
     configLine: configLineFor(queued, session.config),

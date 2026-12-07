@@ -556,6 +556,34 @@ def test_course_relevance_reads_the_newest_embedded_catalog_row(mock_embed, mock
     assert kwargs["limit"] == 1
 
 
+def test_the_catalog_ingest_sees_rows_under_another_semester_tag():
+    import scripts.ingest_catalog as ingest
+
+    with patch.object(ingest, "table") as tbl:
+        select = tbl.return_value.select
+        select.return_value = [{"id": "stale"}]
+        assert ingest.other_tag_present("spring_2027") is True
+        assert select.call_args.kwargs["filters"] == {
+            "category": "eq.catalog", "semester": "neq.spring_2027"}
+        select.return_value = []
+        assert ingest.other_tag_present("spring_2027") is False
+
+
+def test_the_catalog_ingest_refuses_a_second_tag_before_it_embeds(monkeypatch):
+    """A second tag leaves the old term's chunk beside the new one for every
+    course whose text changed, and both are served. Refused by default, and
+    before the billable embedding pass."""
+    import scripts.ingest_catalog as ingest
+
+    monkeypatch.setattr("sys.argv", ["ingest_catalog.py", "--semester-tag", "spring_2027"])
+    monkeypatch.setattr(ingest, "abort_unless_key_verified", lambda name: None)
+    monkeypatch.setattr(ingest, "other_tag_present", lambda tag: True)
+    with patch.object(ingest, "embed_batch") as embed, pytest.raises(SystemExit) as stopped:
+        ingest.main()
+    assert stopped.value.code == ingest.SECOND_TAG_REFUSAL
+    embed.assert_not_called()
+
+
 # ── #629: visibility is part of the chunk's identity and of every read ──────
 #
 # `user_settings.share_class_context` gated the class-aggregate rollup and

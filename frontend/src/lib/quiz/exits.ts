@@ -61,6 +61,8 @@ const BACK_LABELS: Record<string, string> = {
   "/dashboard": "Dashboard",
   "/dashboard/graph": "Graph Mode",
   "/notetaker": "Notes",
+  // a quiz opened from the Tutor (its practice set, or its course page) goes back there
+  "/learn": "Tutor",
 };
 
 /** Where a back link lands when the page it would return to is hidden from

@@ -2,7 +2,7 @@ import logging
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Iterator, Optional
+from typing import Any, Iterator, Optional
 
 import httpx
 from dotenv import load_dotenv
@@ -60,6 +60,14 @@ def _merge(headers: Optional[dict], scoped: Optional[dict]) -> Optional[dict]:
     return {**(headers or {}), **scoped}
 
 
+def conflict_op(ignore_duplicates: bool) -> str:
+    """What an INSERT ... ON CONFLICT is reported as to the scope seam and a
+    refusal (db/scope.py::note_shadow_write, report_denied): DO NOTHING needs
+    only the INSERT grant/policy, so it is an "insert"; DO UPDATE an "upsert".
+    A denial must never send an operator looking for the wrong grant."""
+    return "insert" if ignore_duplicates else "upsert"
+
+
 def _raise_for_status(r, scoped: Optional[dict], target: str, op: str) -> None:
     """`raise_for_status()`, plus the enforce-only mapping of PostgREST's two
     user-scope refusals: 401 (the minted token was rejected: key/kid mismatch)
@@ -112,9 +120,14 @@ def _submit_shadow(fn, *args) -> None:
 #: rpc functions that only READ (`LANGUAGE sql STABLE`, no writes), so a
 #: shadow re-run is safe. match_course_chunks is plan §6.3's riskiest read: RLS
 #: filters AFTER the ANN scan, so a student can get fewer than match_count
-#: chunks — shadow measures it. Adding a function here re-runs it: never list
-#: one that writes.
-SHADOW_READ_RPCS = frozenset({"match_course_chunks"})
+#: chunks — shadow measures it. chunk_term_affinity (STABLE, SECURITY DEFINER)
+#: answers for COALESCE(app_auth.uid(), p_reader), and rag_service passes the
+#: reader it retrieved for, so both identities must give the same rows: a
+#: shadow difference there means the student role cannot run it (a missing
+#: grant) before enforce depends on it. Its rows carry no `id`, so the
+#: comparison is the row count and the status. Adding a function here re-runs
+#: it: never list one that writes.
+SHADOW_READ_RPCS = frozenset({"match_course_chunks", "chunk_term_affinity"})
 
 
 def _row_ids(rows) -> set:
@@ -126,12 +139,34 @@ def _pg_code(r) -> Optional[str]:
     response, or None. The code only: the message can quote values."""
     try:
         body = r.json()
-    except Exception:
+    except Exception:  # noqa: BLE001 - reads a code off an error body while handling that error; never masks it
         return None
     code = body.get("code") if isinstance(body, dict) else None
     if isinstance(code, str) and 0 < len(code) <= 16 and code.isalnum():
         return code
     return None
+
+
+#: Postgres `unique_violation`.
+UNIQUE_VIOLATION = "23505"
+
+
+def is_unique_violation(exc: BaseException) -> bool:
+    """Whether a write failed on a UNIQUE or primary key (SQLSTATE 23505).
+
+    PostgREST answers 409 for a foreign-key violation (23503) as well, so the
+    status alone does not say "this row already exists"; only the body's
+    `code` does. A caller that treats a lost insert race as "the other request
+    won" tests the exception with this, the same way under the service role
+    and a user-scoped token, sync and async (both raise through
+    `_raise_for_status`, which passes a 409 on unchanged).
+    """
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return False
+    response = getattr(exc, "response", None)
+    if response is None or response.status_code != 409:
+        return False
+    return _pg_code(response) == UNIQUE_VIOLATION
 
 
 def _maybe_shadow(name: str, url: str, params: dict, headers: Optional[dict],
@@ -155,7 +190,7 @@ def _maybe_shadow(name: str, url: str, params: dict, headers: Optional[dict],
     try:
         _submit_shadow(_shadow_compare, *args)
         _scope_report.note_shadow("sampled")
-    except Exception:
+    except Exception:  # noqa: BLE001 - RLS shadow reads are observability and never break a request
         _shadow_slots.release()
         logger.debug("shadow read not submitted", exc_info=True)
 
@@ -180,7 +215,7 @@ def _shadow_compare(name, url, params, headers, timeout, service_count, service_
                 r = _client.get(url, params=params, headers=headers, timeout=timeout)
             else:
                 r = _client.post(url, json=json_body, headers=headers, timeout=timeout)
-        except Exception:
+        except Exception:  # noqa: BLE001 - transport trouble says nothing about RLS; never reported as a divergence
             # Transport trouble says nothing about RLS; never report it as a
             # divergence.
             _scope_report.note_shadow("transport_error")
@@ -207,7 +242,7 @@ def _shadow_compare(name, url, params, headers, timeout, service_count, service_
             service_count=service_count, scoped_count=len(rows), kind=kind,
             method=method, op=op,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - RLS shadow comparison is observability and never breaks a request
         logger.debug("shadow comparison of %s failed", name, exc_info=True)
     finally:
         _shadow_slots.release()
@@ -247,7 +282,10 @@ class SupabaseTable(_aconn.AsyncTableMixin):
             params["limit"] = str(limit)
         if offset is not None:
             params["offset"] = str(offset)
-        kw = {"timeout": timeout} if timeout is not None else {}
+        # Annotated: inferred, pyright reads the bag as dict[str, float] and then
+        # every keyword of the httpx call as a possible float. The call stays a
+        # spread — tests/test_db_user_scope.py pins these kwargs exactly.
+        kw: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
         scoped = _scope_headers(self.name)
         if scoped is not None:
             kw["headers"] = scoped
@@ -279,7 +317,7 @@ class SupabaseTable(_aconn.AsyncTableMixin):
         if offset is not None:
             params["offset"] = str(offset)
         headers = {"Prefer": "count=exact"}
-        kw = {"timeout": timeout} if timeout is not None else {}
+        kw: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
         scoped = _scope_headers(self.name)
         r = _client.get(self.url, params=params, headers=_merge(headers, scoped), **kw)
         _raise_for_status(r, scoped, self.name, "select")
@@ -303,6 +341,13 @@ class SupabaseTable(_aconn.AsyncTableMixin):
             r = _client.post(self.url, json=data, headers=scoped)
         _raise_for_status(r, scoped, self.name, "insert")
         return r.json()
+
+    def insert_ignore_duplicates(self, data, on_conflict: str = "id") -> list:
+        """INSERT … ON CONFLICT (on_conflict) DO NOTHING (PostgREST
+        `resolution=ignore-duplicates`): never overwrites an existing row, unlike
+        `upsert`. Returns the rows actually inserted ([] when one existed).
+        The same request as `upsert(..., ignore_duplicates=True)`."""
+        return self.upsert(data, on_conflict, ignore_duplicates=True)
 
     def update(self, data: dict, filters: dict, *, prefer_return_minimal: bool = False) -> list:
         """PATCH matching rows; returns the updated rows.
@@ -338,13 +383,14 @@ class SupabaseTable(_aconn.AsyncTableMixin):
         `columns` projects the returned representation (PostgREST `select=`),
         the same column list a select() takes; omitted, every column comes back."""
         resolution = "ignore-duplicates" if ignore_duplicates else "merge-duplicates"
+        op = conflict_op(ignore_duplicates)
         headers = {"Prefer": f"return=representation,resolution={resolution}"}
         params = {"on_conflict": on_conflict}
         if columns:
             params["select"] = columns
-        scoped = _scope_headers(self.name, "upsert", data=data)
+        scoped = _scope_headers(self.name, op, data=data)
         r = _client.post(self.url, headers=_merge(headers, scoped), params=params, json=data)
-        _raise_for_status(r, scoped, self.name, "upsert")
+        _raise_for_status(r, scoped, self.name, op)
         return r.json()
 
     def delete(self, filters: dict) -> list:
@@ -355,6 +401,26 @@ class SupabaseTable(_aconn.AsyncTableMixin):
             r = _client.delete(self.url, params=filters, headers=scoped)
         _raise_for_status(r, scoped, self.name, "delete")
         return r.json()
+
+
+#: PostgREST's "table not in the schema cache" and Postgres' undefined_table:
+#: the relation does not exist (a deploy ahead of its migration).
+MISSING_RELATION_CODES = frozenset({"PGRST205", "42P01"})
+
+
+def is_missing_relation(exc: BaseException) -> bool:
+    """Whether a `table()` call failed because its TABLE does not exist —
+    read off the PostgREST error body (`raise_for_status`'s message omits it).
+    Any other failure, and anything unreadable, is False: callers keep failing
+    closed on everything but this one exactly-known case."""
+    response = getattr(exc, "response", None)
+    if response is None:
+        return False
+    try:
+        body = response.json()
+    except Exception:  # noqa: BLE001 - documented contract: anything unreadable is False, so callers fail closed
+        return False
+    return isinstance(body, dict) and body.get("code") in MISSING_RELATION_CODES
 
 
 def pg_quote_value(value: str) -> str:
@@ -484,7 +550,7 @@ def rpc(function_name: str, params: dict, *, timeout: float | None = None) -> li
     target = f"rpc/{function_name}"
     read_only = function_name in SHADOW_READ_RPCS
     scoped = _scope_headers(target, None if read_only else "rpc", data=params)
-    extra = {} if timeout is None else {"timeout": timeout}
+    extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
     if scoped is None:
         r = _client.post(url, json=params, **extra)
     else:

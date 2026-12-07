@@ -21,6 +21,7 @@ from db.connection import table
 from services import prompt_dimensions
 from services.academics import user_offering_ids_for_course
 from services.tool_signals import Expect, report_empty_result_async
+from learning.bkt import stored_score
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +96,7 @@ async def read_concepts_for_user(
     return [
         ConceptMastery(
             concept_name=r.get("concept_name") or "",
-            mastery=float(r.get("mastery_score") or 0.0),
+            mastery=stored_score(r.get("mastery_score")),
             last_reviewed_at=r.get("last_studied_at"),
         )
         for r in rows
@@ -610,57 +611,15 @@ async def read_misconceptions_for_course_tool(
     ]
 
 
-# ── read_graph_mode_context (Graph Mode, the "Clov" panel) ────────────────
+# ── Graph Mode (the "Clov" panel) ──────────────────────────────────────────
+#
+# Clov has no tool of its own: every Clov turn carries the student's map as a
+# server-built block (services/tutor/map_context.py), and the tutor's tool set
+# stays the loop tutor's. These two helpers make that block's names safe.
 
 
-#: Caps on the whole-map read (spec 8.4). The map is the student's own data,
-#: but it is handed back whole and a term's graph runs to hundreds of
-#: concepts, so the answer is bounded: the concepts that most need attention
-#: are kept and the rest are counted in `not_shown`.
-GRAPH_MODE_MAX_CONCEPTS = 80
-#: Most names one concept's `needs` / `unlocks` list carries.
-GRAPH_MODE_MAX_LINKS = 6
-#: Most upcoming exams in one answer, soonest first.
-GRAPH_MODE_MAX_EXAMS = 10
-#: Longest concept, course or exam name handed back.
+#: Longest concept, course or exam name handed to the model.
 GRAPH_MODE_NAME_MAX = 80
-
-
-class MapConcept(BaseModel):
-    """One concept on the student's map, agent-facing: names, never ids."""
-
-    name: str
-    #: Graph Mode's own status word (Struggling, Fading, Growing, Ready,
-    #: Mastered, Learning, Not Started).
-    status: str
-    #: Mastery as a whole percent.
-    mastery_pct: int
-    #: Whole days since it was last studied; None when it never was.
-    days_since_studied: int | None = None
-    needs: list[str] = Field(default_factory=list)
-    unlocks: list[str] = Field(default_factory=list)
-
-
-class MapExam(BaseModel):
-    title: str
-    due: str
-    days_until: int
-
-
-class MapCourse(BaseModel):
-    course: str
-    concepts: list[MapConcept] = Field(default_factory=list)
-    exams: list[MapExam] = Field(default_factory=list)
-
-
-class GraphModeMap(BaseModel):
-    """The student's whole map, across every course, in a compact form."""
-
-    courses: list[MapCourse] = Field(default_factory=list)
-    #: Concepts on the map, before the cap.
-    total_concepts: int = 0
-    #: Concepts left out by `GRAPH_MODE_MAX_CONCEPTS` (the most settled ones).
-    not_shown: int = 0
 
 
 def map_name(row: dict) -> str:
@@ -687,112 +646,3 @@ def map_course_labels(payload: dict) -> dict[str, str]:
         if c.get("course_id") and label:
             labels[c["course_id"]] = map_name({"name": label})
     return labels
-
-
-def _mastery(row: dict) -> float:
-    try:
-        return max(0.0, min(1.0, float(row.get("mastery_score") or 0.0)))
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def graph_mode_map_from(payload: dict) -> GraphModeMap:
-    """Shape ``services.graph_mode.get_map``'s payload for the model.
-
-    Pure. When the map is larger than the cap, the concepts kept are the ones
-    Graph Mode itself puts first (Struggling, Fading, Growing, Ready, then the
-    rest), weakest first within a status.
-    """
-    from services.graph_mode import KEY_ORDER, STAGE_NAME, pct
-
-    rows = [
-        n for n in payload.get("nodes") or []
-        if n.get("id") and not n.get("is_subject_root")
-    ]
-    names = {n["id"]: map_name(n) for n in rows}
-    order = {stage: i for i, stage in enumerate(KEY_ORDER)}
-    ranked = sorted(
-        rows,
-        key=lambda n: (order.get(n.get("stage"), len(order)), _mastery(n), names[n["id"]]),
-    )
-    kept = ranked[:GRAPH_MODE_MAX_CONCEPTS]
-
-    def links(ids) -> list[str]:
-        return [names[i] for i in ids or [] if names.get(i)][:GRAPH_MODE_MAX_LINKS]
-
-    labels = map_course_labels(payload)
-    by_course: dict[str, MapCourse] = {}
-
-    def course(course_id) -> MapCourse:
-        key = course_id or ""
-        if key not in by_course:
-            by_course[key] = MapCourse(course=labels.get(key) or "Other")
-        return by_course[key]
-
-    for n in kept:
-        ago = n.get("ago")
-        course(n.get("course_id")).concepts.append(
-            MapConcept(
-                name=names[n["id"]],
-                status=STAGE_NAME.get(n.get("stage"), "Not Started"),
-                mastery_pct=pct(_mastery(n)),
-                days_since_studied=ago if isinstance(ago, int) else None,
-                needs=links(n.get("needs")),
-                unlocks=links(n.get("unlocks")),
-            )
-        )
-    for x in (payload.get("exams") or [])[:GRAPH_MODE_MAX_EXAMS]:
-        course(x.get("course_id")).exams.append(
-            MapExam(
-                title=map_name({"name": x.get("title")}),
-                due=str(x.get("due") or ""),
-                days_until=int(x.get("days") or 0),
-            )
-        )
-    return GraphModeMap(
-        courses=list(by_course.values()),
-        total_concepts=len(rows),
-        not_shown=len(rows) - len(kept),
-    )
-
-
-async def read_graph_mode_context(user_id: str) -> GraphModeMap:
-    """The student's whole map: every course, never one course's slice.
-
-    Read-only, and built from the same ``get_map`` the Graph Mode screen draws
-    itself from, so what the tutor says and what the map shows cannot
-    disagree. Degrades to an empty map on a failed read, like the sibling
-    readers: the tutor still answers, it just has no map this turn.
-    """
-    # Imported here: services.graph_mode pulls in the quiz package, which
-    # imports the agents that import this module.
-    from services.graph_mode import get_map
-
-    try:
-        payload = await get_map(user_id)
-    except Exception:
-        logger.exception("read_graph_mode_context failed")
-        return GraphModeMap()
-    return graph_mode_map_from(payload)
-
-
-async def read_graph_mode_context_tool(ctx: RunContext[SaplingDeps]) -> GraphModeMap:
-    """The student's whole knowledge map, across every course: per course,
-    each concept's status, mastery percent, days since it was studied and
-    what it needs and unlocks, plus the upcoming exams. Use it for anything
-    the GRAPH MODE CONTEXT block in the message does not already answer.
-
-    Takes no arguments: the student comes from deps, never from the model.
-    Registered on the Graph Mode tutor only.
-    """
-    found = await read_graph_mode_context(ctx.deps.user_id)
-    # F5: a student with a populated graph whose whole map comes back empty
-    # is a broken read (or a failed one, above), not a new student.
-    await report_empty_result_async(
-        "read_graph_mode_context",
-        user_id=ctx.deps.user_id,
-        count=found.total_concepts,
-        expect=Expect.HAS_GRAPH,
-        feature="graph_mode",
-    )
-    return found

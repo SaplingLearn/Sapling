@@ -110,7 +110,7 @@
       "color": "#60842c",
       "course_id": "c2",
       "mastery_score": 0.3,
-      "mastery_tier": "struggling",
+      "mastery_tier": "learning",
       "last_studied_at": "2026-11-28T12:00:00Z"
     }
   ],
@@ -201,7 +201,7 @@
       "p6": "ready",
       "p7": "progress",
       "q1": "progress",
-      "q2": "review"
+      "q2": "progress"
     },
     "exam_risk_stages": {
       "p7": "fading",

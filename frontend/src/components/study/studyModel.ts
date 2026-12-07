@@ -16,11 +16,12 @@
  *    "Advanced", and deeper is "Goal". Those are the design's own fallback
  *    labels for a course without categories, never a claim about the course.
  *  - Readiness = mean mastery % of a set of concepts. An exam's set comes from
- *    the same topic checklist: a topic lists the exams and quizzes it is on
- *    (`assessment_ids`, past ones included) and the graph node it describes
- *    (`node_id`). When the checklist links the selected exam to at least one of
- *    the course's concepts, the readiness band is over those: "Ready for
- *    <exam>", or "<exam> coverage" once the exam's date has passed.
+ *    the same topic checklist: it serves each exam and assignment's concepts
+ *    (`assessment_concepts`, past ones included; the server's one rule,
+ *    backend/services/assessment_links.py, which New plan reads too). When it
+ *    links the selected exam to at least one of the course's concepts, the
+ *    readiness band is over those: "Ready for <exam>", or "<exam> coverage"
+ *    once the exam's date has passed.
  *    Otherwise (no outline, nothing linked) the figure is over the whole
  *    course, but the band is STILL named for the exam — a tab that says
  *    "Midterm 2" must not be answered with the course's name — and the note
@@ -32,6 +33,13 @@
  *    days (the node's `week_delta`), averaged over the same concepts, in
  *    percentage points.
  */
+
+import { LEVEL_WORDS, carriesSkill, type SkillLevel } from "@/lib/levels";
+import { handoffPracticeDueHref } from "@/lib/learningHandoffs";
+import type { AssessmentConcepts } from "@/lib/topicChecklistApi";
+
+/** One day, in ms. */
+const DAY_MS = 86_400_000;
 
 export type Status = "mastered" | "progress" | "review" | "new";
 export type AssessType = "Exam" | "Quiz" | "Homework";
@@ -51,6 +59,8 @@ export interface Concept {
   gap: string;
   /** Mastery change over the last 7 days, 0..1 units. */
   weekDelta: number;
+  /** From a skill graph (the loop on): its status words are the ladder's. */
+  ladder?: boolean;
 }
 
 export interface Assessment {
@@ -69,6 +79,9 @@ export const ST_LABEL: Record<Status, string> = {
   review: "Struggling",
   new: "Not Started",
 };
+const ST_LEVEL: Record<Status, SkillLevel> = { mastered: "profic", progress: "develop", review: "novice", new: "not_started" };
+/** A status's word: the ladder's on a skill graph (`lib/levels.ts`), else ST_LABEL. */
+export const stLabel = (st: Status, ladder = false): string => (ladder ? LEVEL_WORDS[ST_LEVEL[st]] : ST_LABEL[st]);
 /** Status fill colors (squares, rings, bars). */
 export const TC: Record<Status, string> = {
   // The app's mastery-state tokens (globals.css), the same four the
@@ -276,7 +289,7 @@ export function conceptsForCourse(
   const own = nodes.filter(n => n && n.course_id === courseId && !n.is_subject_root && n.mastery_tier !== "subject_root");
   const { pre, post } = prereqLinks(edges, new Set(own.map(n => String(n.id))));
   const depth = depthFinder(pre);
-  const weekAgo = now.getTime() - 7 * 86400000;
+  const weekAgo = now.getTime() - 7 * DAY_MS;
   const base = own.map((n): Concept => {
     const id = String(n.id);
     const st: Status = TIER[n.mastery_tier] ?? "new";
@@ -292,6 +305,7 @@ export function conceptsForCourse(
       group: "",
       gap: "",
       weekDelta: weekDeltaOf(n, weekAgo),
+      ...(carriesSkill(n) ? { ladder: true } : {}),
     };
   });
   const byId = new Map(base.map(c => [c.id, c]));
@@ -332,7 +346,7 @@ export const parseIso = (iso: string) => {
 };
 export const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 export const daysTo = (iso: string, today: Date) =>
-  Math.round((parseIso(iso).getTime() - startOfDay(today).getTime()) / 86400000);
+  Math.round((parseIso(iso).getTime() - startOfDay(today).getTime()) / DAY_MS);
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** "Fri, Nov 13" */
@@ -346,7 +360,7 @@ export const fmtDow = (iso: string, today?: Date) => {
 export function fmtWhen(ts: string, today: Date): string {
   const t = new Date(ts);
   if (Number.isNaN(t.getTime())) return "";
-  const diff = Math.round((startOfDay(today).getTime() - startOfDay(t).getTime()) / 86400000);
+  const diff = Math.round((startOfDay(today).getTime() - startOfDay(t).getTime()) / DAY_MS);
   if (diff === 0) return "Today";
   if (diff === 1) return "Yesterday";
   return `${MON[t.getMonth()]} ${t.getDate()}`;
@@ -362,34 +376,12 @@ export function readiness(topics: Concept[]) {
   return { pct, trend };
 }
 
-/** The slice of a topic-checklist topic that ties a concept to an exam. */
-export interface ExamTopic {
-  /** The graph node this topic describes, when the names matched. */
-  node_id: string | null;
-  /** Every exam and quiz this topic is on, whatever its date. */
-  assessment_ids?: string[] | null;
-  /** The ones coming up (the server's 30-day window): what a payload from
-   *  before `assessment_ids` has to go on. */
-  assessments?: { id: string }[] | null;
-}
-
-/** The exams a topic is on. A past exam is only in `assessment_ids`. */
-const examIdsOf = (topic: ExamTopic): string[] =>
-  topic.assessment_ids ?? (topic.assessments || []).map(a => a.id);
-
 /**
- * The concepts an exam covers, per the course's topic checklist: the graph
- * nodes of the topics that list this exam. Empty when the outline says nothing
- * about it (no outline, no topic linked, or none of the linked topics matched
- * a graph node).
+ * The concepts an exam (or any assignment) covers, as the course's topic
+ * checklist serves them (`assessment_concepts`). Empty when nothing links it.
  */
-export function conceptIdsForExam(outline: ExamTopic[], examId: string | null | undefined): Set<string> {
-  const out = new Set<string>();
-  if (!examId) return out;
-  for (const t of outline) {
-    if (t.node_id && examIdsOf(t).includes(examId)) out.add(t.node_id);
-  }
-  return out;
+export function conceptIdsForExam(links: AssessmentConcepts | null | undefined, examId: string | null | undefined): Set<string> {
+  return new Set(examId ? links?.[examId] ?? [] : []);
 }
 
 /** The part of the course a selected exam covers. */
@@ -401,18 +393,18 @@ export interface ExamScope {
 }
 
 /**
- * What the selected exam covers: the course's concepts the outline puts on it.
- * Null with no exam, or when the outline links none of this course's concepts
- * to it. The readiness band, the roadmap and Up Next all ask here, so the
- * three never disagree about what is on the exam.
+ * What the selected exam covers: the course's concepts the checklist links to
+ * it. Null with no exam, or when it links none of this course's concepts.
+ * The readiness band, the roadmap and Up Next all ask here, so the three
+ * never disagree about what is on the exam.
  */
 export function examScope(
   topics: Concept[],
-  outline: ExamTopic[],
+  links: AssessmentConcepts,
   exam: { id: string; title: string } | null,
 ): ExamScope | null {
   if (!exam) return null;
-  const linked = conceptIdsForExam(outline, exam.id);
+  const linked = conceptIdsForExam(links, exam.id);
   const ids = new Set(topics.filter(t => linked.has(t.id)).map(t => t.id));
   return ids.size ? { id: exam.id, title: exam.title, ids } : null;
 }
@@ -429,7 +421,7 @@ export function examScope(
  */
 export function readinessBand(
   topics: Concept[],
-  outline: ExamTopic[],
+  links: AssessmentConcepts,
   exam: Pick<Assessment, "id" | "title" | "iso"> | null,
   courseLabel: string,
   today: Date,
@@ -440,7 +432,7 @@ export function readinessBand(
   // must not: answering the "Midterm 2" tab with "CS101 Readiness" reads as
   // the wrong number rather than as a wider one. The note carries the caveat.
   const label = daysTo(exam.iso, today) < 0 ? `${exam.title} coverage` : `Ready for ${exam.title}`;
-  const scope = examScope(topics, outline, exam);
+  const scope = examScope(topics, links, exam);
   if (!scope) return { concepts: topics, label, note: `No topics are linked to ${exam.title} yet.` };
   return { concepts: topics.filter(t => scope.ids.has(t.id)), label, note: null };
 }
@@ -467,7 +459,7 @@ export function examQueue(topics: Concept[], scope: ExamScope | null): { queue: 
 }
 
 /** Squares order: mastered -> not started, higher mastery first. */
-export const squaresOrder = (topics: Concept[]) =>
+export const squaresOrder = <T extends Pick<Concept, "st" | "m">>(topics: T[]): T[] =>
   [...topics].sort((p, q) => W[q.st] - W[p.st] || q.m - p.m);
 export const barOrder = squaresOrder;
 
@@ -496,6 +488,75 @@ export function quickReviews(topics: Concept[], today: Date) {
     .filter(x => x.ago >= REVIEW_AFTER_DAYS || x.t.st === "review" || x.t.m < 70)
     .sort((a, b) => b.score - a.score)
     .slice(0, 5);
+}
+
+/**
+ * W8.3: Quick Reviews from the learner-next `due[]` (FSRS-due), in that
+ * order. Concepts missing from the hub's graph (other courses, deleted) are
+ * skipped. No length cap — the server is already the shared source of truth.
+ */
+export function dueReviewsFromNext(
+  topics: Concept[],
+  dueIds: readonly string[],
+  today: Date,
+): { t: Concept; ago: number }[] {
+  const byId = new Map(topics.map(t => [t.id, t]));
+  const out: { t: Concept; ago: number }[] = [];
+  for (const id of dueIds) {
+    const t = byId.get(id);
+    if (!t) continue;
+    const last = t.lastStudied ? Date.parse(t.lastStudied) : NaN;
+    const ago = Number.isFinite(last)
+      ? Math.max(0, Math.floor((startOfDay(today).getTime() - startOfDay(new Date(last)).getTime()) / DAY_MS))
+      : 0;
+    out.push({ t, ago });
+  }
+  return out;
+}
+
+/**
+ * W8.3b / W3.3c: Quiz Practice deep link for Due Reviews (and wrap-up).
+ * Same learner-next `due[]` the rail lists, as a multi-concept `scope=due`
+ * queue when the session supports it (`queueStartRequest`). Null when the
+ * bucket is empty unless `courseStartIfEmpty` — then course+start (wrap-up
+ * when due ids are unknown). Flashcards stay the primary Hub CTA.
+ */
+export function dueReviewsQuizHref(
+  courseId: string,
+  dueConceptIds: readonly string[],
+  opts: { courseStartIfEmpty?: boolean } = {},
+): string | null {
+  if (dueConceptIds.some((id) => id.trim())) {
+    return handoffPracticeDueHref(courseId, dueConceptIds);
+  }
+  if (opts.courseStartIfEmpty) {
+    return handoffPracticeDueHref(courseId, []);
+  }
+  return null;
+}
+
+/**
+ * W8.3: Up Next queue from learner-next order (due → misconceptions → ready).
+ * Same exam-scope fallback as `examQueue`, decided the same way: only once
+ * the exam's concepts are all mastered is the course-wide order used again.
+ * Learner-next lists only some concepts (not every not-started one), so when
+ * it names none of the exam's, the exam's graph-tier queue is Up Next; its
+ * not naming them never reads as "everything on the exam is mastered".
+ */
+export function examQueueFromNext(
+  topics: Concept[],
+  scope: ExamScope | null,
+  orderedIds: readonly string[],
+): { queue: Concept[]; fallback: boolean } {
+  const byId = new Map(topics.map(t => [t.id, t]));
+  const course = orderedIds.map(id => byId.get(id)).filter((t): t is Concept => !!t);
+  // Nothing from the learner model in this course: keep the graph-tier queue
+  // so Focus does not go empty while the roadmap still has work.
+  if (course.length === 0) return examQueue(topics, scope);
+  const own = scope ? course.filter(t => scope.ids.has(t.id)) : course;
+  if (own.length) return { queue: own, fallback: false };
+  const graph = examQueue(topics, scope);
+  return graph.fallback ? { queue: course, fallback: true } : graph;
 }
 
 export const ring = (m: number, r: number) => {

@@ -1,7 +1,7 @@
 "use client";
 import React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { MotionGlobalConfig } from "framer-motion";
+import { AnimatePresence, MotionGlobalConfig } from "framer-motion";
 import { IS_TEST_MODE } from "@/lib/testMode";
 
 // Deterministic DOM for browser tests (#383): framer-motion's own test
@@ -33,6 +33,9 @@ import { humanizeError } from "@/lib/errorMessage";
 import { CALENDAR_ERROR_PARAM, calendarConnectError } from "@/lib/calendarConnect";
 import { CalendarV2 } from "../calendar/v2/CalendarV2";
 import { GOOGLE_EVENTS_DAYS, GoogleEventsModal } from "../calendar/GoogleEventsModal";
+
+/** A syllabus's assignments land after the upload returns; reload once more after this. */
+const SYLLABUS_RELOAD_DELAY_MS = 1500;
 
 function dateKey(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -233,18 +236,23 @@ export function Calendar() {
           const hasSyllabus = items.some(it => it.category === "syllabus");
           await load();
           if (hasSyllabus) {
-            setTimeout(load, 1500);
+            setTimeout(load, SYLLABUS_RELOAD_DELAY_MS);
             toast.success("Syllabus processed — new assignments added.");
           }
         }}
       />
 
-      {googleEvents !== null && (
-        <GoogleEventsModal
-          events={googleEvents}
-          onClose={() => setGoogleEvents(null)}
-        />
-      )}
+      {/* The dialog animates out (GoogleEventsModal's exit), so it stays
+          mounted under AnimatePresence until that finishes. */}
+      <AnimatePresence>
+        {googleEvents !== null && (
+          <GoogleEventsModal
+            key="google-events"
+            events={googleEvents}
+            onClose={() => setGoogleEvents(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

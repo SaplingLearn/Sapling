@@ -306,11 +306,23 @@ def test_a_replayed_submit_is_a_409_and_re_applies_no_mastery(
     # "nothing was ever applied" — so a no-op `apply_graph_update`, or a
     # #553-shaped keyspace miss on the node lookup, would leave mastery at the
     # seeded value through both calls and pass while claiming to guard #129.
-    # 1 correct (+0.03), 2 wrong (-0.02 each) => -0.01.
+    # PKG-14b (spec §11.2): the quiz writes BKT evidence, not a flat delta —
+    # 1 correct then 2 wrong (question order) on channel mc, from the node's
+    # stored score (no learner_state row yet, so BKT starts from it: #866 K03),
+    # computed with the library the route uses.
+    from learning import bkt
+
+    # A154: one learning opportunity per concept per quiz — every answer is
+    # evidence, only the concept's last observation takes the learn step.
+    expected = SEEDED_MASTERY
+    answers = (True, False, False)
+    for correct, learn in zip(answers, bkt.learn_steps(["n"] * len(answers)), strict=True):
+        expected = bkt.update(expected, "mc", correct, learn=learn)
     after_first = _mastery(db_conn)
-    assert after_first == pytest.approx(SEEDED_MASTERY - 0.01, abs=1e-6), (
-        "the first submit did not apply the mastery delta at all"
+    assert after_first == pytest.approx(expected, abs=1e-6), (
+        "the first submit did not apply the mastery evidence at all"
     )
+    assert after_first != pytest.approx(SEEDED_MASTERY, abs=1e-6)
     events_after_first = _mastery_event_count(db_conn)
     assert events_after_first > 0, "no mastery event was journalled"
 
@@ -507,10 +519,8 @@ def test_generate_persists_exam_days_away_when_an_exam_is_upcoming(
     Nothing else here would notice `20260822090747` going missing, for two
     independent reasons: every exam in the rich seed is in the PAST (the only
     CS one is dated 2025-10-15), so `days_until_next_exam` returns None and
-    the column never enters the INSERT at all; and `_insert_attempt`
-    deliberately catches the unknown-column failure, retries without the key
-    and still returns 200. So the write has to be provoked and then read back
-    from Postgres.
+    the column never enters the INSERT at all. So the write has to be
+    provoked and then read back from Postgres.
     """
     from datetime import datetime, timedelta, timezone
 
@@ -538,9 +548,8 @@ def test_generate_persists_exam_days_away_when_an_exam_is_upcoming(
 
     stored = _attempt_row(db_conn, quiz_id, "exam_days_away")["exam_days_away"]
     assert stored == 5, (
-        f"expected exam_days_away=5, got {stored!r}. None means the column was "
-        "dropped by _insert_attempt's fallback — i.e. the migration is not "
-        "applied here"
+        f"expected exam_days_away=5, got {stored!r}. None means the day count "
+        "never reached the insert"
     )
 
 

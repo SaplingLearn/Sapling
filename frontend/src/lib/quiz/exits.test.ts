@@ -123,6 +123,11 @@ describe("backLink", () => {
     expect(backLink({ kind: "link", returnTo: "https://evil.com" })).toEqual({ href: "/study", label: "Study" });
   });
 
+  it("names the Tutor for a quiz opened from it", () => {
+    expect(backLink({ kind: "link", returnTo: "/learn?resume=s1" })).toEqual({ href: "/learn?resume=s1", label: "Tutor" });
+    expect(backLink({ kind: "link", returnTo: "/learn" }, (path) => path.startsWith("/learn"))).toEqual({ href: "/dashboard", label: "Dashboard" });
+  });
+
   it("says plain Back for a page it has no name for", () => {
     expect(backLink({ kind: "link", returnTo: "/calendar" })).toEqual({ href: "/calendar", label: "Back" });
   });

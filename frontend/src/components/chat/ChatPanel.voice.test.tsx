@@ -19,7 +19,10 @@ vi.mock("next/dynamic", () => ({
     },
 }));
 let flags: Record<string, string> = {};
-vi.mock("@/context/FlagsContext", () => ({ useFlag: (k: string) => flags[k] ?? "off" }));
+vi.mock("@/context/FlagsContext", () => ({
+  useFlag: (k: string) => flags[k] ?? "off",
+  useFlagMap: () => ({ flags, ready: true }),
+}));
 
 class FakeRecognition {
   static last: FakeRecognition | null = null;

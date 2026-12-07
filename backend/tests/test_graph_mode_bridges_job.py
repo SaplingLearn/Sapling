@@ -197,7 +197,8 @@ def test_the_queued_upload_pipelines_post_roll_includes_the_refresh():
 
     docs = MagicMock()
     with patch("services.document_indexing.schedule_document_index"):
-        dj._post_roll(docs, user_id=UID, offering_id="off-1", doc_id="doc-1")
+        dj._post_roll(docs, user_id=UID, offering_id="off-1", doc_id="doc-1",
+                      course_id="c1", concept_names=[])
 
     docs._refresh_concept_bridges.assert_called_once_with(UID)
     docs._refresh_course_context.assert_called_once_with("off-1", UID)

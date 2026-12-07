@@ -1,0 +1,77 @@
+/**
+ * The skill ladder (Tutor redesign phase 2: one skill measure), on for every
+ * student: GET /api/graph gives each
+ * concept the learner model's decayed skill (`skill`, null until the concept
+ * has a graded answer of its own), and the frontend reads the whole graph on
+ * the ladder (frontend/src/lib/levels.ts): Not started / Getting started /
+ * Developing / Proficient, never "Mastered" for a level.
+ *
+ * The journey seeds its own learner-model rows for three concepts of one
+ * course (the rich seed has none); the per-test reset wipes them.
+ */
+import type { Page } from "@playwright/test";
+
+import { queryRaw } from "./support/db";
+import { expect, test } from "./support/fixtures";
+import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
+
+type Seeded = { courseId: string; proficient: string; developing: string; notStarted: string };
+
+/** Three concepts of one course: one proficient (90%), one developing (50%),
+ *  one with no graded answer. Evidence "now" and a long stability, so the
+ *  read-time decay leaves the numbers as written. */
+async function seedSkills(): Promise<Seeded> {
+  const rows = await queryRaw(
+    `SELECT id, course_id FROM graph_nodes
+     WHERE user_id = $1 AND course_id IS NOT NULL ORDER BY course_id, id`,
+    [USER_ACTIVE],
+  );
+  const byCourse = new Map<string, string[]>();
+  for (const r of rows) {
+    const ids = byCourse.get(String(r.course_id)) ?? [];
+    ids.push(String(r.id));
+    byCourse.set(String(r.course_id), ids);
+  }
+  const found = [...byCourse.entries()].find(([, ids]) => ids.length >= 3);
+  expect(found, "the rich seed has a course with three concepts").toBeTruthy();
+  const [courseId, [proficient, developing, notStarted]] = found!;
+  await queryRaw(`DELETE FROM learner_state WHERE user_id = $1`, [USER_ACTIVE]);
+  await queryRaw(
+    `INSERT INTO learner_state (user_id, node_id, p_known, opps, n_strong_unassisted, fsrs_s, last_evidence_at)
+     VALUES ($1, $2, 0.9, 3, 1, 365, now()), ($1, $3, 0.5, 2, 0, 365, now())`,
+    [USER_ACTIVE, proficient, developing],
+  );
+  return { courseId, proficient, developing, notStarted };
+}
+
+async function graphNodes(page: Page): Promise<Record<string, Record<string, unknown>>> {
+  const res = await page.request.get(`${FRONTEND_URL}/api/graph/${USER_ACTIVE}`);
+  expect(res.ok()).toBe(true);
+  const body = (await res.json()) as { nodes: Record<string, unknown>[] };
+  return Object.fromEntries(body.nodes.map((n) => [String(n.id), n]));
+}
+
+test("the skill ladder: the graph carries the learner model's skill; the dashboard's key and Study name the ladder's levels", async ({ page }) => {
+  const seeded = await seedSkills();
+
+  // The API: a measured concept's decayed skill; a concept with no graded answer is null.
+  const nodes = await graphNodes(page);
+  expect(nodes[seeded.proficient].skill).toBeCloseTo(0.9, 2);
+  expect(nodes[seeded.developing].skill).toBeCloseTo(0.5, 2);
+  expect(nodes[seeded.notStarted].skill).toBeNull();
+  expect(nodes[seeded.proficient].skill_mastered).toBe(false); // the badge needs ≥ 98% and three strong answers
+
+  // The dashboard's graph (the Tree page's tools live there since #950): its
+  // mastery key names the ladder's levels, never "Mastered".
+  await page.goto("/dashboard");
+  const key = page.getByTestId("dashboard-stage-tiers");
+  for (const word of ["Proficient", "Developing", "Getting started", "Not started"]) {
+    await expect(key.getByText(word, { exact: true })).toBeVisible();
+  }
+  await expect(key.getByText("Mastered", { exact: true })).toHaveCount(0);
+
+  // Study: the readiness legend counts the course's concepts on the ladder.
+  await page.goto(`/study?course=${encodeURIComponent(seeded.courseId)}`);
+  await expect(page.getByRole("button", { name: /^\d+ Proficient$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^\d+ Mastered$/ })).toHaveCount(0);
+});

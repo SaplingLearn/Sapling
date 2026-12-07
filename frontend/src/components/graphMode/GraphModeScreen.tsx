@@ -284,7 +284,7 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
 
   const onChip = React.useCallback((chip: Chip) => {
     const out = gm.act(chip.action as Action);
-    if (out.learn) router.push(learnHrefForNode({ name: out.learn.name, course_id: out.learn.courseId, is_subject_root: false }));
+    if (out.learn) router.push(learnHrefForNode({ id: out.learn.id, name: out.learn.name, course_id: out.learn.courseId, is_subject_root: false }));
   }, [gm, router]);
 
   // One quiz over the circled concepts (7.8). It comes back here, so its

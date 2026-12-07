@@ -30,10 +30,13 @@ function RegenerateGlyph() {
 export function GuideMenu({
   saved,
   busy,
+  canExport = true,
   onSave,
   onRegenerate,
 }: {
   saved: boolean;
+  /** Export PDF prints the page: only where the page is the guide. */
+  canExport?: boolean;
   /** The guide or one of its blocks is being written: it cannot be regenerated on top of that. */
   busy: boolean;
   onSave: () => void;
@@ -81,10 +84,12 @@ export function GuideMenu({
               Save to Library
             </MenuItem>
           )}
-          <MenuItem data-testid="guide-menu-export" onSelect={() => window.print()}>
-            <Icon name="download" size={16} />
-            Export PDF
-          </MenuItem>
+          {canExport && (
+            <MenuItem data-testid="guide-menu-export" onSelect={() => window.print()}>
+              <Icon name="download" size={16} />
+              Export PDF
+            </MenuItem>
+          )}
           <MenuSeparator />
           <MenuItem data-testid="guide-menu-regenerate" disabled={busy} onSelect={onRegenerate}>
             <RegenerateGlyph />

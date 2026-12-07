@@ -40,7 +40,7 @@
       "color": "#60842c",
       "course_id": "c1",
       "mastery_score": 0.3,
-      "mastery_tier": "struggling",
+      "mastery_tier": "learning",
       "last_studied_at": "2026-12-02T12:00:00Z"
     },
     {
@@ -67,7 +67,7 @@
       "subject": "c1",
       "color": "#60842c",
       "course_id": "c1",
-      "mastery_score": 0.75,
+      "mastery_score": 0.8,
       "mastery_tier": "mastered",
       "last_studied_at": "2026-11-26T12:00:00Z"
     }
@@ -128,14 +128,14 @@
     "stages": {
       "a": "mastered",
       "b": "growing",
-      "c": "review",
+      "c": "progress",
       "d": "new",
       "e": "ready",
       "f": "fading"
     },
     "exam_risk_stages": {
       "a": "fading",
-      "c": "review"
+      "c": "fading"
     },
     "concepts": {
       "a": {
@@ -273,8 +273,8 @@
         "courses": [
           {
             "course_id": "c1",
-            "from": 0.425,
-            "to": 0.5083333333333333
+            "from": 0.433333333333,
+            "to": 0.516666666667
           }
         ]
       },
@@ -289,8 +289,8 @@
         "courses": [
           {
             "course_id": "c1",
-            "from": 0.425,
-            "to": 0.5416666666666666
+            "from": 0.433333333333,
+            "to": 0.55
           }
         ]
       },
@@ -302,8 +302,8 @@
         "courses": [
           {
             "course_id": "c1",
-            "from": 0.425,
-            "to": 0.5583333333333333
+            "from": 0.433333333333,
+            "to": 0.566666666667
           }
         ]
       }

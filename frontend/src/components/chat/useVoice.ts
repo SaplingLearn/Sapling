@@ -78,7 +78,7 @@ const canSpeak = () => !!synth();
  * as they arrive, then hands the whole utterance to `onDone`. `cancel`
  * (Escape) throws it away.
  */
-export function useDictation(onDone: (text: string) => void) {
+export function useDictation(onDone: (text: string) => void, { cancelOnEscape = false }: { cancelOnEscape?: boolean } = {}) {
   const supported = useSupported(canDictate);
   const [listening, setListening] = React.useState(false);
   const [heard, setHeard] = React.useState("");
@@ -145,6 +145,16 @@ export function useDictation(onDone: (text: string) => void) {
     rec.current?.abort();
   }, []);
 
+  // The tutor's composer: Escape, anywhere on the page, throws it away.
+  React.useEffect(() => {
+    if (!cancelOnEscape || !listening) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cancelOnEscape, listening, cancel]);
+
   return { supported, listening, heard, error, start, stop, cancel };
 }
 
@@ -198,4 +208,56 @@ export function useReadAloud() {
   }, [muted]);
 
   return { supported, speaking, muted, setMuted, speak, stop };
+}
+
+/** What a voice turn reads of a chat message. */
+type TurnMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  loading?: boolean;
+  interrupted?: boolean;
+  crisisSupport?: unknown;
+};
+
+/**
+ * Voice turns in the tutor's chat (flag `voice_tutor`): a message you SAY
+ * gets its reply read aloud once it has finished streaming; a typed one never
+ * does, and any new message stops a reading in progress. A stopped, failed or
+ * crisis-support turn is not read. A spoken message carries no files.
+ */
+export function useVoiceTurns<F>(
+  on: boolean,
+  messages: readonly TurnMessage[],
+  isStreaming: boolean,
+  onSend: (text: string, files: readonly F[]) => void,
+) {
+  const readAloud = useReadAloud();
+  const { speak, stop } = readAloud;
+  // The last message's id when a spoken turn was sent: the reply is the
+  // first settled assistant message after it. null = no message yet.
+  const awaiting = React.useRef<{ after: string | null } | null>(null);
+  const lastId = messages.length ? messages[messages.length - 1].id : null;
+
+  const sendTyped = React.useCallback((text: string, files: readonly F[]) => {
+    stop();
+    awaiting.current = null;
+    onSend(text, files);
+  }, [onSend, stop]);
+  const sendSpoken = React.useCallback((text: string) => {
+    stop();
+    awaiting.current = { after: lastId };
+    onSend(text, []);
+  }, [onSend, stop, lastId]);
+
+  React.useEffect(() => {
+    const wait = awaiting.current;
+    if (!wait || isStreaming || !messages.length) return;
+    const last = messages[messages.length - 1];
+    if (last.role !== "assistant" || last.id === wait.after || last.loading) return;
+    awaiting.current = null;
+    if (!last.interrupted && !last.crisisSupport && last.content) speak(last.content);
+  }, [messages, isStreaming, speak]);
+
+  return { on, readAloud, sendTyped, sendSpoken };
 }

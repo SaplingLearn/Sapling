@@ -28,7 +28,8 @@ _EXTRACTED = ("This lecture covers the core ideas of the unit in some depth. " *
 
 def _course(n: int) -> dict:
     names = [f"Idea {chr(65 + i)}{n}" for i in range(8)]
-    masteries = [0.9, 0.8, 0.6, 0.5, 0.3, 0.2, 0.05, 0.0]
+    # every tier of learning.bkt.tier_for (0.10 / 0.30 / 0.95) at least once
+    masteries = [0.96, 0.8, 0.6, 0.5, 0.3, 0.2, 0.05, 0.0]
     return {
         "code": f"CAS XX 10{n}",
         "name": f"Course Number {n}",
@@ -37,7 +38,7 @@ def _course(n: int) -> dict:
         "color": "#3366cc",
         "concepts": [
             {"name": nm, "mastery": m, "description": f"Description of {nm}."}
-            for nm, m in zip(names, masteries)
+            for nm, m in zip(names, masteries, strict=True)
         ],
         "edges": [
             {"source": names[i], "target": names[i + 1], "relationship": "builds_on",
@@ -467,11 +468,11 @@ def test_study_guide_is_a_ready_format_2_guide(db):
 
 
 def test_graph_nodes_carry_tier_and_study_history(db):
-    from config import get_mastery_tier
+    from learning.bkt import tier_for
 
     _seed(db)
     for n in db.rows["graph_nodes"]:
-        assert n["mastery_tier"] == get_mastery_tier(n["mastery_score"])
+        assert n["mastery_tier"] == tier_for(n["mastery_score"])
         if n["mastery_score"] > 0:
             assert n["times_studied"] >= 1 and n["last_studied_at"]
         else:
@@ -506,7 +507,7 @@ def test_quiz_attempts_store_the_real_wire_shape(db):
     answers = decrypt_json(first["answers_json"], bind=bind("quiz_attempts", "answers_json", first))
     graded = [
         a["selected_label"] == next(o["label"] for o in q["options"] if o["correct"])
-        for a, q in zip(answers, questions)
+        for a, q in zip(answers, questions, strict=True)
     ]
     assert graded == [True, True, False, True]
     responses = [r for r in db.rows["quiz_responses"] if r["attempt_id"] == first["id"]]

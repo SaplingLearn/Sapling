@@ -78,6 +78,9 @@
   --color-brand-forest-bright: var(--brand-forest-bright);
   --color-brand-forest-bright-hover: var(--brand-forest-bright-hover);
   --color-sidenav-bg: var(--sidenav-bg);
+  --color-sidenav-fg: var(--sidenav-fg);
+  --color-sidenav-wash: var(--sidenav-wash);
+  --color-sidenav-wash-strong: var(--sidenav-wash-strong);
   --color-sap-50: var(--sap-50);
   --color-sap-100: var(--sap-100);
   --color-sap-200: var(--sap-200);
@@ -193,6 +196,7 @@
   --text-3xl: var(--fs-3xl);
   --text-4xl: var(--fs-4xl);
   --text-5xl: var(--fs-5xl);
+  --text-6xl: var(--fs-6xl);
 
   --radius-xs: var(--r-xs);
   --radius-sm: var(--r-sm);

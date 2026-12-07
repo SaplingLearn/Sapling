@@ -78,7 +78,7 @@ export const MenuContent = React.forwardRef<HTMLDivElement, MenuContentProps>(fu
 
 const ITEM =
   "flex items-center gap-3 w-full min-h-11 px-3 rounded-sm text-base font-medium text-text text-left no-underline cursor-pointer select-none outline-none " +
-  "data-[highlighted]:bg-bg-subtle data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed [&_svg]:text-text-dim";
+  "data-[highlighted]:bg-bg-subtle data-[disabled]:text-ink-400 data-[disabled]:cursor-not-allowed [&_svg]:text-text-dim data-[disabled]:[&_svg]:text-ink-400";
 
 export const MenuItem = React.forwardRef<
   HTMLDivElement,
@@ -110,21 +110,35 @@ export const MenuRadioItem = React.forwardRef<
 export const MenuCheckboxItem = React.forwardRef<
   HTMLDivElement,
   React.ComponentPropsWithoutRef<typeof DropdownMenu.CheckboxItem>
->(function MenuCheckboxItem({ className, children, ...rest }, ref) {
+>(function MenuCheckboxItem({ className, children, checked, ...rest }, ref) {
   return (
-    <DropdownMenu.CheckboxItem ref={ref} className={cn(ITEM, "group whitespace-nowrap", className)} {...rest}>
-      <span
-        aria-hidden="true"
-        className="grid place-items-center size-4 shrink-0 rounded-xs border border-border-strong bg-bg-panel group-data-[state=checked]:bg-accent group-data-[state=checked]:border-accent"
-      >
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--accent-fg)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="hidden group-data-[state=checked]:block">
-          <path d="M2 5.2 4.1 7.3 8 3" />
-        </svg>
-      </span>
+    <DropdownMenu.CheckboxItem ref={ref} checked={checked} className={cn(ITEM, "whitespace-nowrap", className)} {...rest}>
+      <CheckBox checked={checked === true} />
       {children}
     </DropdownMenu.CheckboxItem>
   );
 });
+
+/** The menu's on/off box, ticked when `checked`: MenuCheckboxItem's, and a
+ *  multi-select list's (chat/AttachPicker) beside its options. Decorative:
+ *  the row says its state (`aria-checked`, `aria-selected`). */
+export function CheckBox({ checked }: { checked: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "grid place-items-center size-4 shrink-0 rounded-xs border",
+        checked ? "bg-accent border-accent" : "border-border-strong bg-bg-panel",
+      )}
+    >
+      {checked && (
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--accent-fg)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 5.2 4.1 7.3 8 3" />
+        </svg>
+      )}
+    </span>
+  );
+}
 
 export function MenuSeparator({ className }: { className?: string }) {
   return <DropdownMenu.Separator className={cn("h-px my-1 mx-1.5 bg-border", className)} />;

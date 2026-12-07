@@ -10,8 +10,9 @@
  * the Study page's, with Graph Mode's tile beside it (`lib/graphMode/facts`),
  * so a concept reads the same on the home graph, in Graph Mode and on Study. Clicking the node opens the SAME card: its head stays put
  * (the card is aligned to the node's top) and the rest grows down out of it,
- * the actions first: Learn this and Quick quiz (each left out while its
- * page is hidden, hide_tutor / hide_quiz), then any tools the host adds (Graph Mode's map tools), its recent quizzes and
+ * the actions first: Learn this, Quick quiz (with the learning loop on:
+ * Teach, Quiz, Cards and Guide, W8.2), then any tools the host adds (Graph
+ * Mode's map tools), its recent quizzes and
  * sessions, then Add concept (a course's card adds to that course; a
  * concept's adds a related one, linked to it) and Delete. Escape (after
  * leaving a half-typed concept), the close button or a press outside closes
@@ -20,7 +21,6 @@
 import React from "react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui";
 import { Icon } from "../Icon";
-import { useFlag } from "@/context/FlagsContext";
 import { StatusTile } from "../graphMode/StatusTile";
 import { STAGES } from "@/lib/graphMode/status";
 import type { ConceptFacts } from "@/lib/graphMode/facts";
@@ -29,6 +29,10 @@ import { cn } from "@/lib/cn";
 import { relativeStudied } from "@/lib/quiz/relativeTime";
 import { formatMasteryDelta, TIER_META } from "../graph/concept/conceptModel";
 import { useAddConcept, useConceptActions, type ConceptHistory } from "../graph/concept/useConceptActions";
+import { useRouter } from "next/navigation";
+import { useFlag } from "@/context/FlagsContext";
+import { graphUsesSkill, tierWord } from "@/lib/levels";
+import { treeNodeActions, type TreeNodeAction } from "@/lib/treeNodeActions";
 
 export type ConceptCardState = "peek" | "open";
 
@@ -99,10 +103,6 @@ export function ConceptCard({
     userId, selected: open ? node : null, setSelected: (n) => { if (!n) onClose(); }, reload,
     source: "dashboard", returnPath, history,
   });
-  // With Tutor or Quiz hidden, /learn or /quiz only bounces to the
-  // dashboard, so the button is left out (as the Study hub leaves Quiz out).
-  const canLearn = useFlag("hide_tutor") !== "on";
-  const canQuiz = useFlag("hide_quiz") !== "on";
   const courseId = node.course_id || (node.is_subject_root ? node.id.replace(/^subject_root__/, "") : null);
   const add = useAddConcept({ userId, courseId, selected: node.is_subject_root ? null : node, reload });
   const content = React.useRef<HTMLDivElement>(null);
@@ -175,24 +175,7 @@ export function ConceptCard({
                 open ? "opacity-100 motion-safe:[transition-delay:60ms]" : "opacity-0",
               )}
             >
-              {(canLearn || canQuiz) && (
-                <div className="flex gap-2">
-                  {canLearn && (
-                    <button type="button" className="btn btn--sm btn--primary flex-1 justify-center" onClick={() => actions.onLearn(node)}>
-                      <Icon name="brain" size={13} /> Learn this
-                    </button>
-                  )}
-                  {canQuiz && (
-                    <button
-                      type="button"
-                      className={cn("btn btn--sm flex-1 justify-center", !canLearn && "btn--primary")}
-                      onClick={() => actions.onQuiz(node)}
-                    >
-                      <Icon name="bolt" size={13} /> Quick quiz
-                    </button>
-                  )}
-                </div>
-              )}
+              <CardActions node={node} actions={actions} />
               {tools}
               <CardHistory actions={actions} root={!!node.is_subject_root} />
               <CardFooter add={add} actions={actions} root={!!node.is_subject_root} canAdd={!!courseId} />
@@ -201,6 +184,53 @@ export function ConceptCard({
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+const ACTION_ICON: Record<TreeNodeAction["key"], string> = {
+  teach: "brain",
+  quiz: "bolt",
+  cards: "book",
+  guide: "doc",
+};
+
+/** The card's study actions (`lib/treeNodeActions`, W8.2): Learn, Quiz,
+ *  Cards and Guide. Teach
+ *  and Quiz go through the card's own handlers, so a quiz comes back to this
+ *  card; Cards and Guide follow their links. Hidden destinations (hide_tutor,
+ *  hide_quiz, hide_study) are left out. */
+function CardActions({ node, actions }: {
+  node: GraphNode;
+  actions: ReturnType<typeof useConceptActions>;
+}) {
+  const router = useRouter();
+  const quizShown = useFlag("hide_quiz") !== "on";
+  const studyShown = useFlag("hide_study") !== "on";
+  const tutorShown = useFlag("hide_tutor") !== "on";
+  const list = treeNodeActions(node, { quizShown, studyShown, tutorShown });
+  const run = (a: TreeNodeAction) => {
+    if (a.key === "teach") actions.onLearn(node);
+    else if (a.key === "quiz") actions.onQuiz(node);
+    else router.push(a.href);
+  };
+  return (
+    <nav
+      aria-label={`Study ${node.name}`}
+      data-testid="tree-node-actions"
+      className={cn("grid gap-2", list.length > 2 ? "grid-cols-2" : "grid-cols-[repeat(auto-fit,minmax(0,1fr))]")}
+    >
+      {list.map((a) => (
+        <button
+          key={a.key}
+          type="button"
+          data-testid={`tree-node-action-${a.key}`}
+          className={cn("btn btn--sm justify-center", a.primary && "btn--primary")}
+          onClick={() => run(a)}
+        >
+          <Icon name={ACTION_ICON[a.key]} size={13} /> {a.label}
+        </button>
+      ))}
+    </nav>
   );
 }
 
@@ -217,7 +247,12 @@ function CardHead({ node, mastery, facts, open, onClose }: {
   const root = !!node.is_subject_root;
   const pct = Math.round(mastery * 100);
   const stage = !root && facts ? STAGES[facts.stage] : null;
-  const tier = root ? "Course" : stage?.name ?? (TIER_META[node.mastery_tier as keyof typeof TIER_META]?.label ?? node.mastery_tier);
+  // On a skill graph (the learning loop on) the tier reads as the ladder's level.
+  const tier = root
+    ? "Course"
+    : stage?.name ?? (node.mastery_tier in TIER_META
+      ? tierWord(node.mastery_tier as keyof typeof TIER_META, graphUsesSkill([node]))
+      : node.mastery_tier);
   const studied = root ? "Average mastery" : node.last_studied_at ? `Studied ${relativeStudied(node.last_studied_at)}` : "Not studied yet";
   return (
     <div className="px-4 pt-3.5 pb-3">
@@ -281,7 +316,7 @@ function CardHistory({ actions, root }: { actions: Actions; root: boolean }) {
                 <li key={a.quiz_id} data-testid={`stage-concept-card-quiz-${a.quiz_id}`} className="flex justify-between gap-2 py-1 text-sm border-b border-border last:border-b-0">
                   <span>{relativeStudied(a.completed_at || a.created_at)}</span>
                   <span className="mono text-xs text-text-muted">
-                    {a.score ?? "—"}/{a.total ?? "—"} · {formatMasteryDelta(a.mastery_delta)}
+                    {a.score ?? "—"}/{a.total ?? "—"} · {formatMasteryDelta(a.p_delta)}
                   </span>
                 </li>
               ))}

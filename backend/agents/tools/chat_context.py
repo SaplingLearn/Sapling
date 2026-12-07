@@ -1,22 +1,14 @@
-"""Chat-tutor read tools for Pydantic AI agents.
+"""The tutor's course-materials read tool for Pydantic AI agents.
 
-Per ADR 0001 (adopt Pydantic AI) and refactor #3 (chat tutor), the chat
-tutor agent fetches grounding context on demand instead of having every
-piece of state stuffed into a single system prompt by
-`routes/learn.py::build_system_prompt`. Each function in this module is
-one such on-demand fetch:
+Per ADR 0001 (adopt Pydantic AI) and refactor #3 (chat tutor), the tutor
+fetches grounding context on demand instead of having every piece of state
+stuffed into a single system prompt. (The legacy chat tutor's session-history
+and progress tools were deleted with it, 2026-11-30.)
 
   - `search_course_materials` — pull document summaries + concept notes
     relevant to the student's current question, scored by simple keyword
     overlap (no embeddings yet — the corpus per course is small enough
     that BM25-lite is fine; revisit when courses cross ~200 docs).
-  - `read_session_history` — quick lookup of the last N messages in the
-    current session. The agent already gets full multi-turn via
-    Pydantic AI's `message_history`, so this exists only for mid-response
-    self-reference (e.g. "what did the student just say their major was?").
-  - `read_user_progress` — aggregated mastery counts for a course so the
-    agent can decide whether to introduce new material or reinforce
-    existing weak areas.
 
 Each tool exposes two surfaces, mirroring the pattern in
 `graph_read.py` and `quiz_history.py`:
@@ -38,13 +30,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
 
 from agents.deps import SaplingDeps
-from config import is_mastered, is_weak
 from db.connection import table
 from services.academics import course_offering_ids
 from services.encryption import bind, decrypt_if_present, decrypt_json
@@ -62,11 +53,10 @@ logger = logging.getLogger(__name__)
 # search_course_materials
 
 
-#: Upper bounds on the model-chosen `limit` / `last_n` of the two tool wrappers
-#: below (P4I): a prompt-injected "limit=100000" must not widen the read. The
-#: pure functions (route and eval callers) are not capped.
+#: Upper bound on the model-chosen `limit` of the tool wrapper below (P4I): a
+#: prompt-injected "limit=100000" must not widen the read. The pure function
+#: (route and eval callers) is not capped.
 MAX_TOOL_MATERIALS = 10
-MAX_TOOL_HISTORY = 50
 
 
 def _clamp(value, upper: int) -> int:
@@ -379,235 +369,3 @@ async def search_course_materials_tool(
     from agents.tools.graph import allow_concept_text
     allow_concept_text(ctx.deps, *(m.model_dump_json() for m in hardened))
     return hardened
-
-
-# read_session_history
-
-
-class SessionMessage(BaseModel):
-    """One past chat turn in the current session."""
-
-    role: Literal["user", "model"]
-    content: str
-    created_at: str
-
-
-# Map storage role values to the tool's public role values. The
-# messages.role column historically used 'assistant'; the agent-facing
-# contract uses 'model' to align with Pydantic AI / Gemini terminology.
-_ROLE_MAP: dict[str, Literal["user", "model"]] = {
-    "user": "user",
-    "model": "model",
-    "assistant": "model",
-    "system": "model",  # legacy; collapse into model so it's never lost.
-}
-
-
-async def read_session_history(
-    session_id: str,
-    last_n: int = 10,
-) -> list[SessionMessage]:
-    """Return up to `last_n` most-recent messages from `session_id`.
-
-    Newest first — the agent typically wants 'what was just said' rather
-    than the start of the session. Decrypts `content` at the boundary so
-    the LLM never sees ciphertext, and skips any row whose role doesn't
-    map to {user, model} or whose content decrypts to empty.
-
-    Failures degrade to []. A history-less response is degraded but not
-    broken; raising would kill the chat turn entirely.
-    """
-    if not session_id:
-        return []
-    n = max(0, int(last_n))
-    if n == 0:
-        return []
-
-    def _fetch() -> list[dict[str, Any]]:
-        try:
-            return (
-                table("messages").select(
-                    "role,content,created_at",
-                    filters={"session_id": f"eq.{session_id}"},
-                    order="created_at.desc",
-                    limit=n,
-                )
-                or []
-            )
-        except Exception:
-            logger.exception(
-                "read_session_history fetch failed session=%s",
-                session_id,
-            )
-            return []
-
-    rows = await asyncio.to_thread(_fetch)
-    out: list[SessionMessage] = []
-    for r in rows:
-        raw_role = (r.get("role") or "").lower()
-        role = _ROLE_MAP.get(raw_role)
-        if role is None:
-            continue
-        content = decrypt_if_present(
-            r.get("content"), bind=bind("messages", "content", session_id),
-        )
-        if not content:
-            continue
-        out.append(
-            SessionMessage(
-                role=role,
-                content=str(content),
-                created_at=str(r.get("created_at") or ""),
-            )
-        )
-    return out
-
-
-async def read_session_history_tool(
-    ctx: RunContext[SaplingDeps],
-    last_n: int = 10,
-) -> list[SessionMessage]:
-    """Pydantic AI tool wrapper.
-
-    `session_id` is read off `ctx.deps` rather than accepted from the
-    LLM — letting the model supply it would let it read other students'
-    chat history. The LLM supplies only `last_n`. Fetches through the
-    retrieval seam (ADR 0023).
-    """
-    from agents.tools.retrieval import resolve_retrieval
-
-    from services.prompt_safety import neutralize_delimiters
-
-    if not ctx.deps.session_id:
-        return []
-    rows = await resolve_retrieval(ctx.deps).session_history(
-        ctx.deps.session_id, _clamp(last_n, MAX_TOOL_HISTORY)
-    )
-    # #150 (PR #471 review): past USER turns are replayed verbatim — a
-    # student can plant a literal envelope delimiter in one turn and have
-    # this tool hand it back as a REAL byte-match later. Neutralize; the
-    # guard preamble covers the rest (a full envelope here would be
-    # theater while message_history itself carries the same text).
-    return [
-        m.model_copy(update={"content": neutralize_delimiters(m.content)})
-        for m in rows
-    ]
-
-
-# read_user_progress
-
-
-# Mastery thresholds come from config (#557). They used to be duplicated
-# here — 0.7/0.4 against the canonical 0.75/0.45 — on the stated rationale
-# that "the agent's definitions can evolve independently". They didn't
-# evolve; they drifted, and the result was a student reading "Struggling"
-# on the Tree while this tool counted them as in-progress in the same
-# session. If the tutor ever needs a genuinely different cut, it gets a
-# named constant in config.py, not a literal here.
-
-
-class CourseProgress(BaseModel):
-    """The student's overall progress in a course (or globally if no
-    course is in scope). All counts are non-negative; `avg_mastery` is
-    clamped to [0, 1] and is 0.0 when there are no concepts."""
-
-    total_concepts: int = Field(ge=0)
-    # Tiers per config.get_mastery_tier (#557): "mastered", "struggling" +
-    # "unexplored" (together: weak), and "learning" (in progress).
-    mastered_count: int = Field(ge=0)
-    weak_count: int = Field(ge=0)
-    in_progress_count: int = Field(ge=0)
-    avg_mastery: float = Field(ge=0.0, le=1.0)
-
-
-def _empty_progress() -> CourseProgress:
-    return CourseProgress(
-        total_concepts=0,
-        mastered_count=0,
-        weak_count=0,
-        in_progress_count=0,
-        avg_mastery=0.0,
-    )
-
-
-async def read_user_progress(
-    user_id: str,
-    course_id: str | None,
-) -> CourseProgress:
-    """Aggregate the user's mastery across `course_id` (or globally if
-    None). Reads all `graph_nodes` for the user/course filter and bins
-    them in Python — the per-(user, course) graph is small (low hundreds
-    of nodes max) so a fetch-and-aggregate is cheaper than a custom RPC.
-
-    Returns zeros on empty graph or fetch error so the agent can still
-    plan a turn ('I don't see any concepts for this course yet — want
-    to upload your syllabus?').
-    """
-
-    def _fetch() -> list[dict[str, Any]]:
-        filters = {"user_id": f"eq.{user_id}"}
-        if course_id:
-            filters["course_id"] = f"eq.{course_id}"
-        try:
-            return (
-                table("graph_nodes").select(
-                    "mastery_score",
-                    filters=filters,
-                )
-                or []
-            )
-        except Exception:
-            logger.exception(
-                "read_user_progress fetch failed user=%s course=%s",
-                user_id,
-                course_id,
-            )
-            return []
-
-    rows = await asyncio.to_thread(_fetch)
-    if not rows:
-        return _empty_progress()
-
-    mastered = 0
-    weak = 0
-    in_progress = 0
-    total = 0
-    mastery_sum = 0.0
-    for r in rows:
-        try:
-            m = float(r.get("mastery_score") or 0.0)
-        except (TypeError, ValueError):
-            continue
-        # Defensive clamp — old rows occasionally drift outside [0, 1].
-        m = max(0.0, min(1.0, m))
-        total += 1
-        mastery_sum += m
-        if is_mastered(m):
-            mastered += 1
-        elif is_weak(m):
-            weak += 1
-        else:
-            in_progress += 1
-
-    if total == 0:
-        return _empty_progress()
-
-    return CourseProgress(
-        total_concepts=total,
-        mastered_count=mastered,
-        weak_count=weak,
-        in_progress_count=in_progress,
-        avg_mastery=round(mastery_sum / total, 4),
-    )
-
-
-async def read_user_progress_tool(
-    ctx: RunContext[SaplingDeps],
-) -> CourseProgress:
-    """Pydantic AI tool wrapper. Reads user_id and course_id from deps.
-    Fetches through the retrieval seam (ADR 0023)."""
-    from agents.tools.retrieval import resolve_retrieval
-
-    return await resolve_retrieval(ctx.deps).progress(
-        ctx.deps.user_id, ctx.deps.course_id
-    )

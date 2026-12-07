@@ -1,14 +1,11 @@
 "use client";
 
 /**
- * Clov's live answers (build spec 7.5): Clov is the tutor. A typed question
- * opens a normal tutor session carrying `graph_context` (ids only: the
- * server rebuilds the facts and runs the tutor without its write tools), then
- * streams the answer into the panel through the same SSE client as /learn.
- *
- * Like the quiz's "ask" panel (`quiz/question/askTurn.ts`), the session's
- * opening greeting is not shown: the student asked something, so the first
- * thing they read is its answer.
+ * Clov's live answers (build spec 7.5): Clov is the tutor. The first typed
+ * question opens a "just ask" chat on it, carrying `graph_context` (ids only:
+ * the server rebuilds the facts; the chat grades nothing and the tutor has
+ * read tools only), and its answer streams into the panel through the same
+ * SSE client as the Tutor page. Later questions are turns of that chat.
  */
 import React from "react";
 import { crisisSupportIn, type CrisisSupport } from "@/lib/crisisSupport";
@@ -51,18 +48,22 @@ export function useClovChat(userId: string | null | undefined) {
     const { signal } = turn;
     const mine = (next: (cur: LiveTurn) => LiveTurn) => setLive((cur) => (cur && !signal.aborted ? next(cur) : cur));
     setLive({ q, text: "", state: "waiting" });
+    const handlers = {
+      signal,
+      onToken: (delta: string) => mine((cur) => ({ ...cur, text: cur.text + delta, state: "streaming" })),
+      // The server withdrew what it streamed: the full text follows as tokens.
+      onRetract: () => mine((cur) => ({ ...cur, text: "" })),
+      // The chat exists from its first event, so a stopped first answer still has one.
+      onSession: (id: string) => {
+        if (id) session.current = id;
+      },
+    };
     try {
-      if (!session.current) {
-        const started = await startClov(userId, about.topic, about.courseId, about.context, { signal });
-        const crisis = crisisSupportIn(started);
-        if (crisis) return mine((cur) => ({ ...cur, state: "done", crisis }));
-        session.current = started.session_id ?? null;
-        if (!session.current) throw new Error(FAILED);
-      }
-      const res = await askClov(session.current, userId, q, about.context, crypto.randomUUID(), {
-        signal,
-        onToken: (delta) => mine((cur) => ({ ...cur, text: cur.text + delta, state: "streaming" })),
-      });
+      const res = session.current
+        ? await askClov(session.current, userId, q, about.context, crypto.randomUUID(), handlers)
+        : await startClov(userId, about.topic, about.courseId, q, about.context, handlers);
+      // A crisis-support answer to a first question opens no chat (`session_id: null`).
+      if (!session.current) session.current = res.session_id ?? null;
       const crisis = crisisSupportIn(res);
       mine((cur) => ({ ...cur, text: res.reply || cur.text, state: "done", crisis: crisis ?? undefined }));
     } catch (err) {

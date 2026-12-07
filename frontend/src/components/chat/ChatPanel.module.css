@@ -1,0 +1,9 @@
+@layer components {
+/* The log fading out under the composer's card (it floats on the page's
+   own background, so the fade ends in that colour). Everything else in
+   ChatPanel is utility classes (the activity trail's working mark:
+   ActivityTrail.module.css). */
+.fade {
+  background: linear-gradient(to top, var(--bg), transparent);
+}
+}

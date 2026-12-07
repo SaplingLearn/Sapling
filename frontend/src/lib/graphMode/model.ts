@@ -13,9 +13,11 @@
  */
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import { TIER, daysSinceStudied, type Status } from "@/components/study/studyModel";
+import { BAND_DEVELOP_MAX } from "@/lib/levels";
 
-/** Mastery at or above this counts as solid (the server's "mastered" tier). */
-export const MASTERED = 0.75;
+/** Skill at or above this counts as solid: Proficient, the top level of the
+ *  one ladder (`lib/levels.ts`; the server's twin is `learning.params`). */
+export const MASTERED = BAND_DEVELOP_MAX;
 const FOUNDATION: ReadonlySet<string> = new Set(["prerequisite", "builds_on"]);
 
 export type Concept = {

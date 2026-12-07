@@ -8,7 +8,7 @@ Covers, in the order the request travels:
   the student does not own, the per-question tag validated (kept, repaired
   from the concept name, or dropped), the attempt row's `concept_node_ids`;
 - the prompt: one material read per concept on a shared budget;
-- POST /api/quiz/submit: each concept's mastery moved from its own questions;
+- POST /api/quiz/submit: each question is graded evidence for its own concept;
 - attempt history for both kinds;
 - a single-concept quiz untouched by any of it.
 """
@@ -34,8 +34,12 @@ from services.quiz.signals import QuizSignals
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_quiz
 
-# #117: a sync PostgREST call reached on the event loop raises here.
-pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401,E402  (fixture)
+
+# #117: a sync PostgREST call reached on the event loop raises here. The
+# generate tests here mock the plain quiz agent only: no plan, no item gate
+# (a quiz over several concepts has no plan anyway; its gate is pinned below).
+pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop", "unplanned_generation")
 
 client = TestClient(app)
 
@@ -252,8 +256,9 @@ class TestGenerate:
         assert all("correct" not in o for q in served for o in q["options"])
 
     def test_a_tag_outside_the_request_is_dropped_like_any_invalid_question(self, flag_on):
-        # One of three is 1/3 of the request: under the top-up ratio, so it is
-        # simply dropped and the quiz is served short and says so.
+        # A dropped question asks for one top-up (#543 E2: any drop does). The
+        # model answers the same three again, so the quiz is served short and
+        # says so.
         output = MultiConceptQuiz(questions=[
             _tagged(1, "n-loops"), _tagged(2, "n-cells"), _tagged(3, "n-recur"),
         ])
@@ -266,7 +271,7 @@ class TestGenerate:
         assert [q["concept_node_id"] for q in _stored_questions(tables.inserted[0])] == [
             "n-loops", "n-recur",
         ]
-        run.assert_called_once()
+        assert run.call_count == 2
 
     def test_a_garbled_tag_is_repaired_from_the_concept_name(self, flag_on):
         output = MultiConceptQuiz(questions=[
@@ -278,7 +283,7 @@ class TestGenerate:
         assert r.status_code == 200
         assert [q["concept_node_id"] for q in r.json()["questions"]] == ["n-loops", "n-recur"]
 
-    def test_enough_bad_tags_trigger_the_existing_top_up(self, flag_on):
+    def test_bad_tags_trigger_the_existing_top_up(self, flag_on):
         first = MultiConceptQuiz(questions=[
             _tagged(1, "n-loops"), _tagged(2, "nope"), _tagged(3, "nope-2"),
         ])
@@ -584,20 +589,26 @@ class _SubmitTables:
         return mock
 
 
+#: What the stand-in graph moves a concept by per answer (the real step is BKT's).
+STEP = 0.1
+
+
 def _graph(fail_course: str | None = None):
-    """A stand-in `apply_graph_update`: applies each delta to the fixture's
-    mastery and reports it the way the real one does."""
+    """A stand-in `apply_graph_update`: takes the submit's evidence (one per
+    question, each naming its node) and reports a change per evidence under
+    the concept's name, as the real one does."""
     def _apply(user_id, update, course_id=None, *, defer=None):
+        assert set(update) == {"evidence"}  # graded evidence is the only write
         if course_id == fail_course:
             raise RuntimeError("graph write failed")
-        by_name = {row["concept_name"]: row for row in NODES.values()}
+        score = {node_id: row["mastery_score"] for node_id, row in NODES.items()}
         changes = []
-        for node in update["updated_nodes"]:
-            before = by_name[node["concept_name"]]["mastery_score"]
-            changes.append({
-                "concept": node["concept_name"], "before": before,
-                "after": round(before + node["mastery_delta"], 4),
-            })
+        for ev in update["evidence"]:
+            node = NODES[ev["node_id"]]
+            assert node["course_id"] == course_id  # one write per course
+            before = score[ev["node_id"]]
+            score[ev["node_id"]] = round(before + (STEP if ev["correct"] else -STEP), 4)
+            changes.append({"concept": node["concept_name"], "before": before, "after": score[ev["node_id"]]})
         return changes
     return MagicMock(side_effect=_apply)
 
@@ -613,11 +624,18 @@ def _submitting(tables: _SubmitTables, graph=None):
         patch("services.quiz.multi.table", side_effect=tables),
         patch_quiz("apply_graph_update", new=graph),
         patch("services.quiz.multi.apply_graph_update", new=graph),
+        # The gates between grading and the write keep everything here; each
+        # has its own tests (tests/test_quiz_learning_routes.py).
+        patch_quiz("_farm_guard_outcome", side_effect=lambda user_id, quiz_id, checked: (checked, True)),
+        patch_quiz("_help_floor", side_effect=lambda user_id, counted, answered_at: counted),
+        patch("services.quiz_learning.skill_snapshot", return_value=None),
+        patch("services.quiz_learning.misconceptions_after_submit") as misconceptions,
         patch_quiz("get_quiz_context", return_value={}),
         patch("services.quiz.submission.quiz_context_agent.run", new=ctx_run),
         patch_quiz("save_quiz_context") as saved,
         patch_quiz("get_display_name", return_value="Andres"),
     ):
+        graph.misconceptions = misconceptions
         yield graph, ctx_run, saved
 
 
@@ -628,8 +646,16 @@ def _submit(labels: dict[int, str]):
     })
 
 
+def _written(graph) -> list[tuple[str | None, list[tuple[str, bool]]]]:
+    """(course, [(node, correct), ...]) for each graph write, in order."""
+    return [
+        (call.kwargs["course_id"], [(ev["node_id"], ev["correct"]) for ev in call.args[1]["evidence"]])
+        for call in graph.call_args_list
+    ]
+
+
 class TestSubmit:
-    def test_each_concept_moves_by_its_own_questions(self):
+    def test_each_question_is_evidence_for_its_own_concept(self):
         # Loops: questions 1 and 3, both right. Recursion: question 2, wrong.
         tables = _SubmitTables(
             [_mcq(1, "n-loops"), _mcq(2, "n-recur"), _mcq(3, "n-loops")],
@@ -641,40 +667,36 @@ class TestSubmit:
         body = r.json()
         assert (body["score"], body["total"]) == (2, 3)
 
-        # One graph write for the course both concepts share, one node each.
-        graph.assert_called_once()
-        args, kwargs = graph.call_args
-        assert args[0] == USER and kwargs["course_id"] == "course1"
-        loops, recur = args[1]["updated_nodes"]
-        assert loops == {
-            "concept_name": "Loops", "mastery_delta": pytest.approx(0.06),
-            "reason": "Quiz: 2/2 correct", "event_type": "quiz_correct",
-        }
-        assert recur == {
-            "concept_name": "Recursion", "mastery_delta": pytest.approx(-0.02),
-            "reason": "Quiz: 0/1 correct", "event_type": "quiz_confusion",
-        }
+        # One graph write for the course both concepts share: one mc evidence
+        # per question, each naming the concept its question is tagged with.
+        assert _written(graph) == [
+            ("course1", [("n-loops", True), ("n-recur", False), ("n-loops", True)]),
+        ]
+        assert {ev["channel"] for ev in graph.call_args.args[1]["evidence"]} == {"mc"}
+        assert graph.call_args.args[0] == USER
 
         assert body["concept_results"] == [
             {"concept_node_id": "n-loops", "concept_name": "Loops", "score": 2, "total": 2,
-             "mastery_before": 0.5, "mastery_after": pytest.approx(0.56)},
+             "mastery_before": 0.5, "mastery_after": pytest.approx(0.7), "mastery_written": True},
             {"concept_node_id": "n-recur", "concept_name": "Recursion", "score": 0, "total": 1,
-             "mastery_before": 0.4, "mastery_after": pytest.approx(0.38)},
+             "mastery_before": 0.4, "mastery_after": pytest.approx(0.3), "mastery_written": True},
         ]
         # The scalars, and the attempt's snapshot columns, are the first concept's.
-        assert (body["mastery_before"], body["mastery_after"]) == (0.5, pytest.approx(0.56))
+        assert (body["mastery_before"], body["mastery_after"]) == (0.5, pytest.approx(0.7))
+        assert body["p_delta"] == pytest.approx(0.2)
         snapshot = next(u for u in tables.attempt_updates if "mastery_before" in u)
-        assert snapshot == {"mastery_before": 0.5, "mastery_after": pytest.approx(0.56)}
+        assert snapshot == {"mastery_before": 0.5, "mastery_after": pytest.approx(0.7)}
+        # No concept's misconceptions are recorded or closed from a mixed quiz.
+        graph.misconceptions.assert_not_called()
 
     def test_concepts_in_different_courses_are_written_per_course(self):
         tables = _SubmitTables([_mcq(1, "n-loops"), _mcq(2, "n-cells")], ["n-loops", "n-cells"])
         with _submitting(tables) as (graph, _ctx, _saved):
             r = _submit({1: "A", 2: "A"})
         assert r.status_code == 200
-        assert [
-            (call.kwargs["course_id"], [n["concept_name"] for n in call.args[1]["updated_nodes"]])
-            for call in graph.call_args_list
-        ] == [("course1", ["Loops"]), ("course2", ["Cell Membranes"])]
+        assert _written(graph) == [
+            ("course1", [("n-loops", True)]), ("course2", [("n-cells", True)]),
+        ]
 
     def test_a_concept_with_no_question_does_not_move(self):
         tables = _SubmitTables(
@@ -684,21 +706,24 @@ class TestSubmit:
             r = _submit({1: "A", 2: "A"})
         assert r.status_code == 200
         body = r.json()
-        (updated,) = graph.call_args.args[1]["updated_nodes"]
-        assert updated["concept_name"] == "Recursion"
+        assert _written(graph) == [("course1", [("n-recur", True), ("n-recur", True)])]
         assert [c["concept_node_id"] for c in body["concept_results"]] == ["n-recur"]
-        # The first concept had no question: reported unchanged, no snapshot.
+        # The first concept had no question: the scalars report it unchanged.
         assert (body["mastery_before"], body["mastery_after"]) == (0.5, 0.5)
-        assert not any("mastery_before" in u for u in tables.attempt_updates)
+        assert body["p_delta"] == 0
 
     def test_an_untagged_question_counts_for_the_score_and_moves_nothing(self):
-        tables = _SubmitTables([_mcq(1, "n-loops"), _mcq(2, None)], ["n-loops", "n-recur"])
+        tables = _SubmitTables(
+            [_mcq(1, "n-loops"), _mcq(2, None), _mcq(3, "n-cells")], ["n-loops", "n-recur"],
+        )
         with _submitting(tables) as (graph, _ctx, _saved):
-            r = _submit({1: "A", 2: "A"})
+            r = _submit({1: "A", 2: "A", 3: "A"})
         body = r.json()
-        assert (body["score"], body["total"]) == (2, 2)
-        (updated,) = graph.call_args.args[1]["updated_nodes"]
-        assert updated["reason"] == "Quiz: 1/1 correct"
+        assert (body["score"], body["total"]) == (3, 3)
+        # Question 2 has no tag and question 3's is not one of the attempt's
+        # concepts: neither is evidence for anything.
+        assert _written(graph) == [("course1", [("n-loops", True)])]
+        assert [c["total"] for c in body["concept_results"]] == [1]
 
     def test_one_courses_failed_write_leaves_the_other_applied(self):
         tables = _SubmitTables([_mcq(1, "n-loops"), _mcq(2, "n-cells")], ["n-loops", "n-cells"])
@@ -708,10 +733,15 @@ class TestSubmit:
         ):
             r = _submit({1: "A", 2: "A"})
         assert r.status_code == 200          # the score landed; mastery is best-effort
-        loops, cells = r.json()["concept_results"]
-        assert (loops["mastery_before"], loops["mastery_after"]) == (0.5, 0.5)
-        assert (cells["mastery_before"], cells["mastery_after"]) == (0.2, pytest.approx(0.23))
+        body = r.json()
+        loops, cells = body["concept_results"]
+        assert (loops["mastery_before"], loops["mastery_after"], loops["mastery_written"]) == (0.5, 0.5, False)
+        assert (cells["mastery_before"], cells["mastery_after"], cells["mastery_written"]) == (
+            0.2, pytest.approx(0.3), True)
+        # A write failed: the attempt keeps no snapshot, and the results say why
+        # the first concept stood still.
         assert not any("mastery_before" in u for u in tables.attempt_updates)
+        assert body["mastery_unmoved"] == ["write_failed"]
         (failed,) = [
             call for call in log_event.call_args_list
             if call.args[0] == "quiz.mastery_write_failed"
@@ -746,6 +776,16 @@ class TestSubmit:
         assert "q3 C" in loops_prompt and "q2 B" in recur_prompt   # the wrong picks, in words
         assert "q2 B" not in loops_prompt
 
+    def test_an_exam_twin_attempt_reports_each_concept_unmoved(self):
+        tables = _SubmitTables([_mcq(1, "n-loops"), _mcq(2, "n-recur")], ["n-loops", "n-recur"])
+        tables.attempt["session_mode"] = "exam_twin"
+        with _submitting(tables) as (graph, _ctx, _saved):
+            r = _submit({1: "A", 2: "A"})
+        assert r.status_code == 200, r.text
+        graph.assert_not_called()   # a dress rehearsal: the score stands, the graph does not move
+        assert [(c["mastery_before"], c["mastery_after"]) for c in r.json()["concept_results"]] == [
+            (0.5, 0.5), (0.4, 0.4)]
+
     def test_a_single_concept_attempt_is_graded_exactly_as_before(self):
         tables = _SubmitTables([_mcq(1, None), _mcq(2, None)], None)
         with _submitting(tables) as (graph, ctx_run, saved):
@@ -753,15 +793,12 @@ class TestSubmit:
         assert r.status_code == 200
         body = r.json()
         assert "concept_results" not in body
-        graph.assert_called_once()
-        (updated,) = graph.call_args.args[1]["updated_nodes"]
-        assert updated == {
-            "concept_name": "Loops", "mastery_delta": pytest.approx(0.01),
-            "reason": "Quiz: 1/2 correct", "event_type": "quiz_partial",
-        }
-        assert (body["mastery_before"], body["mastery_after"]) == (0.5, pytest.approx(0.51))
+        # Every question is evidence for the attempt's one concept.
+        assert _written(graph) == [("course1", [("n-loops", True), ("n-loops", False)])]
+        assert (body["mastery_before"], body["mastery_after"]) == (0.5, pytest.approx(0.5))
         assert [call.args[1] for call in saved.call_args_list] == ["n-loops"]
         assert ctx_run.call_count == 1
+        graph.misconceptions.assert_called_once()
 
 
 def test_one_id_in_the_column_is_not_a_multi_concept_attempt():

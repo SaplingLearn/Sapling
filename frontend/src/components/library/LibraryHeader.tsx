@@ -7,6 +7,7 @@
  *
  * Every value is the design handoff's literal — see `Sapling Library v2.dc.html`.
  */
+import { ReturnBackLink } from "@/components/ReturnBackLink";
 import React from "react";
 import Link from "next/link";
 
@@ -136,7 +137,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
           <div className="relative shrink-0 flex">
             <button
               data-testid="library-upload"
-              className={cn("sapHoverForest", "inline-flex items-center gap-2 pt-0 pr-3.5 pb-0 pl-4 border-0 [background:#445D22] text-accent-fg rounded-sm [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold", canUpload ? "cursor-pointer" : "cursor-not-allowed", canUpload ? "opacity-100" : "opacity-55")}
+              className={cn(canUpload && "sapHoverForest", "inline-flex items-center gap-2 pt-0 pr-3.5 pb-0 pl-4 border-0 [background:#445D22] text-accent-fg rounded-sm [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold", canUpload ? "cursor-pointer" : "cursor-not-allowed [background:var(--bg-subtle)] text-ink-400")}
               onClick={() => onMenu(menu === "upload" ? null : "upload")}
               aria-haspopup="menu"
               aria-expanded={menu === "upload"}
@@ -188,6 +189,8 @@ export function LibraryHeader(props: LibraryHeaderProps) {
               </>
             )}
           </div>
+          {/* opened from the Tutor (`?return=`): the way back there, last as on every page that has one */}
+          <ReturnBackLink />
         </div>
     </header>
   );

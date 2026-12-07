@@ -5,12 +5,15 @@
  *
  *  - The four base statuses ARE the Study page's `Status`
  *    (`components/study/studyModel.ts`): the same keys, mapped from the
- *    server's `mastery_tier` by the same `TIER` table, with the same labels
- *    (`ST_LABEL`: Mastered, Learning, Struggling, Not Started) and the same
- *    fills (`TC`, the `--state-*` tokens).
+ *    map's `mastery_tier` by the same `TIER` table, with the same fills
+ *    (`TC`, the `--state-*` tokens). The map is on the learner model's skill
+ *    (`backend/services/graph_mode/skill.py`), as the dashboard is, so the
+ *    labels are the one ladder's (`stLabel(st, true)`, `lib/levels.ts`):
+ *    Proficient (80% and up), Developing, Getting started (under 30%), Not
+ *    started. "Mastered" is a badge there, never a level.
  *  - Three more are derived from data the Study page already reads, by its
  *    rules:
- *      ready    Not Started, and everything it rests on is Mastered: the
+ *      ready    Not started, and everything it rests on is Proficient: the
  *               Study page's "no gap" (`gapFor`), coloured like its
  *               "Unlocks" tag.
  *      fading   studied, and not seen for REVIEW_AFTER_DAYS (7): the stale
@@ -19,13 +22,14 @@
  *               (`week_delta`).
  *
  * The map shows a tile only for the four that ask for something or say
- * something new (`ON_MAP`). Mastered, Learning and Not Started are already
+ * something new (`ON_MAP`). Proficient, Developing and Not started are already
  * what the node's own fill says, so they appear in the key and hover card.
  *
- * Priority, first match wins: Struggling > Fading > Growing > Mastered >
- * Learning > Ready > Not Started.
+ * Priority, first match wins: Getting started > Fading > Growing > Proficient >
+ * Developing > Ready > Not started.
  */
-import { REVIEW_AFTER_DAYS, ST_LABEL, TC, type Status } from "@/components/study/studyModel";
+import { REVIEW_AFTER_DAYS, TC, stLabel, type Status } from "@/components/study/studyModel";
+import { BAND_DEVELOP_MAX, BAND_NOVICE_MAX } from "@/lib/levels";
 import type { Concept } from "./model";
 
 export type Stage = Status | "ready" | "fading" | "growing";
@@ -53,10 +57,14 @@ const GLYPH = {
   grow: "M8 20V6M4.5 9.5 8 6l3.5 3.5M13 19c0-4.4 2.6-7 7-7 0 4.4-2.6 7-7 7z",
 };
 
+/** The ladder's two cuts as whole percents, for the sentences below. */
+const LOW = Math.round(BAND_NOVICE_MAX * 100);
+const HIGH = Math.round(BAND_DEVELOP_MAX * 100);
+
 export const STAGES: Record<Stage, StageDef> = {
   review: {
-    name: ST_LABEL.review, bg: TC.review, d: GLYPH.thorn,
-    why: (one) => `Studied, but still under 45%. Focus on ${one ? "it" : "these"} to improve.`,
+    name: stLabel("review", true), bg: TC.review, d: GLYPH.thorn,
+    why: (one) => `Studied, but still under ${LOW}%. Focus on ${one ? "it" : "these"} to improve.`,
   },
   fading: {
     name: "Fading", bg: "var(--ink-400)", d: GLYPH.wilt,
@@ -68,13 +76,13 @@ export const STAGES: Record<Stage, StageDef> = {
   },
   ready: {
     name: "Ready", bg: "var(--info)", d: GLYPH.sprout,
-    why: (one) => `Not started, and everything ${one ? "it builds" : "they build"} on is mastered. A good place to begin.`,
+    why: (one) => `Not started, and you're proficient in everything ${one ? "it builds" : "they build"} on. A good place to begin.`,
   },
-  mastered: { name: ST_LABEL.mastered, bg: TC.mastered, d: GLYPH.leaf, why: () => "75% or more." },
-  progress: { name: ST_LABEL.progress, bg: TC.progress, d: GLYPH.bud, why: () => "Started, between 45% and 75%." },
+  mastered: { name: stLabel("mastered", true), bg: TC.mastered, d: GLYPH.leaf, why: () => `${HIGH}% or more.` },
+  progress: { name: stLabel("progress", true), bg: TC.progress, d: GLYPH.bud, why: () => `Started, between ${LOW}% and ${HIGH}%.` },
   new: {
-    name: ST_LABEL.new, bg: TC.new, d: GLYPH.seed,
-    why: (one) => `Not started, and ${one ? "it builds" : "they build"} on concepts that aren't mastered yet.`,
+    name: stLabel("new", true), bg: TC.new, d: GLYPH.seed,
+    why: (one) => `Not started, and ${one ? "it builds" : "they build"} on concepts you're not proficient in yet.`,
   },
 };
 

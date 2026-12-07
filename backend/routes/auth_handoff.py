@@ -40,7 +40,7 @@ def handoff_exchange(body: HandoffExchangeBody):
         user_id = exchange_handoff(body.token, body.nonce, secret=secret)
     except HandoffRefused as exc:
         logger.info("handoff exchange refused: %s", exc)
-        raise HTTPException(status_code=401, detail="Sign-in link is invalid or was already used.")
-    except HandoffStoreUnavailable:
-        raise HTTPException(status_code=503, detail="Could not complete sign-in. Please try again.")
+        raise HTTPException(status_code=401, detail="Sign-in link is invalid or was already used.") from exc
+    except HandoffStoreUnavailable as exc:
+        raise HTTPException(status_code=503, detail="Could not complete sign-in. Please try again.") from exc
     return JSONResponse({"user_id": user_id}, headers={"Cache-Control": "no-store"})

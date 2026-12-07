@@ -10,7 +10,7 @@ import { EMPTY_SCENE, labelOpacity, linkDim, motionFor, visOf, whisperFor, whisp
 type Extra = Record<string, unknown>;
 const concept = (id: string, courseId: string, p: number, extra: Extra = {}): GraphNode => ({
   id, name: `Name ${id}`, subject: courseId, color: "#60842c", course_id: courseId,
-  mastery_score: p, mastery_tier: p >= 0.75 ? "mastered" : p >= 0.45 ? "learning" : p > 0 ? "struggling" : "unexplored",
+  mastery_score: p, mastery_tier: p >= 0.8 ? "mastered" : p >= 0.3 ? "learning" : p > 0 ? "struggling" : "unexplored",
   stage: "new", stage_reason: "", needs: [], unlocks: [], ready: false, signals: [], slip: null, further: 0, further_open: 0, ago: null, tools: [],
   ...extra,
 } as GraphNode);

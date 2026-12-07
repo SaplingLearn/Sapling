@@ -21,19 +21,21 @@
 export const USER_SCOPED_LOCAL_KEYS = [
   'sapling_user', // identity (UserContext)
   'sapling_active_semester', // lib/useActiveSemester.ts
+  'sapling_active_semester_epoch', // lib/useActiveSemester.ts (when that choice was made)
   'sapling_onboarding_draft', // onboarding's legacy shared draft (pre-#757)
   'sapling_quiz_session', // lib/quiz/session.ts
   'sapling_quiz_prefs', // lib/quiz/session.ts + prefs.ts
   'sapling_quiz_dismissed', // lib/quiz/session.ts
   'sapling_concept_descriptions_v2', // lib/quiz/conceptDescriptions.ts (from the student's uploads)
   'sapling_concept_descriptions_v1', // its legacy unkeyed store
-  'sapling_shared_ctx', // chat/SharedContextToggle.tsx (a privacy choice)
-  'sapling_model_pref', // chat/ModelToggle.tsx
+  'sapling_shared_ctx', // the retired Learn screen's shared-context toggle (stale values still cleared)
+  'sapling_model_pref', // the retired Learn screen's model toggle (stale values still cleared)
   'ach:seen-ids', // screens/Achievements.tsx
-  'sapling_last_feedback', // FeedbackFlow.tsx cooldown
-  'sapling_feedback_first_seen', // FeedbackFlow.tsx new-student grace
-  'sapling_last_session_feedback', // SessionFeedbackFlow.tsx cooldown
-  'sapling_session_end_count', // Learn.tsx / SessionFeedbackFlow.tsx
+  'sapling_last_feedback', // lib/feedbackPacing.ts: pulse (FeedbackFlow.tsx) cooldown
+  'sapling_feedback_first_seen', // lib/feedbackPacing.ts: pulse new-student grace
+  'sapling_last_session_feedback', // lib/feedbackPacing.ts: session prompt cooldown
+  'sapling_feedback_sessions', // lib/feedbackPacing.ts: sessions that had a prompt
+  'sapling_session_end_count', // retired session counter (stale values still cleared)
   'sapling_disclaimer_ack', // DisclaimerModal.tsx (each student acknowledges)
 ] as const;
 
@@ -45,7 +47,7 @@ export const USER_SCOPED_LOCAL_PREFIXES = [
 
 /** sessionStorage keys holding one account's data. */
 export const USER_SCOPED_SESSION_KEYS = [
-  'sapling_last_session_context', // Learn.tsx → SessionFeedbackGlobal.tsx
+  'sapling_last_session_context', // lib/feedbackPacing.ts ended session: LoopLearn / Learn.tsx → SessionFeedbackGlobal.tsx
   'sapling_pending_token', // lib/pendingToken.ts
   'sapling_crisis_card_shown_note', // lib/crisisSupport.ts (Send to tutor → Learn)
 ] as const;

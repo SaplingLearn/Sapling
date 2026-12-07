@@ -9,7 +9,7 @@
  * Every path is behind the `graph_mode` flag: with it off the whole router
  * 404s, exactly as if the feature were not deployed.
  */
-import { consumeChatStream, fetchJSON, type StreamChatHandlers } from "@/lib/api";
+import { consumeChatStream, fetchJSON, LOOP_STREAM, type StreamChatHandlers } from "@/lib/api";
 import type { GraphMap } from "./types";
 
 function query(semester?: string): string {
@@ -91,21 +91,26 @@ export type GraphContext = {
   target_id?: string;
 };
 
-/** Clov is the tutor, in the mode a "why" question wants. */
-const CLOV_MODE = "socratic";
-
-/** Open Clov's tutor session on what the map is showing. */
-export const startClov = (userId: string, topic: string, courseId: string | undefined, context: GraphContext, handlers: StreamChatHandlers = {}) =>
+/**
+ * Clov is the tutor: a "just ask" chat (backend services/just_ask.py) that
+ * opens on the first question typed in the panel, as the Tutor page's does
+ * (lib/chatStart.ts). The first event names the chat (`onSession`), then the
+ * answer streams; `done` carries `session_id`, or `null` with the
+ * crisis-support card when nothing was opened.
+ */
+export const startClov = (userId: string, topic: string, courseId: string | undefined, message: string, context: GraphContext, handlers: StreamChatHandlers = {}) =>
   consumeChatStream(
-    "/api/learn/start-session/stream",
-    { user_id: userId, topic, mode: CLOV_MODE, use_shared_context: true, course_id: courseId, graph_context: context },
+    "/api/learn/loop/start-session/stream",
+    { user_id: userId, topic, course_id: courseId, origin: "just_ask", message, use_shared_context: true, graph_context: context },
     handlers,
+    LOOP_STREAM,
   );
 
-/** A follow-up in Clov's session. `graph_context` rides every turn: without it the tutor would get its write tools back. */
+/** A follow-up in Clov's chat. `graph_context` rides every turn: it is how the tutor is told what the map is showing now. */
 export const askClov = (sessionId: string, userId: string, message: string, context: GraphContext, turnId: string, handlers: StreamChatHandlers = {}) =>
   consumeChatStream(
-    "/api/learn/chat/stream",
-    { session_id: sessionId, user_id: userId, message, mode: CLOV_MODE, use_shared_context: true, turn_id: turnId, graph_context: context },
+    "/api/learn/loop/chat/stream",
+    { session_id: sessionId, user_id: userId, message, use_shared_context: true, turn_id: turnId, graph_context: context },
     handlers,
+    LOOP_STREAM,
   );

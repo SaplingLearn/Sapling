@@ -127,7 +127,7 @@ def graph(monkeypatch):
     """The student's graph and the current term; records the semester asked."""
     seen = SimpleNamespace(payload=_graph(), calls=[])
 
-    async def fake_aget_graph(user_id, semester=None):
+    async def fake_aget_graph(user_id, semester=None, skill=False):
         seen.calls.append((user_id, semester))
         return seen.payload
 
@@ -573,7 +573,7 @@ async def test_a_stored_bridge_on_this_map_that_does_not_come_out_is_reported(st
 @pytest.fixture
 def quiet_map(monkeypatch):
     """`get_map` over the fixture graph, with every other read answered empty."""
-    async def fake_aget_graph(user_id, semester=None):
+    async def fake_aget_graph(user_id, semester=None, skill=False):
         return {**_graph(), "stats": {}}
 
     async def no_rows(*args, **kwargs):
