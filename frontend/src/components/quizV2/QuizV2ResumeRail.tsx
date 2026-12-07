@@ -29,8 +29,8 @@ import { useUser } from "@/context/UserContext";
 import { fetchQuizV2Resume } from "@/lib/quizV2/api";
 import type { QuizV2Resumable } from "@/lib/quizV2/types";
 
+import { HubResumeCard } from "../study/HubResumeCard";
 import { previewTitle } from "./QuizV2Preview";
-import { QuizV2ResumeCard } from "./QuizV2States";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -81,7 +81,6 @@ export function QuizV2ResumeRail({ courseId, now }: QuizV2ResumeRailProps) {
   // read during render is impure, and "Paused 2 hours ago" does not need to
   // tick anyway.
   const [readAt, setReadAt] = React.useState<number | null>(null);
-  const [dismissed, setDismissed] = React.useState(false);
 
   React.useEffect(() => {
     if (!on || !userId) return undefined;
@@ -106,19 +105,18 @@ export function QuizV2ResumeRail({ courseId, now }: QuizV2ResumeRailProps) {
 
   const session = found?.session;
   const total = found?.progress?.total ?? 0;
-  if (!session || dismissed || total === 0) return null;
+  if (!session || total === 0) return null;
 
+  const scope = previewTitle(found?.concepts ?? []);
   return (
-    <QuizV2ResumeCard
-      title={previewTitle(found?.concepts ?? [])}
+    <HubResumeCard
+      // The frame names it "<scope> quiz"; with no named concept, "Your quiz".
+      title={scope === "Your quiz" ? scope : `${scope} quiz`}
       done={found?.progress?.answered ?? 0}
       total={total}
       pausedLabel={pausedLabel(pausedAt(session), now ?? readAt ?? 0) ?? undefined}
-      onResume={() => router.push(`/quiz?session=${encodeURIComponent(session.id)}&from=hub`)}
-      // Dismissed, not abandoned: the session stays resumable from history
-      // and expires on its own. A student who clears the card by accident
-      // has not lost the quiz behind it.
-      onDiscard={() => setDismissed(true)}
+      // Back to the hub on the way out (`return`), and the session's own page.
+      onResume={() => router.push(`/quiz/session/${encodeURIComponent(session.id)}?from=hub&return=%2Fstudy`)}
     />
   );
 }

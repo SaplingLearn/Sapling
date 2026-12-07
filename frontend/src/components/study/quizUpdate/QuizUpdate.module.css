@@ -1,0 +1,25 @@
+/* The hub's progress update: keyframes only. Durations ride on the elements
+   (Tailwind `[animation-duration:...]`) so each part's clock is read beside
+   its markup, and `timeline.ts` is the one place the sequence is timed. */
+@keyframes quizUpdatePop {
+  0% { transform: scale(0); opacity: 0; }
+  70% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes quizUpdateUp {
+  from { transform: translateY(28px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes quizUpdateGlow {
+  0% { box-shadow: 0 0 0 0 transparent; }
+  30% { box-shadow: 0 0 0 3px var(--sap-300); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.pop { animation-name: quizUpdatePop; animation-fill-mode: both; animation-timing-function: var(--ease); }
+.up { animation-name: quizUpdateUp; animation-fill-mode: both; animation-timing-function: cubic-bezier(0.2, 1.2, 0.4, 1); }
+.glow { animation-name: quizUpdateGlow; animation-timing-function: var(--ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pop, .up, .glow { animation: none; }
+}

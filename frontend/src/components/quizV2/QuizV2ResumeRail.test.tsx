@@ -66,7 +66,7 @@ afterEach(() => {
 it("offers the session back, named and placed", async () => {
   render(<QuizV2ResumeRail courseId="c1" now={NOW} />);
   expect(await screen.findByTestId("quiz-v2-resume-card")).toBeInTheDocument();
-  expect(screen.getByTestId("quiz-v2-resume-card")).toHaveTextContent("Cell Division");
+  expect(screen.getByTestId("quiz-v2-resume-card")).toHaveTextContent("Cell Division quiz");
   expect(screen.getByTestId("quiz-v2-resume-progress")).toHaveTextContent("Question 5 of 12");
 });
 
@@ -78,11 +78,12 @@ it("says when they stopped", async () => {
 });
 
 it("walks back into that session rather than offering a new one", async () => {
-  // §9.6: `?session=` is a resume. Sending them to Setup would quietly
-  // throw away the questions they already answered.
+  // §9.6: the session's own page is a resume. Sending them to Setup would
+  // quietly throw away the questions they already answered; `return` brings
+  // them back to the hub afterwards.
   render(<QuizV2ResumeRail courseId="c1" now={NOW} />);
   (await screen.findByTestId("quiz-v2-resume")).click();
-  expect(push).toHaveBeenCalledWith("/quiz?session=qs_1&from=hub");
+  expect(push).toHaveBeenCalledWith("/quiz/session/qs_1?from=hub&return=%2Fstudy");
 });
 
 it("asks only for this course's session", async () => {
@@ -122,13 +123,10 @@ it("renders nothing for a session with no items", async () => {
   expect(container).toBeEmptyDOMElement();
 });
 
-it("clears the card without abandoning the quiz behind it", async () => {
-  // Discard is a dismissal: the session stays resumable from history and
-  // expires on its own, so an accidental click costs nothing.
+it("has no dismiss control, as the frame has none", async () => {
   render(<QuizV2ResumeRail courseId="c1" now={NOW} />);
-  (await screen.findByTestId("quiz-v2-resume-discard")).click();
-  await waitFor(() => expect(screen.queryByTestId("quiz-v2-resume-card")).toBeNull());
-  expect(push).not.toHaveBeenCalled();
+  await screen.findByTestId("quiz-v2-resume-card");
+  expect(screen.queryByTestId("quiz-v2-resume-discard")).toBeNull();
 });
 
 // ── how long ago ────────────────────────────────────────────────────────────
