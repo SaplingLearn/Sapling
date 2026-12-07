@@ -212,10 +212,14 @@ the Quick Reviews bump), several Practice controls (closeness, coverage, number
 of sets, "Mixed", "Practice exam", reading percentage), and the Review-done
 screen's "when each comes back".
 
-Note: **the Builder calls no API at all.** `frontend/src/components/quizV2/builder/QuizV2Builder.tsx` is presentational,
-taking `BuilderCourse` props; there is no `/builder/*` route in
-`backend/routes/quiz_v2.py` (30 endpoints, all session-lifecycle). Whoever mounts it
-must feed it.
+Note: **the Builder calls no API at all.** `frontend/src/components/quizV2/builder/QuizV2Builder.tsx`
+is presentational, taking `BuilderCourse` props, and `POST /builder/interpret` is
+one of the two genuinely missing endpoints (§4b). Its concept tiles, though, are
+`GET /setup` — the handoff calls that `/plan`.
+
+**Correction, 2026-12-07:** an earlier draft of this file put "Practice from your
+files" in this bucket. That was wrong — it is built, as `/source-sets` (§4b).
+Check §4b before adding anything here; this bucket is smaller than it looks.
 
 ### B — Needs design work. The frame does not match its source.
 
@@ -278,6 +282,48 @@ and height of ~34 named parts. Use it when you want a number for one frame.
 `manifest.json` lists every state id and the source lines it came from, which is
 the fastest way to find a frame in the design source. Do not build a sweep across
 all 209 states; that was the last plan and it is not this one.
+
+---
+
+## 4b. The translation table — read this before you decide anything is missing
+
+**This is the single most expensive thing about the handoff, and it is now fixed
+here.** The handoff's §10.2 specifies the whole API the UI needs, precisely. But
+the handoff subordinates its own §10 to the owner's spec ("the owner-approved
+quiz v2 spec wins on data model and API"), and that spec renamed almost
+everything and mounted it on a new router. The handoff also says "paths extend
+the existing `/api/quiz` router", which the build did not do — it made
+`/api/quiz/v2`.
+
+So the design and the backend describe the same features in two vocabularies,
+and nobody wrote the mapping down. Every frame therefore cost a discovery step,
+and the discovery step is where the hours went — sometimes ending in the wrong
+answer, "nothing serves this", when something did under another name.
+
+| Handoff §10.2 says | The code actually has | |
+|---|---|---|
+| `GET /config` | `GET /config` | same |
+| `GET /plan` | `GET /setup` | renamed |
+| `POST /generate` | `POST /sessions` | renamed |
+| `GET /attempts/{id}/events` | `GET /sessions/{id}/events` | renamed |
+| `GET /attempts/{id}` | `GET /sessions/{id}` + `/sessions/{id}/items` | renamed, split |
+| `PATCH /attempts/{id}/progress` | `PATCH /sessions/{id}/progress` | renamed |
+| `POST /attempts/{id}/hint` | `POST /items/{item_id}/hint` | re-keyed to the item |
+| `POST /attempts/{id}/answer` | `POST /items/{item_id}/answer` | re-keyed to the item |
+| `POST /attempts/{id}/skip` | `POST /items/{item_id}/skip` | re-keyed to the item |
+| `POST /attempts/{id}/retry` | `POST /sessions/{id}/retry` | renamed |
+| `POST /submit` | `POST /sessions/{id}/complete` | renamed |
+| `POST /attempts/{id}/abandon` | `POST /sessions/{id}/abandon` | renamed |
+| `GET /attempts/{id}/hub-delta` | `GET /sessions/{id}/hub-delta` + `/hub-delta/seen` | renamed |
+| `GET /reviews`, `POST /reviews/start` | `GET /reviews` | folded |
+| **"Practice from your files"** (§8.3, frames `pe-*`) | **`/source-sets`** (POST, GET, GET/PATCH `{id}`), table `quiz_v2_blueprints`, `agents/quiz_v2_blueprint.py` | **renamed wholesale** — spec §6.8 calls it source sets. It is BUILT. Do not rebuild it. |
+| `POST /setup/suggest` | — | **genuinely missing** |
+| `POST /builder/interpret` | — | **genuinely missing** |
+
+**Two endpoints are genuinely missing. Everything else exists under another
+name.** Before you write "nothing serves this frame" in §5, check this table and
+then grep `backend/routes/quiz_v2.py` (30 endpoints). Assume it is built under a
+different word until you have looked.
 
 ---
 
