@@ -1247,6 +1247,12 @@ New questions found during implementation are added here as they are answered by
       second file read "Homework 3, Q6". It is numbered within its own paper.
     - After the changes, twelve reads of the same exam: every type, mark and concept name
       right, 2 to 3 seconds each.
+    - Twins of those five rows, written by the real writer: all five written in their
+      paper's type and all five passed the checks. The calculation came back with new
+      numbers (2,000 beetles and 320 became 400 and 64). The two recall questions came back
+      as the same fact reworded, because a one-fact question has nothing else to vary and
+      its summary names the fact. **Open:** whether a recall question's twin should move to
+      a neighbouring fact of the same concept.
 
 ---
 
