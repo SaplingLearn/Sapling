@@ -280,3 +280,31 @@ def test_the_score_is_pure():
         if isinstance(node, ast.ImportFrom) and node.module
     }
     assert not any(m.startswith(("db.", "agents", "services.")) for m in modules)
+
+
+# ── relevance nobody measured ───────────────────────────────────────────────
+#
+# Relevance is read off the passages an item was written from. A catalog or
+# general item has none. Scoring that 0 is scoring it as the WRONG question.
+
+
+@pytest.mark.parametrize("bloom", ["remember", "understand", "apply"])
+@pytest.mark.parametrize("mastery", [0.0, 0.5, 0.9])
+def test_a_question_with_no_passages_can_still_be_asked(bloom, mastery):
+    assert is_useful(signals(relevance=None, grounding="general",
+                             bloom=bloom, mastery=mastery))
+
+
+def test_unmeasured_relevance_is_not_the_wrong_questions_zero():
+    unmeasured = score(signals(relevance=None, grounding="general"))
+    wrong = score(signals(relevance=0.0, grounding="general"))
+    assert unmeasured > wrong
+
+
+def test_a_general_question_still_ranks_below_one_from_their_material():
+    assert (score(signals(relevance=None, grounding="general"))
+            < score(signals(relevance=0.8, grounding="material")))
+
+
+def test_a_question_the_verifier_rejected_scores_no_relevance_measured_or_not():
+    assert components(signals(relevance=None, verifier_agrees=False))["relevance"] == 0.0

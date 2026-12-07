@@ -280,3 +280,33 @@ def test_two_identical_runs_serve_the_same_quiz():
         for i in range(5)
     ]
     assert keep_best(results, 3) == keep_best(list(reversed(results)), 3)
+
+
+# ── an operation written as a word (found with the real writer) ─────────────
+
+
+@pytest.mark.parametrize("line", [
+    "square root of 0.09 = 0.3",
+    "sqrt(0.16) = 0.4",
+    "0.4 squared = 0.16",
+    "half of 6.4 = 3.2",
+    "25% = 0.25",
+    "log 100 = 2",
+])
+def test_an_operation_written_as_a_word_is_not_read_as_a_wrong_sum(line):
+    """Stripping "square root of" as if it were a unit left "0.09 = 0.3",
+    and a correct item was dropped as wrong arithmetic."""
+    assert checking._line_checks(line)
+
+
+def test_a_step_showing_a_square_root_in_words_is_served():
+    original = ITEMS["steps"]["key"]["steps"]
+    steps = [dict(original[0], value="0.3", show="square root of 0.09 = 0.3"),
+             *original[1:]]
+    key = {**ITEMS["steps"]["key"], "steps": steps}
+    assert check(candidate("steps", key=key)).servable
+
+
+def test_plain_wrong_arithmetic_is_still_caught():
+    assert not checking._line_checks("6.4 / 2 = 3.4")
+    assert not checking._line_checks("6.4 pg / 2 = 3.4 pg")

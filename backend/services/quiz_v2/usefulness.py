@@ -81,6 +81,16 @@ GROUNDING_SCORE: dict[str, float] = {
 #: those courses look useless.
 UNKNOWN_OBJECTIVE = 0.5
 
+#: What an unmeasured `relevance` scores. Relevance is measured from the
+#: passages an item was written from; an item written from the catalog or
+#: from general knowledge has none, so there is nothing to measure. That
+#: was scored 0, the score of an item about the WRONG concept, and at 30%
+#: of the total it sank them: a `remember` question could never reach the
+#: floor, and a student past two-thirds mastery with no uploads had every
+#: question dropped. "General is allowed, just ranked lower" (§16.3): the
+#: lower grounding score already ranks it lower.
+UNKNOWN_RELEVANCE = 0.5
+
 #: Spec §16.3's `need` bonuses, on top of (1 - mastery).
 STALE_BONUS = 0.2
 MISCONCEPTION_BONUS = 0.3
@@ -93,7 +103,8 @@ class Signals:
     #: Embedding similarity of the item to its concept and focus section,
     #: rescaled to 0..1. The verifier must also agree it is about that
     #: concept — a high similarity on an item the verifier rejected is 0.
-    relevance: float
+    #: None when there were no passages to measure it against.
+    relevance: float | None
     #: The item's grounding: material, catalog or general.
     grounding: str
     #: The writer's Bloom level.
@@ -121,7 +132,9 @@ def _clamp(value: float) -> float:
 def components(signals: Signals) -> dict[str, float]:
     """The six parts, each 0..1, stored on `generation_meta` for analytics
     and for the "Why this question?" popover (spec §16.5)."""
-    relevance = _clamp(signals.relevance) if signals.verifier_agrees else 0.0
+    measured = (UNKNOWN_RELEVANCE if signals.relevance is None
+                else _clamp(signals.relevance))
+    relevance = measured if signals.verifier_agrees else 0.0
     need = _clamp(
         (1.0 - _clamp(signals.mastery))
         + (STALE_BONUS if signals.stale else 0.0)

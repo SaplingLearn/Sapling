@@ -316,3 +316,27 @@ def test_the_writer_is_told_to_hand_the_slot_number_back():
     assert "0-based" not in described
     assert "copied exactly" in described
     assert "SLOT number back" in quiz_v2_writer.batch_message(["SLOT 7"])
+
+
+# ── relevance, where there was nothing to measure it against ────────────────
+
+
+def test_a_general_items_relevance_is_unmeasured_not_zero(agent):
+    """Zero is the score of a question about the wrong concept. It sank
+    every recall question a student with no uploads was written."""
+    assert write(1)[0].signals.relevance is None
+
+
+def test_a_catalog_items_relevance_is_unmeasured(agent):
+    source = grounding.Source(kind=grounding.CATALOG, has_catalog=True)
+    assert write(1, sources={"n1": source})[0].signals.relevance is None
+
+
+def test_the_writer_is_told_how_long_a_passage_is():
+    from services.quiz_v2 import types
+    from services.quiz_v2.types import passage
+
+    shape = types.payload_shape("passage")
+    assert f"{passage.MIN_WORDS} to {passage.MAX_WORDS} words" in shape
+    # A type with no such rule says nothing extra.
+    assert ";" not in types.payload_shape("mc")

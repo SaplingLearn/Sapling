@@ -1110,6 +1110,30 @@ New questions found during implementation are added here as they are answered by
       a draft does not move `version`.
     - Hints already shown are not restored on a refresh yet; the wager and the draft are.
 
+20. **What the first real-model run of the writer changed** (2026-12-07; §6.4, §6.5, §16.3).
+    Decided by Claude Code during the takeover, pending owner review. One slot of every type
+    (bar `label`) was written by the real writer model from two concepts' passages and run
+    through the server's own checks. Nothing was stored.
+    - The writer's schema called `slot` a 0-based index while the brief numbers a slot by its
+      plan position. The model answered 0 to 3 for slots 1 to 4 and the whole batch failed the
+      type check: the first batch of a session was dropped, silently. The schema now asks for
+      the SLOT number back unchanged, and the server reads a batch's numbers three ways (as
+      given, as an index, one less) and takes the one that fits the most types.
+    - §6.5's arithmetic check stripped words as units, so "square root of 0.09 = 0.3" was read
+      as "0.09 = 0.3" and a correct item was dropped. A side that names an operation in words,
+      or carries a percent sign, is now left unchecked rather than disproved.
+    - §16.3's relevance is read off the passages an item was written from. A catalog or
+      general item has none and was scored 0, which is the wrong question's score: a
+      `remember` item could never reach the 0.45 floor, and a student past two-thirds mastery
+      with no uploads had every question dropped. Unmeasured relevance now scores 0.5, the
+      same neutral value an unknown `objective` gets. General still ranks below material
+      through `grounding`.
+    - A passage's 150 to 400 words is checked in code, so the shape handed to the writer never
+      said it, and the model wrote 95. A type can now state such a rule beside its shape
+      (`WRITER_RULES`).
+    - After these, 25 of 25 types came back written and servable in one run (about 45 seconds
+      for seven batches).
+
 ---
 
 ## 16. Material requirements per type, and how usefulness is judged

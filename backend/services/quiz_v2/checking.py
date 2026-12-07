@@ -168,6 +168,19 @@ def _step_checks(step: dict) -> bool:
 _WORDS = re.compile(r"[A-Za-zµμ°%]+")
 
 
+#: An operation written as a word, or a percent sign. Stripping these as
+#: if they were units changes what the line says: "square root of 0.09 =
+#: 0.3" became "0.09 = 0.3" and a correct Hardy-Weinberg item was thrown
+#: away as wrong arithmetic (found with the real writer, twice in two
+#: runs). A side that names one is not something this check can read.
+_OPERATION = re.compile(
+    r"%|\b(sqrt|roots?|log\w*|ln|exp|sin|cos|tan|squared|cubed|power|times|"
+    r"plus|minus|half|halve[sd]?|doubled?|twice|thirds?|quarters?|divided|"
+    r"percent)\b",
+    re.IGNORECASE,
+)
+
+
 def _arithmetic_side(text: str) -> Fraction | None:
     """A worked line's side as an exact number, or None when it is not one.
 
@@ -175,6 +188,8 @@ def _arithmetic_side(text: str) -> Fraction | None:
     over numbers. None means "this is not a calculation I can check", which
     is NOT the same as "this is wrong".
     """
+    if _OPERATION.search(text):
+        return None
     bare = _WORDS.sub(" ", text).strip()
     if not bare or not any(ch.isdigit() for ch in bare):
         return None

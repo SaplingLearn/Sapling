@@ -285,7 +285,10 @@ def _signals(spec, source, item):
     from services.quiz_v2.usefulness import Signals
 
     return Signals(
-        relevance=source.relevance if source else 0.0,
+        # Measured only where there were passages to measure it against.
+        relevance=(source.relevance
+                   if source is not None and source.kind == grounding.MATERIAL
+                   else None),
         grounding=source.kind if source else grounding.GENERAL,
         bloom=item.bloom,
         mastery=getattr(spec, "mastery", 0.5),

@@ -37,6 +37,14 @@ KEY = "passage"
 MIN_WORDS = 150
 MAX_WORDS = 400
 
+#: Said to the writer beside the shape. The word range is checked by code,
+#: not by the schema, so the shape alone never mentioned it: the real
+#: writer handed back 95 words and the item was dropped.
+WRITER_RULES = (
+    f"the sentences together make a passage of {MIN_WORDS} to {MAX_WORDS} "
+    "words, in 2 to 4 paragraphs"
+)
+
 
 class ChoicePart(StrictModel):
     kind: str = Field(pattern=r"^choice$")

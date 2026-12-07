@@ -322,7 +322,12 @@ def payload_shape(type_key: str) -> str:
     Only the fields the WRITER owns: see `SERVER_OWNED`.
     """
     skip = SERVER_OWNED + SERVER_OWNED_BY_TYPE.get(type_key, ())
-    return _shape(module_for(type_key).Payload, skip=skip)
+    module = module_for(type_key)
+    shape = _shape(module.Payload, skip=skip)
+    # A rule the validator enforces in code is not in the schema, so the
+    # shape cannot say it. A type states those in `WRITER_RULES`.
+    rules = getattr(module, "WRITER_RULES", "")
+    return f"{shape}; {rules}" if rules else shape
 
 
 def key_shape(type_key: str) -> str:
