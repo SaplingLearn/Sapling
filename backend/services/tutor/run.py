@@ -8,6 +8,7 @@ observe-only router hook (#640).
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from pydantic_ai.messages import ModelResponse, TextPart
 
@@ -19,6 +20,9 @@ from models import ChatBody
 from services.chat_stream import join_text_parts
 from services.tutor.course import _get_catalog_chunk, _get_course_info
 from services.tutor_router import observe_tutor_turn
+
+if TYPE_CHECKING:
+    from services.tutor.map_context import MapTurn
 
 # Log records keep the name they had in routes/learn.py before the #118 split:
 # the move must not change what an operator (or a caplog test) filters on.
@@ -306,14 +310,21 @@ def _prepare_chat_run(
     use_shared_context: bool,
     request_id: str,
     model_pref: str | None = None,
+    map_turn: MapTurn | None = None,
 ) -> tuple:
     """Build (agent, assembled_message, run_kwargs, deps) for a chat turn.
 
     Shared verbatim by the JSON path (`_chat_via_agent`) and the streaming
     route so prompt assembly never forks. Extracted from `_chat_via_agent`;
     behavior is unchanged.
+
+    `map_turn` (services/tutor/map_context.py) is set when the request came
+    from Graph Mode. The turn then runs on that mode's READ-ONLY agent (no
+    `apply_graph_update_tool`, no `update_mastery_tool`), and its block, when
+    it has one (the opening turn), joins the context after the tutor's own.
+    Everything else is the same turn: same safety prompts, limits and usage.
     """
-    agent = agent_for_mode(mode)
+    agent = agent_for_mode(mode, graph_mode=map_turn is not None)
 
     # `session_id` scopes read_session_history_tool to *this* session.
     deps = SaplingDeps(
@@ -357,6 +368,11 @@ def _prepare_chat_run(
         graph_block = build_graph_context_block(user_id, course_id, user_message)
         if graph_block:
             context_blocks.append(graph_block)
+
+    if map_turn is not None and map_turn.block:
+        # Graph Mode's facts, rebuilt by the server from ids. Last, so they
+        # sit next to the question they are about.
+        context_blocks.append(map_turn.block)
 
     # M7: the text a NEW concept must appear in this turn: the student's own
     # message and the context assembled for it. The run's read tools extend

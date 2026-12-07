@@ -784,6 +784,80 @@ def test_env_module_import_sets_stream_pacing(monkeypatch):
     assert function_stream_delay_ms() == 150
 
 
+# ── Graph Mode ("Clov") ───────────────────────────────────────────────────
+#
+# A tutor turn that carries a `graph_context` runs on the read-only Graph Mode
+# agents (agents/chat_tutor.py). They are the same task, `chat_tutor`, so the
+# lane needs no second handler: dispatch is by task, and the handler above
+# answers them, streamed or not, with the same constants.
+
+
+@pytest.mark.parametrize("mode", ["socratic", "expository", "teachback"])
+def test_graph_mode_tutor_is_served_by_the_chat_tutor_handler(monkeypatch, mode):
+    from agents.chat_tutor import agent_for_mode
+
+    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
+    monkeypatch.setenv(
+        "SAPLING_FUNCTION_HANDLERS", "agents.function_handlers_e2e"
+    )
+    agent = agent_for_mode(mode, graph_mode=True)
+
+    with agent.override(model=model_for("chat_tutor")):
+        result = agent.run_sync("GRAPH MODE CONTEXT ...", deps=_deps())
+
+    from agents.function_handlers_e2e import E2E_TUTOR_REPLY
+
+    assert result.output == E2E_TUTOR_REPLY
+
+
+def test_graph_mode_tutor_streams_the_same_constant(monkeypatch):
+    """The Clov panel streams (POST /api/learn/start-session/stream and
+    /chat/stream): the seam replays the constant through
+    `services.chat_stream.stream_agent_turn`, as it does for /learn."""
+    import asyncio
+
+    from agents import TUTOR_LIMITS
+    from agents._providers import set_function_stream_delay_ms
+    from agents.chat_tutor import agent_for_mode
+    from services.chat_stream import stream_agent_turn
+
+    monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
+    monkeypatch.setenv(
+        "SAPLING_FUNCTION_HANDLERS", "agents.function_handlers_e2e"
+    )
+    agent = agent_for_mode("socratic", graph_mode=True)
+    deps = _deps()
+
+    async def drive() -> list:
+        events = []
+        with agent.override(model=model_for("chat_tutor")):
+            # Load the env module (it sets the lane's 150ms pacing at import),
+            # then stream unpaced: pacing is not what this pins.
+            await agent.run("warm-up", deps=deps)
+            set_function_stream_delay_ms(0)
+            async for ev in stream_agent_turn(
+                agent=agent,
+                user_message="GRAPH MODE CONTEXT ...",
+                run_kwargs={"deps": deps, "message_history": [], "usage_limits": TUTOR_LIMITS},
+                deps=deps,
+                on_complete=lambda reply, graph_update, mastery_changes: {},
+                request_id="e2e-req",
+            ):
+                events.append(ev)
+        return events
+
+    events = asyncio.run(drive())
+
+    from agents.function_handlers_e2e import E2E_TUTOR_REPLY
+
+    assert [e.type for e in events][0] == "status"
+    assert events[-1].type == "done"
+    assert events[-1].data["reply"] == E2E_TUTOR_REPLY
+    assert "".join(e.data["delta"] for e in events if e.type == "token") == E2E_TUTOR_REPLY
+    # Read-only: nothing was written, so no graph_update event exists to send.
+    assert not [e for e in events if e.type == "graph_update"]
+
+
 # ── Typed decision seam / tutor router (#640, ADR 0027) ───────────────────
 #
 # Function mode turns the decision seam on automatically, and the tutor router

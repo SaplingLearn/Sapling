@@ -21,6 +21,7 @@ from services.request_limits import aenforce_abuse_limit
 from services.chat_stream import stream_agent_turn
 from services.graph_service import get_graph
 from services.request_context import current_request_id
+from services.tutor import map_context
 from services.tutor.course import _get_course_id_for_topic, _session_course_id, _session_offering
 from services.tutor.messages import (
     _load_message_history,
@@ -71,6 +72,13 @@ async def chat_stream(body: ChatBody, request: Request):
             headers={"X-Request-ID": request_id, "Cache-Control": SSE_CACHE_CONTROL},
         )
 
+    # A turn sent from Graph Mode runs read-only; an id that is not the
+    # student's is a 404 before the stream opens.
+    map_turn = (
+        await map_context.follow_up_turn(body.user_id, body.graph_context)
+        if body.graph_context is not None else None
+    )
+
     # Load prior turns BEFORE the new user row is written, so history is
     # conversation state up to (not including) this turn.
     user_row_id, assistant_row_id = _turn_row_ids(body)
@@ -90,6 +98,7 @@ async def chat_stream(body: ChatBody, request: Request):
         use_shared_context=body.use_shared_context,
         request_id=request_id,
         model_pref=body.model_pref,
+        map_turn=map_turn,
     )
     # No extra model override here: _prepare_chat_run already applied the
     # seam-aware fast/smart preference (_resolve_model_pref), and the agent's
@@ -139,7 +148,7 @@ async def chat_stream(body: ChatBody, request: Request):
         # chat.message_sent, so _persist must not also run —
         # stream_agent_turn enforces that exclusivity. model_pref="fast"
         # (D2): the second chance runs on the fast tier.
-        return await _chat_turn_json(body, request, model_pref="fast")
+        return await _chat_turn_json(body, request, model_pref="fast", map_turn=map_turn)
 
     def _usage(run_result) -> None:
         # #118: streaming turns report usage via the final AgentRunResultEvent,
@@ -201,10 +210,18 @@ async def start_session_stream(body: StartSessionBody, request: Request):
     )
     session_id = str(uuid.uuid4())
 
+    # Graph Mode (Clov): the opener runs read-only and is told the map by ids.
+    # An id that is not the student's is a 404 before the stream opens and
+    # before any course or offering is resolved.
+    map_turn = (
+        await map_context.opening_turn(body.user_id, body.graph_context)
+        if body.graph_context is not None else None
+    )
+
     course_id = body.course_id or await _get_course_id_for_topic(body.topic, body.user_id)
     offering_id = await run_in_threadpool(_session_offering, body, course_id)
 
-    user_message = (
+    user_message = map_turn.opener if map_turn is not None else (
         f"Student wants to learn about: {body.topic}\n\n"
         "Begin the session with a warm greeting and your first question or explanation."
     )
@@ -220,6 +237,7 @@ async def start_session_stream(body: StartSessionBody, request: Request):
         use_shared_context=body.use_shared_context,
         request_id=request_id,
         model_pref=body.model_pref,
+        map_turn=map_turn,
     )
     # No extra model override here: _prepare_chat_run already applied the
     # seam-aware fast/smart preference (_resolve_model_pref), and the agent's
@@ -255,7 +273,7 @@ async def start_session_stream(body: StartSessionBody, request: Request):
         # stream_agent_turn's docstring). model_pref="fast" (D2): the
         # second chance runs on the fast tier.
         return await _start_session_agent(body, session_id, model_pref="fast",
-                                          request_id=request_id)
+                                          request_id=request_id, map_turn=map_turn)
 
     def _usage(run_result) -> None:
         # #118: same hook as /chat/stream — the opener runs the same

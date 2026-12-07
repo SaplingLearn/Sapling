@@ -23,6 +23,7 @@ from services.chat_stream import merge_graph_updates
 from services.graph_service import get_graph
 from services.request_context import current_request_id
 from services.tutor.course import _get_course_id_for_topic, _session_course_id, _session_offering
+from services.tutor import map_context
 from services.tutor.errors import HTTPException
 from services.tutor.messages import (
     _load_message_history,
@@ -90,6 +91,7 @@ async def _start_session_agent(
     *,
     model_pref: str | None = None,
     request_id: str | None = None,
+    map_turn: map_context.MapTurn | None = None,
 ) -> dict:
     """Core start-session pipeline on chat_tutor_agent: _prepare_chat_run
     (empty history) -> agent.run -> record_agent_usage -> stash
@@ -111,6 +113,12 @@ async def _start_session_agent(
     a different, faster model is a materially better second chance than
     re-rolling the same tier, and it bounds the client's 45s idle window.
 
+    `map_turn`: a start from Graph Mode (`body.graph_context`). The streaming
+    route has already built it and passes it through; `None` builds it here.
+    The opener then runs read-only and is told the map by ids, and the
+    client's `topic` stays the session's title but is left out of the prompt
+    (services/tutor/map_context.py).
+
     A whitespace-only greeting raises UnexpectedModelBehavior (the #153
     bare-newline-after-tool-call quirk) so the caller's guardrail mapping —
     or the stream's Rung-1 ladder — handles it instead of stashing an empty
@@ -127,13 +135,18 @@ async def _start_session_agent(
     # own, so its usage rows join the turn regardless of ambient context.
     request_id = request_id or current_request_id() or str(uuid.uuid4())
 
+    # Graph Mode first: an id that is not the student's is a 404 before any
+    # course or offering is resolved.
+    if map_turn is None and body.graph_context is not None:
+        map_turn = await map_context.opening_turn(body.user_id, body.graph_context)
+
     # Use abstract course_id from body, or resolve it from the topic. The graph
     # + shared context key on this abstract id; the session row keys on the
     # offering `_session_offering` picks (a client-named course is gated, #115).
     course_id = body.course_id or await _get_course_id_for_topic(body.topic, body.user_id)
     offering_id = await run_in_threadpool(_session_offering, body, course_id)
 
-    user_message = (
+    user_message = map_turn.opener if map_turn is not None else (
         f"Student wants to learn about: {body.topic}\n\n"
         "Begin the session with a warm greeting and your first question or explanation."
     )
@@ -149,6 +162,7 @@ async def _start_session_agent(
         use_shared_context=body.use_shared_context,
         request_id=request_id,
         model_pref=model_pref if model_pref is not None else body.model_pref,
+        map_turn=map_turn,
     )
 
     try:
@@ -248,6 +262,7 @@ async def _chat_via_agent(
     use_shared_context: bool,
     request_id: str,
     model_pref: str | None = None,
+    map_turn: map_context.MapTurn | None = None,
 ) -> tuple[dict, tuple[str, str | None]]:
     """Run chat_tutor_agent and return the wire response shape.
 
@@ -279,6 +294,7 @@ async def _chat_via_agent(
         use_shared_context=use_shared_context,
         request_id=request_id,
         model_pref=model_pref,
+        map_turn=map_turn,
     )
 
     try:
@@ -366,6 +382,7 @@ async def _chat_turn_json(
     request: Request,
     *,
     model_pref: str | None = None,
+    map_turn: map_context.MapTurn | None = None,
 ) -> dict:
     """One full non-streaming chat turn: agent run, persistence, and the
     #117 `chat.message_sent` emission — the SINGLE emission site for
@@ -384,7 +401,15 @@ async def _chat_turn_json(
 
     This is also one of the two points the observe-only tutor router (#640)
     is scheduled from — see `_observe_persisted_turn`.
+
+    `map_turn`: a turn sent from Graph Mode (`body.graph_context`) runs
+    read-only. The streaming route passes the one it already checked; `None`
+    checks here. Nothing is run or written for an id that is not the
+    student's (404).
     """
+    if map_turn is None and body.graph_context is not None:
+        map_turn = await map_context.follow_up_turn(body.user_id, body.graph_context)
+
     # Unify with the middleware-stamped request ID so agent traces and
     # any downstream error payloads share the same correlation key.
     request_id = (
@@ -413,6 +438,7 @@ async def _chat_turn_json(
         use_shared_context=body.use_shared_context,
         request_id=request_id,
         model_pref=model_pref if model_pref is not None else body.model_pref,
+        map_turn=map_turn,
     )
 
     # Encryption happens inside save_message (`encrypt_if_present`).

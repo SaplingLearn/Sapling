@@ -50,3 +50,22 @@ def test_all_tools_registered():
     # (dict keyed by tool name) — see commit a850d31 for the gotcha.
     tool_names = set(socratic_agent._function_toolset.tools.keys())
     assert expected == tool_names
+
+
+def test_graph_mode_tools_registered():
+    """Graph Mode ("Clov") runs the same tutor read-only: the five read tools
+    and the whole-map reader, and NEITHER graph writer, in every mode. A write
+    tool appearing here lets a turn asked from the map change mastery."""
+    expected = {
+        "search_course_materials",
+        "read_session_history_tool",
+        "read_user_progress_tool",
+        "read_graph_neighborhood",
+        "read_concepts_for_user",
+        "read_graph_mode_context",
+    }
+    for mode in ("socratic", "expository", "teachback"):
+        agent = agent_for_mode(mode, graph_mode=True)
+        assert set(agent._function_toolset.tools.keys()) == expected, mode
+        # The map reader exists on the Graph Mode run only.
+        assert "read_graph_mode_context" not in agent_for_mode(mode)._function_toolset.tools

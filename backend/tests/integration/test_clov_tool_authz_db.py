@@ -126,6 +126,106 @@ def test_graph_reads_with_victims_concept_names_return_only_the_callers_graph(db
         assert abs(own[c.concept_name.casefold()] - c.mastery) < 1e-6
 
 
+# ── Graph Mode (Clov opened from the knowledge map) ───────────────────────
+#
+# The Graph Mode tutor is told about the map by ids the BROWSER sends
+# (`graph_context`), and reads the whole map through one more tool. Both must
+# stay inside the caller's own graph, and neither may write.
+
+
+def _own_map(db_conn, user_id: str) -> set[tuple[str, int]]:
+    from services.graph_mode import pct
+
+    rows = db_conn.execute(
+        "SELECT concept_name, mastery_score FROM graph_nodes WHERE user_id = %s", (user_id,),
+    ).fetchall()
+    return {(r["concept_name"].casefold(), pct(float(r["mastery_score"] or 0))) for r in rows}
+
+
+def test_the_map_reader_returns_only_the_callers_own_map(db_conn):
+    from agents.tools.graph_read import read_graph_mode_context_tool
+
+    before, events = _victim_graph(db_conn), _victim_events(db_conn)
+    for caller in (USER_SECOND, USER_ACTIVE):
+        own = _own_map(db_conn, caller)
+        found = _run(read_graph_mode_context_tool(_ctx(caller)))
+        shown = [c for course in found.courses for c in course.concepts]
+        assert found.total_concepts == len(shown) + found.not_shown
+        for c in shown:
+            # Whatever comes back is the caller's own row (same name AND score).
+            assert (c.name.casefold(), c.mastery_pct) in own
+    assert shown, "the rich seed gives the victim a map"
+    # Reading the map writes nothing.
+    assert _victim_graph(db_conn) == before
+    assert _victim_events(db_conn) == events
+
+
+@pytest.mark.parametrize("kind", ["route", "trace", "what_if", "concept", "lens", "lasso"])
+def test_a_graph_context_naming_a_victims_node_is_refused(db_conn, kind):
+    from fastapi import HTTPException
+
+    from models import GraphContext
+    from services.tutor import map_context
+
+    victim_node = next(iter(_victim_graph(db_conn)))
+    ctx = GraphContext(kind=kind, target_id=victim_node, node_ids=[victim_node])
+    for turn in (map_context.opening_turn, map_context.follow_up_turn):
+        with pytest.raises(HTTPException) as refused:
+            _run(turn(USER_SECOND, ctx))
+        assert refused.value.status_code == 404
+
+
+@pytest.mark.parametrize("node_id", _HOSTILE_IDS)
+def test_a_graph_context_with_a_postgrest_shaped_id_is_refused(db_conn, node_id):
+    """The ids are compared in Python, never spliced into a filter, so no id
+    shape can widen the read to the victim's rows."""
+    from fastapi import HTTPException
+
+    from models import GraphContext
+    from services.tutor import map_context
+
+    own_node = db_conn.execute(
+        "SELECT id FROM graph_nodes WHERE user_id = %s LIMIT 1", (USER_SECOND,)
+    ).fetchone()
+    ids = [node_id, *([own_node["id"]] if own_node else [])]
+    for turn in (map_context.opening_turn, map_context.follow_up_turn):
+        with pytest.raises(HTTPException) as refused:
+            _run(turn(USER_SECOND, GraphContext(kind="lasso", node_ids=ids)))
+        assert refused.value.status_code == 404
+
+
+def test_a_graph_context_of_the_callers_own_node_is_told_from_their_rows(db_conn):
+    from models import GraphContext
+    from services.graph_mode import pct
+    from services.tutor import map_context
+
+    before, events = _victim_graph(db_conn), _victim_events(db_conn)
+    node_id = "rich-node-cs-pointers"
+    name, score = before[node_id]
+    ctx = GraphContext(kind="concept", target_id=node_id)
+    turn = _run(map_context.opening_turn(USER_ACTIVE, ctx))
+    assert f"Concept: {name}" in turn.block
+    assert f"Mastery: {pct(score)}%" in turn.block
+    assert _run(map_context.follow_up_turn(USER_ACTIVE, ctx)).block == ""
+    # Being told about the map writes nothing.
+    assert _victim_graph(db_conn) == before
+    assert _victim_events(db_conn) == events
+
+
+def test_the_graph_mode_tutor_has_no_write_tool_and_no_identity_argument():
+    from agents.chat_tutor import agent_for_mode
+
+    banned = {"user_id", "course_id", "session_id", "note_id", "offering_id", "document_id",
+              "node_id", "node_ids", "target_id"}
+    for mode in ("socratic", "expository", "teachback"):
+        tools = agent_for_mode(mode, graph_mode=True)._function_toolset.tools  # noqa: SLF001
+        assert "read_graph_mode_context" in tools
+        assert not {"apply_graph_update_tool", "update_mastery_tool"} & set(tools)
+        for tool in tools.values():
+            schema = json.dumps(tool.function_schema.json_schema)
+            assert not any(f'"{b}"' in schema for b in banned), (tool.name, schema)
+
+
 @pytest.mark.parametrize("node_id", _HOSTILE_IDS)
 def test_quiz_history_with_victims_node_id_is_empty(db_conn, node_id):
     from agents.tools.quiz_history import read_recent_quiz_attempts_tool

@@ -43,6 +43,41 @@ TutorMode = Literal["socratic", "expository", "teachback"]
 
 # ── Learn ─────────────────────────────────────────────────────────────────────
 
+#: Most concepts one Graph Mode context may name (the what-if's own cap,
+#: services/graph_mode/limits.py::MAX_PRETEND_IDS).
+GRAPH_CONTEXT_MAX_IDS = 25
+
+
+class GraphContext(BaseModel):
+    """What the Graph Mode panel is showing when the student asks Clov.
+
+    Ids only. The server rebuilds every name and number from the student's own
+    map (services/tutor/map_context.py); no text from the browser is trusted.
+    A tutor turn that carries one runs read-only.
+    """
+
+    kind: Literal["route", "trace", "what_if", "concept", "lens", "lasso"]
+    #: route / trace / concept: optional. what_if: the concepts pretended
+    #: mastered. lens: the concepts the lens found. lasso: the circled ones.
+    node_ids: list[Id] = Field(default_factory=list, max_length=GRAPH_CONTEXT_MAX_IDS)
+    #: route: where to. trace / concept: the concept asked about.
+    target_id: Optional[Id] = None
+
+    @model_validator(mode="after")
+    def _names_its_subject(self) -> "GraphContext":
+        if self.kind in ("route", "trace", "concept"):
+            if not (self.target_id or self.node_ids):
+                raise ValueError(f"a {self.kind} context needs target_id")
+        elif not self.node_ids:
+            raise ValueError(f"a {self.kind} context needs node_ids")
+        return self
+
+    @property
+    def subject_id(self) -> str:
+        """The one concept a route / trace / concept context is about."""
+        return self.target_id or self.node_ids[0]
+
+
 class StartSessionBody(BaseModel):
     user_id: Id = "user_andres"
     topic: str = Field(default="", max_length=TOPIC_MAX)
@@ -54,6 +89,9 @@ class StartSessionBody(BaseModel):
     # match then shows the card beside the session (docs/safety/crisis-support.md).
     # Checked against the student's own note; never trusted on its own.
     from_note_id: Optional[Id] = None
+    # Set by the Graph Mode panel (Clov): the session opens read-only, told
+    # about the map by these ids. Absent everywhere else.
+    graph_context: Optional[GraphContext] = None
 
 
 class ChatBody(BaseModel):
@@ -69,6 +107,10 @@ class ChatBody(BaseModel):
     # stored reply instead of running the turn twice. Optional: without it a
     # turn is not deduplicated across requests.
     turn_id: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9_\-]{8,128}$")
+    # Sent by the Graph Mode panel on every turn: that turn runs read-only.
+    # A product behaviour of the panel, not stored on the session ("Open in
+    # Learn" continues the same session with the normal tools).
+    graph_context: Optional[GraphContext] = None
 
 
 class EndSessionBody(BaseModel):
