@@ -307,7 +307,7 @@ export function Toast({ text }: { text: string | null }) {
   return (
     <div role="status" aria-live="polite" className="pointer-events-none absolute left-1/2 top-[22px] z-10 -translate-x-1/2">
       {text && (
-        <div data-testid="graph-mode-toast" className="flex items-center gap-2 whitespace-nowrap rounded-full bg-sap-800 px-4 py-[9px] text-md font-medium text-sap-50 shadow-[0_10px_26px_color-mix(in_srgb,var(--sap-900)_30%,transparent)] animate-gm-pop motion-reduce:animate-none">
+        <div data-testid="graph-mode-toast" className="flex items-center gap-[9px] whitespace-nowrap rounded-full bg-sap-800 px-4 py-[9px] text-md font-medium text-sap-50 shadow-[0_10px_26px_color-mix(in_srgb,var(--sap-900)_30%,transparent)]">
           <span aria-hidden="true" className="size-[7px] rounded-full bg-sap-300" />
           {text}
         </div>
@@ -320,6 +320,13 @@ const exitNow = (go: () => void) => go();
 
 export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz, onExit = exitNow }: Props) {
   const zoom = Math.round(stage.camZoom * 100);
+  const { fit } = stage;
+  const { setFocusCourse } = gm;
+  // The whole map again: every course back at full strength.
+  const fitAll = () => {
+    setFocusCourse(null);
+    fit();
+  };
   const bar = gm.tool.kind === "route" || gm.whatIf || (gm.circled && gm.circled.length);
   return (
     <Corner at="bottom-centre">
@@ -388,7 +395,7 @@ export function GraphModeToolbar({ gm, stage, on, onHover, onFind, lasso, onQuiz
           <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => stage.zoomBy(1.2)} className={TOOL}>
             <PathIcon d={ICONS.plus} size={14} width={2.2} />
           </button>
-          <button type="button" aria-label="See the whole map" title="See the whole map" onClick={stage.fit} className={TOOL}>
+          <button type="button" aria-label="See the whole map" title="See the whole map" onClick={fitAll} className={TOOL}>
             <PathIcon d={ICONS.fit} size={14} width={2.2} />
           </button>
           <Divider />

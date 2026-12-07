@@ -30,6 +30,8 @@ export type Scene = {
   /** Lasso: null when nothing is circled. */
   circled: ReadonlySet<string> | null;
   lens: LensKey | null;
+  /** The one course being shown ("Show CS101"); the others fade. */
+  course: string | null;
   /** Ready now: every ready concept. */
   ready: ReadonlySet<string>;
   /** By exam day: the picked exam. */
@@ -40,7 +42,7 @@ export type Scene = {
 
 export const EMPTY_SCENE: Scene = {
   hover: null, rowFocus: null, keyStage: null, talk: new Set(), trace: null, route: null, whatIf: null,
-  circled: null, lens: null, ready: new Set(), exam: null, bridge: null,
+  circled: null, lens: null, course: null, ready: new Set(), exam: null, bridge: null,
 };
 
 /** A node as the scene needs it: a course hub, or a concept. */
@@ -67,6 +69,7 @@ const VIS_RULES: Rule[] = [
     return n.hub ? 0.4 : w.further.has(n.id) ? 0.5 : 0.15;
   },
   (s, n) => (s.circled ? (n.hub ? 0.5 : s.circled.has(n.id) ? 1 : 0.26) : null),
+  (s, n) => (s.course ? (n.courseId === s.course ? 1 : 0.16) : null),
   (s, n) => (s.rowFocus && s.rowFocus.size === 1 ? (s.rowFocus.has(n.id) || n.hub ? 1 : 0.3) : null),
   (s, n) => {
     if (s.lens !== "ready") return null;

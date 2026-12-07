@@ -33,7 +33,8 @@ type Props = {
 const ABS = "absolute left-0 top-0";
 
 /** The signal motions (6.2): rings and motes round the one concept playing them. */
-function NodeMotion({ look }: { look: Look }) {
+/** The rings and motes a status moves with (U17, M21); still under reduced motion. */
+export function NodeMotion({ look }: { look: Pick<Look, "r" | "motion"> }) {
   const { r, motion } = look;
   if (!motion) return null;
   const ring = { left: -(r + 5), top: -(r + 5), width: 2 * r + 10, height: 2 * r + 10 };
@@ -151,6 +152,7 @@ function MapNode({ look, gm }: NodeProps) {
       data-testid="graph-node"
       data-node-id={look.id}
       data-hub={look.hub || undefined}
+      data-motion={look.motion || undefined}
       style={{ transform: `translate(${look.x.toFixed(1)}px, ${look.y.toFixed(1)}px)`, opacity: look.vis }}
       className={cn(ABS, "transition-opacity duration-[450ms]")}
     >
@@ -212,7 +214,7 @@ function MapNode({ look, gm }: NodeProps) {
 }
 
 /** A soft wash of each course's colour behind its cluster (M13). */
-function Washes({ nodes, pos, mastery }: { nodes: GraphNode[]; pos: ReadonlyMap<string, Pt>; mastery: boolean }) {
+function Washes({ nodes, pos, mastery, course }: { nodes: GraphNode[]; pos: ReadonlyMap<string, Pt>; mastery: boolean; course: string | null }) {
   return (
     <>
       {nodes.filter((n) => n.is_subject_root).map((n) => {
@@ -224,7 +226,7 @@ function Washes({ nodes, pos, mastery }: { nodes: GraphNode[]; pos: ReadonlyMap<
             key={n.id}
             aria-hidden="true"
             style={{ left: at.x, top: at.y, "--gm-wash": tint } as React.CSSProperties}
-            className="pointer-events-none absolute -ml-[450px] -mt-[450px] size-[900px] rounded-full bg-[radial-gradient(closest-side,var(--gm-wash),transparent)] transition-opacity duration-[800ms]"
+            className={cn("pointer-events-none absolute -ml-[450px] -mt-[450px] size-[900px] rounded-full bg-[radial-gradient(closest-side,var(--gm-wash),transparent)] transition-opacity duration-[800ms]", course && course !== (n.course_id || n.id) && "opacity-30")}
           />
         );
       })}
@@ -238,7 +240,7 @@ const PULSE_FILL: Record<Pulse["tone"], string> = { grow: "fill-positive", ready
 function Pulses({ gm, stage, reduced }: Pick<Props, "gm" | "stage" | "reduced">) {
   const { model, placed, scene, pending } = gm;
   const pulses = React.useMemo(() => pulsesFor(model), [model]);
-  const show = !reduced && !pending && !scene.lens && !scene.keyStage && !scene.trace && !scene.circled && !scene.route && !scene.whatIf;
+  const show = !reduced && !pending && !scene.lens && !scene.keyStage && !scene.trace && !scene.circled && !scene.route && !scene.whatIf && !scene.course;
   const refs = React.useRef<(SVGGElement | null)[]>([]);
   const { onFrame } = stage;
   React.useEffect(() => {
@@ -378,7 +380,8 @@ function Links({ gm, stage, nodes, looks, reduced }: Props) {
           style={{
             stroke: mastery ? MASTERY_PALETTE.hub : courseColor.get(p.courseId) ?? "var(--ink-400)",
             strokeWidth: p.anchor ? widths.anchor : widths.edge,
-            strokeOpacity: p.anchor ? opacity.anchor : opacity.edge,
+            // Another course's links fall to .15 while one course is shown.
+            strokeOpacity: (p.anchor ? opacity.anchor : opacity.edge) * (scene.course && p.courseId !== scene.course ? 0.15 : 1),
           }}
           className="transition-[stroke-opacity] duration-[400ms]"
         />
@@ -403,7 +406,7 @@ export function GraphModeCanvas(props: Props) {
       style={{ left: stage.off.x, top: stage.off.y }}
       className={cn("absolute h-[900px] w-[1440px] touch-none origin-[720px_450px]", cursor)}
     >
-      <Washes nodes={nodes} pos={gm.placed.pos} mastery={gm.colorMode === "mastery"} />
+      <Washes nodes={nodes} pos={gm.placed.pos} mastery={gm.colorMode === "mastery"} course={gm.scene.course} />
       <Links {...props} />
       {looks.map((look) => (
         <MapNode key={look.id} look={look} gm={gm} />

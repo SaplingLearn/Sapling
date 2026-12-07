@@ -21,6 +21,8 @@ export type Action =
   /** Clov's line on one concept ("More on X"). */
   | { kind: "concept"; id: string }
   | { kind: "lens"; lens: LensKey }
+  /** Show one course: fly to it and fade the others; again to show them all. */
+  | { kind: "course"; courseId: string }
   /** Store what is pretended in what-if as the plan. */
   | { kind: "plan" }
   | { kind: "endWhatIf" }
@@ -73,14 +75,17 @@ export function conceptMessage(c: MapConcept, stage: Stage = c.stage): ClovMessa
   return { label: c.name, text: parts.join(" "), chips: conceptChips(c), focus: [c.id] };
 }
 
-export function courseMessage(code: string, concepts: MapConcept[]): ClovMessage {
+export function courseMessage(code: string, concepts: MapConcept[], courseId: string): ClovMessage {
   if (!concepts.length) return { label: code, text: `${code} has no concepts on your map yet.`, chips: [] };
   const mean = concepts.reduce((s, c) => s + c.p, 0) / concepts.length;
   const weakest = [...concepts].sort((a, b) => a.p - b.p)[0];
   return {
     label: code,
     text: `${code}: ${concepts.length} ${plural(concepts.length, "concept")}, ${pct(mean)}% on average. ${weakest.name} is the weakest at ${pct(weakest.p)}%.`,
-    chips: [{ label: `More on ${short(weakest.name)}`, action: { kind: "concept", id: weakest.id } }],
+    chips: [
+      { label: `Show ${code}`, action: { kind: "course", courseId } },
+      { label: `More on ${short(weakest.name)}`, action: { kind: "concept", id: weakest.id } },
+    ],
   };
 }
 

@@ -1,8 +1,8 @@
 """Graph Mode signals (services/graph_mode/signals.py): Mix-up, Stuck, Resting.
 
-Resting counts MASTERY EVENTS in the 14-day window (``Activity.events_14d``,
-read off ``node_mastery_events`` by map.py), not answers; the spec's "10 in 14
-days" is read that way, and these tests use the code's constants.
+Resting counts ANSWERS in the 14-day window (``Activity.responses_14d``, read
+off ``quiz_responses`` by map.py) and how far mastery moved over the same days
+(``net_14d``, off ``node_mastery_events``), as build spec 7.4 puts it.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def keys(act):
 
 def test_constants():
     assert (S.STUCK_RESPONSES, S.STUCK_ATTEMPTS, S.STUCK_RUN) == (8, 2, 3)
-    assert (S.RESTING_EVENTS, S.RESTING_DELTA, S.RESTING_WINDOW_DAYS) == (10, 0.05, 14)
+    assert (S.RESTING_RESPONSES, S.RESTING_DELTA, S.RESTING_WINDOW_DAYS) == (10, 0.05, 14)
     assert S.MIX_UP_ATTEMPTS == 2
 
 
@@ -118,40 +118,40 @@ def test_stuck_counts_correct_answers_toward_the_total():
 # --- Resting ----------------------------------------------------------------
 
 
-def test_resting_with_ten_events_and_almost_no_movement():
-    (sig,) = signals_for(CONCEPT, Activity(events_14d=10, net_14d=0.049))
+def test_resting_with_ten_answers_and_almost_no_movement():
+    (sig,) = signals_for(CONCEPT, Activity(responses_14d=10, net_14d=0.049))
     assert sig.key == "resting" and sig.name == "Resting"
     assert "10 answers" in sig.says and "14 days" in sig.says
 
 
-def test_not_resting_with_nine_events():
-    assert keys(Activity(events_14d=9, net_14d=0.0)) == []
+def test_not_resting_with_nine_answers():
+    assert keys(Activity(responses_14d=9, net_14d=0.0)) == []
 
 
 def test_not_resting_once_it_moved_five_points():
-    assert keys(Activity(events_14d=10, net_14d=0.05)) == []
-    assert keys(Activity(events_14d=10, net_14d=0.2)) == []
+    assert keys(Activity(responses_14d=10, net_14d=0.05)) == []
+    assert keys(Activity(responses_14d=10, net_14d=0.2)) == []
 
 
 def test_resting_counts_a_fall_as_movement_too():
-    assert keys(Activity(events_14d=10, net_14d=-0.05)) == []
-    assert keys(Activity(events_14d=10, net_14d=-0.049)) == ["resting"]
+    assert keys(Activity(responses_14d=10, net_14d=-0.05)) == []
+    assert keys(Activity(responses_14d=10, net_14d=-0.049)) == ["resting"]
 
 
 def test_resting_with_exactly_no_change():
-    assert keys(Activity(events_14d=40, net_14d=0.0)) == ["resting"]
+    assert keys(Activity(responses_14d=40, net_14d=0.0)) == ["resting"]
 
 
 # --- together ---------------------------------------------------------------
 
 
 def test_signals_come_in_a_fixed_order_and_can_stack():
-    act = Activity(responses=answers([False] * 8, attempts=2), events_14d=12, net_14d=0.0)
+    act = Activity(responses=answers([False] * 8, attempts=2), responses_14d=12, net_14d=0.0)
     # every wrong answer is on its own question, so no mix-up here
     assert keys(act) == ["stuck", "resting"]
     both = Activity(
         responses=[r(f"a{i % 2}", q="same", idx=2) for i in range(8)],
-        events_14d=12,
+        responses_14d=12,
         net_14d=0.0,
     )
     assert keys(both) == ["mix_up", "stuck", "resting"]
@@ -177,7 +177,7 @@ def test_each_signal_carries_a_short_label_in_the_students_own_numbers():
     stuck = signals_for(CONCEPT, Activity(responses=answers([False] * 8)))
     assert [s.label for s in stuck if s.key == "stuck"] == ["8 tries, no streak"]
 
-    resting = signals_for(CONCEPT, Activity(events_14d=31, net_14d=0.012))
+    resting = signals_for(CONCEPT, Activity(responses_14d=31, net_14d=0.012))
     assert [s.label for s in resting] == ["31 answers, +1"]
-    slipping = signals_for(CONCEPT, Activity(events_14d=12, net_14d=-0.02))
+    slipping = signals_for(CONCEPT, Activity(responses_14d=12, net_14d=-0.02))
     assert [s.label for s in slipping] == ["12 answers, -2"]

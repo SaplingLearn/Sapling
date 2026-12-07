@@ -168,6 +168,8 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
   const [bridgeHover, setBridgeHover] = React.useState<string | null>(null);
   const [keyHover, setKeyHover] = React.useState<Stage | null>(null);
   const [circled, setCircled] = React.useState<string[] | null>(null);
+  /** The one course being shown, from Clov's "Show <course>" chip. */
+  const [focusCourse, setFocusCourse] = React.useState<string | null>(null);
   const [lassoOn, setLassoOn] = React.useState(false);
   const [fold, setFold] = React.useState<Record<FoldKey, boolean>>({ lens: false, result: false, map: false });
   const [panelsShown, setPanelsShown] = React.useState(true);
@@ -203,6 +205,7 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
     tools.clear();
     setCircled(null);
     setLassoOn(false);
+    setFocusCourse(null);
     setLensState(to);
     if (to === "ready") say(readyLensMessage(facts.ready, courseName));
     if (to === "exam" && exam) say(examLensMessage(examFacts(exam)));
@@ -269,7 +272,7 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
 
   const selectCourse = React.useCallback((courseId: string) => {
     const mine = [...model.concepts.values()].filter((c) => c.courseId === courseId);
-    const m = courseMessage(courseName(courseId), mine);
+    const m = courseMessage(courseName(courseId), mine, courseId);
     say({ ...m, focus: mine.slice(0, 14).map((c) => c.id) });
   }, [model, courseName, say]);
 
@@ -307,6 +310,13 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
       case "lens":
         if (lens !== a.lens) setLens(a.lens);
         return {};
+      case "course": {
+        const hub = data.nodes.find((n) => n.is_subject_root && (n.course_id || n.id) === a.courseId);
+        const mine = [...model.concepts.values()].filter((c) => c.courseId === a.courseId).map((c) => c.id);
+        camera.current?.frame(hub ? [hub.id, ...mine] : mine);
+        setFocusCourse((cur) => (cur === a.courseId ? null : a.courseId));
+        return {};
+      }
       case "plan":
         void planThese();
         return {};
@@ -315,7 +325,7 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
         endTools();
         return {};
     }
-  }, [model, tools, say, startWhatIf, stages, lens, setLens, planThese, endTools]);
+  }, [model, tools, say, startWhatIf, stages, lens, setLens, planThese, endTools, data.nodes, camera]);
 
   const toggleLasso = React.useCallback(() => {
     const on = !lassoOn;
@@ -392,13 +402,14 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
       whatIf: tools.whatIf ? { picked: ids(tools.whatIf.picked), opens: ids(tools.whatIf.opens), further: tools.whatIfFurther } : null,
       circled: circled ? new Set(circled) : null,
       lens: pending ? null : lens,
+      course: focusCourse,
       ready: new Set(facts.lenses?.ready.ids ?? []),
       exam: examOn ? { courseId: examOn.course_id, covered: new Set(examOn.concept_ids), atRisk: new Set(examOn.lens?.at_risk ?? []) } : null,
       bridge: lens === "bridges"
         ? { ends: bridgeEnds, active: new Set(activeBridges.flatMap((b) => [b.learn.id, b.known.id])) }
         : null,
     };
-  }, [facts, lens, hoverable, model, rowFocus, keyStage, clov.open, clov.message, tools, circled, pending, examOn, activeBridges]);
+  }, [facts, lens, hoverable, model, rowFocus, keyStage, clov.open, clov.message, tools, circled, pending, examOn, activeBridges, focusCourse]);
 
   return {
     model, placed, courseName, stages, scene, pending,
@@ -406,7 +417,7 @@ export function useGraphMode(data: GraphModeData, { userId, semester, pending, c
     tool: tools.tool, whatIf: tools.whatIf, whatIfOn, startWhatIf, togglePretend, endTools, planThese, act,
     selectedId, selectConcept, selectCourse, hoverId, setHoverId, rowFocus, rowKey, pointRow,
     pickKey, keyStage, setKeyHover, mapTab, setMapTab,
-    circled, setCircled, lassoOn, toggleLasso, finishLasso, tapAt,
+    focusCourse, setFocusCourse, circled, setCircled, lassoOn, toggleLasso, finishLasso, tapAt,
     clov, toast, notify,
     fold, toggleFold, allFolded, foldAll, panelsShown, setPanelsShown,
     colorMode, setColorMode,

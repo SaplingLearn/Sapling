@@ -91,7 +91,7 @@ async def test_the_lenses_and_the_concepts_agree(reads):
 async def test_a_signal_read_reaches_the_concept(reads, monkeypatch):
     fx = reads["fx"]
     concept = next(n for n in fx["nodes"] if not n.get("is_subject_root"))
-    activity = signals_mod.Activity(events_14d=signals_mod.RESTING_EVENTS, net_14d=0.0)
+    activity = signals_mod.Activity(responses_14d=signals_mod.RESTING_RESPONSES, net_14d=0.0)
     monkeypatch.setattr(map_mod, "_activity", AsyncMock(return_value={concept["id"]: activity}))
     out = await map_mod.get_map(UID)
     found = next(n for n in out["nodes"] if n["id"] == concept["id"])
@@ -122,3 +122,37 @@ async def test_the_change_keys_move_with_what_the_student_sees(reads):
         closer = json.loads(json.dumps(first))
         closer["exams"][0]["days"] -= 1
         assert map_mod.change_keys(closer) != keys
+
+
+@pytest.mark.anyio
+async def test_activity_counts_only_the_answers_of_the_last_fourteen_days(monkeypatch):
+    """Resting (spec 7.4) is ten ANSWERS in 14 days, so the read counts each
+    answer by its own ``answered_at``; older answers still feed Stuck and
+    Mix-up over the 30-day window."""
+    from datetime import datetime, timezone
+
+    from tests.db_fakes import fake_table
+
+    now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    ago = lambda days: (now - timedelta(days=days)).isoformat()  # noqa: E731
+    handles = {name: fake_table() for name in ("quiz_attempts", "node_mastery_events", "quiz_responses")}
+    handles["quiz_attempts"].select.return_value = [
+        {"id": "a1", "concept_node_id": "n1", "questions_json": None, "completed_at": ago(20)},
+        {"id": "a2", "concept_node_id": "n1", "questions_json": None, "completed_at": ago(2)},
+    ]
+    handles["node_mastery_events"].select.return_value = [
+        {"node_id": "n1", "delta": 0.02, "created_at": ago(2)},
+        {"node_id": "n1", "delta": -0.01, "created_at": ago(1)},
+    ]
+    old = [{"attempt_id": "a1", "question_index": i, "selected_index": 0, "is_correct": False, "answered_at": ago(20)} for i in range(3)]
+    new = [{"attempt_id": "a2", "question_index": i, "selected_index": 1, "is_correct": True, "answered_at": ago(2)} for i in range(4)]
+    # A row with no readable time is an answer, but not one of the 14 days'.
+    odd = [{"attempt_id": "a2", "question_index": 4, "selected_index": 1, "is_correct": True, "answered_at": None}]
+    handles["quiz_responses"].select.return_value = old + new + odd
+    monkeypatch.setattr(map_mod, "table", lambda name: handles[name])
+
+    act = (await map_mod._activity(["n1"], now))["n1"]
+    assert len(act.responses) == 8
+    assert act.responses_14d == 4
+    assert act.net_14d == pytest.approx(0.01)
+    assert act.attempts == 2

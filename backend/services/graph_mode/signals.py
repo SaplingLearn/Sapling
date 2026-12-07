@@ -10,11 +10,11 @@ Three signals ride on top of the seven stages:
     resting  Heavily practised and no longer moving. Nothing is wrong; it can
              be left alone.
 
-The rules are the handoff's, which differ from the design board's: the board
-specifies Misconception off a ``misconceptions`` table and Wheelspin off
-``learner_state``, and neither exists in this codebase (the only
+The rules are the build spec's (7.4), which differ from the design board's:
+the board specifies Misconception off a ``misconceptions`` table and Wheelspin
+off ``learner_state``, and neither exists in this codebase (the only
 ``misconceptions`` column is ``course_concept_stats.common_misconceptions``,
-which is class-wide text, not per-student). The handoff's rules read
+which is class-wide text, not per-student). The spec's rules read
 ``quiz_responses``, ``quiz_attempts`` and ``node_mastery_events``, all of
 which do.
 
@@ -32,7 +32,7 @@ from .model import Concept
 
 #: The bounded window the responses are read over, in days.
 WINDOW_DAYS = 30
-#: Resting looks at a shorter, fixed window — the handoff's 14 days.
+#: Resting looks at a shorter, fixed window: the build spec's 14 days.
 RESTING_WINDOW_DAYS = 14
 
 #: Stuck: this many responses on the concept, over at least this many
@@ -41,9 +41,9 @@ STUCK_RESPONSES = 8
 STUCK_ATTEMPTS = 2
 STUCK_RUN = 3
 
-#: Resting: this many mastery events in the 14-day window, moving less than
-#: this much in total (0..1 units).
-RESTING_EVENTS = 10
+#: Resting: this many answers in the 14-day window, with mastery moving less
+#: than this much in total over the same days (0..1 units).
+RESTING_RESPONSES = 10
 RESTING_DELTA = 0.05
 
 #: Mix-up: the same wrong option on the same question, in this many attempts.
@@ -71,8 +71,9 @@ class Activity:
 
     #: Responses in the window, oldest first.
     responses: list[Response] = field(default_factory=list)
-    #: Mastery events in the 14-day window, and their summed delta.
-    events_14d: int = 0
+    #: Answers in the 14-day window (``quiz_responses``), and the mastery
+    #: events' summed delta over the same days (``node_mastery_events``).
+    responses_14d: int = 0
     net_14d: float = 0.0
 
     @property
@@ -141,14 +142,14 @@ def _stuck(concept: Concept, act: Activity) -> Signal | None:
 
 def _resting(concept: Concept, act: Activity) -> Signal | None:
     """Heavily practised and no longer moving: it can be left alone."""
-    if act.events_14d < RESTING_EVENTS or abs(act.net_14d) >= RESTING_DELTA:
+    if act.responses_14d < RESTING_RESPONSES or abs(act.net_14d) >= RESTING_DELTA:
         return None
     return Signal(
         key="resting",
         name="Resting",
-        label=f"{act.events_14d} answers, {round(act.net_14d * 100):+d}",
+        label=f"{act.responses_14d} answers, {round(act.net_14d * 100):+d}",
         says=(
-            f"{concept.name} has had {act.events_14d} answers in the last "
+            f"{concept.name} has had {act.responses_14d} answers in the last "
             f"{RESTING_WINDOW_DAYS} days and moved almost nothing. It will hold."
         ),
     )

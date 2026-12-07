@@ -25,6 +25,7 @@ from services.academics import offering_course_id, user_enrollment_ids
 from services.encryption import bind, decrypt_json_column
 from services.graph_service import aget_courses, aget_graph
 from services.quiz import wire_question_hash
+from services.timestamps import parse_ts
 from services.tool_signals import Expect, report_empty_result_async
 from services.topic_checklist_service import REVIEW_AFTER_DAYS, get_checklist
 
@@ -78,11 +79,12 @@ async def _course_by_enrollment(rows: list[dict]) -> dict[str, str]:
 async def _activity(
     node_ids: list[str], now: datetime
 ) -> dict[str, signals_mod.Activity]:
-    """Each concept's recent history, per the handoff's signal rules (§4.2).
+    """Each concept's recent history, per the build spec's signal rules (7.4).
 
     Two bounded reads: the student's completed attempts over the 30-day
     window with their answers, and the mastery events over the 14 days
-    Resting looks at.
+    Resting looks at (it counts the ANSWERS of those 14 days, and how far
+    mastery moved over them).
 
     Mix-up needs each answer's QUESTION identity, which lives in the
     attempt's encrypted ``questions_json``. One unreadable blob costs that
@@ -92,9 +94,8 @@ async def _activity(
     if not node_ids:
         return {}
     since = (now - timedelta(days=signals_mod.WINDOW_DAYS)).isoformat()
-    resting_since = (
-        now - timedelta(days=signals_mod.RESTING_WINDOW_DAYS)
-    ).isoformat()
+    resting_from = now - timedelta(days=signals_mod.RESTING_WINDOW_DAYS)
+    resting_since = resting_from.isoformat()
     attempts, events = await asyncio.gather(
         table("quiz_attempts").aselect(
             "id,concept_node_id,questions_json,completed_at",
@@ -117,7 +118,6 @@ async def _activity(
 
     for ev in events or []:
         act = out.setdefault(ev["node_id"], signals_mod.Activity())
-        act.events_14d += 1
         act.net_14d += ev.get("delta") or 0.0
 
     if attempts:
@@ -142,6 +142,9 @@ async def _activity(
                 if isinstance(index, int) and 0 <= index < len(per_attempt)
                 else ""
             )
+            answered = parse_ts(row.get("answered_at"))
+            if answered is not None and answered >= resting_from:
+                act.responses_14d += 1
             act.responses.append(
                 signals_mod.Response(
                     attempt_id=attempt["id"],

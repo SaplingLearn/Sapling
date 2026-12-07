@@ -115,7 +115,8 @@ function Whispers({ gm, s, lean, looks, facts }: { gm: GraphModeState; s: number
       {looks.map((look) => {
         const c = look.hub ? null : gm.model.concepts.get(look.id);
         const w = c && whisperFor(gm.scene, c, facts);
-        if (!w) return null;
+        // While one course is shown, the others' labels are off.
+        if (!w || (gm.scene.course && c.courseId !== gm.scene.course)) return null;
         const sc = onTwin(look, s);
         const off = whisperOffset(look.r * s, s, lean);
         return (

@@ -3,7 +3,7 @@ import type { GraphNode } from "@/lib/data";
 import { bridgeArc, chainPath, hoverPaths, linkOpacity, linkPaths, linkWidths, whatIfPath, type Link } from "./lines";
 import { looksFor, whisperOffset, type LookCtx } from "./look";
 import { conceptsFor, mapModel, reach, resolveRoute, resolveWhatIf } from "./mapModel";
-import { conceptMessage, keyMessage, noteQueue, splitBubbles, spotMessage, welcome, whatIfMessage } from "./messages";
+import { conceptMessage, courseMessage, keyMessage, noteQueue, splitBubbles, spotMessage, welcome, whatIfMessage } from "./messages";
 import { pulseAt, pulsesFor } from "./pulses";
 import { EMPTY_SCENE, labelOpacity, linkDim, motionFor, visOf, whisperFor, whisperOpacity, type Scene, type SceneNode, type WhisperFacts } from "./scene";
 
@@ -90,6 +90,12 @@ describe("visOf (M18)", () => {
     expect(["a", "b", "c", "d", "r1"].map((id) => vis(pretend, id))).toEqual([1, 1, 0.5, 0.15, 0.4]);
     expect(["a", "b", "r1"].map((id) => vis(scene({ circled: new Set(["a"]) }), id))).toEqual([1, 0.26, 0.5]);
     expect(["b", "a", "r1"].map((id) => vis(scene({ keyStage: "fading" }), id))).toEqual([1, 0.13, 0.35]);
+  });
+  it("one course shown: its concepts and hub 1, every other course .16, under a lasso or a tool", () => {
+    const s = scene({ course: "c1" });
+    expect(["a", "r1", "d", "r2"].map((id) => vis(s, id))).toEqual([1, 1, 0.16, 0.16]);
+    // A lasso still wins, as in the prototype's order.
+    expect(vis(scene({ course: "c1", circled: new Set(["d"]) }), "d")).toBe(1);
   });
   it("never dims what Clov is talking about, and What if with nothing picked dims nothing", () => {
     expect(vis(scene({ lens: "ready", ready: new Set(), talk: new Set(["b"]) }), "b")).toBe(1);
@@ -229,6 +235,11 @@ describe("pulses (M25)", () => {
 });
 
 describe("Clov's lines", () => {
+  it("a course's line offers to show that course", () => {
+    const m = courseMessage("CS101", [...MODEL.concepts.values()].filter((c) => c.courseId === "c1"), "c1");
+    expect(m.chips[0]).toEqual({ label: "Show CS101", action: { kind: "course", courseId: "c1" } });
+    expect(courseMessage("CS101", [], "c1").chips).toEqual([]);
+  });
   const name = (id: string) => (id === "c1" ? "CS 111" : "MA 293");
   it("says a concept's status in the server's sentence, with the tools that answer for it", () => {
     const b = { ...MODEL.concepts.get("b")!, reason: "Not studied in 12 days." };
