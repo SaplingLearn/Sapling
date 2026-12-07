@@ -92,8 +92,8 @@ export interface SpaceCheck {
   selector: string;
   /** A computed-style property in px (`paddingLeft`, `rowGap`, `height`). */
   property: string;
-  /** The px it must be, from the band's six tokens. */
-  want: (band: BandSpace) => number;
+  /** The px it must be: from the band's six tokens, or from the size itself. */
+  want: (band: BandSpace, at: { width: number; height: number }) => number;
 }
 
 /** Let any one-shot entrance finish, then two frames for layout. */
@@ -254,11 +254,16 @@ async function onScreenProblems(page: Page, options: SweepOptions, here: Measure
 }
 
 /** Is the space that follows the viewport the band's? */
-async function spaceProblems(page: Page, options: SweepOptions, band: BandSpace): Promise<string[]> {
+async function spaceProblems(
+  page: Page,
+  options: SweepOptions,
+  band: BandSpace,
+  size: { width: number; height: number },
+): Promise<string[]> {
   const out: string[] = [];
   for (const check of options.space ?? []) {
     const got = await pxOf(page, check.selector, check.property);
-    const want = check.want(band);
+    const want = check.want(band, size);
     if (Math.abs(got - want) > SLACK) out.push(`${check.what} is ${got}px; this band's is ${want}`);
   }
   return out;
@@ -279,7 +284,7 @@ async function problemsHere(
   for (const item of here.sideways) problems.push(`${item} scrolls sideways`);
   problems.push(...(await centredProblems(page, options, here)));
   problems.push(...(await onScreenProblems(page, options, here)));
-  problems.push(...(await spaceProblems(page, options, band)));
+  problems.push(...(await spaceProblems(page, options, band, size)));
   if (options.also) {
     try {
       await options.also({ ...size, band, measured: here });

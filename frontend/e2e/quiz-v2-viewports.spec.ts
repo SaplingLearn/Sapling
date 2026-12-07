@@ -18,7 +18,7 @@
  */
 import type { Page } from "@playwright/test";
 
-import { heightBand } from "../src/lib/screenBands";
+import { heightBand, widthBand } from "../src/lib/screenBands";
 
 import { expect, test } from "./support/fixtures";
 import { openQuizV2, openSetup, pickTypes, startSession } from "./support/quizV2";
@@ -31,6 +31,8 @@ const KEY = 40;
 /** The space above and below it at the design size: header, footer. */
 const HEADER_PAD = 10;
 const FOOTER_PAD = 18;
+/** Between the header's three cells at the design size (the footer's is `--column-gap`). */
+const HEADER_GAP = 28;
 
 /**
  * What every session state shares.
@@ -52,6 +54,9 @@ function session(screen: string, extra: Partial<SweepOptions> = {}): SweepOption
       "quiz-v2-footer",
       "quiz-v2-progress",
       "quiz-v2-column",
+      // A stack of the prompt and the answer, `--stack-gap` apart: its
+      // height carries band space, the two things in it do not.
+      "quiz-v2-question",
       ...(extra.flexible ?? []),
     ],
     centred: ['[data-testid="quiz-v2-column"]', '[data-testid="quiz-v2-meta"]', ...(extra.centred ?? [])],
@@ -59,6 +64,12 @@ function session(screen: string, extra: Partial<SweepOptions> = {}): SweepOption
     space: [
       { what: "the header's left inset", selector: '[data-testid="quiz-v2-header"]', property: "paddingLeft", want: (b) => b.pagePadX },
       { what: "the header's right inset", selector: '[data-testid="quiz-v2-header"]', property: "paddingRight", want: (b) => b.pagePadX },
+      {
+        what: "the gap between the header's cells",
+        selector: '[data-testid="quiz-v2-header"]',
+        property: "columnGap",
+        want: (_band, at) => Math.round(HEADER_GAP * widthBand(at.width).scale),
+      },
       { what: "the footer's left inset", selector: '[data-testid="quiz-v2-footer"]', property: "paddingLeft", want: (b) => b.pagePadX },
       { what: "the footer's right inset", selector: '[data-testid="quiz-v2-footer"]', property: "paddingRight", want: (b) => b.pagePadX },
       { what: "the gap between the footer's groups", selector: '[data-testid="quiz-v2-footer"]', property: "columnGap", want: (b) => b.columnGap },

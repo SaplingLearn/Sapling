@@ -834,7 +834,10 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
         // The heading a screen reader lands on after Next. Without it the
         // student is told only that something changed.
         aria-label={`Question ${done + 1} of ${total}`}
-        className="flex flex-col gap-3 outline-none"
+        // The simulator has no box here: the warm-up, the prompt and the
+        // answer are children of the 18px column (:229). This one exists
+        // for the screen reader's landing, so it keeps the column's gap.
+        className="flex flex-col gap-stack outline-none"
         data-testid="quiz-v2-question"
       >
         {item.is_prereq_warmup && (

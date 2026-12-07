@@ -86,7 +86,7 @@ export function SessionLayout({
     <div className="absolute inset-0 flex flex-col" data-testid="quiz-v2-session">
       <header
         className={cn(
-          "relative grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-column px-page-x",
+          "relative grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center px-page-x",
           s.header,
         )}
         data-testid="quiz-v2-header"
