@@ -393,7 +393,6 @@ export function DialogueQuestion({ payload, draft, onDraft, locked }: TypeProps)
         ...turns.map((t) => ({ speaker: t.role, text: t.text })),
         { speaker: "student", text: reply.trim() },
       ],
-      pending: true,
     });
     setReply("");
   };

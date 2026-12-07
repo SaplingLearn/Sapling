@@ -33,6 +33,7 @@ import {
   sketchAnswered,
   sortAnswered,
   templateById,
+  SKETCH_SHAPES,
 } from "./TypeD";
 import { rendererFor } from "./index";
 
@@ -228,7 +229,7 @@ it("numbers the rows the way the student is asked to", () => {
 it("accepts a shape chosen without drawing", () => {
   // A135: pointer drawing is an enhancement. The shape is what §4.18
   // grades, so choosing it is an answer rather than a lesser one.
-  expect(sketchAnswered({ shape: "rising" })).toBe(true);
+  expect(sketchAnswered({ shape: "line" })).toBe(true);
   expect(sketchAnswered({ strokes: [[0, 0]] })).toBe(true);
   expect(sketchAnswered(null)).toBe(false);
 });
@@ -242,8 +243,14 @@ it("offers the shapes as buttons", () => {
       onDraft={onDraft}
     />,
   );
-  fireEvent.click(screen.getByTestId("quiz-v2-sketch-curve"));
+  fireEvent.click(screen.getByTestId("quiz-v2-sketch-shape-curve"));
   expect(onDraft).toHaveBeenCalledWith({ shape: "curve" });
+});
+
+it("offers exactly the shapes the server can mark", () => {
+  // `types/sketch.py` accepts `step|curve|line` and refuses anything else
+  // with a 400, so a chip outside the list is a control that cannot answer.
+  expect(SKETCH_SHAPES.map((shape) => shape.value).sort()).toEqual(["curve", "line", "step"]);
 });
 
 // ── sort (§4.19) ────────────────────────────────────────────────────────────
@@ -436,6 +443,6 @@ it("lets a student clear a line they are unhappy with", () => {
 
 it("still accepts the shape without any drawing", () => {
   render(<SketchQuestion payload={AXES} draft={null} onDraft={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-sketch-curve")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-sketch-shape-curve")).toBeInTheDocument();
   expect(sketchAnswered({ shape: "curve" })).toBe(true);
 });

@@ -602,7 +602,7 @@ every drag), `quiz-v2-cell-{r}-{c}`, `quiz-v2-bucket-{key}`,
 `quiz-v2-sort-item-{i}`, `quiz-v2-connect-left-{i}` / `-right-{i}`,
 `quiz-v2-span-{i}`, `quiz-v2-block-{i}`, `quiz-v2-step-{i}`,
 `quiz-v2-position-{i}`, `quiz-v2-evidence-{i}`, `quiz-v2-turn-{i}`,
-`quiz-v2-sentence-{i}`, `quiz-v2-sketch-{value}`, `quiz-v2-template-{id}`.
+`quiz-v2-sentence-{i}`, `quiz-v2-sketch-shape-{value}` (`line`, `step`, `curve`; `quiz-v2-sketch-line` is the drawn line), `quiz-v2-template-{id}`.
 
 **Summary, and the states.**
 

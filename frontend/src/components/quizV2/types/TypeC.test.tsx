@@ -215,11 +215,12 @@ it("appends a reply to the transcript", () => {
     target: { value: "Only with air resistance." },
   });
   fireEvent.click(screen.getByTestId("quiz-v2-dialogue-send"));
-  expect(onDraft).toHaveBeenCalledWith(
-    expect.objectContaining({
-      transcript: [{ speaker: "student", text: "Only with air resistance." }],
-    }),
-  );
+  // Exactly this, and nothing beside it: the draft IS the answer that is
+  // posted, and the server's model refuses a field it does not know. A
+  // `pending: true` set here once made every dialogue answer a 400.
+  expect(onDraft).toHaveBeenCalledWith({
+    transcript: [{ speaker: "student", text: "Only with air resistance." }],
+  });
 });
 
 it("will not send an empty reply", () => {

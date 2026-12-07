@@ -317,12 +317,19 @@ export function sequenceAnswered(_draft: Draft, payload: Record<string, unknown>
 
 // ── sketch (§4.18) ─────────────────────────────────────────────────────────
 
-/** The shapes a student can claim without drawing (§4.18's `shape` key). */
+/**
+ * The shapes a student can claim without drawing: the server's own three
+ * (§4.18's `shape` key, `types/sketch.py`: `step|curve|line`), and no
+ * others. A stated shape is right when it IS the key's, so a chip outside
+ * that list is an answer the server refuses outright; "Rises" and "Falls"
+ * used to be two of the four here and every press of either was a 400.
+ * The labels name the shape and not a direction, because the key does not
+ * carry one.
+ */
 export const SKETCH_SHAPES = [
-  { value: "rising", label: "Rises" },
-  { value: "falling", label: "Falls" },
-  { value: "step", label: "Steps up, then flat" },
-  { value: "curve", label: "Rises then levels off" },
+  { value: "line", label: "A straight line" },
+  { value: "step", label: "A step" },
+  { value: "curve", label: "A curve" },
 ];
 
 export function SketchQuestion({ payload, draft, onDraft, locked }: TypeProps) {
@@ -425,7 +432,7 @@ export function SketchQuestion({ payload, draft, onDraft, locked }: TypeProps) {
                   ? cn("border-accent bg-accent-soft text-accent [--raise:var(--sap-300)]", q.lifted)
                   : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)]",
               )}
-              data-testid={`quiz-v2-sketch-${option.value}`}
+              data-testid={`quiz-v2-sketch-shape-${option.value}`}
             >
               {option.label}
             </button>
