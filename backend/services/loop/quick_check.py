@@ -1,5 +1,6 @@
-"""POST /chat/check and POST /chat/check/skip: a just-ask chat's quick check
-(docs/design/tutor-plans-hierarchy.md, "Chat quick checks (backend)").
+"""GET /checkable, POST /chat/check and POST /chat/check/skip: a just-ask
+chat's quick check (docs/design/tutor-plans-hierarchy.md, "Chat quick checks
+(backend)").
 
 "Check me on <concept>" names one of the course's graph concepts (`node_id`).
 ONE check item for it is chosen from the concept's check-item pool by the same
@@ -15,8 +16,15 @@ turn closes it. Nothing of a plan is touched: no probe, no cursor, no planned
 concepts, no session progress (`practice._count_feedback_and_move` moves
 nothing in a chat), and the chat carries on in `teach`.
 
-A concept with no check item left answers `outcome: "no_check"` (the client
-says "No check for <concept> yet"), never an error. A skip closes the open
+The client offers "Check me on <concept>" only for a concept GET /checkable
+lists in `checkable_node_ids` (`planning._servable_nodes`), and a posed check
+says whether the concept has another left (`checks_left`), so the button is
+gone before it could pose nothing. That list is its own read, asked for after
+the chat's GET /status (owner decision 2026-12-07): it was most of a chat's
+status time, it grows with the course's bank, and the composer waits on
+status; when it fails, only "Check me" stays hidden. A concept whose last item
+went meanwhile (withdrawn, held, or seen elsewhere between that read and the
+press) answers `outcome: "no_check"`, never an error. A skip closes the open
 check with no grade and no mastery change.
 
 No model call (the inline loop-action budget, as /check/next): the pose is
@@ -42,7 +50,7 @@ from services.loop.constants import _ALREADY_GRADED
 from services.loop.errors import HTTPException
 from services.loop.flags import _GRADING_CLAIM, OPEN_QUESTION_KEY
 from services.loop.next_check import _already_open, _drop_current, _novice_pause
-from services.loop.planning import _preparing
+from services.loop.planning import _can_pose, _servable_nodes
 from services.loop.practice import (
     _concept_pool,
     _excluded_hashes,
@@ -52,6 +60,7 @@ from services.loop.practice import (
     _worked_example_owed,
 )
 from services.loop.reveals import _ledger
+from services.loop.sessions import _session_doc
 from services.loop.state import (
     _gate,
     _load_loop_state,
@@ -97,7 +106,8 @@ def _activate_chat_check(
     """The activation, on the read copy (the trial) and again on the fresh CAS
     document: fills `out` with `pending_grade`, or `qh` (the activated or
     already open item; None when the concept has none) and `open` (it was
-    open already). Never moves a cursor."""
+    open already), and for an activated item `checks_left` (the concept's
+    pool still holds another it could pose). Never moves a cursor."""
     out.clear()
     _require_chat(st)
     _require_teaching(st)
@@ -124,6 +134,7 @@ def _activate_chat_check(
         out["qh"] = None
         return
     qh = _open_step(user_id, st, node_id, item, learner, band, now)
+    out["checks_left"] = _can_pose(items, exclude | {item.question_hash})
     _steps(st)[qh][CHAT_CHECK_KEY] = True
     # the card is now the one open prompt (spec §13 A121 / A139)
     st[OPEN_QUESTION_KEY] = False
@@ -140,18 +151,38 @@ def _open_view(user_id: str, state: dict, found: dict) -> dict:
     return {"outcome": OPEN, **found, "node_id": entry.get("node_id")}
 
 
+def checkable_concepts(request: Request, user_id: str, session_id: str) -> dict:
+    """The course concepts a just-ask chat's "Check me on <concept>" may pose a
+    check on now: `{checkable_node_ids: [...]}`, sorted — those with an item
+    activation could pose this student (`planning._servable_nodes`: not seen,
+    revealed, reported or keyed this session, no post-test reserve, servable).
+    Read-only, no model. The session is read as GET /status reads it
+    (`sessions._session_doc`): require_self, and a session that is not the
+    student's chat (a plan session, another student's, an unknown id, a chat
+    with no course) lists none — the same answer, never a 404. A failed read is
+    a 503 (retry): an outage is not depletion. The client asks for it after
+    the chat's status and shows "Check me" only once it is here."""
+    _gate(user_id, request)
+    state, course_id, _ = _session_doc(user_id, session_id)
+    if not is_just_ask(state) or not course_id:
+        return {"checkable_node_ids": []}
+    return {"checkable_node_ids": sorted(_servable_nodes(user_id, course_id, state))}
+
+
 def chat_check(body: LoopChatCheckBody, request: Request) -> dict:
     """ "Check me on <concept>" in a just-ask chat: ONE check item on the course
     concept `node_id`, posed as the plan's "Check me" poses one (no model).
 
     Answers `outcome`:
-    - "posed": `{phase: "check", check: <pose>, node_id, concept_name}`;
+    - "posed": `{phase: "check", check: <pose>, node_id, concept_name,
+      checks_left}` — `checks_left` false when this was the concept's last
+      check for the student (the client then stops offering it);
     - "open": a check is already open in the chat (`check`, its `node_id`),
       answer or skip it first;
     - "pending_grade": an answer of the chat's check is still being graded;
     - "no_check": `{phase: "teach", check: null, node_id, concept_name}` —
-      the concept has no check item left (`preparing: true` while the
-      student's upload in the course is still being drafted).
+      the concept has no check item left: its last one went after the
+      client's status read (a race; the client stops offering it).
     409 outside a just-ask chat (a session's checks are its plan's), 404 for
     a concept that is not the course's."""
     _gate(body.user_id, request)
@@ -182,7 +213,7 @@ def chat_check(body: LoopChatCheckBody, request: Request) -> dict:
     qh = out.get("qh")
     if qh is None:
         return {"outcome": NO_CHECK, "phase": "teach", "check": None, "node_id": body.node_id,
-                "concept_name": name, **_preparing(body.user_id, course_id)}
+                "concept_name": name}
     item = get_check_item(saved["steps"][qh]["check_item_id"])
     pose = _pose_payload(item, worked_first=_worked_example_owed(body.user_id, saved, qh))
     if out.get("open"):
@@ -191,7 +222,8 @@ def chat_check(body: LoopChatCheckBody, request: Request) -> dict:
     _ledger(record_posed, body.user_id, qh, source="loop", session_id=body.session_id)  # A93
     varied_practice.note_posed(body.user_id, body.session_id, item)  # A141
     save_message(body.session_id, "assistant", pose["prompt"])
-    return {"outcome": POSED, "phase": "check", "check": pose, "node_id": body.node_id, "concept_name": name}
+    return {"outcome": POSED, "phase": "check", "check": pose, "node_id": body.node_id, "concept_name": name,
+            "checks_left": bool(out.get("checks_left"))}
 
 
 def chat_check_skip(body: LoopChatCheckSkipBody, request: Request) -> dict:

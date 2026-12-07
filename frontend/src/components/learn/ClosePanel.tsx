@@ -2,6 +2,7 @@
 import React, { useLayoutEffect, useRef } from "react";
 import type { LoopCloseResponse } from "@/lib/api";
 import { ChatIndent } from "../chat/ChatPanel";
+import { focusInLog } from "../chat/followBottom";
 import { modalOpen } from "./modalOpen";
 import { QuestionNote } from "./question/QuestionCard";
 import { TutorTurn } from "./TutorTurn";
@@ -36,7 +37,7 @@ export function ClosePanel({
   };
   const ready = close !== null || note !== null;
   useLayoutEffect(() => {
-    if (ready && !modalOpen()) focusTarget.current?.focus();
+    if (ready && !modalOpen()) focusInLog(focusTarget.current);
   }, [ready]);
   if (close) {
     return <WrapUpV2 close={close} names={names} rating={rating} headingRef={setFocusTarget} summary={summary} goalLine={goalLine} />;

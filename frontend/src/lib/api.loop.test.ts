@@ -9,6 +9,7 @@ import {
   fetchRetentionDue,
   getLoopPlan,
   markRetentionShown,
+  getLoopCheckable,
   getLoopSessionStatus,
   listLoopSessions,
   listLoopSessionsFor,
@@ -71,6 +72,13 @@ describe('loop JSON clients (routes/learn_loop.py shapes; no model_pref, spec §
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(json(status));
     await expect(getLoopSessionStatus('s 1', 'u')).resolves.toEqual(status);
     expect(urlOf()).toContain('/api/learn/loop/status?user_id=u&session_id=s+1');
+    expect(initOf().method ?? 'GET').toBe('GET');
+  });
+
+  it('getLoopCheckable reads GET /checkable: a chat\'s Check me concepts, its own read', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ checkable_node_ids: ['n1', 'n2'] }));
+    await expect(getLoopCheckable('s 1', 'u')).resolves.toEqual(['n1', 'n2']);
+    expect(urlOf()).toContain('/api/learn/loop/checkable?user_id=u&session_id=s+1');
     expect(initOf().method ?? 'GET').toBe('GET');
   });
 

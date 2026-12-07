@@ -135,18 +135,21 @@ export function TutorSidebar<C extends SidebarChat>(props: TutorSidebarProps<C>)
             <SidebarGlyph />
           </button>
         </div>
-        {showNew && (
-          <div className="flex gap-1.5">
-            <Button data-testid="tutor-side-new-plan" variant="primary" size="sm" className="flex-1 justify-center" onClick={onNewPlan} disabled={newDisabled}>
-              <Icon name="plus" size={13} /> New plan
-            </Button>
-            <Button data-testid="tutor-side-new-chat" size="sm" className="flex-1 justify-center" onClick={onNewChat} disabled={newDisabled}>
-              <ChatGlyph size={14} /> New chat
-            </Button>
-          </div>
-        )}
-        <SearchField size="sm" value={query} onChange={setQuery} label="Search plans and chats" placeholder="Search plans and chats"
-          testid="tutor-session-search" className="flex-none" />
+        {/* New and search sit close together, apart from the title (owner, 2026-12-07). */}
+        <div className="flex flex-col gap-2">
+          {showNew && (
+            <div className="flex gap-1.5">
+              <Button data-testid="tutor-side-new-plan" variant="primary" size="sm" className="flex-1 justify-center" onClick={onNewPlan} disabled={newDisabled}>
+                <Icon name="plus" size={13} /> New plan
+              </Button>
+              <Button data-testid="tutor-side-new-chat" size="sm" className="flex-1 justify-center" onClick={onNewChat} disabled={newDisabled}>
+                <ChatGlyph size={14} /> New chat
+              </Button>
+            </div>
+          )}
+          <SearchField size="sm" value={query} onChange={setQuery} label="Search plans and chats" placeholder="Search plans and chats"
+            testid="tutor-session-search" className="flex-none" />
+        </div>
       </div>
       {/* Only the lists scroll; their last rows fade out at the bottom edge, so a
           long list reads as one that goes on rather than one cut off mid-row. */}

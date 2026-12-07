@@ -36,7 +36,7 @@ vi.mock("next/link", () => ({
 }));
 
 const api = vi.hoisted(() => ({
-  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(),
+  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(), getLoopCheckable: vi.fn(),
   startLoopSession: vi.fn(), setLoopGoal: vi.fn(), nextLoopProbe: vi.fn(), answerLoopProbe: vi.fn(),
   getLoopPlan: vi.fn(), approveLoopPlan: vi.fn(), streamLoopChat: vi.fn(), streamLoopCheckAnswer: vi.fn(),
   postLoopAttempt: vi.fn(), requestLoopHint: vi.fn(), requestLoopHintTurn: vi.fn(), closeLoopSession: vi.fn(),
@@ -98,6 +98,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   api.getCourses.mockResolvedValue({ courses: [course] });
+  api.getLoopCheckable.mockResolvedValue([]); // a chat's Check me concepts (none unless a test says)
   api.getLoopSessionStatus.mockImplementation(async (id: string) => status({ session_id: id }));
   api.getGraph.mockResolvedValue({ nodes: [], edges: [], stats: {} });
   api.getSessions.mockResolvedValue({ sessions: [] });

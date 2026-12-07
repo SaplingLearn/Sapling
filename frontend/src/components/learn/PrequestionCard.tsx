@@ -22,6 +22,7 @@ import { Button } from "@/components/ui";
 import { OptionList } from "./OptionList";
 import { modalOpen } from "./modalOpen";
 import { AnswerField, QuestionActions, QuestionCard, QuestionNote } from "./question/QuestionCard";
+import { focusInLog } from "../chat/followBottom";
 
 /** The line beside the card's "Not graded" chip. */
 export const PREQUESTION_HEADING = "Quick guess";
@@ -61,7 +62,7 @@ export function PrequestionCard({
   const answered = !!prequestion.answered;
   useLayoutEffect(() => {
     if (modalOpen()) return;
-    cardRef.current?.querySelector<HTMLElement>("[data-answer-start]")?.focus();
+    focusInLog(cardRef.current?.querySelector<HTMLElement>("[data-answer-start]"));
   }, [questionHash, answered]);
 
   const submit = () => {
