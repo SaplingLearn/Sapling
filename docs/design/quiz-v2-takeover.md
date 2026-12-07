@@ -709,6 +709,10 @@ None of these could show in the unit lanes or in function mode, where the model 
   came back empty. All fixed. With `mastery_xp` on, the first of these would have failed every
   read of a student's XP.
   The check now reports 0 problems against the migrated database.
+- **The integration lane ran on this branch for the first time since the frontend was built**
+  (CI did not run while the PR conflicted). Its cross-user matrix failed one case of 165:
+  the build's event stream opened with 200 for a session that was not the caller's and said
+  "not found" in its first frame. Nothing leaked; it is a 404 before the stream opens now.
 
 ### Decided without the owner (spec §15.16–§15.23), all pending review
 
