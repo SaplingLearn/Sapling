@@ -73,7 +73,7 @@
     "src/components/library/LibraryScopeBar.tsx::inline-style": 1,
     "src/components/library/LibraryScopeBar.tsx::tw-arbitrary": 33,
     "src/components/library/LibrarySkeleton.tsx::inline-style": 4,
-    "src/components/library/LibrarySkeleton.tsx::tw-arbitrary": 9,
+    "src/components/library/LibrarySkeleton.tsx::tw-arbitrary": 7,
     "src/components/library/UploadWhereModal.tsx::color": 7,
     "src/components/library/UploadWhereModal.tsx::tw-arbitrary": 45,
     "src/components/library/ViewSwitcher.tsx::inline-style": 4,

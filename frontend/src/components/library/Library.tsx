@@ -130,6 +130,8 @@ export function Library() {
   }), [data.documents, courses, ui.loc, scope.scopeCourseId, data.trash.length, ui.setLoc]);
 
   // Not "empty" before the first read settles: the list is still on its way.
+  // A signed-out visitor has no read to wait for.
+  const ready = !data.loading || (userReady && !userId);
   const empty = ready && scope.rows.length + scope.folderItems.length === 0;
   const menuDoc = ui.docMenu
     ? scope.source.find(d => d.id === ui.docMenu!.docId)

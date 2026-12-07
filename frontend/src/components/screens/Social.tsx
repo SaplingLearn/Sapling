@@ -1489,6 +1489,16 @@ function SchoolDirectory() {
   );
 }
 
+/** The room pane with no room open: the skeleton while rooms load, else the hint. */
+function EmptyRoomPane({ loading }: { loading: boolean }) {
+  if (loading) return <SocialRoomPaneSkeleton />;
+  return (
+    <div className="flex-1 grid place-items-center text-text-muted">
+      Select or create a room to begin.
+    </div>
+  );
+}
+
 export function Social() {
   const search = useSearchParams();
   const { userId, userReady } = useUser();
@@ -1559,11 +1569,7 @@ export function Social() {
             {tab === "match" && <StudyMatch key={active.id} roomId={active.id} />}
             {tab === "activity" && <RoomActivity key={active.id} roomId={active.id} />}
           </>
-        ) : loading ? <SocialRoomPaneSkeleton /> : (
-          <div className="flex-1 grid place-items-center text-text-muted">
-            Select or create a room to begin.
-          </div>
-        )}
+        ) : <EmptyRoomPane loading={loading} />}
       </div>
       <aside className="w-65 border-l border-l-border bg-bg-subtle flex flex-col shrink-0">
         <div className="py-4.5 px-4 border-b border-b-border">
