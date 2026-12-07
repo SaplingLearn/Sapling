@@ -578,14 +578,16 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-guide-open` / `quiz-v2-guide` (+ `-close`, `-loading`, `-empty`, `-mark`) | §9.2's study-guide drawer, on `G` |
 | `quiz-v2-hints` | the hints served so far |
 | `quiz-v2-how-to` / `quiz-v2-how-to-popover` / `-close` | the "?" over the question, and the popover it opens |
-| `quiz-v2-feedback` / `quiz-v2-verdict` / `quiz-v2-explanation` | the feedback card |
-| `quiz-v2-parts` / `quiz-v2-mark-{i}` | per-part marks (§5.1) |
+| `quiz-v2-banner-row` / `quiz-v2-feedback` / `quiz-v2-verdict` / `quiz-v2-explanation` | the verdict banner: a row of its own between the question and the footer, holding the label, the XP and the explanation |
+| `quiz-v2-check-failed` / `quiz-v2-check-retry` | in the same row when Check could not reach the server (`role="alert"`): the sentence, and "Try again", which sends the same answer again |
+| `quiz-v2-parts` / `quiz-v2-mark-{i}` | per-part marks (§5.1), inside `quiz-v2-why-panel` |
 | `quiz-v2-misconception` | the named mix-up, when there is one |
-| `quiz-v2-mastery` / `quiz-v2-mastery-{nodeId}` / `quiz-v2-unmoved` | §8.2's meters, and why one did not move |
-| `quiz-v2-try-again` / `quiz-v2-next` | §9.2's one retry, and moving on |
+| `quiz-v2-mastery` / `quiz-v2-mastery-{nodeId}` / `quiz-v2-unmoved` | §8.2's meters (inside `quiz-v2-why-panel`), and why one did not move (on the banner) |
+| `quiz-v2-try-again` / `quiz-v2-next` | the footer's one way forward: §9.2's one retry while it is on offer, otherwise Continue. Never both |
+| `quiz-v2-source-key` | the citation as a footer key, on a final verdict; opens the drawer |
 | `quiz-v2-self-assess` / `quiz-v2-got-it` / `quiz-v2-missed-it` | §5.4's ungraded card |
-| `quiz-v2-report` | report a problem (§7) |
-| `quiz-v2-why-open` / `quiz-v2-why-this` (+ `-close`, `-reasons`, `-plain`, `-excerpt`) | §16.5's "Why this question?", on the feedback card only. Not `quiz-v2-why`, which is the **why** question TYPE |
+| `quiz-v2-report` | report a problem (§7), inside `quiz-v2-why-panel` |
+| `quiz-v2-why-open` / `quiz-v2-why-panel` / `quiz-v2-why-this` (+ `-reasons`, `-plain`, `-excerpt`) | the footer's "Why?" / "Hide why" key (final verdict only), the box it opens under the question, and §16.5's "Why this question?" inside that box. Not `quiz-v2-why`, which is the **why** question TYPE |
 | `quiz-v2-ungraded` | the ungraded verdict |
 
 **The 26 types** each own a root testid equal to their catalog key, prefixed:

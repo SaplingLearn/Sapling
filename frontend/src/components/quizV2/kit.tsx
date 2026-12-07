@@ -35,17 +35,24 @@ const RAISE: Record<Tone, string> = {
   neutral: "[--raise:var(--raise-neutral)]",
   accent: "[--raise:var(--raise-accent)]",
   info: "[--raise:var(--raise-info)]",
-  warn: "[--raise:var(--raise-warn)]",
-  err: "[--raise:var(--raise-err)]",
+  // The simulation's `FB.btnShadow`: #8a3f1e and #8a3f3c, which are the
+  // two ink tokens.
+  warn: "[--raise:var(--warn-ink)]",
+  err: "[--raise:var(--err-ink)]",
   ok: "[--raise:var(--raise-ok)]",
 };
 
 const SOLID: Record<Tone, string> = {
   neutral: "bg-bg-panel text-text border-border",
-  accent: "bg-accent text-accent-fg border-accent",
+  // The primary green is the brand forest (#445D22), as the simulation
+  // fills Check, Continue and Keep going; `--accent` is the highlight role
+  // and is a different green (tokens.css says not to merge them). White
+  // on it, and on the simulation's wrong-answer coral (#b25855, which is
+  // `--state-struggle`; 4.75:1).
+  accent: "bg-brand-forest text-white border-brand-forest",
   info: "bg-info text-bg border-info",
-  warn: "bg-warn text-bg border-warn",
-  err: "bg-err text-bg border-err",
+  warn: "bg-warn text-white border-warn",
+  err: "bg-state-struggle text-white border-state-struggle",
   ok: "bg-state-mastery text-bg border-state-mastery",
 };
 
@@ -231,7 +238,7 @@ export function VerdictBadge({
       aria-label={label}
       className={cn(
         "grid shrink-0 place-items-center rounded-full text-bg",
-        verdict === "correct" ? "bg-state-mastery" : "bg-err",
+        verdict === "correct" ? "bg-state-mastery" : "bg-state-struggle",
         s.sq,
         className,
       )}

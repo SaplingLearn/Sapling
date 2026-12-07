@@ -376,6 +376,86 @@ list are fixed (2026-12-06): the concept chip is 15px/700 on an 11px left inset 
 and every other chip is 14px/600 with 14px either side, as `Quiz Simulation.dc.html`:218-225
 draws them. The chip's 28px height is the only thing about it that is not the simulation's.
 
+**The question is asked in the UI sans, 700** (decided by Claude Code 2026-12-06, pending owner
+review). The handoff's prose (§4.2) says prompts and screen titles are Aleo 600, and the build
+followed it. The simulation does not: its screen titles are Aleo, and every question prompt is
+SUSE 700 at line-height 1.3 and -0.01em (`Quiz Simulation.dc.html`:237). The visual layer is a
+port of the simulation, so the prompt is the simulation's, at the approved 22px. If the owner
+wants the handoff's serif instead, it is one class on one element (`quiz-v2-prompt`).
+
+**The marked answer shows more than the simulation has to show** (decided by Claude Code
+2026-12-06, pending owner review). The verdict is ported as drawn: a banner in a row of its own
+above the footer with the label, the XP and the explanation (handoff §6.1, simulation :613-627),
+one footer key that is Try again or Continue (:664), "Why?" / "Hide why" beside it, the citation
+and "Review in study guide" on the left (:638-645), the wager faded out (:1501). The simulation
+only ever has an explanation to show. The implemented wire also returns per-part marks, each
+concept's mastery before and after, why mastery did not move (spec §8.2), a named misconception
+(§5.5), a self-assessment for an ungraded answer (§5.4), why the quiz chose the question (§16.5),
+and Report a problem (§7). None of that is dropped, and none of it is drawn in the simulation, so
+it is placed by one rule: what a student must not have to go looking for stays on the banner (why
+mastery did not move, the misconception, the self-assessment), and everything else is what "Why?"
+opens (the part marks, the mastery lines, why this question, Report). The old separate "Why this
+question?" popover is gone: two things called "why" on one footer was one too many.
+
+**The Hint key is dim on a first miss, and still works there** (as drawn; flagged for the owner).
+The simulation draws the key at 0.45 whenever the phase is not "answer" (`hintOp`, :1522), which
+includes the Try-again state, while the handoff (§6.2) and the simulation's own handler (:1163)
+say pressing it there starts attempt 2 with a hint, and the banner's own sentence says "use a hint
+if you need one". The port copies the drawing and the behaviour. If the dimming is an oversight in
+the simulation, it is a one-word change (`dim` on `HintButton`).
+
+### What the six sizes carry
+
+The six approved sizes are heights. A height does not change alone: the type, corners and insets
+that were drawn for a 56px key are wrong on a 40px one. Every one of these follows from an
+approved size, is written out as a value in `frontend/e2e/quiz-v2-design.spec.ts` (`APPROVED`),
+and is checked there on every run, so none of it is taken on trust and nothing else can hide
+behind it (decided by Claude Code 2026-12-06, pending owner review).
+
+| Approved | What it carries | Why |
+| --- | --- | --- |
+| Footer keys 56→40 | 14px/700 type, 12px corners, 16px a side on Hint, Study guide, Skip, Why?, the citation key | At 40 the key is the simulation's own 40px key (`Quiz Simulation.dc.html`:607), drawn exactly so |
+| Footer keys 56→40 | Check and Continue: 14px type, 12px corners, 28px a side | The same key; the wider inset keeps its proportion of the 56px one (40/56) |
+| Footer keys 56→40 | The leave dialog's two keys: 40 high (52 drawn), 14px, 12px corners, 16px a side | The owner's reason for 40 was that a quiz control is the size of the app's own; a 52px key over a 40px footer is what that removed |
+| Option rows 60→48 | 9px/14px inside, 12px between the dial and the text. (The dial is 20px for the drawn 22; it is not one of the measured parts.) | The simulation's own compact row (:321, drawn at 60, 54 and 48) |
+| Header 76→60 | The leave button is 32px (40 drawn) | 0.8 of the drawn size, as the band is |
+| Chips 36→28 | The chip row is 44px: its chips and the same 8 above and below | The row is its chips plus fixed space |
+| Footer 100→76 | The wager track is 40 high with 4px inside; its three choices are 32 high, 13px, 14px a side | 0.8 of the drawn track, as the band is |
+| Stem 28→22 | Line height 28.6 and tracking -0.22px (the same 1.3 and -0.01em); the "?" sits 2px higher | The same ratios at the approved size; the button stays centred on the first line |
+
+### Colour is the app's tokens
+
+The simulation is drawn in literal hex. The app draws in tokens and the repo forbids new hex in a
+component (`frontend/CLAUDE.md`; the hardcode ratchet). Where the app has a token for the
+design's colour, the port uses it, and the two can differ by a few steps: the warm neutrals,
+`--border` at 0.10 for the simulation's 0.12 and 0.14, `--text-muted` and `--accent` as adjusted
+for AA contrast. The design diff accepts a colour within 6 steps a channel and 0.04 of alpha as
+"the app's token for it", and still lists every one with both values. Where the app had NO token
+within that distance, one was added in `src/styles/tokens.css` with the simulation's value and a
+quiz name (`--quiz-progress`, `--quiz-right`/`-wrong`/`-part` and their raises,
+`--quiz-shadow-pop`), not approximated with the nearest existing one. The primary key is the
+brand forest (`#445D22`), which is the simulation's fill for Check, Continue and Keep going; it
+had been `--accent`, a different green with a different job.
+
+### The leave dialog is the app's dialog
+
+It is the shared `components/Dialog` (focus trap, Escape, scrim, scroll lock, the app's modal
+layer), at the simulation's 460px and 28/30/26 inside, with the simulation's title, sentence and
+key order. Its card is the app's card: 16px corners (18 drawn), a hairline border (none drawn)
+and `--shadow-lg` (one darker shadow drawn). Recorded, not ported: a second dialog look in an app
+with one is a worse trade than 2px of corner (decided by Claude Code 2026-12-06, pending owner
+review).
+
+### What the simulation has that the app does not, and the reverse
+
+- The simulation's first question is a warm-up with a "stake" note; the fixture's is not, so
+  those two parts are not compared in the states they appear in.
+- The app's stopwatch carries a pace word ("ahead", "on track", "over") the simulation does not
+  draw. It is in the open questions for Jack; it sits in a fixed 48px so it moves nothing.
+- The simulation nests the pause and hide buttons inside its `role="timer"`. The app keeps them
+  beside it: a timer that contains buttons reads its buttons out as the time. Same 8px, same
+  place.
+
 ---
 
 ## 5. Slices — what's left

@@ -54,7 +54,7 @@ export function ShortcutsPanel({ onClose }: { onClose: () => void }) {
         if (event.key === "Escape") onClose();
       }}
       className={cn(
-        "absolute right-10 top-16 z-10 w-70 rounded-lg border border-border bg-bg-panel p-4 shadow-lg",
+        "absolute right-10 top-16 z-10 w-70 rounded-md border border-border bg-bg-panel px-4 pt-3.5 pb-3 shadow-lg",
         s.dialog,
       )}
     >
@@ -256,42 +256,21 @@ export function WhyThisQuestion({
   concept,
   reasons,
   excerpt,
-  onClose,
 }: {
   concept?: string | null;
   /** The item's own `generation_meta.why`, in the server's order. */
   reasons: string[];
   /** The passage it was built from, when there is one. */
   excerpt?: string | null;
-  onClose: () => void;
 }) {
   return (
-    <div
-      role="dialog"
-      aria-label="Why this question?"
-      data-testid="quiz-v2-why-this"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
-      }}
-      className={cn(
-        "absolute right-0 bottom-full z-20 mb-3 flex w-88 flex-col gap-2.5 rounded-xl border border-border bg-bg-panel p-4 shadow-lg",
-        s.up,
-      )}
-    >
-      <div className="flex items-center gap-2">
-        <span className="flex-1 text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
-          Why this question?
-        </span>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="grid size-7 place-items-center rounded-sm text-text-dim hover:bg-bg-subtle"
-          data-testid="quiz-v2-why-this-close"
-        >
-          <Icon name="x" size={11} />
-        </button>
-      </div>
+    // A part of what "Why?" opens, not a popover of its own: the
+    // simulation has one "Why?" on the marked answer, and two things
+    // called "why" on one footer was one too many.
+    <div className="flex flex-col gap-2.5" data-testid="quiz-v2-why-this">
+      <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
+        Why this question?
+      </span>
       {concept && <span className="text-lg font-semibold">{concept}</span>}
       {reasons.length > 0 ? (
         <ul className="flex flex-col gap-1.5" data-testid="quiz-v2-why-this-reasons">

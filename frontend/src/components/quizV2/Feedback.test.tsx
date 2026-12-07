@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The feedback card (Phase 3 step 10; spec §5.1, §5.4, §9.2).
+ * Feedback on an answer (Phase 3 step 10; spec §5.1, §5.4, §9.2): the
+ * banner, the footer's way forward, and what "Why?" opens.
  *
  * This is the moment a student is most likely to learn something, and the
  * moment they are most likely to decide the quiz is unfair. Most of these
@@ -16,7 +17,16 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { Feedback, percent, revealsKey, toneFor, verdictLabel, xpLabel } from "./Feedback";
+import {
+  Feedback,
+  FeedbackCta,
+  FeedbackDetails,
+  percent,
+  revealsKey,
+  toneFor,
+  verdictLabel,
+  xpLabel,
+} from "./Feedback";
 import type { QuizV2AnswerResult } from "@/lib/quizV2/types";
 
 afterEach(() => cleanup());
@@ -63,8 +73,8 @@ it("announces itself politely", () => {
 
 // ── mastery: "didn't count" is a rule, not a failure ────────────────────────
 
-it("shows the mastery move", () => {
-  render(<Feedback result={result()} />);
+it("shows the mastery move, behind Why?", () => {
+  render(<FeedbackDetails result={result()} />);
   expect(screen.getByTestId("quiz-v2-mastery-n1")).toHaveTextContent("52% → 64%");
 });
 
@@ -109,7 +119,7 @@ it("says nothing about unmoved mastery when it did move", () => {
 
 it("renders a concept whose meter stayed put without a misleading arrow", () => {
   render(
-    <Feedback
+    <FeedbackDetails
       result={result({
         mastery: {
           moved: true,
@@ -153,7 +163,7 @@ it("hides XP entirely when the flag is off", () => {
 
 it("marks each part and shows the answer for the wrong ones", () => {
   render(
-    <Feedback
+    <FeedbackDetails
       result={result({
         outcome: "partial",
         feedback: {
@@ -174,7 +184,7 @@ it("does not draw an undecided part as wrong", () => {
   // `null` is "the grader did not decide", which is not "no". A cross there
   // tells a student they got something wrong that nobody judged.
   render(
-    <Feedback
+    <FeedbackDetails
       result={result({
         feedback: {
           verdict: "ungraded",
@@ -238,14 +248,25 @@ it("points at the model answer", () => {
 
 it("offers Try again when the server says it may", () => {
   const onTryAgain = vi.fn();
-  render(<Feedback result={result({ outcome: "wrong", can_try_again: true })} onTryAgain={onTryAgain} />);
+  const onNext = vi.fn();
+  render(
+    <FeedbackCta
+      result={result({ outcome: "wrong", can_try_again: true })}
+      onTryAgain={onTryAgain}
+      onNext={onNext}
+    />,
+  );
   fireEvent.click(screen.getByTestId("quiz-v2-try-again"));
   expect(onTryAgain).toHaveBeenCalled();
+  // One key, never two (Quiz Simulation.dc.html:664): while a second
+  // attempt is on offer there is no Continue to skip it with.
+  expect(screen.queryByTestId("quiz-v2-next")).toBeNull();
 });
 
 it("does not offer it when the server says it may not", () => {
-  render(<Feedback result={result({ outcome: "wrong" })} onTryAgain={vi.fn()} />);
+  render(<FeedbackCta result={result({ outcome: "wrong" })} onTryAgain={vi.fn()} onNext={vi.fn()} />);
   expect(screen.queryByTestId("quiz-v2-try-again")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-next")).toBeInTheDocument();
 });
 
 it("withholds the key while Try again is still on offer", () => {
@@ -257,16 +278,16 @@ it("withholds the key while Try again is still on offer", () => {
 
 // ── report ──────────────────────────────────────────────────────────────────
 
-it("lets a student report the question from here", () => {
+it("lets a student report the question from what Why? opens", () => {
   const onReport = vi.fn();
-  render(<Feedback result={result()} onReport={onReport} />);
+  render(<FeedbackDetails result={result()} onReport={onReport} />);
   fireEvent.click(screen.getByTestId("quiz-v2-report"));
   expect(onReport).toHaveBeenCalled();
 });
 
 it("moves on", () => {
   const onNext = vi.fn();
-  render(<Feedback result={result()} onNext={onNext} nextLabel="Finish" />);
+  render(<FeedbackCta result={result()} onNext={onNext} nextLabel="Finish" />);
   expect(screen.getByTestId("quiz-v2-next")).toHaveTextContent("Finish");
   fireEvent.click(screen.getByTestId("quiz-v2-next"));
   expect(onNext).toHaveBeenCalled();
@@ -299,8 +320,37 @@ it("tinting the banner is not alarming about XP", () => {
 });
 
 it("calls the button Continue, as the handoff does", () => {
-  render(<Feedback result={result()} onNext={vi.fn()} />);
+  render(<FeedbackCta result={result()} onNext={vi.fn()} />);
   expect(screen.getByTestId("quiz-v2-next")).toHaveTextContent("Continue");
+});
+
+it("keeps the banner to the verdict, the XP and the explanation", () => {
+  // Handoff §6.1. The keys are the footer's and the marks are behind
+  // "Why?": a banner that also held Continue, the part marks and the
+  // mastery list was a card to read, not a verdict to see.
+  render(
+    <Feedback
+      result={result({
+        feedback: {
+          verdict: "correct",
+          explanation: "Because the enzyme denatures.",
+          parts: [{ label: "Step 1", correct: true, credit: 1 }],
+        },
+      })}
+    />,
+  );
+  const banner = screen.getByTestId("quiz-v2-feedback");
+  expect(banner).toHaveTextContent("Nice work!");
+  expect(banner).toHaveTextContent("+118 XP");
+  expect(banner).toHaveTextContent("Because the enzyme denatures.");
+  expect(banner.querySelector("button")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-parts")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-mastery")).toBeNull();
+});
+
+it("puts why the quiz asked beside the marks", () => {
+  render(<FeedbackDetails result={result()} why={<p data-testid="why-slot">It is on your next exam.</p>} />);
+  expect(screen.getByTestId("quiz-v2-why-panel")).toContainElement(screen.getByTestId("why-slot"));
 });
 
 it("says which attempt a retry is", () => {
@@ -309,7 +359,6 @@ it("says which attempt a retry is", () => {
   render(
     <Feedback
       result={result({ outcome: "wrong", can_try_again: true })}
-      onTryAgain={vi.fn()}
       attemptLabel="Attempt 1 of 2"
     />,
   );

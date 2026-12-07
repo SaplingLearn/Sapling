@@ -44,12 +44,19 @@ export interface SessionLayoutProps {
   meta: SessionMeta;
   /** Bumped per question: the band and the body replay their slide. */
   slideKey?: string | number;
+  /** The question on screen is on its way out (`useSlideOut`): it and its
+   *  chip row slide left and fade before the next one is mounted. */
+  leaving?: boolean;
   children: React.ReactNode;
   /** The fixed action band. It never moves, which is what lets a student
    *  answer without looking for the button. */
   footer?: React.ReactNode;
   /** Drawers, dialogs and the toast — positioned against this column. */
   overlays?: React.ReactNode;
+  /** The verdict on a marked answer: a row of its own between the
+   *  question and the footer, outside the scrolling column, so it is on
+   *  screen however long the question is (Quiz Simulation.dc.html:613). */
+  banner?: React.ReactNode;
 }
 
 export interface SessionMeta {
@@ -78,9 +85,11 @@ export function SessionLayout({
   shortcuts,
   meta,
   slideKey,
+  leaving = false,
   children,
   footer,
   overlays,
+  banner,
 }: SessionLayoutProps) {
   return (
     <div className="absolute inset-0 flex flex-col" data-testid="quiz-v2-session">
@@ -96,7 +105,8 @@ export function SessionLayout({
             type="button"
             onClick={onLeave}
             aria-label="Leave session"
-            className="grid size-8 place-items-center rounded-[12px] text-text-dim hover:bg-bg-subtle"
+            // Ink, not dim: the simulation draws the X in the text colour (:187).
+            className="grid size-8 place-items-center rounded-[12px] text-text hover:bg-bg-subtle"
             data-testid="quiz-v2-leave"
           >
             <svg
@@ -129,8 +139,9 @@ export function SessionLayout({
               aria-expanded={shortcutsOpen}
               data-testid="quiz-v2-shortcuts-toggle"
               className={cn(
-                "order-3 grid size-7.5 place-items-center rounded-sm border bg-bg-panel text-text-dim hover:text-accent",
-                shortcutsOpen ? "border-accent text-accent" : "border-border",
+                "order-3 grid size-7.5 place-items-center rounded-sm border bg-bg-panel text-text-muted hover:text-accent",
+                // Open: the edge greens, the glyph does not (`keysBorder`, :212).
+                shortcutsOpen ? "border-brand-forest-bright" : "border-border",
               )}
             >
               <svg
@@ -154,17 +165,27 @@ export function SessionLayout({
       </header>
 
       <div className="flex h-11 shrink-0 items-center justify-center">
-        <MetaRow key={`meta:${slideKey}`} meta={meta} />
+        <MetaRow key={`meta:${slideKey}`} meta={meta} leaving={leaving} />
       </div>
 
       <div className="flex min-h-0 flex-1 justify-center overflow-y-auto">
         <div
           key={`body:${slideKey}`}
-          className={cn("flex flex-col gap-stack pt-2.5 pb-page-y", s.column, s.slideIn)}
+          className={cn(
+            "flex flex-col gap-stack pt-2.5 pb-page-y",
+            s.column,
+            s.slideIn,
+            leaving && s.slideOut,
+          )}
           data-testid="quiz-v2-column"
         >
           {children}
         </div>
+      </div>
+      {/* `empty:hidden`: the slot is always passed, and renders nothing
+          until there is a verdict; an empty row must not hold 14px. */}
+      <div className="flex shrink-0 justify-center px-page-x pb-3.5 empty:hidden" data-testid="quiz-v2-banner-row">
+        {banner}
       </div>
       {footer}
       {overlays}
@@ -180,10 +201,10 @@ export function SessionLayout({
  * here. The time sits on the right with the wager, away from the three
  * that describe the question, because it describes the student.
  */
-function MetaRow({ meta }: { meta: SessionMeta }) {
+function MetaRow({ meta, leaving }: { meta: SessionMeta; leaving: boolean }) {
   return (
     <div
-      className={cn("flex items-center gap-2.5", s.column, s.slideIn)}
+      className={cn("flex items-center gap-2.5", s.column, s.slideIn, leaving && s.slideOut)}
       data-testid="quiz-v2-meta"
     >
       {meta.concept && (
@@ -206,7 +227,7 @@ function MetaRow({ meta }: { meta: SessionMeta }) {
       <span className="flex-1" />
       {meta.itemTime && (
         <span
-          className="relative inline-flex items-center gap-1.5 text-base tabular-nums whitespace-nowrap text-text-dim"
+          className="relative inline-flex items-center gap-1.5 text-base tabular-nums whitespace-nowrap text-ink-500"
           data-testid="quiz-v2-item-time"
         >
           <ClockGlyph />

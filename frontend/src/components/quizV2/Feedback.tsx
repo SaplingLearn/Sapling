@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * The feedback card (Phase 3 step 10; spec §5.1, §5.4, §9.2).
+ * Feedback on an answer (Phase 3 step 10; spec §5.1, §5.4, §9.2): the
+ * verdict banner, the footer's way forward, and what "Why?" opens.
  *
  * What a student sees the moment after they answer, which is the moment they
  * are most likely to learn something — and the moment they are most likely
@@ -35,7 +36,7 @@ import React from "react";
 import { cn } from "@/lib/cn";
 import { unmovedCopy } from "@/lib/quizV2/unmoved";
 
-import { Raised, VerdictBadge, quizStyles as s } from "./kit";
+import { QuizArt, Raised, VerdictBadge, quizStyles as s } from "./kit";
 import type {
   QuizV2AnswerResult,
   QuizV2Mastery,
@@ -236,16 +237,10 @@ function PartMarks({ parts }: { parts: QuizV2PartMark[] }) {
 
 export interface FeedbackProps {
   result: QuizV2AnswerResult;
-  /** §9.2: offered once, after a wrong main-round answer. */
-  onTryAgain?: () => void;
   /** §5.4: only on `ungraded`. */
   onSelfAssess?: (gotIt: boolean) => void;
-  onReport?: () => void;
-  onNext?: () => void;
   /** True once the student has self-assessed, so the buttons stop offering. */
   selfAssessed?: boolean;
-  /** The CTA. "Continue" by default, per the handoff's `FB.cta`. */
-  nextLabel?: string;
   /** "Attempt 1 of 2", while a retry is still on offer. */
   attemptLabel?: string;
   /** §6.2: 1 or 2. Defaults to 1, so a caller that does not pass it keeps
@@ -255,23 +250,37 @@ export interface FeedbackProps {
   /** §6.2: true in the retry round, where a correct answer reads "Fixed
    *  it" rather than "Nice work!". Defaults to false. */
   isRetry?: boolean;
+  className?: string;
 }
 
+/**
+ * The verdict banner (`Quiz Simulation.dc.html`:613-627; handoff §6.1:
+ * "The banner shows the verdict label, the XP change, and the
+ * explanation").
+ *
+ * Those three things and nothing else, in a row of its own between the
+ * question and the footer. It used to be a card in the question column
+ * that also carried Continue, Try again, the per-part marks, the mastery
+ * list and the report link; the simulation puts the two keys in the
+ * footer (`FeedbackCta`) and everything longer behind "Why?"
+ * (`FeedbackDetails`), so the verdict can be read in one look.
+ *
+ * Three lines the simulation does not draw stay here, because each is
+ * something a student must not have to go looking for: why mastery did
+ * not move (§8.2), the misconception (§5.5), and the self-assessment an
+ * ungraded answer is waiting on (§5.4).
+ */
 export function Feedback({
   result,
-  onTryAgain,
   onSelfAssess,
-  onReport,
-  onNext,
   selfAssessed = false,
-  nextLabel = "Continue",
   attemptLabel,
   attemptNumber = 1,
   isRetry = false,
+  className,
 }: FeedbackProps) {
   const { outcome, feedback, mastery, xp } = result;
   const ungraded = outcome === "ungraded";
-  const tryAgain = result.can_try_again && onTryAgain;
   // §6.2's attempt-1 partly/wrong body is a fixed sentence, not the
   // per-question explanation — showing the answer's own explanation here
   // would leak the key while Try again is still on offer (§9.2).
@@ -280,7 +289,7 @@ export function Feedback({
 
   return (
     <section
-      className={cn("flex items-start gap-4 rounded-lg px-6 py-5", toneFor(outcome), s.up)}
+      className={cn("flex items-start gap-4 rounded-lg px-6 py-5", toneFor(outcome), s.up, className)}
       // The result is new content arriving after an action, so it is
       // announced. `polite` rather than `assertive`: a student reading the
       // question should not be cut off mid-sentence.
@@ -291,7 +300,7 @@ export function Feedback({
     >
       {/* The badge lands with a slight overshoot, a beat after the banner
           arrives — the verdict is the thing to read first. */}
-      {BADGE[outcome] && <VerdictBadge verdict={BADGE[outcome]!} size={34} className="mt-0.5" />}
+      {BADGE[outcome] && <VerdictBadge verdict={BADGE[outcome]!} size={34} />}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-baseline gap-3">
           {/* 24px/600 (measured 1:1 off the prototype; the token scale's
@@ -316,56 +325,177 @@ export function Feedback({
           {/* "Attempt 1 of 2" (handoff). A student offered a retry should
               know it is the only one before they spend it. */}
           {attemptLabel && (
-            <span className="text-sm opacity-80" data-testid="quiz-v2-attempt">
+            <span className="text-[15px] font-bold tracking-[-0.02em]" data-testid="quiz-v2-attempt">
               {attemptLabel}
             </span>
           )}
         </div>
 
-      {/* 16px/400, rgb(63,59,49) measured off the prototype — text-lg is
-          the token scale's 16px, text-ink-600 its exact body colour. */}
-      {ungraded && (
-        <p className="text-lg text-ink-600" data-testid="quiz-v2-ungraded">
-          Compare your answer with the model answer below.
-        </p>
-      )}
-
-      {attempt1Retryable ? (
-        // §6.2's fixed attempt-1 partly/wrong sentence — not the answer's
-        // own explanation, which would reveal the key before the retry.
-        <p className="text-lg text-ink-600" data-testid="quiz-v2-explanation">
-          Not quite yet. Take another look, use a hint if you need one, and try once more.
-        </p>
-      ) : (
-        feedback.explanation && (
-          <p className="text-lg text-ink-600" data-testid="quiz-v2-explanation">
-            {feedback.explanation}
+        {/* 16px/1.5, rgb(63,59,49) (:624) — text-lg is the token scale's
+            16px, text-ink-600 its exact body colour. */}
+        {ungraded && (
+          <p className="text-lg leading-normal text-ink-600" data-testid="quiz-v2-ungraded">
+            Compare your answer with the model answer below.
           </p>
-        )
-      )}
+        )}
 
+        {attempt1Retryable ? (
+          // §6.2's fixed attempt-1 partly/wrong sentence — not the answer's
+          // own explanation, which would reveal the key before the retry.
+          <p className="text-lg leading-normal text-pretty text-ink-600" data-testid="quiz-v2-explanation">
+            Not quite yet. Take another look, use a hint if you need one, and try once more.
+          </p>
+        ) : (
+          feedback.explanation && (
+            <p className="text-lg leading-normal text-pretty text-ink-600" data-testid="quiz-v2-explanation">
+              {feedback.explanation}
+            </p>
+          )
+        )}
+
+        {/* §5.4: I got it / I missed it. For the student's own score and
+            calibration — never evidence, which the card says plainly so an
+            honest "I missed it" never feels like a punishment. */}
+        {ungraded && onSelfAssess && !selfAssessed && (
+          <div className="flex flex-col gap-1.5" data-testid="quiz-v2-self-assess">
+            <div className="flex gap-3">
+              <Raised size="sm" onClick={() => onSelfAssess(true)} data-testid="quiz-v2-got-it">
+                I got it
+              </Raised>
+              <Raised size="sm" onClick={() => onSelfAssess(false)} data-testid="quiz-v2-missed-it">
+                I missed it
+              </Raised>
+            </div>
+            <p className="text-xs opacity-70">
+              This is for your score only — it doesn&apos;t change what you&apos;ve mastered.
+            </p>
+          </div>
+        )}
+
+        {/* A concept that did not move says WHY (§8.2), here and not behind
+            "Why?": an unexplained flat bar after a right answer reads as
+            the app being broken. */}
+        {!mastery.moved && unmovedCopy(mastery.unmoved_reason) && (
+          <p className="text-md text-text-muted" data-testid="quiz-v2-unmoved">
+            {unmovedCopy(mastery.unmoved_reason)}
+          </p>
+        )}
+
+        {/* §5.5: the misconception, in the handoff's own shape ("Easy to mix
+            up: they line up before they split."). It is the line that teaches
+            — the verdict says what happened, this says why it is tempting. */}
+        {feedback.misconception && (
+          <p className="text-md text-text-muted" data-testid="quiz-v2-misconception">
+            {feedback.misconception}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * "Couldn't check this answer" (`Quiz Simulation.dc.html`:603-609).
+ *
+ * In the verdict's own row, because it stands in for one: the student
+ * pressed Check and is owed either a verdict or a reason there is none.
+ * `alert`, not `status`: nothing else on the screen changed, and the next
+ * thing they do depends on knowing it. The request carries its own
+ * client_request_id, so a second try cannot count twice.
+ */
+export function CheckFailed({ onRetry, className }: { onRetry: () => void; className?: string }) {
+  return (
+    <div
+      role="alert"
+      className={cn(
+        "flex items-center gap-3 rounded-[14px] bg-err-soft px-4.5 py-3.5",
+        s.up,
+        className,
+      )}
+      data-testid="quiz-v2-check-failed"
+    >
+      <QuizArt name="error" size={18} className="text-err" />
+      <span className="flex-1 text-[15px] font-semibold">
+        Couldn&apos;t check this answer. Your answer is saved.
+      </span>
+      <Raised size="lg" onClick={onRetry} className="rounded-[12px]" data-testid="quiz-v2-check-retry">
+        Try again
+      </Raised>
+    </div>
+  );
+}
+
+export interface FeedbackCtaProps {
+  result: QuizV2AnswerResult;
+  /** §9.2: offered once, after a wrong main-round answer. */
+  onTryAgain?: () => void;
+  onNext?: () => void;
+  /** "Continue" by default, per the handoff's `FB.cta`. */
+  nextLabel?: string;
+}
+
+/**
+ * The way forward, in the footer where Check was (`Quiz
+ * Simulation.dc.html`:664).
+ *
+ * One key, never two: while a second attempt is on offer it is "Try
+ * again", otherwise "Continue". It takes the banner's own tone, so the
+ * colour the student has just read is the colour of the way forward (the
+ * handoff's "Try again (orange)", "Try again (coral)", "Continue (green)").
+ */
+export function FeedbackCta({ result, onTryAgain, onNext, nextLabel = "Continue" }: FeedbackCtaProps) {
+  const again = Boolean(result.can_try_again && onTryAgain);
+  const act = again ? onTryAgain : onNext;
+  if (!act) return null;
+  return (
+    <Raised
+      size="lg"
+      tone={CTA_TONE[result.outcome]}
+      fill="solid"
+      onClick={act}
+      // No border, and the Check key's own width: it stands exactly where
+      // Check stood, so the footer does not reflow under the student's
+      // cursor at the moment they are told how they did.
+      className={cn("min-w-28 border-transparent px-7 text-base", s.sq)}
+      data-testid={again ? "quiz-v2-try-again" : "quiz-v2-next"}
+    >
+      {again ? "Try again" : nextLabel}
+    </Raised>
+  );
+}
+
+export interface FeedbackDetailsProps {
+  result: QuizV2AnswerResult;
+  /** §16.5: why the quiz asked this one. */
+  why?: React.ReactNode;
+  onReport?: () => void;
+}
+
+/**
+ * What "Why?" opens: the longer account, under the question (handoff
+ * §6.1: "'Why?' / 'Hide why' toggles a longer explanation box under the
+ * component"; `Quiz Simulation.dc.html`:595).
+ *
+ * The simulation only has an explanation to put here. The app has more
+ * that is true and specific to this answer: which parts were right, what
+ * each concept's mastery did, and why the quiz chose the question. All of
+ * it is detail a student opens on purpose, which is why it is here and
+ * not in the banner.
+ */
+export function FeedbackDetails({ result, why, onReport }: FeedbackDetailsProps) {
+  const { feedback, mastery } = result;
+  return (
+    <section
+      aria-label="Why"
+      className={cn(
+        "flex flex-col gap-3 rounded-[14px] border border-border bg-bg-panel px-5.5 py-4.5",
+        s.up,
+      )}
+      data-testid="quiz-v2-why-panel"
+    >
       <PartMarks parts={feedback.parts} />
 
-      {/* §5.4: I got it / I missed it. For the student's own score and
-          calibration — never evidence, which the card says plainly so an
-          honest "I missed it" never feels like a punishment. */}
-      {ungraded && onSelfAssess && !selfAssessed && (
-        <div className="flex flex-col gap-1.5" data-testid="quiz-v2-self-assess">
-          <div className="flex gap-3">
-            <Raised size="sm" onClick={() => onSelfAssess(true)} data-testid="quiz-v2-got-it">
-              I got it
-            </Raised>
-            <Raised size="sm" onClick={() => onSelfAssess(false)} data-testid="quiz-v2-missed-it">
-              I missed it
-            </Raised>
-          </div>
-          <p className="text-xs opacity-70">
-            This is for your score only — it doesn&apos;t change what you&apos;ve mastered.
-          </p>
-        </div>
-      )}
-
-      {/* The meters. A concept that did not move says WHY (§8.2). */}
+      {/* The meters, one line per concept the answer touched. */}
       {mastery.concepts.length > 0 && (
         <ul className="flex flex-col gap-1" data-testid="quiz-v2-mastery">
           {mastery.concepts.map((change) => (
@@ -373,60 +503,19 @@ export function Feedback({
           ))}
         </ul>
       )}
-      {!mastery.moved && unmovedCopy(mastery.unmoved_reason) && (
-        <p className="text-md text-text-muted" data-testid="quiz-v2-unmoved">
-          {unmovedCopy(mastery.unmoved_reason)}
-        </p>
-      )}
 
-      {/* §5.5: the misconception, in the handoff's own shape ("Easy to mix
-          up: they line up before they split."). It is the line that teaches
-          — the verdict says what happened, this says why it is tempting. */}
-      {feedback.misconception && (
-        <p className="text-md text-text-muted" data-testid="quiz-v2-misconception">
-          {feedback.misconception}
-        </p>
-      )}
+      {why}
 
-        <div className="flex flex-wrap items-center gap-3 pt-2">
-          {tryAgain && (
-            // The handoff's "Try again (orange)"/"Try again (coral)": filled
-            // in the banner's own tone, like the Continue CTA below.
-            <Raised
-              tone={CTA_TONE[outcome]}
-              fill="solid"
-              onClick={onTryAgain}
-              data-testid="quiz-v2-try-again"
-            >
-              Try again
-            </Raised>
-          )}
-          {onNext && (
-            // The CTA takes the banner's own tone, so the colour the
-            // student has just read is the colour of the way forward —
-            // the handoff's "coloured Continue".
-            <Raised
-              tone={CTA_TONE[outcome]}
-              fill="solid"
-              onClick={onNext}
-              className={s.sq}
-              data-testid="quiz-v2-next"
-            >
-              {nextLabel}
-            </Raised>
-          )}
-          {onReport && (
-            <button
-              type="button"
-              onClick={onReport}
-              className="ml-auto text-xs underline opacity-70"
-              data-testid="quiz-v2-report"
-            >
-              Report a problem
-            </button>
-          )}
-        </div>
-      </div>
+      {onReport && (
+        <button
+          type="button"
+          onClick={onReport}
+          className="self-start text-xs underline opacity-70"
+          data-testid="quiz-v2-report"
+        >
+          Report a problem
+        </button>
+      )}
     </section>
   );
 }

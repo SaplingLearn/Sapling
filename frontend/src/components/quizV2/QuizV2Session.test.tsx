@@ -439,6 +439,105 @@ it("keeps the reasons off the screen until the answer is marked", () => {
   expect(screen.queryByTestId("quiz-v2-why-open")).toBeNull();
 });
 
+// ── the marked answer's footer (Quiz Simulation.dc.html:630-666) ────────────
+
+const SOURCED = {
+  ...ITEM,
+  source_json: { kind: "material", doc_title: "Lecture 4", locator: "p. 12" },
+} as unknown as QuizV2Item;
+
+it("turns help into review once the verdict is final", () => {
+  renderSession({ phase: "feedback", result: result(), draft: { selected: 0 }, items: [SOURCED] });
+  // The citation as a key, and the guide key renamed for what it now does.
+  expect(screen.getByTestId("quiz-v2-source-key")).toHaveTextContent("Lecture 4, p. 12");
+  expect(screen.getByTestId("quiz-v2-guide-open")).toHaveTextContent("Review in study guide");
+  // No more hints to take, and nothing left to check.
+  expect(screen.queryByTestId("quiz-v2-hint")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-check")).toBeNull();
+  // The verdict is a row of its own, not a card inside the question.
+  expect(screen.getByTestId("quiz-v2-banner-row")).toContainElement(screen.getByTestId("quiz-v2-feedback"));
+  expect(screen.getByTestId("quiz-v2-column")).not.toContainElement(screen.getByTestId("quiz-v2-feedback"));
+});
+
+it("toggles Why? and Hide why", () => {
+  renderSession({ phase: "feedback", result: result(), draft: { selected: 0 } });
+  const why = screen.getByTestId("quiz-v2-why-open");
+  expect(why).toHaveTextContent("Why?");
+  expect(why).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(why);
+  expect(why).toHaveTextContent("Hide why");
+  expect(why).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByTestId("quiz-v2-column")).toContainElement(screen.getByTestId("quiz-v2-why-panel"));
+  fireEvent.click(why);
+  expect(screen.queryByTestId("quiz-v2-why-panel")).toBeNull();
+});
+
+it("keeps the first miss's footer to a hint and one more try", () => {
+  renderSession({
+    phase: "feedback",
+    result: result({ can_try_again: true }),
+    draft: { selected: 0 },
+    items: [SOURCED],
+  });
+  // Still a question to answer: Hint stays, the guide keeps its name, and
+  // neither the citation nor "Why?" (whose marks are the key) is offered.
+  expect(screen.getByTestId("quiz-v2-hint")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-guide-open")).toHaveTextContent("Study guide");
+  expect(screen.queryByTestId("quiz-v2-source-key")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-why-open")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-next")).toBeNull();
+});
+
+it("starts the second attempt when a hint is taken on the first miss", () => {
+  // Handoff §6.2: "Using a hint while the Try-again banner is showing
+  // starts attempt 2 immediately."
+  const props = renderSession({
+    phase: "feedback",
+    result: result({ can_try_again: true }),
+    draft: { selected: 0 },
+  });
+  fireEvent.click(screen.getByTestId("quiz-v2-hint"));
+  expect(props.onTryAgain).toHaveBeenCalled();
+  expect(props.onHint).toHaveBeenCalled();
+});
+
+it("takes the wager out of reach once the answer is marked", () => {
+  // It was a judgement to make before the verdict. It keeps its place, so
+  // the footer's two groups do not move, but it cannot be seen or reached.
+  renderSession({ phase: "feedback", result: result(), draft: { selected: 0 }, wager: "certain" });
+  const track = screen.getByTestId("quiz-v2-wager").parentElement!;
+  expect(track).toHaveAttribute("aria-hidden", "true");
+  expect(track).toHaveClass("opacity-0");
+});
+
+it("continues on Enter once the answer is marked", () => {
+  // Handoff §6.1: "in feedback, Enter = Continue / Try again". Under
+  // reduced motion (this lane) Continue advances at once.
+  const props = renderSession({ phase: "feedback", result: result(), draft: { selected: 0 } });
+  fireEvent.keyDown(window, { key: "Enter" });
+  expect(props.onNext).toHaveBeenCalledTimes(1);
+  expect(props.onCheck).not.toHaveBeenCalled();
+});
+
+it("tries again on Enter while a second attempt is on offer", () => {
+  const props = renderSession({
+    phase: "feedback",
+    result: result({ can_try_again: true }),
+    draft: { selected: 0 },
+  });
+  fireEvent.keyDown(window, { key: "Enter" });
+  expect(props.onTryAgain).toHaveBeenCalledTimes(1);
+  expect(props.onNext).not.toHaveBeenCalled();
+});
+
+it("leaves Enter to the key it is pressed on", () => {
+  // Enter on "Why?" opens why. It must not also move the student on from
+  // the answer they were about to read about.
+  const props = renderSession({ phase: "feedback", result: result(), draft: { selected: 0 } });
+  fireEvent.keyDown(screen.getByTestId("quiz-v2-why-open"), { key: "Enter" });
+  expect(props.onNext).not.toHaveBeenCalled();
+});
+
 it("holds Check's width while the answer is in flight", () => {
   // The footer must not reflow at the exact moment the student is waiting
   // to find out whether they were right.
@@ -453,7 +552,7 @@ it("says an answer did not send, and leaves Check pressable", () => {
   // makes a quiz untrustworthy. The answer is still in the box; pressing
   // Check again is the whole remedy, and the request's own
   // client_request_id means a second attempt cannot double-count.
-  renderSession(
+  const sent = renderSession(
     { draft: { selected: [1] }, wager: "fairly" },
     {
       refusal: {
@@ -464,7 +563,13 @@ it("says an answer did not send, and leaves Check pressable", () => {
       },
     },
   );
-  expect(screen.getByTestId("quiz-v2-check-failed")).toHaveTextContent("Try Check again");
+  // The simulation's sentence, in the verdict's row (:603-609).
+  expect(screen.getByTestId("quiz-v2-check-failed")).toHaveTextContent(
+    "Couldn't check this answer. Your answer is saved.",
+  );
+  expect(screen.getByTestId("quiz-v2-banner-row")).toContainElement(screen.getByTestId("quiz-v2-check-failed"));
   expect(screen.getByTestId("quiz-v2-check")).toHaveAttribute("aria-disabled", "false");
+  fireEvent.click(screen.getByTestId("quiz-v2-check-retry"));
+  expect(sent.onCheck).toHaveBeenCalledTimes(1);
 });
 

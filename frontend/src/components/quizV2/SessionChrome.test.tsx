@@ -37,6 +37,19 @@ describe("progress", () => {
     );
   });
 
+  it("says which question, and fills by how many are behind it", () => {
+    // On question 2 with its verdict in: still "Question 2", two filled.
+    render(<QuizProgress position={1} done={2} total={5} />);
+    const bar = screen.getByRole("progressbar");
+    expect(bar).toHaveAccessibleName("Question 2 of 5");
+    expect(bar).toHaveAttribute("aria-valuenow", "2");
+  });
+
+  it("counts the retry round as its own", () => {
+    render(<QuizProgress position={0} done={0} total={2} retry />);
+    expect(screen.getByRole("progressbar")).toHaveAccessibleName("Retry 1 of 2");
+  });
+
   it("survives a session with no items", () => {
     render(<QuizProgress done={0} total={0} />);
     expect(screen.getByRole("progressbar")).toBeInTheDocument();

@@ -50,16 +50,24 @@ export const WAGERS: { value: QuizV2Wager; label: string; key: string }[] = [
  * bar, and recolouring it by score would be the chrome marking their work.
  */
 export function QuizProgress({
+  position,
   done,
   total,
+  retry = false,
   className,
 }: {
+  /** The question the student is on, from 0. Defaults to `done`. */
+  position?: number;
+  /** How many are behind them: what the bar has filled. */
   done: number;
   total: number;
+  /** The retry round counts its own questions, and says so (:1492). */
+  retry?: boolean;
   className?: string;
 }) {
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-  const label = `Question ${Math.min(done + 1, total)} of ${total}`;
+  const on = Math.min((position ?? done) + 1, total);
+  const label = `${retry ? "Retry" : "Question"} ${on} of ${total}`;
   return (
     <div className={cn("flex min-w-0 items-center gap-3.5", className)} data-testid="quiz-v2-progress">
       <div
@@ -73,7 +81,10 @@ export function QuizProgress({
         {/* The FILL is the runtime value, not the box: animating the
             container would move everything after it. */}
         <div
-          className={cn(s.progressFill, pct >= 100 ? "bg-state-mastery" : "bg-accent")}
+          // One green all the way, and the retry round's own amber
+          // (`progColor`, :1492). It is the session's progress, not a
+          // verdict, so it does not change colour when it is full.
+          className={cn(s.progressFill, retry ? "bg-state-progress" : "bg-quiz-progress")}
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -124,11 +135,11 @@ export function QuizStopwatch({
   className?: string;
 }) {
   const iconBtn =
-    "grid size-7 shrink-0 place-items-center rounded-sm text-text-dim hover:bg-bg-subtle";
+    "grid size-7 shrink-0 place-items-center rounded-sm text-ink-500 hover:bg-bg-subtle";
   if (hidden) {
     return (
       <span
-        className={cn("inline-flex w-50 shrink-0 items-center", className)}
+        className={cn("inline-flex w-50 shrink-0 items-center gap-2", className)}
         data-testid="quiz-v2-stopwatch"
       >
         <button
@@ -145,7 +156,7 @@ export function QuizStopwatch({
   }
   return (
     <span
-      className={cn("inline-flex w-50 shrink-0 items-center", className)}
+      className={cn("inline-flex w-50 shrink-0 items-center gap-2", className)}
       data-testid="quiz-v2-stopwatch"
     >
       <span
@@ -155,7 +166,7 @@ export function QuizStopwatch({
         className="inline-flex items-center gap-2 tabular-nums whitespace-nowrap text-text"
       >
         <StopwatchGlyph />
-        <span className="text-lg font-bold" data-testid="quiz-v2-stopwatch-time">
+        <span className="text-[15px] font-bold" data-testid="quiz-v2-stopwatch-time">
           {format(elapsedMs)}
         </span>
         {/* Fixed width: the pace word changing must not shuffle the buttons. */}
@@ -369,6 +380,17 @@ export function QuizWagerBar({
   );
 }
 
+/** Where a question came from, in the words the chip and the footer's
+ *  source key both use. */
+export function sourceLabel(
+  kind: "material" | "catalog" | "general",
+  docTitle?: string | null,
+  locator?: string | null,
+): string {
+  if (kind === "material") return [docTitle, locator].filter(Boolean).join(", ") || "Your material";
+  return kind === "catalog" ? "Course syllabus" : "General practice";
+}
+
 /** §6.2 step 4: where this question came from. A `general` item says so
  *  plainly rather than showing an empty chip, which reads as a citation
  *  that failed to load. */
@@ -383,12 +405,7 @@ export function QuizSourceChip({
   locator?: string | null;
   className?: string;
 }) {
-  const label =
-    kind === "material"
-      ? [docTitle, locator].filter(Boolean).join(", ") || "Your material"
-      : kind === "catalog"
-        ? "Course syllabus"
-        : "General practice";
+  const label = sourceLabel(kind, docTitle, locator);
   return (
     <Pill icon="art-doc" testid="quiz-v2-source" className={cn("text-ink-600", className)} title={label}>
       <span className="max-w-70 truncate">{label}</span>

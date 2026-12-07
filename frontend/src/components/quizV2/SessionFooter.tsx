@@ -73,11 +73,15 @@ export function WagerTrack({
   onChange,
   disabled = false,
   hinted = false,
+  hidden = false,
 }: {
   value: QuizV2Wager | null;
   onChange: (wager: QuizV2Wager) => void;
   disabled?: boolean;
   hinted?: boolean;
+  /** Faded out and out of reach, but still holding its place: the footer's
+   *  two groups must not move when the verdict arrives. */
+  hidden?: boolean;
 }) {
   // §6.4's caption, and only it. The design also prints a stake per
   // option ("+10 / −5"); those numbers are the old per-answer XP rules and
@@ -90,7 +94,14 @@ export function WagerTrack({
       : "";
   return (
     <div
-      className={cn("flex flex-col items-center gap-1.5 transition-opacity", disabled && "opacity-50")}
+      className={cn(
+        "flex flex-col items-center gap-1.5 transition-opacity",
+        // 0.55 while the answer is being checked (`wagerOp`, :1501).
+        disabled && "opacity-55",
+        hidden && "pointer-events-none opacity-0",
+      )}
+      aria-hidden={hidden || undefined}
+      inert={hidden || undefined}
     >
       <div
         role="radiogroup"
@@ -113,8 +124,8 @@ export function WagerTrack({
               className={cn(
                 "h-8 rounded-full px-3.5 text-md whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-200",
                 on
-                  ? "-translate-y-px bg-accent font-semibold text-accent-fg shadow-[0_3px_0_var(--raise-accent)]"
-                  : "font-medium text-text hover:bg-bg-subtle",
+                  ? "-translate-y-px bg-brand-forest font-bold text-white shadow-[0_3px_0_var(--raise-accent)]"
+                  : "font-medium text-ink-600 hover:bg-bg-subtle",
                 disabled && "cursor-not-allowed",
               )}
             >
@@ -148,6 +159,7 @@ export function HintButton({
   total = 3,
   onUse,
   disabled = false,
+  dim = disabled,
   className,
   ...rest
 }: {
@@ -155,6 +167,10 @@ export function HintButton({
   total?: number;
   onUse: () => void;
   disabled?: boolean;
+  /** Drawn at the simulation's 0.45 (`hintOp`, :1522). Its own prop because
+   *  the simulation dims the key on a first miss while it still works
+   *  there: pressing it starts the second attempt (`useHint`, :1163). */
+  dim?: boolean;
   className?: string;
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onClick">) {
   return (
@@ -162,7 +178,7 @@ export function HintButton({
       size="lg"
       onClick={onUse}
       aria-disabled={disabled}
-      className={cn("min-w-26", disabled && "opacity-60", className)}
+      className={cn("min-w-26", dim && "opacity-45", className)}
       {...rest}
     >
       {/* §4.4's own artwork at its own tone, which is what the key is
@@ -251,7 +267,8 @@ export function SkipButton({ open, onSkip }: { open: boolean; onSkip: () => void
       size="lg"
       aria-disabled={!open}
       onClick={onSkip}
-      className={cn("min-w-26", !open && "opacity-60")}
+      // 0.55 while locked (`skipOp`, Quiz Simulation.dc.html:1523).
+      className={cn("min-w-26", !open && "opacity-55")}
       data-testid="quiz-v2-skip"
     >
       <svg
