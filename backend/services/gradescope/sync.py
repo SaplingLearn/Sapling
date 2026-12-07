@@ -148,6 +148,8 @@ def _run_linked_sync(
             "source": "gradescope",
             "gradescope_assignment_id": gs_id,
         }
+        if path := a.get("gradescope_assignment_path"):
+            record_write["gradescope_assignment_path"] = path
         # Only include grade fields when Gradescope returned a value —
         # absent grades (None) must not overwrite previously synced data.
         if points_earned is not None:

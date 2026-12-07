@@ -22,7 +22,7 @@ import re
 import time
 from typing import Any
 from functools import partial
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -145,11 +145,8 @@ def _clean_pasted_cookie(value: str | None) -> str | None:
     whitespace, wrapping quotes, and a leading `name=` when someone copies the
     whole pair out of the `Cookie:` header. A cookie value cannot begin with its
     own name, and Rails' session cookie is base64 + `--<hmac>`, so neither
-    stripping can eat real data.
-
-    Deliberately does NOT touch percent-encoding. Whether the encoded or decoded
-    form is the correct one to send is ambiguous enough that guessing here was a
-    mistake — `login_with_cookies` tries both against /account instead.
+    stripping can eat real data. Cookie encoding is handled by
+    `login_with_cookies` when it verifies the session.
     """
     if not value:
         return None
@@ -184,21 +181,10 @@ def login_with_cookies(
     if not gradescope_session:
         raise GradescopeAuthError("Missing _gradescope_session cookie")
 
-    # Try the value exactly as pasted, then its percent-decoded form.
-    #
-    # Which one is correct is genuinely ambiguous, so stop guessing and try both.
-    # Rails writes _gradescope_session percent-ENCODED in Set-Cookie, so that is
-    # what DevTools → Application → Cookies displays and what the browser sends
-    # back; Rack unescapes on read. That argues the encoded form is right. But
-    # `requests` does no escaping of its own, users also paste from places that
-    # show the decoded value, and a '+' in the base64 body survives one path and
-    # not the other. One round trip to /account settles it definitively, and the
-    # cost of a second attempt is one request on a path that only runs when
-    # someone is connecting their account.
-    candidates = [gradescope_session]
+    # Try the pasted value first. Some copy paths expose the decoded value;
+    # re-encode it for Rails, where a raw '+' can be interpreted as a space.
     decoded = unquote(gradescope_session)
-    if decoded != gradescope_session:
-        candidates.append(decoded)
+    candidates = dict.fromkeys((gradescope_session, decoded, quote(decoded, safe="")))
 
     last_failure: GradescopeAuthError | None = None
     for candidate in candidates:
@@ -226,8 +212,8 @@ def login_with_cookies(
 
         if "/login" in (r.url or ""):
             last_failure = GradescopeAuthError(
-                "Your Gradescope session has expired or was signed out. Sign in to "
-                "Gradescope, then copy the current _gradescope_session cookie."
+                "Gradescope redirected to sign-in. The cookie may be expired or incomplete. "
+                "Copy the full value from the signed-in Gradescope tab."
             )
         else:
             last_failure = GradescopeAuthError(
@@ -401,30 +387,65 @@ def login_for_session_cookies(email: str, password: str) -> dict[str, str]:
         conn.session.close()
 
 
-def list_student_courses(conn: GSConnection) -> list[dict[str, Any]]:
-    """Surface student-role courses only. Instructor courses are dropped —
-    this integration is scoped to a student's own gradebook.
-    """
+def _parse_student_courses(soup: BeautifulSoup) -> list[dict[str, str]]:
+    dashboard = soup.select_one("#account-show")
+    if dashboard is None:
+        raise GradescopeFetchError("Gradescope returned an unexpected course list. Please retry.")
+
+    # Gradescope shows staff courses first on mixed-role accounts. Only the
+    # explicit Student Courses section can switch a staff view to student mode.
+    is_student = soup.select_one("button.js-createNewCourse") is None
+    semester = year = ""
+    courses: dict[str, dict[str, str]] = {}
+    for element in dashboard.select(
+        "h2.pageHeading, div.courseList, .courseList--term, .courseList a.courseBox[href]"
+    ):
+        classes = element.get("class", [])
+        if "courseList" in classes:
+            semester = year = ""
+            continue
+        if "courseList--term" in classes:
+            term = element.get_text(" ", strip=True)
+            match = re.fullmatch(r"(.+?)\s+(\d{4})", term)
+            semester, year = match.groups() if match else (term, "")
+            continue
+        if "pageHeading" in classes:
+            heading = element.get_text(" ", strip=True).casefold()
+            if heading in {"student courses", "instructor courses", "staff courses"}:
+                is_student = heading == "student courses"
+            continue
+        if not is_student:
+            continue
+
+        href = element.get("href")
+        course = re.fullmatch(r"/courses/([0-9]+)/?", href) if isinstance(href, str) else None
+        short_name = element.select_one(".courseBox--shortname")
+        if course is None or short_name is None:
+            continue
+        course_id = course[1]
+        full_name = element.select_one(".courseBox--name")
+        assignments = element.select_one(".courseBox--assignments")
+        courses[course_id] = {
+            "id": course_id,
+            "name": short_name.get_text(" ", strip=True),
+            "full_name": full_name.get_text(" ", strip=True) if full_name else "",
+            "semester": semester,
+            "year": year,
+            "num_assignments": assignments.get_text(" ", strip=True) if assignments else "",
+        }
+    return list(courses.values())
+
+
+def list_student_courses(conn: GSConnection) -> list[dict[str, str]]:
+    """Read student courses from the authenticated dashboard."""
     _require_gradescopeapi()
     try:
-        all_courses = conn.account.get_courses()  # type: ignore[union-attr]
-    except Exception as e:
-        raise GradescopeFetchError(f"Failed to list courses: {e}") from e
-
-    if not isinstance(all_courses, dict) or not isinstance(all_courses.get("student"), dict):
-        raise GradescopeFetchError("Gradescope returned an unexpected course list. Please retry.")
-    student_courses = all_courses["student"]
-    return [
-        {
-            "id": str(cid),
-            "name": getattr(c, "name", "") or "",
-            "full_name": getattr(c, "full_name", "") or "",
-            "semester": getattr(c, "semester", "") or "",
-            "year": getattr(c, "year", "") or "",
-            "num_assignments": getattr(c, "num_assignments", "") or "",
-        }
-        for cid, c in student_courses.items()
-    ]
+        response = conn.session.get(f"{DEFAULT_GRADESCOPE_BASE_URL}/account", timeout=20)
+    except requests.RequestException as e:
+        raise GradescopeFetchError("Couldn't reach the Gradescope course dashboard.") from e
+    if response.status_code != 200 or not _is_gradescope_url(response.url or "", account=True):
+        raise GradescopeFetchError("Gradescope did not return the course dashboard.")
+    return _parse_student_courses(BeautifulSoup(response.text, "html.parser"))
 
 
 def _parse_grade(value: Any) -> float | None:
@@ -443,38 +464,66 @@ def _parse_grade(value: Any) -> float | None:
         return None
 
 
-def list_assignments(conn: GSConnection, course_id: str) -> list[dict[str, Any]]:
-    """Return parsed assignments for a Gradescope course.
+def _parse_student_assignments(soup: BeautifulSoup, course_id: str) -> list[dict[str, Any]]:
+    assignment_path = re.compile(
+        rf"/courses/{course_id}/assignments/([0-9]+)(?:/submissions/[0-9]+)?"
+    )
+    assignments = []
+    for row in soup.select("table tr"):
+        cells = row.find_all(["th", "td"], recursive=False)
+        if len(cells) < 2 or cells[1].name != "td":
+            continue
+        link = cells[0].select_one("a[href]")
+        href = link.get("href") if link else None
+        path = assignment_path.fullmatch(href) if isinstance(href, str) else None
+        submit = cells[0].select_one("button.js-submitAssignment[data-assignment-id]")
+        button_id = submit.get("data-assignment-id") if submit else None
+        assignment_id = path[1] if path else button_id
+        if not isinstance(assignment_id, str) or not re.fullmatch(r"[0-9]+", assignment_id):
+            continue
 
-    Date fields are ISO strings (or None). Grades are numeric (or None).
-    """
-    _require_gradescopeapi()
-    try:
-        assignments = conn.account.get_assignments(course_id)  # type: ignore[union-attr]
-    except Exception as e:
-        raise GradescopeFetchError(
-            f"Failed to list assignments for course {course_id}: {e}"
-        ) from e
-
-    if not isinstance(assignments, list):
-        raise GradescopeFetchError("Gradescope returned an unexpected assignment list. Please retry.")
-
-    out: list[dict[str, Any]] = []
-    for a in assignments:
-        due_dt = getattr(a, "due_date", None)
-        release_dt = getattr(a, "release_date", None)
-        out.append(
-            {
-                "id": str(getattr(a, "assignment_id", "") or ""),
-                "name": getattr(a, "name", "") or "",
-                "release_date": release_dt.isoformat() if release_dt else None,
-                "due_date": due_dt.isoformat() if due_dt else None,
-                "submissions_status": getattr(a, "submissions_status", None),
-                "points_earned": _parse_grade(getattr(a, "grade", None)),
-                "points_possible": _parse_grade(getattr(a, "max_grade", None)),
-            }
+        status = cells[1].get_text(" ", strip=True)
+        parts = status.split("/")
+        earned, possible = (
+            (_parse_grade(parts[0]), _parse_grade(parts[1])) if len(parts) == 2 else (None, None)
         )
-    return out
+        due = row.select_one(".submissionTimeChart--dueDate[datetime]")
+        release = row.select_one(".submissionTimeChart--releaseDate[datetime]")
+        assignment = {
+            "id": assignment_id,
+            "name": cells[0].get_text(" ", strip=True),
+            "release_date": release.get("datetime") if release else None,
+            "due_date": due.get("datetime") if due else None,
+            "submissions_status": "Submitted" if earned is not None else status,
+            "points_earned": earned if possible is not None else None,
+            "points_possible": possible if earned is not None else None,
+        }
+        if path and earned is not None and possible is not None:
+            assignment["gradescope_assignment_path"] = path[0]
+        assignments.append(assignment)
+    return assignments
+
+
+def list_assignments(conn: GSConnection, course_id: str) -> list[dict[str, Any]]:
+    """Fetch the student course page and read its assignment table."""
+    _require_gradescopeapi()
+    if not re.fullmatch(r"[0-9]+", course_id):
+        raise GradescopeFetchError("Gradescope course ID is invalid.")
+    course_path = f"/courses/{course_id}"
+    try:
+        response = conn.session.get(f"{DEFAULT_GRADESCOPE_BASE_URL}{course_path}", timeout=20)
+    except requests.RequestException as e:
+        raise GradescopeFetchError("Couldn't reach the Gradescope course page.") from e
+
+    if response.status_code != 200 or not _is_gradescope_url(response.url or ""):
+        raise GradescopeFetchError("Gradescope did not return the student course page.")
+    if urlparse(response.url).path.rstrip("/") != course_path:
+        raise GradescopeFetchError("Gradescope redirected away from the student course page.")
+    soup = BeautifulSoup(response.text, "html.parser")
+    assignments = _parse_student_assignments(soup, course_id)
+    if not assignments and "no assignments" not in soup.get_text(" ", strip=True).casefold():
+        raise GradescopeFetchError("Couldn't read assignments from the Gradescope course page.")
+    return assignments
 
 
 # ────────────────────────────────────────────────────────────────────────────

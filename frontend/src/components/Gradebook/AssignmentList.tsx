@@ -299,6 +299,7 @@ function CategoryGroup({
         {items.map((a) => {
           const isDropped = droppedIds.has(a.id);
           const curved = curvedById.get(a.id);
+          const gradescopePath = a.source === "gradescope" ? a.gradescope_assignment_path : null;
           const hasCurvedScore =
             curved != null &&
             curved.points_earned !== null &&
@@ -308,44 +309,58 @@ function CategoryGroup({
               key={a.id}
               className="assignment-row flex items-center gap-3 py-3.5 px-3 my-0 -mx-3 rounded-sm relative"
             >
-              <button
-                type="button"
-                onClick={() => onEditFull(a)}
-                className="flex-1 min-w-0 text-left [background:none] border-0 p-0 cursor-pointer text-text"
-              >
-                <div
-                  className="flex items-center gap-2 min-w-0 overflow-hidden"
+              <div className="flex-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => onEditFull(a)}
+                  className="block w-full min-w-0 text-left [background:none] border-0 p-0 cursor-pointer text-text"
                 >
-                  <span
-                    className={cn("font-serif font-medium text-[15px] decoration-text-muted [text-decoration-thickness:1px] text-ellipsis whitespace-nowrap min-w-0 shrink", isDropped ? "text-text-muted" : "text-text", isDropped ? "line-through" : "no-underline")}
+                  <div
+                    className="flex items-center gap-2 min-w-0 overflow-hidden"
                   >
-                    {a.title}
-                  </span>
-                  {isDropped && (
                     <span
-                      className="chip chip--accent shrink-0"
-                      title="This is currently your lowest score in the category and is excluded from the average."
+                      className={cn("font-serif font-medium text-[15px] decoration-text-muted [text-decoration-thickness:1px] text-ellipsis whitespace-nowrap min-w-0 shrink", isDropped ? "text-text-muted" : "text-text", isDropped ? "line-through" : "no-underline")}
                     >
-                      Dropped
+                      {a.title}
                     </span>
-                  )}
-                  {hasCurvedScore && (
-                    <span
-                      className="mono shrink-0 text-xs text-c-sky bg-[color-mix(in_oklch,_var(--c-sky),_transparent_88%)] border border-[color-mix(in_oklch,_var(--c-sky),_transparent_70%)] rounded-[var(--r-full)] py-0.5 px-2 font-semibold"
-                      title="Bell curve has been applied to this assignment's score."
-                    >
-                      Curved
-                    </span>
-                  )}
-                </div>
-                <div
-                  className="mono text-xs text-text-dim mt-[3px] tracking-[-0.01em]"
-                >
-                  {a.due_date ? `Due ${a.due_date.slice(5, 7)}/${a.due_date.slice(8, 10)}/${a.due_date.slice(0, 4)}` : "No Due Date"}
-                </div>
-              </button>
+                    {isDropped && (
+                      <span
+                        className="chip chip--accent shrink-0"
+                        title="This is currently your lowest score in the category and is excluded from the average."
+                      >
+                        Dropped
+                      </span>
+                    )}
+                    {hasCurvedScore && (
+                      <span
+                        className="mono shrink-0 text-xs text-c-sky bg-[color-mix(in_oklch,_var(--c-sky),_transparent_88%)] border border-[color-mix(in_oklch,_var(--c-sky),_transparent_70%)] rounded-[var(--r-full)] py-0.5 px-2 font-semibold"
+                        title="Bell curve has been applied to this assignment's score."
+                      >
+                        Curved
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className="mono text-xs text-text-dim mt-[3px] tracking-[-0.01em]"
+                  >
+                    {a.due_date ? `Due ${a.due_date.slice(5, 7)}/${a.due_date.slice(8, 10)}/${a.due_date.slice(0, 4)}` : "No Due Date"}
+                  </div>
+                </button>
+                {gradescopePath && (
+                  <a
+                    href={`https://www.gradescope.com${gradescopePath}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`View ${a.title} on Gradescope (opens in a new tab)`}
+                    className="mono text-xs text-text-dim underline underline-offset-2 hover:text-text"
+                  >
+                    View on Gradescope
+                  </a>
+                )}
+              </div>
               <div className="flex items-center gap-0.5 shrink-0">
                 <input
+                  key={a.points_earned ?? "ungraded"}
                   type="number"
                   placeholder="—"
                   defaultValue={a.points_earned ?? ""}

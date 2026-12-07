@@ -34,6 +34,40 @@ function gsReauth(detail: string) {
   });
 }
 
+it('verifies a Gradescope account from cookies without a Sapling course', async () => {
+  vi.mocked(getGradescopeStatus).mockResolvedValueOnce({
+    has_credentials: false, auth_mode: null, last_synced_at: null,
+  });
+  vi.mocked(saveGradescopeCredentials).mockResolvedValue({ ok: true });
+  const user = userEvent.setup();
+  render(<GradescopeSyncModal open userId="u1" onClose={vi.fn()} />);
+
+  await user.click(await screen.findByRole('button', { name: /Session cookies/ }));
+  await user.type(screen.getByLabelText(/_gradescope_session/), 'mock-session');
+  await user.click(screen.getByRole('button', { name: 'Verify & connect' }));
+
+  expect(await screen.findByText(/account is verified with 1 student course/)).toBeInTheDocument();
+  expect(listGradescopeCourses).toHaveBeenCalledWith('u1');
+  expect(listGradescopeLinks).not.toHaveBeenCalled();
+  expect(syncGradescopeCourse).not.toHaveBeenCalled();
+});
+
+it('shows the Gradescope login redirect when cookie verification fails', async () => {
+  const detail = 'Gradescope redirected to sign-in. The cookie may be expired or incomplete. ' +
+    'Copy the full value from the signed-in Gradescope tab.';
+  vi.mocked(saveGradescopeCredentials).mockRejectedValue(
+    Object.assign(new Error(JSON.stringify({ detail })), { status: 422 }),
+  );
+  const user = userEvent.setup();
+  render(<GradescopeSyncModal open reconnect userId="u1" onClose={vi.fn()} />);
+
+  await user.click(await screen.findByRole('button', { name: /Session cookies/ }));
+  await user.type(screen.getByLabelText(/_gradescope_session/), 'mock-session');
+  await user.click(screen.getByRole('button', { name: 'Verify & connect' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(detail);
+});
+
 describe('Gradescope sync results', () => {
   it('returns to sign-in when a session expires during sync', async () => {
     vi.mocked(syncGradescopeCourse).mockRejectedValue(gsReauth('Gradescope session expired.'));
