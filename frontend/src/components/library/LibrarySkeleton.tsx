@@ -61,9 +61,8 @@ function SkeletonRow({ cols, showCourse, isTrash }: Columns) {
       <Bar width={70} height={12} radius={6} />
       <Bar width={24} height={12} radius={6} style={{ justifySelf: "end" }} />
       <Bar width={44} height={12} radius={6} style={{ justifySelf: "end" }} />
-      {isTrash
-        ? <Bar width={72} height={CONTROL_H / 2} radius={6} style={{ justifySelf: "end" }} />
-        : <Bar width={20} height={6} radius={3} style={{ justifySelf: "end" }} />}
+      {/* The Trash's Restore button, else the row's menu dots. */}
+      <Bar width={isTrash ? 72 : 20} height={isTrash ? CONTROL_H / 2 : 6} radius={isTrash ? 6 : 3} style={{ justifySelf: "end" }} />
     </div>
   );
 }
@@ -100,8 +99,8 @@ export function LibrarySkeleton({
     <div
       aria-hidden="true"
       data-testid="library-skeleton"
-      className="absolute inset-0 z-40 bg-ink-0 pt-9 pr-16 pb-0 pl-14 box-border flex flex-col pointer-events-none [animation:sapSkelOut_260ms_ease_720ms_both]"
-      style={held ? { animationPlayState: "paused" } : undefined}
+      data-held={held || undefined}
+      className="absolute inset-0 z-40 bg-ink-0 pt-9 pr-16 pb-0 pl-14 box-border flex flex-col pointer-events-none [animation:sapSkelOut_260ms_ease_720ms_both] data-held:[animation-play-state:paused]"
     >
       <div className="flex items-center gap-4 mb-6">
         <div className="flex flex-col gap-3.5 shrink-0">

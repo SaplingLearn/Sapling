@@ -95,17 +95,14 @@ function TruncatedBadge() {
   );
 }
 
-function Stat({ label, value, pending = false }: { label: string; value: React.ReactNode; pending?: boolean }) {
+function Stat({ label, value, query }: { label: string; value: React.ReactNode; query?: AnalyticsQuery<unknown> /* a block on its first read */ }) {
   return (
     <div>
       <div className="label-micro">{label}</div>
-      <div className={t.statValue}>{pending ? <StatValueSkeleton /> : value}</div>
+      <div className={t.statValue}>{query && !query.data && !query.error ? <StatValueSkeleton /> : value}</div>
     </div>
   );
 }
-
-/** A query still on its first read: no data and no error yet. */
-const pendingQuery = (q: AnalyticsQuery<unknown>) => !q.data && !q.error;
 
 /** A figure that tweens when the range changes; "—" while there is none. */
 function Num({ value, format }: { value: number | null | undefined; format?: (v: number) => string }) {
@@ -161,9 +158,7 @@ function DaySeriesTable({ label, columns }: {
 function Panel<T>({ title, query, testid, skeleton = "chart", children }: {
   title: string;
   query: AnalyticsQuery<T>;
-  testid: string;
-  /** What the panel holds, for its loading skeleton. */
-  skeleton?: PanelSkeletonKind;
+  testid: string; skeleton?: PanelSkeletonKind; // skeleton: what the panel holds, drawn while it loads
   children: (data: T) => React.ReactNode;
 }) {
   return (
@@ -650,9 +645,7 @@ export function AdminAnalytics() {
     return (
       <div>
         <TopBar breadcrumb="Admin" title="Analytics" subtitle="Staff only" />
-        <div className={s.denied}>
-          You don&apos;t have admin access.
-        </div>
+        <div className={s.denied}>You don&apos;t have admin access.</div>
       </div>
     );
   }
@@ -747,10 +740,10 @@ function AnalyticsBody() {
       <div className={s.body}>
         {/* Headline stats — type carries the hierarchy, no card chrome. */}
         <div className={s.headline}>
-          <Stat label="Total events" pending={pendingQuery(summary)} value={<Num value={summary.data?.total_events} />} />
-          <Stat label="Active users" pending={pendingQuery(summary)} value={<Num value={summary.data?.distinct_active_users} />} />
-          <Stat label="LLM cost" pending={pendingQuery(cost)} value={<Num value={cost.data?.totals.cost_usd} format={fmtDollars} />} />
-          <Stat label="LLM calls" pending={pendingQuery(cost)} value={<Num value={cost.data?.totals.calls} />} />
+          <Stat label="Total events" query={summary} value={<Num value={summary.data?.total_events} />} />
+          <Stat label="Active users" query={summary} value={<Num value={summary.data?.distinct_active_users} />} />
+          <Stat label="LLM cost" query={cost} value={<Num value={cost.data?.totals.cost_usd} format={fmtDollars} />} />
+          <Stat label="LLM calls" query={cost} value={<Num value={cost.data?.totals.calls} />} />
         </div>
 
         <Panel title="Usage" query={summary} testid="admin-analytics-usage">

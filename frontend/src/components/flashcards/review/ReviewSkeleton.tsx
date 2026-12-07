@@ -7,7 +7,7 @@ import s from "./ReviewSkeleton.module.css";
 /**
  * The review stage while its deck loads (Flashcards.tsx `Arriving`): the same
  * column as Review.tsx, block for block — "Card N of M" and the tally over
- * the progress strip, the 320px card, the three rating buttons the card's
+ * the segment strip, the 320px card, the three rating buttons the card's
  * width, the keyboard hint and Delete card — so the first card lands where
  * its placeholder was. Built on review.module.css's own classes.
  */
@@ -32,7 +32,11 @@ export function ReviewSkeleton() {
             ))}
           </span>
         </div>
-        <div className={rv.progress} />
+        {/* The segment strip (its padding is the current segment's outline
+            room), as one segment until the deck's size is known. */}
+        <div className={rv.segments}>
+          <span className={rv.segment} />
+        </div>
       </div>
 
       <div className={`${rv.column} ${rv.face}`}>

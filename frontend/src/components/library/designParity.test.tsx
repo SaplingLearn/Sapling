@@ -363,7 +363,7 @@ describe("the animations are the design's", () => {
     render(<ToastProvider><Library /></ToastProvider>);
     const skeleton = await screen.findByTestId("library-skeleton");
     expect(skeleton).toHaveTwStyle({ animation: "sapSkelOut 260ms ease 720ms both" });
-    expect(skeleton.style.animationPlayState).toBe("");
+    expect(skeleton).not.toHaveAttribute("data-held");
   });
 
   it("the skeleton holds while the documents are late, and the empty state never shows", async () => {
@@ -372,11 +372,11 @@ describe("the animations are the design's", () => {
     render(<ToastProvider><Library /></ToastProvider>);
     const skeleton = await screen.findByTestId("library-skeleton");
     // Past the hold point (600ms), still inside the fade's 720ms delay.
-    await waitFor(() => expect(skeleton.style.animationPlayState).toBe("paused"), { timeout: 1500 });
+    await waitFor(() => expect(skeleton).toHaveAttribute("data-held"), { timeout: 1500 });
     expect(screen.queryByText("Nothing Here Yet")).toBeNull();
     arrive({ documents: [DOC] });
     await screen.findByTestId("library-doc-d1");
-    await waitFor(() => expect(skeleton.style.animationPlayState).toBe(""));
+    await waitFor(() => expect(skeleton).not.toHaveAttribute("data-held"));
   });
 
   it("reduced motion is honoured, scoped to the page", () => {

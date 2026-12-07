@@ -9,9 +9,16 @@ export function ProfileTitleSkeleton() {
   return <span className={`skeleton ${tb.title}`} role="img" aria-label="Loading profile" />;
 }
 
+/** The TopBar's "@handle" line while the profile loads. */
+export function ProfileSubtitleSkeleton() {
+  return <B className={tb.subtitle} />;
+}
+
 /**
- * A public profile while it loads: ProfileView's hero, stats line, fields of
- * study and featured achievements, at their loaded sizes.
+ * A public profile while it loads: ProfileView's hero (the framed avatar, the
+ * name, the handle, the meta line; role badges and a bio are rare enough to
+ * leave out), the stats line, fields of study (a major) and featured
+ * achievements, at their loaded sizes.
  */
 export function ProfileSkeleton() {
   return (
@@ -28,16 +35,10 @@ export function ProfileSkeleton() {
         <div className={s.text}>
           <B className={s.name} />
           <B className={s.handle} />
-          <div className={s.roles}>
-            <B className={s.chip} />
-            <B className={s.chipWide} />
-          </div>
-          <B className={s.bio} />
-          <B className={s.bioShort} />
           <div className={s.meta}>
-            {Array.from({ length: 3 }, (_, i) => (
-              <B key={i} className={s.metaItem} />
-            ))}
+            {/* The school and the year. */}
+            <B className={s.metaItem} />
+            <B className={`${s.metaItem} ${s.metaShort}`} />
           </div>
         </div>
       </div>
@@ -51,13 +52,10 @@ export function ProfileSkeleton() {
       <div className={`card ${s.card}`} aria-hidden>
         <B className={s.label} />
         <div className={s.fields}>
-          {Array.from({ length: 2 }, (_, i) => (
-            <div key={i} className={s.field}>
-              <B className={s.fieldLabel} />
-              <B className={s.chipWide} />
-              <B className={s.chip} />
-            </div>
-          ))}
+          <div className={s.field}>
+            <B className={s.fieldLabel} />
+            <B className={s.chip} />
+          </div>
         </div>
       </div>
 
@@ -77,7 +75,7 @@ export function ProfileSkeleton() {
 export function ProfileLoading() {
   return (
     <div>
-      <TopBar title={<ProfileTitleSkeleton />} subtitle={<B className={tb.subtitle} />} />
+      <TopBar title={<ProfileTitleSkeleton />} subtitle={<ProfileSubtitleSkeleton />} />
       <div className={s.page}>
         <ProfileSkeleton />
       </div>

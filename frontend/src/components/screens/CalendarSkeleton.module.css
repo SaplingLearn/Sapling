@@ -1,13 +1,117 @@
 @layer components {
-/* The Calendar while it loads (CalendarSkeleton.tsx): the month view's grid
-   (Calendar.module.css .body / .monthHead / .monthGrid / .monthCell, reused
-   as-is), with blocks where a cell's date and items will be. */
+/* The Calendar while it loads (CalendarSkeleton.tsx): CalendarV2's Agenda,
+   in CalendarV2.module.css's own frame (.page / .agendaLayout / .agenda /
+   .list / .row / .rail / .mini, reused as-is), with a block where each piece
+   of text will be. A text block is centred in the line box its text would
+   take (the body's line-height, 1.5; .dateBlock's, 1.1), so every row, group
+   and card is the height it will be when the dates land. */
 
-/* A cell's date numeral (.monthDate: --fs-xs, bold). */
-.date { width: 14px; height: 10px; margin: var(--sp-1) 0; }
+/* ── the TopBar's controls (CalendarV2's actions) ─────────────────────── */
 
-/* One assignment line in a cell (.monthItem: --fs-2xs). */
-.item { width: 82%; height: 9px; margin: var(--sp-1) 0; }
-.itemShort { width: 58%; height: 9px; margin: var(--sp-1) 0; }
+/* The view switch: the small Toggle's four options (Agenda … Semester). */
+:global(.skeleton).viewToggle { width: 262px; height: 34px; border-radius: var(--r-full); }
+
+/* All courses, Import syllabus, More: `.btn--sm` at the header's h-8.5. */
+:global(.skeleton).coursesBtn,
+:global(.skeleton).importBtn,
+:global(.skeleton).moreBtn { height: 34px; border-radius: var(--r-sm); }
+.coursesBtn { width: 98px; }
+.importBtn { width: 106px; }
+.moreBtn { width: 34px; }
+
+/* ── a phone's week strip (.stripDay: 60px, --r-md) ───────────────────── */
+
+:global(.skeleton).stripDay { height: 60px; border-radius: var(--r-md); }
+
+/* ── the Agenda's groups ──────────────────────────────────────────────── */
+
+/* A group's name (.h2: serif --fs-xl) and its date range (.dim: --fs-base). */
+.groupName {
+  width: 92px;
+  height: calc(var(--fs-xl) * 0.8);
+  margin: calc(var(--fs-xl) * 0.35) 0;
+}
+.groupRange {
+  width: 88px;
+  height: calc(var(--fs-base) * 0.8);
+  margin: calc(var(--fs-base) * 0.35) 0;
+}
+
+/* .dateBlock: the weekday (--fs-sm) over the day (serif --fs-3xl), each in
+   its 1.1 line box. */
+.dow {
+  width: 24px;
+  height: calc(var(--fs-sm) * 0.8);
+  margin: calc(var(--fs-sm) * 0.15) 0;
+}
+.dayNum {
+  width: 28px;
+  height: calc(var(--fs-3xl) * 0.8);
+  margin: calc(var(--fs-3xl) * 0.15) 0;
+}
+
+/* The course swatch (.swatch: 10px, --r-xs). */
+:global(.skeleton).swatch { width: 10px; height: 10px; flex-shrink: 0; border-radius: var(--r-xs); }
+
+/* The title (.titleBtn: --fs-lg); three widths, cycled. */
+.title {
+  height: calc(var(--fs-lg) * 0.8);
+  margin: calc(var(--fs-lg) * 0.35) 0;
+}
+.titleA { width: min(184px, 62%); }
+.titleB { width: min(144px, 48%); }
+.titleC { width: min(220px, 70%); }
+
+/* The kind (KindLabel: a Chip at --fs-sm, py-0.5, 24px tall). */
+:global(.skeleton).chip { width: 72px; height: 24px; border-radius: var(--r-full); }
+
+/* The countdown (.when: --fs-base). */
+.when {
+  width: 64px;
+  height: calc(var(--fs-base) * 0.8);
+  margin: calc(var(--fs-base) * 0.35) 0;
+}
+
+/* ── the side column ──────────────────────────────────────────────────── */
+
+/* The compact month's name (text-md, px-1). */
+.miniTitle {
+  width: 112px;
+  height: calc(var(--fs-md) * 0.8);
+  margin: calc(var(--fs-md) * 0.35) var(--sp-2);
+}
+
+/* A weekday letter over its column (.miniDow: --fs-sm). */
+.miniDowMark {
+  width: 12px;
+  height: calc(var(--fs-sm) * 0.8);
+  margin: calc(var(--fs-sm) * 0.35) auto;
+}
+
+/* A day (.miniDay: 34px; its numeral sits in a 22px circle). */
+.miniDay {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+:global(.skeleton).miniDayMark { width: 18px; height: 18px; border-radius: var(--r-full); }
+
+/* The busiest week (text-sm, leading-normal): two lines and its exam's link. */
+.line {
+  width: 92%;
+  height: calc(var(--fs-sm) * 0.8);
+  margin: calc(var(--fs-sm) * 0.35) 0;
+}
+.lineShort { width: 64%; }
+/* The week's exam, one click away (a link, mt-1). */
+.lineLink { width: 72%; margin-top: calc(var(--sp-2) + var(--fs-sm) * 0.35); }
+
+/* The Google line (a text-sm link). */
+.google {
+  width: 134px;
+  height: calc(var(--fs-sm) * 0.8);
+  margin: calc(var(--fs-sm) * 0.35) var(--sp-2);
+}
 
 }

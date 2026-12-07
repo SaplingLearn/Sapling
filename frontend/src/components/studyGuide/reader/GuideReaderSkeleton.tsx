@@ -42,6 +42,11 @@ export function ArticleSkeleton() {
             <B className={k.spaceNote} />
           </div>
           <B className={k.spaceBar} />
+          <div className={k.spaceLegend}>
+            <B className={k.spaceLegendItem} />
+            <B className={k.spaceLegendItem} />
+            <B className={k.spaceLegendItem} />
+          </div>
         </div>
       </div>
       <div className={k.lines}>
@@ -58,16 +63,24 @@ export function ArticleSkeleton() {
 /** The rail beside it: progress, the outline, the ask box, the note (Rail). */
 function RailSkeleton() {
   return (
-    <div className={rail.rail} aria-hidden="true">
+    <div className={`${rail.rail} ${k.rail}`} aria-hidden="true">
       <div className={rail.progress}>
         <B className={k.ring} />
         <div className={rail.progressText}>
-          <B className={k.progressTitle} />
-          <B className={k.progressScope} />
+          {/* "0 of n sections read" and the guide's scope: each wraps in
+              the rail's column. */}
+          <div className={k.progressLines}>
+            <B className={k.progressTitle} />
+            <B className={`${k.progressTitle} ${k.progressShort}`} />
+          </div>
+          <div className={k.progressLines}>
+            <B className={k.progressScope} />
+            <B className={`${k.progressScope} ${k.progressShort}`} />
+          </div>
         </div>
       </div>
       <div className={rail.outline}>
-        <B className={k.label} />
+        <B className={k.outlineLabel} />
         <div>
           {Array.from({ length: 5 }, (_, i) => (
             <div key={i} className={k.outlineRow}>

@@ -17,7 +17,13 @@ import s from "./CourseSkeleton.module.css";
 export function CoursePageSkeleton({ segmentCount = 4 }: { segmentCount?: number }) {
   const segments = Math.max(1, segmentCount);
   return (
-    <div role="status" aria-busy="true" aria-label="Loading this course" data-testid="gradebook-course-skeleton">
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading this course"
+      data-testid="gradebook-course-skeleton"
+      className={s.root}
+    >
       <div className={s.masthead}>
         <div className={s.titleCol}>
           <B className={s.code} />

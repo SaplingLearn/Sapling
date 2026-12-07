@@ -3,7 +3,12 @@ import React from "react";
 import { useParams } from "next/navigation";
 import { TopBar } from "@/components/TopBar";
 import { ProfileView } from "@/components/ProfileView";
-import { ProfileSkeleton, ProfileTitleSkeleton, profilePageClass } from "@/components/ProfileSkeleton";
+import {
+  ProfileSkeleton,
+  ProfileSubtitleSkeleton,
+  ProfileTitleSkeleton,
+  profilePageClass,
+} from "@/components/ProfileSkeleton";
 import { fetchPublicProfile } from "@/lib/api";
 import type { UserProfile } from "@/lib/types";
 
@@ -27,7 +32,7 @@ export default function PublicProfilePage() {
     <div>
       <TopBar
         title={profile?.name || (loading ? <ProfileTitleSkeleton /> : "Profile")}
-        subtitle={profile?.username ? `@${profile.username}` : undefined}
+        subtitle={profile?.username ? `@${profile.username}` : loading ? <ProfileSubtitleSkeleton /> : undefined}
       />
       <div className={profilePageClass}>
         {loading && <ProfileSkeleton />}

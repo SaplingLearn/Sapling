@@ -472,21 +472,22 @@
 }
 .quiz-home__sk-adjust { width: 48px; height: var(--fs-md); }
 
-/* The toolbar: course pills, List | Map, the search pill (36px controls). */
+/* The toolbar: course pills (36px), then the search (SearchField sm, 34px). */
 .skeleton.quiz-home__sk-pill,
 .skeleton.quiz-home__sk-search {
   height: 36px;
   border-radius: var(--r-full);
 }
-.quiz-home__sk-pill { width: 92px; }
-.quiz-home__sk-pill:first-child { width: 48px; }
-.quiz-home__sk-seg { width: 72px; height: var(--fs-md); }
-.quiz-home__sk-search {
-  flex: 1 1 var(--quiz-home-search-min);
-  max-width: var(--quiz-home-search-w);
-  min-width: var(--quiz-home-search-min);
+/* TopicSearch's own sizing: it shrinks before the toolbar wraps. */
+.skeleton.quiz-home__sk-search {
+  flex: 1 1 160px;
+  min-width: 160px;
+  max-width: 240px;
+  height: 34px;
   margin-left: auto;
 }
+.quiz-home__sk-pill { width: 92px; }
+.quiz-home__sk-pill:first-child { width: 48px; }
 
 /* The TopBar's back link (BackLink: a 40px .btn) while the page loads. */
 .skeleton.quiz-sk-back {

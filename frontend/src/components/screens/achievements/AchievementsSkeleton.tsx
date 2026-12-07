@@ -71,7 +71,9 @@ function BadgeSection() {
               </div>
               <B className={s.line} />
               <B className={s.lineShort} />
-              <B className={s.badgeFoot} />
+              {/* A locked badge's progress: the bar, then "n / m" under it. */}
+              <B className={s.progressBar} />
+              <B className={s.progressLabel} />
             </div>
           </div>
         ))}

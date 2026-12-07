@@ -14,11 +14,14 @@
   border-radius: var(--r-sm);
 }
 
-.subtitle {
+/* Inline too, on the subtitle's own 13px line: a block's margins would
+   collapse through the subtitle's <div> and the bar would come up short. */
+:global(.skeleton).subtitle {
+  display: inline-block;
+  vertical-align: middle;
   width: 180px;
   max-width: 50vw;
-  height: 12px;
-  margin: var(--sp-1) 0;
+  height: calc(var(--fs-md) * 0.8);
 }
 
 :global(.skeleton).btn,

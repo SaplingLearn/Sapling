@@ -5,8 +5,14 @@
 /* The page's inset under the TopBar (profile/[userId]/page.tsx). */
 .page { padding: var(--sp-10) var(--sp-16); }
 
-/* ProfileView's column: 16px between sections, 900px wide, centred. */
+/* ProfileView's column: 16px between sections, 900px wide, centred. The
+   custom properties are the line boxes its text blocks sit centred in. */
 .column {
+  --pf-name-fs: 26px;
+  --pf-stat-lh: 22px;
+  /* AvatarFrame's room round the 88px avatar, and its inline box's strut. */
+  --pf-frame: 11px;
+  --pf-strut: 6px;
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
@@ -15,7 +21,7 @@
   margin: 0 auto;
 }
 
-/* ProfileHero: the 88px avatar beside name, handle, roles, bio and meta. */
+/* ProfileHero: the framed 88px avatar beside the name, handle and meta. */
 .hero {
   position: relative;
   display: flex;
@@ -32,14 +38,15 @@
   position: absolute;
   top: var(--pad-lg);
   right: var(--pad-lg);
-  width: 104px;
-  height: 28px;
+  width: 100px;
+  height: 30px;
   border-radius: var(--r-sm);
 }
 
 :global(.skeleton).avatar {
   width: 88px;
   height: 88px;
+  margin: var(--pf-frame) var(--pf-frame) calc(var(--pf-frame) + var(--pf-strut));
   border-radius: var(--r-full);
   flex-shrink: 0;
 }
@@ -51,32 +58,40 @@
   flex-direction: column;
 }
 
-.name { width: 210px; max-width: 60%; height: 24px; margin: var(--sp-1) 0; }
-.handle { width: 96px; height: 11px; margin-top: var(--sp-3); }
-
-.roles {
-  display: flex;
-  gap: var(--sp-3);
-  margin-top: var(--sp-5);
+/* The 26px name on the body's 1.5 leading; 4px under it the 12px handle;
+   then the (empty) role row's 10px and, 12px on, the 12px meta line. */
+.name {
+  width: 210px;
+  max-width: 60%;
+  height: calc(var(--pf-name-fs) * 0.8);
+  margin: calc(var(--pf-name-fs) * 0.35) 0;
+}
+.handle {
+  width: 96px;
+  height: calc(var(--fs-sm) * 0.8);
+  margin: calc(var(--sp-2) + var(--fs-sm) * 0.35) 0 calc(var(--fs-sm) * 0.35);
 }
 
+/* A .chip: 26px. */
 :global(.skeleton).chip {
   width: 72px;
-  height: 20px;
+  height: 26px;
   border-radius: var(--r-full);
 }
-:global(.skeleton).chipWide { width: 104px; height: 20px; border-radius: var(--r-full); }
 
-.bio { width: 92%; height: 12px; margin-top: var(--sp-6); }
-.bioShort { width: 64%; height: 12px; margin-top: var(--sp-3); }
-
+/* It wraps as the loaded line does (14px both ways), a 12px line a row. */
 .meta {
   display: flex;
   gap: var(--sp-7);
   flex-wrap: wrap;
-  margin-top: var(--sp-6);
+  margin-top: calc(var(--sp-5) + var(--sp-6));
 }
-.metaItem { width: 112px; height: 11px; }
+.metaItem {
+  width: 112px;
+  height: calc(var(--fs-sm) * 0.8);
+  margin: calc(var(--fs-sm) * 0.35) 0;
+}
+.metaShort { width: 56px; }
 
 /* StatsStrip: one ruled line of four figures. */
 .strip {
@@ -87,11 +102,21 @@
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }
-.stat { width: 108px; height: 14px; margin: var(--sp-1) 0; }
+/* A figure in the strip's 14px serif, on its 22px line. */
+.stat {
+  width: 108px;
+  height: calc(var(--fs-base) * 0.8);
+  margin: calc((var(--pf-stat-lh) - var(--fs-base) * 0.8) / 2) 0;
+}
 
 /* FieldsOfStudy / FeaturedAchievements cards. */
 .card { padding: var(--pad-lg); }
-.label { width: 130px; height: 13px; margin-bottom: var(--sp-5); }
+/* The card's 13px label on its line, 10px over the rows. */
+.label {
+  width: 130px;
+  height: calc(var(--fs-md) * 0.8);
+  margin: calc(var(--fs-md) * 0.35) 0 calc(var(--fs-md) * 0.35 + var(--sp-5));
+}
 
 .fields {
   display: flex;
@@ -104,7 +129,7 @@
   gap: var(--sp-5);
   align-items: center;
 }
-.fieldLabel { width: 60px; height: 11px; }
+.fieldLabel { width: 60px; height: calc(var(--fs-sm) * 0.8); }
 
 .featured {
   display: grid;

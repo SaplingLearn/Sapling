@@ -19,7 +19,7 @@ const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).j
 
 /** A headline figure while its query loads (AdminAnalytics' Stat value). */
 export function StatValueSkeleton() {
-  return <B className={k.stat} />;
+  return <B className={k.statValue} />;
 }
 
 export type PanelSkeletonKind = "chart" | "table" | "loop";
@@ -73,18 +73,21 @@ export function PanelBodySkeleton({ kind }: { kind: PanelSkeletonKind }) {
     );
   }
   return (
-    <div role="status" aria-busy="true" aria-label="Loading">
+    <div className={k.chartBody} role="status" aria-busy="true" aria-label="Loading">
       <B className={k.chart} />
-      <B className={cx(k.textSm, k.w140)} />
-      <B className={cx(k.text, k.w120, k.chartTitle)} />
+      {/* "View data", the chart's table twin. */}
+      <B className={cx(k.chartDetails, k.w140)} />
+      <B className={cx(k.chartTitle, k.w120)} />
       <div className={k.bars}>
         {Array.from({ length: 5 }, (_, i) => (
           <div key={i} className={k.barRow}>
             <B className={cx(k.textSm, i % 2 ? k.w96 : k.w120)} />
             <B className={k.bar} />
+            <B className={cx(k.textSm, k.w24, k.barCount)} />
           </div>
         ))}
       </div>
+      <B className={cx(k.chartDetails, k.w140)} />
     </div>
   );
 }

@@ -92,9 +92,7 @@ export function Admin() {
     return (
       <div className={s.root}>
         <TopBar breadcrumb="Admin" title="Admin Console" subtitle="Staff only" />
-        <div className={s.denied}>
-          You don&apos;t have admin access.
-        </div>
+        <div className={s.denied}>You don&apos;t have admin access.</div>
       </div>
     );
   }

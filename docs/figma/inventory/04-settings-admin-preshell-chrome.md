@@ -5,7 +5,7 @@ Paths relative to `frontend/src/`. Personas (`e2e/support/stack.ts`): `rich-user
 ## /settings (`components/screens/Settings.tsx`) — tabs `settings-tab-{profile|cosmetics|preferences|notifications|data}`
 | State id | What the user sees | Trigger | File:line | testids |
 |---|---|---|---|---|
-| settings/loading | SettingsFormSkeleton + tab rail | delay settings GET | :320 | – |
+| settings/loading | SettingsSkeleton (form) beside the real SettingsNav; the route's loading.tsx draws the whole page (`SettingsLoading`) | delay settings GET | `screens/SettingsSkeleton.tsx` | `settings-skeleton` |
 | settings/load-error | skeleton forever (console only) | 500 | :144 | – |
 | settings/saving-chip | "saving…" chip | save in flight | :308 | – |
 | settings/profile | avatar card + Change avatar; @Username, Display name, Bio, Location, Website; Sign out | default | :321-441 | – |

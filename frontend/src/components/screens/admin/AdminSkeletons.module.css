@@ -212,22 +212,48 @@
 
 /* A headline figure (adminTable.module.css .statValue, 24px). */
 .stat { height: 22px; width: 64px; margin: var(--sp-2) 0 var(--sp-1); }
+/* The same figure inside the loaded .statValue: inline, on its own 24px
+   line, so the line keeps its height (a block's margins would collapse
+   through the value's <div>). */
+:global(.skeleton).statValue {
+  display: inline-block;
+  vertical-align: middle;
+  width: 64px;
+  height: calc(var(--stat-value-size, 24px) * 0.8);
+}
+
+/* A chart panel's body (AdminAnalytics Usage / LLM cost / Errors): the
+   chart, its "View data" line, the label-micro title, the category bars and
+   their "View data". A column, so no two margins collapse. */
+.chartBody { display: flex; flex-direction: column; }
 /* A day-series chart (AnalyticsCharts DayLineChart, 150px tall). */
 :global(.skeleton).chart { height: 150px; border-radius: var(--r-md); }
-.chartTitle { margin: var(--sp-8) 0 var(--sp-4); }
+/* .details: 12px over the 12px summary's line. */
+.chartDetails {
+  height: calc(var(--fs-sm) * 0.8);
+  margin: calc(var(--sp-6) + var(--fs-sm) * 0.35) 0 calc(var(--fs-sm) * 0.35);
+}
+/* .chartTitle: a 13px label, 16px over and 8px under. */
+.chartTitle {
+  height: calc(var(--fs-md) * 0.8);
+  margin: calc(var(--sp-8) + var(--fs-md) * 0.35) 0 calc(var(--sp-4) + var(--fs-md) * 0.35);
+}
 
+/* CategoryBars: 18px rows, 6px apart, label | bar | count. */
 .bars {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
 }
 
 .barRow {
   display: grid;
-  grid-template-columns: 140px minmax(0, 1fr);
+  grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) 64px;
   align-items: center;
-  gap: var(--sp-6);
+  gap: var(--sp-4);
+  min-height: calc(var(--fs-sm) * 1.5);
 }
+.barCount { justify-self: end; }
 
 /* A category bar: its share of the row, varied so the stack reads as data. */
 :global(.skeleton).bar { height: 14px; border-radius: var(--r-xs); }

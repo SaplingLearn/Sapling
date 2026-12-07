@@ -21,15 +21,17 @@
 /* SemesterChips' own 16px under the toggle. */
 .chipsRow { margin-bottom: var(--sp-8); }
 
+/* SegmentedControl's 34px track, three terms wide: on a phone it leaves no
+   room for Transcript, which wraps under it as the loaded row's does. */
 :global(.skeleton).chips {
-  width: 220px;
-  height: 31px;
+  width: 249px;
+  height: 34px;
   border-radius: var(--r-full);
 }
 
 :global(.skeleton).transcript {
-  width: 84px;
-  height: 28px;
+  width: 82px;
+  height: 30px;
   border-radius: var(--r-sm);
 }
 

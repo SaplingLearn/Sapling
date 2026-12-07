@@ -1,10 +1,8 @@
 @layer components {
-/* The Tutor's loading skeleton (TutorShellSkeleton.tsx). The frame comes from
-   tutor.module.css (.shell, .side, .main, .topbar, .body, .center, .home);
-   this sheet sizes each block against the loaded text it stands in for. A
-   text block is centred in its line box: its margin is half of (line height -
-   block height). A block's radius sits on `:global(.skeleton).x` so it
-   outranks the primitive's own, whatever order the sheets load in. */
+/* The Tutor's loading skeleton (TutorShellSkeleton.tsx). Its blocks are drawn
+   in TutorSidebar's and ChatHome's own Tailwind classes; this sheet holds only
+   what Tailwind cannot say: which side columns show at the shell's width, and
+   the shimmer on the sidebar's surface. */
 
 /* The shell is the container: LoopLearn decides its columns on the shell's
    own width (useTutorLayout), not the viewport's. */
@@ -12,192 +10,38 @@
   container: sk-tutor / inline-size;
 }
 
-/* ── sidebar (TutorSidebar) ─────────────────────────────────────────────── */
+/* The sidebar's wrapper: no box of its own while the sidebar shows. */
+.side {
+  display: contents;
+}
 
-/* Under 812px (MIN_CHAT_W + SIDEBAR_W) the sidebar gives way. */
+/* The sidebar's surface is --bg-subtle, the shimmer's own middle stop: there
+   it runs to the strong border's shade instead, so its blocks still read. */
+.side :global(.skeleton) {
+  background-image: linear-gradient(90deg, var(--bg-soft), var(--border-strong), var(--bg-soft));
+}
+
+/* The main column's Show sidebar corner: only while the sidebar is hidden. */
+.reopen {
+  display: none;
+}
+
+/* Under 812px (MIN_CHAT_W + SIDEBAR_W) the sidebar gives way to the corner. */
 @container sk-tutor (max-width: 811.98px) {
-  .shell > .side {
+  .side {
     display: none;
   }
-}
 
-/* "Tutor": the sidebar's own title, which never changes, drawn. */
-.sideTitle {
-  margin: 0;
-  font-size: var(--fs-2xl);
-  line-height: 32px;
-  color: var(--text);
-}
-
-/* .iconBtn: a 32px square. */
-:global(.skeleton).iconBtn {
-  width: var(--sp-16);
-  height: var(--sp-16);
-  border-radius: var(--r-sm);
-}
-
-:global(.skeleton).sideNew {
-  width: 100%;
-  height: var(--side-control);
-  border-radius: var(--r-sm);
-}
-
-.searchIcon { width: 14px; height: 14px; flex-shrink: 0; }
-.searchText { width: 120px; height: var(--fs-md); }
-
-/* A .label-micro section label, with the padding .sideSec gives it. */
-.secLabel {
-  width: 64px;
-  height: var(--fs-md);
-  margin: 0 var(--sp-4) var(--sp-3);
-}
-
-/* .sideWhen: a 12/14 group heading. */
-.when {
-  width: 48px;
-  height: var(--fs-sm);
-  margin: var(--sp-4) var(--sp-4) var(--sp-2);
-}
-
-/* A .sideRow: --side-control tall, its dot, code and name on one line. */
-.row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-5);
-  height: var(--side-control);
-  padding: 0 var(--sp-4);
-  box-sizing: border-box;
-  min-width: 0;
-}
-
-:global(.skeleton).dot {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
-  border-radius: var(--r-full);
-}
-
-.code { width: 40px; height: var(--fs-sm); flex-shrink: 0; }
-.rowText { flex: 1; min-width: 0; max-width: 140px; height: var(--fs-sm); }
-
-/* ── top bar (LoopLearn renderHeader) ───────────────────────────────────── */
-
-/* "Show tutor sidebar": only while the sidebar is not on screen. */
-:global(.skeleton).showSide {
-  display: none;
-  width: var(--sp-16);
-  height: var(--sp-16);
-  flex-shrink: 0;
-  align-self: center;
-  border-radius: var(--r-sm);
-}
-
-@container sk-tutor (max-width: 811.98px) {
-  :global(.skeleton).showSide {
-    display: block;
+  .reopen {
+    display: grid;
   }
 }
 
-/* The h1: 30px on a 36px line (24px on a phone). */
-.topTitle {
-  --top-fs: var(--fs-4xl);
-  --top-lh: 36px;
-  width: 180px;
-  max-width: 100%;
-  height: calc(var(--top-fs) * 0.8);
-  margin: calc((var(--top-lh) - var(--top-fs) * 0.8) / 2) 0;
-}
-
-/* A phone's actions under the title (Map, New session): a .btn--sm. */
-:global(.skeleton).phoneAct {
-  display: none;
-  width: 116px;
-  height: 32px;
-  border-radius: var(--r-sm);
-}
-
-/* ── the New session column (TutorHome) ─────────────────────────────────── */
-
-/* The clover inside .heroMark's 56px frame. */
-:global(.skeleton).heroIcon {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-full);
-}
-
-/* The 42px heading on a 48px line, then .home > h2's margin under it. Its
-   copy never changes ("What do you want to learn today?"): about 15.2em on
-   one line, or "What do you want / to learn today?" where a phone wraps it. */
-:global(.skeleton).heading,
-:global(.skeleton).headingWrap {
-  --heading-fs: 42px;
-  --heading-lh: var(--sp-24);
-  --heading-lead: calc((var(--heading-lh) - var(--heading-fs) * 0.8) / 2);
-  max-width: 100%;
-  height: calc(var(--heading-fs) * 0.8);
-  border-radius: var(--r-sm);
-}
-:global(.skeleton).heading {
-  width: calc(var(--heading-fs) * 15.2);
-  margin: var(--heading-lead) 0 calc(var(--heading-lead) + var(--sp-8));
-}
-:global(.skeleton).headingWrap { display: none; }
-
-/* The 15px pull quote on 24px lines, two of them, at its 560px measure.
-   `div.` outranks `.home > *`'s margin reset. */
-div.quote {
-  --quote-fs: 15px;
-  --quote-lh: var(--sp-12);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 560px;
-  max-width: 100%;
-  margin-bottom: var(--sp-12);
-}
-
-.quoteLine {
-  width: 92%;
-  height: calc(var(--quote-fs) * 0.8);
-  margin: calc((var(--quote-lh) - var(--quote-fs) * 0.8) / 2) 0;
-}
-
-.quoteLine:last-child { width: 64%; }
-
-/* A suggestion pill: --home-control tall, round. */
-:global(.skeleton).pill {
-  width: 132px;
-  height: var(--home-control);
-  border-radius: var(--r-full);
-}
-
-.pill:nth-child(1) { width: 176px; }
-.pill:nth-child(3) { width: 104px; }
-
-:global(.skeleton).cta {
-  width: 148px;
-  height: var(--home-control);
-  border-radius: var(--r-sm);
-}
-
-/* ── phones (useIsMobile: below 768px) ──────────────────────────────────── */
-
-@media (max-width: 767px) {
-  .topTitle { --top-fs: 24px; }
-  :global(.skeleton).phoneAct { display: block; }
-  :global(.skeleton).heading,
-  :global(.skeleton).headingWrap {
-    --heading-fs: var(--fs-4xl);
-    --heading-lh: 36px;
-  }
-  :global(.skeleton).heading {
-    width: calc(var(--heading-fs) * 8.6);
-    margin-bottom: var(--heading-lead);
-  }
-  :global(.skeleton).headingWrap {
-    display: block;
-    width: calc(var(--heading-fs) * 7.6);
-    margin: var(--heading-lead) 0 calc(var(--heading-lead) + var(--sp-8));
+/* A phone: the sidebar is a closed drawer, and Show sidebar leads the page bar. */
+@media (max-width: 767.98px) {
+  .side,
+  .reopen {
+    display: none;
   }
 }
 

@@ -164,16 +164,32 @@ function layout(container: HTMLElement) {
 
 describe("loading and empty states", () => {
   it("shows the editor layout's skeleton until the first load settles", async () => {
-    vi.mocked(getCourses).mockReturnValue(new Promise(() => {}));
+    let release!: (v: { courses: EnrolledCourse[] }) => void;
+    vi.mocked(getCourses).mockReturnValue(new Promise((resolve) => { release = resolve; }));
     const { container } = render(<NotetakerPage />);
     const loading = screen.getByTestId("notetaker-skeleton");
-    // The loaded screen's own frame (#866's CSS module), so nothing moves
-    // when the notes land: the same root class and the same three columns.
     expect(container.firstElementChild).toBe(loading);
-    expect(loading.className).toBe(styles.screen);
     expect(loading.getAttribute("aria-busy")).toBe("true");
-    expect((loading.firstElementChild as HTMLElement).children).toHaveLength(3);
+    expect((loading.firstElementChild as HTMLElement).children).toHaveLength(4);
     expect(screen.queryByPlaceholderText("Untitled note")).toBeNull();
+
+    // The loaded screen's own frame, so nothing moves when the notes land:
+    // the root, the rail row, the four rails (the chat rail closed) and the
+    // editor's frame style the same before and after.
+    const frame = () => {
+      const l = layout(container);
+      return {
+        root: twStyle(container.firstElementChild as HTMLElement).cssText,
+        row: twStyle(l.row).cssText,
+        rails: [l.list, l.editor, l.detail, l.chat].map((r) => twStyle(r).cssText),
+        editorFrame: twStyle(l.editor.firstElementChild as HTMLElement).cssText,
+      };
+    };
+    const skeleton = frame();
+    expect(skeleton.root).toContain("height: 100%");
+    release({ courses: [COURSE, COURSE_2] });
+    await screen.findByPlaceholderText("Untitled note");
+    expect(frame()).toEqual(skeleton);
   });
 
   it("shows the skeleton while the user is not ready, without fetching", () => {

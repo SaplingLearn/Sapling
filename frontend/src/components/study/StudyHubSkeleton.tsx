@@ -64,12 +64,14 @@ function Header() {
   );
 }
 
-/** The exam tabs, "+", and the deadlines bell (ExamTabs). */
+/** The exam tabs ("All concepts" and two exams), "+", and the deadlines
+ *  bell (ExamTabs). On a phone, three tabs push "+" and the bell onto a row
+ *  of their own, as the loaded row does. */
 function ExamRow() {
   return (
     <div className={`${hub.areaTabs} ${et.row}`}>
       <div className={k.tabs}>
-        {Array.from({ length: 2 }, (_, i) => (
+        {Array.from({ length: 3 }, (_, i) => (
           <div key={i} className={k.tab}>
             <B className={k.tabTitle} />
             <B className={k.tabDate} />
@@ -101,8 +103,9 @@ function Readiness() {
             <B key={i} className={k.square} />
           ))}
         </div>
+        {/* Proficient, developing, getting started, not started. */}
         <div className={k.legend}>
-          {Array.from({ length: 3 }, (_, i) => (
+          {Array.from({ length: 4 }, (_, i) => (
             <B key={i} className={k.legendChip} />
           ))}
         </div>
@@ -111,7 +114,8 @@ function Readiness() {
   );
 }
 
-/** The Up Next block: the olive block it always is, its contents faint. */
+/** The Up Next block: the olive block it always is, its contents faint, with
+ *  its three actions (Start quiz, the flashcards one, Learn). */
 function Focus() {
   return (
     <div className={`${fc.block} ${k.focus}`}>
@@ -127,6 +131,7 @@ function Focus() {
           </div>
         </div>
         <div className={k.focusActions}>
+          <B className={`${k.onDark} ${k.act}`} />
           <B className={`${k.onDark} ${k.act}`} />
           <B className={`${k.onDark} ${k.act}`} />
         </div>

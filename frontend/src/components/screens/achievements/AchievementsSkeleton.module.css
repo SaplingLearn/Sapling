@@ -8,6 +8,21 @@
 .root {
   --ach-30: calc(var(--sp-14) + var(--sp-1));
   --ach-38: calc(var(--sp-16) + var(--sp-3));
+  /* Line boxes the blocks sit centred in (the loaded type's size x its
+     line height), and the .chip's own height. */
+  --ach-micro-lh: calc(var(--fs-md) * 1.5);
+  --ach-value-lh: calc(var(--fs-2xl) * 1.5);
+  --ach-sub-lh: calc(var(--fs-xs) * 1.5);
+  --ach-title-lh: 32px;
+  --ach-blurb-lh: 19px;
+  --ach-desc-lh: calc(var(--fs-sm) * 1.45);
+  --ach-tiny-lh: calc(var(--fs-2xs) * 1.5);
+  --ach-chip-h: 26px;
+  /* The text blocks those lines hold, and the card's own 5px / 11px steps. */
+  --ach-text-h: 10px;
+  --ach-tiny-h: 8px;
+  --ach-step-5: 5px;
+  --ach-step-11: 11px;
 }
 
 /* ── The chrome under the TopBar: tabs, then the category pills ─────────── */
@@ -107,7 +122,21 @@
   padding: var(--sp-8) var(--sp-9);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  align-items: flex-start;
+}
+/* StatTile: the 13px label, then (4px down) the 22px value, then (2px down)
+   the 11px sub, each block centred in its line. */
+.tile .statLabel {
+  height: calc(var(--fs-md) * 0.8);
+  margin: calc(var(--fs-md) * 0.35) 0;
+}
+.tile .statValue {
+  height: calc(var(--fs-2xl) * 0.8);
+  margin: calc(var(--sp-2) + var(--fs-2xl) * 0.35) 0 calc(var(--fs-2xl) * 0.35);
+}
+.tile .statSub {
+  height: calc(var(--fs-xs) * 0.8);
+  margin: calc(var(--sp-1) + var(--fs-xs) * 0.35) 0 calc(var(--fs-xs) * 0.35);
 }
 
 .goalTile {
@@ -138,6 +167,8 @@
 .showcaseHead {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  height: var(--ach-micro-lh);
   margin-bottom: var(--sp-6);
 }
 .showcaseLabel { width: 210px; height: 13px; }
@@ -158,26 +189,30 @@
 /* BadgeGrid: a category's heading, its blurb, then its cards. */
 .section { margin-bottom: var(--ach-38); }
 
+/* The 21px heading (and its count chip) on a 32px line, 4px over the blurb. */
 .sectionHead {
   display: flex;
   align-items: center;
   gap: var(--sp-5);
-  margin-bottom: var(--sp-3);
+  height: var(--ach-title-lh);
 }
-.sectionTitle { width: 110px; height: 22px; }
+.sectionTitle { width: 110px; height: 18px; }
 
 :global(.skeleton).chip {
   width: 48px;
-  height: 20px;
+  height: var(--ach-chip-h);
   border-radius: var(--r-full);
   flex-shrink: 0;
 }
 
+/* The 12.5px blurb on its 19px line, 16px over the cards. Its top margin
+   carries the head's 4px too: two margins here would collapse into one. */
 .sectionBlurb {
   width: 320px;
   max-width: 100%;
-  height: 12px;
-  margin-bottom: var(--sp-8);
+  height: var(--ach-text-h);
+  margin: calc(var(--sp-2) + (var(--ach-blurb-lh) - var(--ach-text-h)) / 2) 0
+    calc((var(--ach-blurb-lh) - var(--ach-text-h)) / 2 + var(--sp-8));
 }
 
 .grid {
@@ -200,23 +235,45 @@
   flex-shrink: 0;
 }
 
+/* A badge card's text: the name and its rarity chip, (5px down) two lines of
+   description at 12px / 1.45, then (11px down) the progress bar and, 5px
+   under it, its 10px count line. */
 .badgeText {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
 }
 
 .badgeHead {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: var(--sp-3);
-  margin-bottom: var(--sp-1);
+  height: var(--ach-chip-h);
 }
-.badgeName { width: 55%; height: 14px; }
-.line { width: 100%; height: 11px; }
-.lineShort { width: 66%; height: 11px; }
-.badgeFoot { width: 46%; height: 10px; margin-top: var(--sp-3); }
+.badgeName { width: 55%; height: 12px; }
+.line,
+.lineShort {
+  height: var(--ach-text-h);
+  margin: calc((var(--ach-desc-lh) - var(--ach-text-h)) / 2) 0;
+}
+.line {
+  width: 100%;
+  margin-top: calc(var(--ach-step-5) + (var(--ach-desc-lh) - var(--ach-text-h)) / 2);
+}
+.lineShort { width: 66%; }
+:global(.skeleton).progressBar {
+  width: 100%;
+  height: var(--ach-step-5);
+  margin-top: var(--ach-step-11);
+  border-radius: var(--r-full);
+}
+.progressLabel {
+  width: 46%;
+  height: var(--ach-tiny-h);
+  margin: calc(var(--ach-step-5) + (var(--ach-tiny-lh) - var(--ach-tiny-h)) / 2) 0
+    calc((var(--ach-tiny-lh) - var(--ach-tiny-h)) / 2);
+}
 
 }

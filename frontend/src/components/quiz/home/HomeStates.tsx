@@ -96,14 +96,13 @@ export function skeletonColumns() {
     <div className="quiz-home__topics-col" aria-hidden>
       <div className="quiz-home__toolbar">
         <div className="quiz-home__courses">
-          {/* "All", then a pill per course (a typical term has three or more,
-              which wraps the search under the pills as the loaded page does). */}
+          {/* "All", then a pill per course (a typical term has three). */}
           <B className="quiz-home__sk-pill" />
           <B className="quiz-home__sk-pill" />
           <B className="quiz-home__sk-pill" />
           <B className="quiz-home__sk-pill" />
         </div>
-        <B className="quiz-home__sk-seg" />
+        {/* TopicSearch's own sizing: it shrinks before the toolbar wraps. */}
         <B className="quiz-home__sk-search" />
       </div>
       <div className="quiz-home__skeleton-rows">

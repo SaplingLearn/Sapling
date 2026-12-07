@@ -141,10 +141,13 @@
 }
 
 :global(.skeleton).legendChip {
-  width: 76px;
+  width: 80px;
   height: 22px;
   border-radius: var(--r-full);
 }
+.legendChip:nth-child(2) { width: 89px; }
+.legendChip:nth-child(3) { width: 106px; }
+.legendChip:nth-child(4) { width: 88px; }
 
 /* ── the Up Next block (StudyHub.module.css .focus*) ────────────────────── */
 
@@ -220,12 +223,14 @@
   border-radius: var(--r-full);
 }
 
-/* .focusAct: 34px buttons. */
+/* .focusAct: 34px buttons, each as wide as its label. */
 :global(.skeleton).act {
-  width: 124px;
+  width: 102px;
   height: 34px;
   border-radius: var(--r-sm);
 }
+.act:nth-child(2) { width: 139px; }
+.act:nth-child(3) { width: 78px; }
 
 @container sk-focus (min-width: 480px) {
   .focusBody {
@@ -239,11 +244,15 @@
   .focusActions { flex: 0 0 auto; }
 }
 
+/* Stacked (StudyHub.module.css): the lead action takes a full row, the
+   others share the row under it. */
 @container sk-focus (max-width: 479.98px) {
+  .focusActions { flex-wrap: wrap; }
   .act {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-width: 0;
   }
+  .act:first-child { flex-basis: 100%; }
 }
 
 /* ── roadmap (Roadmap.module.css) ───────────────────────────────────────── */

@@ -8,7 +8,7 @@ import { FullHeightScreen } from "../FullHeightScreen";
 import { Icon } from "../Icon";
 import { Avatar } from "../Avatar";
 import { ProfileView } from "../ProfileView";
-import { SettingsFormSkeleton } from "../Skeleton";
+import { SettingsSkeleton } from "./SettingsSkeleton";
 import { useToast } from "../ToastProvider";
 import { SettingsNav, isSettingsTab, type SettingsTab } from "../settings/SettingsNav";
 import { SettingSwitch } from "../settings/SettingSwitch";
@@ -341,7 +341,7 @@ export function Settings() {
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
         <SettingsNav active={tab} onSelect={setTab} onSignOut={handleSignOut} />
         <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
-          {!settings && tab !== "cosmetics" && <SettingsFormSkeleton />}
+          {!settings && tab !== "cosmetics" && <SettingsSkeleton />}
           {tab === "profile" && settings && (
             <div className="max-w-150">
               <SectionHeader
