@@ -8,6 +8,7 @@ Run them from `frontend/`.
 | --- | --- | --- |
 | `capture-prototype.mjs` | Captures the PROTOTYPE (`docs/design/quiz-v2-reference/Quiz Simulation.dc.html`) as reference screenshots plus measured styles, one pair per state. | Nothing running: it serves the reference folder itself. |
 | `pair.mjs` | Puts the app's screenshot of a state beside the prototype's, as one picture per state in `out/pairs/`. | `capture-prototype.mjs` and `e2e/quiz-v2-design.spec.ts` to have run. |
+| `record-motion.mjs` | Records one fixed sequence in the PROTOTYPE with its own timers running (a right answer, Continue, a wrong answer, Try again, the three things that open over a question), and writes `out/motion/index.html`, which plays it beside the app's recording of the same sequence. | Nothing running for the prototype half. The app half is the video `QUIZ_V2_REPORT=1 npx playwright test e2e/quiz-v2-report.spec.ts` leaves behind; that spec also writes every session state at 1366x768, 1536x864 and 1920x1080 to `out/sizes/`. |
 | `measure.mjs` | Reads named boxes in the design and in the app and prints the differences. | The design served on `DESIGN_URL` (default `:4173`) and the app. |
 | `sizes.mjs` | "How big is this, really?" for the question screen of the app, printed beside the design's own target. | The app. |
 | `shot.mjs` | One screenshot of the app's question screen at 1440x900. | The app. |
