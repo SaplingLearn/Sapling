@@ -1556,12 +1556,14 @@ def _missed_row(item: dict, miss, known: dict[str, dict]) -> dict:
 
 
 def _spares_for(rendered: dict, pool_rows: list[dict], missed: list) -> dict:
-    """One isomorph per miss, from the spares written with the main batch.
+    """One isomorph per miss, from the session's stored spares (§9.3).
 
-    §9.3 has the spares generated alongside the questions and stored with
-    `is_spare` set, because a student at the retry intro should not wait
-    for a model, and a spare written beside its sibling can be written to
-    be genuinely different from it.
+    A miss takes the spare that was written FOR it first (`spares`: its
+    own position plus the base). That is the one checked against its
+    question, and the one whose answer the summary lists on it; matching
+    on shape alone could hand two misses of one concept and type each
+    other's. Anything left is matched on concept, type and difficulty,
+    which is all an older session's spares can be matched on.
 
     They are read from the store rather than taken from the rendered list,
     which holds the MAIN round only: the main round's own items are either
@@ -1595,7 +1597,20 @@ def _spares_for(rendered: dict, pool_rows: list[dict], missed: list) -> dict:
         )
         for m in missed
     ]
-    return isomorphs.assign(wanted, pool)
+    by_spare_id = {spare.item_id: spare for spare in pool}
+    at = {int(row["position"]): str(row["id"]) for row in pool_rows
+          if row.get("position") is not None}
+    own = {}
+    for miss in missed:
+        original = by_id.get(miss.item_id)
+        spare_id = at.get(spare_writer.position_for(original)) if original else None
+        if spare_id:
+            own[miss.item_id] = by_spare_id[spare_id]
+    taken = {spare.item_id for spare in own.values()}
+    rest = isomorphs.assign(
+        [w for w in wanted if w.item_id not in own],
+        [spare for spare in pool if spare.item_id not in taken])
+    return {**own, **rest}
 
 
 async def complete(session_id: str, *, user_id: str) -> dict:

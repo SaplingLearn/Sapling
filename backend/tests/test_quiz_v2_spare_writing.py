@@ -316,3 +316,42 @@ def test_the_sessions_xp_is_every_answer_of_both_rounds():
     ]
     assert wire._net_xp(items, {"3": [{"xp_delta": 4}]}) == 8
     assert wire._net_xp([], {}) == 0
+
+
+# ── which spare stands in for which miss ────────────────────────────────────
+
+
+class _Picked:
+    def __init__(self, item_id):
+        self.item_id, self.concept_node_id, self.type_key = item_id, "n1", "mc"
+
+
+def _row(item_id, position, **over):
+    return {"id": item_id, "position": position, "type": "mc", "concept_node_id": "n1",
+            "difficulty": "medium", "question_hash": f"h-{item_id}", **over}
+
+
+def test_a_miss_takes_the_spare_written_for_it():
+    """Two misses of one concept and type: matched on shape alone, each
+    could be handed the other's, and "fixed on retry" would then be drawn
+    on the wrong question."""
+    rendered = {"items": [_row("qi_3", 3), _row("qi_5", 5)]}
+    pool = [_row("sp_for_5", spares.SPARE_POSITION_BASE + 5),
+            _row("sp_for_3", spares.SPARE_POSITION_BASE + 3)]
+    chosen = wire._spares_for(rendered, pool, [_Picked("qi_3"), _Picked("qi_5")])
+    assert {miss: spare.item_id for miss, spare in chosen.items()} == {
+        "qi_3": "sp_for_3", "qi_5": "sp_for_5"}
+
+
+def test_an_older_sessions_spares_are_still_matched_on_shape():
+    rendered = {"items": [_row("qi_3", 3)]}
+    pool = [_row("sp_old", 40)]
+    chosen = wire._spares_for(rendered, pool, [_Picked("qi_3")])
+    assert chosen["qi_3"].item_id == "sp_old"
+
+
+def test_no_spare_is_handed_to_two_misses():
+    rendered = {"items": [_row("qi_3", 3), _row("qi_5", 5)]}
+    pool = [_row("sp_for_3", spares.SPARE_POSITION_BASE + 3)]
+    chosen = wire._spares_for(rendered, pool, [_Picked("qi_3"), _Picked("qi_5")])
+    assert list(chosen) == ["qi_3"]
