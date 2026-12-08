@@ -285,7 +285,7 @@ export function BuilderViews({
             className={cn(
               "inline-flex h-9.5 items-center gap-2 rounded-lg px-4 text-md transition-colors",
               on
-                ? "bg-brand-forest font-bold text-text-on-fill shadow-[0_3px_0_var(--raise-accent)]"
+                ? "bg-brand-forest font-bold text-text-on-fill"
                 : "font-medium text-text-dim hover:bg-bg-panel/70",
             )}
             data-testid={`quiz-v2-builder-view-${v.key}`}

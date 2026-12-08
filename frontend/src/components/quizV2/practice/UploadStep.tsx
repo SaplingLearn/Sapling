@@ -133,7 +133,7 @@ export function UploadStep({
             !canUpload && "cursor-not-allowed opacity-60 hover:bg-accent-soft",
           )}
         >
-          <span className="grid size-16 place-items-center rounded-full bg-bg-panel shadow-[0_3px_0_var(--sap-300)]">
+          <span className="grid size-16 place-items-center rounded-full bg-bg-panel">
             <svg
               width="26"
               height="26"
@@ -156,7 +156,6 @@ export function UploadStep({
           <span
             className={cn(
               "mt-1.5 inline-flex h-11 items-center rounded-quiz-key bg-brand-forest px-5.5 text-md font-bold text-white",
-              "shadow-[0_4px_0_var(--raise-accent)]",
             )}
           >
             Choose files
@@ -169,7 +168,7 @@ export function UploadStep({
               key={file.key}
               data-testid={`quiz-v2-practice-file-${file.key}`}
               data-state={file.state}
-              className="flex flex-col gap-3.5 rounded-lg border-[1.5px] border-border bg-bg-panel px-4.5 py-4 shadow-[0_4px_0_var(--raise-neutral)]"
+              className="flex flex-col gap-3.5 rounded-lg border-[1.5px] border-border bg-bg-panel px-4.5 py-4"
             >
               <div className="flex items-center gap-3.5">
                 <span className="grid h-12.5 w-10.5 shrink-0 place-items-center rounded-sm bg-err-soft text-xs font-extrabold tracking-wide text-err">

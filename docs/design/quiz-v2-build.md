@@ -157,6 +157,32 @@ in `tokens.css`** — PR 3 needs them; deleting and re-adding is waste.
 Copy text is still final and still the handoff's. Flat changes the SHELL, never
 the words.
 
+#### What PR 3 has to put back (do not delete any of it here)
+
+The 3D was **emptied, not removed**, so restoring it is a small, bounded job
+rather than a re-port. PR 3 refills these and nothing else:
+
+| Where | What it held |
+|---|---|
+| `frontend/src/components/quizV2/quizV2.module.css`, the "raised surface" block | `.raised` / `.raisedSm` / `.lifted` — the `box-shadow: 0 Npx 0 var(--raise)` lift, the `translateY` press, and the chosen-state lift OFF the page |
+| `frontend/src/components/quizV2/kit.tsx::Raised` | `border-2`, `rounded-quiz-key`, `font-bold`, and the `RAISE` tone map (`[--raise:var(--raise-*)]` per tone, incl. the simulation's `FB.btnShadow` ink tokens for warn/err) |
+| 7 call sites | inline `shadow-[0_Npx_0_var(--raise*)]` in `builder/BuilderCard`, `builder/BuilderToolbar`, `practice/LibraryStep`, `practice/UploadStep` (×3), `SessionFooter` |
+
+**Still present, deliberately — do not "clean these up":**
+
+- the `--raise-*` tokens in `styles/tokens.css` and their `--color-raise-*`
+  aliases in `styles/theme.css`
+- `--quiz-lift`, `--quiz-lift-sm`, `--quiz-press` — defined in
+  `quizV2.module.css` itself (scoped to `:root, .raised, .raisedSm,
+  .progressTrack`), NOT in `tokens.css`; and `--r-quiz-key` in `tokens.css`
+- the `.raised` / `.raisedSm` / `.lifted` class names themselves, and every
+  `s.raised` / `s.lifted` usage — the hooks stay wired, so refilling the CSS
+  restores the look without touching a component
+- the progress bar's `inset` shadows in `.progressTrack` / `.progressFill` —
+  the progress bar keeps the handoff's look in THIS PR (override 1)
+
+The handoff's §4.3 ("Shape and the raised 3D style") is PR 3's spec, unedited.
+
 ### Override 2 — the timer is gone, entirely
 
 Not hidden, not defaulted off, not behind a flag. **Removed.** There is no

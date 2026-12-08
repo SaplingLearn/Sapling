@@ -112,7 +112,6 @@ export function BuilderCard({
         className={cn(
           "flex min-h-25 w-full gap-3 rounded-lg border-[1.5px] py-3.5 pl-3 pr-3.5 text-left",
           "transition-transform duration-100 hover:-translate-y-0.5 active:translate-y-0.75",
-          "shadow-[0_4px_0_var(--raise)]",
           on
             ? "border-brand-forest bg-accent-soft [--raise:var(--brand-forest)]"
             : weak

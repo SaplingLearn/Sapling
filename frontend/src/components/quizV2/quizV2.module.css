@@ -80,45 +80,42 @@
   --quiz-ease-fall: cubic-bezier(0.3, 0.6, 0.6, 1);
 }
 
-/* ── the raised surface ──────────────────────────────────────────────── */
+/* ── the raised surface, FLATTENED (build manual §1b, override 1) ─────
+ *
+ * This PR ships quiz v2 on the house design system: flat surfaces, the
+ * repo's own `ui/` components. The handoff's raised 3D style returns in
+ * its own PR on top of this one, which is why these classes are emptied
+ * of their lift rather than deleted, and why `--raise-*` stays in
+ * tokens.css. Restoring the 3D is this block and nothing else.
+ *
+ * Kept: the transitions. Tone and border still animate, so a verdict
+ * still arrives rather than snapping — that is motion, not 3D.
+ */
 
 .raised {
-  box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
   transition:
-    transform var(--quiz-dur-press) var(--quiz-ease-ease),
-    box-shadow var(--quiz-dur-press) var(--quiz-ease-ease),
     background var(--quiz-dur-tone) var(--quiz-ease-ease),
     border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
 }
+
+/* Pressed is a tone change now, not a descent onto its own shadow. */
 .raised:active:not(:disabled) {
-  transform: translateY(var(--sp-2));
-  box-shadow: 0 var(--quiz-press) 0 var(--raise, var(--raise-neutral));
-}
-.raised:disabled {
-  box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
+  background: var(--bg-subtle);
 }
 
-/* The row's lift. Level with the buttons rather than deeper than them:
- * 6px under the prototype's 60px row was a tenth of its height, and the
- * same 6px under a 44px row reads as a shelf. */
 .raisedSm {
-  box-shadow: 0 var(--quiz-lift-sm) 0 var(--raise, var(--raise-neutral));
   transition:
-    transform var(--quiz-dur-press) var(--quiz-ease-ease),
-    box-shadow var(--quiz-dur-press) var(--quiz-ease-ease),
     background var(--quiz-dur-tone) var(--quiz-ease-ease),
     border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
 }
+
 .raisedSm:active:not(:disabled) {
-  transform: translateY(var(--sp-2));
-  box-shadow: none;
+  background: var(--bg-subtle);
 }
 
-/* The chosen state lifts OFF the page rather than pressing into it, so
- * "selected" and "being pressed" never look like the same thing. */
+/* The chosen state was a lift OFF the page. Flat, selection is carried by
+ * the border and fill the tone already supplies, so this adds nothing. */
 .lifted {
-  transform: translateY(calc(-1 * var(--sp-1)));
-  box-shadow: 0 var(--sp-3) 0 var(--raise, var(--raise-neutral));
 }
 
 /* ── motion (the simulation's `qs-*` keyframes) ──────────────────────── */
