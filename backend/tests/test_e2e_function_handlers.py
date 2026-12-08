@@ -1407,47 +1407,6 @@ def test_loop_turn_body_and_question_survive_the_served_path_at_the_journeys_run
             assert body in served and question in served
 
 
-# ── PKG-14b (spec §11.4): the lane-aware support constants ──────────────────
-#
-# The quiz "Ask about this" sheet asserts E2E_LOOP_TUTOR_REPLY, through frontend/e2e/support/
-# quiz.ts (re-exported by support/quizStack.ts). inv_13a's sync scan reads the
-# support modules too since Z48; these pins also hold quizStack.ts's copy.
-
-_SUPPORT_CONST_RX = r'export const (TUTOR_REPLY|LOOP_TUTOR_REPLY) =\s*((?:"(?:[^"\\]|\\.)*"\s*\+?\s*)+);'
-
-
-def _ts_consts(rel: str) -> dict:
-    import json
-    import pathlib
-    import re
-
-    src = (pathlib.Path(__file__).resolve().parents[2] / rel).read_text()
-    return {
-        name: "".join(json.loads(piece) for piece in re.findall(r'"(?:[^"\\]|\\.)*"', expr))
-        for name, expr in re.findall(_SUPPORT_CONST_RX, src)
-    }
-
-
-def test_support_ask_panel_constants_match_the_handlers():
-    import sys
-
-    import agents._providers as providers
-
-    providers.clear_function_handlers()
-    sys.modules.pop("agents.function_handlers_e2e", None)
-    try:
-        import agents.function_handlers_e2e as handlers
-
-        quiz = _ts_consts("frontend/e2e/support/quiz.ts")
-        assert quiz["LOOP_TUTOR_REPLY"] == handlers.E2E_LOOP_TUTOR_REPLY
-        stack = _ts_consts("frontend/e2e/support/quizStack.ts")
-        if "LOOP_TUTOR_REPLY" in stack:
-            assert stack["LOOP_TUTOR_REPLY"] == handlers.E2E_LOOP_TUTOR_REPLY
-    finally:
-        providers.clear_function_handlers()
-        sys.modules.pop("agents.function_handlers_e2e", None)
-
-
 # ── Typed decision seam / tutor router (#640, ADR 0027) ───────────────────
 #
 # Function mode turns the decision seam on automatically, and the tutor router
