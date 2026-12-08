@@ -46,6 +46,10 @@ _FUNCTION_SEAM_FREE = (
     "                                         OR model IS NULL OR model NOT LIKE 'function:%'))"
 )
 
+#: 20261208030110's dollar caps: the student's AI plan, monthly 10x daily.
+_PLAN_DAILY_CAP = "cap_daily := (public.ai_plan_resolve(p_user_id)->>'limit_usd')::numeric;"
+_PLAN_MONTHLY_CAP = "cap_monthly := cap_daily * 10;"
+
 REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
     # main's Canopy metrics (not a loop function): in scope because main's
     # wave 2 re-created it on 2026-11-08 (#116/#119). Each definition is the
@@ -254,6 +258,12 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
             requires=(_FUNCTION_SEAM_FREE,),
             forbids=("AND (cost_usd IS NULL OR",),
         ),
+        # the dollar caps are the student's AI plan (10x monthly), never the
+        # stored account row a worker could only tighten
+        "20261208030110_checklist_budget_follows_plan.sql": Change(
+            requires=(_PLAN_DAILY_CAP, _PLAN_MONTHLY_CAP, "> cap_daily", "> cap_monthly"),
+            forbids=("daily_usd=least(", "> a.daily_usd", "> a.monthly_usd"),
+        ),
     },
     ("checklist_budget_start", 3): {
         "20261019125459_checklist_budget.sql": Change(
@@ -266,6 +276,11 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
         "20261125074254_checklist_budget_function_usage.sql": Change(
             requires=(_FUNCTION_SEAM_FREE,),
             forbids=("AND (cost_usd IS NULL OR",),
+        ),
+        # the dollar caps are the student's AI plan (10x monthly)
+        "20261208030110_checklist_budget_follows_plan.sql": Change(
+            requires=(_PLAN_DAILY_CAP, _PLAN_MONTHLY_CAP, "ds+dh>cap_daily OR ms+mh>cap_monthly"),
+            forbids=("> a.daily_usd", ">a.daily_usd", ">a.monthly_usd"),
         ),
     },
     ("posttest_anchors", 5): {
