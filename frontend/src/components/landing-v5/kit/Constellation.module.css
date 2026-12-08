@@ -1,0 +1,42 @@
+/* The act's captions (and, with a frame hand-off, the card's ground under
+   them) held at the window's foot while the act comes up the page
+   (kit/Constellation.tsx). The scroll itself drives the hold, so the
+   browser moves it with the page on the compositor and it never trails the
+   scroll by a frame (a script writing the same transform after each scroll
+   event left the words a wheel step behind, then snapping back). Where
+   scroll-driven animations are missing, useAct writes it instead.
+
+   The timeline is the section's own view of the window: `entry` runs from
+   the act's top edge at the window's foot to the act's top edge at the
+   window's top, the stretch the captions ride. Over it the hold undoes the
+   page's scroll exactly: translateY(-top), top going from 100dvh to 0.
+   After it the pinned screen holds them, and the hold lets go (no fill
+   forwards), so the script's later moves (the phone's lift) still apply. */
+
+@supports (animation-timeline: view()) {
+  .act {
+    view-timeline: --act-ride block;
+  }
+
+  .ride {
+    animation: act-ride linear backwards;
+    animation-timeline: --act-ride;
+    animation-range: entry 0% entry 100%;
+  }
+}
+
+@keyframes act-ride {
+  from {
+    transform: translateY(-100dvh);
+  }
+
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ride {
+    animation: none;
+  }
+}

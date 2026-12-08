@@ -41,6 +41,7 @@ import {
   BEATS, COLOUR_AT, FRAME_QUERY, FRAME_ZONE, HANDOFF_BEATS, NAMES_AT, PHONE_CAPTION_GAP, PHONE_CENTRE, PHONE_FOCUS, PHONE_SETTLE_AT, PHONE_ZONE,
   SETTLE_AT, beatShown, clamp01, type Beat,
 } from './constellationBeats';
+import styles from './Constellation.module.css';
 import { D1, D2, SENTENCE, WRAP } from './typography';
 
 const TIERS: MasteryTier[] = ['mastered', 'learning', 'struggling', 'unexplored'];
@@ -70,6 +71,11 @@ const CAPTION_FOOT = 'bottom-[clamp(20px,_4vh,_64px)] sm:bottom-[clamp(56px,_12v
 const captionFoot = (vh: number) =>
   window.innerWidth >= 640 ? Math.min(128, Math.max(56, 0.12 * vh)) : Math.min(64, Math.max(20, 0.04 * vh));
 const CARD_GROUND = 'pointer-events-none absolute inset-x-0 bottom-0 h-[44%] bg-[var(--ld-page)] [mask-image:linear-gradient(0deg,_black_30%,_transparent_100%)] motion-reduce:hidden';
+
+/** Whether the browser holds the captions at the window's foot itself
+ *  (Constellation.module.css: a scroll-driven animation, on the
+ *  compositor). Where it cannot, the script writes the hold each frame. */
+const cssRide = () => typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('animation-timeline: view()');
 
 export interface ConstellationProps {
   /** The section's id (default 'constellation'). */
@@ -244,6 +250,7 @@ function useAct(beats: typeof BEATS, frame: boolean, port: RefObject<ActPort | n
     // captions stay over it.
     const handed: ActPort = { section, screen: card, ticks: ticksRef.current, foot: footRef.current, scene: null };
     const pins = window.matchMedia(FRAME_QUERY);
+    const rideInCss = cssRide();
     if (port) port.current = handed;
     // The hand-off in place (no frame pins): the graph it closes on, the
     // scene it was given to, and whether the scene is handed off.
@@ -326,9 +333,10 @@ function useAct(beats: typeof BEATS, frame: boolean, port: RefObject<ActPort | n
       lastZ = z;
       if (placeGliding || awaiting) queue();
     };
-    /** The captions' foot, the act's ticks and the card's ground. */
+    /** The captions' foot, the act's ticks and the card's ground. The ride
+     *  (the hold at the window's foot) is the stylesheet's where it can be. */
     const placeFoot = (atPlace: boolean, z: number, rect: { top: number; bottom: number }, vh: number, still: boolean) => {
-      const ride = still || rect.top <= 0 ? '' : `translateY(${(-rect.top).toFixed(1)}px)`;
+      const ride = still || rect.top <= 0 || rideInCss ? '' : `translateY(${(-rect.top).toFixed(1)}px)`;
       const band = atPlace ? loop()?.getBoundingClientRect().top : undefined;
       if (footRef.current) footRef.current.style.transform = footTransform(ride, band, rect.bottom, vh);
       if (atPlace && ticksRef.current) ticksRef.current.style.opacity = z > 0 ? (1 - smoothIn(0, PHONE_FOCUS[0] + 0.12, z)).toFixed(3) : '';
@@ -386,7 +394,7 @@ export function Constellation({ id = 'constellation', skipTo, runway = 'full', h
       aria-labelledby={`${id}-title`}
       data-testid="landing-constellation"
       data-runway={frame ? 'short' : runway}
-      className={cn('relative z-1 min-h-svh', frame ? FRAME_RUNWAY : RUNWAY[runway])}
+      className={cn('relative z-1 min-h-svh', styles.act, frame ? FRAME_RUNWAY : RUNWAY[runway])}
     >
       <SkipLink sectionRef={sectionRef} skipTo={skipTo} />
       {/* What the act says, for every reader: the four lines in order. */}
@@ -404,7 +412,7 @@ export function Constellation({ id = 'constellation', skipTo, runway = 'full', h
         <div ref={cardRef} className="absolute inset-0">
           <div ref={stageRef} aria-hidden className="absolute inset-0" />
           <ConstellationLines labels={CONSTELLATION_LABELS} refs={labels} skip={SKIP} graphFaces={frame} />
-          {frame && <div ref={groundRef} aria-hidden data-act-ground className={CARD_GROUND} />}
+          {frame && <div ref={groundRef} aria-hidden data-act-ground className={cn(CARD_GROUND, styles.ride)} />}
         </div>
 
         {/* The act's top edge, softened while it comes up the page (useAct). */}
@@ -425,7 +433,7 @@ export function Constellation({ id = 'constellation', skipTo, runway = 'full', h
           ))}
         </div>
 
-        <div ref={footRef} aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[44%] motion-reduce:hidden">
+        <div ref={footRef} aria-hidden className={cn('pointer-events-none absolute inset-x-0 bottom-0 h-[44%] motion-reduce:hidden', styles.ride)}>
           {!frame && <div className={cn('absolute inset-0', GROUND)} />}
           {/* The moving captions (hidden from assistive technology: the list
               above says the same). */}
