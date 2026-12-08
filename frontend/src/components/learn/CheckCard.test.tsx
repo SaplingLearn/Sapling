@@ -84,7 +84,7 @@ describe("CheckCard: a check as a tutor turn (owner, 2026-12-06)", () => {
     // the tutor turn's place and type: left, 85% of the column, the body face
     expect(turn.className).toContain("max-w-[85%]");
     expect(turn.className).toContain("self-start");
-    expect(turn.className).not.toMatch(/\bcard\b|border|rounded|bg-/);
+    expect(turn.className).not.toMatch(/\bcard\b|(?<!box-)border|rounded|bg-/);
     const prompt = screen.getByTestId("loop-check-prompt");
     expect(prompt.textContent).toBe("Why does the base case stop?");
     expect(prompt.querySelector("p")?.className).toContain("font-sans");
