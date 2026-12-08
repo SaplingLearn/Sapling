@@ -19,7 +19,7 @@ const concept = (id: string, name: string): Concept => ({
 } as unknown as Concept);
 const reviews: QuickReview[] = [{ t: concept("a", "Loops"), ago: 9 }, { t: concept("b", "Recursion"), ago: 2 }];
 
-function renderRow(onNavigate = vi.fn(), quizHref: string | null = "/quiz?scope=due") {
+function renderRow(onNavigate = vi.fn(), quizHref: string | null = "/quiz?course=c1&reviews=1") {
   render(<QuickReviews reviews={reviews} courseLabel="CS101" reviewHref="/flashcards?course=c1" quizHref={quizHref} onNavigate={onNavigate} fsrsDue />);
   return screen.getByRole("button", { name: /2 reviews due/ });
 }
@@ -57,7 +57,7 @@ describe("QuickReviews", () => {
     fireEvent.click(row);
     const review = screen.getByRole("link", { name: "Review" });
     expect(review.getAttribute("href")).toBe("/flashcards?course=c1");
-    expect(screen.getByRole("link", { name: "Practice what's due" }).getAttribute("href")).toBe("/quiz?scope=due");
+    expect(screen.getByRole("link", { name: "Practice what's due" }).getAttribute("href")).toBe("/quiz?course=c1&reviews=1");
     expect(fireEvent.click(review, { metaKey: true })).toBe(true); // a new tab is the browser's
     expect(onNavigate).not.toHaveBeenCalled();
     fireEvent.click(review);

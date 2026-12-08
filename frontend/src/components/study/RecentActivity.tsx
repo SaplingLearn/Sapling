@@ -12,7 +12,7 @@ import { Glyph, TOOL } from "./hubUi";
 import s from "./StudyHub.module.css";
 import { StudyModal } from "./StudyModal";
 import { cn } from "@/lib/cn";
-import { LeadActivityRow, useHasLeadRow } from "./quizUpdate/LeadActivityRow";
+import { LeadActivityRow, useHasLeadRow, useLeadSessionKey } from "./quizUpdate/LeadActivityRow";
 
 type Chip = RecentRow["chips"][number];
 
@@ -25,7 +25,9 @@ function Delta({ chips, onPick }: { chips: Chip[]; onPick: (conceptId: string) =
   const lead = chips.reduce((a, b) => (Math.abs(b.delta) > Math.abs(a.delta) ? b : a));
   const all = chips.map((ch) => `${ch.name} ${signed(ch.delta)}`).join(" · ");
   return (
-    <button type="button" onClick={() => onPick(lead.id)} title={`Mastery change: ${all}`} aria-label={`Mastery change: ${all}`}
+    // Inside a row that is itself a link (a quiz v2 session), picking the
+    // concept must not also follow the row.
+    <button type="button" onClick={(e) => { e.preventDefault(); onPick(lead.id); }} title={`Mastery change: ${all}`} aria-label={`Mastery change: ${all}`}
       className={cn("cursor-pointer border-0 bg-transparent p-0 font-sans text-sm font-semibold whitespace-nowrap hover:underline", lead.delta >= 0 ? "text-sap-600" : "text-err")}>
       {signed(lead.delta)}
     </button>
@@ -69,13 +71,17 @@ export function RecentActivity({ rows, onPickConcept, onShowAll }: {
 }) {
   // After a quiz v2 session the update's own row leads (quizUpdate/); null otherwise.
   const hasLead = useHasLeadRow();
+  // That session is in the quiz history too: its own row is left out of the
+  // rail, or the quiz just finished would be listed twice.
+  const leadKey = useLeadSessionKey();
+  const shown = leadKey ? rows.filter(row => row.key !== leadKey) : rows;
   return (
     <section aria-label="Recent activity" className="flex flex-col gap-0.5 pt-4 border-t border-t-border">
       <span className="label-micro mb-1.5">Recent Activity</span>
-      {rows.length === 0 && !hasLead && <span className="text-md text-text-muted">Quizzes, flashcards, and study guides for this course will show up here.</span>}
+      {shown.length === 0 && !hasLead && <span className="text-md text-text-muted">Quizzes, flashcards, and study guides for this course will show up here.</span>}
       <LeadActivityRow />
-      {rows.slice(0, RECENT_SHOWN).map(row => <Row key={row.key} row={row} onPickConcept={onPickConcept} />)}
-      {rows.length > RECENT_SHOWN && (
+      {shown.slice(0, RECENT_SHOWN).map(row => <Row key={row.key} row={row} onPickConcept={onPickConcept} />)}
+      {shown.length > RECENT_SHOWN && (
         <button type="button" className="btn btn--ghost btn--sm self-start mt-1 -ml-2.5 text-text-dim" data-testid="recent-toggle" aria-haspopup="dialog"
           onClick={onShowAll}
           // -10px: the ghost button's own side padding, so its label lines

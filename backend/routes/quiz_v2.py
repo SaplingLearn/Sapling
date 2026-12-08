@@ -5,9 +5,7 @@ same-named function in ``services/quiz_v2/``, which holds the body. The route
 owns the FastAPI signature, the status codes and the docstring OpenAPI
 publishes, and nothing else.
 
-Everything here is behind the per-user ``quiz_v2`` flag: the router is mounted
-with ``require_flag("quiz_v2")``, so with the flag off every path answers 404
-and the surface does not exist for that student. It is also under the
+There is no flag on this router: quiz v2 is the quiz. It is under the
 ``hide_quiz`` nav gate, as /api/quiz is (``NAV_FEATURE_API``).
 
 Errors come out in the #540 envelope with the spec §7 ``retryable`` field:

@@ -25,8 +25,8 @@ export const USER_SCOPED_LOCAL_KEYS = [
   'sapling_onboarding_draft', // onboarding's legacy shared draft (pre-#757)
   'sapling_quiz_session', // lib/quiz/session.ts
   'sapling_quiz_prefs', // lib/quiz/session.ts + prefs.ts
-  'sapling_quiz_dismissed', // lib/quiz/session.ts
-  'sapling_concept_descriptions_v2', // lib/quiz/conceptDescriptions.ts (from the student's uploads)
+  'sapling_quiz_dismissed', // the retired quiz home's discarded attempts (stale values still cleared)
+  'sapling_concept_descriptions_v2', // the retired quiz home's concept definitions (stale values still cleared)
   'sapling_concept_descriptions_v1', // its legacy unkeyed store
   'sapling_shared_ctx', // the retired Learn screen's shared-context toggle (stale values still cleared)
   'sapling_model_pref', // the retired Learn screen's model toggle (stale values still cleared)

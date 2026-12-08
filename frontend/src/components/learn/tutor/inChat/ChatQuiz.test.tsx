@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const quizApi = vi.hoisted(() => ({
   fetchQuizConfig: vi.fn(), generateQuiz: vi.fn(), answerQuestion: vi.fn(), submitQuiz: vi.fn(),
-  getAttempt: vi.fn(), listAttempts: vi.fn(), describeConcept: vi.fn(), abandonAttempt: vi.fn(),
+  getAttempt: vi.fn(), listAttempts: vi.fn(),
 }));
 vi.mock("@/lib/quiz/api", () => quizApi);
 const loop = vi.hoisted(() => ({ finishLoopExam: vi.fn() }));

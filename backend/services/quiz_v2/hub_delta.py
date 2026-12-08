@@ -39,7 +39,95 @@ def snapshot(session: dict, items: list[dict], concepts: list[dict]) -> dict:
             if str(c.get("concept_id")) in before
         ],
         "reviews_added": reviews_added(items),
+        "counts": counts(items),
     }
+
+
+def counts(items: list[dict]) -> dict:
+    """The session's score, whole and per concept, from its main round.
+
+    Kept with the snapshot so the history list is one read of the sessions
+    table: without it every past quiz would need its items and answers read
+    again to say "4 of 5". Numbers only, like the rest of the snapshot.
+
+    The per-concept part is a LIST in the order the session asked: a JSONB
+    object does not keep the order of its keys.
+    """
+    answered = [i for i in items if _main(i)]
+    per: dict[str, dict] = {}
+    for item in items:
+        node_id = item.get("concept_node_id")
+        if not node_id:
+            continue
+        # Every concept the session asked about, so one it asked and the
+        # student never answered reads 0 of 0 rather than going missing.
+        row = per.setdefault(str(node_id), {
+            "concept_id": str(node_id), "answered": 0, "correct": 0})
+        if _main(item):
+            row["answered"] += 1
+            row["correct"] += int(_is_correct(item))
+    return {
+        "questions": len(items),
+        "answered": len(answered),
+        "correct": sum(1 for i in answered if _is_correct(i)),
+        "concepts": list(per.values()),
+    }
+
+
+def history_row(session: dict, names: dict[str, str]) -> dict:
+    """One finished quiz as `GET /history` lists it.
+
+    Read off the stored snapshot and nothing else. A session that ended
+    before the snapshot kept its counts has none, and says so with None:
+    a score worked out later, or a zero, would be a number the quiz never
+    recorded. The same goes for a concept the plan had no starting value
+    for: it is listed with its answers, and no ``before``/``after``.
+
+    ``name`` is "" for a concept the student's graph no longer has (or when
+    the graph could not be read); the id still says what the quiz covered.
+    """
+    kept = _stored_counts(session)
+    change = _by_concept(_stored(session).get("concepts"))
+    scored = _by_concept(kept.get("concepts"))
+    return {
+        "id": str(session["id"]),
+        "course_id": session.get("course_id"),
+        "completed_at": session.get("completed_at"),
+        "questions": _count(kept.get("questions")),
+        "answered": _count(kept.get("answered")),
+        "correct": _count(kept.get("correct")),
+        "concepts": [
+            {
+                "concept_id": concept_id,
+                "name": names.get(concept_id, ""),
+                "before": _unit_or_none(change.get(concept_id, {}).get("before")),
+                "after": _unit_or_none(change.get(concept_id, {}).get("after")),
+                "answered": _count(scored.get(concept_id, {}).get("answered")),
+                "correct": _count(scored.get(concept_id, {}).get("correct")),
+            }
+            for concept_id in history_concept_ids(session)
+        ],
+    }
+
+
+def history_concept_ids(session: dict) -> list[str]:
+    """The concepts a finished session's snapshot names, in session order:
+    the ones it recorded a change for, then any it only counted answers on
+    (the plan had no starting value for those)."""
+    change = _by_concept(_stored(session).get("concepts"))
+    scored = _by_concept(_stored_counts(session).get("concepts"))
+    return list(dict.fromkeys([*change, *scored]))
+
+
+def _stored(session: dict) -> dict:
+    """The session's snapshot; empty for one that ended without one."""
+    kept = session.get("hub_delta_json")
+    return kept if isinstance(kept, dict) else {}
+
+
+def _stored_counts(session: dict) -> dict:
+    kept = _stored(session).get("counts")
+    return kept if isinstance(kept, dict) else {}
 
 
 def reviews_added(items: list[dict]) -> int:
@@ -123,6 +211,31 @@ def _main(item: dict) -> list[dict]:
     return [r for r in item.get("responses") or [] if r.get("round") != "retry"]
 
 
+def _is_correct(item: dict) -> bool:
+    """Whether the main round's last answer to this question was right."""
+    return _main(item)[-1].get("outcome") == "correct"
+
+
+def _by_concept(rows) -> dict[str, dict]:
+    """Stored per-concept rows by id, in stored order; a row without an id
+    is not a concept and is dropped."""
+    if not isinstance(rows, list):
+        return {}
+    return {str(r["concept_id"]): r for r in rows
+            if isinstance(r, dict) and r.get("concept_id")}
+
+
+def _count(value) -> int | None:
+    """A stored count; None when the snapshot does not hold one."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return max(0, int(value))
+
+
+def _unit_or_none(value) -> float | None:
+    return None if value is None else _unit(value)
+
+
 def _unit(value) -> float:
     try:
         return round(min(1.0, max(0.0, float(value))), 4)
@@ -141,4 +254,5 @@ def parse_ts(value) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-__all__ = ["minutes_of", "parse_ts", "reviews_added", "snapshot", "title_of", "view"]
+__all__ = ["counts", "history_concept_ids", "history_row", "minutes_of",
+           "parse_ts", "reviews_added", "snapshot", "title_of", "view"]

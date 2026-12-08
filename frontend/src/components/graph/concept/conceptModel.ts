@@ -6,6 +6,8 @@
 
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import type { AttemptSummary } from "@/lib/quiz/types";
+import { conceptIn, finishedAt, masteryPoints } from "@/lib/quizV2/history";
+import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
 import { TIER_COLOR } from "@/lib/mastery";
 
 export type Tier = "mastered" | "learning" | "struggling" | "unexplored";
@@ -70,16 +72,62 @@ export function filterGraph(
   return { nodes: kept, edges: keptEdges };
 }
 
-/** A concept's completed quizzes, newest first, at most `RECENT_QUIZ_ROWS`.
+/** One row of a card's "Recent quizzes": a finished quiz on the concept,
+ *  whichever quiz made it. */
+export interface RecentQuiz {
+  /** The older quiz's attempt id, or a quiz v2 session's. */
+  id: string;
+  /** When it finished, as the ISO time the row is dated by. */
+  when: string;
+  /** Epoch ms, for the newest-first order. */
+  at: number;
+  /** Right over asked. An attempt's whole score; for a session, which covers
+   *  several concepts, its answers ON THIS concept. `null`: not recorded. */
+  score: number | null;
+  total: number | null;
+  /** The concept's mastery move, as `formatMasteryDelta` writes it. */
+  delta: string;
+}
+
+function attemptQuiz(a: AttemptSummary): RecentQuiz {
+  return {
+    id: a.quiz_id, when: a.completed_at || a.created_at, at: attemptTime(a),
+    score: a.score, total: a.total, delta: formatMasteryDelta(a.p_delta),
+  };
+}
+
+/** A session as one of ITS concepts' quizzes. A move of nothing reads as "no
+ *  move recorded" (the dash), not "+0%": while nothing measures mastery a
+ *  session stores the same value before and after. */
+function sessionQuiz(row: QuizV2HistoryRow, conceptId: string): RecentQuiz | null {
+  const concept = conceptIn(row, conceptId);
+  const at = finishedAt(row);
+  if (!concept || !row.completed_at || !Number.isFinite(at)) return null;
+  const points = masteryPoints(concept);
+  return {
+    id: row.id, when: row.completed_at, at,
+    score: concept.correct, total: concept.answered,
+    delta: formatMasteryDelta(points ? points / 100 : null),
+  };
+}
+
+/** A concept's completed quizzes, newest first, at most `RECENT_QUIZ_ROWS`:
+ *  the older quiz's attempts and quiz v2's sessions, in one order.
  *  `GET /api/quiz/attempts` is user-scoped and unfiltered (gaps G2/G3), so the
- *  concept and the completed-status filter both happen here. Subject roots
- *  have no attempts of their own: a course is never a `concept_node_id`. */
-export function recentQuizzesFor(attempts: AttemptSummary[] | null, node: GraphNode | null): AttemptSummary[] {
-  if (!attempts || !node || node.is_subject_root) return [];
-  return attempts
+ *  concept and the completed-status filter both happen here; `GET /history`
+ *  lists finished sessions only, each naming the concepts it covered. Subject
+ *  roots have no quizzes of their own: a course is never a concept. */
+export function recentQuizzesFor(
+  attempts: AttemptSummary[] | null,
+  sessions: QuizV2HistoryRow[] | null,
+  node: GraphNode | null,
+): RecentQuiz[] {
+  if (!node || node.is_subject_root) return [];
+  const old = (attempts ?? [])
     .filter((a) => a.concept_node_id === node.id && a.status === "completed")
-    .sort((a, b) => attemptTime(b) - attemptTime(a))
-    .slice(0, RECENT_QUIZ_ROWS);
+    .map(attemptQuiz);
+  const v2 = (sessions ?? []).flatMap((s) => sessionQuiz(s, node.id) ?? []);
+  return [...old, ...v2].sort((a, b) => b.at - a.at).slice(0, RECENT_QUIZ_ROWS);
 }
 
 /** A node's mastery as a card shows it (0–1): a concept's own, or for a

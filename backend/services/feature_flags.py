@@ -294,17 +294,9 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # sign-in, so per-user rules and rollouts do not apply. Client-visible:
     # the landing page offers "Sign up" instead of "Join the waitlist" while
     # it is on. Kill switch: SAPLING_FLAG_OPEN_ACCESS=off.
-    # docs/design/quiz-v2.md: the new quiz. PER USER — the rollout is staff ->
-    # 10% -> 50% -> 100% (spec §14), so user rules and the percentage bucket
-    # both apply. Client-visible: /quiz chooses which root to render, and the
-    # Study hub, the roadmap and the notetaker choose which quiz to open.
-    # Off (fail-closed) is the old quiz, unchanged. Kill switch:
-    # SAPLING_FLAG_QUIZ_V2=off. Phase 4 removes the flag and the old quiz.
-    FlagDef("quiz_v2", ("off", "on"),
-            "Quiz v2: 26 question types generated from the student's own "
-            "library, judged for usefulness before they are served, graded for "
-            "every type, and every graded answer written to the learner model "
-            "as evidence. Off: the old quiz, unchanged.", True),
+    # Quiz v2 has no flag: it is the quiz (owner, 2026-12-08). The
+    # `feature_flags` row 20261206200000_quiz_v2_flag.sql seeded is left
+    # behind by that decision and nothing reads it.
     # docs/design/quiz-v2.md §9.4: XP becomes 1,000 x the sum of the mastery
     # the knowledge graph shows, so it rises and FALLS with what the student
     # actually knows. Turned on for EVERYONE at once, never by percentage: a

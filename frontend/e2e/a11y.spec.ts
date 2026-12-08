@@ -13,11 +13,7 @@
  *    editor, a concept's actions menu, the daily goal editor; the Study Guides
  *    home, the New study guide dialog with its class list open and with a
  *    class chosen, a guide open; flashcards), notes, settings (every tab),
- *    another student's profile, quiz (the AI
- *    notice, home, the adjust dialog, a multiple-choice question, its checked
- *    answer, the ask panel, a written answer, results; the learning system's
- *    home with the plan's reason and results with the learning block, spec
- *    §13 A143–A147), quiz v2 behind its per-user flag (the Builder empty and
+ *    another student's profile, quiz (the Builder empty and
  *    with a selection, Setup, the 26-type picker, generating, the session
  *    preview, a question, its three panels, a refused control and the
  *    leave dialog — docs/design/quiz-v2.md §10.3),
@@ -48,13 +44,12 @@
 import type { Browser, Page } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
-import { queryRaw, seedTeachPromptItems, setUserFlag } from "./support/db";
+import { queryRaw, seedTeachPromptItems } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import { learningParams } from "./support/params";
 import { showsAnotherItem } from "./support/probe";
-import { expectAskReply, STREAM_TIMEOUT } from "./support/quiz";
 import { mintStorageState } from "./support/session";
-import { USER_ACTIVE, USER_CAPPED, USER_LOOP } from "./support/stack";
+import { USER_CAPPED, USER_LOOP } from "./support/stack";
 import { liveCheck, liveCheckCard, liveProbe, passQuickGuess, sendInComposer, startTopicSession, startTyped } from "./support/tutor";
 
 const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
@@ -339,71 +334,8 @@ test("settings and a profile", async ({ page }) => {
   await expectAccessible(page, "profile: another student");
 });
 
-test("quiz: notice, home, a multiple-choice question, its verdict, the ask panel and results", async ({ browser }) => {
+test("quiz: the Builder, Setup, the type picker, the preview and a verdict", async ({ page }) => {
   test.setTimeout(QUIZ_TIMEOUT_MS);
-  // A browser that has never seen the AI notice: no acknowledgement here.
-  const context = await browser.newContext({
-    storageState: "e2e/.auth/storageState.json",
-    reducedMotion: "reduce",
-  });
-  await context.addInitScript(() => {
-    window.localStorage.setItem(
-      "sapling_quiz_prefs",
-      JSON.stringify({ count: 3, difficulty: "medium", feedback: "as-you-go" }),
-    );
-  });
-  const page = await context.newPage();
-  try {
-    await page.goto(`/quiz?concept=${QUIZ_NODE}`);
-    const notice = page.getByRole("dialog", { name: "Sapling uses AI" });
-    await expect(notice).toBeVisible();
-    await expectAccessible(page, "quiz: AI notice");
-    await notice.getByRole("button", { name: "Got it" }).click();
-    await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: 30_000 });
-    await expectAccessible(page, "quiz: home");
-    await page.getByTestId("quiz-adjust").click();
-    await expect(page.getByTestId("quiz-adjust-dialog")).toBeVisible();
-    await expectAccessible(page, "quiz: adjust dialog");
-    await page.getByTestId("quiz-adjust-done").click();
-    await expect(page.getByTestId("quiz-adjust-dialog")).toHaveCount(0);
-
-    await page.getByTestId("quiz-start").click();
-    await expect(page.getByTestId("quiz-answer-options")).toBeVisible({ timeout: GENERATE_TIMEOUT });
-    await page.getByTestId("quiz-answer-option-A").click();
-    await expectAccessible(page, "quiz: multiple-choice question");
-    await page.getByTestId("quiz-submit-answer").click();
-    await expect(page.getByTestId("quiz-review-verdict")).toBeVisible({ timeout: 30_000 });
-    await expectAccessible(page, "quiz: answer checked");
-
-    await page.getByTestId("quiz-ask").click();
-    const sheet = page.getByTestId("quiz-ask-panel");
-    await expect(sheet).toBeVisible();
-    await expectAskReply(sheet, STREAM_TIMEOUT);
-    await expectAccessible(page, "quiz: ask panel");
-    await page.getByTestId("quiz-ask-panel-close").click();
-    await expect(sheet).toHaveCount(0);
-
-    for (let n = 2; n <= 3; n += 1) {
-      await page.getByTestId("quiz-next").click();
-      await expect(page.getByTestId("quiz-panel")).toContainText(`E2E planned question ${n} [e2e-function-model]`, { timeout: 30_000 });
-      await page.getByTestId("quiz-answer-option-A").click();
-      await page.getByTestId("quiz-submit-answer").click();
-      await expect(page.getByTestId("quiz-review-verdict")).toBeVisible({ timeout: 30_000 });
-    }
-    await page.getByTestId("quiz-next").click();
-    await expect(page.getByTestId("quiz-results")).toBeVisible({ timeout: 30_000 });
-    await expectAccessible(page, "quiz: results");
-  } finally {
-    await context.close();
-  }
-});
-
-test("quiz v2: the Builder, Setup, the type picker, the preview and a verdict", async ({ page }) => {
-  // Quiz v2 is a student surface in its own right (docs/design/quiz-v2.md),
-  // behind a per-user flag — so the scan turns it on for THIS student only,
-  // leaving the v1 scans above looking at v1.
-  test.setTimeout(QUIZ_TIMEOUT_MS);
-  await setUserFlag("quiz_v2", USER_ACTIVE, "on");
   await page.goto(`/quiz?course=${QUIZ_COURSE}&from=hub`);
 
   await expect(page.getByTestId("quiz-v2-builder")).toBeVisible({ timeout: 30_000 });
@@ -468,55 +400,6 @@ test("quiz v2: the Builder, Setup, the type picker, the preview and a verdict", 
   await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeVisible();
   await expectAccessible(page, "quiz v2: leave dialog");
   await page.getByTestId("quiz-v2-leave-stay").click();
-});
-
-test("quiz: a written answer", async ({ page }) => {
-  test.setTimeout(QUIZ_TIMEOUT_MS);
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      "sapling_quiz_prefs",
-      JSON.stringify({ count: 3, difficulty: "medium", feedback: "at-end", questionFormat: "mixed" }),
-    );
-  });
-  await page.goto(`/quiz?concept=${QUIZ_NODE}`);
-  await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("quiz-start").click();
-  const written = page.getByTestId("quiz-written-answer");
-  await expect(written).toBeVisible({ timeout: GENERATE_TIMEOUT });
-  await written.fill("termination condition");
-  await expectAccessible(page, "quiz: written answer");
-  await page.getByTestId("quiz-submit-answer").click();
-  await expect(page.getByTestId("quiz-panel")).toContainText("E2E written question 2", { timeout: 30_000 });
-  await written.fill("50%");
-  await expect(page.getByTestId("quiz-written-readback")).toContainText("Reads as 0.5");
-  await expectAccessible(page, "quiz: numeric answer read back");
-});
-
-test("quiz, learning system: home with the plan's reason, results with the learning block", async ({ page }) => {
-  test.setTimeout(QUIZ_TIMEOUT_MS);
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      "sapling_quiz_prefs",
-      JSON.stringify({ count: 3, difficulty: "adaptive", feedback: "at-end" }),
-    );
-  });
-  await page.goto("/quiz");
-  await expect(page.getByTestId("quiz-plan-reason")).toBeVisible({ timeout: 30_000 });
-  await expectAccessible(page, "quiz: home with the plan's reason");
-
-  await page.goto(`/quiz?concept=${QUIZ_NODE}`);
-  await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("quiz-start").click();
-  // The planned questions (function_handlers_e2e.py::_e2e_planned), keyed B, C, A.
-  for (const [i, label] of ["B", "C", "A"].entries()) {
-    await expect(page.getByTestId("quiz-panel")).toContainText(`E2E planned question ${i + 1} `, {
-      timeout: GENERATE_TIMEOUT,
-    });
-    await page.getByTestId(`quiz-answer-option-${label}`).click();
-    await page.getByTestId("quiz-submit-answer").click();
-  }
-  await expect(page.getByTestId("quiz-results-learning")).toBeVisible({ timeout: 30_000 });
-  await expectAccessible(page, "quiz: results with the learning block");
 });
 
 test("admin: check-item review queue and key audit", async ({ browser }) => {

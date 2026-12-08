@@ -46,7 +46,6 @@ from services.account_seed.quiz_v2_rows import (
 from services.account_wipe import wipe_account_data
 from services.auth_guard import clear_account_state_cache
 from services.encryption import bind, encrypt_if_present, encrypt_json
-from services.feature_flags import flag_on
 from services.growth import level_for_xp
 from services.quiz.identity import question_hash
 from services.study_guides import content_from_topics
@@ -81,8 +80,7 @@ INSERT_ORDER = (
     "quiz_attempts",
     "quiz_responses",
     # Quiz v2 (docs/design/quiz-v2.md §3), only for a pack course that declares
-    # `quiz_v2`, and only for an account that has the `quiz_v2` flag on (see
-    # `seed_account`). learner_state is what makes a concept "due"; every v2
+    # `quiz_v2`. learner_state is what makes a concept "due"; every v2
     # table is wiped by `account_wipe` first, so re-seeding replaces. No
     # quiz_v2_item_events: the table's id column is bigint under one migration
     # and text under the other (see quiz_v2_rows.py), and no frame reads it.
@@ -211,7 +209,7 @@ def _course_rows(
     today: date,
     rows: dict[str, list[dict]],
     activity: list[tuple[str, str, str, date]],
-    quiz_v2: QuizV2Accumulator | None,
+    quiz_v2: QuizV2Accumulator,
 ) -> None:
     """Append one course's rows to ``rows``; record XP-earning activity as
     (rule_key, source_type, source_id, day) in ``activity``."""
@@ -565,24 +563,18 @@ def build_rows(
     *,
     term_start: date,
     today: date,
-    with_quiz_v2: bool = False,
 ) -> dict[str, list[dict]]:
-    """Every row the seed inserts, per table — no I/O.
-
-    ``with_quiz_v2`` off (the default) writes no quiz v2 row and no
-    learner state, whatever the pack declares: `seed_account` says why.
-    """
+    """Every row the seed inserts, per table — no I/O."""
     rows: dict[str, list[dict]] = {name: [] for name in INSERT_ORDER}
     activity: list[tuple[str, str, str, date]] = []
-    quiz_v2 = QuizV2Accumulator() if with_quiz_v2 else None
+    quiz_v2 = QuizV2Accumulator()
     for course, rc in zip(pack.courses, resolved, strict=True):
         _course_rows(
             user_id, course, rc,
             term_start=term_start, today=today, rows=rows, activity=activity,
             quiz_v2=quiz_v2,
         )
-    if quiz_v2 is not None:
-        rows["mastery_xp_events"], _ = mastery_xp_rows(user_id, quiz_v2)
+    rows["mastery_xp_events"], _ = mastery_xp_rows(user_id, quiz_v2)
     rows["xp_events"] = _xp_rows(
         user_id, activity,
         total_xp=pack.total_xp, streak_days=pack.streak_days, today=today,
@@ -626,18 +618,12 @@ def seed_account(user_id: str, major: str, *, today: date | None = None) -> dict
         if made:
             created["courses"] = created.get("courses", 0) + 1
 
-    # Quiz v2 state goes only to an account that has the `quiz_v2` flag on:
-    # the takeover brief's "test and review accounts only". This route runs on
-    # every environment and on any account, so without the gate a production
-    # student an admin re-seeds would get quiz sessions they cannot open and,
-    # worse, learner_state rows no answer of theirs produced (the seed is the
-    # one writer of that table besides the evidence transaction; it has to be,
-    # because a concept can only be made "due" by backdating its last review).
-    # Flag off: the seed is exactly what it was before quiz v2.
-    rows = build_rows(
-        user_id, pack, resolved, term_start=term_start, today=today,
-        with_quiz_v2=flag_on("quiz_v2", user_id),
-    )
+    # A pack's quiz v2 sessions are seeded like the rest of its study data.
+    # That includes learner_state rows no answer produced: the seed is the one
+    # writer of that table besides the evidence transaction, because a concept
+    # can only be made "due" by backdating its last review. A seed replaces an
+    # account's study data wholesale, so this is the same act as the rest.
+    rows = build_rows(user_id, pack, resolved, term_start=term_start, today=today)
     for name in INSERT_ORDER:
         if rows[name]:
             table(name).insert(rows[name])

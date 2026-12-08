@@ -123,9 +123,9 @@ If you find yourself about to add a raised shadow, a stopwatch or an
 ### The PR stack
 
 ```
-PR #985  (this one)   quiz v2, FLAT, no timers, learning system STUBBED
-   └─ feat/quiz-v2-learning-system   adds the connection back
-        └─ PR 3       the 3D redesign, from the handoff as written
+PR #985  (this one)   quiz v2, FLAT, no timers, no flag, learning system STUBBED
+   └─ #1015  feat/quiz-v2-learning-system   adds the connection back
+        └─ #1016  feat/quiz-v2-3d           the 3D style, on the house buttons
 ```
 
 **The bulk of #985 is the quiz, not the learning system.** The connection is
@@ -277,28 +277,21 @@ forming any opinion about what is missing.
 `frontend/src/app/(shell)/quiz/page.tsx` and
 `frontend/src/components/study/StudyHub.tsx`.
 
-**b. Turn on the flags FIRST — before seeding. Order matters.**
+**b. There is no `quiz_v2` flag.** Owner decision, 2026-12-08: quiz v2 is a
+clean swap. `/quiz` is always quiz v2, `/api/quiz/v2` is always mounted, the
+old `/quiz` screen is deleted, and the seeder writes a pack's quiz v2 rows for
+any account. `/api/quiz` and the old question engine remain only because the
+Tutor's in-chat quiz, its practice exam and the chat Practice pane run on
+them.
 
-The seeder writes quiz v2 rows *only for an account that already has the
-`quiz_v2` flag on* (`backend/services/account_seed/seeder.py`, the comment above
-`quiz_v2_sessions`). Seed first and you get an account with no quiz at all,
-which looks exactly like a broken feature and will cost you an afternoon.
+One flag is left, in the admin UI at **`/admin` → Feature flags**
+(`frontend/src/components/screens/admin/FeatureFlags.tsx`):
 
-Both flags live in the admin UI — sign in as an admin and open **`/admin` →
-Feature flags** (`frontend/src/components/screens/admin/FeatureFlags.tsx`):
-
-- **`quiz_v2`** — per user. Add a target of type `user` with your own user id,
-  variant `on`. Without it the whole `/api/quiz/v2` router 404s and you are
-  looking at the OLD quiz.
 - **`mastery_xp`** — set the **global** variant to `on`, not a user target. It
   resolves globally (`flag_on(FLAG, None)`), so a per-user target does nothing
   and `/api/flags` reporting `on` is misleading. With the global off every XP
-  element renders dark.
-
-API equivalents, if you prefer curl (both need an admin session and a recent
-re-auth): `PUT /api/admin/flags/quiz_v2/targets` with
-`{"target_type":"user","target_id":"<you>","variant":"on"}`, and
-`PATCH /api/admin/flags/mastery_xp` for the global variant.
+  element renders dark. By API (admin session and a recent re-auth):
+  `PATCH /api/admin/flags/mastery_xp`.
 
 **c. Then seed — this is how you see all 26 types with no API keys.**
 

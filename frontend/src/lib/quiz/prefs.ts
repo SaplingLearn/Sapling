@@ -16,18 +16,8 @@ import type { FeedbackMode, QuizConfig, QuizPrefs, QuizSessionMode } from "./typ
 /** The only hardcoded option list in the quiz (R-2). */
 export const FEEDBACK_MODES: readonly FeedbackMode[] = ["as-you-go", "at-end"] as const;
 
-export const FEEDBACK_LABELS: Record<FeedbackMode, string> = {
-  "as-you-go": "As you go",
-  "at-end": "At the end",
-};
-
 /** W7.8: Practice vs Exam Twin — mirrored from `learning/quiz_session_mode.LABELS`. */
 export const SESSION_MODES: readonly QuizSessionMode[] = ["practice", "exam_twin"] as const;
-
-export const SESSION_MODE_LABELS: Record<QuizSessionMode, string> = {
-  practice: "Practice",
-  exam_twin: "Exam Twin",
-};
 
 export const DEFAULT_PREFS: QuizPrefs = {
   count: null,

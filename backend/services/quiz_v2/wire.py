@@ -1975,12 +1975,53 @@ def _summary_handoffs(session: dict, items: list[dict],
         return []
 
 
+#: `GET /history`: how far back it reads, and the most it lists.
+HISTORY_DAYS = 365
+HISTORY_MAX = 50
+
+
 async def history(*, user_id: str, course_id, limit: int) -> dict:
-    since = (datetime.now(UTC) - timedelta(days=365)).isoformat()
-    rows = await asyncio.to_thread(
-        store.resumable_sessions, user_id, course_id=course_id,
-        since_iso=since, limit=min(limit, 50))
-    return {"sessions": rows}
+    """Spec §7: the student's FINISHED quizzes, newest first.
+
+    Each row is the snapshot taken when the quiz ended (`hub_delta`): its
+    score, and each concept's answers and mastery before and after. Nothing
+    is read per session, and nothing is worked out here: a session that
+    ended before the snapshot kept a number sends None for it.
+
+    The rows are built, not passed through. This used to hand back the
+    Resume card's read as it came — unfinished sessions only, each with its
+    sealed `plan_json` — so a finished quiz was listed nowhere.
+    """
+    return {"sessions": await asyncio.to_thread(
+        _history_rows, user_id, course_id, limit)}
+
+
+def _history_rows(user_id: str, course_id, limit: int) -> list[dict]:
+    since = (datetime.now(UTC) - timedelta(days=HISTORY_DAYS)).isoformat()
+    rows = store.completed_sessions(
+        user_id, course_id=course_id, since_iso=since,
+        limit=max(1, min(int(limit), HISTORY_MAX)))
+    names = _history_names(user_id, rows)
+    return [hub_rules.history_row(row, names) for row in rows]
+
+
+def _history_names(user_id: str, rows: list[dict]) -> dict[str, str]:
+    """The name of each concept on the student's graph, in one read.
+
+    Skipped when no row names a concept. Empty on a failed read: the list
+    then has ids without names, which is a plainer row and not a 500.
+    """
+    if not any(hub_rules.history_concept_ids(row) for row in rows):
+        return {}
+    try:
+        from services.graph_service import get_graph
+
+        graph = get_graph(user_id) or {}
+        return {str(n["id"]): str(n.get("concept_name") or "")
+                for n in (graph.get("nodes") or []) if n.get("id")}
+    except Exception:  # noqa: BLE001 - see above
+        logger.warning("quiz_v2: history concept names unavailable", exc_info=True)
+        return {}
 
 
 async def history_detail(session_id: str, *, user_id: str) -> dict:

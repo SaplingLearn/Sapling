@@ -119,7 +119,7 @@ type TileProps = {
   closeTileMenu: (conceptId: string) => void;
 };
 
-/** A tile; after a quiz v2 session (flag `quiz_v2`, `/study?after=`) the
+/** A tile; after a quiz session (`/study?after=`) the
  *  concepts it touched play their progress update through `UpdatedTile`, which
  *  hands this the tile with the shown numbers and its extras. Any other tile
  *  is drawn exactly as `TileView` draws it. */

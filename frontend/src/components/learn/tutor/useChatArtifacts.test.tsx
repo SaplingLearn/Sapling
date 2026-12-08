@@ -15,7 +15,7 @@ vi.mock("@/components/flashcards/review/Review", () => ({
 }));
 const quizApi = vi.hoisted(() => ({
   fetchQuizConfig: vi.fn(() => new Promise(() => {})), generateQuiz: vi.fn(() => new Promise(() => {})), answerQuestion: vi.fn(), submitQuiz: vi.fn(),
-  getAttempt: vi.fn(), listAttempts: vi.fn(), describeConcept: vi.fn(), abandonAttempt: vi.fn(),
+  getAttempt: vi.fn(), listAttempts: vi.fn(),
 }));
 vi.mock("@/lib/quiz/api", () => quizApi);
 

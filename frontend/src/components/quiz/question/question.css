@@ -69,15 +69,6 @@
   outline: none;
 }
 
-/* The ONE rule here that names a class from the shared `quiz.css`: the
-   column wrapper stretches to full height so the footer reaches the bottom of
-   the screen. Scoped with `:has()` to a wrapper holding this screen, so the
-   error card (which shares the `question` layout) is untouched; where `:has()`
-   is unsupported the footer simply follows the content. */
-.quiz-col--question:has(.quiz-question) {
-  align-self: stretch;
-}
-
 .quiz-question__col {
   flex: 1;
   min-width: 0;

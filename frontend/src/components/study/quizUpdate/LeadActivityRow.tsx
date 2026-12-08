@@ -10,6 +10,7 @@
  */
 
 import React from "react";
+import { useSearchParams } from "next/navigation";
 
 import { cn } from "@/lib/cn";
 import { scoreColor } from "../studyModel";
@@ -21,6 +22,19 @@ import s from "./QuizUpdate.module.css";
 
 /** True when the update has a row to show: the empty-state sentence gives way. */
 export const useHasLeadRow = (): boolean => useQuizUpdate() !== null;
+
+/**
+ * The Recent activity key (`hubModel.ts`'s `v<session id>`) of the session
+ * this row stands for, so the list below does not show it a second time.
+ *
+ * Read off `?after=`, as the update itself is, and not off the loaded update:
+ * the quiz history usually lands first, and the session's own row would show
+ * for a moment and then give way to this one sliding in.
+ */
+export const useLeadSessionKey = (): string | null => {
+  const sessionId = useSearchParams()?.get("after");
+  return sessionId ? `v${sessionId}` : null;
+};
 
 export function LeadActivityRow() {
   const update = useQuizUpdate();

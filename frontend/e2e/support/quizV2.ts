@@ -8,9 +8,9 @@
  */
 import type { Page } from "@playwright/test";
 
-import { queryRaw, setUserFlag } from "./db";
+import { queryRaw } from "./db";
 import { expect } from "./fixtures";
-import { FRONTEND_URL, USER_ACTIVE } from "./stack";
+import { FRONTEND_URL } from "./stack";
 
 /** A generation is four model batches behind an SSE stream. */
 export const GENERATE_TIMEOUT = 120_000;
@@ -51,10 +51,9 @@ export async function resetGenerationLimit(): Promise<void> {
   );
 }
 
-/** Turn the flag on for the seeded student and open their course's quiz. */
+/** Open the seeded student's course in the quiz. */
 export async function openQuizV2(page: Page): Promise<void> {
   await resetGenerationLimit();
-  await setUserFlag("quiz_v2", USER_ACTIVE, "on");
   await page.goto(`${FRONTEND_URL}/quiz?course=${COURSE_ID}&from=hub`);
   await expect(page.getByTestId("quiz-v2-builder")).toBeVisible({ timeout: 30_000 });
 }

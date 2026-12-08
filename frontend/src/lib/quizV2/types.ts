@@ -529,6 +529,42 @@ export interface QuizV2HubDelta {
   reviews_added: number;
 }
 
+/** One concept of a finished session, as `GET /history` lists it. */
+export interface QuizV2HistoryConcept {
+  concept_id: string;
+  /** "" when the student's graph no longer has the concept (or its names
+   *  could not be read): the id still says what the quiz covered. */
+  name: string;
+  /** Shown mastery 0..1 when the quiz was built and when it ended. `null`
+   *  when the session recorded no starting value for the concept. Equal
+   *  while nothing measures mastery, which is "no change", not "+0". */
+  before: number | null;
+  after: number | null;
+  /** Main-round answers on this concept. `null` for a session that ended
+   *  before these were kept: not recorded, which is not zero. */
+  answered: number | null;
+  correct: number | null;
+}
+
+/**
+ * `GET /history`: one FINISHED session, newest `completed_at` first.
+ *
+ * The snapshot taken when the quiz ended, and nothing worked out later: a
+ * session that ended before a number was kept sends `null` for it. Never the
+ * session row itself (no plan, no owner).
+ */
+export interface QuizV2HistoryRow {
+  id: string;
+  course_id: string | null;
+  completed_at: string | null;
+  /** Questions in the session; answered and correct in its main round. */
+  questions: number | null;
+  answered: number | null;
+  correct: number | null;
+  /** In the order the session asked about them. */
+  concepts: QuizV2HistoryConcept[];
+}
+
 export interface QuizV2RetrySet {
   /** One per retry question, in the round's order. */
   missed?: QuizV2RetryMissed[];

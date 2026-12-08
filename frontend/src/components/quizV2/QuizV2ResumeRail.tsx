@@ -9,7 +9,7 @@
  * back, and a session nobody is reminded of expires silently after seven
  * days.
  *
- * **It renders nothing it is not sure about.** No flag, no session, a
+ * **It renders nothing it is not sure about.** No session, a
  * failed request, a session with no items — every one of those draws
  * nothing at all rather than an empty card or a spinner. The rail is
  * somebody else's screen, and a quiz feature that puts a broken box on the
@@ -18,13 +18,12 @@
  * It is deliberately self-contained: the hub passes a course id and gets a
  * node back. The alternative was threading a quiz fetch through
  * `useStudyData`, which would make the hub's data layer know about the
- * quiz's flag, its API and its session shape.
+ * quiz's API and its session shape.
  */
 
 import React from "react";
 import { useRouter } from "next/navigation";
 
-import { useFlag } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
 import { fetchQuizV2Resume } from "@/lib/quizV2/api";
 import type { QuizV2Resumable } from "@/lib/quizV2/types";
@@ -75,7 +74,6 @@ export interface QuizV2ResumeRailProps {
 export function QuizV2ResumeRail({ courseId, now }: QuizV2ResumeRailProps) {
   const router = useRouter();
   const { userId } = useUser();
-  const on = useFlag("quiz_v2") === "on";
   const [found, setFound] = React.useState<QuizV2Resumable | null>(null);
   // Read once, when the answer lands, rather than on every render: a clock
   // read during render is impure, and "Paused 2 hours ago" does not need to
@@ -83,7 +81,7 @@ export function QuizV2ResumeRail({ courseId, now }: QuizV2ResumeRailProps) {
   const [readAt, setReadAt] = React.useState<number | null>(null);
 
   React.useEffect(() => {
-    if (!on || !userId) return undefined;
+    if (!userId) return undefined;
     let live = true;
     void (async () => {
       try {
@@ -101,7 +99,7 @@ export function QuizV2ResumeRail({ courseId, now }: QuizV2ResumeRailProps) {
     return () => {
       live = false;
     };
-  }, [on, userId, courseId]);
+  }, [userId, courseId]);
 
   const session = found?.session;
   const total = found?.progress?.total ?? 0;

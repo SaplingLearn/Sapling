@@ -514,9 +514,8 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 
 <details><summary><code>/api/quiz/v2</code> (20)</summary>
 
-Quiz v2 (`docs/design/quiz-v2.md` §7). Behind the per-user `quiz_v2` flag —
-with it off the whole router 404s and the surface does not exist for that
-student — and under the `hide_quiz` nav gate, with one exemption: `GET
+Quiz v2 (`docs/design/quiz-v2.md` §7), the quiz a student takes at `/quiz`.
+No flag. Under the `hide_quiz` nav gate, with one exemption: `GET
 /resume`, which the Study hub's "Resume quiz" card reads on a surface Quiz
 does not own.
 

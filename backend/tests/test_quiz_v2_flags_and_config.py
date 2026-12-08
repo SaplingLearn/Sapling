@@ -27,65 +27,55 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 # ── The flags ───────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("key", ["quiz_v2", "mastery_xp"])
-def test_the_flag_is_registered_client_visible_and_fails_closed(key):
-    flag = ff.REGISTRY[key]
+def test_quiz_v2_has_no_flag():
+    """Quiz v2 is the quiz (owner, 2026-12-08): nothing gates it, so there is
+    no `quiz_v2` flag to register, serve to the client or share with the
+    worker."""
+    assert "quiz_v2" not in ff.REGISTRY
+    assert "quiz_v2" not in client.get("/api/flags").json()["flags"]
+    railway = (BACKEND.parent / ".railway" / "railway.ts").read_text(encoding="utf-8")
+    assert '"quiz_v2",' not in railway
+
+
+def test_the_mastery_xp_flag_is_registered_client_visible_and_fails_closed():
+    flag = ff.REGISTRY["mastery_xp"]
     assert flag.variants == ("off", "on")
     # variants[0] is the answer an unreadable store resolves to, so "off" —
-    # the old quiz and the old XP numbers — is what an outage gives a student.
+    # the old XP numbers — is what an outage gives a student.
     assert flag.variants[0] == "off"
-    # The client branches on both: /quiz picks a root, and the XP chip picks
-    # a scale.
+    # The client branches on it: the XP chip picks a scale.
     assert flag.client_visible is True
 
 
-@pytest.mark.parametrize("key", ["quiz_v2", "mastery_xp"])
-def test_the_migration_seeds_the_flag_off(key):
-    """Spec §14: the PR merges dark. A migration that seeded "on" would turn
-    the new quiz on for everyone the moment it was applied."""
+def test_the_migration_seeds_mastery_xp_off():
+    """A migration that seeded "on" would rescale every student's XP the
+    moment it was applied."""
     migrations = sorted((BACKEND / "db" / "migrations").glob("*_quiz_v2_flag.sql"))
-    assert len(migrations) == 1, "one migration registers both flags"
+    assert len(migrations) == 1, "one migration registers the flag"
     sql = migrations[0].read_text(encoding="utf-8")
-    assert re.search(rf"VALUES \('{key}', 'off'\)", sql), sql
+    assert re.search(r"VALUES \('mastery_xp', 'off'\)", sql), sql
     # Re-applying it must not reset an operator's rollout.
     assert sql.count("ON CONFLICT (key) DO NOTHING") == 2
 
 
-@pytest.mark.parametrize("key", ["quiz_v2", "mastery_xp"])
-def test_the_kill_switch_is_shared_with_every_service(key):
+def test_the_mastery_xp_switch_is_shared_with_every_service():
     """A switch that read differently on the worker than on the API would
-    leave half the system serving v2 and half not."""
+    leave the backfill and the API on different XP scales."""
     railway = (BACKEND.parent / ".railway" / "railway.ts").read_text(encoding="utf-8")
-    assert f'"{key}",' in railway
+    assert '"mastery_xp",' in railway
+    assert "mastery_xp" in client.get("/api/flags").json()["flags"]
 
 
-def test_the_flags_are_served_to_the_client(monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")
-    body = client.get("/api/flags").json()
-    assert body["flags"]["quiz_v2"] == "on"
-    assert "mastery_xp" in body["flags"]
+# ── The router ──────────────────────────────────────────────────────────────
 
 
-# ── The router is the flag's, and nothing more ──────────────────────────────
+def test_the_tutors_quiz_endpoints_are_still_served():
+    """/api/quiz stays mounted beside /api/quiz/v2: the Tutor's in-chat quiz,
+    its practice exam and the chat Practice pane run on it."""
+    assert client.get("/api/quiz/config").status_code == 200
 
 
-def test_the_router_does_not_exist_while_the_flag_is_off(monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "off")
-    r = client.get("/api/quiz/v2/config")
-    assert r.status_code == 404
-    assert r.json()["detail"] == "Not found"
-
-
-def test_the_old_quiz_is_untouched_either_way(monkeypatch):
-    """The whole point of the flag: turning v2 on must not change the old
-    quiz's surface, because students are on it until the rollout ends."""
-    for variant in ("off", "on"):
-        monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", variant)
-        assert client.get("/api/quiz/config").status_code == 200
-
-
-def test_config_is_served_when_the_flag_is_on(monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")
+def test_config_is_served():
     r = client.get("/api/quiz/v2/config")
     assert r.status_code == 200
     body = r.json()
@@ -93,10 +83,9 @@ def test_config_is_served_when_the_flag_is_on(monkeypatch):
     assert body["defaults"] == {"preset": "ai_next_exam", "length": "standard"}
 
 
-def test_config_carries_no_student_data(monkeypatch):
+def test_config_carries_no_student_data():
     """It takes no user id and is the same for everyone, so it can be cached
     and must never grow a per-student field."""
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")
     first = client.get("/api/quiz/v2/config").json()
     second = client.get("/api/quiz/v2/config?user_id=someone").json()
     assert first == second

@@ -57,7 +57,7 @@ from routes.topic_checklist import router as topic_checklist_router
 from routes.study import router as study_router
 from services import ai_budget
 from services.quiz import config as quiz_config, errors as quiz_errors
-from services.feature_flags import nav_feature_gate, nav_feature_path_gate, require_flag
+from services.feature_flags import nav_feature_gate, nav_feature_path_gate
 from services.llm_budget import LLMBudgetExceeded
 from db.scope import (
     ScopeUnavailable,
@@ -601,15 +601,14 @@ app.include_router(
 # checks ownership in code (require_self; a plan is read by its owner's id).
 app.include_router(learn_plans.router, prefix="/api/learn/plans", dependencies=_SVC)
 app.include_router(quiz.router,       prefix="/api/quiz", dependencies=nav_feature_gate("/api/quiz"))
-# docs/design/quiz-v2.md: the new quiz, behind the per-user quiz_v2 flag, so
-# with the flag off the whole surface answers 404 and only the old quiz
-# exists. Mounted BEFORE nothing and AFTER /api/quiz on purpose: the prefix
-# is longer, so Starlette matches it first whatever the order, and Phase 4
-# moves it to /api/quiz with a 301 shim.
+# docs/design/quiz-v2.md: the quiz a student takes at /quiz. No flag: it is
+# the quiz. /api/quiz above stays mounted because the Tutor's in-chat quiz,
+# its practice exam and the chat Practice pane still run on those endpoints.
+# The longer prefix is matched first whatever the mount order.
 app.include_router(
     quiz_v2.router,
     prefix="/api/quiz/v2",
-    dependencies=nav_feature_gate("/api/quiz/v2") + [Depends(require_flag("quiz_v2"))],
+    dependencies=nav_feature_gate("/api/quiz/v2"),
 )
 app.include_router(calendar.router,    prefix="/api/calendar", dependencies=nav_feature_gate("/api/calendar"))
 # Social stays service role until step 2e: room_messages has no policies or

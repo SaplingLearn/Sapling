@@ -288,6 +288,35 @@ def resumable_sessions(user_id: str, *, course_id: str | None = None,
     ) or []
 
 
+#: What `GET /history` asks for. `plan_json` is NOT here: it is ciphertext
+#: the list has no use for, and a column that is never selected cannot be
+#: serialised by mistake. `hub_delta_json` is plaintext (numbers and ids).
+HISTORY_COLS = "id,course_id,completed_at,hub_delta_json"
+
+
+@runs_as_service
+def completed_sessions(user_id: str, *, course_id: str | None = None,
+                       since_iso: str | None = None, limit: int = 20) -> list[dict]:
+    """Spec §7: the quizzes a student has finished, newest first.
+
+    Its own read, not `resumable_sessions` with another status: that one
+    feeds the Resume card, whose whole point is the sessions that are NOT
+    finished, and history was wired to it — so a finished quiz was listed
+    nowhere.
+    """
+    filters: dict[str, str] = {
+        "user_id": f"eq.{user_id}",
+        "status": f"eq.{COMPLETED}",
+    }
+    if course_id:
+        filters["course_id"] = f"eq.{course_id}"
+    if since_iso:
+        filters["completed_at"] = f"gte.{since_iso}"
+    return table(SESSIONS).select(
+        HISTORY_COLS, filters=filters, order="completed_at.desc", limit=limit
+    ) or []
+
+
 # ── items ───────────────────────────────────────────────────────────────────
 
 
@@ -622,6 +651,7 @@ __all__ = [
     "EVENTS",
     "FAILED",
     "GENERATING",
+    "HISTORY_COLS",
     "IN_PROGRESS",
     "ITEMS",
     "ITEM_PUBLIC_COLS",
@@ -635,6 +665,7 @@ __all__ = [
     "SESSIONS",
     "STATUSES",
     "ItemRow",
+    "completed_sessions",
     "create_session",
     "get_item",
     "get_session",
