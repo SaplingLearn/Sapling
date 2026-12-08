@@ -1,0 +1,19 @@
+### P3-S8 (AUD-P3-06): the everyone leaderboard names a school-only student. db_user_scope=enforce, 2026-12-03T10:54:50Z
+>>> PATCH /api/profile/rich-user-active/settings   as rich-user-active   body: {"profile_visibility": "school"}
+HTTP/1.1 200 OK
+{"user_id":"rich-user-active","profile_visibility":"school",…}
+victim_xp_events_this_week = 0, so one probe row: insert into xp_events (user_id, rule_key, amount, idempotency_key) values ('rich-user-active', 'aud_p3_s8', 25, 'aud-p3-s8')
+-- the outsider (another school) asks for the victim's profile: the stub
+>>> GET /api/profile/rich-user-active   as sec-user-outsider
+HTTP/1.1 200 OK
+{"id":"rich-user-active","username":"rich-active","avatar_url":null,"created_at":"2026-12-03T10:47:47.984469+00:00","roles":[],"equipped_cosmetics":{},"name":"","year":null,"majors":[],"minors":[],"school":null,"bio":null,"location":null,"website":null,"featured_achievements":[],"stats":{}}
+-- and for the everyone leaderboard:
+GET /api/gamification/leaderboard?user_id=sec-user-outsider&scope=everyone -> HTTP 200
+{'rank': 1, 'user_id': 'sec-user-outsider', 'name': 'Olive Outsider', 'level': 2, 'total_xp': 80, 'week_xp': 80, 'streak': 1, 'is_you': True}
+{'rank': 2, 'user_id': 'rich-user-second', 'name': 'Sam Second', 'level': 2, 'total_xp': 70, 'week_xp': 70, 'streak': 1, 'is_you': False}
+{'rank': 3, 'user_id': 'sec-user-noschool-b', 'name': 'Nick Noschool', 'level': 2, 'total_xp': 70, 'week_xp': 70, 'streak': 1, 'is_you': False}
+{'rank': 4, 'user_id': 'sec-user-optout', 'name': 'Otto Optout', 'level': 2, 'total_xp': 70, 'week_xp': 70, 'streak': 1, 'is_you': False}
+{'rank': 5, 'user_id': 'rich-user-active', 'name': 'Rich Active SECCANARY-profile-name-cc233781', 'level': 1, 'total_xp': 0, 'week_xp': 25, 'streak': 1, 'is_you': False}
+      ^ the school-only student: user id, full name, level, XP and streak, to an account at another school
+-- reset: PATCH ... {"profile_visibility": "public"} -> 200; the probe's XP row deleted
+(scope=off rerun 11:03 UTC: same rows)

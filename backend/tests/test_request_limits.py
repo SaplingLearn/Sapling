@@ -245,3 +245,25 @@ def test_checked_upload_keeps_its_own_oversize_detail():
         ))
     assert exc.value.status_code == 413
     assert exc.value.detail == "File exceeds the 1 MB limit. Please upload a smaller file."
+
+
+def test_a_refund_cannot_be_undone_by_a_concurrent_memory_claim():
+    """A claim publishes a filtered copy of the bucket; a refund that ran
+    between that copy and the write would be put back by it. The refund now
+    waits for the claim's whole read/copy/write."""
+    import threading
+
+    key = "race:refund"
+    request_limits._rate_state.pop(key, None)
+    first = request_limits.claim_rate_limit(key, limit=5, window_sec=60)
+    assert first.slot is not None
+
+    refunded = threading.Event()
+    with request_limits._memory_lock:  # a claim is mid-way through its copy
+        t = threading.Thread(target=lambda: (request_limits.refund_rate_limit(key, first.slot),
+                                             refunded.set()))
+        t.start()
+        assert not refunded.wait(0.2)  # the refund waits for the claim
+    t.join(2)
+    assert refunded.is_set()
+    assert first.slot not in request_limits._rate_state.get(key, [])

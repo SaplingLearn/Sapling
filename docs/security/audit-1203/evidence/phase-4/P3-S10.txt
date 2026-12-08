@@ -1,0 +1,34 @@
+### P3-S10: secondary ids in bodies, as sec-user-outsider with its OWN user_id. db_user_scope=enforce, 2026-12-03T10:54:12Z
+(victim objects are the canary doc/session/note/node/attempt; a SECCANARY- token in any body would be a leak. None in any of the 16.)
+[1] POST /api/flashcards/import/generate  {"user_id": "sec-user-outsider", "source": "library_doc", "document_id": "sec-canary-doc-private"}
+    -> 404  {"detail":"Document not found"}
+[2] POST /api/flashcards/generate  {"user_id": "sec-user-outsider", "topic": "Recursion", "session_id": "sec-canary-sess", "course_id": "sec-course-elsewhere-cs101"}
+    -> 200  the scripted function-mode card; no victim text
+[3] POST /api/study-guide/sec-user-outsider/guides  {"course_id": "sec-course-elsewhere-cs101", "material_ids": ["sec-canary-doc-private", "sec-canary-doc-shared"]}
+    -> 422  {"detail":"Choose at least one of this class's materials."}
+[4] POST /api/quiz/generate  {"user_id": "sec-user-outsider", "concept_node_id": "sec-canary-node"}
+    -> 404  QUIZ_CONCEPT_NOT_FOUND
+[5] POST /api/learn/start-session  {"user_id": "sec-user-outsider", "course_id": "rich-course-cs101", "topic": "Recursion"}
+    -> 404  {"detail":"Course not found."}
+[6] POST /api/learn/start-session  {…, "course_id": "sec-course-elsewhere-cs101", "topic": "Recursion", "from_note_id": "sec-canary-note"}
+    -> 200  a session on the outsider's own course; the foreign note id is dropped (services/tutor/note_topic.py:38 reads the note with the CALLER's user id), no note text
+[7] POST /api/notes  {"user_id": "sec-user-outsider", "course_id": "sec-course-elsewhere-cs101", "title": "mine", "body": "mine"}
+    -> 200  (its own note 3f0320bf-…)
+[8] POST /api/notes/3f0320bf-…/concepts  {"user_id": "sec-user-outsider", "concept_node_id": "sec-canary-node"}
+    -> 404  {"detail":"Note not found."}
+[9] POST /api/notes/sec-canary-note/send-to-tutor  {"user_id": "sec-user-outsider"}
+    -> 404  {"detail":"Note not found."}
+[10] PATCH /api/documents/doc/aud-doc-outsider (its own document)  {"user_id": "sec-user-outsider", "folder_id": "sec-folder-victim-cs"}
+    -> 404  {"detail":"Folder not found."}   documents.folder_id afterwards: NULL
+[11] GET /api/learn/sessions/sec-canary-sess/resume -> 404  {"detail":"Session not found"}
+[12] GET /api/notes/sec-canary-note?user_id=sec-user-outsider -> 404  {"detail":"Note not found."}
+[13] GET /api/study-guide/sec-user-outsider/guides/sec-canary-guide -> 404  {"detail":"Study guide not found."}
+[14] GET /api/quiz/attempts/sec-canary-qa -> 404  QUIZ_ATTEMPT_NOT_FOUND
+[15] POST /api/quiz/generate  {…, "concept_node_id": "<own node>", "source_attempt_id": "sec-canary-qa"} -> 404  QUIZ_ATTEMPT_NOT_FOUND
+[16] POST /api/quiz/generate  {…, "concept_node_id": "<own node>", "source_attempt_id": "aud-no-such-attempt"} -> 404  QUIZ_ATTEMPT_NOT_FOUND
+-- the victim's objects afterwards: note 1, session 1, links to the victim's node 0, documents in the victim's folder 0
+
+### the same 16 probes under db_user_scope=off (2026-12-03T11:03 UTC): identical except
+[14] GET /api/quiz/attempts/sec-canary-qa -> 403  QUIZ_NOT_AUTHORIZED "Forbidden: not your account"
+[15] POST /api/quiz/generate … "source_attempt_id": "sec-canary-qa" -> 403
+      (a real attempt id answers 403 and a made-up one 404: the known existence oracle. RLS hides it under enforce.)
