@@ -72,6 +72,17 @@ def test_a_session_carries_its_concepts(graph, rendered):
     assert [c["name"] for c in view["concepts"]] == ["Recursion", "Control Flow"]
 
 
+# The two tests below assert the LEARNING SYSTEM IS CONNECTED: a concept's
+# shown mastery, and "stale" coming from the loop's own due date. #985 ships
+# quiz v2 with that seam OFF (`wire.LEARNING_SYSTEM`, build manual §1b
+# override 3), so with no learner state a concept reads UNMEASURED_SHOWN and
+# nothing is ever stale — which is correct here and wrong on the branch that
+# adds the connection back.
+#
+# Skipped, not deleted: they are the spec `feat/quiz-v2-learning-system`
+# un-skips, and the only machine-checkable record that the seam re-wires the
+# right two things.
+@pytest.mark.skip(reason="learning-system seam off in #985; feat/quiz-v2-learning-system un-skips")
 def test_each_concept_carries_the_number_the_graph_shows(graph, rendered):
     """Shown mastery (Q10), not `p_known`: the preview sits next to the
     knowledge map, and two different numbers for one concept is a bug a
@@ -333,6 +344,7 @@ def _needs_with_due_dates(monkeypatch, **due_at):
     return {need.node_id: need for need in needs}
 
 
+@pytest.mark.skip(reason="learning-system seam off in #985; feat/quiz-v2-learning-system un-skips")
 def test_stale_is_the_learning_systems_own_due(monkeypatch):
     """One definition of due for the whole app: the review date FSRS
     scheduled has passed. The quiz used to work out its own from

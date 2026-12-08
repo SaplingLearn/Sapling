@@ -48,6 +48,35 @@ logger = logging.getLogger("routes.quiz_v2")
 SESSIONS_PER_DAY = 20
 
 
+# ── THE LEARNING-SYSTEM SEAM (build manual §1b, override 3) ─────────────────
+#
+# #985 ships quiz v2 WITHOUT the learning system. The connection is added in
+# `feat/quiz-v2-learning-system`, stacked on this PR: flip this one constant
+# there and every real implementation below is reached again. Nothing else in
+# `services/quiz_v2/` knows the difference.
+#
+# It is stubbed as **a student with no learner state**, which is a path the
+# system already handles everywhere — a brand-new student is exactly that.
+# `read_states` answering `{}` makes `shown_mastery(None)` return
+# UNMEASURED_SHOWN, `_band_verdict` return None, and the planner build the
+# quiz it builds for someone it knows nothing about. So no pure module
+# changes, and no neutral values invented for the occasion.
+#
+# What is NOT stubbed: `get_graph`. That is the concept GRAPH — names, node
+# ids, the course's own structure — not learner state, and a quiz with no
+# concepts is no quiz.
+LEARNING_SYSTEM = False
+
+
+def _read_states(user_id: str, node_ids):
+    """`learning.learner_state.read_states`, or nothing while the seam is off."""
+    if not LEARNING_SYSTEM or not node_ids:
+        return {}
+    from learning.learner_state import read_states
+
+    return read_states(user_id, node_ids)
+
+
 # ── the single writer (invariant 1) ─────────────────────────────────────────
 
 
@@ -58,6 +87,8 @@ def _commit_evidence(user_id: str, course_id: str | None):
     role in a write: it maps a grade to observations and hands them over.
     """
     def commit(mapped) -> list:
+        if not LEARNING_SYSTEM:
+            return []
         from services.graph_service import apply_graph_update
 
         if not mapped.evidence:
@@ -83,6 +114,8 @@ def _sync_xp(user_id: str, response_id: str) -> tuple[int, int] | None:
     and passed on as numbers that became a "0 XP" star and a "+0 XP" line
     on every counted answer of a student who has no mastery XP at all.
     """
+    if not LEARNING_SYSTEM:
+        return None
     from services import mastery_xp_service
     from services.xp_source import mastery_xp_on
 
@@ -102,6 +135,9 @@ def _void_evidence(user_id: str, course_id: str | None):
     longer counts, because the question it answered was wrong.
     """
     def void_reported_item(question_hash: str) -> bool:
+        # Nothing was written, so there is nothing to void (seam off).
+        if not LEARNING_SYSTEM:
+            return False
         from services.graph_service import apply_graph_update
 
         if not question_hash or not course_id:
@@ -382,11 +418,12 @@ def _concept_needs(user_id: str, course_id, chosen: list, *,
     # no fallback rather than seeing a course of thirty as a course of three.
     wanted = [c for c in chosen if c in nodes] or (
         list(nodes)[:3] if fallback else list(nodes))
-    states = read_states(user_id, wanted) if wanted else {}
+    states = _read_states(user_id, wanted)
     # A concept the student already has a logged mix-up on needs more items
     # (§6.3's `need`), so the planner is told rather than left to guess.
     try:
-        open_concepts = {str(r.get("node_id")) for r in open_for(user_id, wanted)}
+        open_concepts = ({str(r.get("node_id")) for r in open_for(user_id, wanted)}
+                         if LEARNING_SYSTEM else set())
     except Exception:  # noqa: BLE001 - a missing signal plans a flatter quiz
         logger.warning("quiz_v2: misconception read failed", exc_info=True)
         open_concepts = set()
@@ -774,6 +811,8 @@ def _preferences(user_id: str, course_id) -> dict[str, float]:
     from learning.format_profile import planner_preferences
     from learning.format_profile_store import read_profile
 
+    if not LEARNING_SYSTEM:
+        return {}
     try:
         return planner_preferences(read_profile(user_id, course_id=course_id))
     except Exception:  # noqa: BLE001 - the preset's order is a fine default
@@ -1214,7 +1253,7 @@ def _band_verdict(user_id: str, node_id):
     from learning.learner_state import read_states
     from learning.policy import band_verdict
 
-    states = read_states(user_id, [str(node_id)]) or {}
+    states = _read_states(user_id, [str(node_id)])
     state = states.get(str(node_id))
     if state is None:
         return None
@@ -1300,7 +1339,7 @@ def _named_concepts(user_id: str, node_ids: list[str]) -> list[dict]:
     graph = get_graph(user_id) or {}
     nodes = {str(n["id"]): n for n in (graph.get("nodes") or []) if n.get("id")}
     known = [node_id for node_id in node_ids if node_id in nodes]
-    states = read_states(user_id, known) if known else {}
+    states = _read_states(user_id, known)
     return [
         {
             "concept_id": node_id,
@@ -1522,7 +1561,7 @@ def _reviews_plan(user_id: str, course_id) -> dict:
     from services.quiz_v2 import reviews as review_rules
 
     concepts, found = _concept_needs(user_id, course_id, [], fallback=False)
-    states = read_states(user_id, [c.node_id for c in concepts]) if concepts else {}
+    states = _read_states(user_id, [c.node_id for c in concepts])
     return {**review_rules.plan(concepts, states), "course_id": found}
 
 

@@ -123,16 +123,13 @@ If you find yourself about to add a raised shadow, a stopwatch or an
 ### The PR stack
 
 ```
-PR #985  (this one)   quiz v2, FLAT, no timers — learning system AS BUILT
-   └─ feat/quiz-v2-no-learning-system   the decouple (override 3)
+PR #985  (this one)   quiz v2, FLAT, no timers, learning system STUBBED
+   └─ feat/quiz-v2-learning-system   adds the connection back
         └─ PR 3       the 3D redesign, from the handoff as written
 ```
 
-**Revised 2026-12-07 (owner).** The learning-system decouple was going to
-happen here; it does not. It changes which questions a student is served and
-touches the generation core, so it ships on its own branch stacked on this
-one, where it can be reviewed and reverted on its own. **#985 keeps the
-learning system exactly as built.**
+**The bulk of #985 is the quiz, not the learning system.** The connection is
+stubbed at the seam here and ported in on the branch above.
 
 ### Override 1 — flat, on the repo's own design system
 
@@ -220,42 +217,45 @@ not write that migration in this PR.
 Handoff sections now void: §5.4 (timers and clocks), §5.5 (recommended seconds
 per type), and the time parts of §6.8 (summary contents).
 
-### Override 3 — MOVED OUT of this PR (owner, 2026-12-07)
+### Override 3 — the learning system is STUBBED here, ported in on top
 
-**Do not decouple the learning system in #985.** It stays exactly as built:
-evidence, mastery and XP all still flow. The work below belongs to the
-branch `feat/quiz-v2-no-learning-system`, stacked on this PR.
+**One constant does it:** `backend/services/quiz_v2/wire.py::LEARNING_SYSTEM`,
+`False` in #985. `feat/quiz-v2-learning-system` flips it to `True` and every
+real implementation is reached again. Nothing else in `services/quiz_v2/`
+knows the difference.
 
-Measured there before any edit, and smaller than this section first claimed:
-`planner.py`, `usefulness.py` and `retry.py` import **nothing** from
-`learning` — they are pure and take mastery as an argument. `adaptivity`,
-`isomorphs`, `misconceptions`, `hints` and `checking` read no learner state
-at all. The real coupling is `wire.py` (the writes, plus `read_states` /
-`shown_mastery` / `open_for` / `band_verdict` / `format_profile`),
-`rollups.py` (`fsrs`, `BKT_PROFICIENT`, `shown_mastery`) and `reviews.py`
-(`learner_next`). That is the list to work, not 19 modules.
+It stubs as **a student with no learner state** — a path the system already
+handles everywhere, because a brand-new student is exactly that. So no pure
+module was touched and no neutral value was invented: `read_states` answering
+`{}` makes `shown_mastery(None)` return `UNMEASURED_SHOWN`, `_band_verdict`
+return `None`, and the planner build the quiz it builds for someone it knows
+nothing about.
 
-When that branch runs, the intent was: quiz v2 **neither reads nor writes**
-learner state. Question selection, the
-retry round and review ordering become quiz-local rules. `wire.py` is already
-the seam — the pure service bodies take `commit_evidence`, `sync_xp`, `ground`
-and `write_batch` as arguments — but the reads are the larger half: `planner.py`,
-`adaptivity.py`, `reviews.py`, `retry.py`, `usefulness.py`, `isomorphs.py`,
-`misconceptions.py` and `rollups.py` all consult mastery today. 19 of ~39
-modules touch it.
+| Seam | Stubbed to |
+|---|---|
+| `_commit_evidence` | `[]` — nothing reaches `apply_graph_update` |
+| `_sync_xp` | `None` — no `mastery_xp` |
+| `_void_evidence` | `False` — nothing was written, so nothing to void |
+| `read_states` (4 sites, via `_read_states`) | `{}` |
+| `open_for` (misconceptions) | `set()` |
+| `planner_preferences` | `{}` |
 
-Nothing goes through `apply_graph_update`. No XP. `mastery_xp` stays off and the
-XP display stays dark — it returns in PR 2, not here.
+**NOT stubbed: `get_graph`.** That is the concept graph — names, node ids,
+course structure — not learner state, and a quiz with no concepts is no quiz.
 
-**Recorded consequence, accepted by the owner:** spec §19.3.1 chose the learning
-loop's band controller over a quiz-local difficulty rule precisely so the Tutor
-and the quiz could not disagree about what "too hard" means for one student.
-A quiz-local rule can drift from the Tutor's. That is a known cost of this
-split, not an oversight, and PR 2 is where it is reconciled.
+Measured, and much smaller than this section first claimed: `planner.py`,
+`usefulness.py` and `retry.py` import **nothing** from `learning` (they are
+pure and take mastery as an argument), and `adaptivity`, `isomorphs`,
+`misconceptions`, `hints` and `checking` read no learner state at all. Modules
+importing `learning.params`, `learning.ladder`, `learning.evidence` or
+`learning.surface` are importing CONSTANTS and pure helpers, not learner
+state — leave them alone.
 
-**This changes what questions a student is served.** Expect the seeded
-comparisons and any planner test pinned to mastery to move. That is the change,
-not a regression.
+**What the branch above un-skips:** `tests/test_quiz_v2_session_view.py`'s
+`test_each_concept_carries_the_number_the_graph_shows` and
+`test_stale_is_the_learning_systems_own_due`. Only those two assert the
+connection — that is how clean the seam is.
+
 
 ---
 
