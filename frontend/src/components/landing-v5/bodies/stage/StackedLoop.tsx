@@ -9,7 +9,7 @@
  *
  *   phone                          wide (4.5fr | 7.5fr)
  *   The study loop                 The study loop
- *   Watch one concept grow. (D2)   Watch one concept grow.  (D2)
+ *   A week before Exam 2. (D2)     A week before Exam 2.    (D2)
  *   (1) Map                        (1) Map        ┌──────────────────────┐
  *   Exam 2 is next Tuesday. …      Exam 2 is …    │ the semester, easing │
  *   [Exam 2 in 8 days]             (sticky)       │ onto MA 242          │
@@ -18,7 +18,7 @@
  *   └───────────────────────────┘  (2) Ask …      [ the tutor ]
  *   A sample semester. …           (3) Check …    [ the quiz ]
  *   (2) Ask … (3) Check …          (3) Check …    [ the quiz ]
- *   (4) Grow  Your quiz moved it   (4) Grow …     [ Eigenvalues, close ]
+ *   (4) Grow  Two right, one …     (4) Grow …     [ Eigenvalues, close ]
  *
  * Map is Monday's map; Grow is Eigenvalues and its neighbours, close on the
  * change, so the two graphs are never the same picture. Grow's line is the

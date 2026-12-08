@@ -99,7 +99,7 @@ describe('what the stage says', () => {
       detail: 'Replayed from a recorded quiz: 26% to 57%.',
       actions: ['your-turn'],
     });
-    expect(inline(growLine(THREAD_START_MASTERY))).toBe('Three days out, Eigenvalues moves to learning.');
+    expect(inline(growLine(THREAD_START_MASTERY))).toBe('Two right, one wrong. Eigenvalues moves to learning.');
   });
 
   it('names the visitor’s own result once they have one, and points back round the loop when it did not lift a tier', () => {
@@ -108,14 +108,14 @@ describe('what the stage says', () => {
     const none = masteryAfterSubmit(THREAD_START_MASTERY, [false, false, false]);
     expect([all, one, none].every(hasAnswered)).toBe(true);
     expect(growCase(all)).toBe('gained');
-    expect(growLine(all)).toBe('Your quiz moved it\nto mastered.');
+    expect(growLine(all)).toBe('Your answers moved it\nto mastered.');
     expect(growFoot(all)).toMatchObject({ detail: 'From your quiz: 26% to 97%.', actions: [] });
     // One right of three: the app lowers the concept, and the page says so.
     expect(growCase(one)).toBe('slipped');
     expect(growFoot(one)).toMatchObject({ title: 'Eigenvalues, still struggling', detail: 'From your quiz: 26% to 20%.', actions: ['ask-tutor', 'try-again'] });
     // The way back round the loop is one the page can show: the tutor's
     // recording, then another go.
-    expect(inline(growLine(one))).toBe('Still struggling. See how the tutor explains it, then try again.');
+    expect(inline(growLine(one))).toBe('Down, and still struggling. See how the tutor explains it, then try again.');
     expect(growCase(none)).toBe('slipped');
     expect(growFoot(none).detail).toBe('From your quiz: 26% to 17%.');
     // Up, but inside the tier.

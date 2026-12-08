@@ -63,9 +63,9 @@ export function growCase(mastery: number): GrowCase {
  *  student does on it. "\n" marks where a line may break on the stacked
  *  page; the rail reads it as one run. */
 export const STEP_LINES = {
-  map: `Exam 2 is next Tuesday.\nYou’re struggling with ${THREAD_CONCEPT}.`,
-  ask: 'Wednesday, you ask the tutor.\nIt searches your course files first.',
-  check: 'Saturday, three questions.\nTake them yourself.',
+  map: `Exam 2 is next Tuesday.\n${THREAD_CONCEPT} is still red.`,
+  ask: 'Wednesday, you ask the tutor.\nIt answers from your Lecture 9 notes.',
+  check: 'Saturday, three questions.\nNo hints this time.',
 } as const;
 
 /** Grow's line: the recording's Saturday, or the visitor's own result. A
@@ -78,13 +78,13 @@ export function growLine(mastery: number): string {
   const to = tierWord(growTarget(mastery));
   switch (growCase(mastery)) {
     case 'recording':
-      return `Three days out,\n${THREAD_CONCEPT} moves to ${to}.`;
+      return `Two right, one wrong.\n${THREAD_CONCEPT} moves to ${to}.`;
     case 'gained':
-      return `Your quiz moved it\nto ${to}.`;
+      return `Your answers moved it\nto ${to}.`;
     case 'raised':
       return `Up, but still ${to}.\n${SEE_TUTOR}`;
     default:
-      return `Still ${to}.\n${SEE_TUTOR}`;
+      return `Down, and still ${to}.\n${SEE_TUTOR}`;
   }
 }
 

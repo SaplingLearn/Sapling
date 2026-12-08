@@ -9,7 +9,7 @@ export const STATEMENT = 'Ready for Exam 2.';
 /** The label slot, in order: what the frame is showing. */
 export const LABELS = ['Your map', 'Study guide'] as const;
 
-export const SENTENCE_TEXT = 'Your study guide is cut from your map. Mastered topics get one line.';
+export const SENTENCE_TEXT = 'Built from your map. Weak topics get a page, mastered ones a line.';
 
 /** For a screen reader, after the statement: the picture, said once. */
 export const PICTURE_SUMMARY =

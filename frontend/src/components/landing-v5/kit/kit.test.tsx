@@ -82,7 +82,7 @@ describe('Constellation', () => {
   it('keeps all four lines in the accessibility tree, under one heading, with a skip link', () => {
     render(<Constellation skipTo="next" />);
     const section = screen.getByTestId('landing-constellation');
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('See what you know.');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Now you can see the gaps.');
     const lines = within(section).getAllByRole('listitem').map((li) => li.textContent);
     for (const beat of CONSTELLATION_BEATS) expect(lines.some((l) => l?.startsWith(beat.text))).toBe(true);
     expect(screen.getByRole('link', { name: 'Skip the animation' }).getAttribute('href')).toBe('#next');
@@ -100,7 +100,7 @@ describe('Constellation', () => {
 });
 
 describe('the closing sections', () => {
-  it('Answers: cheating, wrong answers, ChatGPT and files, in the app’s spelling of Teach-back', () => {
+  it('Answers: cheating, wrong answers, ChatGPT and files, under the guardrail', () => {
     render(<Answers />);
     const questions = screen.getAllByRole('button').map((b) => b.textContent);
     expect(questions).toEqual([
@@ -109,8 +109,8 @@ describe('the closing sections', () => {
       'How is this different from just using ChatGPT?',
       'What happens to my notes and documents?',
     ]);
-    expect(document.body.textContent).toContain('Teach-back');
-    expect(document.body.textContent).not.toContain('TeachBack');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('It teaches.\nIt won’t do your homework.');
+    expect(document.body.textContent).not.toMatch(/TeachBack|Socratic/);
   });
 
   it('Ending: the largest words, the beta terms, and "Join the beta" unless the page gives a label', () => {

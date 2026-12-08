@@ -6,8 +6,7 @@
  * wrong, how it differs from ChatGPT, and what happens to their files (the
  * two fears students rank first, then the two comparisons). The statement is
  * the guardrail itself. Four of the page's FAQ (lib/landing/content); the
- * rest are a link away. One spelling of the mode, "Teach-back", as the app
- * writes it.
+ * rest are a link away.
  *
  * The statement stands alone above the answers, so its two sentences each
  * keep a line on a wide window ("It teaches." / "It won’t do your
@@ -22,9 +21,6 @@ import { LandingSection, type SectionSpacing } from './LandingSection';
 
 /** Cheating, "what if the AI gets something wrong?", ChatGPT, your files. */
 export const ANSWER_PICKS = [0, 7, 2, 4] as const;
-
-/** The app's spelling of the mode, wherever the FAQ's copy says it. */
-const appSpelling = (text: string) => text.replace(/TeachBack/g, 'Teach-back');
 
 export interface AnswersProps {
   id?: string;
@@ -73,7 +69,7 @@ function Accordion({ faqs, id }: { faqs: Faq[]; id: string }) {
               className={cn('grid [transition:grid-template-rows_450ms_var(--ease-out),_opacity_350ms_ease]', on ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}
             >
               <div className="overflow-hidden">
-                <p className="m-0 max-w-[62ch] pb-7 pl-1 pr-12 text-[17px] leading-[1.7] text-moss-700">{appSpelling(faq.a)}</p>
+                <p className="m-0 max-w-[62ch] pb-7 pl-1 pr-12 text-[17px] leading-[1.7] text-moss-700">{faq.a}</p>
               </div>
             </div>
           </div>

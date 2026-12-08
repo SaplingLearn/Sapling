@@ -31,7 +31,7 @@ async function openLanding(page: Page): Promise<void> {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator("#act-graph canvas")).toBeAttached({ timeout: T });
   await expect(page.locator('h1[aria-label="Sapling"]')).toHaveText("Sapling", { timeout: T });
-  await text(page, "Grow Your Knowledge");
+  await text(page, "Learn it for real.");
   // overlay drops from the tree 900ms after the hero mounts; the engine also
   // needs a measure pass (600ms throttle) before it can drive the acts
   await page.waitForTimeout(1_500);
@@ -226,7 +226,7 @@ function lab(i: number): Recipe {
 
 async function openBeta(page: Page): Promise<void> {
   await openLanding(page);
-  await page.getByRole("button", { name: /Sign up for Beta Testing/ }).first().click();
+  await page.getByRole("button", { name: /Join the beta/ }).first().click();
   await expect(page.locator(".ld-betacard")).toBeVisible({ timeout: T });
   await page.waitForTimeout(500);
 }
@@ -408,7 +408,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
     run: async (page) => {
       await openLanding(page);
       await expect(page.locator(".floating-card").first()).toBeVisible({ timeout: T });
-      await expect(page.getByRole("button", { name: /Sign up for Beta Testing/ }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: /Join the beta/ }).first()).toBeVisible();
     },
   },
   "landing/nav-visible": {

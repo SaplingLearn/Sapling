@@ -26,7 +26,7 @@ vi.mock('../../kit', async (importOriginal) => {
     ...kit,
     Constellation: ({ skipTo, handoff, runway }: { skipTo?: string; handoff?: boolean; runway?: string }) => (
       <section id="constellation" aria-labelledby="constellation-title" data-handoff={String(Boolean(handoff))} data-runway={runway}>
-        <h2 id="constellation-title">See what you know.</h2>
+        <h2 id="constellation-title">Now you can see the gaps.</h2>
         <a href={`#${skipTo}`}>Skip the animation</a>
       </section>
     ),
@@ -60,17 +60,17 @@ describe('the stage body, stacked', () => {
     const act = document.getElementById('constellation')!;
     expect(act.dataset.handoff).toBe('true');
     expect(act.dataset.runway).toBe('short');
-    expect(document.getElementById('cta-title')!.textContent).toBe('Ready to Start Growing?');
+    expect(document.getElementById('cta-title')!.textContent).toBe('Bring your hardest course.');
   });
 
   it('tells the loop as four numbered chapters in the rail’s type, each with its line and its day’s stake', () => {
     render(<Body onBeta={() => {}} />);
     const loop = document.getElementById('loop')!;
-    expect(document.getElementById(loop.getAttribute('aria-labelledby')!)!.textContent).toBe('Watch one concept grow.');
+    expect(document.getElementById(loop.getAttribute('aria-labelledby')!)!.textContent).toBe('A week before Exam 2.');
     const chapters = within(loop).getAllByRole('listitem').filter((li) => li.id.startsWith('loop-'));
     expect(chapters.map((c) => c.id)).toEqual(['loop-map', 'loop-ask', 'loop-check', 'loop-grow']);
     expect(chapters.map((c) => within(c).getByRole('heading', { level: 3 }).textContent)).toEqual(['1Map', '2Ask', '3Check', '4Grow']);
-    expect(within(chapters[0]).getByTestId('landing-stage-chapter-line').textContent).toBe('Exam 2 is next Tuesday. You’re struggling with Eigenvalues.');
+    expect(within(chapters[0]).getByTestId('landing-stage-chapter-line').textContent).toBe('Exam 2 is next Tuesday. Eigenvalues is still red.');
     expect(screen.getAllByTestId('landing-stage-stake').map((c) => c.textContent)).toEqual([
       'Exam 2 in 8 days', 'Exam 2 in 6 days', 'Exam 2 in 3 days', 'Exam 2 in 3 days',
     ]);
@@ -91,9 +91,9 @@ describe('the stage body, stacked', () => {
   it('says the recording’s result at Grow, then the visitor’s', () => {
     render(<Body onBeta={() => {}} />);
     const grow = () => within(document.getElementById('loop-grow')!).getByTestId('landing-stage-chapter-line').textContent;
-    expect(grow()).toBe('Three days out, Eigenvalues moves to learning.');
+    expect(grow()).toBe('Two right, one wrong. Eigenvalues moves to learning.');
     act(() => setThreadMastery(0.2));
-    expect(grow()).toBe('Still struggling. See how the tutor explains it, then try again.');
+    expect(grow()).toBe('Down, and still struggling. See how the tutor explains it, then try again.');
   });
 
   it('sends Grow’s next steps where they say: the tutor’s recording, or the quiz started over', async () => {

@@ -1,9 +1,8 @@
 'use client';
 
 /**
- * The page's closing call to action: the old CTA's words (Closing.tsx
- * FinalCta: "Ready to / Start Growing?", its line and its button) as the
- * biggest type on the page, on the page's plain ground, and the page's
+ * The page's closing call to action: "Bring your / hardest course.", its
+ * line and its button, as the biggest type on the page, on the page's plain ground, and the page's
  * knowledge graph back one last time.
  *
  * The one motion (tail/closing): as the section comes up the window, the
@@ -16,10 +15,10 @@
  * the pointer and the links tied to it follow.
  *
  *   ┌──────────────────────────────────────────────────────────────┐
- *   │                          Ready to                            │
- *   │                     Start Growing?           (the page's     │
- *   │   PY 205      Join students who learn …       biggest type)  │
- *   │  ●───────●────────[ Sign up for Beta Testing ]────●──● HI 210│
+ *   │                         Bring your                           │
+ *   │                     hardest course.          (the page's     │
+ *   │   PY 205      Free during the beta. …         biggest type)  │
+ *   │  ●───────●───────────[ Join the beta ]───────────●──● HI 210│
  *   │    ●  ●                                               ●    │
  *   └──────────────────────────────────────────────────────────────┘
  *
@@ -58,10 +57,10 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
 
       <div className="relative z-1 mx-auto flex max-w-[1240px] flex-col items-center text-center">
         <h2 id="cta-title" className={HEADLINE}>
-          Ready to <br />
-          Start <em className="pr-[0.06em] text-brand-forest">Growing?</em>
+          Bring your <br />
+          hardest course.
         </h2>
-        <p className={cn(SENTENCE, 'relative z-1 mt-[clamp(20px,_2.2vw,_32px)] text-balance')}>Join students who learn smarter, not harder.</p>
+        <p className={cn(SENTENCE, 'relative z-1 mt-[clamp(20px,_2.2vw,_32px)] text-balance')}>Free during the beta. Tell us what to build next.</p>
 
         {/* The node the map grows toward: it leans, its links follow. */}
         <span ref={magnet} className="relative isolate mt-[clamp(32px,_3.4vw,_48px)] inline-flex [will-change:transform] max-sm:w-full">
@@ -78,7 +77,7 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
               'max-sm:h-14 max-sm:w-full max-sm:px-6 max-sm:text-lg',
             )}
           >
-            <span ref={label} className="block [will-change:transform]">{ctaLabel ?? 'Sign up for Beta Testing'}</span>
+            <span ref={label} className="block [will-change:transform]">{ctaLabel ?? 'Join the beta'}</span>
           </Button>
         </span>
       </div>

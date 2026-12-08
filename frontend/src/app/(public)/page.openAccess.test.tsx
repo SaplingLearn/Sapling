@@ -3,7 +3,7 @@
  * The landing's beta CTAs follow the waitlist gate
  * (docs/design/open-access-gate.md): with `open_access` on they say "Sign up"
  * and open the sign-in box ("Get started."); otherwise they open the waitlist
- * dialog (the hero's says "Sign up for Beta Testing", the ending's "Join the
+ * dialog (the hero's says "Join the beta", the ending's "Join the
  * beta").
  */
 import React from 'react';
@@ -64,7 +64,7 @@ describe('the landing beta CTAs and open access', () => {
   afterEach(cleanup);
 
   it.each([
-    ['hero-cta', 'Sign up for Beta Testing'],
+    ['hero-cta', 'Join the beta'],
     ['final-cta', 'Join the beta'],
   ])('waitlist required: %s offers the waitlist dialog', async (id, label) => {
     render(<LandingPage />);

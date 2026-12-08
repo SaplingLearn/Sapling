@@ -66,7 +66,7 @@ export default function LandingPage() {
   // in. Otherwise they open the waitlist dialog.
   const openAccess = useOpenAccess();
   const betaCta = openAccess ? () => void getStarted() : () => setBetaOpen(true);
-  const betaLabel = openAccess ? 'Sign up' : 'Sign up for Beta Testing';
+  const betaLabel = openAccess ? 'Sign up' : 'Join the beta';
 
   // Both heroes keep the beta sign-up under the tagline. Over the split hero
   // (a wide window) the bar is Sign In alone, in the window's top right

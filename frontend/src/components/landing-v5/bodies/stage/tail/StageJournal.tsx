@@ -10,7 +10,7 @@
  * classic landing's Journal (POSTS, ArticleArt), rescaled.
  *
  * The lead is the founding story whenever it is among the three: its photo
- * is the four of us, under a sentence that says "written by the four of us".
+ * is the four of us, under a heading that says "Notes from the four of us".
  * The rail keeps POSTS's order (newest first). No sign-up here: the closing
  * call to action after the answers is the page's one; a quiet link to every
  * story stands at the header's right (at the end, on a phone).
@@ -57,14 +57,11 @@ export function StageJournal() {
       <div className={WRAP}>
         <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between sm:gap-12">
           <div ref={copy} className={cn(ENTER.group, 'flex flex-col gap-4')}>
-            {/* "as it grows." keeps a line of its own wherever there is room */}
             <h2 id="journal-title" className={cn(D3, ENTER.statement, 'max-w-[22ch]')}>
-              The story of Sapling, <br className="max-sm:hidden" />
-              <em className="text-brand-forest">as it grows.</em>
+              Notes from the four of us.
             </h2>
             <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[46ch]')}>
-              Why we built it, where it&rsquo;s headed, and what we&rsquo;re learning about learning, written by
-              the four of us, once a month.
+              We&rsquo;re students too. Once a month we write about what we built and what we got wrong.
             </p>
           </div>
           <AllStories className="max-sm:hidden shrink-0 sm:mb-1.5" />

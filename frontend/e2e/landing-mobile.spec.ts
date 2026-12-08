@@ -70,7 +70,7 @@ test("the page runs act, stage and tail in order, never wider than the phone", a
 
 test("the beta dialog fits the phone and leads with the form", async ({ page }) => {
   await openLanding(page);
-  await page.getByRole("button", { name: "Sign up for Beta Testing" }).first().click();
+  await page.getByRole("button", { name: "Join the beta" }).first().click();
 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();

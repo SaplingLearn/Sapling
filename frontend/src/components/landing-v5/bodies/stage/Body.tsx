@@ -160,10 +160,11 @@ export function Body({ onBeta, ctaLabel }: BodyProps) {
       </div>
       {/* The journal (tail/). */}
       <StageJournal />
-      {/* The questions, right before the call to action they lead into.
-          Half the tail's seam at each side, as every plain section in the
-          tail gives (seams.ts). */}
-      <Answers className={cn(ANSWERS_FULL, HALF_SEAMS)} statement="What students ask first." />
+      {/* The questions, right before the call to action they lead into,
+          under the kit's own statement (the guardrail). Half the tail's
+          seam at each side, as every plain section in the tail gives
+          (seams.ts). */}
+      <Answers className={cn(ANSWERS_FULL, HALF_SEAMS)} />
       <StageClosing onBeta={onBeta} ctaLabel={ctaLabel} />
     </>
   );

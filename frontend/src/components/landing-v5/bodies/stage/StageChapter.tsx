@@ -5,7 +5,7 @@
  * rail's own type (stepType), so the stacked page reads like the rail and
  * the section's statement leads: the step's number in its circle and its
  * name as the heading ("Map"), its line under it ("Exam 2 is next Tuesday.
- * You're struggling with Eigenvalues."), the stake for its day, then its
+ * Eigenvalues is still red."), the stake for its day, then its
  * frame. Wide, the copy stays beside the frame as the frame scrolls (sticky
  * under the bar), on the stage's 4.5fr | 7.5fr split (4fr | 8fr from 1280 px,
  * as the pinned stage); on a phone the copy

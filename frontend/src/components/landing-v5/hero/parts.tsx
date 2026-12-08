@@ -40,7 +40,7 @@ export function taglineBox(tagline: HTMLElement | null, copy: HTMLElement, stage
 }
 
 /** The tagline as it reads once it has typed itself in. */
-export const HERO_TAGLINE = 'Grow Your Knowledge';
+export const HERO_TAGLINE = 'Learn it for real.';
 
 const risen = (on: boolean) => (on ? 'opacity-100 [transform:translateY(0)]' : 'opacity-0 [transform:translateY(25px)]');
 
@@ -107,7 +107,7 @@ export function Tagline({ on, text, className, ref }: { on: boolean; text: strin
 export function Cta({
   on,
   onBeta,
-  label = 'Sign up for Beta Testing',
+  label = 'Join the beta',
   className,
   buttonClassName,
   ref,

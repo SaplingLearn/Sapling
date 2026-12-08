@@ -149,35 +149,35 @@ export interface Faq {
 export const FAQS: Faq[] = [
   {
     q: 'Isn’t using AI to study just cheating?',
-    a: 'No, because Sapling never hands you the answer. It guides you toward the understanding: Socratic questioning, explanations you have to apply yourself, and TeachBack, where you do the explaining. Using Sapling is like having a tutor, not a ghostwriter. The work, and the learning, is still yours.',
+    a: 'Not the way Sapling works. It never hands you an answer to copy. The tutor asks you questions, shows you the slide that covers the idea, and has you explain it back in your own words. You do the work, so the learning is yours.',
   },
   {
     q: 'Will it just do my homework for me?',
-    a: "It won't, by design. Answer engines hand over the solution; Sapling walks you through the process and adapts to how you learn. If you paste a homework problem, expect guiding questions, not a finished answer to copy.",
+    a: 'No, and that’s on purpose. Paste in a homework problem and you’ll get a question back, or a hint about where to start, never a finished answer to copy. The problem set was never the point. Being able to do it is.',
   },
   {
     q: 'How is this different from just using ChatGPT?',
-    a: "A general chatbot forgets you the moment you close the tab. Sapling maps what you know, remembers what you struggled with, gives your weakest topics the most room in your study guides, and grounds itself in your actual course materials. It's a study system, not a conversation.",
+    a: 'ChatGPT starts from zero each time you open it. Sapling keeps a map of what you know in each course, remembers what you got wrong last week, and answers from your own slides and notes. Its study guides spend the most pages on your weakest topics.',
   },
   {
     q: 'Won’t I become dependent on the AI?',
-    a: 'We built Sapling to make you less dependent over time. Mastery only turns green when you can demonstrate understanding, and TeachBack literally requires you to explain concepts yourself. The goal is that you walk into the exam without us.',
+    a: 'That’s what we’re trying to prevent. A concept only turns green when you answer questions on it without help, and some checks ask you to explain it in your own words. The goal is that you walk into the exam without us.',
   },
   {
     q: 'What happens to my notes and documents?',
-    a: 'They stay yours. Uploads, notes, and messages are encrypted at rest (AES-256), used to build your graph and study materials, and never sold or used to train outside models. Your notes and finished work stay private; with Class intel on, course material like slides can also help your class. Delete a document and its data goes with it.',
+    a: 'They stay yours. Uploads, notes and messages are encrypted at rest (AES-256), used to build your map and study materials, and never sold or used to train outside models. Your notes and finished work stay private. With Class intel on, course material like lecture slides can also help your classmates. Delete a document and its data goes with it.',
   },
   {
     q: 'Are tools like Sapling allowed in my classes?',
-    a: "Sapling is a study aid, the same category as flashcards, tutoring, or a study group. It doesn't produce submittable work. That said, every course sets its own rules, so check your syllabus; our stance on academic integrity is in the Journal.",
+    a: 'Sapling is a study aid, like flashcards, a tutor or a study group. It doesn’t write anything you hand in. Every course sets its own rules, though, so check your syllabus. Our position on academic integrity is in the Journal.',
   },
   {
     q: 'What does it cost?',
-    a: "Nothing during beta. Beta testers get every feature free while we build, and a say in what we build next. Join the list below and you're in line.",
+    a: 'Nothing during the beta. Beta testers get every feature free while we build, and we ask them what to build next. Join the list below to get in line.',
   },
   {
     q: 'What if the AI gets something wrong?',
-    a: 'It can, which is why Sapling grounds answers in your uploaded course materials and shows its reasoning instead of just a verdict. You stay the judge. Spot an error? Flag it in one click and the tutor corrects course.',
+    a: 'It can. That’s why the tutor answers from the course materials you uploaded and shows where each answer came from, so you can check it. If something’s wrong, flag it in one click and the tutor fixes its answer.',
   },
 ];
 

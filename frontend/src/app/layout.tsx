@@ -13,8 +13,8 @@ import './globals.css';
 
 
 const DESCRIPTION =
-  'Sapling turns your syllabi, lecture notes, and readings into a living ' +
-  'knowledge graph — with an AI tutor, quizzes, and study guides that grow with you.';
+  'Upload your syllabus, slides and notes. Sapling maps what you know in each ' +
+  'course, and its tutor and quizzes help you learn the rest yourself.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(resolveSiteUrl(process.env)),

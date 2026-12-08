@@ -97,15 +97,15 @@ test("the landing page's copy is in the server-rendered HTML (#344)", async ({ r
   expect(html, "the wordmark's accessible name must survive SSR").toContain('aria-label="Sapling"');
 
   // the hero's CTA, then the constellation act's statement and its key
-  expect(html).toContain("Sign up for Beta Testing");
+  expect(html).toContain("Join the beta");
   expect(html, "the act's statement is the page's primary SEO payload").toContain(
-    "Your whole semester, one living map, updated as you learn.",
+    "Three courses on one map, redrawn each time you answer a question.",
   );
   expect(html).toContain("Mastered");
 
   // the stage below states what the product does, step by step, then closes
-  expect(html).toContain("Watch one concept grow.");
-  expect(html).toContain("It searches your course files first.");
-  expect(html).toContain("What students ask first.");
-  expect(html).toContain("Ready to");
+  expect(html).toContain("A week before Exam 2.");
+  expect(html).toContain("It answers from your Lecture 9 notes.");
+  expect(html).toContain("It won’t do your homework.");
+  expect(html).toContain("hardest course.");
 });
