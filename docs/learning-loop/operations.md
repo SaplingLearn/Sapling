@@ -194,10 +194,10 @@ the loop.
 | `STUDENT_DAILY_BUDGET_USD` | 0.20 | daily spend cap (× `BUDGET_NOVICE_MULTIPLIER` 2.5 for a novice-band concept) |
 | `STUDENT_SOFT_FRACTION` | 0.8 | share of a cap at which the soft level starts |
 | `STUDENT_MONTHLY_BUDGET_USD` | 2.00 | monthly spend cap |
-| `STUDENT_DAILY_TOKENS` | 400000 | daily token cap |
-| `STUDENT_DAILY_GRADES` | 300 | daily graded answers (the grader's own cap) |
-| `STUDENT_DAILY_TUTOR_CALLS` | 200 | daily tutor call count (`ai_tutor_daily_calls`, A39) |
-| `LEARN_RATE_LIMIT_PER_MIN` | 20 | model-running requests per minute |
+| `STUDENT_DAILY_TOKENS` | 400000 | daily token cap on the Free plan; scales with the student's AI plan (A157) |
+| `STUDENT_DAILY_GRADES` | 300 | daily graded answers (the grader's own cap); scales with the plan (A157) |
+| `STUDENT_DAILY_TUTOR_CALLS` | 200 | daily tutor call count (`ai_tutor_daily_calls`, A39); scales with the plan (A157) |
+| `LEARN_RATE_LIMIT_PER_MIN` | 20 | the student's own turn runs per minute (`ai_budget.RATE_LIMITED_TASKS`, A157); the same for every plan |
 | `PLATFORM_DAILY_BUDGET_USD` | unset | platform-wide spend **alert** (not a cap) |
 
 Session caps are in `backend/learning/params.py`: 40 tutor requests
