@@ -319,6 +319,8 @@ def refund_rate_limit(key: str, slot) -> None:
         try:
             bucket.remove(slot)
         except ValueError:
+            # The slot already aged out of the window (a claim pruned it) or
+            # was never recorded: nothing to give back, as the docstring says.
             pass
 
 
