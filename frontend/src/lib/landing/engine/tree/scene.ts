@@ -424,9 +424,12 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
     fit.update(vw, vh, dt, finished());
   };
 
-  // Point sizes follow the fit's scale: three.js sizes points from the canvas,
-  // not from the view offset, so without this a smaller picture keeps
-  // full-size dots and reads denser than the original.
+  // Point sizes follow the fit (its `dots`): three.js sizes points from the
+  // canvas, not from the view offset, so without this a smaller picture keeps
+  // full-size dots and reads denser than the original. They follow the scale
+  // the grown tree is drawn at, not the zoom: the close view of the sapling
+  // would otherwise draw its trunk as a stack of big discs that shrink as the
+  // camera pulls back.
   const sized: Array<[THREE.PointsMaterial, number]> = [];
   scene.traverse(o => {
     if (o instanceof THREE.Points && o.material instanceof THREE.PointsMaterial) sized.push([o.material, o.material.size]);
@@ -455,8 +458,8 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
   };
   let drawnScale = 1;
   const sizePoints = () => {
-    if (Math.abs(fit.scale - drawnScale) < 0.004) return;
-    drawnScale = fit.scale;
+    if (Math.abs(fit.dots - drawnScale) < 0.004) return;
+    drawnScale = fit.dots;
     for (const [mat, base] of sized) mat.size = base * drawnScale;
   };
 

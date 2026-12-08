@@ -1,11 +1,25 @@
 'use client';
 
 /**
- * Fixed navbar — full-bleed and transparent, with scroll-driven colour.
+ * Fixed navbar — full-bleed: clear over the hero, solid past it.
  *
- * No scrim behind it. The bar used to carry a 92px blurred band tinted
- * off-white, which read as a frosted overlay across the top of the page;
- * the bar now sits directly on whatever is under it.
+ * Over the hero there is no scrim behind it. The bar used to carry a 92px
+ * blurred band tinted off-white, which read as a frosted overlay across the
+ * top of the page; over the hero the bar sits directly on the hero's ground.
+ *
+ * Past the hero (navTheme's `useNavSolid`) the bar has a ground of its own:
+ * the page's colour, solid, with a moss-100 hairline under it, faded in
+ * while the bar is still hidden on the way down. It hides on the way down
+ * and comes back on the way up (useLanding), and when it came back clear it
+ * let what scrolled beneath show through: over the guardrails band's dark
+ * slab its wordmark measured 1.52:1 and Sign In 2.09:1, and the wordmark ran
+ * into the band's label. On its own ground they are 6.38:1 and 4.63:1
+ * wherever it is shown. The hairline is an inset shadow, so the bar keeps
+ * its height (pinnedParts/checkFit's NAV_CLEAR) and hides whole. Never glass
+ * or blur (brand.md: surfaces are solid).
+ *
+ * While keyboard focus is inside it, it is shown, whichever way the page
+ * last scrolled: Tab never lands on a control that is off the screen.
  *
  * The words are set bold in Sapling's own colours, with no shadow behind
  * them. A scrim, per-group capsules, a glow on the glyphs and ink that
@@ -29,13 +43,21 @@
  * CompanionShell. The divider that fenced the actions off from the row went
  * with the row. The `rule` and `pill*` fields in navTheme.ts are unused.
  *
- * The bar's show/hide transform is written directly to the node by the
- * engine's scroll handler, not through React.
+ * The bar's show/hide transform is written directly to the node by
+ * useLanding's scroll handler, not through React.
  */
 
 import { SaplingWordmark } from '@/components/SaplingWordmark';
-import type { NavTheme } from './navTheme';
+import { useNavSolid, type NavTheme } from './navTheme';
 import { cn } from "@/lib/cn";
+
+/** The bar's entrance and show/hide, and its ground fading in and out. */
+const BAR_MOTION =
+  '[transition:opacity_800ms_var(--ease-out),_transform_400ms_var(--ease-out),_background-color_var(--dur-slow)_var(--ease-out),_box-shadow_var(--dur-slow)_var(--ease-out)]';
+/** Past the hero: the page's own ground, solid, and a hairline under it. */
+const SOLID = 'bg-[var(--ld-page)] [box-shadow:inset_0_-1px_0_var(--color-moss-100)]';
+/** Over the hero: no ground (the same shadow, clear, so the two tween). */
+const CLEAR = 'bg-transparent [box-shadow:inset_0_-1px_0_transparent]';
 
 export function Navbar({
   navRef,
@@ -73,10 +95,12 @@ export function Navbar({
    *  already signed in (the page then points `onSignIn` into the app). */
   signInLabel?: string;
 }) {
+  const solid = useNavSolid(navRef);
   return (
     <nav
       ref={navRef}
-      className={cn("sapling-nav", "fixed top-0 left-0 right-0 z-50 py-5 px-[max(4.2vw,22px)] [transition:opacity_800ms_cubic-bezier(0.22,1,0.36,1),_transform_400ms_cubic-bezier(0.22,1,0.36,1)]", exploring ? "pointer-events-none" : "pointer-events-auto", heroMounted ? "[transform:translateY(0)]" : "[transform:translateY(-30px)]")}
+      data-surface={solid ? 'solid' : 'clear'}
+      className={cn("sapling-nav", "fixed top-0 left-0 right-0 z-50 py-5 px-[max(4.2vw,22px)]", BAR_MOTION, solid ? SOLID : CLEAR, "has-[:focus-visible]:[transform:none]!", exploring ? "pointer-events-none" : "pointer-events-auto", heroMounted ? "[transform:translateY(0)]" : "[transform:translateY(-30px)]")}
       style={{ opacity: exploring ? 0 : heroMounted ? 1 : 0 }}
     >
       <div className="ld-nav-row flex items-center justify-between gap-5">

@@ -1,0 +1,82 @@
+'use client';
+
+/**
+ * The dashboard, shown whole: right after "Watch one concept grow" has
+ * followed one concept, a short silent loop of the real dashboard (recorded
+ * from the app, scripts in the PR) under one centred statement. One big
+ * framed screen, the page's widest picture.
+ *
+ * The clip plays while it is on screen and stops when it leaves; a visible
+ * Pause / Play sits in the frame's corner (WCAG 2.2.2: anything that moves
+ * for more than five seconds can be paused). Under reduced motion it waits
+ * on its poster until asked. The frame stands up from a slight lean as it
+ * arrives (useReel), its one motion.
+ */
+import { Pause, Play } from 'lucide-react';
+import { useRef } from 'react';
+import { ENTER, useEntrance } from '@/components/landing-v5/kit/Entrance';
+import { D2, SENTENCE, WRAP } from '@/components/landing-v5/kit/typography';
+import { cn } from '@/lib/cn';
+import { HALF_SEAMS } from '../seams';
+import { useReel } from './useReel';
+
+/** The recording, in public/landing/: 22 s of the real dashboard on the
+ *  seeded demo student (hovers on two concepts and a course, the mastery
+ *  colours on and off, then the streak, plan and courses cards), H.264 at
+ *  1920x1200, ending on its first frame so it loops without a seam. One
+ *  format: every browser the landing supports plays H.264. */
+const CLIP = '/landing/dashboard-reel';
+
+export function StageReel() {
+  const copy = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  useEntrance(copy);
+  const { playing, toggle } = useReel(frame, video);
+  return (
+    <section id="dashboard" aria-labelledby="dashboard-title" className={cn('relative z-1', HALF_SEAMS)}>
+      <div className={WRAP}>
+        <div ref={copy} className={cn(ENTER.group, 'flex flex-col items-center gap-5 text-center')}>
+          <h2 id="dashboard-title" className={cn(D2, ENTER.statement, 'max-w-[18ch] text-balance')}>
+            Open it and know where you stand.
+          </h2>
+          <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[44ch] text-balance')}>
+            Every course, every concept and what to study next, on one screen.
+          </p>
+        </div>
+
+        <div className="mt-[clamp(40px,_7vh,_72px)] [perspective:1600px]">
+          <div
+            ref={frame}
+            className="relative origin-[50%_100%] overflow-hidden rounded-xl border border-moss-200 bg-bg-panel shadow-lg will-change-transform"
+          >
+            <video
+              ref={video}
+              className="block aspect-[16/10] w-full bg-bg-subtle object-cover object-top"
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              poster={`${CLIP}-poster.webp`}
+              aria-label="The Sapling dashboard: a student's courses, their knowledge map and what to study next"
+            >
+              <source src={`${CLIP}.mp4`} type="video/mp4" />
+            </video>
+            <button
+              type="button"
+              onClick={toggle}
+              aria-label={playing ? 'Pause the dashboard video' : 'Play the dashboard video'}
+              className={cn(
+                'absolute right-3 bottom-3 grid size-10 place-items-center rounded-full border border-moss-200 bg-bg-panel/90 text-moss-900 shadow-sm backdrop-blur-sm',
+                '[transition:background-color_var(--dur)_var(--ease-out),scale_var(--dur)_var(--ease-out)] hover:bg-bg-panel active:scale-95',
+                'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]',
+              )}
+            >
+              {playing ? <Pause aria-hidden size={16} strokeWidth={2.2} /> : <Play aria-hidden size={16} strokeWidth={2.2} />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

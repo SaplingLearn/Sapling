@@ -172,6 +172,10 @@ export interface ViewFit {
   update(vw: number, vh: number, dt: number | null, finished: boolean): void;
   /** How much larger than the original the picture is drawn right now. */
   readonly scale: number;
+  /** How much larger than the original a dot is drawn right now: at the size
+   *  it will have once the tree is grown and framed, whatever the zoom. The
+   *  close view of the sapling magnifies the tree, never its dots. */
+  readonly dots: number;
   /** The box the tree fills on screen this frame (as it is seen now, not
    *  wherever it swings): its centre and half-size as fractions of the view.
    *  Null before a fit. */
@@ -203,6 +207,7 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
   let frame: TreeFrame | null = null;
   let axis: { x: number; z: number } | null = null;
   let scale = 1;
+  let dots = 1;
   let fitted = false;
   // The zoom (scale over the original camera's distance from the trunk) and
   // its speed.
@@ -359,6 +364,9 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
     get scale() {
       return scale;
     },
+    get dots() {
+      return dots;
+    },
     get tree() {
       return tree;
     },
@@ -372,6 +380,7 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
       camera.aspect = vw / Math.max(1, vh);
       if (!frame || !engine.branches[0]?.segments[0]) {
         scale = 1;
+        dots = 1;
         tree = null;
         camera.clearViewOffset();
         camera.updateProjectionMatrix();
@@ -398,10 +407,13 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
       const fill = engine.sizeFill;
       let target: number;
       let time: number;
+      /** The zoom the tree is heading for: where its dots are sized. */
+      let aim: number;
       if (finished) {
         // Finished: the last small correction, slow; faster if it has to
         // give way.
         target = Math.min(settled, SETTLED_ROOM * soft);
+        aim = target;
         time = target < zoom ? giveWayTime : settleTime;
       } else {
         // Growing: the pull-back, eased along the growth's own clock from a
@@ -425,6 +437,7 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
         }
         const ahead = Math.max(0.5 * soft, soft + Math.min(0, trend) * lookAhead);
         target = Math.min(closest, SETTLED_ROOM * end * (PULL_BACK + (1 - PULL_BACK) * eased), GROWING_ROOM * ahead);
+        aim = Math.min(settled, SETTLED_ROOM * end);
         // Out promptly, back in slowly: when the tree stops growing the
         // look-ahead lets go of the room it was keeping, and taking that
         // back at the follow's pace would be a lurch inward.
@@ -458,6 +471,10 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
         }
       }
       scale = Math.max(MIN_SCALE, zoom * distance);
+      // A dot's size on screen goes with its world size over the camera's
+      // distance, times the scale: sized at the aim's scale for this distance
+      // it stays one size while the camera approaches and the zoom pulls back.
+      dots = Math.max(MIN_SCALE, Math.min(aim, zoom) * distance);
       // A view offset maps the full view to pixels 1:1, so a full view smaller
       // than the window draws everything smaller (the window reaches past it).
       // Only the zoom eases: the offset is exact every frame, so the base

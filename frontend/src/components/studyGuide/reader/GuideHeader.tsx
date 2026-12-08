@@ -24,7 +24,8 @@ function GuideChips({ guide, days }: { guide: GuideDetail; days: number | null }
   );
 }
 
-function SpacePanel({ guide }: { guide: GuideDetail }) {
+/** The space bar and its heading (also drawn by the landing page). */
+export function SpacePanel({ guide }: { guide: GuideDetail }) {
   const bars = sectionBars(guide.content);
   if (bars.length === 0) return null;
   return (

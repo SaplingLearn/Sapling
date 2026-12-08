@@ -3,8 +3,8 @@
  * The landing's Get Started and Sign In (sign in first, 2026-11-12). Get
  * Started no longer plays onboarding over the landing: signed out it opens
  * the sign-in box titled "Get started."; signed in it goes where sign-in
- * would, by the account's approval and onboarding state. The animated acts
- * are stubbed: only the navbar and the sign-in box are real here.
+ * would, by the account's approval and onboarding state. The hero and the
+ * body are stubbed: only the navbar and the sign-in box are real here.
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,15 +46,9 @@ vi.mock('@/components/landing/useLanding', () => ({
   }),
 }));
 const Stub = vi.hoisted(() => () => null);
-vi.mock('@/components/landing-v5/ActGraph', () => ({ ActGraph: Stub, RiseBand: Stub }));
-vi.mock('@/components/landing-v5/ActIngest', () => ({ ActIngest: Stub }));
 vi.mock('@/components/landing-v5/BetaModal', () => ({ BetaModal: Stub }));
-vi.mock('@/components/landing-v5/ActTutor', () => ({ ActTutor: Stub }));
-vi.mock('@/components/landing-v5/Closing', () => ({ FinalCta: Stub, SiteFooter: Stub }));
-vi.mock('@/components/landing-v5/Faq', () => ({ Faq: Stub }));
-vi.mock('@/components/landing-v5/FeatureLab', () => ({ FeatureLab: Stub }));
-vi.mock('@/components/landing-v5/Journal', () => ({ Journal: Stub }));
-vi.mock('@/components/landing-v5/Gallery', () => ({ Gallery: Stub }));
+vi.mock('@/components/landing-v5/Closing', () => ({ SiteFooter: Stub }));
+vi.mock('@/components/landing-v5/bodies/stage/Body', () => ({ Body: Stub }));
 vi.mock('@/components/landing-v5/Hero', () => ({ Hero: Stub }));
 vi.mock('@/components/landing-v5/IntroOverlay', () => ({ IntroOverlay: Stub }));
 
