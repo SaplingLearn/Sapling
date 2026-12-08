@@ -16,19 +16,14 @@ import {
   updateGradedAssignment,
   deleteGradedAssignment,
   setLetterScale,
-  getGradescopeStatus,
-  listGradescopeLinks,
-  syncGradescopeCourse,
   setCurveSettings,
 } from "@/lib/api";
-import { humanizeError, statusOf } from "@/lib/errorMessage";
+import { humanizeError } from "@/lib/errorMessage";
 import { applyCurveToAssignment, hasCurveData } from "@/components/Gradebook/curveUtils";
 import { EditWeightsModal } from "@/components/Gradebook/EditWeightsModal";
 import { AssignmentList } from "@/components/Gradebook/AssignmentList";
 import { AssignmentModal, type AssignmentDraft } from "@/components/Gradebook/AssignmentModal";
 import { LetterScaleEditor } from "@/components/Gradebook/LetterScaleEditor";
-import { GradescopeSyncModal } from "@/components/Gradebook/GradescopeSyncModal";
-import { gradescopeConnectionState, needsGradescopeSignIn } from "@/components/Gradebook/gradescopeState";
 import { percentColor } from "@/components/Gradebook/CourseCard";
 import { projectGrade, droppedAssignmentIds } from "@/components/Gradebook/GradeProjector";
 import { GradePredictorPanel } from "@/components/Gradebook/GradePredictorPanel";
@@ -239,13 +234,7 @@ export function GradebookCourseScreen({ courseId }: Props) {
   }, [data, courseId]);
   const [editWeights, setEditWeights] = React.useState(false);
   const [editScale, setEditScale] = React.useState(false);
-  const [syncOpen, setSyncOpen] = React.useState(false);
   const [highlightedCategory, setHighlightedCategory] = React.useState<string | null>(null);
-  const [gscope, setGscope] = React.useState<{
-    ready: boolean;
-    lastSyncedAt: string | null;
-  }>({ ready: false, lastSyncedAt: null });
-  const [gscopeBusy, setGscopeBusy] = React.useState(false);
   const [assignModal, setAssignModal] = React.useState<{
     open: boolean;
     initial: import("@/lib/types").GradedAssignment | null;
@@ -300,77 +289,6 @@ export function GradebookCourseScreen({ courseId }: Props) {
     const seq = refreshSeq;
     return () => { seq.current++; };
   }, [loadInitial]);
-
-  // Without ?semester= the term is whatever the course load resolved. Asking
-  // before then would list every term's link, and that unscoped answer could
-  // land after the scoped one and mark this term as linked.
-  const courseLoaded = data !== null;
-  const gscopeSeq = React.useRef(0);
-  const refreshGscope = React.useCallback(async () => {
-    if (!userId) return;
-    if (!currentSemesterParam() && !courseLoaded) return;
-    // Latest-wins, like refresh(): an older status answer must not mark the
-    // course linked (or unlinked) over a newer one.
-    const seq = ++gscopeSeq.current;
-    try {
-      const status = await getGradescopeStatus(userId);
-      if (seq !== gscopeSeq.current) return;
-      // Only a working connection syncs in one click. Disconnected (links
-      // survive a disconnect) or rejected credentials open the dialog instead.
-      if (gradescopeConnectionState(status) !== "connected") {
-        setGscope({ ready: false, lastSyncedAt: null });
-        return;
-      }
-      const res = await listGradescopeLinks(userId, currentSemesterParam() ?? data?.semester);
-      if (seq !== gscopeSeq.current) return;
-      const myLink = res.links.find((l) => l.sapling_course_id === courseId);
-      setGscope({
-        ready: !!myLink,
-        lastSyncedAt: myLink?.last_synced_at ?? null,
-      });
-    } catch {
-      if (seq !== gscopeSeq.current) return;
-      setGscope({ ready: false, lastSyncedAt: null });
-    }
-  }, [userId, courseId, courseLoaded, data?.semester]);
-
-  React.useEffect(() => {
-    refreshGscope();
-  }, [refreshGscope]);
-
-  const directSyncGradescope = React.useCallback(async () => {
-    if (!userId) return;
-    setGscopeBusy(true);
-    try {
-      const res = await syncGradescopeCourse(userId, courseId, currentSemesterParam() ?? data?.semester);
-      const summary =
-        res.failed > 0
-          ? `Synced: ${res.inserted} added · ${res.updated} updated · ${res.failed} failed`
-          : `Synced: ${res.inserted} added · ${res.updated} updated`;
-      if (res.failed > 0) toast.error(summary);
-      else toast.success(summary);
-      await Promise.all([refresh(), refreshGscope()]);
-    } catch (err: unknown) {
-      const msg = humanizeError(err, "Sync failed");
-      toast.error(msg);
-      // #770: only the typed Gradescope rejection means "reconnect Gradescope";
-      // 400 = no course linked, 409 = ambiguous links — both fixed in the
-      // dialog. A 401 is Sapling's own session: the toast says so, and the
-      // Gradescope dialog is the wrong remedy for it.
-      const status = statusOf(err);
-      if (needsGradescopeSignIn(err) || status === 400 || status === 409) {
-        setSyncOpen(true);
-        await refreshGscope();
-      }
-    } finally {
-      setGscopeBusy(false);
-    }
-  }, [userId, courseId, data?.semester, refresh, refreshGscope, toast]);
-
-  const onClickSyncButton = React.useCallback(() => {
-    if (gscope.ready && !gscopeBusy) directSyncGradescope();
-    else setSyncOpen(true);
-  }, [gscope.ready, gscopeBusy, directSyncGradescope]);
 
   const onEditGrade = React.useCallback(
     async (id: string, points: number | null) => {
@@ -673,13 +591,6 @@ export function GradebookCourseScreen({ courseId }: Props) {
                 onAdd={() => setAssignModal({ open: true, initial: null })}
                 onEditFull={(a) => setAssignModal({ open: true, initial: a })}
                 onEditGrade={onEditGrade}
-                onSyncGradescope={onClickSyncButton}
-                onGradescopeSettings={
-                  gscope.ready ? () => setSyncOpen(true) : undefined
-                }
-                gradescopeReady={gscope.ready}
-                gradescopeBusy={gscopeBusy}
-                gradescopeLastSyncedAt={gscope.lastSyncedAt}
               />
             </>
           ) : null}
@@ -737,22 +648,6 @@ export function GradebookCourseScreen({ courseId }: Props) {
             onSave={async (scale) => {
               await setLetterScale(userId, courseId, scale, currentSemesterParam());
               await refresh();
-            }}
-          />
-
-          <GradescopeSyncModal
-            open={syncOpen}
-            userId={userId}
-            saplingCourseId={courseId}
-            semester={data.semester}
-            saplingCourseLabel={`${data.course_code} · ${data.course_name}`}
-            onClose={() => {
-              setSyncOpen(false);
-              refreshGscope();
-            }}
-            onSynced={() => {
-              refresh();
-              refreshGscope();
             }}
           />
 

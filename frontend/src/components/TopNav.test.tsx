@@ -113,11 +113,11 @@ describe("TopNav — desktop group labels", () => {
     },
   );
 
-  it("highlights the Tools group when on /gradebook", () => {
-    mockedUsePathname.mockReturnValue("/gradebook");
+  it("leaves the Tools group inactive on the unlisted gradebook route", () => {
+    vi.mocked(usePathname).mockReturnValue("/gradebook");
     render(<TopNav />);
     const tools = screen.getByRole("button", { name: /^Tools/ });
-    expect(tools).toHaveTwStyle({ fontWeight: 700 });
+    expect(tools).toHaveTwStyle({ fontWeight: 500 });
   });
 });
 
@@ -247,7 +247,7 @@ describe("TopNav — dropdown behavior", () => {
     const tools = screen.getByRole("button", { name: /^Tools/ });
     fireEvent.click(tools);
 
-    expect(screen.getByText("Grades")).toBeTruthy();
+    expect(screen.queryByText("Grades")).toBeNull();
     expect(screen.getByText("Notetaker")).toBeTruthy();
     expect(screen.getByText("Course Planner")).toBeTruthy();
   });

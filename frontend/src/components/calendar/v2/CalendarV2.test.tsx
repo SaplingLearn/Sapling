@@ -577,6 +577,20 @@ describe("an item's card and the form", () => {
     expect(google.getAttribute("aria-label")).toBe(CARD_COPY.onGoogle);
   });
 
+  it("shows a Gradescope deadline and opens a guide scoped to its assignment", async () => {
+    const assignment = {
+      ...a("hw1", "Homework 1", "2026-03-20", "cs", "homework"),
+      source: "gradescope", semester: "Spring 2026",
+    };
+    renderCalendar({ assignments: [assignment] });
+    openCard("hw1");
+    const card = await screen.findByTestId("calendar-popover");
+    expect(within(card).getByTestId("calendar-card-provenance")).toHaveTextContent("From Gradescope");
+    expect(within(card).getByTestId("calendar-card-study")).toHaveAttribute(
+      "href", "/study/guide?course=cs&assignment=hw1&semester=Spring+2026",
+    );
+  });
+
   it("what an exam covers: a count, its concepts weakest first with their mastery, and Study these", async () => {
     renderCalendar();
     openCard("mid2", /Midterm 2/);

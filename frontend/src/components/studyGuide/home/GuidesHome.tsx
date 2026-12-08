@@ -19,6 +19,7 @@ import { AIDisclaimerChip } from "@/components/chat/AIDisclaimerChip";
 import { TopBar } from "@/components/TopBar";
 import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
+import { courseInTerm } from "@/lib/useActiveSemester";
 import type { GuideCard as Guide } from "@/lib/studyGuide/types";
 import { SAVED_GUIDES_PARAM, editUrlInPlace, studyGuideReaderHref, studyHref } from "@/lib/toolHrefs";
 
@@ -49,13 +50,30 @@ export function GuidesHome({
   // Read once, on arrival. A render reads the router's params, never the live
   // URL: on a client-side navigation that is still the page being left.
   const [savedOnly, setSavedOnlyState] = React.useState(() => params.get(SAVED_GUIDES_PARAM) === "1");
-  const [creating, setCreating] = React.useState(false);
+  const [target, setTarget] = React.useState(() => {
+    const courseId = params.get("course");
+    const assignmentId = params.get("assignment");
+    return courseId && assignmentId ? { courseId, assignmentId, semester: params.get("semester") } : null;
+  });
+  const [creating, setCreating] = React.useState(target !== null);
+  const guideSemester = target?.semester ?? term.semester;
+  const guideCourses = target && guideSemester
+    ? term.enrolled.filter(course => courseInTerm(course, guideSemester))
+    : term.courses;
 
   const shown = React.useMemo(
     () => sortGuides(searchGuides(savedOnly ? savedGuides(list.guides) : list.guides, query), sort),
     [list.guides, savedOnly, query, sort],
   );
-  const openNew = () => setCreating(true);
+  const openNew = () => { setTarget(null); setCreating(true); };
+  const closeNew = () => {
+    setCreating(false);
+    if (!target) return;
+    setTarget(null);
+    const url = new URL(window.location.href);
+    for (const param of ["assignment", "course", "semester"]) url.searchParams.delete(param);
+    editUrlInPlace(url);
+  };
   // The URL follows the toggle, with no navigation, so a reload keeps it.
   const setSavedOnly = (on: boolean) => {
     setSavedOnlyState(on);
@@ -96,12 +114,13 @@ export function GuidesHome({
       {creating && (
         <NewGuideModal
           userId={userId}
-          courses={term.courses}
+          courses={guideCourses}
           coursesReady={term.ready}
           coursesFailed={term.failed}
           onRetryCourses={term.reload}
-          semester={term.semester}
-          onClose={() => setCreating(false)}
+          semester={guideSemester}
+          initialTarget={target ?? undefined}
+          onClose={closeNew}
           onCreated={guideId => router.push(studyGuideReaderHref(guideId))}
           onCreatedLater={list.reload}
         />

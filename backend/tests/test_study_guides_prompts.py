@@ -81,6 +81,12 @@ def _envelopes(message: str) -> int:
 # ── The outline message ───────────────────────────────────────────────────────
 
 
+def test_assignment_deadline_is_part_of_the_guide_context():
+    brief = _brief(scope_kind="assignment", scope_label="Lab 5", due_date="2026-12-11")
+    message = prompts.outline_message(brief, low=3, high=5)
+    assert "Lab 5 (an assignment), due 2026-12-11" in message
+
+
 def test_the_outline_message_carries_the_labels_the_outline_agent_is_told_about():
     message = prompts.outline_message(_brief(), low=3, high=5)
 

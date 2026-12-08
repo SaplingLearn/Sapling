@@ -40,6 +40,7 @@ interface Props {
   saplingCourseLabel?: string;
   semester?: string;
   reconnect?: boolean;
+  onVerified?: (courses: GradescopeCourse[]) => void;
   onClose: () => void;
   /** Fired after a successful sync. Not called in settings/connect-only mode. */
   onSynced?: () => void;
@@ -66,12 +67,12 @@ function buSsoErrorCopy(e: unknown): string {
     return "Duo push was denied. Try again and tap Approve.";
   }
   if (/captcha/i.test(head)) {
-    return "BU asked for a CAPTCHA. The automated flow can't solve those. Use the cookie-paste option instead.";
+    return "BU asked for a CAPTCHA. Try BU sign-in again later, or use a Gradescope password.";
   }
   if (gradescopeErrorCode(e) === GRADESCOPE_AUTH_FAILED) {
     // Status-less so a diagnostic detail falls back to BU copy, not the
     // generic status copy. (A 401 is Sapling's own session, never this.)
-    return humanizeError({ detail }, "BU sign-in failed. Try again, or connect with session cookies instead.");
+    return humanizeError({ detail }, "BU sign-in failed. Try again, or use a Gradescope password.");
   }
   return humanizeError(e, "SSO failed unexpectedly.");
 }
@@ -115,6 +116,7 @@ function useGradescopeSyncFlow({
   saplingCourseId,
   semester,
   reconnect = false,
+  onVerified,
   onSynced,
 }: Omit<Props, "open" | "onClose" | "saplingCourseLabel">) {
   const [mounted, setMounted] = React.useState(false);
@@ -126,23 +128,18 @@ function useGradescopeSyncFlow({
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
 
-  // Cookie-paste form
-  const [gradescopeSession, setGradescopeSession] = React.useState("");
-  const [signedToken, setSignedToken] = React.useState("");
-
   // BU SSO form
   const [buUsername, setBuUsername] = React.useState("");
   const [buPassword, setBuPassword] = React.useState("");
 
   // Linking
   const [courses, setCourses] = React.useState<GradescopeCourse[]>([]);
-  const [linkedGsCourseId, setLinkedGsCourseId] = React.useState<string | null>(null);
 
   // Sync result
   const [result, setResult] = React.useState<GradescopeSyncResult | null>(null);
   // A queued sync (#116) that outlasted the server's wait: it keeps running
   // and the dialog polls for its outcome. It may be closed meanwhile; the
-  // poll carries on and still refreshes the gradebook when the sync ends.
+  // poll carries on and still refreshes the connection status when the sync ends.
   const [syncPending, setSyncPending] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const submitting = React.useRef(false);
@@ -235,6 +232,7 @@ function useGradescopeSyncFlow({
         if (!isLatest(run)) return;
         setCourses(gs.courses);
         setStage("connected");
+        onVerified?.(gs.courses);
         return;
       }
       const links = await listGradescopeLinks(userId, semester);
@@ -247,20 +245,17 @@ function useGradescopeSyncFlow({
       }
       // Already linked: show "ready" without logging in. Sync logs in itself,
       // and an expired session there returns to sign-in (onSyncNow).
-      setLinkedGsCourseId(myLink.gradescope_course_id);
       setStage("ready");
     } catch (e: unknown) {
       failVerification(run, e);
     }
-  }, [userId, saplingCourseId, semester, chooseCourse, beginRun, isLatest, failVerification]);
+  }, [userId, saplingCourseId, semester, chooseCourse, beginRun, isLatest, failVerification, onVerified]);
 
   React.useEffect(() => {
     setResult(null);
     setError(null);
     setEmail("");
     setPassword("");
-    setGradescopeSession("");
-    setSignedToken("");
     setBuUsername("");
     setBuPassword("");
     if (reconnect) setStage("choose-mode");
@@ -328,46 +323,6 @@ function useGradescopeSyncFlow({
     }
   }
 
-  async function onSubmitCookies(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    const session = gradescopeSession.trim();
-    if (!session) {
-      setError("Paste your _gradescope_session cookie value.");
-      return;
-    }
-    if (submitting.current) return;
-    submitting.current = true;
-    setSaving(true);
-    try {
-      await saveGradescopeCredentials(userId, {
-        auth_mode: "cookies",
-        gradescope_session: session,
-        signed_token: signedToken.trim() || undefined,
-      });
-      if (!active.current) return;
-      setGradescopeSession("");
-      setSignedToken("");
-      await refreshState();
-    } catch (e: unknown) {
-      // Show what the backend actually said. The previous canned message fired
-      // on any "expired"/"invalid" substring, which swallowed the specific
-      // reason — expired session vs. truncated cookie vs. a 401 from Sapling's
-      // own require_self — and pointed all three at "re-copy your cookies",
-      // advice that is wrong for two of them. humanizeError pulls `detail` off
-      // the ApiError envelope and still guarantees no raw JSON reaches the UI.
-      setError(
-        humanizeError(
-          e,
-          "Those cookies didn't authenticate. Copy them again from a freshly signed-in tab.",
-        ),
-      );
-    } finally {
-      submitting.current = false;
-      setSaving(false);
-    }
-  }
-
   async function onPickCourse(gsCourseId: string) {
     if (!saplingCourseId || submitting.current) return;
     submitting.current = true;
@@ -376,11 +331,11 @@ function useGradescopeSyncFlow({
     try {
       await linkGradescopeCourse(userId, saplingCourseId, gsCourseId, semester);
       if (!active.current) return;
-      setLinkedGsCourseId(gsCourseId);
       setLastSyncedAt(null);
       setStage("ready");
     } catch (e: unknown) {
       setError(humanizeError(e, "Couldn't link course"));
+      return;
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -403,7 +358,7 @@ function useGradescopeSyncFlow({
       });
       if (!active.current) {
         // Closed while a queued sync was still running (the pending note
-        // allows that): it has finished now, so refresh the gradebook as the
+        // allows that): it has finished now, so refresh Settings as the
         // note promised. A sync that never went pending reports nothing.
         if (wentPending) onSynced?.();
         return;
@@ -441,7 +396,6 @@ function useGradescopeSyncFlow({
     try {
       await deleteGradescopeCredentials(userId);
       if (!isLatest(run)) return;
-      setLinkedGsCourseId(null);
       setError(null);
       setStage("choose-mode");
     } catch (e: unknown) {
@@ -456,12 +410,11 @@ function useGradescopeSyncFlow({
   return {
     mounted, stage, error, lastSyncedAt,
     email, setEmail, password, setPassword,
-    gradescopeSession, setGradescopeSession, signedToken, setSignedToken,
     buUsername, setBuUsername, buPassword, setBuPassword,
-    courses, linkedGsCourseId, result, syncPending, saving,
+    courses, result, syncPending, saving,
     dialogRef, fieldId,
     goTo, refreshState, chooseCourse,
-    onSubmitCredentials, onSubmitBuSso, onSubmitCookies,
+    onSubmitCredentials, onSubmitBuSso,
     onPickCourse, onSyncNow, onResetCredentials,
   };
 }
@@ -560,7 +513,6 @@ function renderStageBody(flow: SyncFlow, saplingCourseLabel: string | undefined,
       {stage === "choose-mode" && (
         <ChooseModeStep
           onPickPassword={() => flow.goTo("credentials")}
-          onPickCookies={() => flow.goTo("cookies")}
           onPickBuSso={() => flow.goTo("bu-sso-form")}
           onCancel={onClose}
         />
@@ -578,18 +530,6 @@ function renderStageBody(flow: SyncFlow, saplingCourseLabel: string | undefined,
       )}
 
       {stage === "bu-sso-waiting" && <BuSsoWaitingStep />}
-
-      {stage === "cookies" && (
-        <CookiePasteStep
-          gradescopeSession={flow.gradescopeSession}
-          signedToken={flow.signedToken}
-          setGradescopeSession={flow.setGradescopeSession}
-          setSignedToken={flow.setSignedToken}
-          saving={saving}
-          onSubmit={flow.onSubmitCookies}
-          onBack={backToChoices}
-        />
-      )}
 
       {stage === "credentials" && (
         <CredentialsStep flow={flow} onBack={backToChoices} onCancel={onClose} />
@@ -874,12 +814,8 @@ function ReadyStep({
       <p
         className="font-serif text-base leading-[1.6] text-text-dim mt-0 mx-0 mb-4"
       >
-        Sapling will pull every assignment from Gradescope course{" "}
-        <span className="mono text-text">
-          {flow.linkedGsCourseId}
-        </span>{" "}
-        and update grades in {saplingCourseLabel}. New assignments
-        are matched to categories by title where possible. You can re-categorize them after.
+        Sync assignments and due dates for {saplingCourseLabel || "this course"}.
+        Upcoming deadlines appear in Calendar and Learn.
       </p>
       {lastSyncedAt && (
         <p
@@ -893,8 +829,7 @@ function ReadyStep({
           role="status"
           className="text-md leading-[1.5] text-text-dim mt-0 mx-0 mb-4"
         >
-          Still syncing — this one is taking longer than usual. We&apos;ll refresh
-          your gradebook when it finishes.
+          Syncing is taking longer than usual. You can close this dialog while it finishes.
         </p>
       )}
       <div className="flex justify-between gap-3 flex-wrap">
@@ -952,8 +887,8 @@ function DoneStep({
         className="font-serif text-[15px] leading-[1.6] text-text mt-0 mx-0 mb-4.5"
       >
         {result.failed > 0
-          ? "Some assignments could not be saved. Retry the sync to import the remaining grades."
-          : "Pulled grades from Gradescope."}
+          ? "Some assignments could not be saved. Retry the sync to import the remaining assignments."
+          : "Assignments synced from Gradescope."}
       </p>
       <div
         className="grid grid-cols-[repeat(4,_1fr)] gap-3 mb-6"
@@ -1010,17 +945,14 @@ function SyncStat({
 
 // ───────────────────────────────────────────────────────────────────────────
 // Mode picker — first step when a user has no saved Gradescope creds.
-// Password mode covers accounts with a Gradescope-side password. Cookie
-// mode also supports schools without an automated SSO flow.
+// Password mode covers accounts with a Gradescope-side password.
 // ───────────────────────────────────────────────────────────────────────────
 function ChooseModeStep({
   onPickPassword,
-  onPickCookies,
   onPickBuSso,
   onCancel,
 }: {
   onPickPassword: () => void;
-  onPickCookies: () => void;
   onPickBuSso: () => void;
   onCancel: () => void;
 }) {
@@ -1029,7 +961,7 @@ function ChooseModeStep({
       <p
         className="font-serif text-base leading-[1.6] text-text-dim mt-0 mx-0 mb-4.5"
       >
-        Three ways to connect. Pick whichever matches how you sign in to
+        Two ways to connect. Pick whichever matches how you sign in to
         Gradescope.
       </p>
 
@@ -1044,13 +976,6 @@ function ChooseModeStep({
         body="If you set a Gradescope-side password (no SSO). We sign in once and keep only the Gradescope session, never your password; enter it again when the session expires."
         onClick={onPickPassword}
       />
-      <div className="h-3" />
-      <ModeCard
-        title="Session cookies (manual)"
-        body="If you'd rather paste session cookies yourself. Works for any school. Reconnect when the session expires or you sign out of Gradescope."
-        onClick={onPickCookies}
-      />
-
       <div className="flex justify-end mt-5">
         <button type="button" className="btn" onClick={onCancel}>
           Cancel
@@ -1227,105 +1152,3 @@ function ModeCard({
     </button>
   );
 }
-
-function CookiePasteStep({
-  gradescopeSession,
-  signedToken,
-  setGradescopeSession,
-  setSignedToken,
-  saving,
-  onSubmit,
-  onBack,
-}: {
-  gradescopeSession: string;
-  signedToken: string;
-  setGradescopeSession: (v: string) => void;
-  setSignedToken: (v: string) => void;
-  saving: boolean;
-  onSubmit: (e: React.FormEvent) => void;
-  onBack: () => void;
-}) {
-  const fieldId = React.useId();
-  return (
-    <form onSubmit={onSubmit}>
-      <p
-        className="font-serif text-base leading-[1.6] text-text-dim mt-0 mx-0 mb-3"
-      >
-        Sign in to Gradescope normally in another tab (BU SSO + Duo,
-        whatever your school uses). Then copy these two cookie values out
-        of DevTools.
-      </p>
-      <ol
-        className="font-serif text-md leading-[1.6] text-text-dim mt-0 mx-0 mb-4.5 pl-5"
-      >
-        <li>
-          With Gradescope open, press <kbd className="inline-block py-px px-1.5 border border-border [border-bottom-width:2px] rounded-xs font-sans text-xs bg-bg-subtle text-text">F12</kbd> (or right-click
-          → Inspect).
-        </li>
-        <li>
-          Go to <strong className="text-text">Application</strong> →{" "}
-          <strong className="text-text">Cookies</strong> →{" "}
-          <span className="mono text-text">
-            https://www.gradescope.com
-          </span>
-          .
-        </li>
-        <li>
-          Copy the <strong className="text-text">Value</strong> of{" "}
-          <span className="mono">_gradescope_session</span> and, if present,{" "}
-          <span className="mono">signed_token</span>.
-        </li>
-      </ol>
-
-      <label
-        htmlFor={`${fieldId}-session`}
-        className="mono block text-md text-text-muted mb-1.5"
-      >
-        _gradescope_session <span className="text-err">*</span>
-      </label>
-      <textarea
-        id={`${fieldId}-session`}
-        value={gradescopeSession}
-        onChange={(e) => setGradescopeSession(e.target.value)}
-        required
-        rows={2}
-        spellCheck={false}
-        autoComplete="off"
-        className="w-full py-2.5 px-3 rounded-sm border border-border bg-bg-input text-text font-code text-sm resize-y mb-3.5"
-      />
-
-      <label
-        htmlFor={`${fieldId}-token`}
-        className="mono block text-md text-text-muted mb-1.5"
-      >
-        signed_token <span className="text-text-muted">(optional)</span>
-      </label>
-      <textarea
-        id={`${fieldId}-token`}
-        value={signedToken}
-        onChange={(e) => setSignedToken(e.target.value)}
-        rows={2}
-        spellCheck={false}
-        autoComplete="off"
-        className="w-full py-2.5 px-3 rounded-sm border border-border bg-bg-input text-text font-code text-sm resize-y mb-5"
-      />
-
-      <div
-        className="flex gap-2.5 justify-between items-center"
-      >
-        <button
-          type="button"
-          className="btn btn--ghost py-1.5 px-2.5 text-sm"
-          onClick={onBack}
-          disabled={saving}
-        >
-          ← Back
-        </button>
-        <button type="submit" className="btn btn--primary" disabled={saving}>
-          {saving ? "Connecting…" : "Verify & connect"}
-        </button>
-      </div>
-    </form>
-  );
-}
-

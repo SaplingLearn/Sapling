@@ -96,9 +96,9 @@ export type Handoff = { route: string } | { page: string };
 /**
  * After a successful save. Google Calendar's consent flow is a full page load
  * (the backend redirects to Google); it brings the student back to the
- * Gradebook when they chose Gradescope too, where they sign in to it.
+ * Connected accounts when they chose Gradescope too, where they sign in to it.
  */
 export function handoffFor(userId: string, conn: ConnChoices): Handoff {
-  if (conn.gcal) return { page: calendarAuthUrl(userId, conn.gradescope ? "/gradebook" : undefined) };
-  return { route: conn.gradescope ? "/gradebook" : "/dashboard" };
+  if (conn.gcal) return { page: calendarAuthUrl(userId, conn.gradescope ? "/settings/connections" : undefined) };
+  return { route: conn.gradescope ? "/settings/connections" : "/dashboard" };
 }

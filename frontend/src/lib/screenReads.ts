@@ -143,6 +143,5 @@ export const SCREEN_PREFETCH: Record<string, Prefetch> = {
   "/calendar": (u) => [reads.allAssignments(u), reads.courses(u), reads.calendarStatus(u)],
   "/social": (u) => [reads.userRooms(u), reads.friends(u), reads.friendRequests(u), reads.publicRooms(u)],
   "/achievements": (u) => [reads.achievements(u), reads.gamificationMe(u)],
-  "/gradebook": (u) => [reads.courses(u), reads.semesters()],
   "/notetaker": (u) => [reads.courses(u), reads.notes(u)],
 };
