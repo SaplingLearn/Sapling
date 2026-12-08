@@ -17,10 +17,10 @@ export interface Beat {
 }
 
 export const BEATS: readonly Beat[] = [
-  { text: 'A course starts as words you don’t know', line: 'Sapling finds each one in your syllabus, slides and notes', from: -1, to: 0.14 },
-  { text: 'Each idea leans on another', line: 'You can’t find eigenvalues without determinants, so the lines show what to learn first', from: 0.2, to: 0.38 },
-  { text: 'Only your answers change the color', line: null, key: true, from: 0.48, to: 0.68 },
-  { text: 'Now you can see the gaps', line: 'Three courses on one map, redrawn each time you answer a question', from: 0.76, to: 2 },
+  { text: 'Upload your syllabus and notes', line: 'Sapling pulls out every concept', from: -1, to: 0.14 },
+  { text: 'See how topics connect', line: 'Learn them in the right order', from: 0.2, to: 0.38 },
+  { text: 'Quizzes color your map', line: null, key: true, from: 0.48, to: 0.68 },
+  { text: 'Your whole semester, one map', line: 'Updated after every quiz', from: 0.76, to: 2 },
 ];
 
 /** With a hand-off the title card leaves before the pin lets go, so the
@@ -65,7 +65,7 @@ export const SETTLE_AT = [0.45, 0.95] as const;
 
 /** When the scene colours its points and names its concepts (scene.ts
  *  `colourAt`, `namesAt`): done before the colour beat is fully in, so the
- *  line "Only your answers change the color" lands on a coloured map. */
+ *  line "Quizzes color your map" lands on a coloured map. */
 export const COLOUR_AT = [0.34, 0.5] as const;
 export const NAMES_AT = [0.44, 0.56] as const;
 

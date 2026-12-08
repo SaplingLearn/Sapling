@@ -8,21 +8,20 @@
  * frame, nothing pinned.
  *
  *   phone                          wide (4.5fr | 7.5fr)
- *   A week before Exam 2 (D2)      A week before Exam 2     (D2)
+ *   Fix a weak topic … (D2)        Fix a weak topic …       (D2)
  *   (1) Map                        (1) Map        ┌──────────────────────┐
- *   Exam 2 is next Tuesday …       Exam 2 is …    │ the semester, easing │
+ *   See which topics …             See which …    │ the semester, easing │
  *                                  (sticky)       │ onto MA 242          │
  *   ┌──────── full bleed ───────┐                 └──────────────────────┘
  *   │ MA 242, framed to width   │                 A sample semester. …
  *   └───────────────────────────┘  (2) Ask …      [ the tutor ]
  *   A sample semester. …           (3) Check …    [ the quiz ]
  *   (2) Ask … (3) Check …          (3) Check …    [ the quiz ]
- *   (4) Grow  Two right, one …     (4) Grow …     [ Eigenvalues, close ]
+ *   (4) Grow  Your map updates …   (4) Grow …     [ Eigenvalues, close ]
  *
  * Map is Monday's map; Grow is Eigenvalues and its neighbours, close on the
- * change, so the two graphs are never the same picture. Grow's line is the
- * verdict: the recording's Saturday until the visitor submits a quiz, then
- * their own result. Under reduced motion every frame is in its end state,
+ * change, so the two graphs are never the same picture; the graph's foot
+ * says the result, the recording's until the visitor submits a quiz. Under reduced motion every frame is in its end state,
  * and the words and their order are the same as with motion: the act's
  * title card on the page's paper, then, on the stage's moss ground (the
  * ground's change is the seam between the two display lines), the
@@ -33,7 +32,6 @@
  */
 import { useRef } from 'react';
 import type { GrowAction } from '@/lib/landing/bodies/stage/story';
-import { useThreadMastery } from '@/lib/landing/thread';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { cn } from '@/lib/cn';
 import { D2, ENTER, Entrance, WRAP, type LandingQuizState } from '../../kit';
@@ -49,7 +47,6 @@ const [map, ask, check, grow] = LOOP_STEPS;
 /** `className`: Body hides the stacked page on a window about to pin.
  *  `quiz`: the page's quiz state (Body). */
 export function StackedLoop({ quiz, className }: { quiz: LandingQuizState; className?: string }) {
-  const mastery = useThreadMastery();
   const sectionRef = useRef<HTMLElement>(null);
   useHandOff(sectionRef);
   const reduced = usePrefersReducedMotion();
@@ -75,16 +72,16 @@ export function StackedLoop({ quiz, className }: { quiz: LandingQuizState; class
           </h2>
         </Entrance>
         <ol className="m-0 mt-[clamp(40px,_7vh,_80px)] flex list-none flex-col gap-[clamp(72px,_12vh,_128px)] p-0 motion-reduce:mt-7">
-          <StageChapter id={id('map')} n={1} name={map.name} line={lineFor('map', mastery)}>
+          <StageChapter id={id('map')} n={1} name={map.name} line={lineFor('map')}>
             <MapFrame />
           </StageChapter>
-          <StageChapter id={id('ask')} n={2} name={ask.name} line={lineFor('ask', mastery)}>
+          <StageChapter id={id('ask')} n={2} name={ask.name} line={lineFor('ask')}>
             <AskFrame />
           </StageChapter>
-          <StageChapter id={id('check')} n={3} name={check.name} line={lineFor('check', mastery)}>
+          <StageChapter id={id('check')} n={3} name={check.name} line={lineFor('check')}>
             <CheckFrame state={quiz} growId={id('grow')} />
           </StageChapter>
-          <StageChapter id={id('grow')} n={4} name={grow.name} line={lineFor('grow', mastery)} testid="landing-stage-grow-chapter">
+          <StageChapter id={id('grow')} n={4} name={grow.name} line={lineFor('grow')} testid="landing-stage-grow-chapter">
             <GrowFrame onAction={onGrowAction} />
           </StageChapter>
         </ol>

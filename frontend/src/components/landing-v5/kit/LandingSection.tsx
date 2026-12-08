@@ -12,8 +12,8 @@
  * and no seam opens above a tall frame.
  *
  * A statement can say where its line breaks: a "\n" in the string is a line
- * break (one text node still), so "It teaches, but it won’t\ndo your
- * homework" never reads "It teaches, but / it won’t do your / homework".
+ * break (one text node still), so a statement written "Fix a weak topic\nin
+ * four steps" never reads "Fix a weak / topic in four / steps".
  * Its lines are balanced, so no word is left alone on a line.
  */
 import { useRef, type ReactNode } from 'react';
@@ -68,7 +68,7 @@ const GRID: Record<SectionLayout, string> = {
 };
 
 /** The statement's measure: a split column is narrow; a statement alone on
- *  the page may run a long line ("It teaches, but it won’t"). */
+ *  the page may run a long line ("Your whole semester, one map"). */
 const MEASURE: Record<SectionLayout, string> = {
   centred: 'max-w-[18ch]',
   'piece-right': 'max-w-[16ch]',

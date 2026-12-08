@@ -8,13 +8,8 @@
  * the scroll goes through the step (written by useLoopScroll, not here).
  *
  * All four names and lines are always shown; the current step is told by
- * its filled number, its darker name and line, and its underline. The lines
- * are the sample student's week, in its own voice ("Exam 2 is next
- * Tuesday"). Grow's
- * line is the recording's result ("Two right and one wrong move Eigenvalues
- * to learning") until the visitor submits a quiz, then theirs: the new line
- * fades in where the old one was (its room is two lines whichever it is,
- * so nothing moves).
+ * its filled number, its darker name and line, and its underline. Each line
+ * says what the step does ("Quiz yourself, no hints").
  *
  * Contrast on the stage's ground (moss-75): every line is moss-700 or
  * darker (8.5:1); a name not current is moss-500 (4.2:1), held at 24 px at
@@ -29,11 +24,11 @@
  * foot (the bottom padding is the empty caption row under the frame), and it
  * hangs from the frame's top edge. On a laptop's short window (820 px tall
  * or less) it closes up so all of it fits beside the frame: the heading
- * takes the D3 step's small end and the steps their least air.
+ * takes the D3 step's small end and the steps their least air. Elsewhere
+ * the heading stops at 40 px, so it sits on two lines in the rail's column.
  */
 import type { RefObject } from 'react';
 import { D3 } from '../../kit';
-import { useThreadMastery } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
 import { RAIL_FOOT } from './checkFit';
 import { STEP_LINE, STEP_NAME, STEP_NUMBER } from './stepType';
@@ -42,8 +37,7 @@ import { STEP_LINE, STEP_NAME, STEP_NUMBER } from './stepType';
 const RAIL_NAME = 'text-[length:1.5rem]';
 import { LOOP_STATEMENT, LOOP_STEPS, inline, lineFor } from './steps';
 
-/** A line's colour follows the step; a new line (Grow's, once the visitor
- *  has a result) fades in where the old one was. */
+/** A line's colour follows the step. */
 const LINE_MOTION = '[transition:opacity_520ms_var(--ease-out),color_var(--dur-slow)_var(--ease-out)] starting:opacity-0 motion-reduce:transition-none';
 
 export interface LoopRailProps {
@@ -62,21 +56,20 @@ export interface LoopRailProps {
 }
 
 export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId, cut }: LoopRailProps) {
-  const mastery = useThreadMastery();
   return (
     // Under the act's card in the hand-off, uncovered as it passes (useHandOff).
     <div className={cn('flex h-full min-h-0 flex-col', RAIL_FOOT, cut && '[&_*]:![transition:none]')}>
       <h2
         id="loop-title"
         data-reveal="1"
-        className={cn(D3, 'max-w-[13ch] [@media(max-height:820px)]:text-[length:clamp(2rem,_3.6vw,_2.25rem)]')}
+        className={cn(D3, 'max-w-[16ch] text-balance text-[length:clamp(2rem,_3.6vw,_2.5rem)] [@media(max-height:820px)]:text-[length:clamp(2rem,_3.6vw,_2.25rem)]')}
       >
         {LOOP_STATEMENT}
       </h2>
       <ol className={cn('m-0 mt-[clamp(16px,_3svh,_44px)] flex flex-1 list-none flex-col justify-between p-0 [@media(max-height:820px)]:mt-2')}>
         {LOOP_STEPS.map((step, i) => {
           const on = i === active;
-          const line = inline(lineFor(step.key, mastery));
+          const line = inline(lineFor(step.key));
           return (
             // On a laptop's short window the steps close up, so all four fit.
             <li key={step.key} className="group relative py-[clamp(6px,_1.2svh,_18px)] last:pb-0 [@media(max-height:820px)]:py-1">
@@ -120,7 +113,7 @@ export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId, cut }:
               </h3>
               <div data-reveal="3">
                 {/* Keyed on its words: a new line is a new node, fading in. */}
-                <p key={line} id={`loop-line-${step.key}`} className={cn(STEP_LINE, 'mt-1', LINE_MOTION, step.key === 'grow' && 'min-h-[3em]', on ? 'text-moss-900' : 'text-moss-700')}>
+                <p key={line} id={`loop-line-${step.key}`} className={cn(STEP_LINE, 'mt-1', LINE_MOTION, on ? 'text-moss-900' : 'text-moss-700')}>
                   {line}
                 </p>
                 {/* How far through the step the scroll is. */}

@@ -13,7 +13,7 @@
  * answering never swaps the quiz away. With the act's short runway (1.15
  * pinned screens) and the zone (1) the page pins for 4.85 screens in all.
  */
-import { STEP_LINES, growLine } from '@/lib/landing/bodies/stage/story';
+import { STEP_LINES } from '@/lib/landing/bodies/stage/story';
 
 export type StepKey = 'map' | 'ask' | 'check' | 'grow';
 
@@ -55,18 +55,17 @@ export const WARM_AT = 0.3;
 
 export const STEP_INDEX: Record<StepKey, number> = { map: 0, ask: 1, check: 2, grow: 3 };
 
-/** A step's line where the thread concept now stands (`mastery`, the
- *  store's): only Grow's follows the visitor. "\n" marks where a stacked
- *  chapter's statement breaks. */
-export function lineFor(key: StepKey, mastery: number): string {
-  return key === 'grow' ? growLine(mastery) : STEP_LINES[key];
+/** A step's line ("\n", if any, marks where a stacked chapter's line may
+ *  break). */
+export function lineFor(key: StepKey): string {
+  return STEP_LINES[key];
 }
 
 /** The same line as one run of text (the rail). */
 export const inline = (line: string) => line.replace(/\n/g, ' ');
 
 /** The section's statement (its one heading). */
-export const LOOP_STATEMENT = 'A week before Exam 2';
+export const LOOP_STATEMENT = 'Fix a weak topic in four steps';
 
 /** Screens of pinned scroll in all. */
 export const PINNED_SCREENS = LOOP_STEPS.reduce((sum, s) => sum + s.weight, 0);

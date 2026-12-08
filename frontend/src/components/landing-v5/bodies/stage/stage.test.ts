@@ -10,7 +10,7 @@ import { daysUntil } from '@/components/studyGuide/reader/readerModel';
 import { masteryAfterSubmit } from '@/lib/landing/bodies/stage/bkt';
 import { STAGE_GUIDE, STAGE_GUIDE_READ_ON, stageGuide } from '@/lib/landing/bodies/stage/guide';
 import { DIAGONAL_EXCHANGE, STAGE_SESSION } from '@/lib/landing/bodies/stage/sessions';
-import { RECORDED_RUN, STEP_LINES, growCallout, growCase, growFoot, growLine, growTarget, hasAnswered } from '@/lib/landing/bodies/stage/story';
+import { RECORDED_RUN, STEP_LINES, growCallout, growCase, growFoot, growTarget, hasAnswered } from '@/lib/landing/bodies/stage/story';
 import { SECOND_HOP, stageGraph } from '@/lib/landing/bodies/stage/graphData';
 import { tierFor } from '@/lib/graph/nodeStyle';
 import { SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
@@ -21,7 +21,7 @@ import { CAMERA_CLOSER, FADED_COURSES, LEAD_NAME, NAMED } from './graphClasses';
 import { FRAME_ZONE } from '../../kit/constellationBeats';
 import { placeLabel } from './GrowCallout';
 import { CROSS } from './handOffTimeline';
-import { LOOP_STEPS, MAP_UNZOOM_UP, MAP_ZOOM_AT, PINNED_SCREENS, TRACK_HEIGHT, WARM_AT, fillsAt, inline, lineFor, stepAt, stepStart, zoomedAt } from './steps';
+import { LOOP_STEPS, MAP_UNZOOM_UP, MAP_ZOOM_AT, PINNED_SCREENS, TRACK_HEIGHT, WARM_AT, fillsAt, lineFor, stepAt, stepStart, zoomedAt } from './steps';
 import { lastReplyAt, searchRow, searches } from './useLastReply';
 import { HIDE_IF_PINS, PIN_QUERY, SHOW_IF_PINS } from './usePinnedLoop';
 
@@ -99,7 +99,6 @@ describe('what the stage says', () => {
       detail: 'A recorded quiz took it from 26% to 57%',
       actions: ['your-turn'],
     });
-    expect(inline(growLine(THREAD_START_MASTERY))).toBe('Two right and one wrong move Eigenvalues to learning');
   });
 
   it('names the visitor’s own result once they have one, and points back round the loop when it did not lift a tier', () => {
@@ -108,19 +107,14 @@ describe('what the stage says', () => {
     const none = masteryAfterSubmit(THREAD_START_MASTERY, [false, false, false]);
     expect([all, one, none].every(hasAnswered)).toBe(true);
     expect(growCase(all)).toBe('gained');
-    expect(growLine(all)).toBe('Your answers moved it\nto mastered');
     expect(growFoot(all)).toMatchObject({ detail: 'Your quiz took it from 26% to 97%', actions: [] });
     // One right of three: the app lowers the concept, and the page says so.
     expect(growCase(one)).toBe('slipped');
     expect(growFoot(one)).toMatchObject({ title: 'Eigenvalues, still struggling', detail: 'Your quiz took it from 26% to 20%', actions: ['ask-tutor', 'try-again'] });
-    // The way back round the loop is one the page can show: the tutor's
-    // recording, then another go.
-    expect(inline(growLine(one))).toBe('It dropped and is still struggling, so see how the tutor explains it and try again');
     expect(growCase(none)).toBe('slipped');
     expect(growFoot(none).detail).toBe('Your quiz took it from 26% to 17%');
     // Up, but inside the tier.
     expect(growCase(0.28)).toBe('raised');
-    expect(inline(growLine(0.28))).toBe('It rose but is still struggling, so see how the tutor explains it and try again');
   });
 
   it('writes the change in sentence case, one line', () => {
@@ -128,10 +122,11 @@ describe('what the stage says', () => {
     expect(growCallout(masteryAfterSubmit(THREAD_START_MASTERY, [false, false, false])).text).toBe('Still struggling');
   });
 
-  it('claims nothing the quiz does not do, and tells the week before the exam', () => {
-    const words = LOOP_STEPS.map((s) => lineFor(s.key, THREAD_START_MASTERY)).join(' ');
+  it('claims nothing the quiz does not do: one short line per step', () => {
+    const words = LOOP_STEPS.map((s) => lineFor(s.key)).join(' ');
     expect(words).not.toMatch(/adapt|next question/i);
-    expect(STEP_LINES.map).toContain('Exam 2 is next Tuesday');
+    expect(STEP_LINES.check).toBe('Quiz yourself, no hints');
+    expect(LOOP_STEPS.every((s) => lineFor(s.key).split(' ').length <= 6)).toBe(true);
   });
 
   it('runs the week forward: the guide under the stage is Grow’s Saturday, written after the quiz', () => {

@@ -59,34 +59,15 @@ export function growCase(mastery: number): GrowCase {
   return mastery > THREAD_START_MASTERY ? 'raised' : 'slipped';
 }
 
-/** The rail's lines, in the week's voice: each step's day, and what the
- *  student does on it. "\n" marks where a line may break on the stacked
- *  page; the rail reads it as one run. */
+/** The rail's lines: what each step does, one short line each. Grow's
+ *  result (the recording's, then the visitor's) is the graph's foot and
+ *  callout, not the rail's. */
 export const STEP_LINES = {
-  map: `Exam 2 is next Tuesday\nand ${THREAD_CONCEPT} is still red`,
-  ask: 'You ask the tutor on Wednesday\nand it answers from your Lecture 9 notes',
-  check: 'On Saturday you answer three questions\nwith no hints',
+  map: 'See which topics you’re weak on',
+  ask: 'The tutor explains, using your notes',
+  check: 'Quiz yourself, no hints',
+  grow: 'Your map updates with each answer',
 } as const;
-
-/** Grow's line: the recording's Saturday, or the visitor's own result. A
- *  quiz that did not lift the concept a tier points back round the loop, to
- *  what the page can show: the tutor's recorded explanation, then another
- *  go at the quiz (the visitor cannot ask the recording anything). */
-const SEE_TUTOR = 'so see how the tutor explains it and try again';
-
-export function growLine(mastery: number): string {
-  const to = tierWord(growTarget(mastery));
-  switch (growCase(mastery)) {
-    case 'recording':
-      return `Two right and one wrong\nmove ${THREAD_CONCEPT} to ${to}`;
-    case 'gained':
-      return `Your answers moved it\nto ${to}`;
-    case 'raised':
-      return `It rose but is still ${to},\n${SEE_TUTOR}`;
-    default:
-      return `It dropped and is still ${to},\n${SEE_TUTOR}`;
-  }
-}
 
 /** What Grow writes beside the concept on the graph, in sentence case:
  *  "Struggling to learning", or "Still struggling". */
