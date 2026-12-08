@@ -96,10 +96,10 @@ describe('what the stage says', () => {
     expect(growCase(THREAD_START_MASTERY)).toBe('recording');
     expect(growFoot(THREAD_START_MASTERY)).toEqual({
       title: 'Eigenvalues, now learning',
-      detail: 'Replayed from a recorded quiz: 26% to 57%.',
+      detail: 'A recorded quiz took it from 26% to 57%',
       actions: ['your-turn'],
     });
-    expect(inline(growLine(THREAD_START_MASTERY))).toBe('Two right, one wrong. Eigenvalues moves to learning.');
+    expect(inline(growLine(THREAD_START_MASTERY))).toBe('Two right and one wrong move Eigenvalues to learning');
   });
 
   it('names the visitor’s own result once they have one, and points back round the loop when it did not lift a tier', () => {
@@ -108,19 +108,19 @@ describe('what the stage says', () => {
     const none = masteryAfterSubmit(THREAD_START_MASTERY, [false, false, false]);
     expect([all, one, none].every(hasAnswered)).toBe(true);
     expect(growCase(all)).toBe('gained');
-    expect(growLine(all)).toBe('Your answers moved it\nto mastered.');
-    expect(growFoot(all)).toMatchObject({ detail: 'From your quiz: 26% to 97%.', actions: [] });
+    expect(growLine(all)).toBe('Your answers moved it\nto mastered');
+    expect(growFoot(all)).toMatchObject({ detail: 'Your quiz took it from 26% to 97%', actions: [] });
     // One right of three: the app lowers the concept, and the page says so.
     expect(growCase(one)).toBe('slipped');
-    expect(growFoot(one)).toMatchObject({ title: 'Eigenvalues, still struggling', detail: 'From your quiz: 26% to 20%.', actions: ['ask-tutor', 'try-again'] });
+    expect(growFoot(one)).toMatchObject({ title: 'Eigenvalues, still struggling', detail: 'Your quiz took it from 26% to 20%', actions: ['ask-tutor', 'try-again'] });
     // The way back round the loop is one the page can show: the tutor's
     // recording, then another go.
-    expect(inline(growLine(one))).toBe('Down, and still struggling. See how the tutor explains it, then try again.');
+    expect(inline(growLine(one))).toBe('It dropped and is still struggling, so see how the tutor explains it and try again');
     expect(growCase(none)).toBe('slipped');
-    expect(growFoot(none).detail).toBe('From your quiz: 26% to 17%.');
+    expect(growFoot(none).detail).toBe('Your quiz took it from 26% to 17%');
     // Up, but inside the tier.
     expect(growCase(0.28)).toBe('raised');
-    expect(inline(growLine(0.28))).toBe('Up, but still struggling. See how the tutor explains it, then try again.');
+    expect(inline(growLine(0.28))).toBe('It rose but is still struggling, so see how the tutor explains it and try again');
   });
 
   it('writes the change in sentence case, one line', () => {
@@ -131,7 +131,7 @@ describe('what the stage says', () => {
   it('claims nothing the quiz does not do, and tells the week with one stake', () => {
     const words = LOOP_STEPS.map((s) => lineFor(s.key, THREAD_START_MASTERY)).join(' ');
     expect(words).not.toMatch(/adapt|next question/i);
-    expect(STEP_LINES.map).toContain('Exam 2 is next Tuesday.');
+    expect(STEP_LINES.map).toContain('Exam 2 is next Tuesday');
     expect(LOOP_STEPS.map((s) => s.days)).toEqual([STAKE_DAYS.map, STAKE_DAYS.ask, STAKE_DAYS.check, STAKE_DAYS.grow]);
     // Monday, Wednesday, Saturday: the exam is the Tuesday after.
     expect(STAKE_DAYS).toEqual({ map: 8, ask: 6, check: 3, grow: 3 });

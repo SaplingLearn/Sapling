@@ -63,28 +63,28 @@ export function growCase(mastery: number): GrowCase {
  *  student does on it. "\n" marks where a line may break on the stacked
  *  page; the rail reads it as one run. */
 export const STEP_LINES = {
-  map: `Exam 2 is next Tuesday.\n${THREAD_CONCEPT} is still red.`,
-  ask: 'Wednesday, you ask the tutor.\nIt answers from your Lecture 9 notes.',
-  check: 'Saturday, three questions.\nNo hints this time.',
+  map: `Exam 2 is next Tuesday\nand ${THREAD_CONCEPT} is still red`,
+  ask: 'You ask the tutor on Wednesday\nand it answers from your Lecture 9 notes',
+  check: 'On Saturday you answer three questions\nwith no hints',
 } as const;
 
 /** Grow's line: the recording's Saturday, or the visitor's own result. A
  *  quiz that did not lift the concept a tier points back round the loop, to
  *  what the page can show: the tutor's recorded explanation, then another
  *  go at the quiz (the visitor cannot ask the recording anything). */
-const SEE_TUTOR = 'See how the tutor explains it, then try again.';
+const SEE_TUTOR = 'so see how the tutor explains it and try again';
 
 export function growLine(mastery: number): string {
   const to = tierWord(growTarget(mastery));
   switch (growCase(mastery)) {
     case 'recording':
-      return `Two right, one wrong.\n${THREAD_CONCEPT} moves to ${to}.`;
+      return `Two right and one wrong\nmove ${THREAD_CONCEPT} to ${to}`;
     case 'gained':
-      return `Your answers moved it\nto ${to}.`;
+      return `Your answers moved it\nto ${to}`;
     case 'raised':
-      return `Up, but still ${to}.\n${SEE_TUTOR}`;
+      return `It rose but is still ${to},\n${SEE_TUTOR}`;
     default:
-      return `Down, and still ${to}.\n${SEE_TUTOR}`;
+      return `It dropped and is still ${to},\n${SEE_TUTOR}`;
   }
 }
 
@@ -118,7 +118,7 @@ export function growFoot(mastery: number): GrowFoot {
   const numbers = `${pct(THREAD_START_MASTERY)} to ${pct(after)}`;
   return {
     title: `${THREAD_CONCEPT}, ${moved ? 'now' : 'still'} ${tierWord(after)}`,
-    detail: kind === 'recording' ? `Replayed from a recorded quiz: ${numbers}.` : `From your quiz: ${numbers}.`,
+    detail: kind === 'recording' ? `A recorded quiz took it from ${numbers}` : `Your quiz took it from ${numbers}`,
     actions: kind === 'recording' ? ['your-turn'] : moved ? [] : ['ask-tutor', 'try-again'],
   };
 }

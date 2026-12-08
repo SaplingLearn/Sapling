@@ -58,10 +58,10 @@ export function StageJournal() {
         <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between sm:gap-12">
           <div ref={copy} className={cn(ENTER.group, 'flex flex-col gap-4')}>
             <h2 id="journal-title" className={cn(D3, ENTER.statement, 'max-w-[22ch]')}>
-              Notes from the four of us.
+              Notes from the four of us
             </h2>
             <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[46ch]')}>
-              We&rsquo;re students too. Once a month we write about what we built and what we got wrong.
+              We&rsquo;re students too, and once a month we write about what we built and what we got wrong
             </p>
           </div>
           <AllStories className="max-sm:hidden shrink-0 sm:mb-1.5" />

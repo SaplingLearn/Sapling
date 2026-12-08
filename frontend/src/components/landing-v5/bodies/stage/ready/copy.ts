@@ -4,12 +4,12 @@
  * the sentence (13); the wide layout's two steps (4) are one more.
  */
 
-export const STATEMENT = 'Ready for Exam 2.';
+export const STATEMENT = 'Ready for Exam 2';
 
 /** The label slot, in order: what the frame is showing. */
 export const LABELS = ['Your map', 'Study guide'] as const;
 
-export const SENTENCE_TEXT = 'Built from your map. Weak topics get a page, mastered ones a line.';
+export const SENTENCE_TEXT = 'The guide gives weak topics a page and mastered ones a line';
 
 /** For a screen reader, after the statement: the picture, said once. */
 export const PICTURE_SUMMARY =

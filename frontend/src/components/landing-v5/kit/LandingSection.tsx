@@ -11,10 +11,10 @@
  * layouts align to the top, so the statement starts level with its piece
  * and no seam opens above a tall frame.
  *
- * A statement that is two sentences can say where its line breaks: a "\n"
- * in the string is a line break (one text node still), so "It teaches.\nIt
- * won’t do your homework." never reads "It teaches. It / won’t do your /
- * homework.". Its lines are balanced, so no word is left alone on a line.
+ * A statement can say where its line breaks: a "\n" in the string is a line
+ * break (one text node still), so "It teaches, but it won’t\ndo your
+ * homework" never reads "It teaches, but / it won’t do your / homework".
+ * Its lines are balanced, so no word is left alone on a line.
  */
 import { useRef, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
@@ -70,7 +70,7 @@ const GRID: Record<SectionLayout, string> = {
 };
 
 /** The statement's measure: a split column is narrow; a statement alone on
- *  the page may run a two-sentence line ("It won’t do your homework."). */
+ *  the page may run a long line ("It teaches, but it won’t"). */
 const MEASURE: Record<SectionLayout, string> = {
   centred: 'max-w-[18ch]',
   'piece-right': 'max-w-[16ch]',

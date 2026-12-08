@@ -69,7 +69,7 @@ export const inline = (line: string) => line.replace(/\n/g, ' ');
 
 /** The section's label and statement (its one heading). */
 export const LOOP_LABEL = 'The study loop';
-export const LOOP_STATEMENT = 'A week before Exam 2.';
+export const LOOP_STATEMENT = 'A week before Exam 2';
 
 /** Screens of pinned scroll in all. */
 export const PINNED_SCREENS = LOOP_STEPS.reduce((sum, s) => sum + s.weight, 0);

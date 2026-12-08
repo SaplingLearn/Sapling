@@ -31,7 +31,7 @@ async function openLanding(page: Page): Promise<void> {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator("#act-graph canvas")).toBeAttached({ timeout: T });
   await expect(page.locator('h1[aria-label="Sapling"]')).toHaveText("Sapling", { timeout: T });
-  await text(page, "Learn it for real.");
+  await text(page, "Learn it for real");
   // overlay drops from the tree 900ms after the hero mounts; the engine also
   // needs a measure pass (600ms throttle) before it can drive the acts
   await page.waitForTimeout(1_500);
@@ -655,7 +655,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
     run: async (page) => {
       await openBeta(page);
       await expect(page.getByRole("dialog")).toContainText("Join the");
-      await expect(page.locator(".ld-betasubmit")).toHaveText(/Join the Waitlist/);
+      await expect(page.locator(".ld-betasubmit")).toHaveText(/Join the waitlist/);
     },
   },
   "landing/beta-modal-validation": {
@@ -672,7 +672,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
       await hold(page, SUBSCRIBE, "POST");
       await openBeta(page);
       await betaSubmit(page, "figma.capture@example.com");
-      await expect(page.locator(".ld-betasubmit")).toHaveText(/Planting your node/, { timeout: T });
+      await expect(page.locator(".ld-betasubmit")).toHaveText(/Joining…/, { timeout: T });
     },
   },
   "landing/beta-modal-error": {
@@ -682,7 +682,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
       await openBeta(page);
       await betaSubmit(page, "figma.capture@example.com");
       await expect(page.locator(".ld-betacard [role=alert]")).toBeVisible({ timeout: T });
-      await expect(page.locator(".ld-betasubmit")).toHaveText(/Join the Waitlist/);
+      await expect(page.locator(".ld-betasubmit")).toHaveText(/Join the waitlist/);
     },
   },
   "landing/beta-modal-success": {

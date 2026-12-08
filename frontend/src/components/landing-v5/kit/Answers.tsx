@@ -8,9 +8,9 @@
  * the guardrail itself. Four of the page's FAQ (lib/landing/content); the
  * rest are a link away.
  *
- * The statement stands alone above the answers, so its two sentences each
- * keep a line on a wide window ("It teaches." / "It won’t do your
- * homework."); the answers run under it at a reading measure, then the link
+ * The statement stands alone above the answers, broken where it reads best
+ * on a wide window ("It teaches, but it won’t" / "do your homework"); the
+ * answers run under it at a reading measure, then the link
  * to the rest. Tight air: it is the page's tail.
  */
 import Link from 'next/link';
@@ -82,7 +82,7 @@ function Accordion({ faqs, id }: { faqs: Faq[]; id: string }) {
 export function Answers({
   id = 'answers',
   label = 'Questions',
-  statement = 'It teaches.\nIt won’t do your homework.',
+  statement = 'It teaches, but it won’t\ndo your homework',
   sentence,
   picks = ANSWER_PICKS,
   spacing = 'tight',

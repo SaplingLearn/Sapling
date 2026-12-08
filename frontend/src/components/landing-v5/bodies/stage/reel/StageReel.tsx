@@ -38,10 +38,10 @@ export function StageReel() {
       <div className={WRAP}>
         <div ref={copy} className={cn(ENTER.group, 'flex flex-col items-center gap-5 text-center')}>
           <h2 id="dashboard-title" className={cn(D2, ENTER.statement, 'max-w-[18ch] text-balance')}>
-            Read the map before you start.
+            Read the map before you start
           </h2>
           <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[44ch] text-balance')}>
-            Sign in to your map and today’s plan. Red means struggling, so start there.
+            Sign in to your map and today’s plan, and start with whatever is red
           </p>
         </div>
 

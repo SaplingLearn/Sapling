@@ -13,8 +13,8 @@ import './globals.css';
 
 
 const DESCRIPTION =
-  'Upload your syllabus, slides and notes. Sapling maps what you know in each ' +
-  'course, and its tutor and quizzes help you learn the rest yourself.';
+  'Upload your syllabus, slides and notes and Sapling maps what you know in each ' +
+  'course, with a tutor and quizzes that help you learn the rest yourself.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(resolveSiteUrl(process.env)),

@@ -9,9 +9,9 @@
  *
  *   phone                          wide (4.5fr | 7.5fr)
  *   The study loop                 The study loop
- *   A week before Exam 2. (D2)     A week before Exam 2.    (D2)
+ *   A week before Exam 2 (D2)      A week before Exam 2     (D2)
  *   (1) Map                        (1) Map        ┌──────────────────────┐
- *   Exam 2 is next Tuesday. …      Exam 2 is …    │ the semester, easing │
+ *   Exam 2 is next Tuesday …       Exam 2 is …    │ the semester, easing │
  *   [Exam 2 in 8 days]             (sticky)       │ onto MA 242          │
  *   ┌──────── full bleed ───────┐                 └──────────────────────┘
  *   │ MA 242, framed to width   │                 A sample semester. …

@@ -2730,7 +2730,7 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
   .landing-v5 .ld-cap            { left: 20px !important; right: 48px; max-width: none !important; }
   .landing-v5 .ld-cap h2         { font-size: clamp(2rem, 9.4vw, 2.4rem) !important; }
   .landing-v5 .ld-cap p          { font-size: 14.5px !important; }
-  /* the closing "Now you can see the gaps." spans the stage edge to edge, so its
+  /* the closing "Now you can see the gaps" spans the stage edge to edge, so its
      line ran from 2px to 388px on a 390px screen */
   .landing-v5 .ld-cap-close      { padding: 0 24px; }
   .landing-v5 .ld-hud-course     { max-width: calc(100% - 200px); }

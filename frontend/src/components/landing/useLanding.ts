@@ -55,7 +55,7 @@ export interface ScrambleStep {
  * so the sequence is stated at the call site rather than buried here.
  */
 const DEFAULT_CASCADE: ScrambleStep[] = [
-  { slot: 0, text: 'Learn it for real.', durationMs: 760 },
+  { slot: 0, text: 'Learn it for real', durationMs: 760 },
   { slot: 1, text: 'Sapling', durationMs: 1000, delayMs: 260 },
 ];
 

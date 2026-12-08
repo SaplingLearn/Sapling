@@ -11,8 +11,8 @@
  * its filled number, its darker name and line, and its underline. The lines
  * are the sample student's week, in its own voice ("Exam 2 is next
  * Tuesday"), and the stake under the heading counts down with it. Grow's
- * line is the recording's result ("Two right, one wrong. Eigenvalues moves
- * to learning.") until the visitor submits a quiz, then theirs: the new line
+ * line is the recording's result ("Two right and one wrong move Eigenvalues
+ * to learning") until the visitor submits a quiz, then theirs: the new line
  * fades in where the old one was (its room is two lines whichever it is,
  * so nothing moves).
  *

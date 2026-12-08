@@ -5,8 +5,8 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Sapling — learn through conversation',
     short_name: 'Sapling',
     description:
-      'Upload your syllabus, slides and notes. Sapling maps what you know in each ' +
-      'course, and its tutor and quizzes help you learn the rest yourself.',
+      'Upload your syllabus, slides and notes and Sapling maps what you know in each ' +
+      'course, with a tutor and quizzes that help you learn the rest yourself.',
     start_url: '/',
     display: 'standalone',
     // --ink-0 / --brand-forest from globals.css.

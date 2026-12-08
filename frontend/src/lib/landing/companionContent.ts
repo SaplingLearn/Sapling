@@ -48,22 +48,22 @@ export const TEAM_WAYS = [
 
 export const FAQ_GROUPS = [
   { label: 'Academic integrity', items: [
-    { q:"Isn\u2019t using AI to study just cheating?", a:"Not the way Sapling works. It never hands you an answer to copy. The tutor asks you questions, shows you the slide that covers the idea, and has you explain it back in your own words. You do the work, so the learning is yours." },
-    { q:"Will it just do my homework for me?", a:"No, and that’s on purpose. Paste in a homework problem and you’ll get a question back, or a hint about where to start, never a finished answer to copy. The problem set was never the point. Being able to do it is." },
-    { q:"Are tools like Sapling allowed in my classes?", a:"Sapling is a study aid, like flashcards, a tutor or a study group. It doesn’t write anything you hand in. Every course sets its own rules, though, so check your syllabus. Our position on academic integrity is in the Journal." },
-    { q:"Won\u2019t I become dependent on the AI?", a:"That’s what we’re trying to prevent. A concept only turns green when you answer questions on it without help, and some checks ask you to explain it in your own words. The goal is that you walk into the exam without us." },
+    { q:"Isn\u2019t using AI to study just cheating?", a:"Not the way Sapling works, because it never hands you an answer to copy. The tutor asks you questions, points you to the slide that covers the idea and has you explain it back in your own words, so the work and the learning stay yours." },
+    { q:"Will it just do my homework for me?", a:"Paste in a homework problem and you’ll get a question back or a hint about where to start, but never a finished answer to copy, because the point of a problem set is being able to do it yourself." },
+    { q:"Are tools like Sapling allowed in my classes?", a:"Sapling is a study aid in the same way flashcards, a tutor or a study group are, and it doesn’t write anything you hand in. Every course sets its own rules, though, so check your syllabus, and you can read our position on academic integrity in the Journal." },
+    { q:"Won\u2019t I become dependent on the AI?", a:"Sapling is built to prevent that, since a concept only turns green when you answer questions on it without help and some checks ask you to explain it in your own words. The goal is that you walk into the exam without us." },
   ]},
   { label: 'How it differs', items: [
-    { q:"How is this different from just using ChatGPT?", a:"ChatGPT starts from zero each time you open it. Sapling keeps a map of what you know in each course, remembers what you got wrong last week, and answers from your own slides and notes. Its study guides spend the most pages on your weakest topics." },
-    { q:"What if the AI gets something wrong?", a:"It can. That’s why the tutor answers from the course materials you uploaded and shows where each answer came from, so you can check it. If something’s wrong, flag it in one click and the tutor fixes its answer." },
-    { q:"Do I have to upload anything to get value?", a:"You can start with a single syllabus and still get a full semester of dates plus a first pass at the concept graph. The more of your own material you add, the more the quizzes and guides look like your course rather than a generic one." },
-    { q:"Does it work for every subject?", a:"It works wherever your course has readable material and named concepts, which covers most lecture-based courses. Heavily studio or performance-based courses get less out of it, and we would rather say that than oversell." },
+    { q:"How is this different from just using ChatGPT?", a:"ChatGPT starts from zero each time you open it, while Sapling keeps a map of what you know in each course, remembers what you got wrong last week and answers from your own slides and notes. Its study guides also spend the most pages on your weakest topics." },
+    { q:"What if the AI gets something wrong?", a:"It can, which is why the tutor answers from the course materials you uploaded and shows where each answer came from so you can check it. If something looks wrong, flag it in one click and the tutor fixes its answer." },
+    { q:"Do I have to upload anything to get value?", a:"One syllabus is enough to put your semester’s dates on a calendar and draw a first map of the course, and the more of your own material you add, the more the quizzes and guides sound like your class instead of a generic one." },
+    { q:"Does it work for every subject?", a:"It works for most lecture-based courses, anywhere the material can be read and the concepts have names. Studio and performance courses get less out of it, and we’d rather tell you that up front." },
   ]},
   { label: 'Access and data', items: [
-    { q:"What does it cost?", a:"Nothing during the beta. Beta testers get every feature free while we build, and we ask them what to build next. Join the list to get in line." },
-    { q:"What happens to my notes and documents?", a:"They stay yours. Uploads, notes and messages are encrypted at rest (AES-256), used to build your map and study materials, and never sold or used to train outside models. Your notes and finished work stay private. With Class intel on, course material like lecture slides can also help your classmates. Delete a document and its data goes with it." },
-    { q:"Can I study with people from my class?", a:"Yes. Study rooms put a live chat next to a shared graph, so the room can see which concepts nobody has locked down and turn any gap into a quiz everyone takes." },
-    { q:"When does the beta open?", a:"We are onboarding in small groups so we can actually read the feedback. Sign up and we will tell you which group you are in rather than leaving you on a silent list." },
+    { q:"What does it cost?", a:"It’s free during the beta, and beta testers get every feature while we build along with a say in what we build next. Join the list to get in line." },
+    { q:"What happens to my notes and documents?", a:"Your uploads, notes and messages are encrypted at rest (AES-256), used to build your map and study materials, and never sold or used to train outside models. Your notes and finished work stay private, and with Class intel on, course material like lecture slides can also help your classmates. Delete a document and its data goes with it." },
+    { q:"Can I study with people from my class?", a:"Study rooms put a live chat next to a shared map, so the room can see which concepts nobody has nailed yet and turn any of them into a quiz everyone takes." },
+    { q:"When does the beta open?", a:"We’re letting people in a small group at a time so we can read every piece of feedback, and when you sign up we’ll tell you which group you’re in instead of leaving you on a silent list." },
   ]},
 ] as const;
 
