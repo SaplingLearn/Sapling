@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stageGuide } from '@/lib/landing/bodies/stage/guide';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
-import { BEAT, E, S, SEGMENT_RADIUS, centreAt, frameAt, layoutNames, nameAt, puppetAt, puppetBox, type NodeSeat, type SegmentBox } from './scene';
+import { BEAT, E, S, SEGMENT_RADIUS, cameraAt, centreAt, frameAt, layoutNames, nameAt, puppetAt, puppetBox, type NodeSeat, type SegmentBox } from './scene';
 import { APPROACH, damp, progressOf, TAU } from './useScene';
 
 /** Measured at 1440 x 900 (frame px): Vector spaces' node and segment. */
@@ -9,10 +9,10 @@ const seat: NodeSeat = { x: 265, y: 175, r: 22, alpha: 1 };
 const seg: SegmentBox = { x: 602, y: 440, w: 61, h: 100 };
 
 describe('exam ready: the storyboard', () => {
-  it('starts on the whole map and ends on the risen bar, with nothing moving at the ends', () => {
-    expect(frameAt(0)).toMatchObject({ lane: 1, rest: 1, swapped: false, fall: 0, arc: 0, bar: false, head: 0, rise: 0 });
+  it('starts on the whole map and ends on the bar, with nothing moving at the ends', () => {
+    expect(frameAt(0)).toMatchObject({ lane: 1, rest: 1, swapped: false, fall: 0, arc: 0, bar: false, head: 0 });
     expect(frameAt(0).labels).toEqual([1, 0]);
-    expect(frameAt(1)).toMatchObject({ rest: 0, swapped: true, fall: 1, arc: 1, bar: true, head: 1, rise: 1 });
+    expect(frameAt(1)).toMatchObject({ rest: 0, swapped: true, fall: 1, arc: 1, bar: true, head: 1 });
     expect(frameAt(1).labels).toEqual([0, 1]);
     expect(frameAt(BEAT.approach[0]).lane).toBe(0);
     expect(-APPROACH).toBeLessThanOrEqual(BEAT.approachEarly[0]);
@@ -21,7 +21,9 @@ describe('exam ready: the storyboard', () => {
   it('ends before the pin does: the last beat leaves a short hold', () => {
     const last = Math.max(...Object.values(BEAT).map((b) => b[1]));
     expect(last).toBeLessThan(1);
-    expect(last).toBeGreaterThan(0.9);
+    // The guide is centred as the last node lands (the camera), so the
+    // hold starts once its caption is in.
+    expect(last).toBeGreaterThan(0.85);
   });
 
   it('plays one beat at a time', () => {
@@ -30,7 +32,26 @@ describe('exam ready: the storyboard', () => {
     expect(frameAt(BEAT.arc[0]).arc).toBe(0);
     expect(frameAt(BEAT.arc[1] - 0.001).bar).toBe(false);
     expect(frameAt(BEAT.arc[1]).bar).toBe(true);
-    expect(frameAt(BEAT.rise[0]).rise).toBe(0);
+  });
+
+  it('keeps what the morph shows centred: still on the whole map, the group in the middle once it lands', () => {
+    // Two nodes high in a 600 px frame, the panel laid out low (380..520).
+    const seats: NodeSeat[] = [{ x: 100, y: 120, r: 20, alpha: 1 }, { x: 300, y: 160, r: 20, alpha: 1 }];
+    const segs: SegmentBox[] = [{ x: 60, y: 400, w: 200, h: 60 }, { x: 260, y: 400, w: 60, h: 60 }];
+    const names = [{ x: 80, y: 145, w: 60, h: 18 }, { x: 280, y: 185, w: 60, h: 18 }];
+    const block = { top: 380, bottom: 520 };
+    const cam = (p: number) => cameraAt(seats, segs, names, block, frameAt(p), 1, 600);
+    // The whole map: no move.
+    expect(cam(0)).toBeCloseTo(0, 6);
+    // Once landed, the panel's middle is the frame's: (380 + 520) / 2 + cam = 300.
+    expect(cam(1)).toBeCloseTo(300 - 450, 6);
+    // Mid-morph, the group (the arc's traveller over the bar, the panel) is centred.
+    const f = frameAt(0.6);
+    const c = centreAt(seats[1], segs[1], f.arc, true);
+    const top = Math.min(block.top, c.y - 20, centreAt(seats[0], segs[0], f.fall, false).y - 20);
+    expect(cam(0.6)).toBeCloseTo(300 - (top + block.bottom) / 2, 6);
+    // No jump anywhere along the scroll.
+    for (let p = 0; p < 1; p += 0.01) expect(Math.abs(cam(p + 0.01) - cam(p))).toBeLessThan(40);
   });
 
   it('shows exactly one label at each rest', () => {

@@ -6,23 +6,24 @@
  * beside them (a phone: the words over the frame). In the frame:
  *
  *   map      MA 242's map, in the top of the frame (MapLayer)
- *   panel    low in the frame: the guide's real bar, its caption under it;
- *            once the bar is real it rises to the middle of the frame (the
- *            assembly), where the section ends
+ *   panel    low under the map: the guide's real bar, its caption under it
+ *            (the assembly)
  *   puppets  four shapes, one per concept of the Exam 2 guide, each with a
  *            copy of its node's outline, that carry the node into its
  *            segment of the bar; and the four names, copies of the map's
  *            own labels, that ride with them and stay under the bar
  *
- * Every frame is painted from the scroll alone (useScene → painter), so the
- * page scrolled back plays it backwards, and nothing re-renders as it plays.
+ * All three sit in one camera layer that keeps what the morph shows centred
+ * in the frame (scene.ts `cameraAt`). Every frame is painted from the
+ * scroll alone (useScene → painter), so the page scrolled back plays it
+ * backwards, and nothing re-renders as it plays.
  *
  * Wide (a laptop's "after" layout, `wide`): no column. The words are a
  * header across the page's measure (the statement on the left, the
  * sentence on the right, the label slot a row of two steps
  * under the statement), and the stage under it runs the same width on the
  * frame's paper, no border: the map over all of it, centred; the bar the
- * stage's width, under the map, then in the middle of the stage.
+ * stage's width, under the map, all of it kept in the middle of the stage.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { WRAP } from '@/components/landing-v5/kit';
@@ -45,7 +46,7 @@ const FRAME = 'relative isolate min-h-0 overflow-clip rounded-xl border border-b
 /** Where each piece sits in the frame, by form: the map over all of the
  *  frame above the bar (so it is drawn as large as the frame allows), the
  *  bar laid out low, under the four nodes (its top at 63%, a phone's at
- *  58%); the painter lifts it to the middle once it is real. */
+ *  58%); the camera keeps the group centred. */
 const PLACE = {
   pin: { map: 'inset-x-0 top-[2%] h-[74%]', panel: 'inset-x-10 top-[63%]' },
   phone: { map: 'inset-x-9 top-[2%] h-[56%] max-[360px]:inset-x-12', panel: 'inset-x-3 top-[58%]' },
@@ -115,29 +116,31 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
   const place = wide ? WIDE_PLACE : PLACE[phone ? 'phone' : 'pin'];
   const frame = (
     <div ref={one('frame')} className={wide ? WIDE_STAGE : cn(FRAME, phone ? 'mt-4 flex-1 [@media(max-height:720px)]:mt-3' : 'h-full')} data-testid="exam-ready-frame">
-      <MapLayer laneRef={one('lane')} on={mapOn} phone={phone} wide={wide} className={cn('absolute', place.map)} />
-      <div ref={one('assembly')} className={cn('absolute will-change-transform', place.panel)} data-md-assembly>
-        <GuidePanel mode={phone ? 'phone' : 'pin'} wide={wide} panelRef={one('panel')} />
-      </div>
-      <div aria-hidden className="pointer-events-none absolute inset-0">
-        {tiers.map((_, i) => (
-          <div key={`p${i}`} ref={at('puppets', i)} className="absolute left-0 top-0 size-0 opacity-0 will-change-transform">
-            <div ref={at('bodies', i)} className="absolute inset-0" />
-            <svg ref={at('outlines', i)} className="absolute left-0 top-0 size-px overflow-visible" />
-          </div>
-        ))}
-        {tiers.map((t, i) => (
-          <div key={`n${i}`} ref={at('names', i)} className="absolute left-0 top-0 opacity-0 will-change-transform">
-            <svg ref={at('nameArt', i)} className="absolute left-0 top-0 size-px overflow-visible" />
-            <span
-              ref={at('tiers', i)}
-              className="absolute left-0 top-full mt-0.5 whitespace-nowrap font-sans text-[15px] font-semibold leading-[18px] opacity-0"
-              style={{ color: t.color }}
-            >
-              {t.label}
-            </span>
-          </div>
-        ))}
+      <div ref={one('camera')} className="absolute inset-0 will-change-transform">
+        <MapLayer laneRef={one('lane')} on={mapOn} phone={phone} wide={wide} className={cn('absolute', place.map)} />
+        <div ref={one('assembly')} className={cn('absolute', place.panel)} data-md-assembly>
+          <GuidePanel mode={phone ? 'phone' : 'pin'} wide={wide} panelRef={one('panel')} />
+        </div>
+        <div aria-hidden className="pointer-events-none absolute inset-0">
+          {tiers.map((_, i) => (
+            <div key={`p${i}`} ref={at('puppets', i)} className="absolute left-0 top-0 size-0 opacity-0 will-change-transform">
+              <div ref={at('bodies', i)} className="absolute inset-0" />
+              <svg ref={at('outlines', i)} className="absolute left-0 top-0 size-px overflow-visible" />
+            </div>
+          ))}
+          {tiers.map((t, i) => (
+            <div key={`n${i}`} ref={at('names', i)} className="absolute left-0 top-0 opacity-0 will-change-transform">
+              <svg ref={at('nameArt', i)} className="absolute left-0 top-0 size-px overflow-visible" />
+              <span
+                ref={at('tiers', i)}
+                className="absolute left-0 top-full mt-0.5 whitespace-nowrap font-sans text-[15px] font-semibold leading-[18px] opacity-0"
+                style={{ color: t.color }}
+              >
+                {t.label}
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

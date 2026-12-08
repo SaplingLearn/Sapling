@@ -12,17 +12,16 @@
  * swap from the graph to the puppets (on the first moving frame) changes no
  * pixel. Per frame only transforms, clips and opacities change.
  *
- * Once the bar is real it rises, with its names and its caption, from under
- * the map to the middle of the frame (the assembly: the panel's box; the
- * names, drawn outside it, rise with it), by a distance read with the rest
- * of the geometry.
+ * Everything in the frame sits in one camera layer, moved each frame by
+ * scene.ts `cameraAt` so what the morph shows stays centred in the frame;
+ * the guide's panel (the assembly) is read once, where it is laid out.
  */
-import { BEAT, S, frameAt, layoutNames, nameAt, puppetAt, puppetBox, type SceneFrame } from './scene';
+import { BEAT, S, cameraAt, frameAt, layoutNames, nameAt, puppetAt, puppetBox, type Block, type SceneFrame } from './scene';
 import { measure, type Measured } from './measure';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-export type OnePart = 'frame' | 'lane' | 'panel' | 'assembly';
+export type OnePart = 'frame' | 'camera' | 'lane' | 'panel' | 'assembly';
 export type ManyParts = 'puppets' | 'bodies' | 'outlines' | 'names' | 'nameArt' | 'tiers' | 'labels' | 'dots' | 'links';
 type Parts = Record<OnePart, HTMLElement | null> & Record<ManyParts, (Element | null)[]>;
 
@@ -43,13 +42,13 @@ const CLOSE_UP = 2.1;
 const SOLO_NAME_OUT: readonly [number, number] = [0.5, 0.68];
 
 export function createPainter(ids: readonly string[], soloIndex: number, early = false, wide = false) {
-  const parts = { frame: null, lane: null, panel: null, assembly: null, puppets: [], bodies: [], outlines: [], names: [], nameArt: [], tiers: [], labels: [], dots: [], links: [] } as Parts;
+  const parts = { frame: null, camera: null, lane: null, panel: null, assembly: null, puppets: [], bodies: [], outlines: [], names: [], nameArt: [], tiers: [], labels: [], dots: [], links: [] } as Parts;
   const written = new WeakMap<object, Map<string, string>>();
   let entered = false;
   /** Where the close-up is centred: Eigenvalues' node, in the lane's own
    *  (unscaled) px, and the lane's centre. */
   let focus: { ox: number; oy: number; cx: number; cy: number } | null = null;
-  let geo: (Measured & { land: { x: number; y: number }[]; climb: number }) | null = null;
+  let geo: (Measured & { land: { x: number; y: number }[]; block: Block; frameH: number }) | null = null;
 
   const set = (el: Element | null | undefined, prop: string, value: string) => {
     if (!el) return;
@@ -61,30 +60,28 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
   };
   const barOf = () => parts.panel?.querySelector<HTMLElement>('[data-testid="guide-space-bar"] [role="img"]') ?? null;
 
-  /** How far the assembly rises: from where it is laid out to where it sits
-   *  centred in the frame (never nearer the frame's top than the bar is to
-   *  its sides). Read with its own transform off. */
-  const climbOf = (bar: Measured['bar']) => {
-    const asm = parts.assembly;
-    const frame = parts.frame;
-    if (!asm || !frame) return 0;
-    const h = asm.getBoundingClientRect().height;
-    const top = Math.max(bar.left, (frame.clientHeight - h) / 2);
-    return Math.max(0, bar.top - top);
+  /** The guide's panel where it is laid out, in the frame's px (the bar's
+   *  top down to the caption's foot). */
+  const blockOf = (bar: Measured['bar']): Block => {
+    const asm = parts.assembly?.getBoundingClientRect();
+    const fr = parts.frame?.getBoundingClientRect();
+    if (!asm || !fr) return { top: bar.top, bottom: bar.bottom };
+    const top = asm.top - fr.top - (parts.frame?.clientTop ?? 0);
+    return { top: Math.min(top, bar.top), bottom: top + asm.height };
   };
 
-  /** Reads the morph's ends and places the puppets and the names. */
+  /** Reads the morph's ends and places the puppets and the names, with the
+   *  camera at rest (the geometry is the layout's, not the moved layer's). */
   const place = () => {
     const b = barOf();
     if (!parts.frame || !parts.lane || !b) return false;
-    // The assembly is read where it is laid out, not where it has risen to.
-    const asm = parts.assembly;
-    const risen = asm?.style.transform ?? '';
-    if (asm) asm.style.transform = 'none';
+    const cam = parts.camera;
+    const moved = cam?.style.transform ?? '';
+    if (cam) cam.style.transform = 'none';
     try {
       return placeAt(b);
     } finally {
-      if (asm) asm.style.transform = risen;
+      if (cam) cam.style.transform = moved;
     }
   };
 
@@ -125,7 +122,7 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
       set(el, 'height', `${r2(n.h)}px`);
       parts.nameArt[i]?.replaceChildren(n.text);
     });
-    geo = { ...g, land, climb: climbOf(g.bar) };
+    geo = { ...g, land, block: blockOf(g.bar), frameH: parts.frame.clientHeight };
     return true;
   };
 
@@ -181,7 +178,6 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
       const solo = i === soloIndex;
       const t = solo ? f.arc : f.fall;
       const n = nameAt(geo.seats[i], geo.segments[i], geo.names[i], geo.land[i], t, solo);
-      n.dy -= geo.climb * f.rise;
       const a = geo.names[i].alpha;
       const riding = a + (1 - a) * t;
       set(el, 'opacity', `${r3(solo ? Math.max(riding * (1 - S(SOLO_NAME_OUT[0], SOLO_NAME_OUT[1], t)), f.tiersArc) : riding)}`);
@@ -194,7 +190,6 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
 
   const paintGuide = (f: SceneFrame) => {
     set(barOf(), 'opacity', f.bar ? '1' : '0');
-    set(parts.assembly, 'transform', geo && f.rise > 0 ? `translate3d(0, ${r2(-geo.climb * f.rise)}px, 0)` : 'none');
     set(parts.panel, '--md-head', `${r3(f.head)}`);
   };
 
@@ -226,6 +221,8 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
       if (parts.lane) parts.lane.toggleAttribute('data-swapped', f.swapped && geo !== null);
       paintMorph(f);
       paintGuide(f);
+      const cam = geo ? cameraAt(geo.seats, geo.segments, geo.names, geo.block, f, soloIndex, geo.frameH) : 0;
+      set(parts.camera, 'transform', cam ? `translate3d(0, ${r2(cam)}px, 0)` : 'none');
       parts.labels.forEach((el, i) => {
         set(el, 'opacity', `${r3(f.labels[i])}`);
         if (!wide) set(el, 'transform', `translate3d(0, ${r2(f.lift[i])}px, 0)`);

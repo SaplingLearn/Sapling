@@ -17,8 +17,11 @@
  *              and drops into the narrow last slot: mastered gets one line
  *   0.81-0.89  the real bar takes over; its tiers and the guide's caption
  *              fade in; the label becomes "Study guide"
- *   0.82-0.94  the bar, with its names and caption, rises from under the map
- *              to the middle of the frame, and stays there
+ *
+ * From the isolate on, a camera keeps what the morph shows (the four nodes
+ * where they are, the bar, its names and its caption) centred in the frame
+ * (`cameraAt`), so the bar is never left low under an emptied map: as the
+ * nodes come down into it, the whole group drifts to the frame's middle.
  *
  * The wide layout (a laptop's "after": the words a header over a stage as
  * wide as the page) plays the same beats. Its label slot is a row of two
@@ -58,8 +61,6 @@ export const BEAT = {
   head: [0.81, 0.89],
   tiersFall: [0.4, 0.49],
   toGuide: [0.81, 0.89],
-  /** The guide rises to the middle of the frame once the bar is real. */
-  rise: [0.82, 0.94],
 } as const;
 
 type Edge = readonly [number, number];
@@ -88,8 +89,6 @@ export interface SceneFrame {
   /** The label slot: each label's opacity and its rise (px; none wide). */
   labels: [number, number];
   lift: [number, number];
-  /** The guide's rise to the middle of the frame (0 under the map, 1 risen). */
-  rise: number;
   /** Wide only (0 otherwise): each step's dot (filled once the step is
    *  reached) and the rule between the two (its fill, 0..1). */
   dots: [number, number];
@@ -114,7 +113,6 @@ export function frameAt(p: number, early = false, wide = false): SceneFrame {
     head: on(BEAT.head, p),
     labels: [1 - out0, in1],
     lift: wide ? [0, 0] : [-6 * out0, 6 * (1 - in1)],
-    rise: on(BEAT.rise, p),
     dots: wide ? [1, in1] : [0, 0],
     // The rule fills over the morph: the pin's start to the guide's label.
     links: wide ? [clamp01(p / gm)] : [0],
@@ -232,6 +230,31 @@ export function layoutNames(segs: readonly SegmentBox[], sizes: readonly { w: nu
   }
   const at = segs.map((_, i) => ({ x: xs[i], y: top + (i < split ? 0 : rowH) }));
   return { at, rows: split < segs.length ? 2 : 1 };
+}
+
+/** The guide's panel as laid out (bar, names, caption), in the frame's px. */
+export interface Block {
+  top: number;
+  bottom: number;
+}
+
+/** The camera: how far (px; negative is up) the frame's contents move so
+ *  that what the morph shows stays centred in the frame. That is the four
+ *  nodes where they are now (each with its name under it until it lands,
+ *  the arc's traveller at its height) and the guide's panel. Nothing moves
+ *  while the whole map is shown: the camera comes in as the map's other
+ *  nodes fade (`rest`), and it is still once every node has landed. */
+export function cameraAt(seats: readonly NodeSeat[], segs: readonly SegmentBox[], names: readonly NameBox[], block: Block, f: SceneFrame, solo: number, frameH: number): number {
+  let top = block.top;
+  let bottom = block.bottom;
+  seats.forEach((seat, i) => {
+    const t = i === solo ? f.arc : f.fall;
+    const c = centreAt(seat, segs[i], t, i === solo);
+    const under = Math.max(seat.r, names[i].y + names[i].h - seat.y);
+    top = Math.min(top, c.y - seat.r);
+    bottom = Math.max(bottom, c.y + lerp(under, seat.r, t));
+  });
+  return (frameH / 2 - (top + bottom) / 2) * (1 - f.rest);
 }
 
 /** A name at travel `t`: its offset from where the graph drew it. It rides
