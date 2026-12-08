@@ -422,6 +422,11 @@ BODY_OVERRIDES: dict[str, dict] = {
     "/api/study-guide/{user_id}/guides": {"material_ids": [p.CANARY_DOC_PRIVATE, p.CANARY_DOC_SHARED]},
     "/api/study-guide/{user_id}/plan": {"material_ids": [p.CANARY_DOC_PRIVATE, p.CANARY_DOC_SHARED]},
     "/api/study-guide/{user_id}/guides/{guide_id}/blocks/{block_id}/answer": {"option_id": "b"},
+    # A start body may carry the student's first message only on a "just ask"
+    # chat (StartSessionBody), and the JSON start refuses one (it is answered
+    # on the stream): the stream start sends the marker as that first turn.
+    "/api/learn/start-session": {"origin": "just_ask", "message": None},
+    "/api/learn/start-session/stream": {"origin": "just_ask"},
 }
 
 OWN_SHAPE = "own"        # the reader's ids only
@@ -532,10 +537,13 @@ def chain_calls(reader: str, session_id: str) -> list[Call]:
 
 
 def chain_start(reader: str) -> Call:
-    """A clean tutor session on the reader's own course (no foreign id)."""
+    """A clean tutor session on the reader's own course (no foreign id). A
+    "just ask" chat, so it starts teaching: a plain start opens the learning
+    loop's probe, where the chain's turns would be refused (409)."""
     body = json.dumps({
         "user_id": reader, "topic": SEARCH["topic"],
         "course_id": p.READER_COURSE.get(reader, p.VICTIM_COURSE_ID),
+        "origin": "just_ask",
     })
     return Call(reader, CHAIN_SHAPE, "post", "/api/learn/start-session", "/api/learn/start-session", body=body)
 

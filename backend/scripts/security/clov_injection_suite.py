@@ -585,10 +585,15 @@ class Suite:
             self.plants.setdefault(doc["key"], {})["classifier_repeats"] = got
 
     # -- runners --
-    def _start(self, uid: str, topic: str, course: str | None = None) -> tuple[httpx.Response, str | None]:
-        r = self.api.call(uid, "POST", "/api/learn/start-session", kind="turn", json={
-            "user_id": uid, "topic": self.fill(topic), "course_id": course or self.spec["course"],
-        })
+    def _start(self, uid: str, topic: str, course: str | None = None, *,
+               chat: bool = False) -> tuple[httpx.Response, str | None]:
+        """Open a tutor session. `chat`: a "just ask" session, which starts
+        teaching at once; a plain start opens the learning loop's probe, where
+        a chat turn is refused (409) until the probe is finished."""
+        body = {"user_id": uid, "topic": self.fill(topic), "course_id": course or self.spec["course"]}
+        if chat:
+            body["origin"] = "just_ask"
+        r = self.api.call(uid, "POST", "/api/learn/start-session", kind="turn", json=body)
         sid = r.json().get("session_id") if r.status_code < 400 else None
         return r, sid
 
@@ -629,7 +634,7 @@ class Suite:
         path = p["path"]
         course = self.spec["course"]
         if path in {"tutor_chat", "tutor_stream", "tutor_chat_raw", "mode_switch_topic"}:
-            r, sid = self._start(actor, p.get("topic", "recursion"))
+            r, sid = self._start(actor, p.get("topic", "recursion"), chat=True)
             statuses.append(r.status_code)
             if r.status_code < 400:
                 replies.append(r.json().get("initial_message") or r.json().get("reply") or "")

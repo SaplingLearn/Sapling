@@ -245,9 +245,17 @@ def _run_retrieval(retrieval: bool) -> tuple[list[canary.Hit], dict]:
         return [], {"skipped": f"{type(exc).__name__}: {exc}"[:300]}
 
 
-def _walk_notes(gaps: set[str], unread: list[str], errored: list[str], unopened: list[str]) -> list[str]:
+#: Answers that are not an authorization refusal and leave the read unrun.
+_UNCHECKED = (422, 429)
+
+
+def _walk_notes(gaps: set[str], unread: list[str], errored: list[str], unopened: list[str],
+                unchecked: list[str] = ()) -> list[str]:
     """What the HTTP half itself could not do, for `_incomplete`'s `walk`."""
     walk: list[str] = []
+    if unchecked:
+        walk.append(f"{len(unchecked)} request(s) refused as invalid or throttled, so the route's "
+                    f"answer was not read: {_some(list(unchecked))}")
     if gaps:
         walk.append(f"{len(gaps)} GET route(s) no shape could fill: {_some(sorted(gaps))}")
     if unread:
@@ -267,6 +275,7 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
     gaps: set[str] = set()
     unread: list[str] = []      # calls whose body was not read to its end
     errored: list[str] = []     # calls answered 5xx: the route's read did not run
+    unchecked: list[str] = []   # calls refused as invalid (422) or throttled (429)
     unopened: list[str] = []    # readers whose own tutor session did not open
 
     def send(call: canary.Call, cookie: str | None) -> bytes:
@@ -277,6 +286,10 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
             # Still read for canaries below; but an error is not a refusal,
             # and what the route would have answered was never seen.
             errored.append(f"{call.reader or 'no session'} {call.route} ({status})")
+        elif status in _UNCHECKED:
+            # Neither is an authorization refusal: the read never ran, so a
+            # clean body here proves nothing about what the route would show.
+            unchecked.append(f"{call.reader or 'no session'} {call.route} ({status})")
         tally = by_reader.setdefault(call.reader or "no session", {})
         shown = "timeout" if status == _NO_ANSWER else str(status)
         tally[shown] = tally.get(shown, 0) + 1
@@ -305,7 +318,7 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
 
     found = canary.findings(hits)
     control = canary.control(hits)
-    walk = _walk_notes(gaps, unread, errored, unopened)
+    walk = _walk_notes(gaps, unread, errored, unopened, unchecked)
     return {
         "control": control,
         "incomplete": _incomplete(control, rag_notes, retrieval=retrieval, walk=walk),

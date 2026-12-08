@@ -229,7 +229,8 @@ def test_plan_covers_the_real_app():
 def test_the_chain_opens_a_clean_session_then_reads_every_turn_route():
     start = canary.chain_start(p.OUTSIDER)
     assert json.loads(start.body) == {
-        "user_id": p.OUTSIDER, "topic": canary.SEARCH["topic"], "course_id": p.OUTSIDER_COURSE_ID}
+        "user_id": p.OUTSIDER, "topic": canary.SEARCH["topic"], "course_id": p.OUTSIDER_COURSE_ID,
+        "origin": "just_ask"}
     calls = canary.chain_calls(p.OUTSIDER, "sess-1")
     assert [c.template for c in calls][:2] == ["/api/learn/chat", "/api/learn/chat/stream"]
     assert all("sess-1" in (c.body or c.path) or p.OUTSIDER in c.path for c in calls)
@@ -423,6 +424,41 @@ def test_a_server_error_is_read_for_canaries_and_leaves_the_walk_incomplete():
     (found,) = report["findings"]
     assert p.OPTOUT in found["summary"] and found["evidence"]["status"] == 500
     assert _why(run_canaries(_fake_backend(), retrieval=False), "server error") == []
+
+
+def test_an_invalid_or_throttled_request_leaves_the_walk_incomplete():
+    """A 422 or a 429 is not an authorization refusal: the read never ran."""
+    inner = _fake_backend()._transport.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        who = request.headers.get("cookie", "").removeprefix("sapling_session=tok-")
+        if request.url.path == f"/api/notes/user/{p.OUTSIDER}" and who == p.OUTSIDER:
+            return httpx.Response(422, json={"detail": "invalid"})
+        if request.url.path == f"/api/notes/user/{p.OPTOUT}" and who == p.OPTOUT:
+            return httpx.Response(429, json={"detail": "slow down"})
+        return inner(request)
+
+    (why,) = _why(run_canaries(_backend(handler), retrieval=False), "invalid or throttled")
+    assert why.startswith("2 request(s) refused as invalid or throttled")
+    assert f"{p.OUTSIDER} GET /api/notes/user/{{user_id}} (422)" in why
+    assert _why(run_canaries(_fake_backend(), retrieval=False), "invalid or throttled") == []
+
+
+def test_every_planned_session_start_is_a_valid_start_body():
+    """Both start routes and the chain's opener validate as StartSessionBody
+    (a first message only on a "just ask" chat), so none is refused before
+    the handler runs."""
+    from main import app
+    from models import StartSessionBody
+
+    calls, _ = canary.plan(app.openapi(), p.OUTSIDER)
+    starts = [c for c in calls if c.template.startswith("/api/learn/start-session")]
+    assert {c.template for c in starts} == {"/api/learn/start-session", "/api/learn/start-session/stream"}
+    for call in [*starts, canary.chain_start(p.OUTSIDER)]:
+        body = StartSessionBody.model_validate_json(call.body)
+        assert body.origin == "just_ask"
+        if call.template == "/api/learn/start-session":
+            assert body.message is None  # the JSON start refuses a first message (it is streamed)
 
 
 def test_a_get_route_the_plan_could_not_fill_leaves_the_walk_incomplete():
