@@ -178,10 +178,22 @@ def _owned_enrollment_ids(user_id) -> set:
     return {e["id"] for e in academics.user_enrollment_ids(user_id)}
 
 
-def _calendar_visibility_filter() -> str:
+#: The westernmost offset in use (UTC-12). A deadline's date is the student's
+#: local date, and the server does not know their zone, so "today" is the
+#: earliest date it can still be anywhere: a Gradescope item due today stays
+#: listed until that day is over for every student, instead of vanishing on
+#: the evening of its due date for anyone west of UTC.
+_EARLIEST_LOCAL_OFFSET = timedelta(hours=-12)
+
+
+def _earliest_local_today(now: datetime | None = None) -> date:
+    return ((now or datetime.now(timezone.utc)) + _EARLIEST_LOCAL_OFFSET).date()
+
+
+def _calendar_visibility_filter(now: datetime | None = None) -> str:
     # Gradescope supplies deadlines only while work is outstanding. Other
     # Calendar sources keep their history and manually added undated work.
-    today = date.today().isoformat()
+    today = _earliest_local_today(now).isoformat()
     return f"(source.is.null,source.neq.gradescope,and(due_date.gte.{today},points_earned.is.null))"
 
 
