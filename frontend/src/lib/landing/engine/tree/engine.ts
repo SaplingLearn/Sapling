@@ -1,11 +1,12 @@
 /*
  * Ported verbatim from github.com/cjxsez/3d_procedural_tree
- * (src/app/components/tree-engine.ts). random() is the testMode
- * `random()` seam: the same values in production, a seeded sequence in
- * Playwright builds, so the hero renders the same tree every run.
+ * (src/app/components/tree-engine.ts). random() is the engine's own stream
+ * (rng.ts): an engine given a seeded stream grows the same tree from the
+ * same steps; without one it draws the page's own random numbers (the
+ * testMode seam: a seeded sequence in Playwright builds).
  */
 import * as THREE from 'three';
-import { random } from '@/lib/testMode';
+import { pageRandom, random, withRandom, type Random } from './rng';
 import { terrainNoise, terrainNormalAt } from './terrain';
 import { makeFlower, makeFruit, makeLeaf } from './foliage';
 import {
@@ -61,8 +62,12 @@ export class TreeEngine {
     return Math.min(1, this.totalSegmentCount / this.maxTotalSegments);
   }
 
-  constructor() {
-    this.initTrunk();
+  /** The stream this engine's random choices are drawn from. */
+  private readonly rng: Random;
+
+  constructor(rng?: Random) {
+    this.rng = rng ?? pageRandom;
+    withRandom(this.rng, () => this.initTrunk());
   }
 
   private randomMaxSegs(depth: number): number {
@@ -252,6 +257,10 @@ export class TreeEngine {
    *  Always: thicken, recalculate radii, sync leaves
    */
   update(dt: number, thicknessRate: number, breathEnergy: number = 0) {
+    withRandom(this.rng, () => this.advance(dt, thicknessRate, breathEnergy));
+  }
+
+  private advance(dt: number, thicknessRate: number, breathEnergy: number) {
     const mode = this.growthMode;
     const rate = thicknessRate;
 

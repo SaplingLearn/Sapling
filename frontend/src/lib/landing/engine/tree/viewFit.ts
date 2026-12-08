@@ -24,15 +24,20 @@
  *
  * That fit is only the limit. Followed exactly it makes a poor camera: the
  * tree races to its full size in its last second or two, so the picture
- * would lurch out with it. Instead the zoom is one written move with the
- * limit as its ceiling — a close view of the sapling, then a single long
- * eased pull-back that starts early and ends on the framing the grown tree
- * needs, with only a small, slow correction once it has. (It can end there
- * because the tree never outgrows its final size: scene.ts runs the curl
- * during the growth.) The zoom is held in "how large the tree is drawn"
- * (scale over the original camera's distance), so the original camera's own
- * approach and glide change the perspective but never the size; and it runs
- * on a critically damped spring, so its speed never steps.
+ * would lurch out with it, and a camera that guesses ahead of a random tree
+ * guesses wrong (it pulled back past the grown tree's framing, then crept
+ * back in, by a different amount on every visit). So the scene grows the
+ * same tree ahead, unseen, from the same seed (growth.ts), and hands its
+ * grown shape over before the growth starts (`setPlan`). The zoom is then
+ * one written move that is known in advance: a close view of the sapling,
+ * then a single eased pull-back that lands on the grown tree's own framing,
+ * seen from where the camera will settle, the moment the tree reaches its
+ * full size, and holds it from there (through the bloom, the glide and the
+ * turntable). The live limit stays the ceiling, never reached in practice.
+ * The zoom is held in "how large the tree is drawn" (scale over the original
+ * camera's distance), so the original camera's own approach and glide change
+ * the perspective but never the size; and it runs on a critically damped
+ * spring, so its speed never steps (a layout change eases the same way).
  */
 import * as THREE from 'three';
 import type { TreeEngine } from './engine';
@@ -70,56 +75,26 @@ const CLOSE_UP = 1.35;
  *  the original camera's own retreat), so the tree fills its room steadily
  *  as it grows and the camera never has far to go. */
 const PULL_BACK = 1.45;
-/** The pull-back runs from this much of the tree's segments (its first
- *  three) to all of them. The count doubles at a steady pace, so its
- *  logarithm is the clock; segments arrive in bursts, so the clock is
- *  followed with a short lag rather than read raw. */
-const SAPLING_FILL = 0.002;
-const CLOCK_TIME = 0.35;
-/** A grown tree: its outline as [height above the trunk base, reach from
- *  the axis], world units. The middle of sixteen measured (they stand
- *  1.5–2.9 tall and reach 1.6–2.4 from the middle of their footprint, a
- *  median 1.9, widest half-way up; round the trunk it was 2.3). The
- *  pull-back is aimed at this outline from its first frame, because the tree
- *  in front of it says nothing reliable about its final size until late. */
-const GROWN: readonly (readonly [number, number])[] = [
-  [0.6, 1.05], [1.0, 1.75], [1.4, 1.88], [1.8, 1.72], [2.2, 1.3], [2.35, 0.8],
-];
-/** Through the second half of the growth the tree's own limit says where it
- *  will end: about (1 + GROWTH_LEFT × the clock still to run) times its
- *  final framing. The aim moves from the outline to that between these two
- *  points on the clock, slowly, so a tree smaller or larger than the outline
- *  is allowed for long before it has finished. */
-const GROWTH_LEFT = 1;
-const OWN_FROM = 0.5;
-const OWN_FULL = 0.9;
-/** How much of its room the tree is given once settled, and at most while
- *  it grows (a little less: the limit moves in steps then).
- *
- *  A branch tip advances about 0.6 units a second at most, so a 2-unit reach
- *  can shrink the limit by some 30% a second. The spring trails a falling
- *  target by (its time × that rate); LOOK_AHEAD reads the limit that far
- *  ahead to cancel it, and from GROWING_ROOM to URGENT_ROOM the spring
- *  stiffens, so the zoom gives way through the spring and never has to be
- *  stopped dead. */
+/** How much of its room the grown tree is given. */
 const SETTLED_ROOM = 0.97;
+/** From this share of the live limit the spring stiffens toward URGENT_TIME
+ *  when it has to give way, reaching it at URGENT_ROOM. */
 const GROWING_ROOM = 0.94;
 const URGENT_ROOM = 0.985;
 /** Every time below is for the original's pace; createViewFit divides them
- *  by the tempo the scene runs at, so the camera stays as far ahead of a
- *  faster-growing tree.
+ *  by the tempo the scene runs at.
  *
- *  Spring times, seconds: following the pull-back; settling in on the grown
- *  tree (slow: it is the last move the visitor sees); giving way when the
- *  grown tree spreads; and giving way urgently. */
+ *  Spring times, seconds: following the pull-back; settling on a new
+ *  framing (a layout change, slow); giving way to a smaller one; and giving
+ *  way urgently. */
 const FOLLOW_TIME = 0.3;
 const SETTLE_TIME = 2.4;
 const GIVE_WAY_TIME = 0.45;
 const URGENT_TIME = 0.12;
-/** While the tree grows the limit is read this far ahead, along its own
- *  smoothed speed, so the zoom starts giving way before the tree arrives. */
-const LOOK_AHEAD = 0.3;
-const TREND_TIME = 0.4;
+/** A spring easing onto the move hands back to it within this share of the
+ *  zoom, moving at most this share of it a second. */
+const RESUME = 1e-4;
+const RESUME_SPEED = 0.01;
 
 /** Where round its circle a point is tested against the side limits, from
  *  in front of the trunk (0°) to behind it (180°); the two sides mirror. It
@@ -160,18 +135,69 @@ export interface TreeFrame {
   clear?: readonly { x: number; y: number; w: number; h: number }[];
 }
 
+/** What the fit reads of a tree: where its segments and leaves are. */
+export interface TreeShape {
+  readonly branches: readonly { readonly segments: readonly { readonly position: THREE.Vector3; readonly radius: number }[] }[];
+  readonly leaves: readonly { readonly position: THREE.Vector3 }[];
+}
+
+/** A tree as one camera sees it, every point followed round its whole swing:
+ *  all the fit solves with. In fractions of the original view's height (0 =
+ *  its top edge), sideways reaches too, so one sight holds for any window
+ *  shape (they are divided by its width over height when solved). */
+export interface Sight {
+  /** The original camera's distance from the foot of the axis, into the view. */
+  distance: number;
+  /** The foot of the axis: the point of the ground the tree turns about. It
+   *  is on the axis, so it has one place. */
+  base: number;
+  /** The crown's top seen side-on, and at its highest anywhere on its swing. */
+  crown: number;
+  peak: number;
+  /** The branches wide enough to ever meet a side limit, at each SWING angle:
+   *  how high they draw there, and how far from the centre line. */
+  swingY: Float32Array;
+  swingW: Float32Array;
+  swings: number;
+}
+
+/** One moment of the growth ahead: seconds into it, and the tree as the
+ *  camera will see it then. */
+export interface PlanSample {
+  time: number;
+  sight: Sight;
+}
+
+/** The growth ahead of the one in view: the same seed grown to the end
+ *  (plan.ts). */
+export interface GrowthPlan {
+  /** The grown tree. */
+  engine: TreeShape;
+  /** The tree as the camera will see it, from the sapling until the camera
+   *  has settled with the tree finished. The zoom's move is planned under
+   *  every one, so the live limit never has to stop it. */
+  samples: readonly PlanSample[];
+  /** Seconds of growth until it reached full size: the pull-back lands then. */
+  end: number;
+}
+
 export interface ViewFit {
   /** The room to fit; null = the original, unfitted view. */
   setFrame(frame: TreeFrame | null): void;
+  /** Where the growth ends. Until it is given the framing is the tree in
+   *  front of the camera, as it stands. */
+  setPlan(plan: GrowthPlan): void;
   /** The upright line the camera orbits (world x and z): the middle of the
    *  tree's footprint. The trunk's own line until it is given. */
   setAxis(x: number, z: number): void;
-  /** Re-fits for a `vw`×`vh` view. `dt` eases toward the fit; null snaps to
-   *  it. `finished` says the tree has its final shape and all its leaves:
-   *  until then the last correction waits. */
-  update(vw: number, vh: number, dt: number | null, finished: boolean): void;
+  /** Re-fits for a `vw`×`vh` view, `time` seconds into the growth. `dt`
+   *  eases toward the fit; null snaps to it. */
+  update(vw: number, vh: number, dt: number | null, time: number): void;
   /** How much larger than the original the picture is drawn right now. */
   readonly scale: number;
+  /** How large the tree is drawn, whatever the camera's distance: the scale
+   *  over the original camera's distance from the foot of the axis. */
+  readonly zoom: number;
   /** How much larger than the original a dot is drawn right now: at the size
    *  it will have once the tree is grown and framed, whatever the zoom. The
    *  close view of the sapling magnifies the tree, never its dots. */
@@ -181,6 +207,10 @@ export interface ViewFit {
    *  Null before a fit. */
   readonly tree: { cx: number; cy: number; rx: number; ry: number } | null;
 }
+
+/** The share of the tree's segments it has as a sapling: the growth clock's
+ *  zero. The count doubles at a steady pace, so its logarithm is a clock. */
+const SAPLING_FILL = 0.002;
 
 /** The growth clock: 0 at the sapling (SAPLING_FILL of its segments), 1
  *  full-grown, and even in time between, because the count of segments
@@ -193,169 +223,300 @@ export function growthClock(fill: number): number {
 /** Half the width of the tree's part of the container. */
 const halfOf = (f: TreeFrame) => ((f.right ?? 1) - (f.left ?? 0)) / 2;
 
+const v = new THREE.Vector3();
+const dir = new THREE.Vector3();
+
+const emptySight = (): Sight => ({
+  distance: 1,
+  base: 0,
+  crown: 0,
+  peak: 0,
+  swingY: new Float32Array(4096),
+  swingW: new Float32Array(4096),
+  swings: 0,
+});
+
+/** Measures `eng` as `cam` sees it (no view offset), turning about `axis`
+ *  (world x and z; the trunk's own line when null), into `out`; false before
+ *  there is a tree. A branch too slim ever to meet a side limit (its reach
+ *  over the view's height at most `slim`) is left out of the swings. `see`
+ *  is shown every point where it stands. */
+function measure(
+  out: Sight,
+  cam: THREE.PerspectiveCamera,
+  eng: TreeShape,
+  axis: { x: number; z: number } | null,
+  slim: number,
+  see?: (p: THREE.Vector3) => void,
+): boolean {
+  const root = eng.branches[0]?.segments[0];
+  if (!root) return false;
+  cam.updateMatrixWorld();
+  const matrix = cam.matrixWorldInverse;
+  const tall = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * 2;
+  // The camera looks down by α. A step u along the ground away from it
+  // moves a point by (u·sin α) up the view and (u·cos α) into it.
+  cam.getWorldDirection(dir);
+  const sin = -dir.y;
+  const cos = Math.sqrt(Math.max(0, 1 - sin * sin));
+  const rx = axis?.x ?? root.position.x, rz = axis?.z ?? root.position.z;
+  const at = (y: number, depth: number) => 0.5 - y / (depth * tall);
+
+  v.set(rx, root.position.y, rz).applyMatrix4(matrix);
+  out.distance = Math.max(0.5, -v.z);
+  out.base = at(v.y, out.distance);
+  out.crown = out.base;
+  out.peak = out.base;
+  out.swings = 0;
+  /** A point at world height `y`, `r` from the axis. */
+  const add = (y: number, r: number) => {
+    // The point's place on the axis, in view space.
+    v.set(rx, y, rz).applyMatrix4(matrix);
+    const depth = Math.max(0.5, -v.z);
+    const reach = Math.min(r, depth * 0.8);
+    out.crown = Math.min(out.crown, at(v.y, depth));
+    out.peak = Math.min(out.peak, at(v.y - reach * sin, depth - reach * cos), at(v.y + reach * sin, depth + reach * cos));
+    // Sideways it looks widest part-way round: r / √(depth² − r²).
+    if (reach / Math.sqrt(depth * depth - reach * reach) / tall <= slim) return;
+    if (out.swings + SWING.length > out.swingY.length) {
+      const y = new Float32Array(out.swingY.length * 2), w = new Float32Array(out.swingY.length * 2);
+      y.set(out.swingY);
+      w.set(out.swingW);
+      out.swingY = y;
+      out.swingW = w;
+    }
+    for (const [c, s] of SWING) {
+      const d = depth - reach * c * cos;
+      out.swingY[out.swings] = at(v.y - reach * c * sin, d);
+      out.swingW[out.swings] = (reach * s / d / tall) * SWING_ALLOWANCE;
+      out.swings++;
+    }
+  };
+  const from = (p: THREE.Vector3) => Math.hypot(p.x - rx, p.z - rz);
+  for (const b of eng.branches) {
+    for (const seg of b.segments) {
+      add(seg.position.y, from(seg.position) + seg.radius);
+      see?.(seg.position);
+    }
+  }
+  for (const leaf of eng.leaves) {
+    add(leaf.position.y, from(leaf.position) + LEAF_REACH);
+    see?.(leaf.position);
+  }
+  return true;
+}
+
+/** Rows a kept sight's swing points are sorted into: each is moved down to
+ *  the bottom of its row, where the side limit is the same or tighter. */
+const ROWS = 128;
+
+/** `s` cut to the swing points that can bind (one that draws higher and no
+ *  wider than another never passes a side limit the other clears), copied
+ *  out to keep. */
+function keepBinding(s: Sight): Sight {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < s.swings; i++) {
+    lo = Math.min(lo, s.swingY[i]);
+    hi = Math.max(hi, s.swingY[i]);
+  }
+  const row = (hi - lo) / ROWS || 1;
+  const widest = new Float32Array(ROWS).fill(-1);
+  for (let i = 0; i < s.swings; i++) {
+    const r = Math.min(ROWS - 1, Math.floor((s.swingY[i] - lo) / row));
+    widest[r] = Math.max(widest[r], s.swingW[i]);
+  }
+  const ys: number[] = [], ws: number[] = [];
+  let most = -1;
+  for (let r = ROWS - 1; r >= 0; r--) {
+    if (widest[r] <= most) continue;
+    most = widest[r];
+    ys.push(lo + (r + 1) * row);
+    ws.push(most);
+  }
+  return { ...s, swingY: Float32Array.from(ys), swingW: Float32Array.from(ws), swings: ys.length };
+}
+
+const scratch = emptySight();
+
+/** The tree as `cam` sees it, turning about `axis`, cut down to keep (a
+ *  plan's sample); null before there is a tree. */
+export function sightOf(cam: THREE.PerspectiveCamera, eng: TreeShape, axis: { x: number; z: number }): Sight | null {
+  return measure(scratch, cam, eng, axis, 0) ? keepBinding(scratch) : null;
+}
+
+/** True when, drawn at scale `s` with the base on `floor`, no branch of
+ *  `at` passes its side limit anywhere on its swing, in a window `aspect`
+ *  times as wide as it is tall. */
+function clears(at: Sight, s: number, floor: number, f: TreeFrame, aspect: number): boolean {
+  const edge = halfOf(f) - EDGE_PAD;
+  const side = Math.max(0, halfOf(f) - Math.max(f.side, EDGE_PAD));
+  for (let i = 0; i < at.swings; i++) {
+    const y = floor - (at.base - at.swingY[i]) * s;
+    const limit = y >= f.sideFrom ? side : edge;
+    if ((at.swingW[i] / aspect) * s > limit) return false;
+  }
+  return true;
+}
+
+/** The largest scale that stands `at`'s crown on `rise`, keeps everything
+ *  under `top` and every branch inside its side limit. `floor` is a
+ *  fraction of the height. With `rise` set to `top` it is the hard limit
+ *  alone: nothing passes a line, wherever the crown stands. */
+function solve(at: Sight, floor: number, f: TreeFrame, rise: number, aspect: number): number {
+  const under = (line: number, treeTop: number) => {
+    const span = at.base - (treeTop - LEAF_PAD);
+    return span > 1e-4 ? (floor - line) / span : SCALE_BOUND;
+  };
+  let s = Math.min(SCALE_BOUND, under(rise, at.crown), under(f.top, at.peak));
+  if (s <= MIN_SCALE || clears(at, s, floor, f, aspect)) return Math.max(MIN_SCALE, s);
+  // Step down to the first scale that clears, then close in on the edge.
+  // (Not a plain bisection from the top: shrinking also lowers the crown
+  // into the side copy's band, so "clears" is not monotonic far from it.)
+  let bad = s;
+  while (s > MIN_SCALE && !clears(at, s, floor, f, aspect)) {
+    bad = s;
+    s *= 0.97;
+  }
+  if (s <= MIN_SCALE) return MIN_SCALE;
+  for (let i = 0; i < 6; i++) {
+    const mid = (s + bad) / 2;
+    if (clears(at, mid, floor, f, aspect)) s = mid;
+    else bad = mid;
+  }
+  return s;
+}
+
+/** The share of the pull-back still to go `time` seconds into a growth that
+ *  reaches full size at `end`: eased (fast first: a young tree gains size
+ *  quickest), none left from `end` on. */
+function toGo(time: number, end: number): number {
+  const u = end > 0 ? Math.min(1, Math.max(0, time / end)) : 1;
+  return (1 - u) * (1 - u);
+}
+
 /** `tempo`: how much faster than the original the tree grows. */
 export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngine, tempo = 1): ViewFit {
   const followTime = FOLLOW_TIME / tempo;
   const settleTime = SETTLE_TIME / tempo;
   const giveWayTime = GIVE_WAY_TIME / tempo;
   const urgentTime = URGENT_TIME / tempo;
-  const lookAhead = LOOK_AHEAD / tempo;
-  const trendTime = TREND_TIME / tempo;
-  const clockTime = CLOCK_TIME / tempo;
-  const v = new THREE.Vector3();
-  const dir = new THREE.Vector3();
+  const seenAt = new THREE.Vector3();
   let frame: TreeFrame | null = null;
   let axis: { x: number; z: number } | null = null;
+  let plan: GrowthPlan | null = null;
   let scale = 1;
   let dots = 1;
   let fitted = false;
-  // The zoom (scale over the original camera's distance from the trunk) and
-  // its speed.
+  // The zoom (scale over the original camera's distance from the foot of
+  // the axis) and its speed.
   let zoom = 0;
   let zoomSpeed = 0;
-  /** The growth clock, 0 at the sapling to 1 full-grown, as followed. */
-  let clock = 0;
-  /** The limit last frame, and its smoothed speed. */
-  let lastLimit = 0;
-  let trend = 0;
-  /** The original camera's distance from the foot of the axis, into the view. */
-  let distance = 1;
-
-  // In fractions of the original view (0 = its top edge):
-  /** The foot of the axis: the point of the ground the tree turns about. It
-   *  is on the axis, so it has one place. */
-  let base = 0;
-  /** The crown's top seen side-on, and at its highest anywhere on its swing. */
-  let crown = 0;
-  let peak = 0;
+  /** On the plan's move exactly; false while a spring eases onto it (after
+   *  a layout change, or once the live limit had to stop it). */
+  let following = false;
+  /** The move for this room and window, as zooms: from the sapling's close
+   *  view (`start`) to the grown tree's framing (`final`); and what it was
+   *  worked out for. */
+  let start = 0;
+  let final = 0;
+  let movedFor = '';
+  /** The tree in front of the camera, as it stands. */
+  const sight = emptySight();
   // Where the tree is this frame, as seen (not round its circle): how far it
   // reaches left and right of the centre line, as fractions of the width,
   // and its highest point.
   let seenLeft = 0;
   let seenRight = 0;
   let seenTop = 0;
-  // The branches wide enough to ever meet a side limit, at each SWING angle:
-  // how high they draw there, and how far from the centre line.
-  let swingY = new Float32Array(4096);
-  let swingX = new Float32Array(4096);
-  let swings = 0;
 
-  /** Measures the tree for frame `f`; false before there is one. */
-  const measure = (f: TreeFrame, what: 'tree' | 'grown'): boolean => {
-    const root = engine.branches[0]?.segments[0];
-    if (!root) return false;
-    camera.updateMatrixWorld();
-    const view = camera.matrixWorldInverse;
-    const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-    const across = tanHalf * camera.aspect * 2;
-    // The camera looks down by α. A step u along the ground away from it
-    // moves a point by (u·sin α) up the view and (u·cos α) into it.
-    camera.getWorldDirection(dir);
-    const sin = -dir.y;
-    const cos = Math.sqrt(Math.max(0, 1 - sin * sin));
-    const rx = axis?.x ?? root.position.x, rz = axis?.z ?? root.position.z;
-    const at = (y: number, depth: number) => 0.5 - y / (depth * 2 * tanHalf);
-    // Narrower than this at the largest scale, a point can meet no limit.
-    const slim = (halfOf(f) - Math.max(f.side, EDGE_PAD)) / SCALE_BOUND;
-
-    v.set(rx, root.position.y, rz).applyMatrix4(view);
-    distance = Math.max(0.5, -v.z);
-    base = at(v.y, distance);
-    crown = base;
-    peak = base;
-    swings = 0;
-    /** A point at world height `y`, `r` from the axis. */
-    const add = (y: number, r: number) => {
-      // The point's place on the axis, in view space.
-      v.set(rx, y, rz).applyMatrix4(view);
-      const depth = Math.max(0.5, -v.z);
-      const reach = Math.min(r, depth * 0.8);
-      crown = Math.min(crown, at(v.y, depth));
-      peak = Math.min(peak, at(v.y - reach * sin, depth - reach * cos), at(v.y + reach * sin, depth + reach * cos));
-      // Sideways it looks widest part-way round: r / √(depth² − r²).
-      if (reach / Math.sqrt(depth * depth - reach * reach) / across <= slim) return;
-      if (swings + SWING.length > swingY.length) {
-        const y = new Float32Array(swingY.length * 2), x = new Float32Array(swingY.length * 2);
-        y.set(swingY);
-        x.set(swingX);
-        swingY = y;
-        swingX = x;
-      }
-      for (const [c, s] of SWING) {
-        const d = depth - reach * c * cos;
-        swingY[swings] = at(v.y - reach * c * sin, d);
-        swingX[swings] = (reach * s / d / across) * SWING_ALLOWANCE;
-        swings++;
-      }
-    };
-    if (what === 'grown') {
-      for (const [height, reach] of GROWN) add(root.position.y + height, reach);
-      return true;
-    }
-    const from = (p: THREE.Vector3) => Math.hypot(p.x - rx, p.z - rz);
+  /** Measures the tree in front of the camera for frame `f`; false before
+   *  there is one. */
+  const measureLive = (f: TreeFrame): boolean => {
+    const tall = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 2;
+    const across = tall * camera.aspect;
     seenLeft = 0;
     seenRight = 0;
-    seenTop = base;
+    seenTop = Infinity;
     const see = (p: THREE.Vector3) => {
-      v.copy(p).applyMatrix4(view);
-      const depth = Math.max(0.5, -v.z);
-      const x = v.x / (depth * across);
+      seenAt.copy(p).applyMatrix4(camera.matrixWorldInverse);
+      const depth = Math.max(0.5, -seenAt.z);
+      const x = seenAt.x / (depth * across);
       seenLeft = Math.min(seenLeft, x);
       seenRight = Math.max(seenRight, x);
-      seenTop = Math.min(seenTop, at(v.y, depth));
+      seenTop = Math.min(seenTop, 0.5 - seenAt.y / (depth * tall));
     };
-    for (const b of engine.branches) {
-      for (const seg of b.segments) {
-        add(seg.position.y, from(seg.position) + seg.radius);
-        see(seg.position);
-      }
-    }
-    for (const leaf of engine.leaves) {
-      add(leaf.position.y, from(leaf.position) + LEAF_REACH);
-      see(leaf.position);
-    }
+    // Narrower than this at the largest scale, a point can meet no limit.
+    const slim = ((halfOf(f) - Math.max(f.side, EDGE_PAD)) / SCALE_BOUND) * camera.aspect;
+    if (!measure(sight, camera, engine, axis, slim, see)) return false;
+    seenTop = Math.min(seenTop, sight.base);
     return true;
   };
 
-  /** True when, drawn at scale `s` with the base on `floor`, no branch passes
-   *  its side limit anywhere on its swing. */
-  const clears = (s: number, floor: number, f: TreeFrame): boolean => {
-    const edge = halfOf(f) - EDGE_PAD;
-    const side = Math.max(0, halfOf(f) - Math.max(f.side, EDGE_PAD));
-    for (let i = 0; i < swings; i++) {
-      const y = floor - (base - swingY[i]) * s;
-      const limit = y >= f.sideFrom ? side : edge;
-      if (swingX[i] * s > limit) return false;
+  /** The move for frame `f`: worked out again only when the room or the
+   *  window changes. The grown tree's framing is the most every moment ahead
+   *  allows: well under the line nothing may pass wherever the camera stands
+   *  then, and, where it settles, the crown on the rise line (with the grown
+   *  tree's margin). The pull-back starts as close as every moment before
+   *  full size allows too, up to PULL_BACK. Without a plan, the tree in
+   *  front of the camera as it stands, every frame. */
+  const plot = (f: TreeFrame, floor: number, settled: number, key: string) => {
+    const aspect = camera.aspect;
+    const room = (at: Sight, last: boolean) =>
+      Math.min(
+        last ? SETTLED_ROOM * solve(at, floor, f, f.rise, aspect) : Infinity,
+        GROWING_ROOM * solve(at, floor, f, f.top, aspect),
+      ) / at.distance;
+    const ahead = plan;
+    if (!ahead) {
+      final = Math.min(settled, SETTLED_ROOM * (solve(sight, floor, f, f.rise, aspect) / sight.distance));
+      start = final;
+      movedFor = '';
+      return;
     }
-    return true;
+    if (key === movedFor) return;
+    movedFor = key;
+    if (fitted) following = false;
+    const rooms = ahead.samples.map((m, i) => ({ time: m.time, room: room(m.sight, i === ahead.samples.length - 1) }));
+    final = settled;
+    for (const m of rooms) final = Math.min(final, m.room);
+    start = final * PULL_BACK;
+    for (const m of rooms) {
+      const left = toGo(m.time, ahead.end);
+      if (left > 0) start = Math.min(start, final + (m.room - final) / left);
+    }
   };
 
-  /** The largest scale that stands the crown on `rise`, keeps everything
-   *  under `top` and every branch inside its side limit. `floor` is a
-   *  fraction of the height. With `rise` set to `top` it is the hard limit
-   *  alone: nothing passes a line, wherever the crown stands. */
-  const solve = (floor: number, f: TreeFrame, rise: number): number => {
-    const under = (line: number, treeTop: number) => {
-      const span = base - (treeTop - LEAF_PAD);
-      return span > 1e-4 ? (floor - line) / span : SCALE_BOUND;
-    };
-    let s = Math.min(SCALE_BOUND, under(rise, crown), under(f.top, peak));
-    if (s <= MIN_SCALE || clears(s, floor, f)) return Math.max(MIN_SCALE, s);
-    // Step down to the first scale that clears, then close in on the edge.
-    // (Not a plain bisection from the top: shrinking also lowers the crown
-    // into the side copy's band, so "clears" is not monotonic far from it.)
-    let bad = s;
-    while (s > MIN_SCALE && !clears(s, floor, f)) {
-      bad = s;
-      s *= 0.97;
+  /** Where the zoom is asked to be `time` seconds into the growth: the
+   *  pull-back from the sapling's close view, landing on the grown tree's
+   *  framing when it reaches full size. */
+  const pullBack = (time: number, end: number, settled: number): number => {
+    const left = toGo(time, end);
+    return Math.min(final + (start - final) * left, settled * (1 + (CLOSE_UP - 1) * left));
+  };
+
+  /** Moves the zoom toward `target` for `dt` seconds, `hard` its ceiling. */
+  const ease = (target: number, hard: number, dt: number, growing: boolean) => {
+    let time = growing ? followTime : target < zoom ? giveWayTime : settleTime;
+    // Running out of room while asked to give way: the same spring,
+    // stiffening as the room runs out (never switched), so the zoom yields
+    // in time and its speed still never steps.
+    if (target < zoom) {
+      const pressure = Math.min(1, Math.max(0, (zoom / hard - GROWING_ROOM) / (URGENT_ROOM - GROWING_ROOM)));
+      time += (urgentTime - time) * pressure * pressure * (3 - 2 * pressure);
     }
-    if (s <= MIN_SCALE) return MIN_SCALE;
-    for (let i = 0; i < 6; i++) {
-      const mid = (s + bad) / 2;
-      if (clears(mid, floor, f)) s = mid;
-      else bad = mid;
+    // Critically damped spring (Game Programming Gems 4, 1.10).
+    const omega = 2 / time;
+    const x = omega * dt;
+    const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    const change = zoom - target;
+    const push = (zoomSpeed + omega * change) * dt;
+    zoomSpeed = (zoomSpeed - omega * push) * decay;
+    zoom = target + (change + push) * decay;
+    // The spring only ever asks; the limit decides.
+    if (zoom > hard) {
+      zoom = hard;
+      zoomSpeed = Math.min(zoomSpeed, 0);
     }
-    return s;
   };
 
   let tree: ViewFit['tree'] = null;
@@ -364,6 +525,9 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
     get scale() {
       return scale;
     },
+    get zoom() {
+      return zoom;
+    },
     get dots() {
       return dots;
     },
@@ -371,14 +535,22 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
       return tree;
     },
     setFrame(next) {
+      // The copy's boxes (`clear`) move while the tagline types itself in;
+      // they are the floating dots' business, not the framing's.
+      const room = (f: TreeFrame | null) => (f ? JSON.stringify({ ...f, clear: undefined }) : '');
+      if (room(next) !== room(frame)) movedFor = '';
       frame = next;
+    },
+    setPlan(next) {
+      plan = next;
+      movedFor = '';
     },
     setAxis(x, z) {
       axis = { x, z };
     },
-    update(vw, vh, dt, finished) {
+    update(vw, vh, dt, time) {
       camera.aspect = vw / Math.max(1, vh);
-      if (!frame || !engine.branches[0]?.segments[0]) {
+      if (!frame || !measureLive(frame)) {
         scale = 1;
         dots = 1;
         tree = null;
@@ -394,87 +566,38 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
         1 - GROUND_FRACTION,
         frame.ground ?? frame.rise + Math.max(0, room) * (vw / vh) * TREE_ASPECT,
       );
-      // Limits, as zooms. First the zoom that fits a typical grown tree,
-      // then the largest the tree in front of us may be drawn right now
-      // without passing a line (`hard`), and with its crown standing where
-      // the page asks (`soft`, the same thing when the two lines are one).
-      measure(frame, 'grown');
-      const typical = solve(floor, frame, frame.rise) / distance;
-      measure(frame, 'tree');
-      const hard = solve(floor, frame, frame.top) / distance;
-      const soft = frame.rise === frame.top ? hard : solve(floor, frame, frame.rise) / distance;
       const settled = (frame.maxScale ?? MAX_SCALE) / SETTLED_DISTANCE;
-      const fill = engine.sizeFill;
-      let target: number;
-      let time: number;
-      /** The zoom the tree is heading for: where its dots are sized. */
-      let aim: number;
-      if (finished) {
-        // Finished: the last small correction, slow; faster if it has to
-        // give way.
-        target = Math.min(settled, SETTLED_ROOM * soft);
-        aim = target;
-        time = target < zoom ? giveWayTime : settleTime;
-      } else {
-        // Growing: the pull-back, eased along the growth's own clock from a
-        // close view of the sapling to the framing the tree will end on, and
-        // held there while the last leaves come out.
-        const u = growthClock(fill);
-        clock = dt === null ? u : clock + (u - clock) * (1 - Math.exp(-dt / clockTime));
-        // Fastest first, then slowing to a stop: a young tree gains size
-        // quickest (it is two thirds of its final size half-way through).
-        const eased = 1 - (1 - clock) * (1 - clock);
-        const closest = settled * (CLOSE_UP + (1 - CLOSE_UP) * eased);
-        // That framing: the typical tree's at first, this tree's own as it
-        // nears full size and its limit starts to mean something.
-        const trust = Math.min(1, Math.max(0, (clock - OWN_FROM) / (OWN_FULL - OWN_FROM)));
-        const own = soft / (1 + GROWTH_LEFT * (1 - clock));
-        const end = typical + (own - typical) * trust * trust * (3 - 2 * trust);
-        // Where the limit is heading. It falls in steps as branches arrive,
-        // so its speed is smoothed, and only a falling limit is anticipated.
-        if (dt !== null && dt > 0 && lastLimit > 0) {
-          trend += ((soft - lastLimit) / dt - trend) * (1 - Math.exp(-dt / trendTime));
-        }
-        const ahead = Math.max(0.5 * soft, soft + Math.min(0, trend) * lookAhead);
-        target = Math.min(closest, SETTLED_ROOM * end * (PULL_BACK + (1 - PULL_BACK) * eased), GROWING_ROOM * ahead);
-        aim = Math.min(settled, SETTLED_ROOM * end);
-        // Out promptly, back in slowly: when the tree stops growing the
-        // look-ahead lets go of the room it was keeping, and taking that
-        // back at the follow's pace would be a lurch inward.
-        time = target < zoom ? followTime : settleTime;
-      }
-      lastLimit = soft;
+      // The move, then the largest the tree in front of us may be drawn
+      // right now without passing a line.
+      plot(frame, floor, settled, `${vw}x${vh}`);
+      const hard = solve(sight, floor, frame, frame.top, camera.aspect) / sight.distance;
+      const end = plan?.end ?? 0;
+      const target = pullBack(time, end, settled);
       if (dt === null || !fitted) {
         zoom = Math.min(target, hard);
         zoomSpeed = 0;
         fitted = true;
+        following = plan !== null;
+      } else if (following) {
+        // On the move: exactly where it is asked to be, at any frame rate.
+        const next = Math.min(target, hard);
+        if (next < target) following = false;
+        zoomSpeed = dt > 0 ? (next - zoom) / dt : 0;
+        zoom = next;
       } else {
-        // Running out of room while asked to give way: the same spring,
-        // stiffening as the room runs out (never switched), so the zoom
-        // yields in time and its speed still never steps.
-        if (target < zoom) {
-          const pressure = Math.min(1, Math.max(0, (zoom / hard - GROWING_ROOM) / (URGENT_ROOM - GROWING_ROOM)));
-          time += (urgentTime - time) * pressure * pressure * (3 - 2 * pressure);
-        }
-        // Critically damped spring (Game Programming Gems 4, 1.10).
-        const omega = 2 / time;
-        const x = omega * dt;
-        const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
-        const change = zoom - target;
-        const push = (zoomSpeed + omega * change) * dt;
-        zoomSpeed = (zoomSpeed - omega * push) * decay;
-        zoom = target + (change + push) * decay;
-        // The spring only ever asks; the limit decides.
-        if (zoom > hard) {
-          zoom = hard;
-          zoomSpeed = Math.min(zoomSpeed, 0);
+        ease(target, hard, dt, time < end);
+        // Back on the move once the spring has come to rest on it.
+        if (plan && Math.abs(zoom - target) <= RESUME * target && Math.abs(zoomSpeed) <= RESUME_SPEED * target) {
+          zoom = Math.min(target, hard);
+          following = true;
         }
       }
-      scale = Math.max(MIN_SCALE, zoom * distance);
+      scale = Math.max(MIN_SCALE, zoom * sight.distance);
       // A dot's size on screen goes with its world size over the camera's
-      // distance, times the scale: sized at the aim's scale for this distance
-      // it stays one size while the camera approaches and the zoom pulls back.
-      dots = Math.max(MIN_SCALE, Math.min(aim, zoom) * distance);
+      // distance, times the scale: sized at the grown tree's framing for this
+      // distance it stays one size while the camera approaches and the zoom
+      // pulls back.
+      dots = Math.max(MIN_SCALE, Math.min(final, zoom) * sight.distance);
       // A view offset maps the full view to pixels 1:1, so a full view smaller
       // than the window draws everything smaller (the window reaches past it).
       // Only the zoom eases: the offset is exact every frame, so the base
@@ -483,10 +606,10 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
       const fullW = vw * scale, fullH = vh * scale;
       const trunk = ((frame.left ?? 0) + (frame.right ?? 1)) / 2;
       // The tree as seen: from its highest point down to the foot of the trunk.
-      const top = floor - (base - seenTop) * scale;
+      const top = floor - (sight.base - seenTop) * scale;
       const left = trunk + seenLeft * scale, right = trunk + seenRight * scale;
       tree = { cx: (left + right) / 2, cy: (top + floor) / 2, rx: (right - left) / 2, ry: (floor - top) / 2 };
-      camera.setViewOffset(fullW, fullH, fullW / 2 - trunk * vw, (base * scale - floor) * vh, vw, vh);
+      camera.setViewOffset(fullW, fullH, fullW / 2 - trunk * vw, (sight.base * scale - floor) * vh, vw, vh);
       camera.updateProjectionMatrix();
     },
   };

@@ -1,11 +1,10 @@
 /*
  * Ported verbatim from github.com/cjxsez/3d_procedural_tree
- * (src/app/components/tree-engine.ts). random() is the testMode
- * `random()` seam: the same values in production, a seeded sequence in
- * Playwright builds, so the hero renders the same tree every run.
+ * (src/app/components/tree-engine.ts). random() is the stream of the
+ * engine that is growing the leaf (rng.ts).
  */
 import * as THREE from 'three';
-import { random } from '@/lib/testMode';
+import { random } from './rng';
 import type { Leaf, LeafShape, Segment } from './types';
 
 export function makeLeaf(branchId: number, segIdx: number, seg: Segment, shape: LeafShape): Leaf {

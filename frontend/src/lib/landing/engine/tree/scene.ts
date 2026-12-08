@@ -21,6 +21,11 @@
  *   viewFit.ts), so the copy never sits over the tree. The 3D framing is
  *   unchanged; only the window onto it moves and scales, and the points are
  *   sized with it, so a smaller picture is the same picture.
+ * - The tree grows on a fixed step from a seed of its own (growth.ts), and
+ *   the same tree is grown ahead, unseen, before it starts: the zoom knows
+ *   the framing it will end on, so it pulls back once, smoothly, and lands
+ *   there, the same way on every visit and at any frame rate. The camera's
+ *   own moves are cameraRig.ts's.
  * - The curl (the wobble ramp) runs through the end of the growth rather
  *   than after the bloom, so the tree is never larger than it ends; see
  *   autoGrow. The finished tree is the same.
@@ -34,42 +39,23 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { IS_TEST_MODE } from '@/lib/testMode';
-import { TreeEngine } from './engine';
+import { CINE_TARGET_POL, START_POSITION, START_TARGET, createCameraRig } from './cameraRig';
 import { createFloatingDots, MAX_ZONES, type ClearZone } from './floatingDots';
 import { HERB_COLOR, createGroundFlora, type MakeMaterial } from './groundFlora';
 import { generateHerbPoints, generateTerrainFlowers, generateTerrainPoints } from './groundData';
+import { TEMPO, createGrowth } from './growth';
+import { growPlan } from './plan';
+import { newSeed } from './rng';
 import { OLIVE, TREE_SETTINGS } from './species';
-import { footprintCentre } from './footprint';
-import { createViewFit, growthClock, type TreeFrame } from './viewFit';
+import { createViewFit, type TreeFrame } from './viewFit';
 
 /** The landing page's ground (#F2F4F0, the hero's own fade colour). */
 const FOG_COLOR = '#F2F4F0';
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+/** Milliseconds of the tree grown ahead per turn of the page's main thread. */
+const AHEAD_TURN_MS = 8;
 
-// Shared pace for every auto-driven ramp (grow → bloom → wobble).
-const BASE_GROW = 10;
-/** How much faster than the original the opening runs: the growth, the
- *  camera following the tree, and the glide into the turntable (the leaves
- *  have a tempo of their own, below). Asked for by the owner (the original took about thirteen
- *  seconds to reach the turntable; this takes about nine: 1.3 read as too
- *  slow, 1.6 and then 1.45 as too fast). The turntable has its own pace
- *  (CINE_SPIN_SECS). */
-const TEMPO = 1.4;
-const PARAM_PACE = 0.45 * TEMPO;
-/** The leaves come out nearer the original's pace than the rest does: at the
- *  full tempo they read as popping in all at once (owner). */
-const LEAF_TEMPO = 1.15;
-const BLOOM_PACE = 0.45 * LEAF_TEMPO;
-/** Where the wobble ramp ends (a control position, 0–1), and the point on
- *  the growth clock where it starts; it ends with the growth. At that point
- *  the straight tree is about as large as the curled one will be. */
-const WOBBLE_END = 0.8;
-const CURL_FROM = 0.7;
-
-// Cinematic camera move on growth completion.
-const CINE_DUR        = 3.0 / TEMPO;
-const CINE_TARGET_POL = THREE.MathUtils.degToRad(80);
-const CINE_TARGET_RAD = 8;
+// The turntable after the glide (the glide itself: cameraRig.ts).
 /** Seconds for one full turn of the settled turntable. The original's 30
  *  read as too fast once the tree had grown (owner, 2026-12-06). */
 const CINE_SPIN_SECS  = 60;
@@ -85,17 +71,10 @@ const TREE_CLEARANCE = 0.022;
 const TREE_SKIRT = 0.03;
 const COPY_CLEARANCE = 0.006;
 
-/** How closely the orbit's axis follows the middle of the growing tree's
- *  footprint, seconds (at the original's pace): slow enough that the picture
- *  never steps sideways when a branch sets out, quick enough to have arrived
- *  when the tree has. */
-const AXIS_TIME = 0.6;
-
 /** The largest frame step the original allows (its dt clamp). */
 const MAX_DT = 0.1;
 /** Simulated seconds the still frame may take to finish growing. */
 const STILL_SIM_LIMIT_S = 240;
-
 export interface TreeScene {
   /** Starts the growth. Until then the scene shows bare ground, so a tree
    *  mounted behind the intro overlay still grows from nothing in view. */
@@ -175,7 +154,7 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
 
   const w = container.clientWidth, h = container.clientHeight;
   const camera = new THREE.PerspectiveCamera(42, w / Math.max(1, h), 0.01, 200);
-  camera.position.set(0, 3.5, 10);
+  camera.position.copy(START_POSITION);
 
   // The container's size, kept here so the loop never reads layout.
   let vw = w, vh = h;
@@ -188,7 +167,7 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
   container.appendChild(renderer.domElement);
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 5, 0);
+  controls.target.copy(START_TARGET);
   controls.enableDamping = true;
   controls.dampingFactor = 0.05;
   controls.minDistance = 2;
@@ -208,23 +187,16 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
   const circleTex = createCircleTexture();
   const t = TREE_SETTINGS;
 
-  const engine = new TreeEngine();
-  engine.leafDensity  = t.leafDensity;
-  engine.growthParams = { ...t.growthParams };
-  engine.naturalness  = t.naturalness;
-  engine.splitLevel   = OLIVE.defaultSplit;
-  engine.foliageMode  = OLIVE.foliageMode;
-  engine.leafShape    = OLIVE.leafShape;
-  engine.growthMode   = 'grow';
+  // The visitor's tree, and the same tree grown ahead (plan.ts).
+  const seed = newSeed();
+  const growth = createGrowth(seed);
+  const engine = growth.engine;
   const fit = createViewFit(camera, engine, TEMPO);
-
-  const ranges = { wobble: OLIVE.wobbleRange, bloom: OLIVE.bloomRange };
-  // Control positions 0–1 within the species' ranges.
-  const paramT = {
-    wobble: (engine.growthParams.wobble - ranges.wobble[0]) / (ranges.wobble[1] - ranges.wobble[0]),
-    bloom: 0,
-  };
-  const wobbleStart = paramT.wobble;
+  const rig = createCameraRig(camera, controls.target, engine, (x, z) => fit.setAxis(x, z), () => {
+    // Turntable is live: pin the elevation so a drag only orbits sideways.
+    controls.minPolarAngle = CINE_TARGET_POL;
+    controls.maxPolarAngle = CINE_TARGET_POL;
+  });
 
   // Perspective-attenuated (world-space size, shrinks with distance)
   const mkMat: MakeMaterial = (color, size, opacity, depthWrite = false) =>
@@ -276,12 +248,7 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
     leaf: OLIVE.leafColor, flowerCenter: OLIVE.flowerCenterColor,
   });
 
-  let smoothedCamDist = 9;
-  let cinePhase = 0;   // 0 = growing, 1 = gliding to the final angle, 2 = settled
-  let cineT = 0;
   let spinRamp = 0;
-  let cineStartPol = 0;
-  let cineStartRad = 0;
 
   // Particle sway state: only the azimuth's change drives the leaves.
   let swayTime = 0;
@@ -290,11 +257,10 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
   let prevCamAngle = Math.atan2(camera.position.x, camera.position.z);
 
   const spin = (dt: number) => {
-    const glideU = cinePhase === 1 ? Math.min(1, cineT / CINE_DUR) : 0;
-    const blending = cinePhase === 1 && glideU > CINE_SPIN_BLEND;
-    if (cinePhase === 1 && !blending) {
+    const blending = rig.phase === 1 && rig.glide > CINE_SPIN_BLEND;
+    if (rig.phase === 1 && !blending) {
       controls.autoRotate = false;
-    } else if (cinePhase === 2 || blending) {
+    } else if (rig.phase === 2 || blending) {
       controls.autoRotate = true;
       spinRamp = Math.min(1, spinRamp + dt / CINE_SPIN_RAMP);
       // smootherstep: the spin picks up with no acceleration step
@@ -318,110 +284,15 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
     inertiaZ = inertiaZ * 0.82 + ( Math.cos(curAngle)) * angVel * 0.03;
   };
 
-  // Auto-grow: drive grow to 100%; bloom starts at 50%; then a little wobble.
-  const autoGrow = (dt: number): number => {
-    let energy = 0;
-    if (engine.sizeFill < 1.0) energy += PARAM_PACE * dt * BASE_GROW * t.growSpeed;
-    if (engine.sizeFill >= 0.5 && paramT.bloom < 1.0) {
-      paramT.bloom = Math.min(1, paramT.bloom + BLOOM_PACE * dt);
-      engine.bloomLevel = Math.max(0, Math.min(ranges.bloom[1], paramT.bloom * ranges.bloom[1]));
-    }
-    // The curl (the wobble ramp). The original runs it last, once the tree
-    // has grown and bloomed — which leaves the tree straight, and about half
-    // again as large as it ends, for two seconds before it curls. In a frame
-    // with a fixed room that forces the camera far out and then back in. So
-    // here the same ramp, to the same value, runs through the last stretch
-    // of the growth instead: the tree only ever grows toward its final size.
-    const curl = Math.min(1, Math.max(0, (growthClock(engine.sizeFill) - CURL_FROM) / (1 - CURL_FROM)));
-    const wobble = wobbleStart + (WOBBLE_END - wobbleStart) * curl;
-    if (wobble > paramT.wobble) {
-      paramT.wobble = wobble;
-      engine.growthParams.wobble = ranges.wobble[0] + paramT.wobble * (ranges.wobble[1] - ranges.wobble[0]);
-    }
-    return energy;
-  };
-
-  const frameCamera = (dt: number) => {
-    const treeHeight = engine.getMaxHeight();
-    const currentMaxDist = Math.min(5 + Math.max(0, treeHeight - 0.5) * 0.55, 13);
-    const targetY = treeHeight > 0.5 ? treeHeight * 0.65 + 0.8 : 1.2;
-
-    if (cinePhase === 0 && engine.sizeFill >= 1.0 && paramT.bloom >= 0.98) {
-      const sph0 = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
-      cineStartPol = sph0.phi;
-      cineStartRad = sph0.radius;
-      cinePhase = 1;
-      cineT = 0;
-    }
-
-    if (cinePhase === 1) {
-      cineT += dt;
-      const u = Math.min(1, cineT / CINE_DUR);
-      const e = 0.5 - 0.5 * Math.cos(Math.PI * u);   // easeInOutSine
-      const pol = cineStartPol + (CINE_TARGET_POL - cineStartPol) * e;
-      const rad = cineStartRad + (CINE_TARGET_RAD - cineStartRad) * e;
-      // The live azimuth: during the blend the turntable is already moving it.
-      const curTheta = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target)).theta;
-      camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(new THREE.Spherical(rad, pol, curTheta)));
-      smoothedCamDist = rad;
-      if (u >= 1) {
-        cinePhase = 2;
-        smoothedCamDist = CINE_TARGET_RAD;
-        // Turntable is live: pin the elevation so a drag only orbits sideways.
-        controls.minPolarAngle = CINE_TARGET_POL;
-        controls.maxPolarAngle = CINE_TARGET_POL;
-      }
-    } else if (cinePhase === 0) {
-      smoothedCamDist += (currentMaxDist - smoothedCamDist) * dt * 0.62 * TEMPO;
-      smoothedCamDist = Math.min(smoothedCamDist, 13);
-      const camDir = camera.position.clone().sub(controls.target).normalize();
-      camera.position.copy(controls.target).addScaledVector(camDir, smoothedCamDist);
-    }
-    controls.target.y += (targetY - controls.target.y) * Math.min(1, dt * 0.7 * TEMPO);
-  };
-
-  /** The tree is finished: grown, curled and in full leaf (the three ramps
-   *  have run out). */
-  const finished = () => engine.sizeFill >= 1 && paramT.wobble >= WOBBLE_END && paramT.bloom >= 1;
-
-  // The camera orbits the middle of the tree's footprint, not its trunk
-  // (footprint.ts): the look-at point and the camera move sideways together,
-  // so the view itself never turns.
-  const centre = { x: 0, z: 0 };
-  let axisSpeedX = 0, axisSpeedZ = 0;
-  const followFootprint = (dt: number) => {
-    if (!footprintCentre(engine, centre)) return;
-    // A critically damped spring on each coordinate (as the zoom's, in
-    // viewFit.ts): the sideways speed never steps, whatever the tree does.
-    const omega = 2 / (AXIS_TIME / TEMPO);
-    const x = omega * dt;
-    const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
-    const ease = (from: number, to: number, speed: number): [number, number] => {
-      const change = from - to;
-      const push = (speed + omega * change) * dt;
-      return [to + (change + push) * decay, (speed - omega * push) * decay];
-    };
-    const [nx, sx] = ease(controls.target.x, centre.x, axisSpeedX);
-    const [nz, sz] = ease(controls.target.z, centre.z, axisSpeedZ);
-    axisSpeedX = sx;
-    axisSpeedZ = sz;
-    camera.position.x += nx - controls.target.x;
-    camera.position.z += nz - controls.target.z;
-    controls.target.x = nx;
-    controls.target.z = nz;
-    fit.setAxis(nx, nz);
-  };
-
   /** One frame of the original's loop, minus the GPU upload and draw. */
   const step = (dt: number) => {
     spin(dt);
     trackInertia(dt);
-    engine.update(dt, OLIVE.defaultThickness, autoGrow(dt));
+    growth.advance(dt);
     flora.update(dt, engine.bloomLevel, engine.sizeFill, engine.foliageMode);
-    followFootprint(dt);
-    frameCamera(dt);
+    rig.update(dt, growth.grown);
     controls.update(dt);
-    fit.update(vw, vh, dt, finished());
+    fit.update(vw, vh, dt, growth.time);
   };
 
   // Point sizes follow the fit (its `dots`): three.js sizes points from the
@@ -503,18 +374,46 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
   let stillDone = false;
   const renderStill = () => {
     if (!stillDone) {
-      for (let s = 0; s < STILL_SIM_LIMIT_S / MAX_DT && !(cinePhase === 2 && paramT.wobble >= WOBBLE_END); s++) step(MAX_DT);
+      for (let s = 0; s < STILL_SIM_LIMIT_S / MAX_DT && !(rig.phase === 2 && growth.finished); s++) step(MAX_DT);
       stillDone = true;
     }
-    fit.update(vw, vh, null, finished());
+    fit.update(vw, vh, null, growth.time);
     draw();
+  };
+  /** A still picture of the scene as it stands (before the growth starts). */
+  const drawStill = () => {
+    fit.update(vw, vh, null, growth.time);
+    draw();
+  };
+
+  // Nothing is drawn until the tree grown ahead has told the fit the zoom's
+  // move (about a tenth of a second of work, under the page's intro), done
+  // in turns of AHEAD_TURN_MS so the page never stalls.
+  let planned = false;
+  let aheadTimer = 0;
+  const ahead = growPlan(seed, camera);
+  const growAheadSlice = () => {
+    aheadTimer = 0;
+    const until = performance.now() + AHEAD_TURN_MS;
+    for (;;) {
+      const next = ahead.next();
+      if (next.done) {
+        fit.setPlan(next.value);
+        planned = true;
+        run();
+        return;
+      }
+      if (performance.now() >= until) break;
+    }
+    aheadTimer = window.setTimeout(growAheadSlice, 0);
   };
 
   const run = () => {
     cancelAnimationFrame(animId);
     animId = 0;
+    if (!planned) return;
     if (still()) { renderStill(); return; }
-    if (!started) { fit.update(vw, vh, null, finished()); draw(); return; }
+    if (!started) { drawStill(); return; }
     if (!visible) return;
     lastTime = performance.now();
     animate();
@@ -534,21 +433,19 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
     renderer.setSize(rw, rh);
     // A running zoom keeps its place and its speed across a resize (a zero
     // step: only the limit is re-applied); a still picture is re-fitted.
-    fit.update(vw, vh, still() || !started ? null : 0, finished());
+    if (!planned) return;
+    fit.update(vw, vh, still() || !started ? null : 0, growth.time);
     if (still() || !started) draw();
   });
   ro.observe(container);
 
-  run();
+  growAheadSlice();
 
   return {
     frame(frame) {
       fit.setFrame(frame);
       copyBoxes = frame?.clear ?? [];
-      if (still() || !started) {
-        fit.update(vw, vh, null, finished());
-        draw();
-      }
+      if (planned && (still() || !started)) drawStill();
     },
     start() {
       if (started) return;
@@ -557,6 +454,7 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
     },
     dispose() {
       cancelAnimationFrame(animId);
+      clearTimeout(aheadTimer);
       io.disconnect();
       ro.disconnect();
       reduceMotion.removeEventListener('change', run);
