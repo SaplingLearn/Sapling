@@ -396,7 +396,6 @@ def _concept_needs(user_id: str, course_id, chosen: list, *,
     history, and grounded against nothing — and the node the student picked
     knows its course perfectly well.
     """
-    from learning.learner_state import read_states
     from learning.misconceptions import open_for
     from learning.shown_mastery import shown_mastery
     from services.graph_service import get_graph
@@ -1250,7 +1249,6 @@ def _band_verdict(user_id: str, node_id):
     """The loop's own band controller on this concept, after the answer."""
     if not node_id:
         return None
-    from learning.learner_state import read_states
     from learning.policy import band_verdict
 
     states = _read_states(user_id, [str(node_id)])
@@ -1330,7 +1328,6 @@ def _named_concepts(user_id: str, node_ids: list[str]) -> list[dict]:
     report, and inventing a row for it would put a number next to a concept
     the learner model no longer knows.
     """
-    from learning.learner_state import read_states
     from learning.shown_mastery import shown_mastery
     from services.graph_service import get_graph
 
@@ -1557,7 +1554,6 @@ async def reviews(*, user_id: str, course_id) -> dict:
 
 
 def _reviews_plan(user_id: str, course_id) -> dict:
-    from learning.learner_state import read_states
     from services.quiz_v2 import reviews as review_rules
 
     concepts, found = _concept_needs(user_id, course_id, [], fallback=False)
