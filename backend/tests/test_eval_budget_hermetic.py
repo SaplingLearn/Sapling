@@ -22,7 +22,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import db.connection as dbconn
-from services import ai_budget
+from services import ai_budget, ai_plans
 from tests.evals import _replay as replay
 
 
@@ -58,6 +58,7 @@ def test_the_budget_check_reads_the_store_and_never_the_database(no_database, bu
     assert [name for name, _ in store.reads].count("llm_usage") == 4
     assert all(f["user_id"] == "eq.eval-user" for name, f in store.reads if name == "llm_usage")
     assert [name for name, _ in store.reads].count(ai_budget._TUTOR_CALLS_TABLE) == 1
+    assert [name for name, _ in store.reads].count("ai_plan_resolve") == 2  # close + tutor
 
 
 def test_no_recorded_usage_is_the_decision_the_failed_read_used_to_give(monkeypatch):
@@ -99,6 +100,7 @@ def test_the_module_seams_are_restored_even_when_the_block_raises():
             raise RuntimeError("boom")
     assert ai_budget.table is dbconn.table
     assert ai_budget.rpc is dbconn.rpc
+    assert ai_budget.daily_limit_usd is ai_plans.daily_limit_usd
 
 
 def test_every_dataset_is_evaluated_inside_the_hermetic_budget(

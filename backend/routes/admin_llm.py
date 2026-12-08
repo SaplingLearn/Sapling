@@ -1,167 +1,137 @@
-"""Admin LLM controls (#119): per-user daily token budgets and the drill state.
+"""Admin LLM controls: AI plans and per-student spend (#119; AI plans
+2026-12-07), and the outage-drill state.
 
-Mounted at `/api/admin/llm` (admin_service_route: `llm_budgets` and
-`llm_usage` are service-only). Every endpoint also calls `require_admin`;
-the two writes need the step-up (`require_admin_recent`), since a `0` budget
-takes a student's LLM work away.
+Mounted at `/api/admin/llm` (admin_service_route: `ai_tiers`,
+`user_ai_plans` and `llm_usage` are service-only). Every endpoint also calls
+`require_admin`; the writes need the step-up (`require_admin_recent`), since
+a `0` limit takes a student's AI work away.
 
-* ``GET    /budgets``                      the default (the built-in one, marked
-                                          ``builtin``, when no row is stored),
-                                          role and user rows
-* ``PUT    /budgets``                      set one row (default / role / user)
-* ``DELETE /budgets/{scope}/{subject}``    drop a role or user override
-* ``GET    /budgets/status/{user_id}``     what the gate would see for a user
-* ``GET    /drill``                        drill flag, fallback flag, breakers
+* ``GET  /tiers``                   Free / Plus / Pro: name, daily USD limit,
+                                    students on each, and the flag's variant
+* ``PUT  /tiers/{slug}``            set a tier's name and daily limit
+* ``GET  /spend/top?days=&limit=``  top spenders over the last N UTC days
+                                    (1 = today), with their plan and limit
+* ``GET  /users/{user_id}?days=``   one student: plan, today's spend against
+                                    their limit, spend by day/feature/model
+* ``PUT  /users/{user_id}/plan``    set a student's tier and limit override
+* ``GET  /drill``                   drill flag, fallback flag, breakers
 
-A budget only bites while the `llm_budget` flag is on for the student
-(services/llm_budget.py); editing rows with the flag off changes nothing.
-`daily_token_limit: null` means unlimited, `0` means no LLM work at all.
+A limit only bites while the `llm_budget` flag is on for the student
+(services/llm_budget.py); editing plans with the flag off changes nothing.
+`daily_usd_limit: null` means unlimited, `0` means no AI work at all. The
+logic lives in services/ai_plans/ (#118); this module is the HTTP surface.
 """
 from __future__ import annotations
 
 from typing import Literal, Optional
 
-import httpx
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, model_validator
 
-from db.connection import table
-from services import feature_flags, llm_budget
-from services.admin_audit import log_admin_action
+from services import ai_plans, feature_flags, llm_budget
 from services.auth_guard import get_session_user_id, require_admin, require_admin_recent
 
 router = APIRouter()
 
-_COLUMNS = "scope,subject,daily_token_limit,note,updated_by,updated_at"
+_STATUS = {
+    ai_plans.UnknownUser: 404,
+    ai_plans.UnknownTier: 404,
+    ai_plans.InvalidPlan: 422,
+    ai_plans.SpendUnavailable: 503,
+}
 
 
-class BudgetBody(BaseModel):
-    scope: Literal["default", "role", "user"]
-    #: roles.slug for a role, users.id for a user; omitted / "" for the default.
-    subject: str = Field(default="", max_length=200)
-    daily_token_limit: Optional[int] = Field(default=None, ge=0, le=10_000_000_000)
+def _http(exc: ai_plans.AiPlanError) -> HTTPException:
+    return HTTPException(status_code=_STATUS.get(type(exc), 400), detail=exc.detail)
+
+
+class TierBody(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    #: USD per UTC day; null = unlimited, 0 = no AI work.
+    daily_usd_limit: Optional[float] = Field(default=None, ge=0, le=ai_plans.MAX_DAILY_USD)
+
+
+class PlanBody(BaseModel):
+    tier: Literal["free", "plus", "pro"] = "free"
+    limit_mode: Literal["tier", "custom", "unlimited"] = "tier"
+    #: Only with limit_mode "custom": USD per UTC day, 0 = no AI work.
+    daily_usd_limit: Optional[float] = Field(default=None, ge=0, le=ai_plans.MAX_DAILY_USD)
     note: Optional[str] = Field(default=None, max_length=500)
 
     @model_validator(mode="after")
-    def _subject_matches_scope(self):
-        self.subject = self.subject.strip()
-        if (self.scope == "default") != (self.subject == ""):
-            raise ValueError("subject must be empty for the default and set for a role or user")
+    def _limit_matches_mode(self):
+        if (self.limit_mode == "custom") != (self.daily_usd_limit is not None):
+            raise ValueError("daily_usd_limit is required for a custom limit and refused otherwise")
         return self
 
 
-def _rows() -> list[dict]:
-    return table("llm_budgets").select(_COLUMNS, order="scope.asc,subject.asc") or []
-
-
-#: What `llm_budget_status()` applies when there is NO default row (source
-#: 'default:builtin', migration 20261108213311). Keep in step with that SQL.
-BUILTIN_DEFAULT_TOKENS = 2_000_000
-
-
-def _builtin_default() -> dict:
-    """The default the gate enforces while the default row is missing (#826):
-    shown as such so the page never reads as "no default = unlimited"."""
-    return {"scope": "default", "subject": "", "daily_token_limit": BUILTIN_DEFAULT_TOKENS,
-            "note": "Built-in default: no default row is stored; PUT one to change it.",
-            "updated_by": None, "updated_at": None, "builtin": True}
-
-
-def _view(rows: list[dict]) -> dict:
-    default = next((r for r in rows if r.get("scope") == "default"), None)
-    default = {**default, "builtin": False} if default is not None else _builtin_default()
+def _tiers_view() -> dict:
     return {
         "flag": feature_flags.flag_variant(llm_budget.FLAG_KEY, None),
-        "default": default,
-        "roles": [r for r in rows if r.get("scope") == "role"],
-        "users": [r for r in rows if r.get("scope") == "user"],
+        "tiers": ai_plans.list_tiers(),
     }
 
 
-def _subject_exists(scope: str, subject: str) -> bool:
-    if scope == "default":
-        return True
-    name, column = ("roles", "slug") if scope == "role" else ("users", "id")
-    try:
-        return bool(table(name).select("id", filters={column: f"eq.{subject}"}))
-    except httpx.HTTPStatusError as exc:
-        if 400 <= exc.response.status_code < 500:
-            return False
-        raise
-
-
-@router.get("/budgets")
-def list_budgets(request: Request, response: Response):
+@router.get("/tiers")
+def list_tiers(request: Request, response: Response):
     require_admin(request)
     response.headers["Cache-Control"] = "private"
-    return _view(_rows())
+    return _tiers_view()
 
 
-@router.put("/budgets")
-def set_budget(body: BudgetBody, request: Request):
+@router.put("/tiers/{slug}")
+def set_tier(slug: str, body: TierBody, request: Request):
     require_admin_recent(request)
     actor = get_session_user_id(request)
-    if not _subject_exists(body.scope, body.subject):
-        raise HTTPException(status_code=404, detail=f"Unknown {body.scope}")
-    before = table("llm_budgets").select(
-        "daily_token_limit",
-        filters={"scope": f"eq.{body.scope}", "subject": f"eq.{body.subject}"},
-    ) or []
-    table("llm_budgets").upsert(
-        {"scope": body.scope, "subject": body.subject,
-         "daily_token_limit": body.daily_token_limit, "note": body.note,
-         "updated_by": actor},
-        on_conflict="scope,subject",
-    )
-    log_admin_action(
-        actor_id=actor, action="llm_budget.update", target_type="llm_budget",
-        target_id=f"{body.scope}:{body.subject}",
-        payload={"before": before[0]["daily_token_limit"] if before else None,
-                 "after": body.daily_token_limit, "existed": bool(before)},
-    )
-    llm_budget.clear_llm_budget_cache()
-    return _view(_rows())
+    try:
+        ai_plans.update_tier(slug, name=body.name, daily_usd_limit=body.daily_usd_limit, actor=actor)
+    except ai_plans.AiPlanError as exc:
+        raise _http(exc) from exc
+    return _tiers_view()
 
 
-@router.delete("/budgets/{scope}/{subject}")
-def delete_budget(scope: Literal["role", "user"], subject: str, request: Request):
-    """Drop an override. The default row cannot be deleted — set it to null
-    (unlimited) instead, so "no default" is never an accident."""
-    require_admin_recent(request)
-    actor = get_session_user_id(request)
-    removed = table("llm_budgets").delete(
-        filters={"scope": f"eq.{scope}", "subject": f"eq.{subject}"},
-    ) or []
-    if not removed:
-        raise HTTPException(status_code=404, detail="No such budget override")
-    log_admin_action(
-        actor_id=actor, action="llm_budget.delete", target_type="llm_budget",
-        target_id=f"{scope}:{subject}",
-        payload={"before": removed[0].get("daily_token_limit")},
-    )
-    llm_budget.clear_llm_budget_cache()
-    return _view(_rows())
-
-
-@router.get("/budgets/status/{user_id}")
-def budget_status(user_id: str, request: Request, response: Response):
-    """The resolved limit and today's usage for one user, read fresh, plus
-    whether the flag would enforce it for them."""
+@router.get("/spend/top")
+def top_spenders(
+    request: Request,
+    response: Response,
+    days: int = Query(1, ge=1, le=30),
+    limit: int = Query(25, ge=1, le=200),
+):
     require_admin(request)
     response.headers["Cache-Control"] = "private"
     try:
-        status = llm_budget.read_status(user_id)
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Budget status unavailable") from exc
-    return {
-        "user_id": user_id,
-        "flag": feature_flags.flag_variant(llm_budget.FLAG_KEY, user_id),
-        "limit": status.limit,
-        "used": status.used,
-        "source": status.source,
-        "exceeded": status.exceeded,
-        "reset_at": status.reset_at.isoformat(),
-    }
+        return ai_plans.top_spenders(days=days, limit=limit)
+    except ai_plans.AiPlanError as exc:
+        raise _http(exc) from exc
+
+
+@router.get("/users/{user_id}")
+def user_detail(
+    user_id: str,
+    request: Request,
+    response: Response,
+    days: int = Query(30, ge=1, le=90),
+):
+    require_admin(request)
+    response.headers["Cache-Control"] = "private"
+    try:
+        return ai_plans.user_detail(user_id, days=days)
+    except ai_plans.AiPlanError as exc:
+        raise _http(exc) from exc
+
+
+@router.put("/users/{user_id}/plan")
+def set_plan(user_id: str, body: PlanBody, request: Request):
+    require_admin_recent(request)
+    actor = get_session_user_id(request)
+    try:
+        plan = ai_plans.set_plan(
+            user_id, tier=body.tier, limit_mode=body.limit_mode,
+            daily_usd_limit=body.daily_usd_limit, note=body.note, actor=actor,
+        )
+    except ai_plans.AiPlanError as exc:
+        raise _http(exc) from exc
+    return {"plan": plan}
 
 
 @router.get("/drill")

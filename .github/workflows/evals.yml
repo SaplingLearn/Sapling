@@ -35,6 +35,9 @@ on:
       - 'backend/services/typesafe_client.py'
       - 'backend/services/chat_stream.py'
       - 'backend/services/ai_budget.py'
+      # ai_budget reads the student's plan limit (its daily and monthly $ caps)
+      - 'backend/services/ai_plans/**'
+      - 'backend/services/admin_audit.py'
       - 'backend/services/events_service.py'
       - 'backend/services/llm_pricing.py'
       # INJECTION_GUARD_PROMPT is part of the loop tutor's system prompt

@@ -990,7 +990,7 @@ class _ResilientModelMixin:
 
     async def _check_budget(self, messages) -> None:
         """#119: refuse a run's FIRST request for a student past today's
-        token budget (`services/llm_budget.py`; flag `llm_budget`)."""
+        AI spend budget (`services/llm_budget.py`; flag `llm_budget`)."""
         if self._res_budgeted:
             from services import llm_budget
 

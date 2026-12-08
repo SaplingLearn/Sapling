@@ -9,13 +9,15 @@ import { motion } from "framer-motion";
 
 import type { LoopBudgetPause } from "@/lib/api";
 import { useMotionPresets } from "@/lib/motion";
+import { aiLimitReachedMessage, formatResetAt } from "@/lib/resetTime";
 import { Icon } from "../Icon";
+
+// The reset time moved to lib/resetTime (Settings → AI plan says it too); the
+// learn/ callers keep importing it from here.
+export { formatResetAt };
 
 // A status line on the warn tint; the bell sits on the first line of text.
 const BANNER = "flex items-start gap-2.5 rounded-md bg-warn-soft px-3.5 py-2.5 text-md leading-[1.45] text-text";
-
-const MS_PER_DAY = 86_400_000;
-const DAYS_PER_WEEK = 7;
 
 export function BudgetPausedBanner({
   testId,
@@ -52,30 +54,12 @@ export function BudgetPausedBanner({
   );
 }
 
-/** Whole local calendar days from `now`'s date to `at`'s. */
-const daysAhead = (at: Date, now: Date) =>
-  Math.round(
-    (new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()
-      - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / MS_PER_DAY,
-  );
-
-/** "3:00 PM" when the reset is today, "Tue 3:00 PM" within the week, and
- *  "Dec 1, 7:00 PM" further out (#866 K18: the monthly cap lifts on the 1st, and
- *  a bare weekday weeks away read as this week's). */
-export function formatResetAt(resetAt: string, now: Date = new Date()): string {
-  const at = new Date(resetAt);
-  if (Number.isNaN(at.getTime())) return "later";
-  const days = daysAhead(at, now);
-  const day = days === 0 ? {} : days > 0 && days < DAYS_PER_WEEK ? { weekday: "short" as const } : { month: "short" as const, day: "numeric" as const };
-  return at.toLocaleString(undefined, { ...day, hour: "numeric", minute: "2-digit" });
-}
-
 /** The tutor-pause copy (spec §3.5, §13 A39). `pauseNovice` (#866 K35): the hard
  *  level holds checks on novice-band concepts too (A20), so "practice keeps
  *  working" would promise a "Check me" that cannot pose one. `aiLimit` (#866 K11):
  *  the daily limit on every AI feature pauses checks too, so it never says practice works. */
 export function tutorPauseMessage(resetAt: string | null, sessionCapped: boolean, pauseNovice = false, aiLimit = false): string {
-  if (aiLimit) return `You've reached today's limit for AI features. It resets ${resetAt ? `at ${formatResetAt(resetAt)}` : "tomorrow"}.`;
+  if (aiLimit) return aiLimitReachedMessage(resetAt);
   const when = sessionCapped ? " for this session" : resetAt ? ` until ${formatResetAt(resetAt)}` : " for now";
   const rest = pauseNovice
     ? "Review keeps working, but checks on concepts you're just starting are paused too."

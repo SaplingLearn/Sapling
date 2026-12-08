@@ -45,6 +45,8 @@ const api = vi.hoisted(() => ({
   adminRemoveUserAccess: vi.fn(),
   adminListRoles: vi.fn(),
   adminAnalyticsOverview: vi.fn(),
+  adminAiUser: vi.fn(),
+  adminSetAiPlan: vi.fn(),
 }));
 vi.mock("@/lib/api", () => api);
 
@@ -86,6 +88,25 @@ describe("Admin → Users", () => {
     expect(screen.queryByText(/approved on this page/)).toBeNull();
     expect(screen.getByTestId("admin-users-summary").textContent).toBe("2 users");
     expect(screen.getAllByRole("button", { name: "Remove access" })).toHaveLength(2);
+  });
+
+  it("shows each user's AI plan tier and opens their AI usage", async () => {
+    const LIN = { ...GRACE, id: "u-lin", name: "Lin Ada", email: "lin@bu.edu", ai_tier: "plus" };
+    api.adminFetchUsers.mockResolvedValue({
+      users: [{ ...ADA, ai_tier: "pro", ai_tier_name: "Pro Max", ai_limit_mode: "tier" }, GRACE, LIN],
+      total: 3, page: 1, page_size: 50,
+    });
+    api.adminAiUser.mockRejectedValue(new Error("503"));
+    render(<Admin />);
+    // The tier's name as the admins renamed it; the built-in name when the row carries none.
+    expect(await screen.findByTestId("admin-user-ai-tier-u-ada")).toHaveTextContent(/^Pro Max$/);
+    expect(screen.getByTestId("admin-user-ai-tier-u-lin")).toHaveTextContent(/^Plus$/);
+    // No tier in the row (the tier read failed): a dash, never a guessed "Free".
+    expect(screen.getByTestId("admin-user-ai-tier-u-grace")).toHaveTextContent("—");
+    fireEvent.click(screen.getByTestId("admin-user-ai-usage-u-ada"));
+    expect(await screen.findByText("AI usage: Ada Lovelace")).toBeTruthy();
+    await waitFor(() => expect(api.adminAiUser).toHaveBeenCalledWith("u-ada", 30));
+    expect(await screen.findByText(/Couldn.t load this student.s AI usage/)).toBeTruthy();
   });
 
   it("marks accounts that are in through open access, not approved", async () => {

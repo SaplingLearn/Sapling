@@ -524,7 +524,7 @@ async def unscoped_query_handler(request: Request, exc: UnscopedQueryError):
     )
 
 
-# #119: a student past today's LLM token budget (services/llm_budget.py). The
+# #119: a student past today's AI spend budget (services/llm_budget.py). The
 # exception IS a 429 HTTPException (so routes' `except HTTPException: raise`
 # pass it through); this only adds `error.reset_at` for clients that want to
 # say when it resets. Quiz routes convert it to their own coded 429 first.

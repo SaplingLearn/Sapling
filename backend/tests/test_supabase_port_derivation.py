@@ -100,10 +100,10 @@ class TestFailsLoudly:
 class TestSlotArithmetic:
     """slot N = config.toml's band + 100·N (+ E2E_SUPABASE_PORT_SHIFT)."""
 
-    def _run_slot(self, slot: str, config: Path, **extra) -> subprocess.CompletedProcess[str]:
+    def _resolve(self, slot: str, config: Path, **extra) -> dict:
         script = (
             f'source "{REPO}/scripts/lib/e2e-slot.sh"\n'
-            f'resolve_e2e_slot "{REPO}" || exit 1\n'
+            f'resolve_e2e_slot "{REPO}" >/dev/null || exit 1\n'
             'echo "$SUPABASE_API_PORT $SUPABASE_DB_PORT $LOCAL_DB_URL"\n'
         )
         env = {
@@ -112,13 +112,10 @@ class TestSlotArithmetic:
             "E2E_SLOT": slot,
             **extra,
         }
-        return subprocess.run(
+        result = subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, cwd=REPO, env=env,
         )
-
-    def _resolve(self, slot: str, config: Path, **extra) -> dict:
-        result = self._run_slot(slot, config, **extra)
-        assert result.returncode == 0, result.stderr or result.stdout
+        assert result.returncode == 0, result.stderr
         api, db, url = result.stdout.split()
         return {"api": int(api), "db": int(db), "url": url}
 
@@ -161,21 +158,33 @@ class TestSlotArithmetic:
 
         assert ports["db"] == base["db"]["port"] + 1100
 
-    def test_slot_zero_is_reserved_for_the_dev_stack_even_in_ci(self):
-        result = self._run_slot("0", CONFIG, CI="true")
+    def test_slot_0_is_refused_even_under_ci(self):
+        """Slot 0 (the classic :3000/:5000/:54321 stack) belongs to the human
+        dev app; since the GitHub E2E lane went (5616c4d95) nothing may boot
+        there, CI included."""
+        script = (
+            f'source "{REPO}/scripts/lib/e2e-slot.sh"\n'
+            f'resolve_e2e_slot "{REPO}" && echo "RESOLVED"\n'
+        )
+        result = subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True, cwd=REPO,
+            env={"PATH": "/usr/bin:/bin:/usr/local/bin", "E2E_SLOT": "0", "CI": "true"},
+        )
 
-        assert result.returncode == 1
-        assert "Use a slot 1.." in result.stdout
+        assert "RESOLVED" not in result.stdout
+        assert "E2E_SLOT=0" in result.stdout
 
 
 class TestDriftGuard:
-    def test_a_derived_port_that_disagrees_with_the_config_refuses_to_boot(self):
+    def test_a_derived_port_that_disagrees_with_the_config_refuses_to_boot(self, tmp_path):
         """`supabase_assert_port` is what makes the derivation honest: a port
         that was computed rather than read is still checked against the config
-        the stack boots from."""
+        the stack boots from. The generated config goes to a temporary
+        workdir, never the checkout's .e2e/ (a live slot may own it)."""
         script = (
             f'source "{REPO}/scripts/lib/e2e-slot.sh"\n'
             f'E2E_SLOT=1 resolve_e2e_slot "{REPO}" >/dev/null || exit 1\n'
+            f'SUPABASE_WORKDIR="{tmp_path}"\n'
             'SUPABASE_DB_PORT=54999\n'
             f'write_e2e_slot_supabase_config "{REPO}" && echo "NO GUARD"\n'
         )

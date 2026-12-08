@@ -11,7 +11,8 @@ import React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 
-import { LoopCostPanel, fmtUsd } from "./AdminLoopCost";
+import { LoopCostPanel } from "./AdminLoopCost";
+import { fmtUsd } from "@/lib/money";
 import type { LoopCostBlock, LoopCostPerGain, LoopCostWindow } from "@/lib/types";
 
 afterEach(cleanup);
@@ -64,7 +65,7 @@ describe("LoopCostPanel", () => {
     expect(seven).toHaveTextContent("12 (5 students)");
     expect(seven).toHaveTextContent("+4");
     expect(screen.getByTestId("admin-loop-cost-window-7-pair-ci")).toHaveTextContent("$0.04 to $0.09");
-    expect(screen.getByTestId("admin-loop-cost-window-7-gain-ci")).toHaveTextContent("$0.1 to unbounded");
+    expect(screen.getByTestId("admin-loop-cost-window-7-gain-ci")).toHaveTextContent("$0.10 to unbounded");
     // pairs but no net gain: said so, never a price; one student: no interval
     expect(screen.getByTestId("admin-loop-cost-window-28-gain")).toHaveTextContent("no net gain");
     expect(screen.queryByTestId("admin-loop-cost-window-28-pair-ci")).toBeNull();
