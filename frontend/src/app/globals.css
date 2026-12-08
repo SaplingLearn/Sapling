@@ -19,10 +19,8 @@
  * shell's chrome can be hidden by a descendant that renders long after it —
  * the same pattern the study guide's print stylesheet uses.
  *
- * The old quiz carries an identical rule in `components/quiz/quiz.css`, which
- * only loads when that screen renders. This copy is here because the hook is
- * an app-level contract rather than one quiz's private business, and it is
- * what quiz v2 relies on; the duplicate goes when the old quiz does.
+ * It lives here, not in the quiz's own stylesheet, because the hook is an
+ * app-level contract rather than one screen's private business.
  */
 html:has([data-quiz-session]) [data-app-sidenav],
 html:has([data-quiz-session]) [data-app-sidenav-slot],

@@ -7,12 +7,11 @@
  * Learn query params — no second planner. Callers pass hide_* visibility and
  * omit a null / filtered CTA (NavFeatureGate would only bounce to /dashboard).
  *
- * W3.3b/c: "Practice what's due" is the Quiz cue-stream entry (`scope=due` +
- * learner_next due[] queue when known, else course+start) — never a second
- * Learn teach path.
+ * W3.3b/c: "Practice what's due" opens the quiz's Quick Reviews for the
+ * course — never a second Learn teach path.
  */
 
-import { buildQuizHref, practiceDueQueue } from "@/lib/quiz/source";
+import { buildQuizHref } from "@/lib/quiz/source";
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { studyHref } from "@/lib/toolHrefs";
 
@@ -65,7 +64,7 @@ export function handoffQuizConceptHref(
   );
 }
 
-/** Course Quiz home; `start` arms a course queue when the home supports it. */
+/** The quiz for a course; `start` skips Setup. */
 export function handoffQuizCourseHref(
   courseId: string,
   opts: { returnTo?: string; start?: boolean } = {},
@@ -78,24 +77,17 @@ export function handoffQuizCourseHref(
 }
 
 /**
- * W3.3c Practice entry: `scope=due` + learner_next `due[]` as the session
- * queue (`queueStartRequest`) + `start=1`, else course queue + `start=1`.
- * Same shape as Hub `dueReviewsQuizHref`, with the empty-due fallback wrap-up
- * needs when it has no due ids yet.
+ * W3.3c Practice entry: the quiz's Quick Reviews for the course. The quiz reads
+ * what is due itself (the same `learner_next` rule the hub's Due Reviews list
+ * uses), so the link names the course and no concepts. No `start`: Quick
+ * Reviews says how many questions and how long before anything is built.
  */
-export function handoffPracticeDueHref(
-  courseId: string,
-  dueConceptIds: readonly string[] = [],
-): string {
-  const queue = practiceDueQueue(dueConceptIds);
-  if (queue.length > 0) {
-    return buildQuizHref(
-      { scope: "due", queue },
-      { kind: "link", returnTo: studyHref(courseId) },
-      { start: true },
-    );
-  }
-  return handoffQuizCourseHref(courseId, { start: true });
+export function handoffPracticeDueHref(courseId: string): string {
+  return buildQuizHref(
+    { course: courseId },
+    { kind: "link", returnTo: studyHref(courseId) },
+    { reviews: true },
+  );
 }
 
 export function handoffTreeHref(opts: {

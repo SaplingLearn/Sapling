@@ -31,7 +31,7 @@ vi.mock("@/components/quiz/results/QuizResults", () => ({ QuizResults: () => <di
 
 const quizApi = vi.hoisted(() => ({
   fetchQuizConfig: vi.fn(), generateQuiz: vi.fn(), answerQuestion: vi.fn(), submitQuiz: vi.fn(),
-  getAttempt: vi.fn(), listAttempts: vi.fn(), describeConcept: vi.fn(),
+  getAttempt: vi.fn(), listAttempts: vi.fn(),
 }));
 vi.mock("@/lib/quiz/api", () => quizApi);
 const graph = vi.hoisted(() => ({ getGraph: vi.fn(), getCourses: vi.fn(), fetchGamificationMe: vi.fn() }));

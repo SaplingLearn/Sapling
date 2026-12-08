@@ -1,12 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  abandonAttempt,
   answerQuestion,
-  describeConcept,
   fetchQuizConfig,
   generateQuiz,
   getAttempt,
-  getQuizPlan,
   listAttempts,
   submitQuiz,
 } from "./api";
@@ -223,67 +220,12 @@ describe("listAttempts", () => {
   });
 });
 
-describe("getQuizPlan", () => {
-  it("asks for every course when no course is named", async () => {
-    await getQuizPlan("u1");
-    expect(lastCall()[0]).toBe("/api/quiz/plan?user_id=u1");
-  });
-
-  it("sends the course a queue is for", async () => {
-    await getQuizPlan("u 1", "c 1");
-    expect(lastCall()[0]).toBe("/api/quiz/plan?user_id=u+1&course_id=c+1");
-  });
-});
-
 describe("getAttempt", () => {
   it("GETs the resume route", async () => {
     fetchMock().mockResolvedValue(jsonResponse({ quiz_id: "a-1", resumable: true }));
     const detail = await getAttempt("a-1");
     expect(lastCall()[0]).toBe("/api/quiz/attempts/a-1");
     expect(detail.quiz_id).toBe("a-1");
-  });
-});
-
-describe("abandonAttempt", () => {
-  it("POSTs the abandon route with no body (G4)", async () => {
-    fetchMock().mockResolvedValue(
-      jsonResponse({
-        quiz_id: "a-1",
-        status: "abandoned",
-        abandoned_at: "2026-08-23T02:00:00+00:00",
-      }),
-    );
-    const out = await abandonAttempt("a-1");
-    const [url, init] = lastCall();
-    expect(url).toBe("/api/quiz/attempts/a-1/abandon");
-    expect(init.method).toBe("POST");
-    expect(init.body).toBeUndefined();
-    expect(out.status).toBe("abandoned");
-  });
-
-  it("url-encodes the attempt id", async () => {
-    await abandonAttempt("a/1");
-    expect(lastCall()[0]).toBe("/api/quiz/attempts/a%2F1/abandon");
-  });
-});
-
-describe("describeConcept", () => {
-  it("unwraps the description and sends the course LABEL, not an id", async () => {
-    fetchMock().mockResolvedValue(jsonResponse({ description: "A way to solve X." }));
-    const out = await describeConcept("u1", "Recursion", "CS 330 — Algorithms");
-    const [url, init] = lastCall();
-    expect(url).toBe("/api/graph/u1/concept-description");
-    expect(JSON.parse(init.body as string)).toEqual({
-      concept: "Recursion",
-      course_label: "CS 330 — Algorithms",
-    });
-    expect(out).toBe("A way to solve X.");
-  });
-
-  it("sends a null course label when none is known", async () => {
-    fetchMock().mockResolvedValue(jsonResponse({ description: "d" }));
-    await describeConcept("u1", "Recursion");
-    expect(JSON.parse(lastCall()[1].body as string).course_label).toBeNull();
   });
 });
 

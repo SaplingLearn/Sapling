@@ -475,24 +475,15 @@ export function dueReviewsFromNext(
 }
 
 /**
- * W8.3b / W3.3c: Quiz Practice deep link for Due Reviews (and wrap-up).
- * Same learner-next `due[]` the rail lists, as a multi-concept `scope=due`
- * queue when the session supports it (`queueStartRequest`). Null when the
- * bucket is empty unless `courseStartIfEmpty` — then course+start (wrap-up
- * when due ids are unknown). Flashcards stay the primary Hub CTA.
+ * W8.3b / W3.3c: Quiz Practice deep link for Due Reviews: the quiz's Quick
+ * Reviews for the course, which reads the same learner-next due set the rail
+ * lists. Null when the bucket is empty. Flashcards stay the primary Hub CTA.
  */
 export function dueReviewsQuizHref(
   courseId: string,
   dueConceptIds: readonly string[],
-  opts: { courseStartIfEmpty?: boolean } = {},
 ): string | null {
-  if (dueConceptIds.some((id) => id.trim())) {
-    return handoffPracticeDueHref(courseId, dueConceptIds);
-  }
-  if (opts.courseStartIfEmpty) {
-    return handoffPracticeDueHref(courseId, []);
-  }
-  return null;
+  return dueConceptIds.some((id) => id.trim()) ? handoffPracticeDueHref(courseId) : null;
 }
 
 /**

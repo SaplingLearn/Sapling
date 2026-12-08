@@ -1,5 +1,5 @@
 /**
- * Quiz v2 end to end (`docs/design/quiz-v2.md` §21.3), behind its flag.
+ * Quiz v2 end to end (`docs/design/quiz-v2.md` §21.3).
  *
  *   browse → set up → preview → answer → summary
  *                                  the Builder shelves a course by unit, the
@@ -9,13 +9,6 @@
  *   leave → resume                 §9.6: progress is kept and the hub offers
  *                                  it back; walking in lands on the first
  *                                  UNANSWERED question, not the start.
- *   flag off                       the student gets the old quiz, and not one
- *                                  byte of v2 enters the page.
- *
- * **The flag is set for ONE user.** `quiz_v2` is per-user, and the other quiz
- * journeys (`quiz-learning.spec.ts`, `quiz.spec.ts`) must keep exercising v1
- * on the same stack — so this writes a user target rather than flipping the
- * default, and the last test here asserts the untargeted case still gets v1.
  *
  * Function mode: `quiz_v2_write` answers from the 26 fixture items in
  * `backend/tests/quiz_v2_fixtures.py` (`agents/function_handlers_e2e.py::
@@ -26,10 +19,9 @@
 import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
-import { queryRaw, setUserFlag } from "./support/db";
+import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
-import { mintStorageState } from "./support/session";
-import { FRONTEND_URL, USER_ACTIVE, USER_SECOND } from "./support/stack";
+import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
 
 /** `agents/function_handlers_e2e.py::E2E_QUIZ_V2_MARKER`. */
 const MARKER = "[e2e-function-model]";
@@ -44,7 +36,6 @@ const GENERATE_TIMEOUT = 120_000;
 const COURSE_ID = "rich-course-cs101";
 
 async function signedIn(page: Page): Promise<void> {
-  await setUserFlag("quiz_v2", USER_ACTIVE, "on");
   await page.goto(`${FRONTEND_URL}/quiz?course=${COURSE_ID}&from=hub`);
 }
 
@@ -191,7 +182,6 @@ test.describe("quiz v2", () => {
   });
 
   test("the hub's Up next skips Setup and lands on the preview (§9.1)", async ({ page }) => {
-    await setUserFlag("quiz_v2", USER_ACTIVE, "on");
     // What `useToolNav.quizHref` builds: a concept, a return path and
     // `start=1`. The student already chose on the hub.
     await page.goto(
@@ -215,18 +205,5 @@ test.describe("quiz v2", () => {
     expect(session[0].entry).toBe("hub_up_next");
     // The link named a concept and no course; the server read it off the node.
     expect(session[0].course_id).toBe(COURSE_ID);
-  });
-
-  test("a student without the flag gets the old quiz, and no v2 at all", async ({ page }) => {
-    // Deliberately NOT setting the flag for this user: v2 must be absent,
-    // not merely hidden, or the rollout is not a rollout.
-    const state = await mintStorageState(USER_SECOND, "Sam Second");
-    const ctx = await page.context().browser()!.newContext({ storageState: state });
-    const other = await ctx.newPage();
-    await other.goto(`${FRONTEND_URL}/quiz`);
-    await expect(other.getByTestId("quiz-v2-root")).toHaveCount(0);
-    await expect(other.getByTestId("quiz-v2-builder")).toHaveCount(0);
-    await expect(other.getByTestId("quiz-v2-setup")).toHaveCount(0);
-    await ctx.close();
   });
 });

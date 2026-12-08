@@ -19,7 +19,6 @@ const quizApi = vi.hoisted(() => ({
   submitQuiz: vi.fn(),
   getAttempt: vi.fn(),
   listAttempts: vi.fn(),
-  describeConcept: vi.fn(),
 }));
 vi.mock("./api", () => quizApi);
 vi.mock("@/lib/api", async importActual => ({

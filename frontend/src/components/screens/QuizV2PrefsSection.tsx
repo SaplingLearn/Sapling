@@ -1,9 +1,7 @@
 "use client";
 /**
- * Preferences → Quiz, when quiz v2 is on: "Hints and skip", saved per user
- * (`/api/quiz/v2/prefs`). Ported from the Settings v2 prototype. It replaces
- * the old quiz's block (length / difficulty / answers / format), whose
- * defaults only the old Adjust panel reads.
+ * Preferences → Quiz: "Hints and skip", saved per user
+ * (`/api/quiz/v2/prefs`). Ported from the Settings v2 prototype.
  */
 import React from "react";
 

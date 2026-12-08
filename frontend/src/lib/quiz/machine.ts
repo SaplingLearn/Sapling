@@ -169,8 +169,8 @@ function scopeForEntry(entry: EntryRequest): QuizScope {
  * The session a fresh mount starts from: quiz home, nothing generated, the
  * entry's source already recorded so every later exit can honour it.
  *
- * Queues are left empty — `useQuizHome` fills them once the graph has loaded,
- * because the reducer has no access to the node list.
+ * Queues are left empty — the caller's START names them, because the reducer
+ * has no access to the node list.
  */
 export function initialSession(
   entry: EntryRequest,

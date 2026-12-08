@@ -2,17 +2,16 @@
 /**
  * The hub's progress update (read-log §8.6): before values first, the parts
  * in order, a click or key finishing it, the final state on a reload, and —
- * above all — nothing at all when the flag is off or the load fails.
+ * above all — nothing at all without `?after=` or when the load fails.
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const flag = vi.hoisted(() => ({ on: "on", after: "qs_1" as string | null }));
-vi.mock("@/context/FlagsContext", () => ({ useFlag: () => flag.on }));
+const url = vi.hoisted(() => ({ after: "qs_1" as string | null }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1" }) }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(flag.after ? { after: flag.after } : {}),
+  useSearchParams: () => new URLSearchParams(url.after ? { after: url.after } : {}),
 }));
 const reduced = vi.hoisted(() => ({ on: false }));
 vi.mock("@/lib/usePrefersReducedMotion", () => ({ usePrefersReducedMotion: () => reduced.on }));
@@ -74,8 +73,7 @@ const goalNumber = () => screen.getByTestId("daily-goal").querySelector(".font-d
 
 beforeEach(() => {
   vi.useFakeTimers();
-  flag.on = "on";
-  flag.after = "qs_1";
+  url.after = "qs_1";
   reduced.on = false;
   fetchDelta.mockResolvedValue(delta());
   markSeen.mockResolvedValue({ seen: true });
@@ -174,17 +172,8 @@ describe("the hub's progress update", () => {
 });
 
 describe("when there is nothing to play", () => {
-  it("leaves the hub alone with the flag off", async () => {
-    flag.on = "off";
-    render(<Harness />);
-    await flush();
-    expect(fetchDelta).not.toHaveBeenCalled();
-    expect(goalNumber()).toBe("20");
-    expect(screen.queryByTestId("quiz-update-row")).toBeNull();
-  });
-
   it("leaves the hub alone without ?after=", async () => {
-    flag.after = null;
+    url.after = null;
     render(<Harness />);
     await flush();
     expect(fetchDelta).not.toHaveBeenCalled();

@@ -223,8 +223,7 @@ function HubPage(props: {
             shadow room to fade out; it sits in the 56px column gap. */}
         <aside aria-label="Activity" className={`${s.areaRail} ${s.rail}`}>
           {/* §9.6: a quiz left half-finished, offered back. Renders nothing
-              unless the student has one AND is on quiz v2, so the rail is
-              unchanged for everyone else. */}
+              unless the student has one. */}
           {quizShown && <QuizV2ResumeRail courseId={course.course_id} />}
           <section aria-label="Daily goal" className={s.dailyGoal}>
             <UpdatedDailyGoal daily={records.daily} onSave={records.saveGoal} />

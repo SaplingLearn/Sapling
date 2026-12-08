@@ -9,8 +9,7 @@
  * frozen at 2026-03-11T12:00:00Z, timezone pinned — so re-running produces
  * the same pixels rather than a fresh set of diffs.
  *
- * Gated on GALLERY_SHOTS_DIR exactly as quiz-integration.spec.ts's shot test
- * is gated on QUIZ_SHOTS: unset, the normal lane collects these and skips
+ * Gated on GALLERY_SHOTS_DIR: unset, the normal lane collects these and skips
  * them for nothing. `scripts/gallery-shots.sh` is what sets it.
  *
  * NOTE the import: `test` comes from @playwright/test directly, NOT from
@@ -47,8 +46,8 @@ const COURSE_CS = "rich-course-cs101";
  * the first capture run failed on /learn and /quiz because of it, the quiz one
  * with "<div role=dialog> intercepts pointer events". Applied globally rather
  * than per-recipe: it is unrelated chrome on every screen it appears on, and
- * a shot of it is never the shot we want. Same localStorage key the tutor and
- * quiz journeys use (support/quizStack.ts documents it as an app contract).
+ * a shot of it is never the shot we want. Same localStorage key the tutor
+ * journeys use.
  */
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -110,26 +109,15 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
     await expect(page.getByTestId("loop-readonly-transcript")).toBeVisible({ timeout: 30_000 });
   },
 
-  // The one shot that drives generation rather than viewing seeded state: a
-  // quiz screen with no question on it is not a picture of the quiz.
-  //
-  // The length pref is pinned to the showcase handler's fixed three questions.
-  // Left at the app default it asks for more, and the shortfall raises a
-  // "Only 3 questions were ready for this concept" toast across the header —
-  // true, and not what this card is meant to show. Same key the quiz journeys
-  // use (support/quizStack.ts).
+  // The quiz's first screen for the seeded course, with the struggling
+  // concept picked. It stops before a question: the showcase handlers
+  // (agents/function_handlers_showcase.py) register no quiz writer for this
+  // screen, so a session cannot be built on the gallery stack.
   "shot-quiz": async (page) => {
-    await page.addInitScript(() => {
-      window.localStorage.setItem(
-        "sapling_quiz_prefs",
-        JSON.stringify({ count: 3, difficulty: "medium", feedback: "at-end" }),
-      );
-    });
-    await page.goto(`/quiz?concept=${NODE_RECURSION}&from=dashboard&return=%2Fdashboard`);
-    await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("quiz-start")).toBeEnabled();
-    await page.getByTestId("quiz-start").click();
-    await expect(page.getByTestId("quiz-panel")).toBeVisible({ timeout: 60_000 });
+    await page.goto(`/quiz?course=${COURSE_CS}&from=dashboard&return=%2Fdashboard`);
+    await expect(page.getByTestId("quiz-v2-builder")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId(`quiz-v2-builder-concept-${NODE_RECURSION}`).click();
+    await expect(page.getByTestId(`quiz-v2-builder-chip-${NODE_RECURSION}`)).toBeVisible();
   },
 
   // Flashcards and the Study Guide are pages of their own since #870: the two
