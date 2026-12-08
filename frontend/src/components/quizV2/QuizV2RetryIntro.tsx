@@ -23,6 +23,7 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 
 import type { QuizV2RetryMissed } from "@/lib/quizV2/types";
@@ -80,16 +81,16 @@ function MissedIntro({
     <div className="mx-auto flex w-full max-w-160 flex-col gap-6.5" data-testid="quiz-v2-retry-intro">
       <div className="flex flex-col gap-2">
         {/* The frame's gold-brown; --warn-ink is the nearest token. */}
-        <span className="text-2xs tracking-[0.14em] text-warn-ink uppercase" data-testid="quiz-v2-retry-eyebrow">
+        <span className="label-micro text-warn-ink" data-testid="quiz-v2-retry-eyebrow">
           Retry round
         </span>
         <h1
-          className="m-0 font-serif text-[40px] leading-[1.15] font-medium tracking-[-0.015em] text-text"
+          className="h-serif m-0 text-6xl text-text"
           data-testid="quiz-v2-retry-title"
         >
           {n} question{n === 1 ? "" : "s"} to fix before you finish
         </h1>
-        <p className="m-0 text-lg leading-[1.55] text-text-dim" data-testid="quiz-v2-retry-lead">
+        <p className="m-0 text-lg leading-normal text-text-dim" data-testid="quiz-v2-retry-lead">
           Get them right now and they count as fixed. No wager this time.
         </p>
       </div>
@@ -107,7 +108,7 @@ function MissedIntro({
               <QuizArt name="cross" size={11} />
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
-              {m.concept && <span className="text-[15px] font-bold text-text">{m.concept}</span>}
+              {m.concept && <span className="text-base font-semibold text-text">{m.concept}</span>}
               <span className="truncate text-md text-text-muted" title={m.prompt}>
                 {m.prompt}
               </span>
@@ -142,11 +143,13 @@ function MissedIntro({
           Skip to results
         </Raised>
         <Raised
+          // The retry round's own tone, not the green of Check and Continue.
+          tone="warn"
+          fill="solid"
           size="lg"
           onClick={onStart}
           disabled={starting}
-          // The frame's retry gold, not the green of Check and Continue.
-          className="border-state-progress bg-state-progress text-white [--raise:var(--warn-ink)]"
+          className="[--raise:var(--warn-ink)]"
           data-testid="quiz-v2-retry-start"
         >
           {starting ? "Starting…" : "Start retry"}
@@ -180,10 +183,8 @@ export function QuizV2RetryIntro({
   return (
     <div className="flex flex-col gap-5" data-testid="quiz-v2-retry-intro">
       <div className="flex flex-col gap-1.5">
-        <span className="text-2xs font-medium uppercase tracking-[0.14em] text-text-muted">
-          {RETRY_COPY.eyebrow}
-        </span>
-        <h1 className="font-serif text-3xl text-text" data-testid="quiz-v2-retry-title">
+        <span className="label-micro">{RETRY_COPY.eyebrow}</span>
+        <h1 className="h-serif m-0 text-3xl text-text" data-testid="quiz-v2-retry-title">
           {count > 0
             ? `${count} question${count === 1 ? "" : "s"} to try again`
             : "Nothing to retry"}
@@ -200,14 +201,15 @@ export function QuizV2RetryIntro({
           {onReviewQueue && (
             <>
               {" "}
-              <button
-                type="button"
+              <Button
+                variant="link"
                 onClick={onReviewQueue}
-                className="font-medium text-accent underline"
+                // Inside a sentence, so it keeps an underline to read as a link.
+                className="inline underline"
                 data-testid="quiz-v2-retry-review-link"
               >
                 Due on Study
-              </button>
+              </Button>
             </>
           )}
         </p>
@@ -215,32 +217,26 @@ export function QuizV2RetryIntro({
 
       <div className="flex flex-wrap items-center gap-3">
         {count > 0 && (
-          <button
-            type="button"
+          <Raised
+            tone="accent"
+            fill="solid"
+            size="lg"
             onClick={onStart}
             disabled={starting}
-            className={cn(
-              "h-14 rounded-xl bg-accent px-7 text-lg font-bold text-accent-fg",
-              "[--raise:var(--raise-accent)] disabled:bg-bg-subtle disabled:text-ink-400",
-              q.raised,
-            )}
+            className="[--raise:var(--raise-accent)]"
             data-testid="quiz-v2-retry-start"
           >
             {starting ? "Starting…" : RETRY_COPY.start}
-          </button>
+          </Raised>
         )}
-        <button
-          type="button"
+        <Raised
+          size="lg"
           onClick={onSkip}
-          className={cn(
-            "h-14 rounded-xl border-[1.5px] border-border bg-bg-panel px-6 text-base font-semibold text-text",
-            "[--raise:var(--raise-neutral)]",
-            q.raised,
-          )}
+          className="[--raise:var(--raise-neutral)]"
           data-testid="quiz-v2-retry-skip"
         >
           {count > 0 ? RETRY_COPY.skip : "See the summary"}
-        </button>
+        </Raised>
       </div>
     </div>
   );

@@ -1,78 +1,145 @@
 "use client";
 
 /**
- * Quiz v2's answer row (`Quiz Simulation.dc.html`, the `isChoice` block).
+ * Quiz v2's answer row.
  *
- * Its own rather than `ui/AnswerOption`, which the v1 quiz, the Tutor and
- * the study guide's check blocks all render: that row signals selection
- * with a 2px left bar on a flat surface, and restyling it to this design
- * would restyle three other features. Six of the twenty-six types are
- * "pick one of these", so this is the surface a student meets most, and it
- * is the one the design is most specific about.
+ * It is the app's own `ui/AnswerOption`, the row the v1 quiz, the Tutor and
+ * the study guide's check blocks draw, so a choice looks and behaves the
+ * same wherever a student meets one. Six of the twenty-six types are "pick
+ * one of these", which makes it the surface a student meets most. What the
+ * house row guarantees is what this one always had to:
  *
- * Three things it has to guarantee, all of them about not moving:
- *
- * 1. **Picking must not nudge the text.** The row is bordered at rest and
- *    when chosen — only the colour and the raise change.
- * 2. **The verdict must not reflow it.** The mark's 24px slot is reserved
- *    whether or not there is a mark in it.
- * 3. **Nothing is signalled by colour alone.** A marked row gets a shape
- *    (check, cross, half-circle) and a spoken suffix, so it survives being
- *    read quickly and being read by someone who cannot separate the green
- *    from the red.
+ * 1. **Picking does not nudge the text.** The border is there at rest and
+ *    when chosen; only its colour and the ring change.
+ * 2. **The verdict does not reflow it.** The mark's slot is reserved whether
+ *    or not there is a mark in it.
+ * 3. **Nothing is signalled by colour alone.** A marked row gets a shape and
+ *    a spoken suffix.
  *
  * It is a `<button role="radio">`, so Enter and Space select for free.
  * `disabled` maps to `aria-disabled` rather than the DOM attribute: a
  * marked row must stay focusable and readable, it just stops responding.
  * The roving tab stop belongs to the GROUP, so the caller passes
  * `tabIndex`.
+ *
+ * `AnswerRow` is for the three rows `AnswerOption` cannot draw: a `partial`
+ * verdict (it has no such state), the flaw type's lines (spoken as "Line 2",
+ * not "B") and the predict type's tiles (a number over its unit, not a line
+ * of text). They wear the house row's own classes (`.answer-option`,
+ * `styles/components.css`), so they are the same shape, ring and tints
+ * rather than a second look.
  */
 
 import React from "react";
 
+import { AnswerOption, type AnswerState } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-import { VerdictBadge, quizStyles as s } from "../kit";
+import { VerdictBadge } from "../kit";
 
-export type OptionState = "default" | "selected" | "correct" | "chosen-wrong" | "partial" | "muted";
-
-const SUFFIX: Partial<Record<OptionState, string>> = {
-  correct: " — correct answer",
-  "chosen-wrong": " — your answer, incorrect",
-  partial: " — your answer, partly right",
-};
-
-/** The surface: ground, border and the solid shadow it sits on. */
-const SURFACE: Record<OptionState, string> = {
-  default: "bg-bg-panel border-border [--raise:var(--raise-neutral)]",
-  selected: "bg-accent-soft border-brand-forest-bright [--raise:var(--sap-300)]",
-  correct: "bg-quiz-right border-positive [--raise:var(--quiz-right-raise)]",
-  "chosen-wrong": "bg-quiz-wrong border-state-struggle [--raise:var(--quiz-wrong-raise)]",
-  partial: "bg-quiz-part border-warn [--raise:var(--quiz-part-raise)]",
-  // Not greyed to illegibility: an option the student did not choose is
-  // still one they have to read to understand why it was not the answer.
-  // Not dimmed: the simulation leaves the rows nobody chose exactly as
-  // they were (`T.plain`), so the marked ones stand out by their colour.
-  muted: "bg-bg-panel border-border [--raise:var(--raise-neutral)]",
-};
-
-/** The 20px dial. Chosen fills it with a thick ring in the verdict's own
- *  colour, which is what makes "this is the one I picked" survive the row
- *  also being marked right or wrong. */
-const DIAL: Record<OptionState, string> = {
-  default: "border border-border-strong",
-  selected: "border-6 border-brand-forest-bright",
-  correct: "border-6 border-positive",
-  "chosen-wrong": "border-6 border-state-struggle",
-  partial: "border-6 border-warn",
-  muted: "border border-border-strong",
-};
+export type OptionState = AnswerState | "partial";
 
 const CHOSEN: OptionState[] = ["selected", "chosen-wrong", "partial"];
 
-export interface OptionRowProps {
+export interface AnswerRowProps {
+  /** Which of the house row's looks to wear (`.answer-option--*`). */
+  look: AnswerState;
+  /** The whole accessible name, verdict included. */
+  label: string;
+  checked: boolean;
+  /** `aria-disabled` only. The caller decides what a click still does. */
+  disabled?: boolean;
+  onSelect?: () => void;
+  /** Roving tab stop, owned by the enclosing group. */
+  tabIndex: number;
+  /** `data-state`, for the types whose tests and journeys read it. */
+  state?: string;
+  testid?: string;
+  className?: string;
+  children: React.ReactNode;
+}
+
+/** A radio in the house answer row's classes, for a row `AnswerOption`
+ *  itself cannot draw. */
+export function AnswerRow({
+  look,
+  label,
+  checked,
+  disabled = false,
+  onSelect,
+  tabIndex,
+  state,
+  testid,
+  className,
+  children,
+}: AnswerRowProps) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      aria-disabled={disabled || undefined}
+      aria-label={label}
+      tabIndex={tabIndex}
+      onClick={onSelect}
+      data-state={state}
+      data-testid={testid}
+      className={cn("answer-option", `answer-option--${look}`, className)}
+    >
+      {children}
+    </button>
+  );
+}
+
+const MARK: Partial<Record<AnswerState, string>> = {
+  correct: "✓",
+  "chosen-wrong": "✕",
+};
+
+/** The house row's mark slot, reserved whether or not there is a mark in
+ *  it. `children` replaces the look's own ✓ or ✕. */
+export function AnswerRowMark({
+  look,
+  className,
+  children,
+}: {
+  look: AnswerState;
+  className?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <span className={cn("answer-option__mark", className)} aria-hidden="true">
+      {children ?? MARK[look]}
+    </span>
+  );
+}
+
+/** What the house row holds: the badge, the text and the mark slot. */
+export function AnswerRowBody({
+  letter,
+  text,
+  look,
+  mark,
+}: {
   letter: string;
   text: React.ReactNode;
+  look: AnswerState;
+  mark?: React.ReactNode;
+}) {
+  return (
+    <>
+      <span className="answer-option__letter label-micro" aria-hidden="true">
+        {letter}
+      </span>
+      <span className="answer-option__text">{text}</span>
+      <AnswerRowMark look={look}>{mark}</AnswerRowMark>
+    </>
+  );
+}
+
+export interface OptionRowProps {
+  letter: string;
+  text: string;
   state: OptionState;
   /** Whether this is the row the student picked. Defaults to what `state`
    *  says; pass it where a pick can also be `correct`, which on its own
@@ -83,7 +150,6 @@ export interface OptionRowProps {
   /** Roving tab stop, owned by the enclosing group. */
   tabIndex?: number;
   testid?: string;
-  className?: string;
 }
 
 export function OptionRow({
@@ -95,60 +161,42 @@ export function OptionRow({
   onSelect,
   tabIndex,
   testid,
-  className,
 }: OptionRowProps) {
-  const verdict =
-    state === "correct"
-      ? "correct"
-      : state === "chosen-wrong"
-        ? "wrong"
-        : state === "partial"
-          ? "partial"
-          : null;
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={checked}
-      aria-disabled={disabled || undefined}
-      aria-label={`${letter}. ${typeof text === "string" ? text : ""}${SUFFIX[state] ?? ""}`}
-      tabIndex={tabIndex ?? (checked ? 0 : -1)}
-      onClick={() => {
-        if (disabled) return;
-        onSelect?.();
-      }}
-      data-testid={testid}
-      className={cn(
-        // The handoff's own COMPACT row: `min-height:48px;padding:9px 14px;
-        // gap:12px;font-size:15px` ("Quiz Simulation.dc.html"). It draws
-        // this question at three densities -- 60, 54 and 48 -- and 48 is
-        // the one for a screen with a second part under the options. The
-        // radius stays 14 at all three, so it is a constant here, not a
-        // ratio of the height.
-        "flex min-h-12 items-center gap-3 rounded-quiz border px-3.5 py-[9px] text-left",
-        SURFACE[state],
-        s.raisedSm,
-        // Up 1px while it is the pick, on the same 4px shadow (`o.lift`,
-        // :1504); not the 2px/6px lift the smaller chips take.
-        checked && !disabled && "-translate-y-px",
-        className,
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn("size-5 shrink-0 rounded-full bg-bg-panel transition-[border]", DIAL[state])}
+  if (state !== "partial") {
+    return (
+      <AnswerOption
+        letter={letter}
+        text={text}
+        state={state}
+        checked={checked}
+        disabled={disabled}
+        onSelect={onSelect}
+        tabIndex={tabIndex}
+        testid={testid}
       />
-      {/* 15px, the label size on the handoff's own compact row. Written
-          as a literal because the type scale runs 14 then 16 and has no
-          name for it. */}
-      <span className="min-w-0 flex-1 text-[15px] leading-snug">
-        {text}
-      </span>
-      {/* Reserved whether or not there is a mark: revealing the verdict
-          must not reflow the row under the student's eye. */}
-      <span className="grid size-6 shrink-0 place-items-center">
-        {verdict && <VerdictBadge verdict={verdict} size={24} />}
-      </span>
-    </button>
+    );
+  }
+  return (
+    <AnswerRow
+      // The chosen row's ring and tint, in the partial verdict's amber: the
+      // house row reads its colour from `--answer-tone`.
+      look="selected"
+      className="[--answer-tone:var(--warn)]"
+      label={`${letter}. ${text} — your answer, partly right`}
+      checked={checked}
+      disabled={disabled}
+      onSelect={disabled ? undefined : onSelect}
+      tabIndex={tabIndex ?? (checked ? 0 : -1)}
+      testid={testid}
+    >
+      {/* A half-filled circle rather than a third colour: "some of this",
+          said in a shape. */}
+      <AnswerRowBody
+        letter={letter}
+        text={text}
+        look="selected"
+        mark={<VerdictBadge verdict="partial" size={22} />}
+      />
+    </AnswerRow>
   );
 }

@@ -14,6 +14,8 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 
 import { Mark } from "./BuilderCard";
@@ -23,8 +25,8 @@ import type { Shelf } from "./builderModel";
 const ZOOMS = [0.6, 0.8, 1, 1.25, 1.5];
 const MAP_H = 560;
 
-const ZOOM_BTN =
-  "inline-flex items-center justify-center rounded-md px-2 py-0.5 text-sm font-medium hover:bg-bg-soft";
+/** A zoom key: the small ghost button, squared around its sign. */
+const ZOOM_BTN = "size-7 justify-center p-0";
 
 export function BuilderMap({
   racks,
@@ -47,7 +49,7 @@ export function BuilderMap({
 
   return (
     <div
-      className="relative overflow-hidden rounded-xl border border-border bg-bg"
+      className="relative overflow-hidden rounded-lg border border-border bg-bg"
       data-testid="quiz-v2-builder-map-view"
     >
       <div
@@ -71,7 +73,7 @@ export function BuilderMap({
           {layout.units.map((unit) => (
             <div key={unit.name}>
               <h3
-                className="absolute font-serif text-lg font-semibold text-text"
+                className="h-serif absolute m-0 text-lg text-text"
                 style={{ left: unit.x + 18, top: unit.y + 6 }}
               >
                 {unit.name}
@@ -113,42 +115,48 @@ export function BuilderMap({
       </div>
       <div
         className={cn(
-          "absolute bottom-3.5 flex flex-col gap-1 rounded-md border border-border bg-bg-panel p-1 shadow-sm",
+          "absolute bottom-3.5 flex flex-col gap-0.5 rounded-md border border-border bg-bg-panel p-1 shadow-sm",
           panelOpen ? "right-108.5" : "right-3.5",
         )}
       >
-        <button
-          type="button"
-          title="Zoom in"
-          aria-label="Zoom in"
-          disabled={zoom === ZOOMS.length - 1}
-          onClick={() => setZoom((z) => Math.min(z + 1, ZOOMS.length - 1))}
-          className={ZOOM_BTN}
-          data-testid="quiz-v2-builder-zoom-in"
-        >
-          +
-        </button>
-        <button
-          type="button"
-          title="Zoom out"
-          aria-label="Zoom out"
-          disabled={zoom === 0}
-          onClick={() => setZoom((z) => Math.max(z - 1, 0))}
-          className={ZOOM_BTN}
-          data-testid="quiz-v2-builder-zoom-out"
-        >
-          −
-        </button>
-        <button
-          type="button"
-          title="Fit"
-          aria-label="Reset zoom"
-          onClick={() => setZoom(2)}
-          className={ZOOM_BTN}
-          data-testid="quiz-v2-builder-zoom-fit"
-        >
-          ⟲
-        </button>
+        <Tooltip content="Zoom in">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Zoom in"
+            disabled={zoom === ZOOMS.length - 1}
+            onClick={() => setZoom((z) => Math.min(z + 1, ZOOMS.length - 1))}
+            className={ZOOM_BTN}
+            data-testid="quiz-v2-builder-zoom-in"
+          >
+            +
+          </Button>
+        </Tooltip>
+        <Tooltip content="Zoom out">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Zoom out"
+            disabled={zoom === 0}
+            onClick={() => setZoom((z) => Math.max(z - 1, 0))}
+            className={ZOOM_BTN}
+            data-testid="quiz-v2-builder-zoom-out"
+          >
+            −
+          </Button>
+        </Tooltip>
+        <Tooltip content="Fit">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Reset zoom"
+            onClick={() => setZoom(2)}
+            className={ZOOM_BTN}
+            data-testid="quiz-v2-builder-zoom-fit"
+          >
+            ⟲
+          </Button>
+        </Tooltip>
       </div>
     </div>
   );

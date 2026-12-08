@@ -26,14 +26,16 @@
 
 import React from "react";
 
+import { Button, fieldClass, type AnswerState } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { VerdictBadge, quizStyles as q } from "../kit";
 
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
-import { TONE, isFinal, keyIndices } from "./TypeDTone";
-import { MAX_CHARS } from "./TypeAText";
+import { AnswerRow, AnswerRowMark } from "./OptionRow";
+import { RAISE_PLAIN, answerTone, isFinal, keyIndices } from "./TypeDTone";
+import { ANSWER_FIELD, MAX_CHARS } from "./TypeAText";
 
 // ── calc (§4.22) ───────────────────────────────────────────────────────────
 
@@ -47,8 +49,9 @@ const NEAR_CAP = 1800;
 /** The server's `Answer.value` is at most 128 characters. */
 const MAX_VALUE_CHARS = 128;
 
-const INPUT =
-  "h-12 rounded-[12px] border-[1.5px] bg-bg-panel text-lg text-text outline-none focus-visible:border-accent";
+/** A number or a unit: the app's field at the answer size, as wide as a
+ *  figure needs rather than the row. */
+const VALUE = cn(ANSWER_FIELD, "w-55 font-semibold");
 
 /** The optional working: a toggle, then a box capped at the written-answer
  *  limit with its counter. Kept apart from the answer so each stays readable. */
@@ -69,8 +72,8 @@ function CalcWork({ work, onWork }: { work: string[]; onWork: (next: string[]) =
             onChange={(e) => onWork(e.target.value.slice(0, MAX_CHARS).split("\n").slice(0, MAX_WORK_LINES))}
             maxLength={MAX_CHARS}
             rows={3}
-            // Textareas stay FLAT (§4.3): border only, no raise.
-            className="w-full rounded-[12px] border-[1.5px] border-border-strong bg-bg-panel px-4 py-3 font-code text-base text-text outline-none focus-visible:border-accent"
+            // The app's field, in the code face so a column of working lines up.
+            className={cn(fieldClass, "px-3 py-2.5 font-code text-base text-text")}
             data-testid="quiz-v2-calc-work"
           />
           {workText.length >= NEAR_CAP && (
@@ -86,17 +89,17 @@ function CalcWork({ work, onWork }: { work: string[]; onWork: (next: string[]) =
           )}
         </>
       ) : (
-        <button
-          type="button"
+        <Button
+          variant="link"
           onClick={() => setShowWork(true)}
-          className="inline-flex items-center gap-1.5 self-start text-md font-semibold text-accent-ink"
+          className="self-start"
           data-testid="quiz-v2-calc-show-work"
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M9 6l6 6-6 6" />
           </svg>
           Show your working (optional)
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -108,7 +111,7 @@ function CalcWork({ work, onWork }: { work: string[]; onWork: (next: string[]) =
  *  `undefined` / empty until the key is revealed. */
 function calcMarks(result: TypeProps["result"]) {
   if (!isFinal(result)) {
-    return { value: "border-border-strong", unit: "border-border-strong", valueState: undefined, unitState: undefined, answer: "" };
+    return { value: "", unit: "", valueState: undefined, unitState: undefined, answer: "" };
   }
   const outcome = result?.outcome;
   const valueRight = outcome === "correct" || outcome === "partial";
@@ -157,15 +160,7 @@ export function CalcQuestion({ payload, draft, onDraft, locked, result }: TypePr
           disabled={locked}
           maxLength={MAX_VALUE_CHARS}
           aria-label="Your answer"
-          // Q6's own measured numbers (220x48, radius 12, 18px/700, border
-          // 0.18 = --border-strong): no Sapling token sits at 12, so the
-          // radius is kept exact rather than rounded to the nearest one.
-          // FLAT, not raised: this is a text input (§4.3).
-          className={cn(
-            INPUT,
-            "w-[220px] px-4 font-bold",
-            marks.value,
-          )}
+          className={cn(VALUE, marks.value)}
           data-state={marks.valueState}
           data-testid="quiz-v2-calc-value"
         />
@@ -175,8 +170,8 @@ export function CalcQuestion({ payload, draft, onDraft, locked, result }: TypePr
             onChange={(e) => !locked && patch({ unit: e.target.value })}
             disabled={locked}
             aria-label="Unit"
-            // Flat and matched to the value input beside it, not raised.
-            className={cn(INPUT, "px-3.5 font-semibold", marks.unit)}
+            // Matched to the value input beside it, as wide as its units.
+            className={cn(VALUE, "w-auto", marks.unit)}
             data-state={marks.unitState}
             data-testid="quiz-v2-calc-unit"
           >
@@ -190,7 +185,7 @@ export function CalcQuestion({ payload, draft, onDraft, locked, result }: TypePr
         )}
         {marks.answer && (
           // The right answer, in place, once the key is revealed.
-          <span className="text-[15px] font-semibold text-accent-ink" data-testid="quiz-v2-calc-answer">
+          <span className="text-base font-semibold text-accent-ink" data-testid="quiz-v2-calc-answer">
             Answer: {marks.answer}
           </span>
         )}
@@ -199,7 +194,7 @@ export function CalcQuestion({ payload, draft, onDraft, locked, result }: TypePr
         <CalcWork work={work} onWork={(next) => patch({ work: next })} />
       )}
       {locked && work.length > 0 && (
-        <div className="rounded-lg border border-border bg-bg-subtle p-2" data-testid="quiz-v2-calc-work-shown">
+        <div className="rounded-md border border-border bg-bg-subtle p-3" data-testid="quiz-v2-calc-work-shown">
           <p className="mb-1 text-xs text-text-muted">Your working</p>
           <pre className="whitespace-pre-wrap font-code text-md text-text">{work.join("\n")}</pre>
         </div>
@@ -260,7 +255,7 @@ export function StepsQuestion({ payload, draft, onDraft, locked, result }: TypeP
           <li
             key={index}
             className={cn(
-              "flex flex-col gap-1.5 rounded-lg border px-4 py-3",
+              "flex flex-col gap-1.5 rounded-md border px-4 py-3",
               good === true
                 ? "border-positive/30 bg-quiz-right"
                 : good === false
@@ -273,7 +268,7 @@ export function StepsQuestion({ payload, draft, onDraft, locked, result }: TypeP
               <span className="grid size-7 shrink-0 place-items-center rounded-full bg-bg-inset text-md font-semibold text-text-dim">
                 {index + 1}
               </span>
-              <span className="flex-1 text-[15px] text-text">{step.label}</span>
+              <span className="flex-1 text-base text-text">{step.label}</span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -288,10 +283,10 @@ export function StepsQuestion({ payload, draft, onDraft, locked, result }: TypeP
                 placeholder={step.placeholder}
                 aria-label={step.label || `Step ${index + 1}`}
                 className={cn(
-                  // Flat text input (§4.3), 220x48 like the calc value.
-                  "h-12 w-[220px] rounded-[12px] border-[1.5px] bg-bg-panel px-4 text-lg font-bold text-text outline-none",
-                  "placeholder:font-normal placeholder:text-text-muted focus-visible:border-accent",
-                  good === true ? "border-positive" : good === false ? "border-state-struggle" : "border-border-strong",
+                  // The same field as the calc value.
+                  VALUE,
+                  "placeholder:font-normal",
+                  good === true ? "border-positive" : good === false ? "border-state-struggle" : "",
                 )}
                 data-testid={`quiz-v2-step-${index}`}
               />
@@ -349,13 +344,13 @@ export function ManipQuestion({ payload, draft, onDraft, locked, result }: TypeP
           working it out. The frame draws the cells here; the payload does
           not carry a drawing, so the unknown is one "?" and the outcome is
           the key's own sentence. */}
-      <div className="flex min-h-[132px] items-center justify-center" data-testid="quiz-v2-manip-result">
+      <div className="flex min-h-33 items-center justify-center" data-testid="quiz-v2-manip-result">
         {final ? (
-          <span className="max-w-[640px] text-center text-lg text-text">
+          <span className="max-w-160 text-center text-lg text-text">
             {String(result?.key?.outcome ?? "See the feedback below.")}
           </span>
         ) : (
-          <span className="grid size-[72px] place-items-center rounded-full border-2 border-sap-300 bg-sap-100 text-[24px] font-semibold text-text-muted">
+          <span className="grid size-18 place-items-center rounded-full border-2 border-sap-300 bg-sap-100 text-2xl font-semibold text-text-muted">
             ?
           </span>
         )}
@@ -456,39 +451,43 @@ export function PredictQuestion({ payload, draft, onDraft, locked, result }: Typ
           const isKey = final && isIndex(keyCorrect) && keyCorrect === index;
           const wrongPick = final && chosen && !isKey && isIndex(keyCorrect);
           const parts = splitOption(option);
+          // The house answer row's looks, on a tile: `AnswerRow` rather than
+          // `ui/AnswerOption` because a prediction is a number over its
+          // unit, not a lettered line of text.
+          const look: AnswerState = isKey
+            ? "correct"
+            : wrongPick
+              ? "chosen-wrong"
+              : chosen
+                ? "selected"
+                : "default";
           return (
-            <button
+            <AnswerRow
               key={index}
-              type="button"
-              role="radio"
-              aria-checked={chosen}
-              aria-disabled={locked || undefined}
-              aria-label={`${option}${isKey ? " — correct answer" : wrongPick ? " — your answer, incorrect" : ""}`}
+              look={look}
+              state={isKey ? "right" : wrongPick ? "wrong" : chosen ? "selected" : undefined}
+              checked={chosen}
+              disabled={locked}
+              label={`${option}${isKey ? " — correct answer" : wrongPick ? " — your answer, incorrect" : ""}`}
               tabIndex={index === (selected >= 0 ? selected : focus) ? 0 : -1}
-              onClick={() => {
+              onSelect={() => {
                 setFocus(index);
                 if (!locked) onDraft({ selected: index });
               }}
-              data-state={isKey ? "right" : wrongPick ? "wrong" : chosen ? "selected" : undefined}
-              className={cn(
-                "relative flex min-h-[88px] flex-col items-center justify-center gap-0.5 rounded-lg border-[1.5px] px-3 py-3 text-center",
-                q.raisedSm,
-                isKey ? TONE.right : wrongPick ? TONE.wrong : chosen ? cn(TONE.sel, !locked && "-translate-y-0.5") : TONE.plain,
-              )}
-              data-testid={`quiz-v2-predict-options-option-${index}`}
+              className="relative min-h-22 flex-col justify-center gap-0.5 p-3 text-center"
+              testid={`quiz-v2-predict-options-option-${index}`}
             >
               {parts ? (
                 <>
-                  <span className="font-serif text-[32px] leading-none font-semibold text-text">{parts.big}</span>
+                  <span className="font-serif text-5xl leading-none font-semibold text-text">{parts.big}</span>
                   <span className="text-sm text-text-muted">{parts.small}</span>
                 </>
               ) : (
-                <span className="text-[15px] font-semibold text-text">{option}</span>
+                <span className="text-lg text-text">{option}</span>
               )}
-              {(isKey || wrongPick) && (
-                <VerdictBadge verdict={isKey ? "correct" : "wrong"} size={22} className="absolute top-2 right-2" />
-              )}
-            </button>
+              {/* The row's own ✓ / ✕, in the tile's corner. */}
+              <AnswerRowMark look={look} className="absolute top-2 right-2" />
+            </AnswerRow>
           );
         })}
       </div>
@@ -496,7 +495,7 @@ export function PredictQuestion({ payload, draft, onDraft, locked, result }: Typ
           is drawn only once the answer is in and graded. */}
       {final && (
         <p
-          className="rounded-lg bg-bg-subtle px-6 py-5 text-center text-lg text-text"
+          className="rounded-md bg-bg-subtle px-5 py-4 text-center text-lg text-text"
           data-testid="quiz-v2-predict-reveal"
         >
           {typeof result?.key?.reveal_text === "string" && result.key.reveal_text
@@ -516,8 +515,9 @@ export function predictAnswered(draft: Draft): boolean {
 
 // ── build (§4.26) ──────────────────────────────────────────────────────────
 
-const CHIP =
-  "inline-flex h-11 items-center gap-2 rounded-quiz-key border-[1.5px] px-4 text-[15px] font-semibold text-text";
+/** A piece's height: the app's button, a step taller so a marked piece
+ *  holds its badge without growing. */
+const PIECE = "min-h-10";
 
 export function BuildQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const blocks = asArray(payload.blocks).map((b) => String(b ?? ""));
@@ -544,7 +544,7 @@ export function BuildQuestion({ payload, draft, onDraft, locked, result }: TypeP
     >
       <div
         className={cn(
-          "flex min-h-[76px] flex-wrap items-center gap-2 rounded-lg border-2 p-3.5 transition-colors",
+          "flex min-h-18 flex-wrap items-center gap-2 rounded-md border-2 p-3 transition-colors",
           final
             ? cn(allRight ? "border-positive bg-quiz-right" : "border-state-struggle bg-quiz-wrong")
             : "border-dashed border-border-strong bg-bg-subtle",
@@ -558,23 +558,22 @@ export function BuildQuestion({ payload, draft, onDraft, locked, result }: TypeP
           sequence.map((blockIndex, position) => {
             const good = !final ? null : allRight ? true : keySequence ? keySequence[position] === blockIndex : null;
             return (
-              <button
+              <Button
                 key={position}
-                type="button"
                 onClick={() => removeAt(position)}
                 disabled={locked}
                 aria-label={`${position + 1}: ${blocks[blockIndex]}.${good === null ? " Select to remove." : good ? " Correct." : " Incorrect."}`}
                 data-state={good === true ? "right" : good === false ? "wrong" : undefined}
                 className={cn(
-                  CHIP,
+                  PIECE,
                   q.raisedSm,
-                  good === true ? TONE.right : good === false ? TONE.wrong : TONE.plain,
+                  answerTone(good === true ? "right" : good === false ? "wrong" : "plain"),
                 )}
                 data-testid={`quiz-v2-build-placed-${position}`}
               >
                 {blocks[blockIndex]}
                 {good !== null && <VerdictBadge verdict={good ? "correct" : "wrong"} size={22} />}
-              </button>
+              </Button>
             );
           })
         )}
@@ -587,7 +586,9 @@ export function BuildQuestion({ payload, draft, onDraft, locked, result }: TypeP
           {keySequence.map((blockIndex, position) => (
             <span
               key={position}
-              className="inline-flex h-11 items-center rounded-quiz-key border-[1.5px] border-dashed border-positive px-4 text-[15px] font-semibold text-text-dim"
+              // The button's shape as an outline: where a piece belongs, not
+              // a piece.
+              className="inline-flex min-h-10 items-center rounded-sm border border-dashed border-positive px-3.5 text-md font-medium text-text-dim"
             >
               {blocks[blockIndex]}
             </span>
@@ -597,16 +598,15 @@ export function BuildQuestion({ payload, draft, onDraft, locked, result }: TypeP
       <div className="flex flex-wrap gap-2.5" role="group" aria-label="Pieces">
         {blocks.map((block, index) =>
           sequence.includes(index) ? null : (
-            <button
+            <Button
               key={index}
-              type="button"
               onClick={() => add(index)}
               disabled={locked}
-              className={cn(CHIP, q.raisedSm, TONE.plain)}
+              className={cn(PIECE, q.raisedSm, RAISE_PLAIN)}
               data-testid={`quiz-v2-block-${index}`}
             >
               {block}
-            </button>
+            </Button>
           ),
         )}
       </div>

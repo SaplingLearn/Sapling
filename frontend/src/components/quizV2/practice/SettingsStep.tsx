@@ -16,11 +16,12 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { QuizV2SourceSet, QuizV2SourceSetKind } from "@/lib/quizV2/types";
 
 import { setTitle } from "./BlueprintStep";
-import { CARD, PRIMARY_KEY, SegGroup, TypeBar } from "./PracticeFrame";
+import { CARD, PRIMARY_KEY, SECTION_LABEL, SegGroup, TypeBar } from "./PracticeFrame";
 import { hasPoints, sliceLabel, sliceWeight, typeColors, typeSlices } from "./model";
 
 const MAKE_TITLE: Record<QuizV2SourceSetKind, string> = {
@@ -79,13 +80,13 @@ export function SettingsStep({
 
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)_380px] items-start gap-7"
+      className="grid grid-cols-[minmax(0,1fr)_--spacing(95)] items-start gap-7"
       data-testid="quiz-v2-practice-settings"
     >
-      <div className="flex flex-col gap-5.5">
+      <div className="flex flex-col gap-5">
         {makeable.length > 1 && (
-          <div className="flex flex-col gap-2.5">
-            <span className="text-base font-bold">What to make</span>
+          <div className="flex flex-col gap-2">
+            <span className={SECTION_LABEL}>What to make</span>
             <SegGroup
               label="What to make"
               columns={Math.min(makeable.length, 3)}
@@ -104,16 +105,13 @@ export function SettingsStep({
 
       <aside
         aria-label="Summary"
-        className={cn(CARD, "flex flex-col gap-4 p-5.5")}
+        className={cn(CARD, "flex flex-col gap-3.5 p-5")}
         data-testid="quiz-v2-practice-summary"
       >
-        <h3
-          className="m-0 font-serif text-2xl leading-snug font-semibold"
-          data-testid="quiz-v2-practice-summary-title"
-        >
+        <h3 className="h-serif m-0 text-xl" data-testid="quiz-v2-practice-summary-title">
           {SUMMARY_TITLE[set.kind]}
         </h3>
-        <span className="text-base text-text" data-testid="quiz-v2-practice-summary-meta">
+        <span className="text-md text-text-dim" data-testid="quiz-v2-practice-summary-meta">
           {kept.length} {kept.length === 1 ? noun : `${noun}s`}
           {points > 0 ? ` · ${points} points` : ""}
         </span>
@@ -124,23 +122,24 @@ export function SettingsStep({
           weight={(key) => sliceWeight(slices.find((x) => x.key === key)!, byPoints)}
           label={(key) => sliceLabel(slices.find((x) => x.key === key)!, byPoints)}
         />
-        <span className="text-md leading-snug text-text">
+        <span className="text-md leading-snug text-text-dim">
           Same topics and balance as your file. Each question cites the one it&apos;s a twin of.
         </span>
         {note && (
-          <p role="alert" className="m-0 text-md font-semibold text-err" data-testid="quiz-v2-practice-error">
+          <p role="alert" className="m-0 text-md font-medium text-err" data-testid="quiz-v2-practice-error">
             {note}
           </p>
         )}
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="lg"
           aria-disabled={disabled}
           onClick={() => !disabled && onMake()}
           data-testid="quiz-v2-practice-start"
-          className={cn(PRIMARY_KEY, "mt-1.5", disabled && "opacity-60")}
+          className={cn(PRIMARY_KEY, "mt-1")}
         >
           {busy ? "Building…" : "Make my practice"}
-        </button>
+        </Button>
       </aside>
     </div>
   );

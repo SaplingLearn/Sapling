@@ -4,22 +4,25 @@
  * The Builder's header (`Quiz Launcher 7.dc.html`, every frame): the back
  * link, the title, the course menu, and the two ways into a quiz that skip
  * the picker.
+ *
+ * Drawn with the house pieces: the title is `TopBar`'s (`.h-serif` at the
+ * screen-title size), every button is a `ui/Button`, the course menu is
+ * `ui/Menu` (through `BuilderMenu`) and a lone course is a `ui/Chip`.
  */
 
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
 import { cn } from "@/lib/cn";
 
 import { quizStyles as q } from "../kit";
 import { BuilderMenu } from "./BuilderMenu";
 import type { BuilderCourse } from "./builderModel";
 
-const PILL = cn(
-  "inline-flex h-10 items-center gap-2.5 rounded-lg border border-border-strong bg-bg-panel px-3.5 text-md text-text",
-  "[--raise:var(--raise-neutral)]",
-  q.raised,
-);
+/** The 3D style's hook, inert while the quiz is flat (`quizV2.module.css`). */
+const RAISE = cn("[--raise:var(--raise-neutral)]", q.raised);
 
 function Dot({ color }: { color?: string }) {
   return (
@@ -58,26 +61,27 @@ export function BuilderHeader({
   const menu = courses && courses.length > 1 && onCourse;
 
   return (
-    <header className="flex flex-wrap items-center gap-4">
+    <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
       {onBack && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           onClick={onBack}
           aria-label={`Back to ${backLabel ?? "the previous page"}`}
-          className="-ml-1 inline-flex h-9 items-center gap-1 rounded-sm pl-1 pr-2.5 text-md font-medium text-text-muted hover:bg-bg-subtle hover:text-text"
+          // The same back link as Setup's header, a step later in the flow.
+          className="-ml-2 gap-1 px-2 text-text-dim"
           data-testid="quiz-v2-builder-back"
         >
           <Icon name="chevron-left" size={16} />
           {backLabel ?? "Back"}
-        </button>
+        </Button>
       )}
-      <h1 className="font-serif text-3xl font-medium leading-tight text-text">Quiz Builder</h1>
+      <h1 className="h-serif m-0 text-4xl text-text">Quiz Builder</h1>
       {current && menu ? (
         <BuilderMenu
           label="Course"
           testid="quiz-v2-builder-course"
           panelWidth="w-85"
-          triggerClass={PILL}
+          triggerClass={RAISE}
           options={courses.map((c) => ({
             id: c.id,
             label: c.label,
@@ -88,67 +92,45 @@ export function BuilderHeader({
           renderLabel={(o) => {
             const c = courses.find((x) => x.id === o.id);
             return (
-              <span className="text-md font-bold text-text">
+              <>
                 {o.label}
-                {c?.name && <span className="ml-1 font-normal text-text-muted">{c.name}</span>}
-              </span>
+                {c?.name && <span className="ml-1.5 font-normal text-text-muted">{c.name}</span>}
+              </>
             );
           }}
           onPick={(id) => onCourse(id)}
         >
-          {(open) => (
-            <>
-              <Dot color={current.color} />
-              <span className="font-bold">{current.label}</span>
-              {current.exam && <span className="text-text-muted">{current.exam}</span>}
-              <span aria-hidden="true" className={cn("ml-0.5 transition-transform", open && "rotate-180")}>
-                <Icon name="chevron-down" size={11} />
-              </span>
-            </>
-          )}
+          <Dot color={current.color} />
+          <span className="font-semibold">{current.label}</span>
+          {current.exam && <span className="text-text-muted">{current.exam}</span>}
         </BuilderMenu>
       ) : current || courseLabel ? (
-        <span
-          className={cn(PILL, "shadow-none")}
-          data-testid="quiz-v2-builder-course-label"
-        >
-          <Dot color={current?.color} />
-          <span className="font-bold">{current?.label ?? courseLabel}</span>
-          {current?.exam && <span className="text-text-muted">{current.exam}</span>}
-        </span>
+        <Chip icon={<Dot color={current?.color} />} data-testid="quiz-v2-builder-course-label">
+          <span className="font-semibold text-text">{current?.label ?? courseLabel}</span>
+          {current?.exam && <span>{current.exam}</span>}
+        </Chip>
       ) : null}
-      <span className="flex-1" />
       {/* §16, beside Practice from your files: both are ways INTO a quiz
           that skip the picker, and a student clearing a backlog should not
           have to build one concept at a time. */}
-      {onReviews && (
-        <button
-          type="button"
-          onClick={onReviews}
-          className={cn(
-            "inline-flex h-10 items-center gap-2 rounded-lg border-[1.5px] border-border bg-bg-panel px-4 text-md font-bold text-text",
-            "[--raise:var(--raise-neutral)]",
-            q.raised,
+      {(onReviews || onFiles) && (
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {onReviews && (
+            <Button onClick={onReviews} className={RAISE} data-testid="quiz-v2-builder-reviews">
+              Quick reviews
+            </Button>
           )}
-          data-testid="quiz-v2-builder-reviews"
-        >
-          Quick reviews
-        </button>
-      )}
-      {onFiles && (
-        <button
-          type="button"
-          onClick={onFiles}
-          className={cn(
-            "inline-flex h-10 items-center gap-2 rounded-lg border-[1.5px] border-accent-border bg-accent-soft px-4 text-md font-bold text-brand-forest",
-            "[--raise:var(--sap-200)]",
-            q.raised,
+          {onFiles && (
+            <Button
+              onClick={onFiles}
+              className={cn("[--raise:var(--sap-200)]", q.raised)}
+              data-testid="quiz-v2-builder-files"
+            >
+              <Icon name="upload" size={14} />
+              Practice from your files
+            </Button>
           )}
-          data-testid="quiz-v2-builder-files"
-        >
-          <Icon name="upload" size={16} />
-          Practice from your files
-        </button>
+        </div>
       )}
     </header>
   );

@@ -3,18 +3,17 @@
 /**
  * The pieces more than one question type is built from (Phase 3 steps 5–9).
  *
- * Six of the twenty-six are "pick one of these", and eight are "write
- * something". Building each one separately would be eight textareas whose
- * word counters disagree and six radiogroups whose arrow keys behave
- * differently — and a student would feel it as the quiz changing its mind
- * about how it works.
+ * Six of the twenty-six are "pick one of these". Building each one
+ * separately would be six radiogroups whose arrow keys behave differently,
+ * and a student would feel it as the quiz changing its mind about how it
+ * works. (The written-answer box the "write something" types share is
+ * `TypeAText`'s `WrittenBox`.)
  */
 
 import React from "react";
 
 import { cn } from "@/lib/cn";
 
-import { quizStyles as s } from "../kit";
 import { OptionRow, type OptionState } from "./OptionRow";
 import { letterFor } from "./contract";
 
@@ -64,8 +63,8 @@ export interface ChoiceGroupProps {
    *  — the drug-X bar chart frame puts four options in two rows — which is
    *  what keeps the last one above the footer instead of under it. */
   columns?: 1 | 2 | 3 | "auto";
-  /** The space between options: the simulation's 12 for the plain choice
-   *  list (:319). The grouped types keep 16 until their own slice. */
+  /** The space between options. 12 is the house answer list's
+   *  (`.quiz-question__options`), and what every type passes. */
   gap?: 12 | 16;
 }
 
@@ -130,7 +129,7 @@ export function PartHeader({ label, prompt }: { label?: string; prompt?: string 
       {label ? (
         <span className="shrink-0 text-base font-bold whitespace-nowrap text-accent">{label}</span>
       ) : null}
-      {prompt ? <span className="text-lg leading-[1.4] font-semibold">{prompt}</span> : null}
+      {prompt ? <span className="text-lg leading-snug font-semibold">{prompt}</span> : null}
     </div>
   );
 }
@@ -199,10 +198,6 @@ export function ChoiceGroup({
       role={multi ? "group" : "radiogroup"}
       aria-label={label}
       className={cn(
-        // 16, against the prototype's 12. Each row sits on a 4px solid
-        // shadow, so the gap a student actually sees is 16 minus that --
-        // and at 12 the remainder was 8, close enough that four options
-        // read as one block of text rather than four keys.
         gap === 12 ? "gap-3" : "gap-4",
         // Two columns are a GRID so both rows share a height: paired
         // options are rarely the same length, and a flex row would leave
@@ -240,105 +235,4 @@ export function ChoiceGroup({
 export function wordCount(text: string): number {
   const trimmed = text.trim();
   return trimmed ? trimmed.split(/\s+/).length : 0;
-}
-
-export interface TextAnswerProps {
-  value: string;
-  onChange: (value: string) => void;
-  locked?: boolean;
-  label: string;
-  testid: string;
-  rows?: number;
-  /** §4.4: a suggested length. A nudge, never a limit. */
-  maxWords?: number | null;
-  /**
-   * §4.8/§4.11: how many words before Check lights up.
-   *
-   * Shown as "N more words" rather than silently keeping Check dark — a
-   * student staring at a disabled button with no reason given will think
-   * the quiz is broken, and some do.
-   */
-  minWords?: number | null;
-  placeholder?: string;
-}
-
-export function TextAnswer({
-  value,
-  onChange,
-  locked = false,
-  label,
-  testid,
-  rows = 3,
-  maxWords = null,
-  minWords = null,
-  placeholder,
-}: TextAnswerProps) {
-  const words = wordCount(value);
-  const over = maxWords !== null && words > maxWords;
-  const short = minWords !== null && words < minWords && words > 0;
-  const noteId = `${testid}-note`;
-  const note = short
-    ? `${minWords! - words} more word${minWords! - words === 1 ? "" : "s"} before you can check`
-    : maxWords !== null
-      ? `${words} / ${maxWords} words${over ? " — a bit long, but it will still be marked" : ""}`
-      : null;
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <textarea
-        value={value}
-        onChange={(e) => !locked && onChange(e.target.value)}
-        disabled={locked}
-        rows={rows}
-        aria-label={label}
-        aria-describedby={note ? noteId : undefined}
-        placeholder={placeholder}
-        // Raised like everything else a student acts on (the simulation's
-        // `isExplain` / `isPredict` boxes): the first build made text the
-        // one flat surface in a design of keys, and it read as disabled.
-        // `resize-none` because the height is the design's hint about how
-        // much to write; a dragged-out box is the student guessing.
-        className={cn(
-          "w-full resize-none rounded-xl border-[1.5px] bg-bg-panel px-4.5 py-4 text-lg leading-normal text-text outline-none",
-          "[--raise:var(--raise-neutral)] placeholder:text-text-muted focus-visible:border-accent",
-          over || short ? "border-border-strong" : "border-border",
-          s.raised,
-        )}
-        data-testid={`${testid}-input`}
-      />
-      {note && (
-        <p
-          id={noteId}
-          // Neither state is an error: one is "not yet", the other is "a bit
-          // long". §4 grades the answer, not its length.
-          className={cn("text-xs", over || short ? "text-text-dim" : "text-text-muted")}
-          data-testid={`${testid}-words`}
-        >
-          {note}
-        </p>
-      )}
-    </div>
-  );
-}
-
-// ── a stem above a question ────────────────────────────────────────────────
-
-/**
- * The scenario, case or source a question hangs off (§4.0, §4.7, §4.10).
- *
- * Recessed rather than raised — the one surface in the session that is
- * deliberately NOT a key, because it is the only thing on the screen the
- * student cannot act on. Making it look pressable would have them clicking
- * a paragraph.
- */
-export function Stem({ text, testid }: { text: string; testid?: string }) {
-  if (!text) return null;
-  return (
-    <div
-      className="rounded-lg border-[1.5px] border-border bg-bg-subtle px-4 py-3 text-md leading-relaxed text-text"
-      data-testid={testid ?? "quiz-v2-stem"}
-    >
-      {text}
-    </div>
-  );
 }

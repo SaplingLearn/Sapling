@@ -16,6 +16,7 @@ import React from "react";
 
 import { ConceptNode } from "@/components/graph/ConceptNode";
 import { Icon } from "@/components/Icon";
+import { Chip } from "@/components/ui/Chip";
 import { cn } from "@/lib/cn";
 import { tierFor } from "@/lib/graph/nodeStyle";
 import { useCountTo } from "@/lib/quizV2/useCountTo";
@@ -88,9 +89,7 @@ export function AnswerSquares({
 }) {
   return (
     <div className="flex flex-col gap-2.5">
-      <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
-        Your answers
-      </span>
+      <span className="label-micro">Your answers</span>
       <div className="flex max-w-114 flex-wrap items-center gap-1.5" data-testid="quiz-v2-squares">
         {marks.map((mark, i) => (
           <Square key={i} mark={mark} n={i + 1} index={i} />
@@ -206,7 +205,7 @@ export function SummaryStats({ stats }: { stats: SummaryStat[] }) {
             )}
           </span>
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="font-serif text-[30px] leading-none font-semibold tracking-[-0.01em] tabular-nums">
+            <span className="h-serif text-4xl leading-none font-semibold tabular-nums">
               {stat.value}
             </span>
             <span className="text-sm leading-snug text-text-dim">{stat.label}</span>
@@ -232,7 +231,7 @@ export function SummaryXp({ total, settled }: { total: number; settled: boolean 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-2.5 font-serif text-[40px] leading-none font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums",
+        "h-serif inline-flex items-center gap-2.5 text-6xl leading-none font-semibold whitespace-nowrap tabular-nums",
         grey && "text-text-muted",
       )}
       data-testid="quiz-v2-summary-xp"
@@ -289,7 +288,7 @@ export function MasteryRow({
   const delta = Math.round((after - before) * 100);
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)_96px] items-center gap-x-6 border-b border-border py-4"
+      className="grid grid-cols-[minmax(0,1fr)_--spacing(24)] items-center gap-x-6 border-b border-border py-4"
       data-testid={testid}
     >
       <div className="flex min-w-0 flex-col gap-2.5">
@@ -309,17 +308,14 @@ export function MasteryRow({
           </span>
           <span className="flex-1" />
           {leveled && (
-            <span
-              className={cn(
-                "inline-flex items-center rounded-full border border-accent-border bg-accent-soft px-2.5 py-0.5 text-xs tracking-wide text-sap-800 uppercase",
-                // It lands after the gain has grown into place.
-                "[animation-delay:1400ms]",
-                s.sq,
-              )}
+            <Chip
+              variant="accent"
+              // It lands after the gain has grown into place.
+              className={cn("[animation-delay:1400ms]", s.sq)}
               data-testid="quiz-v2-leveled"
             >
               Leveled up
-            </span>
+            </Chip>
           )}
         </div>
         <div
@@ -342,18 +338,13 @@ export function MasteryRow({
         </div>
       </div>
       <div className="flex flex-col items-end gap-0.5">
-        <span className="font-serif text-[32px] leading-none font-semibold tabular-nums">
+        <span className="h-serif text-5xl leading-none font-semibold tabular-nums">
           {Math.round(after * 100)}%
         </span>
         {delta === 0 ? (
           // Owner decision (takeover §10b): a concept that did not move says
           // so, rather than leaving a gap that reads as a missing number.
-          <span
-            className="inline-flex items-center rounded-full bg-bg-soft px-2 py-0.5 text-xs font-bold text-text-muted"
-            data-testid="quiz-v2-steady"
-          >
-            Steady
-          </span>
+          <Chip data-testid="quiz-v2-steady">Steady</Chip>
         ) : (
           <span
             // Never red: mastery going down is decay or a wrong answer,

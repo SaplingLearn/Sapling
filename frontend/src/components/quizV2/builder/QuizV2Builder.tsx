@@ -26,10 +26,16 @@
  * Which pieces live where: `BuilderHeader` (back, course menu),
  * `BuilderToolbar` (search, focus, view), `BuilderShelf`/`BuilderCard` (By
  * unit), `BuilderMap`, `ConceptDetail`, `BuilderTray`.
+ *
+ * The page is built from the house components (`components/ui`): an empty
+ * course is `ui/EmptyState`, and "Added 4 concepts…" is the app's toast
+ * (`ToastProvider`, which the root layout supplies).
  */
 
 import React from "react";
 
+import { useToast } from "@/components/ToastProvider";
+import { EmptyState } from "@/components/ui/EmptyState";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
 import { BuilderHeader } from "./BuilderHeader";
@@ -116,13 +122,7 @@ export function QuizV2Builder({
   const [open, setOpen] = React.useState<{ id: string; opener: HTMLElement | null } | null>(
     null,
   );
-  const [toast, setToast] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), TOAST_MS);
-    return () => clearTimeout(t);
-  }, [toast]);
+  const toast = useToast();
 
   const visible = filtered(concepts, query, exam);
   const racks = shelves(visible);
@@ -173,7 +173,9 @@ export function QuizV2Builder({
           onPickConcept={(id) => addAll([id])}
           onBuild={(result) => {
             addAll(result.ids);
-            setToast(result.message);
+            toast.success(<span data-testid="quiz-v2-builder-toast">{result.message}</span>, {
+              duration: TOAST_MS,
+            });
             setQuery("");
           }}
         />
@@ -181,11 +183,17 @@ export function QuizV2Builder({
         <BuilderViews view={view} onView={switchView} />
       </div>
 
-      {racks.length === 0 ? (
-        <p className="text-lg text-text-muted" data-testid="quiz-v2-builder-empty">
-          {concepts.length === 0
-            ? "No concepts on this course yet. Upload something and they will appear here."
-            : "Nothing matches that. Try a different search, or clear the focus."}
+      {concepts.length === 0 ? (
+        <EmptyState
+          title="No concepts on this course yet."
+          body="Upload something and they will appear here."
+          testid="quiz-v2-builder-empty"
+        />
+      ) : racks.length === 0 ? (
+        // A search that found nothing is a line, not a blank page: the way
+        // out is the field right above it.
+        <p className="m-0 text-base text-text-muted" data-testid="quiz-v2-builder-empty">
+          Nothing matches that. Try a different search, or clear the focus.
         </p>
       ) : view === "map" && inlineMap ? (
         <BuilderMap
@@ -227,17 +235,6 @@ export function QuizV2Builder({
           onQuiz={quizNow}
           onGuide={onOpenGuide ? () => onOpenGuide(opened.concept_id) : undefined}
         />
-      )}
-
-      {toast && (
-        <div
-          role="status"
-          className="fixed bottom-24 left-1/2 z-35 flex -translate-x-1/2 items-center gap-2.5 rounded-md bg-text px-4 py-2.5 text-md font-medium whitespace-nowrap text-bg shadow-lg"
-          data-testid="quiz-v2-builder-toast"
-        >
-          <span aria-hidden="true">✓</span>
-          {toast}
-        </div>
       )}
 
       {selected.length > 0 && (

@@ -1,19 +1,19 @@
 "use client";
 
 /**
- * `compare` (§4.13), drawn as the simulation draws it (`Quiz Simulation.dc.html`
- * :467): one rounded card, a tinted header row, and a labelled row per feature
- * with a choice in each column.
+ * `compare` (§4.13): one card, a tinted header row, and a labelled row per
+ * feature with a choice in each column.
  *
- * It stays a real table whose cells are labelled by row and column. A chosen
- * cell takes the selected look the option rows have; on the final Check each
- * cell turns green with a check or coral with a cross, by the grader's mark for
- * that cell. A retryable miss hands down no marks, so the table shows the
+ * It stays a real table whose cells are labelled by row and column. Each cell
+ * is the app's text field (`ui/field`). A chosen cell takes the selected tone
+ * the option rows have; on the final Check each cell turns green with a check
+ * or coral with a cross, by the grader's mark for that cell. A retryable miss hands down no marks, so the table shows the
  * student's own choices and nothing else.
  */
 
 import React from "react";
 
+import { fieldClass } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { VerdictBadge } from "../kit";
@@ -23,8 +23,9 @@ import { asArray, hasText, isIndex } from "./contract";
 const CELL_LOOK = {
   right: "border-positive bg-quiz-right",
   wrong: "border-state-struggle bg-quiz-wrong",
-  chosen: "border-brand-forest-bright bg-accent-soft",
-  open: "border-border bg-bg-panel",
+  chosen: "border-accent bg-accent-soft",
+  // The field as the app draws it.
+  open: "",
 } as const;
 
 export function CompareQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
@@ -45,10 +46,7 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
   };
 
   return (
-    <div
-      className="overflow-hidden rounded-xl border border-border bg-bg-panel"
-      data-testid="quiz-v2-compare-card"
-    >
+    <div className="card overflow-hidden" data-testid="quiz-v2-compare-card">
       <table className="w-full border-collapse text-md" data-testid="quiz-v2-compare">
         <thead>
           <tr className="bg-bg-subtle">
@@ -84,7 +82,8 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
                         : "open";
                 const label = `${row}, ${columns[c]}`;
                 const field = cn(
-                  "h-11 min-w-0 flex-1 rounded-lg border px-3 text-base text-text outline-none focus-visible:border-accent",
+                  fieldClass,
+                  "h-10 min-w-0 flex-1 px-3 text-base text-text",
                   CELL_LOOK[look],
                 );
                 return (
@@ -122,7 +121,7 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
                       {/* The mark's slot is held whether or not there is a
                           mark in it, so the final Check does not move the
                           column under the student's eye. */}
-                      <span className="grid size-[22px] shrink-0 place-items-center">
+                      <span className="grid size-5.5 shrink-0 place-items-center">
                         {marked !== undefined && (
                           <VerdictBadge verdict={marked ? "correct" : "wrong"} size={22} />
                         )}

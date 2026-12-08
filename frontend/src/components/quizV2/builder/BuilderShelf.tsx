@@ -6,11 +6,15 @@
  *
  * Four cards fit; a unit with more slides sideways under arrows, fading out
  * at the right edge, and "See all" lays every card out in a grid instead.
+ *
+ * The controls are `ui/Button`s and the exam tags `ui/Chip`s.
  */
 
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
 import { cn } from "@/lib/cn";
 
 import { quizStyles as q } from "../kit";
@@ -21,11 +25,14 @@ import type { Shelf } from "./builderModel";
 /** How many cards fit across before the shelf starts to slide. */
 const VISIBLE = 4;
 
-const ROUND = cn(
-  "grid size-8.5 place-items-center rounded-full border border-border-strong bg-bg-panel text-text",
-  "[--raise:var(--raise-neutral)]",
-  q.raisedSm,
-);
+/** The 3D style's hook, inert while the quiz is flat (`quizV2.module.css`). */
+const RAISE = cn("[--raise:var(--raise-neutral)]", q.raisedSm);
+
+/** The quiz's small key is 32px (kit `Raised`), four over `.btn--sm`. */
+const SMALL = cn("h-8", RAISE);
+
+/** An arrow: the small button, squared around its glyph. */
+const ARROW = cn("size-8 justify-center p-0", RAISE);
 
 export function BuilderShelf({
   shelf,
@@ -58,7 +65,7 @@ export function BuilderShelf({
       data-testid={`quiz-v2-builder-shelf-${shelf.name}`}
     >
       <div className="flex min-h-9 flex-wrap items-center gap-3">
-        <h2 className="whitespace-nowrap font-serif text-xl font-semibold leading-tight text-text">
+        <h2 className="h-serif m-0 whitespace-nowrap text-xl text-text">
           {shelf.name}: {shelf.tiles.length}
         </h2>
         {shelf.name !== UNSHELVED && (
@@ -76,69 +83,60 @@ export function BuilderShelf({
               </span>
             </span>
             {shelf.exams.map((name) => (
-              <span
-                key={name}
-                className="rounded-full bg-bg-soft px-2 py-0.5 text-2xs uppercase tracking-wide text-text-dim"
-              >
-                {name}
-              </span>
+              <Chip key={name}>{name}</Chip>
             ))}
           </>
         )}
         <span className="flex-1" />
         {slides && (
           <>
-            <button
-              type="button"
+            <Button
+              size="sm"
               aria-label="Previous"
               onClick={() => slide(-1)}
-              className={ROUND}
+              className={ARROW}
               data-testid={`quiz-v2-builder-prev-${shelf.name}`}
             >
-              <Icon name="chevron-left" size={11} />
-            </button>
-            <button
-              type="button"
+              <Icon name="chevron-left" size={12} />
+            </Button>
+            <Button
+              size="sm"
               aria-label="Next"
               onClick={() => slide(1)}
-              className={ROUND}
+              className={ARROW}
               data-testid={`quiz-v2-builder-next-${shelf.name}`}
             >
-              <Icon name="chevron-right" size={11} />
-            </button>
+              <Icon name="chevron-right" size={12} />
+            </Button>
           </>
         )}
         {many && (
-          <button
-            type="button"
+          <Button
+            variant="link"
             aria-expanded={expanded}
             onClick={() => setExpanded((e) => !e)}
-            className="px-1.5 text-md font-semibold text-brand-forest hover:text-brand-forest-hover"
             data-testid={`quiz-v2-builder-see-all-${shelf.name}`}
           >
             {expanded ? "Show less" : `See all ${shelf.tiles.length}`}
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
+        <Button
+          size="sm"
           onClick={() => onQuizUnit(idsOf(shelf))}
-          className={cn(
-            "h-9 rounded-lg border border-border-strong bg-bg-panel px-3.5 text-md font-semibold text-brand-forest",
-            "[--raise:var(--raise-neutral)]",
-            q.raisedSm,
-          )}
+          className={SMALL}
           data-testid={`quiz-v2-builder-quiz-unit-${shelf.name}`}
         >
           Quiz unit
-        </button>
+        </Button>
       </div>
       <div
         ref={track}
         className={cn(
-          "-mx-0.5 -mt-1 flex gap-3 px-0.5 pb-2 pt-1",
+          // The inset is room for a card's focus ring inside the scroller.
+          "-mx-0.5 -mt-1 gap-3 px-0.5 pb-2 pt-1",
           expanded
-            ? "flex-wrap"
-            : "snap-x snap-mandatory overflow-x-auto [scrollbar-width:none]",
+            ? "grid grid-cols-4"
+            : "flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none]",
           slides &&
             "pr-22 [mask-image:linear-gradient(to_right,black_calc(100%-5.5rem),transparent)]",
         )}
@@ -151,10 +149,7 @@ export function BuilderShelf({
             on={selected.includes(tile.concept_id)}
             onToggle={() => onToggle(tile.concept_id)}
             onDetail={onDetail ? (opener) => onDetail(tile.concept_id, opener) : undefined}
-            className={cn(
-              "snap-start",
-              expanded ? "w-[calc((100%-2.25rem)/4)]" : "w-65.5 shrink-0",
-            )}
+            className={cn("snap-start", !expanded && "w-65.5 shrink-0")}
           />
         ))}
       </div>

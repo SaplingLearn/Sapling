@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * `connect` (§4.12), drawn as the simulation draws it (`Quiz Simulation.dc.html`
- * :415): two columns of keys with a curved line from each item to its match,
- * every pair in its own colour, and a dot of that colour on both ends.
+ * `connect` (§4.12): two columns of the app's buttons with a curved line from
+ * each item to its match, every pair in its own colour, and a dot of that
+ * colour on both ends.
  *
  * The interaction is unchanged: click an item, then its match, or drag one onto
  * the other; both go through the same `pair`. What changed is what a pair looks
@@ -17,11 +17,13 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { quizStyles as q } from "../kit";
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, isIndex } from "./contract";
+import { answerTone } from "./TypeDTone";
 import { useDragDrop } from "./useDragDrop";
 
 /** One colour per pair, from the app's chart tokens. */
@@ -41,13 +43,15 @@ const GAP = 12;
 
 const pairColor = (index: number) => PAIR_COLORS[index % PAIR_COLORS.length];
 
-const MARK_SURFACE = {
-  right: "border-positive bg-quiz-right [--raise:var(--quiz-right-raise)]",
-  wrong: "border-state-struggle bg-quiz-wrong [--raise:var(--quiz-wrong-raise)]",
-  none: "border-border bg-bg-panel [--raise:var(--raise-neutral)]",
-} as const;
+type Mark = "right" | "wrong" | "none";
 
-type Mark = keyof typeof MARK_SURFACE;
+/** A key's tone by its mark. Both columns are the student's answer, so a
+ *  locked key keeps its ink (`answerTone`). */
+const markTone = (mark: Mark) => answerTone(mark === "none" ? "plain" : mark);
+
+/** A key: the house button, 48px tall because the lines leave from the
+ *  middle of each one (`ROW`). */
+const KEY = "h-12 gap-3 text-left leading-tight";
 
 export function ConnectQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const left = asArray(payload.left).map((s) => String(s ?? ""));
@@ -78,15 +82,14 @@ export function ConnectQuestion({ payload, draft, onDraft, locked, result }: Typ
 
   return (
     <div className="flex flex-col gap-3" data-testid="quiz-v2-connect">
-      <div className="grid grid-cols-[minmax(0,1fr)_clamp(96px,26%,260px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)_clamp(--spacing(24),26%,--spacing(65))_minmax(0,1fr)]">
         <div className="flex flex-col gap-3" role="group" aria-label="Items">
           {left.map((item, index) => {
             const mark = markOf(index);
             const done = isIndex(pairs[String(index)]);
             return (
-              <button
+              <Button
                 key={index}
-                type="button"
                 {...drag.source(index)}
                 onClick={() => !locked && setHeld(held === index ? null : index)}
                 disabled={locked}
@@ -99,11 +102,10 @@ export function ConnectQuestion({ payload, draft, onDraft, locked, result }: Typ
                 data-mark={mark}
                 data-paired={done ? "true" : "false"}
                 className={cn(
-                  "flex h-12 items-center justify-between gap-3 rounded-quiz border px-4 text-left text-base leading-tight font-semibold text-text",
+                  KEY,
+                  "justify-between",
                   q.raisedSm,
-                  held === index
-                    ? cn("border-accent bg-accent-soft [--raise:var(--sap-300)]", q.lifted)
-                    : MARK_SURFACE[mark],
+                  held === index ? cn(answerTone("sel"), q.lifted) : markTone(mark),
                 )}
                 data-testid={`quiz-v2-connect-left-${index}`}
               >
@@ -116,7 +118,7 @@ export function ConnectQuestion({ payload, draft, onDraft, locked, result }: Typ
                   )}
                   style={done ? { background: pairColor(index) } : undefined}
                 />
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -160,21 +162,20 @@ export function ConnectQuestion({ payload, draft, onDraft, locked, result }: Typ
             const owner = matchedBy(index);
             const mark = owner >= 0 ? markOf(owner) : "none";
             return (
-              <button
+              <Button
                 key={index}
-                type="button"
                 {...drag.target(index)}
                 onClick={() => held !== null && pair(held, index)}
                 disabled={locked || held === null}
                 aria-label={`Match with ${option}`}
                 data-mark={mark}
                 className={cn(
-                  "flex h-12 items-center gap-3 rounded-quiz border px-4 text-left text-base leading-tight font-semibold text-text",
+                  KEY,
                   q.raisedSm,
-                  MARK_SURFACE[mark],
-                  drag.over === index &&
-                    cn("border-accent bg-accent-soft [--raise:var(--sap-300)]", q.lifted),
-                  held === null && !locked && owner < 0 && "opacity-80",
+                  drag.over === index ? cn(answerTone("sel"), q.lifted) : markTone(mark),
+                  // Not a target until an item is held: a quieter ink, never
+                  // a fade, so the match can still be read.
+                  held === null && !locked && owner < 0 && "disabled:text-text-dim",
                 )}
                 data-testid={`quiz-v2-connect-right-${index}`}
               >
@@ -187,7 +188,7 @@ export function ConnectQuestion({ payload, draft, onDraft, locked, result }: Typ
                   style={owner >= 0 ? { background: pairColor(owner) } : undefined}
                 />
                 <span className="min-w-0 overflow-hidden">{option}</span>
-              </button>
+              </Button>
             );
           })}
         </div>

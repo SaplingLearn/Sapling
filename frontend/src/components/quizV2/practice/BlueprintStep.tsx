@@ -16,6 +16,7 @@
 
 import React from "react";
 
+import { Button, CheckBox, Chip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { QuizV2Blueprint, QuizV2SourceSet } from "@/lib/quizV2/types";
 
@@ -85,11 +86,18 @@ export function BlueprintStep({
 
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)_400px] items-start gap-7"
+      className="grid grid-cols-[minmax(0,1fr)_--spacing(100)] items-start gap-7"
       data-testid="quiz-v2-practice-blueprint"
     >
       <div className="flex min-w-0 flex-col gap-5">
-        <div role="tablist" aria-label="Source file" className="flex flex-wrap gap-2">
+        {/* The app has no shared tabs component; these are drawn as the Study
+            hub's exam tabs are (a title, a quieter line under it, and a 2px
+            line in the brand green under the chosen one). */}
+        <div
+          role="tablist"
+          aria-label="Source file"
+          className="flex flex-wrap gap-x-7 border-b border-border"
+        >
           {sets.map((tab, i) => {
             const on = i === sets.indexOf(set);
             return (
@@ -101,29 +109,31 @@ export function BlueprintStep({
                 onClick={() => onTab(i)}
                 data-testid={`quiz-v2-practice-tab-${tab.id}`}
                 className={cn(
-                  "inline-flex h-10 items-center gap-2 rounded-md border-[1.5px] px-4 text-md font-bold",
-                  on
-                    ? "border-brand-forest bg-brand-forest text-white"
-                    : "border-border bg-bg-panel text-text",
+                  "-mb-px flex flex-col items-start border-b-2 pb-2 text-left [transition:border-color_var(--dur-fast)_var(--ease)]",
+                  on ? "border-brand-forest" : "border-transparent hover:border-border-strong",
                 )}
               >
-                {setTitle(tab)}
-                <span className="font-medium opacity-85">{kindTitle(tab.kind)}</span>
+                <span
+                  className={cn(
+                    "text-base font-semibold whitespace-nowrap",
+                    on ? "text-text" : "text-text-muted",
+                  )}
+                >
+                  {setTitle(tab)}
+                </span>
+                <span className="text-sm whitespace-nowrap text-text-muted">{kindTitle(tab.kind)}</span>
               </button>
             );
           })}
         </div>
 
-        <h2
-          className="m-0 font-serif text-3xl leading-tight font-semibold tracking-[-0.015em]"
-          data-testid="quiz-v2-practice-blueprint-title"
-        >
+        <h2 className="h-serif m-0 text-2xl" data-testid="quiz-v2-practice-blueprint-title">
           {setTitle(set)}
         </h2>
 
         {rows.length === 0 ? (
           <p
-            className="m-0 rounded-lg border-[1.5px] border-dashed border-border-strong bg-bg-subtle px-5 py-6 text-base text-text-muted"
+            className="m-0 rounded-md bg-bg-subtle px-4 py-3.5 text-md text-text-muted"
             data-testid="quiz-v2-practice-none"
           >
             We could not read any questions off that. A scan of handwriting or a page of only
@@ -133,14 +143,14 @@ export function BlueprintStep({
           <>
             <div className="grid grid-cols-4 gap-2.5" data-testid="quiz-v2-practice-stats">
               {stats.map((stat) => (
-                <div key={stat.small} className={cn(CARD, "flex flex-col gap-0.5 px-3.5 py-3")}>
-                  <span className="font-serif text-3xl leading-tight font-semibold">{stat.big}</span>
-                  <span className="text-md text-text-muted">{stat.small}</span>
+                <div key={stat.small} className={cn(CARD, "flex flex-col gap-0.5 p-3.5")}>
+                  <span className="h-serif text-2xl">{stat.big}</span>
+                  <span className="text-sm text-text-muted">{stat.small}</span>
                 </div>
               ))}
             </div>
 
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2">
               <span className={SECTION_LABEL}>Question types</span>
               <TypeBar
                 testid="quiz-v2-practice-types"
@@ -151,17 +161,14 @@ export function BlueprintStep({
               />
             </div>
 
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2">
               <span className={SECTION_LABEL}>Topics</span>
-              <div className="flex flex-wrap gap-2" data-testid="quiz-v2-practice-topics">
+              <div className="flex flex-wrap gap-1.5" data-testid="quiz-v2-practice-topics">
                 {topicShares(rows, out, byPoints).map((topic) => (
-                  <span
-                    key={topic.name}
-                    className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-bg-subtle px-3 text-md font-semibold whitespace-nowrap"
-                  >
-                    {topic.name}
-                    <span className="font-medium text-text-muted">{topic.share}</span>
-                  </span>
+                  <Chip key={topic.name} className="whitespace-nowrap">
+                    <span className="text-text">{topic.name}</span>
+                    <span>{topic.share}</span>
+                  </Chip>
                 ))}
               </div>
             </div>
@@ -169,21 +176,28 @@ export function BlueprintStep({
             <div className="flex flex-col gap-2">
               <div className="flex items-baseline gap-2.5">
                 <span className={SECTION_LABEL}>Questions</span>
-                <span className="text-md text-text-muted" data-testid="quiz-v2-practice-used">
+                <span className="text-sm text-text-muted" data-testid="quiz-v2-practice-used">
                   {kept} of {rows.length} used for practice
                 </span>
               </div>
-              <ul className="m-0 flex list-none flex-col gap-2 p-0" data-testid="quiz-v2-practice-rows">
+              <ul className="m-0 flex list-none flex-col gap-1.5 p-0" data-testid="quiz-v2-practice-rows">
                 {rows.map((row) => {
                   const on = !out.includes(row.id);
                   const sel = selected?.id === row.id;
                   const n = rowNumber(set.kind, row);
+                  // A row left out is said in ink on the quiet fill, never
+                  // by fading it: it is still a control, and still read.
+                  const quiet = on ? "text-text-muted" : "text-ink-400";
                   return (
                     <li
                       key={row.id}
                       className={cn(
-                        "flex items-center gap-3 rounded-quiz-key border-[1.5px] px-3 py-2",
-                        sel ? "border-brand-forest-bright bg-accent-soft" : "border-border bg-bg-panel",
+                        "flex items-center gap-3 rounded-md border px-3 py-2",
+                        sel
+                          ? "border-accent bg-accent-soft"
+                          : on
+                            ? "border-border bg-bg-panel"
+                            : "border-border bg-bg-subtle",
                       )}
                     >
                       <button
@@ -193,40 +207,34 @@ export function BlueprintStep({
                         aria-label={`Use ${n} in practice`}
                         onClick={() => onToggle(set.id, row.id)}
                         data-testid={`quiz-v2-practice-row-${row.id}`}
-                        className={cn(
-                          "grid size-5.5 shrink-0 place-items-center rounded-sm border-[1.5px]",
-                          on
-                            ? "border-brand-forest bg-brand-forest text-white"
-                            : "border-border-strong bg-bg-panel",
-                        )}
+                        className="grid shrink-0 place-items-center rounded-xs"
                       >
-                        {on && (
-                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M4 12l5 5L20 6" />
-                          </svg>
-                        )}
+                        <CheckBox checked={on} />
                       </button>
                       <button
                         type="button"
                         aria-label={`Preview ${n}`}
                         onClick={() => setPicked((was) => ({ ...was, [set.id]: row.id }))}
                         data-testid={`quiz-v2-practice-preview-${row.id}`}
-                        className={cn("flex min-w-0 flex-1 items-center gap-3 text-left", !on && "opacity-45")}
+                        className={cn(
+                          "flex min-w-0 flex-1 items-center gap-3 text-left",
+                          on ? "text-text" : "text-ink-400",
+                        )}
                       >
-                        <span className="w-8.5 shrink-0 text-md font-bold text-text-muted">{n}</span>
-                        <span className="min-w-0 flex-1 truncate text-base">{rowText(row, typeName)}</span>
-                        <span className="inline-flex w-34 shrink-0 items-center gap-1.5 text-md font-semibold whitespace-nowrap">
+                        <span className={cn("w-8.5 shrink-0 text-sm font-semibold", quiet)}>{n}</span>
+                        <span className="min-w-0 flex-1 truncate text-md">{rowText(row, typeName)}</span>
+                        <span className="inline-flex w-34 shrink-0 items-center gap-1.5 text-sm font-medium whitespace-nowrap">
                           <span
-                            className="size-2.25 rounded-[2px]"
+                            className="size-2 shrink-0 rounded-full"
                             // Runtime: the type's colour on this paper.
                             style={{ background: colors[row.type] }}
                           />
                           <span className="truncate">{typeName(row.type)}</span>
                         </span>
-                        <span className="w-30 shrink-0 truncate text-md text-text-muted">
+                        <span className={cn("w-30 shrink-0 truncate text-sm", quiet)}>
                           {row.concept || row.skill || ""}
                         </span>
-                        <span className="w-12 shrink-0 text-right text-md font-bold">
+                        <span className="w-12 shrink-0 text-right text-sm font-semibold">
                           {!homework && row.points ? `${row.points} pts` : ""}
                         </span>
                       </button>
@@ -244,10 +252,10 @@ export function BlueprintStep({
         className={cn(CARD, "sticky top-0 flex flex-col gap-3.5 p-5")}
         data-testid="quiz-v2-practice-twin"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-baseline gap-2">
           <span className={cn(SECTION_LABEL, "flex-1")}>Twin problem preview</span>
           {selected && (
-            <span className="text-sm font-semibold text-text-muted" data-testid="quiz-v2-practice-cite">
+            <span className="text-sm text-text-muted" data-testid="quiz-v2-practice-cite">
               {setTitle(set)} · {homework ? `problem ${selected.position + 1}` : `Q${selected.position + 1}`}
             </span>
           )}
@@ -255,16 +263,16 @@ export function BlueprintStep({
         {selected && (
           <>
             <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-bold text-text-muted">From your file</span>
+              <span className="text-sm font-medium text-text-muted">From your file</span>
               <div
-                className="rounded-md border border-border-strong bg-bg px-4 py-3.5 font-serif text-base leading-normal"
+                className="body-serif rounded-md border border-border bg-bg-subtle px-3.5 py-3 text-base leading-normal"
                 data-testid="quiz-v2-practice-original"
               >
                 {rowText(selected, typeName)}
               </div>
             </div>
             <div className="flex flex-wrap gap-1.5" data-testid="quiz-v2-practice-kept">
-              <span className="w-full text-sm font-bold text-text">Kept the same</span>
+              <span className="w-full text-sm font-medium text-text-muted">Kept the same</span>
               {[
                 typeName(selected.type),
                 selected.concept || selected.skill || "",
@@ -272,37 +280,35 @@ export function BlueprintStep({
               ]
                 .filter(Boolean)
                 .map((chip) => (
-                  <span
-                    key={chip}
-                    className="inline-flex h-6.5 items-center rounded-full bg-bg-subtle px-2.5 text-sm font-semibold whitespace-nowrap"
-                  >
+                  <Chip key={chip} className="whitespace-nowrap">
                     {chip}
-                  </span>
+                  </Chip>
                 ))}
             </div>
             <span className="text-md leading-snug text-text">
-              <strong>Changed:</strong> new numbers or a new example, so the answer is different but
-              the method is the same.
+              <strong className="font-semibold">Changed:</strong> new numbers or a new example, so the
+              answer is different but the method is the same.
             </span>
           </>
         )}
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="lg"
           aria-disabled={!keptAnywhere}
           onClick={() => keptAnywhere && onNext()}
           data-testid="quiz-v2-practice-make"
-          className={cn(PRIMARY_KEY, "mt-1", !keptAnywhere && "opacity-60")}
+          className={cn(PRIMARY_KEY, "mt-1")}
         >
           Make practice
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="link"
           onClick={onBackToFiles}
           data-testid="quiz-v2-practice-back"
-          className="self-center text-md font-semibold text-text-muted hover:text-text"
+          className="self-center"
         >
           Pick other files
-        </button>
+        </Button>
       </aside>
     </div>
   );

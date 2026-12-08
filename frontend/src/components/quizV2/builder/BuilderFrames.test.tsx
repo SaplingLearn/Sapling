@@ -6,9 +6,11 @@
  * it renders.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { ToastProvider } from "@/components/ToastProvider";
 import { twStyle } from "@/test-utils/twStyle";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
@@ -64,20 +66,27 @@ const DETAILS: Record<string, BuilderDetail> = {
 function view(props: Partial<QuizV2BuilderProps> = {}) {
   const onSelected = vi.fn();
   const onSetUp = vi.fn();
+  // The app's toast is the root layout's; the Builder says "Added…" with it.
   const utils = render(
-    <QuizV2Builder
-      concepts={TILES}
-      selected={[]}
-      onSelected={onSelected}
-      onSetUp={onSetUp}
-      courses={COURSES}
-      courseId="bio"
-      onCourse={vi.fn()}
-      {...props}
-    />,
+    <ToastProvider>
+      <QuizV2Builder
+        concepts={TILES}
+        selected={[]}
+        onSelected={onSelected}
+        onSetUp={onSetUp}
+        courses={COURSES}
+        courseId="bio"
+        onCourse={vi.fn()}
+        {...props}
+      />
+    </ToastProvider>,
   );
   return { onSelected, onSetUp, ...utils };
 }
+
+/** The two menus are `ui/Menu` (Radix), which opens on a real pointer press
+ *  and moves by real key presses, so those tests drive it as a student does. */
+const student = () => userEvent.setup();
 
 const applied = (fn: ReturnType<typeof vi.fn>, cur: string[]) => fn.mock.calls.at(-1)![0](cur);
 const key = (el: Element, k: string) => fireEvent.keyDown(el, { key: k });
@@ -207,6 +216,18 @@ it("7.5: the arrows move through the rows and Escape closes them", () => {
   expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[1].id);
   key(input, "Escape");
   expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+it("7.5: once the rows are closed, the next Escape clears the field", () => {
+  // `ui/SearchField`'s own two-step: the list first, then the text.
+  view();
+  const input = screen.getByTestId("quiz-v2-builder-search");
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "mei" } });
+  key(input, "Escape");
+  expect(input).toHaveValue("mei");
+  key(input, "Escape");
+  expect(input).toHaveValue("");
 });
 
 const interpret = (q: string) =>
@@ -424,69 +445,76 @@ it("7.11: the course pill shows the course and its exam", () => {
   expect(screen.getByTestId("quiz-v2-builder-course")).toHaveTextContent("BIO 201Midterm 2 in 9 days");
 });
 
-it("7.11: opening it lists every course with the current one selected", () => {
+it("7.11: opening it lists every course with the current one selected", async () => {
+  const user = student();
   view();
   const button = screen.getByTestId("quiz-v2-builder-course");
-  expect(button).toHaveAttribute("aria-haspopup", "listbox");
+  expect(button).toHaveAttribute("aria-haspopup", "menu");
   expect(button).toHaveAttribute("aria-expanded", "false");
-  fireEvent.click(button);
+  await user.click(button);
   expect(button).toHaveAttribute("aria-expanded", "true");
-  const list = screen.getByRole("listbox", { name: "Course" });
-  const options = within(list).getAllByRole("option");
+  const list = screen.getByRole("menu", { name: "Course" });
+  expect(list).toBe(screen.getByTestId("quiz-v2-builder-course-list"));
+  const options = within(list).getAllByRole("menuitemradio");
   expect(options).toHaveLength(3);
   expect(options[0]).toHaveTextContent("BIO 201Cell BiologyMidterm 2 in 9 days");
   expect(options[1]).toHaveTextContent("MATH 151Calculus IMidterm 1 in 16 days");
-  expect(options[0]).toHaveAttribute("aria-selected", "true");
-  expect(options[1]).toHaveAttribute("aria-selected", "false");
+  expect(options[0]).toHaveAttribute("aria-checked", "true");
+  expect(options[1]).toHaveAttribute("aria-checked", "false");
 });
 
-it("7.11: picking a course reports its id and closes the menu", () => {
+it("7.11: picking a course reports its id and closes the menu", async () => {
+  const user = student();
   const onCourse = vi.fn();
   view({ onCourse });
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-course"));
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-course-option-math"));
+  await user.click(screen.getByTestId("quiz-v2-builder-course"));
+  await user.click(screen.getByTestId("quiz-v2-builder-course-option-math"));
   expect(onCourse).toHaveBeenCalledWith("math");
-  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(screen.queryByRole("menu")).toBeNull();
   expect(document.activeElement).toBe(screen.getByTestId("quiz-v2-builder-course"));
 });
 
-it("7.11: focus lands on the current course; the arrows wrap; Enter picks", () => {
+it("7.11: focus lands on the current course; the arrows wrap; Enter picks", async () => {
+  const user = student();
   const onCourse = vi.fn();
-  view({ onCourse });
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-course"));
-  const options = screen.getAllByRole("option");
-  expect(document.activeElement).toBe(options[0]);
-  const list = screen.getByRole("listbox");
-  key(list, "ArrowDown");
+  view({ onCourse, courseId: "math" });
+  await user.click(screen.getByTestId("quiz-v2-builder-course"));
+  const options = screen.getAllByRole("menuitemradio");
+  // The chosen row, not the first one.
   expect(document.activeElement).toBe(options[1]);
-  key(list, "End");
+  await user.keyboard("{ArrowDown}");
   expect(document.activeElement).toBe(options[2]);
-  key(list, "ArrowDown");
+  await user.keyboard("{ArrowDown}");
   expect(document.activeElement).toBe(options[0]);
-  key(list, "ArrowUp");
+  await user.keyboard("{ArrowUp}");
   expect(document.activeElement).toBe(options[2]);
-  key(list, "Home");
-  key(list, "ArrowDown");
-  key(list, "Enter");
-  expect(onCourse).toHaveBeenCalledWith("math");
+  await user.keyboard("{Home}");
+  expect(document.activeElement).toBe(options[0]);
+  await user.keyboard("{End}");
+  expect(document.activeElement).toBe(options[2]);
+  await user.keyboard("{Home}{Enter}");
+  expect(onCourse).toHaveBeenCalledWith("bio");
 });
 
-it("7.11: Escape closes it and puts focus back on the pill", () => {
+it("7.11: Escape closes it and puts focus back on the pill", async () => {
+  const user = student();
   view();
   const button = screen.getByTestId("quiz-v2-builder-course");
-  fireEvent.click(button);
-  key(screen.getByRole("listbox"), "Escape");
-  expect(screen.queryByRole("listbox")).toBeNull();
+  await user.click(button);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("menu")).toBeNull();
   expect(document.activeElement).toBe(button);
 });
 
-it("7.11: ArrowDown on the pill opens it, and a press outside closes it", () => {
+it("7.11: ArrowDown on the pill opens it, and a press outside closes it", async () => {
+  const user = student();
   view();
   const button = screen.getByTestId("quiz-v2-builder-course");
-  key(button, "ArrowDown");
-  expect(screen.getByRole("listbox")).toBeInTheDocument();
-  fireEvent.pointerDown(document.body);
-  expect(screen.queryByRole("listbox")).toBeNull();
+  button.focus();
+  await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+  await user.click(screen.getByRole("heading", { name: "Quiz Builder" }));
+  expect(screen.queryByRole("menu")).toBeNull();
 });
 
 it("7.11: one course is a label, not a menu", () => {
@@ -502,56 +530,62 @@ it("the course label alone still draws a pill", () => {
 
 // ── 7.12 · 7.13 Focus on ────────────────────────────────────────────────────
 
-it("7.13: Focus on lists All material and each exam, with what they cover", () => {
+it("7.13: Focus on lists All material and each exam, with what they cover", async () => {
+  const user = student();
   view();
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-focus"));
-  const list = screen.getByRole("listbox", { name: "Focus on" });
-  const options = within(list).getAllByRole("option");
-  expect(options.map((o) => o.textContent)).toEqual([
-    "All material" + "Every concept in the course" + "✓",
+  await user.click(screen.getByTestId("quiz-v2-builder-focus"));
+  const list = screen.getByRole("menu", { name: "Focus on" });
+  const options = within(list).getAllByRole("menuitemradio");
+  // Trimmed: the chosen row's tick is an icon, which is whitespace as text.
+  expect(options.map((o) => o.textContent?.trim())).toEqual([
+    "All material" + "Every concept in the course",
     "Midterm 2" + "5 concepts",
     "Final" + "1 concept",
   ]);
-  expect(options[0]).toHaveAttribute("aria-selected", "true");
+  // The tick is drawn, so the row says it is the chosen one in its state.
+  expect(options.map((o) => o.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
 });
 
-it("7.12: choosing an exam shows only its concepts and says so on the button", () => {
+it("7.12: choosing an exam shows only its concepts and says so on the button", async () => {
+  const user = student();
   view();
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-focus"));
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-focus-option-Midterm 2"));
+  await user.click(screen.getByTestId("quiz-v2-builder-focus"));
+  await user.click(screen.getByTestId("quiz-v2-builder-focus-option-Midterm 2"));
   expect(screen.getByTestId("quiz-v2-builder-focus")).toHaveTextContent("Focus onMidterm 2");
   expect(screen.getByTestId("quiz-v2-builder-concept-d3")).toBeInTheDocument();
   expect(screen.queryByTestId("quiz-v2-builder-concept-s1")).toBeNull();
   expect(screen.queryByTestId("quiz-v2-builder-concept-g1")).toBeNull();
   // And back.
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-focus"));
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-focus-option-"));
+  await user.click(screen.getByTestId("quiz-v2-builder-focus"));
+  await user.click(screen.getByTestId("quiz-v2-builder-focus-option-"));
   expect(screen.getByTestId("quiz-v2-builder-concept-s1")).toBeInTheDocument();
 });
 
-it("7.13: the focus menu is keyboard-complete too", () => {
+it("7.13: the focus menu is keyboard-complete too", async () => {
+  const user = student();
   view();
   const button = screen.getByTestId("quiz-v2-builder-focus");
   button.focus();
-  key(button, "ArrowDown");
-  const list = screen.getByRole("listbox", { name: "Focus on" });
-  key(list, "ArrowDown");
-  key(list, " ");
+  await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("menu", { name: "Focus on" })).toBeInTheDocument();
+  await user.keyboard("{ArrowDown}");
+  await user.keyboard(" ");
   expect(button).toHaveTextContent("Focus onMidterm 2");
   expect(document.activeElement).toBe(button);
-  fireEvent.click(button);
-  key(screen.getByRole("listbox"), "Escape");
+  await user.click(button);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("menu")).toBeNull();
   expect(document.activeElement).toBe(button);
 });
 
-it("opening one menu while the other is open closes the first", () => {
+it("opening one menu while the other is open closes the first", async () => {
+  const user = student();
   view();
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-course"));
+  await user.click(screen.getByTestId("quiz-v2-builder-course"));
   // A press on the other button is a press outside the first menu.
-  fireEvent.pointerDown(screen.getByTestId("quiz-v2-builder-focus"));
-  fireEvent.click(screen.getByTestId("quiz-v2-builder-focus"));
-  expect(screen.getAllByRole("listbox")).toHaveLength(1);
-  expect(screen.getByRole("listbox")).toHaveAccessibleName("Focus on");
+  await user.click(screen.getByTestId("quiz-v2-builder-focus"));
+  expect(screen.getAllByRole("menu")).toHaveLength(1);
+  expect(screen.getByRole("menu")).toHaveAccessibleName("Focus on");
 });
 
 // ── header ──────────────────────────────────────────────────────────────────

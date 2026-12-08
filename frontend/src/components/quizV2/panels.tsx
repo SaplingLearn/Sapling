@@ -14,19 +14,23 @@
  * these floats above the page rather than taking space in it, and every
  * one closes back to what opened it.
  *
- * The drawer is a `Sheet` rather than a hand-built overlay
- * (frontend/CLAUDE.md), so the portal, scroll lock, focus trap, Escape and
- * focus restore are the app's one implementation of each. The shortcut
- * card and the toast are deliberately NOT modal: a student opens the
- * shortcuts in order to use one, and a toast that trapped focus would be
- * a bug rather than a notice.
+ * The drawer is a `Sheet` and the shortcut card a `Popover`, rather than
+ * hand-built overlays (frontend/CLAUDE.md), so the portal, the placement,
+ * scroll lock, focus trap, Escape and focus restore are the app's one
+ * implementation of each. The shortcut card and the toast are deliberately
+ * NOT modal: a student opens the shortcuts in order to use one, and a
+ * toast that trapped focus would be a bug rather than a notice.
  */
 
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
+import { PopoverContent } from "@/components/ui/Popover";
 import { Sheet } from "@/components/ui/Sheet";
 import { cn } from "@/lib/cn";
+import { Z } from "@/lib/designTokens";
 
 import { quizStyles as s } from "./kit";
 
@@ -44,24 +48,42 @@ export const QUIZ_SHORTCUTS: { what: string; key: string }[] = [
   { what: "Close drawer or panel", key: "Esc" },
 ];
 
+/**
+ * The key card: the house `Popover`'s card, hung under the header's
+ * keyboard button.
+ *
+ * It is the CONTENT of a popover, so it is rendered inside a `<Popover>`
+ * that also holds its trigger (`SessionLayout` does this).
+ *
+ * Three of the popover's defaults are turned off, because this card is
+ * read while the student goes on answering: it takes no focus when it
+ * opens and gives none back when it shuts (their place in the question is
+ * theirs), and a press on the question does not dismiss it. It closes from
+ * its button, from `?`, and from Escape.
+ */
 export function ShortcutsPanel({ onClose }: { onClose: () => void }) {
   return (
-    <div
-      role="dialog"
-      aria-label="Keyboard shortcuts"
+    <PopoverContent
+      label="Keyboard shortcuts"
+      side="bottom"
+      align="end"
+      width="w-70"
+      // The session's own layer (`--z-overlay`): over the question, under
+      // the leave dialog and the drawer.
+      className="z-150 gap-1.5"
       data-testid="quiz-v2-shortcuts"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
+      onOpenAutoFocus={(event) => event.preventDefault()}
+      onCloseAutoFocus={(event) => event.preventDefault()}
+      onInteractOutside={(event) => event.preventDefault()}
+      onEscapeKeyDown={(event) => {
+        // Ours to close: the popover's own dismissal would report "closed"
+        // to a handler that toggles.
+        event.preventDefault();
+        onClose();
       }}
-      className={cn(
-        "absolute right-10 top-16 z-10 w-70 rounded-md border border-border bg-bg-panel px-4 pt-3.5 pb-3 shadow-lg",
-        s.dialog,
-      )}
     >
-      <span className="text-2xs font-medium uppercase tracking-[0.14em] text-text-muted">
-        Keyboard shortcuts
-      </span>
-      <dl className="mt-1.5 flex flex-col">
+      <span className="label-micro">Keyboard shortcuts</span>
+      <dl className="flex flex-col">
         {QUIZ_SHORTCUTS.map((row) => (
           <div
             key={row.key}
@@ -69,14 +91,15 @@ export function ShortcutsPanel({ onClose }: { onClose: () => void }) {
           >
             <dt>{row.what}</dt>
             <dd>
-              <kbd className="inline-grid h-6 min-w-7 place-items-center rounded-sm border border-b-2 border-border bg-bg-subtle px-1.5 text-xs whitespace-nowrap text-text">
+              {/* The house key cap (`.answer-option__letter`). */}
+              <kbd className="inline-grid h-6 min-w-7 place-items-center rounded-sm border border-b-2 border-border-strong bg-bg px-1.5 font-sans text-xs whitespace-nowrap text-text-dim">
                 {row.key}
               </kbd>
             </dd>
           </div>
         ))}
       </dl>
-    </div>
+    </PopoverContent>
   );
 }
 
@@ -115,11 +138,11 @@ export function StudyGuideDrawer({
   onClose: () => void;
 }) {
   return (
-    <Sheet open onClose={onClose} title={concept} width={420} testid="quiz-v2-guide">
-      <div className="flex flex-col gap-4 font-serif text-lg leading-[1.65]">
-        <span className="font-sans text-2xs font-medium uppercase tracking-[0.14em] text-text-muted">
-          Study guide
-        </span>
+    // A modal over a full-screen takeover, like the leave dialog: the
+    // sheet's default layer is under the session.
+    <Sheet open onClose={onClose} title={concept} width={420} zIndex={Z.modal} testid="quiz-v2-guide">
+      <div className="body-serif flex flex-col gap-4 text-lg">
+        <span className="label-micro">Study guide</span>
         {loading && (
           <p className="font-sans text-md text-text-muted" data-testid="quiz-v2-guide-loading">
             Finding this in your guide…
@@ -139,15 +162,13 @@ export function StudyGuideDrawer({
               {section.position && (
                 <span className="font-sans text-sm text-text-muted">{section.position}</span>
               )}
-              <h3 className="text-[22px] leading-tight font-semibold">{section.title}</h3>
+              <h3 className="text-2xl leading-tight font-semibold">{section.title}</h3>
             </div>
             {section.paragraphs.map((paragraph, i) => (
               <GuideParagraph key={i} text={paragraph} highlight={section.highlight} />
             ))}
             {section.source && (
-              <span className="self-start rounded-sm bg-bg-subtle px-2 py-0.5 font-sans text-xs leading-relaxed text-text">
-                {section.source}
-              </span>
+              <Chip className="self-start">{section.source}</Chip>
             )}
           </>
         )}
@@ -211,7 +232,8 @@ export function QuizToast({ tone = "info", title, text, onClose }: QuizToastProp
       data-testid="quiz-v2-toast"
       className={cn(
         "absolute top-22 left-1/2 z-40 flex w-max max-w-140 min-w-90 -translate-x-1/2 items-start gap-3",
-        "rounded-lg border border-border bg-bg-panel py-2.5 pr-2.5 pl-3 shadow-md",
+        // The app's toast shape (`ToastProvider`): --r-md, a hairline, --shadow-md.
+        "rounded-md border border-border bg-bg-panel py-2.5 pr-2.5 pl-3 shadow-md",
         s.note,
       )}
     >
@@ -222,15 +244,16 @@ export function QuizToast({ tone = "info", title, text, onClose }: QuizToastProp
         {title && <strong className="text-base leading-snug font-semibold">{title}</strong>}
         <span className="text-md leading-normal text-text">{text}</span>
       </span>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="sm"
         onClick={onClose}
         aria-label="Dismiss"
-        className="grid size-7 shrink-0 place-items-center rounded-sm text-text-muted hover:bg-bg-subtle"
+        className="size-7 shrink-0 justify-center p-0 text-text-muted"
         data-testid="quiz-v2-toast-close"
       >
-        <Icon name="x" size={10} />
-      </button>
+        <Icon name="x" size={12} />
+      </Button>
     </div>
   );
 }
@@ -268,9 +291,7 @@ export function WhyThisQuestion({
     // simulation has one "Why?" on the marked answer, and two things
     // called "why" on one footer was one too many.
     <div className="flex flex-col gap-2.5" data-testid="quiz-v2-why-this">
-      <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
-        Why this question?
-      </span>
+      <span className="label-micro">Why this question?</span>
       {concept && <span className="text-lg font-semibold">{concept}</span>}
       {reasons.length > 0 ? (
         <ul className="flex flex-col gap-1.5" data-testid="quiz-v2-why-this-reasons">
@@ -290,7 +311,7 @@ export function WhyThisQuestion({
       )}
       {excerpt && (
         <blockquote
-          className="rounded-md bg-bg-subtle px-3 py-2 font-serif text-md leading-relaxed text-text"
+          className="body-serif rounded-md bg-bg-subtle px-3 py-2 text-md text-text"
           data-testid="quiz-v2-why-this-excerpt"
         >
           {excerpt}

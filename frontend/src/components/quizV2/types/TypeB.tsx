@@ -132,7 +132,7 @@ export function PassageQuestion({ payload, draft, onDraft, locked, result }: Typ
     // while the student scrolls their answers, because a student who has to
     // scroll the page to re-read a sentence loses their place in both.
     <div className="grid gap-5 md:grid-cols-[1.15fr_1fr]" data-testid="quiz-v2-passage">
-      <div className="max-h-100 overflow-y-auto rounded-xl border border-border bg-bg-panel px-5 py-4">
+      <div className="card max-h-100 overflow-y-auto px-5 py-4">
         <div className="mb-2.5 flex items-baseline justify-between gap-3 text-sm text-text-muted">
           <p>{String(payload.source_label ?? "Source")}</p>
           {evidencePart >= 0 && !locked && (
@@ -168,6 +168,8 @@ export function PassageQuestion({ payload, draft, onDraft, locked, result }: Typ
               <React.Fragment key={i}>
                 {starts.has(i) && i > 0 && <span className="h-2" />}
                 {evidencePart >= 0 && !locked ? (
+                  // Not a `Button`: it is a sentence of the source that can
+                  // be cited, and has to keep reading as prose.
                   <button
                     type="button"
                     onClick={() => onDraft(setPart(draft, evidencePart, i))}

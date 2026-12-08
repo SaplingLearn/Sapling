@@ -32,16 +32,23 @@ it("says the verdict in words, not only in colour", () => {
   expect(screen.getByTestId("opt")).toHaveAccessibleName("A. Metaphase — your answer, partly right");
 });
 
-it("does not move the text when it is picked", () => {
-  // The border is there at rest and when chosen — only the colour and the
-  // raise change. A row that gained a border on selection would shift the
-  // text under the student's eye as they chose.
+it("does not move the text when it is picked or marked", () => {
+  // Every state is the same house row (`.answer-option`) plus what the
+  // state adds, and what a state adds is a colour and a ring: never a
+  // border width or an inset, which would shift the text under the
+  // student's eye as they chose.
   const { rerender } = row();
-  const before = twStyle(screen.getByTestId("opt"));
-  rerender(<OptionRow letter="A" text="Metaphase" state="selected" testid="opt" />);
-  const after = twStyle(screen.getByTestId("opt"));
-  expect(after.borderWidth).toBe(before.borderWidth);
-  expect(after.padding).toBe(before.padding);
+  for (const state of ["default", "selected", "correct", "chosen-wrong", "muted", "partial"] as const) {
+    rerender(<OptionRow letter="A" text="Metaphase" state={state} testid="opt" />);
+    const el = screen.getByTestId("opt");
+    expect(el).toHaveClass("answer-option");
+    const added = document.createElement("span");
+    added.className = [...el.classList].filter((name) => name !== "answer-option").join(" ");
+    const style = twStyle(added);
+    expect(style.borderWidth).toBe("");
+    expect(style.padding).toBe("");
+    expect(style.gap).toBe("");
+  }
 });
 
 it("reserves the mark's slot before there is a mark", () => {
@@ -49,10 +56,16 @@ it("reserves the mark's slot before there is a mark", () => {
   const { container, rerender } = row();
   const slotBefore = container.querySelectorAll("span").length;
   rerender(<OptionRow letter="A" text="Metaphase" state="correct" testid="opt" />);
-  // The badge lands INSIDE the slot that was already there, so the row's
+  // The mark lands INSIDE the slot that was already there, so the row's
   // own children do not change in number.
-  expect(container.querySelectorAll("span").length).toBeGreaterThanOrEqual(slotBefore);
-  expect(screen.getByTestId("opt").lastElementChild).toHaveClass("size-6");
+  expect(container.querySelectorAll("span").length).toBe(slotBefore);
+  expect(screen.getByTestId("opt").lastElementChild).toHaveClass("answer-option__mark");
+  // The partial row is ours (the house row has no such state) and keeps
+  // the same slot, with the half-filled badge in it.
+  rerender(<OptionRow letter="A" text="Metaphase" state="partial" testid="opt" />);
+  const slot = screen.getByTestId("opt").lastElementChild!;
+  expect(slot).toHaveClass("answer-option__mark");
+  expect(slot.querySelector("svg")).not.toBeNull();
 });
 
 it("stays reachable once the answer is marked", () => {
@@ -86,11 +99,10 @@ it("selects on click", () => {
   expect(onSelect).toHaveBeenCalled();
 });
 
-it("leaves an unchosen option exactly as it was", () => {
+it("never fades an unchosen option", () => {
   // An option the student did not pick is still one they have to read to
-  // understand why it was not the answer. The simulation does not dim it
-  // at all (`T.plain`, Quiz Simulation.dc.html:1350): the marked rows
-  // stand out by their own colour.
+  // understand why it was not the answer, so it is never faded: the house
+  // row quiets it with a text colour that still clears AA.
   row({ state: "muted" });
   const style = twStyle(screen.getByTestId("opt"));
   expect(style.opacity ?? "").toBe("");

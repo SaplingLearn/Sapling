@@ -168,7 +168,7 @@ function SceneFillGap({ frame }: SceneProps) {
       <Bar width="34px" />
       <span
         className={cn(
-          "inline-flex h-5 min-w-[46px] items-center justify-center rounded border px-1 transition-colors",
+          "inline-flex h-5 min-w-11.5 items-center justify-center rounded-xs border px-1 transition-colors",
           frame >= 1
             ? "border-accent text-text"
             : "border-dashed border-border",
@@ -184,7 +184,7 @@ function SceneFillGap({ frame }: SceneProps) {
 
 function SceneWrite({ frame }: SceneProps) {
   return (
-    <div className="flex h-[58px] flex-col gap-1.5 rounded-sm border border-border p-2 text-text-muted">
+    <div className="flex h-14.5 flex-col gap-1.5 rounded-sm border border-border p-2 text-text-muted">
       <Bar width={frame >= 1 ? "80%" : "0%"} />
       <Bar width={frame >= 2 ? "62%" : "0%"} />
     </div>
@@ -232,7 +232,7 @@ function SceneBucket({ frame }: SceneProps) {
       {[0, 1].map((b) => (
         <div
           key={b}
-          className="flex h-[58px] flex-1 flex-col gap-1 rounded-sm border border-dashed border-border p-1.5"
+          className="flex h-14.5 flex-1 flex-col gap-1 rounded-sm border border-dashed border-border p-1.5"
         >
           {frame > b && (
             <Row active filled>
@@ -266,7 +266,7 @@ function SceneSelectSpans({ frame }: SceneProps) {
 
 function SceneDrawCurve({ frame }: SceneProps) {
   return (
-    <svg viewBox="0 0 120 56" className="h-[58px] w-full" aria-hidden="true">
+    <svg viewBox="0 0 120 56" className="h-14.5 w-full" aria-hidden="true">
       <path d="M10 48 L112 48 M10 48 L10 6" className="stroke-border" fill="none" strokeWidth="1.5" />
       <path
         d="M12 46 C 40 44, 56 30, 72 18 S 100 8, 110 8"
@@ -301,7 +301,7 @@ function ScenePlaceOnScale({ frame }: SceneProps) {
 function SceneNumberAndUnit({ frame }: SceneProps) {
   return (
     <div className="flex items-center gap-2">
-      <span className="inline-flex h-7 min-w-[58px] items-center justify-center rounded-sm border border-border px-2 text-xs text-text">
+      <span className="inline-flex h-7 min-w-14.5 items-center justify-center rounded-sm border border-border px-2 text-xs text-text">
         {frame >= 1 ? "9.8" : ""}
       </span>
       <span
@@ -343,7 +343,7 @@ function ScenePickDirection({ frame }: SceneProps) {
               <span
                 key={arrow}
                 className={cn(
-                  "inline-flex h-4 w-4 items-center justify-center rounded text-[10px]",
+                  "inline-flex size-4 items-center justify-center rounded-xs text-2xs",
                   frame >= 1 + i && a === (i ? 2 : 0)
                     ? "bg-accent/15 text-text"
                     : "text-text-muted",
@@ -496,7 +496,7 @@ export function HowToAnswer({
   return (
     <div className={cn("flex flex-col gap-2", className)} data-testid="quiz-v2-type-preview">
       {typeName && (
-        <p className="text-xs font-medium uppercase tracking-wide text-text-muted">{typeName}</p>
+        <p className="label-micro m-0">{typeName}</p>
       )}
       <HowToAnswerScene preview={preview} playing={playing} />
       <p className="text-sm text-text">{preview.caption}</p>

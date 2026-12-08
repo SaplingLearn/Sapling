@@ -9,6 +9,14 @@
  * dialog owes a keyboard. Focus moves in when it opens, Escape closes it, and
  * focus goes back to the control that opened it.
  *
+ * That is why it is not `ui/Sheet`, which it otherwise looks like: a Sheet is
+ * modal (a scrim, a focus trap, the page locked behind it), and here the
+ * Map's marks and the tray's button are pressed while the panel is open, and
+ * the panel stops above the tray. So the frame is drawn here on the Sheet's
+ * surface (the panel colour, a hairline left border, the large shadow, its
+ * padding), and everything in it is the house's: `ui/Button`, `ui/Chip`,
+ * `ui/Switch`, `.label-micro`.
+ *
  * Only what the setup payload can vouch for is drawn unconditionally. "Where
  * you stand" and "Prerequisites" come from the learner model and arrive as
  * `detail`; with none, those two sections are not drawn rather than guessed
@@ -18,6 +26,9 @@
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
+import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
@@ -27,13 +38,11 @@ import { Mark } from "./BuilderCard";
 import { appearsOn } from "./builderModel";
 import type { BuilderDetail } from "./builderModel";
 
-const FLAG_PILL: Record<string, string> = {
-  "Weak point": "bg-err-soft text-err",
-  "Going stale": "bg-warn-soft text-warn",
-  "Ready to learn": "bg-info-soft text-info",
+const FLAG_CHIP: Record<string, "err" | "warn" | "info"> = {
+  "Weak point": "err",
+  "Going stale": "warn",
+  "Ready to learn": "info",
 };
-
-const LABEL = "text-2xs uppercase tracking-wider text-text-muted";
 
 export function ConceptDetail({
   tile,
@@ -92,75 +101,64 @@ export function ConceptDetail({
         }
       }}
       className={cn(
-        "fixed right-0 top-0 z-25 flex w-105 max-w-full flex-col gap-5.5 overflow-y-auto overflow-x-hidden border-l border-border bg-bg-panel px-7 py-6 shadow-lg",
+        "fixed right-0 top-0 z-25 flex w-105 max-w-full flex-col gap-5.5 overflow-y-auto overflow-x-hidden border-l border-border bg-bg-panel p-(--pad-lg) shadow-lg",
         trayOpen ? "bottom-23" : "bottom-0",
       )}
       data-testid="quiz-v2-builder-detail"
     >
-      <button
+      <Button
         ref={close}
-        type="button"
+        variant="ghost"
+        size="sm"
         aria-label="Close"
         onClick={onClose}
-        className="absolute right-4 top-4 grid size-8 place-items-center rounded-md text-text-dim hover:bg-bg-soft"
+        className="absolute right-4 top-4 size-9 justify-center p-0 text-text-muted hover:text-text"
         data-testid="quiz-v2-builder-detail-close"
       >
-        <Icon name="close" size={13} />
-      </button>
+        <Icon name="x" size={16} />
+      </Button>
 
       <div className="flex flex-col gap-2">
         <span className="grid size-16 place-items-center rounded-full bg-bg-subtle">
           <Mark tile={tile} size={50} />
         </span>
-        <h2
-          id={titleId}
-          className="mt-1.5 font-serif text-3xl font-medium leading-tight text-text"
-        >
+        <h2 id={titleId} className="h-serif mx-0 mb-0 mt-1.5 text-3xl text-text">
           {tile.name}
         </h2>
         {tile.unit && <span className="text-md text-text-muted">{tile.unit}</span>}
       </div>
 
       <div className="flex flex-wrap gap-1.5" data-testid="quiz-v2-builder-detail-pills">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-bg-soft px-2.5 py-0.75 text-xs uppercase tracking-wide text-text-dim">
-          <span
-            aria-hidden="true"
-            className="size-1.75 rounded-full"
-            // Runtime: the tier's colour.
-            style={{ background: CONCEPT_DOT[tier] }}
-          />
+        <Chip
+          icon={
+            <span
+              aria-hidden="true"
+              className="size-1.75 rounded-full"
+              // Runtime: the tier's colour.
+              style={{ background: CONCEPT_DOT[tier] }}
+            />
+          }
+        >
           {TIER_LABEL[tier]}
-        </span>
-        {flag && (
-          <span
-            className={cn(
-              "inline-flex items-center rounded-full px-2.5 py-0.75 text-xs uppercase tracking-wide",
-              FLAG_PILL[flag.label],
-            )}
-          >
-            {flag.label}
-          </span>
-        )}
+        </Chip>
+        {flag && <Chip variant={FLAG_CHIP[flag.label]}>{flag.label}</Chip>}
         {exams.map((name) => (
-          <span
-            key={name}
-            className="inline-flex items-center rounded-full border border-accent-border bg-accent-soft px-2.5 py-0.75 text-xs uppercase tracking-wide text-sap-600"
-          >
+          <Chip key={name} variant="accent">
             On {name}
-          </span>
+          </Chip>
         ))}
       </div>
 
       {detail?.standing && (
         <div className="flex flex-col gap-1.5">
-          <span className={LABEL}>Where you stand</span>
-          <p className="text-pretty text-lg leading-relaxed text-text">{detail.standing}</p>
+          <span className="label-micro">Where you stand</span>
+          <p className="m-0 text-pretty text-base leading-relaxed text-text">{detail.standing}</p>
         </div>
       )}
 
       {prereqs.length > 0 && (
         <div className="flex flex-col gap-2">
-          <span className={LABEL}>Prerequisites</span>
+          <span className="label-micro">Prerequisites</span>
           {prereqs.map((p) => {
             const t = tierOf(p.mastery);
             return (
@@ -187,74 +185,51 @@ export function ConceptDetail({
             );
           })}
           <div className="flex items-center justify-between gap-3 pt-0.5">
-            <span id={`${titleId}-pre`} className="text-md font-medium text-text">
-              Include prerequisites
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={include}
-              aria-labelledby={`${titleId}-pre`}
-              onClick={() => setInclude((v) => !v)}
-              className={cn(
-                "relative h-5 w-9 shrink-0 rounded-full transition-colors",
-                include ? "bg-brand-forest-bright" : "bg-border-strong",
-              )}
-              data-testid="quiz-v2-builder-include-prereqs"
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "absolute top-0.5 size-4 rounded-full bg-bg-panel shadow-sm transition-[left]",
-                  include ? "left-4.5" : "left-0.5",
-                )}
-              />
-            </button>
+            <span className="text-md font-medium text-text">Include prerequisites</span>
+            <Switch
+              checked={include}
+              onChange={setInclude}
+              label="Include prerequisites"
+              testid="quiz-v2-builder-include-prereqs"
+            />
           </div>
         </div>
       )}
 
       {exams.length > 0 && (
-        <div className="flex items-center gap-2 text-lg text-text-dim">
+        <div className="flex items-center gap-2 text-base text-text-dim">
           <Icon name="cal" size={14} />
           Appears on {appearsOn(exams)}.
         </div>
       )}
 
       <div className="mt-auto flex flex-col gap-2">
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="lg"
           onClick={() => onQuiz(ids)}
-          className={cn(
-            "inline-flex h-11 items-center justify-center rounded-md bg-brand-forest text-lg font-semibold text-text-on-fill",
-            "[--raise:var(--raise-accent)]",
-            q.raised,
-          )}
+          // h-10: the quiz's large key (kit `Raised`), a pixel over `.btn--lg`.
+          className={cn("h-10 justify-center", "[--raise:var(--raise-accent)]", q.raised)}
           data-testid="quiz-v2-builder-detail-quiz"
         >
           Quiz this concept
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           onClick={() => onToggle(selected ? [tile.concept_id] : ids)}
-          className={cn(
-            "inline-flex h-10 items-center justify-center rounded-md border border-border-strong bg-bg-panel text-md font-medium text-text",
-            "[--raise:var(--raise-neutral)]",
-            q.raisedSm,
-          )}
+          className={cn("justify-center", "[--raise:var(--raise-neutral)]", q.raisedSm)}
           data-testid="quiz-v2-builder-detail-toggle"
         >
           {selected ? "Remove from selection" : "Add to selection"}
-        </button>
+        </Button>
         {onGuide && (
-          <button
-            type="button"
+          <Button
+            variant="link"
             onClick={onGuide}
-            className="self-center px-2.5 py-1.5 text-md font-semibold text-brand-forest hover:text-brand-forest-hover"
+            className="mt-1 self-center"
             data-testid="quiz-v2-builder-detail-guide"
           >
             Open in study guide
-          </button>
+          </Button>
         )}
       </div>
     </aside>

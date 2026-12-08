@@ -12,11 +12,12 @@
 
 import React from "react";
 
+import { Chip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useCountTo } from "@/lib/quizV2/useCountTo";
 import type { RoadmapTile } from "../hubModel";
 import { TC } from "../studyModel";
-import { DeltaChip } from "./DeltaChip";
+import { DeltaChip, HUB_CHIP } from "./DeltaChip";
 import { useQuizUpdate } from "./QuizUpdateContext";
 import type { HubUpdate } from "./useHubDelta";
 import { conceptMove, statusAt, type ConceptMove } from "./timeline";
@@ -47,10 +48,10 @@ function Bar({ move, color, past }: { move: ConceptMove; color: string; past: bo
   const base = move.kind === "gain" && past ? move.afterPct : low;
   const extra = move.kind === "gain" ? (past ? 0 : move.points) : move.kind === "loss" ? (past ? 0 : -move.points) : 0;
   return (
-    <span aria-hidden="true" className="pointer-events-none absolute inset-x-[11px] bottom-[3px] flex h-1 overflow-hidden rounded-full bg-bg-soft" data-testid="quiz-update-bar">
+    <span aria-hidden="true" className="pointer-events-none absolute inset-x-2.75 bottom-0.75 flex h-1 overflow-hidden rounded-full bg-bg-soft" data-testid="quiz-update-bar">
       <span className="h-full" style={{ width: `${base}%`, background: color }} />
       <span
-        className={cn("h-full transition-[width] ease-out", move.kind === "loss" ? "bg-state-struggle duration-[600ms]" : "bg-sap-300 duration-[1200ms]")}
+        className={cn("h-full transition-[width] ease-out", move.kind === "loss" ? "bg-state-struggle duration-(--dur-slower)" : "bg-sap-300 duration-[1200ms]")}
         style={{ width: `${extra}%` }}
       />
     </span>
@@ -76,9 +77,9 @@ function Animated({ tile, update, index, children }: { tile: RoadmapTile; update
       {!finished && <Bar move={move} color={TC[t.st]} past={past} />}
       <span className="absolute -top-2 right-10 z-[1] flex items-center gap-1">
         {move.leveledUp && (
-          <span className={cn(s.pop, "[animation-duration:350ms] rounded-full bg-sap-100 px-2 py-px text-xs font-semibold text-sap-800")} data-testid="quiz-update-leveled">
+          <Chip variant="accent" className={cn(HUB_CHIP, s.pop, "[animation-duration:350ms]")} data-testid="quiz-update-leveled">
             Leveled up
-          </span>
+          </Chip>
         )}
         <DeltaChip move={move} pop={!finished} testId={`quiz-update-chip-${tile.t.id}`} />
       </span>

@@ -398,3 +398,27 @@ it("says nothing when there is no misconception to name", () => {
   render(<Feedback result={result()} />);
   expect(screen.queryByTestId("quiz-v2-misconception")).toBeNull();
 });
+
+// ── the house button ────────────────────────────────────────────────────────
+
+it("draws the way forward with the app's button: primary when right, the verdict's colour when not", () => {
+  // Continue after a right answer is the one filled button the app has.
+  const { unmount } = render(<FeedbackCta result={result()} onNext={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-next")).toHaveClass("btn", "btn--primary", "btn--lg");
+  unmount();
+  // The house has no amber or coral button, and the colour is the verdict
+  // the student has just read, so those two stay the quiz's own.
+  render(<FeedbackCta result={result({ outcome: "wrong" })} onNext={vi.fn()} />);
+  const wrong = screen.getByTestId("quiz-v2-next");
+  expect(wrong).toHaveClass("btn", "bg-state-struggle");
+  expect(wrong).not.toHaveClass("btn--primary");
+});
+
+it("reports a problem through the app's link button", () => {
+  const onReport = vi.fn();
+  render(<FeedbackDetails result={result()} onReport={onReport} />);
+  const report = screen.getByTestId("quiz-v2-report");
+  expect(report).toHaveClass("btn", "btn--link");
+  fireEvent.click(report);
+  expect(onReport).toHaveBeenCalled();
+});

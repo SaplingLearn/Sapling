@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Label (spec §4.16; `Quiz Simulation.dc.html`'s `isDiagram` block, which the
- * simulator calls `diagram`).
+ * Label (spec §4.16).
  *
- * The bank sits ABOVE the figure, as the frame draws it. A label is placed by
+ * The bank of labels sits ABOVE the figure, each one the app's button. A
+ * label is placed by
  * dragging it onto a slot, or by choosing it and then choosing the slot
  * (A135's second path); both go through `place`.
  *
@@ -18,6 +18,7 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import TEMPLATES from "@/lib/quizV2/diagramTemplates.json";
 
@@ -26,7 +27,7 @@ import { VerdictBadge, quizStyles as q } from "../kit";
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, isIndex } from "./contract";
 import { AI_DRAWN_LABEL, GeneratedDiagram, parseDiagram } from "./GeneratedDiagram";
-import { TONE, TONE_FLAT, type Tone, isFinal } from "./TypeDTone";
+import { RAISE_PLAIN, TONE_FLAT, type Tone, answerTone, isFinal } from "./TypeDTone";
 import { useDragDrop } from "./useDragDrop";
 
 interface TemplateDef {
@@ -162,9 +163,11 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
             }
             data-state={verdict === true ? "right" : verdict === false ? "wrong" : isIndex(chipIndex) ? "placed" : "empty"}
             className={cn(
-              // Flat: the slot sits inside an SVG foreignObject, which clips
-              // a 4px solid shadow. The tone carries the state.
-              "flex size-full items-center justify-center gap-1 rounded-quiz-key border-[1.5px] px-1.5 text-center text-[10px] leading-[1.1] font-semibold",
+              // Not a `Button`: the slot is drawn in the diagram's own units
+              // inside an SVG foreignObject, far under a button's size. Flat,
+              // because the foreignObject clips a shadow; the tone carries
+              // the state.
+              "flex size-full items-center justify-center gap-1 rounded-sm border px-1.5 text-center text-2xs leading-tight font-semibold",
               tone
                 ? cn(TONE_FLAT[tone], "text-text")
                 : "border-dashed border-border-strong bg-bg-panel/70 text-text-muted",
@@ -192,31 +195,30 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
         {chips.map((chip, index) => {
           const used = Object.values(placed).includes(index);
           return (
-            <button
+            // A spent label stays in the bank with the button's own disabled
+            // look rather than disappearing: the student can still see what
+            // they have placed.
+            <Button
               key={index}
-              type="button"
               {...drag.source(index)}
               onClick={() => !locked && setHeld(held === index ? null : index)}
               disabled={locked || used}
               aria-pressed={held === index}
               className={cn(
-                "inline-flex h-10 items-center rounded-quiz-key border-[1.5px] px-4 text-[15px] font-semibold",
+                "min-h-10",
                 q.raisedSm,
-                held === index ? cn(TONE.sel, q.lifted) : TONE.plain,
-                // A spent label fades rather than disappearing: the student
-                // can still see what they have placed.
-                used && "opacity-40",
+                held === index ? cn(answerTone("sel"), q.lifted) : RAISE_PLAIN,
               )}
               data-testid={`quiz-v2-chip-${index}`}
             >
               {chip}
-            </button>
+            </Button>
           );
         })}
       </div>
       {generated ? (
         <>
-          <div className="mx-auto w-full max-w-[600px] rounded-lg bg-bg-subtle">
+          <div className="mx-auto w-full max-w-150 rounded-lg bg-bg-subtle">
             <GeneratedDiagram spec={generated}>{targets}</GeneratedDiagram>
           </div>
           {/* §4.16: a student should always know which diagrams came from
@@ -226,7 +228,7 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
           </p>
         </>
       ) : template ? (
-        <div className="mx-auto w-full max-w-[600px]">
+        <div className="mx-auto w-full max-w-150">
           <TemplateFrame template={template}>{targets}</TemplateFrame>
         </div>
       ) : (

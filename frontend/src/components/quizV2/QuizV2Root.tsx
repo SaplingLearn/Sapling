@@ -146,7 +146,8 @@ export function QuizV2Root({
       className={
         focus
           ? "flex w-full flex-col"
-          : "mx-auto flex w-full max-w-[1000px] flex-col gap-6 p-6"
+          : // The app's page gutter (32 a side, 24 above and below).
+            "mx-auto flex w-full max-w-250 flex-col gap-6 px-8 py-6"
       }
       // The hook `globals.css` matches from `html` to hide the SideNav and
       // TopNav for the length of the attempt. `data-bands` names the
@@ -157,7 +158,11 @@ export function QuizV2Root({
       data-screen={screen}
     >
       {screen === "error" ? (
-        <QuizV2Error code={errorCode ?? null} onRetry={onRetry} onSetup={onSetup} />
+        // Focus mode has no page padding of its own (`SessionLayout` draws
+        // its bands edge to edge), so the error stands on the page inset.
+        <div className="px-page-x py-page-y">
+          <QuizV2Error code={errorCode ?? null} onRetry={onRetry} onSetup={onSetup} />
+        </div>
       ) : (
         children
       )}
