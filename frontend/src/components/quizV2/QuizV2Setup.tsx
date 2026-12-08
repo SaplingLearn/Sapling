@@ -60,7 +60,6 @@ export interface SetupChoice {
   length: string;
   preset: string;
   types: string[];
-  stopwatchOn: boolean;
   prereqWarmups: boolean;
 }
 
@@ -265,8 +264,6 @@ export function QuizV2Setup({
           typeCount={value.types.length}
           typeNames={typeNames}
           onOpenTypes={() => setPicking(true)}
-          stopwatchOn={value.stopwatchOn}
-          onStopwatch={(on) => set({ stopwatchOn: on })}
           prereqWarmups={value.prereqWarmups}
           onPrereqWarmups={(on) => set({ prereqWarmups: on })}
           minutes={minutes}

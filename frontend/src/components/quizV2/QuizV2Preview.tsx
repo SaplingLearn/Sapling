@@ -11,15 +11,7 @@
  *
  * **Everything here is counted, not estimated.** The session and its plan
  * exist by the time this renders, though its questions may still be being
- * written (handoff §10.3): the type mix is the plan's own slots and the
- * time is the session's `budget_ms`, the sum of what was planned. Setup's
- * "about 22 min" is a forecast made before planning; this number is the
- * plan itself, and the two are allowed to differ.
- *
- * **The stopwatch is decided HERE, not at Setup.** `POST /start` takes
- * `stopwatch_on`, which is the seam that lets the hub's "Start quiz" path
- * skip Setup entirely and still answer the one question a timed quiz has to
- * ask first (§9.1: the switch is shown on the Up next path).
+ * written (handoff §10.3): the type mix is the plan's own slots.
  *
  * The handoff draws an icon beside each type count. Ours do not have icons —
  * there are twenty-six types and the simulation only ever drew five — so
@@ -28,7 +20,6 @@
 
 import React from "react";
 
-import { Switch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
 import { quizStyles as q } from "./kit";
 import { META_ICONS, typeIconPath } from "./typeIcons";
@@ -62,16 +53,6 @@ export function typeMix(
     else out.push({ key: item.type, name: names.get(item.type) ?? item.type, n: 1 });
   }
   return out.sort((a, b) => b.n - a.n);
-}
-
-/**
- * The recommended minutes, from the session's own budget.
- *
- * Floored at one: a four-question quiz whose budget is forty seconds is not
- * a "0 min" quiz, and that is what a plain round would print.
- */
-export function recommendedMinutes(budgetMs: number): number {
-  return Math.max(1, Math.round(budgetMs / 60000));
 }
 
 /**
@@ -110,8 +91,6 @@ export interface QuizV2PreviewProps {
    *  than guessed: a wrong course code above a quiz title is worse than
    *  none. */
   courseLabel?: string;
-  stopwatchOn: boolean;
-  onStopwatchChange: (on: boolean) => void;
   onStart: () => void;
   starting?: boolean;
   backLabel?: string;
@@ -185,15 +164,12 @@ export function QuizV2Preview({
   types = [],
   lengthName,
   courseLabel,
-  stopwatchOn,
-  onStopwatchChange,
   onStart,
   starting = false,
   backLabel,
   onBack,
 }: QuizV2PreviewProps) {
   const mix = typeMix(items, types);
-  const minutes = recommendedMinutes(session.budget_ms ?? 0);
   const title = previewTitle(concepts);
   const notes = session.plan?.notes ?? [];
 
@@ -239,10 +215,6 @@ export function QuizV2Preview({
           <span className="flex items-center gap-1.5">
             <MetaGlyph d={META_ICONS.count} />
             {items.length} question{items.length === 1 ? "" : "s"}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <MetaGlyph d={META_ICONS.time} />
-            {stopwatchOn ? `${minutes} min recommended` : "Untimed"}
           </span>
         </p>
       </div>
@@ -328,22 +300,7 @@ export function QuizV2Preview({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-        <div className="flex items-center gap-3">
-          <Switch
-            checked={stopwatchOn}
-            onChange={onStopwatchChange}
-            label="Stopwatch"
-            testid="quiz-v2-preview-stopwatch"
-          />
-          <span className="flex flex-col">
-            <span className="text-base font-medium text-text">Stopwatch</span>
-            <span className="text-md text-text-dim" data-testid="quiz-v2-preview-stopwatch-note">
-              {stopwatchOn
-                ? `Time your questions. About ${minutes} min recommended, but you can go over.`
-                : "Off. Your time won't be tracked."}
-            </span>
-          </span>
-        </div>
+        <div />
         <button
           type="button"
           onClick={onStart}

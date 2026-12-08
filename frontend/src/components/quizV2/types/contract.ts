@@ -3,7 +3,7 @@
  *
  * Twenty-six types, one contract. A type is a component plus a predicate:
  * draw the question, and say whether it has been answered. Everything else —
- * the wager, hints, Check, the stopwatch, the feedback card — belongs to the
+ * the wager, hints, Check, the feedback card — belongs to the
  * session chrome and is written once.
  *
  * **The predicate is the load-bearing half.** §9.2: Check lights up "when the

@@ -36,7 +36,6 @@ import {
   reportQuizV2Item,
   selfAssessQuizV2Item,
   sendQuizV2DialogueTurn,
-  sendQuizV2Stopwatch,
   skipQuizV2Item,
   startQuizV2Session,
 } from "@/lib/quizV2/api";
@@ -63,8 +62,6 @@ import { QuizV2RetryIntro } from "./QuizV2RetryIntro";
 import { readEntry } from "@/lib/quizV2/entry";
 import { codeOf, creationFailure, refusalFor } from "@/lib/quizV2/refusals";
 import type { Refusal } from "@/lib/quizV2/refusals";
-import { useQuizV2Stopwatch } from "@/lib/quizV2/useStopwatch";
-import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
 import { QuizV2Root, screenOf } from "./QuizV2Root";
 import type { QuizV2Screen } from "./QuizV2Root";
 import { PracticePane } from "./practice/PracticePane";
@@ -79,7 +76,6 @@ const EMPTY_CHOICE: SetupChoice = {
   length: "standard",
   preset: "ai_next_exam",
   types: [],
-  stopwatchOn: true,
   prereqWarmups: false,
 };
 
@@ -105,7 +101,6 @@ function SessionPane({
   onCheck,
   onHint,
   onLeave,
-  watch,
   typeName,
   checking = false,
   refusal = null,
@@ -119,7 +114,6 @@ function SessionPane({
   onCheck: () => void;
   onHint: () => void;
   onLeave: () => void;
-  watch: StopwatchControls;
   typeName?: string;
   checking?: boolean;
   /** What the server refused, in its own words. */
@@ -164,7 +158,6 @@ function SessionPane({
       }}
       onNext={() => dispatch({ type: "item/next" })}
       onLeave={onLeave}
-      watch={watch}
       typeName={typeName}
       checking={checking}
       refusal={refusal}
@@ -215,7 +208,6 @@ function quizRequest(
   entry: string,
   sourceSetId?: string,
   reviewConcepts?: string[],
-  stopwatchOn?: boolean,
 ) {
   const review = Boolean(reviewConcepts?.length);
   return {
@@ -225,8 +217,6 @@ function quizRequest(
     preset: choice.preset,
     types: choice.types,
     concepts: review ? reviewConcepts! : choice.concepts,
-    // Practice from your files has its own Stopwatch switch (`pe-settings`).
-    stopwatch_on: stopwatchOn ?? choice.stopwatchOn,
     prereq_warmups: choice.prereqWarmups,
   };
 }
@@ -354,7 +344,7 @@ function SetupPane({
   browsing: boolean;
   setBrowsing: (next: boolean) => void;
   onStart: () => void;
-  onStartFromFiles: (setId: string, options?: { stopwatchOn: boolean }) => void;
+  onStartFromFiles: (setId: string) => void;
   onFilesBack: () => void;
   /** The files library's Start and Review: a practice that already exists. */
   onOpenSession: (sessionId: string) => void;
@@ -585,8 +575,6 @@ function PreviewPane({
       concepts={state.concepts}
       types={config?.types}
       lengthName={lengthName}
-      stopwatchOn={choice.stopwatchOn}
-      onStopwatchChange={(on) => setChoice((c) => ({ ...c, stopwatchOn: on }))}
       onStart={onStart}
       backLabel={backLabel}
       onBack={onBack}
@@ -762,10 +750,10 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
   }, [userId, starting, router, params]);
 
   const start = React.useCallback(
-    (sourceSetId?: string, reviewConcepts?: string[], stopwatchOn?: boolean) =>
+    (sourceSetId?: string, reviewConcepts?: string[]) =>
       open({
         course_id: courseId,
-        ...quizRequest(choice, entry.entry, sourceSetId, reviewConcepts, stopwatchOn),
+        ...quizRequest(choice, entry.entry, sourceSetId, reviewConcepts),
       }),
     [open, courseId, entry.entry, choice],
   );
@@ -787,7 +775,6 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
       preset: failed.preset,
       types: failed.types,
       concepts: failed.plan?.concepts ?? [],
-      stopwatch_on: failed.stopwatch_on,
     });
   }, [state.session, start, open]);
 
@@ -906,15 +893,12 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
       return;
     }
     try {
-      // The stopwatch choice rides the start call, which is the only
-      // request that can still set it: after this the session is in
-      // progress and its clock is running one way or the other.
-      await startQuizV2Session(userId, state.sessionId, choice.stopwatchOn);
+      await startQuizV2Session(userId, state.sessionId);
       dispatch({ type: "session/start" });
     } catch (err) {
       refuse(err);
     }
-  }, [userId, state.sessionId, state.items.length, choice.stopwatchOn, refuse]);
+  }, [userId, state.sessionId, state.items.length, refuse]);
 
   // The student pressed Start and has been waiting for the first question.
   // It exists now, so start — once: the latch is what stops a re-render
@@ -945,7 +929,6 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
         answer: state.draft ?? {},
         wager: state.wager as QuizV2Wager | null,
         hints_used: state.hints.length,
-        time_ms: state.perItemMs[item.id] ?? 0,
         client_request_id: newClientRequestId(),
       });
       dispatch({ type: "answer/graded", result });
@@ -980,26 +963,6 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
       refuse(err);
     }
   }, [userId, item, state.hints.length, refuse]);
-
-  // §9.5: the clock. Owned here rather than in the session screen because
-  // the heartbeat needs the session id, and because a clock that unmounted
-  // with the question would restart on every one.
-  const watch = useQuizV2Stopwatch({
-    on: state.session?.stopwatch_on !== false,
-    running: state.phase === "answering" || state.phase === "feedback",
-    itemId: item?.id ?? null,
-    bankedMs: state.session?.elapsed_ms ?? 0,
-    onTick: (elapsedMs, itemMs) =>
-      dispatch({ type: "stopwatch/tick", elapsedMs, itemMs }),
-    onBeat: (beat) => {
-      if (!userId || !state.sessionId) return;
-      void sendQuizV2Stopwatch(userId, state.sessionId, {
-        elapsed_ms: beat.elapsedMs,
-        per_item: beat.perItem,
-        paused: beat.paused,
-      }).catch(() => undefined);
-    },
-  });
 
   // The MACHINE's phase, which the session load sets from the server's
   // status. Not a local flag: a student who reloads mid-generation must
@@ -1079,7 +1042,7 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
           browsing={showBuilder}
           setBrowsing={setBrowsing}
           onStart={() => void start()}
-          onStartFromFiles={(setId, options) => void start(setId, undefined, options?.stopwatchOn)}
+          onStartFromFiles={(setId) => void start(setId)}
           onFilesBack={() => setFiles(false)}
           onOpenSession={(sessionId) => router.push(sessionHref(sessionId, params))}
           onFiles={() => setFiles(true)}
@@ -1117,7 +1080,6 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
           onCheck={check}
           onHint={hint}
           onLeave={() => setLeaving(true)}
-          watch={watch}
           typeName={typeNameOf(config, item.type)}
           checking={checking}
           refusal={refusal}

@@ -193,31 +193,11 @@ async def get_session(session_id: str,
 
 
 @router.post("/sessions/{session_id}/start")
-async def start_session(session_id: str, request: Request,
+async def start_session(session_id: str,
                         user_id: str = Depends(self_user)) -> dict:
-    """Mark the session in progress and start its clock (spec §7)."""
-    body = await _body(request)
+    """Mark the session in progress (spec §7)."""
     return await run_in_threadpool(
-        session_service.start,
-        session_id, user_id=user_id, stopwatch_on=body.get("stopwatch_on"))
-
-
-@router.post("/sessions/{session_id}/stopwatch")
-async def stopwatch(session_id: str, request: Request,
-                    user_id: str = Depends(self_user)) -> dict:
-    """The stopwatch heartbeat: every 15 s and on blur (spec §9.5).
-
-    The client counts and the server clamps — per item to 30 minutes, and
-    the session total to the sum of its items.
-    """
-    body = await _body(request)
-    return await run_in_threadpool(
-        session_service.heartbeat,
-        session_id,
-        user_id=user_id,
-        elapsed_ms=int(body.get("elapsed_ms") or 0),
-        per_item=body.get("per_item") or {},
-    )
+        session_service.start, session_id, user_id=user_id)
 
 
 @router.patch("/sessions/{session_id}/progress")

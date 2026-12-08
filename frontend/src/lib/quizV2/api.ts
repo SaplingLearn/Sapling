@@ -226,29 +226,10 @@ export const fetchQuizV2Session = (
 export const startQuizV2Session = (
   userId: string,
   sessionId: string,
-  stopwatchOn?: boolean,
 ): Promise<QuizV2Session> =>
   fetchJSON<QuizV2Session>(withUser(`/sessions/${sessionId}/start`, userId), {
     method: "POST",
-    body: JSON.stringify({ stopwatch_on: stopwatchOn }),
   });
-
-/**
- * The stopwatch heartbeat (§9.5): every 15 s and on blur.
- *
- * Fire-and-forget on purpose. The server clamps what it is told, the next
- * beat corrects a dropped one, and surfacing a failed heartbeat would
- * interrupt a student mid-question over a number that self-heals.
- */
-export const sendQuizV2Stopwatch = (
-  userId: string,
-  sessionId: string,
-  body: { elapsed_ms: number; per_item?: Record<string, number>; paused?: boolean },
-): Promise<{ elapsed_ms: number }> =>
-  fetchJSON<{ elapsed_ms: number }>(
-    withUser(`/sessions/${sessionId}/stopwatch`, userId),
-    { method: "POST", body: JSON.stringify(body) },
-  );
 
 /** `PATCH /sessions/{id}/progress`: keep the answer being written, so a
  *  refresh or a Leave restores it (§6.9, §9.2). An empty draft clears it. */

@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * The frame around every question (Phase 3 step 3; spec §9.2, §9.5).
+ * The frame around every question (Phase 3 step 3; spec §9.2).
  *
- * Progress, the stopwatch, the XP chip and the wager bar. They live together
- * because they share one rule that is easy to break separately: **the frame
- * must not move.** A student answering a question should never have the
- * layout shift under them, so the stopwatch keeps its width when hidden or
- * paused, the XP chip reserves nothing when the flag is off (it is absent,
- * not empty), and the progress bar animates its fill rather than its box.
+ * Progress, the XP chip and the wager bar. They live together because they
+ * share one rule that is easy to break separately: **the frame must not
+ * move.** A student answering a question should never have the layout shift
+ * under them, so the XP chip reserves nothing when the flag is off (it is
+ * absent, not empty), and the progress bar animates its fill rather than its
+ * box.
  */
 
 import React from "react";
@@ -16,8 +16,6 @@ import React from "react";
 import { cn } from "@/lib/cn";
 
 import { Pill, quizStyles as s } from "./kit";
-import type { Pace } from "@/lib/quizV2/stopwatch";
-import { format } from "@/lib/quizV2/stopwatch";
 import { useCountTo } from "@/lib/quizV2/useCountTo";
 import type { QuizV2Wager } from "@/lib/quizV2/types";
 
@@ -96,160 +94,6 @@ export function QuizProgress({
     </div>
   );
 }
-
-const PACE_TONE: Record<Pace, string> = {
-  ahead: "text-text-muted",
-  "on-track": "text-text-muted",
-  // Not red: being over the suggested time is not an error, and alarm
-  // styling on a student who is thinking carefully is the wrong message.
-  over: "text-text-dim",
-};
-
-/**
- * The session clock (§9.5), as the simulation draws it: a small stopwatch
- * glyph, the time in bold, a steady-width pace word beside it, and two
- * 28px icon buttons — pause/resume and hide.
- *
- * **Hidden is not paused.** A student who does not want to watch a clock
- * still spent the time, and §9.5 records it either way; hiding only stops
- * it being a thing on screen. Hidden collapses to one "Show stopwatch"
- * button rather than dashes, because dashes read as a clock that broke.
- *
- * The whole cluster is a fixed 200px and the digits are `tabular-nums`, so
- * nothing in the header moves as the seconds run.
- */
-export function QuizStopwatch({
-  elapsedMs,
-  paused,
-  hidden,
-  pace,
-  onToggleHidden,
-  onTogglePaused,
-  className,
-}: {
-  elapsedMs: number;
-  paused: boolean;
-  hidden: boolean;
-  pace: Pace;
-  onToggleHidden: () => void;
-  onTogglePaused: () => void;
-  className?: string;
-}) {
-  const iconBtn =
-    "grid size-7 shrink-0 place-items-center rounded-sm text-ink-500 hover:bg-bg-subtle";
-  if (hidden) {
-    return (
-      <span
-        className={cn("inline-flex w-50 shrink-0 items-center gap-2", className)}
-        data-testid="quiz-v2-stopwatch"
-      >
-        <button
-          type="button"
-          onClick={onToggleHidden}
-          data-testid="quiz-v2-stopwatch-show"
-          className="-ml-2.5 inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-md font-semibold whitespace-nowrap text-text hover:bg-bg-subtle"
-        >
-          <StopwatchGlyph />
-          Show stopwatch
-        </button>
-      </span>
-    );
-  }
-  return (
-    <span
-      className={cn("inline-flex w-50 shrink-0 items-center gap-2", className)}
-      data-testid="quiz-v2-stopwatch"
-    >
-      <span
-        role="timer"
-        aria-label={paused ? "Stopwatch, paused" : "Stopwatch"}
-        aria-live="off"
-        className="inline-flex items-center gap-2 tabular-nums whitespace-nowrap text-text"
-      >
-        <StopwatchGlyph />
-        <span className="text-[15px] font-bold" data-testid="quiz-v2-stopwatch-time">
-          {format(elapsedMs)}
-        </span>
-        {/* Fixed width: the pace word changing must not shuffle the buttons. */}
-        <span className={cn("inline-block w-12 text-md", PACE_TONE[pace])}>{PACE_WORD[pace]}</span>
-      </span>
-      <span className="inline-flex items-center gap-0.5">
-        <button
-          type="button"
-          onClick={onTogglePaused}
-          className={iconBtn}
-          aria-label={paused ? "Resume stopwatch" : "Pause stopwatch"}
-          title={paused ? "Resume stopwatch" : "Pause stopwatch"}
-          data-testid="quiz-v2-stopwatch-pause"
-        >
-          {paused ? (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M8 5v14l11-7z" />
-            </svg>
-          ) : (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <rect x="6" y="5" width="4" height="14" rx="1" />
-              <rect x="14" y="5" width="4" height="14" rx="1" />
-            </svg>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={onToggleHidden}
-          className={iconBtn}
-          aria-label="Hide stopwatch"
-          title="Hide stopwatch"
-          data-testid="quiz-v2-stopwatch-hide"
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6A17 17 0 0 0 2 12s4 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2" />
-          </svg>
-        </button>
-      </span>
-    </span>
-  );
-}
-
-/** The stopwatch's own glyph: a crown button and a hand, not a wall clock —
- *  this measures a stretch of effort, not the time of day. */
-function StopwatchGlyph() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <circle cx="12" cy="14" r="8" />
-      <path d="M12 10v4l2.5 2" />
-      <path d="M10 2h4M12 2v4" />
-    </svg>
-  );
-}
-
-/** The pace word beside the time. "Over" is not an error — a student who is
- *  thinking carefully is doing the right thing — so it never goes red. */
-const PACE_WORD: Record<Pace, string> = {
-  ahead: "ahead",
-  "on-track": "on pace",
-  over: "over",
-};
 
 /**
  * §9.4: the student's XP total, and what the last answer just changed

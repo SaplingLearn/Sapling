@@ -4,7 +4,7 @@
  *
  * One rule runs through all of these: the frame must not move. A layout that
  * shifts under a student mid-question pulls their eye off the question, so
- * the stopwatch keeps its width when hidden, the XP chip is absent rather
+ * the XP chip is absent rather
  * than empty, and the progress bar animates its fill and not its box.
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -13,7 +13,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   QuizProgress,
   QuizSourceChip,
-  QuizStopwatch,
   QuizWagerBar,
   QuizXpChip,
   WAGERS,
@@ -53,68 +52,6 @@ describe("progress", () => {
   it("survives a session with no items", () => {
     render(<QuizProgress done={0} total={0} />);
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
-  });
-});
-
-describe("the stopwatch (§9.5)", () => {
-  const props = {
-    elapsedMs: 65_000,
-    paused: false,
-    hidden: false,
-    pace: "on-track" as const,
-    onToggleHidden: () => undefined,
-    onTogglePaused: () => undefined,
-  };
-
-  it("shows the time", () => {
-    render(<QuizStopwatch {...props} />);
-    expect(screen.getByText("1:05")).toBeInTheDocument();
-  });
-
-  it("offers a way back when hidden, rather than dashes", () => {
-    // Dashes read as a clock that broke. The cluster keeps its width
-    // either way, so the header does not jump when the student toggles it.
-    const { rerender } = render(<QuizStopwatch {...props} />);
-    const before = screen.getByTestId("quiz-v2-stopwatch").className;
-    rerender(<QuizStopwatch {...props} hidden />);
-    expect(screen.getByTestId("quiz-v2-stopwatch").className).toBe(before);
-    expect(screen.queryByText("1:05")).toBeNull();
-    expect(screen.getByTestId("quiz-v2-stopwatch-show")).toHaveTextContent("Show stopwatch");
-  });
-
-  it("offers pause and resume as the opposite of the current state", () => {
-    const { rerender } = render(<QuizStopwatch {...props} />);
-    expect(screen.getByRole("button", { name: "Pause stopwatch" })).toBeInTheDocument();
-    rerender(<QuizStopwatch {...props} paused />);
-    expect(screen.getByRole("button", { name: "Resume stopwatch" })).toBeInTheDocument();
-  });
-
-  it("says the pace in a word, at a width that never changes", () => {
-    // The pace is the whole reason the time is on screen; the word is
-    // fixed-width so the buttons beside it do not shuffle as it changes.
-    const { rerender } = render(<QuizStopwatch {...props} pace="ahead" />);
-    expect(screen.getByText("ahead")).toBeInTheDocument();
-    rerender(<QuizStopwatch {...props} pace="on-track" />);
-    expect(screen.getByText("on pace").className).toContain("w-12");
-  });
-
-  it("calls back when toggled", () => {
-    const onToggleHidden = vi.fn();
-    const onTogglePaused = vi.fn();
-    render(
-      <QuizStopwatch {...props} onToggleHidden={onToggleHidden} onTogglePaused={onTogglePaused} />,
-    );
-    fireEvent.click(screen.getByLabelText("Hide stopwatch"));
-    fireEvent.click(screen.getByLabelText("Pause stopwatch"));
-    expect(onToggleHidden).toHaveBeenCalledOnce();
-    expect(onTogglePaused).toHaveBeenCalledOnce();
-  });
-
-  it("does not shout about being over the budget", () => {
-    // Being over the suggested time is not an error, and alarm styling on a
-    // student who is thinking carefully is the wrong message.
-    render(<QuizStopwatch {...props} pace="over" />);
-    expect(screen.getByText("over").className).not.toContain("err");
   });
 });
 
@@ -220,25 +157,6 @@ describe("anchors a journey can hold on to (docs/frontend-testids.md)", () => {
   it("names the progress bar", () => {
     render(<QuizProgress done={3} total={12} />);
     expect(screen.getByTestId("quiz-v2-progress")).toBeInTheDocument();
-  });
-
-  it("names the clock, and its two different switches", () => {
-    // Hiding and pausing are different things: hidden still counts.
-    render(
-      <QuizStopwatch
-        elapsedMs={9000}
-        paused={false}
-        hidden={false}
-        pace="on-track"
-        onToggleHidden={vi.fn()}
-        onTogglePaused={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId("quiz-v2-stopwatch")).toBeInTheDocument();
-    expect(screen.getByTestId("quiz-v2-stopwatch-time")).toHaveTextContent("0:09");
-    expect(screen.getByTestId("quiz-v2-stopwatch-pause")).toHaveAccessibleName(
-      "Pause stopwatch",
-    );
   });
 
   it("names each wager, by the value the server stores", () => {

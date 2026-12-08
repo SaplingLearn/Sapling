@@ -212,7 +212,6 @@ async def create(*, user_id: str, body: dict) -> dict:
             preset=str(body.get("preset") or catalog.DEFAULT_PRESET),
             types=types,
             concepts=concepts,
-            stopwatch_on=bool(body.get("stopwatch_on", True)),
             prereq_warmups=bool(body.get("prereq_warmups", False)),
             preferences=await asyncio.to_thread(_preferences, user_id, course_id),
             blueprints=blueprints,

@@ -131,8 +131,6 @@ export interface QuizV2State {
   /** Set when the session was served short (§11), so the client can say
    *  "we could only build 9 of 12" rather than letting a student wonder. */
   short: boolean;
-  elapsedMs: number;
-  perItemMs: Record<string, number>;
 }
 
 export const initialState: QuizV2State = {
@@ -164,8 +162,6 @@ export const initialState: QuizV2State = {
   tips: [],
   error: null,
   short: false,
-  elapsedMs: 0,
-  perItemMs: {},
 };
 
 export type QuizV2Event =
@@ -203,8 +199,7 @@ export type QuizV2Event =
   | { type: "session/stale" }
   /** The completion call is back. With no payload it failed, and the
    *  summary is drawn from what this screen holds. */
-  | { type: "session/finished"; session?: QuizV2Session; items?: QuizV2Item[] }
-  | { type: "stopwatch/tick"; elapsedMs: number; itemMs?: number };
+  | { type: "session/finished"; session?: QuizV2Session; items?: QuizV2Item[] };
 
 /** A fresh item's worth of per-item state. Collected here so "what resets
  *  between questions" is one list rather than four assignments that drift.
@@ -494,7 +489,6 @@ function loaded(state: QuizV2State, view: QuizV2SessionView): QuizV2State {
     wanted: wantedOf(session, items),
     begun,
     index,
-    elapsedMs: session.elapsed_ms ?? 0,
     version: session.version ?? null,
     ...freshItem(),
   };
@@ -686,14 +680,6 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
 
     case "item/skipped":
       return skipped(state);
-
-    case "stopwatch/tick": {
-      const item = state.items[state.index];
-      const perItemMs = item && event.itemMs !== undefined
-        ? { ...state.perItemMs, [item.id]: event.itemMs }
-        : state.perItemMs;
-      return { ...state, elapsedMs: event.elapsedMs, perItemMs };
-    }
 
     default:
       // Everything about the session as a whole (`ending`). The compiler

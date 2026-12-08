@@ -501,13 +501,6 @@ it("draws a square per question, and says what each one means", () => {
   );
 });
 
-it("reports the time the session took", () => {
-  // Against each question's own recommended time now, not a session
-  // budget: that comparison is `timeNote`'s, pinned in summary.test.ts.
-  render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.getByTestId("quiz-v2-summary-time")).toHaveTextContent("1:30");
-});
-
 it("reports the hints used", () => {
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
   expect(screen.getByTestId("quiz-v2-summary-hints")).toHaveTextContent("3");

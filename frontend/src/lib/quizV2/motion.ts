@@ -155,7 +155,7 @@ export const QUIZ_TIMING_MS = {
   dialogueTyping: 1100,
   /** Mic: the transcribing spinner shows this long (Sim:1206). */
   micTranscribe: 1400,
-  /** The stopwatch, the mic seconds counter (Sim:1205) and the stopwatch's tick (Sim:1011). */
+  /** The mic seconds counter (Sim:1205). */
   secondTick: 1000,
   /** The XP counter and the summary's count-up tick every this long (Sim:1014, 1015). */
   countTick: 30,

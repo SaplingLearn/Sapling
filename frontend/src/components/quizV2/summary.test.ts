@@ -15,14 +15,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   answersLine,
-  clock,
   leveledUp,
   mainAnswer,
   markOf,
   retryAnswer,
   retryMarksOf,
   tally,
-  timeNote,
 } from "./summary";
 import type { QuizV2Item, QuizV2Response } from "@/lib/quizV2/types";
 
@@ -175,20 +173,6 @@ it("says nothing about confidence when they never stated one", () => {
   expect(tally([item("i1", [response({ wager: null })])]).confidence).toBeNull();
 });
 
-// ── formatting ──────────────────────────────────────────────────────────────
-
-describe("clock", () => {
-  it("reads like a stopwatch", () => {
-    expect(clock(0)).toBe("0:00");
-    expect(clock(62000)).toBe("1:02");
-    expect(clock(2292000)).toBe("38:12");
-  });
-
-  it("never shows negative time", () => {
-    expect(clock(-5000)).toBe("0:00");
-  });
-});
-
 // ── the squares, the level, the time note ───────────────────────────────────
 
 it("marks a question by its main-round credit, and a skipped one as unanswered", () => {
@@ -228,20 +212,3 @@ it("levels up only on crossing into a higher tier", () => {
   expect(leveledUp(0.9, 0.97)).toBe(true); // into mastered
 });
 
-it("names the longest question and how many ran over", () => {
-  const note = timeNote([
-    { ms: 20_000, aimMs: 45_000, name: "Q1 Multiple choice" },
-    { ms: 250_000, aimMs: 180_000, name: "Q2 Case study" },
-    { ms: 60_000, aimMs: 45_000, name: "Q3 Fill blank" },
-  ]);
-  expect(note).toBe(
-    "Over the recommended time on 2 of 3 · longest: Q2 Case study, 4:10 (recommended 3:00)",
-  );
-});
-
-it("says so when every question was inside its time", () => {
-  expect(timeNote([{ ms: 20_000, aimMs: 45_000, name: "Q1 Multiple choice" }])).toMatch(
-    /^Within the recommended time on every question · longest: Q1 Multiple choice, 0:20/,
-  );
-  expect(timeNote([])).toBe("Within the recommended time on every question");
-});

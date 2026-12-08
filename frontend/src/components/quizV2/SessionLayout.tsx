@@ -5,7 +5,7 @@
  *
  * Three fixed bands over a full-height column:
  *
- * - a **76px header** — leave, the progress pill, the stopwatch, the XP
+ * - a **76px header** — leave, the progress pill, the XP
  *   star, the shortcut card's button;
  * - a **52px meta row** — which concept, which source, and the three
  *   things about THIS question a student would otherwise have to
@@ -33,9 +33,8 @@ import { Pill, quizStyles as s } from "./kit";
 export interface SessionLayoutProps {
   /** The header's left slot — the leave ×. */
   onLeave?: () => void;
-  /** Progress, stopwatch and XP, already assembled by the caller. */
+  /** Progress and XP, already assembled by the caller. */
   progress: React.ReactNode;
-  stopwatch?: React.ReactNode;
   xp?: React.ReactNode;
   /** The shortcut card's button and the card itself. */
   shortcutsOpen?: boolean;
@@ -69,8 +68,6 @@ export interface SessionMeta {
   returning?: boolean;
   /** §9.3: this is the retry round. */
   retry?: boolean;
-  /** Time on THIS question, formatted. Hidden with the stopwatch. */
-  itemTime?: string | null;
   /** §9.2: what they wagered, once they have. */
   wager?: string | null;
 }
@@ -78,7 +75,6 @@ export interface SessionMeta {
 export function SessionLayout({
   onLeave,
   progress,
-  stopwatch,
   xp,
   shortcutsOpen = false,
   onToggleShortcuts,
@@ -129,7 +125,6 @@ export function SessionLayout({
         )}
         {progress}
         <div className="relative flex items-center gap-4.5">
-          {stopwatch}
           {xp}
           {onToggleShortcuts && (
             <button
@@ -225,16 +220,6 @@ function MetaRow({ meta, leaving }: { meta: SessionMeta; leaving: boolean }) {
         </Pill>
       )}
       <span className="flex-1" />
-      {meta.itemTime && (
-        <span
-          className="relative inline-flex items-center gap-1.5 text-base tabular-nums whitespace-nowrap text-ink-500"
-          data-testid="quiz-v2-item-time"
-        >
-          <ClockGlyph />
-          <span className="sr-only">Time on this question</span>
-          <strong className="font-bold text-text">{meta.itemTime}</strong>
-        </span>
-      )}
       {meta.wager && (
         <Pill tone="accent" testid="quiz-v2-wager-chip" className={cn("font-bold", s.sq)}>
           {meta.wager}

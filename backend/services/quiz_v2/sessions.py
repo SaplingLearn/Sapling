@@ -98,7 +98,6 @@ STALE_AFTER_S = 120.0
 #: Spec §9.5: the server's clamp on client-reported time. Thirty minutes on
 #: one question is someone who walked away, and counting it would make the
 #: session's elapsed time a measure of their lunch break.
-MAX_ITEM_MS = 30 * 60 * 1000
 
 
 def _now() -> datetime:
@@ -146,7 +145,6 @@ async def open_session(
     preset: str,
     types: list[str],
     concepts: list[planner.ConceptNeed],
-    stopwatch_on: bool = True,
     prereq_warmups: bool = False,
     preferences: dict[str, float] | None = None,
     blueprints: list | None = None,
@@ -229,7 +227,6 @@ async def open_session(
             length=length,
             preset=preset,
             types=types,
-            stopwatch_on=stopwatch_on,
             budget_ms=planned.budget_ms,
         )
     except Exception as exc:  # noqa: BLE001 - the student gets a code, not a trace
@@ -255,7 +252,6 @@ async def generate(
     preset: str,
     types: list[str],
     concepts: list[planner.ConceptNeed],
-    stopwatch_on: bool = True,
     prereq_warmups: bool = False,
     preferences: dict[str, float] | None = None,
     write_batch,
@@ -275,7 +271,7 @@ async def generate(
     opened = await open_session(
         user_id=user_id, course_id=course_id, entry=entry, length=length,
         preset=preset, types=types, concepts=concepts,
-        stopwatch_on=stopwatch_on, prereq_warmups=prereq_warmups,
+        prereq_warmups=prereq_warmups,
         preferences=preferences, blueprints=blueprints,
     )
     async for frame in build(
@@ -794,8 +790,9 @@ async def _finish(round_: _Round, *, session_id: str, user_id: str, wanted: int,
 
     await asyncio.to_thread(
         store.update_session, session_id, user_id=user_id,
-        # §3.1: the time the SERVED items are budgeted, which is what the
-        # stopwatch is read against.
+        # §3.1: the time the SERVED items are budgeted. Nothing displays it
+        # now the timer is gone (build manual §1b); kept so the column stays
+        # truthful and PR 3 has it if a pacing hint ever returns.
         budget_ms=sum(_recommended_ms(r.candidate.type_key) for r in served),
     )
     await progress.step(STEP_WRITE, _written_detail(len(served)))
@@ -1130,7 +1127,7 @@ def _tips(concepts: list[planner.ConceptNeed]) -> list[str]:
 # ── the rest of a session's life (§9) ───────────────────────────────────────
 
 
-def start(session_id: str, *, user_id: str, stopwatch_on: bool | None = None) -> dict:
+def start(session_id: str, *, user_id: str) -> dict:
     """Spec §7: mark `in_progress` and stamp `started_at`.
 
     Idempotent: a session already in progress is returned unchanged rather
@@ -1146,8 +1143,6 @@ def start(session_id: str, *, user_id: str, stopwatch_on: bool | None = None) ->
         # over rather than being left on a screen whose button does nothing.
         raise errors.session_closed()
     fields: dict = {"status": store.IN_PROGRESS, "started_at": _iso(_now())}
-    if stopwatch_on is not None:
-        fields["stopwatch_on"] = bool(stopwatch_on)
     store.update_session(session_id, user_id=user_id, **fields)
     return {**session, **fields}
 
@@ -1164,29 +1159,6 @@ def _startable(session: dict) -> bool:
         return True
     return (session["status"] == store.GENERATING
             and bool(store.item_positions(str(session["id"]))))
-
-
-def heartbeat(
-    session_id: str,
-    *,
-    user_id: str,
-    elapsed_ms: int,
-    per_item: dict[str, int] | None = None,
-) -> dict:
-    """Spec §9.5: the client counts, the server clamps and stores.
-
-    Clamped to the sum of its per-item times when they are given, because a
-    client that reported an elapsed time larger than the work it accounts for
-    has a bug or is being edited, and the stored number is the one the
-    student's history will show forever.
-    """
-    _require(session_id, user_id)
-    per_item = {k: min(MAX_ITEM_MS, max(0, int(v))) for k, v in (per_item or {}).items()}
-    bounded = max(0, int(elapsed_ms))
-    if per_item:
-        bounded = min(bounded, sum(per_item.values()))
-    store.update_session(session_id, user_id=user_id, elapsed_ms=bounded)
-    return {"elapsed_ms": bounded, "per_item": per_item}
 
 
 def abandon(session_id: str, *, user_id: str) -> dict:
@@ -1276,7 +1248,6 @@ def require_session(session_id: str, user_id: str) -> None:
 
 
 __all__ = [
-    "MAX_ITEM_MS",
     "MAX_TIPS",
     "STEPS",
     "STEP_CHECK",
@@ -1292,7 +1263,6 @@ __all__ = [
     "generate",
     "open_session",
     "ready_items",
-    "heartbeat",
     "render",
     "require_session",
     "resumable",

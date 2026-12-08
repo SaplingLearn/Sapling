@@ -114,7 +114,6 @@ def test_every_get_refuses_a_swapped_id(client, path):
 @pytest.mark.parametrize("path", [
     "/api/quiz/v2/sessions",
     "/api/quiz/v2/sessions/qs_1/start",
-    "/api/quiz/v2/sessions/qs_1/stopwatch",
     "/api/quiz/v2/sessions/qs_1/retry",
     "/api/quiz/v2/sessions/qs_1/complete",
     "/api/quiz/v2/sessions/qs_1/abandon",

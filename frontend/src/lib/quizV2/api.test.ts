@@ -304,7 +304,6 @@ describe("answer idempotency", () => {
       answer: { selected: [0] },
       wager: "certain",
       hints_used: 0,
-      time_ms: 4000,
       client_request_id: "abc-123",
     });
     const [, init] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];

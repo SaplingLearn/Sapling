@@ -89,7 +89,7 @@ export interface QuizV2Item {
   payload: Record<string, unknown>;
   source_json?: QuizV2Source;
   question_hash?: string;
-  /** §4's per-type budget, for the stopwatch's pace line. */
+  /** §4's per-type budget. Dormant: nothing displays it (build manual §1b). */
   recommended_ms: number;
   is_prereq_warmup?: boolean;
   group_id?: string | null;
@@ -465,7 +465,6 @@ export interface QuizV2AnswerRequest {
   answer: Record<string, unknown>;
   wager?: QuizV2Wager | null;
   hints_used: number;
-  time_ms: number;
   dictated?: boolean;
   /** §7: makes a retried POST idempotent. The same id returns the stored
    *  result with a 200 instead of a 409, so a flaky network never costs a

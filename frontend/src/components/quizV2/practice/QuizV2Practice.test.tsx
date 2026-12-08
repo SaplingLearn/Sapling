@@ -5,7 +5,7 @@
  * The promise is "your paper, new questions", and the ways the flow can
  * break it are what these pin: ignoring what the student unticked, starting
  * when the ticks could not be saved, reading a file nobody uploaded, and
- * dropping the stopwatch they chose.
+ * dropping what they chose.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -242,14 +242,13 @@ it("goes review, then set up, with the step following", async () => {
   expect(screen.getByTestId("quiz-v2-practice-step-3")).toHaveAttribute("aria-current", "step");
 });
 
-it("saves the ticks, then starts the chosen set with the stopwatch the student chose", async () => {
+it("saves the ticks, then starts the chosen set", async () => {
   const onStart = vi.fn();
   pane({ onStart });
   await readBoth();
   // Untick the exam's second question.
   fireEvent.click(screen.getByTestId("quiz-v2-practice-row-ss_exam_1"));
   fireEvent.click(screen.getByTestId("quiz-v2-practice-make"));
-  fireEvent.click(screen.getByTestId("quiz-v2-practice-stopwatch"));
   fireEvent.click(screen.getByTestId("quiz-v2-practice-start"));
   await waitFor(() => expect(onStart).toHaveBeenCalled());
   // Saved first, with the server's own unticked row and the new one.
@@ -257,7 +256,7 @@ it("saves the ticks, then starts the chosen set with the stopwatch the student c
     "ss_exam_2",
     "ss_exam_1",
   ]);
-  expect(onStart).toHaveBeenCalledWith("ss_exam", { stopwatchOn: false });
+  expect(onStart).toHaveBeenCalledWith("ss_exam");
 });
 
 it("starts the homework set when the student chose it", async () => {
@@ -267,7 +266,7 @@ it("starts the homework set when the student chose it", async () => {
   fireEvent.click(screen.getByTestId("quiz-v2-practice-make"));
   fireEvent.click(screen.getByTestId("quiz-v2-practice-make-opts-ss_hw"));
   fireEvent.click(screen.getByTestId("quiz-v2-practice-start"));
-  await waitFor(() => expect(onStart).toHaveBeenCalledWith("ss_hw", { stopwatchOn: true }));
+  await waitFor(() => expect(onStart).toHaveBeenCalledWith("ss_hw"));
   expect(api.updateQuizV2SourceSet).toHaveBeenCalledWith("user_1", "ss_hw", []);
 });
 

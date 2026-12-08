@@ -14,8 +14,6 @@ const view = (props: Partial<SettingsStepProps> = {}) =>
       excluded={{ ss_exam: ["ss_exam_2"] }}
       choice="ss_exam"
       onChoice={vi.fn()}
-      stopwatch
-      onStopwatch={vi.fn()}
       typeName={typeName}
       onMake={vi.fn()}
       {...props}
@@ -71,27 +69,6 @@ it("summarises homework by problems, without points", () => {
   expect(screen.getByTestId("quiz-v2-practice-summary-title")).toHaveTextContent("Homework practice set");
   expect(screen.getByTestId("quiz-v2-practice-summary-meta")).toHaveTextContent("2 problems");
   expect(screen.getByTestId("quiz-v2-practice-summary-meta")).not.toHaveTextContent("points");
-});
-
-it("has the stopwatch on by default, with the recommended-time line", () => {
-  view();
-  const sw = screen.getByRole("switch");
-  expect(sw).toHaveAttribute("aria-checked", "true");
-  expect(sw).toHaveTextContent("Stopwatch");
-  expect(screen.getByTestId("quiz-v2-practice-stopwatch-sub")).toHaveTextContent(
-    "Recommended time per problem",
-  );
-});
-
-it("says time is not tracked when the stopwatch is off, and reports the toggle", () => {
-  const onStopwatch = vi.fn();
-  view({ stopwatch: false, onStopwatch });
-  expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
-  expect(screen.getByTestId("quiz-v2-practice-stopwatch-sub")).toHaveTextContent(
-    "Off. Your time won't be tracked.",
-  );
-  fireEvent.click(screen.getByRole("switch"));
-  expect(onStopwatch).toHaveBeenCalledWith(true);
 });
 
 it("makes the practice with the button the prototype ends on", () => {

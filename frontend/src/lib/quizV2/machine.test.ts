@@ -373,7 +373,6 @@ describe("resume (§9.6)", () => {
       },
     ]);
     expect(state.index).toBe(1);
-    expect(state.elapsedMs).toBe(90_000);
   });
 
   it("goes straight back to the question, not back to the preview", () => {
@@ -954,17 +953,6 @@ describe("XP is announced once per question (handoff §6.1, §6.3)", () => {
   it("nothing is carried into the next question", () => {
     const state = run([{ type: "answer/graded", result: first }, { type: "item/skipped" }], answering());
     expect(state.held).toBeNull();
-  });
-});
-
-describe("the stopwatch (§9.5)", () => {
-  it("records the session total and the current item's time", () => {
-    const state = run(
-      [{ type: "stopwatch/tick", elapsedMs: 12_000, itemMs: 4_000 }],
-      answering(),
-    );
-    expect(state.elapsedMs).toBe(12_000);
-    expect(state.perItemMs).toEqual({ qi_1: 4_000 });
   });
 });
 

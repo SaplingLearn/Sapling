@@ -4,7 +4,7 @@
  *
  * The screen's whole job is to be honest about a quiz that already exists.
  * Everything on it is counted from the served items — the type mix, the
- * question count, the minutes — so the tests below are mostly about one
+ * question count — so the tests below are mostly about one
  * failure: a preview that promises a quiz other than the one behind it.
  * A student who agreed to twelve questions and got nine has been told
  * something untrue by the one screen that exists to tell them the truth.
@@ -20,7 +20,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   QuizV2Preview,
   previewTitle,
-  recommendedMinutes,
   typeMix,
 } from "./QuizV2Preview";
 import type {
@@ -74,8 +73,6 @@ function view(props: Partial<React.ComponentProps<typeof QuizV2Preview>> = {}) {
       concepts={CONCEPTS}
       types={TYPES}
       lengthName="Standard"
-      stopwatchOn
-      onStopwatchChange={vi.fn()}
       onStart={vi.fn()}
       {...props}
     />,
@@ -123,56 +120,6 @@ it("draws a count per type", () => {
 });
 
 // ── the time is the session's budget, not Setup's estimate ──────────────────
-
-it("reads the minutes off the session's own budget", () => {
-  expect(recommendedMinutes(15 * 60_000)).toBe(15);
-});
-
-it("never offers a zero-minute quiz", () => {
-  // Four short questions can budget under thirty seconds, and "about 0 min"
-  // reads as a broken screen rather than a quick one.
-  expect(recommendedMinutes(20_000)).toBe(1);
-  expect(recommendedMinutes(0)).toBe(1);
-});
-
-// ── the stopwatch is decided here (§9.1) ────────────────────────────────────
-
-it("offers the stopwatch as a switch, not a checkbox", () => {
-  view();
-  expect(screen.getByTestId("quiz-v2-preview-stopwatch")).toHaveAttribute("role", "switch");
-  expect(screen.getByTestId("quiz-v2-preview-stopwatch")).toHaveAttribute("aria-checked", "true");
-});
-
-it("hands the choice back rather than keeping it", () => {
-  // The screen owns no state: `POST /start` carries the answer, so the
-  // caller has to be the one that knows it.
-  const onStopwatchChange = vi.fn();
-  view({ onStopwatchChange });
-  fireEvent.click(screen.getByTestId("quiz-v2-preview-stopwatch"));
-  expect(onStopwatchChange).toHaveBeenCalledWith(false);
-});
-
-it("drops the time claim entirely when the stopwatch is off", () => {
-  // Not "about 15 min" in grey: an untimed quiz has no recommended time,
-  // and printing one anyway would be the screen arguing with the switch.
-  view({ stopwatchOn: false });
-  expect(screen.getByTestId("quiz-v2-preview-meta")).toHaveTextContent("Untimed");
-  expect(screen.getByTestId("quiz-v2-preview-meta")).not.toHaveTextContent("min recommended");
-});
-
-it("says what being off means, not just that it is off", () => {
-  view({ stopwatchOn: false });
-  expect(screen.getByTestId("quiz-v2-preview-stopwatch-note")).toHaveTextContent(
-    "Your time won't be tracked",
-  );
-});
-
-it("says a student may go over the recommendation", () => {
-  // The number is a guide. A student who reads it as a deadline rushes
-  // questions we told them to think about.
-  view();
-  expect(screen.getByTestId("quiz-v2-preview-stopwatch-note")).toHaveTextContent("go over");
-});
 
 // ── the focus list ──────────────────────────────────────────────────────────
 

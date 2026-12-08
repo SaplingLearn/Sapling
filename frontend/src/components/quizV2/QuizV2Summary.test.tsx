@@ -111,20 +111,6 @@ it("draws a mastery row per concept from the server's numbers", () => {
   expect(screen.getByTestId("quiz-v2-summary-mastery-c")).toHaveTextContent("Leveled up");
 });
 
-it("charts the time against each question's recommended time and names the longest", () => {
-  render(
-    <QuizV2Summary
-      session={SESSION}
-      items={ITEMS}
-      typeNames={{ case_study: "Case study", multiple_choice: "Multiple choice" }}
-    />,
-  );
-  expect(screen.getByLabelText("Q2 Case study: 4:10, recommended 3:00, over")).toBeInTheDocument();
-  expect(screen.getByTestId("quiz-v2-time-note")).toHaveTextContent(
-    "Over the recommended time on 1 of 3 · longest: Q2 Case study, 4:10 (recommended 3:00)",
-  );
-});
-
 it("draws no time chart when no time was kept", () => {
   const untimed = ITEMS.map((it) => ({
     ...it,

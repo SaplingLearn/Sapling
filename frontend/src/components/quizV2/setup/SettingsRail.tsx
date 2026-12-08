@@ -6,7 +6,7 @@
  * Everything on it changes the quiz that is about to be built, and the
  * handoff keeps them in one column precisely so the Start button sits under
  * the consequences of each one: pick Deep and the split bar below grows,
- * turn the stopwatch off and the estimate under it disappears.
+ * the estimate follows the mix actually chosen.
  *
  * The split bar is the rail's most useful line. "12 questions" says nothing
  * about a quiz over three concepts; "Meiosis 4, Mitosis 4, Cell cycle 4"
@@ -91,7 +91,6 @@ function Setting({
         {note && (
           // Described BY the note, not just beside it: what the setting
           // does is the half that tells a student whether to turn it on,
-          // and a switch announced as bare "Stopwatch" has not said it.
           <span id={noteId} className="text-sm leading-snug text-text-dim">
             {note}
           </span>
@@ -113,8 +112,6 @@ export interface SettingsRailProps {
   typeCount: number;
   typeNames: string[];
   onOpenTypes: () => void;
-  stopwatchOn: boolean;
-  onStopwatch: (on: boolean) => void;
   prereqWarmups: boolean;
   onPrereqWarmups: (on: boolean) => void;
   minutes: number;
@@ -201,17 +198,6 @@ export function SettingsRail(props: SettingsRailProps) {
         </button>
       </div>
 
-      <Setting
-        checked={props.stopwatchOn}
-        onChange={props.onStopwatch}
-        label="Stopwatch"
-        note={
-          props.stopwatchOn
-            ? `Time your questions. About ${props.minutes} min recommended, but you can go over.`
-            : "Off. Your time won't be tracked."
-        }
-        testid="quiz-v2-stopwatch-toggle"
-      />
       <Setting
         checked={props.prereqWarmups}
         onChange={props.onPrereqWarmups}

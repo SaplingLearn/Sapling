@@ -20,7 +20,7 @@ lines of unit tests against 53,365 of source.
 All of it is superseded by this file (§7). Conflicts are pre-resolved; there is
 no precedence to work out and no read-log gate. Read this, then build.
 
-## 1. The ten rules
+## 1. The eleven rules
 
 1. **This file is the instruction set.** If it does not answer your question,
    the design source does (rule 2) — EXCEPT on the three overrides in §1b
@@ -87,7 +87,21 @@ no precedence to work out and no read-log gate. Read this, then build.
    lines — the feature was renegotiated more often than it was built. If you
    believe the spec is wrong, put the question in §6 and keep building to it.
 
-10. **Test the frame, not the universe.** This branch carries **32,772 lines of
+10. **Enumerate every call site BEFORE you change anything.** On a change that
+    touches more than one file, start with one grep of every identifier
+    involved, work that list in a single pass, then verify once. Do not change
+    a component and let `tsc` tell you what you broke: it is a 99-second loop,
+    grep is instant, and the compiler only finds type errors — it is silent on
+    dead prose, orphaned API clients and unused icons.
+
+    Measured on the timer removal (2026-12-07): worked component-first, it took
+    **seven passes**. The surface had already been measured at 19 frontend
+    files and 7 backend modules before the first edit; walking that list would
+    have been one. Later passes found real code, not cosmetics — a state-machine
+    action, an API client still POSTing to a deleted route, and `time_ms` still
+    being sent on every answer.
+
+11. **Test the frame, not the universe.** This branch carries **32,772 lines of
     unit tests against 53,365 lines of source — 61%**. A frame needs the tests
     that would catch it breaking, usually under 100 lines: what renders, what the
     states do, what the one piece of logic returns. Do not write a test per
@@ -155,9 +169,14 @@ in the summary. Both timers in the question interface go.
 | the per-question time | `quiz-v2-item-time` |
 | the "show a stopwatch" toggle | Setup (`setup/SettingsRail.tsx`), the start preview, Practice settings |
 | time per question vs recommended | `QuizV2Summary`, `summary.ts` |
-| `recommended_seconds` | `backend/services/quiz_v2/catalog.py` |
 | `POST /sessions/{id}/stopwatch` | `backend/routes/quiz_v2.py` |
 | elapsed / per-question seconds in the progress save | `PATCH /sessions/{id}/progress` |
+
+**`recommended_ms` stays too, dormant.** It is a positional argument on all 26
+type rows in `backend/services/quiz_v2/catalog.py` and it feeds `budget_ms`, which
+is a stored column. Nothing displays either one now. Ripping the seconds out of
+26 rows buys nothing a reader can see and risks the import-time assertions, so it
+is left as data with no consumer — the same treatment as the columns below.
 
 **The database columns stay.** `quiz_v2_sessions.stopwatch_on` and `elapsed_ms`,
 and the `stopwatch_pause` / `stopwatch_resume` / `stopwatch_hide` values in the

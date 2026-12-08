@@ -170,45 +170,6 @@ export function leveledUp(before: number, after: number): boolean {
   return TIER_RANK[tierFor(after)] > TIER_RANK[tierFor(before)];
 }
 
-/** One question's time against its recommended time. */
-export interface TimeBar {
-  ms: number;
-  aimMs: number;
-  /** "Q7 Case study". */
-  name: string;
-}
-
-/** Over its recommended time. A question with no recommended time on record
- *  has nothing to be over. */
-export function isOver(bar: TimeBar): boolean {
-  return bar.aimMs > 0 && bar.ms > bar.aimMs;
-}
-
-/** "Over the recommended time on 3 of 12 · longest: Q7 Case study, 4:10
- *  (recommended 3:00)". A question nobody answered has no time and is not
- *  counted either way. */
-export function timeNote(bars: TimeBar[]): string {
-  const timed = bars.filter((bar) => bar.ms > 0);
-  const over = timed.filter(isOver).length;
-  const lead =
-    over > 0
-      ? `Over the recommended time on ${over} of ${timed.length}`
-      : "Within the recommended time on every question";
-  const longest = timed.reduce<TimeBar | null>(
-    (best, bar) => (best && best.ms >= bar.ms ? best : bar),
-    null,
-  );
-  if (!longest) return lead;
-  return `${lead} · longest: ${longest.name}, ${clock(longest.ms)} (recommended ${clock(longest.aimMs)})`;
-}
-
-/** mm:ss, the way a stopwatch reads. */
-export function clock(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
 
 export const WAGER_LABEL: Record<QuizV2Wager, string> = {
   unsure: "Unsure",

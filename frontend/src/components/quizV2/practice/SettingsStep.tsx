@@ -7,7 +7,6 @@
  *
  * - **What to make** picks which set is practised, and is drawn when the
  *   student read more than one (a single choice is no choice).
- * - **Stopwatch** reaches the session as `stopwatch_on`.
  * - **How close to the original**, **What to cover**, **How many sets** and
  *   the "Mixed" option are not in spec §6.8 or the API (a twin session is
  *   planned one slot per ticked row, at medium difficulty, from one set),
@@ -50,8 +49,6 @@ export interface SettingsStepProps {
   /** The set id being made. */
   choice: string;
   onChoice: (setId: string) => void;
-  stopwatch: boolean;
-  onStopwatch: (on: boolean) => void;
   typeName: (key: string) => string;
   onMake: () => void;
   busy?: boolean;
@@ -63,8 +60,6 @@ export function SettingsStep({
   excluded,
   choice,
   onChoice,
-  stopwatch,
-  onStopwatch,
   typeName,
   onMake,
   busy = false,
@@ -105,34 +100,6 @@ export function SettingsStep({
             />
           </div>
         )}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={stopwatch}
-          onClick={() => onStopwatch(!stopwatch)}
-          data-testid="quiz-v2-practice-stopwatch"
-          className="flex items-center justify-between gap-3 rounded-quiz-key border-[1.5px] border-border-strong bg-bg-panel px-3.5 py-3 text-left"
-        >
-          <span className="flex flex-col gap-px">
-            <span className="text-base font-bold">Stopwatch</span>
-            <span className="text-sm text-text-muted" data-testid="quiz-v2-practice-stopwatch-sub">
-              {stopwatch ? "Recommended time per problem" : "Off. Your time won't be tracked."}
-            </span>
-          </span>
-          <span
-            className={cn(
-              "relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200",
-              stopwatch ? "bg-brand-forest" : "bg-border-strong",
-            )}
-          >
-            <span
-              className={cn(
-                "absolute top-0.5 size-4 rounded-full bg-white shadow-xs transition-[left] duration-150",
-                stopwatch ? "left-4.5" : "left-0.5",
-              )}
-            />
-          </span>
-        </button>
       </div>
 
       <aside

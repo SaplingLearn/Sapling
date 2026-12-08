@@ -3,7 +3,7 @@
 /**
  * One question, assembled (Phase 3; spec §9.2).
  *
- * The chrome (progress, stopwatch, XP, wager), the type's own renderer, the
+ * The chrome (progress, XP, wager), the type's own renderer, the
  * action bar and the feedback card. This is the only place that knows they
  * go together, which is what keeps the twenty-six renderers ignorant of
  * hints, wagers, XP and everything else they should not have to think about.
@@ -41,8 +41,6 @@ import {
 } from "@/lib/quizV2/machine";
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
 import { useSlideOut } from "@/lib/quizV2/useSlideOut";
-import type { StopwatchControls } from "@/lib/quizV2/useStopwatch";
-import { pace } from "@/lib/quizV2/stopwatch";
 import type {
   QuizV2AnswerResult,
   QuizV2Item,
@@ -50,7 +48,6 @@ import type {
   QuizV2SessionConcept,
 } from "@/lib/quizV2/types";
 
-import { format } from "@/lib/quizV2/stopwatch";
 
 import { CheckFailed, Feedback, FeedbackCta, FeedbackDetails, revealsKey } from "./Feedback";
 import { SessionLayout, type SessionMeta } from "./SessionLayout";
@@ -59,7 +56,6 @@ import {
   QuizProgress,
   QuizSourceChip,
   sourceLabel,
-  QuizStopwatch,
 
   QuizXpChip,
   WAGERS,
@@ -90,9 +86,6 @@ export interface QuizV2SessionProps {
   onReport: () => void;
   onNext: () => void;
   onLeave?: () => void;
-  /** §9.5's clock, owned by the screen: it outlives any one question, and
-   *  its heartbeat needs the session. */
-  watch?: StopwatchControls;
   /** The catalog's display name for this type ("Multiple choice"). */
   typeName?: string;
   /** The answer is in flight. The screen owns it: it owns the request.
@@ -205,34 +198,6 @@ function SessionXp({ xp }: { xp?: QuizV2AnswerResult["xp"] }) {
 }
 
 /**
- * §9.5's clock, wired to whatever is actually running it.
- *
- * With no controls — a test rendering the session alone — the display
- * falls back to the machine's last tick and the buttons do nothing,
- * which is honest: there is nothing running for them to stop.
- */
-function SessionClock({
-  clock,
-  watch,
-  recommendedMs,
-}: {
-  clock: { elapsedMs: number; paused: boolean; hidden: boolean };
-  watch?: StopwatchControls;
-  recommendedMs: number;
-}) {
-  return (
-    <QuizStopwatch
-      elapsedMs={clock.elapsedMs}
-      paused={clock.paused}
-      hidden={clock.hidden}
-      pace={pace(clock.elapsedMs, recommendedMs)}
-      onToggleHidden={() => watch?.toggleHidden()}
-      onTogglePaused={() => watch?.togglePaused()}
-    />
-  );
-}
-
-/**
  * The one line of explanation the session floats over the header.
  *
  * Two sources, one toast. The session itself says why a dark control
@@ -294,7 +259,6 @@ export function QuizV2Session({
   onReport,
   onNext,
   onLeave,
-  watch,
   typeName,
   checking = false,
   refusal = null,
@@ -318,12 +282,6 @@ export function QuizV2Session({
     setPanel((open) => (open === which ? null : which));
   const [selfAssessed, setSelfAssessed] = React.useState(false);
   const { toast, toastKey, say, clear } = useQuizToast(item?.id, refusal, onRefusal);
-  // The clock belongs to the screen (it outlives any one question). With
-  // no controls — a test rendering this alone — the display falls back to
-  // the machine's last tick and the buttons do nothing, which is honest:
-  // there is nothing running for them to stop.
-  const local = { paused: false, hidden: false, elapsedMs: state.elapsedMs };
-  const clock = watch ?? local;
   const questionRef = React.useRef<HTMLDivElement>(null);
 
   const answered = item ? isAnswered(item.type, state.draft, item.payload) : false;
@@ -392,12 +350,11 @@ export function QuizV2Session({
       progress={
         <QuizProgress position={position} done={done} total={total} retry={state.round === "retry"} />
       }
-      stopwatch={<SessionClock clock={clock} watch={watch} recommendedMs={item.recommended_ms} />}
       xp={<SessionXp xp={state.result?.xp ?? state.xp ?? undefined} />}
       shortcutsOpen={showKeys}
       onToggleShortcuts={() => toggle("keys")}
       shortcuts={<ShortcutsPanel onClose={() => setPanel(null)} />}
-      meta={metaOf(state, item, concept, watch)}
+      meta={metaOf(state, item, concept)}
       footer={
         <Controls
           state={state}
@@ -788,15 +745,14 @@ function whyOf(item: QuizV2Item): string[] {
  * The meta row's six answers (`Quiz Simulation.dc.html`).
  *
  * A function rather than an inline object because it is six independent
- * reads of four different sources, and reading it beside the layout is how
- * you check that the concept chip and the time come from the same question
- * the body is showing.
+ * reads of several different sources, and reading it beside the layout is
+ * how you check that the concept chip comes from the same question the
+ * body is showing.
  */
 function metaOf(
   state: QuizV2State,
   item: QuizV2Item,
   concept: QuizV2SessionConcept | undefined,
-  watch: StopwatchControls | undefined,
 ): SessionMeta {
   return {
     concept: concept?.name,
@@ -810,9 +766,6 @@ function metaOf(
     ) : null,
     returning: item.is_returning === true,
     retry: state.round === "retry",
-    // Hidden with the stopwatch: a student who turned the clock off should
-    // not be shown one chip of it anyway.
-    itemTime: watch && !watch.hidden ? format(watch.itemMs) : null,
     wager: state.wager ? (WAGERS.find((w) => w.value === state.wager)?.label ?? null) : null,
   };
 }

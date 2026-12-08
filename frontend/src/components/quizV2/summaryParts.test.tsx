@@ -26,7 +26,6 @@ import {
   MasteryRow,
   SummaryStats,
   SummaryXp,
-  TimeChart,
   useSettled,
 } from "./summaryParts";
 
@@ -250,55 +249,6 @@ const BARS = [
   { ms: 27_000, aimMs: 45_000, name: "Q1 Multiple choice" },
   { ms: 250_000, aimMs: 180_000, name: "Q2 Case study" },
 ];
-
-it("labels every bar, because a chart is unreadable to a screen reader", () => {
-  render(<TimeChart bars={BARS} total="4:37" />);
-  expect(
-    screen.getByLabelText("Q1 Multiple choice: 0:27, recommended 0:45"),
-  ).toBeInTheDocument();
-  expect(
-    screen.getByLabelText("Q2 Case study: 4:10, recommended 3:00, over"),
-  ).toBeInTheDocument();
-});
-
-it("draws a bar over its recommended time in coral and the rest in green", () => {
-  const { container } = render(<TimeChart bars={BARS} total="4:37" />);
-  const [fine, over] = Array.from(container.querySelectorAll<HTMLElement>("[role=img] > span"));
-  expect(twStyle(fine).backgroundColor).not.toBe(twStyle(over).backgroundColor);
-  expect(over.className).toContain("bg-state-struggle");
-  expect(fine.className).toContain("bg-state-mastery");
-});
-
-it("scales the bars to the tallest, with a margin, against the recommended times too", () => {
-  const { container } = render(<TimeChart bars={BARS} total="4:37" />);
-  const [fine, over] = Array.from(container.querySelectorAll<HTMLElement>("[role=img] > span"));
-  expect(parseFloat(over.style.height)).toBeCloseTo((250 / (250 * 1.08)) * 100, 1);
-  expect(parseFloat(fine.style.height)).toBeCloseTo((27 / (250 * 1.08)) * 100, 1);
-});
-
-it("draws the bars at nothing until the screen has settled", () => {
-  const { container } = render(<TimeChart bars={BARS} total="4:37" settled={false} />);
-  const [fine] = Array.from(container.querySelectorAll<HTMLElement>("[role=img] > span"));
-  expect(fine.style.height).toBe("0%");
-});
-
-it("labels every bar up to fourteen, then Q1 and every fifth", () => {
-  const many = Array.from({ length: 15 }, (_, i) => ({ ms: 1000, aimMs: 2000, name: `Q${i + 1} x` }));
-  const { container, rerender } = render(<TimeChart bars={many} total="0:15" />);
-  const axis = () =>
-    Array.from(container.querySelectorAll("[aria-hidden=true] > span")).map((el) => el.textContent);
-  expect(axis().filter(Boolean)).toEqual(["Q1", "Q5", "Q10", "Q15"]);
-  rerender(<TimeChart bars={many.slice(0, 14)} total="0:14" />);
-  expect(axis().filter(Boolean)).toHaveLength(14);
-});
-
-it("states the session total beside the bars, and the note under them", () => {
-  render(<TimeChart bars={BARS} total="3:21" note="Over the recommended time on 1 of 2" />);
-  expect(screen.getByTestId("quiz-v2-time-chart")).toHaveTextContent("3:21");
-  expect(screen.getByTestId("quiz-v2-time-note")).toHaveTextContent(
-    "Over the recommended time on 1 of 2",
-  );
-});
 
 // ── the confetti ────────────────────────────────────────────────────────────
 

@@ -52,7 +52,6 @@ const CHOICE: SetupChoice = {
   length: "standard",
   preset: "recall",
   types: ["mc", "short"],
-  stopwatchOn: true,
   prereqWarmups: false,
 };
 
@@ -96,21 +95,6 @@ it("shows how many questions each length is", () => {
   setup();
   expect(screen.getByTestId("quiz-v2-length-quick")).toHaveTextContent("5 questions");
   expect(screen.getByTestId("quiz-v2-length-standard")).toHaveTextContent("12 questions");
-});
-
-it("puts the estimate where the stopwatch is decided", () => {
-  // The minutes belong beside the switch that turns timing on, not beside
-  // each length: a student reading "about 12 min" with the stopwatch off
-  // has been told something that does not apply to them.
-  setup();
-  // The row, not the switch: the switch is the control a journey clicks,
-  // and the note is what the student reads beside it.
-  expect(screen.getByTestId("quiz-v2-stopwatch-toggle-row")).toHaveTextContent("About 12 min");
-  cleanup();
-  setup({ stopwatchOn: false });
-  expect(screen.getByTestId("quiz-v2-stopwatch-toggle-row")).toHaveTextContent(
-    "won't be tracked",
-  );
 });
 
 it("picks a length", () => {
@@ -344,14 +328,6 @@ it("says so while it is starting", () => {
 });
 
 // ── the switches and the way out ────────────────────────────────────────────
-
-it("toggles the stopwatch and the prerequisite warm-ups", () => {
-  const { onChange } = setup();
-  fireEvent.click(screen.getByTestId("quiz-v2-stopwatch-toggle"));
-  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ stopwatchOn: false }));
-  fireEvent.click(screen.getByTestId("quiz-v2-prereq-toggle"));
-  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ prereqWarmups: true }));
-});
 
 it("goes back where the student came from", () => {
   // §9.1's `?from=`: a student who arrived from the Study Guide should

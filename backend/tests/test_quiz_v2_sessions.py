@@ -599,35 +599,6 @@ def test_starting_twice_keeps_the_first_start_time(fake_store):
     assert sessions.start("qs_1", user_id="u1")["started_at"] == first
 
 
-# ── the stopwatch (§9.5) ────────────────────────────────────────────────────
-
-
-def test_time_on_one_item_is_clamped_to_half_an_hour(monkeypatch):
-    """Thirty minutes on one question is someone who walked away."""
-    monkeypatch.setattr(sessions, "_require", lambda *a, **k: {"id": "qs_1"})
-    monkeypatch.setattr(sessions.store, "update_session", lambda *a, **k: None)
-    out = sessions.heartbeat("qs_1", user_id="u1", elapsed_ms=10 ** 9,
-                             per_item={"qi_1": 10 ** 9})
-    assert out["per_item"]["qi_1"] == sessions.MAX_ITEM_MS
-
-
-def test_elapsed_time_cannot_exceed_the_work_it_accounts_for(monkeypatch):
-    """A client reporting more than the sum of its items has a bug or is
-    being edited, and the stored number is in their history forever."""
-    monkeypatch.setattr(sessions, "_require", lambda *a, **k: {"id": "qs_1"})
-    monkeypatch.setattr(sessions.store, "update_session", lambda *a, **k: None)
-    out = sessions.heartbeat("qs_1", user_id="u1", elapsed_ms=999_999,
-                             per_item={"qi_1": 1000, "qi_2": 2000})
-    assert out["elapsed_ms"] == 3000
-
-
-def test_negative_time_reads_as_zero(monkeypatch):
-    monkeypatch.setattr(sessions, "_require", lambda *a, **k: {"id": "qs_1"})
-    monkeypatch.setattr(sessions.store, "update_session", lambda *a, **k: None)
-    out = sessions.heartbeat("qs_1", user_id="u1", elapsed_ms=-5)
-    assert out["elapsed_ms"] == 0
-
-
 # ── generation does not serialise what it can overlap ───────────────────────
 
 

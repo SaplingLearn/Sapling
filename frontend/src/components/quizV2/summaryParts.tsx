@@ -22,8 +22,7 @@ import { useCountTo } from "@/lib/quizV2/useCountTo";
 import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
 
 import { quizStyles as s } from "./kit";
-import type { AnswerMark, TimeBar } from "./summary";
-import { clock, isOver } from "./summary";
+import type { AnswerMark } from "./summary";
 
 export type { AnswerMark } from "./summary";
 
@@ -369,95 +368,6 @@ export function MasteryRow({
   );
 }
 
-/**
- * Where the time went, one bar per question, against its recommended time.
- *
- * Not a judgement — a long bar on a hard question is the student thinking,
- * which is the point. It is here because the one thing a summary can tell
- * them that they cannot feel is WHICH question ate the session. A bar over
- * its question's recommended time is coral; the rest are green.
- */
-export function TimeChart({
-  bars,
-  total,
-  note,
-  settled = true,
-}: {
-  /** In the order asked. */
-  bars: TimeBar[];
-  /** The formatted session total. */
-  total: string;
-  /** The sentence under the chart: how many ran over, and the longest. */
-  note?: string;
-  settled?: boolean;
-}) {
-  // The scale leaves 8% above the tallest of the two, so a bar at the top
-  // is not flush with the heading.
-  const peak = Math.max(1, ...bars.map((bar) => Math.max(bar.ms, bar.aimMs))) * 1.08;
-  // Every bar is labelled up to 14; past that, Q1 and every fifth.
-  const labelled = (k: number) => bars.length <= 14 || k === 0 || (k + 1) % 5 === 0;
-  return (
-    <div className="mt-5 flex flex-col gap-2.5" data-testid="quiz-v2-time-chart">
-      <div className="flex items-baseline gap-2.5">
-        <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
-          Time per question
-        </span>
-        <span className="flex-1" />
-        <span className="text-base text-text-dim tabular-nums">
-          <strong className="font-bold text-text">{total}</strong>
-        </span>
-      </div>
-      <div className="flex h-19 items-end gap-1.25 border-b border-border-strong">
-        {bars.map((bar, k) => {
-          const over = isOver(bar);
-          const label = `${bar.name}: ${clock(bar.ms)}, recommended ${clock(bar.aimMs)}${over ? ", over" : ""}`;
-          return (
-            <span
-              key={k}
-              role="img"
-              aria-label={label}
-              title={label}
-              className="flex h-full min-w-0 flex-1 items-end"
-            >
-              <span
-                className={cn(
-                  "block w-full rounded-t-xs transition-[height] duration-900",
-                  BAR_EASE,
-                  over ? "bg-state-struggle" : "bg-state-mastery",
-                )}
-                // Runtime: the bar IS the measurement; each starts a beat
-                // after the one before it.
-                style={{
-                  height: settled ? `${(bar.ms / peak) * 100}%` : "0%",
-                  transitionDelay: `${500 + k * 30}ms`,
-                }}
-              />
-            </span>
-          );
-        })}
-      </div>
-      <div aria-hidden="true" className="-mt-1 flex gap-1.25">
-        {bars.map((_, k) => (
-          <span
-            key={k}
-            className="min-w-0 flex-1 text-center text-xs whitespace-nowrap text-text-muted"
-          >
-            {labelled(k) ? `Q${k + 1}` : ""}
-          </span>
-        ))}
-      </div>
-      {note && (
-        <span className="text-sm text-text-dim" data-testid="quiz-v2-time-note">
-          {note}
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** The six colours a piece of confetti can be — the greens of the brand,
- *  the XP gold, and one each of the info and struggle tones, so the fall
- *  reads as the session's own palette rather than party supplies. */
 const CONFETTI_COLORS = [
   "var(--sap-500)",
   "var(--sap-300)",

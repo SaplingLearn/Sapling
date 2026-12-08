@@ -43,8 +43,6 @@ import { UploadStep, type LibraryDocument } from "./UploadStep";
 import type { PracticeFile, PracticeStage } from "./model";
 
 export interface PracticeStartOptions {
-  /** The settings frame's Stopwatch: `stopwatch_on` on `POST /sessions`. */
-  stopwatchOn: boolean;
 }
 
 export interface PracticePaneProps {
@@ -92,7 +90,6 @@ export function PracticePane({
   const [tab, setTab] = React.useState(0);
   const [excluded, setExcluded] = React.useState<Record<string, string[]>>({});
   const [choice, setChoice] = React.useState("");
-  const [stopwatch, setStopwatch] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
   const counter = React.useRef(0);
@@ -227,7 +224,7 @@ export function PracticePane({
     // generation rather than silently practise questions the student
     // removed.
     void updateQuizV2SourceSet(userId, choice, excluded[choice] ?? [])
-      .then(() => onStart(choice, { stopwatchOn: stopwatch }))
+      .then(() => onStart(choice))
       .catch(() => fail("We could not save your changes. Try again."))
       .finally(() => setSaving(false));
   };
@@ -298,8 +295,6 @@ export function PracticePane({
           excluded={excluded}
           choice={choice}
           onChoice={setChoice}
-          stopwatch={stopwatch}
-          onStopwatch={setStopwatch}
           typeName={typeName}
           busy={saving || starting}
           note={note}

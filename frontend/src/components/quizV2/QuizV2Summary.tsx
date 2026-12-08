@@ -4,7 +4,7 @@
  * Session summary (Phase 3 step 14; spec §9.5).
  *
  * The simulation's `summary` frame: the headline with the session's net
- * mastery XP, the squares and three numbers, the mastery rows with the time
+ * mastery XP, the squares and three numbers, the mastery rows
  * per question under them, what you learned beside them, and the two keys.
  *
  * **It reports, it does not congratulate.** A summary that says "Great
@@ -34,20 +34,16 @@ import {
   MasteryRow,
   SummaryStats,
   SummaryXp,
-  TimeChart,
   useSettled,
 } from "./summaryParts";
 import {
   answersLine,
-  clock,
   leveledUp,
   mainAnswer,
   markOf,
   retryMarksOf,
   tally,
-  timeNote,
 } from "./summary";
-import type { TimeBar } from "./summary";
 
 export interface LearnedLine {
   name: string;
@@ -112,11 +108,6 @@ export function QuizV2Summary({
   const settled = useSettled();
   const marks = items.map(markOf);
   const retryMarks = retryMarksOf(items);
-  const bars: TimeBar[] = items.map((item, i) => ({
-    ms: mainAnswer(item)?.time_ms ?? 0,
-    aimMs: item.recommended_ms ?? 0,
-    name: `Q${i + 1} ${typeNames[item.type] ?? humanize(item.type ?? "")}`,
-  }));
 
   return (
     <div className="relative flex flex-col gap-9" data-testid="quiz-v2-summary">
@@ -194,17 +185,6 @@ export function QuizV2Summary({
                 ))}
               </div>
             </>
-          )}
-          {/* Only a session with a stopwatch has times to chart. */}
-          {t.timeMs > 0 && (
-            <div data-testid="quiz-v2-summary-time">
-              <TimeChart
-                bars={bars}
-                total={clock(t.timeMs)}
-                note={timeNote(bars)}
-                settled={settled}
-              />
-            </div>
           )}
         </section>
 

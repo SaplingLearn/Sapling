@@ -159,7 +159,6 @@ def create_session(
     length: str,
     preset: str,
     types: list[str],
-    stopwatch_on: bool,
     budget_ms: int,
 ) -> dict:
     """Insert the session row at `generating` (spec §3.1).
@@ -177,7 +176,8 @@ def create_session(
         "length": length,
         "preset": preset,
         "types": list(types),
-        "stopwatch_on": bool(stopwatch_on),
+        # Dormant since the timer was removed (build manual §1b): the column
+        # keeps its NOT NULL default and nothing reads it.
         "budget_ms": int(budget_ms),
         "generation_json": {},
     }

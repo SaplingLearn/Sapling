@@ -60,20 +60,6 @@ it("marks the retry round", () => {
   expect(screen.getByTestId("quiz-v2-retry-chip")).toHaveTextContent("Retry round");
 });
 
-it("names the per-question time for a screen reader", () => {
-  // Visually it is a clock glyph and a number. Said aloud, a bare number
-  // beside the session's total is two times and no labels.
-  view({ meta: { concept: "Mitosis", itemTime: "0:42" } });
-  expect(screen.getByTestId("quiz-v2-item-time")).toHaveTextContent("Time on this question");
-  expect(screen.getByTestId("quiz-v2-item-time")).toHaveTextContent("0:42");
-});
-
-it("drops the per-question time with the stopwatch", () => {
-  // A student who turned the clock off should not be shown one chip of it.
-  view({ meta: { concept: "Mitosis", itemTime: null } });
-  expect(screen.queryByTestId("quiz-v2-item-time")).toBeNull();
-});
-
 it("shows what they wagered, once they have", () => {
   view({ meta: { concept: "Mitosis", wager: "Fairly sure" } });
   expect(screen.getByTestId("quiz-v2-wager-chip")).toHaveTextContent("Fairly sure");

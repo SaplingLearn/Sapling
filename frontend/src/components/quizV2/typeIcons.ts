@@ -48,17 +48,14 @@ export function typeIconPath(key: string): string {
 
 
 /**
- * The three glyphs on a preview's meta line — length, question count, time.
+ * The glyphs on a preview's meta line — length and question count.
  *
- * Also the reference's own (read off the rendered frame), so the stopwatch
- * beside "42 min recommended" is the stopwatch the design draws and not the
- * nearest thing in the app's set.
+ * The reference's own, read off the rendered frame, so they are the glyphs
+ * the design draws and not the nearest thing in the app's set.
  */
 export const META_ICONS = {
   /** Stacked layers: the quiz's length (Quick / Standard / Deep). */
   length: "M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5",
   /** A list: how many questions. The same glyph `mc` uses, deliberately. */
   count: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
-  /** A stopwatch with its crown: the recommended time. */
-  time: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 2M10 2h4",
 } as const;
