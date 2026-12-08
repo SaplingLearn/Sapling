@@ -21,6 +21,7 @@ import os
 import re
 from collections import Counter
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -90,7 +91,8 @@ class _TutorCalls(_EmptyLedger):
 
 
 class BudgetStore:
-    """The AI budget's store for one eval run: no usage; tutor calls counted in memory."""
+    """The AI budget's store for one eval run: no usage; tutor calls counted in memory; every
+    student on the configured daily cap (the Free plan's limit, services/ai_plans)."""
 
     def __init__(self) -> None:
         from services import ai_budget
@@ -112,6 +114,14 @@ class BudgetStore:
         self.tutor_calls[key] += 1
         return self.tutor_calls[key]
 
+    def plan_limit(self, user_id: str) -> Decimal:
+        """`services.ai_plans.daily_limit_usd`: the configured daily cap, so an eval's caps are
+        the ones from before plans."""
+        import config
+
+        self.reads.append(("ai_plan_resolve", {"p_user_id": user_id}))
+        return Decimal(str(config.STUDENT_DAILY_BUDGET_USD))
+
 
 @contextlib.contextmanager
 def hermetic_budget() -> Iterator[BudgetStore]:
@@ -119,17 +129,19 @@ def hermetic_budget() -> Iterator[BudgetStore]:
 
     Clears the module's per-process caches on entry and on exit, so no decision
     cached outside the block is used inside it or the other way round, and puts
-    the module's own `table` and `rpc` back afterwards, whatever the block raised."""
+    the module's own `table`, `rpc` and plan read back afterwards, whatever the block raised."""
     from services import ai_budget
 
     store = BudgetStore()
-    saved = (ai_budget.table, ai_budget.rpc)
+    saved = (ai_budget.table, ai_budget.rpc, ai_budget.daily_limit_usd)
     ai_budget.reset_for_tests()
-    ai_budget.table, ai_budget.rpc = store.table, store.rpc
+    ai_budget.table, ai_budget.rpc, ai_budget.daily_limit_usd = (
+        store.table, store.rpc, store.plan_limit,
+    )
     try:
         yield store
     finally:
-        ai_budget.table, ai_budget.rpc = saved
+        ai_budget.table, ai_budget.rpc, ai_budget.daily_limit_usd = saved
         ai_budget.reset_for_tests()
 
 

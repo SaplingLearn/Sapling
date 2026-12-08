@@ -158,22 +158,33 @@ class TestSlotArithmetic:
 
         assert ports["db"] == base["db"]["port"] + 1100
 
-    def test_slot_0_is_the_configs_band_unshifted(self, tmp_path):
-        base = _config_ports()
+    def test_slot_0_is_refused_even_under_ci(self):
+        """Slot 0 (the classic :3000/:5000/:54321 stack) belongs to the human
+        dev app; since the GitHub E2E lane went (5616c4d95) nothing may boot
+        there, CI included."""
+        script = (
+            f'source "{REPO}/scripts/lib/e2e-slot.sh"\n'
+            f'resolve_e2e_slot "{REPO}" && echo "RESOLVED"\n'
+        )
+        result = subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True, cwd=REPO,
+            env={"PATH": "/usr/bin:/bin:/usr/local/bin", "E2E_SLOT": "0", "CI": "true"},
+        )
 
-        ports = self._resolve("0", CONFIG, CI="true")
-
-        assert (ports["api"], ports["db"]) == (base["api"]["port"], base["db"]["port"])
+        assert "RESOLVED" not in result.stdout
+        assert "E2E_SLOT=0" in result.stdout
 
 
 class TestDriftGuard:
-    def test_a_derived_port_that_disagrees_with_the_config_refuses_to_boot(self):
+    def test_a_derived_port_that_disagrees_with_the_config_refuses_to_boot(self, tmp_path):
         """`supabase_assert_port` is what makes the derivation honest: a port
         that was computed rather than read is still checked against the config
-        the stack boots from."""
+        the stack boots from. The generated config goes to a temporary
+        workdir, never the checkout's .e2e/ (a live slot may own it)."""
         script = (
             f'source "{REPO}/scripts/lib/e2e-slot.sh"\n'
-            f'CI=true E2E_SLOT=0 resolve_e2e_slot "{REPO}" >/dev/null\n'
+            f'E2E_SLOT=1 resolve_e2e_slot "{REPO}" >/dev/null || exit 1\n'
+            f'SUPABASE_WORKDIR="{tmp_path}"\n'
             'SUPABASE_DB_PORT=54999\n'
             f'write_e2e_slot_supabase_config "{REPO}" && echo "NO GUARD"\n'
         )

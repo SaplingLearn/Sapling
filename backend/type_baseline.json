@@ -71,7 +71,7 @@
   "services/admin/roles.py::reportArgumentType": 6,
   "services/admin/users.py::reportArgumentType": 1,
   "services/admin/xp_rules.py::reportArgumentType": 1,
-  "services/ai_budget.py::reportArgumentType": 4,
+  "services/ai_budget.py::reportArgumentType": 2,
   "services/ai_budget.py::reportCallIssue": 1,
   "services/ai_trace_privacy.py::reportArgumentType": 1,
   "services/ai_trace_privacy.py::reportOperatorIssue": 2,

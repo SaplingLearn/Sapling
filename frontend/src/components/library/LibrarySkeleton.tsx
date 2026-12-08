@@ -42,6 +42,11 @@ function Bar(props: {
   );
 }
 
+/** A row's last cell: the Trash's Restore button, else the menu dots (the
+ *  design's 20x6 bar, which designCoverage.test finds by these literals). */
+const RESTORE_BAR = { width: 72, height: CONTROL_H / 2, radius: 6 };
+const MENU_DOTS_BAR = { width: 20, height: 6, radius: 3 };
+
 function SkeletonRow({ cols, showCourse, isTrash }: Columns) {
   return (
     <div className="grid gap-3 items-center py-3 px-3.5 rounded-[12px]" style={{ gridTemplateColumns: cols }}>
@@ -57,8 +62,7 @@ function SkeletonRow({ cols, showCourse, isTrash }: Columns) {
       <Bar width={70} height={12} radius={6} />
       <Bar width={24} height={12} radius={6} style={{ justifySelf: "end" }} />
       <Bar width={44} height={12} radius={6} style={{ justifySelf: "end" }} />
-      {/* The Trash's Restore button, else the row's menu dots. */}
-      <Bar width={isTrash ? 72 : 20} height={isTrash ? CONTROL_H / 2 : 6} radius={isTrash ? 6 : 3} style={{ justifySelf: "end" }} />
+      <Bar {...(isTrash ? RESTORE_BAR : MENU_DOTS_BAR)} style={{ justifySelf: "end" }} />
     </div>
   );
 }

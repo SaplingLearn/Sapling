@@ -30,8 +30,10 @@ import { AnimatedNumber } from "./AnimatedNumber";
 import t from "./admin/adminTable.module.css";
 import s from "./AdminAnalytics.module.css";
 import { useAdminGate } from "./admin/useAdminGate";
-import { AnalyticsPageSkeleton, PanelBodySkeleton, StatValueSkeleton, type PanelSkeletonKind } from "./admin/AdminPageSkeletons";
-import { errorRateSeries, formatCompactCount, zeroFillDays, type DayPointValue } from "@/lib/daySeries";
+import { AnalyticsPageSkeleton, PanelBodySkeleton, type PanelSkeletonKind } from "./admin/AdminPageSkeletons";
+import { DaySeriesTable } from "./admin/DaySeriesTable";
+import { Stat } from "./admin/AdminStat";
+import { errorRateSeries, formatCompactCount, zeroFillDays } from "@/lib/daySeries";
 
 // Chart components load lazily (the #122 bundle-discipline checkbox). The
 // pure helper imports statically from lib/daySeries — its own JSX-free
@@ -95,64 +97,9 @@ function TruncatedBadge() {
   );
 }
 
-function Stat({ label, value, query }: { label: string; value: React.ReactNode; query?: AnalyticsQuery<unknown> /* a block on its first read */ }) {
-  return (
-    <div>
-      <div className="label-micro">{label}</div>
-      <div className={t.statValue}>{query && !query.data && !query.error ? <StatValueSkeleton /> : value}</div>
-    </div>
-  );
-}
-
 /** A figure that tweens when the range changes; "—" while there is none. */
 function Num({ value, format }: { value: number | null | undefined; format?: (v: number) => string }) {
   return value == null ? <>—</> : <AnimatedNumber value={value} format={format ?? String} />;
-}
-
-/** "View data" table twin for the day-series charts (#122 a11y): the chart
- * tooltip is pointer-hover only, so every plotted day/value pair also needs a
- * keyboard/screen-reader path. Rows follow the first non-empty series' dates
- * (callers zero-fill every series over the same range, so domains align);
- * a column with no value for a date renders an em dash. */
-function DaySeriesTable({ label, columns }: {
-  label: string;
-  columns: { label: string; points: DayPointValue[]; format?: (v: number) => string }[];
-}) {
-  const dates = columns.find((c) => c.points.length)?.points.map((p) => p.date) ?? [];
-  if (dates.length === 0) return null;
-  const byDate = columns.map((c) => new Map(c.points.map((p) => [p.date, p.value])));
-  return (
-    <details className={s.details}>
-      <summary className={s.summary}>View data: {label}</summary>
-      <div className={t.scrollX}>
-        <table className={`${t.table} ${t.minDaySeries} ${s.detailsTable}`}>
-          <thead>
-            <tr>
-              <th className={th}>Date</th>
-              {columns.map((c) => (
-                <th key={c.label} className={thNum}>{c.label}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {dates.map((date) => (
-              <tr key={date}>
-                <td className={td}>{date}</td>
-                {columns.map((c, i) => {
-                  const value = byDate[i].get(date);
-                  return (
-                    <td key={c.label} className={tdNum}>
-                      {value == null ? "—" : (c.format ?? String)(value)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
-  );
 }
 
 function Panel<T>({ title, query, testid, skeleton = "chart", children }: {

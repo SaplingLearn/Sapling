@@ -1,10 +1,13 @@
-"""Per-user daily LLM token budget (#119, plan phase 5). Flag: `llm_budget`.
+"""Per-user daily LLM spend budget, in US dollars (#119; AI plans 2026-12-07).
+Flag: `llm_budget`.
 
-Budgets live in `llm_budgets` (migration 20261108213311): a global default row,
-plus role (roles.slug) and per-user overrides, edited at /api/admin/llm. The
-SQL function `llm_budget_status(user)` resolves the user's limit (user row ->
-the most generous of their role rows -> default) and sums today's (UTC)
-`llm_usage.total_tokens` for them in one indexed round trip. Usage rows are
+Each student has an AI plan (migration 20261207205241_ai_plans.sql): a tier
+(`ai_tiers`: Free / Plus / Pro, each with a daily USD limit) and, in
+`user_ai_plans`, an optional override (a custom limit, or unlimited). Plans
+and tier limits are edited at /api/admin/llm (services/ai_plans/). The SQL
+function `llm_spend_status(user)` resolves the student's limit (override ->
+their tier -> the Free tier -> the built-in Free limit) and sums today's
+(UTC) `llm_usage.cost_usd` for them in one indexed round trip. Usage rows are
 attributed to the acting user even when the caller names nobody
 (events_service.log_llm_usage), so the upload pipeline, concept scans and
 vision OCR count too.
@@ -38,7 +41,7 @@ refuses — with :class:`LLMBudgetExceeded`, a 429 — only when ALL hold:
   its own continuations; a unit that was refused stays refused;
 * the `llm_budget` flag is on for that user (per user: role rules and
   rollouts apply);
-* the user's resolved limit is not NULL (unlimited) and today's usage has
+* the user's resolved limit is not NULL (unlimited) and today's spend has
   reached it.
 
 Function mode (the E2E lanes, the unit lane's FunctionModels) never builds a
@@ -62,15 +65,15 @@ alone is behind by a few seconds plus the TTL.
 Race safety (sec2 M4): that lag let N parallel first requests all read the
 same "under budget" status and all start. :func:`_admit` makes the decision
 check-and-reserve under one lock: each admitted run reserves
-``RESERVE_TOKENS_PER_RUN`` in process memory, and later decisions add every
+``RESERVE_USD_PER_RUN`` in process memory, and later decisions add every
 reservation not yet visible in the status they read. A run whose usage row
 has been queued (``note_usage_recorded``, called by ``log_llm_usage``, and
 for the checklist's self-written receipt by ``note_written_llm_usage``) is
 settled: it stops counting once a status read is ``SETTLE_LAG_S`` past the
 queueing, since its real usage is in ``used`` by then. A run still in flight
 counts until it settles, or for at most ``LAND_LAG_S`` if it never reports.
-With R tokens left, a burst admits about
-R / RESERVE_TOKENS_PER_RUN runs, not N. A failed read falls back to the
+With R dollars left, a burst admits about
+R / RESERVE_USD_PER_RUN runs, not N. A failed read falls back to the
 user's last good status of the day (plus reservations) instead of failing
 fully open; only a user never read today fails open.
 """
@@ -100,9 +103,15 @@ ERROR_CODE = "LLM_BUDGET_EXCEEDED"
 #: in-process reservations below cover the gap between reads, and one indexed
 #: RPC per active user per 10 s is cheap while the flag is on.
 STATUS_TTL_S = 10.0
-#: Tokens one admitted run is assumed to spend until its usage row lands (a
-#: Sonnet tutor turn with RAG and a tool loop is ~10-40K, a quiz ~20-30K).
-RESERVE_TOKENS_PER_RUN = 20_000
+#: Dollars one admitted run is assumed to spend until its usage row lands (a
+#: Sonnet 5.5 tutor turn with RAG and a tool loop is ~10-40K tokens, about
+#: $0.02-0.10 at list price; a Haiku quiz is well under a cent). Errs high,
+#: so a burst near the limit admits fewer runs, never more.
+RESERVE_USD_PER_RUN = 0.05
+#: The Free tier's limit when no `ai_tiers` row is stored (source
+#: 'tier:free:builtin'). Keep in step with ai_plan_resolve() and the seed in
+#: 20261207205241_ai_plans.sql.
+BUILTIN_FREE_USD = 0.20
 #: How long after a status read a run's own usage may still be missing from
 #: it: the run's length plus events_service's async usage queue. A
 #: reservation older than (read time - this) is taken to be in `used`.
@@ -120,7 +129,7 @@ _CACHE_MAX = 4096
 
 
 class LLMBudgetExceeded(HTTPException):
-    """The user has spent today's token budget. A 429 with a student-readable
+    """The user has spent today's AI budget. A 429 with a student-readable
     `detail`, `Retry-After` until the UTC reset, and `code` / `reset_at` for
     clients that want them (main.py's handler adds `error.reset_at`).
 
@@ -130,7 +139,7 @@ class LLMBudgetExceeded(HTTPException):
     "the tutor had trouble". The SSE tutor maps it to a terminal `error`
     event (services/chat_stream.py)."""
 
-    def __init__(self, *, limit: int | None, used: int | None, reset_at: datetime,
+    def __init__(self, *, limit: float | None, used: float | None, reset_at: datetime,
                  source: str = ""):
         self.limit = limit
         self.used = used
@@ -161,7 +170,7 @@ def _rebuild_budget_error(limit, used, reset_at, source) -> LLMBudgetExceeded:
 
 def next_reset(now: datetime | None = None) -> datetime:
     """The next UTC midnight — when every daily budget resets (the same
-    boundary `llm_budget_status` reports)."""
+    boundary `llm_spend_status` reports)."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     return now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
 
@@ -219,13 +228,20 @@ def reraise_budget_refusal(exc: BaseException | None) -> None:
 
 @dataclass(frozen=True)
 class BudgetStatus:
-    limit: int | None  # None = unlimited
-    used: int
+    """One student's daily AI spend against their limit, in US dollars."""
+
+    limit: float | None  # None = unlimited
+    used: float
     source: str
     reset_at: datetime
     #: time.time() of the read this came from (0: unknown, so every live
     #: reservation counts on top of it).
     read_at: float = field(default=0.0, compare=False)
+    #: The student's plan, as `ai_plan_resolve` named it (display only: the
+    #: gate reads `limit`).
+    tier: str = field(default="free", compare=False)
+    tier_name: str = field(default="Free", compare=False)
+    limit_mode: str = field(default="tier", compare=False)
 
     @property
     def exceeded(self) -> bool:
@@ -237,31 +253,37 @@ def _parse_ts(raw: Any) -> datetime:
     return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
 
 
+def _usd(raw: Any) -> float | None:
+    return None if raw is None else float(raw)
+
+
 def parse_status(payload: Any) -> BudgetStatus:
-    """The `llm_budget_status` JSON (PostgREST returns a scalar function's
+    """The `llm_spend_status` JSON (PostgREST returns a scalar function's
     value bare; tolerate a one-element list too)."""
     if isinstance(payload, list):
         payload = payload[0] if payload else {}
-    if isinstance(payload, dict) and "llm_budget_status" in payload:
-        payload = payload["llm_budget_status"]
+    if isinstance(payload, dict) and "llm_spend_status" in payload:
+        payload = payload["llm_spend_status"]
     if not isinstance(payload, dict):
-        raise ValueError(f"unexpected llm_budget_status payload: {type(payload).__name__}")
-    limit = payload.get("limit")
+        raise ValueError(f"unexpected llm_spend_status payload: {type(payload).__name__}")
     return BudgetStatus(
-        limit=None if limit is None else int(limit),
-        used=int(payload.get("used") or 0),
+        limit=_usd(payload.get("limit_usd")),
+        used=_usd(payload.get("used_usd")) or 0.0,
         source=str(payload.get("source") or "none"),
         reset_at=_parse_ts(payload["reset_at"]),
+        tier=str(payload.get("tier") or "free"),
+        tier_name=str(payload.get("tier_name") or "Free"),
+        limit_mode=str(payload.get("limit_mode") or "tier"),
     )
 
 
-@runs_as_service  # #115: llm_usage / llm_budgets are service-only (bucket E)
+@runs_as_service  # #115: llm_usage / ai_tiers / user_ai_plans are service-only (bucket E)
 def read_status(user_id: str, *, timeout: float | None = None) -> BudgetStatus:
-    """One `llm_budget_status` round trip, bounded by `timeout` (None: the
+    """One `llm_spend_status` round trip, bounded by `timeout` (None: the
     client default). Raises on any failure."""
     from db.connection import rpc
 
-    return parse_status(rpc("llm_budget_status", {"p_user_id": user_id}, timeout=timeout))
+    return parse_status(rpc("llm_spend_status", {"p_user_id": user_id}, timeout=timeout))
 
 
 _cache: dict[str, tuple[float, BudgetStatus | None]] = {}
@@ -276,7 +298,8 @@ _reservations: dict[str, list[list[float | None]]] = {}
 
 def clear_llm_budget_cache(user_id: str | None = None) -> None:
     """Drop cached statuses, last good reads and reservations (one user's, or
-    all). The admin budget writes call this; the autouse test fixture too."""
+    all). The admin plan and tier writes call this; the autouse test fixture
+    too."""
     with _cache_lock:
         if user_id is None:
             _cache.clear()
@@ -367,7 +390,7 @@ def _admit(user_id: str, status: BudgetStatus) -> BudgetStatus | None:
     read_at = status.read_at or now
     with _cache_lock:
         live = [r for r in _reservations.get(user_id, ()) if _pending(r, now=now, read_at=read_at)]
-        used = status.used + len(live) * RESERVE_TOKENS_PER_RUN
+        used = status.used + len(live) * RESERVE_USD_PER_RUN
         if used >= status.limit:
             _reservations[user_id] = live
             return replace(status, used=used)
@@ -494,7 +517,7 @@ async def check_before_request(messages: Any) -> None:
     if refused is None:
         return
     logger.warning(
-        "llm budget reached: user=%s used=%d limit=%d source=%s; refusing the run",
+        "llm budget reached: user=%s used=$%.4f limit=$%.4f source=%s; refusing the run",
         user_id, refused.used, refused.limit, refused.source,
     )
     raise _refusal(refused)

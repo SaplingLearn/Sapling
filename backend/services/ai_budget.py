@@ -9,6 +9,12 @@ server-minted request key — no lru_cache (CLAUDE.md #98); tests/conftest.py re
 Learning-loop students only (owner decision 2026-11-18: "caps only when the loop is on"). A
 student with the loop off gets the app as it was before the loop: the legacy tutor and the topic
 checklist read nothing here, under main's own limits (the abuse limits, the flagged llm_budget).
+
+The daily $ cap is the student's AI plan (owner decision 2026-12-07, services/ai_plans): the
+plan's daily limit (``ai_plan_resolve``), times the novice multiplier for a novice turn; the
+monthly cap is PLAN_MONTHLY_MULTIPLIER (10) times the plan's limit; a plan with no limit has no $ cap
+(tokens, calls, grades, the rate limit and the session caps still hold). An unreadable plan falls
+back to STUDENT_DAILY_BUDGET_USD / STUDENT_MONTHLY_BUDGET_USD, the caps from before plans.
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ from db.connection import page_all, rpc, table
 from db.scope import runs_as_service
 from learning import params
 from learning.policy import Band, BudgetLevel, Tier
+from services.ai_plans import PLAN_MONTHLY_MULTIPLIER, PlanUnreadable, daily_limit_usd
 from services.auth_guard import get_session_user_id
 from services.events_service import log_event
 from services.request_context import current_request_id, current_request_key
@@ -107,6 +114,14 @@ _NORMAL = BudgetDecision(level="normal", tier_ceiling="deep")
 
 
 @dataclass(frozen=True)
+class _Caps:
+    """The $ caps of one check: the band's daily cap and the monthly cap. None = the student's
+    plan has no limit, so that scope never triggers."""
+    daily: Decimal | None
+    monthly: Decimal | None
+
+
+@dataclass(frozen=True)
 class _Usage:
     month_usd: Decimal
     day_usd: Decimal
@@ -136,6 +151,10 @@ _tutor_calls_local: dict[tuple[str, str], int] = {}
 # (request key, user, UTC day) → (stamped at, the store's count or None on a failed read): the
 # tutor-call read shares _usage's per-request key and TTL (A38 fix round, m2)
 _tutor_calls_cache: dict[tuple[str, str, str], tuple[float, int | None]] = {}
+# (request key, user) → (stamped at, the plan's daily $ limit, None = no limit, or _CONFIG_CAPS
+# when the plan was unreadable): the plan read shares _usage's per-request key and TTL
+_CONFIG_CAPS = object()
+_plan_cache: dict[tuple[str, str], tuple[float, object]] = {}
 
 
 def _utcnow() -> datetime:
@@ -189,6 +208,7 @@ def reset_for_tests() -> None:
         _request_cache.clear()
         _tutor_calls_local.clear()
         _tutor_calls_cache.clear()
+        _plan_cache.clear()
         _platform_checked_at = None
 
 
@@ -239,10 +259,44 @@ def _exact(value: object) -> Decimal:
     return Decimal(str(value or 0))
 
 
-def _daily_cap(band: Band | None) -> Decimal:
-    """spec §3.5: the band's daily $ cap; novice turns run to the novice allowance."""
+def _plan_daily(user_id: str) -> object:
+    """The student's plan limit (Decimal; None = no limit), or _CONFIG_CAPS when the plan is
+    unreadable: one read per (request, user), a failure cached like a limit."""
+    rkey = current_request_key()
+    key = (rkey, user_id) if rkey else None
+    if key is not None:
+        with _lock:
+            hit = _plan_cache.get(key)
+        if hit is not None and _clock() - hit[0] < _REQUEST_CACHE_TTL_S:
+            return hit[1]
+    limit: object
+    try:
+        limit = daily_limit_usd(user_id)
+    except PlanUnreadable as exc:  # the caps from before plans, never "no limit"
+        logger.warning("ai_budget: AI plan unreadable for %s (%s); using the configured caps",
+                       user_id, exc)
+        limit = _CONFIG_CAPS
+    if key is not None:
+        with _lock:
+            _plan_cache.pop(key, None)
+            if len(_plan_cache) >= _REQUEST_CACHE_MAX:
+                _plan_cache.pop(next(iter(_plan_cache)))
+            _plan_cache[key] = (_clock(), limit)
+    return limit
+
+
+def _caps(user_id: str, band: Band | None) -> _Caps:
+    """spec §3.5 with the AI plan: the band's daily $ cap (novice turns run to the novice
+    allowance) and the monthly cap, PLAN_MONTHLY_MULTIPLIER times the plan's limit."""
     multiplier = _exact(config.BUDGET_NOVICE_MULTIPLIER) if band == "novice" else 1
-    return _exact(config.STUDENT_DAILY_BUDGET_USD) * multiplier
+    config_daily = _exact(config.STUDENT_DAILY_BUDGET_USD)
+    config_monthly = _exact(config.STUDENT_MONTHLY_BUDGET_USD)
+    plan = _plan_daily(user_id)
+    if plan is _CONFIG_CAPS:
+        return _Caps(config_daily * multiplier, config_monthly)
+    if not isinstance(plan, Decimal):
+        return _Caps(None, None)  # the plan has no limit
+    return _Caps(plan * multiplier, plan * PLAN_MONTHLY_MULTIPLIER)
 
 
 def _rate_reset(usage: _Usage, now: datetime) -> datetime:
@@ -258,16 +312,17 @@ def _rate_reset(usage: _Usage, now: datetime) -> datetime:
     return stamps[lifts_after] + timedelta(seconds=RATE_LIMIT_WINDOW_S)
 
 
-def _spend_fields(scope: Scope, usage: _Usage | None, cap: Decimal | None = None) -> dict:
+def _spend_fields(scope: Scope, usage: _Usage | None, caps: _Caps | None = None) -> dict:
     """Behaviour 5: spent_usd = the month's $ for monthly_usd, else today's; cap_usd only for
-    the $ scopes (``cap`` = the band's daily cap). Nothing when the read failed (None values
+    the $ scopes (``caps`` = this check's caps). Nothing when the read failed (None values
     are omitted, never zeroed). Floats: the event payload is JSON."""
     if usage is None:
         return {}
     spent = usage.month_usd if scope == "monthly_usd" else usage.day_usd
     cap_usd = None
-    if scope in _USD_SCOPES:
-        cap_usd = config.STUDENT_MONTHLY_BUDGET_USD if scope == "monthly_usd" else float(cap)
+    if scope in _USD_SCOPES and caps is not None:
+        cap = caps.monthly if scope == "monthly_usd" else caps.daily
+        cap_usd = None if cap is None else float(cap)
     return {"spent_usd": float(spent), "cap_usd": cap_usd}
 
 
@@ -480,12 +535,12 @@ def _emit_each(
     level: EventLevel,
     band: Band | None,
     usage: _Usage | None,
-    cap: Decimal,
+    caps: _Caps,
 ) -> None:
     """spec §3.5: EVERY cap hit emits ai.budget_capped, not only the scope the decision reports,
     so the §10 cap_hits counts (keyed scope/level) see every cap that was reached."""
     for scope in scopes:
-        _emit_capped(user_id, scope, level, band=band, **_spend_fields(scope, usage, cap))
+        _emit_capped(user_id, scope, level, band=band, **_spend_fields(scope, usage, caps))
 
 
 def _spend_decision(
@@ -500,13 +555,13 @@ def _spend_decision(
     arm_session: bool,
     tutor_calls: int = 0,
 ) -> BudgetDecision:
-    cap = _daily_cap(band)
+    caps = _caps(user_id, band)
     hard = _hard_scopes(
-        kind, usage, cap, now, tutor_requests=tutor_requests, tutor_calls=tutor_calls
+        kind, usage, caps, now, tutor_requests=tutor_requests, tutor_calls=tutor_calls
     )
     if hard:
         scope = _binding(hard)
-        _emit_each(user_id, [s for s in _HARD_ORDER if s in hard], "hard", band, usage, cap)
+        _emit_each(user_id, [s for s in _HARD_ORDER if s in hard], "hard", band, usage, caps)
         # A 60-second burst pauses tutor turns but never drops novice-band concepts from review
         # or the check surfaces (spec §3.5 hard row): pause_novice needs a trigger besides it.
         return BudgetDecision(
@@ -519,10 +574,10 @@ def _spend_decision(
         )
     if kind in ("close", "generation"):
         return _NORMAL  # non-tutor runs have no model-tier downgrade
-    soft = _soft_scopes(band, usage, cap, deep_requests=deep_requests)
+    soft = _soft_scopes(band, usage, caps, deep_requests=deep_requests)
     if not soft:
         return _NORMAL
-    _emit_each(user_id, soft, "soft", band, usage, cap)
+    _emit_each(user_id, soft, "soft", band, usage, caps)
     if arm_session:
         return _NORMAL  # arms are exempt from downgrades; they pause at hard (spec §3.5)
     return _soft_decision(band, soft, now)
@@ -531,7 +586,7 @@ def _spend_decision(
 def _hard_scopes(
     kind: Kind,
     usage: _Usage | None,
-    cap: Decimal,
+    caps: _Caps,
     now: datetime,
     *,
     tutor_requests: int,
@@ -540,9 +595,9 @@ def _hard_scopes(
     """Every hard cap reached, with when it resets (None: at session end)."""
     hard: dict[Scope, datetime | None] = {}
     if usage is not None:
-        if usage.day_usd >= cap:
+        if caps.daily is not None and usage.day_usd >= caps.daily:
             hard["daily_usd"] = _next_day(now)
-        if usage.month_usd >= _exact(config.STUDENT_MONTHLY_BUDGET_USD):
+        if caps.monthly is not None and usage.month_usd >= caps.monthly:
             hard["monthly_usd"] = _next_month(now)
         if usage.day_tokens >= config.STUDENT_DAILY_TOKENS:
             hard["daily_tokens"] = _next_day(now)
@@ -556,12 +611,12 @@ def _hard_scopes(
 
 
 def _soft_scopes(
-    band: Band | None, usage: _Usage | None, cap: Decimal, *, deep_requests: int
+    band: Band | None, usage: _Usage | None, caps: _Caps, *, deep_requests: int
 ) -> list[Scope]:
     """Every soft threshold reached, in reporting order."""
     soft: list[Scope] = []
     fraction = _exact(config.STUDENT_SOFT_FRACTION)
-    if usage is not None and usage.day_usd >= fraction * cap:
+    if usage is not None and caps.daily is not None and usage.day_usd >= fraction * caps.daily:
         soft.append("daily_usd")
     if usage is not None and usage.day_tokens >= fraction * config.STUDENT_DAILY_TOKENS:
         soft.append("daily_tokens")
