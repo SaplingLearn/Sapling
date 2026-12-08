@@ -87,16 +87,45 @@ def test_falls_back_to_task_model_when_result_has_no_model(sink):
     assert row["model"] == model_for("quiz").model_name
 
 
-def test_never_raises_on_broken_result(sink):
+def test_never_raises_on_broken_result(sink, caplog):
     class _Broken:
         def usage(self):
-            raise RuntimeError("usage exploded")
+            raise RuntimeError("PRIVATE_USAGE_CAPTURE_CONTENT")
 
     # Must swallow: instrumentation cannot break the agent run.
-    out = record_agent_usage(_Broken(), feature="notes", task="note_chat")
+    original = _Broken()
+    out = record_agent_usage(original, feature="notes", task="note_chat")
     events_service.flush_now()
-    assert out is not None
-    assert sink == []  # nothing logged, but no exception either
+    assert out is original
+    assert sink == []  # no fabricated usage row when extraction is unavailable
+    records = [r for r in caplog.records if "stage=agent_usage_capture" in r.getMessage()]
+    assert len(records) == 1 and records[0].levelname == "WARNING"
+    assert "error_type=RuntimeError" in records[0].getMessage()
+    assert records[0].exc_info is None and records[0].stack_info is None
+    assert "PRIVATE_USAGE_CAPTURE_CONTENT" not in caplog.text
+
+
+# The zero-token warning moved onto the one llm_usage write path
+# (events_service._warn_zero_token_usage, #689): only the retry hook is left here.
+@pytest.mark.parametrize("hook,stage", [
+    ("_log_recovered_retries", "agent_retry_observability"),
+])
+def test_diagnostic_hook_failure_warns_privately_without_losing_usage(sink, monkeypatch, caplog, hook, stage):
+    from agents import usage
+
+    def broken(*args):
+        raise ValueError("PRIVATE_USAGE_DIAGNOSTIC_CONTENT")
+
+    monkeypatch.setattr(usage, hook, broken)
+    original = _FakeResult()
+    assert record_agent_usage(original, feature="notes", task="note_chat") is original
+    events_service.flush_now()
+    assert len(sink) == 1 and len(sink[0][1]) == 1
+    records = [r for r in caplog.records if f"stage={stage}" in r.getMessage()]
+    assert len(records) == 1 and records[0].levelname == "WARNING"
+    assert "error_type=ValueError" in records[0].getMessage()
+    assert records[0].exc_info is None and records[0].stack_info is None
+    assert "PRIVATE_USAGE_DIAGNOSTIC_CONTENT" not in caplog.text
 
 
 # ── #689: tokens must survive the REAL Gemini → pydantic-ai extraction ──────
@@ -309,3 +338,59 @@ def test_real_run_with_tokens_stays_quiet(sink, monkeypatch, caplog):
     with caplog.at_level("WARNING"):
         record_agent_usage(_Result(), feature="graph", task="concept_describe")
     assert not any("reported 0 tokens" in r.getMessage() for r in caplog.records)
+
+
+# ── #679: a failed run's usage ───────────────────────────────────────────────
+
+
+def test_failed_run_usage_is_recorded_like_a_successful_one(sink):
+    """A run with no result still billed every request the provider answered,
+    so the row is attributed exactly as the success path attributes one."""
+    from pydantic_ai.usage import RunUsage
+
+    from agents.usage import record_failed_agent_usage
+
+    usage = RunUsage(input_tokens=300, output_tokens=20, requests=1)
+    record_failed_agent_usage(usage, feature="test", task="decision",
+                              user_id="u1", request_id="req-1")
+    events_service.flush_now()
+
+    name, rows = sink[0]
+    (row,) = rows
+    assert name == "llm_usage"
+    assert (row["feature"], row["task"]) == ("test", "decision")
+    assert (row["user_id"], row["request_id"]) == ("u1", "req-1")
+    assert (row["prompt_tokens"], row["completion_tokens"]) == (300, 20)
+    assert row["model"] == model_for("decision").model_name
+    assert row["cost_usd"] is not None, "a billed failure must carry its cost"
+
+
+def test_a_run_that_consumed_nothing_writes_no_row(sink):
+    """"Nothing measured" and "measured nothing" must not look alike: a
+    zero-token row bills a call that never completed, and trips the #689
+    alarm that exists to catch broken usage extraction."""
+    from pydantic_ai.usage import RunUsage
+
+    from agents.usage import consumed_usage, record_failed_agent_usage
+
+    assert consumed_usage(RunUsage()) is False
+    record_failed_agent_usage(RunUsage(), feature="test", task="decision")
+    events_service.flush_now()
+    assert sink == []
+
+
+def test_recording_a_failed_run_never_raises(sink, monkeypatch):
+    """Instrumentation on the failure path must not turn a handled failure
+    into an unhandled one."""
+    from agents.usage import consumed_usage, record_failed_agent_usage
+
+    class _Hostile:
+        @property
+        def requests(self):
+            raise ValueError("no")
+
+    assert consumed_usage(_Hostile()) is False
+    record_failed_agent_usage(_Hostile(), feature="test", task="decision")
+    record_failed_agent_usage(None, feature="test", task="decision")
+    events_service.flush_now()
+    assert sink == []

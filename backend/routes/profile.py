@@ -12,6 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.responses import StreamingResponse
 
 from services.chunk_visibility import resync_user_chunk_visibility
+from services.check_item_service import retire_items_for_uploader
 from services.course_context_service import refresh_course_context
 from pydantic import BaseModel, Field
 
@@ -27,7 +28,7 @@ from models import (
     SetFeaturedAchievementsBody,
     DeleteAccountBody,
 )
-from services import abuse_limits
+from services import abuse_limits, ai_plans
 from services.analytics_consent import clear_analytics_consent_cache
 from services.auth_guard import require_self, get_session_user_id
 from services.http_cache import cached_json, conditional, make_etag
@@ -168,8 +169,9 @@ def check_username(
 # ── Public Profile ───────────────────────────────────────────────────────────
 
 # #115: a cross-user projection (anonymous viewers too). It reads the
-# target's rows, creates their missing settings/profile rows, and applies
-# profile_visibility in code below -> service role.
+# target's rows and applies profile_visibility in code below -> service role.
+# READ-ONLY since #678 item 2: it no longer creates the target's missing
+# settings/profile rows (a write any viewer, signed in or not, could drive).
 @router.get("/{user_id}", dependencies=[Depends(service_route)])
 def get_public_profile(user_id: str, request: Request):
     # Resolve the viewer first — profiles are viewable anonymously; identity
@@ -275,8 +277,8 @@ def upload_user_avatar(user_id: str, body: _AvatarUploadBody, request: Request):
 
     try:
         file_bytes = base64.b64decode(raw, validate=True)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid base64 payload")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 payload") from exc
 
     # Enforce the binary size cap at the route layer so the 413 is
     # immediate and the response shape matches the multipart endpoint
@@ -389,6 +391,11 @@ def update_settings(
         # it, so opting out would read as applied while the documents it was
         # meant to withdraw stayed published to the whole class.
         background_tasks.add_task(resync_user_chunk_visibility, user_id)
+        # Learning loop PKG-04 (A23): items drafted from this student's shared
+        # documents leave the class pool too. Deleted, so turning the toggle
+        # back on restores nothing.
+        if updates["share_class_context"] is False:
+            background_tasks.add_task(retire_items_for_uploader, user_id)
 
     return _get_or_create_settings(user_id)
 
@@ -522,6 +529,19 @@ def get_roles(user_id: str, request: Request):
     get_session_user_id(request)
     _live_user_or_404(user_id)
     return {"roles": _get_user_roles(user_id)}
+
+
+# ── AI plan ──────────────────────────────────────────────────────────────────
+
+@router.get("/{user_id}/ai-plan")
+def get_ai_plan(user_id: str, request: Request):
+    """The student's tier and today's AI use as a fraction of their limit
+    (services/ai_plans/student.py); never in dollars."""
+    require_self(user_id, request)
+    try:
+        return ai_plans.student_view(user_id)
+    except ai_plans.SpendUnavailable as exc:
+        raise HTTPException(status_code=503, detail=exc.detail) from exc
 
 
 # ── Delete Account ───────────────────────────────────────────────────────────

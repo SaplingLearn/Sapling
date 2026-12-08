@@ -15,13 +15,18 @@ import { cn } from "@/lib/cn";
 
 type Chip = RecentRow["chips"][number];
 
-/** A concept's mastery change from the quiz; clicking it selects the concept. */
-function DeltaChip({ chip, onPick }: { chip: Chip; onPick: () => void }) {
-  const up = chip.delta >= 0;
+const signed = (d: number) => `${d >= 0 ? "+" : "−"}${Math.abs(d)}%`;
+
+/** The quiz's mastery change, just left of its score (owner, 2026-12-01: not a
+ *  chip line under the row, so every row is the same height):
+ *  the biggest change, named in full on hover; clicking selects that concept. */
+function Delta({ chips, onPick }: { chips: Chip[]; onPick: (conceptId: string) => void }) {
+  const lead = chips.reduce((a, b) => (Math.abs(b.delta) > Math.abs(a.delta) ? b : a));
+  const all = chips.map((ch) => `${ch.name} ${signed(ch.delta)}`).join(" · ");
   return (
-    <button onClick={onPick} title="Mastery change from this quiz"
-      className={cn("inline-flex items-center gap-[5px] h-5.5 py-0 px-2 border-0 rounded-[11px] text-text [font-family:inherit] [font-weight:inherit] [font-style:inherit] [line-height:inherit] text-xs whitespace-nowrap shrink-0 cursor-pointer", up ? "bg-sap-100" : "bg-err-soft")}>
-      {chip.name}<span className={cn("font-semibold", up ? "text-sap-600" : "text-err")}>{up ? "+" : "−"}{Math.abs(chip.delta)}%</span>
+    <button type="button" onClick={() => onPick(lead.id)} title={`Mastery change: ${all}`} aria-label={`Mastery change: ${all}`}
+      className={cn("cursor-pointer border-0 bg-transparent p-0 font-sans text-sm font-semibold whitespace-nowrap hover:underline", lead.delta >= 0 ? "text-sap-600" : "text-err")}>
+      {signed(lead.delta)}
     </button>
   );
 }
@@ -33,18 +38,16 @@ function Row({ row, onPickConcept }: { row: RecentRow; onPickConcept: (conceptId
   const inside = (
     <>
       <span className="w-7 h-7 rounded-[7px] flex items-center justify-center" style={{ background: look.bg, color: look.fg }}><Glyph name={look.icon} size={13} /></span>
-      <div className="min-w-0 flex flex-col gap-1">
-        <div className="flex items-baseline gap-2.5">
-          <span className="flex-1 min-w-0">
-            <span className="block text-md font-semibold whitespace-nowrap overflow-hidden text-ellipsis">{row.title}</span>
-            <span className="block text-sm text-text-muted">{row.meta}</span>
+      <div className="min-w-0 flex items-start gap-2.5">
+        <span className="flex-1 min-w-0">
+          <span className="block text-md font-semibold whitespace-nowrap overflow-hidden text-ellipsis">{row.title}</span>
+          <span className="block text-sm text-text-muted">{row.meta}</span>
+        </span>
+        {(row.result || row.chips.length > 0) && (
+          <span className="flex items-baseline gap-2">
+            {row.chips.length > 0 && <Delta chips={row.chips} onPick={onPickConcept} />}
+            {row.result && <span className="text-md font-semibold whitespace-nowrap" style={{ color: row.resultColor }}>{row.result}</span>}
           </span>
-          {row.result && <span className="text-md font-semibold whitespace-nowrap" style={{ color: row.resultColor }}>{row.result}</span>}
-        </div>
-        {row.chips.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {row.chips.map(ch => <DeltaChip key={ch.id} chip={ch} onPick={() => onPickConcept(ch.id)} />)}
-          </div>
         )}
       </div>
     </>

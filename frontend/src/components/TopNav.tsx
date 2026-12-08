@@ -29,7 +29,10 @@ import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { ShellActions } from "./ShellActions";
 import { SaplingWordmark } from "./SaplingWordmark";
+import { RETENTION_NAV_HREF, RetentionDueDot } from "./RetentionDueDot";
 import { useUser } from "@/context/UserContext";
+import { useScreenPrefetch } from "@/lib/useScreenPrefetch";
+import { useRetentionNavDue } from "./useRetentionNav";
 import { useIsMobile } from "@/lib/useIsMobile";
 import type { NavSection } from "@/lib/navFeatures";
 import { useVisibleNavSections } from "@/lib/useNavSections";
@@ -56,6 +59,8 @@ export function TopNav() {
   const { userName, avatarUrl, isAdmin, isAuthenticated } = useUser();
   const isMobile = useIsMobile();
   const groups = useVisibleNavSections();
+  // hide_study hides the check's page: the closed menu then carries no dot
+  const { due: retentionDue } = useRetentionNavDue();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const mobileRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -88,17 +93,22 @@ export function TopNav() {
       {isMobile && (
         <div ref={mobileRef} className="relative">
           <button
-            aria-label="Navigation menu"
+            aria-label={retentionDue ? "Navigation menu, retention check due" : "Navigation menu"}
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((o) => !o)}
-            className="p-1.5 flex flex-col justify-center gap-1 min-w-11 min-h-11 items-center"
+            className="relative p-1.5 flex flex-col justify-center gap-1 min-w-11 min-h-11 items-center"
           >
+            {/* A126: the closed menu hides the Study row, so the button carries the dot */}
+            {retentionDue && !mobileOpen && <RetentionDueDot testid="topnav-menu-retention-due" overlay />}
             {[0, 1, 2].map((i) => (
               <span
                 key={i}
-                className={cn("w-4.5 h-0.5 rounded-[1px] bg-text-dim [transition:transform_var(--dur-fast)_var(--ease),_opacity_var(--dur-fast)_var(--ease)]", mobileOpen && i === 1 ? "opacity-0" : "opacity-100")} style={{ transform:
-                    mobileOpen && i === 0 ? "rotate(45deg) translateY(4px)" :
-                    mobileOpen && i === 2 ? "rotate(-45deg) translateY(-4px)" : "none" }}
+                className={cn(
+                  "w-4.5 h-0.5 rounded-full bg-text-dim [transition:transform_var(--dur-fast)_var(--ease),_opacity_var(--dur-fast)_var(--ease)]",
+                  mobileOpen && i === 1 ? "opacity-0" : "opacity-100",
+                  mobileOpen && i === 0 && "[transform:rotate(45deg)_translateY(--spacing(1))]",
+                  mobileOpen && i === 2 && "[transform:rotate(-45deg)_translateY(--spacing(-1))]",
+                )}
               />
             ))}
           </button>
@@ -133,7 +143,7 @@ export function TopNav() {
             <div
               aria-label={userName || "Account"}
               title={userName || "Account"}
-              className="flex items-center gap-2 p-[3px] rounded-[var(--r-full)]"
+              className="flex items-center gap-2 p-0.75 rounded-full"
             >
               <Avatar name={userName || "?"} size={30} img={avatarUrl || undefined} />
             </div>
@@ -264,6 +274,10 @@ function NavGroupTrigger({
 }) {
   const active = isActiveGroup(pathname, group);
   const wrapperRef = React.useRef<HTMLDivElement | null>(null);
+  const prefetch = useScreenPrefetch();
+  // A126: the Study row hides in the panel, so its group's trigger carries the dot
+  const { due: retentionDue } = useRetentionNavDue();
+  const groupDue = retentionDue && group.items.some((item) => item.href === RETENTION_NAV_HREF);
 
   return (
     <div
@@ -298,6 +312,7 @@ function NavGroupTrigger({
         }}
       >
         {group.label}
+        {groupDue && <RetentionDueDot testid="topnav-group-retention-due" />}
         <span
           aria-hidden
           className={cn("inline-flex [transition:transform_var(--dur-fast)_var(--ease)] text-current opacity-60 mt-px", open ? "[transform:rotate(180deg)]" : "[transform:rotate(90deg)]")}
@@ -327,7 +342,9 @@ function NavGroupTrigger({
                 key={item.href}
                 href={item.href}
                 className={cn("flex items-center gap-2.5 py-2 px-2.5 rounded-sm text-md no-underline [transition:background_var(--dur-fast)_var(--ease),_color_var(--dur-fast)_var(--ease)]", itemActive ? "bg-bg-soft" : "bg-transparent", itemActive ? "text-text" : "text-text-dim", itemActive ? "font-semibold" : "font-normal")}
+                onFocus={() => prefetch(item.href)}
                 onMouseEnter={(e) => {
+                  prefetch(item.href);
                   e.currentTarget.style.background = "var(--bg-soft)";
                   e.currentTarget.style.color = "var(--text)";
                 }}
@@ -338,6 +355,9 @@ function NavGroupTrigger({
               >
                 <Icon name={item.icon} size={15} />
                 <span className="flex-1">{item.label}</span>
+                {groupDue && item.href === RETENTION_NAV_HREF && (
+                  <RetentionDueDot testid="topnav-retention-due" />
+                )}
               </Link>
             );
           })}
@@ -348,9 +368,11 @@ function NavGroupTrigger({
 }
 
 function MobilePanel({ pathname, groups }: { pathname: string; groups: NavGroup[] }) {
+  const { due: retentionDue } = useRetentionNavDue();
+  const prefetch = useScreenPrefetch();
   return (
     <div
-      className="absolute top-[calc(100%_+_6px)] left-0 min-w-60 py-1.5 px-0 bg-bg-panel border border-border rounded-md shadow-md z-100"
+      className="absolute top-full mt-1.5 left-0 min-w-60 py-1.5 px-0 bg-bg-panel border border-border rounded-md shadow-md z-100"
     >
       {groups.map((g, i) => (
         <React.Fragment key={g.label}>
@@ -367,11 +389,15 @@ function MobilePanel({ pathname, groups }: { pathname: string; groups: NavGroup[
                 key={item.href}
                 href={item.href}
                 className={cn("flex items-center gap-2.5 py-2.5 px-3.5 min-h-11 box-border text-base no-underline [transition:background_var(--dur-fast)_var(--ease)]", itemActive ? "font-bold" : "font-medium", itemActive ? "text-text" : "text-text-dim")}
-                onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-soft)"; }}
+                onFocus={() => prefetch(item.href)}
+                onMouseEnter={(e) => { prefetch(item.href); e.currentTarget.style.background = "var(--bg-soft)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
               >
                 <Icon name={item.icon} size={15} />
                 {item.label}
+                {retentionDue && item.href === RETENTION_NAV_HREF && (
+                  <RetentionDueDot testid="topnav-mobile-retention-due" />
+                )}
               </Link>
             );
           })}

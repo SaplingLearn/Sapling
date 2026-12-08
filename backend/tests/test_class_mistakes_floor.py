@@ -41,10 +41,10 @@ def _aggregate(per_student_mistakes: dict[str, list[str]]) -> dict:
         [], nodes_tbl, stats_tbl, summary_tbl, quiz_rows=quiz_rows,
     )
     with patch("services.course_context_service.table", side_effect=_table), \
-            patch("services.academics.table", side_effect=_table), \
-            patch.object(ccs, "_generate_summary_with_gemini", return_value="s"):
+            patch("services.academics.table", side_effect=_table):
         ccs.update_course_context("off-1")
-    return stats_tbl.upsert.call_args[0][0]
+    # One batch upsert for the whole refresh (#595/F12); one concept here.
+    return stats_tbl.upsert.call_args[0][0][0]
 
 
 def test_floor_is_three():

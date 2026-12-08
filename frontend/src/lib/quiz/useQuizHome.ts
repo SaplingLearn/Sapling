@@ -17,24 +17,31 @@
  * has one behaviour across every surface that reads the graph.
  */
 
+import { nodeStateWord } from "@/lib/levels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getCourses, getGraph, type EnrolledCourse } from "@/lib/api";
+import type { EnrolledCourse } from "@/lib/api";
+import { useRead, type CachedRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import { courseInTerm } from "@/lib/useActiveSemester";
 import type { GraphEdge, GraphNode } from "@/lib/types";
-import { abandonAttempt, getAttempt, listAttempts } from "./api";
+import { abandonAttempt, getAttempt } from "./api";
 import { cachedDescription, loadDescription } from "./conceptDescriptions";
 import { describeQuizError, type QuizError } from "./errors";
 import {
   alternativesOf,
+  BAND_WORDS,
+  dueFromPlan,
   dueSet,
   entrySelection,
   groupByCourse,
+  plannedCourseQueue,
   primaryOf,
   queueFor,
   rankCandidates,
+  rankFromPlan,
   type Candidate,
 } from "./proposals";
-import { dismissAttempt, isDismissed, loadSession } from "./session";
+import { dismissAttempt, isDismissed, loadSession, QUEUE_MAX } from "./session";
 import type { EntryRequest } from "./source";
 import type { AttemptDetail, AttemptSummary, QuizSession } from "./types";
 
@@ -61,6 +68,21 @@ export interface QuizHome {
   primary: Candidate | null;
   alternatives: Candidate[];
   due: ReturnType<typeof dueSet>;
+  /** The concept ids "Review everything due" works through, in order. */
+  dueQueue: string[];
+  /**
+   * Learning-loop spec §13 A143: the proposals, the card's suggestion and the
+   * due queue come from the learner model's plan (`GET /api/quiz/plan`
+   * answered). False: the graph-tier ranking above.
+   */
+  planned: boolean;
+  /**
+   * A `?course=` arrival on a planned home: the learner model's plan for that
+   * course alone (`GET /api/quiz/plan?course_id=`), as candidates. `null`
+   * without a course, without the plan, or when that read failed — the
+   * all-courses plan's concepts of the course stand in.
+   */
+  courseCandidates?: Candidate[] | null;
   byCourse: ReturnType<typeof groupByCourse>;
   resumable: ResumableQuiz | null;
   /**
@@ -104,12 +126,14 @@ export interface QuizHome {
 }
 
 /** The fallback definition when `concept-description` is slow or fails (R-8),
- *  the same shape Learn's focus card falls back to. */
+ *  the same shape Learn's focus card falls back to. A concept the plan
+ *  proposes states its band, as the card's other lines do (`metaLine`). */
 export function fallbackDefinition(candidate: Candidate | null, connected: number): string {
   if (!candidate) return "";
   const course = candidate.course?.course_code ?? candidate.node.subject ?? "Your tree";
   const plural = connected === 1 ? "concept" : "concepts";
-  return `${course} · ${candidate.node.mastery_tier} · ${connected} connected ${plural}`;
+  const state = candidate.plan ? BAND_WORDS[candidate.plan.band] : nodeStateWord(candidate.node);
+  return `${course} · ${state} · ${connected} connected ${plural}`;
 }
 
 /**
@@ -151,22 +175,58 @@ async function discoverResumable(
   return null;
 }
 
-/** One resolved load, tagged with the request it answers. */
-interface Loaded {
-  key: string;
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  courses: EnrolledCourse[];
-  attempts: AttemptSummary[];
-  error: QuizError | null;
+/** The course whose own plan a `?course=` arrival also reads, or "". The
+ *  load's key carries it, so the home re-reads on a new course. */
+function planCourseFor(entry: EntryRequest | undefined): string {
+  return entry?.course ?? "";
 }
 
-const EMPTY_LOAD = {
-  nodes: [] as GraphNode[],
-  edges: [] as GraphEdge[],
-  courses: [] as EnrolledCourse[],
-  attempts: [] as AttemptSummary[],
-};
+/**
+ * The home's reads, through the read cache (lib/readCache.ts), keyed by user,
+ * term and course, so a revisit paints the last answer at once. Only the
+ * graph pair is fatal: a failing history or plan costs only itself (the tier
+ * ranking stands in for a plan). The home waits for all of them to SETTLE,
+ * so the card never re-ranks under the student when the plan lands.
+ * Spec §13 A143: the learner model's plan replaces the tier ranking.
+ */
+function useQuizHomeReads(userId: string, semester: string | null, planCourse: string) {
+  const u = semester === null || !userId ? null : userId;
+  const sem = semester ?? "";
+  const coursesRead = useRead(u ? reads.courses(u) : null);
+  const graphRead = useRead(u ? reads.graph(u, sem) : null);
+  const attemptsRead = useRead(u ? reads.quizAttempts(u, HISTORY_LIMIT) : null);
+  const planRead = useRead(u ? reads.quizPlan(u) : null);
+  // The arrival's course on its own; a failure leaves the plan above.
+  const coursePlanRead = useRead(u && planCourse ? reads.quizPlan(u, planCourse) : null);
+  const settled = (r: CachedRead<unknown>) => r.data !== undefined || r.error !== undefined;
+  const fatal = [coursesRead, graphRead].find(r => r.data === undefined && r.error !== undefined);
+  const error = fatal ? describeQuizError(fatal.error) : null;
+  const waiting = !u || ![coursesRead, graphRead, attemptsRead, planRead].every(settled)
+    || (!!planCourse && !settled(coursePlanRead));
+  const status: QuizHome["status"] = error ? "error" : waiting ? "loading" : "ready";
+  const ready = status === "ready";
+
+  const courses = useMemo(() => (ready ? coursesRead.data?.courses ?? [] : []), [ready, coursesRead.data]);
+  const nodes = useMemo(() => (ready ? (graphRead.data?.nodes ?? []) as GraphNode[] : []), [ready, graphRead.data]);
+  const edges = useMemo(() => (ready ? (graphRead.data?.edges ?? []) as GraphEdge[] : []), [ready, graphRead.data]);
+  const attempts = useMemo(() => (ready ? attemptsRead.data?.attempts ?? [] : []), [ready, attemptsRead.data]);
+  // Keep a course plan even when the all-courses read failed: a `?course=`
+  // arrival can still queue that course in plan order.
+  const plan = ready ? planRead.data ?? null : null;
+  const coursePlan = ready && planCourse ? coursePlanRead.data ?? null : null;
+
+  const reloads = useRef<Array<() => Promise<void>>>([]);
+  useEffect(() => {
+    reloads.current = [coursesRead, graphRead, attemptsRead, planRead, coursePlanRead].map(r => r.reload);
+  });
+  const refresh = useCallback(() => {
+    for (const reload of reloads.current) void reload();
+  }, []);
+  return {
+    status, error, courses, nodes, edges, attempts, plan, coursePlan, refresh,
+    history: attemptsRead.data?.attempts, u, sem,
+  };
+}
 
 /**
  * @param userId  the signed-in student.
@@ -183,13 +243,9 @@ export function useQuizHome(
   entry?: EntryRequest,
   picked?: string | null,
 ): QuizHome {
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [resumable, setResumable] = useState<{ key: string; value: ResumableQuiz | null } | null>(
     null,
   );
-  const [nonce, setNonce] = useState(0);
-
-  const refresh = useCallback(() => setNonce(n => n + 1), []);
 
   /**
    * Discard an unfinished attempt (G4): drop it from the strip here, and close
@@ -233,66 +289,24 @@ export function useQuizHome(
     });
   }, []);
 
-  // "Loading" is DERIVED from whether the resolved load answers the request
-  // currently on screen, rather than stored and reset at the top of the effect:
-  // a synchronous setState in an effect body is a cascading render, and the
-  // stale-response guard falls out of the same key for free.
+  const planCourse = planCourseFor(entry);
+  const { status, error, courses, nodes, edges, attempts, plan, coursePlan, refresh, history, u, sem } =
+    useQuizHomeReads(userId, semester, planCourse);
+
   // NUL-delimited so no id or term label can forge a collision. Written as an
   // ESCAPE, never a literal byte: a raw NUL makes git treat the whole file as
   // binary, and this one hid the resume-discovery hook from every diff.
-  const key = semester === null || !userId
-    ? ""
-    : `${nonce}\u0000${userId}\u0000${semester}`;
-  const current = loaded?.key === key ? loaded : null;
-  const status: QuizHome["status"] = !key || !current
-    ? "loading"
-    : current.error
-      ? "error"
-      : "ready";
-
+  const key = u ? `${u}\u0000${sem}\u0000${planCourse}` : "";
   useEffect(() => {
-    if (!key) return;
+    if (!key || !history) return;
     let cancelled = false;
-
-    (async () => {
-      try {
-        // The three reads are independent; a failing history must not cost the
-        // student their whole home screen, so only the graph pair is fatal.
-        const [courseRes, graphRes, attemptRes] = await Promise.all([
-          getCourses(userId),
-          getGraph(userId, semester || undefined),
-          listAttempts(userId, { limit: HISTORY_LIMIT }).catch(
-            () => ({ total: 0, limit: HISTORY_LIMIT, offset: 0, attempts: [] as AttemptSummary[] }),
-          ),
-        ]);
-        if (cancelled) return;
-
-        const attempts = attemptRes.attempts ?? [];
-        setLoaded({
-          key,
-          courses: courseRes.courses ?? [],
-          nodes: (graphRes.nodes ?? []) as GraphNode[],
-          edges: (graphRes.edges ?? []) as GraphEdge[],
-          attempts,
-          error: null,
-        });
-
-        const found = await discoverResumable(attempts, loadSession());
-        if (cancelled) return;
-        setResumable({ key, value: found });
-      } catch (err) {
-        if (cancelled) return;
-        setLoaded({ key, ...EMPTY_LOAD, error: describeQuizError(err) });
-      }
-    })();
-
+    void discoverResumable(history, loadSession()).then(found => {
+      if (!cancelled) setResumable({ key, value: found });
+    });
     return () => {
       cancelled = true;
     };
-  }, [key, userId, semester]);
-
-  const { nodes, edges, courses, attempts } = current ?? EMPTY_LOAD;
-  const error = current?.error ?? null;
+  }, [key, history]);
 
   // The graph fetch is already scoped server-side; this mirrors the Tree/Learn
   // pickers' defensive re-filter so a stale payload can't leak another term in.
@@ -307,12 +321,30 @@ export function useQuizHome(
   }, [nodes, semester, scopedCourses]);
 
   const candidates = useMemo(
-    () => rankCandidates(scopedNodes, scopedCourses, attempts),
-    [scopedNodes, scopedCourses, attempts],
+    () => (plan
+      ? rankFromPlan(plan, scopedNodes, scopedCourses, attempts)
+      : rankCandidates(scopedNodes, scopedCourses, attempts)),
+    [plan, scopedNodes, scopedCourses, attempts],
   );
-  const primary = useMemo(() => primaryOf(candidates), [candidates]);
+  const courseCandidates = useMemo(
+    () => (coursePlan ? rankFromPlan(coursePlan, scopedNodes, scopedCourses, attempts) : null),
+    [coursePlan, scopedNodes, scopedCourses, attempts],
+  );
+  // The plan's first concept IS the learner model's choice: no studied-first
+  // tie-break on top of it (R-7's rule answers the tier ranking's blind spot).
+  const primary = useMemo(
+    () => (plan ? candidates[0] ?? null : primaryOf(candidates)),
+    [plan, candidates],
+  );
   const alternatives = useMemo(() => alternativesOf(candidates, primary), [candidates, primary]);
-  const due = useMemo(() => dueSet(scopedNodes), [scopedNodes]);
+  const due = useMemo(
+    () => (plan ? dueFromPlan(plan, scopedNodes) : dueSet(scopedNodes)),
+    [plan, scopedNodes],
+  );
+  const dueQueue = useMemo(
+    () => (plan ? due.conceptIds.slice(0, QUEUE_MAX) : queueFor("due", scopedNodes)),
+    [plan, due, scopedNodes],
+  );
   const byCourse = useMemo(
     () => groupByCourse(scopedNodes, scopedCourses),
     [scopedNodes, scopedCourses],
@@ -339,16 +371,20 @@ export function useQuizHome(
       const resolved = entrySelection(entry, scopedNodes, scopedCourses).conceptId;
       if (resolved) return { conceptId: resolved, describable: true };
     } else if (entry?.course) {
-      const first = queueFor("course", scopedNodes, entry.course)[0];
+      // Plan order when either the all-courses or the course-scoped plan
+      // answered — a failed global read must not drop a good course plan.
+      const first = (plan || coursePlan
+        ? plannedCourseQueue(candidates, courseCandidates, scopedNodes, entry.course)
+        : queueFor("course", scopedNodes, entry.course))[0];
       if (first) return { conceptId: first, describable: false };
     } else if (entry?.scope === "due") {
-      const first = queueFor("due", scopedNodes)[0];
+      const first = dueQueue[0];
       if (first) return { conceptId: first, describable: false };
     }
     // An entry that resolved to nothing lands here too, so an unusable
     // `?course=` degrades to an ordinary primary card — description and all.
     return { conceptId: primary?.node.id ?? null, describable: true };
-  }, [entry, scopedNodes, scopedCourses, primary, picked]);
+  }, [entry, scopedNodes, scopedCourses, primary, picked, dueQueue, plan, coursePlan, candidates, courseCandidates]);
   const cardConceptId = card.conceptId;
   const describable = card.describable;
 
@@ -431,6 +467,9 @@ export function useQuizHome(
     primary,
     alternatives,
     due,
+    dueQueue,
+    planned: plan !== null,
+    courseCandidates,
     byCourse,
     resumable: resumable?.key === key ? resumable.value : null,
     cardConceptId,

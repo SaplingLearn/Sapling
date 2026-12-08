@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { SemestersResponse } from "@/lib/api";
 import { loadSemesters, peekSemesters, resolveTerms, termHasEnded } from "@/lib/semesters";
 
@@ -16,7 +16,7 @@ export const ACTIVE_SEMESTER_EPOCH_STORAGE_KEY = "sapling_active_semester_epoch"
 export const ACTIVE_SEMESTER_EPOCH_PENDING = "pending";
 const CHANGE_EVENT = "sapling-active-semester-change";
 
-type TermScoped = { term?: string | null; terms?: string[] | null };
+export type TermScoped = { term?: string | null; terms?: string[] | null };
 
 /** Every term label a course/concept belongs to. Prefers the `terms` array (a
  *  course collapsed across enrollments carries all its terms, #449); falls back
@@ -51,9 +51,14 @@ export function distinctTerms(courses: TermScoped[]): string[] {
   return out;
 }
 
-function read(): string {
+/** The stored active semester ("" = All semesters), read now. */
+export function readActiveSemester(): string {
   if (typeof window === "undefined") return "";
-  return window.localStorage.getItem(ACTIVE_SEMESTER_STORAGE_KEY) ?? "";
+  try {
+    return window.localStorage.getItem(ACTIVE_SEMESTER_STORAGE_KEY) ?? "";
+  } catch {
+    return ""; // storage refused: "All semesters"
+  }
 }
 
 function epochOf(data: SemestersResponse | null): string | null {
@@ -100,10 +105,10 @@ export function judgeStoredSemester(
 export async function revalidateActiveSemester(): Promise<void> {
   if (typeof window === "undefined") return;
   try {
-    if (!read()) return;
+    if (!readActiveSemester()) return;
     const data = await loadSemesters();
     // Read again: the student may have picked something while it loaded.
-    const label = read();
+    const label = readActiveSemester();
     const epoch = window.localStorage.getItem(ACTIVE_SEMESTER_EPOCH_STORAGE_KEY);
     const verdict = judgeStoredSemester(label, epoch, data);
     if (verdict === "stamp") {
@@ -120,8 +125,26 @@ export async function revalidateActiveSemester(): Promise<void> {
   }
 }
 
+function subscribeSemester(onChange: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === ACTIVE_SEMESTER_STORAGE_KEY) onChange();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(CHANGE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(CHANGE_EVENT, onChange);
+  };
+}
+
+const noSubscription = () => () => {};
+
 /** [activeSemester, setActiveSemester, hydrated] — persisted to localStorage, cross-tab + same-tab
- *  reactive. `hydrated` is false until the localStorage read completes after mount.
+ *  reactive. `hydrated` is false only while the server-rendered HTML is being
+ *  hydrated: there the value is "" (the server cannot see localStorage), and
+ *  the stored one follows at once. A screen mounted later (a client-side
+ *  navigation) reads the stored value on its FIRST render, so its cached
+ *  reads (lib/readCache.ts) are keyed right from the start.
  *
  *  Semantics: the EMPTY string is the default and means "All semesters" —
  *  every surface fetches/filters unscoped. Scoping is strictly opt-in: it
@@ -133,29 +156,13 @@ export async function revalidateActiveSemester(): Promise<void> {
  *  The one automatic change is back to "": a term stored while it was the
  *  running term is cleared once that term has ended (judgeStoredSemester). */
 export function useActiveSemester(): [string, (v: string) => void, boolean] {
-  const [sem, setSem] = useState<string>("");
-  // `hydrated` flips true once we've read localStorage after mount. We start at
-  // "" (not the stored value) to avoid an SSR/CSR hydration mismatch, so callers
-  // that fetch based on the active semester should wait for `hydrated` to avoid
-  // an initial unscoped fetch followed by a scoped refetch.
-  const [hydrated, setHydrated] = useState(false);
+  const sem = useSyncExternalStore(subscribeSemester, readActiveSemester, () => "");
+  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
 
   useEffect(() => {
-    setSem(read());
-    setHydrated(true);
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === ACTIVE_SEMESTER_STORAGE_KEY) setSem(read());
-    };
-    const onCustom = () => setSem(read());
-    window.addEventListener("storage", onStorage);
-    window.addEventListener(CHANGE_EVENT, onCustom);
     // After rollover a term stored while it was running would keep every
-    // surface filtered to it; a reset arrives through CHANGE_EVENT above.
+    // surface filtered to it; a reset arrives through CHANGE_EVENT.
     void revalidateActiveSemester();
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener(CHANGE_EVENT, onCustom);
-    };
   }, []);
 
   // Stable identity so consumers can safely list it in effect/callback deps.
@@ -174,7 +181,6 @@ export function useActiveSemester(): [string, (v: string) => void, boolean] {
     } else {
       window.localStorage.removeItem(ACTIVE_SEMESTER_EPOCH_STORAGE_KEY);
     }
-    setSem(v);
     window.dispatchEvent(new Event(CHANGE_EVENT));
   }, []);
 

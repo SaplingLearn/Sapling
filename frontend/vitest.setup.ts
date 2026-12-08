@@ -3,6 +3,21 @@
 // Loaded only for tests that opt into a DOM via // @vitest-environment jsdom;
 // the matchers themselves are no-ops when there's no document.
 import "@testing-library/jest-dom/vitest";
+import { afterEach } from "vitest";
+import { clearReadCache } from "./src/lib/readCache";
+
+// The read cache (src/lib/readCache.ts) is module state: one test's cached
+// answers must never be the next test's first render. Unmount what a test
+// rendered first (Testing Library's auto-cleanup needs vitest globals, which
+// are off): a component left mounted would still be subscribed to the cache
+// and react to the next test's reads.
+afterEach(async () => {
+  if (typeof document !== "undefined") {
+    const { cleanup } = await import("@testing-library/react");
+    cleanup();
+  }
+  clearReadCache();
+});
 
 // jsdom 29 under Vitest exposes no `window.localStorage` (it is simply
 // undefined, even at a non-opaque origin), so components that persist prefs

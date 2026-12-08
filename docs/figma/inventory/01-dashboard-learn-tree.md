@@ -4,7 +4,7 @@ Paths relative to `frontend/src/` unless noted; specs in `frontend/e2e/`; seed =
 
 **Seed users:** `rich-user-active` (6 courses, graph in all 4 tiers, sessions `rich-sess-cs-recursion` 4 msgs + `rich-sess-math-vectors` 2 msgs, streak 12) · `rich-user-second` (2 courses) · `rich-user-new` (no enrollments → empty states). Frozen clock 2026-03-11.
 
-**Global switches (localStorage):** `sapling_layout` = `sidebar` (default) | `topnav` (legacy 3-col dashboard) · `sapling_disclaimer_ack=true` · `sapling_model_pref` = `fast|smart` · `sapling_shared_ctx` · `sapling_learn_rail_open` = `1|0`. Mobile = < 768px (`lib/useIsMobile.ts`). Route transitions show `app/(shell)/loading.tsx` (`shell-loading`). No flag/role gating in these three screens. `components/companion/*` is public-pages only.
+**Global switches (localStorage):** `sapling_layout` = `sidebar` (default) | `topnav` (legacy 3-col dashboard) · `sapling_disclaimer_ack=true` · `sapling_model_pref` = `fast|smart` · `sapling_shared_ctx` · `sapling_learn_rail_open` = `1|0`. Mobile = < 768px (`lib/useIsMobile.ts`). Route transitions show each route's own `loading.tsx` skeleton (`dashboard-skeleton`, …); there is no generic `(shell)/loading.tsx`. No flag/role gating in these three screens. `components/companion/*` is public-pages only.
 
 ## Shared: KnowledgeGraph
 

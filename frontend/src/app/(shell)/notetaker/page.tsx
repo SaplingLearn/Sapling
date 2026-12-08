@@ -5,8 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { SearchField } from "@/components/ui/SearchField";
 import { useUser } from "@/context/UserContext";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import {
-  listNotes,
   createNote as createNoteApi,
   deleteNote as deleteNoteApi,
   listNoteConcepts,
@@ -17,7 +18,6 @@ import {
   generateQuizFromNote,
   sendNoteToTutor,
   noteChat,
-  getCourses,
   getGraph,
   type EnrolledCourse,
 } from "@/lib/api";
@@ -27,9 +27,14 @@ import type {
   GraphNode,
 } from "@/lib/types";
 import { now } from "@/lib/testMode";
+import { NotetakerSkeleton } from "./NotetakerSkeleton";
 import { useToast } from "@/components/ToastProvider";
 import { humanizeError } from "@/lib/errorMessage";
+import { withheldNotice } from "@/lib/integrityNotice";
 import { quizHrefForNote } from "@/lib/quiz/noteHref";
+import { noteTutorHref } from "@/lib/data";
+import { useIsNavHidden } from "@/lib/useNavHidden";
+import { ReturnBackLink } from "@/components/ReturnBackLink";
 import { useNoteAutosave, type AutosaveStatus } from "@/lib/notes/useNoteAutosave";
 import { CHAT_MESSAGE_MAX, NOTE_BODY_MAX, NOTE_TITLE_MAX } from "@/lib/inputLimits";
 import { CrisisSupportCard, useCrisisSupport } from "@/components/safety/CrisisSupportCard";
@@ -55,12 +60,8 @@ type Course = {
   color: string;
 };
 
-type Concept = {
-  id: string;
-  name: string;
-  course: string;
-  mastery: Mastery;
-};
+// `courseId`: the concept's own course (#866 K05: Send to tutor's goal names only its note's course's)
+type Concept = { id: string; name: string; course: string; courseId: string | null; mastery: Mastery };
 
 type Note = {
   id: string;
@@ -98,12 +99,15 @@ function relTime(d: Date) {
   return d.toLocaleDateString();
 }
 
+/** A course with no colour of its own (#74a25d before the tokens, now the ramp's step). */
+const COURSE_FALLBACK_COLOR = "var(--sap-400)";
+
 function enrolledToCourse(e: EnrolledCourse): Course {
   return {
     id: e.course_id,
     name: e.nickname || e.course_name,
     code: e.course_code,
-    color: e.color || "#74a25d",
+    color: e.color || COURSE_FALLBACK_COLOR,
   };
 }
 
@@ -125,6 +129,7 @@ function apiConceptToConcept(c: ApiLinkedConcept, courseCode: string): Concept {
     id: c.id,
     name: c.concept_name,
     course: courseCode,
+    courseId: c.course_id ?? null,
     mastery: normalizeMastery(c.mastery_tier),
   };
 }
@@ -136,33 +141,70 @@ function apiConceptToConcept(c: ApiLinkedConcept, courseCode: string): Concept {
  */
 export default function NotetakerPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<NotetakerSkeleton />}>
       <NotetakerScreen />
     </Suspense>
   );
+}
+
+/**
+ * Courses and notes through the read cache (lib/readCache.ts): a revisit
+ * shows the list at once. The list is the cached/fresh read until the
+ * student changes something here; from their first edit on it is this page's
+ * own (autosave keeps the server in step), so a refresh landing mid-edit
+ * never replaces what they typed. Linked concepts are kept apart, so loading
+ * them is not an edit.
+ */
+function useNotetakerData(userId: string, userReady: boolean) {
+  const u = userReady && userId ? userId : null;
+  const coursesRead = useRead(u ? reads.courses(u) : null);
+  const notesRead = useRead(u ? reads.notes(u) : null);
+  const courses = React.useMemo(
+    () => (coursesRead.data?.courses ?? []).map(enrolledToCourse),
+    [coursesRead.data],
+  );
+  const seed = React.useMemo(
+    () => (notesRead.data ? (notesRead.data.notes ?? []).map(apiNoteToNote) : null),
+    [notesRead.data],
+  );
+  const [own, setOwn] = React.useState<Note[] | null>(null);
+  const setNotes = (update: (prev: Note[]) => Note[]) => setOwn((prev) => update(prev ?? seed ?? []));
+  const [conceptsByNote, setConceptsByNote] = React.useState<Record<string, Concept[]>>({});
+  const notes = React.useMemo(
+    () => (own ?? seed ?? []).map((n) => (conceptsByNote[n.id] ? { ...n, linkedConcepts: conceptsByNote[n.id] } : n)),
+    [own, seed, conceptsByNote],
+  );
+  const [pickedId, setActiveId] = React.useState<string | null>(null);
+  const activeId = pickedId && notes.some((n) => n.id === pickedId) ? pickedId : notes[0]?.id ?? null;
+  // A failed read is logged and shows the empty state, as before.
+  const failed = notesRead.error ?? coursesRead.error;
+  React.useEffect(() => {
+    if (failed) console.error("Failed to load notetaker data", failed);
+  }, [failed]);
+  const loading = (notesRead.data === undefined || coursesRead.data === undefined) && !failed;
+
+  return { courses, notes, setNotes, setConceptsByNote, activeId, setActiveId, loading };
 }
 
 function NotetakerScreen() {
   const { userId, userReady } = useUser();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const isNavHidden = useIsNavHidden();
   const toast = useToast();
   // docs/safety/crisis-support.md: the card a note action's answer carries.
   // A note that matched never blocks its action: the card shows BESIDE the
   // result (`crisis_support_alongside`), or beside an error that carries it.
   const crisis = useCrisisSupport();
 
-  const [courses, setCourses] = React.useState<Course[]>([]);
-  const [notes, setNotes] = React.useState<Note[]>([]);
-  const [activeId, setActiveId] = React.useState<string | null>(null);
+  const { courses, notes, setNotes, setConceptsByNote, activeId, setActiveId, loading } =
+    useNotetakerData(userId, userReady);
   const [query, setQuery] = React.useState("");
   const [courseFilter, setCourseFilter] = React.useState<string | null>(null);
   const [fullscreen, setFullscreen] = React.useState(false);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [conceptPickerOpen, setConceptPickerOpen] = React.useState(false);
-  const [loading, setLoading] = React.useState(true);
-
-  const active = notes.find((n) => n.id === activeId) ?? notes[0] ?? null;
+  const active = notes.find((n) => n.id === activeId) ?? null;
 
   const courseFor = React.useCallback(
     (id: string): Course =>
@@ -174,32 +216,6 @@ function NotetakerScreen() {
       },
     [courses],
   );
-
-  // Initial load: courses + notes.
-  React.useEffect(() => {
-    if (!userReady || !userId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const [coursesRes, notesRes] = await Promise.all([
-          getCourses(userId),
-          listNotes(userId),
-        ]);
-        if (cancelled) return;
-        setCourses(coursesRes.courses.map(enrolledToCourse));
-        const built = (notesRes.notes ?? []).map(apiNoteToNote);
-        setNotes(built);
-        setActiveId(built[0]?.id ?? null);
-      } catch (e) {
-        console.error("Failed to load notetaker data", e);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userReady, userId]);
 
   // `?note=<id>` reopens a specific note by URL — the arrival half of the
   // "Generate quiz" round trip (returnTo: `/notetaker?note=<id>`, §6). Applied
@@ -213,10 +229,11 @@ function NotetakerScreen() {
     if (appliedNoteParamRef.current === noteParam) return;
     appliedNoteParamRef.current = noteParam;
     if (notes.some((n) => n.id === noteParam)) setActiveId(noteParam);
-  }, [searchParams, notes]);
+  }, [searchParams, notes, setActiveId]);
 
   // Load linked concepts when the active note changes.
   const activeIdForConcepts = active?.id ?? null;
+  const activeCourseId = active?.courseId ?? "";
   React.useEffect(() => {
     if (!activeIdForConcepts || !userId) return;
     let cancelled = false;
@@ -224,16 +241,11 @@ function NotetakerScreen() {
       try {
         const res = await listNoteConcepts(activeIdForConcepts, userId);
         if (cancelled) return;
-        setNotes((prev) =>
-          prev.map((n) => {
-            if (n.id !== activeIdForConcepts) return n;
-            const code = courseFor(n.courseId).code;
-            return {
-              ...n,
-              linkedConcepts: (res.concepts || []).map((c) => apiConceptToConcept(c, code)),
-            };
-          }),
-        );
+        const code = courseFor(activeCourseId).code;
+        setConceptsByNote((prev) => ({
+          ...prev,
+          [activeIdForConcepts]: (res.concepts || []).map((c) => apiConceptToConcept(c, code)),
+        }));
       } catch (e) {
         console.error("Failed to load concepts", e);
       }
@@ -241,7 +253,7 @@ function NotetakerScreen() {
     return () => {
       cancelled = true;
     };
-  }, [activeIdForConcepts, userId, courseFor]);
+  }, [activeIdForConcepts, activeCourseId, userId, courseFor, setConceptsByNote]);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -356,18 +368,10 @@ function NotetakerScreen() {
     try {
       const res = await listNoteConcepts(active.id, userId);
       const code = courseFor(active.courseId).code;
-      setNotes((prev) =>
-        prev.map((n) =>
-          n.id === active.id
-            ? {
-                ...n,
-                linkedConcepts: (res.concepts || []).map((c) =>
-                  apiConceptToConcept(c, code),
-                ),
-              }
-            : n,
-        ),
-      );
+      setConceptsByNote((prev) => ({
+        ...prev,
+        [active.id]: (res.concepts || []).map((c) => apiConceptToConcept(c, code)),
+      }));
     } catch (e) {
       console.error("Refresh concepts failed", e);
     }
@@ -408,6 +412,8 @@ function NotetakerScreen() {
       try {
         const res = await extractNoteConcepts(noteId, userId);
         if (crisis.intercept(res) && !res.crisis_support_alongside) return; // nothing was linked
+        // spec §13 A125: names held back for giving away an open check's answer
+        if (res?.withheld) toast.warn(withheldNotice(res.withheld, "concept"));
         await refreshActiveConcepts();
       } catch (e) {
         console.error("Extract failed", e);
@@ -442,10 +448,7 @@ function NotetakerScreen() {
         // `note` names the note, so a start on its title unchanged is screened
         // as the student's stored material, not as a topic they typed
         // (docs/safety/crisis-support.md): the card shows beside the session.
-        const open = () => router.push(
-          `/learn?topic=${encodeURIComponent(res.topic ?? "")}&course=${encodeURIComponent(res.course_id ?? "")}`
-            + `&note=${encodeURIComponent(noteId)}`,
-        );
+        const open = () => router.push(noteTutorHref(res, noteId, active.linkedConcepts)); // K05
         // Beside a result, the tutor opens once the card is closed, told the
         // card was shown so its start does not pop the same one up again; a
         // card that stands in for the result opens nothing.
@@ -521,13 +524,7 @@ function NotetakerScreen() {
 
 
   if (!userReady || loading) {
-    return (
-      <div
-        className="flex items-center justify-center h-full text-text-muted text-md"
-      >
-        Loading notes…
-      </div>
-    );
+    return <NotetakerSkeleton />;
   }
 
   if (!active) {
@@ -543,7 +540,11 @@ function NotetakerScreen() {
   return (
     <div className="flex flex-col h-full">
       <div style={layoutRowStyle(fullscreen)}>
-        <div style={notesListRailStyle(fullscreen)} aria-hidden={fullscreen}>
+        {/* A collapsed pane is `inert`, not just aria-hidden: its controls stay
+            in the DOM for the width transition, and inert also takes them out
+            of the tab order (aria-hidden alone left them focusable; spec §13
+            A135). */}
+        <div style={notesListRailStyle(fullscreen)} inert={fullscreen}>
           <NotesList
             notes={filtered}
             totalCount={notes.length}
@@ -574,15 +575,15 @@ function NotetakerScreen() {
           </div>
         </div>
 
-        <div style={noteDetailRailStyle(fullscreen)} aria-hidden={fullscreen}>
+        <div style={noteDetailRailStyle(fullscreen)} inert={fullscreen}>
           <NoteDetail
             note={active}
             course={courseFor(active.courseId)}
             busy={busy}
             onSummarize={onSummarize}
             onExtract={onExtract}
-            onGenerateQuiz={onGenerateQuiz}
-            onSendToTutor={onSendToTutor}
+            onGenerateQuiz={isNavHidden("/quiz") ? null : onGenerateQuiz}
+            onSendToTutor={isNavHidden("/learn") ? null : onSendToTutor}
             onOpenConceptPicker={() => setConceptPickerOpen(true)}
             onUnlinkConcept={onUnlinkConcept}
             onAddTag={onAddTag}
@@ -591,7 +592,7 @@ function NotetakerScreen() {
           />
         </div>
 
-        <div style={chatRailStyle(fullscreen)} aria-hidden={!fullscreen}>
+        <div style={chatRailStyle(fullscreen)} inert={!fullscreen}>
           {/* Keyed per note: switching notes starts a fresh thread + composer. */}
           <AIChatPanel key={active.id} noteId={active.id} userId={userId} />
         </div>
@@ -938,8 +939,9 @@ function NoteDetail({
   busy: string | null;
   onSummarize: () => void;
   onExtract: () => void;
-  onGenerateQuiz: () => void;
-  onSendToTutor: () => void;
+  /** null while Quiz is hidden (`hide_quiz`), and Send to tutor while the Tutor is (`hide_tutor`). */
+  onGenerateQuiz: (() => void) | null;
+  onSendToTutor: (() => void) | null;
   onOpenConceptPicker: () => void;
   onUnlinkConcept: (id: string) => void;
   onAddTag: (tag: string) => void;
@@ -964,6 +966,8 @@ function NoteDetail({
     <aside
       className="flex flex-col gap-4 min-h-0 overflow-y-auto"
     >
+      {/* opened from the Tutor (`?return=`): the way back there, top right */}
+      <div className="flex justify-end empty:hidden"><ReturnBackLink /></div>
       <div className="card p-(--pad-lg)">
         <div className="label-micro mb-2.5">
           Linked concepts
@@ -1086,24 +1090,16 @@ function NoteDetail({
             <Icon name="brain" size={13} />{" "}
             {busy === "extract" ? "Extracting…" : "Extract concepts"}
           </button>
-          <button
-            type="button"
-            className="btn btn--ghost justify-start text-left"
-            onClick={onGenerateQuiz}
-            disabled={busy !== null || note.linkedConcepts.length === 0}
-          >
+          {onGenerateQuiz && <button type="button" className="btn btn--ghost justify-start text-left" onClick={onGenerateQuiz}
+            disabled={busy !== null || note.linkedConcepts.length === 0} data-testid="note-generate-quiz">
             <Icon name="flask" size={13} />{" "}
             {busy === "quiz" ? "Building quiz…" : "Generate quiz"}
-          </button>
-          <button
-            type="button"
-            className="btn btn--ghost justify-start text-left"
-            onClick={onSendToTutor}
-            disabled={busy !== null}
-          >
+          </button>}
+          {onSendToTutor && <button type="button" className="btn btn--ghost justify-start text-left" onClick={onSendToTutor}
+            disabled={busy !== null} data-testid="note-send-to-tutor">
             <Icon name="bolt" size={13} />{" "}
             {busy === "tutor" ? "Opening tutor…" : "Send to tutor"}
-          </button>
+          </button>}
         </div>
         {note.lastSummary && (
           <div

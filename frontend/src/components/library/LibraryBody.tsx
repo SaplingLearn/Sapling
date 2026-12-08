@@ -75,7 +75,7 @@ function LoadError({
       </div>
       <button
         data-testid="library-load-retry"
-        className="sapHoverForest mt-1.5 h-9.5 py-0 px-4 border-0 [background:#445D22] text-accent-fg rounded-md [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer"
+        className="sapHoverForest mt-1.5 h-9.5 py-0 px-4 border-0 [background:#445D22] text-sidenav-fg rounded-md [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer"
         onClick={onRetry}
       >Try again</button>
     </div>
@@ -136,7 +136,13 @@ export function LibraryBody(props: LibraryBodyProps) {
 
   const renderView = (which: "list" | "panel", dir: "in" | "out") =>
     which === "list" ? (
-      <div key={`list-${dir}`} style={slide("list", dir)} aria-hidden={dir === "out"}>
+      <div
+        key={`list-${dir}`}
+        role="grid"
+        aria-label="Documents"
+        style={slide("list", dir)}
+        aria-hidden={dir === "out"}
+      >
         <ListHeader
           columns={columns}
           showCourse={showCourse}
@@ -170,7 +176,7 @@ export function LibraryBody(props: LibraryBodyProps) {
 
   return (
     <div
-      className="overflow-x-hidden pt-1.5 pr-1.5 pb-24 pl-0 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_900ms_both]"
+      className="overflow-x-hidden pt-1.5 pr-1.5 pb-24 pl-0 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both]"
     >
       {loadError && <LoadError hasDocuments={hasDocuments} onRetry={onRetry} />}
 

@@ -497,8 +497,8 @@ def resume_broadcast(broadcast_id: str, request: Request, background_tasks: Back
     actor = get_session_user_id(request)
     try:
         uuid.UUID(broadcast_id)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="No such broadcast.")
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="No such broadcast.") from exc
     rows = table("email_broadcasts").select(
         "id,subject,body,audience,status,heartbeat_at,created_at",
         filters={"id": f"eq.{broadcast_id}"}, limit=1,
@@ -510,8 +510,8 @@ def resume_broadcast(broadcast_id: str, request: Request, background_tasks: Back
         raise HTTPException(status_code=409, detail="This broadcast isn't stuck or failed, so there's nothing to resume.")
     try:
         recipients = list(resolve_audiences([row["audience"]])[row["audience"]].values())
-    except ValueError:
-        raise HTTPException(status_code=409, detail="This broadcast's audience no longer exists.")
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail="This broadcast's audience no longer exists.") from exc
     cutoff = pg_quote_value(_iso(_stale_cutoff()))
     claimed = table("email_broadcasts").update(
         {

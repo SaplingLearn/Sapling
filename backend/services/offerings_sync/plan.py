@@ -108,6 +108,86 @@ def _row(existing: Mapping | None, **values) -> dict:
     return base
 
 
+@dataclass
+class _Existing:
+    """The term's existing rows, indexed the ways build_plan looks them up."""
+
+    by_key: dict[tuple[str, str], Mapping] = field(default_factory=dict)
+    by_ref: dict[str, Mapping] = field(default_factory=dict)
+    handmade: dict[str, set[str]] = field(default_factory=dict)  # course_id -> ids of its section rows no feed owns
+    class_rows: set[str] = field(default_factory=set)
+
+
+def _index_existing(existing: Iterable[Mapping], *, term_id: str, source: str) -> _Existing:
+    idx = _Existing()
+    for row in existing:
+        if row.get("term_id") not in (None, term_id):
+            continue
+        idx.by_key.setdefault((row["course_id"], row.get("section") or ""), row)
+        if row.get("source") == source and row.get("source_ref"):
+            idx.by_ref.setdefault(row["source_ref"], row)
+        if (row.get("section") or "") and not row.get("source"):
+            idx.handmade.setdefault(row["course_id"], set()).add(row["id"])
+    # Rule 2's exception: no sectionless row, and hand-made section rows that
+    # therefore carry the class. Those row ids are off limits to the feed.
+    for course_id, ids in idx.handmade.items():
+        if (course_id, "") not in idx.by_key:
+            idx.class_rows |= ids
+    return idx
+
+
+def _ensure_class_row(plan: Plan, idx: _Existing, *, code: str, course_id: str,
+                      term_id: str, new_id: Callable[[], str]) -> None:
+    """A course's first matched section: make sure the class has its row."""
+    if (course_id, "") in idx.by_key:
+        return
+    if idx.handmade.get(course_id):
+        plan.class_rows_kept.append(code)
+        return
+    plan.inserts.append(_row(None, id=new_id(), course_id=course_id,
+                             term_id=term_id, section=""))
+    idx.by_key[(course_id, "")] = plan.inserts[-1]
+
+
+def _row_for(s: Mapping, *, ref: str, key: tuple[str, str], idx: _Existing, source: str,
+             feed_refs: set, claimed_rows: set[str]) -> tuple[Mapping | None, str | None]:
+    """The existing row a section updates (None: insert), or why it is skipped."""
+    row = idx.by_ref.get(ref)
+    if row is not None and (row.get("section") or "") == "":
+        row = None  # never the enrolment anchor, whatever it carries
+    if row is None:
+        row = idx.by_key.get(key)
+        if (
+            row is not None
+            and row.get("source") == source
+            and row.get("source_ref") in feed_refs
+        ):
+            # The row belongs to another class number that is still in the
+            # feed: that one keeps it, so the winner never flips.
+            return None, f"section code already used by {row.get('source_ref')}"
+    if row is not None and row["id"] in idx.class_rows:
+        return None, "section code is held by this term's class row, which is left as it is"
+    if row is not None and row["id"] in claimed_rows:
+        return None, "row already matched by another section"
+    return row, None
+
+
+def _plan_update(plan: Plan, s: Mapping, row: Mapping, *, ref: str, source: str, now: str) -> None:
+    changes = {
+        f: s[f] for f in MUTABLE_FIELDS
+        if s.get(f) is not None and s.get(f) != row.get(f)
+    }
+    if row.get("source") != source or row.get("source_ref") != ref:
+        # First time the feed claims a hand-made row, or the registrar gave
+        # the section a new class number. `by_ref` was checked first, so no
+        # other row holds this ref.
+        changes.update(source=source, source_ref=ref)
+    if changes:
+        plan.updates.append(_row(row, **changes, synced_at=now))
+    else:
+        plan.unchanged += 1
+
+
 def build_plan(
     sections: Iterable[Mapping],
     *,
@@ -126,24 +206,7 @@ def build_plan(
     ``synced_at``.
     """
     plan = Plan(term_id=term_id, source=source)
-
-    by_key: dict[tuple[str, str], Mapping] = {}
-    by_ref: dict[str, Mapping] = {}
-    handmade: dict[str, set[str]] = {}  # course_id -> ids of its section rows no feed owns
-    for row in existing:
-        if row.get("term_id") not in (None, term_id):
-            continue
-        by_key.setdefault((row["course_id"], row.get("section") or ""), row)
-        if row.get("source") == source and row.get("source_ref"):
-            by_ref.setdefault(row["source_ref"], row)
-        if (row.get("section") or "") and not row.get("source"):
-            handmade.setdefault(row["course_id"], set()).add(row["id"])
-    # Rule 2's exception: no sectionless row, and hand-made section rows that
-    # therefore carry the class. Those row ids are off limits to the feed.
-    class_rows: set[str] = set()
-    for course_id, ids in handmade.items():
-        if (course_id, "") not in by_key:
-            class_rows |= ids
+    idx = _index_existing(existing, term_id=term_id, source=source)
 
     ordered = sorted(
         sections,
@@ -165,14 +228,8 @@ def build_plan(
             continue
         if code not in matched_courses:
             matched_courses[code] = course_id
-            if (course_id, "") in by_key:
-                pass
-            elif handmade.get(course_id):
-                plan.class_rows_kept.append(code)
-            else:
-                plan.inserts.append(_row(None, id=new_id(), course_id=course_id,
-                                         term_id=term_id, section=""))
-                by_key[(course_id, "")] = plan.inserts[-1]
+            _ensure_class_row(plan, idx, code=code, course_id=course_id,
+                              term_id=term_id, new_id=new_id)
 
         section = (s.get("section") or "").strip()
         ref = s.get("source_ref")
@@ -188,31 +245,11 @@ def build_plan(
             )
             continue
 
-        row = by_ref.get(ref)
-        if row is not None and (row.get("section") or "") == "":
-            row = None  # never the enrolment anchor, whatever it carries
-        if row is None:
-            row = by_key.get(key)
-            if (
-                row is not None
-                and row.get("source") == source
-                and row.get("source_ref") in feed_refs
-            ):
-                # The row belongs to another class number that is still in the
-                # feed: that one keeps it, so the winner never flips.
-                plan.duplicates_skipped.append(
-                    _skip(s, f"section code already used by {row.get('source_ref')}")
-                )
-                continue
-        if row is not None and row["id"] in class_rows:
-            plan.duplicates_skipped.append(
-                _skip(s, "section code is held by this term's class row, which is left as it is")
-            )
+        row, skipped = _row_for(s, ref=ref, key=key, idx=idx, source=source,
+                                feed_refs=feed_refs, claimed_rows=claimed_rows)
+        if skipped:
+            plan.duplicates_skipped.append(_skip(s, skipped))
             continue
-        if row is not None and row["id"] in claimed_rows:
-            plan.duplicates_skipped.append(_skip(s, "row already matched by another section"))
-            continue
-
         claimed_keys[key] = ref
         if row is None:
             plan.inserts.append(_row(
@@ -224,19 +261,7 @@ def build_plan(
 
         claimed_rows.add(row["id"])
         claimed_keys.setdefault((row["course_id"], row.get("section") or ""), ref)
-        changes = {
-            f: s[f] for f in MUTABLE_FIELDS
-            if s.get(f) is not None and s.get(f) != row.get(f)
-        }
-        if row.get("source") != source or row.get("source_ref") != ref:
-            # First time the feed claims a hand-made row, or the registrar gave
-            # the section a new class number. `by_ref` was checked first, so no
-            # other row holds this ref.
-            changes.update(source=source, source_ref=ref)
-        if changes:
-            plan.updates.append(_row(row, **changes, synced_at=now))
-        else:
-            plan.unchanged += 1
+        _plan_update(plan, s, row, ref=ref, source=source, now=now)
 
     plan.courses_matched = len(matched_courses)
     plan.courses_unmatched = sorted(unmatched)

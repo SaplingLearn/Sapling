@@ -164,9 +164,9 @@ def _load_creds(user_id: str) -> StoredCreds | None:
                 connected_via=_via_of(payload),
                 **meta,
             )
-    except Exception:
+    except Exception as exc:
         logger.exception("Failed to decrypt Gradescope creds for user_id=%s", user_id)
-        raise GradescopeCredsError("Stored credentials could not be read.")
+        raise GradescopeCredsError("Stored credentials could not be read.") from exc
 
 
 def _binding(column: str, user_id: str):

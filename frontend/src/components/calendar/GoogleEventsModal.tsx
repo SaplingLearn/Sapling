@@ -1,8 +1,14 @@
 "use client";
 // The Calendar's "View Google events" modal (moved out of screens/Calendar.tsx
 // so the redesigned calendar shares it).
-import { PanelModal } from "@/components/ui/PanelModal";
+import { motion, type MotionProps } from "framer-motion";
+import { useMotionPresets, type MotionPreset } from "@/lib/motion";
+import { useOverlayBehaviour } from "@/components/Dialog";
 import type { GoogleEvent } from "@/lib/api";
+import { Icon } from "../Icon";
+import styles from "../screens/Calendar.module.css";
+
+const asProps = (p: MotionPreset): MotionProps => p as MotionProps;
 
 /** How far ahead "View Google events" looks, in days (the modal's copy says it too). */
 export const GOOGLE_EVENTS_DAYS = 60;
@@ -15,49 +21,69 @@ export function GoogleEventsModal({
   events: GoogleEvent[];
   onClose: () => void;
 }) {
+  // Dialog's modal engine (scroll lock, focus, Escape, Tab trap), own chrome.
+  const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose });
+
+  const m = useMotionPresets();
   return (
-    <PanelModal label="Upcoming Google Calendar events" onClose={onClose} maxWidth="max-w-160" maxHeight="max-h-[82vh]">
-        <div className="p-5">
+    <motion.div
+      onClick={onClose}
+      onKeyDown={onKeyDown}
+      className={styles.scrim}
+      {...asProps(m.fade)}
+    >
+      <motion.div
+        ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="google-events-title"
+        onClick={e => e.stopPropagation()}
+        className={styles.modal}
+        {...asProps(m.scaleIn)}
+      >
+        <div className={styles.modalHead}>
+          <div id="google-events-title" className="label-micro">Upcoming Google Calendar events</div>
+          <button className="btn btn--sm btn--ghost" onClick={onClose} aria-label="Close">
+            <Icon name="x" size={12} /> Close
+          </button>
+        </div>
+        <div className={styles.modalBody}>
           {events.length === 0 ? (
-            <div className="text-text-muted text-md text-center p-7">
-              No upcoming events in the next {GOOGLE_EVENTS_DAYS} days.
-            </div>
+            <div className={styles.modalEmpty}>No upcoming events in the next {GOOGLE_EVENTS_DAYS} days.</div>
           ) : (
-            <div className="flex flex-col gap-2.5">
+            <motion.div
+              className={styles.eventList}
+              variants={m.list.container}
+              initial="hidden"
+              animate="shown"
+            >
               {events.map(e => (
-                <div key={e.google_event_id} className="card p-3">
-                  <div className="flex justify-between items-baseline gap-2.5">
-                    <div className="font-semibold text-md">{e.title}</div>
-                    <span className="chip text-xs">
+                <motion.div key={e.google_event_id} className={`card ${styles.event}`} variants={m.list.item}>
+                  <div className={styles.eventHead}>
+                    <div className={styles.eventTitle}>{e.title}</div>
+                    <span className={`chip ${styles.eventTime}`}>
                       {e.all_day ? "All day" : e.start_datetime?.slice(11, 16) || ""}
                     </span>
                   </div>
-                  <div className="text-xs text-text-muted mt-1">
+                  <div className={styles.eventWhen}>
                     {e.start_date} {e.end_date && e.end_date !== e.start_date ? `→ ${e.end_date}` : ""}
                     {e.location ? ` · ${e.location}` : ""}
                   </div>
                   {e.description && (
-                    <div className="text-sm text-text-dim mt-1.5 leading-[1.5]">
+                    <div className={styles.eventDesc}>
                       {e.description.length > DESCRIPTION_PREVIEW_CHARS
                         ? e.description.slice(0, DESCRIPTION_PREVIEW_CHARS) + "…"
                         : e.description}
                     </div>
                   )}
                   {e.html_link && (
-                    <a
-                      href={e.html_link}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-accent mt-1.5 inline-block"
-                    >
+                    <a href={e.html_link} target="_blank" rel="noreferrer" className={styles.eventLink}>
                       Open in Google Calendar →
                     </a>
                   )}
-                </div>
+                </motion.div>
               ))}
-            </div>
+            </motion.div>
           )}
         </div>
-    </PanelModal>
+      </motion.div>
+    </motion.div>
   );
 }

@@ -203,9 +203,9 @@ def _scan_concepts_for_course(
     try:
         new_nodes = [{"concept_name": name, "initial_mastery": 0.0} for name in concepts]
         apply_graph_update(user_id, {"new_nodes": new_nodes}, course_id=course_id)
-    except Exception:
+    except Exception as exc:
         logger.exception("Concept scan failed for course=%s", course_id)
-        raise ConceptScanFailed("Concept scan failed.")
+        raise ConceptScanFailed("Concept scan failed.") from exc
 
     after_rows = table("graph_nodes").select(
         "id", filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}"},

@@ -111,7 +111,9 @@ def _upload_env(docs: _Documents):
             merge=merge, order=order,
             syllabus=enter(patch_documents("_save_orchestrator_syllabus")),
             spawn=enter(patch_documents("_spawn_post_roll")),
-            sched=enter(patch_documents("schedule_document_index")),
+            # the post-response index (+ the learning loop's check-item
+            # drafting, one chained task: services/documents/post_roll.py)
+            sched=enter(patch_documents("_index_then_check_items")),
             refresh=enter(patch_documents("_refresh_course_context")),
             achievements=enter(patch_documents("_check_upload_achievements")),
         )

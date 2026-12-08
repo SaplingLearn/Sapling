@@ -197,12 +197,27 @@ def _refused(conn, error, sql: str) -> None:
             conn.execute(sql)
 
 
+#: CHECKs another migration adds NOT VALID on purpose, for lock behaviour
+#: (every row they would scan was NULL then): the learning system
+#: (20261206174653_learning_system.sql). This file neither adds nor validates
+#: them, so they are not its to judge.
+_NOT_VALID_ELSEWHERE = frozenset({
+    "node_mastery_events_grader_backend_check",
+    "node_mastery_events_retention_check",
+    "node_mastery_events_propagated_to_check",
+    "node_mastery_events_student_confidence_check",
+    "node_mastery_events_seeds_check",
+    "documents_check_items_status_check",
+    "misconceptions_resolved_reason_check",
+})
+
+
 def _not_valid(conn) -> set[str]:
     rows = conn.execute(
         "SELECT conname FROM pg_constraint"
         " WHERE connamespace = 'public'::regnamespace AND NOT convalidated"
     ).fetchall()
-    return {r["conname"] for r in rows}
+    return {r["conname"] for r in rows} - _NOT_VALID_ELSEWHERE
 
 
 def _constraints(conn, table: str) -> dict[str, str]:

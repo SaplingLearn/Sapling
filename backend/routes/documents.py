@@ -46,7 +46,6 @@ from services.request_limits import aenforce_abuse_limit, enforce_abuse_limit, r
 from services.upload_validation import DOCX, PDF, PPTX, extension_of, matching_type, too_large_detail
 from models import ScanConceptsBody, UpdateDocumentBody
 from services.durable import workflow_id
-from services.document_indexing import schedule_document_index
 from services import document_jobs
 from services.llm_budget import LLMBudgetExceeded
 from services.documents.errors import ConceptScanFailed
@@ -80,9 +79,12 @@ from services.documents.post_roll import (  # noqa: F401  (re-export, #118)
     POST_ROLL_DRAIN_TIMEOUT_S,
     _POST_ROLL_TASKS,
     _check_upload_achievements,
+    _index_then_check_items,
+    _index_then_draft,
     _log_post_roll_exc,
     _refresh_course_context,
     _spawn_post_roll,
+    _stream_index_steps,
     drain_post_roll,
     hold_task,
 )
@@ -102,6 +104,7 @@ from services.documents import folders as folders_service, library_api
 from services.documents.page_count import page_count_of
 from services.documents.stream import abandon_upload, spawn_upload_post_roll, upload_event_stream
 
+from agents._providers import model_mode
 from agents.deps import SaplingDeps
 from agents.document import merge_gate, process_document, DocumentProcessingResult
 
@@ -211,7 +214,6 @@ async def update_document(document_id: str, request: Request, body: UpdateDocume
     await _require_owned_document(document_id, user_id)
     updates.update(await library_api.resolve_filing(user_id, sent))
     return await update_document_row(document_id, user_id, updates)
-
 
 
 def _upload_request_id(request: Request) -> str:
@@ -436,9 +438,16 @@ async def upload_document_sync(
     # abstract course id matched none, so it only cleared the cache).
     background_tasks.add_task(_refresh_course_context, offering_id, user_id)
     background_tasks.add_task(_check_upload_achievements, user_id)
-    # #482: this route never indexed. Gradebook syllabus uploads come through
-    # it, so none of them reached RAG. Same entry point as the streaming route.
-    background_tasks.add_task(schedule_document_index, doc_id, user_id)
+    # #482: gradebook syllabus uploads come through here, so it indexes too, as
+    # the streaming route does. PKG-04: check items cite the chunks indexing
+    # writes, so indexing and drafting are ONE task; the E2E lane (function
+    # mode) runs it inline, as post-response handlers are unregistered there.
+    index = (_index_then_check_items, doc_id, user_id, course_id,
+             [c.name for c in result.concepts.concepts])
+    if model_mode() == "function":
+        await asyncio.to_thread(*index)
+    else:
+        background_tasks.add_task(*index)
 
     response = dict(full_row)
     response["categories"] = _grading_categories_from(result)
@@ -534,7 +543,7 @@ def scan_document_concepts(document_id: str, request: Request, body: ScanConcept
     try:
         return scan_for_document(user_id, document_id)
     except ConceptScanFailed as e:
-        raise HTTPException(status_code=500, detail=e.detail)
+        raise HTTPException(status_code=500, detail=e.detail) from e
 
 
 @router.post("/course/{course_id}/scan-concepts")
@@ -551,7 +560,7 @@ def scan_course_concepts(course_id: str, request: Request, body: ScanConceptsBod
     try:
         return _scan_concepts_for_course(user_id, course_id)
     except ConceptScanFailed as e:
-        raise HTTPException(status_code=500, detail=e.detail)
+        raise HTTPException(status_code=500, detail=e.detail) from e
 
 
 # -- folders ----------------------------------------------------------------

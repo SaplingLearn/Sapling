@@ -42,7 +42,7 @@ def _msgs(session_id, *times):
 def _handles(quiz=(), cards=(), messages=(), settings=({"daily_goal_minutes": 40},)):
     h = {name: MagicMock() for name in
          ("quiz_attempts", "flashcards", "sessions", "messages", "user_settings")}
-    for name, rows in zip(PAGED, (quiz, cards, messages)):
+    for name, rows in zip(PAGED, (quiz, cards, messages), strict=True):
         h[name].select_with_count.return_value = (list(rows), len(rows))
     h["user_settings"].select.return_value = list(settings)
     return h

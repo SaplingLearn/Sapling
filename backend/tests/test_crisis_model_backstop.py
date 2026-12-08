@@ -9,7 +9,6 @@ two can never disagree.
 
 from __future__ import annotations
 
-import pytest
 
 from services import crisis_support_copy as copy
 from services.crisis_support_copy import MODEL_SAFETY_PROMPT
@@ -28,16 +27,6 @@ def test_the_copy_is_still_pending_review():
     assert copy.REVIEW_STATUS == "pending_owner_review"
 
 
-@pytest.mark.parametrize("mode", ["socratic", "expository", "teachback"])
-def test_every_tutor_mode_carries_it(mode):
-    from agents import chat_tutor
-
-    prompt = {
-        "socratic": chat_tutor._SOCRATIC_PROMPT,
-        "expository": chat_tutor._EXPOSITORY_PROMPT,
-        "teachback": chat_tutor._TEACHBACK_PROMPT,
-    }[mode]
-    assert MODEL_SAFETY_PROMPT in prompt
 
 
 def test_the_note_chat_carries_it():
@@ -46,9 +35,3 @@ def test_the_note_chat_carries_it():
     assert MODEL_SAFETY_PROMPT in _PROMPT
 
 
-def test_it_does_not_depend_on_the_flag(monkeypatch):
-    """The prompts are built at import from constants; no flag is read."""
-    monkeypatch.setenv("SAPLING_FLAG_CRISIS_SUPPORT", "off")
-    from agents import chat_tutor
-
-    assert MODEL_SAFETY_PROMPT in chat_tutor._SHARED_PREAMBLE

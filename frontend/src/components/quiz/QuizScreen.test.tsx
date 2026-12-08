@@ -39,6 +39,8 @@ const quizApi = vi.hoisted(() => ({
   getAttempt: vi.fn(),
   listAttempts: vi.fn(),
   describeConcept: vi.fn(),
+  // No learner-model plan: the home keeps the graph's tier ranking.
+  getQuizPlan: vi.fn(async () => { throw new Error("no plan"); }),
 }));
 vi.mock("@/lib/quiz/api", () => quizApi);
 
@@ -310,5 +312,36 @@ describe("QuizScreen — Done drops the deep link (#537)", () => {
     expect(navigations).toEqual([{ via: "push", url: "/dashboard?node=c1" }]);
     // …and the History API is NOT used to fake a cross-route move.
     expect(location.pathname).toBe("/quiz");
+  });
+});
+
+describe("QuizScreen — the stated confidence follows the learning loop (#866 K46)", () => {
+  /** Home → start: the first question on screen. */
+  async function openFirstQuestion(): Promise<void> {
+    render(
+      <ToastProvider>
+        <QuizScreen />
+      </ToastProvider>,
+    );
+    const start = await screen.findByTestId("quiz-start", undefined, { timeout: 3000 });
+    await act(async () => {
+      start.click();
+    });
+    await screen.findByTestId("quiz-answer-option-A", undefined, { timeout: 3000 });
+  }
+
+  it("asks 'How sure are you?'", async () => {
+    await openFirstQuestion();
+    expect(await screen.findByTestId("quiz-confidence")).toBeTruthy();
+  });
+
+  it("keeps the page's TopBar and the app's nav during the attempt, as on main", async () => {
+    await openFirstQuestion();
+    // The question screen sits under the page's own header: no focus session.
+    expect(document.querySelector("[data-quiz-session]")).toBeNull();
+    expect(screen.queryByTestId("quiz-session-top")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Quiz" })).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-leave")).toHaveTextContent("Leave");
+    expect(screen.getByTestId("quiz-panel")).toContainElement(await screen.findByTestId("quiz-confidence"));
   });
 });

@@ -18,7 +18,6 @@ from agents.deps import SaplingDeps
 from agents.document import DocumentProcessingResult
 from services import document_jobs, document_pipeline, events_service
 from services.agent_events import SaplingEvent, sapling_event_to_sse
-from services.document_indexing import schedule_document_index
 from services.documents.page_count import page_count_of
 from services.documents.persistence import (
     DocumentSave,
@@ -30,8 +29,10 @@ from services.documents.persistence import (
 )
 from services.documents.post_roll import (
     _check_upload_achievements,
+    _index_then_check_items,
     _refresh_course_context,
     _spawn_post_roll,
+    _stream_index_steps,
     hold_task,
 )
 from services.documents.upload import (
@@ -163,25 +164,40 @@ async def _pipeline_frames(save: DocumentSave, deps: SaplingDeps):
     ))
 
 
-def spawn_upload_post_roll(save: DocumentSave) -> None:
+def _concept_names(save: DocumentSave) -> list[str]:
+    """The concept names the check-item drafting is seeded with: the
+    pipeline's last word, or the result the row was saved from."""
+    result = save.final or save.result
+    return [c.name for c in result.concepts.concepts] if result is not None else []
+
+
+def spawn_upload_post_roll(save: DocumentSave, index_steps: list[tuple] | None = None) -> None:
     """Hand a saved document's follow-up work to held tasks, once: the class
-    context refresh, the achievement check and the index.
+    context refresh, the achievement check and the index-then-draft chain.
 
     The stream calls it for every upload (its response is the stream, so
-    BackgroundTasks would run too late to be of use). `/upload/sync` calls it
-    only for a request that went away after the save (`abandon_upload`):
-    BackgroundTasks never run for a response that is never sent."""
+    BackgroundTasks would run too late to be of use), passing the index
+    step(s) `_stream_index_steps` chose (none when function mode already ran
+    the chain inline). `/upload/sync` calls it only for a request that went
+    away after the save (`abandon_upload`): BackgroundTasks never run for a
+    response that is never sent, and the chain is spawned with the rest."""
     if save.doc_id is None or save.post_roll_spawned:
         return
     save.post_roll_spawned = True
+    if index_steps is None:
+        # #482: the id only — the indexer reads everything else off the
+        # stored row, which is what lets the sweeper re-drive this same work
+        # if the attempt dies with the process. PKG-04: indexing then the
+        # check-item drafting that cites its chunks, as ONE ordered task.
+        index_steps = [(
+            "index_then_check_items", _index_then_check_items,
+            save.doc_id, save.user_id, save.course_id, _concept_names(save),
+        )]
     _spawn_post_roll(
         # update_course_context aggregates an OFFERING (#759).
         ("update_course_context", _refresh_course_context, save.offering_id, save.user_id),
         ("check_upload_achievements", _check_upload_achievements, save.user_id),
-        # #482: the id only. The indexer reads everything else off
-        # the stored row, which is what lets the sweeper re-drive
-        # this same work if the attempt below dies with the process.
-        ("index_document", schedule_document_index, save.doc_id, save.user_id),
+        *index_steps,
     )
 
 
@@ -314,7 +330,12 @@ async def _post_roll_frames(save: DocumentSave, final: DocumentProcessingResult)
                 filename=filename, result=final,
                 any_category=save.merge_failed,
             )
-            spawn_upload_post_roll(save)
+            # Learning loop PKG-04: in function mode the index-then-draft
+            # chain runs inline here (no step left to spawn).
+            index_steps = await _stream_index_steps(
+                save.doc_id, user_id, save.course_id, _concept_names(save),
+            )
+            spawn_upload_post_roll(save, index_steps)
         except Exception:
             logger.exception("Post-save steps failed for '%s' (document %s saved)",
                              filename, doc_id)

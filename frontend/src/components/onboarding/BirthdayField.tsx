@@ -34,12 +34,12 @@ const FIELD = cn(
 /** The Month and Year dropdowns' buttons, in the field's own type size. */
 const DROPDOWN_BUTTON: React.CSSProperties = { padding: "7px 10px", fontSize: 14 };
 /** The month arrows; off (and faint) at either end of the days on offer. */
-const ARROW = "size-8 shrink-0 justify-center p-0 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent";
+const ARROW = "size-8 shrink-0 justify-center p-0 disabled:cursor-not-allowed disabled:text-ink-400 disabled:hover:bg-transparent";
 const DAY = cn(
   "mx-auto flex size-9 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0",
   "text-base text-text tabular-nums [font-family:inherit] hover:bg-bg-subtle",
   "focus-visible:rounded-full focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-  "disabled:cursor-not-allowed disabled:text-text-muted disabled:opacity-45 disabled:hover:bg-transparent",
+  "disabled:cursor-not-allowed disabled:text-ink-400 disabled:hover:bg-transparent",
 );
 /** A day's cell. Every one has the height, so a week of none still takes its row. */
 const CELL = "h-10 p-0";

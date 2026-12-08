@@ -16,7 +16,6 @@ vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: () => state.mobile }));
 vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [state.pref, vi.fn()] }));
 vi.mock("./SideNav", () => ({ SideNav: () => <aside data-testid="sidenav" /> }));
 vi.mock("./TopNav", () => ({ TopNav: () => <nav data-testid="topnav" /> }));
-vi.mock("./ShellActions", () => ({ ShellCornerActions: () => null }));
 vi.mock("./FeedbackFlow", () => ({ FeedbackFlow: () => null }));
 vi.mock("./SessionFeedbackGlobal", () => ({ SessionFeedbackGlobal: () => null }));
 vi.mock("./AchievementUnlockWatcher", () => ({ AchievementUnlockWatcher: () => null }));
@@ -56,7 +55,9 @@ describe("ShellFrame — the frame", () => {
     const { main } = renderShell();
     expect(screen.getByTestId("topnav")).toBeTruthy();
     expect(document.querySelector("[data-shell-frame]")).toBeNull();
-    expect(main.className).toBe("flex-1 overflow-y-auto min-w-0 relative z-1");
+    // No rounded panel around the page either: <main> sits straight in the column.
+    expect(document.querySelector("[data-shell-panel]")).toBeNull();
+    expect(main.closest("[data-shell-panel]")).toBeNull();
     cleanup();
     state.mobile = false;
     state.pref = "topnav";

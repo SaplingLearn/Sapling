@@ -150,7 +150,14 @@ def test_the_chunk_columns_a_token_may_read_cover_what_student_scoped_code_reads
 
 def test_the_attempt_insert_grant_is_the_list_the_code_checks():
     granted = _column_list(r"table_name = 'quiz_attempts'\s+AND c\.column_name IN \((.*?)\)")
-    assert granted == set(ATTEMPT_INSERT_COLUMNS)
+    # The learning system's Exam Twin column is granted by its own hardening
+    # unit, which runs after this file (the learning system's tables and
+    # columns are newer than this hardening).
+    from db.migration_units import unit_sql
+
+    hardening = unit_sql("20261206180000_learning_system_hardening.sql")
+    assert "GRANT INSERT (session_mode) ON public.quiz_attempts TO authenticated" in hardening
+    assert granted | {"session_mode"} == set(ATTEMPT_INSERT_COLUMNS)
 
 
 def test_column_grants_are_built_from_the_catalog():

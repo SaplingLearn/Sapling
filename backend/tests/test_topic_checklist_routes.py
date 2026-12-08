@@ -54,3 +54,5 @@ def test_owned_requests_preserve_scope(client, method, suffix, body, expected):
 def test_checked_requires_a_real_boolean(client, value):
     client.cookies.set("sapling_session", mint_session("u", secret="checklist-test-secret"))
     assert client.patch("/api/topic-checklist/u/courses/c/topics/key", json={"checked": value}).status_code == 422
+
+

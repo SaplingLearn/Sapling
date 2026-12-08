@@ -8,10 +8,11 @@ Covers:
 - POST /api/quiz/generate — agent success path (quiz_agent.run mocked)
 - POST /api/quiz/generate — agent failure degrades to 502
 """
-import pytest
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 from fastapi.testclient import TestClient
 
 from main import app
@@ -22,7 +23,9 @@ from tests.db_fakes import fake_table, with_async_twins
 from tests.split_patches import patch_quiz
 
 # #117: a sync PostgREST call reached on the event loop raises here.
-pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401,E402  (fixture)
+
+pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop", "unplanned_generation")
 
 client = TestClient(app)
 
@@ -34,39 +37,6 @@ def _noop_ctx_agent():
     return AsyncMock(
         return_value=SimpleNamespace(output=SimpleNamespace(model_dump=lambda: {}))
     )
-
-
-# ── Scoring formula (pure logic, no HTTP) ────────────────────────────────────
-
-class TestMasteryScoreFormula:
-    """
-    The formula in submit_quiz:
-        mastery_after = clamp(mastery_before + (correct * 0.03) - (wrong * 0.02), 0.0, 1.0)
-    """
-
-    def _calc(self, before: float, correct: int, total: int) -> float:
-        wrong = total - correct
-        return max(0.0, min(1.0, before + (correct * 0.03) - (wrong * 0.02)))
-
-    def test_perfect_score_increases_mastery(self):
-        assert self._calc(0.5, 5, 5) == pytest.approx(0.5 + 0.15)
-
-    def test_zero_score_decreases_mastery(self):
-        assert self._calc(0.5, 0, 5) == pytest.approx(0.5 - 0.10)
-
-    def test_partial_score(self):
-        # 3 correct (+0.09), 2 wrong (-0.04)
-        assert self._calc(0.5, 3, 5) == pytest.approx(0.55)
-
-    def test_mastery_clamped_at_1(self):
-        assert self._calc(0.95, 5, 5) == 1.0
-
-    def test_mastery_clamped_at_0(self):
-        assert self._calc(0.05, 0, 5) == 0.0
-
-    def test_mastery_unchanged_when_score_balances_out(self):
-        # e.g. 2 correct (+0.06) vs 3 wrong (-0.06) ≈ no change
-        assert self._calc(0.5, 2, 5) == pytest.approx(0.5)
 
 
 # ── POST /api/quiz/submit ────────────────────────────────────────────────────
@@ -119,13 +89,27 @@ def _make_table(questions=None):
     return factory
 
 
+def _bkt_graph(user_id, graph_update, course_id=None, *, retention=None, defer=None):
+    """PKG-14b: a stand-in graph that applies each evidence with the real BKT
+    update from the node's 0.5, reporting before/after the way
+    apply_graph_update does — so a submit's direction is the evidence's."""
+    from learning.bkt import update
+
+    p, changes = 0.5, []
+    for ev in graph_update["evidence"]:
+        after = update(p, ev["channel"], ev["correct"])
+        changes.append({"concept": "Loops", "before": p, "after": after})
+        p = after
+    return changes
+
+
 @contextmanager
 def _submit_quiz_mocks(questions=None):
     with (
         patch_quiz("table", side_effect=with_async_twins(_make_table(questions))),
-        # Mastery writes now route through apply_graph_update (the sanctioned
-        # graph path) instead of a direct graph_nodes.update.
-        patch_quiz("apply_graph_update"),
+        # Mastery writes route through apply_graph_update (the sanctioned
+        # graph path) as graded evidence only (PKG-14b).
+        patch_quiz("apply_graph_update", side_effect=_bkt_graph),
         patch_quiz("get_quiz_context", return_value={}),
         patch("services.quiz.submission.quiz_context_agent.run", new=_noop_ctx_agent()),
         # Also neutralize the persistence side of the background update so these
@@ -629,7 +613,7 @@ class TestSubmitQuizMasteryWrite:
     sanctioned graph path), keyed by concept_name + the abstract course id."""
 
     def test_mastery_write_routes_through_apply_graph_update(self):
-        apply_mock = MagicMock()
+        apply_mock = MagicMock(side_effect=_bkt_graph)
 
         def factory(name):
             mock = MagicMock()
@@ -678,12 +662,15 @@ class TestSubmitQuizMasteryWrite:
         # after the response, never inside the submit the student waits on.
         assert callable(kwargs["defer"])
         assert getattr(kwargs["defer"], "__name__", "") == "add_task"
-        updated = args[1]["updated_nodes"]
-        assert len(updated) == 1
-        assert updated[0]["concept_name"] == "Loops"
-        # Perfect score → positive mastery delta.
-        assert updated[0]["mastery_delta"] > 0
-        # The response still reports before/after.
+        # PKG-14b: graded evidence only — one mc evidence per question.
+        payload = args[1]
+        assert set(payload) == {"evidence"}
+        # owner decision 2 (A94): SAMPLE_QUESTIONS carry no stem key, so their
+        # hash is None — hashless questions count ONCE per attempt
+        assert [(e["node_id"], e["channel"], e["correct"]) for e in payload["evidence"]] == [
+            ("node1", "mc", True),
+        ]
+        # The response reports the span the graph wrote.
         data = r.json()
         assert data["mastery_after"] > data["mastery_before"]
 
@@ -716,18 +703,18 @@ def _generate_table_factory(*, course_id: str = "course1", concept_name: str = "
 class TestQuizAgentSuccess:
     """Happy path: quiz_agent.run returns a Quiz, route persists + responds."""
 
-    def test_returns_agent_output_in_legacy_wire_shape(self):
-        """The keyed wire shape a caller that explicitly opts in still
-        gets: per-option `correct` booleans and the explanation.
+    def test_the_wire_shape_keeps_the_key_and_the_response_does_not(self):
+        """Two shapes, one of which never leaves the server.
 
-        "Legacy" is about the flag, not about grading — `submit_quiz`
-        grades from the attempt's stored `questions_json` and consumes only
-        `question_id`/`selected_label` off the payload, so it never needed
-        this shape and doesn't now. What this pins is the deprecated opt-in
-        path staying intact while the grace window is open (see
-        GenerateQuizBody.include_answer_key, #546); the keyless default
-        every real caller gets is covered in
-        tests/test_quiz_answers_c.py::TestIncludeAnswerKey."""
+        The WIRE shape (`_agent_question_to_wire`) is what lands in
+        `questions_json` and what `submit_quiz` and `/answer` grade from, so
+        it carries per-option `correct` booleans and the explanation. The
+        RESPONSE is the keyless projection of it. #546 deleted
+        `include_answer_key`, so the second half holds for every caller —
+        this request still sends the dead flag to prove it buys nothing.
+
+        "Legacy" was always about the flag, not about grading: `submit_quiz`
+        consumes only `question_id`/`selected_label` off the payload."""
         fake_quiz = Quiz(questions=[
             QuizQuestion(
                 question="What is 2+2?",
@@ -762,19 +749,24 @@ class TestQuizAgentSuccess:
         assert len(data["questions"]) == 1
 
         q = data["questions"][0]
-        # Wire format must match the legacy shape submit_quiz expects.
         assert q["id"] == 1
         assert q["question"] == "What is 2+2?"
-        assert q["explanation"] == "Basic arithmetic."
         assert q["concept_tested"] == "Arithmetic"
         assert q["difficulty"] == "easy"
-        assert isinstance(q["options"], list)
-        assert len(q["options"]) == 4
-        # Each option has label/text/correct.
         labels = [o["label"] for o in q["options"]]
         assert labels == ["A", "B", "C", "D"]
-        # Exactly one correct option, and it's the one whose text == "4".
-        correct = [o for o in q["options"] if o["correct"]]
+        # Keyless: no verdicts, and no explanation to read one off.
+        assert all("correct" not in o for o in q["options"])
+        assert "explanation" not in q
+
+        # The shape that WAS stored, straight off the same helper the route
+        # used. This is the legacy wire shape `submit_quiz` expects, answer
+        # key included — it just never reaches a browser.
+        from routes.quiz import _agent_question_to_wire
+
+        wire = _agent_question_to_wire(fake_quiz.questions[0], 1)
+        assert wire["explanation"] == "Basic arithmetic."
+        correct = [o for o in wire["options"] if o["correct"]]
         assert len(correct) == 1
         assert correct[0]["text"] == "4"
 

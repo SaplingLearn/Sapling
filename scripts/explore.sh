@@ -319,16 +319,18 @@ do_up() {
   # exported BEFORE it starts.
   export SAPLING_MODEL_MODE=function
   export SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e
+  # Spec §13 A5: the E2E env scales the ZPD gate seconds; e2e-up.sh defaults
+  # it, set here so the explorer's stack is visibly the lane's.
+  export LEARNING_GATE_TIME_SCALE=0.01
   # ADR 0028: never send exploration traffic to PostHog: no project token,
   # no client. e2e-up.sh blanks both too; set here as well so the explore
   # lane does not depend on it.
   export POSTHOG_PROJECT_TOKEN=
   export POSTHOG_PERSONAL_API_KEY=   # erasure is not gated by capture
-  # Unconditional (matches CI's unconditional dummy, #439): the below-seam RAG
-  # path can still bill a real key even in function mode, and an ambient real
-  # key routinely stays exported in dev shells. This only exports into this
-  # process tree (the stack we're about to boot) — it never mutates the
-  # operator's actual shell.
+  # Unconditional (#439): the below-seam RAG path can still bill a real key
+  # even in function mode, and an ambient real key routinely stays exported in
+  # dev shells. This only exports into this process tree (the stack we're
+  # about to boot) — it never mutates the operator's actual shell.
   export GEMINI_API_KEY=e2e-dummy-key-no-billing
   # Same for the agents' provider (ADR 0030): function mode never dials Claude;
   # the dummy makes sure a slip in this local-only harness can't bill either.

@@ -108,12 +108,48 @@ ARGUMENTS: dict[str, dict[str, str]] = {
     "stash_tutor_session": {"p_course_id": "null", "p_offering_id": "null",
                             "p_ttl_seconds": "600", "p_tombstone_ttl_seconds": "60",
                             "p_max_entries": "10"},
+    # The learning system (20261206174653_learning_system.sql). Each refuses
+    # input outside its CHECKs before it touches a table.
+    # check_item_reports.reason / .surface are CHECKed enums.
+    "check_item_report": {"p_reason": "'unclear'", "p_surface": "'loop'"},
+    "check_item_report_quarantine": {"p_reason": "'unclear'", "p_surface": "'loop'"},
+    # Refuses a status outside ('approved', 'retired').
+    "check_item_review_decide": {"p_status": "'retired'"},
+    # Refuses anything but a JSON array of checks; no course = every course
+    # (the SETUP node is course-less).
+    "learning_evidence_snapshot": {"p_course_id": "null", "p_checks": "'[]'::jsonb"},
+    # Re-seals only as a v2 ciphertext.
+    "learning_prequestion_guess_reseal": {"p_new": "'enc2:0:smoke'"},
+    # Only sessions and tutor_pending_sessions hold a nested ciphertext.
+    "encryption_aad_swap_nested": {"p_table": "'sessions'"},
+    # Refuses any policy but the current one, an input hash that is not a
+    # sha256 hex digest and a model label that is not provider:model. The
+    # smoke user has no enrollment, so the call ends at the ownership answer;
+    # test_checklist_budget_db.py drives admission end to end.
+    "checklist_budget_admit": {
+        "p_input_hash": "repeat('a', 64)",
+        "p_policy": "'checklist-50k-3x8192-v2'",
+        "p_models": "array['anthropic:claude-haiku-5-5']::text[]",
+    },
+    # The envelope: a plan of exactly these arrays.
+    "learning_evidence_void_commit": {
+        "p_plan": "jsonb_build_object('edges', '[]'::jsonb, 'mirrors', '[]'::jsonb, "
+                  "'misconceptions', '[]'::jsonb, 'nodes', '[]'::jsonb, "
+                  "'state_rows', '[]'::jsonb, 'states_expected', '[]'::jsonb, "
+                  "'voids', '[]'::jsonb)",
+    },
 }
 
 #: function -> why no blind call can run it to the end. Listed functions are
 #: still called (a class-42 error still fails); an entry whose function now
 #: runs clean, or no longer exists, fails the test so the list cannot rot.
-CANNOT_CALL_BLIND: dict[str, str] = {}
+CANNOT_CALL_BLIND: dict[str, str] = {
+    # Past the envelope it refuses a plan whose members do not form one
+    # evidence transaction (events, state rows and the nodes they name must
+    # agree), so a blind plan cannot reach the writes. The evidence path's
+    # integration tests (test_learning_evidence_transaction_db.py) commit real plans.
+    "learning_evidence_commit": "a plan must be one consistent evidence transaction",
+}
 
 _STASH = (
     "select public.stash_tutor_session(p_session_id => '{sid}', p_user_id => '" + SMOKE_ID + "', "

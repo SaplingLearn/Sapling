@@ -25,6 +25,9 @@ export interface Reader {
   askTutor: AskTutor;
   /** A question is on its way to the tutor. */
   tutorBusy: boolean;
+  /** Inside another surface (the Tutor's artifacts pane): no page-level
+   *  actions (Export PDF prints the page, the ask box opens another session). */
+  embedded?: boolean;
 }
 
 const ReaderContext = React.createContext<Reader | null>(null);

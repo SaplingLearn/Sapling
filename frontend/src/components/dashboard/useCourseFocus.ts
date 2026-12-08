@@ -13,9 +13,14 @@ export function useCourseFocus() {
   const zoomedCourse = zoomRequest?.courseId ?? null;
   const zoomToCourse = (courseId: string) =>
     setZoomRequest((r) => ({ courseId: r?.courseId === courseId ? null : courseId, seq: (r?.seq ?? 0) + 1 }));
+  /** Zoom to a course without toggling (a `?course=` link, not a click). */
+  const focusCourse = React.useCallback(
+    (courseId: string) => setZoomRequest((r) => ({ courseId, seq: (r?.seq ?? 0) + 1 })),
+    [],
+  );
   return {
     keyHoverCourse, setKeyHoverCourse, graphHoverCourse, setGraphHoverCourse,
-    zoomRequest, zoomedCourse, zoomToCourse,
+    zoomRequest, zoomedCourse, zoomToCourse, focusCourse,
   };
 }
 

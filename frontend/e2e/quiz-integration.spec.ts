@@ -21,7 +21,7 @@
  *
  * The scripted quiz is a fixed three questions whose correct labels are B, C, A
  * (`agents/function_handlers_e2e.py::E2E_QUIZ_CORRECT_LABELS`) and the tutor
- * always answers `E2E_TUTOR_REPLY`. Both constants are mirrored in
+ * answers the loop's `E2E_LOOP_TUTOR_REPLY`. The constants are mirrored in
  * `support/quizStack.ts` — KEEP IN SYNC. Every journey asserts the scripted stem
  * before it answers, which doubles as the loud guard that the stack really is in
  * function mode rather than talking to live Gemini.
@@ -38,16 +38,22 @@ import {
   NOTE_CS_WEEK1_TITLE,
   SEEDED_RECURSION_ATTEMPT,
   SEEDED_RECURSION_MASTERY,
-  TUTOR_REPLY,
+  ASK_PANEL_REPLY_TAIL,
   answerAtEnd,
   chooseOption,
+  expectAskReply,
+  expectAskedAnswerKeepsItsCredit,
+  expectQuizAskSession,
   primeQuizBrowser,
   scriptedStem,
 } from "./support/quizStack";
+import { bktAfterCorrect, explanationOf, optionTextOf } from "./support/quiz";
 import { USER_ACTIVE } from "./support/stack";
 
-/** routes/quiz.py: 3 correct of 3 → delta = 3 × 0.03 = +0.09. */
-const ALL_CORRECT_DELTA = 3 * 0.03;
+/** PKG-14b (spec §11.2): 3 unassisted `mc` corrects from the node's stored
+ *  score (no learner_state row: BKT starts from it, #866 K03) —
+ *  the quiz has no legacy path after the cutover. */
+const ALL_CORRECT_AFTER = bktAfterCorrect(SEEDED_RECURSION_MASTERY, 3);
 
 /** The one attempt row this journey created — the seeded baseline attempts are
  *  namespaced `rich-*` and the route mints uuid4 ids. */
@@ -105,7 +111,7 @@ test("a quiz launched from the graph's concept card moves mastery and returns to
   // real delta rather than "the block finally rendered".
   await expect(card.getByTestId(`stage-concept-card-quiz-${SEEDED_RECURSION_ATTEMPT}`)).toBeVisible();
 
-  await card.getByRole("button", { name: "Quick quiz" }).click();
+  await card.getByTestId("tree-node-action-quiz").click();
 
   // The href the card builds carries the origin AND the way back (§6).
   await expect(page).toHaveURL(/\/quiz\?/);
@@ -127,10 +133,10 @@ test("a quiz launched from the graph's concept card moves mastery and returns to
   await expect(page.getByTestId("quiz-results-score")).toHaveText("3 of 3 correct");
   await expect(page.getByTestId("quiz-results-perfect")).toBeVisible();
 
-  // ── DB: the score really moved, by exactly the all-correct delta ─────────
+  // ── DB: the score really moved, to exactly the all-correct posterior ─────
   const masteryAfter = await masteryOf(NODE_RECURSION);
   expect(masteryAfter).toBeGreaterThan(masteryBefore);
-  expect(masteryAfter).toBeCloseTo(SEEDED_RECURSION_MASTERY + ALL_CORRECT_DELTA, 10);
+  expect(masteryAfter).toBeCloseTo(ALL_CORRECT_AFTER, 5);
 
   const attempts = await appAttemptsFor(NODE_RECURSION);
   expect(attempts).toHaveLength(1);
@@ -151,9 +157,12 @@ test("a quiz launched from the graph's concept card moves mastery and returns to
   const newRow = backCard.getByTestId(`stage-concept-card-quiz-${attemptId}`);
   await expect(newRow).toBeVisible({ timeout: 30_000 });
   await expect(newRow).toContainText("3/3");
-  // `formatMasteryDelta` renders +9% for 0.25 → 0.34. The sign is the point:
-  // an all-correct quiz can never render a negative move.
-  await expect(newRow).toContainText("+9%");
+  // `formatMasteryDelta` renders the attempt's p_delta (p_after − p_before of
+  // the evidence, from the seeded 0.25: #866 K03). The sign is the point: an
+  // all-correct quiz can never render a negative move.
+  await expect(newRow).toContainText(
+    `+${Math.round((ALL_CORRECT_AFTER - SEEDED_RECURSION_MASTERY) * 100)}%`,
+  );
   await expect(backCard.getByTestId(`stage-concept-card-quiz-${SEEDED_RECURSION_ATTEMPT}`)).toBeVisible();
 });
 
@@ -280,21 +289,25 @@ test("Ask about this seeds the tutor, streams, and leaves the attempt intact", a
   const seed = page.getByTestId("quiz-ask-seed");
   await expect(seed).toContainText(scriptedStem(1));
   await expect(seed).toContainText("You chose A ·");
-  await expect(seed).toContainText("Q1 option A");
+  await expect(seed).toContainText(optionTextOf(1, "A"));
   await expect(seed).toContainText("The answer is B ·");
-  await expect(seed).toContainText("Q1 option B");
-  await expect(seed).toContainText(
-    "Scripted E2E fixture: option B is the marked answer for question 1.",
-  );
+  await expect(seed).toContainText(optionTextOf(1, "B"));
+  await expect(seed).toContainText(explanationOf(1, "B"));
 
-  // The streamed reply, byte-for-byte the function-mode constant.
-  await expect(sheet.getByText(TUTOR_REPLY)).toHaveCount(1, { timeout: 60_000 });
+  // The streamed reply, byte-for-byte the function-mode constant: the loop
+  // opener's turn.
+  await expectAskReply(sheet, 60_000);
+  await expect(sheet.getByText(ASK_PANEL_REPLY_TAIL)).toHaveCount(1, { timeout: 60_000 });
+  // Spec §13 A99: a quiz-ask session — the help on question 1 is recorded, and
+  // the session teaches from the first turn instead of probing,
+  // which is why the follow-up below is served rather than 409'd.
+  const askedHash = await expectQuizAskSession(USER_ACTIVE);
 
   // A follow-up streams again into the same session.
   await page.getByTestId("quiz-ask-input").fill("Can you give me one more example?");
   await page.getByTestId("quiz-ask-send").click();
   await expect(sheet).toContainText("Can you give me one more example?");
-  await expect(sheet.getByText(TUTOR_REPLY)).toHaveCount(2, { timeout: 60_000 });
+  await expect(sheet.getByText(ASK_PANEL_REPLY_TAIL)).toHaveCount(2, { timeout: 60_000 });
 
   // ── Closing puts the student back on the exact same item ─────────────────
   await page.getByTestId("quiz-ask-panel-close").click();
@@ -328,6 +341,8 @@ test("Ask about this seeds the tutor, streams, and leaves the attempt intact", a
   expect(finished.id).toBe(midAttempt.id);
   expect(finished.completed_at).not.toBeNull();
   expect(Number(finished.score)).toBe(2);
+  // …and its evidence on the asked question keeps its credit: the Ask came after the answer was locked (A99, #866 K20).
+  await expectAskedAnswerKeepsItsCredit(NODE_RECURSION, askedHash);
 
   // ── The handoff was real: the tutor now lists the session it opened ──────
   const sessionsAfter = await page.request.get(`/api/learn/sessions/${USER_ACTIVE}?limit=50`);
@@ -442,14 +457,14 @@ test("a deep link outside the active semester toasts and falls back to the ordin
   await expect(proposal).toBeVisible();
   await expect(proposal).not.toContainText(NODE_BIO_DNA_NAME);
 
-  // The topic list beside it groups only the in-scope courses.
+  // The topic list beside it groups only the in-scope courses. Since #849 a
+  // group is headed by its course name alone (the code is on the filter pill).
   const list = page.getByTestId("quiz-pick-list");
   await expect(list).toBeVisible();
-  // Groups are headed by the course NAME (the code and colour live on the
-  // filter pills above the list since #849).
-  await expect(list).toContainText("Introduction to Computer Science");
-  await expect(list).toContainText("Linear Algebra");
+  await expect(list.getByRole("heading", { name: "Introduction to Computer Science" })).toBeVisible();
+  await expect(list.getByRole("heading", { name: "Linear Algebra" })).toBeVisible();
   await expect(list).not.toContainText("Cell Biology");
+  await expect(list).not.toContainText("BIO110");
   await expect(page.getByTestId(`quiz-pick-${NODE_BIO_DNA}`)).toHaveCount(0);
   // Recursion is in scope: it is a row in the list unless it is the concept
   // already on the card, which the list does not offer twice.
@@ -478,7 +493,7 @@ test("All semesters resolves the same deep link to its concept card", async ({ p
 /**
  * `QUIZ_SHOTS=<dir> npx playwright test e2e/quiz-integration.spec.ts -g screenshots`
  *
- * Skipped by default so CI and every ordinary local run stay artifact-free; the
+ * Skipped by default so every ordinary run stays artifact-free; the
  * shots are a review aid, not an assertion. Uses the real app against the real
  * stack at the review viewport (1440×900).
  */

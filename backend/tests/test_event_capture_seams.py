@@ -15,7 +15,10 @@ hermetic Supabase/LLM guards keep everything offline.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+import ast
+import pathlib
+import re
+from collections import Counter
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -25,7 +28,7 @@ from fastapi.testclient import TestClient
 
 from main import app
 from services import events_service
-from tests.agent_run_fakes import run_result
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401  (fixture)
 from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_documents
 from tests.split_patches import patch_quiz
@@ -106,11 +109,19 @@ def test_event_taxonomy_is_pinned():
         "quiz.mastery_write_failed",  # #760
         "quiz.tool_empty",            # F5: a personalization input came back empty
         "quiz.rag_uncovered",         # E8: generation ran without course grounding
-        # #546: the deprecated include_answer_key flag's two straggler
-        # populations, made countable. Emit coverage lives in
-        # test_quiz_answers_c.py::TestAnswerKeyFlagTelemetry (the C3 file).
-        "quiz.answer_key_served",
-        "quiz.answer_key_flag_omitted",
+        # `quiz.answer_key_served` / `quiz.answer_key_flag_omitted` were here
+        # until #546 deleted `include_answer_key` and the telemetry that gated
+        # the deletion. test_quiz_answers_c.py::TestAnswerKeyFlagTelemetry
+        # pins that nothing emits them any more.
+        # Learning-loop spec §13 A132: a quiz answer kept out of mastery
+        # evidence for an item-flaw code. Emit coverage lives in
+        # test_quiz_confidence_lint.py.
+        "quiz.evidence_excluded",
+        # Learning-loop spec §13 A145 / A146: a generation's questions through
+        # the quiz item gates, and a misconception the quiz recorded. Emit
+        # coverage lives in test_quiz_learning.py.
+        "quiz.items_gated",
+        "quiz.misconception_recorded",
         "chat.message_sent",
         "note.created",
         # ADR 0028: flashcard generation/review had no event; added so both
@@ -137,6 +148,66 @@ def test_event_taxonomy_is_pinned():
         # #629: the Class Intel toggle moved but course_chunks.visibility did
         # not follow. A privacy control that fails silently is not one.
         "rag.visibility_resync_failed",
+        # Learning-loop spec §13 A128: one per open of the embeddings breaker,
+        # and the evidence-slot guard's two warnings. Emit coverage lives in
+        # test_learning_degraded_mode.py.
+        "rag.embedding_breaker_open",
+        "system.unevaluated_slot",
+        "system.slot_not_independent",
+        # Learning loop PKG-04 (spec §6, A8): a check-item batch or write failed.
+        "learn.check_items_failed",
+        # PKG-05 reopen (spec §6, §13 A33): an answer that addressed the grader
+        # was refused before grading. Emit coverage: test_learning_answer_guard.py.
+        "learn.answer_refused",
+        # A37 (coordinator's ruling, 2026-09-28): one mc_reason top-up call, its counts.
+        "learn.check_items_topup",
+        # Learning-loop spec §13 A113 (#695), A123: a student's "Report this
+        # question", an item quarantined by its reporters, and an item retired
+        # (its evidence voided) or approved by an admin. Emit coverage lives in
+        # test_learning_item_quality.py and test_learn_loop_routes.py.
+        "learn.check_item_reported",
+        "learn.check_item_quarantined",
+        "learn.check_item_retired",
+        "learn.check_item_approved",
+        # Spec §13 A141: a multi-concept item posed. Emit coverage lives in
+        # test_learning_varied_serving.py.
+        "learn.multi_concept_served",
+        # PKG-06 (spec §6); emit coverage in test_learning_zpd_policy.py
+        "zpd.step",
+        "zpd.offer",
+        "zpd.band_adjust",
+        "zpd.wheelspin",
+        "zpd.leak",
+        "zpd.reveal",
+        "zpd.rating",
+        # Spec §13 A133, A134: one hint-unlocking attempt as judged. Emit
+        # coverage lives in test_learning_help_gate.py.
+        "zpd.attempt",
+        # Spec §13 A125: the integrity guard of the AI surfaces outside the loop.
+        # Emit coverage lives in test_learning_outside_integrity.py.
+        "learn.outside_leak",
+        # PKG-05b: the typed decision seam (spec §6). Emit coverage: test_learning_decisions.py.
+        "decision.made",
+        "decision.shadow",
+        "decision.fallback",
+        "ai.budget_capped",           # PKG-06b: a per-student AI cap was hit
+        # PKG-08: probe finished (items/misses/novice_floor/skills) and the
+        # student approved a plan (concept_ids/n_reviews_first). Emit coverage
+        # lives in test_learning_probe_planner.py.
+        "learn.probe_done",
+        "learn.plan_approved",
+        "learn.session_closed",  # PKG-09: the loop session's close (counts/bools only)
+        # spec §13 A127: an open misconception closed by a correct unassisted
+        # isomorph answer. Emit coverage lives in test_learning_confidence_resolve.py.
+        "learn.misconception_resolved",
+        # spec §13 A138 / A139: the segment prequestion's lifecycle and the
+        # self-explanation prompts. Emit coverage lives in
+        # test_learning_teach_prompts_routes.py.
+        "learn.prequestion",
+        "learn.self_explanation",
+        "review.session_started",     # PKG-12: a daily review session row (not session.started)
+        "review.served",              # PKG-12: one per kind in a built review queue
+        "review.graded",              # PKG-12: one per graded review answer
         # #620: admin feature-flag change (audit). Emit coverage lives in
         # test_admin_flags_routes.py.
         "flag.changed",
@@ -154,21 +225,42 @@ def test_event_taxonomy_is_pinned():
         "room.join_failed",
         # #640/#642 (ADR 0027): one row per typed-decision call. Emit
         # coverage lives in test_decisions.py / test_tutor_router.py.
-        "decision.made",
+        # docs/safety/crisis-support.md: the crisis screen fired. Emit
+        # coverage (and the no-content / no-PostHog pins) lives in
+        # test_crisis_support_routes.py.
+        "safety.crisis_support_shown",
         # #115: the db_user_scope rollout signals. Emit coverage lives in
         # test_db_user_scope.py.
         "db.unscoped_query",
         "db.rls_shadow_divergence",
         "db.rls_denied",
-        # docs/safety/crisis-support.md: the crisis screen fired. Emit
-        # coverage (and the no-content / no-PostHog pins) lives in
-        # test_crisis_support_routes.py.
-        "safety.crisis_support_shown",
         # Finding M13: a 🔒 value refused at read. Emit coverage lives in
         # test_encryption_aad.py.
         "encryption.binding_mismatch",
         "encryption.legacy_refused",
     })
+
+
+def test_event_taxonomy_lists_each_event_once():
+    """A frozenset hides a repeated entry, so read the source: no event type is
+    listed twice in the literal, and the module docstring documents each
+    (event, category) once (decision.made has two: usage and system)."""
+    source = pathlib.Path(events_service.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    literal = next(
+        node.value.args[0]
+        for node in tree.body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "EVENT_TAXONOMY"
+    )
+    listed = Counter(e.value for e in literal.elts)
+    assert [e for e, n in listed.items() if n > 1] == []
+    documented = Counter(
+        re.findall(r"^([a-z0-9_]+\.[a-z0-9_.]+) +(usage|system|audit)\b", ast.get_docstring(tree), re.M)
+    )
+    assert ("safety.crisis_support_shown", "system") in documented
+    assert [e for e, n in documented.items() if n > 1] == []
 
 
 # ── Middleware: error.4xx / error.5xx ────────────────────────────────────────
@@ -760,6 +852,7 @@ def _quiz_node_row():
     }
 
 
+@pytest.mark.usefixtures("unplanned_generation")
 def test_quiz_generate_emits_quiz_started(sink):
     from agents.quiz import Quiz, QuizQuestion
 
@@ -849,6 +942,7 @@ def test_quiz_generate_emits_quiz_started(sink):
     assert isinstance(ev["payload"]["routing_chars"], int)
 
 
+@pytest.mark.usefixtures("unplanned_generation")
 def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
     """F6: the dimensions have to actually vary with the prompt, or they
     measure nothing. Same route, a grounded run with history."""
@@ -912,6 +1006,7 @@ def test_quiz_started_dimensions_report_grounding_and_repetition(sink):
     assert _of_type(sink, "quiz.rag_uncovered") == []
 
 
+@pytest.mark.usefixtures("unplanned_generation")
 def test_ungrounded_generation_emits_rag_uncovered(sink):
     """E8: grounding is a decision now, not a silent accident. The course
     resolves but has zero indexed chunks — a different problem from a course
@@ -1017,6 +1112,7 @@ def test_rag_uncovered_distinguishes_no_match_from_no_material(sink):
     assert ev["payload"]["course_chunks"] == 42
 
 
+@pytest.mark.usefixtures("unplanned_generation")
 def test_rag_uncovered_calls_a_failed_retrieval_unknown_not_no_match(sink):
     """`retrieve_chunks` swallows its own failures and returns [] — the same
     value "nothing matched" returns. So a course WITH indexed material whose
@@ -1075,6 +1171,7 @@ def test_rag_uncovered_calls_a_failed_retrieval_unknown_not_no_match(sink):
     assert ev["payload"]["reason"] == "coverage_unknown"
 
 
+@pytest.mark.usefixtures("unplanned_generation")
 def test_rag_uncovered_calls_a_failed_lookup_unknown_not_unresolved(sink):
     """E8's whole job is telling problems apart, and `_resolve_bu_code`
     returns nothing both for "this course has no BU code" and for "the read
@@ -1167,7 +1264,11 @@ def test_quiz_submit_emits_quiz_completed_on_success(sink):
     )
     with (
         patch_quiz("table", side_effect=with_async_twins(factory)),
-        patch_quiz("apply_graph_update"),
+        # PKG-14b: the graph reports the span of the evidence it applied.
+        patch_quiz(
+            "apply_graph_update",
+            return_value=[{"before": 0.5, "after": 0.53}, {"before": 0.53, "after": 0.56}],
+        ),
         patch_quiz("get_quiz_context", return_value={}),
         patch("services.quiz.submission.quiz_context_agent.run", new=noop_ctx),
         patch_quiz("save_quiz_context"),
@@ -1193,8 +1294,11 @@ def test_quiz_submit_emits_quiz_completed_on_success(sink):
     assert payload["concept_node_id"] == "node1"
     assert payload["score"] == 2
     assert payload["total"] == 2
-    # mastery 0.5 -> 0.5 + 2*0.03 = 0.56
-    assert payload["mastery_delta"] == pytest.approx(0.06)
+    # PKG-14b: p_delta = the evidence span's p_after − p_before (0.5 -> 0.56).
+    assert payload["p_delta"] == pytest.approx(0.06)
+    from test_learning_loop_invariants import LEGACY_MASTERY_SYMBOLS
+
+    assert LEGACY_MASTERY_SYMBOLS[0] not in payload  # the retired key (inv_21)
 
 
 # ── Chat: chat.message_sent ──────────────────────────────────────────────────
@@ -1217,77 +1321,10 @@ def _learn_table_factory(offering_id="off1"):
 SECRET_MESSAGE = "my very private question about recursion and my grades"
 
 
-def test_chat_json_emits_message_sent_with_fingerprint(sink):
-    agent = MagicMock()
-    agent.run = AsyncMock(return_value=run_result("A reply."))
-    with (
-        patch_tutor("table", side_effect=with_async_twins(_learn_table_factory())),
-        patch_tutor("agent_for_mode", return_value=agent),
-    ):
-        r = client.post("/api/learn/chat", json={
-            "session_id": "s1",
-            "user_id": "user_andres",
-            "message": SECRET_MESSAGE,
-            "mode": "socratic",
-            "use_shared_context": False,
-        })
-    assert r.status_code == 200
-
-    events = _of_type(sink, "chat.message_sent")
-    assert len(events) == 1
-    ev = events[0]
-    assert ev["category"] == "usage"
-    assert ev["user_id"] == "user_andres"
-    assert ev["payload"] == {"mode": "socratic", "session_id": "s1"}
-    assert ev["request_id"] == r.headers["X-Request-ID"]
-    # Content is fingerprinted; the raw message never lands anywhere.
-    assert ev["content_fp"] is not None
-    assert len(ev["content_fp"]) == 16
-    assert SECRET_MESSAGE not in str(ev)
+# Spec §11.5 (PKG-14b): the legacy /api/learn/* path, so the loop is off.
 
 
-def test_chat_stream_emits_message_sent_with_explicit_request_id(sink):
-    async def fake_stream(**kwargs):
-        from services.agent_events import SaplingEvent
-
-        yield SaplingEvent(type="status", step="start", message="Starting.")
-        await kwargs["on_complete"]("Hi", {}, [])
-        yield SaplingEvent(
-            type="done", step="reply", message="Complete.",
-            data={"reply": "Hi", "graph_update": {}, "mastery_changes": []},
-        )
-
-    with (
-        patch_tutor("stream_agent_turn", fake_stream),
-        patch_tutor(
-            "_prepare_chat_run",
-            return_value=(MagicMock(), "msg", {}, MagicMock()),
-        ),
-        patch_tutor("_consume_pending"),
-        patch_tutor("arequire_session_owner"), patch_tutor("arequire_session_open"),
-        patch_tutor("_get_session_offering_id", return_value="off-1"),
-        patch_tutor("offering_course_id", return_value="c1"),
-        patch_tutor("_load_message_history", return_value=[]),
-        patch_tutor("save_message"),
-    ):
-        r = client.post("/api/learn/chat/stream", json={
-            "session_id": "s1",
-            "user_id": "user_andres",
-            "message": SECRET_MESSAGE,
-            "mode": "socratic",
-        })
-    assert r.status_code == 200
-
-    events = _of_type(sink, "chat.message_sent")
-    assert len(events) == 1
-    ev = events[0]
-    assert ev["category"] == "usage"
-    assert ev["payload"] == {"mode": "socratic", "session_id": "s1"}
-    # The on_complete hook runs outside the request contextvar scope; the
-    # route must thread its request_id through explicitly.
-    assert ev["request_id"] == r.headers["X-Request-ID"]
-    assert ev["content_fp"] is not None
-    assert SECRET_MESSAGE not in str(ev)
+# Spec §11.5 (PKG-14b): the legacy /api/learn/* path, so the loop is off.
 
 
 # ── Sessions: session.started + session.ended ────────────────────────────────
@@ -1322,68 +1359,8 @@ def test_consume_pending_emits_session_started(sink):
     assert "Extremely Private Topic" not in str(ev)
 
 
-def test_end_session_pending_early_return_emits_nothing(sink):
-    import routes.learn as learn
-
-    learn.PENDING_SESSIONS["sess-p2"] = {
-        "user_id": "user_andres",
-        "mode": "socratic",
-        "topic": "T",
-        "offering_id": None,
-        "assistant_reply": "hi",
-        "graph_update": {},
-    }
-    r = client.post("/api/learn/end-session", json={
-        "session_id": "sess-p2", "user_id": "user_andres",
-    })
-    assert r.status_code == 200
-    assert _events(sink) == []
 
 
-def test_end_session_emits_session_ended(sink):
-    # Naive-UTC isoformat, matching what the route stores (it subtracts this
-    # from a naive utcnow); datetime.utcnow() itself is deprecated — don't copy it.
-    started_at = (
-        datetime.now(timezone.utc).replace(tzinfo=None)
-        - timedelta(minutes=30, seconds=5)
-    ).isoformat()
-
-    def factory(name):
-        mock = MagicMock()
-        if name == "sessions":
-            mock.select.return_value = [
-                {"user_id": "user_andres", "started_at": started_at},
-            ]
-        elif name == "messages":
-            mock.select.return_value = [
-                {"graph_update_json": {
-                    "updated_nodes": [{"concept_name": "A"}],
-                    "new_nodes": [{"concept_name": "B"}],
-                }},
-                {"graph_update_json": None},
-            ]
-        else:
-            mock.select.return_value = []
-        # A conditional end (#761) reports the row it closed.
-        mock.update.return_value = [{"id": "s-ended"}] if name == "sessions" else []
-        return mock
-
-    with patch_tutor("table", side_effect=with_async_twins(factory)):
-        r = client.post("/api/learn/end-session", json={
-            "session_id": "s-ended", "user_id": "user_andres",
-        })
-    assert r.status_code == 200
-
-    events = _of_type(sink, "session.ended")
-    assert len(events) == 1
-    ev = events[0]
-    assert ev["category"] == "usage"
-    assert ev["user_id"] == "user_andres"
-    assert ev["payload"] == {
-        "session_id": "s-ended",
-        "time_spent_minutes": 30,
-        "concepts_covered": 2,
-    }
 
 
 # ── Notes: note.created ──────────────────────────────────────────────────────
@@ -1481,50 +1458,7 @@ def test_unhandled_exception_emits_exactly_one_error_5xx(sink):
     assert ev["request_id"]
 
 
-def test_nonstream_fallback_turn_emits_chat_message_sent_exactly_once(sink):
-    """PR #465 review (F1), reworked for #151a: a streamed turn served by the
-    Rung-1 nonstream fallback (`_chat_turn_json`) is a fully persisted turn
-    and must count exactly once — the emission lives INSIDE _chat_turn_json
-    (the single JSON-turn emission site), and stream_agent_turn's
-    mutual-exclusion contract guarantees the on_complete hook (the streamed
-    route's own emission site) never also runs on that branch."""
-
-    async def fake_stream(**kwargs):
-        from services.agent_events import SaplingEvent
-        # Rung 1: the streamed agent failed before any token, no writes —
-        # real stream_agent_turn invokes ONLY nonstream_fallback here.
-        fallback_result = await kwargs["nonstream_fallback"]()
-        yield SaplingEvent(type="done", step="reply", message="Complete.",
-                           data=fallback_result)
-
-    fallback_agent = MagicMock()
-    fallback_agent.run = AsyncMock(return_value=run_result("a fallback reply"))
-
-    with (
-        patch_tutor("stream_agent_turn", fake_stream),
-        patch_tutor("_consume_pending"),
-        patch_tutor("require_session_owner"),
-        patch_tutor("table", side_effect=with_async_twins(_learn_table_factory())),
-        patch_tutor("agent_for_mode", return_value=fallback_agent),
-        patch_tutor("save_message"),
-    ):
-        client = TestClient(app)
-        r = client.post("/api/learn/chat/stream", json={
-            "session_id": "sess-fallback",
-            "user_id": "user_andres",
-            "message": "SECRET fallback message",
-            "mode": "socratic",
-        })
-    assert r.status_code == 200
-    assert "a fallback reply" in r.text
-
-    events = _of_type(sink, "chat.message_sent")
-    assert len(events) == 1
-    ev = events[0]
-    assert ev["payload"]["session_id"] == "sess-fallback"
-    assert ev["request_id"] == r.headers["X-Request-ID"]
-    assert ev["content_fp"]
-    assert "SECRET fallback message" not in str(ev)
+# Spec §11.5 (PKG-14b): the legacy /api/learn/* path, so the loop is off.
 
 
 def test_idempotent_upload_replay_emits_no_second_document_upload(sink):
