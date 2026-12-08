@@ -7,6 +7,8 @@
  */
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import type { AttemptSummary } from "@/lib/quiz/types";
+import { finishedAt, historyTitle, isOfCourse, movedConcepts, quizV2SessionHref, scorePercent } from "@/lib/quizV2/history";
+import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import { studyGuideReaderHref } from "@/lib/toolHrefs";
 import {
@@ -328,7 +330,8 @@ export interface RecentRow {
   resultColor: string;
   /** Mastery change per concept, in percentage points. */
   chips: { id: string; name: string; delta: number }[];
-  /** Where the row leads, when it leads somewhere (a guide opens its reader). */
+  /** Where the row leads, when it leads somewhere (a guide opens its reader,
+   *  a quiz v2 session its summary). */
   href?: string;
 }
 
@@ -348,6 +351,27 @@ function quizRows(attempts: AttemptSummary[], courseId: string, conceptIds: Set<
       meta: `Quiz · ${fmtWhen(ts, today)}`,
       result: `${pct}%`, resultColor: scoreColor(pct),
       chips: moved ? [{ id: a.concept_node_id, name: a.concept_name, delta: Math.round(a.p_delta! * 100) }] : [],
+    };
+  });
+}
+
+/**
+ * Finished quiz v2 sessions on this course or on one of its concepts: the
+ * quizzes taken from the Quiz page. A row opens the session's summary. Its
+ * score and mastery changes are the ones the session kept when it ended; one
+ * that kept none shows its date and nothing made up.
+ */
+function sessionRows(sessions: QuizV2HistoryRow[], courseId: string, conceptIds: Set<string>, today: Date): RecentRow[] {
+  const here = sessions.filter(s => Number.isFinite(finishedAt(s)) && isOfCourse(s, courseId, conceptIds));
+  return here.map(s => {
+    const pct = scorePercent(s);
+    return {
+      key: `v${s.id}`, at: finishedAt(s), kind: "quiz" as const,
+      title: historyTitle(s),
+      meta: `Quiz · ${fmtWhen(s.completed_at!, today)}`,
+      result: pct === null ? "" : `${pct}%`, resultColor: pct === null ? DIM : scoreColor(pct),
+      chips: movedConcepts(s),
+      href: quizV2SessionHref(s.id),
     };
   });
 }
@@ -389,12 +413,15 @@ function guideRows(guides: GuideCard[], courseId: string, today: Date): RecentRo
 
 /**
  * The course's Recent Activity, newest first, at most RECENT_MAX rows: its
- * finished quizzes, its flashcard reviews (decks named for one of its concepts
- * or for the course itself, less the cards made for another course) and its
- * study guides.
+ * finished quizzes (the older quiz's attempts and quiz v2's sessions, in one
+ * order), its flashcard reviews (decks named for one of its concepts or for
+ * the course itself, less the cards made for another course) and its study
+ * guides.
  */
 export function recentActivity(input: {
   attempts: AttemptSummary[];
+  /** Finished quiz v2 sessions; none when that read failed or is not in yet. */
+  sessions: QuizV2HistoryRow[];
   cards: FlashcardRow[];
   guides: GuideCard[];
   topics: Concept[];
@@ -404,8 +431,10 @@ export function recentActivity(input: {
   const { topics, course, today } = input;
   const courseId = course?.course_id || "";
   const deckNames = [...topics.map(t => t.name), course?.course_name || "", course?.course_code || ""];
+  const conceptIds = new Set(topics.map(t => t.id));
   const rows = [
-    ...quizRows(input.attempts, courseId, new Set(topics.map(t => t.id)), today),
+    ...quizRows(input.attempts, courseId, conceptIds, today),
+    ...sessionRows(input.sessions, courseId, conceptIds, today),
     ...deckRows(cardsOfCourse(input.cards, courseId), new Set(deckNames.map(n => n.toLowerCase()).filter(Boolean)), today),
     ...guideRows(input.guides, courseId, today),
   ];

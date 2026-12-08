@@ -30,6 +30,7 @@ import type {
   QuizV2GenerateRequest,
   QuizV2GenerationFrame,
   QuizV2Hint,
+  QuizV2HistoryRow,
   QuizV2Item,
   QuizV2ItemSource,
   QuizV2SourceSet,
@@ -403,10 +404,12 @@ export const fetchQuizV2Resume = (
     withUser("/resume", userId, courseId ? { course_id: courseId } : undefined),
   );
 
+/** The student's FINISHED sessions, newest first (at most 50, a year back).
+ *  Not the session rows: each is the score and concepts kept when it ended. */
 export const fetchQuizV2History = (
   userId: string,
   opts: { courseId?: string | null; limit?: number } = {},
-): Promise<{ sessions: QuizV2Session[] }> => {
+): Promise<{ sessions: QuizV2HistoryRow[] }> => {
   const extra: Record<string, string> = {};
   if (opts.courseId) extra.course_id = opts.courseId;
   if (opts.limit) extra.limit = String(opts.limit);

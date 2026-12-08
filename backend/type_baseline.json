@@ -45,7 +45,7 @@
   "db/seed_local_rich.py::reportArgumentType": 4,
   "db/seed_local_study.py::reportArgumentType": 2,
   "db/seed_staging.py::reportArgumentType": 2,
-  "main.py::reportArgumentType": 4,
+  "main.py::reportArgumentType": 3,
   "routes/admin_check_items.py::reportArgumentType": 1,
   "routes/admin_flags.py::reportArgumentType": 1,
   "routes/admin_jobs.py::reportArgumentType": 1,
