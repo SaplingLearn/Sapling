@@ -208,6 +208,28 @@ class TestCourseDetail:
         assert len(body["assignments"]) == 2
         assert body["curve_mode"] == "raw"
 
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("/courses/123/assignments/456/submissions/789",
+             "https://www.gradescope.com/courses/123/assignments/456/submissions/789"),
+            ("//example.com/courses/123/assignments/456", None),
+            (None, None),
+        ],
+    )
+    def test_gradescope_submission_links_only_use_valid_paths(self, path, expected):
+        rows = _base_rows()
+        rows["assignments"] = [{
+            "id": "a1", "enrollment_id": "enr1", "title": "Midterm",
+            "category_id": None, "source": "gradescope", "gradescope_assignment_path": path,
+            "points_possible": 100.0, "points_earned": 80.0,
+        }]
+        rs, t1, t2, _ = _patched(rows)
+        with rs, t1, t2:
+            response = client.get("/api/gradebook/courses/cs161", params={"user_id": "u1"})
+        assert response.status_code == 200
+        assert response.json()["assignments"][0].get("gradescope_assignment_url") == expected
+
     def test_curved_course_applies_bell_curve(self):
         rows = _base_rows()
         rows["enrollments"] = [

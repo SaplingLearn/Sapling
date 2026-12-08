@@ -21,6 +21,8 @@ import {
 import { humanizeError } from "@/lib/errorMessage";
 import { applyCurveToAssignment, hasCurveData } from "@/components/Gradebook/curveUtils";
 import { EditWeightsModal } from "@/components/Gradebook/EditWeightsModal";
+import { CourseGradescope } from "@/components/Gradebook/CourseGradescope";
+import { CourseDeadlines } from "@/components/Gradebook/CourseDeadlines";
 import { AssignmentList } from "@/components/Gradebook/AssignmentList";
 import { AssignmentModal, type AssignmentDraft } from "@/components/Gradebook/AssignmentModal";
 import { LetterScaleEditor } from "@/components/Gradebook/LetterScaleEditor";
@@ -491,15 +493,20 @@ export function GradebookCourseScreen({ courseId }: Props) {
   return (
     <FullHeightScreen>
       <TopBar
-        breadcrumb={
-          <Link href="/gradebook" className="text-text-dim no-underline">
-            ← Gradebook
-          </Link>
-        }
+        title={data?.course_name}
+        breadcrumb={data && [data.course_code, data.semester].filter(Boolean).join(" · ")}
         actions={
           <div className="flex gap-2 items-center">
             {data && (
               <>
+                <button
+                  type="button"
+                  data-testid="gradebook-add-assignment"
+                  className="btn btn--primary"
+                  onClick={() => setAssignModal({ open: true, initial: null })}
+                >
+                  + Add assignment
+                </button>
                 {hasCurve && (
                   <div className="flex bg-bg-subtle rounded-[20px] p-0.5">
                     {(["raw", "curved"] as const).map((mode) => (
@@ -532,6 +539,12 @@ export function GradebookCourseScreen({ courseId }: Props) {
             >
               Letter Scale
             </button>
+            <Link
+              href={data?.semester ? `/gradebook?semester=${encodeURIComponent(data.semester)}` : "/gradebook"}
+              className="btn no-underline"
+            >
+              ← Grades
+            </Link>
           </div>
         }
       />
@@ -547,7 +560,19 @@ export function GradebookCourseScreen({ courseId }: Props) {
             <ErrorBanner message={fetchError} onRetry={loadInitial} />
           ) : data ? (
             <>
-              <Masthead data={data} />
+              <Masthead
+                data={data}
+                predictedLetter={predictedLetter}
+                predictedPercent={predictedCurvedPercent}
+              >
+                <CourseGradescope
+                  key={JSON.stringify([userId, courseId, data.semester])}
+                  userId={userId}
+                  courseId={courseId}
+                  semester={currentSemesterParam() ?? data.semester}
+                  onSynced={refresh}
+                />
+              </Masthead>
               <GradeCompositionBar
                 categories={data.categories}
                 assignments={
@@ -582,16 +607,24 @@ export function GradebookCourseScreen({ courseId }: Props) {
                 onTogglePredictorCurve={() => setPredictorCurveEnabled((v) => !v)}
               />
               {/* AssignmentList always receives real grades — the predictor is display-only */}
-              <AssignmentList
-                assignments={data.assignments}
-                curvedAssignments={data.curve_mode === "curved" ? curvedAssignments : undefined}
-                categories={data.categories}
-                droppedIds={droppedAssignmentIds(data.categories, data.assignments)}
-                highlightedCategory={highlightedCategory}
-                onAdd={() => setAssignModal({ open: true, initial: null })}
-                onEditFull={(a) => setAssignModal({ open: true, initial: a })}
-                onEditGrade={onEditGrade}
-              />
+              <div className="grid items-start gap-8 lg:grid-cols-3">
+                <div className="min-w-0 lg:col-span-2">
+                  <AssignmentList
+                    assignments={data.assignments}
+                    curvedAssignments={data.curve_mode === "curved" ? curvedAssignments : undefined}
+                    categories={data.categories}
+                    droppedIds={droppedAssignmentIds(data.categories, data.assignments)}
+                    highlightedCategory={highlightedCategory}
+                    onAdd={() => setAssignModal({ open: true, initial: null })}
+                    onEditFull={(a) => setAssignModal({ open: true, initial: a })}
+                    onEditGrade={onEditGrade}
+                  />
+                </div>
+                <CourseDeadlines
+                  assignments={data.assignments}
+                  onOpen={assignment => setAssignModal({ open: true, initial: assignment })}
+                />
+              </div>
             </>
           ) : null}
         </div>
@@ -664,12 +697,16 @@ export function GradebookCourseScreen({ courseId }: Props) {
 }
 
 // ───────────────────────────────────────────────────────────────────────────
-// Masthead — single-row identity strip. Code + semester kicker, course
-// name in a smaller serif, letter+percent at the right. Hovering the
-// letter cluster reveals the full scale; we don't burn vertical space on
-// it since it's reference info, not a hero metric.
+// Current and what-if grades sit beside the course's Gradescope controls.
 // ───────────────────────────────────────────────────────────────────────────
-function Masthead({ data }: { data: GradebookCourse }) {
+function Masthead({
+  data, predictedLetter, predictedPercent, children,
+}: {
+  data: GradebookCourse;
+  predictedLetter: string | null;
+  predictedPercent: number | null;
+  children: React.ReactNode;
+}) {
   const isEmpty = data.percent === null;
   const scale = compactLetterScale(data.letter_scale);
   const scaleText = scale
@@ -682,37 +719,38 @@ function Masthead({ data }: { data: GradebookCourse }) {
   const letterColor = percentColor(data.percent);
   return (
     <header
-      className="flex items-end justify-between gap-8 mb-8 pb-5 border-b border-b-border"
+      className="flex flex-wrap items-end justify-between gap-8 mb-8 pb-5 border-b border-b-border"
     >
-      <div className="min-w-0">
-        <div
-          className="mono text-md text-text-muted mb-2"
-        >
-          {data.course_code}
-          {data.semester ? ` · ${data.semester}` : ""}
+      <div className="flex items-end gap-5">
+        <div>
+          <div className="label-micro mb-1.5">Now</div>
+          <div
+            title={`Letter scale: ${scaleText}`}
+            className="flex items-baseline gap-2.5 shrink-0 cursor-help"
+            style={{ color: letterColor }}
+          >
+            <span
+              className={cn("font-display font-medium text-[42px] leading-none tracking-[-0.03em]", isEmpty ? "italic opacity-50" : "not-italic")}
+            >
+              {data.letter ?? "—"}
+            </span>
+            <span
+              className={cn("mono text-[15px] font-semibold tracking-[-0.02em]", isEmpty ? "opacity-50" : "opacity-85")}
+            >
+              {data.percent === null ? "—" : `${data.percent.toFixed(1)}%`}
+            </span>
+          </div>
         </div>
-        <h1
-          className="font-display font-medium text-[length:clamp(26px,_3vw,_38px)] leading-[1.08] tracking-[-0.02em] text-text m-0"
-        >
-          {data.course_name}
-        </h1>
+        <span className="text-text-muted mb-2.5" aria-hidden="true">›</span>
+        <div>
+          <div className="label-micro mb-1.5">Predicted</div>
+          <div className="flex items-baseline gap-2.5" style={{ color: percentColor(predictedPercent) }}>
+            <span className="font-display text-4xl leading-none">{predictedLetter ?? "—"}</span>
+            {predictedPercent !== null && <span className="mono text-md font-semibold">{predictedPercent.toFixed(1)}%</span>}
+          </div>
+        </div>
       </div>
-      <div
-        title={`Letter scale: ${scaleText}`}
-        className="flex items-baseline gap-2.5 shrink-0 cursor-help"
-      >
-        <span
-          className={cn("font-display font-medium text-[42px] leading-none tracking-[-0.03em]", isEmpty ? "italic" : "not-italic", isEmpty ? "opacity-50" : "opacity-100")} style={{ color: letterColor }}
-        >
-          {isEmpty ? "—" : (data.letter ?? "—")}
-        </span>
-        <span
-          className={cn("mono", "text-[15px] font-semibold tracking-[-0.02em]", isEmpty ? "opacity-50" : "opacity-85")}
-          style={{ color: letterColor }}
-        >
-          {data.percent === null ? "—" : `${data.percent.toFixed(1)}%`}
-        </span>
-      </div>
+      {children}
     </header>
   );
 }
@@ -787,6 +825,7 @@ function GradeCompositionBar({
   const currentTier = current !== null ? tierFor(scale, current) : undefined;
 
   const [tip, setTip] = React.useState<TipState | null>(null);
+  const [targetLetter, setTargetLetter] = React.useState("");
 
   if (sorted.length === 0) {
     return (
@@ -822,6 +861,7 @@ function GradeCompositionBar({
                 currentTier={currentTier}
                 projection={projection}
                 scale={scale}
+                targetLetter={targetLetter}
                 isPredicted={isPredicted}
               />
             )}
@@ -1014,6 +1054,18 @@ function GradeCompositionBar({
         />
       </div>
 
+      <label className="mt-5 flex items-center gap-2 text-sm text-text-dim">
+        Target grade
+        <select
+          className="rounded-sm border border-border bg-bg-input p-1"
+          value={targetLetter}
+          onChange={event => setTargetLetter(event.target.value)}
+        >
+          <option value="">Next grade</option>
+          {scale.map(tier => <option key={tier.letter} value={tier.letter}>{tier.letter}</option>)}
+        </select>
+      </label>
+
       {/* Cursor-following tooltip */}
       {tip && <CompositionTooltip tip={tip} />}
     </section>
@@ -1057,16 +1109,19 @@ function CompositionStatus({
   currentTier,
   projection,
   scale,
+  targetLetter,
   isPredicted = false,
 }: {
   current: number;
   currentTier: string | undefined;
   projection: ReturnType<typeof projectGrade>;
   scale: LetterScaleTier[];
+  targetLetter: string;
   isPredicted?: boolean;
 }) {
   const roundedCurrent = Math.round(current * 1e4) / 1e4;
-  const nextUp = [...scale]
+  const target = scale.find(tier => tier.letter === targetLetter);
+  const nextUp = target ?? [...scale]
     .sort((a, b) => a.min - b.min)
     .find((t) => roundedCurrent < t.min);
   let action: string;
@@ -1080,7 +1135,8 @@ function CompositionStatus({
     const need = nextUp.min - projection.floor;
     const requiredAvg = span > 0 ? (need / span) * 100 : 0;
     action = `Need ${Math.max(0, Math.ceil(requiredAvg))}%+ avg on the rest for ${nextUp.letter}`;
-  } else action = `${(nextUp.min - current).toFixed(1)} pts to ${nextUp.letter}`;
+  } else if (roundedCurrent >= nextUp.min) action = `${nextUp.letter} reached`;
+  else action = `${(nextUp.min - current).toFixed(1)} pts to ${nextUp.letter}`;
 
   return (
     <div className="flex items-baseline gap-2.5 min-w-0">

@@ -76,7 +76,7 @@ export const deleteCategory = (userId: string, categoryId: string) =>
 export const createGradedAssignment = (
   userId: string,
   courseId: string,
-  fields: Partial<Omit<GradedAssignment, 'id' | 'course_id' | 'source' | 'gradescope_assignment_path'>> & { title: string },
+  fields: Partial<Omit<GradedAssignment, 'id' | 'course_id' | 'source' | 'gradescope_assignment_path' | 'gradescope_assignment_url'>> & { title: string },
   semester?: string,
 ) =>
   fetchJSON<{ assignment: GradedAssignment }>('/api/gradebook/assignments', {
@@ -87,7 +87,7 @@ export const createGradedAssignment = (
 export const updateGradedAssignment = (
   userId: string,
   assignmentId: string,
-  fields: Partial<Omit<GradedAssignment, 'id' | 'course_id' | 'source' | 'gradescope_assignment_path'>>,
+  fields: Partial<Omit<GradedAssignment, 'id' | 'course_id' | 'source' | 'gradescope_assignment_path' | 'gradescope_assignment_url'>>,
 ) =>
   fetchJSON<{ updated: boolean }>(
     `/api/gradebook/assignments/${encodeURIComponent(assignmentId)}`,

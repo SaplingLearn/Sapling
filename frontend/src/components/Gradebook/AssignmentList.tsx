@@ -19,6 +19,11 @@ interface Props {
   highlightedCategory?: string | null;
 }
 
+function scoreFraction(assignment: GradedAssignment) {
+  const { points_earned: earned, points_possible: possible } = assignment;
+  return earned !== null && possible !== null && possible > 0 ? earned / possible : -1;
+}
+
 export function AssignmentList({
   assignments,
   curvedAssignments,
@@ -40,9 +45,15 @@ export function AssignmentList({
     return new Map(curvedAssignments.map((a) => [a.id, a]));
   }, [curvedAssignments]);
 
+  const [search, setSearch] = React.useState("");
+  const [sort, setSort] = React.useState("due");
+  const [filter, setFilter] = React.useState("");
   const grouped = React.useMemo(() => {
     const map = new Map<string | null, GradedAssignment[]>();
+    const query = search.trim().toLocaleLowerCase();
     for (const a of assignments) {
+      if (filter && (a.category_id ?? "uncategorized") !== filter) continue;
+      if (!a.title.toLocaleLowerCase().includes(query)) continue;
       const list = map.get(a.category_id) ?? [];
       list.push(a);
       map.set(a.category_id, list);
@@ -50,6 +61,8 @@ export function AssignmentList({
     // Most recent due date first, nulls last.
     for (const [, list] of map) {
       list.sort((a, b) => {
+        if (sort === "score") return scoreFraction(b) - scoreFraction(a);
+        if (sort === "name") return a.title.localeCompare(b.title, undefined, { numeric: true });
         if (a.due_date && b.due_date) return b.due_date.localeCompare(a.due_date);
         if (a.due_date) return -1;
         if (b.due_date) return 1;
@@ -57,84 +70,48 @@ export function AssignmentList({
       });
     }
     return map;
-  }, [assignments]);
+  }, [assignments, filter, search, sort]);
 
   const uncategorized = grouped.get(null) ?? [];
   const hasAny = assignments.length > 0;
-  const [hoveredTab, setHoveredTab] = React.useState<string | null>(null);
 
   return (
     <section>
       <div
-        className="flex justify-between items-baseline mb-7 gap-4 pb-3.5 border-b border-b-border"
+        className="flex flex-wrap justify-between items-baseline mb-7 gap-4 pb-3.5 border-b border-b-border"
       >
         <h2
           className="font-display font-medium text-2xl leading-[1.15] tracking-[-0.01em] text-text m-0"
         >
           Assignments
         </h2>
-        <div className="flex gap-2.5 items-center flex-wrap">
-          <button
-            type="button"
-            data-testid="gradebook-add-assignment"
-            onClick={onAdd}
-            className="btn btn--primary py-2 px-3.5 text-md"
-          >
-            + Add Assignment
-          </button>
-        </div>
+        {hasAny && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="search" aria-label="Search assignments" placeholder="Search assignments"
+              className="rounded-sm border border-border bg-bg-input px-2 py-1"
+              value={search} onChange={event => setSearch(event.target.value)} />
+            <label className="text-sm text-text-dim">
+              Sort{" "}
+              <select className="rounded-sm border border-border bg-bg-input p-1"
+                value={sort} onChange={event => setSort(event.target.value)}>
+                <option value="due">Due date</option>
+                <option value="name">Name</option>
+                <option value="score">Score</option>
+              </select>
+            </label>
+            <label className="text-sm text-text-dim">
+              Category{" "}
+              <select className="rounded-sm border border-border bg-bg-input p-1"
+                value={filter} onChange={event => setFilter(event.target.value)}>
+                <option value="">All</option>
+                {sortedCats.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
+                {assignments.some(a => !a.category_id) && <option value="uncategorized">Uncategorized</option>}
+              </select>
+            </label>
+          </div>
+        )}
       </div>
-
-      {hasAny && (
-        <div
-          className="flex gap-1.5 flex-wrap mb-7"
-        >
-          {sortedCats.map((cat) => {
-            const items = grouped.get(cat.id) ?? [];
-            if (items.length === 0) return null;
-            const isActive = highlightedCategory === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => {
-                  const el = document.getElementById(`category-${cat.id}`);
-                  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-                }}
-                onMouseEnter={() => setHoveredTab(cat.id)}
-                onMouseLeave={() => setHoveredTab(null)}
-                className={cn("py-[5px] px-3.5 rounded-[var(--r-full)] text-sm font-sans cursor-pointer [transition:border-color_0.12s,_background_0.12s,_color_0.12s] whitespace-nowrap", isActive ? "font-semibold" : "font-normal")} style={{ border: `1.5px solid ${isActive ? categoryColor(cat.name) : hoveredTab === cat.id ? "var(--border-strong)" : "var(--border)"}`, background: isActive
-                    ? `color-mix(in oklch, ${categoryColor(cat.name)}, transparent 85%)`
-                    : hoveredTab === cat.id ? "var(--bg-subtle)" : "var(--bg)", color: isActive ? categoryColor(cat.name) : hoveredTab === cat.id ? "var(--text)" : "var(--text-dim)" }}
-              >
-                {cat.name}
-                <span
-                  className="mono text-2xs text-text-muted ml-[5px]"
-                >
-                  {items.length}
-                </span>
-              </button>
-            );
-          })}
-          {uncategorized.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                const el = document.getElementById("category-uncategorized");
-                if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
-              onMouseEnter={() => setHoveredTab("__uncategorized__")}
-              onMouseLeave={() => setHoveredTab(null)}
-              className={cn(cn("py-[5px] px-3.5 rounded-[var(--r-full)] text-sm font-sans cursor-pointer [transition:border-color_0.12s,_background_0.12s,_color_0.12s] whitespace-nowrap", hoveredTab === "__uncategorized__" ? "bg-bg-subtle" : "bg-bg", hoveredTab === "__uncategorized__" ? "text-text" : "text-text-dim"), hoveredTab === "__uncategorized__" ? "border-[1.5px] border-border-strong" : "border-[1.5px] border-border")}
-            >
-              Uncategorized
-              <span className="mono text-2xs text-text-muted ml-[5px]">
-                {uncategorized.length}
-              </span>
-            </button>
-          )}
-        </div>
-      )}
+      {hasAny && grouped.size === 0 && <p className="text-sm text-text-muted">No assignments match your filters.</p>}
 
       {!hasAny ? (
         <EmptyEntries onAdd={onAdd} />
@@ -288,8 +265,15 @@ function CategoryGroup({
                   {a.due_date ? `Due ${a.due_date.slice(5, 7)}/${a.due_date.slice(8, 10)}/${a.due_date.slice(0, 4)}` : "No Due Date"}
                 </div>
               </button>
+              {a.gradescope_assignment_url && (
+                <a href={a.gradescope_assignment_url} target="_blank" rel="noopener noreferrer"
+                  className="text-xs text-text-dim shrink-0" aria-label={`View ${a.title} on Gradescope`}>
+                  Gradescope ↗
+                </a>
+              )}
               <div className="flex items-center gap-0.5 shrink-0">
                 <input
+                  key={a.points_earned ?? "ungraded"}
                   type="number"
                   placeholder="—"
                   defaultValue={a.points_earned ?? ""}

@@ -224,7 +224,7 @@ export function GradebookLanding() {
       <main
         className="p-(--pad-xl) relative overflow-hidden flex-[1_0_auto]"
       >
-        <div className="relative z-1">
+        <div className="relative z-1 max-w-310 mx-auto">
         <div
           className="flex items-start justify-between gap-4 flex-wrap"
         >
@@ -272,7 +272,7 @@ export function GradebookLanding() {
             onKeyDown={handleGridKeyDown}
             role="grid"
             aria-label="Courses"
-            className="grid grid-cols-[repeat(3,_minmax(0,_1fr))]" style={{ gap: COURSE_CARD_GRID_GAP }}
+            className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3" style={{ gap: COURSE_CARD_GRID_GAP }}
           >
             {courses.map((c) => (
               <CourseCard
