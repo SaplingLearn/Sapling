@@ -126,10 +126,35 @@ def extract_text_from_pptx_impl(file_bytes: bytes) -> str:
     return _clean_text("\n".join(chunks))
 
 
-#: Most text one workbook may yield. A sheet of raw data can run far past what
-#: is worth sending to the document agents; the rest is cut with a marker.
+#: Most text one workbook may yield, marker included. A sheet of raw data can
+#: run far past what is worth sending to the document agents; the rest is cut.
 MAX_XLSX_CHARS = 1_000_000
-_XLSX_TRUNCATED = "[spreadsheet truncated]"
+#: Most cells (an empty row counts as one) openpyxl may hand back across a
+#: workbook. Row tuples are as wide as their last cell's column, so a few KB of
+#: XML can name a cell at column XFD on every row; this bounds the work that
+#: text never reaches. A real sheet is far under it.
+MAX_XLSX_SCANNED_CELLS = 10_000_000
+XLSX_TRUNCATED = "[spreadsheet truncated]"
+
+
+class _XlsxOut:
+    """The text lines so far, refusing any that would pass ``MAX_XLSX_CHARS``
+    once the truncation marker is allowed for."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.size = 0  # len("\n".join(self.lines))
+
+    def fits(self, *new: str) -> bool:
+        added = sum(len(x) + 1 for x in new) - (0 if self.lines else 1)
+        return self.size + added + len(XLSX_TRUNCATED) + 1 <= MAX_XLSX_CHARS
+
+    def add(self, *new: str) -> None:
+        self.size += sum(len(x) + 1 for x in new) - (0 if self.lines else 1)
+        self.lines.extend(new)
+
+    def text(self, truncated: bool = False) -> str:
+        return _clean_text("\n".join(self.lines + ([XLSX_TRUNCATED] if truncated else [])))
 
 
 def _cell_text(value) -> str:
@@ -140,44 +165,56 @@ def _cell_text(value) -> str:
     return " ".join(str(value).split())
 
 
-def _sheet_rows(ws):
-    """A sheet's non-empty rows as `` | ``-joined lines, trailing blanks dropped."""
-    for row in ws.iter_rows(values_only=True):
-        cells = [_cell_text(v) for v in row or ()]
-        while cells and not cells[-1]:
-            cells.pop()
-        if cells:
-            yield " | ".join(cells)
+def _row_line(row) -> str:
+    cells = [_cell_text(v) for v in row]
+    while cells and not cells[-1]:
+        cells.pop()
+    return " | ".join(cells)
+
+
+def _xlsx_text(wb) -> str:
+    out = _XlsxOut()
+    scanned = 0
+    for ws in wb.worksheets:
+        # Ignore the sheet's declared <dimension>: openpyxl pads every row (and
+        # every skipped row) to it, so a tiny file declaring A1:XFD1048576
+        # would expand to billions of cells. Without it a row is as wide as
+        # its own last cell and a skipped row is empty.
+        ws.reset_dimensions()
+        header = [f"Sheet: {ws.title}"] if not out.lines else ["", f"Sheet: {ws.title}"]
+        for row in ws.iter_rows(values_only=True):
+            scanned += max(len(row), 1)
+            if scanned > MAX_XLSX_SCANNED_CELLS:
+                return out.text(truncated=True)
+            if not any(v is not None for v in row):
+                continue
+            line = _row_line(row)
+            if not line:
+                continue
+            new = [*header, line]
+            if not out.fits(*new):
+                return out.text(truncated=True)
+            out.add(*new)
+            header = []
+    return out.text()
 
 
 def extract_text_from_xlsx_impl(file_bytes: bytes) -> str:
     """Every sheet's non-empty rows as text: a ``Sheet: <name>`` line, then one
     line per row with its cells joined by `` | ``. Cached formula values are
-    read (``data_only``), never the formulas. Past ``MAX_XLSX_CHARS`` the rest
-    is cut and a marker line says so.
+    read (``data_only``), never the formulas. Past ``MAX_XLSX_CHARS`` of text
+    or ``MAX_XLSX_SCANNED_CELLS`` of cells the rest is cut and a marker line
+    says so.
     """
     from openpyxl import load_workbook
 
     # An XLSX is a zip of XML, as above; read-only openpyxl streams the sheets.
     check_office_xml(file_bytes, max_markup=MAX_XLSX_MARKUP)
     wb = load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
-    lines: list[str] = []
-    used = 0
     try:
-        for ws in wb.worksheets:
-            header_written = False
-            for line in _sheet_rows(ws):
-                if used + len(line) > MAX_XLSX_CHARS:
-                    lines.append(_XLSX_TRUNCATED)
-                    return _clean_text("\n".join(lines))
-                if not header_written:
-                    lines.extend(["", f"Sheet: {ws.title}"] if lines else [f"Sheet: {ws.title}"])
-                    header_written = True
-                lines.append(line)
-                used += len(line) + 1
+        return _xlsx_text(wb)
     finally:
         wb.close()
-    return _clean_text("\n".join(lines))
 
 
 def tesseract_available() -> Tuple[bool, str | None]:
