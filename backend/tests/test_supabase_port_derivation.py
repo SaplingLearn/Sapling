@@ -100,10 +100,10 @@ class TestFailsLoudly:
 class TestSlotArithmetic:
     """slot N = config.toml's band + 100·N (+ E2E_SUPABASE_PORT_SHIFT)."""
 
-    def _resolve(self, slot: str, config: Path, **extra) -> dict:
+    def _run_slot(self, slot: str, config: Path, **extra) -> subprocess.CompletedProcess[str]:
         script = (
             f'source "{REPO}/scripts/lib/e2e-slot.sh"\n'
-            f'resolve_e2e_slot "{REPO}" >/dev/null || exit 1\n'
+            f'resolve_e2e_slot "{REPO}" || exit 1\n'
             'echo "$SUPABASE_API_PORT $SUPABASE_DB_PORT $LOCAL_DB_URL"\n'
         )
         env = {
@@ -112,10 +112,13 @@ class TestSlotArithmetic:
             "E2E_SLOT": slot,
             **extra,
         }
-        result = subprocess.run(
+        return subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, cwd=REPO, env=env,
         )
-        assert result.returncode == 0, result.stderr
+
+    def _resolve(self, slot: str, config: Path, **extra) -> dict:
+        result = self._run_slot(slot, config, **extra)
+        assert result.returncode == 0, result.stderr or result.stdout
         api, db, url = result.stdout.split()
         return {"api": int(api), "db": int(db), "url": url}
 
@@ -158,12 +161,11 @@ class TestSlotArithmetic:
 
         assert ports["db"] == base["db"]["port"] + 1100
 
-    def test_slot_0_is_the_configs_band_unshifted(self, tmp_path):
-        base = _config_ports()
+    def test_slot_zero_is_reserved_for_the_dev_stack_even_in_ci(self):
+        result = self._run_slot("0", CONFIG, CI="true")
 
-        ports = self._resolve("0", CONFIG, CI="true")
-
-        assert (ports["api"], ports["db"]) == (base["api"]["port"], base["db"]["port"])
+        assert result.returncode == 1
+        assert "Use a slot 1.." in result.stdout
 
 
 class TestDriftGuard:
@@ -173,7 +175,7 @@ class TestDriftGuard:
         the stack boots from."""
         script = (
             f'source "{REPO}/scripts/lib/e2e-slot.sh"\n'
-            f'CI=true E2E_SLOT=0 resolve_e2e_slot "{REPO}" >/dev/null\n'
+            f'E2E_SLOT=1 resolve_e2e_slot "{REPO}" >/dev/null || exit 1\n'
             'SUPABASE_DB_PORT=54999\n'
             f'write_e2e_slot_supabase_config "{REPO}" && echo "NO GUARD"\n'
         )
