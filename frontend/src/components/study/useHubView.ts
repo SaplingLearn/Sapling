@@ -57,7 +57,7 @@ export function useHubView(input: {
   learnerNext?: StudyNext | null;
 }) {
   const { course, graph, cards, records, outline, links, outlineReady, st, today, learnerNext = null } = input;
-  const { assignments, attempts, guides } = records;
+  const { assignments, attempts, quizSessions, guides } = records;
   const cid = course.course_id;
   const label = courseLabel(course);
 
@@ -113,8 +113,8 @@ export function useHubView(input: {
     return dueReviewsQuizHref(cid, reviews.map(x => x.t.id));
   }, [learnerNext, cid, reviews]);
   const recent = React.useMemo(
-    () => recentActivity({ attempts, cards, guides, topics, course, today }),
-    [attempts, cards, guides, topics, course, today],
+    () => recentActivity({ attempts, sessions: quizSessions, cards, guides, topics, course, today }),
+    [attempts, quizSessions, cards, guides, topics, course, today],
   );
   const cardCount = React.useMemo(() => cardCounts(cardsOfCourse(cards, cid)), [cards, cid]);
 

@@ -19,7 +19,7 @@ vi.mock("@/components/quiz/results/QuizResults", () => ({ QuizResults: () => <di
 
 const quizApi = vi.hoisted(() => ({
   fetchQuizConfig: vi.fn(), generateQuiz: vi.fn(), answerQuestion: vi.fn(), submitQuiz: vi.fn(),
-  getAttempt: vi.fn(), listAttempts: vi.fn(), describeConcept: vi.fn(),
+  getAttempt: vi.fn(), listAttempts: vi.fn(),
 }));
 vi.mock("@/lib/quiz/api", () => quizApi);
 const graph = vi.hoisted(() => ({ getGraph: vi.fn(), getCourses: vi.fn(), fetchGamificationMe: vi.fn() }));
@@ -84,7 +84,7 @@ describe("the history's readings", () => {
 });
 
 describe("the course's practice (no plan)", () => {
-  it("is the history: a row per attempt with its score, a chart, and the way back into an unfinished one", () => {
+  it("is the history: a row per attempt with its score, and a chart", () => {
     render(<PracticeView a={practice([])} quizHref={QUIZ} />);
     expect(screen.queryByTestId("artifact-practice-run")).toBeNull();
     const earlier = screen.getByTestId("artifact-practice-earlier");
@@ -94,7 +94,8 @@ describe("the course's practice (no plan)", () => {
     expect(rows[1].textContent).toContain(PRACTICE_COPY.score(4, 5));
     expect(rows[1].textContent).toContain(PRACTICE_COPY.up("2/5"));
     expect(rows[0].textContent).toContain(PRACTICE_COPY.unfinished);
-    expect(within(rows[0]).getByTestId("artifact-practice-finish").getAttribute("href")).toContain("attempt=q5");
+    // an unfinished attempt is said, and is not a link: nothing resumes it
+    expect(within(rows[0]).queryByRole("link")).toBeNull();
     // four finished quizzes, one bar each, oldest first, each named
     const bars = within(screen.getByTestId("artifact-practice-chart")).getAllByRole("img");
     expect(bars.map((b) => b.getAttribute("aria-label")?.split(",")[0])).toEqual(["Trees", "Recursion", "Trees", "Recursion"]);
@@ -116,7 +117,6 @@ describe("the course's practice (no plan)", () => {
   it("draws no chart for fewer than three finished quizzes, and offers no way into Quiz while it is hidden", () => {
     render(<PracticeView a={practice([], HISTORY.slice(0, 3))} quizHref={null} />);
     expect(screen.queryByTestId("artifact-practice-chart")).toBeNull();
-    expect(screen.queryByTestId("artifact-practice-finish")).toBeNull();
     expect(screen.queryByTestId("artifact-practice-open")).toBeNull();
   });
 });

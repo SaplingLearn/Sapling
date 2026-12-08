@@ -374,6 +374,7 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
             "get_session": "filters on user_id; a wrong owner matches nothing",
             "update_session": "same filter, on the student's own row",
             "resumable_sessions": "the student's own sessions, scoped by user_id",
+            "completed_sessions": "the student's own finished sessions, scoped by user_id",
             "session_items": "items of a session the caller already proved is theirs",
             "get_item": "resolves the item, then proves the session is the caller's",
             "item_key": "the answer key, for the grader and the post-answer reveal",

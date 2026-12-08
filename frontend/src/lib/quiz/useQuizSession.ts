@@ -526,7 +526,7 @@ export function useQuizSession(userId: string, entry: EntryRequest, options: Qui
     }
   }, [apply, begin, end, isLive, runSubmit]);
 
-  // A `?attempt=<id>` entry (the resume strip, or a leave-and-return link) picks
+  // An entry that names an attempt (the Tutor's in-chat quiz, reopened) picks
   // the quiz back up without a stop on home.
   useEffect(() => {
     if (autoResumedRef.current || !entry.attempt || !userId) return;
@@ -603,8 +603,8 @@ export function useQuizSession(userId: string, entry: EntryRequest, options: Qui
       confirmLeave: () => {
         const next = apply({ type: "CONFIRM_LEAVE" });
         if (next.phase !== "paused") return;
-        // Embedded, the attempt stays unfinished on the server (Quiz offers
-        // it to resume) and the session goes back to its start.
+        // Embedded, the attempt stays unfinished on the server and the
+        // session goes back to its start.
         if (embedded) {
           apply({ type: "EXIT" });
           return;

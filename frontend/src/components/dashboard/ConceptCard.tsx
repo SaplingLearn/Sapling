@@ -21,7 +21,7 @@ import { Icon } from "../Icon";
 import type { GraphNode } from "@/lib/data";
 import { cn } from "@/lib/cn";
 import { relativeStudied } from "@/lib/quiz/relativeTime";
-import { formatMasteryDelta, TIER_META } from "../graph/concept/conceptModel";
+import { TIER_META } from "../graph/concept/conceptModel";
 import { useAddConcept, useConceptActions, type ConceptHistory } from "../graph/concept/useConceptActions";
 import { useRouter } from "next/navigation";
 import { useFlag } from "@/context/FlagsContext";
@@ -276,17 +276,17 @@ function CardHistory({ actions, root }: { actions: Actions; root: boolean }) {
       {!root && (
         <section aria-label="Recent quizzes" data-testid="stage-concept-card-quizzes">
           <h4 className="m-0 mb-1.5 label-micro">Recent quizzes</h4>
-          {actions.attempts === null ? (
+          {actions.recentQuizzes === null ? (
             <p className="m-0 text-sm text-text-muted">Loading…</p>
           ) : actions.recentQuizzes.length === 0 ? (
             <p className="m-0 text-sm text-text-muted">None yet</p>
           ) : (
             <ul className="m-0 p-0 list-none flex flex-col">
-              {actions.recentQuizzes.map((a) => (
-                <li key={a.quiz_id} data-testid={`stage-concept-card-quiz-${a.quiz_id}`} className="flex justify-between gap-2 py-1 text-sm border-b border-border last:border-b-0">
-                  <span>{relativeStudied(a.completed_at || a.created_at)}</span>
+              {actions.recentQuizzes.map((q) => (
+                <li key={q.id} data-testid={`stage-concept-card-quiz-${q.id}`} className="flex justify-between gap-2 py-1 text-sm border-b border-border last:border-b-0">
+                  <span>{relativeStudied(q.when)}</span>
                   <span className="mono text-xs text-text-muted">
-                    {a.score ?? "—"}/{a.total ?? "—"} · {formatMasteryDelta(a.p_delta)}
+                    {q.score ?? "—"}/{q.total ?? "—"} · {q.delta}
                   </span>
                 </li>
               ))}

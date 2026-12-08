@@ -4,7 +4,7 @@
  *
  * The rail belongs to the Study hub, not to Quiz. So the rule these tests
  * exist to hold is a negative one: when there is nothing to offer — no
- * flag, no session, a failed request, a session with no items — this
+ * session, a failed request, a session with no items — this
  * renders NOTHING. Not an empty card, not a spinner, not a skeleton. A quiz
  * feature that leaves a broken box on the Study hub has made somebody
  * else's screen worse to solve a problem only quiz has.
@@ -12,9 +12,6 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-const flag = vi.fn((_key: string) => "on");
-vi.mock("@/context/FlagsContext", () => ({ useFlag: (key: string) => flag(key) }));
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -51,7 +48,6 @@ const resumable = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  flag.mockReturnValue("on");
   fetchResume.mockResolvedValue(resumable());
 });
 
@@ -92,13 +88,6 @@ it("asks only for this course's session", async () => {
 });
 
 // ── when it must render nothing ─────────────────────────────────────────────
-
-it("renders nothing when the flag is off", () => {
-  flag.mockReturnValue("off");
-  const { container } = render(<QuizV2ResumeRail courseId="c1" now={NOW} />);
-  expect(container).toBeEmptyDOMElement();
-  expect(fetchResume).not.toHaveBeenCalled();
-});
 
 it("renders nothing when there is no session to resume", async () => {
   fetchResume.mockResolvedValue({ session: null });

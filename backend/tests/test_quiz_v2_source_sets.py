@@ -137,7 +137,6 @@ def test_the_library_is_assembled_for_the_student_asking(tables):
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")
     import main
     import routes.quiz_v2 as route
     from services import auth_guard
@@ -172,11 +171,3 @@ def test_a_swapped_id_is_refused_before_anything_is_read(client, monkeypatch, pa
     monkeypatch.setattr(wire, "get_source_set", spy)
     assert client.get(f"{path}?user_id={OTHER}").status_code == 403
     assert called == []
-
-
-def test_the_list_route_is_gone_with_the_flag_off(monkeypatch):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "off")
-    import main
-
-    c = TestClient(main.app)
-    assert c.get(f"/api/quiz/v2/source-sets?user_id={SELF}").status_code == 404

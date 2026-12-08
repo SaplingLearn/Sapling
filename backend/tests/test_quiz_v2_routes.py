@@ -32,7 +32,6 @@ def client(monkeypatch):
     `auth_guard._real_require_self` for exactly this; the session id is
     pinned to one student so a swapped param is genuinely a different person.
     """
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")
     import main
     import routes.quiz_v2 as route
     from services import auth_guard
@@ -138,19 +137,6 @@ def test_the_progress_patch_refuses_a_swapped_id(client):
 def test_the_prefs_patch_refuses_a_swapped_id(client):
     assert client.patch(f"/api/quiz/v2/prefs?user_id={OTHER}",
                         json={"skip_anytime": True}).status_code == 403
-
-
-# ── the flag ────────────────────────────────────────────────────────────────
-
-
-def test_the_whole_surface_is_gone_with_the_flag_off(monkeypatch):
-    """Spec §7: 404, not 403 — with the flag off the feature does not exist
-    for that student, and a 403 would admit that it does."""
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "off")
-    import main
-
-    c = TestClient(main.app)
-    assert c.get(f"/api/quiz/v2/sessions/qs_1?user_id={SELF}").status_code == 404
 
 
 def test_config_carries_no_user_data_and_needs_no_id(client):
@@ -290,3 +276,70 @@ def test_the_items_written_so_far_carry_no_key(client, monkeypatch):
     r = client.get(f"/api/quiz/v2/sessions/qs_1/items?user_id={SELF}")
     assert r.status_code == 200
     assert r.json() == {"items": [{"id": "qi_1", "position": 0, "payload": {}}]}
+
+
+# ── history ─────────────────────────────────────────────────────────────────
+
+
+def test_history_is_asked_for_the_signed_in_student(client, monkeypatch):
+    """The list is scoped by the id the guard validated, and what the
+    service answers is what the route sends: no session column is added on
+    the way out."""
+    from services.quiz_v2 import wire
+
+    asked: list[dict] = []
+    row = {"id": "qs_1", "course_id": "c1", "completed_at": "2026-12-06T10:20:00+00:00",
+           "questions": 5, "answered": 4, "correct": 3, "concepts": []}
+
+    async def history(*, user_id, course_id, limit):
+        asked.append({"user_id": user_id, "course_id": course_id, "limit": limit})
+        return {"sessions": [row]}
+
+    monkeypatch.setattr(wire, "history", history)
+    r = client.get(f"/api/quiz/v2/history?user_id={SELF}&course_id=c1&limit=5")
+    assert r.status_code == 200
+    assert asked == [{"user_id": SELF, "course_id": "c1", "limit": 5}]
+    assert r.json() == {"sessions": [row]}
+
+
+def test_history_for_another_student_never_reaches_the_service(client, monkeypatch):
+    from services.quiz_v2 import wire
+
+    async def history(**_kw):
+        raise AssertionError("the list was read for a student who did not ask")
+
+    monkeypatch.setattr(wire, "history", history)
+    assert client.get(f"/api/quiz/v2/history?user_id={OTHER}").status_code == 403
+
+
+def test_history_lists_only_the_callers_finished_sessions(client, monkeypatch):
+    """End to end through the real service, over a table holding two
+    students' sessions: the caller's finished ones, and no sealed column."""
+    import services.graph_service as graph
+    from services.quiz_v2 import store
+
+    def session(session_id, user, status, completed_at):
+        return {"id": session_id, "user_id": user, "course_id": "c1", "status": status,
+                "plan_json": "enc2:0:sealed", "completed_at": completed_at,
+                "hub_delta_json": None}
+
+    rows = [
+        session("qs_mine", SELF, store.COMPLETED, "2026-12-06T10:20:00+00:00"),
+        session("qs_open", SELF, store.IN_PROGRESS, None),
+        session("qs_theirs", OTHER, store.COMPLETED, "2026-12-07T10:20:00+00:00"),
+    ]
+
+    class Table:
+        def select(self, columns, *, filters, order, limit):
+            owner = filters["user_id"].removeprefix("eq.")
+            status = filters["status"].removeprefix("eq.")
+            return [{c: r.get(c) for c in columns.split(",")} for r in rows
+                    if r["user_id"] == owner and r["status"] == status]
+
+    monkeypatch.setattr(store, "table", lambda name: Table())
+    monkeypatch.setattr(graph, "get_graph", lambda user_id: {"nodes": []})
+    r = client.get(f"/api/quiz/v2/history?user_id={SELF}")
+    assert r.status_code == 200
+    body = r.json()["sessions"]
+    assert [s["id"] for s in body] == ["qs_mine"]
+    assert "plan_json" not in body[0] and "user_id" not in body[0]

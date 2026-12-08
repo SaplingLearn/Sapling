@@ -284,7 +284,7 @@ def quiz_v2_rows(
     doc_ids: dict[str, str],
     today: date,
     rows: dict[str, list[dict]],
-    acc: QuizV2Accumulator | None,
+    acc: QuizV2Accumulator,
 ) -> None:
     """Append this course's quiz v2 rows to ``rows`` (and the XP inputs to ``acc``).
 
@@ -292,7 +292,7 @@ def quiz_v2_rows(
     (`seeder.seed_account`): nothing is written, whatever the pack declares.
     """
     seed = course.quiz_v2
-    if seed is None or acc is None:
+    if seed is None:
         return
     rows["learner_state"].extend(
         learner_state_rows(user_id, course, node_ids, today=today, acc=acc))

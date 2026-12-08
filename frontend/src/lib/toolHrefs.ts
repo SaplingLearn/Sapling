@@ -116,24 +116,6 @@ export function flashcardsHref(
 }
 
 /**
- * The live URL still asks to start. A tool reads this rather than only the
- * params it parsed on arrival: closing a quiz remounts its home, and a stale
- * `start` there would start it again, so it could never be left.
- *
- * Only for an EFFECT (or an event handler), never for a render. On a
- * client-side navigation the page renders BEFORE the router writes its URL to
- * the address bar, so during that first render the live URL is still the page
- * being left and says nothing about this one: Flashcards read it there and
- * took the hub's `start=1` link for one that did not ask to start. A render
- * reads the router's params (`useSearchParams`), which `consumeStartParam`
- * keeps true.
- */
-export function startStillRequested(): boolean {
-  if (typeof window === "undefined") return false;
-  return new URL(window.location.href).searchParams.get(START_PARAM) === "1";
-}
-
-/**
  * Change the current URL's query in place, with no navigation, and tell the
  * router: a NEW history entry when `push`, else the current one rewritten.
  *

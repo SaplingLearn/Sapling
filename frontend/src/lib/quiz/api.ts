@@ -5,22 +5,19 @@
  * Three of them had no frontend caller at all before #537: `GET /attempts`,
  * `GET /attempts/{id}` and `POST /attempts/{id}/answer` (R1 §H). They are what
  * make resume, history and server-side grading possible, so the quiz leans on
- * all three. `POST /attempts/{id}/abandon` is newer still — it is what closed
- * gap G4, and it is the reason Discard survives a reload.
+ * all three.
  *
  * This is the only quiz client. `lib/api.ts` carries the shared `fetchJSON` and
  * the non-quiz routes; its own quiz wrappers went with `QuizPanel`.
  */
 
-import { fetchJSON, describeConcept as describeConceptRaw, type StudentConfidence } from "@/lib/api";
+import { fetchJSON, type StudentConfidence } from "@/lib/api";
 import type {
-  AbandonResult,
   AnswerResult,
   AttemptDetail,
   AttemptsPage,
   GenerateResult,
   QuizConfig,
-  QuizPlan,
   SubmitResult,
 } from "./types";
 
@@ -152,23 +149,6 @@ export const submitQuiz = (
     body: JSON.stringify({ quiz_id: attemptId, answers, tz_offset_min: new Date().getTimezoneOffset() }),
   });
 
-/**
- * `POST /api/quiz/attempts/{id}/abandon` — the real Discard (G4; why the route
- * exists is told once, in `backend/routes/quiz.py::abandon_attempt`).
- *
- * Stamps `abandoned_at`, so the listing's derived status flips to `abandoned`
- * and `getAttempt` starts answering `resumable: false` — no reload and no
- * other device offers the attempt again.
- *
- * Idempotent (a repeat is a 200 no-op); 409 on an attempt that was already
- * submitted, since there is nothing there to discard; 404 once the row is gone.
- */
-export const abandonAttempt = (attemptId: string): Promise<AbandonResult> =>
-  fetchJSON<AbandonResult>(
-    `/api/quiz/attempts/${encodeURIComponent(attemptId)}/abandon`,
-    { method: "POST" },
-  );
-
 /** `GET /api/quiz/attempts` — paginated, user-scoped, newest first. There is no
  *  concept/status filter param (gap G2/G3); filter the page client-side. */
 export const listAttempts = (
@@ -181,38 +161,8 @@ export const listAttempts = (
   return fetchJSON<AttemptsPage>(`/api/quiz/attempts?${params.toString()}`);
 };
 
-/**
- * `GET /api/quiz/plan` — learning-loop spec §13 A143: the concepts the learner
- * model proposes, in its order (reviews due by FSRS first, then open
- * misconceptions, then concepts ready to learn), each with its reason and skill
- * meter. Any failure leaves the home on its own ranking. `courseId` scopes the plan to one course (the home's `?course=`
- * queue); without it the plan spans every course, at most
- * QUIZ_PLAN_MAX_CONCEPTS of each.
- */
-export const getQuizPlan = (userId: string, courseId?: string): Promise<QuizPlan> => {
-  const params = new URLSearchParams({ user_id: userId });
-  if (courseId) params.set("course_id", courseId);
-  return fetchJSON<QuizPlan>(`/api/quiz/plan?${params.toString()}`);
-};
-
 /** `GET /api/quiz/attempts/{id}` — resume. A completed or abandoned attempt
  *  answers 200 with `resumable: false` and `questions: []`, so this is not a
  *  results-review endpoint (gap G5). */
 export const getAttempt = (attemptId: string): Promise<AttemptDetail> =>
   fetchJSON<AttemptDetail>(`/api/quiz/attempts/${encodeURIComponent(attemptId)}`);
-
-/**
- * `POST /api/graph/{user}/concept-description` — one LLM call for one concept.
- *
- * Reuses the client Learn's focus card already uses (`lib/api.ts::describeConcept`).
- * The second argument the route takes is a human course *label*, not a course id
- * — `build_message` hands the concept name and that label straight to the agent
- * (routes/graph.py:145-190). Called for the primary proposal only (R-8); the
- * callers fall back to a built sentence on failure rather than blocking.
- */
-export const describeConcept = (
-  userId: string,
-  conceptName: string,
-  courseLabel?: string,
-): Promise<string> =>
-  describeConceptRaw(userId, conceptName, courseLabel).then(r => r.description);
