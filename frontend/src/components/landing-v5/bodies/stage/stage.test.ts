@@ -10,7 +10,7 @@ import { daysUntil } from '@/components/studyGuide/reader/readerModel';
 import { masteryAfterSubmit } from '@/lib/landing/bodies/stage/bkt';
 import { STAGE_GUIDE, STAGE_GUIDE_READ_ON, stageGuide } from '@/lib/landing/bodies/stage/guide';
 import { DIAGONAL_EXCHANGE, STAGE_SESSION } from '@/lib/landing/bodies/stage/sessions';
-import { RECORDED_RUN, STAKE_DAYS, STEP_LINES, growCallout, growCase, growFoot, growLine, growTarget, hasAnswered } from '@/lib/landing/bodies/stage/story';
+import { RECORDED_RUN, STEP_LINES, growCallout, growCase, growFoot, growLine, growTarget, hasAnswered } from '@/lib/landing/bodies/stage/story';
 import { SECOND_HOP, stageGraph } from '@/lib/landing/bodies/stage/graphData';
 import { tierFor } from '@/lib/graph/nodeStyle';
 import { SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
@@ -128,17 +128,15 @@ describe('what the stage says', () => {
     expect(growCallout(masteryAfterSubmit(THREAD_START_MASTERY, [false, false, false])).text).toBe('Still struggling');
   });
 
-  it('claims nothing the quiz does not do, and tells the week with one stake', () => {
+  it('claims nothing the quiz does not do, and tells the week before the exam', () => {
     const words = LOOP_STEPS.map((s) => lineFor(s.key, THREAD_START_MASTERY)).join(' ');
     expect(words).not.toMatch(/adapt|next question/i);
     expect(STEP_LINES.map).toContain('Exam 2 is next Tuesday');
-    expect(LOOP_STEPS.map((s) => s.days)).toEqual([STAKE_DAYS.map, STAKE_DAYS.ask, STAKE_DAYS.check, STAKE_DAYS.grow]);
-    // Monday, Wednesday, Saturday: the exam is the Tuesday after.
-    expect(STAKE_DAYS).toEqual({ map: 8, ask: 6, check: 3, grow: 3 });
   });
 
   it('runs the week forward: the guide under the stage is Grow’s Saturday, written after the quiz', () => {
-    expect(daysUntil(STAGE_GUIDE.due_date, STAGE_GUIDE_READ_ON)).toBe(STAKE_DAYS.grow);
+    // Grow is Saturday's: the exam is the Tuesday after.
+    expect(daysUntil(STAGE_GUIDE.due_date, STAGE_GUIDE_READ_ON)).toBe(3);
     const tierOf = (concept: string) => STAGE_GUIDE.content.sections.find((s) => s.concept === concept)?.tier;
     expect(tierOf(THREAD_CONCEPT)).toBe(tierFor(RECORDED_RUN.after));
     expect(STAGE_GUIDE.mastery[THREAD_CONCEPT]).toBe('learning');

@@ -24,10 +24,10 @@
  * components:
  *
  *   ┌──────────────────────────────────────────────────────────────────┐
- *   │ The study loop             ┌────────────────────────────────────┐│
- *   │ Watch one                  │ Map   KnowledgeGraph: the semester,││
- *   │ concept grow.        (D3)  │       then MA 242, Eigenvalues     ││
- *   │ [◷ Exam 2 in 8 days]       │       ringed and named             ││
+ *   │ A week before              ┌────────────────────────────────────┐│
+ *   │ Exam 2               (D3)  │ Map   KnowledgeGraph: the semester,││
+ *   │                            │       then MA 242, Eigenvalues     ││
+ *   │                            │       ringed and named             ││
  *   │                            │ Ask   ChatPanel: the tutor         ││
  *   │ (1) Map                    │       searches the notes, then     ││
  *   │     Exam 2 is next Tues…   │       its recorded reply           ││
@@ -38,10 +38,7 @@
  *   │                            └────────────────────────────────────┘│
  *   │                                                                  │
  *   └──────────────────────────────────────────────────────────────────┘
- *    4fr rail | 8fr frame (4.5 | 7.5 under 1280 px). The chip under the
- *    heading (the study guide's own countdown chip) counts down with the
- *    rail (8, 6, 3, 3 days: Monday, Wednesday, Saturday): the one stake.
- *    Every step's line is there from the start; Grow's is the recording's
+ *    4fr rail | 8fr frame (4.5 | 7.5 under 1280 px). Every step's line is there from the start; Grow's is the recording's
  *    result until the visitor has one of their own.
  *
  * Honest numbers. The quiz moves the concept by the app's own rule (lib/
@@ -59,7 +56,7 @@
  * Type. The kit's steps only: D3 for the stage's and the index's
  * statements, D1 for the ending alone; the rail's names at 24 px and its
  * lines at the kit's list sizes (stepType), on the stacked page too. Words:
- * one label, one statement, one chip, four names, four lines and one scope
+ * one statement, four names, four lines and one scope
  * line; the frame carries the rest, in the product's words.
  *
  * Colour. Tokens only. The stage's ground is moss-75 and its frame the
@@ -72,8 +69,8 @@
  * together for the hand-off's 1, then the stage for 2.7 (Map 0.8, Ask and
  * Grow 0.6, Check 0.7): 4.85 pinned in all. One lead per
  * change: the frame's views crossfade (the arriving one rises 8 px, the
- * leaving one fades in place, faster); the rail's colours, Grow's line and
- * the chip follow. Each view keeps one explanatory motion: at Map the camera
+ * leaving one fades in place, faster); the rail's colours and Grow's line
+ * follow. Each view keeps one explanatory motion: at Map the camera
  * eases from the semester onto MA 242 (as the pin takes hold); at Ask
  * the tutor's status ("Searching your course materials…") and its last
  * reply arrive within a second, finished if Ask is left or entered from

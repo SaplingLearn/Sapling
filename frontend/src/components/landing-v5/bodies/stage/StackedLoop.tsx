@@ -4,15 +4,14 @@
  * The loop stage, stacked (phones, windows under 1024 x 680, and reduced
  * motion): not a shorter animation but Thread's chapter build, on the
  * stage's own ground. The same four steps down the page, each a chapter in
- * the rail's own type (StageChapter: number, name, line, stake) with its own
+ * the rail's own type (StageChapter: number, name, line) with its own
  * frame, nothing pinned.
  *
  *   phone                          wide (4.5fr | 7.5fr)
- *   The study loop                 The study loop
  *   A week before Exam 2 (D2)      A week before Exam 2     (D2)
  *   (1) Map                        (1) Map        ┌──────────────────────┐
  *   Exam 2 is next Tuesday …       Exam 2 is …    │ the semester, easing │
- *   [Exam 2 in 8 days]             (sticky)       │ onto MA 242          │
+ *                                  (sticky)       │ onto MA 242          │
  *   ┌──────── full bleed ───────┐                 └──────────────────────┘
  *   │ MA 242, framed to width   │                 A sample semester. …
  *   └───────────────────────────┘  (2) Ask …      [ the tutor ]
@@ -26,8 +25,8 @@
  * their own result. Under reduced motion every frame is in its end state,
  * and the words and their order are the same as with motion: the act's
  * title card on the page's paper, then, on the stage's moss ground (the
- * ground's change is the seam between the two display lines), the label
- * and the section's statement.
+ * ground's change is the seam between the two display lines), the
+ * section's statement.
  *
  * The quiz's state is the page's (Body), shared with the pinned stage, so
  * a window crossing the pin's threshold keeps the visitor's answers.
@@ -37,11 +36,11 @@ import type { GrowAction } from '@/lib/landing/bodies/stage/story';
 import { useThreadMastery } from '@/lib/landing/thread';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { cn } from '@/lib/cn';
-import { D2, ENTER, Entrance, LABEL, WRAP, type LandingQuizState } from '../../kit';
+import { D2, ENTER, Entrance, WRAP, type LandingQuizState } from '../../kit';
 import { GROUND, OVER_ACT, PULL_UP } from './pinnedParts';
 import { StageChapter } from './StageChapter';
 import { AskFrame, CheckFrame, GrowFrame, MapFrame, goToChapter } from './stackedFrames';
-import { LOOP_LABEL, LOOP_STATEMENT, LOOP_STEPS, lineFor } from './steps';
+import { LOOP_STATEMENT, LOOP_STEPS, lineFor } from './steps';
 import { useHandOff } from './useHandOff';
 
 const id = (key: string) => `loop-${key}`;
@@ -71,22 +70,21 @@ export function StackedLoop({ quiz, className }: { quiz: LandingQuizState; class
       <div aria-hidden className={GROUND} />
       <div className={cn(WRAP, 'relative')}>
         <Entrance className="flex flex-col gap-4">
-          <p className={cn(LABEL, ENTER.label)}>{LOOP_LABEL}</p>
           <h2 id="loop-title" className={cn(D2, ENTER.statement, 'max-w-[16ch]')}>
             {LOOP_STATEMENT}
           </h2>
         </Entrance>
         <ol className="m-0 mt-[clamp(40px,_7vh,_80px)] flex list-none flex-col gap-[clamp(72px,_12vh,_128px)] p-0 motion-reduce:mt-7">
-          <StageChapter id={id('map')} n={1} name={map.name} line={lineFor('map', mastery)} days={map.days}>
+          <StageChapter id={id('map')} n={1} name={map.name} line={lineFor('map', mastery)}>
             <MapFrame />
           </StageChapter>
-          <StageChapter id={id('ask')} n={2} name={ask.name} line={lineFor('ask', mastery)} days={ask.days}>
+          <StageChapter id={id('ask')} n={2} name={ask.name} line={lineFor('ask', mastery)}>
             <AskFrame />
           </StageChapter>
-          <StageChapter id={id('check')} n={3} name={check.name} line={lineFor('check', mastery)} days={check.days}>
+          <StageChapter id={id('check')} n={3} name={check.name} line={lineFor('check', mastery)}>
             <CheckFrame state={quiz} growId={id('grow')} />
           </StageChapter>
-          <StageChapter id={id('grow')} n={4} name={grow.name} line={lineFor('grow', mastery)} days={grow.days} testid="landing-stage-grow-chapter">
+          <StageChapter id={id('grow')} n={4} name={grow.name} line={lineFor('grow', mastery)} testid="landing-stage-grow-chapter">
             <GrowFrame onAction={onGrowAction} />
           </StageChapter>
         </ol>

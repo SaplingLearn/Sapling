@@ -5,8 +5,7 @@
  * rail's own type (stepType), so the stacked page reads like the rail and
  * the section's statement leads: the step's number in its circle and its
  * name as the heading ("Map"), its line under it ("Exam 2 is next Tuesday
- * and Eigenvalues is still red"), the stake for its day, then its
- * frame. Wide, the copy stays beside the frame as the frame scrolls (sticky
+ * and Eigenvalues is still red"), then its frame. Wide, the copy stays beside the frame as the frame scrolls (sticky
  * under the bar), on the stage's 4.5fr | 7.5fr split (4fr | 8fr from 1280 px,
  * as the pinned stage); on a phone the copy
  * comes first and the frame runs the screen's width (FULL_BLEED).
@@ -16,7 +15,6 @@
 import { useRef, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { ENTER, useEntrance } from '../../kit';
-import { StakeChip } from './StageCaption';
 import { STEP_LINE, STEP_NAME, STEP_NUMBER } from './stepType';
 import { inline } from './steps';
 
@@ -31,14 +29,13 @@ export interface StageChapterProps {
   name: string;
   /** The step's line ("\n" where it may break: read here as one run). */
   line: string;
-  days: number;
   children: ReactNode;
   /** Under the frame, in its column. */
   below?: ReactNode;
   testid?: string;
 }
 
-export function StageChapter({ id, n, name, line, days, children, below, testid }: StageChapterProps) {
+export function StageChapter({ id, n, name, line, children, below, testid }: StageChapterProps) {
   const copyRef = useRef<HTMLDivElement>(null);
   useEntrance(copyRef);
   return (
@@ -53,7 +50,6 @@ export function StageChapter({ id, n, name, line, days, children, below, testid 
         <p className={cn(STEP_LINE, ENTER.statement, 'text-moss-700 max-sm:pl-0')} data-testid="landing-stage-chapter-line">
           {inline(line)}
         </p>
-        <StakeChip days={days} className={cn(ENTER.sentence, 'mt-2 sm:ml-[42px]')} />
       </div>
       <div className="w-full min-w-0">
         {children}

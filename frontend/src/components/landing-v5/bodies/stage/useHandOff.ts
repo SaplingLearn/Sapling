@@ -96,8 +96,8 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
     // The card on the frame, its corners, and the gate the card's left
     // edge sets for the words.
     let land: Rect = { left: 0, top: 0, width: 1, height: 1 };
-    let radius = 0, gate = 1, labelGate = 1;
-    let reveal: Reveal = { label: [], heading: [], rest: [], right: 0, labelRight: 0, foot: null };
+    let radius = 0, gate = 1;
+    let reveal: Reveal = { heading: [], rest: [], right: 0, foot: null };
     let ground: HTMLElement | null = null;
     // The act's title card's sentence (it leaves first: too small to read
     // once the caption rides into the frame).
@@ -127,7 +127,6 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       reveal = measureReveal(screen, frame);
       land = landingBox({ left: fr.left, top: fr.top - top, width: fr.width, height: fr.height });
       gate = gateAt(reveal.right, land.left);
-      labelGate = reveal.label.length ? gateAt(reveal.labelRight, land.left) : gate;
       stale = true;
       queue();
     };
@@ -208,9 +207,9 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       set(ground, 'backgroundColor', paper);
       fade(set, ground, b.ground);
       fade(set, port.ticks, b.parts);
-      const words = wordsAt(s, gate, labelGate);
+      const words = wordsAt(s, gate);
       rideCaption(port.foot, clip, words.caption, b);
-      writeReveal(set, reveal, { label: words.label, heading: words.heading, rail: words.rail, chrome: b.chrome, key: home });
+      writeReveal(set, reveal, { heading: words.heading, rail: words.rail, chrome: b.chrome, key: home });
       scene?.handOff({ clip, turn: b.turn, flat: b.e, fillers: b.fillers, names: b.names, lines: b.lines, drawn: card > 0 });
     };
 

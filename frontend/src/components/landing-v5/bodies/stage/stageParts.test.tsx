@@ -63,7 +63,7 @@ describe('the stage body, stacked', () => {
     expect(document.getElementById('cta-title')!.textContent).toBe('Bring your hardest course');
   });
 
-  it('tells the loop as four numbered chapters in the rail’s type, each with its line and its day’s stake', () => {
+  it('tells the loop as four numbered chapters in the rail’s type, each with its line', () => {
     render(<Body onBeta={() => {}} />);
     const loop = document.getElementById('loop')!;
     expect(document.getElementById(loop.getAttribute('aria-labelledby')!)!.textContent).toBe('A week before Exam 2');
@@ -71,9 +71,7 @@ describe('the stage body, stacked', () => {
     expect(chapters.map((c) => c.id)).toEqual(['loop-map', 'loop-ask', 'loop-check', 'loop-grow']);
     expect(chapters.map((c) => within(c).getByRole('heading', { level: 3 }).textContent)).toEqual(['1Map', '2Ask', '3Check', '4Grow']);
     expect(within(chapters[0]).getByTestId('landing-stage-chapter-line').textContent).toBe('Exam 2 is next Tuesday and Eigenvalues is still red');
-    expect(screen.getAllByTestId('landing-stage-stake').map((c) => c.textContent)).toEqual([
-      'Exam 2 in 8 days', 'Exam 2 in 6 days', 'Exam 2 in 3 days', 'Exam 2 in 3 days',
-    ]);
+    expect(screen.queryByTestId('landing-stage-stake')).toBeNull();
     expect(screen.queryByTestId('landing-stage-scope')).toBeNull();
     expect(within(document.getElementById('loop-check')!).getByTestId('landing-quiz')).toBeTruthy();
   });

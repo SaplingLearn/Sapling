@@ -47,20 +47,17 @@ function wordsRight(el: HTMLElement): number {
 }
 
 /** What the card uncovers (measured on mount and resize): the rail's
- *  heading and its label (`data-reveal` 1 and 2), the heading's words'
- *  right edge (the gate's: handOffTimeline gateAt), the rest of the rail
- *  (chip, steps, their lines); the semester graph's key
- *  (`data-reveal-foot`, under its lane). */
+ *  heading (`data-reveal` 1), its words' right edge (the gate's:
+ *  handOffTimeline gateAt), the rest of the rail (the steps' names and
+ *  lines); the semester graph's key (`data-reveal-foot`, under its lane). */
 export function measureReveal(screen: HTMLElement, frame: HTMLElement) {
   const found = [...screen.querySelectorAll<HTMLElement>('[data-reveal]')];
   const rank = (el: HTMLElement) => Number(el.dataset.reveal) || 9;
-  const label = found.filter((el) => rank(el) === 1);
-  const heading = found.filter((el) => rank(el) === 2);
-  const rest = found.filter((el) => rank(el) > 2);
+  const heading = found.filter((el) => rank(el) === 1);
+  const rest = found.filter((el) => rank(el) > 1);
   const right = Math.max(0, ...heading.map(wordsRight));
-  const labelRight = Math.max(0, ...label.map(wordsRight));
   const foot = laneOf(frame).lane?.parentElement?.querySelector<HTMLElement>('[data-reveal-foot]') ?? null;
-  return { label, heading, rest, right, labelRight, foot };
+  return { heading, rest, right, foot };
 }
 export type Reveal = ReturnType<typeof measureReveal>;
 
@@ -72,13 +69,12 @@ export const fade = (set: Write, el: HTMLElement | null | undefined, shown: numb
 };
 
 /** The words and chrome round the card at this moment, or (null) as the
- *  page draws them: the heading and its label, then the rest of the rail as
+ *  page draws them: the heading, then the rest of the rail as
  *  one block, each rising 8 px; the graph's key with the
  *  chrome, which comes in once the card has given way (the key only while
  *  the graph's camera is on, or heading home to, the whole semester, `key`:
  *  never MA 242's key on the semester's picture). */
-export function writeReveal(set: Write, reveal: Reveal, at: { label: number; heading: number; rail: number; chrome: number; key: boolean } | null) {
-  reveal.label.forEach((el) => fade(set, el, at ? at.label : 1, 8));
+export function writeReveal(set: Write, reveal: Reveal, at: { heading: number; rail: number; chrome: number; key: boolean } | null) {
   reveal.heading.forEach((el) => fade(set, el, at ? at.heading : 1, 8));
   reveal.rest.forEach((el) => fade(set, el, at ? at.rail : 1, 8));
   fade(set, reveal.foot, at ? (at.key ? at.chrome : 0) : 1);

@@ -133,9 +133,3 @@ export function graphSummary(view: 'semester' | 'course' | 'neighbourhood', show
         : `${THREAD_CONCEPT} and its neighbours on the knowledge graph of ${THREAD_COURSE_CODE}`;
   return `${where}, colored by mastery; ${THREAD_CONCEPT} is ${tierWord(shown)}, at ${pct(shown)}.`;
 }
-
-/** Days to Exam 2 on each step's day: Monday's map, Wednesday's tutor,
- *  Saturday's quiz and the map it moves (the exam is the Tuesday after).
- *  The study guide under the stage (./guide, "Exam 2 in 3 days") is the same
- *  Saturday's, written after the quiz. */
-export const STAKE_DAYS = { map: 8, ask: 6, check: 3, grow: 3 } as const;

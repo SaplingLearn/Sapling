@@ -49,10 +49,6 @@ export const CHROME = [0.85, 0.93] as const;
 export const HEADING = [0, 0.06] as const;
 export const CAPTION = [0.04, 0.12] as const;
 export const RAIL = [0.12, 0.21] as const;
-/** The rail's small label ("The study loop") on its own gate (its own
- *  words' right edge): it comes out from under the card first, so the
- *  column the card has left is never a blank strip for long. */
-export const LABEL = [0, 0.06] as const;
 /** The caption's sentence leaves early in the move (shares of `e`): the
  *  caption rides into the card, shrinking with it (useHandOff), and the
  *  sentence would be too small to read there. */
@@ -152,13 +148,11 @@ export function edgePasses(x: number, landLeft: number): number {
  *  (`right`) by GATE_CLEAR. */
 export const gateAt = (right: number, landLeft: number) => edgePasses(right + GATE_CLEAR, landLeft);
 
-/** The words round the card at `s`, gate `g` (the heading's), `gl` the
- *  label's (default the heading's): the heading, its label, the act's
- *  caption (it leaves only once the heading is past 0.6), the rest of the
- *  rail. */
-export const wordsAt = (s: number, g: number, gl = g) => ({
+/** The words round the card at `s`, gate `g` (the heading's): the
+ *  heading, the act's caption (it leaves only once the heading is past
+ *  0.6), the rest of the rail. */
+export const wordsAt = (s: number, g: number) => ({
   heading: smooth(g + HEADING[0], g + HEADING[1], s),
-  label: smooth(Math.min(gl, g) + LABEL[0], Math.min(gl, g) + LABEL[1], s),
   caption: 1 - smooth(g + CAPTION[0], g + CAPTION[1], s),
   rail: smooth(g + RAIL[0], g + RAIL[1], s),
 });

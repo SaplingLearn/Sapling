@@ -7,7 +7,7 @@
  * the section's one entrance (kit/Entrance): the copy group enters once; the
  * piece beside it (a ProductFrame, a list) has no entrance of its own.
  *
- * What a section says: one short label, one statement, one sentence. Split
+ * What a section says: one statement, one sentence. Split
  * layouts align to the top, so the statement starts level with its piece
  * and no seam opens above a tall frame.
  *
@@ -19,7 +19,7 @@
 import { useRef, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { ENTER, useEntrance } from './Entrance';
-import { DISPLAY_STEP, LABEL, SECTION_Y, SECTION_Y_TIGHT, SENTENCE, WRAP, type DisplayStep } from './typography';
+import { DISPLAY_STEP, SECTION_Y, SECTION_Y_TIGHT, SENTENCE, WRAP, type DisplayStep } from './typography';
 
 export type SectionLayout = 'centred' | 'piece-right' | 'piece-left' | 'text';
 export type SectionSpacing = 'normal' | 'tight';
@@ -28,8 +28,6 @@ export interface LandingSectionProps {
   /** The section's id (anchors, skip links); the statement's id is
    *  `${id}-title`. */
   id: string;
-  /** One short label, sentence case ("2 · Tutor"). */
-  label?: string;
   /** The h2. One node: never split into words for an animation. A "\n" in a
    *  string is a line break. */
   statement: ReactNode;
@@ -80,7 +78,6 @@ const MEASURE: Record<SectionLayout, string> = {
 
 export function LandingSection({
   id,
-  label,
   statement,
   sentence,
   layout,
@@ -119,7 +116,6 @@ export function LandingSection({
             layout === 'piece-left' && 'lg:order-2',
           )}
         >
-          {label && <p className={cn(LABEL, part(ENTER.label))}>{label}</p>}
           <h2 id={`${id}-title`} className={cn(DISPLAY_STEP[step], part(ENTER.statement), 'whitespace-pre-line', MEASURE[layout])}>
             {statement}
           </h2>

@@ -93,7 +93,7 @@ export function StepStatus({ index, jumping }: { index: number; jumping: boolean
 }
 
 /** Hidden until focused: past the stage, to what follows it. Shown in the
- *  air above the rail's label (the ground's top edge, then the pin's top
+ *  air above the rail's heading (the ground's top edge, then the pin's top
  *  pad), level with it on the page's measure, never over it. */
 export function SkipLink({ to }: { to: string }) {
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
@@ -141,5 +141,5 @@ export const OVER_ACT = 'relative z-1';
 /** The stage's ground, a band the width of the page in moss-75, a clear step
  *  from the page's paper and from the frames' panel paper on it. It starts
  *  a little below the section's top (motion only: under reduced motion the
- *  section's own top padding is the air above the label). */
+ *  section's own top padding is the air above the heading). */
 export const GROUND = 'pointer-events-none absolute inset-x-0 bottom-0 top-[4svh] bg-moss-75 motion-reduce:top-0';

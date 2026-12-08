@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The pinned stage's rail: the section's label and heading, then the four
+ * The pinned stage's rail: the section's heading, then the four
  * steps as a real ordered list. Each step is a heading holding a button
  * (its whole row is the button's target) that scrolls the page to it; the
  * current one is `aria-current="step"`. Under each, an underline fills as
@@ -10,7 +10,7 @@
  * All four names and lines are always shown; the current step is told by
  * its filled number, its darker name and line, and its underline. The lines
  * are the sample student's week, in its own voice ("Exam 2 is next
- * Tuesday"), and the stake under the heading counts down with it. Grow's
+ * Tuesday"). Grow's
  * line is the recording's result ("Two right and one wrong move Eigenvalues
  * to learning") until the visitor submits a quiz, then theirs: the new line
  * fades in where the old one was (its room is two lines whichever it is,
@@ -21,28 +21,26 @@
  * every width, so it is large text.
  * The rail has no entrance of its own: the act's hand-off uncovers it,
  * block by block in reading order (each `data-reveal` is its rank: the
- * label, the heading, the chip, the steps' names, their lines), once the
+ * heading, the steps' names, their lines), once the
  * act's card has left its column (useHandOff).
  * After that only its colours, its lines arriving and its underlines move.
  *
  * The rail runs the frame's height: its steps spread down to the frame's
  * foot (the bottom padding is the empty caption row under the frame), and it
  * hangs from the frame's top edge. On a laptop's short window (820 px tall
- * or less) it closes up so all of it fits beside the frame: the stake moves
- * up beside the label, the heading takes the D3 step's small end and the
- * steps their least air.
+ * or less) it closes up so all of it fits beside the frame: the heading
+ * takes the D3 step's small end and the steps their least air.
  */
 import type { RefObject } from 'react';
-import { D3, LABEL } from '../../kit';
+import { D3 } from '../../kit';
 import { useThreadMastery } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
 import { RAIL_FOOT } from './checkFit';
-import { StakeChip } from './StageCaption';
 import { STEP_LINE, STEP_NAME, STEP_NUMBER } from './stepType';
 
 /** The rail's names at 24 px at every width (large text on the ground). */
 const RAIL_NAME = 'text-[length:1.5rem]';
-import { LOOP_LABEL, LOOP_STATEMENT, LOOP_STEPS, inline, lineFor } from './steps';
+import { LOOP_STATEMENT, LOOP_STEPS, inline, lineFor } from './steps';
 
 /** A line's colour follows the step; a new line (Grow's, once the visitor
  *  has a result) fades in where the old one was. */
@@ -68,17 +66,13 @@ export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId, cut }:
   return (
     // Under the act's card in the hand-off, uncovered as it passes (useHandOff).
     <div className={cn('flex h-full min-h-0 flex-col', RAIL_FOOT, cut && '[&_*]:![transition:none]')}>
-      <div className="flex flex-wrap items-center gap-x-4">
-        <p data-reveal="1" className={cn(LABEL, 'basis-full [@media(max-height:820px)]:basis-auto')}>{LOOP_LABEL}</p>
-        <h2
-          id="loop-title"
-          data-reveal="2"
-          className={cn(D3, 'order-2 mt-4 max-w-[13ch] basis-full [@media(max-height:820px)]:mt-3 [@media(max-height:820px)]:text-[length:clamp(2rem,_3.6vw,_2.25rem)]')}
-        >
-          {LOOP_STATEMENT}
-        </h2>
-        <StakeChip reveal={3} days={LOOP_STEPS[active].days} className={cn('order-3 mt-4 [@media(max-height:820px)]:order-1 [@media(max-height:820px)]:mt-0')} />
-      </div>
+      <h2
+        id="loop-title"
+        data-reveal="1"
+        className={cn(D3, 'max-w-[13ch] [@media(max-height:820px)]:text-[length:clamp(2rem,_3.6vw,_2.25rem)]')}
+      >
+        {LOOP_STATEMENT}
+      </h2>
       <ol className={cn('m-0 mt-[clamp(16px,_3svh,_44px)] flex flex-1 list-none flex-col justify-between p-0 [@media(max-height:820px)]:mt-2')}>
         {LOOP_STEPS.map((step, i) => {
           const on = i === active;
@@ -86,7 +80,7 @@ export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId, cut }:
           return (
             // On a laptop's short window the steps close up, so all four fit.
             <li key={step.key} className="group relative py-[clamp(6px,_1.2svh,_18px)] last:pb-0 [@media(max-height:820px)]:py-1">
-              <h3 data-reveal="4" className="m-0">
+              <h3 data-reveal="2" className="m-0">
                 <button
                   ref={(el) => { buttonsRef.current[i] = el; }}
                   type="button"
@@ -124,7 +118,7 @@ export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId, cut }:
                   </span>
                 </button>
               </h3>
-              <div data-reveal="5">
+              <div data-reveal="3">
                 {/* Keyed on its words: a new line is a new node, fading in. */}
                 <p key={line} id={`loop-line-${step.key}`} className={cn(STEP_LINE, 'mt-1', LINE_MOTION, step.key === 'grow' && 'min-h-[3em]', on ? 'text-moss-900' : 'text-moss-700')}>
                   {line}

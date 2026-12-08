@@ -1,18 +1,13 @@
 'use client';
 
 /**
- * The section's words, in the Stage's grammar: the statement, the exam's
- * countdown chip where the Stage's chip sat (the app's Chip, as the guide's
- * reader writes it: `countdownLabel`), one label that names what the frame
- * shows, and one sentence.
+ * The section's words, in the Stage's grammar: the statement, one label
+ * that names what the frame shows, and one sentence.
  */
-import { CalendarClock } from 'lucide-react';
 import { Fragment, type Ref } from 'react';
-import { countdownLabel } from '@/components/studyGuide/reader/readerModel';
-import { Chip } from '@/components/ui';
 import { D3, LABEL, SENTENCE } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
-import { EXAM_DAYS, LABELS, PICTURE_SUMMARY, SENTENCE_TEXT, STATEMENT } from './copy';
+import { LABELS, PICTURE_SUMMARY, SENTENCE_TEXT, STATEMENT } from './copy';
 
 export const TITLE_ID = 'exam-ready-title';
 
@@ -24,20 +19,6 @@ export function Statement({ className }: { className?: string }) {
       </h2>
       <p className="sr-only">{PICTURE_SUMMARY}</p>
     </>
-  );
-}
-
-/** Exam 2's countdown on the guide's day, as the Stage's chip draws it. */
-export function ExamChip({ className }: { className?: string }) {
-  return (
-    <Chip
-      variant="err"
-      data-testid="exam-ready-stake"
-      icon={<CalendarClock aria-hidden size={16} strokeWidth={2} className="shrink-0" />}
-      className={cn('h-8 w-fit shrink-0 gap-2 pl-3 pr-3.5 text-base font-semibold tracking-normal tabular-nums', className)}
-    >
-      {countdownLabel('Exam 2', EXAM_DAYS)}
-    </Chip>
   );
 }
 

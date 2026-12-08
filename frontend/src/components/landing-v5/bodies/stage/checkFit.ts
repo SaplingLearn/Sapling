@@ -15,7 +15,7 @@
  *  is one; and the frame's largest height. The air above is never less than
  *  the page's bar (it comes back when the reader scrolls up: 80 to 88 px
  *  tall, by the window's width) and a gap, so the bar never sits on the
- *  frame or the rail's label. Literals for the class scanner; a test holds
+ *  frame or the rail's heading. Literals for the class scanner; a test holds
  *  them to the numbers. */
 export const NAV_CLEAR = 100;
 export const PIN_PAD = { top: [NAV_CLEAR, 11, 112], bottom: [12, 3, 44] } as const;

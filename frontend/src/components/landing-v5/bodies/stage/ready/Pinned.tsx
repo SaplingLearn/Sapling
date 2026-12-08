@@ -18,8 +18,8 @@
  * page scrolled back plays it backwards, and nothing re-renders as it plays.
  *
  * Wide (a laptop's "after" layout, `wide`): no column. The words are a
- * header across the page's measure (the statement and the exam's chip on
- * the left, the sentence on the right, the label slot a row of two steps
+ * header across the page's measure (the statement on the left, the
+ * sentence on the right, the label slot a row of two steps
  * under the statement), and the stage under it runs the same width on the
  * frame's paper, no border: the map over all of it, centred; the bar the
  * stage's width, under the map, then in the middle of the stage.
@@ -34,7 +34,7 @@ import { MapLayer } from './MapLayer';
 import { createPainter, type ManyParts, type OnePart } from './painter';
 import { useNear } from './useNear';
 import { useScene } from './useScene';
-import { ExamChip, Label, Sentence, Statement, Steps, TITLE_ID } from './Words';
+import { Label, Sentence, Statement, Steps, TITLE_ID } from './Words';
 
 /** The Stage's grid (bodies/stage/PinnedLoop STAGE_GRID, copied): words
  *  4.5fr | frame 7.5fr, from 1280 px 4fr | 8fr. */
@@ -154,10 +154,7 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
           <div className="sticky top-0 flex h-svh flex-col pb-[clamp(40px,_6svh,_64px)] pt-[clamp(96px,_11svh,_112px)]">
             <div className={cn(WRAP, 'my-auto flex h-full max-h-[880px] min-h-0 flex-col')}>
               <div className="grid grid-cols-[minmax(0,_1fr)_auto] items-end gap-x-12">
-                <div className="flex min-w-0 items-center gap-x-5">
-                  <Statement className="whitespace-nowrap" />
-                  <ExamChip />
-                </div>
+                <Statement className="min-w-0 whitespace-nowrap" />
                 <Sentence className="pb-0.5" />
                 <Steps className="col-span-2 mt-[clamp(14px,_2.2svh,_22px)]" part={(i) => at('labels', i)} dot={(i) => at('dots', i)} link={(i) => at('links', i)} />
               </div>
@@ -168,7 +165,6 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
           // The site's bar comes back on a scroll up: the words start under it.
           <div className="sticky top-0 flex h-svh flex-col px-4 pb-5 pt-[84px] [@media(max-height:720px)]:pb-4 [@media(max-height:720px)]:pt-[76px]">
             <Statement />
-            <ExamChip className="mt-3" />
             <Sentence className="mt-3" />
             {frame}
           </div>
@@ -177,7 +173,6 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
             <div className={cn(WRAP, 'my-auto grid h-full max-h-[820px] min-h-0', GRID)}>
               <div className="flex min-h-0 flex-col pb-8 pt-[clamp(20px,_4.1svh,_40px)]">
                 <Statement className="max-w-[13ch]" />
-                <ExamChip className="mt-4" />
                 <Label className="mt-7" part={(i) => at('labels', i)} />
                 <Sentence className="mt-auto" />
               </div>

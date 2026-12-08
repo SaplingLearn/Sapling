@@ -24,7 +24,6 @@ export const ANSWER_PICKS = [0, 7, 2, 4] as const;
 
 export interface AnswersProps {
   id?: string;
-  label?: string;
   statement?: ReactNode;
   sentence?: ReactNode;
   /** Which of FAQS, in order (default ANSWER_PICKS). */
@@ -81,7 +80,6 @@ function Accordion({ faqs, id }: { faqs: Faq[]; id: string }) {
 
 export function Answers({
   id = 'answers',
-  label = 'Questions',
   statement = 'It teaches, but it won’t\ndo your homework',
   sentence,
   picks = ANSWER_PICKS,
@@ -93,7 +91,6 @@ export function Answers({
   return (
     <LandingSection
       id={id}
-      label={label}
       statement={statement}
       sentence={sentence}
       layout="text"

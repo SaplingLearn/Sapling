@@ -13,7 +13,7 @@
  * answering never swaps the quiz away. With the act's short runway (1.15
  * pinned screens) and the zone (1) the page pins for 4.85 screens in all.
  */
-import { STAKE_DAYS, STEP_LINES, growLine } from '@/lib/landing/bodies/stage/story';
+import { STEP_LINES, growLine } from '@/lib/landing/bodies/stage/story';
 
 export type StepKey = 'map' | 'ask' | 'check' | 'grow';
 
@@ -23,15 +23,13 @@ export interface LoopStep {
   name: string;
   /** Screens of pinned scroll the step holds. */
   weight: number;
-  /** Days to Exam 2 on the step's day. */
-  days: number;
 }
 
 export const LOOP_STEPS: readonly LoopStep[] = [
-  { key: 'map', name: 'Map', weight: 0.8, days: STAKE_DAYS.map },
-  { key: 'ask', name: 'Ask', weight: 0.6, days: STAKE_DAYS.ask },
-  { key: 'check', name: 'Check', weight: 0.7, days: STAKE_DAYS.check },
-  { key: 'grow', name: 'Grow', weight: 0.6, days: STAKE_DAYS.grow },
+  { key: 'map', name: 'Map', weight: 0.8 },
+  { key: 'ask', name: 'Ask', weight: 0.6 },
+  { key: 'check', name: 'Check', weight: 0.7 },
+  { key: 'grow', name: 'Grow', weight: 0.6 },
 ];
 
 /** How far through Map (0..1) the camera leaves the semester for MA 242:
@@ -67,8 +65,7 @@ export function lineFor(key: StepKey, mastery: number): string {
 /** The same line as one run of text (the rail). */
 export const inline = (line: string) => line.replace(/\n/g, ' ');
 
-/** The section's label and statement (its one heading). */
-export const LOOP_LABEL = 'The study loop';
+/** The section's statement (its one heading). */
 export const LOOP_STATEMENT = 'A week before Exam 2';
 
 /** Screens of pinned scroll in all. */

@@ -16,13 +16,13 @@ afterEach(() => {
 });
 
 describe('LandingSection', () => {
-  it('is labelled by its statement, one heading node, with the label and sentence beside it', () => {
-    render(<LandingSection id="tutor" label="2 · Tutor" statement="It asks before it tells." sentence="One sentence." layout="piece-right"><div data-testid="piece" /></LandingSection>);
+  it('is labelled by its statement, one heading node, with the sentence beside it', () => {
+    render(<LandingSection id="tutor" statement="It asks before it tells." sentence="One sentence." layout="piece-right"><div data-testid="piece" /></LandingSection>);
     const section = document.getElementById('tutor')!;
     const heading = screen.getByRole('heading', { level: 2 });
     expect(section.getAttribute('aria-labelledby')).toBe(heading.id);
     expect(heading.childNodes).toHaveLength(1);
-    expect(screen.getByText('2 · Tutor')).toBeTruthy();
+    expect(screen.getByText('One sentence.')).toBeTruthy();
     expect(within(section).getByTestId('piece')).toBeTruthy();
   });
 });

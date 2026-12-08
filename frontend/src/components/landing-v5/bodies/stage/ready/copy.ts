@@ -14,6 +14,3 @@ export const SENTENCE_TEXT = 'The guide gives weak topics a page and mastered on
 /** For a screen reader, after the statement: the picture, said once. */
 export const PICTURE_SUMMARY =
   'Sample data. MA 242’s map, where Eigenvalues, Diagonalization, Determinants and Vector spaces become the Exam 2 study guide’s sections, sized by mastery.';
-
-/** Days to Exam 2 on the guide's day (the Stage's last chip). */
-export const EXAM_DAYS = 3;
