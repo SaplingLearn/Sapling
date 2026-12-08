@@ -804,11 +804,18 @@ def _preferences(user_id: str, course_id) -> dict[str, float]:
     planner clamps this again and only REORDERS within the types the student
     selected, so a nudge can never add a type they turned off.
 
-    {} in #985: the format profile is part of the learning-system connection
-    and arrives with it (`feat/quiz-v2-learning-system`). Until then the quiz
-    keeps the preset's own order, which is a quiz.
+    {} on any failure: a quiz with the preset's own order is a quiz.
     """
-    return {}
+    from learning.format_profile import planner_preferences
+    from learning.format_profile_store import read_profile
+
+    if not LEARNING_SYSTEM:
+        return {}
+    try:
+        return planner_preferences(read_profile(user_id, course_id=course_id))
+    except Exception:  # noqa: BLE001 - the preset's order is a fine default
+        logger.warning("quiz_v2: format preferences unavailable", exc_info=True)
+        return {}
 
 
 def _draw(user_id: str, course_id):

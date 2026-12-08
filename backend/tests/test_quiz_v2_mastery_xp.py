@@ -97,7 +97,6 @@ def test_a_corrupt_belief_is_clamped_rather_than_crashing_a_page():
     assert shown_mastery(FakeState(p_known=-0.2)) == 0.0
 
 
-@pytest.mark.skip(reason="the graph reads shown_mastery on feat/quiz-v2-learning-system, not in #985")
 def test_the_graph_and_the_xp_read_the_same_function():
     """The failure this whole module exists to prevent: a graph reading 100%
     beside an XP total computed from 0.9847. A test that they agree would
