@@ -460,6 +460,7 @@ def test_postgrest_refuses_every_table_to_the_anon_key(db_conn):
 # Every function the backend calls through PostgREST (`db.connection.rpc`), as
 # service_role.
 BACKEND_RPCS = frozenset({
+    "ai_plan_resolve",               # services/ai_plans/limits.py (ai_budget caps, 20261207205241)
     "apply_mastery_delta",           # services/graph_service.py
     "canopy_metrics",                # routes/internal_metrics.py (METRICS_RPC)
     "chunk_term_affinity",           # services/rag_service.py (rag_term_preference, 20261203094242)
