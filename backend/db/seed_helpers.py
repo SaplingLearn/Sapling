@@ -12,7 +12,10 @@ from urllib.parse import urlparse
 
 import httpx
 
-from db.connection import table  # module-level so tests can monkeypatch it
+# `is_unique_violation` is THE repo-wide test for a 23505 (CLAUDE.md); a 409 is
+# also PostgREST's answer to a foreign-key violation, which is a real seed bug
+# and must still raise. `table` stays module-level so tests can monkeypatch it.
+from db.connection import is_unique_violation, table
 
 #: Same set as routes/auth.py TEST_AUTH_ENVS: e2e-up.sh accepts APP_ENV=test.
 LOCAL_APP_ENVS = frozenset({"local", "test"})
@@ -69,18 +72,6 @@ def upsert(table_name: str, row: dict, on_conflict: str) -> None:
     record(table_name, created=not exists)
 
 
-def _is_unique_violation(err: httpx.HTTPStatusError) -> bool:
-    """PostgREST's 409 for a UNIQUE/PK collision (23505). A 409 is also how it
-    answers a foreign-key violation (23503) — that one is a real seed bug and
-    must still raise."""
-    if err.response is None or err.response.status_code != 409:
-        return False
-    try:
-        return (err.response.json() or {}).get("code") == "23505"
-    except ValueError:
-        return False
-
-
 def _insert_unless_duplicate(table_name: str, row: dict) -> bool:
     """INSERT `row`; False when a concurrent writer got there first.
 
@@ -92,7 +83,7 @@ def _insert_unless_duplicate(table_name: str, row: dict) -> bool:
     try:
         table(table_name).insert(row)
     except httpx.HTTPStatusError as err:
-        if not _is_unique_violation(err):
+        if not is_unique_violation(err):
             raise
         return False
     return True

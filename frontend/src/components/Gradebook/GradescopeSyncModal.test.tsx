@@ -34,6 +34,20 @@ function gsReauth(detail: string) {
   });
 }
 
+it('verifies native login and supplies courses for the first automatic sync', async () => {
+  vi.mocked(saveGradescopeCredentials).mockResolvedValue({ ok: true });
+  const onVerified = vi.fn();
+  const user = userEvent.setup();
+  render(<GradescopeSyncModal open reconnect userId="u1" onVerified={onVerified} onClose={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: /Email \+ password/ }));
+  await user.type(screen.getByLabelText(/Email/i), 'student@example.edu');
+  await user.type(screen.getByLabelText(/^Password$/i), 'synthetic-password');
+  await user.click(screen.getByRole('button', { name: 'Connect' }));
+  expect(await screen.findByText(/account is verified with 1 student course/)).toBeInTheDocument();
+  expect(onVerified).toHaveBeenCalledOnce();
+  expect(onVerified).toHaveBeenCalledWith([expect.objectContaining({ id: '123' })]);
+});
+
 describe('Gradescope sync results', () => {
   it('returns to sign-in when a session expires during sync', async () => {
     vi.mocked(syncGradescopeCourse).mockRejectedValue(gsReauth('Gradescope session expired.'));
@@ -173,7 +187,7 @@ describe('Gradescope sync results', () => {
     const user = userEvent.setup();
     render(<GradescopeSyncModal open userId="u1" saplingCourseId="c1" onClose={onClose} onSynced={onSynced} />);
     await user.click(await screen.findByRole('button', { name: 'Sync now' }));
-    expect(await screen.findByRole('status')).toHaveTextContent(/Still syncing/);
+    expect(await screen.findByRole('status')).toHaveTextContent(/Syncing is taking longer than usual/);
     expect(screen.getByRole('button', { name: 'Syncing…' })).toBeDisabled();
     const close = screen.getByRole('button', { name: 'Close' });
     expect(close).toBeEnabled();
@@ -242,7 +256,7 @@ describe('Gradescope sync results', () => {
       'an SSO failure whose detail is a page dump',
       422,
       "SSO ended at an unexpected URL: https://example.edu/x. page=https://example.edu/x title='Oops' elements=[a[text='Help' href='']]",
-      'BU sign-in failed. Try again, or connect with session cookies instead.',
+      'BU sign-in failed. Try again, or use a Gradescope password.',
     ],
     [
       'a wrong BU password',

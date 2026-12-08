@@ -101,7 +101,7 @@ def load_categories(enrollment_id: str, order: str | None = None) -> list[dict]:
 def load_assignments(enrollment_id: str, *, order: str | None = None, decrypt: bool = True) -> list[dict]:
     assigns = table("assignments").select(
         "id,enrollment_id,category_id,title,due_date,assignment_type,"
-        "points_possible,points_earned,notes,source,"
+        "points_possible,points_earned,notes,source,gradescope_assignment_path,"
         "curve_class_mean,curve_class_sd",
         filters={"enrollment_id": f"eq.{enrollment_id}"},
         order=order or "due_date.asc",

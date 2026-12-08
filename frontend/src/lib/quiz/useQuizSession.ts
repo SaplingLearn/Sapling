@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { StudentConfidence } from "@/lib/api";
 import { answerQuestion, generateQuiz, getAttempt, submitQuiz } from "./api";
 import { QUIZ_ERROR_COPY, describeQuizError, type QuizError } from "./errors";
 import { returnToSource } from "./exits";
@@ -43,6 +44,9 @@ export interface QuizActions {
   start(request: StartRequest, config?: SessionConfig): void;
   select(index: number): void;
   write?(text: string): void;
+  /** Learning-loop spec §13 A132: state (or, with null, take back) the current
+   *  question's confidence. No request: the next `/answer` carries it. */
+  setConfidence?(level: StudentConfidence | null): void;
   submitAnswer(): void;
   next(): void;
   /** Move to question `index` (back, or ahead to skip). Ignored mid-request. */
@@ -183,9 +187,11 @@ async function withNetworkRetry<T>(call: () => Promise<T>): Promise<T> {
  * connection, a wedged worker) left the skeleton up forever.
  *
  * Generation is bounded server-side per agent run (`QUIZ_GENERATION_TIMEOUT_SEC`,
- * 90s) and may run one top-up after the first, so the client allows both plus
+ * 90s; the item checks on a run's questions run inside that bound too, #866 K44)
+ * and may run one top-up after the first, so the client allows both plus
  * headroom — it is a backstop for a request the server has lost, never a
- * second, tighter budget. Submit is plain database work.
+ * second, tighter budget (backend tests/test_quiz_learning_routes.py pins it
+ * above the two bounds). Submit is plain database work.
  */
 export const GENERATE_TIMEOUT_MS = 200_000;
 export const SUBMIT_TIMEOUT_MS = 45_000;
@@ -202,8 +208,31 @@ interface InFlight {
   timedOut: boolean;
 }
 
-export function useQuizSession(userId: string, entry: EntryRequest): QuizSessionHandle {
+/**
+ * `embedded`: the session runs inside another surface (the Tutor's artifacts
+ * pane). The attempts are the same real ones (generate, answer, submit), but
+ * the session is not written to this tab's stored quiz (it would replace a
+ * quiz the /quiz page has in progress), and leaving or finishing goes back to
+ * the session's own start (`home`) instead of navigating anywhere.
+ */
+export interface QuizSessionOptions {
+  embedded?: boolean;
+  /** Every generate asks for the concept as named (`explicit_concept`): a
+   *  practice set the student asked the Tutor for. Default off. */
+  explicitConcept?: boolean;
+}
+
+export function useQuizSession(userId: string, entry: EntryRequest, options: QuizSessionOptions = {}): QuizSessionHandle {
+  const embedded = options.embedded ?? false;
+  const explicitConcept = options.explicitConcept ?? false;
   const router = useRouter();
+  // Embedded, the stored session is a no-op, so every chain below reads the same.
+  const store = useMemo(
+    () => (embedded
+      ? { persist: () => {}, clear: () => {}, load: () => null }
+      : { persist: persistSession, clear: clearSession, load: loadSession }),
+    [embedded],
+  );
   const { config } = useQuizConfig();
   const gamification = useGamificationDelta(userId);
 
@@ -296,10 +325,10 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
       // the screen still has to leave a resumable session behind. Only the
       // render is skipped.
       if (mountedRef.current) setSession(next);
-      persistSession(next);
+      store.persist(next);
     }
     return next;
-  }, []);
+  }, [store]);
 
   // Once `/config` lands, adopt its defaults — but only while nothing is in
   // flight and only if the student hasn't already chosen. The first paint uses
@@ -321,14 +350,14 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
   // resumable even though no transition fired on the way out.
   useEffect(() => {
     mountedRef.current = true;
-    const flush = () => persistSession(sessionRef.current);
+    const flush = () => store.persist(sessionRef.current);
     window.addEventListener("beforeunload", flush);
     return () => {
       mountedRef.current = false;
       window.removeEventListener("beforeunload", flush);
       flush();
     };
-  }, []);
+  }, [store]);
 
   const runGenerate = useCallback(
     async (from: QuizSession) => {
@@ -358,10 +387,13 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
           numQuestions: from.config.count,
           difficulty: from.config.difficulty,
           questionFormat: from.config.questionFormat,
+          // W7.8: Exam Twin is score-only / tool-light on the server.
+          sessionMode: from.config.sessionMode,
           // G5: set only by PRACTISE_MISSED, so an ordinary start sends
           // nothing and the route behaves exactly as it always has.
           sourceAttemptId: from.sourceAttemptId,
           signal: request.controller.signal,
+          ...(explicitConcept ? { explicitConcept: true } : {}),
         });
         if (!isLive(request)) return;
         apply({ type: "GENERATED", result });
@@ -381,7 +413,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         end(request);
       }
     },
-    [abandonRequests, apply, begin, end, gamification, isLive, userId],
+    [abandonRequests, apply, begin, end, explicitConcept, gamification, isLive, userId],
   );
 
   const runSubmit = useCallback(
@@ -407,7 +439,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         // so (409 → already scored) rather than this landing under them.
         if (!isLive(request)) return;
         apply({ type: "SUBMITTED", result, xp });
-        clearSession();
+        store.clear();
         announceGraphChanged(from.conceptId, result);
       } catch (err) {
         if (!isLive(request)) return;
@@ -424,7 +456,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         end(request);
       }
     },
-    [apply, begin, end, gamification, isLive],
+    [apply, begin, end, gamification, isLive, store],
   );
 
   const runResume = useCallback(
@@ -444,7 +476,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
           });
           return;
         }
-        const stored = loadSession();
+        const stored = store.load();
         apply({ type: "RESUME", detail, stored });
         void gamification.snapshotBefore();
       } catch (err) {
@@ -454,7 +486,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         end(request);
       }
     },
-    [apply, begin, end, gamification, isLive],
+    [apply, begin, end, gamification, isLive, store],
   );
 
   const submitAnswer = useCallback(async () => {
@@ -477,6 +509,9 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
           selectedIndex: item.selectedIndex,
           ...(isWrittenType(item.question.type) ? { answerText: item.answerText ?? "" } : {}),
           questionId: item.question.id,
+          // §13 A132: whatever was chosen when Submit was pressed; nothing at
+          // all when the control was skipped.
+          ...(item.confidence ? { confidence: item.confidence } : {}),
         }),
       );
       if (!isLive(request)) return;
@@ -530,6 +565,11 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
       write: text => {
         if (!answeringRef.current) apply({ type: "WRITE", text });
       },
+      // Refused while the answer is in flight, like `write`: the request
+      // already carries the level it was sent with.
+      setConfidence: level => {
+        if (!answeringRef.current) apply({ type: "CONFIDENCE", level });
+      },
 
       submitAnswer: () => {
         void submitAnswer();
@@ -563,6 +603,12 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
       confirmLeave: () => {
         const next = apply({ type: "CONFIRM_LEAVE" });
         if (next.phase !== "paused") return;
+        // Embedded, the attempt stays unfinished on the server (Quiz offers
+        // it to resume) and the session goes back to its start.
+        if (embedded) {
+          apply({ type: "EXIT" });
+          return;
+        }
         // `apply` already persisted it; the navigation is what makes the answers
         // recoverable from anywhere the student lands next.
         goTo(returnToSource(next), router);
@@ -601,8 +647,8 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         // Exitable mid-generate (#760): the request is abandoned, not awaited.
         abandonRequests("generate");
         apply({ type: "EXIT" });
-        clearSession();
-        goTo(destination, router);
+        store.clear();
+        if (!embedded) goTo(destination, router);
       },
 
       cancel: () => {
@@ -654,7 +700,7 @@ export function useQuizSession(userId: string, entry: EntryRequest): QuizSession
         } else if (back === "active") void submitAnswer();
       },
     };
-  }, [abandonRequests, apply, config, router, runGenerate, runResume, runSubmit, submitAnswer]);
+  }, [abandonRequests, apply, config, embedded, router, runGenerate, runResume, runSubmit, store, submitAnswer]);
 
   return { session, pending, config, actions };
 }

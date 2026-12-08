@@ -15,8 +15,8 @@ from agents.deps import SaplingDeps
 from models.study_guide import Section
 from services import academics
 from services.request_context import current_request_id
-from services.study_guides import materials, signals, verify, writer
-from services.study_guides.errors import GuideInvalid
+from services.study_guides import materials, scopes, signals, verify, writer
+from services.study_guides.errors import GuideInvalid, GuideNotFound
 from services.study_guides.prompts import Brief
 from services.study_guides.store import GuideRow
 
@@ -65,7 +65,16 @@ async def aload_inputs(guide: GuideRow, material_ids: list[str]) -> Inputs:
     scores = await signals.amastery(guide.user_id, course_id) if course_id else {}
     taught = [name for source in sources for name in source.concepts]
     history = guide.use_history and bool(scores)
+    due_date = None
+    if guide.exam_id and guide.scope_kind != "course":
+        try:
+            scope = await scopes.ascope_of(guide.user_id, guide.offering_id, guide.scope_kind, guide.exam_id)
+            due_date = scope.due_date
+        except GuideNotFound:
+            # The original assignment can be removed after a guide is saved.
+            pass
     brief = Brief(
+        due_date=due_date,
         scope_kind=guide.scope_kind,
         scope_label=guide.content.scope_label,
         goal=guide.goal,

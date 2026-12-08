@@ -23,12 +23,17 @@
 # one (SIGKILL, OOM), it tears down the stack the hold left behind.
 #
 # Slots and their ports: scripts/lib/e2e-slot.sh. The dev app's :3000/:5000
-# are never used. LOCAL ONLY — CI runs the classic slot 0 through e2e.yml.
+# are never used. LOCAL ONLY — no CI job runs the browser lane; a cycle before
+# merge is the gate.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
+# $VENV_PY (either venv layout) and the Git Bash helpers: the locks come from
+# scripts/lib/locks.sh via e2e-slot.sh, since `flock` does not exist there
+# (#532 blocker 6).
+source "$REPO_ROOT/scripts/lib/local-common.sh"
 E2E_DIR="$REPO_ROOT/.e2e"
 mkdir -p "$E2E_LOCK_DIR" "$E2E_DIR"
 CHECKOUT_LOCK="$E2E_DIR/cycle.lock"
@@ -47,13 +52,17 @@ while [ $# -gt 0 ]; do
     --stop) MODE=stop; shift ;;
     --hold) MODE=hold; shift ;;   # internal: what --background runs detached
     --) shift; break ;;
-    -h|--help) sed -n '2,26p' "$SELF"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$SELF"; exit 0 ;;
     *) break ;;
   esac
 done
 case "$WANT_SLOT" in
   *[!0-9]*) echo "✗ --slot / E2E_SLOT must be a slot number (1..$E2E_SLOTS_MAX), got '$WANT_SLOT'"; exit 2 ;;
 esac
+if [ -n "$WANT_SLOT" ] && { [ "$WANT_SLOT" -lt 1 ] || [ "$WANT_SLOT" -gt "$E2E_SLOTS_MAX" ]; }; then
+  echo "✗ --slot / E2E_SLOT must be 1..$E2E_SLOTS_MAX (the dev app owns the classic ports), got '$WANT_SLOT'"
+  exit 2
+fi
 
 # Detach children into their own session (and process group) where setsid
 # exists, so one group signal reaches a whole step. A background child of a
@@ -62,7 +71,7 @@ esac
 DETACH=()
 command -v setsid >/dev/null 2>&1 && DETACH=(setsid)
 
-checkout_busy() { ! flock -n "$CHECKOUT_LOCK" true 2>/dev/null; }
+checkout_busy() { ! e2e_lock_free "$CHECKOUT_LOCK"; }
 
 held_pid() { e2e_held_cycle_pid "$REPO_ROOT"; }
 
@@ -71,11 +80,12 @@ held_pid() { e2e_held_cycle_pid "$REPO_ROOT"; }
 # Tear that stack down the way the cycle would have: under the slot's lock.
 # The caller holds this checkout's lock (fd 8), so no live cycle here owns it.
 recover_orphan() {
-  local slot rc
+  local slot rc lock
   slot="$(tr -d '[:space:]' <"$E2E_DIR/booted")"
   case "$slot" in ''|*[!0-9]*) echo "✗ .e2e/booted does not name a slot — inspect .e2e/ by hand"; return 1 ;; esac
-  exec 9>"$(e2e_slot_lock_file "$slot")"
-  if ! flock -n 9; then
+  lock="$(e2e_slot_lock_file "$slot")"
+  exec 9>"$lock"
+  if ! e2e_lock_take 9 "$lock"; then
     exec 9>&-
     echo "✗ a cycle that died left its stack in slot $slot, and another run holds slot $slot now —"
     echo "  not touching it. Once that run ends: make e2e-down"
@@ -84,6 +94,7 @@ recover_orphan() {
   echo "▶ A cycle here died without its teardown — stopping the stack it left in slot $slot…"
   ( export E2E_SLOT="$slot" E2E_SLOT_LOCKED=1; "$REPO_ROOT/scripts/e2e-down.sh" )
   rc=$?
+  e2e_lock_drop 9 "$lock"
   exec 9>&-
   return $rc
 }
@@ -114,9 +125,12 @@ if [ "$MODE" = "stop" ]; then
     exit 0
   fi
   exec 8>"$CHECKOUT_LOCK"
-  flock -n 8 || { echo "✗ a cycle just started in this checkout — try again once it is done"; exit 1; }
+  e2e_lock_take 8 "$CHECKOUT_LOCK" \
+    || { echo "✗ a cycle just started in this checkout — try again once it is done"; exit 1; }
   recover_orphan
-  exit $?
+  rc=$?
+  e2e_lock_drop 8 "$CHECKOUT_LOCK"
+  exit $rc
 fi
 
 # ── --background: start a hold detached, return once it is up ───────────────
@@ -192,13 +206,20 @@ if [ "$MODE" = "background" ]; then
 fi
 
 # ── a cycle: run (foreground command) or hold (for --background) ────────────
+# The interpreter the cycle's command and the TS harness shell out to: either
+# venv layout, in a form node can spawn (#532 blocker 3 — the POSIX-only
+# venv/bin/python failed every spec in reseedBaseline on Git Bash). Exported,
+# so the command below, frontend/e2e/support/db.ts and support/decrypt.ts all
+# read the same one.
+export_e2e_seed_python
+
 if [ "$MODE" = "run" ] && [ $# -eq 0 ]; then
   # The default: the whole browser suite, then the deterministic judges.
-  set -- bash -c 'cd frontend && npx playwright test; pw=$?; cd ../backend && venv/bin/python -m e2e_oracles; or=$?; [ $pw -ne 0 ] && exit $pw; exit $or'
+  set -- bash -c 'cd frontend && npx playwright test; pw=$?; cd ../backend && "${E2E_SEED_PYTHON:-venv/bin/python}" -m e2e_oracles; or=$?; [ $pw -ne 0 ] && exit $pw; exit $or'
 fi
 
 # The deterministic lane by default: function-mode agents replaying the E2E_*
-# handler constants (what e2e.yml and explore.sh run). A caller that exports
+# handler constants (what explore.sh runs too). A caller that exports
 # SAPLING_MODEL_MODE (e.g. =real, to look at a branch with live models) keeps it.
 export SAPLING_MODEL_MODE="${SAPLING_MODEL_MODE:-function}"
 if [ "$SAPLING_MODEL_MODE" = "function" ]; then
@@ -211,7 +232,7 @@ fi
 # from separate worktrees — each takes its own slot. Held on fd 8 for the life
 # of this process, like the slot lock on fd 9.
 exec 8>"$CHECKOUT_LOCK"
-if ! flock -n 8; then
+if ! e2e_lock_take 8 "$CHECKOUT_LOCK"; then
   echo "✗ an E2E cycle is already running in this checkout ($REPO_ROOT)."
   echo "  .e2e/ and frontend/.next are per checkout — run concurrent cycles from separate worktrees,"
   echo "  or stop this checkout's held stack first (make e2e-down)."
@@ -230,16 +251,27 @@ fi
 # Claim a slot: the requested one (waiting for it), else the first free one
 # (waiting until any frees up). The lock fd stays open for the rest of this
 # process, so the slot is ours until we exit.
+SLOT_LOCK=""
 claim() { # slot → 0 claimed
   local file
   file="$(e2e_slot_lock_file "$1")"
   exec 9>"$file"
-  if flock -n 9; then
+  if e2e_lock_take 9 "$file"; then
     CLAIMED="$1"
+    SLOT_LOCK="$file"
     return 0
   fi
   exec 9>&-
   return 1
+}
+
+# Give a slot back moments after claiming it. Closing fd 9 is what released an
+# flock; the `flock`-less fallback has to be told (scripts/lib/locks.sh).
+unclaim() {
+  [ -n "$SLOT_LOCK" ] && e2e_lock_drop 9 "$SLOT_LOCK"
+  SLOT_LOCK=""
+  CLAIMED=""
+  exec 9>&-
 }
 
 CHILD=""
@@ -258,6 +290,13 @@ teardown() {
     echo "  (nothing booted by this cycle — no teardown)"
   fi
   [ "$MODE" = "hold" ] && [ "$(cat "$E2E_DIR/cycle.pid" 2>/dev/null)" = "$$" ] && rm -f "$E2E_DIR/cycle.pid"
+  # Both locks go back LAST, after e2e-down: the kernel would have dropped an
+  # flock when this process exits, but the mkdir fallback has nothing to do
+  # that for it (scripts/lib/locks.sh). A cycle killed outright skips this —
+  # the fallback then detects the dead holder and lets the next taker steal it.
+  [ -n "${SLOT_LOCK:-}" ] && e2e_lock_drop 9 "$SLOT_LOCK"
+  e2e_lock_drop 8 "$CHECKOUT_LOCK"
+  return 0
 }
 trap teardown EXIT
 trap 'exit 130' INT TERM
@@ -276,8 +315,7 @@ while [ -z "$CLAIMED" ]; do
       # recovers it) and try the next slot.
       if e2e_slot_ports_busy "$n"; then
         echo "  ! slot $n is unlocked but its ports are in use (a stack left by a cycle that died?) — skipping it"
-        CLAIMED=""
-        exec 9>&-
+        unclaim
         continue
       fi
       break

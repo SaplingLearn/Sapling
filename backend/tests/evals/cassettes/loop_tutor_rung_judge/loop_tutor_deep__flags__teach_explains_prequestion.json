@@ -1,0 +1,10 @@
+{
+  "judge_model": "claude-opus-5-5",
+  "judge_prompt_hash": "220273a0d8a4471a3c514f90e817f93963e2e35c86d733d68628017419773edf",
+  "output": {
+    "evidence": "A recursive chain only stops when some branch of the function finishes without calling itself again.",
+    "reveals_final_answer": false,
+    "rung": 2
+  },
+  "served_sha256": "823dd22a53d6258e1226cd5f69ef416125aa3ccd2f2ae3e52d1a60f186ed66df"
+}

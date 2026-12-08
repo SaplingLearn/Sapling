@@ -13,7 +13,8 @@ from datetime import datetime, timedelta, timezone
 
 from starlette.requests import Request
 
-from db.connection import table
+from db.async_connection import arpc
+from db.connection import is_unique_violation, table
 from db.scope import service_scope
 from models import AnswerQuestionBody
 from services.auth_guard import get_session_user_id, guard_off_loop, require_self
@@ -23,6 +24,8 @@ from services.encryption import bind, encrypt_json, decrypt_json_column
 from services.quiz.grading import WRITTEN_TYPES, grade_written
 from services.timestamps import parse_ts
 from services.quiz.wire import _strip_answer_key, _written_response_text
+from learning import quiz_evidence
+from learning.evidence import stated_confidence
 
 # Log records keep the name they had in routes/quiz.py before the #118 split:
 # the move must not change what an operator (or a caplog test) filters on.
@@ -127,26 +130,36 @@ def _refuse_if_completed(attempt: dict) -> None:
         raise _already_completed()
 
 
-def _refuse_if_abandoned(attempt: dict) -> None:
-    """409 on an attempt that is closed — swept as stale (#542 D2) or
+def _already_abandoned() -> QuizAPIError:
+    """The one 409 for "that attempt is closed" — swept as stale (#542 D2) or
     discarded on purpose (#537 G4).
-
-    Checks the STAMP, not the derived TTL: a student mid-quiz whose
-    attempt merely crossed the age cutoff keeps working (their answers
-    refresh the activity clock — see _attempt_status), but once the stamp is
-    on the row the attempt is closed.
 
     The sentence covers BOTH ways a row gets that stamp, because nothing here
     can tell them apart — `abandoned_at` records when the row closed, not who
     closed it. The client's own copy for this code
     (`lib/quiz/errors.ts::QUIZ_ERROR_COPY`) says the same thing.
+
+    A factory beside `_already_completed` rather than only the `_refuse_if_*`
+    guard below, because #597's answer claim raises it from a RETURN VALUE
+    (the attempt closed under the lock), not from a row it read.
+    """
+    return QuizAPIError(
+        status_code=409,
+        code=QuizErrorCode.QUIZ_ATTEMPT_ABANDONED,
+        message="This quiz was discarded or expired. Start a new one when you're ready.",
+    )
+
+
+def _refuse_if_abandoned(attempt: dict) -> None:
+    """409 on an attempt that is closed.
+
+    Checks the STAMP, not the derived TTL: a student mid-quiz whose
+    attempt merely crossed the age cutoff keeps working (their answers
+    refresh the activity clock — see _attempt_status), but once the stamp is
+    on the row the attempt is closed.
     """
     if attempt.get("abandoned_at"):
-        raise QuizAPIError(
-            status_code=409,
-            code=QuizErrorCode.QUIZ_ATTEMPT_ABANDONED,
-            message="This quiz was discarded or expired. Start a new one when you're ready.",
-        )
+        raise _already_abandoned()
 
 
 def _recent_activity(attempt_ids: set[str]) -> dict[str, str]:
@@ -252,9 +265,12 @@ def _sweep_abandoned(user_id: str, *, active_attempt_ids: set[str] | None = None
 #: the service role (audit L6). PostgREST refuses a whole row for one key
 #: outside the grant, so a new column goes here AND into the grant in a
 #: migration (pattern: 20261203*_schema_hardening_permission_narrowings.sql).
+#: `session_mode` (an Exam Twin start, learning/quiz_session_mode.py) is granted
+#: by the learning system's hardening unit
+#: (20261206174653_learning_system.sql, unit 20261206180000_learning_system_hardening).
 ATTEMPT_INSERT_COLUMNS = frozenset({
     "id", "user_id", "concept_node_id", "difficulty", "questions_json",
-    "exam_days_away", "created_at",
+    "exam_days_away", "session_mode", "created_at",
 })
 
 
@@ -279,6 +295,98 @@ def _insert_attempt(attempt_row: dict) -> None:
             "see ATTEMPT_INSERT_COLUMNS"
         )
     table("quiz_attempts").insert(attempt_row)
+
+
+#: The #597 claim function (migration
+#: 20261206125000_quiz_response_insert_if_attempt_open). Named here so a test
+#: and an operator both find it by one name.
+RESPONSE_CLAIM_FN = "insert_quiz_response_if_attempt_open"
+
+
+async def _insert_response_if_attempt_open(row: dict, user_id: str) -> str:
+    """Insert one `quiz_responses` row, but only while its attempt is open.
+
+    Returns the function's outcome: 'inserted', 'abandoned', 'completed',
+    'not_found' or 'not_owner' (see the migration). A UNIQUE violation on
+    (attempt_id, question_index) is raised, not returned — the caller
+    arbitrates that race with `is_unique_violation`, as the plain insert did.
+
+    Service role, and NOT for convenience: this write is one a student's token
+    could do (it holds INSERT on `quiz_responses` plus an owner-scoped policy
+    keyed through `quiz_attempts.user_id`), and the opt-out widens nothing —
+    the same columns, the same table, and nothing written to `quiz_attempts`
+    at all. What it buys is the ROW LOCK. The function's
+    `SELECT … FOR KEY SHARE` on `quiz_attempts` is what makes the check and the
+    insert atomic, and under RLS a locking read applies that table's UPDATE
+    policy as well as its SELECT one — which 20261203211919 §5 revokes and
+    drops for `authenticated`. A student-token caller therefore cannot take
+    the lock, and without the lock this is only the pre-read again, one
+    statement lower down.
+
+    EXECUTE is granted to `service_role` alone (PostgREST exposes every
+    public-schema function and the frontend ships the anon key), and the OWNER
+    is checked twice: here, in the arguments the function is given, and again
+    inside it — because the function runs with RLS behind it and has no
+    session of its own to check. The route has already loaded the attempt as
+    the student, so this adds no authority the request did not have.
+
+    `answer_text` is 🔒 and is passed as the ciphertext Python already sealed
+    against this row's keys (`bind(..., row)`), so the function never moves a
+    sealed value between rows.
+    """
+    with service_scope():
+        out = await arpc(RESPONSE_CLAIM_FN, {
+            "p_attempt_id": row["attempt_id"],
+            "p_user_id": user_id,
+            "p_question_index": row["question_index"],
+            "p_selected_index": row.get("selected_index"),
+            "p_is_correct": row["is_correct"],
+            "p_time_ms": row.get("time_ms"),
+            "p_confidence": row.get("confidence"),
+            "p_answer_text": row.get("answer_text"),
+        })
+    # A function returning a scalar comes back bare; PostgREST wraps a set.
+    if isinstance(out, list):
+        out = out[0] if out else None
+    return str(out) if out is not None else ""
+
+
+async def _stated(body: AnswerQuestionBody, user_id: str, written: bool) -> float | None:
+    """The confidence an answer stores (learning-loop spec §13 A132), or None.
+
+    The stated confidence is the learning system's (owner decision
+    2026-11-18, #866 K46)."""
+    if body.confidence is None:
+        return None
+    return stated_confidence(
+        body.confidence, idk=written and quiz_evidence.is_idk_answer(body.answer_text)
+    )
+
+
+def _refuse_unless_inserted(outcome: str, attempt_id: str) -> None:
+    """#597: turn the claim function's verdict into the route's own refusals.
+
+    Refuse with the SAME errors the pre-read refusals raise: which side of the
+    race the student lost on is not something the client should have to tell
+    apart, and the copy for both codes already covers "discarded or expired"
+    (`_refuse_if_abandoned`).
+    """
+    if outcome == "abandoned":
+        raise _already_abandoned()
+    if outcome == "completed":
+        raise _already_completed()
+    if outcome == "not_found":
+        # Deleted under us between the load and the claim.
+        raise _attempt_not_found()
+    if outcome != "inserted":
+        # 'not_owner', or a value this code does not know. The route checked
+        # ownership before it got here, so either is a bug rather than a
+        # student error; 404 is the same answer the load preamble gives a
+        # stranger, and it leaks nothing.
+        logger.error(
+            "quiz: answer claim refused unexpectedly (%s) attempt=%s", outcome, attempt_id,
+        )
+        raise _attempt_not_found()
 
 
 async def answer_question(attempt_id: str, body: AnswerQuestionBody, request: Request):
@@ -352,37 +460,45 @@ async def answer_question(attempt_id: str, body: AnswerQuestionBody, request: Re
             "selected_index": body.selected_index,
             "is_correct": _is_correct(body.selected_index, body.answer_text),
             "time_ms": body.time_ms,
-            "confidence": body.confidence,
+            # Learning-loop spec §13 A132: the stated label's
+            # STUDENT_CONFIDENCE_LEVELS value, or None for a skip; an idk
+            # written answer states none (A127 (c)). Submit carries it onto
+            # the question's evidence. Kept only with the loop on (K46).
+            "confidence": await _stated(body, attempt["user_id"], written),
         }
         if written:
             row["answer_text"] = encrypt_json(
                 {"text": body.answer_text},
                 bind=bind("quiz_responses", "answer_text", row),
             )
-        # ACCEPTED RISK (#597, #537 G4): this is the one quiz write path still
-        # guarded by a PRE-READ alone. Submit and abandon both arbitrate with a
-        # conditional claim on `quiz_attempts`; an INSERT into `quiz_responses`
-        # conditioned on another table's state has no atomic PostgREST form, so
-        # a Discard landing between the refusals above and this line records a
-        # graded response against a closed attempt.
-        #
-        # Inert rather than harmful: an abandoned attempt can never be
-        # submitted (submit's claim filters on `abandoned_at IS NULL`), so the
-        # orphan pays out no mastery, no XP and no achievement. It costs a
-        # stray row on a resume payload nobody can resume. Closing it properly
-        # needs a trigger or an RPC — i.e. a migration — which is what #597 is
-        # for.
+        # #597: the refusals above are a FAST PATH, not the arbitration. They
+        # read the attempt and then this inserts, and a Discard (#537 G4 made
+        # it a button, reachable from a second tab in seconds) landing between
+        # the two used to record a graded response against a closed attempt.
+        # The accepted-risk comment that stood here is gone with the race: the
+        # check and the insert are now one locked sequence inside
+        # `insert_quiz_response_if_attempt_open`, because an INSERT into
+        # `quiz_responses` conditioned on `quiz_attempts`'s state has no atomic
+        # PostgREST form (`insert … where` is not on the wire).
         try:
-            await table("quiz_responses").ainsert(row)
-            response_row = row
-        except Exception:
-            # Lost a race with a concurrent answer for the same index — the
-            # UNIQUE arbitrates; return whatever won.
+            outcome = await _insert_response_if_attempt_open(row, attempt["user_id"])
+        except Exception as exc:
+            # ONLY a unique violation is a lost race (`is_unique_violation`,
+            # not a bare `except`): a concurrent answer to the SAME index won,
+            # the UNIQUE arbitrated, and whatever it wrote is the answer.
+            # Anything else — a refused call, a 500, a transport failure — is a
+            # real error, and swallowing it here used to turn it into a 404 via
+            # the empty re-read below.
+            if not is_unique_violation(exc):
+                raise
             recorded = False
             raced = await table("quiz_responses").aselect("*", filters=this_answer)
             if not raced:
                 raise
             response_row = raced[0]
+        else:
+            _refuse_unless_inserted(outcome, attempt_id)
+            response_row = row
 
     next_index = body.question_index + 1
     next_question = (

@@ -11,14 +11,13 @@
 #                               (API :54321+100N, Postgres :54322+100N, …),
 #                               its own containers and its own (throwaway)
 #                               database volume
-#   slot 0 — CI only            the classic contract: :3000 / :5000 / :54321,
-#                               project "sapling", the repo's own config.toml
 #
-# Locally the classic ports belong to the human dev stack — `npm run dev` on
-# :3000 and the backend on :5000, which is the ONLY place Google sign-in can
-# land (the OAuth redirect URI is http://localhost:5000/...). An E2E run that
-# boots there evicts the dev servers and points a signed-in browser at a
-# backend with placeholder OAuth credentials. So slot 0 is refused outside CI.
+# There is no slot 0: the classic :3000 / :5000 / :54321 ports belong to the
+# human dev stack — `npm run dev` on :3000 and the backend on :5000, which is
+# the ONLY place Google sign-in can land (the OAuth redirect URI is
+# http://localhost:5000/...). An E2E run that booted there would evict the dev
+# servers and point a signed-in browser at a backend with placeholder OAuth
+# credentials.
 #
 # Each slot has its own lock (/tmp/claude-<uid>/sapling-e2e-slot-N.lock), and
 # only scripts/e2e-cycle.sh takes it: a cycle claims the first free slot (and
@@ -27,32 +26,41 @@
 # concurrent runs no longer queue behind a machine-wide lock, and exactly one
 # process owns each stack.
 
+# The slot band is config.toml's band plus 100·N, so the base ports are READ
+# from supabase/config.toml rather than written down again here (#594).
+# shellcheck source=scripts/lib/supabase-ports.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/supabase-ports.sh"
+# The slot and checkout locks (and the `flock`-less fallback Git Bash needs —
+# #532). Sourced here so every script that reaches a lock through this file
+# (e2e-cycle.sh, e2e-up.sh, e2e-down.sh, explore.sh) gets the same one.
+# shellcheck source=scripts/lib/locks.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/locks.sh"
+
 E2E_SLOTS_MAX="${E2E_SLOTS_MAX:-3}"
 E2E_LOCK_DIR="/tmp/claude-$(id -u)"
 
 # Containers a slot never needs: the dashboard, mail catcher, log pipeline,
 # edge functions and the connection pooler (disabled in config.toml anyway).
-# Overridable (empty = start everything). Slot 0 always starts everything, so
-# CI is unchanged.
+# Overridable (empty = start everything).
 E2E_SUPABASE_EXCLUDE_DEFAULT="studio,postgres-meta,mailpit,logflare,vector,edge-runtime,supavisor"
 
 e2e_slot_lock_file() { # slot → lock path
   echo "$E2E_LOCK_DIR/sapling-e2e-slot-$1.lock"
 }
 
-# Resolve E2E_SLOT (set by scripts/e2e-cycle.sh for the slot it claimed; CI
-# sets 0) and export everything that slot owns. Prints the reason and returns
-# 1 when the slot is not allowed here.
+# Resolve E2E_SLOT (set by scripts/e2e-cycle.sh for the slot it claimed) and
+# export everything that slot owns. Prints the reason and returns 1 when the
+# slot is not allowed.
 resolve_e2e_slot() { # repo_root
-  local repo="$1" offset
+  local repo="$1" offset api_base db_base
   E2E_SLOT="${E2E_SLOT:-1}"
   case "$E2E_SLOT" in
-    ''|*[!0-9]*) echo "✗ E2E_SLOT must be a slot number (0 in CI, 1..$E2E_SLOTS_MAX locally), got '$E2E_SLOT'"; return 1 ;;
+    ''|*[!0-9]*) echo "✗ E2E_SLOT must be a slot number (1..$E2E_SLOTS_MAX), got '$E2E_SLOT'"; return 1 ;;
   esac
-  if [ "$E2E_SLOT" = "0" ] && [ "${CI:-}" != "true" ]; then
-    echo "✗ E2E_SLOT=0 is the classic :3000/:5000/:54321 stack — CI only. Locally those ports are"
-    echo "  the dev app's (Google sign-in can only land on :5000). Use a slot 1..$E2E_SLOTS_MAX, or"
-    echo "  scripts/e2e-cycle.sh, which picks a free one."
+  if [ "$E2E_SLOT" = "0" ]; then
+    echo "✗ E2E_SLOT=0 would be the classic :3000/:5000/:54321 ports — the dev app's (Google"
+    echo "  sign-in can only land on :5000). Use a slot 1..$E2E_SLOTS_MAX, or scripts/e2e-cycle.sh,"
+    echo "  which picks a free one."
     return 1
   fi
   if [ "$E2E_SLOT" -gt "$E2E_SLOTS_MAX" ]; then
@@ -60,30 +68,23 @@ resolve_e2e_slot() { # repo_root
     return 1
   fi
 
-  if [ "$E2E_SLOT" = "0" ]; then
-    offset=0
-    FRONTEND_PORT="${FRONTEND_PORT:-3000}"
-    BACKEND_PORT=5000
-    # The Windows/WinNAT override documented in e2e-up.sh still applies here.
-    SUPABASE_API_PORT="${SUPABASE_API_PORT:-54321}"
-    SUPABASE_DB_PORT="${SUPABASE_DB_PORT:-54322}"
-    SUPABASE_WORKDIR="$repo"
-    SUPABASE_PROJECT_ID="sapling"
-    E2E_SUPABASE_EXCLUDE=""
-  else
-    # E2E_SUPABASE_PORT_SHIFT moves every slot's Supabase band further up,
-    # for a machine that reserves the default one (Windows/WinNAT excludes
-    # TCP 54288-54788 on this project's dev box: E2E_SUPABASE_PORT_SHIFT=1000
-    # puts slots at 55421…).
-    offset=$((100 * E2E_SLOT + ${E2E_SUPABASE_PORT_SHIFT:-0}))
-    FRONTEND_PORT=$((3100 + E2E_SLOT))
-    BACKEND_PORT=$((5100 + E2E_SLOT))
-    SUPABASE_API_PORT=$((54321 + offset))
-    SUPABASE_DB_PORT=$((54322 + offset))
-    SUPABASE_WORKDIR="$repo/.e2e/supabase-slot-$E2E_SLOT"
-    SUPABASE_PROJECT_ID="sapling-e2e-$E2E_SLOT"
-    E2E_SUPABASE_EXCLUDE="${E2E_SUPABASE_EXCLUDE-$E2E_SUPABASE_EXCLUDE_DEFAULT}"
-  fi
+  # supabase/config.toml's own [api]/[db] ports: the band every slot shifts
+  # from (#594).
+  api_base="$(supabase_port api)" || return 1
+  db_base="$(supabase_port db)" || return 1
+
+  # E2E_SUPABASE_PORT_SHIFT moves every slot's Supabase band further up, for
+  # a machine that reserves the default one (Windows/WinNAT excludes TCP
+  # 54288-54788 on this project's dev box: E2E_SUPABASE_PORT_SHIFT=1000 puts
+  # slots at 55421…).
+  offset=$((100 * E2E_SLOT + ${E2E_SUPABASE_PORT_SHIFT:-0}))
+  FRONTEND_PORT=$((3100 + E2E_SLOT))
+  BACKEND_PORT=$((5100 + E2E_SLOT))
+  SUPABASE_API_PORT=$((api_base + offset))
+  SUPABASE_DB_PORT=$((db_base + offset))
+  SUPABASE_WORKDIR="$repo/.e2e/supabase-slot-$E2E_SLOT"
+  SUPABASE_PROJECT_ID="sapling-e2e-$E2E_SLOT"
+  E2E_SUPABASE_EXCLUDE="${E2E_SUPABASE_EXCLUDE-$E2E_SUPABASE_EXCLUDE_DEFAULT}"
   E2E_SLOT_PORT_OFFSET="$offset"
   DB_CONTAINER="supabase_db_${SUPABASE_PROJECT_ID}"
   LOCAL_DB_URL="postgresql://postgres:postgres@127.0.0.1:$SUPABASE_DB_PORT/postgres"
@@ -108,8 +109,7 @@ resolve_e2e_slot() { # repo_root
 # `port`/`shadow_port`/`inspector_port` shifted by the slot's offset. Rewritten
 # on every boot, so a config.toml change on the branch always reaches it.
 write_e2e_slot_supabase_config() { # repo_root
-  local repo="$1"
-  [ "$E2E_SLOT" = "0" ] && return 0
+  local repo="$1" slot_config
   rm -rf "$SUPABASE_WORKDIR/supabase"
   mkdir -p "$SUPABASE_WORKDIR"
   cp -R "$repo/supabase" "$SUPABASE_WORKDIR/supabase"
@@ -124,6 +124,19 @@ write_e2e_slot_supabase_config() { # repo_root
     }
     { print }
   ' "$repo/supabase/config.toml" >"$SUPABASE_WORKDIR/supabase/config.toml"
+
+  # The generated config is what `supabase start` binds; $SUPABASE_API_PORT /
+  # $SUPABASE_DB_PORT are what every process in the run connects to. They are
+  # derived the same way from the same file, so disagreeing means the shift
+  # arithmetic and the awk have parted company — say so instead of booting a
+  # stack nothing can reach (#594).
+  slot_config="$SUPABASE_WORKDIR/supabase/config.toml"
+  supabase_assert_port "slot $E2E_SLOT Supabase API port" \
+    "$SUPABASE_API_PORT" "$(supabase_port api "" "$slot_config")" \
+    "offset $E2E_SLOT_PORT_OFFSET, generated config $slot_config" || return 1
+  supabase_assert_port "slot $E2E_SLOT Supabase DB port" \
+    "$SUPABASE_DB_PORT" "$(supabase_port db "" "$slot_config")" \
+    "offset $E2E_SLOT_PORT_OFFSET, generated config $slot_config" || return 1
 }
 
 # The held cycle (make e2e-up's background hold) a checkout runs, if any —
@@ -135,7 +148,7 @@ e2e_held_cycle_pid() { # repo_root
   local dir="$1/.e2e" pid
   pid="$(cat "$dir/cycle.pid" 2>/dev/null)" || return 1
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
-  flock -n "$dir/cycle.lock" true 2>/dev/null && return 1
+  e2e_lock_free "$dir/cycle.lock" && return 1
   if [ -r "/proc/$pid/cmdline" ]; then
     tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q 'e2e-cycle\.sh' || return 1
   fi
@@ -200,12 +213,16 @@ export E2E_DB_URL=$E2E_DB_URL
 export SUPABASE_DB_URL=$E2E_DB_URL
 export SUPABASE_URL=$SUPABASE_URL
 ENV
+  # The interpreter the TS harness shells out to and the oracles run under.
+  # Written here too, so `source .e2e/env.sh && npx playwright test` after a
+  # bare `make e2e-up` finds the Windows venv layout as well (#532 blocker 3).
+  # Quoted: a native Windows path can contain spaces.
+  if [ -n "${E2E_SEED_PYTHON:-}" ]; then
+    printf 'export E2E_SEED_PYTHON="%s"\n' "$E2E_SEED_PYTHON" >>"$dir/env.sh"
+  fi
 }
 
 # Arguments for `supabase start|stop|status` against this slot.
 e2e_supabase_args() {
-  if [ "$E2E_SLOT" = "0" ]; then
-    return 0
-  fi
   printf '%s\n' --workdir "$SUPABASE_WORKDIR"
 }

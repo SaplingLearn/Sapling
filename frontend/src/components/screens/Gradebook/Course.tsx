@@ -5,6 +5,7 @@ import { useOverlayBehaviour } from "@/components/Dialog";
 import Link from "next/link";
 import { TopBar } from "@/components/TopBar";
 import { FullHeightScreen } from "@/components/FullHeightScreen";
+import { CoursePageSkeleton, GradebookCourseLoading } from "./CourseSkeleton";
 import { useUser } from "@/context/UserContext";
 import { useToast } from "@/components/ToastProvider";
 import {
@@ -15,19 +16,14 @@ import {
   updateGradedAssignment,
   deleteGradedAssignment,
   setLetterScale,
-  getGradescopeStatus,
-  listGradescopeLinks,
-  syncGradescopeCourse,
   setCurveSettings,
 } from "@/lib/api";
-import { humanizeError, statusOf } from "@/lib/errorMessage";
+import { humanizeError } from "@/lib/errorMessage";
 import { applyCurveToAssignment, hasCurveData } from "@/components/Gradebook/curveUtils";
 import { EditWeightsModal } from "@/components/Gradebook/EditWeightsModal";
 import { AssignmentList } from "@/components/Gradebook/AssignmentList";
 import { AssignmentModal, type AssignmentDraft } from "@/components/Gradebook/AssignmentModal";
 import { LetterScaleEditor } from "@/components/Gradebook/LetterScaleEditor";
-import { GradescopeSyncModal } from "@/components/Gradebook/GradescopeSyncModal";
-import { gradescopeConnectionState, needsGradescopeSignIn } from "@/components/Gradebook/gradescopeState";
 import { percentColor } from "@/components/Gradebook/CourseCard";
 import { projectGrade, droppedAssignmentIds } from "@/components/Gradebook/GradeProjector";
 import { GradePredictorPanel } from "@/components/Gradebook/GradePredictorPanel";
@@ -238,13 +234,7 @@ export function GradebookCourseScreen({ courseId }: Props) {
   }, [data, courseId]);
   const [editWeights, setEditWeights] = React.useState(false);
   const [editScale, setEditScale] = React.useState(false);
-  const [syncOpen, setSyncOpen] = React.useState(false);
   const [highlightedCategory, setHighlightedCategory] = React.useState<string | null>(null);
-  const [gscope, setGscope] = React.useState<{
-    ready: boolean;
-    lastSyncedAt: string | null;
-  }>({ ready: false, lastSyncedAt: null });
-  const [gscopeBusy, setGscopeBusy] = React.useState(false);
   const [assignModal, setAssignModal] = React.useState<{
     open: boolean;
     initial: import("@/lib/types").GradedAssignment | null;
@@ -299,77 +289,6 @@ export function GradebookCourseScreen({ courseId }: Props) {
     const seq = refreshSeq;
     return () => { seq.current++; };
   }, [loadInitial]);
-
-  // Without ?semester= the term is whatever the course load resolved. Asking
-  // before then would list every term's link, and that unscoped answer could
-  // land after the scoped one and mark this term as linked.
-  const courseLoaded = data !== null;
-  const gscopeSeq = React.useRef(0);
-  const refreshGscope = React.useCallback(async () => {
-    if (!userId) return;
-    if (!currentSemesterParam() && !courseLoaded) return;
-    // Latest-wins, like refresh(): an older status answer must not mark the
-    // course linked (or unlinked) over a newer one.
-    const seq = ++gscopeSeq.current;
-    try {
-      const status = await getGradescopeStatus(userId);
-      if (seq !== gscopeSeq.current) return;
-      // Only a working connection syncs in one click. Disconnected (links
-      // survive a disconnect) or rejected credentials open the dialog instead.
-      if (gradescopeConnectionState(status) !== "connected") {
-        setGscope({ ready: false, lastSyncedAt: null });
-        return;
-      }
-      const res = await listGradescopeLinks(userId, currentSemesterParam() ?? data?.semester);
-      if (seq !== gscopeSeq.current) return;
-      const myLink = res.links.find((l) => l.sapling_course_id === courseId);
-      setGscope({
-        ready: !!myLink,
-        lastSyncedAt: myLink?.last_synced_at ?? null,
-      });
-    } catch {
-      if (seq !== gscopeSeq.current) return;
-      setGscope({ ready: false, lastSyncedAt: null });
-    }
-  }, [userId, courseId, courseLoaded, data?.semester]);
-
-  React.useEffect(() => {
-    refreshGscope();
-  }, [refreshGscope]);
-
-  const directSyncGradescope = React.useCallback(async () => {
-    if (!userId) return;
-    setGscopeBusy(true);
-    try {
-      const res = await syncGradescopeCourse(userId, courseId, currentSemesterParam() ?? data?.semester);
-      const summary =
-        res.failed > 0
-          ? `Synced: ${res.inserted} added · ${res.updated} updated · ${res.failed} failed`
-          : `Synced: ${res.inserted} added · ${res.updated} updated`;
-      if (res.failed > 0) toast.error(summary);
-      else toast.success(summary);
-      await Promise.all([refresh(), refreshGscope()]);
-    } catch (err: unknown) {
-      const msg = humanizeError(err, "Sync failed");
-      toast.error(msg);
-      // #770: only the typed Gradescope rejection means "reconnect Gradescope";
-      // 400 = no course linked, 409 = ambiguous links — both fixed in the
-      // dialog. A 401 is Sapling's own session: the toast says so, and the
-      // Gradescope dialog is the wrong remedy for it.
-      const status = statusOf(err);
-      if (needsGradescopeSignIn(err) || status === 400 || status === 409) {
-        setSyncOpen(true);
-        await refreshGscope();
-      }
-    } finally {
-      setGscopeBusy(false);
-    }
-  }, [userId, courseId, data?.semester, refresh, refreshGscope, toast]);
-
-  const onClickSyncButton = React.useCallback(() => {
-    if (gscope.ready && !gscopeBusy) directSyncGradescope();
-    else setSyncOpen(true);
-  }, [gscope.ready, gscopeBusy, directSyncGradescope]);
 
   const onEditGrade = React.useCallback(
     async (id: string, points: number | null) => {
@@ -567,7 +486,7 @@ export function GradebookCourseScreen({ courseId }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [data, focusCategory]);
 
-  if (!userReady || !userId) return null;
+  if (!userReady || !userId) return <GradebookCourseLoading />;
 
   return (
     <FullHeightScreen>
@@ -672,13 +591,6 @@ export function GradebookCourseScreen({ courseId }: Props) {
                 onAdd={() => setAssignModal({ open: true, initial: null })}
                 onEditFull={(a) => setAssignModal({ open: true, initial: a })}
                 onEditGrade={onEditGrade}
-                onSyncGradescope={onClickSyncButton}
-                onGradescopeSettings={
-                  gscope.ready ? () => setSyncOpen(true) : undefined
-                }
-                gradescopeReady={gscope.ready}
-                gradescopeBusy={gscopeBusy}
-                gradescopeLastSyncedAt={gscope.lastSyncedAt}
               />
             </>
           ) : null}
@@ -736,22 +648,6 @@ export function GradebookCourseScreen({ courseId }: Props) {
             onSave={async (scale) => {
               await setLetterScale(userId, courseId, scale, currentSemesterParam());
               await refresh();
-            }}
-          />
-
-          <GradescopeSyncModal
-            open={syncOpen}
-            userId={userId}
-            saplingCourseId={courseId}
-            semester={data.semester}
-            saplingCourseLabel={`${data.course_code} · ${data.course_name}`}
-            onClose={() => {
-              setSyncOpen(false);
-              refreshGscope();
-            }}
-            onSynced={() => {
-              refresh();
-              refreshGscope();
             }}
           />
 
@@ -1403,31 +1299,3 @@ function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => voi
   );
 }
 
-function CoursePageSkeleton({ segmentCount = 4 }: { segmentCount?: number }) {
-  return (
-    <div>
-      <div
-        className="flex justify-between items-end gap-8 mb-8 pb-5 border-b border-b-border"
-      >
-        <div className="flex-1">
-          <div className="skeleton w-40 h-3 rounded-xs mb-2.5" />
-          <div className="skeleton w-[55%] h-9 rounded-sm" />
-        </div>
-        <div className="skeleton w-27.5 h-11 rounded-sm" />
-      </div>
-      <div className="mb-11">
-        <div className="skeleton w-35 h-3 rounded-xs mb-3.5" />
-        <div className="skeleton w-full h-11.5 rounded-md mb-3" />
-        <div className="flex gap-1">
-          {Array.from({ length: Math.max(1, segmentCount) }).map((_, i) => (
-            <div key={i} className="skeleton flex-1 h-7 rounded-xs" />
-          ))}
-        </div>
-      </div>
-      <div className="skeleton w-55 h-4.5 rounded-xs mb-6" />
-      {Array.from({ length: 4 }).map((_, i) => (
-        <div key={i} className="skeleton h-16 rounded-[8px] mb-3" />
-      ))}
-    </div>
-  );
-}

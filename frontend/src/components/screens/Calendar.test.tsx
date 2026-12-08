@@ -54,8 +54,8 @@ vi.mock("../DocumentUploadModal", () => ({
   DocumentUploadModal: ({ open }: { open: boolean }) => (open ? <div data-testid="upload-modal" /> : null),
 }));
 
-vi.mock("../Skeleton", () => ({
-  CalendarAgendaSkeleton: () => <div data-testid="calendar-skeleton" />,
+vi.mock("./CalendarSkeleton", () => ({
+  CalendarLoading: () => <div data-testid="calendar-skeleton" />,
 }));
 
 vi.mock("../TopBar", () => ({

@@ -40,6 +40,10 @@ def _check(fd: feature_flags.FlagDef, value: Optional[str], field: str) -> None:
         raise HTTPException(status_code=422, detail=f"{field} must be one of {list(fd.variants)}")
 
 
+def _rule(r: feature_flags.Resolution) -> dict:
+    return {"variant": r.variant, "step": r.step, "detail": r.detail}
+
+
 def _view(fd: feature_flags.FlagDef, snap: feature_flags.Snapshot) -> dict:
     row = snap.flags.get(fd.key) or {}
     rules = snap.targets.get(fd.key, [])
@@ -190,7 +194,8 @@ def delete_target(key: str, target_type: Literal["user", "role"], target_id: str
 
 @router.get("/{key}/explain")
 def explain_flag(key: str, request: Request, user_id: Optional[str] = None):
+    """What one student gets right now, and the rule that decided it
+    (feature_flags.explain)."""
     require_admin(request)
     _def(key)
-    r = feature_flags.explain(key, user_id or None, fresh=True)
-    return {"variant": r.variant, "step": r.step, "detail": r.detail}
+    return _rule(feature_flags.explain(key, user_id or None, fresh=True))

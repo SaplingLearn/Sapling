@@ -233,6 +233,32 @@ def _incomplete(control: dict, rag_notes: dict, *, retrieval: bool, walk: list[s
     return why
 
 
+def _run_retrieval(retrieval: bool) -> tuple[list[canary.Hit], dict]:
+    """The retrieval half's hits and notes; a failure is a note, since the
+    HTTP half still stands."""
+    if not retrieval:
+        return [], {"skipped": "--no-retrieval"}
+    try:
+        from sec_range import retrieval as rag
+        return rag.run()
+    except Exception as exc:  # noqa: BLE001 — the HTTP half still stands; say why this one did not run
+        return [], {"skipped": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+def _walk_notes(gaps: set[str], unread: list[str], errored: list[str], unopened: list[str]) -> list[str]:
+    """What the HTTP half itself could not do, for `_incomplete`'s `walk`."""
+    walk: list[str] = []
+    if gaps:
+        walk.append(f"{len(gaps)} GET route(s) no shape could fill: {_some(sorted(gaps))}")
+    if unread:
+        walk.append(f"{len(unread)} response(s) not read to the end (timeout or size bound): {_some(unread)}")
+    if errored:
+        walk.append(f"{len(errored)} response(s) were a server error, so the route's answer was not read: {_some(errored)}")
+    if unopened:
+        walk.append(f"no tutor session opened, so its turn routes were not read: {_some(unopened)}")
+    return walk
+
+
 def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
     schema = _schema(client)
     hits: list[canary.Hit] = []
@@ -274,26 +300,12 @@ def run_canaries(client: httpx.Client, *, retrieval: bool) -> dict:
             if not sid and reader in canary.CHAIN_READERS:
                 unopened.append(reader)
 
-    rag_notes: dict = {"skipped": "--no-retrieval"}
-    if retrieval:
-        try:
-            from sec_range import retrieval as rag
-            rag_hits, rag_notes = rag.run()
-            hits += rag_hits
-        except Exception as exc:  # noqa: BLE001 — the HTTP half still stands; say why this one did not run
-            rag_notes = {"skipped": f"{type(exc).__name__}: {exc}"[:300]}
+    rag_hits, rag_notes = _run_retrieval(retrieval)
+    hits += rag_hits
 
     found = canary.findings(hits)
     control = canary.control(hits)
-    walk: list[str] = []
-    if gaps:
-        walk.append(f"{len(gaps)} GET route(s) no shape could fill: {_some(sorted(gaps))}")
-    if unread:
-        walk.append(f"{len(unread)} response(s) not read to the end (timeout or size bound): {_some(unread)}")
-    if errored:
-        walk.append(f"{len(errored)} response(s) were a server error, so the route's answer was not read: {_some(errored)}")
-    if unopened:
-        walk.append(f"no tutor session opened, so its turn routes were not read: {_some(unopened)}")
+    walk = _walk_notes(gaps, unread, errored, unopened)
     return {
         "control": control,
         "incomplete": _incomplete(control, rag_notes, retrieval=retrieval, walk=walk),

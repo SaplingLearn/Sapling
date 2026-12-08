@@ -7,6 +7,7 @@
  *
  * Every value is the design handoff's literal — see `Sapling Library v2.dc.html`.
  */
+import { ReturnBackLink } from "@/components/ReturnBackLink";
 import React from "react";
 import Link from "next/link";
 
@@ -96,7 +97,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
 
   return (
-    <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_900ms_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6">
+    <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6">
       <div className="flex flex-col gap-3.5 shrink-0">
         <h1 className="m-0 font-serif text-[34px] font-semibold tracking-[-0.02em] leading-[1.15] shrink-0">Library</h1>
 
@@ -136,7 +137,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
           <div className="relative shrink-0 flex">
             <button
               data-testid="library-upload"
-              className={cn("sapHoverForest", "inline-flex items-center gap-2 pt-0 pr-3.5 pb-0 pl-4 border-0 [background:#445D22] text-accent-fg rounded-sm [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold", canUpload ? "cursor-pointer" : "cursor-not-allowed", canUpload ? "opacity-100" : "opacity-55")}
+              className={cn(canUpload && "sapHoverForest", "inline-flex items-center gap-2 pt-0 pr-3.5 pb-0 pl-4 border-0 [background:#445D22] text-accent-fg rounded-sm [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold", canUpload ? "cursor-pointer" : "cursor-not-allowed [background:var(--bg-subtle)] text-ink-400")}
               onClick={() => onMenu(menu === "upload" ? null : "upload")}
               aria-haspopup="menu"
               aria-expanded={menu === "upload"}
@@ -188,6 +189,8 @@ export function LibraryHeader(props: LibraryHeaderProps) {
               </>
             )}
           </div>
+          {/* opened from the Tutor (`?return=`): the way back there, last as on every page that has one */}
+          <ReturnBackLink />
         </div>
     </header>
   );

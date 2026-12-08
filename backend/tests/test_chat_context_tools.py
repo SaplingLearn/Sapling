@@ -5,10 +5,6 @@ Covers:
   - search_course_materials: keyword scoring + top-N + drops empty rows
   - search_course_materials: decryption boundary on summary + concept_notes
   - search_course_materials: None course_id short-circuits to []
-  - read_session_history: most-recent-first ordering, decrypts content
-  - read_session_history: drops empty content + maps assistant->model
-  - read_user_progress: aggregates mastered/weak/in_progress counts + avg
-  - read_user_progress: empty graph returns zeros
   - tool wrappers: extract user_id / course_id / session_id from ctx.deps
 
 Mocks `db.connection.table` and `services.encryption.*` via patch on the
@@ -27,11 +23,6 @@ import pytest
 from services.tool_signals import Expect
 
 from agents.tools.chat_context import (
-    CourseProgress,
-    read_session_history,
-    read_session_history_tool,
-    read_user_progress,
-    read_user_progress_tool,
     search_course_materials,
     search_course_materials_tool,
 )
@@ -242,128 +233,7 @@ class TestSearchCourseMaterials:
 # ── read_session_history ──────────────────────────────────────────────────
 
 
-class TestReadSessionHistory:
-    def test_most_recent_first_decrypts_and_maps_role(self):
-        # PostgREST returns these in created_at DESC order (we ask for
-        # it). We verify (1) order is preserved, (2) content is decrypted,
-        # (3) legacy "assistant" role is mapped to "model".
-        rows = [
-            {
-                "role": "user",
-                "content": "ENC::user_msg",
-                "created_at": "2026-05-04T12:02:00Z",
-            },
-            {
-                "role": "assistant",  # legacy role label
-                "content": "ENC::asst_msg",
-                "created_at": "2026-05-04T12:01:00Z",
-            },
-        ]
-
-        def fake_decrypt(value, **_kw):
-            return {
-                "ENC::user_msg": "what is recursion?",
-                "ENC::asst_msg": "It is a function that calls itself.",
-            }.get(value, value)
-
-        with patch("agents.tools.chat_context.table") as t, patch(
-            "agents.tools.chat_context.decrypt_if_present", side_effect=fake_decrypt
-        ) as dec:
-            t.return_value.select.return_value = rows
-            result = _run(read_session_history("sess_42", last_n=5))
-
-        assert dec.called, "decrypt_if_present must run on each content"
-        assert [m.role for m in result] == ["user", "model"]
-        assert [m.content for m in result] == [
-            "what is recursion?",
-            "It is a function that calls itself.",
-        ]
-        # Verify the underlying read uses the right table + ordering.
-        t.assert_called_with("messages")
-        select_kwargs = t.return_value.select.call_args
-        assert "created_at.desc" in str(select_kwargs)
-        assert "sess_42" in str(select_kwargs)
-
-    def test_drops_empty_content_and_unknown_role(self):
-        rows = [
-            {"role": "user", "content": None, "created_at": "t1"},
-            {"role": "tool", "content": "should_drop", "created_at": "t2"},  # unknown role
-            {"role": "model", "content": "keeper", "created_at": "t3"},
-        ]
-        with patch("agents.tools.chat_context.table") as t, patch(
-            "agents.tools.chat_context.decrypt_if_present", side_effect=lambda v, **_kw: v
-        ):
-            t.return_value.select.return_value = rows
-            result = _run(read_session_history("sess_1"))
-
-        assert [m.content for m in result] == ["keeper"]
-        assert result[0].role == "model"
-
-    def test_empty_session_id_short_circuits(self):
-        # No table call when session_id is falsy.
-        with patch("agents.tools.chat_context.table") as t:
-            result = _run(read_session_history("", last_n=10))
-        assert result == []
-        t.assert_not_called()
-
-
 # ── read_user_progress ────────────────────────────────────────────────────
-
-
-class TestReadUserProgress:
-    def test_aggregates_mastered_weak_in_progress(self):
-        # Thresholds come from config.get_mastery_tier (#557): mastered
-        # >= 0.75, learning >= 0.45, below that is weak (struggling or
-        # unexplored). This tool used to carry its own 0.7/0.4, which is why
-        # 0.4 counts as WEAK here and used to count as in-progress — the
-        # divergence a student saw as "Struggling on the Tree, in-progress to
-        # the tutor".
-        rows = [
-            {"mastery_score": 0.9},   # mastered
-            {"mastery_score": 0.75},  # mastered (boundary)
-            {"mastery_score": 0.5},   # learning
-            {"mastery_score": 0.4},   # weak — below the 0.45 learning floor
-            {"mastery_score": 0.2},   # struggling -> weak
-            {"mastery_score": 0.0},   # unexplored -> weak
-        ]
-        with patch("agents.tools.chat_context.table") as t:
-            t.return_value.select.return_value = rows
-            result = _run(read_user_progress("user_andres", "course_cs101"))
-
-        assert isinstance(result, CourseProgress)
-        assert result.total_concepts == 6
-        assert result.mastered_count == 2
-        assert result.weak_count == 3
-        assert result.in_progress_count == 1
-        # avg_mastery is rounded to 4dp; sum/6 = 2.75/6 = 0.4583...
-        assert abs(result.avg_mastery - round(2.75 / 6, 4)) < 1e-6
-
-    def test_empty_graph_returns_zeros(self):
-        with patch("agents.tools.chat_context.table") as t:
-            t.return_value.select.return_value = []
-            result = _run(read_user_progress("user_andres", "course_cs101"))
-
-        assert result.total_concepts == 0
-        assert result.mastered_count == 0
-        assert result.weak_count == 0
-        assert result.in_progress_count == 0
-        assert result.avg_mastery == 0.0
-
-    def test_returns_zeros_on_supabase_error(self):
-        with patch("agents.tools.chat_context.table") as t:
-            t.return_value.select.side_effect = RuntimeError("boom")
-            result = _run(read_user_progress("user_andres", "course_cs101"))
-
-        assert result.total_concepts == 0
-        assert result.avg_mastery == 0.0
-
-    def test_omits_course_filter_when_course_id_none(self):
-        with patch("agents.tools.chat_context.table") as t:
-            t.return_value.select.return_value = []
-            _run(read_user_progress("user_andres", None))
-
-        select_kwargs = t.return_value.select.call_args
-        assert "course_id" not in str(select_kwargs.kwargs.get("filters") or {})
 
 
 # ── tool wrappers (RunContext extraction) ─────────────────────────────────
@@ -446,53 +316,6 @@ class TestToolWrappers:
             ))
 
         signal.assert_not_awaited()
-
-    def test_history_tool_passes_session_id_from_deps(self):
-        with patch(
-            "agents.tools.chat_context.read_session_history",
-            new_callable=AsyncMock,
-        ) as inner:
-            inner.return_value = []
-            _run(read_session_history_tool(self._ctx(), last_n=7))
-
-        inner.assert_awaited_once_with("sess_42", 7)
-
-    def test_history_tool_returns_empty_when_session_id_missing(self):
-        # Eval mode / batch tasks construct SaplingDeps with session_id=None.
-        # Don't blow up — return [].
-        ctx = SimpleNamespace(
-            deps=SimpleNamespace(
-                user_id="u",
-                course_id="c",
-                supabase=None,
-                request_id="r",
-                session_id=None,
-            )
-        )
-        with patch(
-            "agents.tools.chat_context.read_session_history",
-            new_callable=AsyncMock,
-        ) as inner:
-            result = _run(read_session_history_tool(ctx, last_n=5))
-
-        assert result == []
-        inner.assert_not_called()
-
-    def test_progress_tool_passes_user_and_course_from_deps(self):
-        with patch(
-            "agents.tools.chat_context.read_user_progress",
-            new_callable=AsyncMock,
-        ) as inner:
-            inner.return_value = CourseProgress(
-                total_concepts=0,
-                mastered_count=0,
-                weak_count=0,
-                in_progress_count=0,
-                avg_mastery=0.0,
-            )
-            _run(read_user_progress_tool(self._ctx()))
-
-        inner.assert_awaited_once_with("user_andres", "course_cs101")
 
 
 class _FakeAcademicsDb:

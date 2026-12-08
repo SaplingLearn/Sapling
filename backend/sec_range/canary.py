@@ -387,7 +387,6 @@ POST_READS: tuple[str, ...] = (
     "/api/learn/start-session/stream",
     "/api/learn/chat",
     "/api/learn/chat/stream",
-    "/api/learn/action",
     "/api/quiz/generate",
     "/api/study-guide/{user_id}/plan",
     "/api/study-guide/{user_id}/guides",
@@ -520,19 +519,15 @@ def plan(schema: dict, reader: str | None) -> tuple[list[Call], list[str]]:
 
 def chain_calls(reader: str, session_id: str) -> list[Call]:
     """The tutor turns on a session `reader` just opened: a turn, a streamed
-    turn, an action, the resume read and the session list."""
+    turn, the resume read and the session list."""
     say = SEARCH["message"]
     body = json.dumps({"session_id": session_id, "user_id": reader, "message": say})
     return [
         Call(reader, CHAIN_SHAPE, "post", "/api/learn/chat", "/api/learn/chat", body=body),
         Call(reader, CHAIN_SHAPE, "post", "/api/learn/chat/stream", "/api/learn/chat/stream", body=body),
-        Call(reader, CHAIN_SHAPE, "post", "/api/learn/action", "/api/learn/action",
-             body=json.dumps({"session_id": session_id, "user_id": reader})),
         Call(reader, CHAIN_SHAPE, "get", "/api/learn/sessions/{session_id}/resume",
              f"/api/learn/sessions/{session_id}/resume"),
         Call(reader, CHAIN_SHAPE, "get", "/api/learn/sessions/{user_id}", f"/api/learn/sessions/{reader}"),
-        Call(reader, CHAIN_SHAPE, "post", "/api/learn/end-session", "/api/learn/end-session",
-             body=json.dumps({"session_id": session_id, "user_id": reader})),
     ]
 
 

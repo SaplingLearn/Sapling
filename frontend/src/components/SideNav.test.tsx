@@ -53,6 +53,11 @@ vi.mock("./Avatar", () => ({
 vi.mock("./Icon", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
 }));
+vi.mock("./ReportIssueFlow", () => ({
+  ReportIssueFlow: ({ onClose }: { onClose: () => void }) => (
+    <div role="dialog" aria-label="Report an issue"><button onClick={onClose}>Close</button></div>
+  ),
+}));
 
 import { SideNav, SIDE_NAV_EXPANDED, SIDE_NAV_COLLAPSED, HOVER_OPEN_MS, HOVER_CLOSE_MS } from "./SideNav";
 import { usePathname } from "next/navigation";
@@ -112,7 +117,7 @@ describe("SideNav — structure", () => {
     for (const label of ["Learn", "Organize", "Community", "Tools"]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
-    for (const item of ["Dashboard", "Tutor", "Study", "Library", "Calendar", "Social", "Achievements", "Grades", "Notetaker", "Course Planner"]) {
+    for (const item of ["Dashboard", "Tutor", "Study", "Library", "Calendar", "Social", "Achievements", "Notetaker", "Course Planner"]) {
       expect(screen.getByText(item)).toBeTruthy();
     }
     expect(screen.queryByRole("link", { name: "Quiz" })).toBeNull();
@@ -238,6 +243,41 @@ describe("SideNav — the account footer", () => {
     const expand = screen.getByRole("button", { name: "Expand sidebar" });
     expect(footerOf(rail).firstElementChild).toBe(expand);
     expect(within(expand).getByText("Collapse")).toHaveTwStyle({ opacity: "0" });
+  });
+
+  it("puts Report, a bug icon, directly above the profile block, Admin or not", () => {
+    for (const admin of [false, true]) {
+      mockUser.isAdmin = admin;
+      const rail = renderRail(true);
+      const report = screen.getByTestId("nav-report-issue");
+      expect(report.parentElement).toBe(footerOf(rail));
+      expect(report.nextElementSibling?.contains(screen.getByRole("link", { name: "Settings" }))).toBe(true);
+      expect(report.getAttribute("aria-label")).toBe("Report an issue");
+      expect(report.getAttribute("title")).toBe("Report an issue");
+      expect(within(report).getByTestId("icon-bug")).toBeTruthy();
+      // Built like Collapse: same row geometry and colours.
+      const collapse = screen.getByRole("button", { name: "Expand sidebar" });
+      expect(report.className).toBe(collapse.className);
+      expect(report.getAttribute("style")).toBe(collapse.getAttribute("style"));
+      cleanup();
+    }
+  });
+
+  it("labels Report in the wide rail and drops the tooltip there", () => {
+    renderRail(false);
+    const report = screen.getByTestId("nav-report-issue");
+    expect(within(report).getByText("Report an issue")).toHaveTwStyle({ opacity: "1" });
+    expect(report.getAttribute("title")).toBeNull();
+  });
+
+  it("opens the report dialog outside the rail, and closes it", () => {
+    const rail = renderRail(true);
+    act(() => screen.getByTestId("nav-report-issue").click());
+    const dialog = screen.getByRole("dialog", { name: "Report an issue" });
+    expect(document.body.contains(dialog)).toBe(true);
+    expect(rail.contains(dialog)).toBe(false);
+    act(() => screen.getByRole("button", { name: "Close" }).click());
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("pins the footer and scrolls only the destinations, scrollbar hidden", () => {

@@ -71,6 +71,8 @@ VICTIM_OBJECTS: dict[str, str] = {
     "member_id": VICTIM,
     # A check question in the CS midterm guide above.
     "block_id": "s2-i4",
+    # The victim's finished Tutor plan (db/seed_local_rich.py::PLAN_CS_ACTIVE).
+    "plan_id": "rich-plan-cs-algorithms",
     "folder_id": VICTIM_FOLDER_ID,
     "set_id": VICTIM_SET_ID,
     "request_id": VICTIM_REQUEST_ID,

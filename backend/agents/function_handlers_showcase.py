@@ -54,29 +54,6 @@ def _structured_output(args: dict) -> FunctionModelHandler:
     return handler
 
 
-# ── Tutor (/learn) ──────────────────────────────────────────────────────────
-#
-# Socratic mode: the tutor asks before it tells, which is the product's whole
-# stance and the thing a screenshot of the tutor should be showing.
-
-SHOWCASE_TUTOR_REPLY = (
-    "Before I answer that — walk me through what happens on the very first "
-    "call. When `factorial(4)` runs, what does it need from `factorial(3)` "
-    "before it can return anything?\n\n"
-    "That dependency is the part worth getting solid. Once you can say out "
-    "loud what each call is waiting on, the base case stops looking like a "
-    "rule you memorised and starts looking like the only way the stack ever "
-    "unwinds."
-)
-
-
-def _chat_tutor_handler(messages, info) -> ModelResponse:
-    return ModelResponse(parts=[TextPart(content=SHOWCASE_TUTOR_REPLY)])
-
-
-register_function_handler("chat_tutor", _chat_tutor_handler)
-
-
 # ── Quiz (/quiz) ────────────────────────────────────────────────────────────
 #
 # Three questions on the seeded CS101 concepts, written so the screenshot
@@ -220,18 +197,6 @@ register_function_handler(
         ],
     }),
 )
-register_function_handler(
-    "course_summary",
-    _structured_output({
-        "summary": (
-            "Strong on variables and algorithms, steady on control flow. "
-            "Recursion is the concept holding the rest back — the notes and "
-            "quiz results both point at the base case."
-        ),
-    }),
-)
-
-
 # ── Concept blurb (the dashboard's concept card) ──────────────────────────────
 
 SHOWCASE_CONCEPT_DESCRIPTION = (

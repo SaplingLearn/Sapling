@@ -6,9 +6,10 @@
  * binary, node_modules, and TS setup without any root-level tooling. Specs
  * live in frontend/e2e/ per the issue layout.
  *
- * The config points at an ALREADY-BOOTED stack — `make e2e-up` (#384) owns
- * the boot contract (Supabase :54321/:54322 → migrate → seed → uvicorn :5000
- * → test-profile Next build on :3000). There is deliberately no `webServer`
+ * The config points at an ALREADY-BOOTED stack — an E2E cycle (#384,
+ * scripts/e2e-cycle.sh / `make e2e-up`) owns the boot contract (a slot's
+ * Supabase → migrate → seed → uvicorn → test-profile Next build;
+ * e2e/support/stack.ts finds the slot). There is deliberately no `webServer`
  * block: booting servers here would duplicate (and drift from) #384's
  * scripts. global-setup health-checks the stack instead and fails with the
  * exact fix ("run `make e2e-up`") when it is down.
@@ -41,15 +42,11 @@ export default defineConfig({
   // that need longer still raise their own with `test.setTimeout`.
   timeout: 60_000,
 
-  // Retries in CI only. The JSON report (below) records every retry per test
-  // in machine-readable form — the feed for #390 flake tracking.
-  retries: process.env.CI ? 2 : 0,
-  forbidOnly: !!process.env.CI,
+  // No retries: a test that passes only on a retry is a flake to fix at the
+  // root (#388), and the pre-merge slot run is the gate.
+  retries: 0,
 
-  reporter: [
-    ["list"],
-    ["json", { outputFile: "e2e/results/last-run.json" }],
-  ],
+  reporter: "list",
 
   globalSetup: "./e2e/global-setup.ts",
 

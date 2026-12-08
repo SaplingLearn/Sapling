@@ -95,6 +95,9 @@ class TestCourseContextCacheInvalidation:
         def _no_enrollments(name):
             m = MagicMock()
             m.select.return_value = []
+            # The roster read pages (#595/F1): page_all unpacks (rows, total),
+            # and an empty short page is how it learns there are none.
+            m.select_with_count.return_value = ([], 0)
             return m
         with patch("services.course_context_service.table", side_effect=_no_enrollments):
             course_context_service.update_course_context("o1")

@@ -22,7 +22,9 @@ from tests.db_fakes import with_async_twins
 from tests.split_patches import patch_quiz
 
 # #117: a sync PostgREST call reached on the event loop raises here.
-pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
+from tests.quiz_flow_harness import unplanned_generation  # noqa: F401,E402  (fixture)
+
+pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop", "unplanned_generation")
 
 client = TestClient(app)
 
@@ -253,17 +255,20 @@ def test_provenance_records_the_model_that_actually_served():
 # ── E5: provenance stays server-side ────────────────────────────────────────
 
 
-@pytest.mark.parametrize("include_answer_key", [True, False])
-def test_provenance_never_reaches_the_client(include_answer_key):
-    """Both response shapes. #546 made keyless the default, but the keyed
-    branch is still reachable for as long as the flag is accepted — and it
-    is a separate projection (`_INTERNAL_QUESTION_KEYS`, not
-    `_strip_answer_key`), so an allowlist that only guarded the keyless path
-    would ship chunk ids to whichever caller still opts in."""
+@pytest.mark.parametrize("body_extra", [{}, {"include_answer_key": True}])
+def test_provenance_never_reaches_the_client(body_extra):
+    """There is one response shape now. #546 deleted `include_answer_key` and
+    with it the keyed branch of `_client_questions`, which was a separate
+    projection (a `_INTERNAL_QUESTION_KEYS` denylist rather than
+    `_strip_answer_key`'s allowlist) and so needed its own guard against
+    shipping chunk ids.
+
+    The second case sends the deleted flag anyway: an old caller's request
+    body must not revive a projection that no longer exists."""
     r, row, _ = _generate(
         [_question()],
         material=CourseMaterial(chunk_ids=("chunk-a",), bu_code="X"),
-        body_extra={"include_answer_key": include_answer_key},
+        body_extra=body_extra,
     )
     served = r.json()["questions"]
     assert served
@@ -274,14 +279,16 @@ def test_provenance_never_reaches_the_client(include_answer_key):
     assert "provenance" in _stored(row)[0]
 
 
-def test_keyed_response_still_carries_the_answer_key():
-    """Guard against the projection quietly breaking today's client."""
+def test_no_response_shape_carries_the_answer_key():
+    """The flag is gone, so the key is withheld even from a request that asks
+    for it by name — and `explanation`, which the keyed shape also shipped and
+    which gives a correct answer away in prose, goes with it."""
     r, _row, _ = _generate(
         [_question()], body_extra={"include_answer_key": True},
     )
     q = r.json()["questions"][0]
-    assert any("correct" in o for o in q["options"])
-    assert "explanation" in q
+    assert not any("correct" in o for o in q["options"])
+    assert "explanation" not in q
 
 
 # ── E5: identity drives the within-attempt duplicate check ──────────────────

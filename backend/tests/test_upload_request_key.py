@@ -233,7 +233,9 @@ def _upload_env(docs: _Documents):
         log_event = enter(patch.object(persistence.events_service, "log_event"))
         yield SimpleNamespace(
             award=enter(patch_documents("award_xp_safe")),
-            sched=enter(patch_documents("schedule_document_index")),
+            # the post-response index (+ the learning loop's check-item
+            # drafting, one chained task: services/documents/post_roll.py)
+            sched=enter(patch_documents("_index_then_check_items")),
             refresh=enter(patch_documents("_refresh_course_context")),
             achievements=enter(patch_documents("_check_upload_achievements")),
             processed_events=lambda: sum(

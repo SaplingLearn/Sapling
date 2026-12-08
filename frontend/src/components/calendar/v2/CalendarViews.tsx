@@ -13,7 +13,9 @@ import {
   WEEKDAYS, plural, countdown, daysBetween, loadText, rangeText, addDays, shortDate, weekdayShort,
   type AgendaGroup, type CalItem, type DayCell, type SemesterLane, type WeekLoad,
 } from "./calendarModel";
+import type { ExamReadiness } from "./useExamReadiness";
 import styles from "./CalendarV2.module.css";
+import { cn } from "@/lib/cn";
 
 export const VIEWS_COPY = {
   earlierCount: (n: number) => plural(n, "date"),
@@ -30,13 +32,16 @@ export const VIEWS_COPY = {
   course: "Course",
   nothingInSpan: "Nothing is due in these weeks.",
   exam: "Exam",
+  /** An upcoming exam's readiness, and the way into its milestone. */
+  ready: (r: Pick<ExamReadiness, "ready" | "total">) => `${r.ready} of ${plural(r.total, "concept")} ready`,
+  prepare: "Prepare",
   quiz: "Quiz",
   homework: "Homework",
 } as const;
 
 const PILLS_SHOWN = 3;
 
-const KIND_CLASS: Record<CalItem["kind"], string> = { Exam: styles.kExam, Quiz: styles.kQuiz, Homework: styles.kHomework };
+const KIND_CLASS: Record<CalItem["kind"], string> = { Exam: styles.kExam, Quiz: styles.kQuiz, Homework: styles.kHomework, Project: styles.kHomework };
 
 /** An item's kind as its mark: a diamond, a ring or a dot (beside its words). */
 export function KindMark({ kind }: { kind: CalItem["kind"] }) {
@@ -45,7 +50,7 @@ export function KindMark({ kind }: { kind: CalItem["kind"] }) {
 
 /** The kind as words, on the app's Chip (ui/Chip), its variant by meaning:
  *  an exam needs attention (warn), a quiz is news (info), homework neutral. */
-const KIND_CHIP = { Exam: "warn", Quiz: "info", Homework: "neutral" } as const;
+const KIND_CHIP = { Exam: "warn", Quiz: "info", Homework: "neutral", Project: "neutral" } as const;
 
 export function KindLabel({ kind }: { kind: CalItem["kind"] }) {
   return <Chip variant={KIND_CHIP[kind]} icon={<KindMark kind={kind} />} className="py-0.5 px-2 font-semibold">{kind}</Chip>;
@@ -64,6 +69,9 @@ export function Swatch({ color, label }: { color: string; label?: string }) {
 export type ItemProps = {
   today: Date;
   onOpen: (item: CalItem, from: HTMLElement) => void;
+  /** Each upcoming exam's readiness, and where Prepare goes (null: no Prepare). */
+  readiness?: ReadonlyMap<string, ExamReadiness>;
+  prepareHref?: (item: CalItem) => string | null;
   /** Agenda: the row opened in place, and what it opens into. */
   expandedId?: string | null;
   renderExpanded?: (item: CalItem) => React.ReactNode;
@@ -77,7 +85,7 @@ function Expand({ children }: { children: React.ReactNode }) {
   return (
     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
       transition={reduced ? { duration: 0 } : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-      style={{ overflow: moving ? "hidden" : "visible" }}
+      className={cn(moving ? "overflow-hidden" : "overflow-visible")}
       onAnimationStart={() => setMoving(true)} onAnimationComplete={() => setMoving(false)}>
       {children}
     </motion.div>
@@ -86,15 +94,38 @@ function Expand({ children }: { children: React.ReactNode }) {
 
 /** An Agenda row; its title opens it in place (a list has no room for a card
  *  floating over it), into what the item's card shows (renderExpanded). */
-function AgendaRow({ item, today, onOpen, expandedId, renderExpanded }: ItemProps & { item: CalItem }) {
+/** How many of an exam's concepts are ready (at Proficient), as a bar and words. */
+function Readiness({ r }: { r: ExamReadiness }) {
+  const pct = r.total ? Math.round((r.ready / r.total) * 100) : 0;
+  return (
+    <span className="inline-flex items-center gap-2 text-sm text-text-dim" data-testid="calendar-readiness">
+      <span role="meter" aria-label="Concepts ready" aria-valuemin={0} aria-valuemax={r.total} aria-valuenow={r.ready}
+        aria-valuetext={VIEWS_COPY.ready(r)} className="inline-block h-1.5 w-18 overflow-hidden rounded-full bg-bg-soft">
+        <span className="block h-full bg-accent" style={{ width: `${pct}%` }} />
+      </span>
+      {VIEWS_COPY.ready(r)}
+    </span>
+  );
+}
+
+/** The date block's small line: the weekday, or the month outside this month
+ *  ("MAR 20"), since a "Later" group can span months. */
+function dowOf(day: Date, today: Date): string {
+  const thisMonth = day.getMonth() === today.getMonth() && day.getFullYear() === today.getFullYear();
+  return (thisMonth ? weekdayShort(day) : day.toLocaleDateString("en-US", { month: "short" })).toUpperCase();
+}
+
+function AgendaRow({ item, today, onOpen, expandedId, renderExpanded, readiness, prepareHref }: ItemProps & { item: CalItem }) {
   const days = daysBetween(today, item.day);
   const open = expandedId === item.id;
+  const r = days >= 0 ? readiness?.get(item.id) : undefined;
+  const href = item.kind === "Exam" && days >= 0 ? prepareHref?.(item) ?? null : null;
   const rowCls = [styles.row, styles.rowStack, item.kind === "Exam" ? styles.rowExam : "", days < 0 ? styles.rowPast : ""].join(" ");
   return (
     <li className={rowCls} data-testid={`calendar-item-${item.id}`} data-kind={item.kind} data-open={open || undefined}>
       <div className={styles.rowLine}>
       <span className={styles.dateBlock} aria-hidden>
-        <span className={styles.dow}>{weekdayShort(item.day).toUpperCase()}</span>
+        <span className={styles.dow}>{dowOf(item.day, today)}</span>
         <span className={styles.dayNum}>{item.day.getDate()}</span>
       </span>
       <div className={styles.rowMain}>
@@ -104,9 +135,14 @@ function AgendaRow({ item, today, onOpen, expandedId, renderExpanded }: ItemProp
             aria-label={`${item.title}, ${item.course}, ${item.kind}, ${shortDate(item.day)}`}>{item.title}</button>
           <KindLabel kind={item.kind} />
         </div>
+        {r && <Readiness r={r} />}
       </div>
       <div className={styles.rowEnd}>
         <span className={`${styles.when} ${days >= 0 && days <= 2 ? styles.whenSoon : ""}`}>{countdown(item.day, today)}</span>
+        {href && (
+          <a href={href} className="btn btn--sm no-underline" data-testid={`calendar-prepare-${item.id}`}
+            aria-label={`${VIEWS_COPY.prepare} for ${item.title}`}>{VIEWS_COPY.prepare}</a>
+        )}
       </div>
       </div>
       <AnimatePresence initial={false}>

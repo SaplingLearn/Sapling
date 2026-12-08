@@ -4,18 +4,35 @@ backend/routes/calendar.py
 Syllabus extraction, assignment CRUD, Google Calendar sync. The Google Calendar
 consent flow (/auth-url, /callback) lives in routes/calendar_connect.py.
 Migrated from SQLite to Supabase REST API.
+
+The connection's state — Disconnect (tokens deleted AND the grant revoked at
+Google) and what a failed token refresh does — lives in
+services/calendar_credentials.py (#765). Its typed errors reach the client
+through ``_calendar_http_error`` as a coded 400/401/409/503, never a 500:
+
+- 400 ``calendar_not_configured``     this deployment has no Google client.
+- 401 ``calendar_not_connected``      no stored grant (never connected, or
+                                      disconnected).
+- 409 ``calendar_reconnect_required`` the stored grant is dead (revoked,
+                                      expired, unrefreshable); it has been
+                                      marked disconnected, so /status agrees
+                                      and the student is told to reconnect.
+- 503 ``calendar_unavailable``        Google did not answer; the grant is kept.
 """
 
 import json
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi import Request as FastAPIRequest
+from fastapi.responses import JSONResponse
+from starlette.background import BackgroundTask
 
 from config import GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
 from db.connection import table
 from models import SaveAssignmentsBody, StudyBlockBody, ExportBody, SyncBody, UpdateCalendarAssignmentBody
 from services import academics
+from services import calendar_credentials
 from services.auth_guard import require_self, get_session_user_id, guard_off_loop
 from services.calendar_service import (
     extract_assignments_from_file, extraction_failed, read_syllabus_upload, save_new_assignments,
@@ -43,6 +60,27 @@ router.include_router(consent_router)
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+class CalendarAPIError(HTTPException):
+    """A typed calendar connection error on the wire (#765): the legacy
+    ``detail`` string plus ``error.code``, which main.py's HTTPException
+    handler emits for a raise site that carries one (services/quiz/errors.py
+    ::error_content, as the tutor's SESSION_ENDED 409 does). Same coded
+    envelope the Gradescope typed auth errors answer with (#780)."""
+
+    def __init__(self, status_code: int, code: str, detail: str):
+        super().__init__(status_code=status_code, detail=detail)
+        self.code = code
+
+
+def _calendar_http_error(e: calendar_credentials.CalendarAuthError) -> CalendarAPIError:
+    """The ONE calendar domain-error -> HTTP mapping (#765; the Gradescope
+    shape, routes/gradescope.py::response_for_outcome). A dead grant is a 409
+    ``calendar_reconnect_required``, never a 500: the student is told to
+    reconnect, and services/calendar_credentials.py has already marked the
+    connection disconnected so /status agrees."""
+    return CalendarAPIError(e.status, e.code, e.detail)
+
+
 def _get_refreshed_credentials(token_row: dict) -> "Credentials":
     user_id = token_row["user_id"]
     creds = Credentials(
@@ -68,8 +106,19 @@ def _get_refreshed_credentials(token_row: dict) -> "Credentials":
     else:
         needs_refresh = True
 
+    if needs_refresh and not creds.refresh_token:
+        # Nothing to refresh with and the access token is past use: the row
+        # cannot reach the calendar, so say "reconnect" instead of failing
+        # inside Google's client on the next call (#765).
+        raise calendar_credentials.unrefreshable(user_id)
+
     if needs_refresh and creds.refresh_token:
-        creds.refresh(Request())
+        try:
+            creds.refresh(Request())
+        except Exception as exc:  # noqa: BLE001 — classified by services/calendar_credentials.py
+            # A revoked/expired refresh token used to raise out of here as an
+            # unhandled 500 while /status still said "connected" (#765).
+            raise calendar_credentials.refresh_failure(user_id, exc) from exc
         table("oauth_tokens").update(
             {
                 "access_token": encrypt(
@@ -86,18 +135,22 @@ def _get_refreshed_credentials(token_row: dict) -> "Credentials":
 
 
 def _require_google_creds(user_id: str) -> "Credentials":
+    """The credentials a calendar call runs with, or a typed error answer: a
+    400 ``calendar_not_configured``, the unchanged 401
+    ``calendar_not_connected``, or (from the refresh) a 409
+    ``calendar_reconnect_required`` / 503 ``calendar_unavailable`` (#765)."""
     if not GOOGLE_AVAILABLE or not GOOGLE_CLIENT_ID:
-        raise HTTPException(status_code=400, detail="Google Calendar not configured")
+        raise _calendar_http_error(calendar_credentials.CalendarNotConfigured())
     token_rows = table("oauth_tokens").select(
         "user_id,access_token,refresh_token,expires_at",
         filters={"user_id": f"eq.{user_id}"},
     )
     if not token_rows:
-        raise HTTPException(
-            status_code=401,
-            detail="Not connected to Google Calendar. Visit /api/calendar/auth-url?user_id=<id> to connect.",
-        )
-    return _get_refreshed_credentials(token_rows[0])
+        raise _calendar_http_error(calendar_credentials.CalendarNotConnected())
+    try:
+        return _get_refreshed_credentials(token_rows[0])
+    except calendar_credentials.CalendarAuthError as e:
+        raise _calendar_http_error(e) from e
 
 
 def _course_meta_cached(offering_id, cache):
@@ -116,6 +169,7 @@ def _course_meta_cached(offering_id, cache):
             "course_id": course_id,
             "course_code": course.get("course_code"),
             "course_name": course.get("course_name"),
+            "semester": (academics.term_for_offering(offering_id) or {}).get("label"),
         }
     return cache[offering_id]
 
@@ -124,13 +178,32 @@ def _owned_enrollment_ids(user_id) -> set:
     return {e["id"] for e in academics.user_enrollment_ids(user_id)}
 
 
+#: The westernmost offset in use (UTC-12). A deadline's date is the student's
+#: local date, and the server does not know their zone, so "today" is the
+#: earliest date it can still be anywhere: a Gradescope item due today stays
+#: listed until that day is over for every student, instead of vanishing on
+#: the evening of its due date for anyone west of UTC.
+_EARLIEST_LOCAL_OFFSET = timedelta(hours=-12)
+
+
+def _earliest_local_today(now: datetime | None = None) -> date:
+    return ((now or datetime.now(timezone.utc)) + _EARLIEST_LOCAL_OFFSET).date()
+
+
+def _calendar_visibility_filter(now: datetime | None = None) -> str:
+    # Gradescope supplies deadlines only while work is outstanding. Other
+    # Calendar sources keep their history and manually added undated work.
+    today = _earliest_local_today(now).isoformat()
+    return f"(source.is.null,source.neq.gradescope,and(due_date.gte.{today},points_earned.is.null))"
+
+
 def _read_assignments(user_id, *, due_gte=None, limit=None):
     enrollments = academics.user_enrollment_ids(user_id)
     if not enrollments:
         return []
     offering_by_enrollment = {e["id"]: e.get("offering_id") for e in enrollments}
     ids = ",".join(offering_by_enrollment.keys())
-    filters = {"enrollment_id": f"in.({ids})"}
+    filters = {"enrollment_id": f"in.({ids})", "or": _calendar_visibility_filter()}
     if due_gte:
         filters["due_date"] = f"gte.{due_gte}"
     rows = table("assignments").select(
@@ -149,9 +222,9 @@ def _read_assignments(user_id, *, due_gte=None, limit=None):
             "assignment_type": r.get("assignment_type"),
             "notes": decrypt_if_present(r.get("notes"), bind=bind("assignments", "notes", r)),
             "google_event_id": r.get("google_event_id"),
-            # where the date came from ("syllabus", "manual"; none for a Google import)
             "source": r.get("source"),
             "course_id": meta.get("course_id"),
+            "semester": meta.get("semester"),
             "course_code": meta.get("course_code") or "",
             "course_name": meta.get("course_name") or "",
         })
@@ -288,7 +361,10 @@ def suggest_study_blocks(body: StudyBlockBody, request: FastAPIRequest):
 def calendar_status(user_id: str, request: FastAPIRequest):
     """Whether the student's Google Calendar is connected. A token row exists
     only for a grant that covers the calendar scopes, created only by the
-    consent flow (routes/calendar_connect.py), so the row is the answer."""
+    consent flow (routes/calendar_connect.py), so the row is the answer — and
+    a grant Google has refused clears it (#765, services/
+    calendar_credentials.py::mark_disconnected), so "connected" can no longer
+    outlive a revoked token."""
     require_self(user_id, request)
     rows = table("oauth_tokens").select(
         "access_token,expires_at",
@@ -301,9 +377,22 @@ def calendar_status(user_id: str, request: FastAPIRequest):
 
 @router.delete("/disconnect/{user_id}")
 def disconnect(user_id: str, request: FastAPIRequest):
+    """Disconnect Google Calendar: the stored tokens go AND the grant is
+    revoked at Google (#765).
+
+    Without the revoke, pressing Disconnect left Sapling's access to the
+    student's Google account live until they removed it themselves. The revoke
+    runs after the response (a blocking HTTP call to Google, best effort,
+    never raises — services/account_credentials.py), so a slow or unreachable
+    Google never fails or delays a disconnect that has already happened
+    locally. Only `oauth_tokens` is touched: a calendar disconnect leaves the
+    student's Gradescope login alone."""
     require_self(user_id, request)
-    table("oauth_tokens").delete({"user_id": f"eq.{user_id}"})
-    return {"disconnected": True}
+    tokens = calendar_credentials.disconnect(user_id)
+    return JSONResponse(
+        {"disconnected": True},
+        background=BackgroundTask(calendar_credentials.revoke_after_response, user_id, tokens),
+    )
 
 
 # ── Google Calendar import ────────────────────────────────────────────────────
@@ -365,11 +454,11 @@ def sync_to_google(body: SyncBody, request: FastAPIRequest):
     in_clause = f"in.({','.join(owned)})"
     unsynced = table("assignments").select(
         "id,enrollment_id,title,due_date,notes,google_event_id",
-        filters={"enrollment_id": in_clause, "google_event_id": "is.null"},
+        filters={"enrollment_id": in_clause, "google_event_id": "is.null", "or": _calendar_visibility_filter()},
     )
     unsynced += table("assignments").select(
         "id,enrollment_id,title,due_date,notes,google_event_id",
-        filters={"enrollment_id": in_clause, "google_event_id": "eq."},
+        filters={"enrollment_id": in_clause, "google_event_id": "eq.", "or": _calendar_visibility_filter()},
     )
 
     enr_to_offering = {e["id"]: e.get("offering_id") for e in academics.user_enrollment_ids(body.user_id)}
@@ -424,7 +513,7 @@ def export_to_google(body: ExportBody, request: FastAPIRequest):
             continue
         rows = table("assignments").select(
             "id,enrollment_id,title,due_date,notes,google_event_id",
-            filters={"id": f"eq.{aid}", "enrollment_id": in_clause},
+            filters={"id": f"eq.{aid}", "enrollment_id": in_clause, "or": _calendar_visibility_filter()},
         )
         if not rows:
             continue

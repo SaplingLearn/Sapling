@@ -39,7 +39,7 @@ function CoursePills({ byCourse, courseFilter, onCourse }: CoursePillsProps) {
           icon={
             <span
               className="quiz-home__course-dot"
-              style={{ background: colorFor(nodes[0], course) }}
+              style={{ "--quiz-home-course-tint": colorFor(nodes[0], course) } as React.CSSProperties}
               aria-hidden
             />
           }
@@ -78,6 +78,7 @@ export interface TopicsColumnProps extends CoursePillsProps, TopicSearchProps {
   onPick: TopicListProps["onPick"];
   onIntent: TopicListProps["onIntent"];
   returnedId: string | null;
+  planOf?: TopicListProps["planOf"];
 }
 
 export function TopicsColumn({
@@ -91,6 +92,7 @@ export function TopicsColumn({
   onPick,
   onIntent,
   returnedId,
+  planOf,
 }: TopicsColumnProps) {
   return (
     <section className="quiz-home__topics-col" aria-label="Choose a topic">
@@ -111,6 +113,7 @@ export function TopicsColumn({
             onPick={onPick}
             onIntent={onIntent}
             returnedId={returnedId}
+            planOf={planOf}
           />
         ) : (
           <p className="quiz-home__topics-empty" data-testid="quiz-topic-search-empty">

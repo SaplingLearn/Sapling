@@ -40,6 +40,13 @@ interface UserContextValue {
   equippedCosmetics: EquippedCosmetics;
   featuredRole: Role | null;
   isAdmin: boolean;
+  /**
+   * GET /api/auth/me has answered (or failed) for the signed-in account, so
+   * `roles` / `isAdmin` are known. False until then and after an account
+   * change: a staff-only page waits on it instead of denying an admin whose
+   * profile has not arrived yet.
+   */
+  profileReady: boolean;
   setActiveUser: (id: string, name: string, avatar?: string, opts?: { persist?: boolean }) => void;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -70,6 +77,7 @@ export const UserContext = createContext<UserContextValue>({
   equippedCosmetics: {},
   featuredRole: null,
   isAdmin: false,
+  profileReady: false,
   setActiveUser: () => {},
   signOut: () => Promise.resolve(),
   refreshProfile: () => Promise.resolve(),
@@ -180,6 +188,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const [equippedCosmetics, setEquippedCosmetics] = useState<EquippedCosmetics>({});
   const [featuredRole, setFeaturedRole] = useState<Role | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  // The account whose /me has settled (profileReady below).
+  const [profileFor, setProfileFor] = useState('');
   const [onboardingCompleted, setOnboardingCompleted] = useState<boolean | null>(null);
   // Account changes and newer profile loads invalidate older responses,
   // including a 401 or a body that finishes after sign-out.
@@ -332,6 +342,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     setEquippedCosmetics({});
     setFeaturedRole(null);
     setIsAdmin(false);
+    setProfileFor('');
     setOnboardingCompleted(null);
     // #756: every user-scoped key, not just the identity — a shared browser
     // must not hand the next student this one's semester, drafts or quiz.
@@ -421,7 +432,9 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
         if (isDeadSessionStatus(res.status)) {
           clearStaleClientAuth();
           bounceToSigninFromShell();
+          return;
         }
+        setProfileFor(uid);
         return;
       }
       const data = await res.json();
@@ -467,7 +480,10 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       // fetch per refresh is not a meaningful bandwidth concern.
       setAvatarUrl(cacheBustedAvatar(data.avatar_url, Date.now()));
       setFeaturedRole(profile.featuredRole);
-    } catch {}
+      setProfileFor(uid);
+    } catch {
+      if (generation === profileGeneration.current) setProfileFor(uid);
+    }
   }, [clearStaleClientAuth, setActiveUser]);
 
   useEffect(() => {
@@ -508,18 +524,20 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     }
   }, [clearStaleClientAuth]);
 
+  const profileReady = !!userId && profileFor === userId;
+
   const value = useMemo(
     () => ({
       // #757: no `isApproved` — nothing read it, and it sat false on a
       // localStorage boot. Approval is enforced server-side (the auth guard's
       // 403 not_approved, #756) and routed by the middleware (/pending).
       userId, userName, avatarUrl, userReady, isAuthenticated,
-      username, roles, equippedCosmetics, featuredRole, isAdmin,
+      username, roles, equippedCosmetics, featuredRole, isAdmin, profileReady,
       setActiveUser, signOut, refreshProfile, setAvatarUrl,
       onboardingCompleted, markOnboarded,
     }),
     [userId, userName, avatarUrl, userReady, isAuthenticated,
-     username, roles, equippedCosmetics, featuredRole, isAdmin, setActiveUser, refreshProfile, signOut,
+     username, roles, equippedCosmetics, featuredRole, isAdmin, profileReady, setActiveUser, refreshProfile, signOut,
      onboardingCompleted, markOnboarded]
   );
 

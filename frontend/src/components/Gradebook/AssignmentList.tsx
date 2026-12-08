@@ -2,7 +2,6 @@
 import React from "react";
 import type { GradedAssignment, GradeCategory } from "@/lib/types";
 import { categoryColor } from "@/components/Gradebook/categoryColor";
-import { now } from "@/lib/testMode";
 import { cn } from "@/lib/cn";
 
 interface Props {
@@ -17,15 +16,6 @@ interface Props {
   onAdd: () => void;
   onEditGrade: (id: string, pointsEarned: number | null) => void;
   onEditFull: (a: GradedAssignment) => void;
-  onSyncGradescope?: () => void;
-  /** Opens the Gradescope setup/settings modal regardless of ready state. */
-  onGradescopeSettings?: () => void;
-  /** When true, the sync button performs a one-click sync. */
-  gradescopeReady?: boolean;
-  /** When true, the sync button shows a syncing state. */
-  gradescopeBusy?: boolean;
-  /** ISO timestamp of the last successful sync for this course. */
-  gradescopeLastSyncedAt?: string | null;
   highlightedCategory?: string | null;
 }
 
@@ -37,11 +27,6 @@ export function AssignmentList({
   onAdd,
   onEditGrade,
   onEditFull,
-  onSyncGradescope,
-  onGradescopeSettings,
-  gradescopeReady,
-  gradescopeBusy,
-  gradescopeLastSyncedAt,
   highlightedCategory,
 }: Props) {
   const dropped = droppedIds ?? new Set<string>();
@@ -89,47 +74,6 @@ export function AssignmentList({
           Assignments
         </h2>
         <div className="flex gap-2.5 items-center flex-wrap">
-          {onSyncGradescope && (
-            <div className="flex flex-col items-end gap-0.5">
-              <button
-                type="button"
-                onClick={onSyncGradescope}
-                disabled={gradescopeBusy}
-                className={cn("btn", "py-2 px-3.5 text-md", gradescopeBusy ? "opacity-70" : "opacity-100", gradescopeBusy ? "cursor-wait" : "cursor-pointer")}
-                title={
-                  gradescopeReady
-                    ? "Pull latest grades from your linked Gradescope course"
-                    : "Connect Gradescope and pick the matching course"
-                }
-              >
-                {gradescopeBusy
-                  ? "Syncing…"
-                  : gradescopeReady
-                    ? "Sync from Gradescope"
-                    : "Set Up Gradescope Sync"}
-              </button>
-              {(gradescopeLastSyncedAt || onGradescopeSettings) && (
-                <div
-                  className="mono text-2xs text-text-muted tracking-[-0.01em] flex gap-2 items-center"
-                >
-                  {gradescopeLastSyncedAt && (
-                    <span title={new Date(gradescopeLastSyncedAt).toLocaleString()}>
-                      Synced {timeAgo(gradescopeLastSyncedAt)}
-                    </span>
-                  )}
-                  {onGradescopeSettings && (
-                    <button
-                      type="button"
-                      onClick={onGradescopeSettings}
-                      className="[background:none] border-0 p-0 m-0 [font:inherit] text-text-dim underline [text-underline-offset:3px] decoration-border-strong cursor-pointer"
-                    >
-                      Settings
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
           <button
             type="button"
             data-testid="gradebook-add-assignment"
@@ -411,16 +355,4 @@ function EmptyEntries({ onAdd }: { onAdd: () => void }) {
       </button>
     </div>
   );
-}
-
-function timeAgo(iso: string): string {
-  const then = new Date(iso).getTime();
-  if (!Number.isFinite(then)) return "just now";
-  // now() = the test-mode clock (frozen under NEXT_PUBLIC_TEST_MODE, #426),
-  // Date.now() otherwise — keeps the "Synced Xm ago" label deterministic in e2e.
-  const diffSec = Math.max(0, Math.floor((now() - then) / 1000));
-  if (diffSec < 60) return "just now";
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return `${Math.floor(diffSec / 86400)}d ago`;
 }

@@ -95,14 +95,22 @@ renders the element.
 | Calendar | `calendar` | `frontend/src/components/screens/Calendar.tsx` (the `/calendar` screen — today just the #185 load-failure banner + retry) |
 | Gradebook | `gradebook` | `frontend/src/components/screens/Gradebook/Landing.tsx` + `Course.tsx` (the `/gradebook` screens), `frontend/src/components/Gradebook/TranscriptModal.tsx` (the transcript modal), `frontend/src/components/Gradebook/CourseCard.tsx` (the term-aware card links), `frontend/src/components/Gradebook/AssignmentList.tsx` + `AssignmentModal.tsx` (the add-assignment flow the #468 mutation leg drives) — added with the #139 term-switcher/transcript journey |
 | Admin analytics | `admin-analytics` | `frontend/src/components/screens/AdminAnalytics.tsx` (the `/admin/analytics` dashboard — range presets/inputs, cost group-by toggle, per-panel retry) — added with the #121 data layer |
+| Admin check-item review | `admin-items`, `admin-audit` | `frontend/src/components/screens/AdminCheckItems.tsx` (the `/admin/check-items` queue of learning-loop check items the item-flaw linter flagged, a key hold withdraws or students reported, with Approve / Retire — learning-loop spec §13 A113, A124 — one course's item statistics and its "Flagged by data" view — A131 — and its Key audit tab, a stratified sample of one course's keys with the key-error rate — A124) |
+| Report a question | passed in (`loop-check-report`, `review-report`) | `frontend/src/components/learn/ReportQuestion.tsx` (the shared "Report this question" control; the `loop` and `review` call sites write its prefix — spec §13 A113, GitHub #695) |
+| Stated confidence | passed in (`loop-check-confidence`, `loop-probe-confidence`, `review-confidence`, `quiz-confidence`) | `frontend/src/components/learn/ConfidenceControl.tsx` (the shared optional "How sure?" radio group — Guessing / Fairly sure / Sure — on the loop's check and probe cards, the review card and every quiz question, never the post-test; the call sites write its prefix — spec §13 A127, A132) |
 | Landing knowledge graph demo | `landing-graph` | `frontend/src/components/marketing/graph/KnowledgeGraphDemo.tsx` (the pre-auth landing page's interactive course-picker + laid-out concept graph, wearing the `landing-surface` chrome with an inspector rail and mastery legend since #344 step 3) |
 | Landing feature bands | `landing-band` | `frontend/src/components/marketing/FeatureBand.tsx` (the three full-width bands below the graph; content + side-alternation in `featureBands.tsx`, #344 step 2) |
 | Landing surface bento | `landing-bento` | `frontend/src/components/marketing/SurfaceBento.tsx` (the four-tile grid of built product surfaces, #344 step 2) |
 | Landing product surfaces | `landing-surface` | `frontend/src/components/marketing/surfaces/*.tsx` (the seven in-page recreations the bands and bento mount, #344 step 2) |
+| Learning loop | `loop` | `frontend/src/components/learn/LoopLearn.tsx` (the Learn screen `Learn()` always renders: the loop is on for every student — PKG-13) + `frontend/src/components/learn/BudgetPausedBanner.tsx` (the shared pause banner; the testid is passed in) + `OptionList.tsx` (the shared multiple-choice radio group; its prefix is passed in — `loop-probe-option`, `loop-attempt-option`, `loop-prequestion-option`) + `PrequestionCard.tsx` (the segment prequestion, spec §13 A138) + `SelfExplainCard.tsx` (the self-explanation prompt, spec §13 A139) |
+| Chat-first Tutor | `chat`, `artifact` | `frontend/src/components/learn/chat/` (port map `docs/learning-loop/w8-tutor-chat-port-map.md`): `MessageBox.tsx` (the box and its suggestions), `ChatHome.tsx` (New session), `ChatCourse.tsx` (the course page), `ConceptTile.tsx`, and the artifacts pane `artifacts/ArtifactPane.tsx` (nothing is made in it: artifacts are made by asking in a chat) with its viewers `SessionViews.tsx`, `StudyViews.tsx`, `LessonViews.tsx`. Mounted by LoopLearn through `ChatSlots.tsx`; the pane's close in a session is the panel's `tutor-panel-hide` |
+| Review queue | `review` | `frontend/src/components/learn/DueQueue.tsx` (the learning loop's "Due today" panel, rendered at the top of Study → Flashcards only while the loop is on — PKG-12; the launch Study surface, spec §11.3) |
 | Admin feedback | `adminfb` | `frontend/src/components/screens/Admin.tsx` (the `feedback` tab — decrypted-server-side feedback + issue-report review, #520) |
+| Crisis support | `crisis-support` | `frontend/src/components/safety/CrisisSupportCard.tsx` (the card shown instead of an AI turn when the crisis screen fired, inline or in its dialog — docs/safety/crisis-support.md) |
 | Admin users | `admin-user` (+ `admin-users-summary`) | `frontend/src/components/screens/Admin.tsx` (the `users` tab — people with access, and the "Remove access" confirm that sends one back to the Allowlist) |
 | Admin feature flags | `flag` (+ `admin-tab-*`) | `frontend/src/components/screens/admin/FeatureFlags.tsx` + `FlagPanel.tsx` (the `flags` tab — grouped list with a Visible/Hidden switch per flag, and a right-hand panel for rollout, per-user/per-role overrides, and a per-student check; #620/ADR 0029). The tab-bar buttons across every Admin tab carry `admin-tab-{tab}` (added with this surface, tagged directly in `Admin.tsx`). |
 | Admin account tools | `admin-account` | `frontend/src/components/screens/admin/AccountToolsDialog.tsx` (the per-account dialog opened from Admin → Users: environment badge, seed-by-major, wipe, copy to/from the peer environment; each action opens a review of what will be deleted, with counts, behind a typed email confirmation) |
+| Admin AI plans | `admin-ai` (+ `admin-user-ai-*`) | `frontend/src/components/screens/admin/AiPlansTab.tsx` (the `plans` tab — the Free / Plus / Pro tier cards with their daily dollar limits, and the top spenders by window) + `AiUsageDialog.tsx` (one student's AI usage and plan, opened from a spender row or from Admin → Users) |
 | Admin allowlist | `allowlist` | `frontend/src/components/screens/admin/AllowlistTab.tsx` (the `allowlist` tab: waitlist with status filters, row selection + bulk approve behind a confirm dialog, per-row "you're in" invite status) |
 | Admin email | `email` | `frontend/src/components/screens/admin/EmailBroadcasts.tsx` (the `email` tab: compose + preview, audience picker with live counts, test send, typed-confirmation broadcast, history) |
 | Profile | `profile` | `frontend/src/components/ProfileView.tsx` (the add-friend action rendered on another user's profile — `Settings.tsx` and `app/(shell)/profile/[userId]/page.tsx` both mount `ProfileView`, but the interactive control lives in this one file) — added with the gamification/friends work (Task 16/17) |
@@ -255,8 +263,8 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | --- | --- |
 | `tutor-messages` | conversation log (`role="log"`) |
 | `tutor-input` | message `<textarea>` |
-| `tutor-send` | send button |
-| `tutor-stop` | stop-streaming button (visible only while a streamed reply is in flight, #349) |
+| `tutor-send` | send button: a round arrow up in the composer's card (on, the accent, only with text), the same while it answers an open check. While a reply streams and it can be stopped, `tutor-stop` stands in its place |
+| `tutor-stop` | stop-streaming button, Send's round accent circle with a solid 11px square in it (`tutor-stop-square`; visible only while a streamed reply is in flight, #349; it replaces `tutor-send` until the reply ends) |
 | `tutor-action-hint` | "Hint" |
 | `tutor-action-confused` | "I'm confused" |
 | `tutor-action-skip` | "Skip" |
@@ -296,6 +304,7 @@ journeys keep anchoring: `quiz-panel`, `quiz-start`,
 | `quiz-resume-discard` | "Discard" — abandons the attempt server-side (`POST /attempts/{id}/abandon`) and hides it locally |
 | `quiz-proposal` | the primary proposal card (headed by the concept's name; no eyebrow since #849) |
 | `quiz-proposal-name` | the card's title — the concept name, or "Practice {course}" / "Review everything due" on a queued card |
+| `quiz-plan-reason` | why the learner model proposes the card's concept, and its skill meter ("Due for review — … Skill meter: 62%.") — on the plan's own suggestion only (learning-loop spec §13 A143) |
 | `quiz-pick-reset` | "← Back to the suggestion", above the card's name once a concept has been picked off the list |
 | `quiz-definition-pending` | the definition's placeholder while its sentence is fetched (nothing remembered for that concept yet) |
 | `quiz-start` | "Start" on that card |
@@ -303,35 +312,107 @@ journeys keep anchoring: `quiz-panel`, `quiz-start`,
 | `quiz-review-due` | "Or review everything due · …" link under the card's Start / Adjust (absent on a due card) |
 | `quiz-pick-list` | the topic list beside the proposal (accessible name "Choose a topic"; groups headed by the course name) — every in-scope concept, grouped by course, weakest first; capped to the proposal's height and scrolled inside; leaves out the concept already on the card unless a search names it |
 | `quiz-pick-{nodeId}` | one concept row in that list — clicking it makes that concept the card (no dialog); the row the old card's concept returns to carries `data-returned` for a moment |
-| `quiz-topic-search` | the search pill in the toolbar above that list — filters by concept name or course code; Escape clears |
-| `quiz-course-all` / `quiz-course-{courseId}` | the course pills in that toolbar (`aria-pressed`); only drawn for 2+ courses |
+| `quiz-topic-search` | the search pill in the toolbar above that list — filters by concept name or course code; Escape clears; List mode only |
+| `quiz-course-all` / `quiz-course-{courseId}` | the course pills in that toolbar (`aria-pressed`); only drawn for 2+ courses; filter List and Map |
 | `quiz-topic-search-empty` | "No concepts match …" when the search finds nothing |
-| `quiz-neighbourhood` | the live neighbourhood window under the proposal (`KnowledgeGraph2D` inside; its own `graph-*` ids apply) |
+| `quiz-neighbourhood` | the live neighbourhood window under the proposal in List mode (`KnowledgeGraph2D` inside; its own `graph-*` ids apply); hidden in Map mode |
 | `quiz-empty-state` | the home's empty states (`ui/EmptyState`) — no courses, empty tree, or nothing left to propose; they are alternatives, so only one ever mounts |
 | `quiz-home-error` | the home's load-failure card |
 | `quiz-home-retry` | "Retry" inside it |
 | `quiz-adjust-dialog` | "Adjust this quiz" dialog |
 | `quiz-adjust-done` | its "Done" — keeps the settings without starting |
 | `quiz-adjust-start` | its "Start · {count} {difficulty}" — saves and starts in one |
-| `quiz-seg-count` / `quiz-seg-difficulty` / `quiz-seg-feedback` | the three `ui/SegmentedControl`s both dialogs share; each option is `${testid}-${value}` |
+| `quiz-seg-session-mode` / `quiz-seg-count` / `quiz-seg-difficulty` / `quiz-seg-feedback` | the `ui/SegmentedControl`s both dialogs share (Mode = Practice / Exam Twin, W7.8); each option is `${testid}-${value}` |
+| `quiz-exam-twin-note` | Adjust / Settings note when Mode is Exam Twin (score-only, no Ask) |
 | `quiz-generating` | the skeleton question screen while a quiz is being written |
 | `quiz-cancel-generate` | its "Cancel" — aborts the generation and returns to quiz home (#760) |
 | `quiz-panel` | question root (`phase: active \| answered`) |
 | `quiz-progress` | the question rail's progress dots (`ui/ProgressDots`) |
-| `quiz-answer-options` | answer radiogroup |
+| `quiz-question-meta` | W7.1 meta row (concept pill, tier / Returning chips, exam-distance pips, format tag, difficulty) |
+| `quiz-format-tag` | W7.2: `data-format` includes core types plus kit tags `sort`…`rank` (still `short_answer` on the wire) |
+| `quiz-action-bar` | W7.1 footer: Hint / Study guide / pager / Skip / Check |
+| `quiz-answer-options` | answer radiogroup (multiple choice) |
+| `quiz-keyboard-hint` | W7.2: sr-only MC keyboard map (`A`–`F` / `1`–`6`, Enter, Escape); describes `quiz-answer-options` |
+| `quiz-written` | W7.2: written answer surface root (`WrittenAnswer`); `data-format` = `short_answer` / `numeric` / `symbolic` |
 | `quiz-written-answer` | the single-line written-answer input (`WrittenAnswer`) for short answers, numeric answers and algebra; Enter submits |
-| `quiz-format-hint` | the visible answer-format rules for a written question (what the grader accepts); describes the written-answer input |
-| `quiz-key-{id}` | a symbol key under a numeric (`minus`/`fraction`/`percent`/`exponent`) or algebra (`squared`/`power`/`brackets`/`times`/`divide`/`minus`) input; inserts at the cursor |
+| `quiz-format-hint` | the visible answer-format rules for a written question (what the grader accepts); kit types (Sort…Calculate) use kit copy |
+| `quiz-sort` | W7.2 kit 7.1: Sort interaction root (`data-complete`, optional `data-verdict`); mounts when `question.interaction.kind === "sort"` on a short_answer item; Playwright `e2e/quiz-kit.spec.ts` |
+| `quiz-sort-tray` / `quiz-sort-tray-empty` | unassigned Items tray, or “Every item is sorted.” when empty |
+| `quiz-sort-buckets` | bucket grid |
+| `quiz-sort-bucket-{index}` | one bucket (`data-bucket` = name); place via “Place in {name}” |
+| `quiz-sort-item-{id}` | one sortable card (tray or bucket); `aria-pressed` while selected in the tray |
+| `quiz-sequence` | W7.2 kit 7.2: Sequence interaction root (`data-complete`, optional `data-verdict`); mounts when `question.interaction.kind === "sequence"` on a short_answer item |
+| `quiz-sequence-tray` / `quiz-sequence-tray-empty` | unassigned Steps tray, or “Every step is placed.” when empty |
+| `quiz-sequence-slots` | ordered slot list (1…n) |
+| `quiz-sequence-slot-{index}` | one slot (`data-slot` = index); place via “Place in position {n}” |
+| `quiz-sequence-item-{id}` | one step card (tray or slot); `aria-pressed` while selected in the tray |
+| `quiz-label` | W7.2 kit 7.4: Label interaction root (`data-complete`, optional `data-verdict`); mounts when `question.interaction.kind === "label"` on a short_answer item |
+| `quiz-label-tray` / `quiz-label-tray-empty` | unassigned Labels tray, or “Every label is placed.” when empty |
+| `quiz-label-spots` | numbered region grid (diagram SVG deferred) |
+| `quiz-label-spot-{id}` | one region (`data-spot` = id); place via “Place on {caption}” |
+| `quiz-label-item-{id}` | one label card (tray or spot); `aria-pressed` while selected in the tray |
+| `quiz-build` | W7.2d Build (~7.x construct): interaction root (`data-complete`, optional `data-verdict`); mounts when `question.interaction.kind === "build"` on a short_answer item |
+| `quiz-build-tray` / `quiz-build-tray-empty` | unassigned Parts tray, or “Every part is placed.” when empty (extras may remain when `parts > slots`) |
+| `quiz-build-slots` | target slot grid |
+| `quiz-build-slot-{id}` | one slot (`data-slot` = id); place via “Place on {caption}” |
+| `quiz-build-item-{id}` | one part card (tray or slot); `aria-pressed` while selected in the tray |
+| `quiz-compare` | W7.2 Compare: interaction root (`data-complete`, optional `data-verdict`); mounts when `question.interaction.kind === "compare"` on a short_answer item |
+| `quiz-compare-sides` | left/right panel grid |
+| `quiz-compare-side-{id}` | one side panel (`data-side` = id) |
+| `quiz-compare-options` | relation chip group |
+| `quiz-compare-option-{id}` | one relation chip; `aria-pressed` while selected |
+| `quiz-dialogue` | W7.2 Dialogue (7.17): interaction root (`data-complete`, `data-replies`, optional `data-verdict`); mounts when `question.interaction.kind === "dialogue"` on a short_answer item |
+| `quiz-dialogue-role` | partner role label |
+| `quiz-dialogue-thread` | chat log (opening + replies + follow-up) |
+| `quiz-dialogue-open` | partner opening bubble |
+| `quiz-dialogue-follow` | partner follow-up bubble (after the first student reply) |
+| `quiz-dialogue-reply-{i}` | one student reply bubble (0-indexed) |
+| `quiz-dialogue-composer` / `quiz-dialogue-input` / `quiz-dialogue-send` / `quiz-dialogue-count` | reply composer, textarea, Send, and message counter |
+| `quiz-explain` | W7.2 Explain (7.16): interaction root (`data-complete`, optional `data-verdict`); mounts when `question.interaction.kind === "explain"` on a short_answer item |
+| `quiz-explain-input` | multi-line explanation textarea |
+| `quiz-explain-rubric` / `quiz-explain-rubric-{i}` | optional criteria list shown after a verdict (informational; overall tone only) |
+| `quiz-highlight` | W7.2 Highlight (7.10): interaction root (`data-complete`, optional `data-verdict`); mounts when `question.interaction.kind === "highlight"` |
+| `quiz-highlight-note` | optional instruction above the passages |
+| `quiz-highlight-passages` / `quiz-highlight-row-{id}` | passage group / one toggle row (`data-selected`, `aria-pressed`) |
+| `quiz-calculate` | W7.2 Calculate (7.13): interaction root (`data-complete`, optional `data-verdict`); mounts when `question.interaction.kind === "calculate"` |
+| `quiz-calculate-value` / `quiz-calculate-unit` | number and unit inputs; encode as `value\|unit` |
+| `quiz-position` | W7.2 Position (7.12): interaction root; mounts when `kind === "position"` |
+| `quiz-position-axis` / `quiz-position-stops` / `quiz-position-stop-{id}` | axis caption, stop grid, one stop |
+| `quiz-position-tray` / `quiz-position-item-{id}` | markers tray / marker card |
+| `quiz-rank` | W7.2 Rank (7.15): interaction root; mounts when `kind === "rank"` |
+| `quiz-rank-hint` / `quiz-rank-slots` / `quiz-rank-slot-{i}` | hint, ordered slots |
+| `quiz-rank-tray` / `quiz-rank-item-{id}` / `quiz-rank-why` | items tray / card / why textarea |
+| `quiz-connect` | W7.2 Connect: interaction root (`data-mode` = `match` \| `map`); mounts when `kind === "connect"` |
+| `quiz-connect-map-nodes` / `quiz-connect-node-{id}` | Concept-map mode: concept chips |
+| `quiz-connect-map-edges` / `quiz-connect-edge-{a}-{b}` / `quiz-connect-remove-{a}-{b}` | Concept-map mode: undirected edge list + remove |
+| `quiz-connect-note` / `quiz-connect-columns` | optional note / two-column layout |
+| `quiz-connect-left` / `quiz-connect-left-{id}` | left column / one left node (`data-paired`) |
+| `quiz-connect-right` / `quiz-connect-right-{id}` | right column / one right node (`data-taken`) |
+| `quiz-key-{id}` | a symbol key under a numeric (`minus`/`fraction`/`percent`/`exponent`/`space`) or algebra (`squared`/`power`/`brackets`/`plus`/`minus`/`times`/`divide`, plus `more` toggle and `digit-*`/`point` behind it) input; inserts at the cursor |
 | `quiz-written-readback` | the live read-back under a numeric or algebra input ("Reads as 0.75", the superscript preview, or why it can't be graded); `data-ok` says which |
 | `quiz-material-context` | reports whether retrieved course material, catalog context, or general knowledge was supplied |
 | `quiz-seg-format` | question-format selector; each option uses `quiz-seg-format-{value}` |
 | `quiz-answer-option-{label}` | one answer choice (`ui/AnswerOption`), suffixed with its label (`A`…) |
+| `quiz-confidence` | the optional "How sure?" radio group under the answer, on multiple-choice and written questions alike (`learn/ConfidenceControl`; learning-loop spec §13 A132) — no request of its own, the level rides the question's `/answer`; shown only while the learning loop is on for the student (#866 K46) |
+| `quiz-confidence-{level}` | one level in it: `quiz-confidence-guessing` / `-fairly_sure` / `-sure` (`aria-checked`) |
+| `quiz-confidence-clear` | its "Clear", present once a level is chosen — takes the choice back (nothing is sent) |
 | `quiz-submit-answer` | the footer's primary button while the answer is unrevealed |
 | `quiz-next` | the same footer button once the verdict is showing — "Next question" / "See results" |
 | `quiz-review-verdict` | "Correct." / "Not quite." banner |
 | `quiz-flag` | "This question is confusing" (toggles, `aria-pressed`; persists nothing) |
 | `quiz-ask` | "Ask about this" — opens the tutor sheet |
-| `quiz-leave` | "Leave" |
+| `quiz-leave` | "Leave" (W7.1 session top uses this as the X control) |
+| `quiz-session-top` | W7.1: 64px focus-session top bar (course/topic, N-of-M, leave) |
+| `quiz-session-progress` | W7.1: “Question N of M” + progress in `quiz-session-top` |
+| `quiz-hint-slot` | W7.5: Hint control — toggles client scaffolding panel (Practice); disabled in Exam Twin |
+| `quiz-hint-panel` / `quiz-hint-rubric` / `quiz-hint-open-guide` | W7.5: scaffolding card (concept focus + format rules; never the answer); CTA opens study-guide drawer |
+| `quiz-skip-slot` | W7.5: Skip — enabled when `GO_TO` ahead is allowed (no mastery until answered); else disabled with reason in `title` |
+| `quiz-guide-slot` | W7.5: opens the leak-safe study-guide drawer scaffold |
+| `quiz-guide-drawer` / `quiz-guide-drawer-close` | W7.5: study-guide `Sheet` (cards + concept Ask; no answer key) |
+| `quiz-guide-open-home` / `quiz-guide-list` / `quiz-guide-card-{id}` / `quiz-guide-empty` | W7.5: drawer guide links (list cards only, never detail keys) |
+| `quiz-guide-ask-input` / `quiz-guide-ask-send` / `quiz-guide-ask-retry` | W7.5: concept Ask in the drawer (`guide_ask`; no quiz seed) |
+| `quiz-skill-chip` | W7 meta: the skill the question asks for (“Understand”, “Apply”…; `lib/quiz/skillChip.ts`); the concept's level is the dot's colour, not a chip |
+| `quiz-returning-chip` | W7 meta: “Returning” when `times_studied ≥ 1` or `last_studied_at` set ([`w7-meta-chips.md`](learning-loop/w7-meta-chips.md)) |
 | `quiz-cancel-submit` | "Cancel" in place of Leave while scoring (`phase: submitting`) — aborts the submit and returns to the final verdict (#760) |
 | `quiz-leave-dialog` / `quiz-leave-cancel` / `quiz-leave-confirm` | the leave confirmation |
 | `quiz-ask-panel` | the tutor sheet (`ui/Sheet`) |
@@ -339,12 +420,22 @@ journeys keep anchoring: `quiz-panel`, `quiz-start`,
 | `quiz-ask-seed` | the composed first message shown at the top of the sheet |
 | `quiz-ask-retry` | "Try again" when the tutor stream failed |
 | `quiz-ask-input` / `quiz-ask-send` | the sheet's composer |
+| `quiz-ask-budget-paused` | the tutor is paused for the student's AI budget (the loop's `budget` event, or a 429 `ai budget reached`): the pause copy, no error and no Retry |
 | `quiz-results` | results root |
 | `quiz-results-graph` | the concept neighbourhood above the score (`graph/ConceptNeighbourhood`) |
 | `quiz-results-score` | the "{n} of {total} correct" line — a count, not a percentage |
-| `quiz-results-mastery` | the mastery delta line, "B% → A% · tier-before → tier-after" |
+| `quiz-results-mastery` | the line under the concept's name: "B% → A% · tier-before → tier-after" (the map's mastery) without the learner block; with `quiz-results-learning` shown, the quizzed concept's skill move, "Skill rose from B% to A% (still / now {level})", the screen's one measure (#866 K42), or no line when its meter did not move |
+| `quiz-results-unchanged` | why the mastery did not move, when the shown percent did not and submit's `mastery_unmoved` names why (a question counts once a day, one that failed its checks does not count, a right answer with help earns no credit, the write failed; a round of the last quiz's missed questions that was all counted already was practice) — absent when submit names no reason (evidence was written), and while `quiz-results-learning` is shown, whose `quiz-results-no-change` says it (#866 K40) |
 | `quiz-results-xp` | "+{Δ} XP · {streak}-day streak" — absent when either gamification read failed |
 | `quiz-results-perfect` | the line shown instead of the missed list on a clean sweep |
+| `quiz-results-learning` | the "Your skill meters" block (`results/LearningBlock`) — present only when the submit returned a `learning` block (learning-loop spec §13 A147) |
+| `quiz-results-change` | one OTHER skill meter that moved, under "Also moved": "{concept}: rose from B% to A% (still / now {level})" — the prerequisites and dependents the quiz's answers reached (the quizzed concept's own move is `quiz-results-mastery`) |
+| `quiz-results-no-change` | the line shown instead when no meter moved |
+| `quiz-results-due` | how many concepts are due for review, and when this concept comes back |
+| `quiz-learning-next` | the "Next:" CTA row inside the learning block (W7.7) — Study review / Learn / Tree links that survive the matching `hide_*` flags |
+| `quiz-next-step-review` | "{n} reviews due" (`LEARNING_COPY.reviewLink`) — Study hub (`studyHref` / W3.4); only when the server's next step is review and the learning loop is on; omitted while `hide_study` |
+| `quiz-next-step-learn` | "Learn {concept}" — Tutor deep link on the weakest ready concept; omitted while `hide_tutor` |
+| `quiz-next-step-tree` | "See on your map" — Tree on the quizzed concept; omitted while `hide_tree` |
 | `quiz-missed-list` | the "to look at" section |
 | `quiz-missed-{questionId}` | one missed item |
 | `quiz-missed-explain-{questionId}` | its "Show explanation" disclosure |
@@ -352,12 +443,14 @@ journeys keep anchoring: `quiz-panel`, `quiz-start`,
 | `quiz-practise-missed` | "Practise the one(s) you missed" |
 | `quiz-next-concept` | "Next: {concept} →" while the scope queue has more |
 | `quiz-again` | "Keep going — quiz again" (mounts in `quiz-practise-missed`'s place on a clean sweep) |
-| `quiz-back-to-source` | the secondary exit, labelled by where the quiz was entered from |
-| `quiz-done` | "Done" — back to `/quiz` |
+| `quiz-back-to-source` | the secondary exit, labelled by where the quiz was entered from (absent in the Tutor's embedded practice run) |
+| `quiz-done` | "Done" — back to `/quiz` (embedded in the Tutor's pane: back to the run's start) |
 | `quiz-error` | the route-level error card (mapped copy + retry/back), rendered by `QuizScreen` in place of the phase |
-| `quiz-error-retry` / `quiz-error-back` | its "Try again" and "Back" |
+| `quiz-error-retry` / `quiz-error-back` | its "Try again" and "Back" (`QuizErrorPanel`, also the Tutor's embedded practice run's) |
 | `tree-node-recent-quizzes` | the tree node panel's "Recent quizzes" block (`screens/Tree.tsx`) |
 | `tree-node-recent-quiz-{attemptId}` | one row in it, suffixed with the attempt's `quiz_id` per the stable-domain-id rule |
+| `tree-node-actions` | W8.2: Learn / Quiz / Cards / Guide action menu on the selected node panel |
+| `tree-node-action-teach` / `tree-node-action-quiz` / `tree-node-action-cards` / `tree-node-action-guide` | one action link; Cards/Guide only when Study is shown |
 
 The last three carry another surface's prefix because they render in that
 surface's file. They are listed here because they are quiz entry points, and a
@@ -401,7 +494,10 @@ never collide in the DOM.
 | `[data-shell-frame]` / `[data-shell-panel]` / `[data-sidenav-slot]` / `[data-app-sidenav][data-floating="closed"]` / `[data-app-sidenav][data-floating="open"]` | the desktop side-nav layout (`ShellFrame.tsx`, `SideNav.tsx`): the framed shell's root, the page panel (`app-shell`'s parent), the rail's fixed 64px slot, and the rail's floating state; data hooks, not testids, absent on a phone and in the top-nav layout (`e2e/shell-frame.spec.ts`) |
 | `error-fallback` | root `ErrorFallback` surface (`ErrorBoundary.tsx`) — the whole-app "We hit a snag" page; journeys assert its ABSENCE (#538) so the check survives copy rewording |
 | `nav-link-<route>` | a SideNav destination row (`SideNav.tsx` `NavLink`), `<route>` = its href minus the leading slash (`nav-link-quiz`, `nav-link-course-planner`, `nav-link-settings`); a feature hidden by its `hide_*` flag (#620) renders no row, so journeys assert its count is 0 |
+| `nav-report-issue` | the SideNav footer's Report button (a bug icon, accessible name "Report an issue"), directly above the profile block; opens `ReportIssueFlow`. Sidebar layout only: the top-nav layout and phones open the same dialog from the top bar's bug button (`ShellActions.tsx`, no testid) |
 | `nav-feature-gate` | `NavFeatureGate.tsx` wrapper around every shell page (`display: contents`); carries `data-veiled` while a flagged route waits for flags or is redirecting (#620) |
+| `nav-retention-due` | the "retention check due" dot on the SideNav Study row's icon (`RetentionDueDot.tsx`; spec §13 A126); the row's aria-label then reads "Study, retention check due" |
+| `topnav-group-retention-due` / `topnav-retention-due` / `topnav-menu-retention-due` / `topnav-mobile-retention-due` | the same dot in `TopNav.tsx`: on the group trigger holding Study, on the Study row of its dropdown, on the closed mobile menu button, and on the Study row of the open mobile menu |
 
 ### `social`
 
@@ -462,6 +558,9 @@ never collide in the DOM.
 | `dashboard-plan-quiz` / `dashboard-plan-first-session` / `dashboard-plan-due-{assignmentId}` | plan items other than the session resume |
 | `dashboard-action-start` / `dashboard-action-calendar` | the greeting row's Start learning / Calendar buttons |
 | `dashboard-course-rows` / `dashboard-mastery-tree` | the mastery card's per-course rows and its Open Tree link |
+| `dashboard-learn-next` / `dashboard-study-room` | the top-nav layout's Learn next card (`dashboard/LearnNextCard.tsx`) and its Study room button |
+| `dashboard-learn-next-item` | one Learn next recommendation, repeated with **no suffix** (an older server names no concept); carries `data-node-id` when the recommendation names its concept. With the learning loop on it opens the Tutor on that concept (`?concept=&course=`, #866 K05), otherwise main's `?topic=&mode=socratic` link |
+| `dashboard-retention-due` / `dashboard-retention-open` | the "A retention check is due" notice (spec §13 A126; only while the shell's due read says so) and its button to `/study?retention-course={courseId}` — a link, never an opened check |
 
 ### `calendar`
 
@@ -472,10 +571,11 @@ distinguishable from a genuinely empty calendar).
 | --- | --- |
 | `calendar-load-error` | the load-failure banner (`role="alert"`) rendered instead of the calendar when the initial assignments/courses fetch fails |
 | `calendar-load-retry` | the banner's "Try again" button — re-runs the load through the skeleton state |
-| `calendar-skeleton` | the Agenda-shaped skeleton shown while the first load is in flight (`Skeleton.tsx` `CalendarAgendaSkeleton`) |
+| `calendar-skeleton` | the Agenda-shaped skeleton (CalendarV2's default view) shown while the first load is in flight (`screens/CalendarSkeleton.tsx`) |
 | `calendar-import-syllabus` | the header's "Import syllabus" button, which opens the upload modal (`upload-modal`) |
 | `calendar-v2` (`data-view` = `agenda` / `month` / `week` / `semester`) | the calendar's page (`calendar/v2/CalendarV2.tsx`); `calendar-view-{agenda,month,week,semester}` its view switch, `calendar-more` / `calendar-more-menu` / `calendar-add-date` the More menu, `calendar-courses` the course filter's dropdown button (`aria-expanded`) and `calendar-courses-menu` its list: `calendar-course-all` (`aria-pressed`) and `calendar-course-{courseId}` (a checkbox, checked = shown), `calendar-period` / `calendar-prev` / `calendar-today` / `calendar-next` a period's title, then its arrows and Today |
-| `calendar-agenda` / `calendar-group-calendar-{this,next,later,earlier}-h` / `calendar-item-{id}` (`data-kind`) / `calendar-earlier` | Agenda: the list, each week's group, each item's row (its title button opens the panel), and the button that shows past dates |
+| `calendar-agenda` / `calendar-group-calendar-{this,next,later,earlier}-h` / `calendar-item-{id}` (`data-kind`) / `calendar-readiness` / `calendar-prepare-{id}` / `calendar-earlier` | Agenda: the list, each week's group, each item's row (its title button opens the panel), an upcoming exam's readiness and Prepare, and the button that shows past dates |
+| `calendar-card-prepare` / `calendar-busiest-prepare` | Prepare in the Tutor in an exam's card, and the busiest week's exam's Prepare link |
 | `calendar-mini` / `calendar-busiest` / `calendar-google-card` | Agenda's side column: the small month (a day opens its week), the busiest week ahead, Google Calendar |
 | `calendar-month` / `calendar-week` / `calendar-day-{YYYY-MM-DD}` (`aria-current="date"` today) / `calendar-pill-{id}` | Month and Week: the grid, each day, each item's pill (opens the panel) |
 | `calendar-semester` / `calendar-week-load` / `calendar-mark-{id}` | Semester: the timeline, each week's load, each item's mark (opens the panel) |
@@ -514,6 +614,64 @@ entered the lint block new, so there is no baselined backlog.
 | `admin-analytics-cost-group-feature` / `-user` / `-model` | the LLM-cost group-by toggle (drives the `group_by` query) |
 | `admin-analytics-usage-retry` / `-users-retry` / `-cost-retry` / `-errors-retry` | per-panel "Try again" after a failed load (`error && !data` gate) |
 | `admin-analytics-users-sort-events` / `-cost` / `-tokens` | Top-users table column-sort headers (#122) — first click sorts desc, second flips |
+| `admin-loop-gate-leaks` / `-ceiling` / `-earnest` | the spec §10 gate chips (`screens/admin/LoopGates.tsx`), `data-state` `pass` / `fail` / `inconclusive` — inconclusive when nothing in the range carries the gate's signal (#866 K56), never a silent pass |
+| `admin-loop-gate-counts` / `admin-loop-gate-unscanned` | #866 K57: what the gates counted — served reveals, leaks caught and cut before serving, turns served unscanned, the steps ceiling compliance was measured on — and, when any turn was served unscanned, the note that "Zero served reveals" cannot vouch for it (absent at zero) |
+| `admin-loop-items-link` | the Learning loop panel's link to the `/admin/check-items` review queue (spec §13 A113) |
+| `admin-loop-calibration-void` | the calibration's "N answers to retired questions left out" line (spec §13 A123: void evidence; absent at zero) |
+| `admin-loop-confidence` | the Learning loop panel's "Do students know what they know?" table (spec §13 A127): stated confidence vs correctness; rows `admin-loop-confidence-{channel}-{level}` (`other` for a value no level names) and `admin-loop-confidence-{channel}-all` |
+| `admin-loop-gain-{window}-post-ci` / `-diff-ci` / `admin-loop-gain-{window}-hidden` / `admin-loop-gain-ci-note` | spec §13 A126 in the learning-gain table: a window's bootstrap intervals under its post-test rate and paired change, its "page hidden while answering" stratum row, and the note naming the interval method |
+| `admin-loop-funnel` / `admin-loop-funnel-{window}` / `admin-loop-funnel-{window}-skipped` | A126: the funnel of the post-test windows that opened in the range (due, opened, answered, expired, open, skipped by reason, never opened, still open); the container says so when the funnel could not be read |
+| `admin-loop-delay` / `admin-loop-delay-{loDays}` | A126: the pairs binned by the days from the concept's first graded answer to the post-test answer |
+| `admin-loop-help-abuse` / `-overall` / `-unavailable` / `-limits` | spec §13 A133 (`screens/admin/HelpAbusePanel.tsx`): the "Are students gaming the hints?" section, its headline numbers, the note when its reads failed, and the note on what it cannot measure |
+| `admin-loop-help-abuse-{gate\|band\|course\|student}` / `…-{group}-{key}` | A133: the by-gate (standard / strict / none), by-band, by-course and by-student tables and their rows |
+| `admin-loop-help-abuse-students-toggle` | A133: "Show all N students" / "Show the top 10" under the by-student table |
+| `admin-loop-help-abuse-next` / `…-next-{none\|partial\|bottom_out}` | A133: what happened on the next item on the concept, by the help the item got |
+| `admin-loop-cost` / `admin-loop-cost-student-month` / `-tutor-month` / `-session` / `-total` | spec §13 A137 (`AdminLoopCost.tsx`): the "What did it cost?" section and its figures — $ per active student-month against the §3.5 target, the tutor share, $ per session, the loop spend — each with its n |
+| `admin-loop-cost-windows` / `admin-loop-cost-window-{window}` (`-pair-ci`, `-gain`, `-gain-ci`) | A137: per post-test window, pairs, gain points, $ per pair and per gain point with their bootstrap intervals ("unbounded" upper bound; "no net gain") |
+| `admin-loop-cost-courses` / `admin-loop-cost-course-{courseId}` / `admin-loop-cost-unattributed` / `admin-loop-cost-note` / `admin-loop-cost-unavailable` | A137: the per-course table, the spend with no course on record, the method note, and the state when the spend could not be read |
+| `admin-loop-self-explain` / `-unavailable` / `-empty` | spec §13 A139 (`screens/admin/SelfExplanationPanel.tsx`): the "Do students explain their steps?" section, the note when its reads failed, and the note when no prompt was shown in the range |
+| `admin-loop-self-explain-shown` / `-reply-rate` / `-reply-chars` | A139: prompts shown (replied / skipped / unanswered), the reply rate (n = shown) and the median reply length in characters (n = replies) |
+| `admin-loop-self-explain-next-replied` / `-next-not-replied` | A139: the next graded item on the concept, right with no help, after a reply against after none — each with its n and the prompts with no next item yet |
+| `admin-loop-self-explain-by-juncture` / `admin-loop-self-explain-juncture-{juncture}` | A139: the per-juncture table (`worked_example` / `released_solution` / `first_correct`) and its rows |
+
+### `admin-items`
+
+Added with the learning-loop check-item quality guards (spec §13 A113; GitHub
+#695). Owner: `frontend/src/components/screens/AdminCheckItems.tsx`, rendered by
+`src/app/(shell)/admin/check-items/page.tsx`; staff only (`require_admin` on every
+`/api/admin/check-items` call; a non-admin gets the refusal and no request). The
+file entered the lint block new, so there is no baselined backlog.
+
+| testid | element |
+| --- | --- |
+| `admin-items-tab-{view}` | the page's two tabs (`queue` / `audit`): the review queue and the A124 key audit |
+| `admin-items` | the queue's root |
+| `admin-items-count` | "N to review" (and "showing the first P" when the queue is longer than a page) |
+| `admin-items-empty` | nothing flagged, held or reported is waiting (the server's count is 0, never only an emptied page) |
+| `admin-items-more` | #866 K25: every row of the page was decided while the server counted more waiting — "N more to review", read again at once (the next page comes up), with the read's error and `admin-items-retry` if it failed |
+| `admin-items-retry` | "Try again" after the queue failed to load (`error && !data` gate), or after the next page failed to load (inside `admin-items-more`) |
+| `admin-items-row-{itemId}` | one queued check item: course · concept, format, flags, reports, the question with its key marked, the final answer, a numeric item's key value ± tolerance (A124) and the reference (`<details>`) |
+| `admin-items-held-{itemId}` | "Held — served to no one until approved": a hold withdraws it from every student — a key hold (spec §13 A124) or a staff hold (A123: quarantined by `quarantine_min_reporters` students' reports, nothing deleted; or retired and waiting to be removed, where it reads "Held — served to no one": a retired question is never approved); absent once approved. After a failed Approve or Retire the queue (and a loaded course's statistics) is read again, so a retire left pending shows as one (#866 K58) |
+| `admin-items-reports-{itemId}-{reason}` | a report-count chip by reason (`wrong_answer` / `unclear` / `not_from_my_course`); absent at zero |
+| `admin-items-flag-{itemId}-{flag}` | an item-flaw lint chip (`correct_longest` / `correct_repeats_stem` / `all_or_none_of_above` / `duplicate_options` / `negative_stem`), what the A119 alignment check changed (`rubric_unasked_dropped` / `concept_retagged`), or why it is held — A124's key holds (`key_disputed` / `key_unsolved` / `key_audit_wrong` / `key_audit_ambiguous`) or A123's staff holds (`reports_threshold` "Quarantined by student reports", `staff_retired`) |
+| `admin-items-approve-{itemId}` | Approve — reviewed, OK: its key confirmed (A124) and any hold lifted (A123: the quarantine), so a held item is restored to students ("Approve and restore" on a held item); every row of that course question leaves the queue until a newer report (absent on a retire-pending item) |
+| `admin-items-retire-{itemId}` | Retire — two clicks (`useConfirm`): withdraws the question for the whole course and voids every student's results on it (A123) |
+| `admin-items-stats-course` / `admin-items-stats-load` | spec §13 A131: the course id input and "Show item statistics" (disabled until a course id is typed) — one read of the course's evidence journal |
+| `admin-items-stats-summary` / `admin-items-stats-error` | A131: what the statistics count (students' first unassisted attempts), from how many graded answers, the minimum students a flag needs, and a cut-short read; or the failed read |
+| `admin-items-filter-queue` / `admin-items-filter-data` | A131: the two views once a course's statistics are loaded — the review queue, or "Flagged by data (N)": the course's questions the numbers flag, queued or not (`aria-pressed` on the shown one) |
+| `admin-items-data-empty` | A131: the numbers flag no question in the course |
+| `admin-items-data-more` / `admin-items-data-reload` | A131: every question of the loaded page was decided while more are flagged beyond it — "N more flagged" and "Load again" (re-reads the course's statistics) |
+| `admin-items-stats-{itemId}` | A131: a question's numbers — n first unassisted attempts, the share right with its Wilson 95% interval, the item–rest discrimination and its n — or "No unassisted first attempt yet." |
+| `admin-items-data-flag-{itemId}-{flag}` | A131: what the numbers flag (`too_easy` / `too_hard` / `low_discrimination` / `negative_discrimination`); a prompt to review, never written to the question |
+| `admin-audit` | the Key audit tab's root (spec §13 A124: a stratified sample of one course's stored keys) |
+| `admin-audit-course` | the course id input |
+| `admin-audit-draw` | "Draw sample" (disabled until a course id is typed) |
+| `admin-audit-retry` | "Try again" after the sample failed to load |
+| `admin-audit-summary` | the course's key-error rate with its Wilson 95% interval, the wrong-or-ambiguous rate, the sample's size against the stored questions, and the rate among keys the solve verified |
+| `admin-audit-empty` | the course has no stored question to audit |
+| `admin-audit-row-{itemId}` | one sampled item: concept, format · difficulty, key status, and the same text as a queue row |
+| `admin-audit-status-{itemId}` | the key's status when audited (`Key verified` / `Key held` / `Key unverified`) |
+| `admin-audit-{verdict}-{itemId}` | a verdict button (`correct` / `wrong` / `ambiguous`), `aria-pressed` on the recorded one; "wrong" and "ambiguous" hold the item, "correct" confirms its key |
 
 ### `admin-tab-*` / `flag`
 
@@ -529,7 +687,8 @@ baselined backlog — every button/input in them is tagged.
 | --- | --- |
 | `admin-tab-{tab}` | one tab-bar button per `Tab` value (`Admin.tsx`) |
 | `flag-row-{key}` | a flag's list row (grouped by nav section); click opens its right-hand panel |
-| `flag-state-{key}` | the row's current everyone-default in words (`Visible`/`Hidden` for a `hide_*` flag) |
+| `flag-state-{key}` | the row's current everyone-default in words (`Visible`/`Hidden` for a `hide_*` flag); for a flag a `SAPLING_FLAG_` env override forces for everyone, that answer instead |
+| `flag-forced-{key}` | the chip beside it when the server decides above the stored settings (a `SAPLING_FLAG_` env override) — "Set on the server" — its tooltip saying what every student gets and why; `flag-forced-note-{key}` is the same note in the panel's Everyone section. The learning-loop flags that once added "Kill switch on" / "Learning loop off" (#866 K24) were retired on 2026-11-30 |
 | `flag-toggle-{key}` | the row's `role="switch"` (`ui/Switch.tsx`); checked = Visible for a hide flag. Opens the confirm dialog, never saves directly |
 | `flag-open-{key}` | the row's chevron button that opens the panel (the keyboard path to it) |
 | `flag-save-scope-{key}` | the plain-language scope of a pending default/rollout change (design spec §7) — in the row switch's confirm dialog, or in the panel's sticky footer while edits are staged |
@@ -568,7 +727,45 @@ in-page `Dialog` before calling `adminRemoveUserAccess`
 | `admin-user-account-tools-{userId}` | a row's "Account tools" button; opens the `admin-account` dialog, never calls the API directly |
 | `admin-user-remove-access-{userId}` | a row's "Remove access" button; opens the confirm dialog, never calls the API directly |
 | `admin-user-remove-body` | the confirm dialog's explanation (what removal does) |
-| `admin-user-remove-confirm` / `admin-user-remove-cancel` | the confirm dialog's buttons; confirm calls `adminRemoveUserAccess` then reloads the list |
+| `admin-user-remove-confirm` / `admin-user-remove-cancel` | the confirm dialog's buttons; confirm calls `adminRemoveUserAccess` then reloads the list (the dialog lives in `admin/RemoveAccessDialog.tsx`, in the lint `files` list) |
+| `admin-user-ai-tier-{userId}` | a row's "AI plan" cell: the tier chip (`admin/TierChip.tsx`; the tier's name as the admins set it, else Free / Plus / Pro), or "—" when the list could not read tiers |
+| `admin-user-ai-usage-{userId}` | a row's "AI usage" button; opens the `admin-ai` usage dialog, never calls the API directly |
+
+### `admin-ai`
+
+Added with AI plans (2026-12-07; backend `routes/admin_llm.py` over
+`services/ai_plans/`). Admin → Plans (`admin/AiPlansTab.tsx`) edits the three
+tiers' daily dollar limits and lists the top spenders; each spender row, and
+each Admin → Users row, opens the usage dialog (`admin/AiUsageDialog.tsx`):
+today's spend against the student's limit, their plan (tier + limit override),
+and their spend over the last 30 UTC days. Both files are in the lint `files`
+list, no baselined backlog, as is `RetryAlert.tsx`, the failed-read box whose
+"Try again" carries the `*-retry` testids passed in.
+
+| testid | element |
+| --- | --- |
+| `admin-ai-plans` | the Plans tab root |
+| `admin-ai-plans-skeleton` | the whole tab's skeleton until the first tier read lands (`admin/AdminSkeletons.tsx` `AiPlansTabSkeleton`, a busy `role="status"` region) |
+| `admin-ai-plans-loop-only` | the banner shown while the `llm_budget` flag is not on (limits cap the learning loop only, not every AI feature) |
+| `admin-ai-tiers-retry` | "Try again" in the `role="alert"` box shown instead of the tier cards when the first tier read failed (`RetryAlert.tsx`) |
+| `admin-ai-tier-{slug}` | a tier card (`free` / `plus` / `pro`) |
+| `admin-ai-tier-{slug}-limit` | its limit as read ("$2.00 a day", "No limit", "AI off") |
+| `admin-ai-tier-{slug}-edit` / `-name` / `-amount` / `-unlimited` / `-save` / `-cancel` | the card's Edit button and its edit form: name, dollars a day, the "No limit" switch (`ui/Switch`), Save (calls `adminSetAiTier`), Cancel |
+| `admin-ai-spend-window` | the Today / 7 days / 30 days pick-one (`ui/SegmentedControl`) |
+| `admin-ai-spend-table` / `admin-ai-spend-row-{userId}` | the top-spenders table and a row (student, plan, spent, daily limit, and today's share of the limit when the window is Today) |
+| `admin-ai-spend-open-{userId}` | a row's "Details": opens the usage dialog |
+| `admin-ai-spend-skeleton` | the spenders table's skeleton while a window's first read is in flight (`AiSpendTableSkeleton`); a later window switch keeps the shown table until the new one lands |
+| `admin-ai-spend-empty` / `admin-ai-spend-retry` | no AI use in the window / "Try again" in the `role="alert"` box after the spend read failed |
+| `admin-ai-usage` | the usage dialog's content root |
+| `admin-ai-usage-retry` | "Try again" in the `role="alert"` box after the student's usage failed to load |
+| `admin-ai-usage-loop-only` | the note that the `llm_budget` flag is off for this student, so the limit caps the learning loop only |
+| `admin-ai-usage-today` | today's spend and the limit it is measured against |
+| `admin-ai-usage-tier` / `admin-ai-usage-mode` | the plan's tier and daily-limit pick-ones (`ui/SegmentedControl`: Tier limit / Custom / No limit) |
+| `admin-ai-usage-mode-help` | the line under them saying what the chosen limit means |
+| `admin-ai-usage-amount` / `admin-ai-usage-note` | the custom dollars-a-day field (shown only for Custom) / the note for other admins |
+| `admin-ai-usage-save` | "Save plan": disabled until something changed and a custom amount is a number; calls `adminSetAiPlan` |
+| `admin-ai-usage-totals` / `admin-ai-usage-bars` | the last-30-days / this month / all time figures / the cost-per-day chart (`AnalyticsCharts` `DayLineChart`) with its "View data" table (`admin/DaySeriesTable.tsx`), absent with no spend |
+| `admin-ai-usage-features` / `admin-ai-usage-models` | the by-feature and by-model tables (or their "no AI use" line) |
 
 ### `admin-account`
 
@@ -710,20 +907,25 @@ suite as well as to the journey. A new id on the hub takes the `study-` prefix
 
 Only the ids a browser journey uses are listed; the hub carries a few more
 for its unit suite (`focus-card`, `recent-toggle`, `recent-all`,
-`study-modal-backdrop`, and the three lines that say what the selected exam
-tab scopes: `roadmap-exam-caption`, `readiness-unlinked-note`,
-`focus-fallback-note`). Most of the hub's controls have no testid: a journey
-reaches them by role and a name built from DATA — the Daily Goal's target
-button (`Daily goal: {n} minutes. Change daily goal`) and its preset radios
-(`{n} minutes`), a tile menu's items inside `role="menu"` named
-`{concept} actions`, the course field (the page's only
-`button[aria-haspopup="listbox"]`).
+`study-modal-backdrop`, `study-tile-select-{conceptId}` (a tile's select
+button: its ring and name, `aria-pressed` while the concept is selected), and
+the three lines that say what the selected exam tab scopes:
+`roadmap-exam-caption`, `readiness-unlinked-note`, `focus-fallback-note`).
+Most of the hub's controls have no testid: a journey reaches them by role and
+a name built from DATA — the Daily Goal's target button (`Daily goal: {n}
+minutes. Change daily goal`) and its preset radios (`{n} minutes`), a tile
+menu's items inside `role="menu"` named `{concept} actions`, the course field
+(the page's only `button[aria-haspopup="listbox"]`). The accessibility lane
+(`a11y.spec.ts`) reaches the rest the same way: the exam tabs (`role="tab"`
+inside the `tablist` named "Exams"), the bell (`Upcoming deadlines, {n} this
+week`) and its `dialog` "Upcoming deadlines", and the dates editor's `dialog`
+"Exams and deadlines".
 
 | testid | element |
 | --- | --- |
 | `readiness-pct` | the readiness figure (`ReadinessBand.tsx`): the mean mastery of the concepts it is over as `{n}%`, or `–` when there are none to measure |
 | `daily-goal` | the Daily Goal card root (`DailyGoalCard.tsx`): today's minutes "of" the goal (the goal is the edit button), the week's bars, today by activity |
-| `tile-{conceptId}` | one concept on the roadmap (`RoadmapTile.tsx`; a `role="button"` that selects it), suffixed with the graph node id |
+| `tile-{conceptId}` | one concept on the roadmap (`RoadmapTile.tsx`), suffixed with the graph node id. Not itself a control (it holds two, spec §13 A135): a click on it selects the concept, as its select button `study-tile-select-{conceptId}` does from the keyboard; `data-dim` while the highlight is not about it |
 | `tile-actions-{conceptId}` | that tile's "..." button, which opens its menu: "Quiz Me" (absent under `hide_quiz`) and "Make Flashcards" / "{n} Flashcards", each a link INTO the tool for that concept (`start=1`, `lib/toolHrefs.ts`) |
 
 ### `flashcards`
@@ -749,6 +951,9 @@ for the mix bar).
 | `flashcards-deck-name` | in the page header (`screens/Flashcards.tsx`), what is being reviewed or built: the deck's title in a review, "New set" / the set's name in the builder. Absent on the home, where the course field stands in its place |
 | `flashcards-card` | the review's flip card (`review/Review.tsx`); `data-flipped` says which face is up. Holds both faces' text |
 | `flashcards-topic` | the card's topic, on its front face (absent for a card with none) |
+| `flashcards-review-embedded` | the review embedded in the Tutor's artifacts pane (`Review`'s `embedded`): its root, which holds the focus its keys need (Space / arrows / 1-2-3 are heard only inside it). The card, ratings, tally and summary inside keep the ids above |
+| `flashcards-review-open` | the embedded review's one link out, "Open in Flashcards", in its top bar (absent while `hide_study`) |
+| `flashcards-review-back` / `flashcards-review-next` | the embedded review's Back / Next buttons under the ratings (the ← → keys' twins; move without rating, disabled at either end of the deck). Embedded only: the Flashcards page keeps its shortcut line there |
 | `flashcards-selection` | the builder tray's headline (`home/Tray.tsx`): "{n} concepts · {m} cards" for what is ticked |
 | `back-link` | the header's one way back, last in its actions (`BackLink.tsx`, shared by the Quiz, Flashcards and Study Guide headers): a link to Study on a tool's home, a button ("All sets" / "Back") inside a review or the builder |
 
@@ -778,6 +983,11 @@ under its Saved toggle).
 | `library-empty` / `library-empty-trash` | the empty state / "Empty Trash" |
 | `library-skeleton` | the first-load skeleton |
 | `library-toast` / `library-toast-undo` | the action toast and its Undo |
+| `library-next` | W8.1: Tree / Quiz CTA block on the document detail panel (`library/LibraryNextCtas.tsx`) |
+| `library-next-status` | drafting/ready status line inside `library-next` (loop on) |
+| `library-next-tree` / `library-next-quiz` | Open knowledge map / Quiz these concepts links |
+| `upload-next` | same CTA block on upload success (`DocumentUploadModal`; `testIdPrefix="upload-next"`) |
+| `upload-next-status` / `upload-next-tree` / `upload-next-quiz` | upload-success twins of the library-next ids |
 | `library-load-error` | load-failure notice (#769): the full error state when nothing has loaded, or an inline banner over the last-loaded list |
 | `library-load-retry` | that notice's "Try again" / "Retry" button |
 
@@ -791,6 +1001,8 @@ content carries (`s1`, `s1-i2`, ...); a block's id is its item id.
 | --- | --- |
 | `guide-mode` | the top bar's Read / Skim toggle (container) |
 | `guide-mode-read` / `guide-mode-skim` | its two options |
+| `guide-reader-embedded` | the reader embedded in the Tutor's artifacts pane (`GuideReader`'s `embedded`): no top bar (its own Read / Skim stays), no Export PDF, no ask box; the rail is hidden below 640px of container width |
+| `guide-reader-open` | the embedded reader's one link out, "Open in Study" (absent while `hide_study`) |
 | `back-link` | the shared `BackLink` in the top bar; here it goes to the Study Guides home |
 | `guide-load-error` | the guide could not be loaded (`role="alert"`) |
 | `guide-generating` | the banner that follows the page while the guide is being written: the current label over its progress bar |
@@ -802,7 +1014,7 @@ content carries (`s1`, `s1-i2`, ...); a block's id is its item id.
 | `guide-menu` | the three-dot menu button beside the title |
 | `guide-menu-save` | menu item "Save to Library" (only while the guide is not saved) |
 | `guide-menu-saved` | menu item "Saved to Library", a link to the Study Guides home with Saved on (`/study/guide?saved=1`), which lists saved guides (only once saved; takes the focus when Save swaps it in) |
-| `guide-menu-export` | menu item "Export PDF" (the browser's print dialog) |
+| `guide-menu-export` | menu item "Export PDF" (the browser's print dialog); absent in the embedded reader |
 | `guide-menu-regenerate` | menu item "Regenerate whole guide" (disabled while the guide is generating or a block is being regenerated) |
 | `guide-space-bar` | the bar that shows each section's share of the guide by mastery (`shared/SpaceBar.tsx`). Also rendered on every home card and in the dialog's planned outline, so scope it to its parent there |
 | `guide-section-{sectionId}` | one section (also its anchor `id`) |
@@ -818,7 +1030,8 @@ content carries (`s1`, `s1-i2`, ...); a block's id is its item id.
 | `guide-step-next-{blockId}` | a worked example's "Show first step" / "Show next step" |
 | `guide-step-reset-{blockId}` | a worked example's "Start over" |
 | `guide-concept-{blockId}-{idx}` | one concept-map tile (render index; `aria-pressed` while its tutor prompts are open) |
-| `guide-concept-prompt-{blockId}-{idx}` | one tutor prompt for the selected tile (render index: 0 simpler, 1 example, 2 quiz me) |
+| `guide-concept-quiz-{blockId}` | "Quiz this concept" deep link (`topic` + `start=1`, return to the guide; absent under `hide_quiz`) |
+| `guide-concept-prompt-{blockId}-{idx}` | one tutor Ask prompt for the selected tile (render index: 0 simpler, 1 example — Quiz is the tool link above) |
 | `guide-concept-close-{blockId}` | closes the tutor prompts |
 | `guide-check-option-{blockId}-{optionId}` | one answer of a check-yourself question (`optionId` is `a`..`d`; `aria-checked` on the picked one, right or wrong) |
 | `guide-check-result-{blockId}` | the result line after an answer: correct or not, the explanation, and the mastery change when there was one |
@@ -897,6 +1110,280 @@ The New study guide dialog on the Study Guides home.
 | `guide-new-cancel` | the footer's "Cancel" |
 | `guide-new-generate` | the footer's "Generate guide" (disabled until there is a class and a material) |
 
+### `review`
+
+Added with the learning loop's daily review queue (PKG-12). Owner:
+`frontend/src/components/learn/DueQueue.tsx` (PKG-12; launch polish PKG-13 — the
+launch Study surface, spec §11.3). Rendered by the Study hub's review slot
+(`learn/review/ReviewSlot.tsx`); the loop is on for every student.
+
+| testid | element |
+| --- | --- |
+| `review-due-panel` | the "Due today" panel root |
+| `review-budget` | chip: minutes left of today's review budget |
+| `review-empty` | "All caught up — nothing is due right now." (no item and nothing due; never shown beside a stale item; makes no "due later" claim — `/review/summary` counts today, as of its read); "Nothing else is due right now." while the summary holds concepts back (`paused` / `grading_paused`) |
+| `review-budget-paused` | the budget pause banner (PKG-13, spec §3.5): a review call answered 429 `ai budget reached` (by its `scope`: the per-minute rate limit says "Too many AI requests in the last minute. Send this answer again at <time>.", the grader cap "Today's grading limit is reached: checks can't be graded until <time>. Flashcards keep working.") or `/review/summary` reports `paused` > 0 novice concepts ("<n> concept(s) paused until <reset>, when your monthly AI budget resets. …" — the cap its `paused_scope` names, the reset `paused_until`, dated when a week or more away; #866 K18) or `grading_paused` > 0 concepts held at the grader cap ("Checks on <n> concept(s) wait until <time>, when today's grading limit resets. …", #866 K16); `role="status"`, `data-reset-at`, `data-session-capped` |
+| `review-budget-spent` | no item while items are still due — today's review budget is spent (shows how many remain: the due reviews, and the never-rated cards as "new cards", #866 K14) |
+| `review-item` | the served item (a check's prompt, or a flashcard's front/back) |
+| `review-new-card` | "New card" chip on a served flashcard never rated yet (`/review/next` item `new`; spec §13 A74's pool — a new card, not a review that is due; #866 K14) |
+| `review-answer-input` | free-response answer textarea (a `free` check) |
+| `review-option-{letter}` | one stored `mc_reason` option radio, suffixed with the option's own letter (stored order; correctness never marked, A22); the radio group is named by the question (spec §13 A135) |
+| `review-reason-input` | the one-sentence reason textarea of an `mc_reason` check, labelled "In one sentence: why?" (the shared `learn/question/QuestionCard`, bare in the panel) |
+| `review-confidence` | the optional "How sure?" radio group on a check, never a flashcard (spec §13 A127; shared `ConfidenceControl`); hidden once the answer is graded |
+| `review-confidence-{guessing,fairly_sure,sure}` | one level; a chosen one rides `/review/answer` as `confidence` |
+| `review-confidence-clear` | "Clear" — takes the choice back |
+| `review-submit` | "Submit answer" ("Checking…" while it is sent) / "Try again" — sends a check answer |
+| `review-flip` | "Show answer" on a flashcard |
+| `review-rate-1` / `review-rate-2` / `review-rate-3` | a flashcard self-rating (forgot / hard / easy) |
+| `review-hint` | the result line: verdict + corrective hint (with the answer when wrong), the grader-could-not-grade line (nothing recorded; Next moves on and the question comes back after the rest of today's review — #866 K16), or the A33 own-words prompt |
+| `review-graded` | "Your answer is already recorded" — a resend met `409 already graded` (the answer counted) |
+| `review-next` | "Next" — polls `/review/next` after a graded answer (also while paused, so review keeps moving, and after a grade the grader could not make — never after an A33 refusal; a check the queue moves past unanswered comes back with what was typed, #866 K16) |
+| `review-report` | "Report this question" on a served check (answered or not; never on a flashcard) (spec §13 A113, #695) — opens the reasons |
+| `review-report-reasons` | the reasons group (`role="group"`): buttons only, no text box |
+| `review-report-reason-{reason}` | one reason — `wrong_answer` / `unclear` / `not_from_my_course` — posts `/api/learn/loop/report` (`surface: review`, the item's id) and loads the next item |
+| `review-report-cancel` | closes the reasons without reporting |
+| `review-reported` | "Thanks — that question is reported…" above the next item |
+| `review-skipped` | "That question is no longer available, so it was skipped." — a 404 on `/review/answer` or `/report` moved on to the next item |
+| `review-new-day` | "A new review day began, so the queue reloaded. …" — an answer met `409 review session expired`: the review session is one per the student's LOCAL day (`tz_offset_min`), and what was typed comes back with that check: on screen when today's queue serves it first, else kept until it is served again (the text says which; #866 K17) |
+| `review-not-reported` | a report met `409 review session expired` and today's queue does not serve the question again, so the report was not sent (said, never silently dropped; when the question is served again the report goes to today's session) (#866 K17) |
+| `review-load-error` / `review-load-retry` | `/review/next` failed: why, and "Try again" |
+
+### `retention`
+
+The delayed retention check (spec §13 A112, A126) on Study. Owner:
+`frontend/src/components/learn/RetentionCheck.tsx`, rendered by
+`screens/Study.tsx` beside the review queue while the loop is on.
+
+| testid | element |
+| --- | --- |
+| `retention-course` | the course select |
+| `retention-course-fallback` | the note that a deep-linked course (`?retention-course=`) is not one of the student's, so the first course shows instead |
+| `retention-open` | "Open eligible retention checks" — the only control that poses one |
+| `retention-budget-paused` | the budget pause banner (#866 K13): `/posttest/start` or `/posttest/answer` answered 429 `ai budget reached` ("AI checks are paused until <time>. Nothing was recorded; try again then."); `role="status"`, `data-reset-at`, `data-session-capped` |
+| `retention-empty` / `retention-finished` | no eligible check is open for the course / the opened set is done; W3.4 cross-links `retention-study-link` / `retention-tutor-link` (and `retention-finished-{study\|tutor}-link`) when Study / Tutor are visible |
+| `retention-skipped` | "That question is no longer available, so it was skipped." — a 404 on an answer |
+| `retention-item` | the question on screen |
+| `retention-answer` / `retention-reason` | the free answer textarea ("Your answer") / an `mc_reason` question's reason ("In one sentence: why?") |
+| `retention-option-{letter}` | one `mc_reason` option of a retention question: a radio of the group named by the question (`learn/OptionList`, as the loop's cards) |
+| `retention-submit` / `retention-idk` | "Submit answer" / "I don't know" |
+| `retention-result` / `retention-next` | the graded line / "Continue" |
+
+### `loop`
+
+Added with the learning loop's student UI (PKG-13; spec §9, §11.3). Owner:
+`frontend/src/components/learn/LoopLearn.tsx`. `Learn()` (`screens/Learn.tsx`)
+always mounts it: the loop is on for every student (its flag and the kill
+switch were retired on 2026-11-30, and the legacy tutor screen went with
+them). The chat log
+inside `loop-messages` is `ChatPanel`, whose own `tutor-*` ids
+(`tutor-messages`, `tutor-input`, `tutor-send`, `tutor-stop`) stay.
+
+| testid | element |
+| --- | --- |
+| `loop-phase` | root container; `data-phase` = probe / plan / teach / check / feedback / close (server-driven); `data-session-id` (empty until a session exists); `data-view` = session / home / course / goal (the Tutor shell's page; `goal` is New session's goal editor after a start was refused, K30); `data-goal` = the session's goal (its text, else its concepts' names; empty for a whole-course session) — a state hook, the design shows no goal line |
+| `tutor-sidebar` | the Tutor's own sidebar (`learn/tutor/TutorSidebar.tsx`, board 11; docs/design/tutor-plans-hierarchy.md rule 4): "Tutor", New plan (`tutor-side-new-plan`, primary) and New chat (`tutor-side-new-chat`), the search, then Courses, Plans and Chats; nothing else (no recents of loop sessions, no Review, no due counts). A drawer on a phone (`tutor-sidebar-show` opens it, `tutor-sidebar-hide` closes it), where the New buttons are left to the TopBar |
+| `tutor-sidebar-show` | the ONE "Show sidebar" (`learn/tutor/SidebarReopen.tsx`, the hide button's glyph, accessible name "Show sidebar"), drawn by LoopLearn while the Tutor sidebar is hidden: `data-placement="corner"` pinned (absolute) in the main column's top-left corner over the home, a course page, New plan and Plans, the same place on each; `data-placement="bar"` leading a session's bar or a phone's page bar. Never beside a plan's own sidebar |
+| `tutor-session-search` | the sidebar's search over its plans and chats (`ui/SearchField`, `type="search"`; its × is `tutor-session-search-clear`) |
+| `tutor-side-plans` | the sidebar's Plans: the plans in progress, every course's; "All" (`tutor-side-plans-all`, the word alone, no icon) opens the Plans page |
+| `tutor-side-plan-{planId}` | one plan in progress: its glyph (`data-glyph="plan"`) and title on the first line with the course's dot (`[data-course-dot]`) at its right end, then "session 3 of 4" with a small mark per session (`data-mark` = done / current / todo) under the dot. No course code is shown (owner 2026-12-05): an sr-only "CS 112 · " leads the meta line (so the row's text still reads "CS 112 · session 3 of 4") and the dot's `title` names the course; a course not among the student's gets the neutral dot and neither; a click goes into the plan: its next session, started or resumed (with every session done, its course page) |
+| `tutor-side-chats` | the sidebar's Chats: the recent chats, every course's, up to 12 (the search reaches the rest); "All" is `tutor-side-chats-all` (the word alone, no icon) |
+| `tutor-side-chat-{sessionId}` | one chat: its title with the course's dot at the line's right end, then "today" (the course code sr-only before it, the course name the dot's `title`, as a plan row's); `aria-current="true"` on the one on screen; a click opens it. Its glyph carries `data-glyph` (`chat`, or `session` for an older plan-less loop session, which wears the session spark) |
+| `tutor-session-row-{sessionId}` | one of the sidebar's chats (`learn/tutor/SidebarSessionRow.tsx`): the button that opens it, then Rename and Delete, shown on hover or keyboard focus (#866 K31; owner 2026-12-01: kept in the Tutor) |
+| `tutor-session-menu-{sessionId}` | A chat row's "…" button (named "More for “title”"), shown on hover or focus where the course dot sits (the dot hides); opens a menu (portaled to the body) with Rename and Delete |
+| `tutor-session-rename-{sessionId}` / `tutor-session-name-{sessionId}` | The menu's Rename item: turns the row's name into the field `tutor-session-name-{sessionId}` (Enter or leaving it saves, Escape keeps the name; a refused rename puts it back with a toast) |
+| `tutor-session-delete-{sessionId}` | The menu's Delete item: the first pick keeps the menu open and turns it into a red "Confirm delete …"; pick it again within 3 s; the session leaves the lists, and the screen lets go of it and goes home if it was on screen |
+| `tutor-course-{courseId}` | one course in the sidebar (dot, code, name); a click opens its page (T2); `aria-current="true"` while that page shows |
+| `loop-new-session` | a phone's "+ New" in the session bar's menu: opens New chat (the Tutor home) and writes nothing. On wide screens New chat is the sidebar's `tutor-side-new-chat` (New plan: `tutor-side-new-plan`) |
+| `tutor-course-page` | a course page (T2); `data-course-id`: its sessions, progress and material; `tutor-course-start` (TopBar) goes to the home. Each skill meter in its progress (`Meter`, no testid: journeys select `[data-tier]` inside the page) carries `data-tier` = its concept's map tier (`unexplored` / `struggling` / `learning` / `mastered`, `nodeStyle.tierFor`, #866 K21) |
+| `tutor-turn` | a `ChatPanel` tutor turn (Chat.dc.html `.x-trow`: the clover avatar on the first of a run, then the bubble and whatever sits under it); `data-visually-hidden` while unpainted |
+| `tutor-activity` | a tutor turn's activity trail, first in its `tutor-turn`, above the text (`components/chat/ActivityTrail.tsx`, docs/design/tutor-activity-trail.md): quiet rows of what the tutor did, while it streams, after, and after a reload. Absent when the turn did nothing |
+| `tutor-activity-row-{id}` | one row; `{id}` is the server's row id: `plan` ("Checked today's plan · Recursion"), `mistake` ("Remembered a past mix-up"), `course` ("Read the course description"), `passages` ("Read your course files", or "Couldn't reach your course files"), `mastery` ("Checked what you've mastered · 8 concepts"), `answer` ("Checked your answer"), `tool-{call id}` (a tool call: `data-kind` `files` / `mastery`, "Looked up related concepts"), `artifact` ("Deciding what to make", then "Made a cheat sheet" / "Decided to just answer" / "Asked which one to make"), `thinking-{n}` ("Thinking…" while it runs, then "Thought for 4s"). `data-status` = `running` / `done`, `data-kind` = the row's kind. A row with something under it is a button (`aria-expanded`) that opens `tutor-activity-details-{id}` in place; "· No results" has no button |
+| `tutor-activity-latest` | a running thought's latest line of reasoning, muted, on one line beside its "Thinking…" label |
+| `tutor-activity-item-{id}` | an openable item under an open row: one of the student's own documents (`{id}` = document id; opens `material:{id}` beside the chat) or the artifact the turn made (`{id}` = its `tutor_artifacts` id). Class material a passage came from, and a concept with its mastery, are listed, never a button |
+| `tutor-thinking` | the live "Thinking…" row (`role="status"`, a small moving mark) while the tutor works and before its first word, a chat's first message included (its start streams); hidden while a trail row is running (that row carries the mark) |
+| `tutor-topbar` | the session's one slim bar (`learn/tutor/SessionTopBar.tsx`, boards 3 and 11; `data-kind` = plan / chat / session): on the left a breadcrumb (`nav` named "Breadcrumb", `›` separators hidden from screen readers; owner, 2026-12-06): the course (`tutor-crumb-course`, opens the course page), in a plan session the plan's title (plain text, shrinks first), then the kind pill (`tutor-session-kind`; not in a plan session beside its sidebar) and the title (`tutor-session-title`, the h1). A plan session beside its sidebar reads "CS101 › Midterm 2": the plan's title is the current segment (`aria-current="page"`) and the session's h1 is screen-reader only, folded or not; Artifacts (`tutor-panel-toggle`) and Wrap up (`loop-close-button`) on the right, or a chat's ⋯ menu only (a chat has no Artifacts button: its artifacts are "Open beside" cards in its log, `artifact-card-{id}`) |
+| `tutor-session-kind` | the bar's pill, `data-kind` = `plan` (forest, "Plan") or `chat` (outlined, "Chat"); absent for an older plan-less session |
+| `tutor-session-title` | the bar's h1, the breadcrumb's last segment (`aria-current="page"` when shown): a chat's title; a plan session's "Session 3 of 4", screen-reader only beside the plan sidebar (open or folded), shown after the plan's title and the Plan pill without it (a phone); a finished session opened from the sidebar names its own n; while a switch brings another session it is already that session's (the row picked names it from the click, never "Tutor") |
+| `tutor-conversation-loading` | a switch's skeleton (`learn/tutor/ConversationSkeleton.tsx`, `role="status"` "Loading the conversation"; owner, 2026-12-07): from the click until the picked session's messages are here, in the log of a live session (the composer stays, disabled) or alone in the column for a transcript on its way (no composer), and while the plan sidebar's switch waits for its session |
+| `tutor-chat-menu` | a chat's ⋯ in the session bar (`learn/tutor/ChatParts.tsx`, a `ui/Menu`): `tutor-chat-rename` (a dialog: the field `tutor-chat-name`, `tutor-chat-rename-save`, `tutor-chat-rename-cancel`) and `tutor-chat-delete` (asked again: `tutor-chat-delete-confirm`, `tutor-chat-delete-cancel`) |
+| `tutor-chat-plan-line` / `tutor-chat-practice` | under a chat's log when the concept it is about is in the course's active plan's next session: "<Concept> is on today's plan. Practice it there ›" (starts that plan session) |
+| `tutor-quick-check-counts` | under a chat's answered quick check: "✓ Counts toward <concept>." |
+| `loop-check-skip` | a chat's quick check's Skip, a bare text action in the composer's foot while the check is open (`/chat/check/skip`: closed with no grade) |
+| `artifact-card-{artifactId}` | an artifact as a card in the log; a chat's own artifacts (`beside`, board 6) read "<kind> / title / what is in it" and "Open beside ›". One the student asked for in a chat or a plan session (docs/design/tutor-artifacts-in-chat.md; `learn/tutor/useChatArtifacts.tsx`) sits under the tutor's reply of that turn, and again there after a reload (placed by `created_at`); `{artifactId}` is the pane's id: `made:<row id>`, or `cards:<topic>` for a deck |
+| `artifact-making` | while an asked-for artifact is made (the turn's `progress` step `artifact`): "Making a cheat sheet…" under the student's message, `data-kind` = the component (`sheet` / `example` / `trace` / `diagram` / `flashcards` / `practice`); gone once it is made (its card replaces it) or the turn ends. A failure shows nothing more: the reply says why |
+| `artifact-ask` / `artifact-ask-{kind}` | a "which one?" reply's choices (the student asked for "something"): one chip per component under the reply, labelled with its name; a pick sends "Make me a <name>" (+ " on <topic>" the asking message named). Shown while that reply is the latest message. Not the pane's "Ask Clov" chips (`artifact-ask-{index}` in `artifact-pane-ask`) |
+| `chat-practice` | a practice set made in a chat, taken right under the reply that made it (`tutor/inChat/ChatArtifacts.tsx`; `data-artifact-id` = the stored row). Inside: `chat-quiz-offer` / `chat-quiz-start` (an older set not started), `chat-quiz-reading` (its quiz being read back after a reload), or the run `chat-quiz` |
+| `chat-quiz` | a quiz in the conversation (`tutor/inChat/ChatQuiz.tsx`), `data-mode` `practice` / `exam`, `data-phase` (`done` once summarised): `chat-quiz-writing` while its questions are written, the open question `chat-quiz-question` (`data-index`, `data-format`; options `chat-quiz-option-{letter}`, `chat-quiz-confidence-*`, `chat-quiz-submit`; a written one has none: it is answered in `tutor-input`), each answered one `chat-quiz-record` (its quiet verdict `chat-quiz-verdict`, `data-correct`; a written answer `chat-quiz-written`), `chat-quiz-scoring`, `chat-quiz-error` (with `chat-quiz-retry`), and the summary `chat-quiz-summary` with `chat-quiz-review` ("Review in Quiz") |
+| `chat-exam` | a plan's practice exam in the check-in's place (`tutor/inChat/ChatExam.tsx`): a `chat-quiz` with `data-mode="exam"`, then `chat-exam-next` ("See your plan") |
+| `chat-cards` / `chat-cards-all` | a deck's new cards made in a chat, in Flashcards' review (`flashcards-review-embedded`) under the reply; "Open the whole deck" opens the deck beside the chat |
+| `plan-sidebar` | a plan session's own sidebar (`learn/tutor/PlanSidebar.tsx`, board 13) in place of the Tutor sidebar; `data-folded="true"` while an artifact is open beside the session (board 4's icon rail). Holds `plan-sidebar-back` ("‹ Tutor", back to the Tutor's home, owner 2026-12-06: the bar's breadcrumb goes to the course; an icon named "Back to Tutor" in the rail), the plan's name as its `h2`, right under the title `plan-sidebar-progress`, one quiet line, "2 of 6 concepts ready · Session 3 of 4" (owner, 2026-12-06: it was the foot; no ring, bar, dots or legend, as the session rows' dots already show the concepts), then the sessions as a timeline (`plan-sidebar-session-{index}` per plan session, then `plan-sidebar-exam`). The rail is back and today's marks only (no readiness). No minutes anywhere (owner, 2026-12-06). The Tutor sidebar's width (`SIDEBAR_W`, `tutor-sidebar`'s `w-63`), not resizable (owner, 2026-12-06): no splitter. No "Details" (owner, 2026-12-06): Today's plan opens from the pane's list or its card in the chat |
+| `plan-sidebar-dots` | a plan sidebar row's concepts (not the raised one): a dot per named concept in its level's colour (filled once started, a ring for Not started), the levels in words for screen readers and as its `title` ("1 Proficient, 2 Not started"); the row also says "3 concepts". A concept the graph has no name for is left out |
+| `plan-sidebar-exam` | the plan sidebar timeline's end, for an exam or assignment with a day: a diamond, its title and its countdown (no date) by the local day ("in 8 days", "tomorrow", "today", "2 days ago"); screen readers hear "Exam: Midterm 2, in 8 days" |
+| `plan-sidebar-session-{index}` | one plan session's row on the timeline (its node on the rail at the left edge: done ✓, today's ◉, later ○; the rail is forest down from each session done; no days, no "today", no minutes: owner, 2026-12-06). Not the one shown: `data-state` `done` / `today` / `todo`, its button `plan-sidebar-open-{index}` (a done one opens its conversation read-only; today's goes back to it, or starts it from a transcript; a later one shows what it covers). The one shown: `data-state="current"`, `aria-current="step"`, raised (the expanded row: no card and no mark beside it), its concepts listed with their mastery rings (no tick) and levels in words, `data-view` = `live` (today's concepts as `tutor-plan-pill-{nodeId}`), `transcript` (a finished session open read-only: its date and concepts) or `preview` (a later one: its concepts and `plan-sidebar-start-{index}`, "Start session n now", which starts it early). The rows sit in one list named "Sessions" (no heading). A click raises the clicked row at once; while that session loads the conversation area is empty (no `tutor-input`), so wait for `loop-readonly-transcript` or `loop-phase`'s `data-session-id`. Switching, the old row's concepts fold away as the new row's open (still in the DOM for a moment); reduced motion swaps them at once |
+| `plan-sidebar-row-{nodeId}` | the button inside one of today's concepts in `plan-sidebar`, when the host takes a click |
+| `tutor-session-map` | the session panel's knowledge map (`learn/tutor/SessionMap.tsx`): fixed mastery colours, no zoom buttons; it frames its nodes until the student zooms or pans it, and re-frames on a double-click or a new node set |
+| `tutor-map-key` | the map's key under it: four mastery tier swatches plus the W3.2 “Practiced” outline row |
+| `tutor-map-key-practiced` | legend row: solid outline = practiced this session (orthogonal to mastery fill) |
+| `tutor-map-practiced-{nodeId}` | solid practiced outline on a concept in the session map (`KnowledgeGraph2D`) |
+| `tutor-map-error` | in place of the session panel's map when the knowledge map failed to load: "Couldn't load …" with Try again (#866 Z63) |
+| `tutor-drawer` / `tutor-drawer-scrim` | on a phone, the sidebar or session panel as a modal drawer (`learn/tutor/TutorDrawer.tsx`, `role="dialog"`, `aria-modal`) and its scrim (a click closes it) |
+| `tutor-recents-error` / `tutor-course-sessions-error` / `tutor-course-materials-error` | a failed sessions or materials read: "Couldn't load …" with Try again (the sidebar's chats: `tutor-recents-retry`) — never an empty state |
+| `tutor-course-sessions-count` | the course page's session count; after a failed read "Not loaded" (or "At least N" for the sessions that did load), never "0 sessions" |
+| `tutor-course-concepts-error` | the course page's concept count when the map failed to load: "Couldn't load …" with Try again, never "0 concepts" (#866 Z63) |
+| `tutor-crumb-course` | the session bar breadcrumb's first segment, "{course code}" (a bare text button; opens the course page) |
+| `tutor-panel-hide` / `tutor-panel-toggle` | hide the session panel (its head) / the header's "Artifacts · n" button, `aria-pressed` while the panel shows (toggles it); plan and plan-less sessions only. In a chat, hiding the pane hands focus back to the artifact card that opened it (else the composer) |
+| `tutor-side-slide` | the desktop chat history sidebar's sliding wrapper (`tutor/Presence.tsx`, lib/motion `collapseX`): opens from 0 width and slides shut; the sidebar stays mounted until it has (wait for `tutor-sidebar` to go). Skipped in test-mode builds |
+| `tutor-side-switch` | the sidebar column inside `tutor-side-slide` (`tutor/SidebarSwitch.tsx`): `data-pane` `tutor` / `plan`. Going into a plan session and back out, the two are one width (nothing tweens), and the outgoing one fades out and the incoming one fades and rises in (wait for the outgoing `tutor-sidebar` / `plan-sidebar` to go). Reduced motion: an instant swap. Skipped in test-mode builds |
+| `artifact-pane-view` | the pane's current view (`artifacts/PaneSwap.tsx`): re-keyed as an artifact opens (slides in from the right) and the list comes back (from the left) |
+| `tutor-panel-window` | the artifacts window (`chat/ArtifactWindow.tsx`), where an artifact opens from the session, the course page and the home (one shared, remembered width: `tutor/panelWidth.ts` `usePanelSize`). Beside the page: on a computer with the side nav it renders (portal, `components/ShellAside.tsx`) into ShellFrame's `[data-shell-aside]` slot to the right of `[data-shell-panel]`, on the nav's colour, popping out of the page's right edge; holds `tutor-panel-resize` and `artifact-pane`. It slides open from 0 width and shut again (closing keeps it mounted until it has; skipped in test-mode builds). Absent in the top-nav layout and on phones, where the panel stays inside the page. Not a descendant of `app-shell`/`loop-phase`: locate the pane from `page`. Full screen hides `[data-shell-panel]` (the page stays mounted) |
+| `tutor-panel-resize` | the gap between the conversation and the session panel (`tutor/PanelResizer.tsx`): a vertical `separator`, `aria-valuenow` = the panel's width in px, `aria-controls` = the pane; drag, ←/→ (Shift ×4), Home/End, Enter or double-click resets; the width is remembered per browser (`tutor/panelWidth.ts`). Absent while the pane is full screen; `data-dragging` during a drag |
+| `tutor-key-idea` | the tutor turn's "Key idea:" paragraph, shown as the labelled key-idea block (`ChatPanel`'s `splitKeyIdea`) |
+| `chat-footer` | `ChatPanel`'s `tail`, inside the log: the open check-in question, the plan turn, the actions between checks, the wrap-up. A check card sits under the turn that posed it and stays there once answered (`loop-check-card` `data-answered="true"`); a written answer is typed in the composer (`tutor-input`) |
+| `loop-sessions-error` | `GET /sessions` (or a read-only resume) failed |
+| `loop-sessions-retry` | retry — never falls through to a new session or probe |
+| `loop-no-course` | the student has no enrolled course |
+| `loop-no-course-link` | the link inside `loop-no-course` to the Dashboard, where courses are added (#866 Z61) |
+| `loop-start-error` | a new session could not start (a 429 or an error on `/start-session`) — never an empty probe |
+| `loop-start-retry` | retry the start |
+| `loop-start-crisis` | `/start-session` answered with the crisis-support card (no session was opened); the card's `crisis-support-dismiss` starts a fresh session on the course (docs/safety/crisis-support.md) |
+| `loop-topic-offer` | a bare `?topic=` deep link (no `?note=`, no `?concept=`) arrived while a session is open: the session resumed, the topic is offered (`loop-topic-start`). A `?concept=` link opens New plan with that concept picked; a `?note=` link (Send to tutor) starts a chat; a `?milestone=` link opens New plan with that exam picked |
+| `loop-topic-start` | "Learn <topic>": a plan-less session on the `?topic=` link's topic (wraps up the open plan-less session first, never a chat or a plan's; the offer says so) |
+| `loop-readonly-transcript` | a session shown read-only (a `?resume=` of one that is not open, or a finished plan session opened from `plan-sidebar`), drawn by the live log (`ChatPanel`, markdown as the loop draws it); its bar in the composer's place is `tutor-readonly-footer` |
+| `tutor-readonly-footer` | the read-only bar (`ReadOnlyBar` in `learn/ReadOnlyTranscript.tsx`) in the composer's place: a reopened session's, and a live session's the moment it is wrapped up (no composer from then on). "Read-only", what the session is (`loop-readonly-lede`: "This session is wrapped up. Start a new one to keep learning.", a plan session's "Session n of <plan>, done.", a reopened one's "“<topic>” — an earlier session. …") and its one action |
+| `loop-readonly-new-session` | the read-only bar's one action: "New session"; a finished plan session's "Back to session n" when reopened, and on its wrap-up the plan's next session ("Start session n" / "Continue session n", "Back to the course" when none is left) |
+| `tutor-note` | what the session says about itself, as a tutor turn in the log (`learn/tutor/sessionNotes.tsx`; owner 2026-12-05: no notice box over the conversation). Each is said ONCE, under the message that was latest when it arose, stays there as history, and is announced by the log's live region (`tutor-messages`, spec §13 A135); its actions show only while it still applies. None is drawn once the session is wrapped up (they were about the lesson as it ran; the wrap-up carries the goal's named prerequisites itself, `loop-close-goal`). The goal note is said only when it can name what it is about (an unnamed prerequisite says nothing). Its bubble is one of `loop-budget-paused`, `loop-topic-offer`, `loop-practice-unavailable`, `loop-goal-progress`, `loop-no-check-items`, `loop-preparing-items` (waits while a crisis card is the latest reply). A course-files outage (spec §13 A128) is the turn's own activity row, "Couldn't reach your course files" (`tutor-activity-row-passages`), not a note |
+| `loop-budget-paused` | the budget pause (a `tutor-note`, or on the failed-start card) (A20/A26/A39); `role="status"`, `data-reset-at` (ISO or empty), `data-session-capped` (`true`: "paused for this session", no reset time); when the 429 or `budget` notice says `pause_novice`, it says checks on concepts the student is just starting are paused too, and a "Check me" that met that pause says so beside the button (#866 K35) |
+| `loop-no-check-items` | "No check items for this course yet" (A23) |
+| `loop-tree-link` | link to `/tree` (`?node=<id>` once a `learner_state` event names the concept): the session panel's "Open map", or "Map" in the TopBar on a phone; absent while `hide_tree` hides the Tree |
+| `loop-rail` | the session panel, "Today's session" (wide screens only): the plan (the approved one from `/status` after a reload), optional `session-plan-deps` when kept `prereq_edges` are non-empty, a skill meter per concept, due review (`tutor-panel-review`) and the knowledge map; the tree link sits in the TopBar on narrow screens |
+| `loop-verdict` | a graded answer's verdict: quiet lines inside the tutor's feedback turn (`ChatPanel` `turnFoot`, `tutor/checkRecords.tsx`; its own turn only when no tutor turn followed the answer); `data-verdict` = correct / not_yet / idk. On a correct verdict `data-credit` = `full` / `partial` / `none`, the weight the answer's evidence was journaled at (#866 K07; absent from an older server); a partial one names what reduced it (the response's `credit_reasons`: a hint, a same-session re-check, a low-confidence grade, a multi-concept item) |
+| `loop-verdict-title` / `loop-verdict-credit` / `loop-verdict-skill` / `loop-verdict-sure` | (`learn/verdict/VerdictCard.tsx`, muted text, no chip): the title is "Right", "Partly right" (partial credit) or "Not quite"; then "{concept}: " and the level (the skill span holds the level alone: "Developing", "Developing, a little higher"); then at most one line ("You used a hint, so this counts half toward {concept}. …", or after a confident miss "You were sure about this one, so take a moment with it."); a chat's adds `tutor-quick-check-counts` |
+| `tutor-attach` | the composer's "+", a quiet round button at the left of the card's foot (the chat composer, and the Tutor home's and course page's `chat-home-box`): opens `tutor-attach-menu`. Absent while `hide_library` hides the Library, and while the composer answers an open check (an answer carries no files; the check's Hint stands there) |
+| `tutor-attach-menu` | the "+" popover (`chat/AttachPicker.tsx`, `ui/Popover`, a `dialog`; never a menu, which may hold no search field): a search field (`tutor-attach-search`), the student's Library files as a multi-select `listbox` ("Your files"; the course's, with no course every file, grouped by course), at most five picked; `tutor-attach-empty` in the list's place when none is listed (loading, none in the course, none matching). Keys: Down from the field into the list, Up/Down/Home/End move, Space/Enter pick, a letter searches, Tab to Upload a file, Escape closes it back on "+" |
+| `tutor-attach-file-{id}` | one file in the list, an `option` (`aria-selected` while picked; the list's one tab stop is the last one focused): a box, the file glyph, its name (truncated, the whole name in its tooltip) and, grouped, its course. Picking it keeps the popover open; past five the rest are `aria-disabled` |
+| `tutor-attach-upload` | the popover's last control, "Upload a file": a link to the Library (`/library`) |
+| `tutor-attached` / `tutor-attached-{id}` | the picked files as chips above the field inside the composer's card, each with a Remove ("Remove <name>") ×; sent with the message (`document_ids`) and cleared |
+| `tutor-sent-files` / `tutor-sent-file-{id}` | the files a student's message carried, small chips under their bubble; after a reload too (the session read's `attachments`) |
+| `loop-learner-state` | a hidden state hook (no visible chip since the Tutor redesign's subtract pass): the current concept's belief; `data-node-id`, `data-p-known`, `data-band` (present, empty, before any event) |
+| `loop-probe-item` | a check-in question card; `data-question-hash`, `data-difficulty`; an answered one stays in the conversation as the record with `data-answered="true"` (the live question is the one without it) |
+| `loop-probe-input` | a written probe answer's textarea, only where the card takes it itself; in the Tutor a written check-in answer is typed in the composer (`tutor-input`, described by the open question `#loop-open-question`) and sent with `tutor-send` |
+| `loop-probe-options` | the options' radio group (`role="radiogroup"`, named by the question; spec §13 A135): one tab stop, the arrow keys move and choose, Home / End choose the ends |
+| `loop-probe-option-{letter}` | one served `mc_reason` option (stored order; never marked correct, A22); `role="radio"`, named "{letter}. {text}" |
+| `loop-probe-confidence` | the optional "How sure?" radio group on the probe card (spec §13 A127; `role="radiogroup"`, labelled by its question): one tab stop, arrow keys move and choose; nothing chosen = nothing sent |
+| `loop-probe-confidence-{guessing,fairly_sure,sure}` | one level (`role="radio"`, `aria-checked`); a chosen one rides `/probe/answer` as `confidence` (never with an idk) |
+| `loop-probe-submit` | submit the probe answer (`/probe/answer`) |
+| `loop-probe-idk` | "I don't know" (submits `idk: true`, no answer text) |
+| `loop-probe-retry` | the next probe item failed to load — retry (`/probe/next`, same session) |
+| `tutor-plan-pill-{nodeId}` | one of today's concepts in a plan session's `plan-sidebar` (a row, or an icon in the folded rail): `data-state` `done` / `current` / `todo` / `checking`, `aria-current="step"` on the current one. The plan's rows are also `artifact-plan-{nodeId}` in the plan artifact the pane opens. (The pills under the old header are gone with it.) |
+| `loop-plan-retry` | the plan failed to load — retry (`GET /plan`) |
+| `loop-plan-approve` | approve the plan (`/plan/approve`, the proposed ids in order) |
+| `loop-plan-v2` / `loop-plan-intro` | (`learn/plan/PlanV2.tsx`): the rebuilt check-in result and plan, and the tutor's one line built from it ("Thanks. You have a head start on Stacks. You're just getting started on Hash tables. Collision resolution is new to you. Here's where you're starting and what I suggest for today."; "Building your plan…" until GET /plan lands), which takes focus. `loop-plan-starting` ("Where you're starting") holds `loop-plan-start-{nodeId}` per concept the check-in covered, `data-level` the ladder band (`not_started` / `novice` / `develop` / `profic`) from GET /plan's `starting`, never the prior. The plan rows keep `loop-plan-concept-{nodeId}` and `loop-plan-kind-{nodeId}` ("New, after Hash tables" when a planned prerequisite comes first; no `loop-plan-reason-*`, no `loop-plan-deps`). `loop-set-goal` moves into the plan beside `loop-plan-approve` as "Change the plan" / "Set goal" (the one name of the goal editor: Today's plan has no button of its own) (the header's copy steps aside in the plan phase) |
+| `review-scope` / `review-scope-{courseId\|all}` / `review-progress` / `retention-title` | (`learn/review/ReviewHead.tsx`, inside `review-due-panel`, which is headed "Review"): the course chips (a radiogroup named "Course", "All courses" first; shown with more than one course), the item's place ("3 of 9") while an item is on screen, and no `review-budget`. `retention-title` is the retention check's heading: "Retention check ready for {course}" when one is due for the course it shows, else "Retention check" |
+| `study-reviews` / `study-rail-review` / `study-rail-retention` | (`learn/review/RailReviews.tsx`, in the Study hub's rail under Quick Reviews): the two rows that open the review queue (`study-rail-review-count`, "7 due", when reviews are due) and the retention check (`study-rail-retention-ready` when one is due) in the hub's modal (a `role="dialog"` named "Review" / "Retention check"); with the flag off `study-reviews` is the pair of cards under the hub's header |
+| `loop-messages` | the teach/check/feedback chat container (wraps `ChatPanel`) |
+| `loop-check-me` | "Check me": a plan session's posts `/check/next` when no item is current (A27); a chat's, "Check me on <concept>", posts `/chat/check` on the concept the chat is about (its status's `focus_node_id`, else the course concept its latest turns name) and is absent when it names none, until `GET /checkable` (read after the chat's status) lists that concept, and when that read fails. It sits in `loop-turn-actions` |
+| `loop-turn-actions` | `TeachActions` (`learn/TeachActions.tsx`): quiet icon+text actions under the latest tutor turn, only when they apply: `loop-continue` (after a graded answer), `loop-check-me`, `loop-explain-again`. Never in the composer |
+| `tutor-composer` | the composer under the log (`ChatPanel` `ChatInputBar`): no band of its own, it holds the conversation column's side padding (`CHAT_COLUMN`) and the fade over the log's foot; inside, its note, then the rounded card (`ComposerFrames.tsx`: the auto-growing field, then `tutor-attach` … `tutor-send`), which is `loop-answer-box` while a written check is open |
+| `loop-answer-box` | the composer's own card while it answers an open written check (`ChatPanel` `answer`): the same field (`tutor-input`, named "Your answer", placeholder "Answer the check…") and round `tutor-send` (Enter sends), with the check's Hint (`loop-hint-button`: its cost "Uses half the credit" in its tooltip and accessible description) and a chat's Skip as bare text where "+" sits. `data-graded="true"` a plan session's check, `"false"` a chat's quick check (a state hook: nothing on screen says Graded) |
+| `loop-check-prompt` | a check's question (`check.prompt`, A17/A27); `data-question-hash`, `data-format`. Its turn is `loop-check-card`: a tutor turn (no box) under a quiet label "Check · <concept>" (an h2, the activity trail's style; "· Half credit" / "· No credit" once a hint is taken, `question-credit`), then a multiple-choice check's options and row, and the hints taken. Answered, the turn stays in the conversation as the record (`data-answered="true"`; the log's pose row stays hidden), so the open check is the turn without that mark; its verdict `loop-verdict` is in the feedback turn |
+| `loop-materials-grounded` | W4.3: calm "Grounded in your materials" status under a teach/opener assistant turn when the server sent `materials_grounded: true` (passages in the prompt); `title` / `aria-label` explain course-material grounding (never a cite list) |
+| `loop-figure-withheld` | W4.1a: honest empty figure slot when pose carries `figure.status === "withheld"` (visual surface, no drawable asset yet); never invents SVG client-side |
+| `loop-attempt-input` | a written check answer's textarea, only where the card takes it itself; in the Tutor a written check answer is typed in the composer (`tutor-input`, described by the open question `#loop-open-question`), sent with `tutor-send`, and what is typed there is the attempt a Hint records |
+| `loop-attempt-options` | the attempt box's options radio group, as `loop-probe-options` |
+| `loop-attempt-option-{letter}` | one served `mc_reason` option in the attempt box |
+| `loop-check-confidence` | the optional "How sure?" radio group on the check card (spec §13 A127), as `loop-probe-confidence`; it never holds up `loop-attempt-submit` |
+| `loop-check-confidence-{guessing,fairly_sure,sure}` | one level; a chosen one rides `/check/answer/stream` as `confidence` (never with an idk) |
+| `loop-attempt-submit` | submit the attempt to `/check/answer/stream` (never a chat turn, A16) |
+| `loop-attempt-idk` | "I don't know" in the attempt box (`idk: true`) |
+| `loop-hint-button` | request a hint: records the draft as an attempt (`/step/attempt`), moves the rung (`/hint`), then fetches the hint turn (`/action`) |
+| `loop-hint-denied` | denial line; `data-reason` = `no_genuine_attempt` / `too_soon` (a written attempt time alone kept from counting yet: /step/attempt's `wait_s`, #866 K32) / `dwell` / `ceiling` / `h6_gate` (never lifts on this item) / `h6_attempt` (an H6 gate another genuine try lifts: /hint's `lifts: "attempt"`) / `no_active_item` |
+| `loop-hint-reply` | the hint turn's text when allowed |
+| `loop-hint-ladder` | (`learn/question/HintLadder.tsx`): the hints taken on the question, stacked, each `li` with `data-rung`; "Hint 1.", "Hint 2.", "Worked steps." (H4+). The latest step is `loop-hint-reply`, the earlier ones `loop-hint-step-{i}`. The button names the next step ("Hint 2", "Show worked steps") or, locked for time alone, counts down ("Hint in 0:30", `aria-disabled`) |
+| `loop-prequestion` | spec §13 A138 (`PrequestionCard.tsx`): the ungraded guess that opens a teaching segment — a `QuestionCard` with `data-graded="false"` whose meta line (its heading) is "Not graded"; a region named by its heading, in place of the Continue / Check me row; `data-question-hash`, `data-format` (`mc_reason` / `free`), `data-difficulty`, `data-answered` (`true`: the guess is saved and its explanation is owed — a resume) |
+| `loop-prequestion-prompt` | the guess's question (names the options' radio group, describes the guess box) |
+| `loop-prequestion-options` / `loop-prequestion-option-{letter}` | the multiple-choice guess: a radio group named by the question (spec §13 A135; never marked correct, A22) and one option, "{letter}. {text}" |
+| `loop-prequestion-reason` | the optional one-line "Why?" beside a multiple-choice guess |
+| `loop-prequestion-input` | the typed guess (a free item) |
+| `loop-prequestion-submit` | "Save guess": posts `/prequestion/answer/stream` — the guess, then in the same stream the explanation turn (the answer first, from code); nothing is graded |
+| `loop-prequestion-no-idea` | "No idea": the same stream with `no_idea: true` and no guess — no penalty |
+| `loop-prequestion-explain` | "Show the explanation" in the `data-answered` state: the same stream again (the saved guess stands) |
+| `loop-self-explain` | spec §13 A139 (`SelfExplainCard.tsx`): the "why does this follow?" prompt — inside the check card under a worked-example or solution hint, or in place of the Continue / Check me row after feedback; `data-juncture` (`worked_example` / `released_solution` / `first_correct`), `data-prompt-id` |
+| `loop-self-explain-prompt` | the prompt (the turn's own last line; it describes the reply box) |
+| `loop-self-explain-input` | the reply box (after feedback, lost focus moves here) |
+| `loop-self-explain-send` | "Send": posts `/self-explain` with the reply — stored for diagnosis only, never graded |
+| `loop-self-explain-skip` | "Skip": posts `/self-explain` with `skip: true` |
+| `loop-self-explain-saved` | "Saved — thanks." in a polite live region that is always on the page (cleared by the next turn) |
+| `loop-continue` | "Continue" after feedback — sends the next chat turn; disabled while `loop-feedback-dwell` is showing (W2.5 hypercorrection). It names the plan's next concept ("Next: {concept}") and counts the hold down on itself ("Continue in 0:06"); `loop-feedback-dwell` is then not shown (the verdict card says why) |
+| `loop-feedback-dwell` | W2.5 status line while Continue / probe Next / review Next waits after a high-confidence wrong (`feedback_dwell_ms` from the grade) |
+| `loop-close-button` | end the session (`/close`; teach/check/feedback only) |
+| `loop-close-summary` | the wrap-up's lead: what moved ("Nice work. Hash tables moved up to Developing.", "Everything held steady or went up a little.", or with nothing answered "You didn't answer any questions this session, so your progress stays where it was."), then "The full summary is below." only when the summary's card (`artifact-card-summary`) is in the turn |
+| `loop-close-if-then` | the stored if-then plan, "One thing to try next time: …" (rendered only when non-empty) |
+| `loop-close-goal` | the goal's unresolved prerequisites, by name, carried over from the lesson ("Your goal needs practice on Recursion and Stacks first."); absent when none can be named |
+| `loop-close-rating` | the wrap-up's "How was that session?", the last lines of its turn (paced: once per session, `lib/feedbackPacing.ts`); the 1–4 scale is main's four boxes (`SessionRatingScale`: the digit shown, the word its name), `loop-close-rating-{1..4}` |
+| `loop-close-rating-sent` | the thanks line once the feedback is sent |
+| `loop-close-note` | a session found closed elsewhere (a 409 `this session is closed`) whose stored close could not be read: the tutor's note, which takes focus; the read-only bar carries the way on |
+| `loop-wrapup-v2` / `loop-close-headline` | (`learn/wrapup/WrapUpV2.tsx`): the wrap-up, ONE tutor turn after the lesson, spaced inside as any turn is (lead, summary card, next time, goal line, rating); the headline wraps the lead and takes focus. It has no way on of its own: that is the read-only bar's (`loop-readonly-new-session`) |
+| `loop-practice-quiz-link` / `loop-practice-refresh` | the practice-unavailable note's actions: Quiz this concept, and "Check for new questions" (while the concepts are still out of questions and a check can be asked for) |
+| `due-reviews-flashcards` | Study Hub Quick / Due Reviews primary link, "Review" (the concepts' flashcards), inside the list the row opens: the row is a disclosure (`aria-expanded`; a click or Enter opens it, Escape or a click outside closes it), never a hover pop-up |
+| `due-reviews-quiz` | Study Hub Due Reviews secondary link; label "Practice what's due" (W3.3b); omitted while `hide_quiz` / flags off |
+| `focus-learn` | Study Hub Focus "Learn"; omitted while `hide_tutor` |
+
+`loop-hint-offer` was removed in the PKG-13 fix round: PKG-07 sends `hint_offer`
+on the FEEDBACK turn, after the item closed, so the affordance (inside the check
+card) could never render, and a hint then has no item (`/hint` → `no_active_item`).
+Where a novice offer should live is PKG-07's open question (HANDOFF-13).
+
+### `chat` / `artifact`
+
+Added with the chat-first Tutor (once behind `tutor_chat`; always on since 2026-11-30). Owner: `frontend/src/components/learn/chat/`.
+Each fixed id below; `{…}` ids are suffixed with the item's own id.
+
+| testid | element |
+| --- | --- |
+| `chat-home` | New session's column (`ChatHome.tsx`) |
+| `chat-home-box` / `-input` / `-course` / `-send` | its message box (the composer's rounded card, `MessageBox`), the auto-growing textarea, the course it starts in (a click moves to the next course), and the round arrow-up send (`aria-disabled` until there is text; what is typed starts a chat: its first message, answered with the start) |
+| `chat-suggestions`, `chat-suggest-{intent}` | the starts under the box (`intentsFor`'s ids: `prepare` "Prepare for <exam>", `concept` "Learn <concept>"; each opens New plan with it picked, a concept as My own pick); `chat-home-recent-artifacts` is the Recent artifacts card under them |
+| `chat-course` | the course page, board 1 of the Tutor plans design (`ChatCourse.tsx`; `data-course-id`): on the left the head, the ask box (full width), the Plan, then Chats (two fifths) beside Artifacts (three fifths; stacked, Artifacts first, when the column is narrow); on the right, from the top of the page, Recent concepts (only once a concept of the course has a level above Not started) then Course files (stacked under the left column when the page is narrow) |
+| `chat-course-head` / `chat-course-code` / `chat-course-name` | the head (`course/CourseHead.tsx`, the left column's): the name as the `h1`, the course's label at the row's right end: its dot and code, not a menu (the sidebar switches courses) |
+| `chat-course-files`, `chat-course-file-{documentId}`, `chat-course-files-all` | Course files (`course/CourseFiles.tsx`, under Recent concepts): the course's uploaded materials, five at most (the file glyph, the name with the whole name as its tooltip, its pages or category); a file opens in the artifacts pane as the `material` kind; "All" (the library icon) is the Library, absent while `hide_library` (the files are still listed) |
+| `chat-course-chats`, `chat-course-session-{sessionId}` | Chats: every session of the course no plan runs (chats and older plan-less sessions) — rows (title, day, one-line summary), one row; the full-width ask box at the top of the main column (above the plan), under its own "Start a chat" title, is `chat-home-box` (`-input`, `-send`) and starts a chat |
+| `chat-course-artifact-rows`, `chat-course-artifact-{artifactId}`, `chat-course-all-artifacts` | Artifacts: two rows of the Tutor home's tiles (`ArtifactTile`, its button `artifact-row-{artifactId}`) in an auto-fill grid of at most four columns (so eight at most), one tile's cell (its tile opens it in the pane), All N |
+| `chat-course-concepts`, `chat-course-ready-{nodeId}`, `chat-course-all-concepts` | Recent concepts, about the course (never the plan), absent (link included) until a concept of the course is studied (a level above Not started; owner 2026-12-06), so Course files moves up: five tiles at most in the Study roadmap's column, the ones studied most recently; a concept's tile (starts a session on it); "All N concepts" in the section head, with the Study icon (the Study page on this course; the map while Study is hidden) |
+| `chat-course-{sessions,concepts,materials}-error` | a failed read, with its retry (`materials` is in Course files) |
+| `plan-section` | the course page's Plan section (`course/CoursePlan.tsx`) |
+| `plan-card`, `plan-title`, `plan-line` | the active plan's card (`course/PlanCard.tsx`; `data-plan-id`; white, never a gradient), its target, "about M min each" (the timeline names the exam and lists the sessions) beside it on one row, ending in `plan-today-chip` |
+| `plan-today`, `plan-today-chip`, `plan-today-concept-{nodeId}`, `plan-start`, `plan-start-error` | the next session: its chip ("Today · session 3 of 4", at the end of the title row), its panel of concepts (tiles, three to a row on a wide card), Start (or Continue, once its tutor session is open) session N, a refused start. The left side is as tall as the card: the title stays at its top and Start at its bottom, any spare height between the tiles and Start |
+| `plan-toward`, `plan-ready` | the plan's readiness side (no visible heading; "Toward the exam" is its accessible name only): N of M ready, the readiness squares (no legend: the squares' picture is labelled with every level's count), the session timeline |
+| `plan-finished`, `plan-finished-{planId}` | "N finished in <course>" and one ended plan (opens Plans) |
+| `plan-empty`, `plan-empty-new`, `plan-loading`, `plan-error` | no plan yet (with New plan), loading, a failed read |
+| `plan-segments`, `plan-readiness` | shared parts (`learn/plans/parts/`): the session bar with its caption, the readiness squares (+ legend, except on the course page's plan card and Plans' cards) |
+| `plans-page`, `plans-filter` / `plans-filter-{all,courseId}`, `plans-new` | Plans (board 10, `plans/PlansPage.tsx`): the course filter, New plan (for the filtered course, else the Tutor's) |
+| `plans-active`, `plans-active-{planId}` (`data-now` on the one with a session today), `plans-start-{planId}`, `plans-start-error-{planId}`, `plans-open-{planId}`, `plans-course-`/`plans-readiness-`/`plans-ready-`/`plans-segments-{planId}` | In progress: a plan's card, its start (Start session N / Start early / Continue session N), a refused start or Open, Open (goes into the plan: its next session, started or resumed), and its parts |
+| `plans-finished`, `plans-ended-{planId}`, `plans-ended-course-{planId}`, `plans-ended-readiness-{planId}` | Finished: one finished or stopped plan's row (its whole summary; it opens nothing) |
+| `plans-loading`, `plans-failed`, `plans-empty` / `plans-empty-new`, `plans-none` | loading, a failed read, no plans at all, a filter with none |
+| `new-plan`, `new-plan-loading`, `new-plan-load-failed` | New plan (board 9, `plans/NewPlan.tsx`): as wide as the course page (`COURSE_GUTTER`, its main column + aside grid), four numbered steps (1 Studying for, 2 Concepts, 3 Sessions, 4 Anything else?) beside a sticky "Your plan"; loading, a failed options read |
+| `new-plan-targets`, `new-plan-target-{kind}-{refId}` / `new-plan-target-{course,custom}`, `new-plan-target-tag` | Step 1, Studying for (a radiogroup of cards filling the column), one option card, the "Next exam" tag |
+| `new-plan-concepts-caption`, `new-plan-select-all`, `new-plan-clear-all`, `new-plan-column`, `new-plan-concept-{nodeId}` (`aria-pressed`, `data-needed`), `new-plan-search`, `new-plan-search-{nodeId}` | Step 2, Concepts: the head's hint ("What they build on is added for you"), its Select all (Clear all once every concept is in) and search (a match shows under the head), a roadmap group (its name, bar and count over a grid of tiles), a concept tile (a tap drops any selected one, a "Needed first" prerequisite included, and it stays dropped: the draft's `excluded_ids`; a tap on a dropped one picks it), a match |
+| `new-plan-count-{n}`, `new-plan-minutes-{n}`, `new-plan-week`, `new-plan-day-{isoDate}`, `new-plan-week-hint`, `new-plan-checkin`, `new-plan-practice`, `new-plan-note` | Step 3, Sessions: how many, how long, the day strip (fixed 44px day cells from the left, two weeks to a row, no box) and a day, its hint (at the end of the how many / how long row), the two switches (side by side when wide); step 4, Anything else? |
+| `new-plan-preview`, `new-plan-preview-title`, `new-plan-stat-{concepts,sessions,total}`, `new-plan-ready`, `new-plan-readiness`, `new-plan-sessions`, `new-plan-session-{n}`, `new-plan-session-target`, `new-plan-preview-failed`, `new-plan-preview-loading` | "Your plan" (the aside, sticky beside the steps, no taller than the window: its middle scrolls, the create buttons stay at its foot): its title, the three counts, Where you start (the squares alone, each titled with its concept and level; no legend), the session rows and the exam row, a failed or pending preview |
+| `new-plan-create-start`, `new-plan-create-later`, `new-plan-pick-one`, `new-plan-create-error`, `new-plan-open-active` | Create and start session 1, Create, start later (both disabled with "Pick at least one concept" while nothing is picked), a refused create (409: the course's plan in progress, with Open it, which goes into that plan; a refused Open says so with Try again) |
+| `artifact-pane` | the pane (`id=tutor-artifact-pane`); docked it is its own panel at the student's width (inline `width`), `data-wide` = true when full screen |
+| `artifact-pane-back` / `-wide` / `-close` | All artifacts, full screen on/off, close (in a session the close is `tutor-panel-hide`) |
+| `artifact-list`, `artifact-row-{artifactId}` | the tiles (a session's in `artifact-group-session` "This session" and `artifact-group-course` "From your course"; as many columns as the pane's width fits, two at its default width, so widening it adds a column; a session's list has no label over it), and one (`plan`, `summary`, `map`, `practice`, `mistakes`, `cards:{topic}`, `note:{id}`, `guide:{id}`, `saved:{id}`, `made:{id}`, `material:{id}`) |
+| `artifact-{plan,summary,map,material,notes,guide,practice,mistakes,saved,example,trace,diagram,sheet,flashcards}` | each viewer's root |
+| `artifact-plan-{nodeId}` | a plan concept (`aria-current="step"` on the one being taught) |
+| `artifact-summary-row-{nodeId}` / `artifact-summary-next` | one concept in the session summary (from → to; tag Up a level / Slipped / Held) / the summary's "Next time" line |
+| `artifact-flashcards` / `artifact-guide` / `artifact-practice` | these three mount the REAL feature (no lookalike): the Flashcards review (`flashcards-review-embedded`, then the `flashcards-*` ids), the Study reader by guide id (`guide-reader-embedded`, then the `guide-*` ids), a quiz run (`artifact-practice-run`, then the `quiz-*` ids) |
+| `artifact-practice-run` | the embedded quiz run on the session plan's concepts (`PracticeRun.tsx`; `data-phase` = the quiz session's phase); absent with no plan or while `hide_quiz` |
+| `artifact-practice-setup`, `artifact-practice-start` | the run's start: the concepts, the count and difficulty, and "Start practice" (each concept is a real attempt, saved to Quiz) |
+| `artifact-practice-earlier`, `artifact-practice-open` | the earlier attempts on those concepts, and "Open in Quiz" |
+| `artifact-practice-attempt` (`data-band` high / mid / low / none), `artifact-practice-finish`, `artifact-practice-chart`, `artifact-practice-summary` | the practice history: one attempt row (its score band), "Finish in Quiz" on an unfinished one (`/quiz?attempt=<id>`), the bar chart of finished quizzes (3+), the summary line |
+| `artifact-notes-open`, `artifact-notes-summary`, `artifact-notes-body` | a note (`StudyViews.tsx`): "Open in Notetaker" (`/notetaker?note={id}`; absent while `hide_notetaker`), the summary as its "In short" lead, the body's Markdown |
+| `artifact-mistakes-filter`, `artifact-mistakes-filter-all` / `-{concept}`, `artifact-mistakes-group`, `artifact-mistake-{id}` | the mistake log: the concept filter (`aria-pressed`; only with 2+ concepts), one concept's group (`aria-label` = the concept), one miss |
+| `artifact-map-canvas` / `artifact-map-key` / `artifact-map-caption`, `artifact-material-facts` / `artifact-material-covers` / `artifact-material-library` | the concept map's framed graph, its tier key and its caption; a material's file facts (type, length, format), "What it covers" (the upload's summary + concept notes) and "Open in Library" (absent while `hide_library`) |
+| `artifact-sheet-traps` / `artifact-sheet-print` / `artifact-sheet-printout` | the cheat sheet's "Watch out" traps, its Print button, and the print-only copy it mounts under `<body>` while the print dialog is open |
+| `artifact-material-start`, `artifact-example-next` / `-restart` / `-all` / `-result` / `-upcoming` / `-code` / `-step-{i}`, `artifact-trace-step` / `-back` / `-restart`, `artifact-diagram-step` / `-back` / `-restart` / `-goto-{k}` (jump to step k, 1-based) / `-track` (one per track) | the viewers' own controls |
+
 ### `landing-graph`
 
 Added with the #344 landing-page knowledge-graph demo. Ships the static,
@@ -965,10 +1452,12 @@ no analytics).
 
 | testid | element |
 | --- | --- |
-| `settings-tab-${tab}` | a row of the section list on the left (`components/settings/SettingsNav.tsx`) — `tab` is the fixed key: `profile` / `cosmetics` / `preferences` / `notifications` / `data` (in-page buttons on `/settings`, links to `/settings?tab=…` on `/settings/connections`), plus `connections`, the link to `/settings/connections` |
+| `settings-tab-${tab}` | a row of the section list on the left (`components/settings/SettingsNav.tsx`) — `tab` is the fixed key: `profile` / `cosmetics` / `preferences` / `notifications` / `plan` / `data` (in-page buttons on `/settings`, links to `/settings?tab=…` on `/settings/connections`), plus `connections`, the link to `/settings/connections` |
 | `settings-sign-out` | "Sign out" at the foot of the section list (hidden on a phone, where the Profile section shows its own) |
 | `settings-save-status` | the one status line in the top bar: "Changes save automatically", or "Saving…" while any field's save is in flight |
 | `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`) |
+| `settings-quiz-prefs` | Preferences → Quiz block (Length / Difficulty / Answers / Format ↔ `lib/quiz/prefs.ts`; absent under `hide_quiz`) |
+| `settings-quiz-length` / `settings-quiz-difficulty` / `settings-quiz-answers` / `settings-quiz-format` | CustomSelect triggers for those rows (`-option-<value>` on each open option) |
 | `cosmetics-yours` / `cosmetics-locked` | the Cosmetics section's two lists: what the student owns (each with Equip / Unequip), then what is still to unlock (no buttons; each says how to unlock it) |
 | `settings-delete-open` | the Data section's "Delete my account…" — opens the confirmation dialog |
 | `settings-delete-dialog` / `settings-delete-input` / `settings-delete-confirm` | the dialog's form, its "Type DELETE to confirm" field, and "Delete account" (a wrong word shows an inline message and deletes nothing) |
@@ -977,6 +1466,11 @@ no analytics).
 | `settings-analytics-note` | the status line under it ("Loading your saved setting…" / "We couldn't load your saved setting…" / "No choice is saved to your account yet…" / "On — saved to your account…" (+ DNT/GPC or "Page views couldn't start in this browser…" variants) / "Off — saved to your account…" / "Off in this browser for this visit only…") |
 | `settings-analytics-reload` | "Try again" inside the note, shown only after the account read failed — re-reads the settings (`lib/accountSettings.ts`) |
 | `settings-analytics-retry` | "Retry saving" inside the note, shown only after an opt-out whose account save failed (off in this browser for this visit only) — re-sends `analytics_opt_out: true` |
+| `settings-ai-plan` | the AI plan section root (`components/settings/AiPlanSection.tsx`, in the lint `files` list): the student's tier and today's AI use as a share of their limit, never in dollars |
+| `settings-ai-plan-tier` | the tier's name |
+| `settings-ai-plan-usage` | the meter and its "N% of today's AI used" / "You've reached today's limit for AI features. It resets at …" line (the tutor's words, `lib/resetTime.ts`), shown only while a limit applies |
+| `settings-ai-plan-no-limit` | the line shown instead when the plan has no daily limit |
+| `settings-ai-plan-retry` | "Try again" in the `role="alert"` box after the plan failed to load |
 | `settings-toggle-${key}` | a Notifications-tab switch (the same `Toggle`) — `key` is the `user_settings` field it PATCHes: `notification_email` / `notification_push` / `notification_in_app` / `activity_status_visible` |
 
 ### `adminfb`
@@ -1009,7 +1503,7 @@ written in the spec.
 | `crisis-support-card` | the card's root (`<section>`, labelled by its title) |
 | `crisis-support-resource-{id}` | one resource; `id` is the payload's (`lifeline_988`, `crisis_text_line`, `campus_counseling`, `emergency`, `international`) |
 | `crisis-support-action` | one tappable way to reach a resource (`tel:`, `sms:` or `https:` link; repeated) |
-| `crisis-support-dismiss` | "Back to studying": closes the dialog |
+| `crisis-support-dismiss` | "Back to studying": closes the dialog (or, on the loop's start, starts a fresh session) |
 
 ## Enforcement
 

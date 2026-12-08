@@ -95,3 +95,37 @@ default encoding otherwise and dies on a non-cp1252 migration.
 `tests/test_migration_naming.py` fails if a new `NNNN_` file appears or a
 prefix is unsortable. `tests/test_migrations.py` pins apply order, including
 the three legacy duplicate-prefix pairs whose order is load-bearing.
+
+## Consolidated migrations
+
+`20261206174653_learning_system.sql` holds the learning system (#866): the 77
+migrations written for it, concatenated unchanged in filename order and
+consolidated before any environment applied them (staging's and production's
+ledgers held none). The runner applies it as one migration, in one
+transaction. The first 62 were consolidated on 2026-11-20; the 14 written on
+the branch after that (`20261124005521` to `20261206095212`) were appended on
+2026-12-06, and so was `20261206180000_learning_system_hardening`, which brings
+the learning system's tables under main's schema hardening (#989) and was
+written while merging main into the branch. A database that already applied
+the file (a dev database that ran the branch) does not re-run it, so that last
+unit is applied there once by hand.
+
+The file was `20261120205818_learning_system.sql` until 2026-12-06, when it
+took a name later than every migration on main (the last,
+`20261203212452_schema_hardening_enrollment_school.sql`, is already applied on
+staging). Staging and production apply it after main's migrations whatever its
+name; the later name makes a fresh database (E2E, a local reset) run it in that
+same place instead of before them. A database that applied it under the old
+name needs that one ledger row renamed:
+`UPDATE schema_migrations SET filename = '20261206174653_learning_system.sql'
+WHERE filename = '20261120205818_learning_system.sql';` (and, where the 14
+were applied as separate files, their 14 rows deleted).
+
+Each original starts at a `-- @@ unit <original filename>` line. Code that
+needs one migration's SQL reads it by that name through
+`db/migration_units.py` (`unit_sql`, `units`, or `MIGRATION_UNITS`, which
+globs and opens units the way a `Path` opens files), so tests, scripts and
+docs keep citing the original filenames.
+
+Only consolidate migrations that no environment has applied: the ledger keys
+on filename, so a consolidated file re-runs every statement it holds.

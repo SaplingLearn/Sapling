@@ -7,7 +7,7 @@ import { FullHeightScreen } from "../FullHeightScreen";
 import { Avatar } from "../Avatar";
 import { CustomSelect } from "../CustomSelect";
 import { SearchField, Toggle } from "@/components/ui";
-import { SocialRoomsSkeleton } from "../Skeleton";
+import { SocialFriendsLoading, SocialMessagesSkeleton, SocialRoomListSkeleton, SocialRoomPaneSkeleton } from "./SocialSkeleton";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
 import { useUser } from "@/context/UserContext";
@@ -18,11 +18,11 @@ import {
   type RealtimeAuthMode,
 } from "@/lib/realtimeAuth";
 import { humanizeError } from "@/lib/errorMessage";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import {
-  getUserRooms,
   createRoom,
   joinRoom,
-  listPublicRooms,
   joinPublicRoom,
   getRoomMessages,
   sendRoomMessage,
@@ -31,12 +31,9 @@ import {
   deleteRoomMessage,
   leaveRoom,
   kickMember,
-  getRoomOverview,
   getRoomActivity,
   findStudyMatches,
   getStudents,
-  fetchFriends,
-  fetchFriendRequests,
   acceptFriendRequest,
   declineFriendRequest,
   cancelFriendRequest,
@@ -266,22 +263,16 @@ function CreateJoinBar({ onDone }: { onDone: () => void }) {
 function PublicRoomsList({ excludeIds, onJoined }: { excludeIds: string[]; onJoined: () => void }) {
   const { userId } = useUser();
   const toast = useToast();
-  const [rooms, setRooms] = React.useState<PublicRoom[]>([]);
   const [joining, setJoining] = React.useState<string | null>(null);
-
-  const refresh = React.useCallback(async () => {
-    if (!userId) return;
-    try {
-      setRooms((await listPublicRooms(userId)).rooms);
-    } catch (err) {
-      // Never swallow: an empty list has to mean "no public rooms", not
-      // "the fetch broke" (#463/#185 convention). This is a secondary
-      // surface, so it toasts rather than taking over with a banner.
-      toast.error(humanizeError(err, "Couldn't load public rooms."));
-    }
-  }, [userId, toast]);
-
-  React.useEffect(() => { refresh(); }, [refresh]);
+  const read = useRead(userId ? reads.publicRooms(userId) : null);
+  const rooms: PublicRoom[] = read.data?.rooms ?? [];
+  const { reload: refresh, error } = read;
+  // Never swallow: an empty list has to mean "no public rooms", not "the
+  // fetch broke" (#463/#185 convention). This is a secondary surface, so it
+  // toasts rather than taking over with a banner.
+  React.useEffect(() => {
+    if (error) toast.error(humanizeError(error, "Couldn't load public rooms."));
+  }, [error, toast]);
 
   const discoverable = rooms.filter((r) => !excludeIds.includes(r.id));
   if (discoverable.length === 0) return null;
@@ -370,26 +361,21 @@ function FriendRow({ friend, onRemove }: { friend: Friend; onRemove: () => void 
 export function FriendsPanel() {
   const { userId } = useUser();
   const toast = useToast();
-  const [friends, setFriends] = React.useState<Friend[]>([]);
-  const [incoming, setIncoming] = React.useState<IncomingFriendRequest[]>([]);
-  const [outgoing, setOutgoing] = React.useState<OutgoingFriendRequest[]>([]);
-  const [loading, setLoading] = React.useState(true);
-
+  const friendsRead = useRead(userId ? reads.friends(userId) : null);
+  const requestsRead = useRead(userId ? reads.friendRequests(userId) : null);
+  const friends: Friend[] = friendsRead.data?.friends ?? [];
+  const incoming: IncomingFriendRequest[] = requestsRead.data?.incoming ?? [];
+  const outgoing: OutgoingFriendRequest[] = requestsRead.data?.outgoing ?? [];
+  const error = friendsRead.error ?? requestsRead.error;
+  const loading = (friendsRead.data === undefined || requestsRead.data === undefined) && !error;
+  React.useEffect(() => {
+    if (error) toast.error(humanizeError(error, "Couldn't load friends."));
+  }, [error, toast]);
+  const { reload: reloadFriends } = friendsRead;
+  const { reload: reloadRequests } = requestsRead;
   const refresh = React.useCallback(async () => {
-    if (!userId) return;
-    try {
-      const [f, r] = await Promise.all([fetchFriends(userId), fetchFriendRequests(userId)]);
-      setFriends(f.friends || []);
-      setIncoming(r.incoming || []);
-      setOutgoing(r.outgoing || []);
-    } catch (err) {
-      toast.error(humanizeError(err, "Couldn't load friends."));
-    } finally {
-      setLoading(false);
-    }
-  }, [userId, toast]);
-
-  React.useEffect(() => { refresh(); }, [refresh]);
+    await Promise.all([reloadFriends(), reloadRequests()]);
+  }, [reloadFriends, reloadRequests]);
 
   const remove = async (friendId: string) => {
     if (!userId) return;
@@ -438,14 +424,7 @@ export function FriendsPanel() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="py-3 px-4 border-b border-b-border">
-        <div className="label-micro mb-1.5">Friends</div>
-        <div className="text-sm text-text-muted">Loading…</div>
-      </div>
-    );
-  }
+  if (loading) return <SocialFriendsLoading />;
 
   return (
     <div className="py-3 px-4 border-b border-b-border max-h-80 overflow-y-auto">
@@ -564,6 +543,9 @@ function RoomChat({ roomId, members, realtimePlan, realtimeEpoch }: {
   const { userId, userName } = useUser();
   const toast = useToast();
   const [messages, setMessages] = React.useState<RoomMessageRow[]>([]);
+  // Until the room's first page has answered, the list shows its skeleton,
+  // never "No messages yet" (which a busy room would flash).
+  const [messagesLoaded, setMessagesLoaded] = React.useState(false);
   const [input, setInput] = React.useState("");
   const [replyTo, setReplyTo] = React.useState<RoomMessageRow | null>(null);
   const [editing, setEditing] = React.useState<string | null>(null);
@@ -587,6 +569,7 @@ function RoomChat({ roomId, members, realtimePlan, realtimeEpoch }: {
     } catch (err) {
       console.error("messages load failed", err);
     }
+    setMessagesLoaded(true);
   }, [roomId]);
 
   React.useEffect(() => { load(); }, [load]);
@@ -951,9 +934,9 @@ function RoomChat({ roomId, members, realtimePlan, realtimeEpoch }: {
             </button>
           </div>
         )}
-        {messages.length === 0 && (
+        {messages.length === 0 && (messagesLoaded ? (
           <div className="text-center text-text-muted text-sm">No messages yet — say hi.</div>
-        )}
+        ) : <SocialMessagesSkeleton />)}
         {messages.map((m) => {
           const self = m.user_id === userId;
           const isMenuOpen = menu === m.id;
@@ -1168,12 +1151,9 @@ function RoomOverview({ roomId, onChange }: { roomId: string; onChange: () => vo
   const toast = useToast();
   const search = useSearchParams();
   const suggestedId = search.get("suggest");
-  const [data, setData] = React.useState<RoomOverviewData | null>(null);
-  React.useEffect(() => {
-    getRoomOverview(roomId).then(setData).catch(console.error);
-  }, [roomId]);
-
-  const refresh = () => getRoomOverview(roomId).then(setData).catch(console.error);
+  const overview = useRead(reads.roomOverview(roomId));
+  const data: RoomOverviewData | null = overview.data ?? null;
+  const refresh = overview.reload;
   // Ownership, not authorship: the backend's kick gate keys on owner_id
   // (#405, transferable later). Fall back to created_by for rows predating
   // the 0038 backfill.
@@ -1509,6 +1489,16 @@ function SchoolDirectory() {
   );
 }
 
+/** The room pane with no room open: the skeleton while rooms load, else the hint. */
+function EmptyRoomPane({ loading }: { loading: boolean }) {
+  if (loading) return <SocialRoomPaneSkeleton />;
+  return (
+    <div className="flex-1 grid place-items-center text-text-muted">
+      Select or create a room to begin.
+    </div>
+  );
+}
+
 export function Social() {
   const search = useSearchParams();
   const { userId, userReady } = useUser();
@@ -1519,43 +1509,22 @@ export function Social() {
   const realtimeAuth = useRealtimeAuth(realtimeClient, userReady ? userId : null);
   const realtimePlan = planRoomRealtime(realtimeAuth.mode);
   const realtimeEpoch = realtimePlan === "token" ? realtimeAuth.epoch : 0;
-  const [rooms, setRooms] = React.useState<Room[]>([]);
-  const [activeId, setActiveId] = React.useState<string | null>(null);
+  const roomsRead = useRead(userReady && userId ? reads.userRooms(userId) : null);
+  const rooms = React.useMemo(() => (roomsRead.data?.rooms ?? []) as Room[], [roomsRead.data]);
+  const loading = roomsRead.data === undefined && roomsRead.error === undefined;
+  // #764: keep the selection only while it is still one of our rooms — after
+  // a leave (or a kick) the old id would leave the pane blank.
+  const [picked, setActiveId] = React.useState<string | null>(null);
+  const activeId = picked && rooms.some(r => r.id === picked) ? picked : rooms[0]?.id || null;
   const [tab, setTab] = React.useState<Tab>("chat");
-  const [overview, setOverview] = React.useState<RoomOverviewData | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  // Keyed by room, so room A's member list never lands on room B (#764).
+  const overview = useRead(activeId ? reads.roomOverview(activeId) : null).data ?? null;
 
   const suggest = search.get("suggest");
   React.useEffect(() => { if (suggest) setTab("overview"); }, [suggest]);
 
-  const load = React.useCallback(async () => {
-    if (!userId) return;
-    try {
-      const res = await getUserRooms(userId);
-      const list = (res.rooms || []) as Room[];
-      setRooms(list);
-      // #764: keep the selection only while it is still one of our rooms —
-      // after a leave (or a kick) the old id would leave the pane blank.
-      setActiveId(prev => (prev && list.some(r => r.id === prev) ? prev : list[0]?.id || null));
-    } catch (err) {
-      console.error("rooms load failed", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [userId]);
-
-  React.useEffect(() => { if (userReady && userId) load(); }, [userReady, userId, load]);
-
-  React.useEffect(() => {
-    if (!activeId) { setOverview(null); return; }
-    // #764: drop a slower response for a room we have already switched away
-    // from, so room A's member list never lands on room B.
-    let current = true;
-    getRoomOverview(activeId)
-      .then(data => { if (current) setOverview(data); })
-      .catch(console.error);
-    return () => { current = false; };
-  }, [activeId]);
+  const { reload } = roomsRead;
+  const load = React.useCallback(() => { void reload(); }, [reload]);
 
   const active = rooms.find((r) => r.id === activeId);
   const members = (overview?.members || []).map(m => ({ user_id: m.user_id, name: m.name }));
@@ -1600,11 +1569,7 @@ export function Social() {
             {tab === "match" && <StudyMatch key={active.id} roomId={active.id} />}
             {tab === "activity" && <RoomActivity key={active.id} roomId={active.id} />}
           </>
-        ) : (
-          <div className="flex-1 grid place-items-center text-text-muted">
-            Select or create a room to begin.
-          </div>
-        )}
+        ) : <EmptyRoomPane loading={loading} />}
       </div>
       <aside className="w-65 border-l border-l-border bg-bg-subtle flex flex-col shrink-0">
         <div className="py-4.5 px-4 border-b border-b-border">
@@ -1620,7 +1585,7 @@ export function Social() {
         </div>
         <FriendsPanel />
         <div className="flex-1 overflow-y-auto p-2">
-          {loading && <SocialRoomsSkeleton />}
+          {loading && <SocialRoomListSkeleton />}
           {!loading && rooms.length === 0 && (
             <div className="p-3 text-text-muted text-sm">
               No rooms yet — create or join one.

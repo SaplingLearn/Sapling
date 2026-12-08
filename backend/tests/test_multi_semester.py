@@ -28,6 +28,7 @@ import pytest
 import services.academics as ac
 from services import graph_service
 from services.gradebook import enrollments as gradebook_enrollments
+from tests.db_fakes import match_filters
 
 #: The real enrollment gate, not conftest's pre-#115 stand-in.
 pytestmark = pytest.mark.real_course_enrollment
@@ -52,23 +53,11 @@ TERMS = [
 
 
 # ── a small in-memory PostgREST ──────────────────────────────────────────────
-
-
-def _matches(row: dict, filters: dict | None) -> bool:
-    for key, cond in (filters or {}).items():
-        op, _, value = cond.partition(".")
-        have = row.get(key)
-        if op == "eq" and str(have) != value:
-            return False
-        if op == "lte" and not str(have) <= value:
-            return False
-        if op == "gte" and not str(have) >= value:
-            return False
-        if op == "gt" and not str(have) > value:
-            return False
-        if op == "in" and str(have) not in value.strip("()").split(","):
-            return False
-    return True
+#
+# Filters are the shared `tests/db_fakes.match_filters` (#927); the ordering
+# and the one `!inner` embed below are local, because the resolver's
+# sectionless-first order and its enrollments->offerings->terms read are what
+# these tests exist to pin.
 
 
 def _ordered(rows: list[dict], order: str | None) -> list[dict]:
@@ -135,7 +124,7 @@ class Db:
                         "terms": {"sort_key": term["sort_key"]},
                     }})
                 rows, order = embedded, None
-            out = _ordered([r for r in rows if _matches(r, filters)], order)
+            out = _ordered([r for r in rows if match_filters(r, filters)], order)
             return [dict(r) for r in (out[:limit] if limit else out)]
 
         def insert(row, **_kw):
@@ -410,29 +399,11 @@ def test_the_oldest_row_is_the_class_even_when_a_later_section_sorts_first(on):
 # ── after rollover: reads and writes on a past-term course ───────────────────
 
 
-def test_a_topic_started_tutor_session_stays_on_the_enrolled_offering(on):
-    """It used to resolve the CURRENT term with create=True: in Spring, a Fall
-    course got a brand-new Spring offering nobody is enrolled in, and the
-    session was filed there, away from the student's documents."""
-    from models import StartSessionBody
-    from services.tutor import course as tutor_course
-
-    db = on(Db(offerings=[{"id": "off-fall", "term_id": "fall-2026"}],
-               enrollments=[("u1", "off-fall")]), "2027-01-20")
-    body = StartSessionBody(user_id="u1", topic="Recursion")
-    assert tutor_course._session_offering(body, "cs101") == "off-fall"
-    assert [o["id"] for o in db.rows["course_offerings"]] == ["off-fall"]
-
-
-def test_a_topic_session_on_a_course_the_student_does_not_hold_is_unchanged(on):
-    from models import StartSessionBody
-    from services.tutor import course as tutor_course
-
-    db = on(Db(), "2027-01-20")
-    body = StartSessionBody(user_id="u1", topic="Recursion")
-    offering = tutor_course._session_offering(body, "cs101")
-    assert db.offering(offering)["term_id"] == "spring-2027"
-    assert tutor_course._session_offering(body, "") == ""
+# A topic-started tutor session staying on the enrolled offering (#988) is
+# the learning loop's opener now (services/loop/opener.py; the legacy
+# services/tutor/course.py::_session_offering is gone): pinned, both the
+# enrolled and the not-enrolled case, by tests/test_learn_loop_routes.py::
+# test_a_topic_only_session_lands_on_the_enrolled_offering.
 
 
 def test_latest_term_offering_ignores_row_order(on):
@@ -486,52 +457,28 @@ def test_the_semesters_route_lists_the_new_terms_and_the_enroll_term(on):
     assert body["enroll_term_id"] == "spring-2027"
 
 
-# ── the two data migrations, as text ─────────────────────────────────────────
-
-
-def _sql(name: str) -> str:
-    """The migration's statements, comments stripped."""
-    text = (MIGRATIONS / name).read_text()
-    return "\n".join(line.split("--")[0] for line in text.splitlines())
-
-
-def test_the_terms_migration_only_inserts_and_is_rerunnable():
-    sql = _sql("20261203094239_terms_through_spring_2028.sql")
-    assert re.search(r"ON CONFLICT DO NOTHING", sql)
-    assert not re.search(r"\b(UPDATE|DELETE|DROP|ALTER|TRUNCATE)\b", sql, re.I)
-
-
-def test_the_school_backfill_stamps_only_an_all_null_catalog():
-    """Staging, local seeds and CI fixtures already have schools; a NULL there
-    is deliberate and must not become BU's."""
-    sql = _sql("20261203094240_schools_bu_backfill.sql")
-    assert "'school-bu', 'Boston University', 'boston-university'" in sql
-    assert "ON CONFLICT DO NOTHING" in sql
-    guard = sql.index("IF EXISTS (SELECT 1 FROM courses WHERE school_id IS NOT NULL)")
-    update = sql.index("UPDATE courses SET school_id")
-    assert guard < update
-    assert "WHERE school_id IS NULL" in sql[update:]
-    assert not re.search(r"\b(DELETE|DROP|TRUNCATE|NOT NULL;)\b", sql, re.I)
-
-
-def test_the_offerings_migration_is_additive():
-    sql = _sql("20261203094241_course_offerings_sync_columns.sql")
-    assert not re.search(r"\b(DROP|DELETE|UPDATE|TRUNCATE|RENAME|SET NOT NULL)\b", sql, re.I)
-    for column in ("meeting_times", "location",
-                   "component", "source", "source_ref", "synced_at"):
-        assert re.search(rf"ADD COLUMN IF NOT EXISTS {column}\b", sql), column
-    # syllabus_url is dead schema (dropped by 20261203211239): not restored here.
-    assert not re.search(r"ADD COLUMN IF NOT EXISTS syllabus_url\b", sql)
-    assert sql.count("IF NOT EXISTS") == 6 + 3  # every column and every index
-
-
-def test_the_roster_index_is_defined_the_same_in_both_migrations_that_create_it():
-    """`idx_enrollments_offering` is created IF NOT EXISTS by this branch's
-    offerings migration and by the schema-hardening indexes migration. If the
-    two definitions differed, the index a database ends up with would depend on
-    which file ran first (staging applies them in merge order, a fresh database
-    in filename order)."""
-    wanted = r"idx_enrollments_offering\s+ON (public\.)?enrollments \(offering_id, user_id\)"
-    for name in ("20261203094241_course_offerings_sync_columns.sql",
-                 "20261203101032_schema_hardening_indexes.sql"):
-        assert re.search(wanted, _sql(name)), name
+# ── the migrations themselves ────────────────────────────────────────────────
+#
+# What the four files here used to do by regex over the migration text now
+# runs against a replayed database in the integration lane (#927 item 4), so
+# the check is on what a migration DOES, not on how it is spelt:
+#
+#   * 20261203094239_terms_through_spring_2028 inserts and never edits, and is
+#     re-runnable -> tests/integration/test_multi_semester_db.py
+#     ::test_rerunning_the_terms_migration_inserts_what_is_missing_and_edits_nothing
+#   * 20261203094240_schools_bu_backfill stamps only an all-NULL catalog ->
+#     the four `test_the_backfill_*` tests in the same module, which run the
+#     file for real inside a rolled-back transaction;
+#   * 20261203094241_course_offerings_sync_columns is additive -> the same
+#     module's ::test_the_sync_columns_exist_and_start_empty, and the dropped
+#     `syllabus_url` it must not restore ->
+#     tests/integration/test_schema_hardening_followup_db.py;
+#   * `idx_enrollments_offering` is the same index whichever of the two
+#     migrations that create it ran first -> the real `pg_indexes` definition
+#     in tests/integration/test_schema_hardening_db.py
+#     ::test_the_new_indexes_have_the_shape_their_queries_need.
+#
+# `_seeded_terms` above still reads the two seed files, deliberately: it is
+# not an assertion about a migration but the one thing that keeps the TERMS
+# fixture every test in this module runs over from drifting away from what a
+# real database holds, and a fake's fidelity cannot be checked from the fake.

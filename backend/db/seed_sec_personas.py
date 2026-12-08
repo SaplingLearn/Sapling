@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from db import seed_helpers as h               # noqa: E402
 from db import seed_local_rich as rich          # noqa: E402
+from models.study_guide import GUIDE_FORMAT     # noqa: E402
 from sec_range import canary as c               # noqa: E402
 from sec_range import personas as p             # noqa: E402
 from services import chunk_visibility           # noqa: E402
@@ -394,7 +395,7 @@ def seed_canary_study(writer=h) -> None:
         {
             "id": p.CANARY_GUIDE, "user_id": v, "offering_id": off, "exam_id": None,
             "scope_kind": "course", "goal": "review", "depth": "standard", "use_history": True,
-            "status": "ready", "format": rich.GUIDE_FORMAT,
+            "status": "ready", "format": GUIDE_FORMAT,
             "material_ids": [p.CANARY_DOC_PRIVATE, p.CANARY_DOC_SHARED],
             "generated_at": "2026-03-02T12:00:00Z", "created_at": "2026-03-02T12:00:00Z",
             # 🔒 content

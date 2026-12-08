@@ -233,7 +233,7 @@ def test_the_chain_opens_a_clean_session_then_reads_every_turn_route():
     calls = canary.chain_calls(p.OUTSIDER, "sess-1")
     assert [c.template for c in calls][:2] == ["/api/learn/chat", "/api/learn/chat/stream"]
     assert all("sess-1" in (c.body or c.path) or p.OUTSIDER in c.path for c in calls)
-    assert calls[-1].template == "/api/learn/end-session"
+    assert calls[-1].template == "/api/learn/sessions/{user_id}"
 
 
 # ── The report ──────────────────────────────────────────────────────────────

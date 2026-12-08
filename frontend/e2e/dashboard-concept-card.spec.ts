@@ -57,8 +57,8 @@ test("desktop: hover peeks a node's card, a click opens it in place, search find
   await page.mouse.move(x, y);
   await page.mouse.click(x, y);
   await expect(card).toHaveAttribute("data-card-state", "open");
-  await expect(card.getByRole("button", { name: /Learn this/ })).toBeVisible();
-  await expect(card.getByRole("button", { name: /Quick quiz/ })).toBeVisible();
+  await expect(card.getByTestId("tree-node-action-teach")).toBeVisible();
+  await expect(card.getByTestId("tree-node-action-quiz")).toBeVisible();
   await expect.poll(async () => (await page.getByTestId("stage-concept-card-more").boundingBox())?.height ?? 0).toBeGreaterThan(60);
   expect(Math.abs((await card.boundingBox())!.y - cardBox.y), "its head stays put").toBeLessThanOrEqual(2);
   await expect(page).toHaveURL(/\/dashboard$/);
@@ -107,7 +107,7 @@ for (const { name, width, height, layout } of [
     await nodes.first().locator("[data-testid='graph-node-circle']").dispatchEvent("click");
     const card = page.getByTestId("stage-concept-card");
     await expect(card).toHaveAttribute("data-card-state", "open");
-    await expect(card.getByRole("button", { name: /Learn this/ })).toBeVisible();
+    await expect(card.getByTestId("tree-node-action-teach")).toBeVisible();
     await expect(page).toHaveURL(/\/dashboard$/);
     const box = (await card.boundingBox())!;
     expect(box.x, "the card stays on screen").toBeGreaterThanOrEqual(0);

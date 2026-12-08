@@ -65,7 +65,7 @@ test("hiding Quiz removes its Study option and redirects its route (#620)", asyn
 
   // Flags load once per page load: a fresh load picks the change up.
   await page.reload();
-  await expect(page.getByTestId("nav-link-library")).toBeVisible();
+  await expect(page.getByTestId("nav-link-dashboard")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Study tools" }).getByRole("button", { name: "Quiz" })).toHaveCount(0);
   await expect(page.getByTestId("nav-link-quiz")).toHaveCount(0);
 
@@ -112,7 +112,7 @@ test("hiding Study redirects its tool pages too, /flashcards included (#870)", a
     await page.goto(`${FRONTEND_URL}${path}`);
     await expect(page, path).toHaveURL(/\/dashboard$/);
     await expect(page.getByTestId("app-shell"), path).toBeVisible();
-    await expect(page.getByTestId("nav-link-library"), path).toBeVisible();
+    await expect(page.getByTestId("nav-link-dashboard"), path).toBeVisible();
     await expect(page.getByTestId("nav-link-study"), path).toHaveCount(0);
     await expect(page.getByTestId("error-fallback"), path).toHaveCount(0);
   }

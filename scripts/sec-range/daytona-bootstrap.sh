@@ -15,10 +15,10 @@
 # host's volume, so the images do not count against the 10 GiB. Outbound network
 # to the package registries, GitHub releases and the container registries
 # Supabase pulls from. It installs, when missing: uv (and Python 3.13 through
-# it), Node 22, the Supabase CLI at the version CI pins.
+# it), Node 22, the Supabase CLI at the version CI pins (integration.yml).
 #
 # NEVER point this at real keys: backend/.env is the local example file with
-# dummy model keys, the same as CI's E2E lane.
+# dummy model keys.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,7 +27,7 @@ cd "$REPO_ROOT"
 MODE=hold
 [ "${1:-}" = "--run" ] && MODE=run
 
-SUPABASE_CLI_VERSION="2.116.0"   # .github/workflows/e2e.yml (supabase/setup-cli)
+SUPABASE_CLI_VERSION="2.116.0"   # .github/workflows/integration.yml (supabase/setup-cli)
 NODE_MAJOR="22"
 SUDO=""
 [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && SUDO="sudo"
@@ -111,8 +111,8 @@ fi
 echo "  ✓ supabase $(supabase --version)"
 
 # ── The range ────────────────────────────────────────────────────────────────
-# Dummy model keys, as CI's E2E lane: function mode never dials a model, and a
-# real-mode run must be a deliberate edit of backend/.env with a capped key.
+# Dummy model keys: function mode never dials a model, and a real-mode run
+# must be a deliberate edit of backend/.env with a capped key.
 export GEMINI_API_KEY="${GEMINI_API_KEY:-e2e-dummy-key-no-billing}"
 export ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-e2e-dummy-key-no-billing}"
 

@@ -8,13 +8,16 @@ import { FullHeightScreen } from "../FullHeightScreen";
 import { Icon } from "../Icon";
 import { Avatar } from "../Avatar";
 import { ProfileView } from "../ProfileView";
-import { SettingsFormSkeleton } from "../Skeleton";
+import { SettingsSkeleton } from "./SettingsSkeleton";
 import { useToast } from "../ToastProvider";
 import { SettingsNav, isSettingsTab, type SettingsTab } from "../settings/SettingsNav";
 import { SettingSwitch } from "../settings/SettingSwitch";
 import { AnalyticsPreference } from "../settings/AnalyticsPreference";
 import { CosmeticsManager } from "../settings/CosmeticsManager";
 import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
+import { QuizPrefsSection } from "./QuizPrefsSection";
+import { AiPlanSection } from "../settings/AiPlanSection";
+import { SectionHeader } from "../settings/SectionHeader";
 import { useUser } from "@/context/UserContext";
 import {
   updateSettings,
@@ -340,7 +343,7 @@ export function Settings() {
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
         <SettingsNav active={tab} onSelect={setTab} onSignOut={handleSignOut} />
         <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
-          {!settings && tab !== "cosmetics" && <SettingsFormSkeleton />}
+          {!settings && !OWN_DATA_TABS.has(tab) && <SettingsSkeleton />}
           {tab === "profile" && settings && (
             <div className="max-w-150">
               <SectionHeader
@@ -393,7 +396,7 @@ export function Settings() {
                       autoComplete="off"
                       autoCapitalize="none"
                       spellCheck={false}
-                      className="pt-2 pr-3 pb-2 pl-6.5 bg-bg-input rounded-sm text-md w-full" style={{ border: `1px solid ${usernameBorderColor(usernameState.status)}` }}
+                      className="pt-2 pr-3 pb-2 pl-6.5 bg-bg-input border border-solid rounded-sm text-md w-full" style={{ borderColor: usernameBorderColor(usernameState.status) }}
                     />
                   </div>
                   {usernameState.message && (
@@ -484,8 +487,8 @@ export function Settings() {
               </SettingRow>
               <SettingRow id="settings-accent-label" label="Accent color" help="Used for highlights and selected items.">
                 <div className="flex items-center gap-2">
-                  {["#2b5221", "#2b8c96", "#e8a33a", "#8a63d2", "#dc2626"].map(c => {
-                    const active = (settings.accent_color ?? "#2b5221") === c;
+                  {ACCENT_SWATCHES.map(c => {
+                    const active = (settings.accent_color ?? DEFAULT_ACCENT) === c;
                     return (
                       <button
                         key={c}
@@ -496,7 +499,7 @@ export function Settings() {
                         }}
                         aria-label={`Accent ${c}`}
                         aria-pressed={active}
-                        className={cn("w-6 h-6 rounded-[50%] cursor-pointer p-0 [transition:transform_var(--dur)_var(--ease)]", active ? "border-2 border-text" : "border-2 border-transparent")} style={{ background: c, outline: active ? `2px solid ${c}` : "none", outlineOffset: 2 }}
+                        className={cn("w-6 h-6 rounded-[50%] cursor-pointer p-0 [transition:transform_var(--dur)_var(--ease)]", active ? "border-2 border-text outline-2 outline-offset-2" : "border-2 border-transparent outline-none")} style={{ background: c, outlineColor: c }}
                       />
                     );
                   })}
@@ -507,7 +510,7 @@ export function Settings() {
                     <input
                       type="color"
                       aria-label="Custom accent color"
-                      value={settings.accent_color ?? "#2b5221"}
+                      value={settings.accent_color ?? DEFAULT_ACCENT}
                       onChange={e => {
                         document.documentElement.style.setProperty("--accent", e.target.value);
                         patch({ accent_color: e.target.value });
@@ -531,6 +534,8 @@ export function Settings() {
                   options={VISIBILITIES.map(o => ({ value: o, label: sentenceCase(o) }))}
                 />
               </SettingRow>
+              {/* Quiz defaults (hidden under hide_quiz): its own titled block. */}
+              <QuizPrefsSection />
             </div>
           )}
 
@@ -550,6 +555,8 @@ export function Settings() {
               ))}
             </div>
           )}
+
+          {tab === "plan" && userId && <AiPlanSection userId={userId} />}
 
           {tab === "data" && (
             <div className="max-w-150">
@@ -583,7 +590,7 @@ export function Settings() {
                   Gradescope connections are removed. Your personal data is permanently erased
                   30 days later. Records without your content (AI usage and cost, usage
                   telemetry) are kept; see section 5 of the{" "}
-                  <Link href="/privacy" className="text-accent">
+                  <Link href="/privacy" className="text-accent underline">
                     Privacy Policy
                   </Link>
                   .
@@ -606,6 +613,9 @@ export function Settings() {
 }
 
 const FIELD = "py-2 px-3 bg-bg-input border border-border rounded-sm text-md w-full";
+// The accent colours a student can pick; the first is the default.
+const ACCENT_SWATCHES = ["#2b5221", "#2b8c96", "#e8a33a", "#8a63d2", "#dc2626"] as const;
+const DEFAULT_ACCENT = ACCENT_SWATCHES[0];
 // The server's bound on a name (backend `DISPLAY_NAME_MAX`).
 const DISPLAY_NAME_MAX = 161;
 const FONT_SIZES = ["small", "medium", "large"] as const;
@@ -619,25 +629,16 @@ const VISIBILITY_HELP: Record<string, string> = {
 
 const visibilityHelp = (value: string | null | undefined) => VISIBILITY_HELP[value ?? "public"] ?? VISIBILITY_HELP.public;
 
+/** The tabs that load their own data, not the settings row: no page
+ *  skeleton while that row loads. */
+const OWN_DATA_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>(["cosmetics", "plan"]);
+
 const NOTIFICATION_ROWS = [
   ["Email", "notification_email", "Sent to the address you sign in with."],
   ["Push", "notification_push", "On this device, even when Sapling is closed."],
   ["In-app", "notification_in_app", "Shown inside Sapling while you use it."],
   ["Show when I'm active", "activity_status_visible", "Other people can see that you are on Sapling right now."],
 ] as const;
-
-/** A section's title, one line about it, and at most one action beside them. */
-function SectionHeader({ title, lead, action }: { title: string; lead: string; action?: React.ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-3 flex-wrap mb-5">
-      <div>
-        <h2 className="h-serif text-2xl m-0">{title}</h2>
-        <p className="text-sm text-text-dim mt-1 mb-0">{lead}</p>
-      </div>
-      {action}
-    </div>
-  );
-}
 
 /**
  * One setting: its name and a line of help on the left, its control on the

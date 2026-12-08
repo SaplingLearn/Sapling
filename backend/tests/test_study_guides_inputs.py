@@ -26,12 +26,14 @@ def run(coro):
 
 def test_inputs_are_the_sources_the_tree_and_the_history(world):  # noqa: F811
     world.guide()
+    world.due_date = "2026-12-11"
     world.mistakes = [QuizMistake(id="m1", concept="Recursion", text="Forgets the base case")]
     guide = run(store.aload_guide(ME, GUIDE))
 
     read = run(inputs.aload_inputs(guide, guide.material_ids))
 
     assert [s.source.id for s in read.brief.sources] == ["document:doc-1"]
+    assert read.brief.due_date == "2026-12-11"
     assert read.brief.concepts == CONCEPTS
     assert read.brief.tiers == {
         "Recursion": "struggling", "Control Flow": "learning", "Variables and Types": "mastered"}

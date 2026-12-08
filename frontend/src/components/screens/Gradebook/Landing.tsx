@@ -6,10 +6,10 @@ import { SemesterChips } from "@/components/Gradebook/SemesterChips";
 import {
   CourseCard,
   COURSE_CARD_GRID_GAP,
-  COURSE_CARD_HEIGHT,
 } from "@/components/Gradebook/CourseCard";
 import { useUser } from "@/context/UserContext";
-import { getGradebookSummary, getCourses, getSemesters } from "@/lib/api";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import { courseTermLabels, currentTerm } from "@/lib/semesters";
 import { IS_TEST_MODE, now } from "@/lib/testMode";
 import type { GradebookCourseSummary } from "@/lib/types";
@@ -17,6 +17,7 @@ import { SyllabusUploadFlow } from "@/components/Gradebook/SyllabusUploadFlow";
 import { TranscriptModal } from "@/components/Gradebook/TranscriptModal";
 import { Button, EmptyState } from "@/components/ui";
 import { useCalendarConnectError } from "@/lib/useCalendarConnectError";
+import { CourseGridSkeleton, GradebookLandingLoading, SemesterChipsSkeleton } from "./LandingSkeleton";
 
 const SAMPLE_SEMESTERS = ["Spring 2026", "Fall 2025"];
 const SAMPLE_COURSES: Record<string, GradebookCourseSummary[]> = {
@@ -96,25 +97,60 @@ const SAMPLE_COURSES: Record<string, GradebookCourseSummary[]> = {
   ],
 };
 
+/**
+ * The term chips: the student's course terms, ordered by the term list, and
+ * the one selected. Until UserContext has hydrated, `userId` is '' for EVERY
+ * visitor, so nothing shows: taking the logged-out branch then would put the
+ * demo chips in front of a signed-in user. A signed-in user with no terms
+ * sees their own empty state, never demo chips. The reads go through the read
+ * cache (lib/readCache.ts), so a revisit has its chips at once.
+ */
+function useTerms(userId: string | null | undefined, userReady: boolean, requestedTerm: string) {
+  const u = userReady && userId ? userId : null;
+  const coursesRead = useRead(u ? reads.courses(u) : null);
+  // The chips still work off the course terms alone if this fails or the
+  // project has no terms seeded — sort_key just stops informing the order,
+  // and currentTerm falls back to the local date rule.
+  const semestersRead = useRead(u ? reads.semesters() : null);
+  const semestersSettled = semestersRead.data !== undefined || semestersRead.error !== undefined;
+  const coursesSettled = coursesRead.data !== undefined || coursesRead.error !== undefined;
+  const termsLoading = !userReady || (!!u && !(coursesSettled && semestersSettled));
+  const { semesters, fallback } = React.useMemo(() => {
+    if (!userReady) return { semesters: [] as string[], fallback: "" };
+    if (!u) return { semesters: SAMPLE_SEMESTERS, fallback: SAMPLE_SEMESTERS[0] };
+    const terms = semestersRead.data?.semesters ?? [];
+    const labels = courseTermLabels(coursesRead.data?.courses ?? [], terms);
+    const preferred = labels.includes(requestedTerm)
+      ? requestedTerm
+      : // The server's current term wins (#766) — except under the frozen
+        // test-mode clock (#426), which must stay authoritative so every page
+        // agrees on "now"; currentTerm's default `today` is the real wall
+        // clock, hence threading now().
+        currentTerm(terms, new Date(now()), IS_TEST_MODE ? null : semestersRead.data?.current_term_id ?? null)?.label;
+    return { semesters: labels, fallback: preferred && labels.includes(preferred) ? preferred : labels[0] ?? "" };
+  }, [userReady, u, coursesRead.data, semestersRead.data, requestedTerm]);
+  // A chip the student picked, for the identity that picked it: a new
+  // identity (sign-out, a cleared stale session) starts from its own default.
+  const [picked, setPicked] = React.useState<{ owner: string; term: string } | null>(null);
+  const owner = userId ?? "";
+  const selected = picked?.owner === owner && semesters.includes(picked.term) ? picked.term : fallback;
+  const setSelected = React.useCallback((term: string) => setPicked({ owner, term }), [owner]);
+  const colorMap = React.useMemo(() => {
+    const colors: Record<string, string> = {};
+    for (const c of coursesRead.data?.courses ?? []) if (c.color) colors[c.course_id] = c.color;
+    return colors;
+  }, [coursesRead.data]);
+  return {
+    semesters: termsLoading ? [] : semesters, selected: termsLoading ? "" : selected, setSelected, termsLoading,
+    colorMap,
+  };
+}
+
 export function GradebookLanding() {
   const { userId, userReady } = useUser();
-  // Onboarding sends a student who chose Gradescope too here through the
-  // Google Calendar connect; a connect that failed says so on this page.
+  // Show errors from existing Google Calendar links returning here.
   useCalendarConnectError();
 
-  const [semesters, setSemesters] = React.useState<string[]>([]);
-  const [selected, setSelected] = React.useState<string>("");
-  const [courses, setCourses] = React.useState<GradebookCourseSummary[]>([]);
-  const [termGpa, setTermGpa] = React.useState<number | null>(null);
-  const [colorMap, setColorMap] = React.useState<Record<string, string>>({});
-  const [loading, setLoading] = React.useState(true);
-  // Whose terms `semesters`/`selected` currently hold: null while they load,
-  // else the userId they were loaded for ('' = the logged-out preview). On an
-  // identity change the summary effect runs in the same commit as the reset,
-  // still seeing the old selection; comparing owners keeps it from summarising
-  // the previous identity's term under the new id.
-  const [termsFor, setTermsFor] = React.useState<string | null>(null);
-  const termsReady = termsFor !== null && termsFor === (userId ?? "");
   const [uploadOpen, setUploadOpen] = React.useState(false);
   const [transcriptOpen, setTranscriptOpen] = React.useState(false);
 
@@ -127,117 +163,12 @@ export function GradebookLanding() {
       : new URLSearchParams(window.location.search).get("semester") ?? "",
   );
 
-  React.useEffect(() => {
-    // Until UserContext has hydrated, `userId` is '' for EVERY visitor, so it
-    // says nothing yet. Taking the logged-out branch on it put the demo chips
-    // in front of a signed-in user for the length of their terms request, and
-    // a click on one ("Fall 2025") was then overwritten by the real load's
-    // setSelected(currentTerm). With this gate a signed-in user has no chips
-    // at all until their own terms land, so there is no choice to overwrite.
-    if (!userReady) return;
-    // A new identity (sign-out, a cleared stale session) starts from nothing:
-    // the previous identity's chips and selection must not stay clickable, and
-    // the summary effect must wait for THIS identity's terms.
-    let stale = false;
-    setSemesters([]);
-    setSelected("");
-    setCourses([]);
-    setTermGpa(null);
-    setColorMap({});
-    setTermsFor(null);
-    setLoading(true);
-    // SAMPLE_SEMESTERS is the logged-out marketing preview only. A signed-in
-    // user with no terms must see their own empty state, never demo chips.
-    if (!userId) {
-      setSemesters(SAMPLE_SEMESTERS);
-      setSelected(SAMPLE_SEMESTERS[0]);
-      setTermsFor("");
-      return;
-    }
-    Promise.all([
-      getCourses(userId),
-      // The chips still work off the course terms alone if this 404s or the
-      // project has no terms seeded — sort_key just stops informing the order.
-      // A failed fetch leaves no server current term: currentTerm falls back
-      // to the local date rule.
-      getSemesters().catch(() => ({ semesters: [], current_term_id: null })),
-    ])
-      .then(([coursesRes, semestersRes]) => {
-        if (stale) return;
-        const all = coursesRes.courses ?? [];
-        const terms = semestersRes.semesters ?? [];
-        const labels = courseTermLabels(all, terms);
-        setSemesters(labels);
-        const preferred = labels.includes(requestedTerm)
-          ? requestedTerm
-          : // The server's current term wins (#766) — except under the frozen
-            // test-mode clock (#426), which must stay authoritative so every
-            // page agrees on "now"; currentTerm's default `today` is the real
-            // wall clock, hence threading now().
-            currentTerm(
-              terms,
-              new Date(now()),
-              IS_TEST_MODE ? null : semestersRes.current_term_id,
-            )?.label;
-        setSelected(preferred && labels.includes(preferred) ? preferred : labels[0] ?? "");
-        const colors: Record<string, string> = {};
-        for (const c of all) {
-          if (c.color) colors[c.course_id] = c.color;
-        }
-        setColorMap(colors);
-      })
-      .catch(() => {
-        if (stale) return;
-        setSemesters([]);
-        setSelected("");
-      })
-      .finally(() => {
-        if (!stale) setTermsFor(userId);
-      });
-    // An identity that changes mid-load must not have the old identity's
-    // terms applied over it.
-    return () => {
-      stale = true;
-    };
-  }, [userId, userReady, requestedTerm]);
-
-  React.useEffect(() => {
-    if (!termsReady) return;
-    if (!selected) {
-      setCourses([]);
-      setTermGpa(null);
-      setLoading(false);
-      return;
-    }
-    if (!userId) {
-      setCourses(SAMPLE_COURSES[selected] ?? []);
-      setTermGpa(null);
-      setLoading(false);
-      return;
-    }
-    // Two quick chip clicks put two summaries in flight; whichever answers
-    // last would otherwise paint its term's courses under the current chip.
-    // Only the request for the term still selected may touch state.
-    let stale = false;
-    setLoading(true);
-    getGradebookSummary(userId, selected)
-      .then((res) => {
-        if (stale) return;
-        setCourses(res.courses.length ? res.courses : []);
-        setTermGpa(res.gpa ?? null);
-      })
-      .catch(() => {
-        if (stale) return;
-        setCourses([]);
-        setTermGpa(null);
-      })
-      .finally(() => {
-        if (!stale) setLoading(false);
-      });
-    return () => {
-      stale = true;
-    };
-  }, [userId, selected, termsReady]);
+  const { semesters, selected, setSelected, termsLoading, colorMap } = useTerms(userId, userReady, requestedTerm);
+  const summary = useRead(userId && selected ? reads.gradebookSummary(userId, selected) : null);
+  // SAMPLE_COURSES is the logged-out marketing preview only.
+  const courses = !userId ? SAMPLE_COURSES[selected] ?? [] : summary.data?.courses ?? [];
+  const termGpa = userId ? summary.data?.gpa ?? null : null;
+  const loading = termsLoading || (!!userId && !!selected && summary.data === undefined && summary.error === undefined);
 
   const gridRef = React.useRef<HTMLDivElement>(null);
 
@@ -278,7 +209,7 @@ export function GradebookLanding() {
     e.preventDefault();
   };
 
-  if (!userReady) return null;
+  if (!userReady) return <GradebookLandingLoading />;
 
   return (
     <FullHeightScreen>
@@ -297,11 +228,15 @@ export function GradebookLanding() {
         <div
           className="flex items-start justify-between gap-4 flex-wrap"
         >
-          <SemesterChips
-            semesters={semesters}
-            selected={selected}
-            onSelect={setSelected}
-          />
+          {loading && semesters.length === 0 ? (
+            <SemesterChipsSkeleton />
+          ) : (
+            <SemesterChips
+              semesters={semesters}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          )}
           {userId && (
             <div className="flex items-center gap-3.5">
               {termGpa !== null && (
@@ -328,7 +263,7 @@ export function GradebookLanding() {
           )}
         </div>
         {loading ? (
-          <LoadingSkeleton />
+          <CourseGridSkeleton />
         ) : courses.length === 0 ? (
           <GradebookEmptyState semesterLabel={selected} onUpload={() => setUploadOpen(true)} />
         ) : (
@@ -368,23 +303,6 @@ export function GradebookLanding() {
         </>
       )}
     </FullHeightScreen>
-  );
-}
-
-function LoadingSkeleton() {
-  return (
-    <div
-      aria-hidden="true"
-      className="grid grid-cols-[repeat(3,_minmax(0,_1fr))]" style={{ gap: COURSE_CARD_GRID_GAP }}
-    >
-      {Array.from({ length: 6 }).map((_, i) => (
-        <div
-          key={i}
-          className="skeleton rounded-md"
-          style={{ height: COURSE_CARD_HEIGHT }}
-        />
-      ))}
-    </div>
   );
 }
 

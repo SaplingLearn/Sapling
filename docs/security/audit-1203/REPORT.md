@@ -11,6 +11,15 @@ The schema hardening (#989) and multi-semester (#988) PRs merged to main after t
 - That leaves 4 `INT` strict xfails, not 6. Package 6 below is down to AUD-P3-01 (a) and (b) and AUD-P5-05.
 - Nothing else in the report was re-checked against the new main. The range was not re-run.
 
+## Since the audit (2026-12-08): synced with main at `2c0012cf`
+
+Main had moved 397 commits. What that changed here (the range was not re-run):
+
+- **The legacy chat tutor is gone** (`046208b1`, the learning system without its loop flags): `routes/learn.py` no longer serves `/action` or `/end-session`, `services/tutor/run.py::_prepare_chat_run` is deleted, and `agents/tools/graph.py` has no mastery-write tool. The file and line references below that point at `services/tutor/run.py` or at the mastery tool are out of date.
+- **AUD-P6-03 still reproduces, on the loop's turn.** Its tests now assemble the prompt the way a learning-loop turn does (`services/loop/context.py::_context_blocks` + `agents/loop_tutor.py::assemble_turn_message`). A class chunk still passes through `format_rag_context` with nothing defanging the student-message marker (now `[STUDENT MESSAGE]`), so both strict xfails still fail on their own assertion. They now also say `raises=AssertionError`, so a renamed function can no longer pass for the finding. The loop puts the student's words in a nonce-delimited envelope after that marker, which makes the forgery weaker than in the legacy tutor; the package 8 fix still applies, at `format_rag_context` rather than `run.py`.
+- **AUD-P6-04's tool-side control changed:** no model tool moves mastery any more (PKG-14b), so the control test checks that instead of the per-call band.
+- **The canary walk** no longer sends the two deleted tutor routes, and maps `plan_id` to the victim's seeded plan (`rich-plan-cs-algorithms`), so the new `/api/learn/plans/{plan_id}` routes are walked and probed by the matrix.
+
 ## Read this first
 
 - **AUD-P5-08 is the top finding and it is already on production.** `backend/routes/extract.py` on `origin/production` (`e0dfe116f`) is byte-identical to the audited file (`git diff origin/production HEAD` is empty for it): both `async def` handlers call pypdf and OCR directly on the event loop, and `extract_text_from_pdf_native` has the same body there. A 15 KB PDF from any approved account stalled every request for 6.7 s on the range (CPython 3.13.11), and held the event loop 9.05 s when the same handler was re-run on the image's interpreter (3.13.18). Nothing was sent at production; this is from the code.

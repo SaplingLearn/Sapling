@@ -868,7 +868,8 @@ def test_function_smoke_fails_on_drift_and_on_a_body_it_never_reached():
     ]
     assert [r.status for r in results] == ["ok", "broken", "rejected", "rejected", "broken"]
     problems = function_smoke.failures(results)
-    listed = sorted(function_smoke.ARGUMENTS)                 # none of them is in `results`
+    # none of them is in `results`: each is reported as naming no function
+    listed = sorted(function_smoke.ARGUMENTS) + sorted(function_smoke.CANNOT_CALL_BLIND)
     assert len(problems) == 4 + len(listed)
     assert "does not have" in problems[0] and "42703" in problems[0]
     assert "CANNOT_CALL_BLIND" in problems[1]

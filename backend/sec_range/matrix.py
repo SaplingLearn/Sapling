@@ -92,6 +92,28 @@ def _resolve(node: dict, schema: dict) -> dict:
     return out if isinstance(out, dict) else {}
 
 
+def _example_string(node: dict, values: dict[str, str], name: str | None) -> str:
+    if name in values:
+        return values[name]
+    fmt = node.get("format")
+    if fmt == "date":
+        return "2026-03-11"
+    if fmt == "date-time":
+        return "2026-03-11T12:00:00Z"
+    text = "sec-probe"
+    lo, hi = node.get("minLength", 0), node.get("maxLength")
+    text = text.ljust(lo, "x")
+    return text[:hi] if hi is not None else text
+
+
+def _example_number(node: dict, kind: str) -> int | float:
+    lo = node.get("minimum", node.get("exclusiveMinimum", 0))
+    n = max(1, lo + (1 if "exclusiveMinimum" in node else 0))
+    if "maximum" in node:
+        n = min(n, node["maximum"])
+    return int(n) if kind == "integer" else float(n)
+
+
 def example(node: dict, schema: dict, values: dict[str, str], name: str | None = None, depth: int = 0) -> Any:
     """The smallest value `node` (a JSON-schema fragment of the OpenAPI
     document `schema`) accepts. A field named like a known object (`user_id`,
@@ -123,23 +145,9 @@ def example(node: dict, schema: dict, values: dict[str, str], name: str | None =
         return merged
     kind = node.get("type")
     if kind == "string" or (kind is None and name in values):
-        if name in values:
-            return values[name]
-        fmt = node.get("format")
-        if fmt == "date":
-            return "2026-03-11"
-        if fmt == "date-time":
-            return "2026-03-11T12:00:00Z"
-        text = "sec-probe"
-        lo, hi = node.get("minLength", 0), node.get("maxLength")
-        text = text.ljust(lo, "x")
-        return text[:hi] if hi is not None else text
+        return _example_string(node, values, name)
     if kind in ("integer", "number"):
-        lo = node.get("minimum", node.get("exclusiveMinimum", 0))
-        n = max(1, lo + (1 if "exclusiveMinimum" in node else 0))
-        if "maximum" in node:
-            n = min(n, node["maximum"])
-        return int(n) if kind == "integer" else float(n)
+        return _example_number(node, kind)
     if kind == "boolean":
         return False
     if kind == "array":

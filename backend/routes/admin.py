@@ -87,7 +87,7 @@ def _admin_errors():
     try:
         yield
     except AdminError as e:
-        raise HTTPException(status_code=domain_status(e, _ERROR_STATUS), detail=e.detail)
+        raise HTTPException(status_code=domain_status(e, _ERROR_STATUS), detail=e.detail) from e
 
 
 def _set_fields(body) -> dict:

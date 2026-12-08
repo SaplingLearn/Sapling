@@ -210,7 +210,7 @@ def main() -> None:
         time.sleep(RATE_DELAY)
 
     # Attach embeddings to records
-    for rec, vec in zip(records, embeddings):
+    for rec, vec in zip(records, embeddings, strict=True):
         rec["embedding"] = vec
 
     # ADR 0025 / #484: encrypt AFTER embedding (the embed pass above reads

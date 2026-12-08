@@ -87,10 +87,6 @@ JSON_ROUTES = [
      {"session_id": "s1", "user_id": "u1", "message": "hi"}),
     (abuse_limits.TUTOR_TURN, "u1", "post", "/api/learn/chat/stream",
      {"session_id": "s1", "user_id": "u1", "message": "hi"}),
-    (abuse_limits.TUTOR_TURN, "u1", "post", "/api/learn/action",
-     {"session_id": "s1", "user_id": "u1", "action_type": "hint"}),
-    (abuse_limits.TUTOR_TURN, "u1", "post", "/api/learn/mode-switch",
-     {"session_id": "s1", "user_id": "u1", "new_mode": "expository"}),
     (abuse_limits.TUTOR_SESSION_START, "u1", "post", "/api/learn/start-session",
      {"user_id": "u1", "topic": "Recursion"}),
     (abuse_limits.TUTOR_SESSION_START, "u1", "post", "/api/learn/start-session/stream",
@@ -292,7 +288,8 @@ def test_a_forwarding_header_does_not_buy_a_fresh_budget():
 def test_budgets_are_per_user():
     """One student's spent tutor budget never limits another's."""
     _exhaust(abuse_limits.TUTOR_TURN, "someone-else")
-    with patch("services.tutor.turns._open_turn_session", side_effect=HTTPException(404, "x")):
+    # the loop's entry check (#761) is the first step past the limiter
+    with patch("services.tutor.turns._require_turn_session", side_effect=HTTPException(404, "x")):
         r = client.post("/api/learn/chat", json={"session_id": "s1", "user_id": "u1", "message": "hi"})
     assert r.status_code == 404  # past the limiter
 
@@ -323,7 +320,6 @@ OVERLONG = [
     ("post", "/api/learn/chat/stream", {"session_id": "s1", "user_id": "u1", "message": LONG}),
     ("post", "/api/learn/chat", {"session_id": "s1", "user_id": "u1", "message": "hi", "mode": "evil"}),
     ("post", "/api/learn/start-session", {"user_id": "u1", "topic": "t", "mode": "Socratic!"}),
-    ("post", "/api/learn/action", {"session_id": "s1", "user_id": "u1", "action_type": "solve-it"}),
     ("post", "/api/notes/n1/chat", {"user_id": "u1", "message": LONG}),
     ("post", "/api/notes", {"user_id": "u1", "course_id": "c1", "body": "x" * 200_001}),
     ("post", "/api/notes", {"user_id": "u1", "course_id": "c1", "title": "x" * 301}),

@@ -80,7 +80,7 @@ describe("the List ⇄ Panel switcher", () => {
     // Only one pill: the tabs themselves are bare once the thumb is measured.
     expect(tab("list")).toHaveTwStyle({ background: "transparent" });
     expect(tab("list")).toHaveTwStyle({ color: "rgb(26, 24, 20)" });
-    expect(tab("panel")).toHaveTwStyle({ color: "rgb(111, 104, 87)" });
+    expect(tab("panel")).toHaveTwStyle({ color: "rgb(105, 98, 82)" }); // --text-muted
   });
 
   it("keeps the track's resting look: padding, gap, radius, colour and margin", () => {

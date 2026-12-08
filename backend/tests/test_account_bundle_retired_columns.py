@@ -31,7 +31,11 @@ _DOCUMENTS_AFTER_DROP = {
     "extracted_text", "deleted_at", "shareability", "shareability_confidence",
     "index_status", "index_attempts", "index_chunk_count", "index_leased_at", "index_error",
 }
-_SESSIONS_AFTER_DROP = {"id", "user_id", "offering_id", "mode", "topic", "summary_json"}
+_SESSIONS_AFTER_DROP = {
+    "id", "user_id", "offering_id", "mode", "topic", "summary_json",
+    # the learning loop's session columns (20261206174653_learning_system.sql)
+    "close_json", "close_phase", "loop_brief", "loop_state", "loop_state_rev",
+}
 
 
 def _old_source():
