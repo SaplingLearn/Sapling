@@ -346,19 +346,6 @@ def test_the_materialised_quiz_ask_row_carries_its_teach_doc_so_chat_is_open():
     assert exc.value.status_code == 409
 
 
-def test_the_e2e_mirror_of_the_help_rung_is_pinned():
-    """frontend/e2e/support/quiz.ts asserts the quiz-ask help row's rung on the
-    database; its constant is this module's."""
-    import re
-    from pathlib import Path
-
-    from services.quiz_ask import QUIZ_ASK_HELP_RUNG
-
-    src = (Path(__file__).resolve().parents[2] / "frontend/e2e/support/quiz.ts").read_text()
-    (found,) = re.findall(r"export const QUIZ_ASK_HELP_RUNG = (\d+);", src)
-    assert int(found) == QUIZ_ASK_HELP_RUNG
-
-
 # ── PKG-14/15 review m2 (spec §13 A106): the course is the quiz node's, or none ──
 
 

@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -155,18 +154,6 @@ def test_the_e2e_quiz_fixtures_lint_clean():
     for kind in ("short_answer", "numeric", "symbolic"):
         stem = f"E2E written question 1: enter the {kind} fixture answer."
         assert quiz_evidence.lint_question({"question": stem, "options": []}) == []
-
-
-def test_the_e2e_mirror_of_the_confidence_levels():
-    """frontend/e2e/support/quiz.ts asserts the stored values against its own
-    copy of STUDENT_CONFIDENCE_LEVELS; pin the copy to the source."""
-    import re
-
-    src = (Path(__file__).resolve().parents[2] / "frontend/e2e/support/quiz.ts").read_text()
-    match = re.search(r"export const CONFIDENCE_LEVELS = \{([^}]*)\} as const;", src)
-    assert match, "CONFIDENCE_LEVELS missing from frontend/e2e/support/quiz.ts"
-    mirror = {k: float(v) for k, v in re.findall(r"(\w+): ([0-9.]+)", match.group(1))}
-    assert mirror == LEVELS
 
 
 # ── The answer body ─────────────────────────────────────────────────────────

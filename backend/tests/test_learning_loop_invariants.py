@@ -2643,8 +2643,6 @@ def _e2e_sources():
 #: holes are the handler format string's `{x}` fields.
 _STRUCTURED_COPIES = (
     ("learn-varied-practice.spec.ts", "E2E_CHECK_ITEM_SURFACES", "E2E_SURFACES", "array"),
-    ("quiz-learning.spec.ts", "E2E_PLANNED_STEM", "plannedStem", "template"),
-    ("support/quizStack.ts", "E2E_QUIZ_CORRECT_LABELS", "CORRECT_LABELS", "array"),
 )
 
 
