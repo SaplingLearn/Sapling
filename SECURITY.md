@@ -360,7 +360,7 @@ The guard against a new call site reading ciphertext is not a grep of `routes/`:
 
 ### 6.1 Documents (`backend/routes/documents.py`)
 
-- **Allowed types:** `.pdf`, `.docx`, `.pptx`. Both extension and MIME type are validated.
+- **Allowed types:** `.pdf`, `.docx`, `.pptx`, `.xlsx`. Both extension and MIME type are validated.
 - **Max size:** 15 MB.
 - **No raw file persistence.** Files are extracted in-memory; only the metadata (name, category) and AI-generated summary/concept_notes (encrypted) are written to Supabase.
 - **Prompt sizing.** Extracted text is truncated to 12,000 characters before being passed to Gemini.

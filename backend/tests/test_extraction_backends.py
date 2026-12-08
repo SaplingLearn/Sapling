@@ -413,6 +413,120 @@ class TestTesseractBackend:
         with patch("pptx.Presentation", return_value=prs):
             assert tesseract_backend.extract_text_from_pptx_impl(b"") == ""
 
+    @staticmethod
+    def _xlsx(build) -> bytes:
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        build(wb)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def test_xlsx_impl_reads_every_sheet_row_by_row(self):
+        def build(wb):
+            ws = wb.active
+            ws.title = "Grades"
+            ws.append(["Name", "HW1", "HW2"])
+            ws.append(["Ana", 90, 85.0])
+            ws.append([])
+            ws.append(["Bo", None, 70.5])
+            wb.create_sheet("Blank")
+            wb.create_sheet("Notes")["A1"] = "Exam  on\nFriday"
+
+        text = tesseract_backend.extract_text_from_xlsx_impl(self._xlsx(build))
+        assert text == (
+            "Sheet: Grades\nName | HW1 | HW2\nAna | 90 | 85\nBo |  | 70.5"
+            "\n\nSheet: Notes\nExam on Friday"
+        )
+
+    def test_xlsx_impl_truncates_past_the_cap_headers_included(self, monkeypatch):
+        cap = 60
+        monkeypatch.setattr(tesseract_backend, "MAX_XLSX_CHARS", cap)
+
+        def build(wb):
+            wb.active.title = "S" * 10
+            for i in range(10):
+                wb.active.append([f"row {i}"])
+            wb.create_sheet("T" * 10).append(["x"])
+
+        text = tesseract_backend.extract_text_from_xlsx_impl(self._xlsx(build))
+        assert text.splitlines()[-1] == tesseract_backend.XLSX_TRUNCATED
+        assert len(text) <= cap
+        assert "row 9" not in text and "Sheet: TTTTTTTTTT" not in text
+
+    @staticmethod
+    def _raw_xlsx(sheet_xml: str) -> bytes:
+        import zipfile
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("[Content_Types].xml", (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                '<Default Extension="xml" ContentType="application/xml"/>'
+                '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                '</Types>'))
+            zf.writestr("_rels/.rels", (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+                '</Relationships>'))
+            zf.writestr("xl/workbook.xml", (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>'))
+            zf.writestr("xl/_rels/workbook.xml.rels", (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+                '</Relationships>'))
+            zf.writestr("xl/worksheets/sheet1.xml", (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                + sheet_xml + '</worksheet>'))
+        return buf.getvalue()
+
+    def test_xlsx_impl_ignores_a_huge_declared_dimension(self):
+        """A tiny sheet declaring A1:XFD1048576 with one cell on its last row
+        must not be padded to 17 billion cells."""
+        import time
+
+        data = self._raw_xlsx(
+            '<dimension ref="A1:XFD1048576"/><sheetData>'
+            '<row r="1048576"><c r="A1048576" t="inlineStr"><is><t>last</t></is></c></row>'
+            '</sheetData>')
+        t0 = time.monotonic()
+        text = tesseract_backend.extract_text_from_xlsx_impl(data)
+        assert time.monotonic() - t0 < 10
+        assert text == "Sheet: S\nlast"
+
+    def test_xlsx_impl_stops_at_the_scanned_cell_budget(self, monkeypatch):
+        monkeypatch.setattr(tesseract_backend, "MAX_XLSX_SCANNED_CELLS", 50_000)
+        rows = "".join(
+            f'<row r="{i}"><c r="XFD{i}" t="inlineStr"><is><t>x</t></is></c></row>'
+            for i in range(1, 11)
+        )
+        text = tesseract_backend.extract_text_from_xlsx_impl(
+            self._raw_xlsx(f"<sheetData>{rows}</sheetData>"))
+        assert text.splitlines()[-1] == tesseract_backend.XLSX_TRUNCATED
+        assert text.count("x") <= 4
+
+    def test_xlsx_impl_refuses_an_xml_bomb_before_openpyxl(self):
+        from services.archive_limits import ArchiveTooLarge
+
+        buf = io.BytesIO()
+        import zipfile
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("xl/workbook.xml", "<w/>")
+            zf.writestr("xl/worksheets/sheet1.xml", "<c/>" * 1_500_000)
+        with patch("openpyxl.load_workbook", side_effect=AssertionError("parsed")):
+            with pytest.raises(ArchiveTooLarge):
+                tesseract_backend.extract_text_from_xlsx_impl(buf.getvalue())
+
     def test_tesseract_available_returns_tuple(self):
         ok, ver = tesseract_backend.tesseract_available()
         assert isinstance(ok, bool)

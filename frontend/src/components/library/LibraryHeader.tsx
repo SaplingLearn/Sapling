@@ -156,7 +156,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
               data-testid="library-upload-input"
               type="file"
               multiple
-              accept=".pdf,.pptx,.docx"
+              accept=".pdf,.pptx,.docx,.xlsx"
               onChange={e => {
                 const files = [...(e.target.files || [])];
                 if (files.length) onFiles(files);
