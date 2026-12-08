@@ -18,6 +18,7 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui/Button";
 import { Switch as UiSwitch } from "@/components/ui/Switch";
 import { cn } from "@/lib/cn";
 
@@ -131,11 +132,11 @@ export function SettingsRail(props: SettingsRailProps) {
   return (
     <aside
       aria-label="Quiz settings"
-      className="flex flex-col gap-5 self-start rounded-lg border border-border bg-bg-panel p-6"
+      className="card flex flex-col gap-5 self-start p-6"
       data-testid="quiz-v2-setup-rail"
     >
       <div className="flex flex-col gap-2.5">
-        <span className="text-md font-semibold text-text">Length</span>
+        <span className="label-micro">Length</span>
         <div role="radiogroup" aria-label="Length" className="grid grid-cols-3 gap-2">
           {props.lengths.map((option) => {
             const on = option.key === props.length;
@@ -147,17 +148,22 @@ export function SettingsRail(props: SettingsRailProps) {
                 aria-checked={on}
                 onClick={() => props.onLength(option.key)}
                 className={cn(
-                  "flex flex-col items-center rounded-md border-[1.5px] px-1 py-2.5",
+                  // The app's option tile (`.answer-option`), stacked: its
+                  // border, hover and the selected ring are the shared ones.
+                  "answer-option flex-col items-center gap-0 px-1 py-2.5 text-center",
+                  on && "answer-option--selected",
                   q.raisedSm,
-                  on
-                    ? "border-brand-forest bg-sap-100 text-brand-forest [--raise:var(--sap-300)]"
-                    : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)] hover:bg-bg-subtle",
+                  on ? "[--raise:var(--sap-300)]" : "[--raise:var(--raise-neutral)]",
                 )}
                 data-testid={`quiz-v2-length-${option.key}`}
               >
-                <Glyph d={LENGTH_ICONS[option.key]} size={24} className="mb-1" />
-                <span className="text-md font-semibold leading-tight">{option.name}</span>
-                <span className="text-xs leading-snug opacity-85">{option.items} questions</span>
+                <Glyph
+                  d={LENGTH_ICONS[option.key]}
+                  size={24}
+                  className={cn("mb-1", on ? "text-accent" : "text-text-dim")}
+                />
+                <span className="text-md font-semibold leading-tight text-text">{option.name}</span>
+                <span className="text-xs leading-snug text-text-muted">{option.items} questions</span>
               </button>
             );
           })}
@@ -165,16 +171,16 @@ export function SettingsRail(props: SettingsRailProps) {
       </div>
 
       <div className="flex flex-col gap-2.5">
-        <span className="text-md font-semibold text-text">Question types</span>
-        <button
-          type="button"
+        <span className="label-micro">Question types</span>
+        <Button
           onClick={props.onOpenTypes}
           className={cn(
-            "flex items-center gap-3 rounded-xl border-[1.5px] p-3.5 text-left",
+            // The app's button, laid out as a row the width of the rail.
+            "w-full justify-start gap-3 rounded-md p-3.5 text-left",
             q.raisedSm,
             examPreset
               ? "border-info bg-info-soft [--raise:var(--raise-info)]"
-              : "border-border bg-bg-panel [--raise:var(--raise-neutral)]",
+              : "[--raise:var(--raise-neutral)]",
           )}
           data-testid="quiz-v2-open-types"
         >
@@ -195,7 +201,7 @@ export function SettingsRail(props: SettingsRailProps) {
             </span>
           </span>
           <span className="text-md font-semibold text-accent">Change</span>
-        </button>
+        </Button>
       </div>
 
       <Setting
@@ -235,9 +241,10 @@ export function SettingsRail(props: SettingsRailProps) {
       <Raised
         tone="accent"
         fill="solid"
+        size="lg"
         onClick={props.onStart}
         disabled={Boolean(props.blocked) || props.starting}
-        className="h-14 w-full rounded-md text-lg"
+        className="w-full"
         data-testid="quiz-v2-start"
       >
         {props.starting ? "Starting…" : "Start Quiz"}

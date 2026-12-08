@@ -80,7 +80,18 @@
   --quiz-ease-fall: cubic-bezier(0.3, 0.6, 0.6, 1);
 }
 
-/* ── the raised surface ──────────────────────────────────────────────── */
+/* ── the raised surface (handoff §4.3) ───────────────────────────────
+ *
+ * The 3D style: a surface stands off the page on a solid edge in its own
+ * tone's darker sibling (`--raise`, set per tone by the element), sinks
+ * onto that edge when pressed, and rises when chosen.
+ *
+ * `.raised` is on every `Raised` key (kit.tsx), which is the house `.btn`;
+ * `.raisedSm` sits on house buttons, fields and pins. So nothing here sets
+ * a colour: a background rule would outrank `.btn--primary` (same layer,
+ * higher specificity) and turn a pressed primary pale under white type.
+ * Only the edge and the movement are the quiz's.
+ */
 
 .raised {
   box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
@@ -119,6 +130,12 @@
 .lifted {
   transform: translateY(calc(-1 * var(--sp-1)));
   box-shadow: 0 var(--sp-3) 0 var(--raise, var(--raise-neutral));
+}
+
+/* A surface that stands on its edge but is not a key: a card, a file row,
+ * the chosen wager. No press of its own. */
+.raisedCard {
+  box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
 }
 
 /* ── motion (the simulation's `qs-*` keyframes) ──────────────────────── */

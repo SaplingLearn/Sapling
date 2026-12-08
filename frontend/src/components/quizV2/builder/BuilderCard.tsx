@@ -7,14 +7,23 @@
  * The card is a checkbox: pressing it adds the concept to the tray. Opening
  * the concept's detail is a second, separate control in its corner, because a
  * button inside a checkbox is two controls fighting over one click.
+ *
+ * It is the app's card (a panel, a hairline border, the large radius) and it
+ * stays where it is: nothing lifts on hover or sinks on press. Its tick is
+ * `ui/Menu`'s `CheckBox`, its exam tag a `ui/Chip`, and the detail opener a
+ * `ui/Button`.
  */
 
 import React from "react";
 
 import { ConceptNode } from "@/components/graph/ConceptNode";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
+import { CheckBox } from "@/components/ui/Menu";
 import { cn } from "@/lib/cn";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
+import { quizStyles as q } from "../kit";
 import { flagOf, tierOf } from "../setup/ConceptCard";
 import type { Tier } from "../setup/ConceptCard";
 import { statusLine } from "./builderModel";
@@ -60,7 +69,7 @@ export function Mark({
       {flag?.label === "Ready to learn" && (
         <span
           aria-hidden="true"
-          className="absolute inset-0 rounded-full border-[1.5px] border-dashed border-info"
+          className="absolute inset-0 rounded-full border-2 border-dashed border-info"
         />
       )}
       {badge && flag?.label === "Weak point" && (
@@ -110,16 +119,16 @@ export function BuilderCard({
         aria-checked={on}
         onClick={onToggle}
         className={cn(
-          "flex min-h-25 w-full gap-3 rounded-lg border-[1.5px] py-3.5 pl-3 pr-3.5 text-left",
-          "transition-transform duration-100 hover:-translate-y-0.5 active:translate-y-0.75",
-          "shadow-[0_4px_0_var(--raise)]",
+          "flex min-h-25 w-full gap-3 rounded-lg border py-3.5 pl-3 pr-3.5 text-left",
+          "transition-[transform,background-color,border-color] duration-(--dur-fast) hover:-translate-y-0.5 active:translate-y-0.5",
+          q.raisedCard,
           on
-            ? "border-brand-forest bg-accent-soft [--raise:var(--brand-forest)]"
+            ? "border-accent bg-accent-soft [--raise:var(--brand-forest)]"
             : weak
               ? "border-err-soft bg-err-soft/50 [--raise:var(--err-soft)]"
               : stale
                 ? "border-warn-soft bg-warn-soft/50 [--raise:var(--warn-soft)]"
-                : "border-border-strong bg-bg-panel [--raise:var(--raise-neutral)]",
+                : "border-border bg-bg-panel hover:border-border-strong [--raise:var(--raise-neutral)]",
         )}
         data-testid={`quiz-v2-builder-concept-${tile.concept_id}`}
       >
@@ -138,34 +147,25 @@ export function BuilderCard({
             {statusLine(tile)}
           </span>
           {(tile.exams?.length ?? 0) > 0 && (
-            <span className="mt-1.5 inline-flex self-start rounded-full bg-bg-soft px-2 py-0.5 text-2xs uppercase tracking-wide text-text-dim">
-              {tile.exams![0]}
-            </span>
+            <Chip className="mt-1.5 self-start">{tile.exams![0]}</Chip>
           )}
         </span>
-        <span
-          aria-hidden="true"
-          className={cn(
-            "absolute right-3 top-3 grid size-5 place-items-center rounded-sm border-[1.5px] text-2xs",
-            on
-              ? "border-brand-forest bg-brand-forest text-text-on-fill"
-              : "border-border-strong bg-bg-panel",
-          )}
-        >
-          {on ? "✓" : ""}
+        <span className="absolute right-3 top-3">
+          <CheckBox checked={on} />
         </span>
       </button>
       {onDetail && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={(e) => onDetail(e.currentTarget)}
           aria-label={`About ${tile.name}`}
           aria-haspopup="dialog"
-          className="absolute bottom-3 right-3 grid size-6 place-items-center rounded-full text-sm font-semibold text-text-muted hover:bg-bg-soft hover:text-text focus-visible:ring-2 focus-visible:ring-accent"
+          className="absolute bottom-3 right-3 size-6 justify-center rounded-full p-0 font-semibold text-text-muted hover:text-text"
           data-testid={`quiz-v2-builder-detail-${tile.concept_id}`}
         >
           i
-        </button>
+        </Button>
       )}
     </div>
   );

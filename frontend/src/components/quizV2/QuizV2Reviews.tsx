@@ -23,7 +23,9 @@
 
 import React from "react";
 
-import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 import { Raised } from "./kit";
 
@@ -109,16 +111,16 @@ export function QuizV2Reviews({
     <section className="flex flex-col gap-6" data-testid="quiz-v2-reviews">
       <header className="flex flex-col gap-1">
         {onBack && (
-          <button
-            type="button"
+          <Button
+            variant="link"
             onClick={onBack}
-            className="self-start text-md text-text-muted hover:text-text"
+            className="self-start"
             data-testid="quiz-v2-reviews-back"
           >
             ‹ Quiz Builder
-          </button>
+          </Button>
         )}
-        <h1 className="text-3xl text-text">Quick reviews</h1>
+        <h1 className="h-serif m-0 text-4xl text-text">Quick reviews</h1>
       </header>
 
       {due.length === 0 ? (
@@ -131,19 +133,20 @@ export function QuizV2Reviews({
               dropped (owner, 2026-12-05): a review asks for a wager and moves
               XP both ways like any quiz. */}
           <div
-            className="flex flex-wrap items-center gap-6 rounded-xl bg-info-soft px-6 py-5.5"
+            // The app's card, in the review's own tint.
+            className="card flex flex-wrap items-center gap-6 border-transparent bg-info-soft px-6 py-5"
             data-testid="quiz-v2-reviews-card"
           >
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <span className="text-2xs tracking-[0.14em] text-info uppercase">Due now</span>
+              <span className="label-micro text-info">Due now</span>
               <h2
-                className="m-0 font-serif text-[30px] leading-[1.15] font-semibold tracking-[-0.015em] text-text"
+                className="h-serif m-0 text-3xl text-text"
                 data-testid="quiz-v2-reviews-meta"
               >
                 {plan!.questions} question{plan!.questions === 1 ? "" : "s"} · about{" "}
                 {plan!.minutes} minute{plan!.minutes === 1 ? "" : "s"}
               </h2>
-              <p className="m-0 max-w-[62ch] text-lg leading-[1.55] text-text">
+              <p className="m-0 max-w-[62ch] text-lg leading-normal text-text">
                 Sapling picked these from questions you missed and topics you haven&apos;t been
                 tested on in a while. Answer them like any quiz question.
               </p>
@@ -169,9 +172,7 @@ export function QuizV2Reviews({
 
           <section className="flex flex-col gap-2">
             <div className="flex items-baseline gap-2.5">
-              <h3 className="m-0 font-serif text-xl leading-tight font-semibold text-text">
-                In this review
-              </h3>
+              <h3 className="h-serif m-0 text-xl text-text">In this review</h3>
               <span className="text-md text-text-muted">
                 Picked from what needs to be tested again.
               </span>
@@ -201,9 +202,7 @@ export function QuizV2Reviews({
                   {/* §16.4: a logged mix-up is the most useful thing this
                       row can say, so it says it rather than a percentage. */}
                   {concept.misconception && (
-                    <span className="rounded-full bg-warn/15 px-2 py-0.5 text-xs text-warn">
-                      Weak point
-                    </span>
+                    <Chip variant="warn">Weak point</Chip>
                   )}
                   <span className="text-sm tabular-nums text-text-muted">
                     {Math.round(concept.mastery * 100)}%
@@ -217,7 +216,7 @@ export function QuizV2Reviews({
 
       {upcoming.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="text-base font-medium text-text">Coming up</h2>
+          <h2 className="label-micro m-0">Coming up</h2>
           <ul className="flex flex-col gap-1" data-testid="quiz-v2-reviews-upcoming">
             {upcoming.map((row) => (
               <li
@@ -239,7 +238,7 @@ export function QuizV2Reviews({
       )}
 
       <section className="flex flex-col gap-2">
-        <h2 className="text-base font-medium text-text">Where these come from</h2>
+        <h2 className="label-micro m-0">Where these come from</h2>
         <ul className="flex flex-col gap-2" data-testid="quiz-v2-reviews-sources">
           {SOURCES.map((source) => (
             <li key={source.label} className="flex flex-col">
@@ -263,16 +262,14 @@ export function QuizV2Reviews({
 function NothingDue({ upcoming }: { upcoming: { name: string; days: number | null }[] }) {
   const next = upcoming[0];
   return (
-    <div
-      className={cn("flex flex-col gap-1 rounded-lg border border-border bg-bg-panel p-4")}
-      data-testid="quiz-v2-reviews-empty"
-    >
-      <span className="text-lg text-text">Nothing due right now</span>
-      <span className="text-md text-text-muted">
-        {next
+    <EmptyState
+      title="Nothing due right now"
+      body={
+        next
           ? `Next up: ${next.name}, ${dueIn(next.days)}.`
-          : "Everything you've learned is still fresh."}
-      </span>
-    </div>
+          : "Everything you've learned is still fresh."
+      }
+      testid="quiz-v2-reviews-empty"
+    />
   );
 }

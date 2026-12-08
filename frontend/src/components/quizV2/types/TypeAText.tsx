@@ -1,12 +1,13 @@
 "use client";
 
 /**
- * The written-answer surface the recall, exam and concept types share
- * (`Quiz Simulation.dc.html`: the `short`, `scenario`, `explain` and `flaw`
- * boxes), kept beside `TypeA` because `shared.tsx`'s `TextAnswer` is the
- * older, flat version other types still draw.
+ * The written-answer surface the recall, exam and concept types share: the
+ * `short`, `scenario`, `explain` and `flaw` boxes, a case's written parts
+ * and the dialogue's reply.
  *
- * What it adds over that one:
+ * The box is the app's text field (`ui/field`), at the answer rows' text
+ * size so a written answer does not read smaller than a choice. What it
+ * adds to the field:
  *
  * - **The 2,000-character cap** (takeover §10b). The server clips at the same
  *   number, so a longer paste used to be accepted on screen and quietly cut on
@@ -21,6 +22,7 @@
 
 import React from "react";
 
+import { fieldClass } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { VerdictBadge, quizStyles as s } from "../kit";
@@ -52,8 +54,26 @@ export function clipChars(text: string): string {
 const MARK_CLASS: Record<"right" | "wrong" | "none", string> = {
   right: "border-positive [--raise:var(--quiz-right-raise)]",
   wrong: "border-state-struggle [--raise:var(--quiz-wrong-raise)]",
-  none: "border-border [--raise:var(--raise-neutral)]",
+  none: "[--raise:var(--raise-neutral)]",
 };
+
+/** A field's border and raise by how it was marked. The border carries the
+ *  outcome, as it does on the v1 quiz's written answer; nothing else about
+ *  the field changes. */
+export function markClass(mark: Mark): string {
+  return MARK_CLASS[mark ?? "none"];
+}
+
+/** The app's text field at the answer rows' size (16px on a 10/12 inset,
+ *  as the v1 quiz's `.quiz-question__written-input` sets it), and with that
+ *  rule's locked look: full ink, no browser fade. The first build greyed
+ *  the box on Check and the answer the student was being marked on looked
+ *  switched off. */
+export const ANSWER_FIELD = cn(
+  fieldClass,
+  "px-3 py-2.5 text-lg leading-normal text-text placeholder:text-text-muted",
+  "disabled:opacity-100 disabled:[-webkit-text-fill-color:var(--text)]",
+);
 
 /** What the counter says, and whether it is a nudge (quieter) rather than a tally. */
 function counterText(
@@ -140,14 +160,9 @@ export function WrittenBox({
         placeholder={placeholder}
         data-locked={locked ? "true" : "false"}
         data-mark={mark ?? "none"}
-        // A locked box keeps its ink: the first build greyed it on Check and
-        // the answer the student was being marked on looked switched off.
-        className={cn(
-          "w-full resize-none rounded-quiz border bg-bg-panel px-4.5 py-3.5 text-lg leading-normal text-text outline-none",
-          "placeholder:text-text-muted focus-visible:border-accent",
-          MARK_CLASS[mark ?? "none"],
-          s.raised,
-        )}
+        // `resize-none` because the height is the hint about how much to
+        // write; a dragged-out box is the student guessing.
+        className={cn(ANSWER_FIELD, "resize-none", markClass(mark), s.raised)}
         data-testid={`${testid}-input`}
       />
       {showNote && (
@@ -221,13 +236,8 @@ export function RubricList({ result, testid }: { result: TypeProps["result"]; te
     .filter((row) => row.text);
   if (!result || rubric.length === 0) return null;
   return (
-    <div
-      className="rounded-xl border border-border bg-bg-panel px-4 py-3.5"
-      data-testid={testid}
-    >
-      <p className="mb-2.5 text-2xs font-semibold tracking-widest text-text-muted uppercase">
-        Rubric
-      </p>
+    <div className="card px-4 py-3.5" data-testid={testid}>
+      <p className="label-micro mb-2.5">Rubric</p>
       <ul className="flex flex-col gap-2">
         {rubric.map((row, index) => {
           const met = criterionMark(result.parts, row.id, row.text, index);
@@ -239,7 +249,7 @@ export function RubricList({ result, testid }: { result: TypeProps["result"]; te
               data-met={met === undefined ? "unknown" : met ? "true" : "false"}
             >
               {met === undefined ? (
-                <span className="size-[22px] shrink-0 rounded-full border border-border-strong" />
+                <span className="size-5.5 shrink-0 rounded-full border border-border-strong" />
               ) : (
                 <VerdictBadge verdict={met ? "correct" : "wrong"} size={22} />
               )}
@@ -252,13 +262,13 @@ export function RubricList({ result, testid }: { result: TypeProps["result"]; te
   );
 }
 
-/** The scenario, case or source a question hangs off, in the simulation's
- *  blue (`--info-soft`). `shared.tsx`'s `Stem` is the grey recessed one. */
+/** The scenario, case or source a question hangs off, on the info tint so
+ *  it reads as something to read rather than something to press. */
 export function StemBox({ text, testid }: { text: string; testid?: string }) {
   if (!text) return null;
   return (
     <div
-      className="rounded-xl border border-border bg-info-soft px-5 py-3.5 text-lg leading-relaxed text-text"
+      className="rounded-md border border-border bg-info-soft px-4 py-3 text-lg leading-relaxed text-text"
       data-testid={testid ?? "quiz-v2-stem"}
     >
       {text}

@@ -7,15 +7,19 @@
  * Three chips fit. Past three it shows two and "+N more", so the button never
  * has to share its row with a wall of names. It is only there once something
  * is chosen: an empty tray would be a button that cannot be pressed.
+ *
+ * A chip is the quiz's own concept chip (kit `Pill` with its dot) holding a
+ * remove button; that button and "Set up quiz" are `ui/Button`s.
  */
 
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
-import { quizStyles as q } from "../kit";
+import { Pill, quizStyles as q } from "../kit";
 import { CONCEPT_DOT, tierOf } from "../setup/ConceptCard";
 
 export function BuilderTray({
@@ -43,27 +47,23 @@ export function BuilderTray({
           const tile = byId.get(id);
           const name = tile?.name ?? id;
           return (
-            <span
+            <Pill
               key={id}
-              className="inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-full border border-border bg-bg-subtle pl-2.5 pr-1.5 text-md font-medium whitespace-nowrap"
-              data-testid={`quiz-v2-builder-chip-${id}`}
+              dot={tile ? CONCEPT_DOT[tierOf(tile.mastery)] : undefined}
+              className="shrink-0 pr-1"
+              testid={`quiz-v2-builder-chip-${id}`}
             >
-              <span
-                aria-hidden="true"
-                className="size-2 rounded-full"
-                // Runtime: the concept's tier colour.
-                style={{ background: tile ? CONCEPT_DOT[tierOf(tile.mastery)] : undefined }}
-              />
               {name}
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => onRemove(id)}
                 aria-label={`Remove ${name}`}
-                className="grid size-5 place-items-center rounded-full text-text-muted hover:bg-bg-soft"
+                className="size-5 justify-center rounded-full p-0 text-text-muted hover:text-text"
               >
-                <Icon name="close" size={9} />
-              </button>
-            </span>
+                <Icon name="x" size={10} />
+              </Button>
+            </Pill>
           );
         })}
         {more && (
@@ -75,19 +75,17 @@ export function BuilderTray({
           </span>
         )}
       </div>
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        size="lg"
         onClick={onSetUp}
-        className={cn(
-          "inline-flex h-12 min-w-60 items-center justify-center gap-3 rounded-xl bg-brand-forest px-8 text-xl font-bold whitespace-nowrap text-text-on-fill",
-          "[--raise:var(--raise-accent)]",
-          q.raised,
-        )}
+        // h-10: the quiz's large key (kit `Raised`), a pixel over `.btn--lg`.
+        className={cn("h-10 justify-center whitespace-nowrap", "[--raise:var(--raise-accent)]", q.raised)}
         data-testid="quiz-v2-builder-setup"
       >
         Set up quiz
-        <Icon name="chevron-right" size={15} />
-      </button>
+        <Icon name="chevron-right" size={14} />
+      </Button>
     </div>
   );
 }

@@ -14,6 +14,9 @@
 
 import React from "react";
 
+import { Skeleton } from "@/components/Skeleton";
+import { Chip } from "@/components/ui/Chip";
+
 import { SPARK } from "./icons";
 import { Glyph } from "./Glyph";
 
@@ -31,18 +34,19 @@ export function ExamLoading({ status }: { status: string }) {
   return (
     <div
       role="status"
-      className="flex flex-col gap-3 rounded-lg border-[1.5px] border-info bg-info-soft px-5 py-4.5"
+      // The app's card, in the exam preset's own tint.
+      className="card flex flex-col gap-3 border-info bg-info-soft px-5 py-4.5 shadow-none"
       data-testid="quiz-v2-type-picker-loading"
     >
       <span className="inline-flex items-center gap-2.5 text-base font-bold text-info">
         <span
           aria-hidden="true"
-          className="size-4 rounded-full border-[2.5px] border-info/25 border-t-info motion-safe:animate-spin"
+          className="size-4 rounded-full border-2 border-info/25 border-t-info motion-safe:animate-spin"
         />
         {status}
       </span>
-      <span aria-hidden="true" className="h-3 w-4/5 rounded-xs bg-info/15 motion-safe:animate-pulse" />
-      <span aria-hidden="true" className="h-3 w-3/5 rounded-xs bg-info/15 motion-safe:animate-pulse" />
+      <Skeleton height={12} width="80%" />
+      <Skeleton height={12} width="60%" />
     </div>
   );
 }
@@ -50,7 +54,7 @@ export function ExamLoading({ status }: { status: string }) {
 export function ExamWhy({ plan }: { plan: ExamPlan }) {
   return (
     <div
-      className="flex flex-col gap-3 rounded-lg border-[1.5px] border-info bg-info-soft px-5 py-4.5"
+      className="card flex flex-col gap-3 border-info bg-info-soft px-5 py-4.5 shadow-none"
       data-testid="quiz-v2-type-picker-why"
     >
       <span className="inline-flex items-center gap-2 text-base font-bold text-info">
@@ -67,12 +71,7 @@ export function ExamWhy({ plan }: { plan: ExamPlan }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-sm font-semibold text-info">Based on</span>
           {plan.sources.map((source) => (
-            <span
-              key={source}
-              className="inline-flex h-6 items-center rounded-full border border-info/30 bg-bg-panel px-2.5 text-sm font-semibold text-text"
-            >
-              {source}
-            </span>
+            <Chip key={source}>{source}</Chip>
           ))}
         </div>
       )}

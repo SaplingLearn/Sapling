@@ -10,25 +10,25 @@
 
 import React from "react";
 
+import { Button, Chip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { quizStyles as s } from "../kit";
 import { STAGE_STEP, STEP_LABELS, type PracticeStage } from "./model";
 
-/** The label above a group of choices or a list (`10px / 0.14em / uppercase`). */
-export const SECTION_LABEL =
-  "text-2xs font-medium tracking-[0.14em] text-text-muted uppercase";
+/** The label above a group of choices or a list: the app's `.label-micro`. */
+export const SECTION_LABEL = "label-micro";
 
-/** The white card the prototype uses for stats, tips and asides. */
-export const CARD = "rounded-lg border border-border bg-bg-panel shadow-xs";
+/** The app's card (`.card`), for stats, tips, rows and asides. */
+export const CARD = "card";
 
-/** The dark green key the frames end on ("Read these files", "Make practice"). */
-export const PRIMARY_KEY = cn(
-  "inline-flex h-13 items-center justify-center gap-2.5 rounded-quiz-key border-2 border-brand-forest bg-brand-forest px-7 text-lg font-bold whitespace-nowrap text-white",
-  "[--raise:var(--raise-accent)]",
-  s.raised,
-  "aria-disabled:border-bg-subtle aria-disabled:bg-bg-subtle aria-disabled:text-ink-400",
-);
+/**
+ * What the frames' closing key ("Read these files", "Make practice") adds to
+ * the app's primary `Button`: it fills its column, and it carries the raise
+ * hooks the 3D style refills in its own PR. The shape, the colour and the
+ * disabled inks are `.btn--primary`'s.
+ */
+export const PRIMARY_KEY = cn("justify-center whitespace-nowrap [--raise:var(--raise-accent)]", s.raised);
 
 export interface PracticeFrameProps {
   stage: PracticeStage;
@@ -52,26 +52,18 @@ export function PracticeFrame({
     <div className="flex flex-col" data-testid="quiz-v2-practice" data-stage={stage}>
       <header className="flex flex-wrap items-center gap-x-4.5 gap-y-3 border-b border-border pb-4">
         {onBack && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={onBack}
-            className="-ml-1 inline-flex h-9 items-center gap-1 rounded-sm pr-2.5 pl-1.5 text-md font-medium whitespace-nowrap text-text-muted hover:bg-bg-subtle hover:text-text"
+            className="-ml-2.5 whitespace-nowrap text-text-muted hover:text-text"
             data-testid="quiz-v2-practice-back-to-builder"
           >
             ‹ {backLabel}
-          </button>
+          </Button>
         )}
-        <h1 className="m-0 font-serif text-3xl leading-tight font-medium tracking-[-0.015em] whitespace-nowrap">
-          Practice from your files
-        </h1>
-        {courseLabel && (
-          <span
-            className="inline-flex h-9 items-center gap-2 rounded-md border border-border-strong bg-bg-panel px-3 text-md"
-            data-testid="quiz-v2-practice-course"
-          >
-            <strong>{courseLabel}</strong>
-          </span>
-        )}
+        <h1 className="h-serif m-0 text-3xl whitespace-nowrap">Practice from your files</h1>
+        {courseLabel && <Chip data-testid="quiz-v2-practice-course">{courseLabel}</Chip>}
         <span className="flex-1" />
         <ol
           aria-label="Steps"
@@ -87,22 +79,22 @@ export function PracticeFrame({
                 data-testid={`quiz-v2-practice-step-${i + 1}`}
                 data-state={i === current ? "current" : reached ? "done" : "next"}
                 className={cn(
-                  "inline-flex items-center gap-1.75 text-md whitespace-nowrap",
-                  i === current ? "font-bold" : "font-medium",
+                  "inline-flex items-center gap-2 text-md whitespace-nowrap",
+                  i === current ? "font-semibold" : "font-medium",
                   reached ? "text-text" : "text-text-muted",
                 )}
               >
                 <span
                   className={cn(
-                    "grid size-5.5 place-items-center rounded-full text-sm font-bold",
-                    reached ? "bg-brand-forest text-white" : "bg-bg-subtle text-text-muted",
+                    "grid size-5 place-items-center rounded-full text-xs font-semibold",
+                    reached ? "bg-brand-forest text-text-on-fill" : "bg-bg-subtle text-text-muted",
                   )}
                 >
                   {i + 1}
                 </span>
                 {label}
                 {i < STEP_LABELS.length - 1 && (
-                  <span aria-hidden="true" className="ml-0.75 h-[1.5px] w-4.5 bg-border-strong" />
+                  <span aria-hidden="true" className="ml-1 h-px w-4 bg-border-strong" />
                 )}
               </li>
             );
@@ -123,8 +115,13 @@ export interface SegOption {
 }
 
 /**
- * One row of raised choices (`peSeg`): a title and an optional line under
- * it, the chosen one in the soft green.
+ * One row of choice cards (`peSeg`): a title and an optional line under it,
+ * the chosen one in the accent tint.
+ *
+ * Bespoke because the app's pick-one controls (`ui/SegmentedControl`,
+ * `ui/Toggle`) take a one-word label and nothing under it. A choice with no
+ * second line uses `SegmentedControl` instead (the file kind, `UploadStep`).
+ * The card is the app's: `--r-md`, a hairline border, the accent for chosen.
  */
 export function SegGroup({
   label,
@@ -160,14 +157,14 @@ export function SegGroup({
             onClick={() => onPick(option.key)}
             data-testid={`${testid}-${option.key}`}
             className={cn(
-              "flex flex-col items-start gap-0.5 rounded-quiz-key border-[1.5px] px-3.5 py-3 text-left",
+              "flex flex-col items-start gap-0.5 rounded-md border px-3.5 py-3 text-left text-text",
               s.raisedSm,
               on
-                ? cn("border-brand-forest bg-accent-soft text-sap-800 [--raise:var(--sap-300)]", s.lifted)
-                : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)]",
+                ? cn("border-accent bg-accent-soft [--raise:var(--sap-300)]", s.lifted)
+                : "border-border bg-bg-panel hover:border-border-strong hover:bg-bg-subtle [--raise:var(--raise-neutral)]",
             )}
           >
-            <span className="text-base font-bold">{option.title}</span>
+            <span className="text-md font-semibold">{option.title}</span>
             {option.sub && <span className="text-sm leading-snug text-text-muted">{option.sub}</span>}
           </button>
         );
@@ -192,7 +189,7 @@ export function TypeBar({
 }) {
   return (
     <div className="flex flex-col gap-2.5" data-testid={testid} data-by={byPoints ? "points" : "count"}>
-      <div className="flex h-3.5 gap-0.5 overflow-hidden rounded-xs" aria-hidden="true">
+      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
         {slices.map((slice) => (
           <span
             key={slice.key}
@@ -207,7 +204,7 @@ export function TypeBar({
         {slices.map((slice) => (
           <span key={slice.key} className="inline-flex items-center gap-1.5 whitespace-nowrap">
             <span
-              className="size-2.25 rounded-[2px]"
+              className="size-2 rounded-full"
               // Runtime: the type's own colour.
               style={{ background: slice.color }}
             />

@@ -208,14 +208,20 @@ export function QuizWagerBar({
               selected
                 ? cn("border-accent bg-sap-100 text-accent [--raise:var(--raise-accent)]", s.lifted)
                 : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)] hover:border-border-strong",
-              disabled && "cursor-not-allowed opacity-60",
+              // Muted ink on the subtle fill, never a fade.
+              disabled && "cursor-not-allowed",
+              disabled && !selected && "bg-bg-subtle text-ink-400 hover:border-border",
             )}
           >
             <span className="font-bold">{wager.label}</span>
             <kbd
               className={cn(
                 "grid size-5 place-items-center rounded-xs border text-2xs font-semibold",
-                selected ? "border-accent/40 text-accent" : "border-border text-text-dim",
+                selected
+                  ? "border-accent/40 text-accent"
+                  : disabled
+                    ? "border-border text-ink-400"
+                    : "border-border text-text-dim",
               )}
             >
               {wager.key}

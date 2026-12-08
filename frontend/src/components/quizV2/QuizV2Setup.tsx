@@ -33,6 +33,8 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import type {
   QuizV2ConceptTile,
   QuizV2Config,
@@ -179,32 +181,27 @@ export function QuizV2Setup({
     <div className="flex flex-col" data-testid="quiz-v2-setup">
       <header className="flex items-center gap-4 border-b border-border pb-4">
         {onBack && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={onBack}
-            className="inline-flex h-9 items-center gap-1 rounded-xs px-2 text-md text-text-muted hover:bg-bg-subtle hover:text-text"
+            className="-ml-2 gap-1 px-2 text-text-dim"
             data-testid="quiz-v2-setup-back"
           >
             <QuizArt name="chevron-left" size={16} />
             {backLabel ?? "Back"}
-          </button>
+          </Button>
         )}
         <span className="flex-1" />
         {onBrowse && (
-          <button
-            type="button"
-            onClick={onBrowse}
-            className="text-md font-semibold text-accent hover:underline"
-            data-testid="quiz-v2-setup-browse"
-          >
+          <Button size="sm" onClick={onBrowse} data-testid="quiz-v2-setup-browse">
             Browse all concepts
-          </button>
+          </Button>
         )}
       </header>
 
-      <div className="grid gap-8 pt-7 lg:grid-cols-[minmax(0,1fr)_392px]">
+      <div className="grid gap-8 pt-7 lg:grid-cols-[minmax(0,1fr)_--spacing(98)]">
         <div className="flex min-w-0 flex-col gap-7">
-          <h1 className="font-serif text-3xl text-text" data-testid="quiz-v2-setup-title">
+          <h1 className="h-serif m-0 text-4xl text-text" data-testid="quiz-v2-setup-title">
             {setupTitle(chosen)}
           </h1>
 
@@ -215,7 +212,7 @@ export function QuizV2Setup({
             // they asked for three columns in 380px and every concept
             // name wrapped to three lines or truncated to nothing.
             <div
-              className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(224px,1fr))]"
+              className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(--spacing(56),1fr))]"
               aria-label="Concepts"
             >
               {chosen.map((tile) => (
@@ -232,17 +229,19 @@ export function QuizV2Setup({
               ))}
             </div>
           ) : (
-            <p className="text-base text-text-muted" data-testid="quiz-v2-setup-empty">
-              Nothing picked yet. Choose a concept below, or browse all of them.
-            </p>
+            <EmptyState
+              title="Nothing picked yet."
+              body="Choose a concept below, or browse all of them."
+              testid="quiz-v2-setup-empty"
+            />
           )}
 
           {suggestionsFor(concepts, value.concepts).length > 0 && (
             <section className="flex flex-col gap-3">
-              <h2 className="font-serif text-xl text-text">
+              <h2 className="h-serif m-0 text-xl text-text">
                 {chosen.length > 0 ? "Add to this quiz" : "What are you revising?"}
               </h2>
-              <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(224px,1fr))]">
+              <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(--spacing(56),1fr))]">
                 {suggestionsFor(concepts, value.concepts).map((tile) => (
                   <SuggestionCard
                     key={tile.concept_id}

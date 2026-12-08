@@ -79,8 +79,8 @@ export function WagerTrack({
   onChange: (wager: QuizV2Wager) => void;
   disabled?: boolean;
   hinted?: boolean;
-  /** Faded out and out of reach, but still holding its place: the footer's
-   *  two groups must not move when the verdict arrives. */
+  /** Out of sight and out of reach, but still holding its place: the
+   *  footer's two groups must not move when the verdict arrives. */
   hidden?: boolean;
 }) {
   // §6.4's caption, and only it. The design also prints a stake per
@@ -96,8 +96,6 @@ export function WagerTrack({
     <div
       className={cn(
         "flex flex-col items-center gap-1.5 transition-opacity",
-        // 0.55 while the answer is being checked (`wagerOp`, :1501).
-        disabled && "opacity-55",
         hidden && "pointer-events-none opacity-0",
       )}
       aria-hidden={hidden || undefined}
@@ -123,9 +121,13 @@ export function WagerTrack({
               data-testid={`quiz-v2-wager-${w.value}`}
               className={cn(
                 "h-8 rounded-full px-3.5 text-md whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-200",
-                on
-                  ? "-translate-y-px bg-brand-forest font-bold text-white shadow-[0_3px_0_var(--raise-accent)]"
-                  : "font-medium text-ink-600 hover:bg-bg-subtle",
+                on && cn("-translate-y-px bg-brand-forest font-bold text-white [--raise:var(--raise-accent)]", s.raisedCard),
+                !on && !disabled && "font-medium text-ink-600 hover:bg-bg-subtle",
+                // While the answer is being checked the track is not a
+                // control. Muted ink, never a fade (a fade took the labels
+                // under AA); the wager already made keeps its fill, because
+                // it is still the student's answer to "how sure".
+                !on && disabled && "font-medium text-ink-400",
                 disabled && "cursor-not-allowed",
               )}
             >
@@ -167,9 +169,10 @@ export function HintButton({
   total?: number;
   onUse: () => void;
   disabled?: boolean;
-  /** Drawn at the simulation's 0.45 (`hintOp`, :1522). Its own prop because
-   *  the simulation dims the key on a first miss while it still works
-   *  there: pressing it starts the second attempt (`useHint`, :1163). */
+  /** Drawn quieter. Its own prop because the key steps back on a first
+   *  miss while it still works there: pressing it starts the second
+   *  attempt (`useHint`, :1163). Muted ink, never a fade; a key that is
+   *  `disabled` as well takes the house's disabled look instead. */
   dim?: boolean;
   className?: string;
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onClick">) {
@@ -178,19 +181,19 @@ export function HintButton({
       size="lg"
       onClick={onUse}
       aria-disabled={disabled}
-      className={cn("min-w-26", dim && "opacity-45", className)}
+      className={cn("min-w-26", dim && !disabled && "text-text-muted", className)}
       {...rest}
     >
       {/* §4.4's own artwork at its own tone, which is what the key is
           drawn with. `Icon`'s `art-bulb` is a single-stroke outline in
           inherited ink -- a different drawing and no colour. */}
-      <QuizArt name="bulb" size={16} className="text-info" />
+      <QuizArt name="bulb" size={16} className={disabled ? undefined : "text-info"} />
       Hint
       <span aria-hidden="true" className="mr-1 ml-1.5 h-5 w-px bg-border" />
       <span
         role="img"
         aria-label={`${taken} of ${total} hints used`}
-        className="inline-flex gap-[5px]"
+        className="inline-flex gap-1.25"
       >
         {Array.from({ length: total }, (_, i) => (
           <span
@@ -235,14 +238,15 @@ export function CheckButton({
       aria-busy={checking || undefined}
       onClick={onCheck}
       className={cn(
-        // No border: the handoff draws every quiet key with a 2px edge
-        // and the Check with none at all -- it is a filled key, and an
-        // edge on it reads as a second outline inside the fill.
-        "min-w-28 border-transparent px-7 text-base",
-        // §6: not a dimmed primary. The design gives an unready Check its
-        // own flat tan, so "you still owe me a wager" is a state of the
-        // button rather than the button looking broken.
-        !ready && "border-quiz-wait bg-quiz-wait text-text-muted [--raise:var(--quiz-wait-raise)]",
+        // Its width is held: Check, "Checking…" and the Continue that
+        // replaces it must not reflow the footer.
+        "min-w-28",
+        // An unready Check is the house's unavailable button (`.btn
+        // [aria-disabled]`: muted ink on the subtle fill, never a fade),
+        // the same look the app's own Submit has before an answer is
+        // chosen. The custom property is the 3D key's hook and paints
+        // nothing here.
+        !ready && "[--raise:var(--quiz-wait-raise)]",
       )}
       data-testid="quiz-v2-check"
     >
@@ -250,7 +254,8 @@ export function CheckButton({
         <span
           aria-hidden="true"
           className={cn(
-            "size-3.5 rounded-full border-2 border-accent-fg/35 border-t-accent-fg",
+            // In the label's own ink, so it reads on either fill.
+            "size-3.5 rounded-full border-2 border-current/35 border-t-current",
             s.spin,
           )}
         />
@@ -267,8 +272,8 @@ export function SkipButton({ open, onSkip }: { open: boolean; onSkip: () => void
       size="lg"
       aria-disabled={!open}
       onClick={onSkip}
-      // 0.55 while locked (`skipOp`, Quiz Simulation.dc.html:1523).
-      className={cn("min-w-26", !open && "opacity-55")}
+      // Locked is the house's unavailable button (muted ink, no fade).
+      className="min-w-26"
       data-testid="quiz-v2-skip"
     >
       <svg

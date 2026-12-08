@@ -268,9 +268,11 @@ it("tells assistive tech it is working and how far along", () => {
   expect(screen.getByRole("status")).toBeInTheDocument();
 });
 
-it("has the measured sizes of the prototype's frame", () => {
-  // loading-step-1.json: 560 wide, 40/500 title, 12px bar, 17px step rows
-  // 28px marks, 76px tip; the header is the approved 60 (takeover §4).
+it("keeps the frame's layout at the app's own type sizes", () => {
+  // loading-step-1.json's layout: 560 wide, 12px bar, 28px marks, 76px tip;
+  // the header is the approved 60 (takeover §4). The type is the app's
+  // scale, not the frame's: the page title (`.h-serif` at 42), 16px step
+  // rows and 14px tip text.
   render(
     <QuizV2Loading
       step="concepts"
@@ -287,15 +289,15 @@ it("has the measured sizes of the prototype's frame", () => {
     "60px",
   );
   const title = twStyle(screen.getByTestId("quiz-v2-loading-title"));
-  expect(title.fontSize).toBe("40px");
-  expect(title.fontWeight).toBe("500");
+  expect(title.fontSize).toBe("42px");
+  expect(screen.getByTestId("quiz-v2-loading-title")).toHaveClass("h-serif");
   expect(
     twStyle(screen.getByTestId("quiz-v2-loading-bar").parentElement!).height,
   ).toBe("12px");
   const row = screen.getByTestId("quiz-v2-step-read");
   expect(twStyle(row).gap).toBe("16px");
   expect(twStyle(row).paddingTop).toBe("16px");
-  expect(twStyle(row.children[1]).fontSize).toBe("17px");
+  expect(twStyle(row.children[1]).fontSize).toBe("16px");
   expect(
     twStyle(screen.getByTestId("quiz-v2-step-mark-done").parentElement!).width,
   ).toBe("28px");
@@ -306,7 +308,7 @@ it("has the measured sizes of the prototype's frame", () => {
     twStyle(screen.getAllByTestId("quiz-v2-step-mark-pending")[0]).width,
   ).toBe("22px");
   expect(twStyle(screen.getByTestId("quiz-v2-tip")).minHeight).toBe("76px");
-  expect(twStyle(screen.getByTestId("quiz-v2-tip-text")).fontSize).toBe("15px");
+  expect(twStyle(screen.getByTestId("quiz-v2-tip-text")).fontSize).toBe("14px");
 });
 
 it("shows the header's course and title, and a way out", () => {

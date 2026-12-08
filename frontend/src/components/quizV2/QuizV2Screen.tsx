@@ -543,7 +543,6 @@ function PreviewPane({
   state,
   config,
   choice,
-  setChoice,
   onStart,
   backLabel,
   onBack,
@@ -551,7 +550,6 @@ function PreviewPane({
   state: QuizV2State;
   config: QuizV2Config | null;
   choice: SetupChoice;
-  setChoice: React.Dispatch<React.SetStateAction<SetupChoice>>;
   onStart: () => void;
   backLabel?: string;
   onBack?: () => void;
@@ -1058,7 +1056,6 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
           state={state}
           config={config}
           choice={choice}
-          setChoice={setChoice}
           onStart={begin}
           backLabel={backLabel}
           onBack={onBack}

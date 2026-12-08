@@ -21,6 +21,8 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui/Button";
+import { CtaLink } from "@/components/ui/HandoffLink";
 import { cn } from "@/lib/cn";
 import type { QuizV2Item, QuizV2MasteryChange, QuizV2Session } from "@/lib/quizV2/types";
 
@@ -39,7 +41,6 @@ import {
 import {
   answersLine,
   leveledUp,
-  mainAnswer,
   markOf,
   retryMarksOf,
   tally,
@@ -83,17 +84,10 @@ export interface QuizV2SummaryProps {
   onRetry?: () => void;
 }
 
-/** "ordering_rank" -> "Ordering rank", for a type the caller gave no name. */
-function humanize(key: string): string {
-  const spaced = key.replace(/_/g, " ");
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-}
-
 export function QuizV2Summary({
   session,
   items,
   heading,
-  typeNames = {},
   mastery = [],
   learned = [],
   handoffs = [],
@@ -114,7 +108,7 @@ export function QuizV2Summary({
       <Confetti />
       <header className={cn("flex flex-wrap items-end justify-between gap-6", s.up)}>
         <div className="flex flex-col gap-1.5">
-          <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
+          <span className="label-micro">
             {/* The course and scope when the caller has them; otherwise the
                 concepts it asked about, the only name a session has that a
                 student would recognise (§3.2 keeps text off the row). */}
@@ -122,7 +116,7 @@ export function QuizV2Summary({
           </span>
           {/* It reports; it does not congratulate. A summary that says
               "Great job!" after 34 of 50 is talking past the student. */}
-          <h1 className="m-0 font-serif text-[40px] leading-tight font-medium tracking-[-0.02em]">
+          <h1 className="h-serif m-0 text-6xl text-text">
             Session complete
           </h1>
         </div>
@@ -167,9 +161,7 @@ export function QuizV2Summary({
         <section className="flex flex-col">
           {mastery.length > 0 && (
             <>
-              <span className="mb-1 text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
-                Mastery
-              </span>
+              <span className="label-micro mb-1">Mastery</span>
               <div data-testid="quiz-v2-summary-mastery">
                 {mastery.map((m) => (
                   <MasteryRow
@@ -190,9 +182,7 @@ export function QuizV2Summary({
 
         {learned.length > 0 && (
           <section className="flex flex-col gap-4.5">
-            <span className="mb-1 text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
-              What you learned
-            </span>
+            <span className="label-micro mb-1">What you learned</span>
             {learned.map((line, i) => (
               <p
                 key={i}
@@ -211,23 +201,12 @@ export function QuizV2Summary({
 
       {handoffs.length > 0 && (
         <section className="flex flex-col gap-3">
-          <span className="text-2xs font-medium tracking-[0.14em] text-text-muted uppercase">
-            What next
-          </span>
+          <span className="label-micro">What next</span>
           <div className="flex flex-wrap gap-3" data-testid="quiz-v2-summary-handoffs">
+            {/* The app's one hand-off link (`ui/HandoffLink`): a real link,
+                so it opens in a new tab like every other exit to a surface. */}
             {handoffs.map((cta) => (
-              <a
-                key={cta.key}
-                href={cta.href}
-                className={cn(
-                  "inline-flex h-12 items-center gap-2 rounded-md border-[1.5px] border-border bg-bg-panel px-5 text-base font-semibold text-text",
-                  "[--raise:var(--raise-neutral)]",
-                  s.raised,
-                )}
-                data-testid={cta.testId}
-              >
-                {cta.label}
-              </a>
+              <CtaLink key={cta.key} cta={cta} />
             ))}
           </div>
         </section>
@@ -246,14 +225,9 @@ export function QuizV2Summary({
             </Raised>
           )}
           {onStudyGuide && (
-            <button
-              type="button"
-              onClick={onStudyGuide}
-              className="text-md text-text-muted underline"
-              data-testid="quiz-v2-summary-guide"
-            >
+            <Button variant="link" onClick={onStudyGuide} data-testid="quiz-v2-summary-guide">
               Open updated study guide
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -265,7 +239,6 @@ export function QuizV2Summary({
         {onHub && (
           <Raised
             size="lg"
-            className="h-15 w-80 text-[15px]"
             onClick={onHub}
             data-testid="quiz-v2-summary-hub"
           >
@@ -277,7 +250,6 @@ export function QuizV2Summary({
             size="lg"
             tone="accent"
             fill="solid"
-            className="h-15 w-80 text-[17px]"
             onClick={onRunAgain}
             data-testid="quiz-v2-summary-run-again"
           >

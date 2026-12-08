@@ -38,32 +38,14 @@ import { OptionRow } from "./types/OptionRow";
 // and the repo's vitest setup does not auto-clean between cases.
 afterEach(cleanup);
 
-describe("the answer row (§4.3: answer cards are 14)", () => {
-  it("is radius 14, not the 22 the token scale's `xl` would give it", () => {
-    // A constant, not a ratio: the handoff draws this row at 60, 54 and 48
-    // and keeps 14 on all three.
+describe("the answer row", () => {
+  it("is the house answer row, not a quiz-only look-alike", () => {
+    // The handoff drew its own row (radius 14, 48px on a 9/14 inset). The
+    // quiz now uses the app's `ui/AnswerOption`, so its shape is whatever
+    // `.answer-option` in styles/components.css says, for every screen at
+    // once. What is pinned here is that the quiz does not fork it.
     render(<OptionRow letter="A" text="Cohesin" state="default" testid="opt" />);
-    expect(twStyle(screen.getByTestId("opt")).borderRadius).toBe("14px");
-  });
-
-  it("is the handoff's COMPACT row: 48px on a 9/14 inset, not 60 on 12/18", () => {
-    // The handoff draws this row at three densities and 48 is the one for
-    // a screen carrying something under the options — which is most of
-    // them. Six rows stack down a ~700px question area, so the 12px saved
-    // per row is 72px, and it goes BETWEEN the rows (`shared.tsx` sets the
-    // gap to 16) where it does the work of telling four options apart.
-    render(<OptionRow letter="A" text="Cohesin" state="default" testid="opt" />);
-    const row = twStyle(screen.getByTestId("opt"));
-    expect(row.minHeight).toBe("48px");
-    expect(row.paddingTop).toBe("9px");
-    expect(row.paddingLeft).toBe("14px");
-  });
-
-  it("draws a 1px hairline, which is what the design draws", () => {
-    // 1.5px is the raised-surface border (§4.3) and belongs on the keys,
-    // not on a row the design measures at 1.
-    render(<OptionRow letter="A" text="Cohesin" state="default" testid="opt" />);
-    expect(twStyle(screen.getByTestId("opt")).borderWidth).toBe("1px");
+    expect(screen.getByTestId("opt")).toHaveClass("answer-option");
   });
 });
 

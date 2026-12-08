@@ -52,7 +52,7 @@ export function LeadActivityRow() {
                 <span className="mt-1 flex flex-wrap gap-1">
                   {concepts.map(c => (
                     <span key={c.concept_id} className="inline-flex items-center gap-1 text-xs text-text-muted" title={c.name}>
-                      <span className="max-w-[9rem] truncate">{c.name}</span>
+                      <span className="max-w-36 truncate">{c.name}</span>
                       <DeltaChip move={conceptMove(c)} testId={`quiz-update-row-chip-${c.concept_id}`} />
                     </span>
                   ))}

@@ -19,6 +19,7 @@
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { Chip } from "@/components/ui/Chip";
 import { cn } from "@/lib/cn";
 
 import { QuizArt, Raised, quizStyles as s } from "./kit";
@@ -54,9 +55,10 @@ export interface QuizV2ReviewDoneProps {
   onBackToHub?: () => void;
 }
 
-const RATING_CHIP: Record<ReviewRating, string> = {
-  correct: "bg-sap-100 text-accent",
-  missed: "bg-err-soft text-err",
+/** The app's chip tones (`ui/Chip`). */
+const RATING_CHIP: Record<ReviewRating, "accent" | "err"> = {
+  correct: "accent",
+  missed: "err",
 };
 const RATING_WORD: Record<ReviewRating, string> = { correct: "Correct", missed: "Missed" };
 
@@ -65,7 +67,8 @@ function signedXp(xp: number): string {
   return `+${xp.toLocaleString()} XP`;
 }
 
-const EYEBROW = "text-2xs tracking-[0.14em] text-text-muted uppercase";
+/** A section's label: the app's `.label-micro`. */
+const EYEBROW = "label-micro";
 
 function Stat({
   tone,
@@ -86,7 +89,7 @@ function Stat({
         {icon}
       </span>
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="font-serif text-[30px] leading-none font-semibold tracking-[-0.01em] whitespace-nowrap">
+        <span className="h-serif text-4xl leading-none font-semibold whitespace-nowrap">
           {value}
         </span>
         <span className="text-md text-text-dim whitespace-nowrap">{label}</span>
@@ -122,14 +125,14 @@ export function QuizV2ReviewDone({
           <span className={EYEBROW} data-testid="quiz-v2-review-done-eyebrow">
             {courseLabel ? `${courseLabel} · ` : ""}Quick review
           </span>
-          <h1 className="m-0 font-serif text-[40px] leading-[1.1] font-medium tracking-[-0.02em] text-text">
+          <h1 className="h-serif m-0 text-6xl text-text">
             Quick review complete
           </h1>
         </div>
         {xp !== undefined && (
           <span
             className={cn(
-              "inline-flex items-center gap-2.5 font-serif text-[40px] leading-none font-semibold tracking-[-0.02em] whitespace-nowrap",
+              "h-serif inline-flex items-center gap-2.5 text-6xl leading-none font-semibold whitespace-nowrap",
               xp < 0 && "text-err",
             )}
             data-testid="quiz-v2-review-done-xp"
@@ -189,7 +192,7 @@ export function QuizV2ReviewDone({
               {results.map((r, i) => (
                 <div
                   key={`${r.concept}-${i}`}
-                  className="grid grid-cols-[minmax(0,1fr)_auto_100px] items-center gap-x-4.5 border-b border-border py-3.5"
+                  className="grid grid-cols-[minmax(0,1fr)_auto_--spacing(25)] items-center gap-x-4.5 border-b border-border py-3.5"
                   data-testid={`quiz-v2-review-done-row-${i}`}
                 >
                   <span className="flex min-w-0 flex-col gap-0.5">
@@ -200,9 +203,7 @@ export function QuizV2ReviewDone({
                       </span>
                     )}
                   </span>
-                  <span className={cn("rounded-full px-2.25 py-0.5 text-xs tracking-[0.02em] uppercase", RATING_CHIP[r.rating])}>
-                    {RATING_WORD[r.rating]}
-                  </span>
+                  <Chip variant={RATING_CHIP[r.rating]}>{RATING_WORD[r.rating]}</Chip>
                   <span className="text-right text-base font-semibold whitespace-nowrap text-text-dim">
                     {r.next ?? ""}
                   </span>
@@ -213,7 +214,7 @@ export function QuizV2ReviewDone({
           {hasLook && (
             <section className="flex flex-col gap-4.5" data-testid="quiz-v2-review-done-look">
               <span className={cn(EYEBROW, "mb-1")}>Worth a closer look</span>
-              <p className="m-0 text-lg leading-[1.6] text-text-dim">
+              <p className="m-0 text-lg leading-relaxed text-text-dim">
                 <strong className="font-semibold text-text">{closerLookConcept}.</strong> {closerLook}
               </p>
               {onQuizConcept && (

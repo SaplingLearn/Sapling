@@ -42,8 +42,8 @@ import { SettingsStep } from "./SettingsStep";
 import { UploadStep, type LibraryDocument } from "./UploadStep";
 import type { PracticeFile, PracticeStage } from "./model";
 
-export interface PracticeStartOptions {
-}
+/** Nothing yet: the start takes the set id alone. */
+export type PracticeStartOptions = Record<string, never>;
 
 export interface PracticePaneProps {
   userId: string | null;
@@ -303,7 +303,7 @@ export function PracticePane({
       ) : stage === "library" && summaries ? (
         <>
           {note && (
-            <p role="alert" className="mb-4 text-md font-semibold text-err" data-testid="quiz-v2-practice-error">
+            <p role="alert" className="mb-4 text-md font-medium text-err" data-testid="quiz-v2-practice-error">
               {note}
             </p>
           )}

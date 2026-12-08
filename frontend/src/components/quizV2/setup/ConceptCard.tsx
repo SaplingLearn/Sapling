@@ -18,6 +18,9 @@
 import React from "react";
 
 import { ConceptNode } from "@/components/graph/ConceptNode";
+import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
 import { cn } from "@/lib/cn";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
@@ -51,11 +54,12 @@ export const CONCEPT_DOT: Record<Tier, string> = {
   new: "var(--state-neutral)",
 };
 
-const TIER_PILL: Record<Tier, string> = {
-  mastered: "bg-sap-100 text-sap-800",
-  learning: "bg-warn-soft text-warn",
-  struggling: "bg-err-soft text-err",
-  new: "bg-bg-subtle text-text-muted",
+/** The tier as one of the app's chip tones (`ui/Chip`). */
+const TIER_CHIP: Record<Tier, "accent" | "warn" | "err" | "neutral"> = {
+  mastered: "accent",
+  learning: "warn",
+  struggling: "err",
+  new: "neutral",
 };
 
 const TIER_BAR: Record<Tier, string> = {
@@ -141,7 +145,7 @@ export function ConceptCard({
   const pct = Math.round(tile.mastery * 100);
   return (
     <div
-      className="relative flex flex-col gap-3 rounded-md border-[1.5px] border-border bg-bg-panel p-3.5"
+      className="card relative flex flex-col gap-3 p-3.5"
       data-testid={`quiz-v2-setup-concept-${tile.concept_id}`}
     >
       <div className="flex min-h-11 items-center gap-3 pr-6">
@@ -163,15 +167,9 @@ export function ConceptCard({
           reserves its height so cards line up when a concept has no
           flag. */}
       <span className="flex min-h-5 flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span
-          className={cn(
-            "inline-flex h-5 items-center rounded-full px-2 text-xs font-semibold",
-            TIER_PILL[tier],
-          )}
-          data-testid={`quiz-v2-setup-tier-${tile.concept_id}`}
-        >
+        <Chip variant={TIER_CHIP[tier]} data-testid={`quiz-v2-setup-tier-${tile.concept_id}`}>
           {TIER_LABEL[tier]}
-        </span>
+        </Chip>
         {flag && (
           <span
             className="inline-flex items-center gap-1.5 text-sm font-medium text-text"
@@ -194,15 +192,16 @@ export function ConceptCard({
         <span className="text-sm font-semibold tabular-nums text-text">{pct}%</span>
       </div>
       {onRemove && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={onRemove}
           aria-label={`Remove ${tile.name}`}
-          className="absolute right-2 top-2 grid size-7 place-items-center rounded-full text-text-muted hover:bg-bg-subtle"
+          className="absolute right-2 top-2 size-7 justify-center p-0 text-text-muted"
           data-testid={`quiz-v2-setup-remove-${tile.concept_id}`}
         >
-          <QuizArt name="cross" size={10} />
-        </button>
+          <Icon name="x" size={13} />
+        </Button>
       )}
     </div>
   );
@@ -222,11 +221,11 @@ export function SuggestionCard({
 }) {
   const tier = tierOf(tile.mastery);
   return (
-    <button
-      type="button"
+    <Button
       onClick={onAdd}
       className={cn(
-        "flex items-center gap-3 rounded-md border-[1.5px] border-border bg-bg-panel p-3.5 text-left",
+        // The app's button, laid out as a row the width of its grid cell.
+        "w-full justify-start gap-3 rounded-md p-3.5 text-left",
         q.raisedSm,
         "[--raise:var(--raise-neutral)]",
       )}
@@ -239,11 +238,11 @@ export function SuggestionCard({
       </span>
       <span
         aria-hidden="true"
-        className="grid size-7 shrink-0 place-items-center rounded-full border-[1.5px] border-sap-200 bg-sap-100 text-accent"
+        className="grid size-7 shrink-0 place-items-center rounded-full border border-accent-border bg-accent-soft text-accent"
       >
-        <QuizArt name="plus" size={12} />
+        <Icon name="plus" size={13} />
       </span>
-    </button>
+    </Button>
   );
 }
 

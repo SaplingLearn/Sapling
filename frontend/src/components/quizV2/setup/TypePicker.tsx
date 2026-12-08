@@ -29,6 +29,10 @@
 import React from "react";
 
 import Dialog from "@/components/Dialog";
+import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/Chip";
+import { CheckBox } from "@/components/ui/Menu";
 import { cn } from "@/lib/cn";
 import type { QuizV2Config, QuizV2Preset, QuizV2TypeInfo } from "@/lib/quizV2/types";
 
@@ -101,29 +105,34 @@ function PresetTile({
       tabIndex={focusable ? 0 : -1}
       onClick={onPick}
       className={cn(
-        "flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border-[1.5px] px-2.5 py-3 text-center",
+        // The app's option tile (`.answer-option`), stacked. The exam preset
+        // keeps its own colour by retoning the tile, not by redrawing it.
+        "answer-option min-w-0 flex-col justify-center gap-0.5 px-2.5 py-3 text-center",
+        on && "answer-option--selected",
+        exam && "[--answer-tone:var(--info)]",
         q.raisedSm,
         exam
           ? on
-            ? "border-info bg-info text-bg [--raise:var(--raise-info)]"
-            : "border-info bg-info-soft text-text [--raise:var(--info-soft)]"
+            ? "[--raise:var(--raise-info)]"
+            : "[--raise:var(--info-soft)]"
           : on
-            ? "border-brand-forest bg-sap-100 text-text [--raise:var(--sap-300)]"
-            : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)] hover:bg-bg-subtle",
-        on && "-translate-y-0.5",
+            ? "[--raise:var(--sap-300)]"
+            : "[--raise:var(--raise-neutral)]",
       )}
       data-testid={`quiz-v2-preset-${preset.key}`}
     >
       <span className="flex items-center justify-center gap-1.5 self-stretch">
-        <Glyph d={PRESET_ICONS[preset.key]} filled={exam} className="shrink-0" />
-        <span className="min-w-0 text-base font-bold leading-tight text-balance">{preset.name}</span>
+        <Glyph
+          d={PRESET_ICONS[preset.key]}
+          filled={exam}
+          className={cn("shrink-0", exam ? "text-info" : on ? "text-accent" : "text-text-dim")}
+        />
+        <span className="min-w-0 text-base font-semibold leading-tight text-balance text-text">
+          {preset.name}
+        </span>
       </span>
       {preset.blurb && (
-        <span
-          className={cn("max-w-full truncate text-sm", on && exam ? "text-bg" : "text-text-muted")}
-        >
-          {preset.blurb}
-        </span>
+        <span className="max-w-full truncate text-sm text-text-muted">{preset.blurb}</span>
       )}
     </button>
   );
@@ -157,11 +166,11 @@ function TypeTile({
       onFocus={(e) => onRest(e.currentTarget)}
       onBlur={() => onRest(null)}
       className={cn(
-        "relative flex min-h-13 items-center gap-2.5 rounded-md border-[1.5px] px-3 py-2 text-left",
+        // The app's option tile (`.answer-option`), at this grid's density.
+        "answer-option relative min-h-13 gap-2.5 px-3 py-2",
+        on && "answer-option--selected",
         q.raisedSm,
-        on
-          ? "border-brand-forest-bright bg-sap-100 [--raise:var(--sap-300)]"
-          : "border-border bg-bg-panel [--raise:var(--raise-neutral)] hover:bg-bg-subtle",
+        on ? "[--raise:var(--sap-300)]" : "[--raise:var(--raise-neutral)]",
       )}
       data-testid={`quiz-v2-type-${type.key}`}
     >
@@ -173,26 +182,21 @@ function TypeTile({
       >
         <Glyph d={TYPE_ICONS[type.key]} size={16} />
       </span>
-      <span className="min-w-0 flex-1 text-md font-semibold leading-tight">{type.name}</span>
-      {/* The tick is rendered only when it is true. A transparent one still
-          reaches a screen reader's text, and "Multiple choice ✓" read out
-          for a type that is OFF is the opposite of the fact. */}
-      <span
-        className={cn(
-          "grid size-5 shrink-0 place-items-center rounded-xs border-[1.5px] text-2xs",
-          on ? "border-brand-forest bg-brand-forest text-white" : "border-border-strong bg-bg-panel",
-        )}
-        aria-hidden="true"
-      >
-        {on ? "✓" : ""}
+      <span className="min-w-0 flex-1 text-md font-semibold leading-tight text-text">
+        {type.name}
       </span>
+      {/* The app's on/off box (`ui/Menu`'s CheckBox). It is decorative and
+          carries no text, so a type that is OFF never reads out a tick: the
+          tile's own `aria-checked` says the state. */}
+      <CheckBox checked={on} />
       {examPick && (
-        <span
-          className="absolute -top-2 right-2 inline-flex h-4.5 items-center rounded-full bg-info px-1.5 text-2xs font-bold text-bg"
+        <Chip
+          variant="info"
+          className="absolute -top-2 right-2"
           data-testid={`quiz-v2-type-exampick-${type.key}`}
         >
           Exam pick
-        </span>
+        </Chip>
       )}
     </button>
   );
@@ -293,21 +297,19 @@ export function TypePicker({
         data-testid="quiz-v2-type-picker"
       >
         <div className="flex items-start gap-4 px-7 pb-4 pt-6">
-          <h2
-            id={titleId}
-            className="flex-1 font-serif text-2xl font-semibold tracking-tight text-text"
-          >
+          <h2 id={titleId} className="h-serif m-0 flex-1 text-2xl text-text">
             Question types
           </h2>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={onClose}
             aria-label="Close"
-            className="grid size-9 place-items-center rounded-sm text-text-dim hover:bg-bg-subtle"
+            className="size-8 justify-center p-0"
             data-testid="quiz-v2-type-picker-close"
           >
-            ×
-          </button>
+            <Icon name="x" size={15} />
+          </Button>
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-y-auto px-7 pb-5 pt-1.5">
@@ -335,7 +337,7 @@ export function TypePicker({
 
           {groupedTypes(config).map((g) => (
             <div key={g.name} className="flex flex-col gap-2">
-              <span className="text-2xs uppercase tracking-[0.14em] text-text-muted">{g.name}</span>
+              <span className="label-micro">{g.name}</span>
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 {g.types.map((type) => (
                   <TypeTile
@@ -359,7 +361,6 @@ export function TypePicker({
           </span>
           <Raised
             size="lg"
-            className="h-12 rounded-md px-5.5 text-base"
             onClick={onClose}
             data-testid="quiz-v2-type-picker-cancel"
           >
@@ -369,7 +370,6 @@ export function TypePicker({
             tone="accent"
             fill="solid"
             size="lg"
-            className="h-12 rounded-md px-7 text-base"
             disabled={draft.length === 0}
             onClick={() => onApply({ types: draft, preset: draftPreset })}
             data-testid="quiz-v2-type-picker-apply"

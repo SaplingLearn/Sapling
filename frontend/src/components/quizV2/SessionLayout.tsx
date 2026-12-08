@@ -26,6 +26,8 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui/Button";
+import { Popover, PopoverTrigger } from "@/components/ui/Popover";
 import { cn } from "@/lib/cn";
 
 import { Pill, quizStyles as s } from "./kit";
@@ -36,7 +38,9 @@ export interface SessionLayoutProps {
   /** Progress and XP, already assembled by the caller. */
   progress: React.ReactNode;
   xp?: React.ReactNode;
-  /** The shortcut card's button and the card itself. */
+  /** The shortcut card's button and the card itself. The card is the
+   *  CONTENT of a house `Popover` (`ShortcutsPanel`); this layout holds the
+   *  popover and its trigger, so the card hangs from the button. */
   shortcutsOpen?: boolean;
   onToggleShortcuts?: () => void;
   shortcuts?: React.ReactNode;
@@ -97,12 +101,12 @@ export function SessionLayout({
         data-testid="quiz-v2-header"
       >
         {onLeave ? (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             onClick={onLeave}
             aria-label="Leave session"
-            // Ink, not dim: the simulation draws the X in the text colour (:187).
-            className="grid size-8 place-items-center rounded-[12px] text-text hover:bg-bg-subtle"
+            // The house's quiet icon button, in ink rather than dim.
+            className="size-8 justify-center p-0"
             data-testid="quiz-v2-leave"
           >
             <svg
@@ -117,7 +121,7 @@ export function SessionLayout({
             >
               <path d="M5 5l14 14M19 5L5 19" />
             </svg>
-          </button>
+          </Button>
         ) : (
           // An empty cell, not a missing one: the grid's three columns are
           // what keep the progress bar centred whether or not × is there.
@@ -127,36 +131,40 @@ export function SessionLayout({
         <div className="relative flex items-center gap-4.5">
           {xp}
           {onToggleShortcuts && (
-            <button
-              type="button"
-              onClick={onToggleShortcuts}
-              aria-label="Keyboard shortcuts"
-              aria-expanded={shortcutsOpen}
-              data-testid="quiz-v2-shortcuts-toggle"
-              className={cn(
-                "order-3 grid size-7.5 place-items-center rounded-sm border bg-bg-panel text-text-muted hover:text-accent",
-                // Open: the edge greens, the glyph does not (`keysBorder`, :212).
-                shortcutsOpen ? "border-brand-forest-bright" : "border-border",
-              )}
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="2" y="6" width="20" height="12" rx="2" />
-                <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
-              </svg>
-            </button>
+            // The trigger reports every press as "the other state", so one
+            // handler opens and shuts it. The card turns the popover's own
+            // dismissals off (`ShortcutsPanel`), so nothing else reaches it.
+            <Popover open={shortcutsOpen} onOpenChange={() => onToggleShortcuts()}>
+              <PopoverTrigger asChild>
+                <Button
+                  aria-label="Keyboard shortcuts"
+                  data-testid="quiz-v2-shortcuts-toggle"
+                  className={cn(
+                    "order-3 size-7.5 justify-center p-0 text-text-muted",
+                    // Open: the edge greens, the glyph does not.
+                    shortcutsOpen && "border-brand-forest-bright",
+                  )}
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="2" y="6" width="20" height="12" rx="2" />
+                    <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
+                  </svg>
+                </Button>
+              </PopoverTrigger>
+              {shortcutsOpen && shortcuts}
+            </Popover>
           )}
         </div>
-        {shortcutsOpen && shortcuts}
       </header>
 
       <div className="flex h-11 shrink-0 items-center justify-center">

@@ -37,8 +37,9 @@ it("draws the concept's own mark and an icon beside the flag, not a pill", () =>
   expect(card.querySelector("svg.concept-node")).not.toBeNull();
   const flag = screen.getByTestId("quiz-v2-setup-flag-c1");
   expect(flag.querySelector("svg")).not.toBeNull();
-  expect(flag.className).not.toMatch(/rounded-full/);
-  expect(screen.getByTestId("quiz-v2-setup-tier-c1").className).toMatch(/rounded-full/);
+  // The tier is the app's chip (`ui/Chip`); the flag never is.
+  expect(flag.className).not.toMatch(/rounded-full|\bchip\b/);
+  expect(screen.getByTestId("quiz-v2-setup-tier-c1")).toHaveClass("chip");
 });
 
 it("fills the mastery bar to the number beside it", () => {

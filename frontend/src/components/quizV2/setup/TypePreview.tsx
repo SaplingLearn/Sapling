@@ -58,8 +58,10 @@ export function TypePreview({
     <div
       id={id}
       role="tooltip"
-      // Above the dialog (z 120). Runtime: it follows the tile.
-      className="pointer-events-none fixed z-[130] flex w-80 flex-col gap-2 rounded-lg border border-border bg-bg-panel p-3 shadow-lg"
+      // Above the dialog (z 120). Runtime: it follows the tile. The surface
+      // is the app's pop-up card (`ui/Popover`, `ui/Menu`): panel, hairline,
+      // medium radius and the large shadow.
+      className="pointer-events-none fixed z-[130] flex w-80 flex-col gap-2 rounded-md border border-border bg-bg-panel p-3 shadow-lg"
       style={{ left, top }}
       data-testid="quiz-v2-type-preview-card"
     >
@@ -67,7 +69,7 @@ export function TypePreview({
         <span className="grid size-6 place-items-center rounded-xs bg-sap-100 text-brand-forest">
           <Glyph d={TYPE_ICONS[type.key]} size={13} />
         </span>
-        <span className="flex-1 text-base font-bold text-text">{type.name}</span>
+        <span className="flex-1 text-base font-semibold text-text">{type.name}</span>
         <span className="text-xs text-text-muted" data-testid="quiz-v2-type-preview-time">
           {timeLabel(type.recommended_ms)}
         </span>
