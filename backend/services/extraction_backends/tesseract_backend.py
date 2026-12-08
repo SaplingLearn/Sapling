@@ -4,7 +4,7 @@ from typing import List, Tuple
 
 from pypdf import PdfReader
 
-from services.archive_limits import MAX_PPTX_MARKUP, check_office_xml
+from services.archive_limits import MAX_PPTX_MARKUP, MAX_XLSX_MARKUP, check_office_xml
 from services.image_safety import open_image
 from services.pdf_sandbox import SandboxedPdf
 
@@ -124,6 +124,60 @@ def extract_text_from_pptx_impl(file_bytes: bytes) -> str:
                     if line:
                         chunks.append(line)
     return _clean_text("\n".join(chunks))
+
+
+#: Most text one workbook may yield. A sheet of raw data can run far past what
+#: is worth sending to the document agents; the rest is cut with a marker.
+MAX_XLSX_CHARS = 1_000_000
+_XLSX_TRUNCATED = "[spreadsheet truncated]"
+
+
+def _cell_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return " ".join(str(value).split())
+
+
+def _sheet_rows(ws):
+    """A sheet's non-empty rows as `` | ``-joined lines, trailing blanks dropped."""
+    for row in ws.iter_rows(values_only=True):
+        cells = [_cell_text(v) for v in row or ()]
+        while cells and not cells[-1]:
+            cells.pop()
+        if cells:
+            yield " | ".join(cells)
+
+
+def extract_text_from_xlsx_impl(file_bytes: bytes) -> str:
+    """Every sheet's non-empty rows as text: a ``Sheet: <name>`` line, then one
+    line per row with its cells joined by `` | ``. Cached formula values are
+    read (``data_only``), never the formulas. Past ``MAX_XLSX_CHARS`` the rest
+    is cut and a marker line says so.
+    """
+    from openpyxl import load_workbook
+
+    # An XLSX is a zip of XML, as above; read-only openpyxl streams the sheets.
+    check_office_xml(file_bytes, max_markup=MAX_XLSX_MARKUP)
+    wb = load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
+    lines: list[str] = []
+    used = 0
+    try:
+        for ws in wb.worksheets:
+            header_written = False
+            for line in _sheet_rows(ws):
+                if used + len(line) > MAX_XLSX_CHARS:
+                    lines.append(_XLSX_TRUNCATED)
+                    return _clean_text("\n".join(lines))
+                if not header_written:
+                    lines.extend(["", f"Sheet: {ws.title}"] if lines else [f"Sheet: {ws.title}"])
+                    header_written = True
+                lines.append(line)
+                used += len(line) + 1
+    finally:
+        wb.close()
+    return _clean_text("\n".join(lines))
 
 
 def tesseract_available() -> Tuple[bool, str | None]:

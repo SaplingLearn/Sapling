@@ -201,7 +201,7 @@ test("upload → SSE → document appears in library and Postgres", async ({
   await expect(page.getByTestId("library-upload")).toBeEnabled();
   // The Upload button opens a menu whose "Upload files" clicks this hidden
   // picker; setting its files directly is the same change event.
-  await page.locator('input[type="file"][accept=".pdf,.pptx,.docx"]').setInputFiles(FIXTURE_PDF);
+  await page.locator('input[type="file"][accept=".pdf,.pptx,.docx,.xlsx"]').setInputFiles(FIXTURE_PDF);
 
   const where = page.getByTestId("library-upload-where");
   await expect(where).toBeVisible();

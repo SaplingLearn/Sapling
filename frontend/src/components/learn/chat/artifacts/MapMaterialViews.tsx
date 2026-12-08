@@ -162,6 +162,7 @@ export function categoryLabel(category: string | null | undefined): string {
 
 const FORMAT: Record<string, string> = {
   pdf: "PDF", ppt: "PowerPoint", pptx: "PowerPoint", doc: "Word", docx: "Word",
+  xls: "Excel", xlsx: "Excel",
   txt: "Text", md: "Text", png: "Image", jpg: "Image", jpeg: "Image",
 };
 /** The file's extension ("pdf") and its format's name ("PDF"); null without one. */

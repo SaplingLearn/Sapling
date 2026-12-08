@@ -413,6 +413,56 @@ class TestTesseractBackend:
         with patch("pptx.Presentation", return_value=prs):
             assert tesseract_backend.extract_text_from_pptx_impl(b"") == ""
 
+    @staticmethod
+    def _xlsx(build) -> bytes:
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        build(wb)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def test_xlsx_impl_reads_every_sheet_row_by_row(self):
+        def build(wb):
+            ws = wb.active
+            ws.title = "Grades"
+            ws.append(["Name", "HW1", "HW2"])
+            ws.append(["Ana", 90, 85.0])
+            ws.append([])
+            ws.append(["Bo", None, 70.5])
+            wb.create_sheet("Blank")
+            wb.create_sheet("Notes")["A1"] = "Exam  on\nFriday"
+
+        text = tesseract_backend.extract_text_from_xlsx_impl(self._xlsx(build))
+        assert text == (
+            "Sheet: Grades\nName | HW1 | HW2\nAna | 90 | 85\nBo |  | 70.5"
+            "\n\nSheet: Notes\nExam on Friday"
+        )
+
+    def test_xlsx_impl_truncates_past_the_cap(self, monkeypatch):
+        monkeypatch.setattr(tesseract_backend, "MAX_XLSX_CHARS", 20)
+
+        def build(wb):
+            for i in range(10):
+                wb.active.append([f"row {i}"])
+
+        text = tesseract_backend.extract_text_from_xlsx_impl(self._xlsx(build))
+        assert text.splitlines()[-1] == "[spreadsheet truncated]"
+        assert "row 9" not in text
+
+    def test_xlsx_impl_refuses_an_xml_bomb_before_openpyxl(self):
+        from services.archive_limits import ArchiveTooLarge
+
+        buf = io.BytesIO()
+        import zipfile
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("xl/workbook.xml", "<w/>")
+            zf.writestr("xl/worksheets/sheet1.xml", "<c/>" * 1_500_000)
+        with patch("openpyxl.load_workbook", side_effect=AssertionError("parsed")):
+            with pytest.raises(ArchiveTooLarge):
+                tesseract_backend.extract_text_from_xlsx_impl(buf.getvalue())
+
     def test_tesseract_available_returns_tuple(self):
         ok, ver = tesseract_backend.tesseract_available()
         assert isinstance(ok, bool)

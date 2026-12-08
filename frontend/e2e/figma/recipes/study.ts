@@ -1871,7 +1871,7 @@ export const RECIPES_STUDY: RecipeBook = {
         mimeType: "text/plain",
         buffer: Buffer.from("plain text"),
       });
-      await toast(page, "lecture-notes.txt: only PDF / DOCX / PPTX are accepted.");
+      await toast(page, "lecture-notes.txt: only PDF / DOCX / PPTX / XLSX are accepted.");
     },
   },
 

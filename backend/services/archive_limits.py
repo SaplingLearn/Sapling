@@ -81,6 +81,11 @@ MAX_XML_MARKUP = 500_000
 #: ~0.35 KB per tag, so a deck may carry ~2.8x mammoth's markup. With the
 #: docx figure, long real decks were refused (code review of #980).
 MAX_PPTX_MARKUP = 1_400_000
+#: The same bound for an .xlsx read by document extraction: openpyxl's
+#: read-only mode streams each sheet (iterparse), so a workbook's cost per tag
+#: is below python-pptx's; a real grade or data sheet runs to many thousands
+#: of cells at ~3 tags each.
+MAX_XLSX_MARKUP = 1_400_000
 #: Bytes a document's XML may inflate to across all its parts (text without
 #: markup is cheap per byte, but not free).
 MAX_XML_BYTES = 64 * 1024 * 1024
