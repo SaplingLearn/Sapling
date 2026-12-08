@@ -83,7 +83,7 @@ export function LibraryStep({ sets, onMakeAnother, onOpenSet, onOpenSession }: L
                 <li
                   key={row.run.session_id}
                   data-testid={`quiz-v2-practice-set-${row.run.session_id}`}
-                  className="flex items-center gap-4 rounded-lg border-[1.5px] border-border bg-bg-panel px-4.5 py-4"
+                  className="flex items-center gap-4 rounded-lg border-[1.5px] border-border bg-bg-panel px-4.5 py-4 shadow-[0_4px_0_var(--raise-neutral)]"
                 >
                   <span
                     className={cn(

@@ -68,12 +68,7 @@ describe("the answer row (§4.3: answer cards are 14)", () => {
 });
 
 describe("the raised key (§4.3: primary buttons are 14)", () => {
-  // PR 3 (build manual §1b, override 1) restores the handoff's raised key.
-  // Until then this PR ships the house `.btn` shape, so the two assertions
-  // below are the SPEC for that PR rather than a description of this one.
-  // Marked `skip`, not deleted: they are §4.3's numbers, and deleting them
-  // would lose the only machine-checkable record of what to restore.
-  it.skip("is radius 12 at every size — the handoff's number for a 40px key", () => {
+  it("is radius 12 at every size — the handoff's number for a 40px key", () => {
     // 14 is the 56px key's radius; this one is 40, and the handoff spells
     // out 12 for it. A key is not a row (the row keeps 14).
     const { rerender } = render(<Raised size="sm">Check</Raised>);
@@ -82,7 +77,7 @@ describe("the raised key (§4.3: primary buttons are 14)", () => {
     expect(twStyle(screen.getByRole("button")).borderRadius).toBe("12px");
   });
 
-  it.skip("is drawn with a 2px edge, which is what makes it a rectangle", () => {
+  it("is drawn with a 2px edge, which is what makes it a rectangle", () => {
     // `border:2px solid rgba(42,39,31,0.14)` on every footer key in the
     // handoff. The build shipped a 1px hairline, and a hairline under a
     // soft corner reads as a pill however the radius is tuned.

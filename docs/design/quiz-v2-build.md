@@ -162,6 +162,11 @@ the words.
 
 #### What PR 3 has to put back (do not delete any of it here)
 
+**On `feat/quiz-v2-3d` all of this is back**: the block below was restored
+from the commit before the flattening (`6861dc8d2^`), and
+`designContract.test.tsx`'s two §4.3 assertions run again. The table
+describes #985 beneath this branch.
+
 The 3D was **emptied, not removed**, so restoring it is a small, bounded job
 rather than a re-port. PR 3 refills these and nothing else:
 

@@ -30,6 +30,18 @@ import s from "./quizV2.module.css";
 
 export type Tone = "neutral" | "accent" | "info" | "warn" | "err" | "ok";
 
+/** The raise colour per tone: a darker sibling of the surface above it. */
+const RAISE: Record<Tone, string> = {
+  neutral: "[--raise:var(--raise-neutral)]",
+  accent: "[--raise:var(--raise-accent)]",
+  info: "[--raise:var(--raise-info)]",
+  // The simulation's `FB.btnShadow`: #8a3f1e and #8a3f3c, which are the
+  // two ink tokens.
+  warn: "[--raise:var(--warn-ink)]",
+  err: "[--raise:var(--err-ink)]",
+  ok: "[--raise:var(--raise-ok)]",
+};
+
 const SOLID: Record<Tone, string> = {
   neutral: "bg-bg-panel text-text border-border",
   // The primary green is the brand forest (#445D22), as the simulation
@@ -114,15 +126,17 @@ export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function 
       ref={ref}
       type="button"
       className={cn(
-        // The house button shape (`styles/components.css` .btn): a 1px
-        // border at --r-sm, weight 500. The handoff draws a 2px border on
-        // a soft radius standing 4px off the page; that is the 3D style,
-        // and it returns in its own PR (build manual §1b, override 1).
-        "inline-flex items-center justify-center gap-2 rounded-sm border font-medium whitespace-nowrap",
+        // `border-2`, which the handoff draws on every one of these
+        // (`border:2px solid rgba(42,39,31,0.14)`) and this never had. A
+        // 1px hairline under a soft radius is what made a key read as a
+        // pill rather than the rectangle that was drawn; the weight of
+        // the edge is doing as much of that work as the corner is.
+        "inline-flex items-center justify-center gap-2 rounded-quiz-key border-2 font-bold whitespace-nowrap",
         // Muted with colour, never opacity: a fade takes the label below AA.
         "disabled:cursor-not-allowed disabled:border-bg-subtle disabled:bg-bg-subtle disabled:text-ink-400",
         SIZE[size],
         fill === "solid" ? SOLID[tone] : fill === "soft" ? SOFT[tone] : SOLID.neutral,
+        RAISE[tone],
         s.raised,
         chosen && s.lifted,
         className,

@@ -124,7 +124,7 @@ export function WagerTrack({
               className={cn(
                 "h-8 rounded-full px-3.5 text-md whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-200",
                 on
-                  ? "bg-brand-forest font-bold text-white"
+                  ? "-translate-y-px bg-brand-forest font-bold text-white shadow-[0_3px_0_var(--raise-accent)]"
                   : "font-medium text-ink-600 hover:bg-bg-subtle",
                 disabled && "cursor-not-allowed",
               )}
