@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * "Map in, study guide out" as a transformation the page already taught: the map
+ * "Ready for Exam 2" as a transformation the page already taught: the map
  * turning into the study guide. The Stage ended on Eigenvalues
  * growing before Exam 2; this section shows where the study guide comes
  * from, in the graph's own language. MA 242's map is on screen, Eigenvalues in the

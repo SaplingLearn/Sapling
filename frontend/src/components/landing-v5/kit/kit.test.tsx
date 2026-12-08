@@ -69,7 +69,7 @@ describe('ProductFrame keyboard reach', () => {
 
 describe('LandingSection options', () => {
   it('can go without its entrance, with tight air, and a "\\n" is a line break in one heading node', () => {
-    render(<LandingSection id="a" statement={'The tutor makes you\ndo the thinking'} layout="text" entrance={false} spacing="tight" />);
+    render(<LandingSection id="a" statement={'It teaches.\nIt won’t do your homework.'} layout="text" entrance={false} spacing="tight" />);
     const heading = screen.getByRole('heading', { level: 2 });
     expect(heading.childNodes).toHaveLength(1);
     expect(heading.className).toContain('whitespace-pre-line');
@@ -82,7 +82,7 @@ describe('Constellation', () => {
   it('keeps all four lines in the accessibility tree, under one heading, with a skip link', () => {
     render(<Constellation skipTo="next" />);
     const section = screen.getByTestId('landing-constellation');
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your semester, gaps and all');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Now you can see the gaps');
     const lines = within(section).getAllByRole('listitem').map((li) => li.textContent);
     for (const beat of CONSTELLATION_BEATS) expect(lines.some((l) => l?.startsWith(beat.text))).toBe(true);
     expect(screen.getByRole('link', { name: 'Skip the animation' }).getAttribute('href')).toBe('#next');
@@ -109,7 +109,7 @@ describe('the closing sections', () => {
       'How is this different from just using ChatGPT?',
       'What happens to my notes and documents?',
     ]);
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('The tutor makes you\ndo the thinking');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('It teaches, but it won’t\ndo your homework');
     expect(document.body.textContent).not.toMatch(/TeachBack|Socratic/);
   });
 

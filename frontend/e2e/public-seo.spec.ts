@@ -99,13 +99,13 @@ test("the landing page's copy is in the server-rendered HTML (#344)", async ({ r
   // the hero's CTA, then the constellation act's statement and its key
   expect(html).toContain("Join the beta");
   expect(html, "the act's statement is the page's primary SEO payload").toContain(
-    "Three courses on one map, redrawn every time you answer a question",
+    "Three courses on one map, redrawn each time you answer a question",
   );
   expect(html).toContain("Mastered");
 
   // the stage below states what the product does, step by step, then closes
-  expect(html).toContain("Exam 2 is next Tuesday");
-  expect(html).toContain("the tutor walks you through it");
+  expect(html).toContain("A week before Exam 2");
+  expect(html).toContain("it answers from your Lecture 9 notes");
   expect(html).toContain("do your homework");
-  expect(html).toContain("you’re dreading");
+  expect(html).toContain("hardest course");
 });

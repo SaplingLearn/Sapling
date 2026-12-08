@@ -13,7 +13,7 @@
  *   - The first line is on screen as the act arrives, ahead of the points:
  *     while the stage is still coming up the page, its captions ride at the
  *     foot of the window, not the foot of the stage. The points are already
- *     coloured when "Green means you proved it" lands. Names that would crowd a
+ *     coloured when "Only your answers change the color" lands. Names that would crowd a
  *     course code are not shown.
  *   - `runway`: `full` (220svh on a phone, 270vh from md up) or `short`
  *     (180svh, 215vh). `handoff`: the title card leaves before the pin lets

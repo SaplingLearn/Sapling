@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The dashboard, shown whole: right after "Exam 2 is next Tuesday" has
+ * The dashboard, shown whole: right after "A week before Exam 2" has
  * followed one concept, a short silent loop of the real dashboard (recorded
  * from the app, scripts in the PR) under one centred statement. One big
  * framed screen, the page's widest picture.
@@ -38,10 +38,10 @@ export function StageReel() {
       <div className={WRAP}>
         <div ref={copy} className={cn(ENTER.group, 'flex flex-col items-center gap-5 text-center')}>
           <h2 id="dashboard-title" className={cn(D2, ENTER.statement, 'max-w-[18ch] text-balance')}>
-            Start with whatever’s red
+            Read the map before you start
           </h2>
           <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[44ch] text-balance')}>
-            Sign in and today’s plan is waiting, built from your map
+            Sign in to your map and today’s plan, and start with whatever is red
           </p>
         </div>
 
