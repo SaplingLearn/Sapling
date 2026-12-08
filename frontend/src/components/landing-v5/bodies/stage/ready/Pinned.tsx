@@ -34,7 +34,7 @@ import { MapLayer } from './MapLayer';
 import { createPainter, type ManyParts, type OnePart } from './painter';
 import { useNear } from './useNear';
 import { useScene } from './useScene';
-import { Label, Sentence, Statement, Steps, TITLE_ID } from './Words';
+import { Label, Statement, Steps, TITLE_ID } from './Words';
 
 /** The Stage's grid (bodies/stage/PinnedLoop STAGE_GRID, copied): words
  *  4.5fr | frame 7.5fr, from 1280 px 4fr | 8fr. */
@@ -153,28 +153,25 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
         {wide ? (
           <div className="sticky top-0 flex h-svh flex-col pb-[clamp(40px,_6svh,_64px)] pt-[clamp(96px,_11svh,_112px)]">
             <div className={cn(WRAP, 'my-auto flex h-full max-h-[880px] min-h-0 flex-col')}>
-              <div className="grid grid-cols-[minmax(0,_1fr)_auto] items-end gap-x-12">
-                <Statement className="min-w-0 whitespace-nowrap" />
-                <Sentence className="pb-0.5" />
-                <Steps className="col-span-2 mt-[clamp(14px,_2.2svh,_22px)]" part={(i) => at('labels', i)} dot={(i) => at('dots', i)} link={(i) => at('links', i)} />
+              <div className="flex flex-col">
+                <Statement />
+                <Steps className="mt-[clamp(14px,_2.2svh,_22px)]" part={(i) => at('labels', i)} dot={(i) => at('dots', i)} link={(i) => at('links', i)} />
               </div>
               <div className="mt-[clamp(18px,_3svh,_30px)] flex min-h-0 flex-1 flex-col">{frame}</div>
             </div>
           </div>
         ) : phone ? (
-          // The site's bar comes back on a scroll up: the words start under it.
+          // The site's bar stays on the screen: the words start under it.
           <div className="sticky top-0 flex h-svh flex-col px-4 pb-5 pt-[84px] [@media(max-height:720px)]:pb-4 [@media(max-height:720px)]:pt-[76px]">
             <Statement />
-            <Sentence className="mt-3" />
             {frame}
           </div>
         ) : (
           <div className="sticky top-0 flex h-svh flex-col pb-[clamp(72px,_11svh,_112px)] pt-[clamp(100px,_11svh,_112px)]">
             <div className={cn(WRAP, 'my-auto grid h-full max-h-[820px] min-h-0', GRID)}>
               <div className="flex min-h-0 flex-col pb-8 pt-[clamp(20px,_4.1svh,_40px)]">
-                <Statement className="max-w-[13ch]" />
+                <Statement />
                 <Label className="mt-7" part={(i) => at('labels', i)} />
-                <Sentence className="mt-auto" />
               </div>
               {frame}
             </div>

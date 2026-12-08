@@ -9,6 +9,7 @@ export type { BodyProps, StageState } from './types';
 
 // Type and measure.
 export { D1, D2, D3, DISPLAY_STEP, LABEL, MEASURE, SECTION_Y, SECTION_Y_TIGHT, SENTENCE, WRAP, type DisplayStep } from './typography';
+export { ONE_LINE, fitOneLine } from './oneLine';
 
 // Motion: the one entrance, and where a frame stands.
 export { ENTER, Entrance, useEntrance } from './Entrance';

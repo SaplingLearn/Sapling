@@ -11,15 +11,14 @@
  * layouts align to the top, so the statement starts level with its piece
  * and no seam opens above a tall frame.
  *
- * A statement can say where its line breaks: a "\n" in the string is a line
- * break (one text node still), so a statement written "Fix a weak topic\nin
- * four steps" never reads "Fix a weak / topic in four / steps".
- * Its lines are balanced, so no word is left alone on a line.
+ * The statement is one line (oneLine.ts): it never wraps, and its size
+ * comes down where its box is narrower than its words.
  */
 import { useRef, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { ENTER, useEntrance } from './Entrance';
 import { DISPLAY_STEP, SECTION_Y, SECTION_Y_TIGHT, SENTENCE, WRAP, type DisplayStep } from './typography';
+import { fitOneLine } from './oneLine';
 
 export type SectionLayout = 'centred' | 'piece-right' | 'piece-left' | 'text';
 export type SectionSpacing = 'normal' | 'tight';
@@ -28,8 +27,7 @@ export interface LandingSectionProps {
   /** The section's id (anchors, skip links); the statement's id is
    *  `${id}-title`. */
   id: string;
-  /** The h2. One node: never split into words for an animation. A "\n" in a
-   *  string is a line break. */
+  /** The h2, one line. One node: never split into words for an animation. */
   statement: ReactNode;
   /** One sentence, at most about 20 words. */
   sentence?: ReactNode;
@@ -65,15 +63,6 @@ const GRID: Record<SectionLayout, string> = {
   'piece-right': 'grid items-start gap-x-16 gap-y-10 lg:grid-cols-[5fr_7fr]',
   'piece-left': 'grid items-start gap-x-16 gap-y-10 lg:grid-cols-[7fr_5fr]',
   text: 'flex flex-col items-start gap-[clamp(28px,_4vh,_48px)]',
-};
-
-/** The statement's measure: a split column is narrow; a statement alone on
- *  the page may run a long line ("Your whole semester, one map"). */
-const MEASURE: Record<SectionLayout, string> = {
-  centred: 'max-w-[18ch]',
-  'piece-right': 'max-w-[16ch]',
-  'piece-left': 'max-w-[16ch]',
-  text: 'max-w-[26ch]',
 };
 
 export function LandingSection({
@@ -116,7 +105,7 @@ export function LandingSection({
             layout === 'piece-left' && 'lg:order-2',
           )}
         >
-          <h2 id={`${id}-title`} className={cn(DISPLAY_STEP[step], part(ENTER.statement), 'whitespace-pre-line', MEASURE[layout])}>
+          <h2 id={`${id}-title`} ref={fitOneLine} className={cn(DISPLAY_STEP[step], part(ENTER.statement))}>
             {statement}
           </h2>
           {sentence && <p className={cn(SENTENCE, part(ENTER.sentence), centred ? 'max-w-[44ch]' : 'max-w-[34ch]')}>{sentence}</p>}

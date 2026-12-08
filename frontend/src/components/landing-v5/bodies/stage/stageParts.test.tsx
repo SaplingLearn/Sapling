@@ -26,7 +26,7 @@ vi.mock('../../kit', async (importOriginal) => {
     ...kit,
     Constellation: ({ skipTo, handoff, runway }: { skipTo?: string; handoff?: boolean; runway?: string }) => (
       <section id="constellation" aria-labelledby="constellation-title" data-handoff={String(Boolean(handoff))} data-runway={runway}>
-        <h2 id="constellation-title">Your whole semester, one map</h2>
+        <h2 id="constellation-title">Your semester, one map</h2>
         <a href={`#${skipTo}`}>Skip the animation</a>
       </section>
     ),
@@ -60,13 +60,13 @@ describe('the stage body, stacked', () => {
     const act = document.getElementById('constellation')!;
     expect(act.dataset.handoff).toBe('true');
     expect(act.dataset.runway).toBe('short');
-    expect(document.getElementById('cta-title')!.textContent).toBe('Try it on your next exam');
+    expect(document.getElementById('cta-title')!.textContent).toBe('Start growing');
   });
 
   it('tells the loop as four numbered chapters in the rail’s type, each with its line', () => {
     render(<Body onBeta={() => {}} />);
     const loop = document.getElementById('loop')!;
-    expect(document.getElementById(loop.getAttribute('aria-labelledby')!)!.textContent).toBe('Fix a weak topic in four steps');
+    expect(document.getElementById(loop.getAttribute('aria-labelledby')!)!.textContent).toBe('Fix a weak topic');
     const chapters = within(loop).getAllByRole('listitem').filter((li) => li.id.startsWith('loop-'));
     expect(chapters.map((c) => c.id)).toEqual(['loop-map', 'loop-ask', 'loop-check', 'loop-grow']);
     expect(chapters.map((c) => within(c).getByRole('heading', { level: 3 }).textContent)).toEqual(['1Map', '2Ask', '3Check', '4Grow']);

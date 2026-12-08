@@ -8,11 +8,14 @@
  *   D2  the act's beats; a statement that stands alone, with no frame.
  *   D3  every statement beside or above a product frame.
  *
- * Every display step balances its lines (text-wrap: balance). A statement is
- * one text node: never split into words or letters for an animation.
+ * Every display step is one line (oneLine.ts: no wrapping, and the size
+ * comes down where the words would not fit; each statement's element takes
+ * `fitOneLine` as its ref). A statement is one text node: never split into
+ * words or letters for an animation.
  */
+import { ONE_LINE } from './oneLine';
 
-const DISPLAY = 'm-0 font-display font-semibold tracking-[-0.02em] text-moss-900 text-balance';
+const DISPLAY = `m-0 font-display font-semibold tracking-[-0.02em] text-moss-900 ${ONE_LINE}`;
 
 export const D1 = `${DISPLAY} text-[length:clamp(2.75rem,_6.6vw,_6rem)] leading-[1.0]`;
 export const D2 = `${DISPLAY} text-[length:clamp(2.25rem,_4.4vw,_4rem)] leading-[1.04]`;

@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The bar's ground: clear while the hero is under it, the page's own solid
- * ground (no glass, no blur) once the hero has scrolled out from under it,
- * and clear again on the way back up. The ground decides what the bar's
- * words stand on: clear over the guardrails band's dark slab they failed
- * AA (navTheme's NAV_LIGHT ink on leaf-800).
+ * The bar's ground: clear while the hero is under it, frosted (the page's
+ * colour over a blur) once the hero has scrolled out from under it, and
+ * clear again on the way back up. It never hides on a scroll down.
  */
 import React, { useRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -53,7 +51,7 @@ describe('Navbar ground', () => {
     vi.useRealTimers();
   });
 
-  it('is clear over the hero, solid past it, and clear again on the way back', () => {
+  it('is clear over the hero, frosted past it, and clear again on the way back', () => {
     render(<Page />);
     heroBottomAt(900);
     expect(bar().dataset.surface).toBe('clear');
@@ -62,16 +60,19 @@ describe('Navbar ground', () => {
     // jsdom lays nothing out, so the bar is 0 px tall: past the hero is a
     // hero bottom at or above the window's top.
     heroBottomAt(-1);
-    expect(bar().dataset.surface).toBe('solid');
-    expect(bar().className).toContain('bg-[var(--ld-page)]');
-    expect(bar().className).not.toMatch(/backdrop|blur/);
+    expect(bar().dataset.surface).toBe('frosted');
+    expect(bar().className).toContain('backdrop-blur-[16px]');
+    // Sign In darkens on the frosted ground, where what scrolls beneath can dim it.
+    expect(screen.getByTestId('signin-trigger').style.color).toBe('var(--color-moss-700)');
 
     heroBottomAt(120);
     expect(bar().dataset.surface).toBe('clear');
   });
 
-  it('is shown while keyboard focus is inside it, whichever way the page last scrolled', () => {
+  it('stays on the screen while the page scrolls down', () => {
     render(<Page />);
-    expect(bar().className).toContain('has-[:focus-visible]:[transform:none]!');
+    heroBottomAt(-400);
+    expect(bar().style.transform).toBe('');
+    expect(bar().className).not.toContain('translateY(-100%)');
   });
 });

@@ -65,7 +65,7 @@ export function lineFor(key: StepKey): string {
 export const inline = (line: string) => line.replace(/\n/g, ' ');
 
 /** The section's statement (its one heading). */
-export const LOOP_STATEMENT = 'Fix a weak topic in four steps';
+export const LOOP_STATEMENT = 'Fix a weak topic';
 
 /** Screens of pinned scroll in all. */
 export const PINNED_SCREENS = LOOP_STEPS.reduce((sum, s) => sum + s.weight, 0);

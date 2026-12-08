@@ -68,11 +68,11 @@ describe('ProductFrame keyboard reach', () => {
 });
 
 describe('LandingSection options', () => {
-  it('can go without its entrance, with tight air, and a "\\n" is a line break in one heading node', () => {
-    render(<LandingSection id="a" statement={'It teaches.\nIt won’t do your homework.'} layout="text" entrance={false} spacing="tight" />);
+  it('can go without its entrance, with tight air, and its heading is one line in one node', () => {
+    render(<LandingSection id="a" statement="Common questions" layout="text" entrance={false} spacing="tight" />);
     const heading = screen.getByRole('heading', { level: 2 });
     expect(heading.childNodes).toHaveLength(1);
-    expect(heading.className).toContain('whitespace-pre-line');
+    expect(heading).toHaveTwStyle({ whiteSpace: 'nowrap', maxWidth: '100%' });
     expect(heading.className).not.toMatch(/part|statement/);
     expect(document.getElementById('a')!.className).toContain('py-[clamp(48px,_7.5vh,_72px)]');
   });
@@ -82,7 +82,7 @@ describe('Constellation', () => {
   it('keeps all four lines in the accessibility tree, under one heading, with a skip link', () => {
     render(<Constellation skipTo="next" />);
     const section = screen.getByTestId('landing-constellation');
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your whole semester, one map');
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your semester, one map');
     const lines = within(section).getAllByRole('listitem').map((li) => li.textContent);
     for (const beat of CONSTELLATION_BEATS) expect(lines.some((l) => l?.startsWith(beat.text))).toBe(true);
     expect(screen.getByRole('link', { name: 'Skip the animation' }).getAttribute('href')).toBe('#next');

@@ -8,7 +8,7 @@
  * frame, nothing pinned.
  *
  *   phone                          wide (4.5fr | 7.5fr)
- *   Fix a weak topic … (D2)        Fix a weak topic …       (D2)
+ *   Fix a weak topic (D2)          Fix a weak topic         (D2)
  *   (1) Map                        (1) Map        ┌──────────────────────┐
  *   See which topics …             See which …    │ the semester, easing │
  *                                  (sticky)       │ onto MA 242          │
@@ -34,7 +34,7 @@ import { useRef } from 'react';
 import type { GrowAction } from '@/lib/landing/bodies/stage/story';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { cn } from '@/lib/cn';
-import { D2, ENTER, Entrance, WRAP, type LandingQuizState } from '../../kit';
+import { D2, ENTER, Entrance, WRAP, fitOneLine, type LandingQuizState } from '../../kit';
 import { GROUND, OVER_ACT, PULL_UP } from './pinnedParts';
 import { StageChapter } from './StageChapter';
 import { AskFrame, CheckFrame, GrowFrame, MapFrame, goToChapter } from './stackedFrames';
@@ -67,7 +67,7 @@ export function StackedLoop({ quiz, className }: { quiz: LandingQuizState; class
       <div aria-hidden className={GROUND} />
       <div className={cn(WRAP, 'relative')}>
         <Entrance className="flex flex-col gap-4">
-          <h2 id="loop-title" className={cn(D2, ENTER.statement, 'max-w-[16ch]')}>
+          <h2 id="loop-title" ref={fitOneLine} className={cn(D2, ENTER.statement)}>
             {LOOP_STATEMENT}
           </h2>
         </Entrance>

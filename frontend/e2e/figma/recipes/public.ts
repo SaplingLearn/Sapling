@@ -31,7 +31,7 @@ async function openLanding(page: Page): Promise<void> {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator("#act-graph canvas")).toBeAttached({ timeout: T });
   await expect(page.locator('h1[aria-label="Sapling"]')).toHaveText("Sapling", { timeout: T });
-  await text(page, "See what you know");
+  await text(page, "Grow Your Knowledge");
   // overlay drops from the tree 900ms after the hero mounts; the engine also
   // needs a measure pass (600ms throttle) before it can drive the acts
   await page.waitForTimeout(1_500);

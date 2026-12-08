@@ -55,7 +55,7 @@ export interface ScrambleStep {
  * so the sequence is stated at the call site rather than buried here.
  */
 const DEFAULT_CASCADE: ScrambleStep[] = [
-  { slot: 0, text: 'See what you know', durationMs: 760 },
+  { slot: 0, text: 'Grow Your Knowledge', durationMs: 760 },
   { slot: 1, text: 'Sapling', durationMs: 1000, delayMs: 260 },
 ];
 
@@ -264,7 +264,8 @@ export function useLanding(props: LandingProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── mouse, nav auto-hide, escape ──────────────────────────────────────
+  // ── mouse, escape ──────────────────────────────────────────────────────
+  // (The bar no longer hides on a scroll down: it stays put, Navbar.tsx.)
   useEffect(() => {
     const onMouse = (e: MouseEvent) => {
       const engine = engineRef.current;
@@ -276,19 +277,6 @@ export function useLanding(props: LandingProps) {
       }
     };
     document.addEventListener('mousemove', onMouse);
-
-    let lastSy = window.scrollY;
-    const onScroll = () => {
-      const sy = window.scrollY;
-      const nav = refs.nav.current;
-      if (nav) {
-        const down = sy > lastSy;
-        const past = sy > window.innerHeight * 0.5;
-        nav.style.transform = down && past ? 'translateY(-100%)' : 'translateY(0)';
-      }
-      lastSy = sy;
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -306,7 +294,6 @@ export function useLanding(props: LandingProps) {
 
     return () => {
       document.removeEventListener('mousemove', onMouse);
-      window.removeEventListener('scroll', onScroll);
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onAway);
     };

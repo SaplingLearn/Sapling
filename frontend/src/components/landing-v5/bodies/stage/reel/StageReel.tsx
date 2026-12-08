@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The dashboard, shown whole: right after "Fix a weak topic in four steps" has
+ * The dashboard, shown whole: right after "Fix a weak topic" has
  * followed one concept, a short silent loop of the real dashboard (recorded
  * from the app, scripts in the PR) under one centred statement. One big
  * framed screen, the page's widest picture.
@@ -16,6 +16,7 @@ import { Pause, Play } from 'lucide-react';
 import { useRef } from 'react';
 import { ENTER, useEntrance } from '@/components/landing-v5/kit/Entrance';
 import { D2, SENTENCE, WRAP } from '@/components/landing-v5/kit/typography';
+import { fitOneLine } from '@/components/landing-v5/kit/oneLine';
 import { cn } from '@/lib/cn';
 import { HALF_SEAMS } from '../seams';
 import { useReel } from './useReel';
@@ -37,7 +38,7 @@ export function StageReel() {
     <section id="dashboard" aria-labelledby="dashboard-title" className={cn('relative z-1', HALF_SEAMS)}>
       <div className={WRAP}>
         <div ref={copy} className={cn(ENTER.group, 'flex flex-col items-center gap-5 text-center')}>
-          <h2 id="dashboard-title" className={cn(D2, ENTER.statement, 'max-w-[18ch] text-balance')}>
+          <h2 id="dashboard-title" ref={fitOneLine} className={cn(D2, ENTER.statement)}>
             Your plan for today
           </h2>
           <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[44ch] text-balance')}>

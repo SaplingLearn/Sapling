@@ -18,7 +18,7 @@
  * dark slab). That band is inset from the window's edges, so an inverted
  * bar would hang past it, and a clear bar over it failed AA (the wordmark
  * 1.52:1, Sign In 2.09:1 on leaf-800) and ran into its label. Past the hero
- * the bar stands on its own solid ground instead (`useNavSolid`), so the
+ * the bar stands on its own frosted ground instead (`useNavSolid`), so the
  * light theme is right wherever the bar is shown.
  */
 
@@ -116,11 +116,9 @@ export function useNavDark(enabled = true): boolean {
 
 /**
  * True once the hero has scrolled out from under the bar. From there the
- * bar stands on its own solid ground (Navbar: the page's colour and a
- * hairline, no glass, no blur) wherever it is shown, so nothing that
- * scrolls beneath it shows through when it comes back on a scroll up: not
- * the guardrails band's dark slab, not a section's label. Over the hero it
- * stays clear, as the hero is drawn for it.
+ * bar stands on its own frosted ground (Navbar: the page's colour over a
+ * blur, and a hairline), so what scrolls beneath it never reads through
+ * its words. Over the hero it stays clear, as the hero is drawn for it.
  *
  * The hero is the first section in the bar's own parent (the landing
  * root); without one, most of a screen scrolled stands in for it. One rect

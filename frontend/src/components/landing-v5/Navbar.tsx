@@ -1,25 +1,22 @@
 'use client';
 
 /**
- * Fixed navbar — full-bleed: clear over the hero, solid past it.
+ * Fixed navbar — full-bleed: clear over the hero, frosted past it.
  *
- * Over the hero there is no scrim behind it. The bar used to carry a 92px
- * blurred band tinted off-white, which read as a frosted overlay across the
- * top of the page; over the hero the bar sits directly on the hero's ground.
+ * Over the hero there is no ground behind it: the bar sits directly on the
+ * hero's ground, which is drawn for it.
  *
- * Past the hero (navTheme's `useNavSolid`) the bar has a ground of its own:
- * the page's colour, solid, with a moss-100 hairline under it, faded in
- * while the bar is still hidden on the way down. It hides on the way down
- * and comes back on the way up (useLanding), and when it came back clear it
- * let what scrolled beneath show through: over the guardrails band's dark
- * slab its wordmark measured 1.52:1 and Sign In 2.09:1, and the wordmark ran
- * into the band's label. On its own ground they are 6.38:1 and 4.63:1
- * wherever it is shown. The hairline is an inset shadow, so the bar keeps
- * its height (pinnedParts/checkFit's NAV_CLEAR) and hides whole. Never glass
- * or blur (brand.md: surfaces are solid).
- *
- * While keyboard focus is inside it, it is shown, whichever way the page
- * last scrolled: Tab never lands on a control that is off the screen.
+ * Past the hero (navTheme's `useNavSolid`) the bar is frosted: the page's
+ * colour at 82% over a 16 px blur, with a moss-100 hairline under it, faded
+ * in as the hero leaves. It stays on the screen the whole way down (owner,
+ * 2026-12-08). It used to hide on every scroll down and come back on any
+ * scroll up, so it popped in and out as the page's pinned sections moved;
+ * the stage below keeps the bar's height clear (checkFit's NAV_CLEAR). The
+ * owner's call overrides brand.md's "surfaces are solid" for this bar alone.
+ * On the frosted ground Sign In takes moss-700 (the page's body ink): what
+ * scrolls beneath can darken the ground, and the lighter resting ink would
+ * fall under AA over the team photo. With reduced transparency asked for,
+ * the ground is the page's colour, solid.
  *
  * The words are set bold in Sapling's own colours, with no shadow behind
  * them. A scrim, per-group capsules, a glow on the glyphs and ink that
@@ -42,22 +39,21 @@
  * the complete index, and the companion pages keep their own full navbar in
  * CompanionShell. The divider that fenced the actions off from the row went
  * with the row. The `rule` and `pill*` fields in navTheme.ts are unused.
- *
- * The bar's show/hide transform is written directly to the node by
- * useLanding's scroll handler, not through React.
+
  */
 
 import { SaplingWordmark } from '@/components/SaplingWordmark';
 import { useNavSolid, type NavTheme } from './navTheme';
 import { cn } from "@/lib/cn";
 
-/** The bar's entrance and show/hide, and its ground fading in and out. */
+/** The bar's entrance, and its ground fading in and out. */
 const BAR_MOTION =
-  '[transition:opacity_800ms_var(--ease-out),_transform_400ms_var(--ease-out),_background-color_var(--dur-slow)_var(--ease-out),_box-shadow_var(--dur-slow)_var(--ease-out)]';
-/** Past the hero: the page's own ground, solid, and a hairline under it. */
-const SOLID = 'bg-[var(--ld-page)] [box-shadow:inset_0_-1px_0_var(--color-moss-100)]';
+  '[transition:opacity_800ms_var(--ease-out),_transform_400ms_var(--ease-out),_background-color_var(--dur-slow)_var(--ease-out),_box-shadow_var(--dur-slow)_var(--ease-out),_backdrop-filter_var(--dur-slow)_var(--ease-out)]';
+/** Past the hero: frosted, the page's colour over a blur, a hairline under it. */
+const FROSTED =
+  'bg-[color-mix(in_srgb,_var(--ld-page)_82%,_transparent)] backdrop-blur-[16px] backdrop-saturate-[1.4] [box-shadow:inset_0_-1px_0_var(--color-moss-100)] [@media(prefers-reduced-transparency:reduce)]:bg-[var(--ld-page)]';
 /** Over the hero: no ground (the same shadow, clear, so the two tween). */
-const CLEAR = 'bg-transparent [box-shadow:inset_0_-1px_0_transparent]';
+const CLEAR = 'bg-transparent backdrop-blur-none [box-shadow:inset_0_-1px_0_transparent]';
 
 export function Navbar({
   navRef,
@@ -99,8 +95,8 @@ export function Navbar({
   return (
     <nav
       ref={navRef}
-      data-surface={solid ? 'solid' : 'clear'}
-      className={cn("sapling-nav", "fixed top-0 left-0 right-0 z-50 py-5 px-[max(4.2vw,22px)]", BAR_MOTION, solid ? SOLID : CLEAR, "has-[:focus-visible]:[transform:none]!", exploring ? "pointer-events-none" : "pointer-events-auto", heroMounted ? "[transform:translateY(0)]" : "[transform:translateY(-30px)]")}
+      data-surface={solid ? 'frosted' : 'clear'}
+      className={cn("sapling-nav", "fixed top-0 left-0 right-0 z-50 py-5 px-[max(4.2vw,22px)]", BAR_MOTION, solid ? FROSTED : CLEAR, exploring ? "pointer-events-none" : "pointer-events-auto", heroMounted ? "[transform:translateY(0)]" : "[transform:translateY(-30px)]")}
       style={{ opacity: exploring ? 0 : heroMounted ? 1 : 0 }}
     >
       <div className="ld-nav-row flex items-center justify-between gap-5">
@@ -123,7 +119,7 @@ export function Navbar({
             data-testid="signin-trigger"
             onClick={onSignIn}
             className="ld-navlink ld-nav-signin font-sans font-bold text-lg tracking-[0.02em] [transition:color_400ms] whitespace-nowrap [background:none] border-0 cursor-pointer"
-            style={{ color: theme.ink }}
+            style={{ color: solid ? 'var(--color-moss-700)' : theme.ink }}
           >
             {signInLabel}
           </button>

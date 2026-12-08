@@ -17,10 +17,10 @@ export interface Beat {
 }
 
 export const BEATS: readonly Beat[] = [
-  { text: 'Upload your syllabus and notes', line: 'Sapling pulls out every concept', from: -1, to: 0.14 },
+  { text: 'Upload your notes', line: 'Sapling pulls out every concept', from: -1, to: 0.14 },
   { text: 'See how topics connect', line: 'Learn them in the right order', from: 0.2, to: 0.38 },
   { text: 'Quizzes color your map', line: null, key: true, from: 0.48, to: 0.68 },
-  { text: 'Your whole semester, one map', line: 'Updated after every quiz', from: 0.76, to: 2 },
+  { text: 'Your semester, one map', line: 'Updated after every quiz', from: 0.76, to: 2 },
 ];
 
 /** With a hand-off the title card leaves before the pin lets go, so the

@@ -15,7 +15,7 @@
 import { WRAP } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
 import { GuideLayer } from './GuideLayer';
-import { Sentence, Statement, TITLE_ID } from './Words';
+import { Statement, TITLE_ID } from './Words';
 
 /** The Stage's columns from 1024 px; one column under it. */
 const GRID =
@@ -34,8 +34,7 @@ export function Still({ wide = false }: { wide?: boolean }) {
     >
       <div className={cn(WRAP, 'grid', GRID)}>
         <div className="flex flex-col lg:pb-2 lg:pt-6">
-          <Statement className="max-w-[13ch]" />
-          <Sentence className="mt-4 lg:mt-auto" />
+          <Statement />
         </div>
         <div className={FRAME} data-testid="exam-ready-frame">
           <GuideLayer />
@@ -55,10 +54,7 @@ function WideStill() {
       className="py-[clamp(36px,_6vh,_72px)] sm:py-[clamp(48px,_8.5vh,_100px)]"
     >
       <div className={cn(WRAP, 'grid grid-cols-1 gap-y-8 lg:gap-y-[clamp(24px,_4vh,_40px)]')}>
-        <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,_1fr)_auto] lg:items-end lg:gap-x-12">
-          <Statement className="max-w-[13ch] lg:min-w-0 lg:max-w-none lg:whitespace-nowrap" />
-          <Sentence className="mt-4 lg:mt-0 lg:pb-0.5" />
-        </div>
+        <Statement />
         <div className={cn(FRAME, 'lg:border-transparent lg:px-[clamp(32px,_3.4vw,_48px)] lg:py-12')} data-testid="exam-ready-frame">
           <GuideLayer wide />
         </div>

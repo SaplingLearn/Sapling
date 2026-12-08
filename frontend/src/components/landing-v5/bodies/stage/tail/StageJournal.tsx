@@ -19,6 +19,7 @@ import Link from 'next/link';
 import { useRef } from 'react';
 import { ENTER, useEntrance } from '@/components/landing-v5/kit/Entrance';
 import { D3, SENTENCE, WRAP } from '@/components/landing-v5/kit/typography';
+import { fitOneLine } from '@/components/landing-v5/kit/oneLine';
 import { cn } from '@/lib/cn';
 import { POSTS } from '@/lib/landing/content';
 import { HALF_SEAMS } from '../seams';
@@ -57,7 +58,7 @@ export function StageJournal() {
       <div className={WRAP}>
         <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between sm:gap-12">
           <div ref={copy} className={cn(ENTER.group, 'flex flex-col gap-4')}>
-            <h2 id="journal-title" className={cn(D3, ENTER.statement, 'max-w-[22ch]')}>
+            <h2 id="journal-title" ref={fitOneLine} className={cn(D3, ENTER.statement)}>
               From the team
             </h2>
             <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[46ch]')}>

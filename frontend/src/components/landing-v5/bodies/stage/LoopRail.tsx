@@ -25,10 +25,10 @@
  * hangs from the frame's top edge. On a laptop's short window (820 px tall
  * or less) it closes up so all of it fits beside the frame: the heading
  * takes the D3 step's small end and the steps their least air. Elsewhere
- * the heading stops at 40 px, so it sits on two lines in the rail's column.
+ * the heading stops at 40 px; it is one line, in the rail's column.
  */
 import type { RefObject } from 'react';
-import { D3 } from '../../kit';
+import { D3, fitOneLine } from '../../kit';
 import { cn } from '@/lib/cn';
 import { RAIL_FOOT } from './checkFit';
 import { STEP_LINE, STEP_NAME, STEP_NUMBER } from './stepType';
@@ -62,7 +62,8 @@ export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId, cut }:
       <h2
         id="loop-title"
         data-reveal="1"
-        className={cn(D3, 'max-w-[16ch] text-balance text-[length:clamp(2rem,_3.6vw,_2.5rem)] [@media(max-height:820px)]:text-[length:clamp(2rem,_3.6vw,_2.25rem)]')}
+        ref={fitOneLine}
+        className={cn(D3, 'text-[length:clamp(2rem,_3.6vw,_2.5rem)] [@media(max-height:820px)]:text-[length:clamp(2rem,_3.6vw,_2.25rem)]')}
       >
         {LOOP_STATEMENT}
       </h2>

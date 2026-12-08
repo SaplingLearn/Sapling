@@ -43,6 +43,7 @@ import {
 } from './constellationBeats';
 import styles from './Constellation.module.css';
 import { D1, D2, SENTENCE, WRAP } from './typography';
+import { fitOneLine } from './oneLine';
 
 const TIERS: MasteryTier[] = ['mastered', 'learning', 'struggling', 'unexplored'];
 const TITLE_CARD = BEATS.length - 1;
@@ -447,7 +448,7 @@ export function Constellation({ id = 'constellation', skipTo, runway = 'full', h
                     ref={(el) => { beatRefs.current[i] = el; }}
                     className={cn('invisible absolute inset-x-0 bottom-0 flex flex-col opacity-0', title ? 'items-center gap-4 text-center' : 'gap-3 sm:items-center sm:text-center')}
                   >
-                    <p className={title ? D1 : D2}>{beat.text}</p>
+                    <p ref={fitOneLine} className={title ? D1 : D2}>{beat.text}</p>
                     {beat.line && <p data-title-line={title || undefined} className={SENTENCE}>{beat.line}</p>}
                     {beat.key && <TierKey />}
                   </div>
@@ -469,7 +470,7 @@ export function Constellation({ id = 'constellation', skipTo, runway = 'full', h
             {beat.key && <TierKey />}
           </div>
         ))}
-        <p className={cn(D1, 'mt-4')}>{BEATS[TITLE_CARD].text}</p>
+        <p ref={fitOneLine} className={cn(D1, 'mt-4')}>{BEATS[TITLE_CARD].text}</p>
         <p className={SENTENCE}>{BEATS[TITLE_CARD].line}</p>
       </div>
     </section>

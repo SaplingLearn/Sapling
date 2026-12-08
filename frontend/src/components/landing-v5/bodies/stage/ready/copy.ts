@@ -1,15 +1,13 @@
 /**
- * The section's own words (everything else on screen is the app's). At most
- * 14 marketing words on screen at once: the statement (6), one label (2) and
- * the sentence (6); the wide layout's two steps (4) are one more.
+ * The section's own words (everything else on screen is the app's): the
+ * statement (5) and one label (2); the wide layout's two steps (4) are one
+ * more. No sentence under the statement (owner, 2026-12-08).
  */
 
-export const STATEMENT = 'A study guide for every exam';
+export const STATEMENT = 'A guide for every exam';
 
 /** The label slot, in order: what the frame is showing. */
 export const LABELS = ['Your map', 'Study guide'] as const;
-
-export const SENTENCE_TEXT = 'More pages on your weak topics';
 
 /** For a screen reader, after the statement: the picture, said once. */
 export const PICTURE_SUMMARY =
