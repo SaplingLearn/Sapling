@@ -110,6 +110,7 @@ renders the element.
 | Admin users | `admin-user` (+ `admin-users-summary`) | `frontend/src/components/screens/Admin.tsx` (the `users` tab — people with access, and the "Remove access" confirm that sends one back to the Allowlist) |
 | Admin feature flags | `flag` (+ `admin-tab-*`) | `frontend/src/components/screens/admin/FeatureFlags.tsx` + `FlagPanel.tsx` (the `flags` tab — grouped list with a Visible/Hidden switch per flag, and a right-hand panel for rollout, per-user/per-role overrides, and a per-student check; #620/ADR 0029). The tab-bar buttons across every Admin tab carry `admin-tab-{tab}` (added with this surface, tagged directly in `Admin.tsx`). |
 | Admin account tools | `admin-account` | `frontend/src/components/screens/admin/AccountToolsDialog.tsx` (the per-account dialog opened from Admin → Users: environment badge, seed-by-major, wipe, copy to/from the peer environment; each action opens a review of what will be deleted, with counts, behind a typed email confirmation) |
+| Admin AI plans | `admin-ai` (+ `admin-user-ai-*`) | `frontend/src/components/screens/admin/AiPlansTab.tsx` (the `plans` tab — the Free / Plus / Pro tier cards with their daily dollar limits, and the top spenders by window) + `AiUsageDialog.tsx` (one student's AI usage and plan, opened from a spender row or from Admin → Users) |
 | Admin allowlist | `allowlist` | `frontend/src/components/screens/admin/AllowlistTab.tsx` (the `allowlist` tab: waitlist with status filters, row selection + bulk approve behind a confirm dialog, per-row "you're in" invite status) |
 | Admin email | `email` | `frontend/src/components/screens/admin/EmailBroadcasts.tsx` (the `email` tab: compose + preview, audience picker with live counts, test send, typed-confirmation broadcast, history) |
 | Profile | `profile` | `frontend/src/components/ProfileView.tsx` (the add-friend action rendered on another user's profile — `Settings.tsx` and `app/(shell)/profile/[userId]/page.tsx` both mount `ProfileView`, but the interactive control lives in this one file) — added with the gamification/friends work (Task 16/17) |
@@ -726,7 +727,45 @@ in-page `Dialog` before calling `adminRemoveUserAccess`
 | `admin-user-account-tools-{userId}` | a row's "Account tools" button; opens the `admin-account` dialog, never calls the API directly |
 | `admin-user-remove-access-{userId}` | a row's "Remove access" button; opens the confirm dialog, never calls the API directly |
 | `admin-user-remove-body` | the confirm dialog's explanation (what removal does) |
-| `admin-user-remove-confirm` / `admin-user-remove-cancel` | the confirm dialog's buttons; confirm calls `adminRemoveUserAccess` then reloads the list |
+| `admin-user-remove-confirm` / `admin-user-remove-cancel` | the confirm dialog's buttons; confirm calls `adminRemoveUserAccess` then reloads the list (the dialog lives in `admin/RemoveAccessDialog.tsx`, in the lint `files` list) |
+| `admin-user-ai-tier-{userId}` | a row's "AI plan" cell: the tier chip (`admin/TierChip.tsx`; the tier's name as the admins set it, else Free / Plus / Pro), or "—" when the list could not read tiers |
+| `admin-user-ai-usage-{userId}` | a row's "AI usage" button; opens the `admin-ai` usage dialog, never calls the API directly |
+
+### `admin-ai`
+
+Added with AI plans (2026-12-07; backend `routes/admin_llm.py` over
+`services/ai_plans/`). Admin → Plans (`admin/AiPlansTab.tsx`) edits the three
+tiers' daily dollar limits and lists the top spenders; each spender row, and
+each Admin → Users row, opens the usage dialog (`admin/AiUsageDialog.tsx`):
+today's spend against the student's limit, their plan (tier + limit override),
+and their spend over the last 30 UTC days. Both files are in the lint `files`
+list, no baselined backlog, as is `RetryAlert.tsx`, the failed-read box whose
+"Try again" carries the `*-retry` testids passed in.
+
+| testid | element |
+| --- | --- |
+| `admin-ai-plans` | the Plans tab root |
+| `admin-ai-plans-skeleton` | the whole tab's skeleton until the first tier read lands (`admin/AdminSkeletons.tsx` `AiPlansTabSkeleton`, a busy `role="status"` region) |
+| `admin-ai-plans-loop-only` | the banner shown while the `llm_budget` flag is not on (limits cap the learning loop only, not every AI feature) |
+| `admin-ai-tiers-retry` | "Try again" in the `role="alert"` box shown instead of the tier cards when the first tier read failed (`RetryAlert.tsx`) |
+| `admin-ai-tier-{slug}` | a tier card (`free` / `plus` / `pro`) |
+| `admin-ai-tier-{slug}-limit` | its limit as read ("$2.00 a day", "No limit", "AI off") |
+| `admin-ai-tier-{slug}-edit` / `-name` / `-amount` / `-unlimited` / `-save` / `-cancel` | the card's Edit button and its edit form: name, dollars a day, the "No limit" switch (`ui/Switch`), Save (calls `adminSetAiTier`), Cancel |
+| `admin-ai-spend-window` | the Today / 7 days / 30 days pick-one (`ui/SegmentedControl`) |
+| `admin-ai-spend-table` / `admin-ai-spend-row-{userId}` | the top-spenders table and a row (student, plan, spent, daily limit, and today's share of the limit when the window is Today) |
+| `admin-ai-spend-open-{userId}` | a row's "Details": opens the usage dialog |
+| `admin-ai-spend-skeleton` | the spenders table's skeleton while a window's first read is in flight (`AiSpendTableSkeleton`); a later window switch keeps the shown table until the new one lands |
+| `admin-ai-spend-empty` / `admin-ai-spend-retry` | no AI use in the window / "Try again" in the `role="alert"` box after the spend read failed |
+| `admin-ai-usage` | the usage dialog's content root |
+| `admin-ai-usage-retry` | "Try again" in the `role="alert"` box after the student's usage failed to load |
+| `admin-ai-usage-loop-only` | the note that the `llm_budget` flag is off for this student, so the limit caps the learning loop only |
+| `admin-ai-usage-today` | today's spend and the limit it is measured against |
+| `admin-ai-usage-tier` / `admin-ai-usage-mode` | the plan's tier and daily-limit pick-ones (`ui/SegmentedControl`: Tier limit / Custom / No limit) |
+| `admin-ai-usage-mode-help` | the line under them saying what the chosen limit means |
+| `admin-ai-usage-amount` / `admin-ai-usage-note` | the custom dollars-a-day field (shown only for Custom) / the note for other admins |
+| `admin-ai-usage-save` | "Save plan": disabled until something changed and a custom amount is a number; calls `adminSetAiPlan` |
+| `admin-ai-usage-totals` / `admin-ai-usage-bars` | the last-30-days / this month / all time figures / the cost-per-day chart (`AnalyticsCharts` `DayLineChart`) with its "View data" table (`admin/DaySeriesTable.tsx`), absent with no spend |
+| `admin-ai-usage-features` / `admin-ai-usage-models` | the by-feature and by-model tables (or their "no AI use" line) |
 
 ### `admin-account`
 
@@ -1413,7 +1452,7 @@ no analytics).
 
 | testid | element |
 | --- | --- |
-| `settings-tab-${tab}` | a row of the section list on the left (`components/settings/SettingsNav.tsx`) — `tab` is the fixed key: `profile` / `cosmetics` / `preferences` / `notifications` / `data` (in-page buttons on `/settings`, links to `/settings?tab=…` on `/settings/connections`), plus `connections`, the link to `/settings/connections` |
+| `settings-tab-${tab}` | a row of the section list on the left (`components/settings/SettingsNav.tsx`) — `tab` is the fixed key: `profile` / `cosmetics` / `preferences` / `notifications` / `plan` / `data` (in-page buttons on `/settings`, links to `/settings?tab=…` on `/settings/connections`), plus `connections`, the link to `/settings/connections` |
 | `settings-sign-out` | "Sign out" at the foot of the section list (hidden on a phone, where the Profile section shows its own) |
 | `settings-save-status` | the one status line in the top bar: "Changes save automatically", or "Saving…" while any field's save is in flight |
 | `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`) |
@@ -1427,6 +1466,11 @@ no analytics).
 | `settings-analytics-note` | the status line under it ("Loading your saved setting…" / "We couldn't load your saved setting…" / "No choice is saved to your account yet…" / "On — saved to your account…" (+ DNT/GPC or "Page views couldn't start in this browser…" variants) / "Off — saved to your account…" / "Off in this browser for this visit only…") |
 | `settings-analytics-reload` | "Try again" inside the note, shown only after the account read failed — re-reads the settings (`lib/accountSettings.ts`) |
 | `settings-analytics-retry` | "Retry saving" inside the note, shown only after an opt-out whose account save failed (off in this browser for this visit only) — re-sends `analytics_opt_out: true` |
+| `settings-ai-plan` | the AI plan section root (`components/settings/AiPlanSection.tsx`, in the lint `files` list): the student's tier and today's AI use as a share of their limit, never in dollars |
+| `settings-ai-plan-tier` | the tier's name |
+| `settings-ai-plan-usage` | the meter and its "N% of today's AI used" / "You've reached today's limit for AI features. It resets at …" line (the tutor's words, `lib/resetTime.ts`), shown only while a limit applies |
+| `settings-ai-plan-no-limit` | the line shown instead when the plan has no daily limit |
+| `settings-ai-plan-retry` | "Try again" in the `role="alert"` box after the plan failed to load |
 | `settings-toggle-${key}` | a Notifications-tab switch (the same `Toggle`) — `key` is the `user_settings` field it PATCHes: `notification_email` / `notification_push` / `notification_in_app` / `activity_status_visible` |
 
 ### `adminfb`

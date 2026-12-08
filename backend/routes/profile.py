@@ -28,7 +28,7 @@ from models import (
     SetFeaturedAchievementsBody,
     DeleteAccountBody,
 )
-from services import abuse_limits
+from services import abuse_limits, ai_plans
 from services.analytics_consent import clear_analytics_consent_cache
 from services.auth_guard import require_self, get_session_user_id
 from services.http_cache import cached_json, conditional, make_etag
@@ -529,6 +529,19 @@ def get_roles(user_id: str, request: Request):
     get_session_user_id(request)
     _live_user_or_404(user_id)
     return {"roles": _get_user_roles(user_id)}
+
+
+# ── AI plan ──────────────────────────────────────────────────────────────────
+
+@router.get("/{user_id}/ai-plan")
+def get_ai_plan(user_id: str, request: Request):
+    """The student's tier and today's AI use as a fraction of their limit
+    (services/ai_plans/student.py); never in dollars."""
+    require_self(user_id, request)
+    try:
+        return ai_plans.student_view(user_id)
+    except ai_plans.SpendUnavailable as exc:
+        raise HTTPException(status_code=503, detail=exc.detail) from exc
 
 
 # ── Delete Account ───────────────────────────────────────────────────────────

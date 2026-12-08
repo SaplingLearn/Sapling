@@ -151,13 +151,15 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "When an agent's LLM provider is down (retries exhausted or its "
             "circuit breaker open), retry the call on the other provider's "
             "model. Global: per-user rules and rollouts do not apply.", False),
-    # #119: per-user daily LLM token budget (services/llm_budget.py), checked
-    # at the model chokepoint before an agent run starts. Per user, so role
-    # rules and rollouts apply. Budgets live in `llm_budgets` (/api/admin/llm).
-    # Server-only. Kill switch: SAPLING_FLAG_LLM_BUDGET=off.
+    # #119: per-user daily AI spend budget in USD (services/llm_budget.py),
+    # checked at the model chokepoint before an agent run starts. Per user, so
+    # role rules and rollouts apply. Limits come from the student's AI plan
+    # (ai_tiers + user_ai_plans, edited at /api/admin/llm). Server-only.
+    # Kill switch: SAPLING_FLAG_LLM_BUDGET=off.
     FlagDef("llm_budget", ("off", "on"),
-            "Refuse new AI runs (429) for a student who has used today's LLM "
-            "token budget (llm_budgets: default, role and user overrides).", False),
+            "Refuse new AI runs (429) for a student who has spent today's AI "
+            "limit in USD (their AI plan: Free / Plus / Pro tier, or a per-user "
+            "override).", False),
     # #119: the forced provider-outage drill (agents/_resilience.py,
     # docs/ops/llm-outage-drill.md): every request to the named provider(s)
     # fails with a retryable 503 before it is sent. Resolved GLOBALLY

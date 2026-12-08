@@ -97,6 +97,9 @@ PURGE_DELETES: tuple[tuple[str, str], ...] = (
     ("issue_reports", "user_id"),
     ("user_cosmetics", "user_id"),
     ("user_roles", "user_id"),
+    # The AI plan (tier + limit override): admin-set account configuration
+    # the wipe keeps; a reopened stub starts on Free like any new account.
+    ("user_ai_plans", "user_id"),
     ("user_settings", "user_id"),
     ("user_profiles", "user_id"),
     # The Terms / Privacy versions accepted at onboarding. The admin wipe keeps

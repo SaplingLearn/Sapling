@@ -9,8 +9,8 @@ import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup, within } from "@testing-library/react";
 
 import {
-  AdminConsoleSkeleton, AllowlistTabSkeleton, AchievementsTabSkeleton, AnalyticsTabSkeleton,
-  AuditTabSkeleton, EmailTabSkeleton, FeedbackTabSkeleton, FlagsTabSkeleton, UsersTabSkeleton, XpRulesSkeleton,
+  AdminConsoleSkeleton, AiPlansTabSkeleton, AiSpendTableSkeleton, AllowlistTabSkeleton, AchievementsTabSkeleton,
+  AnalyticsTabSkeleton, AuditTabSkeleton, EmailTabSkeleton, FeedbackTabSkeleton, FlagsTabSkeleton, UsersTabSkeleton, XpRulesSkeleton,
 } from "./AdminSkeletons";
 import { AnalyticsPageSkeleton, CheckItemsPageSkeleton, PanelBodySkeleton, QueueSkeleton } from "./AdminPageSkeletons";
 
@@ -23,7 +23,7 @@ describe("admin skeletons", () => {
     render(<AdminConsoleSkeleton />);
     expect(screen.getByRole("heading", { name: "Admin Console" })).toBeTruthy();
     const users = screen.getByTestId("admin-users-skeleton");
-    expect(headCells(users)).toEqual(["User", "Email", "Roles", "Last seen", "Joined", ""]);
+    expect(headCells(users)).toEqual(["User", "Email", "Roles", "AI plan", "Last seen", "Joined", ""]);
     expect(users.getAttribute("aria-busy")).toBe("true");
   });
 
@@ -38,6 +38,8 @@ describe("admin skeletons", () => {
       [<AchievementsTabSkeleton key="w" />, "admin-achievements-skeleton"],
       [<XpRulesSkeleton key="x" />, "admin-xp-rules-skeleton"],
       [<FlagsTabSkeleton key="g" />, "admin-flags-skeleton"],
+      [<AiPlansTabSkeleton key="p" />, "admin-ai-plans-skeleton"],
+      [<AiSpendTableSkeleton key="s" />, "admin-ai-spend-skeleton"],
     ];
     for (const [el, testid] of tabs) {
       render(el);
@@ -46,6 +48,18 @@ describe("admin skeletons", () => {
       expect(region.querySelectorAll(".skeleton").length).toBeGreaterThan(0);
       cleanup();
     }
+  });
+
+  it("the console's tab strip has a label block per tab", () => {
+    render(<AdminConsoleSkeleton />);
+    // Admin.tsx `tabs`: users … feedback, Plans among them.
+    expect(screen.getByTestId("admin-skeleton").querySelectorAll("[aria-hidden] > div").length).toBe(11);
+  });
+
+  it("the plans skeleton keeps the spenders table's head row", () => {
+    render(<AiPlansTabSkeleton />);
+    expect(headCells(screen.getByTestId("admin-ai-plans-skeleton")))
+      .toEqual(["Student", "Plan", "Spent today", "Daily limit", "Used", ""]);
   });
 
   it("the audit and allowlist tables keep their own head rows", () => {

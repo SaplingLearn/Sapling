@@ -38,7 +38,7 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/admin/jobs admin_jobs_router", "admin_service_route"):
         "#116 queue depth + dead letters (jobs is service-only)",
     ("main.py", "/api/admin/llm admin_llm_router", "admin_service_route"):
-        "#119 llm_budgets / llm_usage are service-only",
+        "#119 ai_tiers / user_ai_plans / llm_usage are service-only",
     ("main.py", "/api/admin/flags admin_flags_router", "admin_service_route"): "feature_flags is service-only",
     ("main.py", "/api/auth auth_handoff_router", "service_route"):
         "sec2 M2 handoff exchange: before a session exists; auth_handoff_consumptions is service-only",
@@ -307,8 +307,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#116 gradescope_syncs: the status route's read (filtered to the caller)",
     ("services/legal.py", "record_acceptances", "service_scope"):
         "legal_acceptances is service-only (bucket E): the Terms/Privacy versions accepted at onboarding",
+    ("services/ai_plans/limits.py", "daily_limit_usd", "runs_as_service"):
+        "ai_tiers / user_ai_plans are service-only (bucket E); ai_budget reads the plan's limit",
     ("services/llm_budget.py", "read_status", "runs_as_service"):
-        "#119 llm_budgets / llm_usage are service-only (bucket E)",
+        "#119 ai_tiers / user_ai_plans / llm_usage are service-only (bucket E)",
     ("services/profile/deletion.py", "delete_account", "service_scope"): "users.deleted_at: account state",
     ("services/profiles.py", "get_display_name", "runs_as_service"): "other users' names",
     ("services/profiles.py", "get_display_names", "runs_as_service"): "other users' names",

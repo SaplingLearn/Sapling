@@ -232,9 +232,11 @@ LOCKED = {
 
 
 def test_the_unit_is_the_last_of_the_learning_system():
-    from db.migration_units import unit_names
+    # The last unit of the consolidated learning-system migration, not of every migration: a
+    # later, unrelated migration (e.g. 20261207205241_ai_plans.sql) must not fail this pin.
+    from db.migration_units import MIGRATIONS_DIR, split_units
 
-    names = unit_names()
+    names = [name for name, _ in split_units(MIGRATIONS_DIR / "20261206174653_learning_system.sql")]
     assert names[-1] == UNIT
     assert names.index("20261206180000_learning_system_hardening.sql") == len(names) - 2
 

@@ -152,7 +152,7 @@ function PagerSkeleton() {
 // ── the console page ─────────────────────────────────────────────────────────
 
 /** The tab strip's labels, by width (Admin.tsx `tabs`). */
-const TAB_WIDTHS = [k.w32, k.w56, k.w32, k.w32, k.w32, k.w88, k.w64, k.w56, k.w32, k.w56];
+const TAB_WIDTHS = [k.w32, k.w56, k.w32, k.w32, k.w32, k.w32, k.w88, k.w64, k.w56, k.w32, k.w56];
 
 /** /admin before it knows who is asking, and its route loading state. */
 export function AdminConsoleSkeleton() {
@@ -184,12 +184,13 @@ const USER_COLUMNS: SkeletonColumn[] = [
   { label: "User", cell: "user" },
   { label: "Email", cell: "email" },
   { label: "Roles", cell: "roles" },
+  { label: "AI plan", cell: "chip" },
   { label: "Last seen", cell: "date" },
   { label: "Joined", cell: "date" },
   { label: "", cell: "actions" },
 ];
 
-/** Users: "N users", the search, the six-column table and its pager. */
+/** Users: "N users", the search, the seven-column table and its pager. */
 export function UsersTabSkeleton() {
   return (
     <Busy label="Loading users" testid="admin-users-skeleton">
@@ -201,6 +202,70 @@ export function UsersTabSkeleton() {
         <TableSkeleton columns={USER_COLUMNS} />
         <PagerSkeleton />
       </div>
+    </Busy>
+  );
+}
+
+const AI_SPEND_COLUMNS: SkeletonColumn[] = [
+  { label: "Student", cell: "text" },
+  { label: "Plan", cell: "chip" },
+  { label: "Spent today", cell: "num" },
+  { label: "Daily limit", cell: "num" },
+  { label: "Used", cell: "dim" },
+  { label: "", cell: "action" },
+];
+
+/** The top-spenders card: its real head row, a few rows of blocks. */
+function AiSpendTable() {
+  return (
+    <div className="card p-0 overflow-hidden">
+      <TableSkeleton columns={AI_SPEND_COLUMNS} rows={5} />
+    </div>
+  );
+}
+
+/** Plans (AiPlansTab.tsx): the top-spenders table while a window first loads. */
+export function AiSpendTableSkeleton() {
+  return (
+    <Busy label="Loading AI spend" testid="admin-ai-spend-skeleton">
+      <AiSpendTable />
+    </Busy>
+  );
+}
+
+/** Plans before the tiers arrive: each section's heading and lead, the three
+ *  tier cards (name and Edit, the limit, who is on it), the spenders table. */
+export function AiPlansTabSkeleton() {
+  return (
+    <Busy label="Loading AI plans" testid="admin-ai-plans-skeleton" className="flex flex-col gap-8">
+      <section className="flex flex-col gap-3">
+        <div>
+          <LeadSkeleton width={k.w56} className="" />
+          <B className={cx(k.textSm, k.w420)} />
+        </div>
+        <div className="grid grid-cols-3 gap-3 max-md:grid-cols-1">
+          {[k.w56, k.w48, k.w40].map((width, i) => (
+            <div key={i} className="card p-4 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <B className={cx(k.textLg, width)} />
+                <B className={cx(k.btnSm, k.w40)} />
+              </div>
+              <B className={cx(k.textLg, k.w96)} />
+              <B className={cx(k.textSm, pick(i, [k.w200, k.w72, k.w64]))} />
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="flex flex-col gap-3">
+        <div className="flex items-end justify-between gap-3 flex-wrap">
+          <div>
+            <LeadSkeleton width={k.w104} className="" />
+            <B className={cx(k.textSm, k.w180)} />
+          </div>
+          <B className={cx(k.text, k.w200)} />
+        </div>
+        <AiSpendTable />
+      </section>
     </Busy>
   );
 }

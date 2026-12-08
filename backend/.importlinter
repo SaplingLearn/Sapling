@@ -123,6 +123,7 @@ type = forbidden
 # module is that module's business, not a domain reaching into another.
 source_modules =
     services.admin
+    services.ai_plans
     services.auth
     services.documents
     services.flashcards
@@ -138,6 +139,7 @@ source_modules =
     services.tutor_artifacts
 forbidden_modules =
     services.admin.*
+    services.ai_plans.*
     services.auth.*
     services.documents.*
     services.flashcards.*

@@ -480,7 +480,10 @@ BACKEND_RPCS = frozenset({
     "fail_job",                      # services/jobs.py (#116)
     "heartbeat_job",                 # services/jobs.py (#116, 20261108213623)
     "jobs_overview",                 # routes/admin_jobs.py (#116, 20261109023347)
-    "llm_budget_status",             # services/llm_budget.py (#119, 20261108213311)
+    "llm_budget_status",             # pre-AI-plans gate read (#119, 20261108213311); kept for a deploy
+    "llm_spend_status",              # services/llm_budget.py (AI plans, 20261207205241)
+    "llm_top_spenders",              # services/ai_plans/spend.py (20261207205241)
+    "llm_user_spend",                # services/ai_plans/spend.py (20261207205241)
     "llm_cost_per_active_user_weekly",  # routes/admin_analytics.py (#119, 20261108213311)
     "match_course_chunks",           # services/rag_service.py
     "materialize_tutor_session",     # services/tutor_sessions.py (#117, stateless_tutor_sessions)
