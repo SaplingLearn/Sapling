@@ -21,8 +21,9 @@
 import React from "react";
 
 import Dialog from "@/components/Dialog";
+import { Button } from "@/components/ui/Button";
+import { InlineBanner } from "@/components/ui/InlineBanner";
 import { Z } from "@/lib/designTokens";
-import { cn } from "@/lib/cn";
 
 import { Raised } from "./kit";
 
@@ -94,41 +95,37 @@ export function QuizV2Error({
   const canRetry = error.action === "retry" && retryable !== false && Boolean(onRetry);
 
   return (
+    // The house empty state's shape (`ui/EmptyState`, the `.empty-state`
+    // classes): a title, a sentence, and the way out. Drawn with its
+    // classes rather than the component, which cannot carry `role="alert"`,
+    // the error code, or a test id on the title and the body.
     <div
       role="alert"
-      className="flex flex-col gap-3 rounded-md border border-border bg-bg-panel p-4"
+      className="empty-state empty-state--md"
       data-testid="quiz-v2-error"
       data-code={code ?? undefined}
     >
-      <h2 className="text-lg text-text" data-testid="quiz-v2-error-title">
+      <h2 className="empty-state__title h-serif" data-testid="quiz-v2-error-title">
         {error.title}
       </h2>
-      <p className="text-md text-text-muted" data-testid="quiz-v2-error-body">
+      <p className="empty-state__body body-serif" data-testid="quiz-v2-error-body">
         {error.body}
       </p>
-      <div className="flex gap-2">
+      <div className="empty-state__action">
         {canRetry && (
-          <button
-            type="button"
-            onClick={onRetry}
-            className="rounded-sm bg-accent px-3 py-1.5 text-md text-bg"
-            data-testid="quiz-v2-error-retry"
-          >
+          <Button variant="primary" onClick={onRetry} data-testid="quiz-v2-error-retry">
             Try again
-          </button>
+          </Button>
         )}
         {onSetup && (
-          <button
-            type="button"
+          <Button
+            // The one way out is the primary; beside Try again it steps back.
+            variant={canRetry ? "secondary" : "primary"}
             onClick={onSetup}
-            className={cn(
-              "rounded-sm px-3 py-1.5 text-md",
-              canRetry ? "border border-border text-text" : "bg-accent text-bg",
-            )}
             data-testid="quiz-v2-error-setup"
           >
             Change the mix
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -148,6 +145,12 @@ export function QuizV2Error({
  * turns a stray Enter into a lost session. The loud button keeps them
  * here and the quiet one leaves, for the same reason.
  */
+/** The shared `Dialog`'s own title (its `title` prop draws exactly this).
+ *  Written here because the heading has to sit inside the dialog's test
+ *  id, which the `title` prop would put it outside of. */
+const DIALOG_TITLE = "mt-0 mb-4 text-xl font-bold text-text";
+const DIALOG_BODY = "mb-5 text-base leading-relaxed text-text-dim";
+
 /**
  * "This quiz is open in another tab" (handoff §3.6, §9.2).
  *
@@ -165,17 +168,13 @@ export function QuizV2StaleDialog({ onReload }: { onReload: () => void }) {
       showCloseButton={false}
       initialFocusRef={reloadRef}
       zIndex={Z.modal}
-      width="460px"
-      padding="28px 30px 26px"
+      size="sm"
     >
       <div data-testid="quiz-v2-stale-dialog">
-        <h2
-          id="quiz-v2-stale-title"
-          className="mb-2 font-serif text-[26px] font-medium tracking-[-0.015em]"
-        >
+        <h2 id="quiz-v2-stale-title" className={DIALOG_TITLE}>
           This quiz is open in another tab
         </h2>
-        <p className="mb-5.5 text-[15px] leading-[1.55] text-text-dim">
+        <p className={DIALOG_BODY}>
           Your answers are saved. Reload to carry on from where it is now.
         </p>
         <div className="flex justify-end">
@@ -222,20 +221,16 @@ export function QuizV2LeaveDialog({
       // session: without this it opens behind the question and the
       // student is left with a dimmed screen and nothing to press.
       zIndex={Z.modal}
-      // The simulation's card (:815): 460 wide, 28/30/26 inside.
-      width="460px"
-      padding="28px 30px 26px"
+      // The app's small dialog: its width, its padding, its card.
+      size="sm"
     >
       <div data-testid="quiz-v2-leave-dialog">
-        <h2
-          id="quiz-v2-leave-title"
-          className="mb-2 font-serif text-[26px] font-medium tracking-[-0.015em]"
-        >
+        <h2 id="quiz-v2-leave-title" className={DIALOG_TITLE}>
           Leave session?
         </h2>
         {/* The simulation's sentence, word for word
-            (`leaveText`, Quiz Simulation.dc.html:1529), in its 15px/1.55. */}
-        <p className="mb-5.5 text-[15px] leading-[1.55] text-text-dim">
+            (`leaveText`, Quiz Simulation.dc.html:1529). */}
+        <p className={DIALOG_BODY}>
           {total ? `You've answered ${answered} of ${total}. ` : ""}
           Your progress is saved and you can pick up where you left off.
         </p>
@@ -295,13 +290,8 @@ export function QuizV2ResumeCard({
   // "4 of 12" after answering four has to do the sum themselves.
   const at = Math.min(done + 1, total);
   return (
-    <div
-      className="flex flex-col gap-3 rounded-md border border-border bg-bg-panel p-4"
-      data-testid="quiz-v2-resume-card"
-    >
-      <span className="text-2xs font-medium uppercase tracking-[0.14em] text-text-muted">
-        Pick up where you left off
-      </span>
+    <div className="card flex flex-col gap-3 p-4" data-testid="quiz-v2-resume-card">
+      <span className="label-micro">Pick up where you left off</span>
       <div className="flex flex-col gap-0.5">
         <span className="truncate text-base font-medium text-text">{title}</span>
         <span className="text-xs text-text-muted" data-testid="quiz-v2-resume-progress">
@@ -323,23 +313,23 @@ export function QuizV2ResumeCard({
           style={{ width: `${total > 0 ? Math.round((done / total) * 100) : 0}%` }}
         />
       </span>
-      <button
-        type="button"
+      <Button
+        variant="primary"
         onClick={onResume}
-        className="rounded-sm bg-accent px-3 py-2 text-md font-medium text-bg"
+        className="justify-center"
         data-testid="quiz-v2-resume"
       >
         Resume quiz
-      </button>
+      </Button>
       {onDiscard && (
-        <button
-          type="button"
+        <Button
+          variant="link"
           onClick={onDiscard}
-          className="self-start text-xs text-text-muted underline"
+          className="self-start"
           data-testid="quiz-v2-resume-discard"
         >
           Discard
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -348,27 +338,22 @@ export function QuizV2ResumeCard({
 /** §11: the connection went. Not an error — a state that will pass. */
 export function QuizV2Offline({ onRetry }: { onRetry?: () => void }) {
   return (
-    <div
-      role="status"
-      className="flex items-center gap-3 rounded-sm border border-border bg-bg-subtle p-3"
-      data-testid="quiz-v2-offline"
+    // The house strip (`ui/InlineBanner`). It is a `status`, deliberately
+    // not an `alert`: a dropped connection mid-quiz is recoverable, and
+    // interrupting a student to say so is worse than letting them read it
+    // when they look up.
+    <InlineBanner
+      tone="neutral"
+      testid="quiz-v2-offline"
+      actions={
+        onRetry && (
+          <Button variant="link" onClick={onRetry} data-testid="quiz-v2-offline-retry">
+            Try now
+          </Button>
+        )
+      }
     >
-      {/* Deliberately not an `alert`: a dropped connection mid-quiz is
-          recoverable and interrupting a student to say so is worse than
-          letting them read it when they look up. */}
-      <span className="text-md text-text">
-        You&apos;re offline. Your answers are saved and will send when you&apos;re back.
-      </span>
-      {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="ml-auto text-md text-text-muted underline"
-          data-testid="quiz-v2-offline-retry"
-        >
-          Try now
-        </button>
-      )}
-    </div>
+      You&apos;re offline. Your answers are saved and will send when you&apos;re back.
+    </InlineBanner>
   );
 }

@@ -4,17 +4,25 @@
  * The Builder's two menus: the course menu and "Focus on"
  * (`Quiz Launcher 7.dc.html` frames 7.11 and 7.13).
  *
- * The prototype draws both as `aria-haspopup="listbox"` buttons over a
- * `role="listbox"` of `role="option"` rows, and so does this: each one picks
- * a single value, which is what a listbox is. What the prototype leaves to the
- * browser is the keyboard, so it is written out here: Arrow keys, Home and
- * End move through the rows, Enter or Space picks, Escape and Tab close, and
- * closing by Escape or by a pick puts focus back on the button that opened
- * it.
+ * Both are the house menu (`ui/Menu`, Radix) holding one radio group, the
+ * same build as `ui/SearchFieldMenu`: the button is a `ui/Button`, the arrow
+ * keys, Home and End move through the rows, Enter or Space picks, Escape and
+ * a press outside close, and focus goes back to the button. All this file
+ * adds is the row the two share, which `SearchFieldMenu` cannot draw: a
+ * label over a grey line, behind an optional mark.
  */
 
 import React from "react";
 
+import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "@/components/ui/Menu";
 import { cn } from "@/lib/cn";
 
 export interface MenuOption {
@@ -28,20 +36,32 @@ export interface MenuOption {
 }
 
 export interface BuilderMenuProps {
-  /** The listbox's accessible name, and the prefix of every testid. */
+  /** The menu's accessible name, and the prefix of every testid. */
   label: string;
   testid: string;
   options: MenuOption[];
   onPick: (id: string) => void;
-  /** The button's classes; the menu supplies nothing visual of its own. */
-  triggerClass: string;
+  /** Layout only (a height to match its row); the look is `ui/Button`'s. */
+  triggerClass?: string;
   /** Which edge the panel hangs from. */
   align?: "left" | "right";
   /** Panel width, as a Tailwind width class. */
   panelWidth: string;
-  children: (open: boolean) => React.ReactNode;
-  /** The row's bold/regular label layout differs per menu. */
+  /** What the button says. The chevron after it is the menu's. */
+  children: React.ReactNode;
+  /** The row's label layout differs per menu. */
   renderLabel?: (option: MenuOption) => React.ReactNode;
+}
+
+/** Open on the chosen row, because that is where a student who opened the
+ *  menu to change one thing expects to start from; the first row otherwise. */
+function focusChosen(event: Event) {
+  event.preventDefault();
+  const panel = event.currentTarget as HTMLElement | null;
+  const row =
+    panel?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]') ??
+    panel?.querySelector<HTMLElement>('[role="menuitemradio"]');
+  row?.focus();
 }
 
 export function BuilderMenu({
@@ -55,151 +75,53 @@ export function BuilderMenu({
   children,
   renderLabel,
 }: BuilderMenuProps) {
-  const [open, setOpen] = React.useState(false);
-  const root = React.useRef<HTMLDivElement>(null);
-  const trigger = React.useRef<HTMLButtonElement>(null);
-  const rows = React.useRef<(HTMLDivElement | null)[]>([]);
-  const id = React.useId();
-
-  const close = React.useCallback((returnFocus: boolean) => {
-    setOpen(false);
-    if (returnFocus) trigger.current?.focus();
-  }, []);
-
-  // Focus lands on the chosen row, because that is where a student who
-  // opened the menu to change one thing expects to start from.
-  React.useEffect(() => {
-    if (!open) return;
-    const chosen = options.findIndex((o) => o.selected);
-    rows.current[chosen >= 0 ? chosen : 0]?.focus();
-    // Only when it opens: a re-render with new options must not steal focus.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
-  }, [open]);
-
-  const move = (to: number) => {
-    const n = options.length;
-    rows.current[((to % n) + n) % n]?.focus();
-  };
-  const here = () => rows.current.findIndex((r) => r === document.activeElement);
-
-  const onListKey = (e: React.KeyboardEvent) => {
-    switch (e.key) {
-      case "ArrowDown":
-        e.preventDefault();
-        move(here() + 1);
-        break;
-      case "ArrowUp":
-        e.preventDefault();
-        move(here() - 1);
-        break;
-      case "Home":
-        e.preventDefault();
-        move(0);
-        break;
-      case "End":
-        e.preventDefault();
-        move(options.length - 1);
-        break;
-      case "Enter":
-      case " ": {
-        e.preventDefault();
-        const picked = options[here()];
-        if (picked) {
-          onPick(picked.id);
-          close(true);
-        }
-        break;
-      }
-      case "Escape":
-        e.preventDefault();
-        e.stopPropagation();
-        close(true);
-        break;
-      case "Tab":
-        close(false);
-        break;
-    }
-  };
-
+  const chosen = options.find((o) => o.selected);
   return (
-    <div ref={root} className="relative shrink-0">
-      <button
-        ref={trigger}
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? `${id}-list` : undefined}
-        onClick={() => setOpen((o) => !o)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown" && !open) {
-            e.preventDefault();
-            setOpen(true);
-          }
-        }}
-        className={triggerClass}
-        data-testid={testid}
+    <Menu>
+      <MenuTrigger asChild>
+        <Button className={cn("group shrink-0 whitespace-nowrap", triggerClass)} data-testid={testid}>
+          {children}
+          <span
+            aria-hidden="true"
+            className="grid text-text-muted transition-transform duration-(--dur-fast) group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+          >
+            <Icon name="chevron-down" size={10} />
+          </span>
+        </Button>
+      </MenuTrigger>
+      <MenuContent
+        label={label}
+        width={panelWidth}
+        align={align === "right" ? "end" : "start"}
+        // Named by `label` ("Course"), as these two always were. Radix would
+        // name it after its button, which here reads "BIO 201 Midterm 2 in 9
+        // days": the value, not what the menu chooses.
+        aria-labelledby={undefined}
+        data-testid={`${testid}-list`}
+        // ui/Menu opens on its first row the same way; DropdownMenu's types
+        // omit this prop, and its Menu underneath takes it.
+        {...({ onOpenAutoFocus: focusChosen } as object)}
       >
-        {children(open)}
-      </button>
-      {open && (
-        <div
-          id={`${id}-list`}
-          role="listbox"
-          aria-label={label}
-          onKeyDown={onListKey}
-          className={cn(
-            "absolute top-[calc(100%+0.5rem)] z-40 flex flex-col gap-0.5 rounded-lg border border-border bg-bg-panel p-1.5 shadow-lg",
-            align === "right" ? "right-0" : "left-0",
-            panelWidth,
-          )}
-          data-testid={`${testid}-list`}
-        >
-          {options.map((o, i) => (
-            <div
+        <MenuRadioGroup value={chosen?.id} onValueChange={onPick}>
+          {options.map((o) => (
+            <MenuRadioItem
               key={o.id}
-              ref={(el) => {
-                rows.current[i] = el;
-              }}
-              role="option"
-              tabIndex={-1}
-              aria-selected={o.selected}
-              onClick={() => {
-                onPick(o.id);
-                close(true);
-              }}
-              className={cn(
-                "flex cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 outline-none transition-colors hover:bg-bg-subtle focus-visible:bg-bg-subtle focus-visible:ring-2 focus-visible:ring-accent",
-                o.selected && "bg-bg-subtle",
-              )}
+              value={o.id}
+              className="py-2 whitespace-normal"
+              check={<Icon name="check" size={14} />}
               data-testid={`${testid}-option-${o.id}`}
             >
-              {o.leading}
-              <span className="flex min-w-0 flex-1 flex-col">
-                {renderLabel ? (
-                  renderLabel(o)
-                ) : (
-                  <span className="text-md font-semibold text-text">{o.label}</span>
-                )}
-                {o.sub && <span className="text-sm text-text-muted">{o.sub}</span>}
-              </span>
-              {o.selected && (
-                <span aria-hidden="true" className="text-md text-accent">
-                  ✓
+              <span className="flex min-w-0 flex-1 items-center gap-3">
+                {o.leading}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span>{renderLabel ? renderLabel(o) : o.label}</span>
+                  {o.sub && <span className="text-sm font-normal text-text-muted">{o.sub}</span>}
                 </span>
-              )}
-            </div>
+              </span>
+            </MenuRadioItem>
           ))}
-        </div>
-      )}
-    </div>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   );
 }

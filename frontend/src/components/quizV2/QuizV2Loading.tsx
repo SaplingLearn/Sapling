@@ -25,6 +25,8 @@
 import { useReducedMotion } from "framer-motion";
 import React from "react";
 
+import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { QuizArt, quizStyles as q } from "./kit";
 
@@ -234,27 +236,28 @@ export function QuizV2Loading({
     >
       <header
         className={cn(
-          "flex h-15 shrink-0 items-center gap-3.5 border-b px-6",
+          "flex h-15 shrink-0 items-center gap-3.5 border-b px-page-x",
           RULE,
         )}
         data-testid="quiz-v2-loading-header"
       >
         {courseLabel && (
-          <span className="text-[13px] text-text-muted">{courseLabel}</span>
+          <span className="text-md text-text-muted">{courseLabel}</span>
         )}
         {title && (
           <span className="text-md font-semibold text-text">{title}</span>
         )}
         {onLeave && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={onLeave}
             aria-label="Leave session"
-            className="ml-auto rounded-xs px-1.5 text-md text-text-muted hover:bg-bg-subtle"
+            className="ml-auto size-8 justify-center p-0"
             data-testid="quiz-v2-loading-leave"
           >
-            ×
-          </button>
+            <Icon name="x" size={15} />
+          </Button>
         )}
       </header>
 
@@ -268,7 +271,8 @@ export function QuizV2Loading({
         >
           <div className="flex flex-col gap-2">
             <h1
-              className="font-serif text-[40px] leading-[1.15] font-medium tracking-[-0.01em] text-text"
+              // The app's page title (`.h-serif` at `--fs-6xl`), as Study's.
+              className="h-serif m-0 text-6xl text-text"
               data-testid="quiz-v2-loading-title"
             >
               Building your quiz
@@ -295,8 +299,7 @@ export function QuizV2Loading({
               <div
                 className={cn(
                   "h-full rounded-full bg-accent",
-                  !reduced &&
-                    "transition-[width] duration-700 ease-[cubic-bezier(.4,0,.2,1)]",
+                  !reduced && "transition-[width] duration-700 ease-in-out",
                 )}
                 // Runtime: how far the server has actually got.
                 style={{ width: `${pct}%` }}
@@ -338,7 +341,7 @@ export function QuizV2Loading({
                   <StepMark state={state} reduced={reduced} />
                   <span
                     className={cn(
-                      "flex-1 text-[17px]",
+                      "flex-1 text-lg",
                       state === "current" ? "font-semibold" : "font-normal",
                     )}
                   >
@@ -371,11 +374,11 @@ export function QuizV2Loading({
                 )}
                 data-testid="quiz-v2-tip-body"
               >
-                <span className="text-[13px] font-semibold text-text-dim">
+                <span className="label-micro">
                   {tip.tag === "Tip" ? "Tip" : `Tip · ${tip.tag}`}
                 </span>
                 <p
-                  className="m-0 text-[15px] leading-normal text-text-dim"
+                  className="m-0 text-base leading-normal text-text-dim"
                   data-testid="quiz-v2-tip-text"
                 >
                   {tip.text}
@@ -404,24 +407,15 @@ function StepMark({ state, reduced }: { state: StepState; reduced: boolean }) {
           )}
           data-testid="quiz-v2-step-mark-done"
         >
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-            <path
-              d="M3 7.2l2.6 2.6L11 4.4"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <Icon name="art-check" size={14} />
         </span>
       )}
       {state === "current" && (
         <span
           className={cn(
-            "size-6 rounded-full border-[3px] border-accent-soft border-t-accent",
-            !reduced && cn(q.spin, "[animation-duration:800ms]"),
+            "size-6 rounded-full border-2 border-accent-soft border-t-accent",
+            !reduced && q.spin,
           )}
-          // The prototype's spinner turns in .8s; the shared one is .9s.
           data-testid="quiz-v2-step-mark-current"
         />
       )}

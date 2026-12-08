@@ -20,8 +20,11 @@
 
 import React from "react";
 
+import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
+import { InlineBanner } from "@/components/ui/InlineBanner";
 import { cn } from "@/lib/cn";
-import { quizStyles as q } from "./kit";
+import { Raised, quizStyles as q } from "./kit";
 import { META_ICONS, typeIconPath } from "./typeIcons";
 import type {
   QuizV2Session,
@@ -69,12 +72,9 @@ export function previewTitle(concepts: readonly QuizV2SessionConcept[]): string 
   return `${named[0]} · ${named[1]} +${named.length - 2} more`;
 }
 
+/** A section's label: the app's `.label-micro`. */
 function Eyebrow({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-2xs font-medium uppercase tracking-[0.14em] text-text-muted">
-      {children}
-    </span>
-  );
+  return <span className="label-micro">{children}</span>;
 }
 
 export interface QuizV2PreviewProps {
@@ -128,9 +128,7 @@ function TypeGlyph({ type }: { type: string }) {
   return (
     <span
       aria-hidden="true"
-      // 40x40, 12px radius, `--sap-100` — the reference's own numbers,
-      // read off the rendered frame rather than guessed.
-      className="flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-sap-100 text-text"
+      className="flex size-10 shrink-0 items-center justify-center rounded-md bg-sap-100 text-text"
     >
       <svg
         width="20"
@@ -177,23 +175,24 @@ export function QuizV2Preview({
     <div className={cn("flex flex-col gap-7 py-10", q.column)} data-testid="quiz-v2-session-preview">
       {onBack && (
         <header className="flex items-center">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={onBack}
             aria-label={backLabel ? `Back to ${backLabel}` : "Back"}
-            className="rounded-xs px-1.5 text-md text-text-muted hover:bg-bg-subtle"
+            className="size-8 justify-center p-0"
             data-testid="quiz-v2-preview-back"
           >
-            ×
-          </button>
+            <Icon name="x" size={15} />
+          </Button>
         </header>
       )}
 
       <div className="flex flex-col gap-1.5">
         {courseLabel && <span className="text-md text-text-muted">{courseLabel}</span>}
         <h1
-          // Aleo 44/500 with -0.88px tracking, as the frame renders it.
-          className="font-serif text-[44px] leading-[1.1] font-medium tracking-[-0.88px] text-text"
+          // The app's page title (`.h-serif` at `--fs-6xl`), as Study's.
+          className="h-serif m-0 text-6xl text-text"
           data-testid="quiz-v2-preview-title"
         >
           {title}
@@ -227,23 +226,21 @@ export function QuizV2Preview({
               Without the glyph this was a row of bare numbers, which reads
               as a statistic rather than as "here is what you are about to
               be asked". */}
-          {/* `repeat(auto-fill, 81px)` with 14px/10px gaps: the reference
-              lays the tiles on a 10-column grid of 81px, which is exactly
-              the 900px its content column measures. Auto-fill rather than a
-              hard 10 so a narrow window reflows instead of clipping. */}
+          {/* Fixed 80px tiles that wrap, so a narrow window reflows instead
+              of clipping and the names line up in columns. */}
           <ul
-            className="grid grid-cols-[repeat(auto-fill,81px)] gap-x-2.5 gap-y-3.5"
+            className="m-0 flex list-none flex-wrap gap-x-2.5 gap-y-3.5 p-0"
             data-testid="quiz-v2-preview-types"
           >
             {mix.map((t) => (
               <li
                 key={t.key}
-                className="flex w-[81px] flex-col gap-2"
+                className="flex w-20 flex-col gap-2"
                 data-testid={`quiz-v2-preview-type-${t.key}`}
               >
                 <span className="flex items-center gap-2">
                   <TypeGlyph type={t.key} />
-                  <span className="font-serif text-[26px] leading-none font-semibold text-text">
+                  <span className="h-serif text-3xl leading-none font-semibold text-text">
                     {t.n}
                   </span>
                 </span>
@@ -255,20 +252,17 @@ export function QuizV2Preview({
       )}
 
       {notes.length > 0 && (
-        <section
-          className="flex flex-col gap-1 rounded-sm border border-border bg-bg-subtle p-3"
-          data-testid="quiz-v2-preview-notes"
-        >
-          {/* §16.4: a type the student chose that the material could not
-              support was swapped for another one they chose. Saying so here
-              is the difference between a quiz that ignored them and a quiz
-              that could not do what they asked. */}
-          {notes.map((note) => (
-            <span key={note} className="text-md text-text-dim">
-              {note}
-            </span>
-          ))}
-        </section>
+        // §16.4: a type the student chose that the material could not
+        // support was swapped for another one they chose. Saying so here
+        // is the difference between a quiz that ignored them and a quiz
+        // that could not do what they asked.
+        <InlineBanner tone="neutral" testid="quiz-v2-preview-notes">
+          <span className="flex flex-col gap-1">
+            {notes.map((note) => (
+              <span key={note}>{note}</span>
+            ))}
+          </span>
+        </InlineBanner>
       )}
 
       {concepts.length > 0 && (
@@ -299,23 +293,18 @@ export function QuizV2Preview({
         </section>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-        <div />
-        <button
-          type="button"
+      <div className="flex flex-wrap items-center justify-end gap-4 pt-1">
+        <Raised
+          tone="accent"
+          fill="solid"
+          size="lg"
           onClick={onStart}
           disabled={starting}
-          className={cn(
-            // 56px tall, 14px radius, 17px/700, 40px of side padding —
-            // the reference's own numbers.
-            "h-14 rounded-[14px] bg-accent px-10 text-[17px] font-bold text-accent-fg",
-            "[--raise:var(--raise-accent)] disabled:bg-bg-subtle disabled:text-ink-400",
-            q.raised,
-          )}
+          className="[--raise:var(--raise-accent)]"
           data-testid="quiz-v2-preview-start"
         >
           {starting ? "Starting…" : "Start session"}
-        </button>
+        </Raised>
       </div>
     </div>
   );

@@ -90,6 +90,12 @@
  *
  * Kept: the transitions. Tone and border still animate, so a verdict
  * still arrives rather than snapping — that is motion, not 3D.
+ *
+ * `.raised` is on every `Raised` key (kit.tsx), and a `Raised` is the
+ * house `.btn` now; `.raisedSm` sits on house buttons too. So neither sets
+ * a colour of its own, pressed included: a rule here outranks
+ * `.btn--primary` (same layer, higher specificity) and would turn a
+ * pressed primary pale under white type.
  */
 
 .raised {
@@ -98,19 +104,10 @@
     border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
 }
 
-/* Pressed is a tone change now, not a descent onto its own shadow. */
-.raised:active:not(:disabled) {
-  background: var(--bg-subtle);
-}
-
 .raisedSm {
   transition:
     background var(--quiz-dur-tone) var(--quiz-ease-ease),
     border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
-}
-
-.raisedSm:active:not(:disabled) {
-  background: var(--bg-subtle);
 }
 
 /* The chosen state was a lift OFF the page. Flat, selection is carried by

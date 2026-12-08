@@ -70,13 +70,17 @@ export function QuizV2PrefsSection() {
     pick(OPTIONS[j].skipAnytime);
   };
 
+  // The row is Settings' own (`SettingRow`: the name and its help on the left,
+  // the control on the right), and the control is `ui/Toggle`'s small pill
+  // drawn by hand: Toggle is a group of pressed buttons with no disabled
+  // state, and this one is a radiogroup that waits for its first load.
   return (
     <div data-testid="quiz-v2-prefs">
       <h2 className="h-serif text-2xl mt-10 mb-1">Quiz</h2>
-      <div className="flex justify-between items-start gap-5 py-4 border-b border-b-border">
-        <div className="min-w-0">
+      <div className="flex justify-between items-center gap-x-5 gap-y-2.5 flex-wrap py-3.5">
+        <div className="flex-[1_1_--spacing(50)] min-w-0">
           <div className="text-md font-medium" id="quiz-v2-prefs-label">Hints and skip</div>
-          <div className="flex flex-col gap-1 text-xs text-text-dim mt-1.5">
+          <div className="flex flex-col gap-0.5 text-xs text-text-dim mt-0.5">
             {OPTIONS.map(o => (
               <span key={o.label}>
                 <span className="font-semibold text-text">{o.label}:</span> {o.help}
@@ -88,7 +92,7 @@ export function QuizV2PrefsSection() {
           role="radiogroup"
           aria-labelledby="quiz-v2-prefs-label"
           data-testid="quiz-v2-prefs-group"
-          className="inline-flex shrink-0 bg-bg-soft rounded-[var(--r-full)] p-[3px] gap-0.5"
+          className="isolate inline-flex shrink-0 flex-wrap bg-bg-soft rounded-full p-0.75 gap-0.5"
         >
           {OPTIONS.map((o, i) => {
             const on = o.skipAnytime === skipAnytime;
@@ -107,9 +111,11 @@ export function QuizV2PrefsSection() {
                 onClick={() => pick(o.skipAnytime)}
                 onKeyDown={e => onKeyDown(e, i)}
                 className={cn(
-                  "rounded-[var(--r-full)] border-0 px-[15px] py-[7px] text-[13px] whitespace-nowrap font-sans cursor-pointer disabled:cursor-default",
-                  "[transition:background-color_200ms_ease,color_200ms_ease,box-shadow_200ms_ease,border-color_200ms_ease,transform_160ms_ease]",
-                  on ? "bg-accent text-accent-fg font-semibold" : "bg-transparent text-text-dim font-medium",
+                  "rounded-full border-0 px-3 py-1.25 text-sm whitespace-nowrap font-sans cursor-pointer disabled:cursor-default",
+                  "[transition:color_var(--dur-fast)_var(--ease),background-color_var(--dur-fast)_var(--ease)]",
+                  // The chosen option is a raised panel-coloured pill on the
+                  // soft track, as every other pick-one row on this page is.
+                  on ? "bg-bg-panel shadow-sm text-text font-semibold" : "bg-transparent text-text-dim font-medium hover:text-text",
                 )}
               >
                 {o.label}

@@ -3,11 +3,19 @@
 /**
  * The row under the header (`Quiz Launcher 7.dc.html`, frames 7.5, 7.6, 7.12
  * and 7.13): search, "Focus on", and the By unit / Map switch.
+ *
+ * Each is the house control: the field is `ui/SearchField`, "Focus on" is
+ * `ui/Menu` behind a `ui/Button` (through `BuilderMenu`), and the switch is
+ * `ui/SegmentedControl`. The one thing drawn here is the list of matches
+ * under the field, because `SearchField` is deliberately not a combobox; it
+ * wears `ui/Menu`'s card and rows.
  */
 
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { SearchField } from "@/components/ui/SearchField";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { cn } from "@/lib/cn";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
@@ -28,6 +36,10 @@ export interface BuildResult {
 }
 
 // ── search ──────────────────────────────────────────────────────────────────
+
+/** A match: `ui/Menu`'s row, as a listbox option. */
+const ROW =
+  "flex min-h-11 cursor-pointer items-center gap-3 rounded-sm px-3 text-base font-medium text-text hover:bg-bg-subtle";
 
 export function BuilderSearch({
   query,
@@ -74,7 +86,10 @@ export function BuilderSearch({
       e.preventDefault();
       choose(Math.min(active, total - 1));
     } else if (e.key === "Escape" && open) {
-      // The dropdown first; a second Escape is the page's.
+      // The dropdown first. `preventDefault` is how the field knows this
+      // Escape is spent: the next one clears the text (the field's own
+      // two-step), and one after that is the page's.
+      e.preventDefault();
       e.stopPropagation();
       setFocused(false);
     }
@@ -82,37 +97,26 @@ export function BuilderSearch({
 
   return (
     <div className="relative min-w-0 flex-1">
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-muted"
-      >
-        <Icon name="search" size={15} />
-      </span>
-      <input
-        type="text"
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={open ? `${id}-list` : undefined}
-        aria-activedescendant={open ? optionId(Math.min(active, total - 1)) : undefined}
-        aria-autocomplete="list"
+      <SearchField
         value={query}
-        onChange={(e) => {
-          onQuery(e.target.value);
+        onChange={(next) => {
+          onQuery(next);
           setActive(0);
           setFocused(true);
         }}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onKeyDown={onKeyDown}
+        label="Search concepts or describe what you need"
         placeholder="Search concepts or describe what you need…"
-        aria-label="Search concepts or describe what you need"
-        className={cn(
-          "h-11.5 w-full rounded-lg border bg-bg-panel pl-10.5 pr-4 text-lg text-text outline-none placeholder:text-text-muted",
-          open || focused
-            ? "border-brand-forest-bright ring-3 ring-accent-soft"
-            : "border-border",
-        )}
-        data-testid="quiz-v2-builder-search"
+        onKeyDown={onKeyDown}
+        inputProps={{
+          role: "combobox",
+          "aria-expanded": open,
+          "aria-controls": open ? `${id}-list` : undefined,
+          "aria-activedescendant": open ? optionId(Math.min(active, total - 1)) : undefined,
+          "aria-autocomplete": "list",
+          onFocus: () => setFocused(true),
+          onBlur: () => setFocused(false),
+        }}
+        testid="quiz-v2-builder-search"
       />
       {open && (
         <div
@@ -122,7 +126,7 @@ export function BuilderSearch({
           // The options are never focused; the input is, and keeps the
           // caret while the pointer picks.
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute inset-x-0 top-13 z-30 rounded-lg border border-border bg-bg-panel p-1.5 shadow-lg"
+          className="fade-in absolute inset-x-0 top-full z-30 mt-1.5 flex flex-col gap-0.5 rounded-md border border-border bg-bg-panel p-1.5 shadow-lg"
           data-testid="quiz-v2-builder-search-list"
         >
           {build && (
@@ -132,30 +136,21 @@ export function BuilderSearch({
                 role="option"
                 aria-selected={active === 0}
                 onClick={() => choose(0)}
-                className={cn(
-                  "flex h-12 cursor-pointer items-center gap-3 rounded-md px-3",
-                  active === 0 ? "bg-accent-soft" : "hover:bg-bg-subtle",
-                )}
+                className={cn(ROW, active === 0 && "bg-bg-subtle")}
                 data-testid="quiz-v2-builder-build"
               >
                 <span
                   aria-hidden="true"
-                  className="grid size-7 shrink-0 place-items-center rounded-md bg-sap-100 text-accent"
+                  className="grid size-7 shrink-0 place-items-center rounded-sm bg-accent-soft text-accent"
                 >
                   <Icon name="sparkle" size={14} />
                 </span>
-                <span className="flex-1 text-md font-semibold text-text">
-                  Build a quiz: {query.trim()}
-                </span>
-                <span className="whitespace-nowrap text-sm text-text-muted">
+                <span className="flex-1">Build a quiz: {query.trim()}</span>
+                <span className="whitespace-nowrap text-md font-normal text-text-muted">
                   Adds {conceptCount(build.ids.length)}
                 </span>
               </div>
-              {rows.length > 0 && (
-                <div className="px-3 pb-1 pt-2.5 text-2xs uppercase tracking-wider text-text-muted">
-                  Concepts
-                </div>
-              )}
+              {rows.length > 0 && <div className="label-micro px-3 pb-1 pt-2">Concepts</div>}
             </>
           )}
           {rows.map((row, r) => {
@@ -168,17 +163,16 @@ export function BuilderSearch({
                 role="option"
                 aria-selected={active === i}
                 onClick={() => choose(i)}
-                className={cn(
-                  "flex h-11 cursor-pointer items-center gap-3 rounded-md px-3",
-                  active === i ? "bg-bg-subtle" : "hover:bg-bg-subtle",
-                )}
+                className={cn(ROW, active === i && "bg-bg-subtle")}
                 data-testid={`quiz-v2-builder-match-${row.concept_id}`}
               >
                 <Mark tile={row} size={22} />
-                <span className="text-md font-semibold text-text">{row.name}</span>
+                <span>{row.name}</span>
                 {flag && <span className="sr-only">{flag.label}</span>}
                 <span className="flex-1" />
-                <span className="whitespace-nowrap text-md text-text-muted">{row.unit}</span>
+                <span className="whitespace-nowrap text-md font-normal text-text-muted">
+                  {row.unit}
+                </span>
               </div>
             );
           })}
@@ -208,11 +202,9 @@ export function BuilderFocus({
       testid="quiz-v2-builder-focus"
       panelWidth="w-75"
       align="right"
-      triggerClass={cn(
-        "inline-flex h-11.5 items-center gap-2.5 rounded-lg border-[1.5px] border-border-strong bg-bg-panel px-3.5 text-md font-semibold text-text",
-        "[--raise:var(--raise-neutral)]",
-        q.raised,
-      )}
+      // As tall as the field beside it, the way the Library pins its header
+      // buttons to its search.
+      triggerClass={cn("h-11 py-0", "[--raise:var(--raise-neutral)]", q.raised)}
       options={options.map((o) => ({
         id: o.key ?? "",
         label: o.label,
@@ -221,25 +213,18 @@ export function BuilderFocus({
       }))}
       onPick={(id) => onExam(keyOf(id))}
     >
-      {(open) => (
-        <>
-          <Icon name="target" size={18} />
-          <span className="font-medium opacity-85">Focus on</span>
-          {exam ?? "All material"}
-          <span aria-hidden="true" className={cn("transition-transform", open && "rotate-180")}>
-            <Icon name="chevron-down" size={12} />
-          </span>
-        </>
-      )}
+      <Icon name="target" size={16} />
+      <span className="text-text-muted">Focus on</span>
+      <span className="font-semibold">{exam ?? "All material"}</span>
     </BuilderMenu>
   );
 }
 
 // ── view ────────────────────────────────────────────────────────────────────
 
-const VIEWS: { key: BuilderView; label: string; icon: string }[] = [
-  { key: "unit", label: "By unit", icon: "book" },
-  { key: "map", label: "Map", icon: "tree" },
+const VIEWS: { value: BuilderView; label: string }[] = [
+  { value: "unit", label: "By unit" },
+  { value: "map", label: "Map" },
 ];
 
 export function BuilderViews({
@@ -249,52 +234,16 @@ export function BuilderViews({
   view: BuilderView;
   onView: (v: BuilderView) => void;
 }) {
-  const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
-  const onKeyDown = (e: React.KeyboardEvent, i: number) => {
-    const to =
-      e.key === "ArrowRight" || e.key === "ArrowDown"
-        ? (i + 1) % VIEWS.length
-        : e.key === "ArrowLeft" || e.key === "ArrowUp"
-          ? (i + VIEWS.length - 1) % VIEWS.length
-          : -1;
-    if (to < 0) return;
-    e.preventDefault();
-    onView(VIEWS[to].key);
-    refs.current[to]?.focus();
-  };
   return (
-    <div
-      role="radiogroup"
-      aria-label="Browse view"
-      className="inline-flex shrink-0 gap-1 rounded-xl bg-bg-soft p-1"
-    >
-      {VIEWS.map((v, i) => {
-        const on = v.key === view;
-        return (
-          <button
-            key={v.key}
-            ref={(el) => {
-              refs.current[i] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            tabIndex={on ? 0 : -1}
-            onClick={() => onView(v.key)}
-            onKeyDown={(e) => onKeyDown(e, i)}
-            className={cn(
-              "inline-flex h-9.5 items-center gap-2 rounded-lg px-4 text-md transition-colors",
-              on
-                ? "bg-brand-forest font-bold text-text-on-fill"
-                : "font-medium text-text-dim hover:bg-bg-panel/70",
-            )}
-            data-testid={`quiz-v2-builder-view-${v.key}`}
-          >
-            <Icon name={v.icon} size={15} />
-            {v.label}
-          </button>
-        );
-      })}
+    <div className="shrink-0">
+      <SegmentedControl<BuilderView>
+        ariaLabel="Browse view"
+        options={VIEWS}
+        value={view}
+        onChange={onView}
+        // Each option is `quiz-v2-builder-view-<key>`.
+        testid="quiz-v2-builder-view"
+      />
     </div>
   );
 }

@@ -1,9 +1,11 @@
 "use client";
 
 /**
- * Position (spec §4.21; `Quiz Simulation.dc.html`'s `isPosition` block).
+ * Position (spec §4.21).
  *
- * A track in a 230px panel, one pin per marker. A pin is dragged along the
+ * A track in a 230px panel, one pin per marker. The pins are this type's
+ * own (a `Button` cannot be dragged along a track), in the app's button
+ * shape and the shared tones. A pin is dragged along the
  * track with a pointer, and every marker also has a native range input that is
  * visually hidden but is the keyboard path (arrows, Home and End): focusing it
  * rings the pin. The two call the same `set`, so what is sent is the same
@@ -86,7 +88,7 @@ export function PositionQuestion({ payload, draft, onDraft, locked, result }: Ty
       data-locked={locked ? "true" : undefined}
       data-final={final ? "true" : undefined}
     >
-      <div ref={panelRef} className="relative h-[230px] w-full rounded-lg bg-bg-subtle">
+      <div ref={panelRef} className="relative h-57.5 w-full rounded-lg bg-bg-subtle">
         <div
           className="absolute inset-x-[4%] h-2 rounded-full bg-linear-to-r from-sap-100 to-sap-600"
           style={{ top: TRACK_TOP }}
@@ -101,7 +103,7 @@ export function PositionQuestion({ payload, draft, onDraft, locked, result }: Ty
         </div>
         {markers.map((marker, index) => {
           const placed = placedAt(index);
-          // An unplaced marker waits at an even spread, faded, so the panel
+          // An unplaced marker waits at an even spread, outlined, so the panel
           // reads as a set of pins to move rather than an empty track.
           const value = placed ? positions[index] : (index + 1) / (markers.length + 1);
           const good = goodOf(index);
@@ -111,7 +113,7 @@ export function PositionQuestion({ payload, draft, onDraft, locked, result }: Ty
             <React.Fragment key={index}>
               {ghost !== null && (
                 <span
-                  className="absolute inline-flex h-10 -translate-x-1/2 items-center rounded-quiz-key border-[1.5px] border-dashed border-positive px-3 text-md font-bold whitespace-nowrap text-text-dim"
+                  className="absolute inline-flex h-10 -translate-x-1/2 items-center rounded-sm border border-dashed border-positive px-3 text-md font-medium whitespace-nowrap text-text-dim"
                   style={{ left: leftOf(ghost), top }}
                   data-testid={`quiz-v2-position-ghost-${index}`}
                 >
@@ -135,7 +137,7 @@ export function PositionQuestion({ payload, draft, onDraft, locked, result }: Ty
                   onPointerUp={() => setDragging(null)}
                   onPointerCancel={() => setDragging(null)}
                   className={cn(
-                    "inline-flex touch-none items-center gap-2 rounded-quiz-key border-[1.5px] px-3 text-md font-bold whitespace-nowrap text-text select-none",
+                    "inline-flex touch-none items-center gap-2 rounded-sm border px-3 text-md font-medium whitespace-nowrap text-text select-none",
                     "group-has-[:focus-visible]:outline-2 group-has-[:focus-visible]:outline-offset-2 group-has-[:focus-visible]:outline-accent",
                     q.raisedSm,
                     locked ? "cursor-default" : dragging === index ? "cursor-grabbing" : "cursor-grab",
@@ -146,7 +148,9 @@ export function PositionQuestion({ payload, draft, onDraft, locked, result }: Ty
                         : dragging === index
                           ? TONE.sel
                           : TONE.plain,
-                    !placed && !final && "opacity-70",
+                    // Not yet placed: a dashed outline and a quieter ink,
+                    // never a fade.
+                    !placed && !final && "border-dashed text-text-dim",
                   )}
                   // Runtime: the pill's height is the geometry the stem hangs from.
                   style={{ height: PILL_H }}

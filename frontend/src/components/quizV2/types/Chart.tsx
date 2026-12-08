@@ -265,7 +265,7 @@ export function Chart({ chart }: { chart: ChartSpec }) {
       // A framed panel, as the simulation draws it: the chart is the
       // question's SUBJECT, and a drawing loose on the page reads as
       // decoration beside the stem rather than the thing being asked about.
-      className="flex flex-col gap-2 rounded-lg border border-border bg-bg-panel p-4"
+      className="card flex flex-col gap-2 p-4"
       data-testid="quiz-v2-chart"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">

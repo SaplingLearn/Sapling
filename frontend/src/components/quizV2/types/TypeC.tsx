@@ -16,11 +16,11 @@
 
 import React from "react";
 
-import { cn } from "@/lib/cn";
+import type { AnswerState } from "@/components/ui";
 
-import { VerdictBadge } from "../kit";
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
+import { AnswerRow, AnswerRowBody } from "./OptionRow";
 import { optionState, wordCount } from "./shared";
 import { RubricList, WrittenBox, markOf } from "./TypeAText";
 
@@ -67,16 +67,10 @@ export function explainAnswered(draft: Draft): boolean {
 
 // ── flaw (§4.14) ───────────────────────────────────────────────────────────
 
-const LINE_LOOK = {
-  default: "bg-bg-panel",
-  selected: "bg-accent-soft",
-  correct: "bg-quiz-right",
-  "chosen-wrong": "bg-quiz-wrong",
-  partial: "bg-quiz-part",
-  muted: "bg-bg-panel",
-} as const;
-
-/** The numbered lines of the student's work, one card, one row per line. */
+/** The numbered lines of the student's work: the house answer rows, with the
+ *  line's number where a choice has its letter. `AnswerRow` rather than
+ *  `ui/AnswerOption` because a line is spoken as "Line 2", and the marked
+ *  one as "the wrong line" rather than "correct answer". */
 function FlawLines({
   lines,
   picked,
@@ -111,22 +105,25 @@ function FlawLines({
       role="radiogroup"
       aria-label="Which line is wrong?"
       onKeyDown={onKeyDown}
-      className="overflow-hidden rounded-xl border border-border bg-bg-panel"
+      className="flex flex-col gap-3"
       data-testid="quiz-v2-flaw-lines"
     >
       {lines.map((text, index) => {
-        const state = optionState(index, picked === null ? [] : [picked], locked, answerKey === null ? null : [answerKey]);
-        const verdict =
-          state === "correct" ? "correct" : state === "chosen-wrong" ? "wrong" : null;
-        const chosen = picked === index;
+        // Never `partial`: `optionState` only marks from the key.
+        const state = optionState(
+          index,
+          picked === null ? [] : [picked],
+          locked,
+          answerKey === null ? null : [answerKey],
+        ) as AnswerState;
         return (
-          <button
+          <AnswerRow
             key={index}
-            type="button"
-            role="radio"
-            aria-checked={chosen}
-            aria-disabled={locked || undefined}
-            aria-label={`Line ${index + 1}. ${text}${
+            look={state}
+            state={state}
+            checked={picked === index}
+            disabled={locked}
+            label={`Line ${index + 1}. ${text}${
               state === "correct"
                 ? " — the wrong line"
                 : state === "chosen-wrong"
@@ -134,27 +131,14 @@ function FlawLines({
                   : ""
             }`}
             tabIndex={index === focus ? 0 : -1}
-            onClick={() => {
+            onSelect={() => {
               setFocus(index);
               if (!locked) onPick(index);
             }}
-            data-state={state}
-            className={cn(
-              "flex min-h-12 w-full items-center gap-4 px-4 py-2.5 text-left text-lg text-text",
-              index > 0 && "border-t border-border",
-              LINE_LOOK[state],
-              !locked && !chosen && "hover:bg-bg-subtle",
-            )}
-            data-testid={`quiz-v2-flaw-lines-option-${index}`}
+            testid={`quiz-v2-flaw-lines-option-${index}`}
           >
-            <span aria-hidden="true" className="w-3 shrink-0 text-xs font-semibold text-text-muted">
-              {index + 1}
-            </span>
-            <span className="min-w-0 flex-1 leading-snug">{text}</span>
-            <span className="grid size-6 shrink-0 place-items-center">
-              {verdict && <VerdictBadge verdict={verdict} size={24} />}
-            </span>
-          </button>
+            <AnswerRowBody letter={String(index + 1)} text={text} look={state} />
+          </AnswerRow>
         );
       })}
     </div>

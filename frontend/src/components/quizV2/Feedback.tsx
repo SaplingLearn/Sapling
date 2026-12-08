@@ -33,6 +33,7 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { unmovedCopy } from "@/lib/quizV2/unmoved";
 
@@ -411,7 +412,7 @@ export function CheckFailed({ onRetry, className }: { onRetry: () => void; class
     <div
       role="alert"
       className={cn(
-        "flex items-center gap-3 rounded-[14px] bg-err-soft px-4.5 py-3.5",
+        "flex items-center gap-3 rounded-quiz bg-err-soft px-4.5 py-3.5",
         s.up,
         className,
       )}
@@ -421,7 +422,7 @@ export function CheckFailed({ onRetry, className }: { onRetry: () => void; class
       <span className="flex-1 text-[15px] font-semibold">
         Couldn&apos;t check this answer. Your answer is saved.
       </span>
-      <Raised size="lg" onClick={onRetry} className="rounded-[12px]" data-testid="quiz-v2-check-retry">
+      <Raised size="lg" onClick={onRetry} data-testid="quiz-v2-check-retry">
         Try again
       </Raised>
     </div>
@@ -456,10 +457,10 @@ export function FeedbackCta({ result, onTryAgain, onNext, nextLabel = "Continue"
       tone={CTA_TONE[result.outcome]}
       fill="solid"
       onClick={act}
-      // No border, and the Check key's own width: it stands exactly where
-      // Check stood, so the footer does not reflow under the student's
-      // cursor at the moment they are told how they did.
-      className={cn("min-w-28 border-transparent px-7 text-base", s.sq)}
+      // The Check key's own width: it stands exactly where Check stood, so
+      // the footer does not reflow under the student's cursor at the
+      // moment they are told how they did.
+      className={cn("min-w-28", s.sq)}
       data-testid={again ? "quiz-v2-try-again" : "quiz-v2-next"}
     >
       {again ? "Try again" : nextLabel}
@@ -490,10 +491,8 @@ export function FeedbackDetails({ result, why, onReport }: FeedbackDetailsProps)
   return (
     <section
       aria-label="Why"
-      className={cn(
-        "flex flex-col gap-3 rounded-[14px] border border-border bg-bg-panel px-5.5 py-4.5",
-        s.up,
-      )}
+      // The app's card (`.card`: panel, hairline, --r-lg, --shadow-sm).
+      className={cn("card flex flex-col gap-3 p-5", s.up)}
       data-testid="quiz-v2-why-panel"
     >
       <PartMarks parts={feedback.parts} />
@@ -510,14 +509,9 @@ export function FeedbackDetails({ result, why, onReport }: FeedbackDetailsProps)
       {why}
 
       {onReport && (
-        <button
-          type="button"
-          onClick={onReport}
-          className="self-start text-xs underline opacity-70"
-          data-testid="quiz-v2-report"
-        >
+        <Button variant="link" onClick={onReport} className="self-start" data-testid="quiz-v2-report">
           Report a problem
-        </button>
+        </Button>
       )}
     </section>
   );

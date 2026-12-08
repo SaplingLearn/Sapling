@@ -11,6 +11,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { ToastProvider } from "@/components/ToastProvider";
+
 import { QuizV2Builder } from "./QuizV2Builder";
 import {
   UNSHELVED,
@@ -48,14 +50,17 @@ const TILES: QuizV2ConceptTile[] = [
 function view(props: Partial<React.ComponentProps<typeof QuizV2Builder>> = {}) {
   const onSelected = vi.fn();
   const onSetUp = vi.fn();
+  // The app's toast is the root layout's; the Builder says "Added…" with it.
   render(
-    <QuizV2Builder
-      concepts={TILES}
-      selected={[]}
-      onSelected={onSelected}
-      onSetUp={onSetUp}
-      {...props}
-    />,
+    <ToastProvider>
+      <QuizV2Builder
+        concepts={TILES}
+        selected={[]}
+        onSelected={onSelected}
+        onSetUp={onSetUp}
+        {...props}
+      />
+    </ToastProvider>,
   );
   return { onSelected, onSetUp };
 }

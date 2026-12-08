@@ -44,7 +44,7 @@ export function BuildingPane({
 }) {
   if (screen === "opening") {
     return (
-      <p role="status" className="p-10 text-md text-text-muted" data-testid="quiz-v2-opening">
+      <p role="status" className="px-page-x py-page-y text-md text-text-muted" data-testid="quiz-v2-opening">
         Opening your quiz…
       </p>
     );

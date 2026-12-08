@@ -24,6 +24,9 @@
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/Popover";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 
 import {
@@ -124,7 +127,7 @@ function HintStack({ hints }: { hints: { text: string }[] }) {
         <li
           key={i}
           className={cn(
-            "flex items-start gap-3 rounded-lg border-[1.5px] border-warn/30 bg-warn-soft px-4.5 py-3 text-base",
+            "flex items-start gap-3 rounded-md border border-warn/30 bg-warn-soft px-4.5 py-3 text-base",
             s.up,
           )}
         >
@@ -413,7 +416,7 @@ export function QuizV2Session({
         total={total}
         typeName={typeName}
         showHow={showHow}
-        onToggleHow={() => setShowHow((open) => !open)}
+        onHowChange={setShowHow}
         showing={Boolean(showing)}
         onAsk={onAsk}
       />
@@ -786,14 +789,16 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
   total: number;
   typeName?: string;
   showHow: boolean;
-  onToggleHow: () => void;
+  /** The how-to opened or shut: its button, its close, Escape. */
+  onHowChange: (open: boolean) => void;
   showing: boolean;
   onAsk?: TypeProps["onAsk"];
 }>(function QuestionBlock(
-  { item, state, dispatch, done, total, typeName, showHow, onToggleHow, showing, onAsk },
+  { item, state, dispatch, done, total, typeName, showHow, onHowChange, showing, onAsk },
   ref,
 ) {
   const { Component } = rendererFor(item.type);
+  const howRef = React.useRef<HTMLButtonElement>(null);
   return (
       <div
         ref={ref}
@@ -814,7 +819,7 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
           <div
             role="status"
             className={cn(
-              "flex items-center gap-3 rounded-[12px] bg-info-soft px-4.5 py-3 text-base",
+              "flex items-center gap-3 rounded-md bg-info-soft px-4.5 py-3 text-base",
               s.up,
             )}
             data-testid="quiz-v2-warmup"
@@ -825,7 +830,7 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
             </span>
           </div>
         )}
-        <div className="relative flex items-start gap-3">
+        <div className="flex items-start gap-3">
           <h2
             // The simulation's prompt (Quiz Simulation.dc.html:237): the UI
             // sans at 700, line-height 1.3, -0.01em, wrapped `pretty`. Its
@@ -838,66 +843,75 @@ const QuestionBlock = React.forwardRef<HTMLDivElement, {
           >
             {String(item.payload.prompt ?? "")}
           </h2>
-          <button
-            type="button"
-            onClick={onToggleHow}
-            aria-expanded={showHow}
-            aria-label="How to answer this question"
-            title="How to answer"
-            className={cn(
-              // 32 round, as drawn (:238). The simulation sits it 3px down
-              // to centre it on a 28px prompt's first line; on the 22px
-              // prompt the same centring is 2px up.
-              "-mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border-[1.5px] transition-colors",
-              showHow
-                ? "border-brand-forest-bright bg-sap-50 text-brand-forest"
-                : "border-border-strong bg-bg-panel text-ink-500 hover:border-accent hover:text-accent",
-            )}
-            data-testid="quiz-v2-how-to"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01" />
-            </svg>
-          </button>
-          {showHow && (
-            // A popover over the question rather than a block pushed in
-            // under it: a student who asks what the controls do is
-            // looking AT the controls, and moving them down the page as
-            // they ask is the opposite of an answer.
-            <div
-              role="dialog"
-              aria-label="How to answer"
-              className={cn(
-                "absolute top-11 right-0 z-20 flex w-80.5 flex-col gap-2 rounded-lg border border-border bg-bg-panel p-3 shadow-[var(--quiz-shadow-pop)]",
-                s.upFast,
-              )}
+          {/* A house `Popover` over the question rather than a block pushed
+              in under it: a student who asks what the controls do is
+              looking AT the controls, and moving them down the page as
+              they ask is the opposite of an answer. */}
+          <Popover open={showHow} onOpenChange={onHowChange}>
+            <Tooltip content="How to answer">
+              <PopoverTrigger asChild>
+                <Button
+                  ref={howRef}
+                  aria-label="How to answer this question"
+                  className={cn(
+                    // The house button as a 32px round: on the 22px prompt
+                    // it sits 2px up to centre on the first line.
+                    "-mt-0.5 size-8 shrink-0 justify-center rounded-full p-0 text-text-muted",
+                    showHow && "border-brand-forest-bright bg-sap-50 text-brand-forest",
+                  )}
+                  data-testid="quiz-v2-how-to"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01" />
+                  </svg>
+                </Button>
+              </PopoverTrigger>
+            </Tooltip>
+            <PopoverContent
+              label="How to answer"
+              side="bottom"
+              align="end"
+              // The session's own layer (`--z-overlay`): over the question,
+              // under the leave dialog and the drawer.
+              className="z-150 gap-2 p-3"
               data-testid="quiz-v2-how-to-popover"
+              // It stays while the student tries the controls it describes:
+              // a press on the question does not dismiss it.
+              onInteractOutside={(event) => event.preventDefault()}
+              onCloseAutoFocus={(event) => {
+                // Focus goes back to the "?" only when closing left it
+                // nowhere. A new question has already taken it (A135), and
+                // a student who clicked into the answer keeps their place.
+                event.preventDefault();
+                if (document.activeElement === document.body) howRef.current?.focus();
+              }}
             >
               <div className="flex items-center gap-2">
                 <span className="flex-1 text-base font-bold">{typeName ?? "How to answer"}</span>
-                <button
-                  type="button"
-                  onClick={onToggleHow}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onHowChange(false)}
                   aria-label="Close"
-                  className="grid size-7 place-items-center rounded-sm text-text-dim hover:bg-bg-subtle"
+                  className="size-7 justify-center p-0 text-text-muted"
                   data-testid="quiz-v2-how-to-close"
                 >
-                  <Icon name="x" size={11} />
-                </button>
+                  <Icon name="x" size={12} />
+                </Button>
               </div>
               <HowToAnswer type={item.type} typeName={typeName} variant={item.variant} />
-            </div>
-          )}
+            </PopoverContent>
+          </Popover>
         </div>
 
         {/* §5.2's verdict motion. Wrong SHAKES, correct POPS, partly

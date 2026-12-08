@@ -1,28 +1,33 @@
 "use client";
 
 /**
- * Quiz v2's shared surfaces (`Quiz Simulation.dc.html`).
+ * Quiz v2's shared surfaces.
  *
- * The simulation is built from four shapes, repeated everywhere: a RAISED
- * button, a PILL chip, an OPTION row, and a verdict BADGE. Building each
- * screen's own version of them is what made the first pass read as a
- * wireframe — the same control looked different on three screens and like
- * the design on none.
+ * The quiz is built from four shapes, repeated everywhere: a button, a PILL
+ * chip, an OPTION row, and a verdict BADGE. Building each screen's own
+ * version of them is what made the first pass read as a wireframe: the same
+ * control looked different on three screens.
  *
- * The raise is the whole signature: a solid offset shadow, no blur, and
- * pressing moves the surface down onto it. It lives in `quizV2.module.css`
- * because it needs `:active`, which a utility cannot express; everything
- * else here is tokens.
+ * The button is the app's own (`components/ui/Button`, the `.btn` classes
+ * in `styles/components.css`): `Raised` is a thin layer over it that keeps
+ * this folder's props and adds the verdict colours the house has no
+ * variant for. The pill, the badge and the progress bar are the quiz's own
+ * and are drawn here.
+ *
+ * `quizV2.module.css` still carries the `raised` / `lifted` hooks. They are
+ * empty in this PR; the handoff's 3D key is restored by refilling them in
+ * the PR stacked on this one, so every `Raised` keeps passing them through.
  *
  * Icons come from the app's own set (`components/Icon`). The handoff ships
  * its artwork recoloured into twelve folders, but it is the same artwork
- * the repo already has, and `Icon` paints with `currentColor` — so the
+ * the repo already has, and `Icon` paints with `currentColor`, so the
  * colour is a token here rather than a second copy of the file.
  */
 
 import React from "react";
 
 import { Icon } from "@/components/Icon";
+import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 
 import { ART, ART_STROKE, ART_VIEW_BOX, type ArtName } from "./artPaths";
@@ -30,20 +35,25 @@ import s from "./quizV2.module.css";
 
 export type Tone = "neutral" | "accent" | "info" | "warn" | "err" | "ok";
 
-const SOLID: Record<Tone, string> = {
-  neutral: "bg-bg-panel text-text border-border",
-  // The primary green is the brand forest (#445D22), as the simulation
-  // fills Check, Continue and Keep going; `--accent` is the highlight role
-  // and is a different green (tokens.css says not to merge them). White
-  // on it, and on the simulation's wrong-answer coral (#b25855, which is
-  // `--state-struggle`; 4.75:1).
-  accent: "bg-brand-forest text-white border-brand-forest",
-  info: "bg-info text-bg border-info",
-  warn: "bg-warn text-white border-warn",
-  err: "bg-state-struggle text-white border-state-struggle",
-  ok: "bg-state-mastery text-bg border-state-mastery",
+/**
+ * The fills the house button has no variant for: the verdict colours. A
+ * marked answer's way forward takes the colour of its banner ("Try again"
+ * in the partial amber or the wrong coral), and that meaning is the quiz's
+ * own. White on the coral (#b25855, `--state-struggle`) is 4.75:1.
+ *
+ * Utilities, so they sit over `.btn`.
+ */
+const VERDICT_FILL: Partial<Record<Tone, string>> = {
+  warn: "bg-warn text-white",
+  err: "bg-state-struggle text-white",
 };
 
+/** The house's unavailable button (`.btn:disabled`), restated as utilities
+ *  for a key whose fill is one: muted ink on the subtle fill, never a fade. */
+const MUTED =
+  "disabled:border-border disabled:bg-bg-subtle disabled:text-ink-400 aria-disabled:border-border aria-disabled:bg-bg-subtle aria-disabled:text-ink-400";
+
+/** The tinted fills: every chip (`Pill`), and a `soft` key. */
 const SOFT: Record<Tone, string> = {
   neutral: "bg-bg-panel text-text border-border",
   accent: "bg-sap-100 text-accent border-accent",
@@ -55,45 +65,35 @@ const SOFT: Record<Tone, string> = {
 
 export interface RaisedProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   tone?: Tone;
-  /** `solid` fills with the tone; `soft` tints it; `plain` is the panel. */
+  /** `solid` fills with the tone; `soft` tints it; `plain` is the panel.
+   *
+   *  Onto the house button: `plain` (and a solid `neutral`) is the
+   *  secondary; a solid `accent`, `ok` or `info` is the primary, because
+   *  the app has one filled button and it is the forest one; a solid
+   *  `warn` or `err` keeps its verdict colour. */
   fill?: "solid" | "soft" | "plain";
-  /** The chosen state: lifts OFF the page, so "selected" and "being
-   *  pressed" never look like the same thing. */
+  /** The chosen state. It carries the `lifted` hook and nothing else here:
+   *  flat, selection is the border and fill the tone already supplies. */
   chosen?: boolean;
   size?: "sm" | "md" | "lg";
 }
 
 /**
- * The key, at Sapling's size rather than the prototype's (owner, 2026-12-06).
+ * The key's height, pinned beside the house size it rides on.
  *
- * Every number in this design was measured off the prototype at 1:1, in a
- * 1708x924 frame, and the build matched it. The frame is the problem: the
- * question column is a fixed 1000px, so 1708 is the only width where those
- * numbers are the proportion that was drawn. On a real laptop the same
- * column is 69-78% of the screen, and a 56px key that read as confident at
- * 1708 reads as oversized at 1440 -- with nowhere left for the question.
- *
- * So the quiz is sized against the app it lives in, not the frame it was
- * drawn in. `.btn--lg` (`styles/components.css`) is 39px, `.btn` is 36 and
- * `.btn--sm` is 28; these are those, standing 4px off the page. A student
- * moving from the study guide to a quiz should not feel the controls grow.
- *
- * Scaled flat rather than stepped at a breakpoint: the first attempt at
- * this kept the prototype's numbers and shrank them under `max-[1599px]`,
- * which made the design a different size at three widths and the right one
- * at a width nobody has.
+ * `.btn--sm`, `.btn` and `.btn--lg` set the padding and the type; their
+ * heights fall out at 28, 36 and 39. The footer and header bands are built
+ * around a 40px key (`--quiz-key-h`, `quizV2.module.css`) and the owner
+ * approved 32 / 36 / 40 for the quiz on 2026-12-06 (`designContract.test`
+ * pins them), so the height is stated and the rest is the house's.
  */
-const SIZE = {
-  sm: "h-8 px-3 text-sm",
-  md: "h-9 px-4 text-md",
-  // The handoff's OWN 40px key: `height:40px;padding:0 16px;font-size:14px`
-  // ("Quiz Simulation.dc.html"). It draws the footer at 56 and a smaller
-  // key at 40, and 40 is also `.btn--lg`'s 39 (`styles/components.css`) --
-  // so the size the design already had is the size the app already had.
-  lg: "h-10 px-4 text-base",
+const HEIGHT = {
+  sm: "h-8",
+  md: "h-9",
+  lg: "h-10",
 };
 
-/** The simulation's button: raised, and pressed down onto its own shadow.
+/** The quiz's button: the house `Button`, with the quiz's tones.
  *
  *  Forwards its ref: a dialog has to be able to open focus on a specific
  *  key, and the safe one is usually not the first in the DOM. */
@@ -109,20 +109,19 @@ export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function 
   },
   ref,
 ) {
+  const verdict = fill === "solid" ? VERDICT_FILL[tone] : undefined;
+  const primary = fill === "solid" && !verdict && tone !== "neutral";
   return (
-    <button
+    <Button
       ref={ref}
-      type="button"
+      variant={primary ? "primary" : "secondary"}
+      size={size}
       className={cn(
-        // The house button shape (`styles/components.css` .btn): a 1px
-        // border at --r-sm, weight 500. The handoff draws a 2px border on
-        // a soft radius standing 4px off the page; that is the 3D style,
-        // and it returns in its own PR (build manual §1b, override 1).
-        "inline-flex items-center justify-center gap-2 rounded-sm border font-medium whitespace-nowrap",
-        // Muted with colour, never opacity: a fade takes the label below AA.
-        "disabled:cursor-not-allowed disabled:border-bg-subtle disabled:bg-bg-subtle disabled:text-ink-400",
-        SIZE[size],
-        fill === "solid" ? SOLID[tone] : fill === "soft" ? SOFT[tone] : SOLID.neutral,
+        // `.btn` is left-aligned; a key with a minimum width centres its label.
+        "justify-center whitespace-nowrap",
+        HEIGHT[size],
+        verdict && cn(verdict, "border-transparent enabled:hover:brightness-105", MUTED),
+        fill === "soft" && tone !== "neutral" && cn(SOFT[tone], MUTED),
         s.raised,
         chosen && s.lifted,
         className,
@@ -130,7 +129,7 @@ export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function 
       {...rest}
     >
       {children}
-    </button>
+    </Button>
   );
 });
 
@@ -261,7 +260,8 @@ export function DragHandle({ className }: { className?: string }) {
 /** The numbered square before an ordered row. */
 export function Ordinal({ n }: { n: number }) {
   return (
-    <span className="grid size-7.5 shrink-0 place-items-center rounded-sm border border-b-2 border-border bg-bg text-md font-semibold text-text-dim">
+    // The house key cap (`.answer-option__letter`): 28px, a heavier foot.
+    <span className="grid size-7 shrink-0 place-items-center rounded-sm border border-b-2 border-border-strong bg-bg text-md font-medium text-text-dim">
       {n}
     </span>
   );

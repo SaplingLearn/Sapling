@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * `dialogue` (§4.15), drawn as the simulation draws it (`Quiz Simulation.dc.html`
- * :557): a card with the classmate's name over a thread of bubbles (theirs in
- * the info blue on the left, the student's in forest green on the right), and
- * under it a reply box with a Send key.
+ * `dialogue` (§4.15): a card with the classmate's name over a thread of
+ * bubbles (theirs in the info blue on the left, the student's in forest green
+ * on the right), and under it a reply box with the app's primary button to
+ * send it.
  *
  * Enter sends the reply, as the simulation's `draftKey` does (takeover §4 left
  * this one to the type); Shift+Enter writes a new line. The keypress stops here
@@ -13,6 +13,7 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { quizStyles as q } from "../kit";
@@ -118,7 +119,7 @@ export function DialogueQuestion(props: TypeProps) {
 
   return (
     <div className="flex flex-col gap-3" data-testid="quiz-v2-dialogue">
-      <div className="flex flex-col gap-3 rounded-xl border border-border bg-bg-panel p-5">
+      <div className="card flex flex-col gap-3 p-5">
         <div className="flex items-center gap-3">
           <span
             aria-hidden="true"
@@ -127,7 +128,7 @@ export function DialogueQuestion(props: TypeProps) {
             {persona.trim().charAt(0).toUpperCase()}
           </span>
           <span
-            className="text-sm font-bold tracking-widest text-info uppercase"
+            className="text-md font-semibold text-info"
             data-testid="quiz-v2-dialogue-persona"
           >
             {persona}
@@ -135,7 +136,7 @@ export function DialogueQuestion(props: TypeProps) {
         </div>
         {opening && (
           <div
-            className="max-w-[80%] self-start rounded-2xl bg-info-soft px-4 py-2.5 text-lg leading-snug text-text"
+            className="max-w-[80%] self-start rounded-lg bg-info-soft px-4 py-2.5 text-lg leading-snug text-text"
             data-testid="quiz-v2-dialogue-opening"
           >
             {opening}
@@ -146,7 +147,7 @@ export function DialogueQuestion(props: TypeProps) {
             <div
               key={i}
               className={cn(
-                "max-w-[80%] rounded-2xl px-4 py-2.5 text-lg leading-snug",
+                "max-w-[80%] rounded-lg px-4 py-2.5 text-lg leading-snug",
                 turn.role === "student"
                   ? "self-end bg-brand-forest text-bg"
                   : "self-start bg-info-soft text-text",
@@ -160,7 +161,7 @@ export function DialogueQuestion(props: TypeProps) {
           ))}
           {typing && !locked && (
             <div
-              className="flex items-center gap-1.5 self-start rounded-2xl bg-info-soft px-4 py-3.5"
+              className="flex items-center gap-1.5 self-start rounded-lg bg-info-soft px-4 py-3.5"
               role="status"
               data-testid="quiz-v2-dialogue-typing"
             >
@@ -179,7 +180,7 @@ export function DialogueQuestion(props: TypeProps) {
       </div>
       {!locked && (
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-start gap-2.5">
+          <div className="flex items-stretch gap-2.5">
             <WrittenBox
               value={reply}
               onChange={setReply}
@@ -198,19 +199,16 @@ export function DialogueQuestion(props: TypeProps) {
                 send();
               }}
             />
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="lg"
               onClick={send}
               disabled={spent || typing || !reply.trim()}
-              className={cn(
-                "h-12 rounded-quiz border border-info bg-info px-5 text-base font-bold text-bg",
-                "[--raise:var(--raise-info)] disabled:border-bg-subtle disabled:bg-bg-subtle disabled:text-ink-400",
-                q.raised,
-              )}
+              className={cn("[--raise:var(--raise-accent)]", q.raised)}
               data-testid="quiz-v2-dialogue-send"
             >
               Send
-            </button>
+            </Button>
           </div>
           <span className="text-xs text-text-muted" data-testid="quiz-v2-dialogue-turns">
             {spent

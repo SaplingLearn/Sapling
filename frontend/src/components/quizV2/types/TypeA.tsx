@@ -23,24 +23,17 @@ import { asArray, asRecord, hasText, isIndex } from "./contract";
 import { quizStyles as s } from "../kit";
 import { ChoiceGroup, wordCount } from "./shared";
 import {
+  ANSWER_FIELD,
   MAX_CHARS,
   ModelAnswer,
   WrittenBox,
   clipChars,
+  markClass,
   markOf,
   type Mark,
 } from "./TypeAText";
 
 export { wordCount };
-
-/** A blank's border and raise by how it was marked. */
-function markClass(mark: Mark): string {
-  return mark === "right"
-    ? "border-positive [--raise:var(--quiz-right-raise)]"
-    : mark === "wrong"
-      ? "border-state-struggle [--raise:var(--quiz-wrong-raise)]"
-      : "border-border [--raise:var(--raise-neutral)]";
-}
 
 // ── mc (§4.1) ──────────────────────────────────────────────────────────────
 
@@ -87,8 +80,7 @@ export function McQuestion({ payload, draft, onDraft, locked, result }: TypeProp
       label={multi ? "Choose all that apply" : "Choose one"}
       testid="quiz-v2-mc"
       optionTestid="quiz-v2-option"
-      // One to a row, 12 apart, however short the options are
-      // (`choiceCols`, Quiz Simulation.dc.html:1504; :319).
+      // One to a row, 12 apart, however short the options are.
       columns={1}
       gap={12}
     />
@@ -124,7 +116,7 @@ export function TfQuestion({ payload, draft, onDraft, locked, result }: TypeProp
         answerKey={typeof keyValue === "boolean" ? [keyValue ? 0 : 1] : null}
         label="True or false"
         testid="quiz-v2-tf-options"
-        // Side by side (`choiceCols`, :1504).
+        // Side by side.
         columns={2}
         gap={12}
         // The options keep their original testids: they are the public
@@ -199,7 +191,7 @@ export function FillQuestion({ payload, draft, onDraft, locked, result }: TypePr
 
   return (
     <div className="flex flex-col gap-3" data-testid="quiz-v2-fill">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-2 text-xl leading-10 text-text">
+      <p className="flex flex-wrap items-center gap-2 text-lg leading-10 text-text">
         {segments.map((segment, i) =>
           typeof segment === "string" ? (
             <span key={i}>{segment}</span>
@@ -218,11 +210,13 @@ export function FillQuestion({ payload, draft, onDraft, locked, result }: TypePr
               placeholder="type here"
               data-locked={locked ? "true" : "false"}
               data-mark={markFor(segment.blank) ?? "none"}
-              // The blank's own width hint, else the simulation's 200px.
+              // The blank's own width hint, else 200px.
               style={segment.width ? { width: `${segment.width}ch` } : undefined}
               className={cn(
-                "h-12 w-50 min-w-[6ch] rounded-xl border bg-bg-panel px-3.5 text-xl font-semibold text-text outline-none",
-                "placeholder:font-normal placeholder:text-text-muted focus-visible:border-accent",
+                // The app's field, in the sentence: its own width, and the
+                // typed word a weight up so it reads as the answer.
+                ANSWER_FIELD,
+                "w-50 min-w-[6ch] font-semibold placeholder:font-normal",
                 markClass(markFor(segment.blank)),
                 s.raisedSm,
               )}

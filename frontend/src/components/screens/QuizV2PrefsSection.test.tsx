@@ -41,11 +41,12 @@ describe("QuizV2PrefsSection", () => {
     expect(screen.getByRole("radiogroup", { name: "Hints and skip" })).toBeInTheDocument();
     expect(screen.getByText("Skip unlocks after you use all 3 hints on a question.")).toBeInTheDocument();
     expect(screen.getByText("Skip is always available, with no hints needed first.")).toBeInTheDocument();
-    const st = twStyle(skip());
-    expect(st.paddingLeft).toBe("15px");
-    expect(st.paddingTop).toBe("7px");
-    expect(st.fontSize).toBe("13px");
-    expect(st.transition).toContain("transform 160ms ease");
+    // The pill is the app's Toggle (small): a panel-coloured pill on the soft
+    // track for the chosen option, plain muted text for the other.
+    expect(twStyle(skip().parentElement!).backgroundColor).toBe("var(--bg-soft)");
+    expect(skip()).toHaveClass("rounded-full", "bg-bg-panel", "shadow-sm", "text-sm");
+    expect(hints()).toHaveClass("bg-transparent", "text-text-dim");
+    expect(hints()).not.toHaveClass("bg-bg-panel");
   });
 
   it("selecting updates at once and saves", async () => {

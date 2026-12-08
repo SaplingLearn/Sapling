@@ -32,13 +32,14 @@
 
 import React from "react";
 
+import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { DragHandle, Ordinal, VerdictBadge, quizStyles as q } from "../kit";
 
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, isIndex } from "./contract";
-import { TONE, type Tone, isFinal, keyIndices } from "./TypeDTone";
+import { RAISE_PLAIN, TONE, type Tone, answerTone, isFinal, keyIndices } from "./TypeDTone";
 import { useDragDrop } from "./useDragDrop";
 
 export { LabelQuestion, labelAnswered, templateById } from "./TypeDLabel";
@@ -47,7 +48,7 @@ export { SKETCH_SHAPES, SketchQuestion, sketchAnswered } from "./TypeDSketch";
 
 // ── sequence and rank (§4.17) ──────────────────────────────────────────────
 
-/** A move arrow's chevron: the frame draws two borderless 34px buttons. */
+/** A move arrow's chevron. */
 function Chevron({ up }: { up: boolean }) {
   return (
     <svg
@@ -112,10 +113,9 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
               {...drag.source(position)}
               {...drag.target(position)}
               className={cn(
-                // Measured 958x56, radius 14 (§ Sequence row); the design's
-                // bouncier transform easing belongs on quizV2.module.css's
-                // .raisedSm and is out of this file's scope.
-                "flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-quiz border-[1.5px] py-2 pr-2.5 pl-4",
+                // The answer row's shape (`.answer-option`): a 1px border on
+                // the 10px radius, at its text size.
+                "flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md border py-2 pr-2.5 pl-4",
                 q.raisedSm,
                 TONE[tone],
                 // The row being dragged over lifts, so the gap a student is
@@ -127,7 +127,7 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
               data-testid={`quiz-v2-sequence-${position}`}
             >
               <DragHandle />
-              <span className="min-w-0 flex-1 text-lg font-semibold text-text">{items[itemIndex]}</span>
+              <span className="min-w-0 flex-1 text-lg text-text">{items[itemIndex]}</span>
               {good === false && (
                 <span className="inline-flex items-center gap-2 text-md font-semibold whitespace-nowrap text-err-ink">
                   Should be {shouldBe}
@@ -137,19 +137,18 @@ export function SequenceQuestion({ payload, draft, onDraft, locked, result }: Ty
               {!final && (
                 <span className="flex">
                   {[-1, 1].map((step) => (
-                    <button
+                    <Button
                       key={step}
-                      type="button"
+                      variant="ghost"
                       onClick={() => move(position, position + step)}
                       disabled={locked || position + step < 0 || position + step >= current.length}
                       aria-label={`Move “${items[itemIndex]}” ${step < 0 ? "up" : "down"}`}
-                      // 34x34, radius 9 (measured): no exact radius token, so
-                      // rounded-md (10) is the nearest. Borderless, as drawn.
-                      className="grid size-[34px] place-items-center rounded-md text-text hover:bg-bg-subtle disabled:text-ink-400 disabled:hover:bg-transparent"
+                      // The app's icon button: a square ghost.
+                      className="size-8 shrink-0 justify-center p-0"
                       data-testid={`quiz-v2-sequence-${step < 0 ? "up" : "down"}-${position}`}
                     >
                       <Chevron up={step < 0} />
-                    </button>
+                    </Button>
                   ))}
                 </span>
               )}
@@ -220,22 +219,21 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
       <div className="flex min-h-12 flex-wrap items-center gap-2.5" role="group" aria-label="Items to sort">
         {items.map((item, index) =>
           isIndex(placed[String(index)]) ? null : (
-            <button
+            <Button
               key={index}
-              type="button"
               {...drag.source(index)}
               onClick={() => !locked && setHeld(held === index ? null : index)}
               disabled={locked}
               aria-pressed={held === index}
               className={cn(
-                "inline-flex h-11 items-center rounded-quiz-key border-[1.5px] px-4 text-[15px] font-semibold text-text",
+                "min-h-10",
                 q.raisedSm,
-                held === index ? cn(TONE.sel, q.lifted) : TONE.plain,
+                held === index ? cn(answerTone("sel"), q.lifted) : RAISE_PLAIN,
               )}
               data-testid={`quiz-v2-sort-item-${index}`}
             >
               {item}
-            </button>
+            </Button>
           ),
         )}
         {pool.length === 0 && <span className="text-md text-text-muted">All items sorted.</span>}
@@ -252,7 +250,7 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
             aria-label={bucket}
             onClick={(e) => e.target === e.currentTarget && drop(b)}
             className={cn(
-              "flex min-h-[210px] flex-col gap-2 rounded-lg border-2 border-dashed p-3.5 transition-colors",
+              "flex min-h-40 flex-col gap-2 rounded-md border-2 border-dashed p-3 transition-colors",
               drag.over === b
                 ? "border-solid border-accent bg-sap-100"
                 : sorting
@@ -262,11 +260,15 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
             )}
             data-testid={`quiz-v2-bucket-zone-${b}`}
           >
+            {/* Not a `Button`: it is the bucket's heading, which is also where
+                the keyboard drops, and it is `aria-disabled` whenever nothing
+                is held. The button's disabled look would grey a name the
+                student has to read. */}
             <button
               type="button"
               onClick={() => drop(b)}
               aria-disabled={locked || !sorting || undefined}
-              className="w-full text-left text-base font-bold text-text-dim"
+              className="label-micro w-full text-left"
               data-testid={`quiz-v2-bucket-${b}`}
             >
               {bucket}
@@ -276,9 +278,8 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
               if (placed[String(index)] !== b) return null;
               const good = goodOf(index);
               return (
-                <button
+                <Button
                   key={index}
-                  type="button"
                   onClick={() => {
                     if (locked) return;
                     const next = { ...placed };
@@ -289,15 +290,15 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
                   aria-label={`${item}, in ${bucket}.${good === null ? " Select to take it out." : good ? " Correct." : " Incorrect."}`}
                   data-state={good === true ? "right" : good === false ? "wrong" : undefined}
                   className={cn(
-                    "flex min-h-[42px] items-center gap-2 rounded-md border-[1.5px] px-3 py-1.5 text-left text-base font-semibold text-text",
+                    "min-h-10 text-left",
                     q.raisedSm,
-                    good === true ? TONE.right : good === false ? TONE.wrong : TONE.plain,
+                    answerTone(good === true ? "right" : good === false ? "wrong" : "plain"),
                   )}
                   data-testid={`quiz-v2-sorted-${index}`}
                 >
                   <span className="flex-1">{item}</span>
                   {good !== null && <VerdictBadge verdict={good ? "correct" : "wrong"} size={22} />}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -341,7 +342,7 @@ export function HighlightQuestion({ payload, draft, onDraft, locked, result }: T
       data-locked={locked ? "true" : undefined}
       data-final={final ? "true" : undefined}
     >
-      <p className="rounded-lg border border-border bg-bg-panel px-6 py-5 text-xl leading-9 text-text">
+      <p className="card px-5 py-4 text-lg leading-8 text-text">
         {spans.map((span, index) => {
           const on = chosen.includes(index);
           const target = keySpans?.includes(index) ?? false;
@@ -381,7 +382,7 @@ export function HighlightQuestion({ payload, draft, onDraft, locked, result }: T
                     : state === "wrong"
                       ? "bg-err-soft"
                       : state === "missed"
-                        ? "bg-quiz-right shadow-[inset_0_-2px_0_var(--positive)]"
+                        ? "bg-quiz-right underline decoration-positive decoration-2 underline-offset-4"
                         : on
                           ? "bg-sap-100"
                           : !locked && "hover:bg-bg-subtle",

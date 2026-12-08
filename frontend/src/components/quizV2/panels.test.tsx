@@ -12,14 +12,27 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { Popover, PopoverAnchor } from "@/components/ui/Popover";
+
 import { QUIZ_SHORTCUTS, QuizToast, ShortcutsPanel, StudyGuideDrawer } from "./panels";
 
 afterEach(() => cleanup());
 
 // ── the shortcut card ───────────────────────────────────────────────────────
 
+/** The card is a popover's content, so it is drawn inside one, hung from
+ *  an anchor, as `SessionLayout` hangs it from the keyboard button. */
+function shortcutCard(onClose: () => void) {
+  return render(
+    <Popover open>
+      <PopoverAnchor />
+      <ShortcutsPanel onClose={onClose} />
+    </Popover>,
+  );
+}
+
 it("lists every shortcut the session actually binds", () => {
-  render(<ShortcutsPanel onClose={vi.fn()} />);
+  shortcutCard(vi.fn());
   const card = screen.getByTestId("quiz-v2-shortcuts");
   for (const row of QUIZ_SHORTCUTS) {
     expect(card).toHaveTextContent(row.what);
@@ -29,9 +42,20 @@ it("lists every shortcut the session actually binds", () => {
 
 it("closes on Escape", () => {
   const onClose = vi.fn();
-  render(<ShortcutsPanel onClose={onClose} />);
+  shortcutCard(onClose);
   fireEvent.keyDown(screen.getByTestId("quiz-v2-shortcuts"), { key: "Escape" });
   expect(onClose).toHaveBeenCalled();
+});
+
+it("is a named dialog that leaves focus where the student had it", () => {
+  // It is read while they go on answering: opening it must not take their
+  // place in the question.
+  const before = document.activeElement;
+  shortcutCard(vi.fn());
+  expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
+    screen.getByTestId("quiz-v2-shortcuts"),
+  );
+  expect(document.activeElement).toBe(before);
 });
 
 // ── the study-guide drawer ──────────────────────────────────────────────────

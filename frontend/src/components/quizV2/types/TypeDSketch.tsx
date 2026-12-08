@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Sketch (spec §4.18; `Quiz Simulation.dc.html`'s `isSketch` block).
+ * Sketch (spec §4.18).
  *
- * A tool row over a 1000x300 board. The line is a pointer drawing (a mouse, a
+ * A tool row of the app's own chip and buttons over a 1000x300 board. The line is a pointer drawing (a mouse, a
  * finger or a stylus through one path), or the shape is said as a choice, which
  * is the keyboard path and is graded as the same claim.
  *
@@ -19,13 +19,14 @@
 
 import React from "react";
 
+import { Button, Chip } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 import { VerdictBadge, quizStyles as q } from "../kit";
 
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord } from "./contract";
-import { TONE, isFinal } from "./TypeDTone";
+import { RAISE_PLAIN, answerTone, isFinal } from "./TypeDTone";
 
 /**
  * The shapes a student can claim without drawing: the server's own three
@@ -115,30 +116,20 @@ export function SketchQuestion({ payload, draft, onDraft, locked, result }: Type
       data-final={final ? "true" : undefined}
     >
       <div className="flex flex-wrap items-center gap-2.5" role="toolbar" aria-label="Drawing tools">
-        {/* The pen is the only tool, so it is drawn as the one that is on. */}
-        <span
-          className={cn(
-            "inline-flex h-10 items-center rounded-quiz-key border-[1.5px] px-4 text-[15px] font-semibold text-accent-ink",
-            q.raisedSm,
-            TONE.sel,
-          )}
-          data-testid="quiz-v2-sketch-pen"
-        >
+        {/* The pen is the only tool, so it is a label saying it is on, not a
+            button that would do nothing. */}
+        <Chip variant="accent" data-testid="quiz-v2-sketch-pen">
           Pen
-        </span>
-        <button
-          type="button"
+        </Chip>
+        <Button
+          size="sm"
           onClick={() => onDraft({ ...asRecord(draft), strokes: [] })}
           disabled={!canClear}
-          className={cn(
-            "inline-flex h-10 items-center rounded-quiz-key border-[1.5px] px-4 text-[15px] font-semibold text-text disabled:text-ink-400",
-            q.raisedSm,
-            TONE.plain,
-          )}
+          className={cn(q.raisedSm, RAISE_PLAIN)}
           data-testid="quiz-v2-sketch-clear"
         >
           Clear
-        </button>
+        </Button>
       </div>
       <div>
         {/* "Draw on the graph" (handoff). Pointer events rather than
@@ -148,8 +139,8 @@ export function SketchQuestion({ payload, draft, onDraft, locked, result }: Type
         <svg
           ref={boardRef}
           viewBox={`0 0 ${BOARD_W} ${BOARD_H}`}
-          // Radius 16: the frame's canvas.
-          className="h-auto w-full touch-none rounded-lg border border-border bg-bg-panel"
+          // The app's card, as a drawing surface.
+          className="card h-auto w-full touch-none"
           role="application"
           aria-label="Draw the shape of the relationship"
           onPointerDown={(e) => {
@@ -180,7 +171,7 @@ export function SketchQuestion({ payload, draft, onDraft, locked, result }: Type
             fill="none"
             strokeWidth={2}
           />
-          <text x={AXIS_X + 10} y={18} className="fill-text-muted text-[12px]">
+          <text x={AXIS_X + 10} y={18} className="fill-text-muted text-sm">
             {yLabel}
           </text>
           {keyPoints.length > 1 && (
@@ -197,7 +188,7 @@ export function SketchQuestion({ payload, draft, onDraft, locked, result }: Type
             <g key={i} data-testid={`quiz-v2-sketch-key-${i}`}>
               <circle cx={p.x * BOARD_W} cy={(1 - p.y) * BOARD_H} r={9} className="fill-bg-panel stroke-info" strokeWidth={2} />
               {p.label && (
-                <text x={p.x * BOARD_W + 16} y={(1 - p.y) * BOARD_H + 4} className="fill-info text-[13px] font-bold">
+                <text x={p.x * BOARD_W + 16} y={(1 - p.y) * BOARD_H + 4} className="fill-info text-md font-semibold">
                   {p.label}
                 </text>
               )}
@@ -232,24 +223,31 @@ export function SketchQuestion({ payload, draft, onDraft, locked, result }: Type
             const isKey = final && keyShape === option.value;
             const wrongPick = final && chosen && keyShape !== "" && !isKey;
             return (
-              <button
+              <Button
                 key={option.value}
-                type="button"
                 onClick={() => !locked && onDraft({ ...asRecord(draft), shape: option.value })}
                 disabled={locked}
                 aria-pressed={chosen}
                 data-state={isKey ? "right" : wrongPick ? "wrong" : undefined}
                 className={cn(
-                  // A shape chip: the same key as the tool row above.
-                  "inline-flex h-10 items-center gap-2 rounded-quiz-key border-[1.5px] px-4 text-[15px] font-semibold text-text",
+                  "min-h-10",
                   q.raisedSm,
-                  isKey ? TONE.right : wrongPick ? TONE.wrong : chosen ? cn(TONE.sel, q.lifted) : TONE.plain,
+                  // The chosen shape is the student's answer and keeps its
+                  // ink when locked; the others take the button's own
+                  // disabled look.
+                  isKey
+                    ? answerTone("right")
+                    : wrongPick
+                      ? answerTone("wrong")
+                      : chosen
+                        ? cn(answerTone("sel"), q.lifted)
+                        : RAISE_PLAIN,
                 )}
                 data-testid={`quiz-v2-sketch-shape-${option.value}`}
               >
                 {option.label}
                 {(isKey || wrongPick) && <VerdictBadge verdict={isKey ? "correct" : "wrong"} size={20} />}
-              </button>
+              </Button>
             );
           })}
         </div>

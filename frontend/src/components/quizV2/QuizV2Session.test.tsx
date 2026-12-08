@@ -228,6 +228,49 @@ it("opens the how-to from the button too", () => {
   expect(screen.getByTestId("quiz-v2-how-to")).toHaveAttribute("aria-expanded", "true");
 });
 
+it("shuts the how-to from its own close, and from the button that opened it", () => {
+  renderSession();
+  const button = screen.getByTestId("quiz-v2-how-to");
+  fireEvent.click(button);
+  expect(screen.getByRole("dialog", { name: "How to answer" })).toBe(
+    screen.getByTestId("quiz-v2-how-to-popover"),
+  );
+  fireEvent.click(screen.getByTestId("quiz-v2-how-to-close"));
+  expect(screen.queryByTestId("quiz-v2-how-to-popover")).toBeNull();
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(screen.queryByTestId("quiz-v2-how-to-popover")).toBeNull();
+});
+
+it("keeps the how-to open while the student tries the controls it describes", () => {
+  renderSession();
+  fireEvent.click(screen.getByTestId("quiz-v2-how-to"));
+  fireEvent.pointerDown(screen.getByTestId("quiz-v2-option-0"));
+  fireEvent.click(screen.getByTestId("quiz-v2-option-0"));
+  expect(screen.getByTestId("quiz-v2-how-to-popover")).toBeInTheDocument();
+});
+
+// ── the house button ────────────────────────────────────────────────────────
+
+it("draws an unready Check and a locked Skip as the app's unavailable button, never faded", () => {
+  // `.btn[aria-disabled]` is muted ink on the subtle fill. An opacity
+  // fade took the label under AA, so no key may carry one.
+  renderSession({ items: TWO });
+  for (const id of ["quiz-v2-check", "quiz-v2-skip", "quiz-v2-hint", "quiz-v2-guide-open"]) {
+    const key = screen.getByTestId(id);
+    expect(key).toHaveClass("btn");
+    expect(key.className).not.toMatch(/opacity/);
+  }
+  expect(screen.getByTestId("quiz-v2-check")).not.toHaveClass("btn--primary");
+  expect(screen.getByTestId("quiz-v2-skip")).toHaveAttribute("aria-disabled", "true");
+});
+
+it("fills Check as the app's primary once it can be pressed", () => {
+  renderSession({ draft: { selected: [1] }, wager: "fairly" });
+  expect(screen.getByTestId("quiz-v2-check")).toHaveClass("btn", "btn--primary");
+});
+
 // ── hints and skip ──────────────────────────────────────────────────────────
 
 it("counts the hints taken", () => {
