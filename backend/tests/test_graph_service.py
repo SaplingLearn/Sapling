@@ -5,6 +5,7 @@ All Supabase calls are mocked so no live DB connection is needed.
 """
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -107,17 +108,60 @@ def _enrollment_row(course_id: str, code: str = "", name: str = "Course",
 
 class TestEnsureUserExists:
     def test_insert_payload_omits_name_after_identity_split(self):
-        """`name` moved to user_profiles (migration 0024); the users insert must
+        """`name` moved to user_profiles (migration 0024); the users write must
         not reference it or the real-DB write raises."""
         factory, mocks = _cached_mock_table({"users": []})  # no existing row
         with patch("services.graph_service.table", side_effect=factory):
             ensure_user_exists("u1")
 
         users = mocks["users"]
-        users.insert.assert_called_once()
-        payload = users.insert.call_args[0][0]
+        users.upsert.assert_called_once()
+        payload = users.upsert.call_args[0][0]
         assert "name" not in payload
         assert payload == {"id": "u1", "streak_count": 0}
+
+    def test_create_is_a_do_nothing_upsert_not_a_blind_insert(self):
+        """#678 item 1: the race is absorbed by ON CONFLICT DO NOTHING, not by
+        `except Exception: pass`. DO NOTHING (not a merge) so a race loser
+        does not fire `users`' update triggers for a no-op."""
+        factory, mocks = _cached_mock_table({"users": []})
+        with patch("services.graph_service.table", side_effect=factory):
+            ensure_user_exists("u1")
+        mocks["users"].insert.assert_not_called()
+        call = mocks["users"].upsert.call_args
+        assert call.kwargs["ignore_duplicates"] is True
+        assert call.kwargs["on_conflict"] == "id"
+
+    def test_a_write_failure_is_no_longer_swallowed(self):
+        """#678 item 1: the old blind `except` could not tell a duplicate from
+        a timeout or a 5xx — the caller carried on believing the row existed."""
+        factory, mocks = _cached_mock_table({"users": []})
+        request = httpx.Request("POST", "http://x")
+        factory("users").upsert.side_effect = httpx.HTTPStatusError(
+            "boom", request=request, response=httpx.Response(503, request=request),
+        )
+        with patch("services.graph_service.table", side_effect=factory):
+            with pytest.raises(httpx.HTTPStatusError):
+                ensure_user_exists("u1")
+        assert mocks["users"].upsert.called
+
+    def test_async_twin_is_the_same_do_nothing_upsert(self):
+        import asyncio
+
+        calls = {}
+
+        def factory(name):
+            mock = MagicMock()
+            mock.aselect = AsyncMock(return_value=[])
+            mock.aupsert = AsyncMock(return_value=[])
+            calls[name] = mock
+            return mock
+
+        with patch("services.graph_service.table", side_effect=factory):
+            asyncio.run(gs.aensure_user_exists("u1"))
+        calls["users"].ainsert.assert_not_called()
+        assert calls["users"].aupsert.call_args[0][0] == {"id": "u1", "streak_count": 0}
+        assert calls["users"].aupsert.call_args[1]["ignore_duplicates"] is True
 
     def test_does_not_create_profile_row(self):
         """A stub user has no display name yet; onboarding/oauth own user_profiles."""
@@ -1508,9 +1552,13 @@ class TestAsyncReadTwins:
     def test_aget_graph_inserts_a_missing_user_like_the_sync_one(self):
         data = {"users": [], "graph_nodes": [], "graph_edges": [], "enrollments": []}
         (_, sync_calls), (_, async_calls) = self._both(gs.get_graph, gs.aget_graph, data, "u1")
-        inserts = [c for c in async_calls["users"] if c[0] == "insert"]
-        assert inserts == [c for c in sync_calls["users"] if c[0] == "insert"]
-        assert inserts and inserts[0].args[0] == {"id": "u1", "streak_count": 0}
+        # #678 item 1: a DO NOTHING upsert on both seams, never a blind insert.
+        writes = [c for c in async_calls["users"] if c[0] == "aupsert"]
+        assert [c.args for c in writes] == [
+            c.args for c in sync_calls["users"] if c[0] == "upsert"
+        ]
+        assert writes and writes[0].args[0] == {"id": "u1", "streak_count": 0}
+        assert not [c for c in async_calls["users"] if c[0] in ("insert", "ainsert")]
 
     def test_aget_courses_matches_get_courses(self):
         data = {**_PARITY_GRAPHS["full"], "graph_nodes": [{"id": "n1"}, {"id": "n2"}]}

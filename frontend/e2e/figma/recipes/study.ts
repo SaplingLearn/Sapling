@@ -1476,7 +1476,7 @@ export const RECIPES_STUDY: RecipeBook = {
     run: async (page) => {
       await holdOn(page, "GET", NOTES_LIST);
       await page.goto("/notetaker");
-      await expect(page.getByText("Loading notes…")).toBeVisible({ timeout: LONG });
+      await expect(page.getByTestId("notetaker-skeleton")).toBeVisible({ timeout: LONG });
     },
   },
 

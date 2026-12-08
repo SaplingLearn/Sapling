@@ -69,6 +69,9 @@ export interface LoopChecksInput {
   /** tutor/quickCheck.ts: the concept a chat is about — its quick checks'.
    *  Null outside a chat, so "Check me" is the plan's next check. */
   chatTarget: { id: string; name: string } | null;
+  /** A chat's concept has no check left (its last was posed, or none was):
+   *  "Check me" stops offering it (tutor/useSessionShell.ts `spent`). */
+  chatCheckSpent: (sid: string, nodeId: string) => void;
   hintLadder: { view: HintLadderView; add: (rung: number | undefined, reply: string) => void; setWaitS: (s: number | null) => void };
   verdictSkill: { snapshot: (state: Record<string, LoopLearnerState>) => void };
   answeredChecks: { posed: (card: PosedCard) => void };
@@ -91,7 +94,7 @@ export interface LoopChecks {
 export function useLoopChecks(input: LoopChecksInput): LoopChecks {
   const {
     core, state, interceptCrisis, sync, turns, graph, session, goal, probe,
-    plan, attempt, prompts, chat, conceptNames, currentNodeId, chatTarget, hintLadder, verdictSkill,
+    plan, attempt, prompts, chat, conceptNames, currentNodeId, chatTarget, chatCheckSpent, hintLadder, verdictSkill,
     answeredChecks, applyProbeAnswer,
   } = input;
   const { userId, gen, turnEpoch, mounted, focusAfterRef, dispatch, holdComposerFocus } = core;
@@ -101,7 +104,9 @@ export function useLoopChecks(input: LoopChecksInput): LoopChecks {
 
   /** "Check me": a plan's next check, or a chat's quick check on the concept it
    *  is about (tutor/quickCheck.ts). */
-  const askCheck = (sid: string) => (chatTarget ? chatCheck(sid, userId, chatTarget.id) : nextLoopCheck(sid, userId));
+  const askCheck = (sid: string) => (chatTarget
+    ? chatCheck(sid, userId, chatTarget.id, (nodeId) => chatCheckSpent(sid, nodeId))
+    : nextLoopCheck(sid, userId));
 
   /** "Check me". `afterClosedCheck`: the server just closed the
    *  check an answer was for (CHECK_CLOSED_COPY), so a saved grade this render

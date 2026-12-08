@@ -126,8 +126,16 @@ const LIBRARY_DESIGN = read("__fixtures__/library-v2.design.html");
  * `SearchFieldDivider` on `--border-strong`) left with them. Each occurs only
  * there. Their other literals (the 240px width, #EDE9E0 / #F2F6EE fills, 12px
  * radius, shadow) are still carried by the Library's other menus and rows.
+ *
+ * The boot timing: the prototype holds the page behind its skeleton for a
+ * fixed beat (the skeleton fades at 720ms, the header and list fade in at
+ * 900ms). The owner dropped that hold (2026-12-07): the skeleton shows only
+ * until the documents arrive, and a revisit paints the cached list at once,
+ * so the entrance fade has no delay and the skeleton no timed fade-out.
  */
 const EXPECTED_DEVIATIONS = [
+  /^animation: sapFadeIn 260ms cubic-bezier\(0\.2, 0\.7, 0\.2, 1\) 900ms both$/,
+  /^animation: sapSkelOut 260ms ease 720ms both$/,
   /^font-family: '(Aleo|SUSE|IBM Plex Mono)'/,
   /^width: 1920px$/, /^height: 1080px$/, /^transform-origin: 0 0$/,
   /^grid-template-rows: auto minmax\(0, 1fr\)$/, /^min-height: 0$/,

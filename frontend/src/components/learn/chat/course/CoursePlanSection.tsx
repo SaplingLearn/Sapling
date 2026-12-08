@@ -13,7 +13,7 @@ import { useMotionPresets } from "@/lib/motion";
 import { activePlan, type PlanRead, type SkillById } from "@/lib/plans/usePlans";
 import type { Plan } from "@/lib/plans/types";
 import { LoadFailed } from "../../tutor/TutorPages";
-import { COURSE_PAGE_COPY, endedPlans } from "./coursePlan";
+import { COURSE_PAGE_COPY, endedPlans } from "./coursePlanCopy";
 import { PlanCard } from "./PlanCard";
 import { CourseSection } from "./Section";
 

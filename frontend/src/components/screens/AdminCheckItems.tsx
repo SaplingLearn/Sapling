@@ -37,7 +37,8 @@ import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { TopBar } from "../TopBar";
 import { useToast } from "../ToastProvider";
-import { useUser } from "@/context/UserContext";
+import { useAdminGate } from "./admin/useAdminGate";
+import { CheckItemsPageSkeleton, QueueSkeleton } from "./admin/AdminPageSkeletons";
 import { useConfirm } from "@/lib/useConfirm";
 import { humanizeError } from "@/lib/errorMessage";
 import {
@@ -136,8 +137,9 @@ const VIEWS: { value: View; label: string }[] = [
 export function AdminCheckItems() {
   // The gate lives outside the hook-owning body: a non-admin visit must not
   // fire a request that 403s (AdminAnalytics' pattern).
-  const { isAdmin } = useUser();
-  if (!isAdmin) {
+  const gate = useAdminGate();
+  if (gate === "pending") return <CheckItemsPageSkeleton />;
+  if (gate === "denied") {
     return (
       <div>
         <TopBar breadcrumb="Admin" title="Check-item review" subtitle="Staff only" />
@@ -402,7 +404,7 @@ function QueueBody() {
           </button>
         </div>
       ) : !queue ? (
-        <div className={s.muted}>Loading…</div>
+        <QueueSkeleton />
       ) : pageDone ? (
         <NextPage count={queue.count} error={error} onRetry={() => void load()} />
       ) : queue.items.length === 0 ? (

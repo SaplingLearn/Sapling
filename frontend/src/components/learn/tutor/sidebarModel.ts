@@ -5,7 +5,7 @@
 import type { EnrolledCourse } from "@/lib/api";
 import type { Plan, PlanSession } from "@/lib/plans/types";
 import { nextSession } from "@/lib/plans/usePlans";
-import { chatWhen } from "../chat/course/coursePlan";
+import { chatWhen } from "../chat/course/coursePlanCopy";
 import { courseColor, type SessionKind } from "./sessions";
 
 /** A chat as the sidebar lists it. `when` is its last activity (ISO). An

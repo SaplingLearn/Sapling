@@ -4,7 +4,7 @@
 // artifacts card. What is typed starts a chat on it (its first message); a
 // pill opens New plan with its exam or concept picked
 // (docs/design/tutor-plans-hierarchy.md "Where each start goes").
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
 import { useMotionPresets } from "@/lib/motion";
 import type { GraphNode } from "@/lib/data";
@@ -13,16 +13,16 @@ import { intentsFor, usePrepare, type Intent } from "./intents";
 import { MessageBox, Suggestions, type BoxCourse } from "./MessageBox";
 import type { AttachedFile, AttachSource } from "@/components/chat/AttachPicker";
 import { cn } from "@/lib/cn";
+import { greeting } from "@/lib/greeting";
 import { TUTOR_GUTTER } from "../tutor/gutter";
 
 export const CHAT_HOME_COPY = {
-  greeting: (name: string | null, hour: number) => {
-    const part = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-    return name ? `${part}, ${name}` : part;
-  },
   line: "Ask anything about your courses, or make a plan to study for something.",
   placeholder: "Ask anything, or tell me what’s coming up",
 };
+
+/** The greeting reads the clock once per render; nothing to subscribe to. */
+const noClock = () => () => {};
 
 export function ChatHome({
   firstName, course, startWith, busy, courseId, nodes, onPick, onType, attach, waiting = false, children,
@@ -48,7 +48,9 @@ export function ChatHome({
   children?: React.ReactNode;
 }) {
   const prep = usePrepare(courseId, nodes);
-  const [hour] = useState(() => new Date().getHours());
+  // The browser's clock: a server render's hour is UTC's, so the server (and
+  // hydration) draws a blank line and the browser fills it in (lib/greeting.ts).
+  const hello = useSyncExternalStore(noClock, () => greeting(new Date(), firstName), () => null);
   const intents = intentsFor({ prepare: prep, startWith });
   const m = useMotionPresets();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -75,7 +77,7 @@ export function ChatHome({
               fall below a 1.15 line: the padding gives them room, the
               negative margin keeps the layout where it was. */}
           <h1 ref={heading} tabIndex={-1} className="h-serif mx-0 -my-[0.2em] max-w-full truncate py-[0.2em] text-6xl leading-[1.15] tracking-[-0.02em] focus:outline-none max-md:text-4xl">
-            {CHAT_HOME_COPY.greeting(firstName, hour)}
+            {hello ?? "\u00a0"}
           </h1>
           <p className="body-serif mt-2 mb-0 max-w-140 text-base leading-[1.55] text-text-dim italic">{CHAT_HOME_COPY.line}</p>
         </div>

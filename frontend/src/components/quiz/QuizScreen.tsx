@@ -32,6 +32,7 @@ import { colorFor, entrySelection, nextConceptInQueue } from "@/lib/quiz/proposa
 import { useQuizHome } from "@/lib/quiz/useQuizHome";
 import { useQuizSession } from "@/lib/quiz/useQuizSession";
 import { QuizHome } from "./home/QuizHome";
+import { QuizHomeBodySkeleton } from "./home/QuizHomeSkeleton";
 import { QuizQuestion, type QuizConceptSummary } from "./question/QuizQuestion";
 import { QuizResults } from "./results/QuizResults";
 import { QuizErrorPanel } from "./QuizErrorPanel";
@@ -109,7 +110,9 @@ export function QuizScreen() {
   const rootStyle = accent ? ({ "--quiz-accent": accent } as CSSProperties) : undefined;
 
   const body = () => {
-    if (!userReady) return null;
+    // Until the user is known, the home in outline: a blank page under the
+    // TopBar read as a stall.
+    if (!userReady) return <QuizHomeBodySkeleton />;
     if (!userId) return <p className="quiz-signin-note">Sign in to take a quiz.</p>;
 
     if (session.phase === "error" && session.error) {

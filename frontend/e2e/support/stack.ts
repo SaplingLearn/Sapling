@@ -4,10 +4,9 @@
  * Which stack, in order: the env (E2E_FRONTEND_URL / E2E_BACKEND_URL —
  * scripts/e2e-cycle.sh exports them for its slot), else the manifest the last
  * `make e2e-up` in this checkout wrote (.e2e/stack.json,
- * scripts/lib/e2e-slot.sh), else — in CI only — the classic slot-0 contract:
- * frontend :3000, backend :5000. Locally those classic ports are the DEV app,
- * whose database the per-test reset truncates, so with no slot booted the
- * harness refuses (requireStackUp) rather than fall back to them.
+ * scripts/lib/e2e-slot.sh). There is no fallback to the classic :3000/:5000:
+ * those are the DEV app, whose database the per-test reset truncates, so with
+ * no slot booted the harness refuses (requireStackUp).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -30,13 +29,10 @@ function readManifest(): StackManifest {
 }
 
 const manifest = readManifest();
-const IN_CI = process.env.CI === "true";
 
-export const FRONTEND_URL =
-  process.env.E2E_FRONTEND_URL?.trim() || manifest.frontendUrl || (IN_CI ? "http://localhost:3000" : "");
+export const FRONTEND_URL = process.env.E2E_FRONTEND_URL?.trim() || manifest.frontendUrl || "";
 
-export const BACKEND_URL =
-  process.env.E2E_BACKEND_URL?.trim() || manifest.backendUrl || (IN_CI ? "http://localhost:5000" : "");
+export const BACKEND_URL = process.env.E2E_BACKEND_URL?.trim() || manifest.backendUrl || "";
 
 /** The primary seeded user (db/seed_local_rich.py); mirrors the #397 pytest
  * integration fixtures' USER_ACTIVE. */
@@ -87,7 +83,7 @@ export async function requireStackUp(): Promise<void> {
   if (!FRONTEND_URL || !BACKEND_URL) {
     throw new Error(
       "No E2E stack to target: E2E_FRONTEND_URL / E2E_BACKEND_URL are unset and there is " +
-        "no .e2e/stack.json. Outside CI the classic :3000/:5000 are the DEV app, whose " +
+        "no .e2e/stack.json. The classic :3000/:5000 are the DEV app, whose " +
         "database every test would truncate — refusing. Boot a slot first: " +
         "`scripts/e2e-cycle.sh -- <command>`, or `make e2e-up` (docs/local-supabase.md).",
     );

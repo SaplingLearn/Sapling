@@ -5,7 +5,7 @@
  * (GET /api/courses).
  *
  * `complete` is K29: the list holds every open session, so a row the cap left
- * out is found by id instead (see the session flow's `resumeUnlisted`).
+ * out is found by id instead (see the session flow's `openRow`).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

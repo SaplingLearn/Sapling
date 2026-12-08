@@ -106,7 +106,10 @@ export function ConnectedAccounts() {
     }
   }
 
-  if (!userReady || !userId) return null;
+  // Signed out: nothing here (the app routes send them to sign-in). Until the
+  // user is known the card reads "Checking…", the same state as the status
+  // read, so the page is never blank while it loads.
+  if (userReady && !userId) return null;
 
   const handleSignOut = async () => {
     await signOut();
@@ -114,23 +117,8 @@ export function ConnectedAccounts() {
   };
 
   return (
-    <FullHeightScreen>
-      <TopBar title="Settings" />
-      {/* The same frame as /settings: the section list beside the content,
-          so Connected accounts reads as one more section of that page. */}
-      <div className="flex flex-col md:flex-row flex-1 min-h-0">
-        <SettingsNav active="connections" onSignOut={handleSignOut} />
-        <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
-        <div className="max-w-180">
-        <header className="mb-6">
-          <h2 className="h-serif text-2xl m-0">Connected accounts</h2>
-          <p className="text-sm text-text-dim mt-1 mb-0 max-w-160">
-            Link the platforms you already use so Sapling can pull grades,
-            assignments, and deadlines into one place. Credentials are
-            encrypted at rest; you can disconnect anytime.
-          </p>
-        </header>
-
+    <>
+      <ConnectionsFrame onSignOut={handleSignOut}>
         <ProviderCard
           name="Gradescope"
           domain="gradescope.com"
@@ -150,20 +138,69 @@ export function ConnectedAccounts() {
             {syncSummary && <p role="status" className="mb-0 text-sm text-text-dim">{syncSummary}</p>}
           </section>
         )}
-        </div>
+      </ConnectionsFrame>
+
+      {userId && (
+        <GradescopeSyncModal
+          open={connectOpen}
+          reconnect={reconnect}
+          userId={userId}
+          onVerified={syncCourses}
+          onClose={() => {
+            setConnectOpen(false);
+            refresh();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+const noop = () => {};
+
+/**
+ * The page before ConnectedAccounts has run (the route's loading.tsx): the
+ * same frame, with the card in its "Checking…" state.
+ */
+export function ConnectedAccountsLoading() {
+  return (
+    <ConnectionsFrame onSignOut={noop}>
+      <ProviderCard
+        name="Gradescope"
+        domain="gradescope.com"
+        loading
+        status={null}
+        onConnect={noop}
+        onReconnect={noop}
+        onDisconnect={noop}
+      />
+    </ConnectionsFrame>
+  );
+}
+
+/** The same frame as /settings (the section list beside the content), so
+ *  Connected accounts reads as one more section of that page; then the
+ *  page's heading and its copy, over the provider cards. */
+function ConnectionsFrame({ onSignOut, children }: { onSignOut: () => void; children: React.ReactNode }) {
+  return (
+    <FullHeightScreen>
+      <TopBar title="Settings" />
+      <div className="flex flex-col md:flex-row flex-1 min-h-0">
+        <SettingsNav active="connections" onSignOut={onSignOut} />
+        <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
+          <div className="max-w-180">
+            <header className="mb-6">
+              <h2 className="h-serif text-2xl m-0">Connected accounts</h2>
+              <p className="text-sm text-text-dim mt-1 mb-0 max-w-160">
+                Link the platforms you already use so Sapling can pull grades,
+                assignments, and deadlines into one place. Credentials are
+                encrypted at rest; you can disconnect anytime.
+              </p>
+            </header>
+            {children}
+          </div>
         </div>
       </div>
-
-      <GradescopeSyncModal
-        open={connectOpen}
-        reconnect={reconnect}
-        userId={userId}
-        onVerified={syncCourses}
-        onClose={() => {
-          setConnectOpen(false);
-          refresh();
-        }}
-      />
     </FullHeightScreen>
   );
 }

@@ -40,7 +40,7 @@ import type { EnrolledCourse } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import { CS112, FIXTURE_TODAY, MIDTERM_CONCEPTS, finishedPlan, midtermPlan, planNodes } from "@/lib/plans/__fixtures__/plans";
 import { ChatCourse } from "./ChatCourse";
-import { COURSE_PAGE_COPY, chatWhen, endedPlans, sessionChip, sessionHeadline } from "./course/coursePlan";
+import { COURSE_PAGE_COPY, chatWhen, endedPlans, sessionChip, sessionHeadline } from "./course/coursePlanCopy";
 import { shownConcepts, studied } from "./course/CourseConcepts";
 import type { Concept } from "@/components/study/studyModel";
 

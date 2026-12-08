@@ -7,6 +7,7 @@
  * are in decksModel.test.ts and flashcardsModel.test.ts.
  */
 
+import { clearReadCache } from "@/lib/readCache";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, cleanup, waitFor, within, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -412,6 +413,8 @@ describe("Flashcards home: decks", () => {
     await user.click(screen.getByRole("button", { name: "Review Vars and recursion" }));
     expect(await screen.findByText("Card 1 of 3")).toBeTruthy();
     cleanup();
+    // A page reload starts with an empty read cache (it lives in memory).
+    clearReadCache();
   };
 
   it("a reload inside a review waits for the course list: the cards answering first does not lose it", async () => {

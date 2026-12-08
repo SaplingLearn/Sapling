@@ -31,6 +31,7 @@ import { ShellActions } from "./ShellActions";
 import { SaplingWordmark } from "./SaplingWordmark";
 import { RETENTION_NAV_HREF, RetentionDueDot } from "./RetentionDueDot";
 import { useUser } from "@/context/UserContext";
+import { useScreenPrefetch } from "@/lib/useScreenPrefetch";
 import { useRetentionNavDue } from "./useRetentionNav";
 import { useIsMobile } from "@/lib/useIsMobile";
 import type { NavSection } from "@/lib/navFeatures";
@@ -273,6 +274,7 @@ function NavGroupTrigger({
 }) {
   const active = isActiveGroup(pathname, group);
   const wrapperRef = React.useRef<HTMLDivElement | null>(null);
+  const prefetch = useScreenPrefetch();
   // A126: the Study row hides in the panel, so its group's trigger carries the dot
   const { due: retentionDue } = useRetentionNavDue();
   const groupDue = retentionDue && group.items.some((item) => item.href === RETENTION_NAV_HREF);
@@ -340,7 +342,9 @@ function NavGroupTrigger({
                 key={item.href}
                 href={item.href}
                 className={cn("flex items-center gap-2.5 py-2 px-2.5 rounded-sm text-md no-underline [transition:background_var(--dur-fast)_var(--ease),_color_var(--dur-fast)_var(--ease)]", itemActive ? "bg-bg-soft" : "bg-transparent", itemActive ? "text-text" : "text-text-dim", itemActive ? "font-semibold" : "font-normal")}
+                onFocus={() => prefetch(item.href)}
                 onMouseEnter={(e) => {
+                  prefetch(item.href);
                   e.currentTarget.style.background = "var(--bg-soft)";
                   e.currentTarget.style.color = "var(--text)";
                 }}
@@ -365,6 +369,7 @@ function NavGroupTrigger({
 
 function MobilePanel({ pathname, groups }: { pathname: string; groups: NavGroup[] }) {
   const { due: retentionDue } = useRetentionNavDue();
+  const prefetch = useScreenPrefetch();
   return (
     <div
       className="absolute top-full mt-1.5 left-0 min-w-60 py-1.5 px-0 bg-bg-panel border border-border rounded-md shadow-md z-100"
@@ -384,7 +389,8 @@ function MobilePanel({ pathname, groups }: { pathname: string; groups: NavGroup[
                 key={item.href}
                 href={item.href}
                 className={cn("flex items-center gap-2.5 py-2.5 px-3.5 min-h-11 box-border text-base no-underline [transition:background_var(--dur-fast)_var(--ease)]", itemActive ? "font-bold" : "font-medium", itemActive ? "text-text" : "text-text-dim")}
-                onMouseEnter={(e) => { e.currentTarget.style.background = "var(--bg-soft)"; }}
+                onFocus={() => prefetch(item.href)}
+                onMouseEnter={(e) => { prefetch(item.href); e.currentTarget.style.background = "var(--bg-soft)"; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
               >
                 <Icon name={item.icon} size={15} />

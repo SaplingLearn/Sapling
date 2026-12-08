@@ -1,11 +1,11 @@
 "use client";
-import { Skeleton, SkeletonText } from "@/components/Skeleton";
 import type { Feedback, GuideDetail } from "@/lib/studyGuide/types";
 
 import { useBlockRegenerate } from "./blocks/useBlockRegenerate";
 import { FeedbackRow } from "./FeedbackRow";
 import { GenerationBanner, GenerationError } from "./GenerationBanner";
 import { GuideHeader } from "./GuideHeader";
+import { ArticleSkeleton } from "./GuideReaderSkeleton";
 import { Rail } from "./rail/Rail";
 import s from "./reader.module.css";
 import { ReaderProvider, type Reader } from "./ReaderContext";
@@ -16,19 +16,6 @@ import { Takeaways } from "./Takeaways";
 import { useGeneration } from "./useGeneration";
 import type { GuideUpdate } from "./useGuide";
 import { useTutorHandoff } from "./useTutorHandoff";
-
-/** The page before a guide (or its outline) is there to show. */
-export function ArticleSkeleton() {
-  return (
-    <div className={s.article} aria-hidden="true">
-      <Skeleton width={220} height={12} />
-      <Skeleton width="78%" height={44} radius="var(--r-md)" />
-      <Skeleton width="60%" height={18} />
-      <SkeletonText lines={3} lineHeight={14} gap={12} lastWidth="88%" />
-      <Skeleton height={220} radius="var(--r-lg)" />
-    </div>
-  );
-}
 
 export interface GuideViewProps {
   userId: string;

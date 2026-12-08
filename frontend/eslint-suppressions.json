@@ -64,11 +64,6 @@
       "count": 2
     }
   },
-  "src/components/Skeleton.tsx": {
-    "no-restricted-syntax": {
-      "count": 10
-    }
-  },
   "src/components/TopNav.test.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3
@@ -316,11 +311,6 @@
   },
   "src/lib/reauth.ts": {
     "@next/next/no-location-assign-relative-destination": {
-      "count": 1
-    }
-  },
-  "src/lib/useActiveSemester.ts": {
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },

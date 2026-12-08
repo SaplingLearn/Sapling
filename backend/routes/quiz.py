@@ -43,7 +43,6 @@ from services.quiz.generation import (  # noqa: F401  (re-export, #118)
     _generate_or_502,
     _log_generation_failed,
     _quiz_via_agent,
-    _record_answer_key_flag,
     _resolve_model_pref,
     _topup_format_rule,
 )

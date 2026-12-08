@@ -27,7 +27,6 @@ import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
 import type { StudyNext } from "@/lib/studyApi";
 import type { AssessmentConcepts, ChecklistTopic } from "@/lib/topicChecklistApi";
-import { StudyHubSkeleton } from "../Skeleton";
 import { DailyGoalCard } from "./DailyGoalCard";
 import { DatesEditorModal } from "./DatesEditorModal";
 import { ExamTabs } from "./ExamTabs";
@@ -40,6 +39,7 @@ import { ReadinessBand } from "./ReadinessBand";
 import { RecentActivity, RecentActivityModal } from "./RecentActivity";
 import { Roadmap } from "./Roadmap";
 import s from "./StudyHub.module.css";
+import { StudyHubSkeleton } from "./StudyHubSkeleton";
 import type { Assessment } from "./studyModel";
 import { useDatesEditor, useSelectAddedExam } from "./useDatesEditor";
 import { useFlip } from "./useFlip";
@@ -90,9 +90,9 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
   // The hub paints nothing real until it knows the student's courses AND has
   // their concepts: without this it rendered the "Add a course" empty state,
   // then the chrome, then the roadmap, in three visible steps.
-  if (!coursesReady || !semesterReady) return <StudyHubSkeleton isMobile={isMobile} />;
+  if (!coursesReady || !semesterReady) return <StudyHubSkeleton />;
   if (!course) return <NoCourses reviews={railReviews} />;
-  if (!graph) return <StudyHubSkeleton isMobile={isMobile} />;
+  if (!graph) return <StudyHubSkeleton />;
 
   return (
     <HubPage courses={courses} course={course} onPickCourse={pickCourse} userId={userId} today={today} isMobile={isMobile} quizShown={quizShown}

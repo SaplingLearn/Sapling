@@ -29,7 +29,8 @@ import { FadeIn, StaggerBody, StaggerRow } from "./admin/adminMotion";
 import { AnimatedNumber } from "./AnimatedNumber";
 import t from "./admin/adminTable.module.css";
 import s from "./AdminAnalytics.module.css";
-import { useUser } from "@/context/UserContext";
+import { useAdminGate } from "./admin/useAdminGate";
+import { AnalyticsPageSkeleton, PanelBodySkeleton, StatValueSkeleton, type PanelSkeletonKind } from "./admin/AdminPageSkeletons";
 import { errorRateSeries, formatCompactCount, zeroFillDays, type DayPointValue } from "@/lib/daySeries";
 
 // Chart components load lazily (the #122 bundle-discipline checkbox). The
@@ -94,11 +95,11 @@ function TruncatedBadge() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: React.ReactNode }) {
+function Stat({ label, value, query }: { label: string; value: React.ReactNode; query?: AnalyticsQuery<unknown> /* a block on its first read */ }) {
   return (
     <div>
       <div className="label-micro">{label}</div>
-      <div className={t.statValue}>{value}</div>
+      <div className={t.statValue}>{query && !query.data && !query.error ? <StatValueSkeleton /> : value}</div>
     </div>
   );
 }
@@ -154,10 +155,10 @@ function DaySeriesTable({ label, columns }: {
   );
 }
 
-function Panel<T>({ title, query, testid, children }: {
+function Panel<T>({ title, query, testid, skeleton = "chart", children }: {
   title: string;
   query: AnalyticsQuery<T>;
-  testid: string;
+  testid: string; skeleton?: PanelSkeletonKind; // skeleton: what the panel holds, drawn while it loads
   children: (data: T) => React.ReactNode;
 }) {
   return (
@@ -171,7 +172,7 @@ function Panel<T>({ title, query, testid, children }: {
           </button>
         </FadeIn>
       ) : !query.data ? (
-        <div className={t.muted}>Loading…</div>
+        <PanelBodySkeleton kind={skeleton} />
       ) : (
         <FadeIn key="data">{children(query.data)}</FadeIn>
       )}
@@ -638,14 +639,13 @@ export function AdminAnalytics() {
   // The gate lives OUTSIDE the hook-owning body: hooks fire their fetches on
   // mount, and a non-admin visit must not fire four requests that 403 (each
   // minting an auth.permission_denied audit event on the backend).
-  const { isAdmin } = useUser();
-  if (!isAdmin) {
+  const gate = useAdminGate();
+  if (gate === "pending") return <AnalyticsPageSkeleton />;
+  if (gate === "denied") {
     return (
       <div>
         <TopBar breadcrumb="Admin" title="Analytics" subtitle="Staff only" />
-        <div className={s.denied}>
-          You don&apos;t have admin access.
-        </div>
+        <div className={s.denied}>You don&apos;t have admin access.</div>
       </div>
     );
   }
@@ -740,10 +740,10 @@ function AnalyticsBody() {
       <div className={s.body}>
         {/* Headline stats — type carries the hierarchy, no card chrome. */}
         <div className={s.headline}>
-          <Stat label="Total events" value={<Num value={summary.data?.total_events} />} />
-          <Stat label="Active users" value={<Num value={summary.data?.distinct_active_users} />} />
-          <Stat label="LLM cost" value={<Num value={cost.data?.totals.cost_usd} format={fmtDollars} />} />
-          <Stat label="LLM calls" value={<Num value={cost.data?.totals.calls} />} />
+          <Stat label="Total events" query={summary} value={<Num value={summary.data?.total_events} />} />
+          <Stat label="Active users" query={summary} value={<Num value={summary.data?.distinct_active_users} />} />
+          <Stat label="LLM cost" query={cost} value={<Num value={cost.data?.totals.cost_usd} format={fmtDollars} />} />
+          <Stat label="LLM calls" query={cost} value={<Num value={cost.data?.totals.calls} />} />
         </div>
 
         <Panel title="Usage" query={summary} testid="admin-analytics-usage">
@@ -789,7 +789,7 @@ function AnalyticsBody() {
           }}
         </Panel>
 
-        <Panel title="Top users" query={byUser} testid="admin-analytics-users">
+        <Panel title="Top users" query={byUser} testid="admin-analytics-users" skeleton="table">
           {(d) => {
             const selectors = {
               events: (u: (typeof d.users)[number]) => u.event_count,
@@ -1048,7 +1048,7 @@ function AnalyticsBody() {
           }}
         </Panel>
 
-        <Panel title="Learning loop" query={loop} testid="admin-analytics-learning-loop">
+        <Panel title="Learning loop" query={loop} testid="admin-analytics-learning-loop" skeleton="loop">
           {(d) => <LearningLoopPanelBody d={d} />}
         </Panel>
       </div>

@@ -37,7 +37,7 @@
  * Production allows 8 per 300s, which the combined quiz lane blew through in
  * its first full run: D3's specs sort before this one, so the last four tests
  * here 429'd with a failure that reads as "answer options never appeared".
- * `scripts/e2e-up.sh` and `e2e.yml` now export `QUIZ_GENERATE_RATE_LIMIT=1000`
+ * `scripts/e2e-up.sh` now exports `QUIZ_GENERATE_RATE_LIMIT=1000`
  * for the E2E stacks (#537) — a function-mode generation is a scripted
  * constant that costs nothing — so the ceiling is no longer the binding
  * constraint. Keep real generations deliberate anyway: each one is a full
@@ -626,14 +626,15 @@ test("missed review: the results screen explains the wrong answer and asks for a
     concept_node_id: string;
     num_questions: number;
     difficulty: string;
-    include_answer_key: boolean;
     source_attempt_id?: string;
   };
   expect(body.concept_node_id).toBe(NODE_ID);
   expect(body.num_questions).toBe(1);
   expect(body.difficulty).toBe("medium");
-  expect(body.include_answer_key).toBe(false);
   expect(body.source_attempt_id).toBe(sourceAttempt.id);
+  // #546 deleted include_answer_key from the route: the server never returns a
+  // key, so there is nothing to ask for and the client must not send it.
+  expect(body).not.toHaveProperty("include_answer_key");
   // Hashes are internal — the client never sees one, so it must never send one.
   expect(body).not.toHaveProperty("missed_question_hashes");
 

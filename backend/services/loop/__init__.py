@@ -122,8 +122,9 @@ Modules, lowest first (each imports only the ones above it):
 - ``prequestion``: POST /prequestion/answer (JSON and stream, A138): the
   student's guess and the turn that explains its answer.
 - ``next_check``: POST /check/next: the next check item of the plan.
-- ``quick_check``: POST /chat/check and /chat/check/skip: a just-ask chat's
-  quick check on one course concept (Tutor hierarchy), graded as a plan's.
+- ``quick_check``: GET /checkable, POST /chat/check and /chat/check/skip: a
+  just-ask chat's quick check on one course concept (Tutor hierarchy), graded
+  as a plan's, and the concepts it can check.
 - ``self_explain``: POST /self-explain (A139): the student's self-explanation
   reply.
 - ``closing``: The session close (PKG-09, spec §9): POST /close, the legacy
@@ -153,6 +154,7 @@ _PUBLIC = {
     "chat_check": "quick_check",
     "chat_check_skip": "quick_check",
     "check_next": "next_check",
+    "checkable_concepts": "quick_check",
     "close": "closing",
     "hint": "attempts",
     "list_open_sessions": "sessions",

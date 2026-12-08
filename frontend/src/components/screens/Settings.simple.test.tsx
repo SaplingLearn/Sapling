@@ -33,7 +33,7 @@ vi.mock("@/components/Icon", () => ({ Icon: () => null }));
 vi.mock("../Avatar", () => ({ Avatar: () => null }));
 vi.mock("@/components/Avatar", () => ({ Avatar: () => null }));
 vi.mock("../ProfileView", () => ({ ProfileView: () => null }));
-vi.mock("../Skeleton", () => ({ SettingsFormSkeleton: () => null }));
+vi.mock("./SettingsSkeleton", () => ({ SettingsSkeleton: () => null }));
 // The Quiz block has its own test (QuizPrefsSection.test.tsx); here it only has to be on Preferences.
 vi.mock("./QuizPrefsSection", () => ({ QuizPrefsSection: () => <div data-testid="settings-quiz-prefs" /> }));
 

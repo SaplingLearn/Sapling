@@ -26,6 +26,7 @@ from models import (
 from services.achievement_service import check_achievements, grant_linked_cosmetics
 from services.admin.errors import Conflict, InvalidRequest, NotFound, Unprocessable
 from services.admin_audit import log_admin_action
+from services.gamification_service import clear_achievement_catalog_cache
 from services.storage_service import upload_achievement_icon
 from services.xp_service import award_xp_safe
 
@@ -47,6 +48,10 @@ def create_achievement(body: CreateAchievementBody, actor: str | None):
         "rarity": body.rarity,
         "is_secret": body.is_secret,
     })
+    # #598/#98: `achievements.status` DEFAULTs to 'live' (20260731193214), and
+    # this insert does not send one — so a create moves the hero card's
+    # denominator and the cached count is stale until it is dropped.
+    clear_achievement_catalog_cache()
     log_admin_action(
         actor_id=actor, action="achievement.create", target_type="achievement",
         target_id=result[0]["id"] if result else None,
@@ -73,6 +78,13 @@ def update_achievement(achievement_id: str, body: dict, actor: str | None):
     if "status" in updates and updates["status"] not in ("draft", "live"):
         raise Unprocessable("status must be 'draft' or 'live'")
     table("achievements").update(updates, filters={"id": f"eq.{achievement_id}"})
+    # #598/#98: publish/unpublish is this update's `status` field, the one
+    # write the cached live count exists to follow. Dropped unconditionally
+    # rather than only when `"status" in updates`: an `allowed` key added later
+    # must not be able to make the cache silently wrong, and the cost of being
+    # wrong (a denominator off by one for the life of the process) is far above
+    # the cost of one re-read after an admin edit.
+    clear_achievement_catalog_cache()
     log_admin_action(
         actor_id=actor, action="achievement.update", target_type="achievement",
         target_id=achievement_id, payload=updates,
@@ -89,6 +101,10 @@ def upload_icon(achievement_id: str, body: AchievementIconBody, actor: str | Non
     table("achievements").update(
         {"icon_url": icon_url}, filters={"id": f"eq.{achievement_id}"}
     )
+    # #598/#98: this one cannot change `status`, but the rule is "every
+    # mutator of the table calls the hook" — a writer exempted on today's
+    # column list is how the next column becomes a stale-cache bug.
+    clear_achievement_catalog_cache()
     log_admin_action(
         actor_id=actor, action="achievement.icon", target_type="achievement",
         target_id=achievement_id, payload={"icon_url": icon_url},
@@ -111,6 +127,7 @@ def unlink_achievement_cosmetic(body: LinkAchievementCosmeticBody, actor: str | 
 
 def delete_achievement(achievement_id: str, actor: str | None):
     table("achievements").delete(filters={"id": f"eq.{achievement_id}"})
+    clear_achievement_catalog_cache()  # #598/#98: a live badge may be gone
     log_admin_action(
         actor_id=actor, action="achievement.delete", target_type="achievement",
         target_id=achievement_id,

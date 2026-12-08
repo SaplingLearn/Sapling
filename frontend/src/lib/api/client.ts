@@ -1,5 +1,6 @@
 import { ApiError, apiErrorOf, errorFieldsFrom, parseErrorBody } from '@/lib/apiError';
 import { isReauthRequired, notifyReauthRequired, REAUTH_REQUIRED } from '@/lib/reauth';
+import { invalidateForWrite } from '@/lib/readCacheRules';
 
 // The shared request plumbing every api/<domain> module calls: the base URL,
 // the one sanctioned fetch wrapper, the global-401 listeners and the File →
@@ -70,6 +71,8 @@ export async function fetchJSON<T>(path: string, options?: RequestInit): Promise
     if (res.status === 401 && isSessionAuthenticated(path)) notifySessionExpired();
     throw apiErrorOf(res, err);
   }
+  // A write drops the cached reads it made stale (lib/readCacheRules.ts).
+  invalidateForWrite(options?.method, path);
   return res.json();
 }
 

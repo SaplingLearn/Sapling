@@ -4,7 +4,7 @@
  * React's streaming server renderer (react-dom/server 19.2+, the version Next
  * bundles) outlines a large Suspense boundary: past its progressive chunk size
  * (12.8 KB) the boundary is sent as its fallback, and its content follows in a
- * hidden `<div id="S:n">`. The (shell) loading.tsx boundary around a big page
+ * hidden `<div id="S:n">`. A route's loading.tsx boundary around a big page
  * (/library, /settings, /achievements) is prerendered that way. The inline
  * runtime then QUEUES the reveal: `$RC` marks the boundary `$~` and pushes the
  * pair [boundary template, hidden content] onto `$RB`, and `$RV` reveals the

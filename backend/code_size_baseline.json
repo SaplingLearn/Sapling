@@ -9,7 +9,6 @@
     "scripts/code_size_ratchet.py::c901_config_bypasses": 19,
     "scripts/prune_junk_concepts.py::main": 18,
     "services/account_seed/seeder.py::_course_rows": 18,
-    "services/course_context_service.py::update_course_context": 20,
     "services/documents/stream.py::upload_event_stream": 17,
     "services/email_service.py::send_email": 22,
     "services/extraction_backends/docling_backend.py::extract_pdf_with_docling": 16,

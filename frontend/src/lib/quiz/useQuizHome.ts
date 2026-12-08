@@ -19,10 +19,12 @@
 
 import { nodeStateWord } from "@/lib/levels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getCourses, getGraph, type EnrolledCourse } from "@/lib/api";
+import type { EnrolledCourse } from "@/lib/api";
+import { useRead, type CachedRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import { courseInTerm } from "@/lib/useActiveSemester";
 import type { GraphEdge, GraphNode } from "@/lib/types";
-import { abandonAttempt, getAttempt, getQuizPlan, listAttempts } from "./api";
+import { abandonAttempt, getAttempt } from "./api";
 import { cachedDescription, loadDescription } from "./conceptDescriptions";
 import { describeQuizError, type QuizError } from "./errors";
 import {
@@ -41,7 +43,7 @@ import {
 } from "./proposals";
 import { dismissAttempt, isDismissed, loadSession, QUEUE_MAX } from "./session";
 import type { EntryRequest } from "./source";
-import type { AttemptDetail, AttemptSummary, QuizPlan, QuizSession } from "./types";
+import type { AttemptDetail, AttemptSummary, QuizSession } from "./types";
 
 /** One page of history is enough for both the resume sweep and the "missed N
  *  last time" join; the route clamps `limit` to 100 anyway. */
@@ -173,34 +175,57 @@ async function discoverResumable(
   return null;
 }
 
-/** One resolved load, tagged with the request it answers. */
-interface Loaded {
-  key: string;
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  courses: EnrolledCourse[];
-  attempts: AttemptSummary[];
-  /** Spec §13 A143: the learner model's plan, or null (flag off, or it failed). */
-  plan: QuizPlan | null;
-  /** The plan for the `?course=` the student arrived on, or null. */
-  coursePlan: QuizPlan | null;
-  error: QuizError | null;
-}
-
-const EMPTY_LOAD = {
-  nodes: [] as GraphNode[],
-  edges: [] as GraphEdge[],
-  courses: [] as EnrolledCourse[],
-  attempts: [] as AttemptSummary[],
-  plan: null as QuizPlan | null,
-  coursePlan: null as QuizPlan | null,
-};
-
-
 /** The course whose own plan a `?course=` arrival also reads, or "". The
  *  load's key carries it, so the home re-reads on a new course. */
 function planCourseFor(entry: EntryRequest | undefined): string {
   return entry?.course ?? "";
+}
+
+/**
+ * The home's reads, through the read cache (lib/readCache.ts), keyed by user,
+ * term and course, so a revisit paints the last answer at once. Only the
+ * graph pair is fatal: a failing history or plan costs only itself (the tier
+ * ranking stands in for a plan). The home waits for all of them to SETTLE,
+ * so the card never re-ranks under the student when the plan lands.
+ * Spec §13 A143: the learner model's plan replaces the tier ranking.
+ */
+function useQuizHomeReads(userId: string, semester: string | null, planCourse: string) {
+  const u = semester === null || !userId ? null : userId;
+  const sem = semester ?? "";
+  const coursesRead = useRead(u ? reads.courses(u) : null);
+  const graphRead = useRead(u ? reads.graph(u, sem) : null);
+  const attemptsRead = useRead(u ? reads.quizAttempts(u, HISTORY_LIMIT) : null);
+  const planRead = useRead(u ? reads.quizPlan(u) : null);
+  // The arrival's course on its own; a failure leaves the plan above.
+  const coursePlanRead = useRead(u && planCourse ? reads.quizPlan(u, planCourse) : null);
+  const settled = (r: CachedRead<unknown>) => r.data !== undefined || r.error !== undefined;
+  const fatal = [coursesRead, graphRead].find(r => r.data === undefined && r.error !== undefined);
+  const error = fatal ? describeQuizError(fatal.error) : null;
+  const waiting = !u || ![coursesRead, graphRead, attemptsRead, planRead].every(settled)
+    || (!!planCourse && !settled(coursePlanRead));
+  const status: QuizHome["status"] = error ? "error" : waiting ? "loading" : "ready";
+  const ready = status === "ready";
+
+  const courses = useMemo(() => (ready ? coursesRead.data?.courses ?? [] : []), [ready, coursesRead.data]);
+  const nodes = useMemo(() => (ready ? (graphRead.data?.nodes ?? []) as GraphNode[] : []), [ready, graphRead.data]);
+  const edges = useMemo(() => (ready ? (graphRead.data?.edges ?? []) as GraphEdge[] : []), [ready, graphRead.data]);
+  const attempts = useMemo(() => (ready ? attemptsRead.data?.attempts ?? [] : []), [ready, attemptsRead.data]);
+  // Keep a course plan even when the all-courses read failed: a `?course=`
+  // arrival can still queue that course in plan order.
+  const plan = ready ? planRead.data ?? null : null;
+  const coursePlan = ready && planCourse ? coursePlanRead.data ?? null : null;
+
+  const reloads = useRef<Array<() => Promise<void>>>([]);
+  useEffect(() => {
+    reloads.current = [coursesRead, graphRead, attemptsRead, planRead, coursePlanRead].map(r => r.reload);
+  });
+  const refresh = useCallback(() => {
+    for (const reload of reloads.current) void reload();
+  }, []);
+  return {
+    status, error, courses, nodes, edges, attempts, plan, coursePlan, refresh,
+    history: attemptsRead.data?.attempts, u, sem,
+  };
 }
 
 /**
@@ -218,13 +243,9 @@ export function useQuizHome(
   entry?: EntryRequest,
   picked?: string | null,
 ): QuizHome {
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [resumable, setResumable] = useState<{ key: string; value: ResumableQuiz | null } | null>(
     null,
   );
-  const [nonce, setNonce] = useState(0);
-
-  const refresh = useCallback(() => setNonce(n => n + 1), []);
 
   /**
    * Discard an unfinished attempt (G4): drop it from the strip here, and close
@@ -268,76 +289,24 @@ export function useQuizHome(
     });
   }, []);
 
-  // "Loading" is DERIVED from whether the resolved load answers the request
-  // currently on screen, rather than stored and reset at the top of the effect:
-  // a synchronous setState in an effect body is a cascading render, and the
-  // stale-response guard falls out of the same key for free.
+  const planCourse = planCourseFor(entry);
+  const { status, error, courses, nodes, edges, attempts, plan, coursePlan, refresh, history, u, sem } =
+    useQuizHomeReads(userId, semester, planCourse);
+
   // NUL-delimited so no id or term label can forge a collision. Written as an
   // ESCAPE, never a literal byte: a raw NUL makes git treat the whole file as
   // binary, and this one hid the resume-discovery hook from every diff.
-  // Spec §13 A143: the learner model's plan replaces the tier ranking.
-  const planCourse = planCourseFor(entry);
-  const key = semester === null || !userId
-    ? ""
-    : `${nonce}\u0000${userId}\u0000${semester}\u0000${planCourse}`;
-  const current = loaded?.key === key ? loaded : null;
-  const status: QuizHome["status"] = !key || !current
-    ? "loading"
-    : current.error
-      ? "error"
-      : "ready";
-
+  const key = u ? `${u}\u0000${sem}\u0000${planCourse}` : "";
   useEffect(() => {
-    if (!key) return;
+    if (!key || !history) return;
     let cancelled = false;
-
-    (async () => {
-      try {
-        // The three reads are independent; a failing history must not cost the
-        // student their whole home screen, so only the graph pair is fatal.
-        const [courseRes, graphRes, attemptRes, plan, coursePlan] = await Promise.all([
-          getCourses(userId),
-          getGraph(userId, semester || undefined),
-          listAttempts(userId, { limit: HISTORY_LIMIT }).catch(
-            () => ({ total: 0, limit: HISTORY_LIMIT, offset: 0, attempts: [] as AttemptSummary[] }),
-          ),
-          // A failed plan costs nothing but the plan: the tier ranking stands in.
-          getQuizPlan(userId).catch(() => null),
-          // The arrival's course on its own; a failure leaves the plan above.
-          planCourse ? getQuizPlan(userId, planCourse).catch(() => null) : Promise.resolve(null),
-        ]);
-        if (cancelled) return;
-
-        const attempts = attemptRes.attempts ?? [];
-        setLoaded({
-          key,
-          courses: courseRes.courses ?? [],
-          nodes: (graphRes.nodes ?? []) as GraphNode[],
-          edges: (graphRes.edges ?? []) as GraphEdge[],
-          attempts,
-          // Keep a course plan even when the all-courses read failed: a
-          // `?course=` arrival can still queue that course in plan order.
-          plan,
-          coursePlan,
-          error: null,
-        });
-
-        const found = await discoverResumable(attempts, loadSession());
-        if (cancelled) return;
-        setResumable({ key, value: found });
-      } catch (err) {
-        if (cancelled) return;
-        setLoaded({ key, ...EMPTY_LOAD, error: describeQuizError(err) });
-      }
-    })();
-
+    void discoverResumable(history, loadSession()).then(found => {
+      if (!cancelled) setResumable({ key, value: found });
+    });
     return () => {
       cancelled = true;
     };
-  }, [key, userId, semester, planCourse]);
-
-  const { nodes, edges, courses, attempts, plan, coursePlan } = current ?? EMPTY_LOAD;
-  const error = current?.error ?? null;
+  }, [key, history]);
 
   // The graph fetch is already scoped server-side; this mirrors the Tree/Learn
   // pickers' defensive re-filter so a stale payload can't leak another term in.

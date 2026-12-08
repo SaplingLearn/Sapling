@@ -18,11 +18,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from db import scope as db_scope
 from main import app
 from services.quiz import attempts as quiz_attempts
 from services.quiz import submission as quiz_submission
-from tests.db_fakes import add_async_twins
+from tests.db_fakes import ScopeRecorder, add_async_twins
 from tests.split_patches import patch_quiz
 
 from test_quiz_lifecycle_d import _attempt_row
@@ -35,18 +34,14 @@ OWNER = _attempt_row()["user_id"]
 NODE = {"id": "node1", "concept_name": "Loops", "mastery_score": 0.5, "course_id": "course1"}
 
 
-class _Recorder:
-    """`table(...)` for the quiz modules: every call is recorded with whether
-    the service scope was active when it was made."""
+class _Recorder(ScopeRecorder):
+    """`table(...)` for the quiz modules. The ledger — every call with the
+    scope it ran in — is the shared `ScopeRecorder` (#927)."""
 
     def __init__(self, attempt: dict | None = None, stale_ids: list[str] | None = None):
+        super().__init__()
         self.attempt = attempt if attempt is not None else _attempt_row()
         self.stale_ids = stale_ids
-        self.calls: list[dict] = []
-
-    def _note(self, **call):
-        call["service"] = db_scope.in_service_scope()
-        self.calls.append(call)
 
     def __call__(self, name: str):
         mock = MagicMock()
@@ -75,7 +70,7 @@ class _Recorder:
         return add_async_twins(mock)
 
     def updates(self) -> list[dict]:
-        return [c for c in self.calls if c["op"] == "update" and c["table"] == "quiz_attempts"]
+        return self.of("update", "quiz_attempts")
 
 
 def _submit_patches():

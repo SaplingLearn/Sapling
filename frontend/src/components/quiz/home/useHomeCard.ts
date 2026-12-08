@@ -133,7 +133,7 @@ function useCardCandidates(home: QuizHomeData, entry: EntryRequest, arrival: Arr
   const { conceptId, courseQueue, dueQueue } = arrival;
   const suggested = React.useMemo(() => {
     const queue = arrivalQueue({ conceptId, course: entry.course, scope: entry.scope, courseQueue, dueQueue });
-    if (queue) return candidateFor(queue[0]);
+    if (queue) return candidateFor(queue.queue[0]);
     return candidateFor(conceptId) ?? home.primary;
   }, [conceptId, entry.course, entry.scope, courseQueue, dueQueue, candidateFor, home.primary]);
 

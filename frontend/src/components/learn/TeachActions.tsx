@@ -17,7 +17,7 @@ import { Button } from "@/components/ui";
 /** A concept's name inside a sentence ("Check me on linked lists"): a
  *  sentence-case name is lowered; one that keeps its capitals ("Big-O
  *  notation", "Control Flow", "SQL joins") keeps its case. The course page's
- *  `inSentence` (chat/course/coursePlan.ts) reads names the same way. */
+ *  `inSentence` (chat/course/coursePlanCopy.ts) reads names the same way. */
 export function conceptInSentence(name: string): string {
   const [first = "", ...rest] = name.split(/\s+/);
   const sentenceCase = /^[A-Z][a-z]*$/.test(first) && rest.every((w) => !/^[A-Z]/.test(w));
@@ -49,8 +49,9 @@ export function TeachActions({
   onCheckMe: () => void;
   /** While teaching: "Explain it another way" (sends that as a chat turn). */
   onExplainAgain?: () => void;
-  /** A chat's concept: "Check me on <concept>"; null, a chat about none (no
-   *  Check me); absent, a session's plain "Check me". */
+  /** A chat's concept: "Check me on <concept>"; null, a chat about none or
+   *  about one with no check to pose (no Check me); absent, a session's plain
+   *  "Check me". */
   concept?: string | null;
 }) {
   const note = "text-sm text-text-muted";

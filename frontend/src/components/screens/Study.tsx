@@ -26,7 +26,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useUser } from "@/context/UserContext";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useActiveSemester, courseInTerm } from "@/lib/useActiveSemester";
-import { getCourses, type EnrolledCourse } from "@/lib/api";
+import type { EnrolledCourse } from "@/lib/api";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
 import { StudyHub } from "../study/StudyHub";
 import { studyGuideHref } from "@/lib/toolHrefs";
 import { RailReviews } from "../learn/review/RailReviews";
@@ -63,8 +65,11 @@ export function Study() {
   const router = useRouter();
   const { userId, userReady } = useUser();
   const searchParams = useSearchParams();
-  const [courses, setCourses] = React.useState<EnrolledCourse[]>([]);
-  const [coursesReady, setCoursesReady] = React.useState(false);
+  const coursesRead = useRead(userReady && userId ? reads.courses(userId) : null);
+  const courses = React.useMemo(() => coursesRead.data?.courses ?? [], [coursesRead.data]);
+  // A failed load is not a loading one: the hub shows its empty state rather
+  // than a skeleton that never resolves.
+  const coursesReady = coursesRead.data !== undefined || !!coursesRead.error;
   const [activeSemester, , semesterHydrated] = useActiveSemester();
 
   const mode = searchParams.get("mode");
@@ -76,16 +81,6 @@ export function Study() {
     // from the tool bounces through it straight forward again.
     if (redirectTo) router.replace(redirectTo);
   }, [redirectTo, router]);
-
-  React.useEffect(() => {
-    if (!userReady || !userId) return;
-    getCourses(userId)
-      .then(r => setCourses(r.courses || []))
-      .catch(err => console.error("study courses load failed", err))
-      // A failed load is not a loading one: let the hub show its empty state
-      // rather than a skeleton that never resolves.
-      .finally(() => setCoursesReady(true));
-  }, [userReady, userId]);
 
   // Scope the hub's course picker to the active semester's courses. Study has
   // no graph fetch of its own, so this client-side filter is all it needs.
