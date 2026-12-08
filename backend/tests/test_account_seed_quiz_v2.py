@@ -147,9 +147,6 @@ def seeded(monkeypatch):
     monkeypatch.setattr(seeder, "resolve_offering",
                         lambda course_id, term_id=None, **kw: f"off-{course_id}")
     monkeypatch.setattr(seeder, "level_for_xp", lambda xp: 7)
-    # The account under review has quiz v2 on; without it the seed writes
-    # none of this (test_the_flag_off_seed_writes_no_quiz_v2_state).
-    monkeypatch.setattr(seeder, "flag_on", lambda key, user_id=None: key == "quiz_v2")
     seeder.seed_account(USER, "biology", today=TODAY)
     return db
 
@@ -528,34 +525,17 @@ V2_TABLES = ("quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses",
              "learner_state", "mastery_xp_events")
 
 
-def test_the_flag_off_seed_writes_no_quiz_v2_state(seeded, monkeypatch):
-    """"Test and review accounts only": an account without `quiz_v2` gets the
-    seed it got before quiz v2 existed — above all, no learner_state."""
-    assert all(seeded.rows[t] for t in V2_TABLES)
-    monkeypatch.setattr(seeder, "flag_on", lambda key, user_id=None: False)
-    seeder.seed_account(USER, "biology", today=TODAY)
-    assert not any(seeded.rows[t] for t in V2_TABLES)
-    # The rest of the seed is untouched by the gate.
-    assert seeded.rows["graph_nodes"] and seeded.rows["documents"]
-
-
-def test_build_rows_writes_quiz_v2_state_only_when_asked():
-    courses = [seeder.ResolvedCourse(f"c{i}", f"o{i}", c.name) for i, c in enumerate(BIO.courses)]
-    default = seeder.build_rows(USER, BIO, courses, term_start=TODAY - timedelta(days=40), today=TODAY)
-    assert not any(default[t] for t in V2_TABLES)
-
-
 def test_a_pack_without_quiz_v2_state_writes_none():
     rows = seeder.build_rows(
         USER, BIO, [seeder.ResolvedCourse(f"c{i}", f"o{i}", c.name) for i, c in enumerate(BIO.courses)],
-        term_start=TODAY - timedelta(days=40), today=TODAY, with_quiz_v2=True)
+        term_start=TODAY - timedelta(days=40), today=TODAY)
     assert rows["quiz_v2_sessions"] and rows["mastery_xp_events"]
     stripped = BIO.model_copy(update={"courses": [
         c.model_copy(update={"quiz_v2": None}) for c in BIO.courses]})
     none = seeder.build_rows(
         USER, stripped,
         [seeder.ResolvedCourse(f"c{i}", f"o{i}", c.name) for i, c in enumerate(BIO.courses)],
-        term_start=TODAY - timedelta(days=40), today=TODAY, with_quiz_v2=True)
+        term_start=TODAY - timedelta(days=40), today=TODAY)
     assert not any(none[t] for t in ("quiz_v2_sessions", "quiz_v2_items",
                                      "quiz_v2_item_responses", "learner_state",
                                      "mastery_xp_events"))

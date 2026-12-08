@@ -169,11 +169,9 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
-  // docs/design/quiz-v2.md: the new quiz, and the mastery-XP scale it shows.
-  // The quiz_v2.profile_chunk and quiz_v2.regrade jobs read quiz_v2, and the
-  // mastery-XP backfill reads mastery_xp, so both switches have to read the
-  // same on the worker as on the API.
-  "quiz_v2",
+  // docs/design/quiz-v2.md §9.4: the mastery-XP scale. The mastery-XP
+  // backfill reads it, so the switch has to read the same on the worker as
+  // on the API.
   "mastery_xp",
   // services/rag_service.py: own-term-first ordering of retrieved chunks. No
   // job reads it today; shared so the switch reads the same everywhere.

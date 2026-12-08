@@ -32,7 +32,6 @@ def client(monkeypatch):
     `auth_guard._real_require_self` for exactly this; the session id is
     pinned to one student so a swapped param is genuinely a different person.
     """
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")
     import main
     import routes.quiz_v2 as route
     from services import auth_guard
@@ -138,19 +137,6 @@ def test_the_progress_patch_refuses_a_swapped_id(client):
 def test_the_prefs_patch_refuses_a_swapped_id(client):
     assert client.patch(f"/api/quiz/v2/prefs?user_id={OTHER}",
                         json={"skip_anytime": True}).status_code == 403
-
-
-# ── the flag ────────────────────────────────────────────────────────────────
-
-
-def test_the_whole_surface_is_gone_with_the_flag_off(monkeypatch):
-    """Spec §7: 404, not 403 — with the flag off the feature does not exist
-    for that student, and a 403 would admit that it does."""
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "off")
-    import main
-
-    c = TestClient(main.app)
-    assert c.get(f"/api/quiz/v2/sessions/qs_1?user_id={SELF}").status_code == 404
 
 
 def test_config_carries_no_user_data_and_needs_no_id(client):

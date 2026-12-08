@@ -18,10 +18,7 @@ client = TestClient(app, raise_server_exceptions=False)
 #: (flag, a gated path, an exempt path or None) — one per gated router.
 GATED = [
     ("hide_quiz", "/api/quiz/config", "/api/quiz/attempts?user_id=u1"),
-    # Quiz v2's own router (docs/design/quiz-v2.md §7). It carries a SECOND
-    # gate — the per-user quiz_v2 flag — so the probes below turn that on;
-    # otherwise its 404 would be the feature flag's, not hide_quiz's, and the
-    # "not gated" case could never pass.
+    # Quiz v2's own router (docs/design/quiz-v2.md §7).
     ("hide_quiz", "/api/quiz/v2/config", "/api/quiz/v2/resume?user_id=u1"),
     ("hide_study", "/api/flashcards/user/u1", None),
     ("hide_study", "/api/study-guide/u1/guides", None),
@@ -64,7 +61,6 @@ def test_every_gated_router_has_a_probe():
 
 @pytest.mark.parametrize("flag,path,exempt", GATED)
 def test_a_hidden_feature_404s_on_its_api(monkeypatch, flag, path, exempt):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")  # see the GATED note
     monkeypatch.setenv(f"SAPLING_FLAG_{flag.upper()}", "on")
     assert _gated(client.get(path)), f"{path} served while {flag} hides it"
     if exempt:
@@ -73,7 +69,6 @@ def test_a_hidden_feature_404s_on_its_api(monkeypatch, flag, path, exempt):
 
 @pytest.mark.parametrize("flag,path,exempt", GATED)
 def test_a_visible_feature_is_not_gated(monkeypatch, flag, path, exempt):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")  # see the GATED note
     monkeypatch.setenv(f"SAPLING_FLAG_{flag.upper()}", "off")
     assert not _gated(client.get(path))
 
@@ -125,7 +120,6 @@ def _call(method: str, path: str):
 
 @pytest.mark.parametrize("flag,method,path", EXEMPT_CALLS)
 def test_a_cross_feature_call_survives_the_hidden_feature(monkeypatch, flag, method, path):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")  # see the GATED note
     monkeypatch.setenv(f"SAPLING_FLAG_{flag.upper()}", "on")
     r = _call(method, path)
     assert not _gated(r), f"{method} {path} is used by another surface"
@@ -134,7 +128,6 @@ def test_a_cross_feature_call_survives_the_hidden_feature(monkeypatch, flag, met
 
 @pytest.mark.parametrize("flag,method,path", STILL_GATED_CALLS)
 def test_the_rest_of_an_exempted_router_stays_hidden(monkeypatch, flag, method, path):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")  # see the GATED note
     monkeypatch.setenv(f"SAPLING_FLAG_{flag.upper()}", "on")
     assert _gated(_call(method, path)), f"{method} {path} served while {flag} hides it"
     monkeypatch.setenv(f"SAPLING_FLAG_{flag.upper()}", "off")
