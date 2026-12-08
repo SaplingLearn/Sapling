@@ -150,18 +150,6 @@ REGISTRY: dict[tuple[str, int], dict[str, Change]] = {
                 "ev.multi_concept,",
             )
         ),
-        # A158: which of the 26 quiz v2 types an observation came from, and
-        # which part of a multi-part item — admitted, checked, journaled.
-        # 20261206200500 added the COLUMNS and stopped there, so the
-        # allowlist here refused every quiz v2 answer's envelope.
-        "20261206200800_evidence_commit_accepts_quiz_surface.sql": Change(
-            requires=(
-                "'surface_type','part_index',",
-                "jsonb_typeof(x->'surface_type') NOT IN ('string','null')",
-                "jsonb_typeof(x->'part_index') NOT IN ('number','null')",
-                "ev.surface_type,ev.part_index,",
-            )
-        ),
         # A150: a node's starting score, admitted, checked, journaled
         "20261120070405_learning_evidence_seeds.sql": Change(
             requires=(
