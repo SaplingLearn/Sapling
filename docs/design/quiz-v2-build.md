@@ -123,10 +123,16 @@ If you find yourself about to add a raised shadow, a stopwatch or an
 ### The PR stack
 
 ```
-PR #985  (this one)   quiz v2, FLAT, no timers, no learning system
-   └─ PR 2            the learning-system integration, re-added
+PR #985  (this one)   quiz v2, FLAT, no timers — learning system AS BUILT
+   └─ feat/quiz-v2-no-learning-system   the decouple (override 3)
         └─ PR 3       the 3D redesign, from the handoff as written
 ```
+
+**Revised 2026-12-07 (owner).** The learning-system decouple was going to
+happen here; it does not. It changes which questions a student is served and
+touches the generation core, so it ships on its own branch stacked on this
+one, where it can be reviewed and reverted on its own. **#985 keeps the
+learning system exactly as built.**
 
 ### Override 1 — flat, on the repo's own design system
 
@@ -214,9 +220,23 @@ not write that migration in this PR.
 Handoff sections now void: §5.4 (timers and clocks), §5.5 (recommended seconds
 per type), and the time parts of §6.8 (summary contents).
 
-### Override 3 — no learning system in this PR
+### Override 3 — MOVED OUT of this PR (owner, 2026-12-07)
 
-Quiz v2 **neither reads nor writes** learner state here. Question selection, the
+**Do not decouple the learning system in #985.** It stays exactly as built:
+evidence, mastery and XP all still flow. The work below belongs to the
+branch `feat/quiz-v2-no-learning-system`, stacked on this PR.
+
+Measured there before any edit, and smaller than this section first claimed:
+`planner.py`, `usefulness.py` and `retry.py` import **nothing** from
+`learning` — they are pure and take mastery as an argument. `adaptivity`,
+`isomorphs`, `misconceptions`, `hints` and `checking` read no learner state
+at all. The real coupling is `wire.py` (the writes, plus `read_states` /
+`shown_mastery` / `open_for` / `band_verdict` / `format_profile`),
+`rollups.py` (`fsrs`, `BKT_PROFICIENT`, `shown_mastery`) and `reviews.py`
+(`learner_next`). That is the list to work, not 19 modules.
+
+When that branch runs, the intent was: quiz v2 **neither reads nor writes**
+learner state. Question selection, the
 retry round and review ordering become quiz-local rules. `wire.py` is already
 the seam — the pure service bodies take `commit_evidence`, `sync_xp`, `ground`
 and `write_batch` as arguments — but the reads are the larger half: `planner.py`,
