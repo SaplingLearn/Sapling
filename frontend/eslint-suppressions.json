@@ -99,16 +99,6 @@
       "count": 29
     }
   },
-  "src/components/landing-v5/Closing.tsx": {
-    "no-restricted-syntax": {
-      "count": 5
-    }
-  },
-  "src/components/landing-v5/DragField.tsx": {
-    "no-restricted-syntax": {
-      "count": 4
-    }
-  },
   "src/components/landing-v5/IntroOverlay.tsx": {
     "no-restricted-syntax": {
       "count": 2
