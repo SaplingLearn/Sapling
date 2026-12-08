@@ -73,8 +73,8 @@ def test_an_unreadable_plan_is_503(monkeypatch):
 def test_concept_plan_assembles_states_misconceptions_and_edges():
     nodes = [ql._Node("a", "Alpha", "c1"), ql._Node("b", "Beta", "c1"), ql._Node("c", "Gamma", "c1")]
     states = {
-        "a": MagicMock(p_known=0.96, p_at_evidence=0.96, fsrs_s=2.0, fsrs_last_review_at=NOW - timedelta(days=10), fsrs_due_at=NOW - timedelta(days=1)),
-        "b": MagicMock(p_known=0.40, p_at_evidence=0.40, fsrs_s=None, fsrs_last_review_at=None, fsrs_due_at=None),
+        "a": MagicMock(p_known=0.96, p_at_evidence=0.96, opps=3, fsrs_s=2.0, fsrs_last_review_at=NOW - timedelta(days=10), fsrs_due_at=NOW - timedelta(days=1)),
+        "b": MagicMock(p_known=0.40, p_at_evidence=0.40, opps=1, fsrs_s=None, fsrs_last_review_at=None, fsrs_due_at=None),
     }
     with (
         patch.object(ql, "_nodes", return_value=nodes),
@@ -88,7 +88,9 @@ def test_concept_plan_assembles_states_misconceptions_and_edges():
         ("c", "misconception", "Gamma"),
         ("b", "ready", "Beta"),
     ]
-    assert plan[1]["p_known"] == params.BKT_L0 and plan[1]["band"] == "develop"
+    # c has no state row: ranked from the prior, sent as Not started (no skill).
+    assert plan[1]["p_known"] is None and plan[1]["band"] is None and plan[1]["measured"] is False
+    assert plan[2]["p_known"] == 0.4 and plan[2]["band"] == "develop" and plan[2]["measured"] is True
     assert plan[0]["due_at"].startswith("2026-11-07")
 
 
@@ -101,7 +103,7 @@ def test_concept_plan_caps_each_course_on_its_own():
         ql._Node("b2", "B2", "c2"),
     ]
     # every c1 concept at 0.7 ranks before the c2 ones at 0.4 (the fringe is p-descending)
-    states = {n.id: MagicMock(p_known=0.7 if n.course_id == "c1" else 0.4, p_at_evidence=0.7, fsrs_s=None,
+    states = {n.id: MagicMock(p_known=0.7 if n.course_id == "c1" else 0.4, p_at_evidence=0.7, opps=1, fsrs_s=None,
                               fsrs_last_review_at=None, fsrs_due_at=None) for n in nodes}
     with (
         patch.object(ql, "_nodes", return_value=nodes) as read_nodes,

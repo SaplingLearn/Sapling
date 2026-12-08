@@ -431,9 +431,14 @@ export interface PlannedConcept {
   concept_name: string;
   course_id: string | null;
   reason: PlanReason;
-  /** Decayed BKT p_known, 0–1: the skill meter. */
-  p_known: number;
-  band: SkillBand;
+  /** Decayed BKT p_known, 0–1: the skill meter. Null while the concept has
+   *  no graded answer of its own (`measured` false): Not started, never the
+   *  model's 35% starting value (`services/quiz_learning.py::skill_wire`). */
+  p_known: number | null;
+  band: SkillBand | null;
+  /** The concept has a graded answer of its own (absent from a backend that
+   *  predates it; `p_known` null is what the screens go by). */
+  measured?: boolean;
   due_at: string | null;
   open_misconceptions: number;
 }

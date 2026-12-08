@@ -148,6 +148,23 @@ def _open_misconceptions(user_id: str) -> list[dict]:
     return [r for r in rows if quiz_plan.is_key(r.get("wrong_key")) and r.get("node_id")]
 
 
+def _measured(state) -> bool:
+    """A concept with a graded answer of its own: the rule the graph's `skill`
+    uses (`graph_service._attach_skill`), so every surface agrees on Not started."""
+    return state is not None and (state.opps or 0) > 0
+
+
+def skill_wire(p_known: float, band: str, measured: bool) -> dict:
+    """The skill fields of one concept on the wire: the decayed belief and its
+    band once the concept is measured, else None for both — the prior is a
+    ranking input, never a skill a student is shown (Not started)."""
+    return {
+        "p_known": round(p_known, P_KNOWN_WIRE_DIGITS) if measured else None,
+        "band": band if measured else None,
+        "measured": measured,
+    }
+
+
 def _concept_states(user_id: str, nodes: Sequence[_Node], now: datetime) -> list[quiz_plan.ConceptState]:
     states = read_states(user_id, [n.id for n in nodes], now=now)
     counts: dict[str, int] = {}
@@ -166,6 +183,7 @@ def _concept_states(user_id: str, nodes: Sequence[_Node], now: datetime) -> list
                 fsrs_due_at=st.fsrs_due_at if st else None,
                 open_misconceptions=counts.get(node.id, 0),
                 course_id=node.course_id,  # the plan's cap is per course
+                measured=_measured(st),
             )
         )
     return out
@@ -200,8 +218,7 @@ def concept_plan(user_id: str, course_id: str | None = None, now: datetime | Non
             "concept_name": by_id[c.node_id].name,
             "course_id": by_id[c.node_id].course_id,
             "reason": c.reason,
-            "p_known": round(c.p_known, P_KNOWN_WIRE_DIGITS),
-            "band": c.band,
+            **skill_wire(c.p_known, c.band, c.measured),
             "due_at": _iso(c.due_at),
             "open_misconceptions": c.open_misconceptions,
         }

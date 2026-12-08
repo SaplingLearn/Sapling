@@ -146,3 +146,27 @@ describe("the plan's words", () => {
     expect(planReasonCopy("misconception")).not.toMatch(/checks?|this round/i);
   });
 });
+
+describe("a proposed concept with no graded answer (measured false)", () => {
+  // The backend sends no skill for it (services/quiz_learning.py::skill_wire):
+  // the 35% starting value ranks it but is never shown as a skill.
+  const UNMEASURED: QuizPlan = {
+    concepts: [
+      { node_id: "new1", concept_name: "NEW1", course_id: "cs1", reason: "ready", p_known: null, band: null, measured: false, due_at: null, open_misconceptions: 0 },
+    ],
+  };
+  const nodes = [node("new1", "cs1", { mastery_score: 0, mastery_tier: "unexplored", times_studied: 0 })];
+
+  it("reads Not started on its row, card line and state line", () => {
+    const [card] = rankFromPlan(UNMEASURED, nodes, COURSES, []);
+    expect(card.rationale).toBe("not started · ready to learn");
+    expect(card.plan).toEqual({ reason: "ready", pKnown: null, band: null });
+    expect(metaLine(card.node, new Date("2026-12-08"), card.plan)).toBe("not started · not studied yet");
+    expect(planStateLine(card.node, card.plan!, new Date("2026-12-08"))).toBe("not started · not studied yet");
+  });
+
+  it("sorts as 0, like the graph's own Not started concepts", () => {
+    const [card] = rankFromPlan(UNMEASURED, nodes, COURSES, []);
+    expect(shownMastery(card.node, card.plan)).toBe(0);
+  });
+});

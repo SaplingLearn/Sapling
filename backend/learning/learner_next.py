@@ -38,6 +38,10 @@ class ConceptState:
     open_misconceptions: int = 0
     course_id: str | None = None  # the quiz plan's cap bucket (None: one shared)
     planning_p: float | None = None  # learner_state.planning_p; None: p_known
+    # The concept has a graded answer of its own (learner_state.opps > 0).
+    # False: p_known is only the prior (or a neighbour's propagation), which
+    # ranks the concept but is never shown as a skill (Not started).
+    measured: bool = True
 
     @property
     def p_plan(self) -> float:
@@ -55,6 +59,7 @@ class NextConcept:
     band: str
     due_at: datetime | None
     open_misconceptions: int
+    measured: bool = True  # ConceptState.measured: False = Not started on the wire
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,7 @@ def _as_next(state: ConceptState, reason: str) -> NextConcept:
         band=bkt.band(state.p_known),
         due_at=state.fsrs_due_at,
         open_misconceptions=state.open_misconceptions,
+        measured=state.measured,
     )
 
 

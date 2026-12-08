@@ -59,8 +59,9 @@ export interface Candidate {
 
 export interface CandidatePlan {
   reason: PlanReason;
-  pKnown: number;
-  band: SkillBand;
+  /** Null: no graded answer yet (Not started). */
+  pKnown: number | null;
+  band: SkillBand | null;
 }
 
 /** The membership half of the rule: is this node one the student owes time to? */
@@ -119,6 +120,9 @@ export const BAND_WORDS: Record<SkillBand, string> = {
   profic: levelPhrase("profic"),
 };
 
+/** A proposed concept with no graded answer yet, mid-sentence ("not started"). */
+const NOT_STARTED_WORD = levelPhrase("not_started");
+
 function studiedPhrase(node: GraphNode, now: Date): string {
   const studied = relativeStudied(node.last_studied_at, now);
   return studied === "not studied yet" ? studied : `last studied ${studied}`;
@@ -136,20 +140,26 @@ function studiedPhrase(node: GraphNode, now: Date): string {
  */
 export function metaLine(node: GraphNode, now: Date = new Date(), plan?: CandidatePlan): string {
   const when = studiedPhrase(node, now);
-  if (plan) return `${skillPercent(plan.pKnown)} · ${BAND_WORDS[plan.band]} · ${when}`;
+  if (plan) {
+    return plan.pKnown == null || plan.band == null
+      ? `${NOT_STARTED_WORD} · ${when}`
+      : `${skillPercent(plan.pKnown)} · ${BAND_WORDS[plan.band]} · ${when}`;
+  }
   return `${pct(node.mastery_score)}% · ${nodeStateWord(node)} · ${when}`;
 }
 
 /** `metaLine` without its number, for a card whose plan line already states
  *  the skill meter: "developing · not studied yet". */
 export function planStateLine(node: GraphNode, plan: CandidatePlan, now: Date = new Date()): string {
-  return `${BAND_WORDS[plan.band]} · ${studiedPhrase(node, now)}`;
+  return `${plan.band == null ? NOT_STARTED_WORD : BAND_WORDS[plan.band]} · ${studiedPhrase(node, now)}`;
 }
 
 /** What the home ranks and shows a concept by: its skill meter when the plan
  *  proposes it, else the graph's mastery score (see `metaLine`). */
 export function shownMastery(node: GraphNode, plan?: CandidatePlan): number {
-  return plan ? plan.pKnown : node.mastery_score;
+  // A proposed concept with no graded answer sorts as 0, like the graph's own
+  // Not started concepts: the prior is never a skill.
+  return plan ? (plan.pKnown ?? 0) : node.mastery_score;
 }
 
 /**
@@ -381,7 +391,8 @@ export function planReasonShort(reason: PlanReason): string {
 
 /** The short form for an alternative row. */
 function planRowCopy(concept: PlannedConcept): string {
-  return `skill ${skillPercent(concept.p_known)} · ${planReasonShort(concept.reason)}`;
+  const skill = concept.p_known == null ? NOT_STARTED_WORD : `skill ${skillPercent(concept.p_known)}`;
+  return `${skill} · ${planReasonShort(concept.reason)}`;
 }
 
 /** The plan's concepts as candidates, in the plan's order, over the scoped
