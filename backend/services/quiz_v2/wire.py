@@ -50,22 +50,21 @@ SESSIONS_PER_DAY = 20
 
 # ── THE LEARNING-SYSTEM SEAM (build manual §1b, override 3) ─────────────────
 #
-# #985 ships quiz v2 WITHOUT the learning system. The connection is added in
-# `feat/quiz-v2-learning-system`, stacked on this PR: flip this one constant
-# there and every real implementation below is reached again. Nothing else in
+# #985 ships quiz v2 WITHOUT the learning system: this constant is False
+# there. This branch (`feat/quiz-v2-learning-system`, stacked on it) turns it
+# on, and every real implementation below is reached. Nothing else in
 # `services/quiz_v2/` knows the difference.
 #
-# It is stubbed as **a student with no learner state**, which is a path the
+# Off, it reads as **a student with no learner state**, which is a path the
 # system already handles everywhere — a brand-new student is exactly that.
 # `read_states` answering `{}` makes `shown_mastery(None)` return
 # UNMEASURED_SHOWN, `_band_verdict` return None, and the planner build the
-# quiz it builds for someone it knows nothing about. So no pure module
-# changes, and no neutral values invented for the occasion.
+# quiz it builds for someone it knows nothing about.
 #
-# What is NOT stubbed: `get_graph`. That is the concept GRAPH — names, node
-# ids, the course's own structure — not learner state, and a quiz with no
-# concepts is no quiz.
-LEARNING_SYSTEM = False
+# What the seam never covers: `get_graph`. That is the concept GRAPH — names,
+# node ids, the course's own structure — not learner state, and a quiz with
+# no concepts is no quiz.
+LEARNING_SYSTEM = True
 
 
 def _read_states(user_id: str, node_ids):
