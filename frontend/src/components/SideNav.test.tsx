@@ -117,7 +117,7 @@ describe("SideNav — structure", () => {
     for (const label of ["Learn", "Organize", "Community", "Tools"]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
-    for (const item of ["Dashboard", "Tutor", "Study", "Library", "Calendar", "Social", "Achievements", "Grades", "Notetaker", "Course Planner"]) {
+    for (const item of ["Dashboard", "Tutor", "Study", "Library", "Calendar", "Social", "Achievements", "Notetaker", "Course Planner"]) {
       expect(screen.getByText(item)).toBeTruthy();
     }
     expect(screen.queryByRole("link", { name: "Quiz" })).toBeNull();

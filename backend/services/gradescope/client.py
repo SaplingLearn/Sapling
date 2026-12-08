@@ -212,13 +212,12 @@ def login_with_cookies(
 
         if "/login" in (r.url or ""):
             last_failure = GradescopeAuthError(
-                "Gradescope redirected to sign-in. The cookie may be expired or incomplete. "
-                "Copy the full value from the signed-in Gradescope tab."
+                "Your Gradescope session may have expired. Reconnect in Connected accounts."
             )
         else:
             last_failure = GradescopeAuthError(
-                f"Gradescope returned HTTP {r.status_code} for /account. Copy the full "
-                "session cookie from a freshly signed-in Gradescope tab."
+                f"Gradescope returned HTTP {r.status_code} for /account. "
+                "Reconnect Gradescope in Connected accounts."
             )
         session.close()
     else:
@@ -397,10 +396,8 @@ def _parse_student_courses(soup: BeautifulSoup) -> list[dict[str, str]]:
     is_student = soup.select_one("button.js-createNewCourse") is None
     semester = year = ""
     courses: dict[str, dict[str, str]] = {}
-    for element in dashboard.select(
-        "h2.pageHeading, div.courseList, .courseList--term, .courseList a.courseBox[href]"
-    ):
-        classes = element.get("class", [])
+    for element in dashboard.find_all(["h2", "div", "a"]):
+        classes = element.get_attribute_list("class")
         if "courseList" in classes:
             semester = year = ""
             continue
@@ -414,7 +411,7 @@ def _parse_student_courses(soup: BeautifulSoup) -> list[dict[str, str]]:
             if heading in {"student courses", "instructor courses", "staff courses"}:
                 is_student = heading == "student courses"
             continue
-        if not is_student:
+        if not is_student or element.name != "a" or "courseBox" not in classes:
             continue
 
         href = element.get("href")
@@ -469,7 +466,7 @@ def _parse_student_assignments(soup: BeautifulSoup, course_id: str) -> list[dict
         rf"/courses/{course_id}/assignments/([0-9]+)(?:/submissions/[0-9]+)?"
     )
     assignments = []
-    for row in soup.select("table tr"):
+    for row in soup.find_all("tr"):
         cells = row.find_all(["th", "td"], recursive=False)
         if len(cells) < 2 or cells[1].name != "td":
             continue

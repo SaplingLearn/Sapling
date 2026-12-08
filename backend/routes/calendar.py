@@ -7,7 +7,7 @@ Migrated from SQLite to Supabase REST API.
 """
 
 import json
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi import Request as FastAPIRequest
@@ -116,6 +116,7 @@ def _course_meta_cached(offering_id, cache):
             "course_id": course_id,
             "course_code": course.get("course_code"),
             "course_name": course.get("course_name"),
+            "semester": (academics.term_for_offering(offering_id) or {}).get("label"),
         }
     return cache[offering_id]
 
@@ -124,13 +125,20 @@ def _owned_enrollment_ids(user_id) -> set:
     return {e["id"] for e in academics.user_enrollment_ids(user_id)}
 
 
+def _calendar_visibility_filter() -> str:
+    # Gradescope supplies deadlines only while work is outstanding. Other
+    # Calendar sources keep their history and manually added undated work.
+    today = date.today().isoformat()
+    return f"(source.is.null,source.neq.gradescope,and(due_date.gte.{today},points_earned.is.null))"
+
+
 def _read_assignments(user_id, *, due_gte=None, limit=None):
     enrollments = academics.user_enrollment_ids(user_id)
     if not enrollments:
         return []
     offering_by_enrollment = {e["id"]: e.get("offering_id") for e in enrollments}
     ids = ",".join(offering_by_enrollment.keys())
-    filters = {"enrollment_id": f"in.({ids})"}
+    filters = {"enrollment_id": f"in.({ids})", "or": _calendar_visibility_filter()}
     if due_gte:
         filters["due_date"] = f"gte.{due_gte}"
     rows = table("assignments").select(
@@ -149,9 +157,9 @@ def _read_assignments(user_id, *, due_gte=None, limit=None):
             "assignment_type": r.get("assignment_type"),
             "notes": decrypt_if_present(r.get("notes"), bind=bind("assignments", "notes", r)),
             "google_event_id": r.get("google_event_id"),
-            # where the date came from ("syllabus", "manual"; none for a Google import)
             "source": r.get("source"),
             "course_id": meta.get("course_id"),
+            "semester": meta.get("semester"),
             "course_code": meta.get("course_code") or "",
             "course_name": meta.get("course_name") or "",
         })
@@ -365,11 +373,11 @@ def sync_to_google(body: SyncBody, request: FastAPIRequest):
     in_clause = f"in.({','.join(owned)})"
     unsynced = table("assignments").select(
         "id,enrollment_id,title,due_date,notes,google_event_id",
-        filters={"enrollment_id": in_clause, "google_event_id": "is.null"},
+        filters={"enrollment_id": in_clause, "google_event_id": "is.null", "or": _calendar_visibility_filter()},
     )
     unsynced += table("assignments").select(
         "id,enrollment_id,title,due_date,notes,google_event_id",
-        filters={"enrollment_id": in_clause, "google_event_id": "eq."},
+        filters={"enrollment_id": in_clause, "google_event_id": "eq.", "or": _calendar_visibility_filter()},
     )
 
     enr_to_offering = {e["id"]: e.get("offering_id") for e in academics.user_enrollment_ids(body.user_id)}
@@ -424,7 +432,7 @@ def export_to_google(body: ExportBody, request: FastAPIRequest):
             continue
         rows = table("assignments").select(
             "id,enrollment_id,title,due_date,notes,google_event_id",
-            filters={"id": f"eq.{aid}", "enrollment_id": in_clause},
+            filters={"id": f"eq.{aid}", "enrollment_id": in_clause, "or": _calendar_visibility_filter()},
         )
         if not rows:
             continue

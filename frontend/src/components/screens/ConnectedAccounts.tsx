@@ -7,17 +7,23 @@ import { useUser } from "@/context/UserContext";
 import { useToast } from "@/components/ToastProvider";
 import { GradescopeSyncModal } from "@/components/Gradebook/GradescopeSyncModal";
 import {
+  getCourses,
   getGradescopeStatus,
+  listGradescopeCourses,
+  type GradescopeCourse,
   deleteGradescopeCredentials,
   type GradescopeStatus,
 } from "@/lib/api";
+import { syncMatchingGradescopeCourses } from "@/lib/gradescopeMatching";
 import { humanizeError } from "@/lib/errorMessage";
+import { useCalendarConnectError } from "@/lib/useCalendarConnectError";
 import {
   gradescopeConnectionState,
   gradescopeModeLabel,
   gradescopeReauthShort,
 } from "@/components/Gradebook/gradescopeState";
 import { cn } from "@/lib/cn";
+import { plural } from "@/lib/plural";
 
 /**
  * Connected Accounts — settings surface for managing third-party
@@ -28,11 +34,15 @@ import { cn } from "@/lib/cn";
 export function ConnectedAccounts() {
   const { userId, userReady, signOut } = useUser();
   const toast = useToast();
+  useCalendarConnectError();
 
   const [status, setStatus] = React.useState<GradescopeStatus | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [connectOpen, setConnectOpen] = React.useState(false);
   const [reconnect, setReconnect] = React.useState(false);
+  const [syncing, setSyncing] = React.useState(false);
+  const syncingRef = React.useRef(false);
+  const [syncSummary, setSyncSummary] = React.useState("");
 
   // Latest-wins: the mount load and the post-dialog / post-disconnect
   // reloads can overlap, and an older answer must not repaint the card.
@@ -59,8 +69,33 @@ export function ConnectedAccounts() {
     refresh();
   }, [refresh]);
 
+  const syncCourses = React.useCallback(async (verifiedCourses?: GradescopeCourse[]) => {
+    if (!userId || syncingRef.current) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    setSyncSummary("");
+    try {
+      const [sapling, gradescope] = await Promise.all([
+        getCourses(userId),
+        verifiedCourses ? Promise.resolve({ courses: verifiedCourses }) : listGradescopeCourses(userId),
+      ]);
+      const { synced, failed, unmatched } = await syncMatchingGradescopeCourses(userId, sapling.courses, gradescope.courses);
+      setSyncSummary([
+        synced > 0 ? `${plural(synced, "course")} synced.` : "No courses synced.",
+        failed > 0 ? `${plural(failed, "course")} could not be synced. Try again.` : "",
+        unmatched > 0 ? `${plural(unmatched, "Gradescope course")} had no unique Sapling match for the name and term.` : "",
+      ].filter(Boolean).join(" "));
+    } catch (error) {
+      setSyncSummary(humanizeError(error, "Couldn’t sync Gradescope courses. Try again."));
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+      void refresh();
+    }
+  }, [userId, refresh]);
+
   async function onDisconnect() {
-    if (!userId) return;
+    if (!userId || syncingRef.current) return;
     if (!window.confirm("Disconnect Gradescope from Sapling? Your course links are kept, so reconnecting resumes syncing.")) return;
     try {
       await deleteGradescopeCredentials(userId);
@@ -105,6 +140,16 @@ export function ConnectedAccounts() {
           onReconnect={() => { setReconnect(true); setConnectOpen(true); }}
           onDisconnect={onDisconnect}
         />
+        {status && gradescopeConnectionState(status) === "connected" && (
+          <section className="mt-5 rounded-lg border border-border p-4">
+            <h3 className="m-0 font-medium text-text">Gradescope courses</h3>
+            <p className="text-sm text-text-dim">Upcoming assignments sync when the course name or code and term match a Sapling class.</p>
+            <button type="button" className="btn" disabled={syncing} onClick={() => { void syncCourses(); }}>
+              {syncing ? "Syncing…" : "Sync now"}
+            </button>
+            {syncSummary && <p role="status" className="mb-0 text-sm text-text-dim">{syncSummary}</p>}
+          </section>
+        )}
         </div>
         </div>
       </div>
@@ -113,6 +158,7 @@ export function ConnectedAccounts() {
         open={connectOpen}
         reconnect={reconnect}
         userId={userId}
+        onVerified={syncCourses}
         onClose={() => {
           setConnectOpen(false);
           refresh();
@@ -203,9 +249,8 @@ function ProviderCard({
         <p
           className="font-serif text-md leading-[1.55] text-text-dim m-0 max-w-130"
         >
-          Pulls assignments and grades from your enrolled courses. For SSO
-          use BU SSO + Duo or paste session cookies. Credentials are verified
-          when you open the sync setup or pull grades.
+          Syncs assignments and grades from matching courses. Connect with BU SSO + Duo
+          or your Gradescope email and password.
         </p>
         {connected && status?.last_synced_at && (
           <div

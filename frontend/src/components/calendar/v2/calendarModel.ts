@@ -13,7 +13,13 @@ import { classifyAssessment } from "../../study/studyModel";
 import { plural } from "@/lib/plural";
 export { plural };
 
-export type ItemKind = "Exam" | "Quiz" | "Homework";
+export type ItemKind = "Exam" | "Quiz" | "Homework" | "Project";
+
+export function calendarKind(type: string | null | undefined, title: string, source?: string | null): ItemKind {
+  const explicit = type?.toLowerCase();
+  if (explicit === "project" || (source === "gradescope" && /\bproject\b/i.test(title))) return "Project";
+  return classifyAssessment(type, title);
+}
 
 export interface CalItem {
   id: string;
@@ -90,7 +96,7 @@ function itemMaker(courses: readonly EnrolledCourse[]) {
       title: a.title,
       iso,
       day: iso ? parseDay(iso) : new Date(Number.NaN),
-      kind: classifyAssessment(a.assignment_type, a.title) as ItemKind,
+      kind: calendarKind(a.assignment_type, a.title, a.source),
       courseId: a.course_id ?? null,
       course: course ? courseLabel(course) : a.course_code || a.course_name || "No course",
       color: (a.course_id && colors.get(a.course_id)) || "var(--text-muted)",
@@ -105,7 +111,7 @@ function itemMaker(courses: readonly EnrolledCourse[]) {
  *  where each opens on the form so it can be given one. */
 export function undatedOf(assignments: readonly Assignment[], courses: readonly EnrolledCourse[]): CalItem[] {
   const make = itemMaker(courses);
-  return assignments.filter((a) => !a.due_date).map((a) => make(a, "")).sort((x, y) => x.title.localeCompare(y.title));
+  return assignments.filter((a) => !a.due_date && a.source !== "gradescope").map((a) => make(a, "")).sort((x, y) => x.title.localeCompare(y.title));
 }
 
 export function toItems(assignments: readonly Assignment[], courses: readonly EnrolledCourse[]): CalItem[] {

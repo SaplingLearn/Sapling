@@ -232,11 +232,10 @@ LOCKED = {
 
 
 def test_the_unit_is_the_last_of_the_learning_system():
-    from db.migration_units import unit_names
+    from db.migration_units import MIGRATIONS_DIR, split_units
 
-    names = unit_names()
-    assert names[-1] == UNIT
-    assert names.index("20261206180000_learning_system_hardening.sql") == len(names) - 2
+    names = [name for name, _ in split_units(MIGRATIONS_DIR / "20261206174653_learning_system.sql")]
+    assert names[-2:] == ["20261206180000_learning_system_hardening.sql", UNIT]
 
 
 def test_the_unit_follows_the_house_rules():

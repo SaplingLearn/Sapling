@@ -98,8 +98,7 @@ const SAMPLE_COURSES: Record<string, GradebookCourseSummary[]> = {
 
 export function GradebookLanding() {
   const { userId, userReady } = useUser();
-  // Onboarding sends a student who chose Gradescope too here through the
-  // Google Calendar connect; a connect that failed says so on this page.
+  // Show errors from existing Google Calendar links returning here.
   useCalendarConnectError();
 
   const [semesters, setSemesters] = React.useState<string[]>([]);

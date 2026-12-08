@@ -90,6 +90,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("class and scope", () => {
+  it("prefills the assignment and its materials from Learn", async () => {
+    await modal({ semester: "Fall 2026", initialTarget: { courseId: "c1", assignmentId: "a1" } });
+    expect(screen.getByTestId("guide-new-scope")).toHaveTextContent("Lab 5");
+    expect(selected()).toEqual(["d1"]);
+    await waitFor(() => expect(lastPlanRequest()).toMatchObject({
+      course_id: "c1", semester: "Fall 2026", scope_kind: "assignment", scope_id: "a1",
+    }));
+  });
+
   it("opens on the first class with its scopes loaded, the first one chosen", async () => {
     const user = await modal();
     expect(mocks.options).toHaveBeenCalledWith("u1", "c1", null);

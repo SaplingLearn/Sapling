@@ -69,9 +69,9 @@ export interface Connection {
 export const CONNECTIONS: Connection[] = [
   {
     key: "gradescope", name: "Gradescope", icon: "gradescope.png", flag: "hide_grades",
-    desc: "Assignments, due dates and grades into your Gradebook.",
+    desc: "Sync assignment deadlines to Calendar and Learn.",
     consent: [
-      ["How", "After setup, your Gradebook opens and you sign in to Gradescope there."],
+      ["How", "After setup, Connected accounts opens so you can sign in to Gradescope and sync matching courses."],
       ["Stores", "Assignment names and due dates. Scores are encrypted before they're saved."],
       ["Undo", "Disconnect any time in Settings → Connected accounts."],
     ],

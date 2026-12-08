@@ -27,7 +27,7 @@ import { cn } from "@/lib/cn";
 import { useFlag } from "@/context/FlagsContext";
 import { plural } from "@/lib/plural";
 import { TIER_COLOR, TIER_ORDER, type MasteryTier } from "@/lib/mastery";
-import { flashcardsHref, studyHref } from "@/lib/toolHrefs";
+import { flashcardsHref, studyGuideHref, studyHref } from "@/lib/toolHrefs";
 import { Icon } from "@/components/Icon";
 import { GoogleMark } from "@/components/GoogleMark";
 import { Button, Tooltip } from "@/components/ui";
@@ -51,6 +51,7 @@ export const CARD_COPY = {
   pickDate: "Pick a date",
   save: "Save",
   cancel: "Cancel",
+  fromGradescope: "From Gradescope",
   fromSyllabus: "From your syllabus",
   addedByYou: "Added by you",
   onGoogle: "On Google Calendar",
@@ -166,7 +167,7 @@ function InlineDate({ iso, onChange }: { iso: string; onChange: (iso: string) =>
   );
 }
 
-const kindOfType = (t: string): CalItem["kind"] => (t === "exam" ? "Exam" : t === "quiz" ? "Quiz" : "Homework");
+const kindOfType = (t: string): CalItem["kind"] => (t === "exam" ? "Exam" : t === "quiz" ? "Quiz" : t === "project" ? "Project" : "Homework");
 
 /** Height that eases to whatever its content is (ResizeObserver-measured).
  *  A callback ref: Radix mounts the card's content after this component, so
@@ -298,7 +299,14 @@ function CardView({ item, today, userId, onGoogle, inline, actions, prepareHref 
 /** One simple way on: the concepts it covers, in Flashcards; else the course
  *  in Study. None while reading what it covers, or with Study hidden. */
 function studyLinkFor(item: CalItem, coverage: CoveredConcept[] | null, studyShown: boolean) {
-  if (!studyShown || !item.courseId || coverage === null) return null;
+  if (!studyShown || !item.courseId) return null;
+  if (item.raw.source === "gradescope") {
+    return {
+      href: studyGuideHref({ course: item.courseId, assignment: item.id, semester: item.raw.semester }),
+      label: "Create study guide",
+    };
+  }
+  if (coverage === null) return null;
   return coverage.length > 0
     ? { href: flashcardsHref(item.courseId, coverage.map((c) => c.name)), label: CARD_COPY.studyThese }
     : { href: studyHref(item.courseId), label: CARD_COPY.goStudy };
@@ -306,7 +314,10 @@ function studyLinkFor(item: CalItem, coverage: CoveredConcept[] | null, studySho
 
 /** Where the date came from, and whether it is on Google: "From your syllabus · On Google Calendar". */
 function provenanceOf(item: CalItem, onGoogle: boolean): string {
-  const from = item.raw.source === "syllabus" ? CARD_COPY.fromSyllabus : item.raw.source === "manual" ? CARD_COPY.addedByYou : null;
+  const sourceLabels: Record<string, string> = {
+    gradescope: CARD_COPY.fromGradescope, syllabus: CARD_COPY.fromSyllabus, manual: CARD_COPY.addedByYou,
+  };
+  const from = sourceLabels[item.raw.source ?? ""] ?? null;
   return [from, onGoogle ? CARD_COPY.onGoogle : null].filter(Boolean).join(" · ");
 }
 

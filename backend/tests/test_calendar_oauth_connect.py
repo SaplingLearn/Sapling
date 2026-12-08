@@ -114,7 +114,7 @@ class TestCalendarAuthUrlNext:
         assert r.status_code in (302, 307)
         return _decode_cal_cookie(r.cookies.get(cal.CALENDAR_OAUTH_STATE_COOKIE))
 
-    @pytest.mark.parametrize("path", ["/dashboard", "/gradebook", "/calendar"])
+    @pytest.mark.parametrize("path", ["/dashboard", "/gradebook", "/calendar", "/settings/connections"])
     def test_an_allowlisted_next_is_sealed_in_the_cookie(self, monkeypatch, path):
         assert self._cookie(monkeypatch, f"&next={path}")["next"] == path
 
@@ -213,9 +213,9 @@ class TestCalendarCallback:
         assert r.headers["location"].endswith("/calendar?connected=true")
         assert "evil" not in r.headers["location"]
 
-    @pytest.mark.parametrize("next_path", ["/gradebook", "/dashboard"])
+    @pytest.mark.parametrize("next_path", ["/settings/connections", "/dashboard"])
     def test_a_failure_lands_on_next_with_its_code(self, monkeypatch, next_path):
-        """Onboarding hands a Gradescope student on to /gradebook through the
+        """Onboarding hands a Gradescope student on to /settings/connections through the
         connect; a failed connect must keep that hand-off (and with
         hide_calendar on, /calendar itself redirects away)."""
         _mock_flow(monkeypatch)

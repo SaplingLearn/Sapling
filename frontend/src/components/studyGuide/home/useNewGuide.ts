@@ -56,13 +56,14 @@ export interface NewGuideInput {
   courses: EnrolledCourse[];
   /** The active term's label, "" when no term is picked. */
   semester: string;
+  initialTarget?: { courseId: string; assignmentId: string };
 }
 
 /** The New study guide dialog's choices, and the class options behind them. */
-export function useNewGuide({ userId, courses, semester }: NewGuideInput): NewGuide {
-  // The class picked, else the first: the form always has one to plan for.
-  const [picked, setPicked] = React.useState("");
-  const course = courses.find(c => c.course_id === picked) ?? courses[0];
+export function useNewGuide({ userId, courses, semester, initialTarget }: NewGuideInput): NewGuide {
+  const [target, setTarget] = React.useState(initialTarget);
+  const [picked, setPicked] = React.useState(initialTarget?.courseId ?? "");
+  const course = courses.find(c => c.course_id === picked) ?? (target ? undefined : courses[0]);
   const courseId = course?.course_id ?? "";
 
   const [loaded, setLoaded] = React.useState<Loaded | null>(null);
@@ -83,7 +84,9 @@ export function useNewGuide({ userId, courses, semester }: NewGuideInput): NewGu
     getGuideOptions(userId, courseId, semester || null)
       .then(options => {
         if (!run.isCurrent()) return;
-        const first = options.scopes[0] ?? null;
+        const first = target?.courseId === courseId
+          ? options.scopes.find(scope => scope.id === target.assignmentId) ?? null
+          : options.scopes[0] ?? null;
         setLoaded({ key, options });
         setScopeId(first ? scopeKey(first) : "");
         setSelected(suggestedIds(first, options.materials));
@@ -94,7 +97,7 @@ export function useNewGuide({ userId, courses, semester }: NewGuideInput): NewGu
         setLoaded({ key, options: null });
       });
     return req.cancel;
-  }, [userId, courseId, semester, key, req, attempt]);
+  }, [userId, courseId, semester, key, req, attempt, target]);
 
   // Only the options loaded for this class and term count: on a class switch
   // the form is empty until the new ones are in.
@@ -133,7 +136,10 @@ export function useNewGuide({ userId, courses, semester }: NewGuideInput): NewGu
     course, scopes, materials, form, request,
     loading: !!courseId && live === null,
     failed: live !== null && live.options === null,
-    pickCourse: setPicked,
+    pickCourse: next => {
+      if (next !== courseId) setTarget(undefined);
+      setPicked(next);
+    },
     // A scope brings its own suggested materials.
     pickScope: next => {
       setScopeId(next);

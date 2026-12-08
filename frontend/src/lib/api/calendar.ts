@@ -14,6 +14,8 @@ export interface Assignment {
   course_id?: string;
   course_code?: string;
   course_name?: string;
+  semester?: string | null;
+  source?: string | null;
 }
 
 export const getUpcomingAssignments = (userId: string) =>
