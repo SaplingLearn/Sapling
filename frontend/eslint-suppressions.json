@@ -96,7 +96,7 @@
   },
   "src/components/landing-v5/BetaModal.tsx": {
     "no-restricted-syntax": {
-      "count": 29
+      "count": 28
     }
   },
   "src/components/landing-v5/IntroOverlay.tsx": {

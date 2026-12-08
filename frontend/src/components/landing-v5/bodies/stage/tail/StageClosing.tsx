@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The page's closing call to action: "Bring your / hardest course", its
+ * The page's closing call to action: "Start with the class / you’re dreading", its
  * line and its button, as the biggest type on the page, on the page's plain ground, and the page's
  * knowledge graph back one last time.
  *
@@ -15,8 +15,8 @@
  * the pointer and the links tied to it follow.
  *
  *   ┌──────────────────────────────────────────────────────────────┐
- *   │                         Bring your                           │
- *   │                     hardest course           (the page's     │
+ *   │                    Start with the class                      │
+ *   │                     you’re dreading          (the page's     │
  *   │   PY 205      It’s free during the beta …     biggest type)  │
  *   │  ●───────●───────────[ Join the beta ]───────────●──● HI 210│
  *   │    ●  ●                                               ●    │
@@ -56,11 +56,12 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
       <ClosingMap ref={layer} />
 
       <div className="relative z-1 mx-auto flex max-w-[1240px] flex-col items-center text-center">
-        <h2 id="cta-title" className={HEADLINE}>
-          Bring your <br />
-          hardest course
+        {/* Two lines wide; on a phone the line breaks fall where they balance. */}
+        <h2 id="cta-title" className={cn(HEADLINE, 'text-balance')}>
+          Start with the class <br className="max-sm:hidden" />
+          you’re dreading
         </h2>
-        <p className={cn(SENTENCE, 'relative z-1 mt-[clamp(20px,_2.2vw,_32px)] text-balance')}>It’s free during the beta, and you get to tell us what to build next</p>
+        <p className={cn(SENTENCE, 'relative z-1 mt-[clamp(20px,_2.2vw,_32px)] text-balance')}>It’s free while we’re in beta, and you help decide what we build next</p>
 
         {/* The node the map grows toward: it leans, its links follow. */}
         <span ref={magnet} className="relative isolate mt-[clamp(32px,_3.4vw,_48px)] inline-flex [will-change:transform] max-sm:w-full">

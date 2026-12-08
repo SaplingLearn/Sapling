@@ -4,8 +4,8 @@
  * One step of the loop on the stacked page (StackedLoop), set in the pinned
  * rail's own type (stepType), so the stacked page reads like the rail and
  * the section's statement leads: the step's number in its circle and its
- * name as the heading ("Map"), its line under it ("Exam 2 is next Tuesday
- * and Eigenvalues is still red"), then its frame. Wide, the copy stays beside the frame as the frame scrolls (sticky
+ * name as the heading ("Map"), its line under it ("It’s Monday and
+ * Eigenvalues is still red"), then its frame. Wide, the copy stays beside the frame as the frame scrolls (sticky
  * under the bar), on the stage's 4.5fr | 7.5fr split (4fr | 8fr from 1280 px,
  * as the pinned stage); on a phone the copy
  * comes first and the frame runs the screen's width (FULL_BLEED).

@@ -36,7 +36,7 @@
  *                it, faded while the points cross; the act's caption
  *                riding inside the card, scaled with it, its sentence
  *                leaving by 0.3 of the move
- *   g-.02→ g+.10 "Now you can see the gaps" leaves, in the frame's foot
+ *   g-.02→ g+.10 "Your semester, gaps and all" leaves, in the frame's foot
  *   g    → g+.08 the rail's heading, once the card's left edge has passed
  *                its words (g, the gate, about 0.55 at 1440 x 900)
  *   g+.10→ g+.19 the rest of the rail, as one block
@@ -168,7 +168,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       fade(set, line, 1);
     };
 
-    /** The act's caption ("Now you can see the gaps") inside the card at every
+    /** The act's caption ("Your semester, gaps and all") inside the card at every
      *  moment: the act's screen, caption and all, scaled into the card as
      *  it closes (about the window's foot, onto the card's foot), so no
      *  card edge ever crosses a word; it leaves at the gate, in the frame's

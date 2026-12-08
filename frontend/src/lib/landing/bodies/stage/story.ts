@@ -63,8 +63,8 @@ export function growCase(mastery: number): GrowCase {
  *  student does on it. "\n" marks where a line may break on the stacked
  *  page; the rail reads it as one run. */
 export const STEP_LINES = {
-  map: `Exam 2 is next Tuesday\nand ${THREAD_CONCEPT} is still red`,
-  ask: 'You ask the tutor on Wednesday\nand it answers from your Lecture 9 notes',
+  map: `It’s Monday and ${THREAD_CONCEPT}\nis still red`,
+  ask: 'On Wednesday the tutor walks you through it\nwith your Lecture 9 notes',
   check: 'On Saturday you answer three questions\nwith no hints',
 } as const;
 

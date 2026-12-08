@@ -26,7 +26,7 @@ vi.mock('../../kit', async (importOriginal) => {
     ...kit,
     Constellation: ({ skipTo, handoff, runway }: { skipTo?: string; handoff?: boolean; runway?: string }) => (
       <section id="constellation" aria-labelledby="constellation-title" data-handoff={String(Boolean(handoff))} data-runway={runway}>
-        <h2 id="constellation-title">Now you can see the gaps</h2>
+        <h2 id="constellation-title">Your semester, gaps and all</h2>
         <a href={`#${skipTo}`}>Skip the animation</a>
       </section>
     ),
@@ -60,17 +60,17 @@ describe('the stage body, stacked', () => {
     const act = document.getElementById('constellation')!;
     expect(act.dataset.handoff).toBe('true');
     expect(act.dataset.runway).toBe('short');
-    expect(document.getElementById('cta-title')!.textContent).toBe('Bring your hardest course');
+    expect(document.getElementById('cta-title')!.textContent).toBe('Start with the class you’re dreading');
   });
 
   it('tells the loop as four numbered chapters in the rail’s type, each with its line', () => {
     render(<Body onBeta={() => {}} />);
     const loop = document.getElementById('loop')!;
-    expect(document.getElementById(loop.getAttribute('aria-labelledby')!)!.textContent).toBe('A week before Exam 2');
+    expect(document.getElementById(loop.getAttribute('aria-labelledby')!)!.textContent).toBe('Exam 2 is next Tuesday');
     const chapters = within(loop).getAllByRole('listitem').filter((li) => li.id.startsWith('loop-'));
     expect(chapters.map((c) => c.id)).toEqual(['loop-map', 'loop-ask', 'loop-check', 'loop-grow']);
     expect(chapters.map((c) => within(c).getByRole('heading', { level: 3 }).textContent)).toEqual(['1Map', '2Ask', '3Check', '4Grow']);
-    expect(within(chapters[0]).getByTestId('landing-stage-chapter-line').textContent).toBe('Exam 2 is next Tuesday and Eigenvalues is still red');
+    expect(within(chapters[0]).getByTestId('landing-stage-chapter-line').textContent).toBe('It’s Monday and Eigenvalues is still red');
     expect(screen.queryByTestId('landing-stage-stake')).toBeNull();
     expect(screen.queryByTestId('landing-stage-scope')).toBeNull();
     expect(within(document.getElementById('loop-check')!).getByTestId('landing-quiz')).toBeTruthy();

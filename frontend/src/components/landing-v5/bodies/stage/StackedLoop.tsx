@@ -8,9 +8,9 @@
  * frame, nothing pinned.
  *
  *   phone                          wide (4.5fr | 7.5fr)
- *   A week before Exam 2 (D2)      A week before Exam 2     (D2)
+ *   Exam 2 is next Tuesday (D2)    Exam 2 is next Tuesday   (D2)
  *   (1) Map                        (1) Map        ┌──────────────────────┐
- *   Exam 2 is next Tuesday …       Exam 2 is …    │ the semester, easing │
+ *   It’s Monday and …              It’s Monday …  │ the semester, easing │
  *                                  (sticky)       │ onto MA 242          │
  *   ┌──────── full bleed ───────┐                 └──────────────────────┘
  *   │ MA 242, framed to width   │                 A sample semester. …

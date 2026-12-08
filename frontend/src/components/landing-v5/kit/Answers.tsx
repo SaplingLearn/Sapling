@@ -9,7 +9,7 @@
  * rest are a link away.
  *
  * The statement stands alone above the answers, broken where it reads best
- * on a wide window ("It teaches, but it won’t" / "do your homework"); the
+ * on a wide window ("The tutor makes you" / "do the thinking"); the
  * answers run under it at a reading measure, then the link
  * to the rest. Tight air: it is the page's tail.
  */
@@ -80,7 +80,7 @@ function Accordion({ faqs, id }: { faqs: Faq[]; id: string }) {
 
 export function Answers({
   id = 'answers',
-  statement = 'It teaches, but it won’t\ndo your homework',
+  statement = 'The tutor makes you\ndo the thinking',
   sentence,
   picks = ANSWER_PICKS,
   spacing = 'tight',

@@ -21,7 +21,7 @@ import { CAMERA_CLOSER, FADED_COURSES, LEAD_NAME, NAMED } from './graphClasses';
 import { FRAME_ZONE } from '../../kit/constellationBeats';
 import { placeLabel } from './GrowCallout';
 import { CROSS } from './handOffTimeline';
-import { LOOP_STEPS, MAP_UNZOOM_UP, MAP_ZOOM_AT, PINNED_SCREENS, TRACK_HEIGHT, WARM_AT, fillsAt, inline, lineFor, stepAt, stepStart, zoomedAt } from './steps';
+import { LOOP_STATEMENT, LOOP_STEPS, MAP_UNZOOM_UP, MAP_ZOOM_AT, PINNED_SCREENS, TRACK_HEIGHT, WARM_AT, fillsAt, inline, lineFor, stepAt, stepStart, zoomedAt } from './steps';
 import { lastReplyAt, searchRow, searches } from './useLastReply';
 import { HIDE_IF_PINS, PIN_QUERY, SHOW_IF_PINS } from './usePinnedLoop';
 
@@ -131,7 +131,8 @@ describe('what the stage says', () => {
   it('claims nothing the quiz does not do, and tells the week before the exam', () => {
     const words = LOOP_STEPS.map((s) => lineFor(s.key, THREAD_START_MASTERY)).join(' ');
     expect(words).not.toMatch(/adapt|next question/i);
-    expect(STEP_LINES.map).toContain('Exam 2 is next Tuesday');
+    expect(LOOP_STATEMENT).toBe('Exam 2 is next Tuesday');
+    expect(STEP_LINES.map).toContain('Monday');
   });
 
   it('runs the week forward: the guide under the stage is Grow’s Saturday, written after the quiz', () => {

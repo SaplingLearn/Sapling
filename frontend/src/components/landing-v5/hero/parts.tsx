@@ -40,7 +40,7 @@ export function taglineBox(tagline: HTMLElement | null, copy: HTMLElement, stage
 }
 
 /** The tagline as it reads once it has typed itself in. */
-export const HERO_TAGLINE = 'Learn it for real';
+export const HERO_TAGLINE = 'Walk in knowing it';
 
 const risen = (on: boolean) => (on ? 'opacity-100 [transform:translateY(0)]' : 'opacity-0 [transform:translateY(25px)]');
 
