@@ -76,8 +76,10 @@ ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS = int(
 # time_scale= to learning.gates (HANDOFF-06). Must be finite and > 0 (params.gate_seconds).
 LEARNING_GATE_TIME_SCALE = float(os.getenv("LEARNING_GATE_TIME_SCALE", "1.0"))
 
-# AI budget (spec §3.5, §13 A20): owner-approved caps (†), env-overridable so a deploy or a
-# paid tier can move them without a code change. services/ai_budget.py reads them at call time.
+# AI budget (spec §3.5, §13 A20): owner-approved caps (†), env-overridable without a code change.
+# services/ai_budget.py reads them at call time. Since AI plans (2026-12-07) the student's plan
+# sets the daily $ cap (and ten times it a month, ai_plans.PLAN_MONTHLY_MULTIPLIER); these two
+# are the fallback for an unreadable plan.
 # They bind learning-loop students only (owner decision 2026-11-18: "caps only when the loop is
 # on"): with the loop off, the legacy tutor and the topic checklist read none of them.
 STUDENT_DAILY_BUDGET_USD = float(os.getenv("STUDENT_DAILY_BUDGET_USD", "0.20"))

@@ -111,6 +111,7 @@ renders the element.
 | Admin users | `admin-user` (+ `admin-users-summary`) | `frontend/src/components/screens/Admin.tsx` (the `users` tab — people with access, and the "Remove access" confirm that sends one back to the Allowlist) |
 | Admin feature flags | `flag` (+ `admin-tab-*`) | `frontend/src/components/screens/admin/FeatureFlags.tsx` + `FlagPanel.tsx` (the `flags` tab — grouped list with a Visible/Hidden switch per flag, and a right-hand panel for rollout, per-user/per-role overrides, and a per-student check; #620/ADR 0029). The tab-bar buttons across every Admin tab carry `admin-tab-{tab}` (added with this surface, tagged directly in `Admin.tsx`). |
 | Admin account tools | `admin-account` | `frontend/src/components/screens/admin/AccountToolsDialog.tsx` (the per-account dialog opened from Admin → Users: environment badge, seed-by-major, wipe, copy to/from the peer environment; each action opens a review of what will be deleted, with counts, behind a typed email confirmation) |
+| Admin AI plans | `admin-ai` (+ `admin-user-ai-*`) | `frontend/src/components/screens/admin/AiPlansTab.tsx` (the `plans` tab — the Free / Plus / Pro tier cards with their daily dollar limits, and the top spenders by window) + `AiUsageDialog.tsx` (one student's AI usage and plan, opened from a spender row or from Admin → Users) |
 | Admin allowlist | `allowlist` | `frontend/src/components/screens/admin/AllowlistTab.tsx` (the `allowlist` tab: waitlist with status filters, row selection + bulk approve behind a confirm dialog, per-row "you're in" invite status) |
 | Admin email | `email` | `frontend/src/components/screens/admin/EmailBroadcasts.tsx` (the `email` tab: compose + preview, audience picker with live counts, test send, typed-confirmation broadcast, history) |
 | Profile | `profile` | `frontend/src/components/ProfileView.tsx` (the add-friend action rendered on another user's profile — `Settings.tsx` and `app/(shell)/profile/[userId]/page.tsx` both mount `ProfileView`, but the interactive control lives in this one file) — added with the gamification/friends work (Task 16/17) |
@@ -731,7 +732,7 @@ distinguishable from a genuinely empty calendar).
 | --- | --- |
 | `calendar-load-error` | the load-failure banner (`role="alert"`) rendered instead of the calendar when the initial assignments/courses fetch fails |
 | `calendar-load-retry` | the banner's "Try again" button — re-runs the load through the skeleton state |
-| `calendar-skeleton` | the Agenda-shaped skeleton shown while the first load is in flight (`Skeleton.tsx` `CalendarAgendaSkeleton`) |
+| `calendar-skeleton` | the Agenda-shaped skeleton (CalendarV2's default view) shown while the first load is in flight (`screens/CalendarSkeleton.tsx`) |
 | `calendar-import-syllabus` | the header's "Import syllabus" button, which opens the upload modal (`upload-modal`) |
 | `calendar-v2` (`data-view` = `agenda` / `month` / `week` / `semester`) | the calendar's page (`calendar/v2/CalendarV2.tsx`); `calendar-view-{agenda,month,week,semester}` its view switch, `calendar-more` / `calendar-more-menu` / `calendar-add-date` the More menu, `calendar-courses` the course filter's dropdown button (`aria-expanded`) and `calendar-courses-menu` its list: `calendar-course-all` (`aria-pressed`) and `calendar-course-{courseId}` (a checkbox, checked = shown), `calendar-period` / `calendar-prev` / `calendar-today` / `calendar-next` a period's title, then its arrows and Today |
 | `calendar-agenda` / `calendar-group-calendar-{this,next,later,earlier}-h` / `calendar-item-{id}` (`data-kind`) / `calendar-readiness` / `calendar-prepare-{id}` / `calendar-earlier` | Agenda: the list, each week's group, each item's row (its title button opens the panel), an upcoming exam's readiness and Prepare, and the button that shows past dates |
@@ -887,7 +888,45 @@ in-page `Dialog` before calling `adminRemoveUserAccess`
 | `admin-user-account-tools-{userId}` | a row's "Account tools" button; opens the `admin-account` dialog, never calls the API directly |
 | `admin-user-remove-access-{userId}` | a row's "Remove access" button; opens the confirm dialog, never calls the API directly |
 | `admin-user-remove-body` | the confirm dialog's explanation (what removal does) |
-| `admin-user-remove-confirm` / `admin-user-remove-cancel` | the confirm dialog's buttons; confirm calls `adminRemoveUserAccess` then reloads the list |
+| `admin-user-remove-confirm` / `admin-user-remove-cancel` | the confirm dialog's buttons; confirm calls `adminRemoveUserAccess` then reloads the list (the dialog lives in `admin/RemoveAccessDialog.tsx`, in the lint `files` list) |
+| `admin-user-ai-tier-{userId}` | a row's "AI plan" cell: the tier chip (`admin/TierChip.tsx`; the tier's name as the admins set it, else Free / Plus / Pro), or "—" when the list could not read tiers |
+| `admin-user-ai-usage-{userId}` | a row's "AI usage" button; opens the `admin-ai` usage dialog, never calls the API directly |
+
+### `admin-ai`
+
+Added with AI plans (2026-12-07; backend `routes/admin_llm.py` over
+`services/ai_plans/`). Admin → Plans (`admin/AiPlansTab.tsx`) edits the three
+tiers' daily dollar limits and lists the top spenders; each spender row, and
+each Admin → Users row, opens the usage dialog (`admin/AiUsageDialog.tsx`):
+today's spend against the student's limit, their plan (tier + limit override),
+and their spend over the last 30 UTC days. Both files are in the lint `files`
+list, no baselined backlog, as is `RetryAlert.tsx`, the failed-read box whose
+"Try again" carries the `*-retry` testids passed in.
+
+| testid | element |
+| --- | --- |
+| `admin-ai-plans` | the Plans tab root |
+| `admin-ai-plans-skeleton` | the whole tab's skeleton until the first tier read lands (`admin/AdminSkeletons.tsx` `AiPlansTabSkeleton`, a busy `role="status"` region) |
+| `admin-ai-plans-loop-only` | the banner shown while the `llm_budget` flag is not on (limits cap the learning loop only, not every AI feature) |
+| `admin-ai-tiers-retry` | "Try again" in the `role="alert"` box shown instead of the tier cards when the first tier read failed (`RetryAlert.tsx`) |
+| `admin-ai-tier-{slug}` | a tier card (`free` / `plus` / `pro`) |
+| `admin-ai-tier-{slug}-limit` | its limit as read ("$2.00 a day", "No limit", "AI off") |
+| `admin-ai-tier-{slug}-edit` / `-name` / `-amount` / `-unlimited` / `-save` / `-cancel` | the card's Edit button and its edit form: name, dollars a day, the "No limit" switch (`ui/Switch`), Save (calls `adminSetAiTier`), Cancel |
+| `admin-ai-spend-window` | the Today / 7 days / 30 days pick-one (`ui/SegmentedControl`) |
+| `admin-ai-spend-table` / `admin-ai-spend-row-{userId}` | the top-spenders table and a row (student, plan, spent, daily limit, and today's share of the limit when the window is Today) |
+| `admin-ai-spend-open-{userId}` | a row's "Details": opens the usage dialog |
+| `admin-ai-spend-skeleton` | the spenders table's skeleton while a window's first read is in flight (`AiSpendTableSkeleton`); a later window switch keeps the shown table until the new one lands |
+| `admin-ai-spend-empty` / `admin-ai-spend-retry` | no AI use in the window / "Try again" in the `role="alert"` box after the spend read failed |
+| `admin-ai-usage` | the usage dialog's content root |
+| `admin-ai-usage-retry` | "Try again" in the `role="alert"` box after the student's usage failed to load |
+| `admin-ai-usage-loop-only` | the note that the `llm_budget` flag is off for this student, so the limit caps the learning loop only |
+| `admin-ai-usage-today` | today's spend and the limit it is measured against |
+| `admin-ai-usage-tier` / `admin-ai-usage-mode` | the plan's tier and daily-limit pick-ones (`ui/SegmentedControl`: Tier limit / Custom / No limit) |
+| `admin-ai-usage-mode-help` | the line under them saying what the chosen limit means |
+| `admin-ai-usage-amount` / `admin-ai-usage-note` | the custom dollars-a-day field (shown only for Custom) / the note for other admins |
+| `admin-ai-usage-save` | "Save plan": disabled until something changed and a custom amount is a number; calls `adminSetAiPlan` |
+| `admin-ai-usage-totals` / `admin-ai-usage-bars` | the last-30-days / this month / all time figures / the cost-per-day chart (`AnalyticsCharts` `DayLineChart`) with its "View data" table (`admin/DaySeriesTable.tsx`), absent with no spend |
+| `admin-ai-usage-features` / `admin-ai-usage-models` | the by-feature and by-model tables (or their "no AI use" line) |
 
 ### `admin-account`
 
@@ -1325,7 +1364,8 @@ inside `loop-messages` is `ChatPanel`, whose own `tutor-*` ids
 | `tutor-thinking` | the live "Thinking…" row (`role="status"`, a small moving mark) while the tutor works and before its first word, a chat's first message included (its start streams); hidden while a trail row is running (that row carries the mark) |
 | `tutor-topbar` | the session's one slim bar (`learn/tutor/SessionTopBar.tsx`, boards 3 and 11; `data-kind` = plan / chat / session): on the left a breadcrumb (`nav` named "Breadcrumb", `›` separators hidden from screen readers; owner, 2026-12-06): the course (`tutor-crumb-course`, opens the course page), in a plan session the plan's title (plain text, shrinks first), then the kind pill (`tutor-session-kind`; not in a plan session beside its sidebar) and the title (`tutor-session-title`, the h1). A plan session beside its sidebar reads "CS101 › Midterm 2": the plan's title is the current segment (`aria-current="page"`) and the session's h1 is screen-reader only, folded or not; Artifacts (`tutor-panel-toggle`) and Wrap up (`loop-close-button`) on the right, or a chat's ⋯ menu only (a chat has no Artifacts button: its artifacts are "Open beside" cards in its log, `artifact-card-{id}`) |
 | `tutor-session-kind` | the bar's pill, `data-kind` = `plan` (forest, "Plan") or `chat` (outlined, "Chat"); absent for an older plan-less session |
-| `tutor-session-title` | the bar's h1, the breadcrumb's last segment (`aria-current="page"` when shown): a chat's title; a plan session's "Session 3 of 4", screen-reader only beside the plan sidebar (open or folded), shown after the plan's title and the Plan pill without it (a phone); a finished session opened from the sidebar names its own n |
+| `tutor-session-title` | the bar's h1, the breadcrumb's last segment (`aria-current="page"` when shown): a chat's title; a plan session's "Session 3 of 4", screen-reader only beside the plan sidebar (open or folded), shown after the plan's title and the Plan pill without it (a phone); a finished session opened from the sidebar names its own n; while a switch brings another session it is already that session's (the row picked names it from the click, never "Tutor") |
+| `tutor-conversation-loading` | a switch's skeleton (`learn/tutor/ConversationSkeleton.tsx`, `role="status"` "Loading the conversation"; owner, 2026-12-07): from the click until the picked session's messages are here, in the log of a live session (the composer stays, disabled) or alone in the column for a transcript on its way (no composer), and while the plan sidebar's switch waits for its session |
 | `tutor-chat-menu` | a chat's ⋯ in the session bar (`learn/tutor/ChatParts.tsx`, a `ui/Menu`): `tutor-chat-rename` (a dialog: the field `tutor-chat-name`, `tutor-chat-rename-save`, `tutor-chat-rename-cancel`) and `tutor-chat-delete` (asked again: `tutor-chat-delete-confirm`, `tutor-chat-delete-cancel`) |
 | `tutor-chat-plan-line` / `tutor-chat-practice` | under a chat's log when the concept it is about is in the course's active plan's next session: "<Concept> is on today's plan. Practice it there ›" (starts that plan session) |
 | `tutor-quick-check-counts` | under a chat's answered quick check: "✓ Counts toward <concept>." |
@@ -1402,7 +1442,7 @@ inside `loop-messages` is `ChatPanel`, whose own `tutor-*` ids
 | `review-scope` / `review-scope-{courseId\|all}` / `review-progress` / `retention-title` | (`learn/review/ReviewHead.tsx`, inside `review-due-panel`, which is headed "Review"): the course chips (a radiogroup named "Course", "All courses" first; shown with more than one course), the item's place ("3 of 9") while an item is on screen, and no `review-budget`. `retention-title` is the retention check's heading: "Retention check ready for {course}" when one is due for the course it shows, else "Retention check" |
 | `study-reviews` / `study-rail-review` / `study-rail-retention` | (`learn/review/RailReviews.tsx`, in the Study hub's rail under Quick Reviews): the two rows that open the review queue (`study-rail-review-count`, "7 due", when reviews are due) and the retention check (`study-rail-retention-ready` when one is due) in the hub's modal (a `role="dialog"` named "Review" / "Retention check"); with the flag off `study-reviews` is the pair of cards under the hub's header |
 | `loop-messages` | the teach/check/feedback chat container (wraps `ChatPanel`) |
-| `loop-check-me` | "Check me": a plan session's posts `/check/next` when no item is current (A27); a chat's, "Check me on <concept>", posts `/chat/check` on the concept the chat is about (its status's `focus_node_id`, else the course concept its latest turns name) and is absent when it names none. It sits in `loop-turn-actions` |
+| `loop-check-me` | "Check me": a plan session's posts `/check/next` when no item is current (A27); a chat's, "Check me on <concept>", posts `/chat/check` on the concept the chat is about (its status's `focus_node_id`, else the course concept its latest turns name) and is absent when it names none, until `GET /checkable` (read after the chat's status) lists that concept, and when that read fails. It sits in `loop-turn-actions` |
 | `loop-turn-actions` | `TeachActions` (`learn/TeachActions.tsx`): quiet icon+text actions under the latest tutor turn, only when they apply: `loop-continue` (after a graded answer), `loop-check-me`, `loop-explain-again`. Never in the composer |
 | `tutor-composer` | the composer under the log (`ChatPanel` `ChatInputBar`): no band of its own, it holds the conversation column's side padding (`CHAT_COLUMN`) and the fade over the log's foot; inside, its note, then the rounded card (`ComposerFrames.tsx`: the auto-growing field, then `tutor-attach` … `tutor-send`), which is `loop-answer-box` while a written check is open |
 | `loop-answer-box` | the composer's own card while it answers an open written check (`ChatPanel` `answer`): the same field (`tutor-input`, named "Your answer", placeholder "Answer the check…") and round `tutor-send` (Enter sends), with the check's Hint (`loop-hint-button`: its cost "Uses half the credit" in its tooltip and accessible description) and a chat's Skip as bare text where "+" sits. `data-graded="true"` a plan session's check, `"false"` a chat's quick check (a state hook: nothing on screen says Graded) |
@@ -1573,7 +1613,7 @@ no analytics).
 
 | testid | element |
 | --- | --- |
-| `settings-tab-${tab}` | a row of the section list on the left (`components/settings/SettingsNav.tsx`) — `tab` is the fixed key: `profile` / `cosmetics` / `preferences` / `notifications` / `data` (in-page buttons on `/settings`, links to `/settings?tab=…` on `/settings/connections`), plus `connections`, the link to `/settings/connections` |
+| `settings-tab-${tab}` | a row of the section list on the left (`components/settings/SettingsNav.tsx`) — `tab` is the fixed key: `profile` / `cosmetics` / `preferences` / `notifications` / `plan` / `data` (in-page buttons on `/settings`, links to `/settings?tab=…` on `/settings/connections`), plus `connections`, the link to `/settings/connections` |
 | `settings-sign-out` | "Sign out" at the foot of the section list (hidden on a phone, where the Profile section shows its own) |
 | `settings-save-status` | the one status line in the top bar: "Changes save automatically", or "Saving…" while any field's save is in flight |
 | `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`) |
@@ -1587,6 +1627,11 @@ no analytics).
 | `settings-analytics-note` | the status line under it ("Loading your saved setting…" / "We couldn't load your saved setting…" / "No choice is saved to your account yet…" / "On — saved to your account…" (+ DNT/GPC or "Page views couldn't start in this browser…" variants) / "Off — saved to your account…" / "Off in this browser for this visit only…") |
 | `settings-analytics-reload` | "Try again" inside the note, shown only after the account read failed — re-reads the settings (`lib/accountSettings.ts`) |
 | `settings-analytics-retry` | "Retry saving" inside the note, shown only after an opt-out whose account save failed (off in this browser for this visit only) — re-sends `analytics_opt_out: true` |
+| `settings-ai-plan` | the AI plan section root (`components/settings/AiPlanSection.tsx`, in the lint `files` list): the student's tier and today's AI use as a share of their limit, never in dollars |
+| `settings-ai-plan-tier` | the tier's name |
+| `settings-ai-plan-usage` | the meter and its "N% of today's AI used" / "You've reached today's limit for AI features. It resets at …" line (the tutor's words, `lib/resetTime.ts`), shown only while a limit applies |
+| `settings-ai-plan-no-limit` | the line shown instead when the plan has no daily limit |
+| `settings-ai-plan-retry` | "Try again" in the `role="alert"` box after the plan failed to load |
 | `settings-toggle-${key}` | a Notifications-tab switch (the same `Toggle`) — `key` is the `user_settings` field it PATCHes: `notification_email` / `notification_push` / `notification_in_app` / `activity_status_visible` |
 
 ### `adminfb`

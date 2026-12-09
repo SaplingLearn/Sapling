@@ -232,8 +232,9 @@ LOCKED = {
 
 
 def test_the_unit_is_the_last_of_the_learning_system():
-    """Of the learning system's own file: later work (quiz v2) adds
-    migrations after it, and those are not its units."""
+    """The last unit of the consolidated learning-system migration, not of
+    every migration: later ones (quiz v2's, 20261207205241_ai_plans.sql) are
+    not its units and must not fail this pin."""
     from db.migration_units import MIGRATIONS_DIR, split_units
 
     names = [name for name, _ in split_units(MIGRATIONS_DIR / "20261206174653_learning_system.sql")]

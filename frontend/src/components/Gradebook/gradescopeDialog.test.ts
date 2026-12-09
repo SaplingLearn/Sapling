@@ -3,17 +3,16 @@ import { canDismissGradescopeDialog, connectedCopy, gradescopeDialogTitle, type 
 
 describe('gradescopeDialogTitle', () => {
   it.each<[Stage, string]>([
-    ['loading', 'Pull grades from Gradescope'],
+    ['loading', 'Sync Gradescope assignments'],
     ['verification-error', "Couldn't verify Gradescope"],
     ['choose-mode', 'Connect Gradescope'],
     ['credentials', 'Sign in with Gradescope password'],
-    ['cookies', 'Paste your Gradescope session'],
     ['bu-sso-form', 'Sign in with BU SSO'],
     ['bu-sso-waiting', 'Waiting for Duo approval'],
     ['connected', 'Gradescope is connected'],
     ['link', 'Pick the matching Gradescope course'],
-    ['ready', 'Pull grades from Gradescope'],
-    ['syncing', 'Pull grades from Gradescope'],
+    ['ready', 'Sync Gradescope assignments'],
+    ['syncing', 'Sync Gradescope assignments'],
   ])('titles %s', (stage, title) => {
     expect(gradescopeDialogTitle(stage, null)).toBe(title);
     expect(gradescopeDialogTitle(stage, { failed: 3 })).toBe(title);
@@ -42,7 +41,7 @@ describe('canDismissGradescopeDialog', () => {
 describe('connectedCopy', () => {
   it('pluralises the verified course count', () => {
     expect(connectedCopy(1)).toMatch(/^Your Gradescope account is verified with 1 student course\. /);
-    expect(connectedCopy(2)).toMatch(/with 2 student courses\. Go to a course/);
+    expect(connectedCopy(2)).toMatch(/with 2 student courses\. Sapling syncs assignments/);
   });
 
   it('explains an account with no student courses', () => {

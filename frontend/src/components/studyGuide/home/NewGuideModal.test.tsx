@@ -90,6 +90,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("class and scope", () => {
+  it("prefills the assignment and its materials from Learn", async () => {
+    await modal({ semester: "Fall 2026", initialTarget: { courseId: "c1", assignmentId: "a1" } });
+    expect(screen.getByTestId("guide-new-scope")).toHaveTextContent("Lab 5");
+    expect(selected()).toEqual(["d1"]);
+    await waitFor(() => expect(lastPlanRequest()).toMatchObject({
+      course_id: "c1", semester: "Fall 2026", scope_kind: "assignment", scope_id: "a1",
+    }));
+  });
+
   it("opens on the first class with its scopes loaded, the first one chosen", async () => {
     const user = await modal();
     expect(mocks.options).toHaveBeenCalledWith("u1", "c1", null);
@@ -300,12 +309,12 @@ describe("planned outline", () => {
     expect(mocks.plan).toHaveBeenCalledTimes(1);
     expect(mocks.plan).toHaveBeenCalledWith("u1", DEFAULT_REQUEST, expect.any(AbortSignal));
     expect(first).toHaveTextContent("Recursion");
-    expect(first).toHaveTextContent("Struggling");
+    expect(first).toHaveTextContent("Getting started");
     expect(first).toHaveTextContent("60%");
     expect(first).toHaveAttribute("data-tier", "struggling");
     const second = screen.getByTestId("guide-new-outline-section-1");
     expect(second).toHaveTextContent("Loops");
-    expect(second).toHaveTextContent("Learning");
+    expect(second).toHaveTextContent("Developing");
     expect(second).toHaveTextContent("40%");
     expect(screen.queryByTestId("guide-new-outline-section-2")).toBeNull();
     expect(screen.getByTestId("guide-new-outline-minutes")).toHaveTextContent("about 12 min");

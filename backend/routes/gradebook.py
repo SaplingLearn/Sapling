@@ -18,6 +18,7 @@ course in that term) and key categories/assignments on ``enrollment_id``.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -134,6 +135,9 @@ def get_course(
     # Per-category grade for the UI (respects drop_lowest, raw 0–100).
     by_cat: dict[str, list] = {c["id"]: [] for c in cats}
     for a in assigns:
+        path = a.get("gradescope_assignment_path")
+        if isinstance(path, str) and re.fullmatch(r"/courses/[0-9]+/assignments/[0-9]+(?:/submissions/[0-9]+)?", path):
+            a["gradescope_assignment_url"] = f"https://www.gradescope.com{path}"
         cid = a.get("category_id")
         if cid in by_cat:
             by_cat[cid].append(a)

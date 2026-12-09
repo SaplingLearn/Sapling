@@ -79,7 +79,8 @@ async def _amastery(guide: GuideRow, course_id: str) -> dict[str, Tier]:
     mentioned = mentioned_concepts(guide.content)
     if not mentioned or not course_id:
         return {}
-    live = signals.tiers(await signals.amastery(guide.user_id, course_id))
+    # spec §13 A160: the skill every screen shows, cut by the one ladder
+    live = signals.tiers(await signals.askills(guide.user_id, course_id))
     by_key = {signals.concept_key(name): tier for name, tier in live.items()}
     return {
         name: by_key[signals.concept_key(name)]

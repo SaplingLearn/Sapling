@@ -195,6 +195,11 @@ KEPT_PER_USER: dict[str, str] = {
     "user_profiles": "the account's identity, not study data",
     "user_settings": "the account's preferences and consent choices",
     "user_roles": "access control, managed by admins",
+    "user_ai_plans": (
+        "the account's AI plan (tier and limit override), set by admins: account "
+        "configuration like user_roles, not study data; never bundled (an "
+        "environment's admin decision)"
+    ),
     "oauth_tokens": "sign-in credentials",
     "legal_acceptances": (
         "the Terms / Privacy versions the account accepted at onboarding: a "

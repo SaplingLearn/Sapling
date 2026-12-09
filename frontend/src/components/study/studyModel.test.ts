@@ -139,7 +139,7 @@ describe("conceptsForCourse", () => {
   it("warns when an unmastered concept rests on an unmastered prerequisite", () => {
     const cs = conceptsForCourse(nodes, edges, "c1", NOW);
     expect(cs[1].gap).toBe("");
-    expect(cs[2].gap).toBe("Based on B, which isn't mastered yet. You can still start, but expect to revisit it.");
+    expect(cs[2].gap).toBe("Based on B, which isn't proficient yet. You can still start, but expect to revisit it.");
   });
 
   it("survives a prerequisite cycle", () => {

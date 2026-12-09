@@ -22,6 +22,7 @@ import { useConfirm } from "@/lib/useConfirm";
 import { mixable, type Deck } from "./decksModel";
 import { MAP_STATUS_HINT, mapStatusAria } from "../flashcardsCopy";
 import { masteryLegend, plural, type MasteryCounts } from "./flashcardsModel";
+import { stLabel } from "@/components/study/studyModel";
 import h from "./home.module.css";
 
 export interface DeckGridProps {
@@ -191,9 +192,17 @@ const share = (count: number, total: number) => ({ "--share": pct(count, total) 
 /** Map / learner-model tiers for the deck's concepts (Study's words), as a
  *  bar and a legend. Not a score from reviewing these cards (W8.4). What is
  *  not started leaves the track showing, and is not listed. */
+/** A group's word: the one ladder's (spec §13 A160), so the top group reads
+ *  "proficient". Mastered is the earned badge, never a share of a deck. */
+const KIND_WORD = {
+  mastered: stLabel("mastered", true).toLowerCase(),
+  learning: stLabel("progress", true).toLowerCase(),
+  struggling: stLabel("review", true).toLowerCase(),
+} as const;
+
 function Mastery({ counts }: { counts: MasteryCounts }) {
   const legend = masteryLegend(counts);
-  const said = legend.length ? legend.map(p => `${p.count} ${p.kind}`).join(", ") : "not started";
+  const said = legend.length ? legend.map(p => `${p.count} ${KIND_WORD[p.kind]}`).join(", ") : "not started";
   return (
     <div className={h.masteryBlock}>
       <span className={h.mastery} role="img" aria-label={mapStatusAria(said)} data-testid="flashcards-mastery">
@@ -202,7 +211,7 @@ function Mastery({ counts }: { counts: MasteryCounts }) {
       <div className={h.legend} aria-hidden="true" data-testid="flashcards-deck-legend">
         {legend.map(p => (
           <span key={p.kind} className={h.legendItem}>
-            <i className={h.legendDot} data-kind={p.kind} />{p.count} {p.kind}
+            <i className={h.legendDot} data-kind={p.kind} />{p.count} {KIND_WORD[p.kind]}
           </span>
         ))}
       </div>

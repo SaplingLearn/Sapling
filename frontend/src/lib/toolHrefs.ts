@@ -35,12 +35,16 @@ export const SAVED_GUIDES_PARAM = "saved";
 export function studyGuideHref(opts?: {
   concept?: string | null;
   course?: string | null;
+  assignment?: string | null;
+  semester?: string | null;
   /** The home opens on the saved guides only. */
   saved?: boolean;
 }): string {
   const p = new URLSearchParams();
   if (opts?.course) p.set("course", opts.course);
   if (opts?.concept) p.set("concept", opts.concept);
+  if (opts?.assignment) p.set("assignment", opts.assignment);
+  if (opts?.semester) p.set("semester", opts.semester);
   if (opts?.saved) p.set(SAVED_GUIDES_PARAM, "1");
   return p.size ? `/study/guide?${p.toString()}` : "/study/guide";
 }

@@ -1,0 +1,18 @@
+### P3-S11: the opt-out persona, through the integration lane, against the range database. Function mode, 2026-12-03T11:05Z
+(inside the sandbox; backend/.env pointed at the slot's ports for the run and restored after)
+SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e RUN_INTEGRATION=1 \
+  venv/bin/python -m pytest tests/integration/test_cross_student_retrieval_db.py tests/integration/test_clov_tool_authz_db.py -q
+............s.........................                                   [100%]
+SKIPPED [1] tests/integration/test_cross_student_retrieval_db.py:694: Archived (P4-03, owner decision 2026-12-03): study rooms are flagged off on staging and prod and will be removed. Kept for reference, not run.
+37 passed, 1 skipped in 120.08s (0:02:00)
+
+### tests/integration/test_aud1203_range_db.py (new in phase 4), same run
+.xxxxxx                                                                  [100%]
+1 passed, 6 xfailed in 30.64s
+with --runxfail: 6 failed, 1 passed. Each fails on its own assertion:
+  AUD-P3-01(a): '0d023ae5…' not in _served('sec-user-noschool-b', 'SEC900') = {'0d023ae5…'}
+  AUD-P3-01(b): '92a478bb…' not in _served('sec-user-outsider') = {'92a478bb…'}
+  AUD-P3-01 (enrolment): 'bf46cb31…' not in _served('sec-user-outsider') = {'92a478bb…', 'a30c5735…', 'bf46cb31…'}
+  AUD-P3-03: '7f9261c3…' not in _served('rich-user-second') = {'7f9261c3…', '92a478bb…', 'a30c5735…', 'bf46cb31…'}
+  AUD-P4-01: assert 500 < 500   {"detail":"Internal server error."}
+  AUD-P4-02: has_column_privilege('authenticated', 'public.documents', 'folder_id', 'UPDATE') is False

@@ -114,7 +114,7 @@ describe("TopNav — desktop group labels", () => {
   );
 
   it("highlights the Tools group when on /gradebook", () => {
-    mockedUsePathname.mockReturnValue("/gradebook");
+    vi.mocked(usePathname).mockReturnValue("/gradebook");
     render(<TopNav />);
     const tools = screen.getByRole("button", { name: /^Tools/ });
     expect(tools).toHaveTwStyle({ fontWeight: 700 });

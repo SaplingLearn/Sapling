@@ -41,7 +41,7 @@
   },
   "src/components/Gradebook/AssignmentList.tsx": {
     "no-restricted-syntax": {
-      "count": 7
+      "count": 3
     }
   },
   "src/components/Gradebook/AssignmentModal.tsx": {
@@ -62,11 +62,6 @@
   "src/components/SideNav.tsx": {
     "no-restricted-syntax": {
       "count": 2
-    }
-  },
-  "src/components/Skeleton.tsx": {
-    "no-restricted-syntax": {
-      "count": 10
     }
   },
   "src/components/TopNav.test.tsx": {
@@ -240,7 +235,7 @@
   },
   "src/components/screens/Gradebook/Course.tsx": {
     "no-restricted-syntax": {
-      "count": 10
+      "count": 6
     }
   },
   "src/components/screens/Settings.tsx": {
@@ -316,11 +311,6 @@
   },
   "src/lib/reauth.ts": {
     "@next/next/no-location-assign-relative-destination": {
-      "count": 1
-    }
-  },
-  "src/lib/useActiveSemester.ts": {
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },

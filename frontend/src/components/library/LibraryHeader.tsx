@@ -97,7 +97,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
 
   return (
-    <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_900ms_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6">
+    <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6">
       <div className="flex flex-col gap-3.5 shrink-0">
         <h1 className="m-0 font-serif text-[34px] font-semibold tracking-[-0.02em] leading-[1.15] shrink-0">Library</h1>
 
@@ -156,7 +156,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
               data-testid="library-upload-input"
               type="file"
               multiple
-              accept=".pdf,.pptx,.docx"
+              accept=".pdf,.pptx,.docx,.xlsx"
               onChange={e => {
                 const files = [...(e.target.files || [])];
                 if (files.length) onFiles(files);

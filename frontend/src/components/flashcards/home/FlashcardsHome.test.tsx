@@ -7,6 +7,7 @@
  * are in decksModel.test.ts and flashcardsModel.test.ts.
  */
 
+import { clearReadCache } from "@/lib/readCache";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, cleanup, waitFor, within, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -287,15 +288,15 @@ describe("Flashcards home: decks", () => {
     // Variables is mastered, Recursion struggling; "Graphs" is not a course
     // concept, so a third of the track shows through and it is not listed.
     expect(mastery("s1")).toEqual(["mastered 33%", "struggling 33%"]);
-    expect(midterm.getByRole("img", { name: "On your map: 1 mastered, 1 struggling" })).toBeTruthy();
+    expect(midterm.getByRole("img", { name: "On your map: 1 proficient, 1 getting started" })).toBeTruthy();
     expect(midterm.getByTestId("flashcards-map-hint").textContent).toMatch(/not from cards alone/);
-    expect(legend("s1")).toBe("1 mastered1 struggling");
+    expect(legend("s1")).toBe("1 proficient1 getting started");
 
     const pointers = within(deck("s2"));
     expect(pointers.getByText("1 concept · 1 card")).toBeTruthy();
     expect(pointers.queryByTestId("flashcards-deck-tag")).toBeNull();
     expect(mastery("s2")).toEqual(["learning 100%"]);
-    expect(legend("s2")).toBe("1 learning");
+    expect(legend("s2")).toBe("1 developing");
     expect(figure("sets")).toBe("2");
     expect(screen.getByText("Tick sets to study them together")).toBeTruthy();
   });
@@ -412,6 +413,8 @@ describe("Flashcards home: decks", () => {
     await user.click(screen.getByRole("button", { name: "Review Vars and recursion" }));
     expect(await screen.findByText("Card 1 of 3")).toBeTruthy();
     cleanup();
+    // A page reload starts with an empty read cache (it lives in memory).
+    clearReadCache();
   };
 
   it("a reload inside a review waits for the course list: the cards answering first does not lose it", async () => {
@@ -671,7 +674,7 @@ describe("Flashcards home: the automatic decks", () => {
     // Five concepts and the "CS Basics" deck; five cards.
     expect(all.getByText("6 concepts · 5 cards")).toBeTruthy();
     expect(mastery("auto:all")).toEqual(["mastered 17%", "learning 17%", "struggling 17%"]);
-    expect(legend("auto:all")).toBe("1 mastered1 learning1 struggling");
+    expect(legend("auto:all")).toBe("1 proficient1 developing1 getting started");
     // Not a saved set: nothing to open, rename or delete.
     expect(all.queryByRole("button", { name: /^Open/ })).toBeNull();
     expect(all.queryByRole("button", { name: /^More for/ })).toBeNull();

@@ -126,6 +126,7 @@ _TRUNCATE_DENYLIST = frozenset({
     "terms", "roles", "achievements", "achievement_triggers", "cosmetics",
     "schools", "courses", "course_offerings",
     "growth_stages", "xp_rules",
+    "ai_tiers",  # 20261207205241_ai_plans.sql seeds Free / Plus / Pro; no FK to users
 })
 
 

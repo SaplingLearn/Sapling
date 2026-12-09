@@ -73,7 +73,7 @@ _CALENDAR_OAUTH_COOKIE_MAX_AGE = 600
 
 #: Where a connect, successful or not, may send the student (`next` on
 #: /auth-url): an internal path, exactly one of these. Anything else is ignored.
-CALENDAR_NEXT_PATHS = frozenset({"/dashboard", "/gradebook", "/calendar"})
+CALENDAR_NEXT_PATHS = frozenset({"/dashboard", "/gradebook", "/calendar", "/settings/connections"})
 _CALENDAR_DEFAULT_NEXT = "/calendar"
 
 
@@ -165,7 +165,7 @@ def calendar_callback(
     Success AND failure land on the cookie's ``next`` (re-checked against
     ``CALENDAR_NEXT_PATHS``; default /calendar), with ``connected=true`` or
     ``calendar_error=<code>``: a failed connect keeps onboarding's hand-off
-    (``next=/gradebook`` for Gradescope), and /calendar may be hidden
+    (``next=/settings/connections`` for Gradescope), and /calendar may be hidden
     (``hide_calendar``)."""
     cookie_payload = _decode_oauth_cookie(
         request.cookies.get(CALENDAR_OAUTH_STATE_COOKIE), key_label=CALENDAR_OAUTH_STATE_KEY_LABEL,

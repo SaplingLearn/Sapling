@@ -8,7 +8,7 @@ number. No LLM, no db: this module is data + arithmetic.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
@@ -33,6 +33,7 @@ from learning.params import (
     PROBE_DIFFICULTY_SHIFT,
     RUNG_ASSISTED_MIN,
     RUNG_NO_CREDIT_MIN,
+    SITTING_WINDOW_HOURS,
     STRONG_CHANNELS,
     NEAR_CREDIT_MIN,
     STUDENT_CONFIDENCE_LEVELS,
@@ -43,6 +44,7 @@ from learning.params import (
     WEIGHT_NEAR,
     WEIGHT_PART_MIN,
     WEIGHT_SAME_SESSION_RECHECK,
+    WEIGHT_SAME_SITTING,
 )
 
 #: The item's channel (spec §5). §13 A1: there is no "idk" channel; an
@@ -154,6 +156,7 @@ __all__ = [
     "WeightFactor",
     "evidence_weight",
     "flush_pending",
+    "in_same_sitting",
     "is_strong_channel",
     "stated_confidence",
     "weight_factors",
@@ -215,6 +218,12 @@ class Evidence(BaseModel):
     # from the copy check, never passed by a caller — like `assisted` itself,
     # which this sets. Absent from the dump when False.
     copied: bool = False
+    # Spec §13 A157 (same sitting): a later graded answer on this concept in
+    # the same sitting (learning.evidence.in_same_sitting) — evidence_weight applies
+    # WEIGHT_SAME_SITTING. Set by the single writer only (graph_service), like
+    # a writer-forced recheck; the journal keeps the derived weight, which is
+    # what the A123 replay reads. Absent from the dump when False.
+    same_sitting: bool = False
     grader_backend: GraderBackend | None = None  # A22 provenance; PKG-05 reopen of PKG-03
     # PKG-10 reopen of PKG-03 (spec §5): the rule's verdict (None when it did not
     # run) and the key the student's reason matched (A22). No column journals
@@ -293,9 +302,9 @@ class Evidence(BaseModel):
 
     @model_serializer(mode="wrap")
     def _dump(self, handler):
-        """Spec §13 A141, A161, A162, A168, A171: `multi_concept`, `part_of`,
-        `near`, `surface_type`, `part_index` and `copied` are dumped only
-        when set, so every other observation's dict — the
+        """Spec §13 A141, A157, A161, A162, A168, A171: `multi_concept`,
+        `same_sitting`, `part_of`, `near`, `surface_type`, `part_index` and
+        `copied` are dumped only when set, so every other observation's dict — the
         pending evidence a grade checkpoint seals, its fingerprint, its
         receipt — is exactly what it was before the field existed (an older
         sealed checkpoint reads the default)."""
@@ -313,6 +322,9 @@ class Evidence(BaseModel):
                 data.pop("part_index", None)
             if not self.copied:
                 data.pop("copied", None)
+            # Spec §13 A157: the same for `same_sitting`, which only the writer sets.
+            if not self.same_sitting:
+                data.pop("same_sitting", None)
         return data
 
 
@@ -372,7 +384,7 @@ def evidence_weight(ev: Evidence) -> float:
 #: #866 K07: the §3.1 factors that reduce an observation's weight, by name —
 #: what a verdict says a correct answer counted only partly for.
 WeightFactor = Literal[
-    "hint", "recheck", "low_confidence", "multi_concept", "part", "near"
+    "hint", "recheck", "low_confidence", "multi_concept", "part", "near", "same_sitting"
 ]
 
 _FACTOR_WEIGHT: dict[str, float] = {
@@ -381,6 +393,7 @@ _FACTOR_WEIGHT: dict[str, float] = {
     "low_confidence": WEIGHT_LOW_CONFIDENCE,
     "multi_concept": WEIGHT_MULTI_CONCEPT,
     "near": WEIGHT_NEAR,
+    "same_sitting": WEIGHT_SAME_SITTING,
 }
 
 
@@ -398,7 +411,8 @@ def weight_factors(ev: Evidence) -> list[WeightFactor]:
     order: a correct answer after H1..H3 (`hint`), a same-session re-check
     (A76, `recheck`), a low-confidence grade (`low_confidence`), a
     multi-concept apex (A141, `multi_concept`), one part of a multi-part item
-    (A171, `part`) and a nearly-right structured answer (A161, `near`).
+    (A171, `part`), a nearly-right structured answer (A161, `near`) and a
+    later answer on the concept in the same sitting (A157, `same_sitting`).
     Empty for a full-weight observation, and for a correct answer after
     H4..H6, whose weight is 0 for the rung alone (§3.3)."""
     if ev.correct and ev.max_rung >= RUNG_NO_CREDIT_MIN:
@@ -416,7 +430,20 @@ def weight_factors(ev: Evidence) -> list[WeightFactor]:
         factors.append("part")
     if ev.near:
         factors.append("near")
+    if ev.same_sitting:
+        factors.append("same_sitting")
     return factors
+
+
+def in_same_sitting(last_review_at: datetime | None, now: datetime) -> bool:
+    """Spec §13 A157: the concept already had a graded answer of its own in
+    this sitting — its last one (learner_state.fsrs_last_review_at, which
+    only a graded observation moves, never a neighbour's propagation) is less
+    than SITTING_WINDOW_HOURS before `now`. An earlier answer in the same
+    operation shares `now`, so it counts."""
+    if last_review_at is None:
+        return False
+    return timedelta(0) <= now - last_review_at < timedelta(hours=SITTING_WINDOW_HOURS)
 
 
 def flush_pending(deps, course_id: str | None) -> list:

@@ -29,7 +29,7 @@ ARG SAPLING_IMAGE_TARGET=full
 # The last stage copies its one-line marker, so the check is in the graph of
 # every default build and records the chosen target in the image
 # (/etc/sapling-image-target). Same base as the real stages: nothing new to pull.
-FROM python:3.13-slim AS target-check
+FROM python:3.13.18-slim AS target-check
 ARG SAPLING_IMAGE_TARGET
 RUN target="${SAPLING_IMAGE_TARGET:-full}"; \
     case "$target" in \
@@ -44,7 +44,7 @@ RUN target="${SAPLING_IMAGE_TARGET:-full}"; \
 # and this image installs nothing else. `--require-hashes` makes pip refuse any
 # artifact whose sha256 the lock does not list, so a tampered or re-uploaded
 # wheel fails the build instead of shipping.
-FROM python:3.13-slim AS api
+FROM python:3.13.18-slim AS api
 
 WORKDIR /app
 
@@ -68,7 +68,7 @@ EXPOSE 5000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5000"]
 
 # ── heavy: everything the worker needs (base of `worker` and `full`) ─────────
-FROM python:3.13-slim AS heavy
+FROM python:3.13.18-slim AS heavy
 
 # tesseract needed by pytesseract (legacy OCR fallback);
 # libgl1 + libglib2.0-0 needed by docling/opencv for layout-aware extraction

@@ -57,7 +57,7 @@ describe('GradescopeSyncDialog stage DOM', () => {
     vi.mocked(getGradescopeStatus).mockImplementation(() => new Promise(() => {}));
     render(<GradescopeSyncModal open userId="u1" onClose={vi.fn()} />);
     expect(await screen.findByText('Loading…')).toBeInTheDocument();
-    expect(title()).toBe('Pull grades from Gradescope');
+    expect(title()).toBe('Sync Gradescope assignments');
     expect(screen.getByText(/Gradescope · Connection/)).toBeInTheDocument();
     expect(dialogHtml()).toMatchSnapshot();
   });
@@ -82,6 +82,7 @@ describe('GradescopeSyncDialog stage DOM', () => {
     const user = userEvent.setup();
     render(<GradescopeSyncModal open reconnect userId="u1" onClose={vi.fn()} />);
     await screen.findByText('Connect Gradescope');
+    expect(screen.queryByRole('button', { name: /^Session cookies/ })).toBeNull();
     expect(dialogHtml()).toMatchSnapshot('choose-mode');
 
     await user.click(screen.getByRole('button', { name: /Email \+ password/ }));
@@ -89,11 +90,6 @@ describe('GradescopeSyncDialog stage DOM', () => {
     expect(dialogHtml()).toMatchSnapshot('credentials');
     await user.click(screen.getByRole('button', { name: '← Back' }));
     expect(title()).toBe('Connect Gradescope');
-
-    await user.click(screen.getByRole('button', { name: /Session cookies/ }));
-    expect(title()).toBe('Paste your Gradescope session');
-    expect(dialogHtml()).toMatchSnapshot('cookies');
-    await user.click(screen.getByRole('button', { name: '← Back' }));
 
     await user.click(screen.getByRole('button', { name: /BU SSO \+ Duo/ }));
     expect(title()).toBe('Sign in with BU SSO');
@@ -121,7 +117,7 @@ describe('GradescopeSyncDialog stage DOM', () => {
     expect(linkGradescopeCourse).toHaveBeenCalledWith('u1', 'c1', '123', 'Fall 2025');
     expect(await screen.findByRole('button', { name: 'Sync now' })).toBeInTheDocument();
     expect(screen.queryByText(/Last sync/)).not.toBeInTheDocument();
-    expect(screen.getByText('123')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
   });
 
   it('renders the empty link stage', async () => {
@@ -172,7 +168,7 @@ describe('GradescopeSyncDialog stage DOM', () => {
     expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Change course' })).toBeDisabled();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(title()).toBe('Pull grades from Gradescope');
+    expect(title()).toBe('Sync Gradescope assignments');
     expect(dialogHtml()).toMatchSnapshot('syncing');
     // A non-pending sync can't be dismissed from the backdrop or Escape.
     fireEvent.click(screen.getByRole('dialog'));
@@ -256,36 +252,6 @@ describe('GradescopeSyncDialog handlers', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(copy);
     expect(title()).toBe('Sign in with Gradescope password');
     expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled();
-  });
-
-  it('requires a session cookie, then saves trimmed cookies', async () => {
-    vi.mocked(saveGradescopeCredentials).mockResolvedValue(undefined as never);
-    const user = userEvent.setup();
-    render(<GradescopeSyncModal open reconnect userId="u1" saplingCourseId="c1" onClose={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: /Session cookies/ }));
-    const session = screen.getByLabelText(/_gradescope_session/);
-    await user.type(session, '   ');
-    fireEvent.submit(session.closest('form')!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Paste your _gradescope_session cookie value.');
-    expect(saveGradescopeCredentials).not.toHaveBeenCalled();
-    await user.clear(session);
-    await user.type(session, ' sess ');
-    await user.click(screen.getByRole('button', { name: 'Verify & connect' }));
-    expect(saveGradescopeCredentials).toHaveBeenCalledWith('u1', { auth_mode: 'cookies', gradescope_session: 'sess', signed_token: undefined });
-    expect(await screen.findByRole('button', { name: 'Sync now' })).toBeInTheDocument();
-  });
-
-  it('shows the backend reason when cookies are rejected', async () => {
-    vi.mocked(saveGradescopeCredentials).mockRejectedValue(Object.assign(new Error('{"detail":"Cookie truncated."}'), { status: 400 }));
-    const user = userEvent.setup();
-    render(<GradescopeSyncModal open reconnect userId="u1" onClose={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: /Session cookies/ }));
-    await user.type(screen.getByLabelText(/_gradescope_session/), 'sess');
-    await user.type(screen.getByLabelText(/signed_token/), ' tok ');
-    await user.click(screen.getByRole('button', { name: 'Verify & connect' }));
-    expect(saveGradescopeCredentials).toHaveBeenCalledWith('u1', { auth_mode: 'cookies', gradescope_session: 'sess', signed_token: 'tok' });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Cookie truncated.');
-    expect(title()).toBe('Paste your Gradescope session');
   });
 
   it('requires BU credentials before sending a Duo push', async () => {

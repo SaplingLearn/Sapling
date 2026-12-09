@@ -503,28 +503,20 @@ class GenerateQuizBody(BaseModel):
     missed_question_hashes: Optional[list[Id]] = Field(
         default=None, max_length=QUIZ_MAX_QUESTIONS,
     )
-    # DEPRECATED (#541 C3; default flipped false #546 — 2026-08-23).
+    # `include_answer_key` (#541 C3) lived here until #546 deleted it.
     #
-    # THE canonical account of this flag's lifecycle: every other site that
-    # touches it points here rather than restating it, because six copies of
-    # this paragraph is six things to update when the flag finally goes.
+    # A generate response NEVER carries per-option `correct` booleans now: it
+    # is always the keyless projection (`services/quiz/wire.py`'s
+    # `_client_questions` → `_strip_answer_key`), and grading is only ever
+    # POST /api/quiz/attempts/{id}/answer. The field is GONE rather than
+    # accepted-and-ignored because there is no value of it that could bring
+    # the key back, so there is nothing left to opt into — and a parameter
+    # whose name promises an answer key invites a client to try.
     #
-    # When true, the response's per-option dicts carry `correct` booleans —
-    # the full answer key, client-side. The #537 client already grades
-    # through POST /api/quiz/attempts/{id}/answer and has sent
-    # `include_answer_key: false` on every generate since it shipped, so the
-    # flag now defaults to the keyless shape that client has been using all
-    # along. The true branch stays accepted for one release for any
-    # straggler caller before the parameter itself is deleted.
-    #
-    # That deletion is gated on telemetry, not on a calendar: every generate
-    # that opts in emits `quiz.answer_key_served`, and every one that omits
-    # the field entirely emits `quiz.answer_key_flag_omitted`, both countable
-    # in the #375 admin-analytics by_event_type rollup. When the served count
-    # is zero across a release, the parameter goes. See
-    # routes/quiz.py::_record_answer_key_flag for why the two populations get
-    # separate event types.
-    include_answer_key: bool = False
+    # Deleting it breaks nobody: pydantic ignores unknown keys by default, so
+    # the #537 client's `include_answer_key: false`
+    # (`frontend/src/lib/quiz/api.ts`) still parses, and that is the only
+    # value anything has sent since the default flipped in #590.
 
     @model_validator(mode="after")
     def _hashes_need_a_source(self) -> "GenerateQuizBody":

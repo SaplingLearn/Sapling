@@ -242,7 +242,10 @@ def _flate(source: Iterator[bytes]) -> Iterator[bytes]:
             while True:
                 if out:
                     yield out
-                if not d.unconsumed_tail:
+                # AUD-P5-10: the stream's end is an exit of its own. Some
+                # CPython 3.13 patch releases keep the bytes after the end
+                # of the zlib data as `unconsumed_tail` for ever.
+                if d.eof or not d.unconsumed_tail:
                     break
                 out = d.decompress(d.unconsumed_tail, _CHUNK)
             if d.eof:

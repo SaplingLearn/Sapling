@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import { QuizHomePageSkeleton } from "@/components/quizV2/QuizPageSkeletons";
 import { QuizRoute } from "@/components/quizV2/QuizRoute";
 
 /**
@@ -10,7 +11,7 @@ import { QuizRoute } from "@/components/quizV2/QuizRoute";
  */
 export default function QuizPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<QuizHomePageSkeleton />}>
       <QuizRoute />
     </Suspense>
   );

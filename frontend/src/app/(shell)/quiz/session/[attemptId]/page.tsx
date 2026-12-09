@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import { QuizSessionPageSkeleton } from "@/components/quizV2/QuizPageSkeletons";
 import { QuizSessionRoute } from "@/components/quizV2/QuizSessionRoute";
 
 /**
@@ -15,7 +16,7 @@ export default async function QuizSessionPage({
 }) {
   const { attemptId } = await params;
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<QuizSessionPageSkeleton />}>
       <QuizSessionRoute attemptId={attemptId} />
     </Suspense>
   );

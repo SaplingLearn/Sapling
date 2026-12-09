@@ -67,6 +67,7 @@ BUCKETS: dict[str, frozenset[str]] = {
         "job_applications", "encryption_key_check", "schema_migrations", "jobs",
         "document_uploads",
         "llm_budgets",
+        "ai_tiers", "user_ai_plans",  # 20261207205241_ai_plans.sql
         "rate_limit_hits", "feature_flags_version",  # #117
         "app_leases",  # #117 wave 3 (stateless_locks)
         "tutor_pending_sessions",  # #117 stateless_tutor_sessions

@@ -627,19 +627,30 @@ def test_function_seam_usage_is_not_an_unknown_price(db_conn, owner_enrollments)
         db_conn.execute("DELETE FROM llm_usage WHERE id = %s", (borrowed["id"],))
 
 
-@pytest.mark.parametrize(
-    "tight,expected",
-    [
-        ({"daily": ".08"}, (Decimal(".08"), Decimal("2"), 400_000)),
-        ({"monthly": ".08"}, (Decimal(".20"), Decimal(".08"), 400_000)),
-        ({"tokens": HOLD_TOKENS}, (Decimal(".20"), Decimal("2"), HOLD_TOKENS)),
-    ],
-)
-def test_stale_looser_worker_cannot_raise_a_tightened_cap(
-    db_conn, owner_enrollments, tight, expected
-):
+def _plan(db_conn, owner, *, tier="free", mode="tier", limit=None):
+    """The student's AI plan (20261207205241_ai_plans.sql): the $ caps' one source."""
+    db_conn.execute(
+        "INSERT INTO user_ai_plans (user_id, tier, limit_mode, daily_usd_limit) "
+        "VALUES (%s, %s, %s, %s) ON CONFLICT (user_id) DO UPDATE SET tier = EXCLUDED.tier, "
+        "limit_mode = EXCLUDED.limit_mode, daily_usd_limit = EXCLUDED.daily_usd_limit",
+        (owner, tier, mode, limit),
+    )
+
+
+def test_stale_looser_worker_cannot_raise_a_tightened_cap(db_conn, owner_enrollments):
+    """The $ cap is the plan, read in SQL: no caller-passed cap can raise it."""
     owner, enrollments = owner_enrollments
-    _admitted(owner, enrollments[0], **tight)
+    _plan(db_conn, owner, mode="custom", limit=".08")
+    _admitted(owner, enrollments[0])
+    assert (
+        _admit(owner, enrollments[1], daily="100", monthly="1000", tokens=9_000_000)[0]["status"]
+        == "denied"
+    )
+
+
+def test_stale_looser_worker_cannot_raise_a_tightened_token_cap(db_conn, owner_enrollments):
+    owner, enrollments = owner_enrollments
+    _admitted(owner, enrollments[0], tokens=HOLD_TOKENS)
     assert (
         _admit(owner, enrollments[1], daily="100", monthly="1000", tokens=9_000_000)[0]["status"]
         == "denied"
@@ -648,7 +659,49 @@ def test_stale_looser_worker_cannot_raise_a_tightened_cap(
         "SELECT daily_usd,monthly_usd,daily_tokens FROM checklist_budget_accounts WHERE user_id = %s",
         (owner,),
     ).fetchone()
-    assert tuple(account.values()) == expected
+    assert tuple(account.values()) == (Decimal(".20"), Decimal("2"), HOLD_TOKENS)
+
+
+def test_a_worker_passed_dollar_cap_is_not_the_cap(db_conn, owner_enrollments):
+    """The worker's configured $ caps are validated and otherwise unused: a tighter
+    one no longer lowers the stored policy, the Free plan ($0.20) decides."""
+    owner, enrollments = owner_enrollments
+    _admitted(owner, enrollments[0], daily=".08", monthly=".08")
+    _admitted(owner, enrollments[1], daily=".08", monthly=".08")  # 2 x HOLD <= $0.20
+    account = db_conn.execute(
+        "SELECT daily_usd,monthly_usd FROM checklist_budget_accounts WHERE user_id = %s",
+        (owner,),
+    ).fetchone()
+    assert tuple(account.values()) == (Decimal(".20"), Decimal("2"))
+
+
+@pytest.mark.parametrize(("plan", "admitted"), [
+    ({}, 2),                                         # Free, $0.20: two holds
+    ({"tier": "plus"}, 4),                           # Plus, $0.50: every enrollment
+    ({"mode": "unlimited"}, 4),                      # no $ cap
+    ({"mode": "custom", "limit": "0"}, 0),           # AI off
+])
+def test_the_daily_capacity_is_the_students_plan(db_conn, owner_enrollments, plan, admitted):
+    owner, enrollments = owner_enrollments
+    if plan:
+        _plan(db_conn, owner, **plan)
+    statuses = [_admit(owner, e)[0]["status"] for e in enrollments]
+    assert statuses.count("admitted") == admitted
+    assert set(statuses) <= {"admitted", "denied"}
+
+
+def test_the_monthly_cap_is_ten_times_the_plan(db_conn, owner_enrollments):
+    from db.connection import table
+
+    owner, enrollments = owner_enrollments
+    _plan(db_conn, owner, mode="custom", limit=".10")  # $1.00 a month
+    month_start = db_conn.execute(
+        "SELECT date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS m"
+    ).fetchone()["m"]
+    table("llm_usage").insert(_usage_row(owner, created_at=month_start, cost=".95"))
+    denied, _ = _admit(owner, enrollments[0])
+    assert denied["status"] == "denied"
+    assert denied["retry_at"].startswith((month_start + timedelta(days=32)).strftime("%Y-%m"))
 
 
 @pytest.mark.parametrize("change", ["ledger", "policy"])
@@ -661,8 +714,8 @@ def test_prepared_hold_revalidates_new_spend_or_tighter_policy_before_dispatch(
     prepared = _admitted(owner, enrollments[0])
     if change == "ledger":
         table("llm_usage").insert(_usage_row(owner, created_at=_now(db_conn)))
-    else:
-        table("checklist_budget_accounts").update({"daily_usd": ".05"}, {"user_id": f"eq.{owner}"})
+    else:  # an admin lowers the student's plan between admission and dispatch
+        _plan(db_conn, owner, mode="custom", limit=".05")
     assert rpc("checklist_budget_start", _identity(prepared))["status"] == "denied"
     persisted = _db_row(db_conn, prepared)
     assert (persisted["state"], persisted["reason"], persisted["dispatch_at"]) == (

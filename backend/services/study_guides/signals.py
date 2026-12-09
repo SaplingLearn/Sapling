@@ -11,7 +11,10 @@ import logging
 from dataclasses import dataclass
 
 from db.connection import pg_quote_value, table
-from learning.bkt import stored_score, tier_for_stored
+from starlette.concurrency import run_in_threadpool
+
+from learning.learner_state import read_states
+from learning.mastery import ladder_tier
 from models.study_guide import Tier
 from services.concept_edges import normalize as concept_key
 from services.encryption import bind, decrypt_json_column
@@ -48,20 +51,27 @@ async def _anodes(user_id: str, course_id: str) -> list[dict]:
     return [row for row in rows if (row.get("concept_name") or "").strip()]
 
 
-async def amastery(user_id: str, course_id: str) -> dict[str, float]:
-    """Mastery score (0 to 1) per concept name for the course."""
+async def askills(user_id: str, course_id: str) -> dict[str, float | None]:
+    """Spec §13 A160: each of the course's concepts, per name, with its skill
+    as every screen shows it: the decayed belief once it has a graded answer
+    of its own, else None (Not started). The plan, the writer and the reader
+    all read this, so a guide's tiers are the ones the rest of the app shows."""
     nodes = await _anodes(user_id, course_id)
-    scores = {n["concept_name"]: stored_score(n.get("mastery_score")) for n in nodes}
     await report_empty_result_async(
         "study_guide_mastery",
         user_id=user_id,
-        count=len(scores),
+        count=len(nodes),
         expect=Expect.HAS_GRAPH,
         feature=FEATURE,
         # The probe asks about the slice that was read.
         scope={"course_id": f"eq.{course_id}"},
     )
-    return scores
+    states = await run_in_threadpool(read_states, user_id, [n["id"] for n in nodes])
+    return {n["concept_name"]: _skill(states.get(n["id"])) for n in nodes}
+
+
+def _skill(state) -> float | None:
+    return state.p_known if state is not None and state.opps > 0 else None
 
 
 async def aconcept_node(user_id: str, course_id: str, concept: str) -> dict | None:
@@ -75,9 +85,11 @@ async def aconcept_node(user_id: str, course_id: str, concept: str) -> dict | No
     )
 
 
-def tiers(scores: dict[str, float]) -> dict[str, Tier]:
-    """Mastery tier per concept name."""
-    return {name: tier_for_stored(score) for name, score in scores.items()}
+def tiers(skills: dict[str, float | None]) -> dict[str, Tier]:
+    """Tier per concept name, cut by the one ladder (`ladder_tier`): Not
+    started is "unexplored", and "mastered" is the ladder's top level,
+    Proficient (the Mastered badge is never a tier)."""
+    return {name: ladder_tier(skill) for name, skill in skills.items()}
 
 
 def _digest_mistakes(row: dict) -> list[str]:

@@ -194,10 +194,10 @@ the loop.
 | `STUDENT_DAILY_BUDGET_USD` | 0.20 | daily spend cap (× `BUDGET_NOVICE_MULTIPLIER` 2.5 for a novice-band concept) |
 | `STUDENT_SOFT_FRACTION` | 0.8 | share of a cap at which the soft level starts |
 | `STUDENT_MONTHLY_BUDGET_USD` | 2.00 | monthly spend cap |
-| `STUDENT_DAILY_TOKENS` | 400000 | daily token cap |
-| `STUDENT_DAILY_GRADES` | 300 | daily graded answers (the grader's own cap) |
-| `STUDENT_DAILY_TUTOR_CALLS` | 200 | daily tutor call count (`ai_tutor_daily_calls`, A39) |
-| `LEARN_RATE_LIMIT_PER_MIN` | 20 | model-running requests per minute |
+| `STUDENT_DAILY_TOKENS` | 400000 | daily token cap on the Free plan; scales with the student's AI plan (A157) |
+| `STUDENT_DAILY_GRADES` | 300 | daily graded answers (the grader's own cap); scales with the plan (A157) |
+| `STUDENT_DAILY_TUTOR_CALLS` | 200 | daily tutor call count (`ai_tutor_daily_calls`, A39); scales with the plan (A157) |
+| `LEARN_RATE_LIMIT_PER_MIN` | 20 | the student's own turn runs per minute (`ai_budget.RATE_LIMITED_TASKS`, A157); the same for every plan |
 | `PLATFORM_DAILY_BUDGET_USD` | unset | platform-wide spend **alert** (not a cap) |
 
 Session caps are in `backend/learning/params.py`: 40 tutor requests
@@ -334,9 +334,9 @@ readiness record, "Safe additional verifier".
 | **Integration** (real local Postgres) | SQL functions, locks, races, migration replay, the evidence transaction, voids, post-test claims, recovery | `supabase start`; `cd backend && SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres python -m db.migrate`; then `SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e RUN_INTEGRATION=1 python -m pytest -m integration -q` | `.github/workflows/integration.yml`, every PR and push to main |
 | **Eval replay** | Recorded model outputs still pass every evaluator against current prompts and schemas (a changed prompt makes a recording stale) | `cd backend && python tests/evals/run_all.py` (one dataset: `python tests/evals/loop_tutor.py`) | `.github/workflows/evals.yml`, PRs touching `backend/agents/**`, `backend/tests/evals/**`, `backend/learning/**`, `backend/routes/learn_loop.py`, the learning decision seam and the few services the datasets read (A142) |
 | **Eval record** (live, billable, owner-run) | Re-records cassettes against live models | `SAPLING_EVAL_MODE=record python tests/evals/run_all.py`, then `SAPLING_EVAL_UPDATE_BASELINES=1 python tests/evals/run_all.py`; commit cassettes and `baselines.json` together | none |
-| **E2E default lane** | The browser journey on function-mode models: probe → plan → check → hint → feedback → close, resume, budget pause, review, retention check, recovery; the prequestion and self-explanation journeys (`frontend/e2e/learn-loop.spec.ts`) and varied and multi-concept practice (`frontend/e2e/learn-varied-practice.spec.ts`) | `make e2e` (full suite + oracles in a free slot); held stack: `make e2e-up` then `cd frontend && npx playwright test` (or a subset) then `source .e2e/env.sh && cd backend && venv/bin/python -m e2e_oracles` then `make e2e-down`. | `.github/workflows/e2e.yml` matrix `lane: default` |
-| **Accessibility and keyboard** | WCAG 2.1 A/AA scans of every student surface; a keyboard-only loop journey (A135) | `cd frontend && npx playwright test e2e/a11y.spec.ts e2e/learn-keyboard.spec.ts` (on a held default-lane stack) | inside `e2e.yml` |
-| **Oracles** | Database-level judges after a run: evidence without learner state, any `zpd.leak`, mirror drift, a graded step without evidence, a seeded answer served before release, and more | `source .e2e/env.sh && cd backend && venv/bin/python -m e2e_oracles` (`--check learn_loop` for the loop judge) | inside `e2e.yml` |
+| **E2E default lane** | The browser journey on function-mode models: probe → plan → check → hint → feedback → close, resume, budget pause, review, retention check, recovery; the prequestion and self-explanation journeys (`frontend/e2e/learn-loop.spec.ts`) and varied and multi-concept practice (`frontend/e2e/learn-varied-practice.spec.ts`) | `make e2e` (full suite + oracles in a free slot); held stack: `make e2e-up` then `cd frontend && npx playwright test` (or a subset) then `source .e2e/env.sh && cd backend && venv/bin/python -m e2e_oracles` then `make e2e-down`. | none (local slot run before merge) |
+| **Accessibility and keyboard** | WCAG 2.1 A/AA scans of every student surface; a keyboard-only loop journey (A135) | `cd frontend && npx playwright test e2e/a11y.spec.ts e2e/learn-keyboard.spec.ts` (on a held default-lane stack) | none (inside `make e2e`) |
+| **Oracles** | Database-level judges after a run: evidence without learner state, any `zpd.leak`, mirror drift, a graded step without evidence, a seeded answer served before release, and more | `source .e2e/env.sh && cd backend && venv/bin/python -m e2e_oracles` (`--check learn_loop` for the loop judge) | none (inside `make e2e`) |
 | **Live opt-in** | A few billable schema checks; none exercises a loop slot | `RUN_LIVE_QUIZ=1`, `RUN_LIVE_TOPIC_CHECKLIST=1`, `RUN_LIVE_TUTOR_TOOLS=1`, `RUN_LIVE_STREAM_RUNGS=1`, `RUN_LIVE_OCR=1`, `RUN_LIVE_OCR_PIPELINE=1` with real keys | none |
 | **Learning-trial analysis** | The trial's analysis code on synthetic data | `cd backend && python -m learning_trial power --fast` | via the unit lane |
 

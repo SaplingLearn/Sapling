@@ -1,11 +1,13 @@
 "use client";
 /**
  * Preferences → Quiz: "Hints and skip", saved per user
- * (`/api/quiz/v2/prefs`). Ported from the Settings v2 prototype.
+ * (`/api/quiz/v2/prefs`). Ported from the Settings v2 prototype. Hidden when
+ * `hide_quiz` is on, as the quiz's nav row is.
  */
 import React from "react";
 
 import { useToast } from "@/components/ToastProvider";
+import { useFlag } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
 import { cn } from "@/lib/cn";
 import { fetchQuizV2Prefs, saveQuizV2Prefs } from "@/lib/quizV2/prefs";
@@ -18,6 +20,7 @@ const OPTIONS = [
 export function QuizV2PrefsSection() {
   const { userId } = useUser();
   const toast = useToast();
+  const quizShown = useFlag("hide_quiz") !== "on";
   const [skipAnytime, setSkipAnytime] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   // What the server last confirmed, so a failed save puts back the truth and
@@ -27,7 +30,7 @@ export function QuizV2PrefsSection() {
   const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
 
   React.useEffect(() => {
-    if (!userId) return;
+    if (!userId || !quizShown) return;
     let live = true;
     fetchQuizV2Prefs(userId)
       .then(p => {
@@ -41,7 +44,7 @@ export function QuizV2PrefsSection() {
     return () => {
       live = false;
     };
-  }, [userId]);
+  }, [userId, quizShown]);
 
   const pick = (next: boolean) => {
     if (!userId || !loaded || next === skipAnytime) return;
@@ -67,6 +70,8 @@ export function QuizV2PrefsSection() {
     refs.current[j]?.focus();
     pick(OPTIONS[j].skipAnytime);
   };
+
+  if (!quizShown) return null;
 
   // The row is Settings' own (`SettingRow`: the name and its help on the left,
   // the control on the right), and the control is `ui/Toggle`'s small pill

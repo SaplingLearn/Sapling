@@ -1,0 +1,55 @@
+@layer components {
+/* The review stage's skeleton (ReviewSkeleton.tsx): block sizes only; the
+   column, card, ratings and foot are review.module.css's own classes. */
+
+/* .meta's 12px type on the body's 1.5 leading. */
+.count {
+  width: 84px;
+  height: calc(var(--fs-sm) * 0.8);
+  margin: calc(var(--fs-sm) * 0.35) 0;
+}
+.tallyNum { width: 10px; height: calc(var(--fs-sm) * 0.8); }
+
+:global(.skeleton).dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+}
+
+/* The concept chip (.topic): 11px type in a pill, 27px tall. */
+:global(.skeleton).topic {
+  width: 112px;
+  height: 27px;
+  border-radius: var(--r-full);
+}
+
+/* The question in the card's 24px type (--fc-card-text) on its 1.35
+   leading, two lines; then the 11px hint, 18px under it. */
+.question,
+.questionEnd {
+  height: calc(var(--fc-card-text) * 0.9);
+  margin: calc(var(--fc-card-text) * 0.225) 0;
+}
+.question { width: 82%; }
+.questionEnd { width: 54%; }
+.hint {
+  width: 168px;
+  height: calc(var(--fs-xs) * 0.8);
+  margin: calc(var(--sp-9) + var(--fs-xs) * 0.35) 0 calc(var(--fs-xs) * 0.35);
+}
+
+:global(.skeleton).rate {
+  height: 44px;
+  border-radius: var(--r-md);
+}
+
+.keys { width: 300px; max-width: 70%; height: 10px; }
+
+/* Delete card: a .btn--sm, 29px tall. */
+:global(.skeleton).delete {
+  width: 84px;
+  height: 29px;
+  border-radius: var(--r-sm);
+}
+
+}

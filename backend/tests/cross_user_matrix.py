@@ -213,6 +213,7 @@ ID_SOURCES: dict[str, IdSource] = {
     "anchor_node_id": _owned(_NODE),
     "assignment_id": _owned(_ASSIGNMENT),
     "assignment_ids": _owned(_ASSIGNMENT, many=True),
+    "assessment_id": _owned(_ASSIGNMENT),   # /api/study/{id}/readiness: an exam or assignment row
     "exam_id": _owned(_ASSIGNMENT),         # flashcard sets name an exam assignment
     "guide_id": _owned("SELECT id::text FROM study_guides WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "scope_id": _owned(_ASSIGNMENT),        # the exam or assignment a study guide is for
@@ -395,6 +396,10 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
     ("GET", "/api/learn/loop/status"):
         ((200,), "a fresh loop: _session_scope's 404 for a session that is not B's reads as "
                  "'no session yet', the same answer as an unknown id; A's state is never loaded"),
+    ("GET", "/api/learn/loop/checkable"):
+        ((200,), "{'checkable_node_ids': []}: the session is read as /status reads it "
+                 "(sessions._session_doc), so A's session is a fresh loop with no course, "
+                 "the same answer as an unknown id; A's state and bank are never read"),
     ("POST", "/api/learn/loop/posttest/shown"):
         ((200,), "{'served': false}: the stamp looks for B's own open pose (user_id = B) and "
                  "B has none on A's node, the same answer as an unknown node id"),

@@ -57,6 +57,7 @@ class Brief:
     tiers: dict[str, Tier]
     #: The quiz mistakes there are to cite. Empty without history.
     mistakes: list[QuizMistake]
+    due_date: str | None = None
 
     def labels(self) -> dict[str, str]:
         """Source label (`S1`) to source id, as `markup` reads citations."""
@@ -97,7 +98,8 @@ def _quoted(text: str) -> str:
 def _scope(brief: Brief) -> str:
     if brief.scope_kind == "course":
         return "the whole course"
-    return f"{_line(brief.scope_label)} ({_SCOPES[brief.scope_kind]})"
+    scope = f"{_line(brief.scope_label)} ({_SCOPES[brief.scope_kind]})"
+    return f"{scope}, due {_line(brief.due_date)}" if brief.due_date else scope
 
 
 def _goal_and_depth(brief: Brief) -> list[str]:

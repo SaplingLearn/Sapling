@@ -9,6 +9,7 @@ import { Icon } from "./Icon";
 import { ReportIssueFlow } from "./ReportIssueFlow";
 import { SaplingWordmark } from "./SaplingWordmark";
 import { useUser } from "@/context/UserContext";
+import { useScreenPrefetch } from "@/lib/useScreenPrefetch";
 import { useRetentionDue } from "@/context/RetentionDueContext";
 import type { NavItem } from "@/lib/navFeatures";
 import { useVisibleNavSections } from "@/lib/useNavSections";
@@ -435,14 +436,18 @@ function NavLink({ entry, active, collapsed, retentionDue = false }: {
   entry: Entry; active: boolean; collapsed: boolean; retentionDue?: boolean;
 }) {
   const label = retentionDue ? `${entry.label}, retention check due` : entry.label;
+  // Hover or focus warms the screen's first reads (lib/useScreenPrefetch.ts).
+  const prefetch = useScreenPrefetch();
   return (
     <Link
       href={entry.href}
+      onFocus={() => prefetch(entry.href)}
       data-testid={`nav-link-${entry.href.slice(1)}`}
       title={collapsed ? label : undefined}
       aria-label={collapsed || retentionDue ? label : undefined}
       className="flex items-center gap-2.5 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", background: active ? NAV_ACTIVE_BG : "transparent", color: active ? "var(--text)" : "var(--text-dim)", fontWeight: active ? 600 : 400, transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`, textDecoration: "none" }}
       onMouseEnter={(e) => {
+        prefetch(entry.href);
         if (active) return;
         e.currentTarget.style.background = NAV_HOVER_BG;
         e.currentTarget.style.color = "var(--text)";

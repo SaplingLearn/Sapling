@@ -153,7 +153,7 @@ def read_receipt(user_id: str, op_id: str, *, input_fingerprint: str | None = No
 
 #: The journal columns a committed outcome is read back from (the commit wrote
 #: them; never a learner answer).
-_JOURNAL_COLUMNS = "id,node_id,question_hash,channel,correct,max_rung,reason,graph_nodes!inner(user_id)"
+_JOURNAL_COLUMNS = "id,node_id,question_hash,channel,correct,max_rung,reason,weight,graph_nodes!inner(user_id)"
 
 
 def operation_identity(namespace: str, *parts: object) -> str:
@@ -165,6 +165,25 @@ def operation_identity(namespace: str, *parts: object) -> str:
     (`committed_outcome` then reads what was committed)."""
     name = ":".join(["sapling", namespace, *(str(part) for part in parts)])
     return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
+
+
+def _committed_rows(user_id: str, op_id: str, receipt: dict) -> list[dict]:
+    """The journal rows a committed operation wrote, in commit order, found by
+    the ids the commit gave them (`EvidencePlan.event_id`), owner-scoped
+    through the node. Raises PlanningPersistenceUnavailable when they cannot
+    be read whole."""
+    try:
+        ids = [str(uuid.uuid5(uuid.UUID(op_id), str(seq))) for seq in range(len(receipt["changes"]))]
+        if not ids:
+            return []
+        rows = table("node_mastery_events").select(
+            _JOURNAL_COLUMNS,
+            filters={"id": f"in.({','.join(ids)})", "graph_nodes.user_id": f"eq.{user_id}"},
+        ) or []
+        by_id = {row["id"]: row for row in rows if isinstance(row, dict)}
+        return [by_id[i] for i in ids]
+    except Exception as exc:
+        raise PlanningPersistenceUnavailable("Committed evidence unavailable") from exc
 
 
 def committed_outcome(user_id: str, op_id: str) -> list[dict] | None:
@@ -179,28 +198,39 @@ def committed_outcome(user_id: str, op_id: str) -> list[dict] | None:
     receipt = read_receipt(user_id, op_id)
     if receipt is None:
         return None
-    ids = [str(uuid.uuid5(uuid.UUID(op_id), str(seq))) for seq in range(len(receipt["changes"]))]
-    if not ids:
-        return []
     try:
-        rows = table("node_mastery_events").select(
-            _JOURNAL_COLUMNS,
-            filters={"id": f"in.({','.join(ids)})", "graph_nodes.user_id": f"eq.{user_id}"},
-        ) or []
-        by_id = {row["id"]: row for row in rows if isinstance(row, dict)}
         return [
             {
-                "node_id": by_id[i]["node_id"],
-                "question_hash": by_id[i].get("question_hash"),
-                "channel": by_id[i]["channel"],
-                "correct": bool(by_id[i]["correct"]),
-                "idk": str(by_id[i].get("reason") or "").endswith(":idk"),
-                "max_rung": int(by_id[i].get("max_rung") or 0),
+                "node_id": row["node_id"],
+                "question_hash": row.get("question_hash"),
+                "channel": row["channel"],
+                "correct": bool(row["correct"]),
+                "idk": str(row.get("reason") or "").endswith(":idk"),
+                "max_rung": int(row.get("max_rung") or 0),
             }
-            for i in ids
+            for row in _committed_rows(user_id, op_id, receipt)
         ]
+    except PlanningPersistenceUnavailable:
+        raise
     except Exception as exc:
         raise PlanningPersistenceUnavailable("Committed evidence unavailable") from exc
+
+
+def committed_weight(
+    user_id: str, op_id: str, receipt: dict, node_id: str, question_hash: str
+) -> float | None:
+    """The weight the one writer journaled for one graded answer of a
+    committed operation (its derived weight, every factor applied: spec §13
+    A157's same sitting included, which no receipt field carries). None when
+    the operation journaled no single row for it, or the row has no weight.
+    Raises PlanningPersistenceUnavailable when the journal cannot be read."""
+    rows = [
+        row for row in _committed_rows(user_id, op_id, receipt)
+        if row.get("node_id") == node_id and row.get("question_hash") == question_hash
+    ]
+    if len(rows) != 1 or rows[0].get("weight") is None:
+        return None
+    return float(rows[0]["weight"])
 
 
 @dataclass

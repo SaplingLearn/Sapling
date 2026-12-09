@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 
 import Dialog from "@/components/Dialog";
 import { Icon } from "@/components/Icon";
-import { AdminTableSkeleton } from "@/components/Skeleton";
+import { FlagsTabSkeleton } from "./AdminSkeletons";
 import { useToast } from "@/components/ToastProvider";
 import { Switch } from "@/components/ui/Switch";
 import { InfoTip, Tooltip } from "@/components/ui/Tooltip";
@@ -49,7 +49,7 @@ export function FeatureFlagsTab() {
     [],
   );
 
-  if (!flags) return <AdminTableSkeleton />;
+  if (!flags) return <FlagsTabSkeleton />;
 
   const openFlag = flags.find((f) => f.key === openKey) ?? null;
 

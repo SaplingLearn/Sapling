@@ -207,7 +207,7 @@ export const WIKI_TIERS = [
 export const WIKI_MASTERY_FORMULA = 'after = P(knows it | your answer), then + learning step';
 
 export const WIKI_MASTERY_MOVES = [
-  { source:'Quiz answer', value:'evidence', note:'Each question is one piece of evidence, weighed by how easy it is to guess. A question counts once a day, so retaking a quiz cannot farm mastery.' },
+  { source:'Quiz answer', value:'evidence', note:'Each question is one piece of evidence, weighed by how easy it is to guess. A question counts once a day, and answers on a concept within the same few hours count for less after the first, so retaking a quiz cannot farm mastery.' },
   { source:'Graded check', value:'evidence', note:'A check item you answer in Learn. Hints you used lower the credit, and a shown answer earns none.' },
   { source:'Tutor turn', value:'no change', note:'Conversation never moves mastery. Only graded answers do, so no chat can hand you a mastered node.' },
   { source:'New concept', value:'0.00', note:'Whatever planted it — a document, a note, a tutor session — a concept arrives unexplored. Extracting seeds your tree, it does not grade it.' },
@@ -241,7 +241,7 @@ export const WIKI_MODES = [
 
 /** routes/documents.py: ALLOWED_EXTENSIONS and MAX_FILE_SIZE. */
 export const WIKI_UPLOAD_SPECS = [
-  { label:'File types', value:'PDF · DOCX · PPTX', note:'Anything else is refused at upload. Photos and images are not accepted here.' },
+  { label:'File types', value:'PDF · DOCX · PPTX · XLSX', note:'Anything else is refused at upload. Photos and images are not accepted here.' },
   { label:'Size limit', value:'100 MB', note:'Per file. A larger one is rejected before any processing starts.' },
   { label:'Text extraction', value:'Docling, then Tesseract', note:'A layout-aware pass first, falling back to plain OCR. A clean digital PDF reads better than a scan, and a scan better than handwriting.' },
   { label:'Retries', value:'Processed once', note:'An upload that gets retried after a flaky connection or a second tap is recognised as the same request and not run through the pipeline again.' },

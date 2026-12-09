@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatResetAt, tutorPauseMessage } from "./BudgetPausedBanner";
+import { aiLimitReachedMessage } from "@/lib/resetTime";
 
 /** The month and day `at` falls on in the runner's zone, as the banner prints them. */
 const monthDay = (at: string) => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric" });
@@ -46,5 +47,12 @@ describe("tutorPauseMessage (#866 K35)", () => {
   it("a rate-limit-only pause holds no check: practice and review keep working", () => {
     expect(tutorPauseMessage(null, false)).toBe("Tutor chat paused for now. Practice and review keep working.");
     expect(tutorPauseMessage(null, false, false)).toContain("Practice and review keep working");
+  });
+});
+
+describe("tutorPauseMessage: the AI limit (#866 K11)", () => {
+  it("says the limit is reached in the words Settings → AI plan uses", () => {
+    expect(tutorPauseMessage(null, false, false, true)).toBe("You've reached today's limit for AI features. It resets tomorrow.");
+    expect(tutorPauseMessage("2026-12-08T00:00:00Z", false, false, true)).toBe(aiLimitReachedMessage("2026-12-08T00:00:00Z"));
   });
 });

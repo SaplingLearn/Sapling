@@ -14,7 +14,7 @@
 // One grid with a 20px leading column, so every line starts on the title's
 // edge. G adds it to Google Calendar (when connected; a tick once it is
 // there). Edit makes the same shape editable in place, as a calendar's quick
-// edit: an underlined title, each row's value a borderless control; Delete
+// edit: an underlined title, each row's value its own visible field; Delete
 // bottom-left (two clicks), Cancel and Save bottom-right.
 //
 // Motion: between viewing and editing the height eases to the new content
@@ -27,7 +27,7 @@ import { cn } from "@/lib/cn";
 import { useFlag } from "@/context/FlagsContext";
 import { plural } from "@/lib/plural";
 import { TIER_COLOR, TIER_ORDER, type MasteryTier } from "@/lib/mastery";
-import { flashcardsHref, studyHref } from "@/lib/toolHrefs";
+import { flashcardsHref, studyGuideHref, studyHref } from "@/lib/toolHrefs";
 import { Icon } from "@/components/Icon";
 import { GoogleMark } from "@/components/GoogleMark";
 import { Button, Tooltip } from "@/components/ui";
@@ -51,6 +51,7 @@ export const CARD_COPY = {
   pickDate: "Pick a date",
   save: "Save",
   cancel: "Cancel",
+  fromGradescope: "From Gradescope",
   fromSyllabus: "From your syllabus",
   addedByYou: "Added by you",
   onGoogle: "On Google Calendar",
@@ -114,12 +115,13 @@ function Coverage({ concepts, reading }: { concepts: CoveredConcept[] | null; re
 const GRID = "grid grid-cols-[20px_minmax(0,1fr)] gap-x-3";
 /** A 32px icon button in the title's line. */
 const ACTION = "size-8 p-0 justify-center text-text-dim hover:text-text";
-/** An inline control: reads as the row's text, with a soft wash on hover and
- *  focus. The negative margin keeps its text on the title's edge. */
+/** An inline control: a field you can see, in the app's field look (ui/field),
+ *  sized to the row's text. The negative margin keeps its text on the title's
+ *  edge, so the box sits a little outside it. */
 const INLINE =
-  "-mx-2 w-[calc(100%+1rem)] rounded-sm border-0 bg-transparent px-2 py-1 text-md leading-5 text-text outline-none " +
-  "hover:bg-bg-subtle focus-visible:bg-bg-subtle focus-visible:shadow-[0_0_0_2px_var(--accent-soft)] " +
-  "[transition:background-color_var(--dur-fast)_var(--ease-out)]";
+  "-mx-2 w-[calc(100%+1rem)] rounded-sm border border-border bg-bg-input px-2 py-1 text-md leading-5 text-text outline-none " +
+  "hover:border-border-strong focus-visible:border-accent focus-visible:shadow-[0_0_0_2px_var(--accent-soft)] " +
+  "[transition:border-color_var(--dur-fast)_var(--ease-out),box-shadow_var(--dur-fast)_var(--ease-out)]";
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 function Row({ lead, label, children, editing = false }: { lead: React.ReactNode; label: string; children: React.ReactNode; editing?: boolean }) {
@@ -134,8 +136,8 @@ function Row({ lead, label, children, editing = false }: { lead: React.ReactNode
   );
 }
 
-/** The app's dropdown (CustomSelect) dressed as the row's text: no box, the
- *  same soft wash as the other inline fields on hover and focus. */
+/** The app's dropdown (CustomSelect) sized to the row's text, in the same
+ *  visible field look as the other inline fields. */
 function InlineSelect({ label, value, onChange, options, testid }: {
   label: string; value: string; onChange: (v: string) => void;
   options: { value: string; label: string }[]; testid: string;
@@ -145,9 +147,9 @@ function InlineSelect({ label, value, onChange, options, testid }: {
       options={options.map((o) => ({ ...o, testId: `${testid}-${o.value}` }))}
       className={cn(
         "-mx-2 w-[calc(100%+1rem)]",
-        "[&>button]:border-transparent [&>button]:bg-transparent [&>button]:rounded-sm",
-        "[&>button:hover]:bg-bg-subtle [&>button:focus-visible]:bg-bg-subtle [&>button:focus-visible]:outline-none",
-        "[&>button:focus-visible]:shadow-[0_0_0_2px_var(--accent-soft)] [&>button[aria-expanded=true]]:bg-bg-subtle",
+        "[&>button]:border [&>button]:border-border [&>button]:bg-bg-input [&>button]:rounded-sm",
+        "[&>button:hover]:border-border-strong [&>button:focus-visible]:border-accent [&>button:focus-visible]:outline-none",
+        "[&>button:focus-visible]:shadow-[0_0_0_2px_var(--accent-soft)] [&>button[aria-expanded=true]]:border-accent",
       )}
       triggerStyle={{ padding: "4px 8px", fontSize: 13, lineHeight: "20px" }} />
   );
@@ -157,7 +159,7 @@ function InlineSelect({ label, value, onChange, options, testid }: {
 function InlineDate({ iso, onChange }: { iso: string; onChange: (iso: string) => void }) {
   const day = iso ? parseDay(iso) : null;
   return (
-    <span className={cn(INLINE, "relative block cursor-pointer has-[:focus-visible]:bg-bg-subtle has-[:focus-visible]:shadow-[0_0_0_2px_var(--accent-soft)]")}>
+    <span className={cn(INLINE, "relative block cursor-pointer hover:border-border-strong has-[:focus-visible]:border-accent has-[:focus-visible]:shadow-[0_0_0_2px_var(--accent-soft)]")}>
       <span className={day ? "" : "text-text-muted"}>{day ? `${longDate(day)}, ${day.getFullYear()}` : CARD_COPY.pickDate}</span>
       <input type="date" aria-label={FORM_COPY.date} value={iso} onChange={(e) => onChange(e.target.value)}
         onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch { /* not every browser lets a click open it */ } }}
@@ -166,7 +168,7 @@ function InlineDate({ iso, onChange }: { iso: string; onChange: (iso: string) =>
   );
 }
 
-const kindOfType = (t: string): CalItem["kind"] => (t === "exam" ? "Exam" : t === "quiz" ? "Quiz" : "Homework");
+const kindOfType = (t: string): CalItem["kind"] => (t === "exam" ? "Exam" : t === "quiz" ? "Quiz" : t === "project" ? "Project" : "Homework");
 
 /** Height that eases to whatever its content is (ResizeObserver-measured).
  *  A callback ref: Radix mounts the card's content after this component, so
@@ -298,7 +300,14 @@ function CardView({ item, today, userId, onGoogle, inline, actions, prepareHref 
 /** One simple way on: the concepts it covers, in Flashcards; else the course
  *  in Study. None while reading what it covers, or with Study hidden. */
 function studyLinkFor(item: CalItem, coverage: CoveredConcept[] | null, studyShown: boolean) {
-  if (!studyShown || !item.courseId || coverage === null) return null;
+  if (!studyShown || !item.courseId) return null;
+  if (item.raw.source === "gradescope") {
+    return {
+      href: studyGuideHref({ course: item.courseId, assignment: item.id, semester: item.raw.semester }),
+      label: "Create study guide",
+    };
+  }
+  if (coverage === null) return null;
   return coverage.length > 0
     ? { href: flashcardsHref(item.courseId, coverage.map((c) => c.name)), label: CARD_COPY.studyThese }
     : { href: studyHref(item.courseId), label: CARD_COPY.goStudy };
@@ -306,7 +315,10 @@ function studyLinkFor(item: CalItem, coverage: CoveredConcept[] | null, studySho
 
 /** Where the date came from, and whether it is on Google: "From your syllabus · On Google Calendar". */
 function provenanceOf(item: CalItem, onGoogle: boolean): string {
-  const from = item.raw.source === "syllabus" ? CARD_COPY.fromSyllabus : item.raw.source === "manual" ? CARD_COPY.addedByYou : null;
+  const sourceLabels: Record<string, string> = {
+    gradescope: CARD_COPY.fromGradescope, syllabus: CARD_COPY.fromSyllabus, manual: CARD_COPY.addedByYou,
+  };
+  const from = sourceLabels[item.raw.source ?? ""] ?? null;
   return [from, onGoogle ? CARD_COPY.onGoogle : null].filter(Boolean).join(" · ");
 }
 

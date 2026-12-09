@@ -32,7 +32,7 @@ export const CARD = "card flex flex-col p-6 max-md:p-4";
  * shape (the progress line, its bar, the card), so nothing jumps when the
  * question lands.
  */
-function OpeningSkeleton() {
+export function OpeningSkeleton() {
   return (
     <div
       role="status"

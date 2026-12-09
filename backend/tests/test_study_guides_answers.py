@@ -17,7 +17,7 @@ import pytest
 
 import services.quiz.submission as quiz_submission
 from learning.evidence import Evidence
-from learning.params import BKT_PROFICIENT, RUNG_ASSISTED_MIN, RUNG_NO_CREDIT_MIN
+from learning.params import BAND_DEVELOP_MAX, RUNG_ASSISTED_MIN, RUNG_NO_CREDIT_MIN
 from models.study_guide import (
     CheckBlock,
     CheckOption,
@@ -139,6 +139,19 @@ def world(monkeypatch, sink):
     monkeypatch.setattr(answers, "academics",
                         SimpleNamespace(offering_course_id=lambda offering_id: COURSE))
     monkeypatch.setattr(answers.graph_service, "apply_graph_update", apply_graph_update)
+
+    def read_states(user_id, node_ids, now=None):
+        """Spec §13 A160: the skill the reader shows. Every concept here has a
+        graded answer of its own (its score is its skill) unless it is named
+        in `box["unmeasured"]`."""
+        names = {node_id: name for name, node_id in NODE_IDS.items()}
+        return {
+            n: SimpleNamespace(p_known=box["scores"][names[n]], opps=1)
+            for n in node_ids if names.get(n) in box["scores"] and names[n] not in box["unmeasured"]
+        }
+
+    box["unmeasured"] = set()
+    monkeypatch.setattr(answers, "read_states", read_states)
     return box
 
 
@@ -202,7 +215,8 @@ def test_a_wrong_first_answer_writes_incorrect_evidence_and_gives_the_nudge(worl
 
 
 def test_the_mastery_change_reports_tiers_before_and_after(world):
-    world["scores"]["Loops"] = BKT_PROFICIENT - STEP / 2  # one correct answer short
+    # one correct answer short of Proficient (the ladder's top level, A160)
+    world["scores"]["Loops"] = BAND_DEVELOP_MAX - STEP / 2
     out = _answer("s1-i2", "b")
     assert out.mastery.model_dump() == {"concept": "Loops", "before": "learning", "after": "mastered"}
 
@@ -223,6 +237,15 @@ def test_before_is_the_tier_the_student_was_shown_not_the_estimates_prior(world,
     )
     out = _answer("s1-i2", "a")
     assert out.mastery.model_dump() == {"concept": "Loops", "before": "struggling", "after": "struggling"}
+
+
+def test_a_concept_never_graded_moves_from_not_started(world, monkeypatch):
+    """Spec §13 A160: a concept with no graded answer read Not started on every
+    screen, whatever score it is stored with, so its first move starts there."""
+    world["scores"]["Loops"] = 0.5
+    world["unmeasured"].add("Loops")
+    out = _answer("s1-i2", "b")
+    assert out.mastery.model_dump() == {"concept": "Loops", "before": "unexplored", "after": "learning"}
 
 
 def test_a_graph_that_moves_nothing_reports_no_change(world, monkeypatch):

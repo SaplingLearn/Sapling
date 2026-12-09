@@ -37,6 +37,7 @@
 import { LEVEL_WORDS, carriesSkill, type SkillLevel } from "@/lib/levels";
 import { handoffPracticeDueHref } from "@/lib/learningHandoffs";
 import type { AssessmentConcepts } from "@/lib/topicChecklistApi";
+import { skillPercentOf } from "@/lib/levels";
 
 /** One day, in ms. */
 const DAY_MS = 86_400_000;
@@ -234,12 +235,12 @@ const weekDeltaOf = (node: any, weekAgo: number): number =>
   typeof node.week_delta === "number" ? node.week_delta : deltaSince(node.mastery_events, weekAgo);
 
 const masteryPct = (st: Status, score: unknown) =>
-  st === "new" ? 0 : Math.max(0, Math.min(100, Math.round((Number(score) || 0) * 100)));
+  st === "new" ? 0 : skillPercentOf(Number(score) || 0);
 
-/** The sentence on an unmastered concept that rests on unmastered prerequisites. */
+/** The sentence on a concept that rests on prerequisites below Proficient. */
 function gapSentence(weak: string[]): string {
   const one = weak.length === 1;
-  return `Based on ${weak.join(" and ")}, which ${one ? "isn't" : "aren't"} mastered yet. You can still start, but expect to revisit ${one ? "it" : "them"}.`;
+  return `Based on ${weak.join(" and ")}, which ${one ? "isn't" : "aren't"} proficient yet. You can still start, but expect to revisit ${one ? "it" : "them"}.`;
 }
 
 /** A concept's gap sentence, or "" when nothing unmastered sits under it. */

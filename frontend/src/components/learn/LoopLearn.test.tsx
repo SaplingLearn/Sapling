@@ -43,7 +43,7 @@ vi.mock("next/link", () => ({
 }));
 
 const api = vi.hoisted(() => ({
-  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(),
+  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(), getLoopCheckable: vi.fn(),
   startLoopSession: vi.fn(), setLoopGoal: vi.fn(), nextLoopProbe: vi.fn(), answerLoopProbe: vi.fn(),
   getLoopPlan: vi.fn(), approveLoopPlan: vi.fn(), streamLoopChat: vi.fn(), streamLoopCheckAnswer: vi.fn(),
   postLoopAttempt: vi.fn(), requestLoopHint: vi.fn(), requestLoopHintTurn: vi.fn(), closeLoopSession: vi.fn(),
@@ -88,6 +88,10 @@ import { LoopLearn } from "./LoopLearn";
 import crisisFixture from "@/test-utils/crisisSupport.json";
 import { chatOpens, chatStartOf } from "@/test-utils/chatStart";
 import type { StreamChatHandlers } from "@/lib/api";
+import { linesAt } from "@/lib/greeting";
+
+/** One of the lines the greeting may say right now, with or without a name. */
+const isTodaysGreeting = (n: string) => linesAt(new Date()).some((l) => n.startsWith(l(null).replace(/\?$/, "")));
 
 const course = { course_id: "c1", course_name: "Intro CS", course_code: "CS 101" }; // the EnrolledCourse fields LoopLearn reads
 const open = (id: string, phase: string, started: string) => ({ session_id: id, topic: `t ${id}`, started_at: started, phase });
@@ -159,6 +163,7 @@ beforeEach(() => {
   router.replace.mockReset();
   Object.values(toast).forEach((f) => f.mockReset());
   api.getCourses.mockResolvedValue({ courses: [course] });
+  api.getLoopCheckable.mockResolvedValue([]); // a chat's Check me concepts (none unless a test says)
   api.getLoopSessionStatus.mockImplementation(async (id: string) => {
     const listing = await api.listLoopSessionsFor.mock.results.at(-1)?.value;
     const current = listing?.sessions?.find((session: { session_id: string }) => session.session_id === id);
@@ -3177,7 +3182,7 @@ describe("LoopLearn — the Tutor shell (wireframes T1–T3, T9, T10)", () => {
     render(<LoopLearn />);
     await screen.findByTestId("chat-home");
     // the home shows itself (and focuses its heading) once its first reads land
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)/ })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: isTodaysGreeting })).toHaveFocus());
     expect(screen.getByTestId("loop-phase").getAttribute("data-view")).toBe("home");
     expect(api.startLoopSession).not.toHaveBeenCalled();
     expect(api.nextLoopProbe).not.toHaveBeenCalled();

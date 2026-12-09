@@ -258,7 +258,7 @@ def test_the_journal_says_which_rows_a_combination_graded(db_conn):
     """learning_evidence_commit admits, checks and inserts `multi_concept`:
     a multi-concept item's row journals true at the partial weight; every
     other row journals NULL, as before the column existed."""
-    from learning.params import WEIGHT_MULTI_CONCEPT
+    from learning.params import WEIGHT_MULTI_CONCEPT, WEIGHT_SAME_SITTING
     from tests.integration.test_learning_evidence_transaction_db import apply, evidence, journal
     from tests.integration.test_learning_goals_db import _node
 
@@ -271,4 +271,6 @@ def test_the_journal_says_which_rows_a_combination_graded(db_conn):
     apply(evidence(node, tagged=False))
     rows = journal(db_conn, node)
     assert [r["multi_concept"] for r in rows] == [True, None]
-    assert rows[0]["weight"] == WEIGHT_MULTI_CONCEPT and rows[1]["weight"] == 1.0
+    # The second answer is moments after the first, the same sitting (spec
+    # §13 A157): its weight is the sitting's, not the combination's.
+    assert rows[0]["weight"] == WEIGHT_MULTI_CONCEPT and rows[1]["weight"] == WEIGHT_SAME_SITTING

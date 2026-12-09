@@ -1,3 +1,4 @@
+import { invalidateForWrite } from '@/lib/readCacheRules';
 import { API_URL, fetchJSON } from './client';
 
 // Assignments and the Google Calendar connection: backend/routes/calendar.py
@@ -14,6 +15,8 @@ export interface Assignment {
   course_id?: string;
   course_code?: string;
   course_name?: string;
+  semester?: string | null;
+  source?: string | null;
 }
 
 export const getUpcomingAssignments = (userId: string) =>
@@ -25,7 +28,12 @@ export const getAllAssignments = (userId: string) =>
 export const extractSyllabus = (formData: FormData, userId?: string): Promise<any> => {
   if (userId) formData.set('user_id', userId);
   return fetch(`${API_URL}/api/calendar/extract`, { method: 'POST', body: formData, credentials: 'include' })
-    .then(async r => { const data = await r.json(); if (!r.ok) throw new Error(String(data?.detail || `HTTP ${r.status}`)); return data; });
+    .then(async r => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(String(data?.detail || `HTTP ${r.status}`));
+      invalidateForWrite('POST', '/api/calendar/extract');
+      return data;
+    });
 };
 
 export const saveAssignments = (userId: string, assignments: Array<{ title: string; course_id?: string; due_date: string; assignment_type?: string | null; notes?: string | null }>) =>

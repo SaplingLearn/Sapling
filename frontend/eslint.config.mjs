@@ -372,6 +372,15 @@ const eslintConfig = [
       // Admin "Account tools" dialog (seed / wipe / copy an account). New file,
       // no baselined backlog.
       "src/components/screens/admin/AccountToolsDialog.tsx",
+      // AI plans (2026-12-07): Admin → Plans, the per-student AI usage dialog,
+      // the Remove access confirm moved out of Admin.tsx, and Settings → AI
+      // plan. New files, no backlog.
+      "src/components/screens/admin/AiPlansTab.tsx",
+      "src/components/screens/admin/AiUsageDialog.tsx",
+      "src/components/screens/admin/RemoveAccessDialog.tsx",
+      "src/components/settings/AiPlanSection.tsx",
+      // Their failed-read box; its "Try again" testid is passed in.
+      "src/components/RetryAlert.tsx",
       // Study guides (the reader, the home, the New study guide dialog): every
       // file under components/studyGuide/ that renders an intrinsic control.
       // New files, no baselined backlog.

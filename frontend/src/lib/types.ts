@@ -1,3 +1,5 @@
+import type { AiLimitMode, AiTierSlug } from './aiPlanTypes';
+
 export interface GraphNode {
   id: string;
   concept_name: string;
@@ -342,6 +344,8 @@ export interface GradedAssignment {
   assignment_type: string | null;
   notes: string | null;
   source: "manual" | "syllabus" | "gradescope";
+  gradescope_assignment_path?: string | null;
+  gradescope_assignment_url?: string;
   // Bell curve fields — null when no curve applied
   curve_class_mean: number | null;
   curve_class_sd: number | null;
@@ -555,6 +559,12 @@ export interface AdminUserListItem {
   last_sign_in_at: string | null;
   created_at: string;
   roles: Role[];
+  /** The student's AI plan tier (services/ai_plans). Absent when the tier
+   *  read failed: the list then shows no tier rather than a wrong one. */
+  ai_tier?: AiTierSlug;
+  /** That tier's name as the admins set it (Admin → Plans can rename one). */
+  ai_tier_name?: string;
+  ai_limit_mode?: AiLimitMode;
 }
 
 export interface PaginatedUsers {

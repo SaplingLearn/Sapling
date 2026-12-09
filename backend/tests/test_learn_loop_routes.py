@@ -175,6 +175,8 @@ NO_MODEL_ROUTES = [
     "/check/next",
     # Tutor hierarchy: a chat's quick check — no model, the loop-action budget inline
     "/chat/check",
+    # ...and the concepts it can check, read after the chat opens (no model)
+    "/checkable",
     "/probe/next",
     "/probe/answer",
     # Tutor plans: the practice exam, taken as a quiz in the chat, ends here
@@ -1912,6 +1914,42 @@ def test_a_recheck_the_writer_forced_reports_its_reduced_credit(gate_on, seams):
         body = client.post("/api/learn/loop/check/answer", json=_answer(answer="n == 0 returns 1")).json()
     assert body["verdict"] == "correct"
     assert body["credit"] == "partial" and body["credit_reasons"] == ["recheck"]
+
+
+def test_an_answer_the_writer_read_as_the_same_sitting_reports_its_reduced_credit(gate_on, seams):
+    """Spec §13 A157: the writer decides the same sitting itself and no
+    receipt field carries it, so the credit reads the weight the journal holds
+    for this answer: the sitting's weight says the sitting reduced it."""
+    from learning.params import WEIGHT_SAME_SITTING
+
+    seams.store["doc"] = _state(rung=0)
+    agent_p, usage_p, _ = _feedback_agent()
+    with agent_p, usage_p, patch_loop("committed_weight", return_value=WEIGHT_SAME_SITTING) as read:
+        body = client.post("/api/learn/loop/check/answer", json=_answer(answer="n == 0 returns 1")).json()
+    assert body["verdict"] == "correct"
+    assert body["credit"] == "partial" and body["credit_reasons"] == ["same_sitting"]
+    entry = seams.store["doc"]["steps"]["qh-1"]
+    assert entry["credit_weight"] == WEIGHT_SAME_SITTING and entry["credit_factors"] == ["same_sitting"]
+    user_id, operation, _receipt, node_id, question_hash = read.call_args.args
+    assert (user_id, node_id, question_hash) == ("u1", "node-1", "qh-1") and operation
+
+
+@pytest.mark.parametrize("journaled", [1.0, None, "unavailable"])
+def test_a_journal_that_shows_no_sitting_leaves_the_receipts_credit(gate_on, seams, journaled):
+    """A full journaled weight, no single row for the answer, or a journal
+    that cannot be read: the credit is the receipt's, and the grade is saved."""
+    from learning.evidence import PlanningPersistenceUnavailable
+
+    seams.store["doc"] = _state(rung=0)
+    agent_p, usage_p, _ = _feedback_agent()
+    read = (
+        {"side_effect": PlanningPersistenceUnavailable("journal down")}
+        if journaled == "unavailable" else {"return_value": journaled}
+    )
+    with agent_p, usage_p, patch_loop("committed_weight", **read):
+        body = client.post("/api/learn/loop/check/answer", json=_answer(answer="n == 0 returns 1")).json()
+    assert body["verdict"] == "correct" and body["credit"] == "full"
+    assert seams.store["doc"]["steps"]["qh-1"]["credit_factors"] == []
 
 
 @pytest.mark.parametrize(

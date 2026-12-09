@@ -1,5 +1,6 @@
 /** Pieces LoopLearn and its panels share (moved out of LoopLearn.tsx). */
 import type { LoopHintResponse, StudentConfidence } from "@/lib/api";
+import { focusInLog } from "@/components/chat/followBottom";
 
 /** A learning goal's free text, as the goal editor caps it (POST /goal's `text`),
  *  and its target concepts' cap, re-exported beside it for the goal's checks. */
@@ -43,4 +44,5 @@ export function hintDenial(denied: string, lifts: LoopHintResponse["lifts"], att
  *  by the question). One open question at a time. */
 export const OPEN_QUESTION_ID = "loop-open-question";
 
-export const focusAnswerStart = (card: HTMLElement | null) => card?.querySelector<HTMLElement>("[data-answer-start]")?.focus();
+/** Focus a card's first answer control, without jumping the log (chat/followBottom.ts `focusInLog`). */
+export const focusAnswerStart = (card: HTMLElement | null) => focusInLog(card?.querySelector<HTMLElement>("[data-answer-start]"));

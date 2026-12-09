@@ -5,6 +5,7 @@ All Supabase calls are mocked so no live DB connection is needed.
 """
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -107,17 +108,60 @@ def _enrollment_row(course_id: str, code: str = "", name: str = "Course",
 
 class TestEnsureUserExists:
     def test_insert_payload_omits_name_after_identity_split(self):
-        """`name` moved to user_profiles (migration 0024); the users insert must
+        """`name` moved to user_profiles (migration 0024); the users write must
         not reference it or the real-DB write raises."""
         factory, mocks = _cached_mock_table({"users": []})  # no existing row
         with patch("services.graph_service.table", side_effect=factory):
             ensure_user_exists("u1")
 
         users = mocks["users"]
-        users.insert.assert_called_once()
-        payload = users.insert.call_args[0][0]
+        users.upsert.assert_called_once()
+        payload = users.upsert.call_args[0][0]
         assert "name" not in payload
         assert payload == {"id": "u1", "streak_count": 0}
+
+    def test_create_is_a_do_nothing_upsert_not_a_blind_insert(self):
+        """#678 item 1: the race is absorbed by ON CONFLICT DO NOTHING, not by
+        `except Exception: pass`. DO NOTHING (not a merge) so a race loser
+        does not fire `users`' update triggers for a no-op."""
+        factory, mocks = _cached_mock_table({"users": []})
+        with patch("services.graph_service.table", side_effect=factory):
+            ensure_user_exists("u1")
+        mocks["users"].insert.assert_not_called()
+        call = mocks["users"].upsert.call_args
+        assert call.kwargs["ignore_duplicates"] is True
+        assert call.kwargs["on_conflict"] == "id"
+
+    def test_a_write_failure_is_no_longer_swallowed(self):
+        """#678 item 1: the old blind `except` could not tell a duplicate from
+        a timeout or a 5xx — the caller carried on believing the row existed."""
+        factory, mocks = _cached_mock_table({"users": []})
+        request = httpx.Request("POST", "http://x")
+        factory("users").upsert.side_effect = httpx.HTTPStatusError(
+            "boom", request=request, response=httpx.Response(503, request=request),
+        )
+        with patch("services.graph_service.table", side_effect=factory):
+            with pytest.raises(httpx.HTTPStatusError):
+                ensure_user_exists("u1")
+        assert mocks["users"].upsert.called
+
+    def test_async_twin_is_the_same_do_nothing_upsert(self):
+        import asyncio
+
+        calls = {}
+
+        def factory(name):
+            mock = MagicMock()
+            mock.aselect = AsyncMock(return_value=[])
+            mock.aupsert = AsyncMock(return_value=[])
+            calls[name] = mock
+            return mock
+
+        with patch("services.graph_service.table", side_effect=factory):
+            asyncio.run(gs.aensure_user_exists("u1"))
+        calls["users"].ainsert.assert_not_called()
+        assert calls["users"].aupsert.call_args[0][0] == {"id": "u1", "streak_count": 0}
+        assert calls["users"].aupsert.call_args[1]["ignore_duplicates"] is True
 
     def test_does_not_create_profile_row(self):
         """A stub user has no display name yet; onboarding/oauth own user_profiles."""
@@ -357,8 +401,15 @@ def _days_ago_iso(days: float) -> str:
 
 
 def _event(node_id: str, delta: float, days_ago: float) -> dict:
+    """A graded answer (an evidence row) that moved the belief by `delta`."""
     return {"node_id": node_id, "delta": delta, "reason": "r",
-            "created_at": _days_ago_iso(days_ago)}
+            "created_at": _days_ago_iso(days_ago), "event_type": "evidence",
+            "p_before": 0.5, "p_after": 0.5 + delta}
+
+
+#: The keys a node's `mastery_events` carry on the wire (graph_service._WIRE_EVENT_KEYS).
+def _wire_events(rows: list) -> list:
+    return [{k: r.get(k) for k in ("node_id", "delta", "reason", "created_at")} for r in rows]
 
 
 class TestWeekDelta:
@@ -414,7 +465,8 @@ class TestWeekDelta:
         assert self._node(graph, "n1")["week_delta"] == pytest.approx(0.1)
 
     def test_is_the_net_change_and_never_negative_zero(self):
-        graph = self._graph([_event("n1", 0.2, 3), _event("n1", -0.05, 2),
+        graph = self._graph([_event("n1", 0.0, 30), _event("n2", 0.0, 30),
+                             _event("n1", 0.2, 3), _event("n1", -0.05, 2),
                              _event("n2", 0.1, 2), _event("n2", -0.1, 1)])
         assert self._node(graph, "n1")["week_delta"] == pytest.approx(0.15)
         assert str(self._node(graph, "n2")["week_delta"]) == "0.0"
@@ -422,13 +474,21 @@ class TestWeekDelta:
     def test_reads_naive_and_z_suffixed_timestamps_as_utc(self):
         now = datetime.now(timezone.utc)
         graph = self._graph([
-            {"node_id": "n1", "delta": 0.1,
-             "created_at": now.replace(tzinfo=None).isoformat()},
-            {"node_id": "n1", "delta": 0.2,
-             "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")},
-            {"node_id": "n1", "delta": 9.0, "created_at": "not a timestamp"},
+            _event("n1", 0.0, 30),
+            {**_event("n1", 0.1, 0), "created_at": now.replace(tzinfo=None).isoformat()},
+            {**_event("n1", 0.2, 0), "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")},
+            {**_event("n1", 9.0, 0), "created_at": "not a timestamp"},
         ])
         assert self._node(graph, "n1")["week_delta"] == pytest.approx(0.3)
+
+    def test_a_first_answer_moves_from_not_started_and_only_answers_count(self):
+        """Spec §13 A160: the change is what the screens showed move — a first
+        graded answer from 0, never from the prior — and a row that is not a
+        graded answer (legacy, seeded) moves nothing."""
+        seeded = {**_event("n2", 0.3, 1), "event_type": "legacy"}
+        graph = self._graph([seeded, _event("n2", 0.12, 0.5)])
+        assert self._node(graph, "n2")["week_delta"] == pytest.approx(0.62)  # 0 -> 0.62
+        assert self._node(self._graph([seeded]), "n2")["week_delta"] == 0.0
 
     def test_a_subject_root_carries_no_week_delta(self):
         root = self._node(self._graph([_event("n1", 0.2, 1)]), "subject_root__c1")
@@ -472,10 +532,12 @@ class TestWeekDelta:
         assert events_tbl.select_with_count.call_args.kwargs["offset"] == MAX_ROWS
         n1, n2 = self._node(graph, "n1"), self._node(graph, "n2")
         assert n1["week_delta"] == pytest.approx(0.09)
-        assert n2["week_delta"] == pytest.approx(0.03)
+        # n2's one answer is its first: it moved from Not started (0), not from
+        # its p_before (spec §13 A160)
+        assert n2["week_delta"] == pytest.approx(0.53)
         # The kept tail is the NEWEST five, not five 400-day-old rows.
-        assert n1["mastery_events"][-2:] == recent[:2]
-        assert n2["mastery_events"] == recent[2:]
+        assert n1["mastery_events"][-2:] == _wire_events(recent[:2])
+        assert n2["mastery_events"] == _wire_events(recent[2:])
         assert n1["learning_velocity"] > 0 and n2["learning_velocity"] > 0
 
     def test_a_failed_history_read_sends_no_week_delta_rather_than_zero(self):
@@ -1508,9 +1570,13 @@ class TestAsyncReadTwins:
     def test_aget_graph_inserts_a_missing_user_like_the_sync_one(self):
         data = {"users": [], "graph_nodes": [], "graph_edges": [], "enrollments": []}
         (_, sync_calls), (_, async_calls) = self._both(gs.get_graph, gs.aget_graph, data, "u1")
-        inserts = [c for c in async_calls["users"] if c[0] == "insert"]
-        assert inserts == [c for c in sync_calls["users"] if c[0] == "insert"]
-        assert inserts and inserts[0].args[0] == {"id": "u1", "streak_count": 0}
+        # #678 item 1: a DO NOTHING upsert on both seams, never a blind insert.
+        writes = [c for c in async_calls["users"] if c[0] == "aupsert"]
+        assert [c.args for c in writes] == [
+            c.args for c in sync_calls["users"] if c[0] == "upsert"
+        ]
+        assert writes and writes[0].args[0] == {"id": "u1", "streak_count": 0}
+        assert not [c for c in async_calls["users"] if c[0] in ("insert", "ainsert")]
 
     def test_aget_courses_matches_get_courses(self):
         data = {**_PARITY_GRAPHS["full"], "graph_nodes": [{"id": "n1"}, {"id": "n2"}]}

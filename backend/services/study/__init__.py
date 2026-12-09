@@ -9,6 +9,8 @@ is the HTTP layer over these.
   (``read_daily_goal`` / ``set_daily_goal``) and its bounds.
 - ``next``: ``get_next``, the learner-next buckets for Focus / Quick Reviews
   (W8.3).
+- ``readiness``: ``get_readiness``, one exam's covered concepts with each
+  one's skill today and on the exam's day, and the mean of each (spec §13 A159).
 
 There is no ``errors.py``: the daily/goal handlers have no failure of their
 own to report (the goal's range is the route's body validation). ``get_next``
@@ -28,6 +30,7 @@ from services.study.goal import (
     set_daily_goal,
 )
 from services.study.next import get_next
+from services.study.readiness import get_readiness
 
 __all__ = [
     "DEFAULT_GOAL_MIN",
@@ -36,6 +39,7 @@ __all__ = [
     "clamp_tz_offset",
     "get_daily",
     "get_next",
+    "get_readiness",
     "local_date",
     "read_daily_goal",
     "set_daily_goal",

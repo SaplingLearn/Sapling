@@ -8,7 +8,7 @@ import { FullHeightScreen } from "../FullHeightScreen";
 import { Icon } from "../Icon";
 import { Avatar } from "../Avatar";
 import { ProfileView } from "../ProfileView";
-import { SettingsFormSkeleton } from "../Skeleton";
+import { SettingsSkeleton } from "./SettingsSkeleton";
 import { useToast } from "../ToastProvider";
 import { SettingsNav, isSettingsTab, type SettingsTab } from "../settings/SettingsNav";
 import { SettingSwitch } from "../settings/SettingSwitch";
@@ -16,7 +16,8 @@ import { AnalyticsPreference } from "../settings/AnalyticsPreference";
 import { CosmeticsManager } from "../settings/CosmeticsManager";
 import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
 import { QuizV2PrefsSection } from "./QuizV2PrefsSection";
-import { useFlag } from "@/context/FlagsContext";
+import { AiPlanSection } from "../settings/AiPlanSection";
+import { SectionHeader } from "../settings/SectionHeader";
 import { useUser } from "@/context/UserContext";
 import {
   updateSettings,
@@ -44,7 +45,6 @@ import { cn } from "@/lib/cn";
 
 export function Settings() {
   const toast = useToast();
-  const quizHidden = useFlag("hide_quiz") === "on";
   const { userId, userName, avatarUrl, userReady, signOut, setAvatarUrl, refreshProfile } = useUser();
   const [tab, setTab] = React.useState<SettingsTab>("profile");
   // `/settings?tab=data` opens on that section: the section list on
@@ -343,7 +343,7 @@ export function Settings() {
       <div className="flex flex-col md:flex-row flex-1 min-h-0">
         <SettingsNav active={tab} onSelect={setTab} onSignOut={handleSignOut} />
         <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
-          {!settings && tab !== "cosmetics" && <SettingsFormSkeleton />}
+          {!settings && !OWN_DATA_TABS.has(tab) && <SettingsSkeleton />}
           {tab === "profile" && settings && (
             <div className="max-w-150">
               <SectionHeader
@@ -535,7 +535,7 @@ export function Settings() {
                 />
               </SettingRow>
               {/* Quiz defaults (hidden under hide_quiz): its own titled block. */}
-              {!quizHidden && <QuizV2PrefsSection />}
+              <QuizV2PrefsSection />
             </div>
           )}
 
@@ -555,6 +555,8 @@ export function Settings() {
               ))}
             </div>
           )}
+
+          {tab === "plan" && userId && <AiPlanSection userId={userId} />}
 
           {tab === "data" && (
             <div className="max-w-150">
@@ -627,25 +629,16 @@ const VISIBILITY_HELP: Record<string, string> = {
 
 const visibilityHelp = (value: string | null | undefined) => VISIBILITY_HELP[value ?? "public"] ?? VISIBILITY_HELP.public;
 
+/** The tabs that load their own data, not the settings row: no page
+ *  skeleton while that row loads. */
+const OWN_DATA_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>(["cosmetics", "plan"]);
+
 const NOTIFICATION_ROWS = [
   ["Email", "notification_email", "Sent to the address you sign in with."],
   ["Push", "notification_push", "On this device, even when Sapling is closed."],
   ["In-app", "notification_in_app", "Shown inside Sapling while you use it."],
   ["Show when I'm active", "activity_status_visible", "Other people can see that you are on Sapling right now."],
 ] as const;
-
-/** A section's title, one line about it, and at most one action beside them. */
-function SectionHeader({ title, lead, action }: { title: string; lead: string; action?: React.ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-3 flex-wrap mb-5">
-      <div>
-        <h2 className="h-serif text-2xl m-0">{title}</h2>
-        <p className="text-sm text-text-dim mt-1 mb-0">{lead}</p>
-      </div>
-      {action}
-    </div>
-  );
-}
 
 /**
  * One setting: its name and a line of help on the left, its control on the

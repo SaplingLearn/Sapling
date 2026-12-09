@@ -38,7 +38,7 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/admin/jobs admin_jobs_router", "admin_service_route"):
         "#116 queue depth + dead letters (jobs is service-only)",
     ("main.py", "/api/admin/llm admin_llm_router", "admin_service_route"):
-        "#119 llm_budgets / llm_usage are service-only",
+        "#119 ai_tiers / user_ai_plans / llm_usage are service-only",
     ("main.py", "/api/admin/flags admin_flags_router", "admin_service_route"): "feature_flags is service-only",
     ("main.py", "/api/auth auth_handoff_router", "service_route"):
         "sec2 M2 handoff exchange: before a session exists; auth_handoff_consumptions is service-only",
@@ -166,6 +166,23 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "L6: hands back this request's own submit claim (filter: id + user_id + its stamp)",
     ("services/quiz/attempts.py", "abandon_attempt", "service_scope"):
         "L6: the discard claim on an attempt the route loaded as the student",
+    # #597: /answer's quiz_responses INSERT is still a write a STUDENT's token
+    # could do (it holds INSERT + an owner-scoped policy keyed through
+    # quiz_attempts.user_id, 20261108094129/094130) and this opt-out does not
+    # widen it: the function writes the same columns into the same table and
+    # nothing at all into quiz_attempts. What it buys is the ROW LOCK that
+    # makes the write atomic — `SELECT … FOR KEY SHARE` on quiz_attempts, which
+    # under RLS applies that table's UPDATE policy as well as its SELECT one,
+    # and 20261203211919 §5 revokes UPDATE and drops quiz_attempts_update_own
+    # from authenticated. So a student-token caller cannot take the lock at
+    # all, and without the lock the function is only the pre-read again one
+    # statement lower down. The owner is re-checked INSIDE the function (it
+    # runs with RLS behind it), and EXECUTE is granted to service_role alone,
+    # because PostgREST exposes every public-schema function and the frontend
+    # ships the anon key.
+    ("services/quiz/attempts.py", "_insert_response_if_attempt_open", "service_scope"):
+        "#597: the only role that can take the quiz_attempts row lock the atomic answer "
+        "claim needs; same columns a student token could already insert, owner re-checked",
     ("services/quiz/attempts.py", "_sweep_abandoned", "service_scope"):
         "L6: stamps the caller's own stale attempts abandoned (ids read as the student)",
     # Learning system, server-only columns (20261206190000_learning_system_server_only_columns):
@@ -292,8 +309,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#116 gradescope_syncs: the status route's read (filtered to the caller)",
     ("services/legal.py", "record_acceptances", "service_scope"):
         "legal_acceptances is service-only (bucket E): the Terms/Privacy versions accepted at onboarding",
+    ("services/ai_plans/limits.py", "daily_limit_usd", "runs_as_service"):
+        "ai_tiers / user_ai_plans are service-only (bucket E); ai_budget reads the plan's limit",
     ("services/llm_budget.py", "read_status", "runs_as_service"):
-        "#119 llm_budgets / llm_usage are service-only (bucket E)",
+        "#119 ai_tiers / user_ai_plans / llm_usage are service-only (bucket E)",
     ("services/profile/deletion.py", "delete_account", "service_scope"): "users.deleted_at: account state",
     ("services/profiles.py", "get_display_name", "runs_as_service"): "other users' names",
     ("services/profiles.py", "get_display_names", "runs_as_service"): "other users' names",

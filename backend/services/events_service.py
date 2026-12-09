@@ -60,8 +60,6 @@ quiz.started                  usage     quiz_id, concept_node_id, num_questions,
 quiz.completed                usage     quiz_id, concept_node_id, score, total, p_delta
 quiz.tool_empty               usage     tool, feature, expect, concept_node_id
 quiz.rag_uncovered            usage     concept_node_id, reason, course_chunks, k_chunks
-quiz.answer_key_served        usage     quiz_id
-quiz.answer_key_flag_omitted  usage     quiz_id
 quiz.evidence_excluded        system    quiz_id, concept_node_id, question_hash, flags (the
                                         item's lint codes), excluded_by (the codes that kept it
                                         out), correct — a submitted quiz answer kept out of
@@ -362,16 +360,12 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # it used to be indistinguishable from a retrieval that quietly failed.
     # category="usage" for that reason — see the emit site in routes/quiz.py.
     "quiz.rag_uncovered",
-    # #546: the deprecated `include_answer_key` flag, made countable. Its
-    # deletion is gated on "nobody still asks for the client-side answer
-    # key", and only a rollup can answer that — a log line can't. Two types,
-    # not one with a payload flag, because by_event_type doesn't break
-    # payloads out and the two populations mean opposite things: _served is
-    # the caller that BLOCKS deletion (it got the key), _flag_omitted is the
-    # flag-unaware caller for whom deletion is a no-op. See the emit site,
-    # routes/quiz.py::_record_answer_key_flag.
-    "quiz.answer_key_served",
-    "quiz.answer_key_flag_omitted",
+    # `quiz.answer_key_served` and `quiz.answer_key_flag_omitted` stood here
+    # (#546) to count the `include_answer_key` caller populations while that
+    # parameter was being retired. The parameter is deleted, so nothing emits
+    # them and they are out of the taxonomy. Historical rows are untouched:
+    # the by_event_type rollup aggregates the `events` table, not this set, so
+    # the counts that justified the deletion stay readable.
     # Learning-loop spec §13 A132: a quiz answer kept out of mastery evidence
     # because its item carries an excluding item-flaw code
     # (learning/quiz_evidence.py::EVIDENCE_EXCLUDING_FLAGS) — one per such item

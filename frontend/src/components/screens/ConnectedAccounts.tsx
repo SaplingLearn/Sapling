@@ -7,17 +7,23 @@ import { useUser } from "@/context/UserContext";
 import { useToast } from "@/components/ToastProvider";
 import { GradescopeSyncModal } from "@/components/Gradebook/GradescopeSyncModal";
 import {
+  getCourses,
   getGradescopeStatus,
+  listGradescopeCourses,
+  type GradescopeCourse,
   deleteGradescopeCredentials,
   type GradescopeStatus,
 } from "@/lib/api";
+import { syncMatchingGradescopeCourses } from "@/lib/gradescopeMatching";
 import { humanizeError } from "@/lib/errorMessage";
+import { useCalendarConnectError } from "@/lib/useCalendarConnectError";
 import {
   gradescopeConnectionState,
   gradescopeModeLabel,
   gradescopeReauthShort,
 } from "@/components/Gradebook/gradescopeState";
 import { cn } from "@/lib/cn";
+import { plural } from "@/lib/plural";
 
 /**
  * Connected Accounts — settings surface for managing third-party
@@ -28,11 +34,15 @@ import { cn } from "@/lib/cn";
 export function ConnectedAccounts() {
   const { userId, userReady, signOut } = useUser();
   const toast = useToast();
+  useCalendarConnectError();
 
   const [status, setStatus] = React.useState<GradescopeStatus | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [connectOpen, setConnectOpen] = React.useState(false);
   const [reconnect, setReconnect] = React.useState(false);
+  const [syncing, setSyncing] = React.useState(false);
+  const syncingRef = React.useRef(false);
+  const [syncSummary, setSyncSummary] = React.useState("");
 
   // Latest-wins: the mount load and the post-dialog / post-disconnect
   // reloads can overlap, and an older answer must not repaint the card.
@@ -59,8 +69,33 @@ export function ConnectedAccounts() {
     refresh();
   }, [refresh]);
 
+  const syncCourses = React.useCallback(async (verifiedCourses?: GradescopeCourse[]) => {
+    if (!userId || syncingRef.current) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    setSyncSummary("");
+    try {
+      const [sapling, gradescope] = await Promise.all([
+        getCourses(userId),
+        verifiedCourses ? Promise.resolve({ courses: verifiedCourses }) : listGradescopeCourses(userId),
+      ]);
+      const { synced, failed, unmatched } = await syncMatchingGradescopeCourses(userId, sapling.courses, gradescope.courses);
+      setSyncSummary([
+        synced > 0 ? `${plural(synced, "course")} synced.` : "No courses synced.",
+        failed > 0 ? `${plural(failed, "course")} could not be synced. Try again.` : "",
+        unmatched > 0 ? `${plural(unmatched, "Gradescope course")} had no unique Sapling match for the name and term.` : "",
+      ].filter(Boolean).join(" "));
+    } catch (error) {
+      setSyncSummary(humanizeError(error, "Couldn’t sync Gradescope courses. Try again."));
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+      void refresh();
+    }
+  }, [userId, refresh]);
+
   async function onDisconnect() {
-    if (!userId) return;
+    if (!userId || syncingRef.current) return;
     if (!window.confirm("Disconnect Gradescope from Sapling? Your course links are kept, so reconnecting resumes syncing.")) return;
     try {
       await deleteGradescopeCredentials(userId);
@@ -71,7 +106,10 @@ export function ConnectedAccounts() {
     }
   }
 
-  if (!userReady || !userId) return null;
+  // Signed out: nothing here (the app routes send them to sign-in). Until the
+  // user is known the card reads "Checking…", the same state as the status
+  // read, so the page is never blank while it loads.
+  if (userReady && !userId) return null;
 
   const handleSignOut = async () => {
     await signOut();
@@ -79,23 +117,8 @@ export function ConnectedAccounts() {
   };
 
   return (
-    <FullHeightScreen>
-      <TopBar title="Settings" />
-      {/* The same frame as /settings: the section list beside the content,
-          so Connected accounts reads as one more section of that page. */}
-      <div className="flex flex-col md:flex-row flex-1 min-h-0">
-        <SettingsNav active="connections" onSignOut={handleSignOut} />
-        <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
-        <div className="max-w-180">
-        <header className="mb-6">
-          <h2 className="h-serif text-2xl m-0">Connected accounts</h2>
-          <p className="text-sm text-text-dim mt-1 mb-0 max-w-160">
-            Link the platforms you already use so Sapling can pull grades,
-            assignments, and deadlines into one place. Credentials are
-            encrypted at rest; you can disconnect anytime.
-          </p>
-        </header>
-
+    <>
+      <ConnectionsFrame onSignOut={handleSignOut}>
         <ProviderCard
           name="Gradescope"
           domain="gradescope.com"
@@ -105,19 +128,79 @@ export function ConnectedAccounts() {
           onReconnect={() => { setReconnect(true); setConnectOpen(true); }}
           onDisconnect={onDisconnect}
         />
-        </div>
+        {status && gradescopeConnectionState(status) === "connected" && (
+          <section className="mt-5 rounded-lg border border-border p-4">
+            <h3 className="m-0 font-medium text-text">Gradescope courses</h3>
+            <p className="text-sm text-text-dim">Upcoming assignments sync when the course name or code and term match a Sapling class.</p>
+            <button type="button" className="btn" disabled={syncing} onClick={() => { void syncCourses(); }}>
+              {syncing ? "Syncing…" : "Sync now"}
+            </button>
+            {syncSummary && <p role="status" className="mb-0 text-sm text-text-dim">{syncSummary}</p>}
+          </section>
+        )}
+      </ConnectionsFrame>
+
+      {userId && (
+        <GradescopeSyncModal
+          open={connectOpen}
+          reconnect={reconnect}
+          userId={userId}
+          onVerified={syncCourses}
+          onClose={() => {
+            setConnectOpen(false);
+            refresh();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+const noop = () => {};
+
+/**
+ * The page before ConnectedAccounts has run (the route's loading.tsx): the
+ * same frame, with the card in its "Checking…" state.
+ */
+export function ConnectedAccountsLoading() {
+  return (
+    <ConnectionsFrame onSignOut={noop}>
+      <ProviderCard
+        name="Gradescope"
+        domain="gradescope.com"
+        loading
+        status={null}
+        onConnect={noop}
+        onReconnect={noop}
+        onDisconnect={noop}
+      />
+    </ConnectionsFrame>
+  );
+}
+
+/** The same frame as /settings (the section list beside the content), so
+ *  Connected accounts reads as one more section of that page; then the
+ *  page's heading and its copy, over the provider cards. */
+function ConnectionsFrame({ onSignOut, children }: { onSignOut: () => void; children: React.ReactNode }) {
+  return (
+    <FullHeightScreen>
+      <TopBar title="Settings" />
+      <div className="flex flex-col md:flex-row flex-1 min-h-0">
+        <SettingsNav active="connections" onSignOut={onSignOut} />
+        <div className="flex-1 min-w-0 py-6 px-5 md:px-8 overflow-y-auto">
+          <div className="max-w-180">
+            <header className="mb-6">
+              <h2 className="h-serif text-2xl m-0">Connected accounts</h2>
+              <p className="text-sm text-text-dim mt-1 mb-0 max-w-160">
+                Link the platforms you already use so Sapling can pull grades,
+                assignments, and deadlines into one place. Credentials are
+                encrypted at rest; you can disconnect anytime.
+              </p>
+            </header>
+            {children}
+          </div>
         </div>
       </div>
-
-      <GradescopeSyncModal
-        open={connectOpen}
-        reconnect={reconnect}
-        userId={userId}
-        onClose={() => {
-          setConnectOpen(false);
-          refresh();
-        }}
-      />
     </FullHeightScreen>
   );
 }
@@ -203,9 +286,8 @@ function ProviderCard({
         <p
           className="font-serif text-md leading-[1.55] text-text-dim m-0 max-w-130"
         >
-          Pulls assignments and grades from your enrolled courses. For SSO
-          use BU SSO + Duo or paste session cookies. Credentials are verified
-          when you open the sync setup or pull grades.
+          Syncs assignments and grades from matching courses. Connect with BU SSO + Duo
+          or your Gradescope email and password.
         </p>
         {connected && status?.last_synced_at && (
           <div

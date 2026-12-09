@@ -25,7 +25,8 @@ from typing import Callable
 
 from starlette.concurrency import run_in_threadpool
 
-from learning.bkt import tier_for, tier_for_stored
+from learning.learner_state import read_states
+from learning.mastery import ladder_tier
 from models.study_guide import AnswerResult, CheckAnswer, CheckBlock, MasteryChange
 from services import academics, events_service, graph_service
 from services.question_evidence import guard_question_evidence
@@ -101,23 +102,22 @@ async def _amove_mastery(
     )
     if not kept:  # counted within the window already (a quiz, another guide, a Regenerate)
         return None
+    # spec §13 A160: "before" is the skill the screens showed (None = Not started)
+    shown = await run_in_threadpool(read_states, guide.user_id, [node["id"]])
+    shown_state = shown.get(node["id"])
+    skill_before = shown_state.p_known if shown_state is not None and shown_state.opps > 0 else None
     changes = await run_in_threadpool(_write_evidence, guide.user_id, kept[0], course_id, defer)
     if not changes:
         return None
     change = changes[0]
-    # "Before" is the tier the student was shown (the node's stored mastery),
-    # not the estimate's starting point: a node with no learner_state yet
-    # starts the update at the prior, which can sit in another tier than the
-    # map showed a moment ago.
-    shown = node.get("mastery_score")
+    # Both sides on the one ladder (spec §13 A160): "before" is the skill the
+    # student was shown, not the estimate's starting point (a node with no
+    # graded answer starts the update at its stored score or the prior, but
+    # read Not started); "after" is the belief the write just computed.
     return MasteryChange(
         concept=change["concept"],
-        # "Before" may be the node's STORED score, so a drifted old row is
-        # classified, never a 500 after the evidence commit. "After" is the
-        # belief the write just computed: checked strictly, so a real
-        # out-of-range computation still surfaces.
-        before=tier_for_stored(change["before"] if shown is None else shown),
-        after=tier_for(change["after"]),
+        before=ladder_tier(skill_before),
+        after=ladder_tier(change["after"]),
     )
 
 

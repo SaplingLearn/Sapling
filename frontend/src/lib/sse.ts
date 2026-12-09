@@ -16,6 +16,7 @@
  */
 
 import { apiErrorOf } from "./apiError";
+import { invalidateForWrite } from "./readCacheRules";
 
 export type SSEEvent<T = unknown> = {
   event: string;
@@ -84,6 +85,9 @@ export async function* streamSSE<T = unknown>(
   } finally {
     await reader.cancel().catch(() => { /* already closed */ });
     reader.releaseLock();
+    // Finished, failed or aborted, the server may have written: drop what
+    // that makes stale (lib/readCacheRules.ts; a tutor turn drops nothing).
+    invalidateForWrite(init.method, url);
   }
 }
 

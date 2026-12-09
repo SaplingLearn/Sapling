@@ -79,13 +79,16 @@ _NAME_BY_ID = {uid: f"{first} {last}" for uid, first, last, _ in _PEOPLE}
 # the lounge carries the seed's own branding. Invite codes are rendered as a
 # badge beside the room title, so both need replacing regardless of the name.
 #
-# NOTE the ordering dependency this creates: seed_local_rich upserts rooms
-# ON CONFLICT (invite_code). Once this overlay has changed a code, re-running
-# the rich seed against the same database inserts a SECOND room under the old
-# code rather than updating the existing one. Harmless in the capture cycle,
-# which seeds then overlays exactly once against a fresh stack, but it is why
-# this file is not something to run repeatedly against a database you are
-# also re-seeding.
+# Rewriting a code used to strand the local lane (#610): seed_local_rich
+# upserted rooms ON CONFLICT (invite_code), so once this overlay had renamed
+# one, the next rich seed matched nothing, fell through to an INSERT and
+# collided on `rooms_pkey` — a 409 that aborted the seed, not the "harmless
+# second room under the old code" an earlier version of this note claimed.
+# The rich seed now upserts rooms on their fixed `rich-room-*` id, which is
+# what actually identifies them, so a re-seed simply writes its own name and
+# code back over whatever this overlay left and the round trip is idempotent
+# in both directions. Keep it that way: an overlay column that some seed uses
+# as an `on_conflict` target is the shape of this bug.
 _ROOM_RENAMES = [
     (ROOM_STUDY, "CS101 Study Group", "CS101-FALL"),
     (ROOM_GENERAL, "Late Night Study Hall", "LATE-NIGHT"),

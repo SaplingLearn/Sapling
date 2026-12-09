@@ -27,13 +27,18 @@ export type TutorMaterial = {
  */
 export function useTutorLists({ userId, sessionId, sessionClosed }: {
   userId: string | null | undefined;
-  /** The session on screen: a start, a resume and a close each change the recents. */
+  /** The session on screen: one the recents do not list yet (a start) and a
+   *  close change them; a switch to a listed one, or letting go, does not. */
   sessionId: string | null;
   sessionClosed: boolean;
 }) {
   const [recent, setRecent] = useState<Session[] | null>(null);
   const [recentFailed, setRecentFailed] = useState(false);
   const [recentTry, setRecentTry] = useState(0);
+  // The last session on screen the recents missed: each is read for once.
+  const [unlisted, setUnlisted] = useState<string | null>(null);
+  const missed = sessionId && recent && !recent.some((s) => s.id === sessionId) ? sessionId : null;
+  if (missed && missed !== unlisted) setUnlisted(missed);
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
@@ -45,7 +50,7 @@ export function useTutorLists({ userId, sessionId, sessionClosed }: {
       })
       .catch(() => { if (!cancelled) setRecentFailed(true); });
     return () => { cancelled = true; };
-  }, [userId, sessionId, sessionClosed, recentTry]);
+  }, [userId, unlisted, sessionClosed, recentTry]);
 
   const [materials, setMaterials] = useState<TutorMaterial[] | null>(null);
   const [materialsFailed, setMaterialsFailed] = useState(false);

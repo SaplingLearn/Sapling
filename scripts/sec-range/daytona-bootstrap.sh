@@ -15,10 +15,10 @@
 # host's volume, so the images do not count against the 10 GiB. Outbound network
 # to the package registries, GitHub releases and the container registries
 # Supabase pulls from. It installs, when missing: uv (and Python 3.13 through
-# it), Node 22, the Supabase CLI at the version CI pins.
+# it), Node 22, the Supabase CLI at the version CI pins (integration.yml).
 #
 # NEVER point this at real keys: backend/.env is the local example file with
-# dummy model keys, the same as CI's E2E lane.
+# dummy model keys.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,13 +27,16 @@ cd "$REPO_ROOT"
 MODE=hold
 [ "${1:-}" = "--run" ] && MODE=run
 
-SUPABASE_CLI_VERSION="2.116.0"   # .github/workflows/e2e.yml (supabase/setup-cli)
+SUPABASE_CLI_VERSION="2.116.0"   # .github/workflows/integration.yml (supabase/setup-cli)
 NODE_MAJOR="22"
 SUDO=""
 [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && SUDO="sudo"
 BIN="$HOME/.local/bin"
 mkdir -p "$BIN"
-export PATH="$BIN:$PATH"
+# /usr/sbin: Debian keeps dockerd there and leaves it off a non-root user's
+# PATH, so `command -v dockerd` missed the daemon apt had just installed and
+# the first Daytona boot stopped at "no Docker daemon" (audit 12-03, phase 4).
+export PATH="$BIN:$PATH:/usr/sbin:/sbin"
 
 step() { echo; echo "▶ $*"; }
 
@@ -71,9 +74,14 @@ step "Python 3.13 + backend venv"
 if ! command -v uv >/dev/null 2>&1; then
   curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$BIN" INSTALLER_NO_MODIFY_PATH=1 sh
 fi
+# The patch release the image runs (backend/Dockerfile), not whichever 3.13
+# this uv resolves: the audit's range ran 3.13.11 against the image's 3.13.18
+# and ranked AUD-P5-10 on behaviour production's interpreter does not have.
+PY_VERSION="$(sed -n 's/^FROM python:\([0-9][0-9.]*\)-slim.*/\1/p' backend/Dockerfile | head -n1)"
+PY_VERSION="${PY_VERSION:-3.13}"
 if [ ! -x backend/venv/bin/python ]; then
-  uv python install 3.13
-  uv venv --python 3.13 --seed backend/venv
+  uv python install "$PY_VERSION"
+  uv venv --python "$PY_VERSION" --seed backend/venv
 fi
 backend/venv/bin/pip install --quiet --require-hashes -r backend/requirements.lock
 [ -f backend/.env ] || cp backend/.env.local.example backend/.env
@@ -103,8 +111,8 @@ fi
 echo "  ✓ supabase $(supabase --version)"
 
 # ── The range ────────────────────────────────────────────────────────────────
-# Dummy model keys, as CI's E2E lane: function mode never dials a model, and a
-# real-mode run must be a deliberate edit of backend/.env with a capped key.
+# Dummy model keys: function mode never dials a model, and a real-mode run
+# must be a deliberate edit of backend/.env with a capped key.
 export GEMINI_API_KEY="${GEMINI_API_KEY:-e2e-dummy-key-no-billing}"
 export ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-e2e-dummy-key-no-billing}"
 

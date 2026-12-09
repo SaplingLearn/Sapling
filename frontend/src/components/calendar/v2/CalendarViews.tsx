@@ -41,7 +41,7 @@ export const VIEWS_COPY = {
 
 const PILLS_SHOWN = 3;
 
-const KIND_CLASS: Record<CalItem["kind"], string> = { Exam: styles.kExam, Quiz: styles.kQuiz, Homework: styles.kHomework };
+const KIND_CLASS: Record<CalItem["kind"], string> = { Exam: styles.kExam, Quiz: styles.kQuiz, Homework: styles.kHomework, Project: styles.kHomework };
 
 /** An item's kind as its mark: a diamond, a ring or a dot (beside its words). */
 export function KindMark({ kind }: { kind: CalItem["kind"] }) {
@@ -50,7 +50,7 @@ export function KindMark({ kind }: { kind: CalItem["kind"] }) {
 
 /** The kind as words, on the app's Chip (ui/Chip), its variant by meaning:
  *  an exam needs attention (warn), a quiz is news (info), homework neutral. */
-const KIND_CHIP = { Exam: "warn", Quiz: "info", Homework: "neutral" } as const;
+const KIND_CHIP = { Exam: "warn", Quiz: "info", Homework: "neutral", Project: "neutral" } as const;
 
 export function KindLabel({ kind }: { kind: CalItem["kind"] }) {
   return <Chip variant={KIND_CHIP[kind]} icon={<KindMark kind={kind} />} className="py-0.5 px-2 font-semibold">{kind}</Chip>;

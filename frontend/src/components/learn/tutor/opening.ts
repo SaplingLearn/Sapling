@@ -64,6 +64,9 @@ export function useOpening(sessionId: string | null) {
   const log = useCallback((messages: ChatMsg[]) => openingLog(messages, shown, pending), [shown, pending]);
 
   return {
+    /** The conversation a start shows, from its typed line on — the same before and after its session opens, so
+     *  adopting the session is not a new conversation (ChatPanel's `sessionKey`); null when no start's is shown. */
+    key: shown ? `opening-${shown.key}` : null,
     /** A start is under way and its session is not here yet. */
     pending,
     start,

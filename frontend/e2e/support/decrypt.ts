@@ -18,6 +18,7 @@
  * assertion. Specs must always make both.
  */
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 
 // Values travel on stdin / stdout as JSON arrays, so ciphertext never hits
@@ -48,13 +49,30 @@ export type EncryptedCell = {
   row: string | string[];
 };
 
+/**
+ * The backend venv's interpreter. $E2E_SEED_PYTHON wins (scripts/e2e-cycle.sh
+ * exports it for its slot, and .e2e/env.sh carries it); otherwise take
+ * whichever layout is on disk — a POSIX venv puts the interpreter in bin/, a
+ * Windows venv in Scripts/python.exe, and the bin/ fallback alone failed every
+ * spec on Git Bash (#532 blocker 3). Same resolution as $VENV_PY in
+ * scripts/lib/local-common.sh. Kept beside support/db.ts's copy rather than
+ * shared, for the reason its `readStackManifest` gives.
+ */
+function venvPython(backendDir: string): string {
+  const pinned = process.env.E2E_SEED_PYTHON?.trim();
+  if (pinned) return pinned;
+  const posix = path.join(backendDir, "venv", "bin", "python");
+  const windows = path.join(backendDir, "venv", "Scripts", "python.exe");
+  if (fs.existsSync(posix)) return posix;
+  if (fs.existsSync(windows)) return windows;
+  return posix;
+}
+
 /** Decrypt a batch of raw column values via the backend's own helper. */
 export function decryptTexts(values: EncryptedCell[]): Promise<string[]> {
   const repoRoot = path.resolve(__dirname, "..", "..", "..");
   const backendDir = path.join(repoRoot, "backend");
-  const python =
-    process.env.E2E_SEED_PYTHON?.trim() ||
-    path.join(backendDir, "venv", "bin", "python");
+  const python = venvPython(backendDir);
 
   return new Promise((resolve, reject) => {
     const child = spawn(python, ["-c", PY_DECRYPT], {
