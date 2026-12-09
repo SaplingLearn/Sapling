@@ -83,7 +83,7 @@ renders the element.
 | Upload modal | `upload-modal` | `frontend/src/components/DocumentUploadModal.tsx` |
 | Tutor | `tutor` | `frontend/src/components/chat/ChatPanel.tsx` (rendered by `screens/Learn.tsx`; + the session-resume rows in `src/components/screens/Learn.tsx` itself) |
 | Quiz | `quiz` | `frontend/src/components/quiz/**` — `QuizScreen.tsx` (route root + error card) switching on phase between `home/QuizHome.tsx` (+ `AdjustDialog`/`TopicList`/`LiveNeighbourhood`/`QuizSettings`), `question/QuizQuestion.tsx` (+ `AskPanel`/`LeaveDialog`) and `results/QuizResults.tsx` (+ `MissedList`); the ids on the shared `ui/` primitives and `graph/ConceptNeighbourhood.tsx` are passed in from those files as a `testid` prop (#537) |
-| Quiz v2 | `quiz-v2` | `frontend/src/components/quizV2/**` — `QuizV2Screen.tsx` inside `QuizV2Root.tsx`, switching between `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/TypePicker.tsx`, `ConceptCard.tsx`, `SettingsRail.tsx`), `QuizV2Loading.tsx`, `QuizV2Preview.tsx`, `QuizV2Session.tsx` (+ `types/`, `SessionChrome.tsx`, `Feedback.tsx`), `QuizV2Summary.tsx` and `QuizV2States.tsx`; `QuizV2ResumeRail.tsx` renders on the Study hub's rail. Behind the `quiz_v2` flag, chosen by `components/quiz/QuizRoute.tsx`; it shares no id with `quiz` |
+| Quiz v2 | `quiz-v2` | `frontend/src/components/quizV2/**` — `QuizV2Screen.tsx` inside `QuizV2Root.tsx`, switching between `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/TypePicker.tsx`, `ConceptCard.tsx`, `SettingsRail.tsx`), `QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`, `SessionChrome.tsx`, `Feedback.tsx`), `QuizV2Summary.tsx` and `QuizV2States.tsx`; `QuizV2ResumeRail.tsx` renders on the Study hub's rail. Behind the `quiz_v2` flag, chosen by `components/quiz/QuizRoute.tsx`; it shares no id with `quiz` |
 | Knowledge graph | `graph` | `frontend/src/components/graph/KnowledgeGraph.tsx` (wrapper: container root + mode toggle) plus `KnowledgeGraph2D.tsx`/`KnowledgeGraph3D.tsx` (the render/data-layer seam — hidden a11y node list, SVG node/edge marks, zoom controls — added with the #395 graph-integrity journey) |
 | Topic Checklist | `topic-checklist` | `frontend/src/components/TopicChecklistPanel.tsx` (course-scoped outline and study checkmarks) |
 | App shell | `app` | `frontend/src/components/ShellFrame.tsx` (the authed layout frame every `(shell)` route renders inside) |
@@ -468,7 +468,7 @@ would make a flag-off regression invisible.
 Owning files: `frontend/src/components/quizV2/**` — `QuizV2Screen.tsx` (the one
 stateful component) inside `QuizV2Root.tsx`, switching between
 `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/`),
-`QuizV2Loading.tsx`, `QuizV2Preview.tsx`, `QuizV2Session.tsx` (+ `types/`,
+`QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`,
 `SessionLayout.tsx`, `SessionChrome.tsx`, `SessionFooter.tsx`, `panels.tsx`,
 `kit.tsx`, `Feedback.tsx`) and `QuizV2Summary.tsx` (+ `summaryParts.tsx`), with
 `QuizV2States.tsx` for the error, leave, resume and offline states and
@@ -481,8 +481,7 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-root` | route root, whichever screen is showing |
 | `quiz-v2-builder` | the Builder: a course by unit (§9.1's first lane) |
 | `quiz-v2-setup` | Setup: the chosen concepts and the settings rail |
-| `quiz-v2-loading` | generation, with §6.1's four steps |
-| `quiz-v2-session-preview` | the confirm screen between a built quiz and the first question |
+| `quiz-v2-loading` | "Building your quiz", with §6.1's four steps; it opens on question 1 by itself, and also holds the moment before the retry questions |
 | `quiz-v2-session` | the question and its chrome |
 | `quiz-v2-summary` | the finished session |
 | `quiz-v2-error` | a failure, `role="alert"` |
@@ -537,19 +536,13 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-type-count` | "N out of 26 types chosen" |
 | `quiz-v2-type-picker-cancel` / `-apply` / `-close` | Cancel, Use these types, × |
 
-**Loading** (`QuizV2Loading.tsx`) and **preview** (`QuizV2Preview.tsx`).
+**Loading** (`QuizV2Loading.tsx`).
 
 | testid | element |
 | --- | --- |
 | `quiz-v2-loading-title` / `-status` / `-bar` / `-source` / `-leave` | the generation screen |
 | `quiz-v2-step-{read/concepts/write/check}` | §6.1's four steps; `data-done` when reached |
 | `quiz-v2-tip` | the rotating study tip (a card, never a banner) |
-| `quiz-v2-preview-title` / `-meta` | the quiz's name, and length · count · time |
-| `quiz-v2-preview-types` / `quiz-v2-preview-type-{key}` | the counted type mix |
-| `quiz-v2-preview-notes` | §16.4's substitution lines |
-| `quiz-v2-preview-concepts` / `quiz-v2-preview-concept-{nodeId}` | the focus list |
-| `quiz-v2-preview-stopwatch` / `-stopwatch-note` | the switch `POST /start` carries |
-| `quiz-v2-preview-start` / `quiz-v2-preview-back` | Start session, and × |
 
 **The session** (`QuizV2Session.tsx`, `SessionChrome.tsx`, `Feedback.tsx`).
 
@@ -562,6 +555,7 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-meta` / `quiz-v2-concept` / `quiz-v2-source` | the 52px meta row and its first two chips |
 | `quiz-v2-column` | the 1000px question column inside the scrolling middle: the prompt, the answer and the hints stack in it |
 | `quiz-v2-returning` / `quiz-v2-retry-chip` | "Skipped earlier" (§9.2) and "Retry round" (§9.3) |
+| `quiz-v2-retry-skip` | "Skip to results", in the meta row through the retry round only: straight to the summary |
 | `quiz-v2-item-time` / `quiz-v2-wager-chip` | time on THIS question, and what they wagered |
 | `quiz-v2-shortcuts-toggle` / `quiz-v2-shortcuts` | the header's key card |
 | `quiz-v2-question` / `quiz-v2-prompt` | the question area and its stem |

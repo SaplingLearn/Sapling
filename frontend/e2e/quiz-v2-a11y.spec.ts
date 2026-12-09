@@ -20,11 +20,10 @@ import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
 import { expect, test } from "./support/fixtures";
-import { openQuizV2, openSetup, pickTypes, startSession } from "./support/quizV2";
+import { openQuizV2, pickTypes, startSession } from "./support/quizV2";
 
 async function mcSession(page: Page): Promise<void> {
   await openQuizV2(page);
-  await openSetup(page);
   await pickTypes(page, ["mc"]);
   await startSession(page);
 }

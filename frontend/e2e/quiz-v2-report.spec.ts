@@ -23,7 +23,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "./support/fixtures";
-import { openQuizV2, openSetup, pickTypes, startSession } from "./support/quizV2";
+import { openQuizV2, pickTypes, startSession } from "./support/quizV2";
 import { settle } from "./support/viewports";
 
 const OUT = path.resolve(__dirname, "design/out");
@@ -35,7 +35,6 @@ const SIZES = [
 
 async function mcSession(page: Page): Promise<void> {
   await openQuizV2(page);
-  await openSetup(page);
   await pickTypes(page, ["mc"]);
   await startSession(page);
 }

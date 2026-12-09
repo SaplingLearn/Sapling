@@ -35,6 +35,9 @@ import { Pill, quizStyles as s } from "./kit";
 export interface SessionLayoutProps {
   /** The header's left slot — the leave ×. */
   onLeave?: () => void;
+  /** §9.3: the retry round's way out, "Skip to results". Drawn in the meta
+   *  row beside the "Retry round" chip, and only in that round. */
+  onSkipToResults?: () => void;
   /** Progress and XP, already assembled by the caller. */
   progress: React.ReactNode;
   xp?: React.ReactNode;
@@ -78,6 +81,7 @@ export interface SessionMeta {
 
 export function SessionLayout({
   onLeave,
+  onSkipToResults,
   progress,
   xp,
   shortcutsOpen = false,
@@ -168,7 +172,12 @@ export function SessionLayout({
       </header>
 
       <div className="flex h-11 shrink-0 items-center justify-center">
-        <MetaRow key={`meta:${slideKey}`} meta={meta} leaving={leaving} />
+        <MetaRow
+          key={`meta:${slideKey}`}
+          meta={meta}
+          leaving={leaving}
+          onSkipToResults={onSkipToResults}
+        />
       </div>
 
       <div className="flex min-h-0 flex-1 justify-center overflow-y-auto">
@@ -204,7 +213,15 @@ export function SessionLayout({
  * here. The time sits on the right with the wager, away from the three
  * that describe the question, because it describes the student.
  */
-function MetaRow({ meta, leaving }: { meta: SessionMeta; leaving: boolean }) {
+function MetaRow({
+  meta,
+  leaving,
+  onSkipToResults,
+}: {
+  meta: SessionMeta;
+  leaving: boolean;
+  onSkipToResults?: () => void;
+}) {
   return (
     <div
       className={cn("flex items-center gap-2.5", s.column, s.slideIn, leaving && s.slideOut)}
@@ -228,6 +245,14 @@ function MetaRow({ meta, leaving }: { meta: SessionMeta; leaving: boolean }) {
         </Pill>
       )}
       <span className="flex-1" />
+      {meta.retry && onSkipToResults && (
+        // The retry round is extra, and nothing introduces it any more: the
+        // way past it sits beside the chip that names it. A text button,
+        // so it reads as a way out and not as one of the question's keys.
+        <Button variant="link" onClick={onSkipToResults} data-testid="quiz-v2-retry-skip">
+          Skip to results
+        </Button>
+      )}
       {meta.wager && (
         <Pill tone="accent" testid="quiz-v2-wager-chip" className={cn("font-bold", s.sq)}>
           {meta.wager}

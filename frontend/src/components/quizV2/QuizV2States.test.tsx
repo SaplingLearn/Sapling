@@ -255,9 +255,8 @@ it("draws nothing of Setup on a session's own page before it has been read", () 
 });
 
 it("shows Building when the next question is still being written", () => {
-  // Handoff §10.3: after Start, or when the student has caught up with the
-  // writer. Not before — a session that has only been opened stops at
-  // Session start, which is drawn from its plan.
+  // Handoff §10.3: before the first question exists, or when the student
+  // has caught up with the writer.
   expect(screenOf({ error: null, phase: "building", sessionId: "qs_1" }, false)).toBe("loading");
 });
 
@@ -278,17 +277,15 @@ it("treats every answering phase as the session", () => {
   }
 });
 
-it("stops between the rounds rather than running them together", () => {
-  // §9.3: the main round's end is not the quiz's end. The intro says what
-  // the retry round IS — isomorphs, not the questions they just missed —
-  // before the first one is on screen.
-  expect(screenOf({ error: null, phase: "retry-intro", sessionId: "qs_1" }, false)).toBe(
-    "retry-intro",
+it("holds Building between the rounds, while the retry questions are chosen", () => {
+  // §9.3: no intro. The retry questions follow the main round, and the
+  // only thing in between is the wait for the server to say which.
+  expect(screenOf({ error: null, phase: "retry-wait", sessionId: "qs_1" }, false)).toBe(
+    "loading",
   );
 });
 
-it("holds a built quiz on the preview rather than starting it", () => {
-  // §9.1: the confirm screen. Falling through to the session here would
-  // start the clock on a quiz the student has not agreed to yet.
-  expect(screenOf({ error: null, phase: "preview", sessionId: "qs_1" }, false)).toBe("preview");
+it("holds a built quiz on Building until it has been started", () => {
+  // No confirm screen: the quiz opens on question 1 once the start is in.
+  expect(screenOf({ error: null, phase: "building", sessionId: "qs_1" }, false)).toBe("loading");
 });

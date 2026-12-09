@@ -41,6 +41,7 @@ import {
   needsWager,
   offersSkip,
   progress as progressOf,
+  retryFollows,
 } from "@/lib/quizV2/machine";
 import type { QuizV2Event, QuizV2State } from "@/lib/quizV2/machine";
 import { useSlideOut } from "@/lib/quizV2/useSlideOut";
@@ -89,6 +90,8 @@ export interface QuizV2SessionProps {
   onReport: () => void;
   onNext: () => void;
   onLeave?: () => void;
+  /** §9.3: "Skip to results", offered through the retry round. */
+  onSkipToResults?: () => void;
   /** The catalog's display name for this type ("Multiple choice"). */
   typeName?: string;
   /** The answer is in flight. The screen owns it: it owns the request.
@@ -262,6 +265,7 @@ export function QuizV2Session({
   onReport,
   onNext,
   onLeave,
+  onSkipToResults,
   typeName,
   checking = false,
   refusal = null,
@@ -348,6 +352,7 @@ export function QuizV2Session({
   return (
     <SessionLayout
       onLeave={onLeave}
+      onSkipToResults={onSkipToResults}
       slideKey={item.id}
       leaving={slide.leaving}
       progress={
@@ -378,7 +383,9 @@ export function QuizV2Session({
           result={result}
           onTryAgain={onTryAgain}
           onNext={slide.next}
-          last={position + 1 >= total}
+          // Not the last when a retry round follows it (§9.3): "Finish"
+          // on a question with more behind it would be untrue.
+          last={position + 1 >= total && !retryFollows(state)}
           sourceText={sourceTextOf(item)}
         />
       }

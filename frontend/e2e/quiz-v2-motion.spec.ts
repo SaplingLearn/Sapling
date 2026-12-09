@@ -26,7 +26,7 @@ import type { Locator, Page } from "@playwright/test";
 import { QUIZ_DURATION_MS, QUIZ_EASE, QUIZ_GLOBAL_BACKED } from "../src/lib/quizV2/motion";
 
 import { expect, test } from "./support/fixtures";
-import { openQuizV2, openSetup, pickTypes, startSession } from "./support/quizV2";
+import { openQuizV2, pickTypes, startSession } from "./support/quizV2";
 import { settle } from "./support/viewports";
 
 /** `320` → `0.32s`, as computed style writes a duration. */
@@ -77,7 +77,6 @@ function transitionFor(motion: Motion, property: string): { duration: string; cu
 
 async function mcSession(page: Page): Promise<void> {
   await openQuizV2(page);
-  await openSetup(page);
   await pickTypes(page, ["mc"]);
   await startSession(page);
 }

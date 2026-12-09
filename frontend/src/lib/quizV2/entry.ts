@@ -15,10 +15,9 @@
  * reason to trust, and sanitising such a value is a game we would lose
  * eventually.
  *
- * **`start=1` is a request, not a promise.** It means "do not stop at
- * Setup" — the student has already said what they want somewhere else. They
- * still land on the preview before the first question, because that is the
- * screen that tells them what was actually built (§9.1).
+ * **`start=1` means "do not stop at the quiz home".** The student has
+ * already said what they want somewhere else, so the quiz is opened on
+ * arrival with the home's defaults.
  */
 
 /** Where Back goes, by the `from` the link carried (§9.1). */
@@ -27,12 +26,16 @@ export interface BackTarget {
   href: string;
 }
 
+/** The label of a way back whose `from` names no page we know: it reads
+ *  after "Back to". A button that shows the label alone says "Back". */
+export const UNNAMED_BACK = "where you were";
+
 const KNOWN_BACK: Record<string, BackTarget> = {
   hub: { label: "Study Hub", href: "/study" },
   guide: { label: "Study Guide", href: "/study-guide" },
   tree: { label: "Knowledge Tree", href: "/tree" },
   reviews: { label: "Reviews", href: "/study" },
-  builder: { label: "Quiz Builder", href: "/quiz" },
+  builder: { label: "Quiz", href: "/quiz" },
   dashboard: { label: "Dashboard", href: "/dashboard" },
   notes: { label: "Notes", href: "/notetaker" },
 };
@@ -105,7 +108,7 @@ export function entryFor(from: string | null, returnTo: string | null): string {
 }
 
 export interface QuizV2Entry {
-  /** Concepts to pre-select on Setup, in the order they were asked for. */
+  /** The concepts the quiz home opens on, in the order they were asked for. */
   concepts: string[];
   /** A session to walk back into (§9.6), from the hub's resume card. */
   sessionId: string | null;
@@ -115,9 +118,9 @@ export interface QuizV2Entry {
   from: string | null;
   /** The same thing in §3.1's vocabulary: what the session row records. */
   entry: string;
-  /** Skip Setup: the student already chose, somewhere else. */
+  /** Skip the quiz home: the student already chose, somewhere else. */
   start: boolean;
-  /** §16: open the quick-reviews pane rather than the picker. */
+  /** §16: land on the quiz home's "Review what's due" card. */
   reviews: boolean;
   /** Where Back and Leave go. */
   back: BackTarget | null;
@@ -170,6 +173,6 @@ export function backTarget(
 ): BackTarget | null {
   const known = from ? KNOWN_BACK[from] : undefined;
   const path = safeReturnPath(returnTo);
-  if (path) return { label: known?.label ?? "where you were", href: path };
+  if (path) return { label: known?.label ?? UNNAMED_BACK, href: path };
   return known ?? null;
 }
