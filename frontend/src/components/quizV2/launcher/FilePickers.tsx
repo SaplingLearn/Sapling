@@ -21,10 +21,20 @@ import { Toggle } from "@/components/ui/Toggle";
 import { plural } from "@/lib/plural";
 import type { QuizV2SourceSetKind } from "@/lib/quizV2/types";
 
-import { Field } from "./Field";
+import { Field, FitLabel, TOGGLE_ROW } from "./Field";
 import { KIND_OPTIONS, type LauncherFile } from "./launcherModel";
 import { PICK_LIST, PickListLoading, PickRow } from "./PickList";
 import type { LibraryFiles } from "./useLauncherData";
+
+/** What a file is read as, on one line down to a 320px phone. */
+const KINDS = KIND_OPTIONS.map((kind) => ({
+  value: kind.value,
+  label: (
+    <FitLabel short={kind.short} tight>
+      {kind.label}
+    </FitLabel>
+  ),
+}));
 
 /** What stands in for the list while there is none to show. */
 function FilesState({
@@ -152,8 +162,8 @@ export function TwinPicker({
       </Field>
       {listed && fileId && (
         <Field label="This file is" labelId={kindId}>
-          <div>
-            <Toggle options={KIND_OPTIONS} value={kind} onChange={onKind} testid="quiz-v2-twin-kind" labelledBy={kindId} />
+          <div className={TOGGLE_ROW}>
+            <Toggle options={KINDS} value={kind} onChange={onKind} testid="quiz-v2-twin-kind" labelledBy={kindId} />
           </div>
         </Field>
       )}

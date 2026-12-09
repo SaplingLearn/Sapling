@@ -396,6 +396,33 @@ it("marks a wrong explanation and shows the rubric met and unmet", () => {
   expect(screen.getByTestId("quiz-v2-explain-input")).toHaveAttribute("data-mark", "wrong");
   expect(screen.getByTestId("quiz-v2-explain-rubric-0")).toHaveAttribute("data-met", "true");
   expect(screen.getByTestId("quiz-v2-explain-rubric-1")).toHaveAttribute("data-met", "false");
+  // Each criterion's mark stands in its own column.
+  expect(screen.getByTestId("quiz-v2-explain-rubric-0").querySelector("span")).not.toBeNull();
+});
+
+it("holds no column of marks for a rubric the grader marked nothing on", () => {
+  render(
+    <ExplainQuestion
+      payload={{}}
+      draft={{ text: "It just happens randomly." }}
+      onDraft={vi.fn()}
+      locked
+      result={{
+        outcome: "wrong",
+        key: {
+          rubric: [
+            { id: "c1", criterion: "Says DNA is swapped", weight: 0.5 },
+            { id: "c2", criterion: "Links it to siblings", weight: 0.5 },
+          ],
+        },
+      }}
+    />,
+  );
+  // An empty slot before every line pushed the criteria in from "Rubric".
+  const row = screen.getByTestId("quiz-v2-explain-rubric-0");
+  expect(row).toHaveAttribute("data-met", "unknown");
+  expect(row).toHaveTextContent("Says DNA is swapped");
+  expect(row.querySelector("span")).toBeNull();
 });
 
 const FLAW_LINES = { lines: ["Line one", "Line two", "Line three"] };

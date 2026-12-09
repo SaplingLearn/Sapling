@@ -10,6 +10,10 @@
  * - **Copy an exam's format**: one file from Library, and a new question
  *   like each one in it. "Make practice".
  *
+ * The switch between them is one line at every width, each name half the
+ * panel wide: on a phone, where the two in full do not fit side by side,
+ * they are "What to cover" and "Copy an exam".
+ *
  * A dialog, not a page: the student is still on the quiz home, and Cancel
  * puts them back where they were. It is laid out as the New study guide
  * dialog is: labelled fields at one spacing, then a footer with whatever
@@ -25,7 +29,7 @@ import type { QuizV2ConceptTile, QuizV2Preset } from "@/lib/quizV2/types";
 
 import { Raised } from "../kit";
 import { ConceptPicker } from "./ConceptPicker";
-import { StyleAndLength } from "./Field";
+import { FitLabel, StyleAndLength, TOGGLE_ROW_FILL } from "./Field";
 import { FilePicker, TwinPicker } from "./FilePickers";
 import { HomeButton, NOTE_PLACE } from "./homeKit";
 import type { LauncherFile } from "./launcherModel";
@@ -33,9 +37,23 @@ import type { AdvancedForm, AdvancedMode } from "./useAdvancedForm";
 import type { LibraryFiles } from "./useLauncherData";
 import type { Twin } from "./useTwin";
 
-const MODES: { value: AdvancedMode; label: string }[] = [
-  { value: "pick", label: "Choose what to cover" },
-  { value: "twin", label: "Copy an exam's format" },
+const MODES: { value: AdvancedMode; label: React.ReactNode }[] = [
+  {
+    value: "pick",
+    label: (
+      <FitLabel short="What to cover" swapBelow="sm" tight>
+        Choose what to cover
+      </FitLabel>
+    ),
+  },
+  {
+    value: "twin",
+    label: (
+      <FitLabel short="Copy an exam" swapBelow="sm" tight>
+        Copy an exam&apos;s format
+      </FitLabel>
+    ),
+  },
 ];
 
 export interface AdvancedPanelProps {
@@ -85,8 +103,8 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
     >
       <div className="flex flex-col gap-5 text-md text-text" data-testid="quiz-v2-advanced">
         <div className="flex flex-col gap-4.5">
-          {/* A row of its own, so the pill keeps its width. */}
-          <div>
+          {/* The panel's two halves, as two halves of its width. */}
+          <div className={TOGGLE_ROW_FILL}>
             <Toggle options={MODES} value={form.mode} onChange={form.setMode} testid="quiz-v2-advanced-mode" />
           </div>
           {form.mode === "pick" ? (

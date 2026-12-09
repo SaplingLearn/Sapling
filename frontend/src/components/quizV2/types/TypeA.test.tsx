@@ -310,6 +310,14 @@ it("locks every blank while the answer is being checked, and marks none", () => 
   }
 });
 
+it("draws a blank at the height of every other inline field, not at its sentence's line height", () => {
+  render(<FillQuestion payload={FILL} draft={null} onDraft={vi.fn()} />);
+  // Left to inherit the sentence's tall line, a blank stood 56px.
+  const blank = screen.getByTestId("quiz-v2-blank-b1");
+  expect(blank.className).toContain("h-9");
+  expect(blank.className).toContain("leading-normal");
+});
+
 it("shows nothing about the key on a try-again fill", () => {
   // A retryable miss hands the type no result at all.
   render(

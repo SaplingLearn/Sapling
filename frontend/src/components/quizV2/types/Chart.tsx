@@ -149,11 +149,10 @@ function BarChart({ chart }: { chart: ChartSpec }) {
  * second, accidental question on top of the one being asked.
  */
 function Bar({ value, max, colour }: { value: number; max: number; colour: string }) {
+  const height = `${(value / max) * 100}%`;
   return (
-    <span className="flex max-w-8 min-w-0 flex-1 flex-col items-center justify-end gap-1">
-      <span className="text-sm font-bold text-text-dim" data-testid="quiz-v2-chart-value">
-        {value}
-      </span>
+    // `pt-6`: room over the track for the tallest bar's number.
+    <span className="flex max-w-8 min-w-0 flex-1 flex-col items-center pt-6">
       {/*
        * The track the bar is measured against, and the reason it is here:
        * a percentage height resolves against the PARENT'S height, and the
@@ -165,10 +164,21 @@ function Bar({ value, max, colour }: { value: number; max: number; colour: strin
        */}
       <span className="relative w-full flex-1">
         <span
+          // ON the bar, not at the top of the plot: the number used to head
+          // the column, so a short bar's value floated a hundred pixels
+          // over it, level with every other bar's.
+          className="absolute inset-x-0 flex justify-center pb-1 text-sm font-bold whitespace-nowrap text-text-dim"
+          // Runtime: where the bar ends is the datum.
+          style={{ bottom: height }}
+          data-testid="quiz-v2-chart-value"
+        >
+          {value}
+        </span>
+        <span
           className="absolute inset-x-0 bottom-0 rounded-t-xs"
           // Runtime: the bar's height is the datum, and its colour is its
           // series' — both are data, neither can be a class.
-          style={{ height: `${(value / max) * 100}%`, background: colour }}
+          style={{ height, background: colour }}
           data-testid="quiz-v2-chart-fill"
         />
       </span>

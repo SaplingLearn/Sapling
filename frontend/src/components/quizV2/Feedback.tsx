@@ -10,10 +10,12 @@
  *
  * Three decisions shape all of it:
  *
- * **"Didn't count" is a rule, not a failure.** When mastery did not move the
- * verdict says why (§8.2). An unexplained flat bar after a correct answer
- * reads as the app being broken; "this one was reported, so it doesn't count
- * towards mastery" reads as a rule, and rules can be trusted.
+ * **"Didn't count" is a rule, not a failure.** When mastery did not move,
+ * "Why?" says why (§8.2), beside the mastery lines it explains. An
+ * unexplained flat bar after a correct answer reads as the app being broken;
+ * "this one was reported, so it doesn't count towards mastery" reads as a
+ * rule, and rules can be trusted. It is said there and not in the verdict:
+ * a line that stands under every answer is one nobody reads.
  *
  * **"We couldn't check this" is honest and costs nothing** (§5.4). The
  * self-assessment is for the student's own score and calibration; it is
@@ -149,9 +151,14 @@ const MARK = {
  * It does NOT print the expected answer: the renderer reveals the correct
  * answer in place, on the part itself, and saying it again here was the
  * same fact twice on one screen.
+ *
+ * A question with one part has nothing to list: its one mark ("✓ Answer")
+ * is the verdict over again. It is kept only when the grader left a note on
+ * it, which is said nowhere else.
  */
 function PartMarks({ parts }: { parts: QuizV2PartMark[] }) {
   if (parts.length === 0) return null;
+  if (parts.length === 1 && !parts[0].note) return null;
   return (
     <ul className="m-0 flex list-none flex-col gap-1 p-0" data-testid="quiz-v2-parts">
       {parts.map((part, i) => {
@@ -202,10 +209,10 @@ const QUIET = "m-0 text-md text-text-muted";
  * (`FeedbackCta`) and everything longer is behind "Why?"
  * (`FeedbackDetails`), so the verdict can be read in one look.
  *
- * Three short lines stay here, because each is something a student must
- * not have to go looking for: why mastery did not move (§8.2), the
- * misconception (§5.5), and the self-assessment an ungraded answer is
- * waiting on (§5.4).
+ * Two short lines stay here, because each is something a student must
+ * not have to go looking for: the misconception (§5.5), and the
+ * self-assessment an ungraded answer is waiting on (§5.4). Why mastery did
+ * not move (§8.2) is in "Why?", with the mastery lines.
  */
 export function Feedback({
   result,
@@ -216,7 +223,7 @@ export function Feedback({
   isRetry = false,
   className,
 }: FeedbackProps) {
-  const { outcome, feedback, mastery } = result;
+  const { outcome, feedback } = result;
   const ungraded = outcome === "ungraded";
   // §6.2's attempt-1 partly/wrong body is a fixed sentence, not the
   // per-question explanation: showing the answer's own explanation here
@@ -226,11 +233,6 @@ export function Feedback({
   const explanation = attempt1Retryable
     ? "Not quite yet. Take another look, use a hint if you need one, and try once more."
     : withoutHeading(feedback.explanation, verdictLabel(outcome, { attempt: attemptNumber, retry: isRetry }));
-  // While "I got it / I missed it" is on offer, the line under those buttons
-  // already says this is for the score and not for mastery; a second line
-  // saying it again in other words is the card repeating itself.
-  const selfAssessing = ungraded && Boolean(onSelfAssess) && !selfAssessed;
-  const unmoved = mastery.moved || selfAssessing ? null : unmovedCopy(mastery.unmoved_reason);
   const mixUp = mixUpSentence(feedback.misconception);
 
   return (
@@ -298,15 +300,6 @@ export function Feedback({
               This is for your score only. It doesn&apos;t change what you&apos;ve mastered.
             </p>
           </div>
-        )}
-
-        {/* A concept that did not move says WHY (§8.2), here and not behind
-            "Why?": an unexplained flat bar after a right answer reads as
-            the app being broken. */}
-        {unmoved && (
-          <p className={QUIET} data-testid="quiz-v2-unmoved">
-            {unmoved}
-          </p>
         )}
 
         {/* §5.5: the misconception ("Easy to mix up: they line up before
@@ -427,11 +420,13 @@ export interface FeedbackDetailsProps {
  * What "Why?" opens: the longer account, under the question.
  *
  * Which parts were right and the grader's note on each, what each concept's
- * mastery did, and why the quiz chose the question. All of it is detail a
- * student opens on purpose, which is why it is here and not in the verdict.
+ * mastery did (or why it did nothing), and why the quiz chose the question.
+ * All of it is detail a student opens on purpose, which is why it is here
+ * and not in the verdict.
  */
 export function FeedbackDetails({ result, why, onReport, panelRef }: FeedbackDetailsProps) {
   const { feedback, mastery } = result;
+  const unmoved = mastery.moved ? null : unmovedCopy(mastery.unmoved_reason);
   return (
     <section
       ref={panelRef}
@@ -448,6 +443,15 @@ export function FeedbackDetails({ result, why, onReport, panelRef }: FeedbackDet
             <MasteryLine key={change.concept_id} change={change} />
           ))}
         </ul>
+      )}
+
+      {/* A concept that did not move says WHY (§8.2), once, where its
+          mastery is shown: an unexplained flat bar after a right answer
+          reads as the app being broken. */}
+      {unmoved && (
+        <p className={QUIET} data-testid="quiz-v2-unmoved">
+          {unmoved}
+        </p>
       )}
 
       {why}

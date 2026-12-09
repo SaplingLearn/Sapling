@@ -256,6 +256,33 @@ it("puts a file that could not be read in the footer's note, in place of the rea
   expect(screen.queryByTestId("quiz-v2-twin-error")).toBeNull();
 });
 
+// ── the switches, on one line ───────────────────────────────────────────────
+
+it("splits the panel's width between its two modes, each with a short name for a phone", async () => {
+  await openPanel();
+  // `Toggle` wraps what it cannot fit onto a second line inside its pill:
+  // the two names in full do not fit a 390px phone side by side.
+  const row = screen.getByTestId("quiz-v2-advanced-mode").parentElement!;
+  for (const cls of ["@container", "[&>div]:flex-nowrap", "[&>div>button]:flex-1"]) {
+    expect(row.className).toContain(cls);
+  }
+  const names = (id: string) =>
+    Array.from(screen.getByTestId(id).querySelectorAll("span > span > span")).map((el) => el.textContent);
+  expect(names("quiz-v2-advanced-mode-pick")).toEqual(["Choose what to cover", "What to cover"]);
+  expect(names("quiz-v2-advanced-mode-twin")).toEqual(["Copy an exam's format", "Copy an exam"]);
+});
+
+it("names a length by its count alone where the three names do not fit", async () => {
+  await openPanel();
+  const names = Array.from(screen.getByTestId("quiz-v2-advanced-length-standard").querySelectorAll("span > span > span"));
+  expect(names.map((el) => el.textContent)).toEqual(["Standard 12", "12"]);
+  // One of the two is shown, by the field's own width.
+  expect(names[0].className).toContain("@max-2xs:hidden");
+  expect(names[1].className).toContain("@2xs:hidden");
+  // The Start card's are the counts already.
+  expect(screen.getByTestId("quiz-v2-length-standard")).toHaveTextContent(/^12$/);
+});
+
 // ── style and length ────────────────────────────────────────────────────────
 
 it("calls the style and the length what the Start card calls them", async () => {

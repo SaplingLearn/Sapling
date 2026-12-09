@@ -53,10 +53,17 @@ import { FRONTEND_URL } from "./support/stack";
 
 const OUT = path.resolve(process.env.QUIZ_V2_REPORT_DIR ?? path.join(__dirname, "results/quiz-v2-report"));
 
-const VIEWPORTS = [
+type Viewport = { name: string; width: number; height: number };
+
+const VIEWPORTS: readonly Viewport[] = [
   { name: "desktop", width: 1366, height: 768 },
   { name: "phone", width: 390, height: 844 },
-] as const;
+];
+
+/** The narrowest phone we lay out for. Only the Advanced panel is taken at
+ *  it (003 to 008): its two-up controls are what a narrow window breaks. */
+const NARROW: Viewport = { name: "phone-320", width: 320, height: 568 };
+const WITH_NARROW: readonly Viewport[] = [...VIEWPORTS, NARROW];
 
 /** `agents/function_handlers_e2e.py`: the grader cannot decide this one. */
 const GRADER_UNSURE = "E2E_GRADER_UNSURE";
@@ -134,8 +141,8 @@ const settle = (page: Page): Promise<string[]> =>
  * One state, photographed at every size. The page is left at the desktop
  * size, where the journey goes on.
  */
-async function snap(page: Page, name: string): Promise<void> {
-  for (const viewport of VIEWPORTS) {
+async function snap(page: Page, name: string, viewports: readonly Viewport[] = VIEWPORTS): Promise<void> {
+  for (const viewport of viewports) {
     const dir = path.join(OUT, viewport.name);
     fs.mkdirSync(path.join(dir, "fold"), { recursive: true });
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -163,10 +170,10 @@ async function snap(page: Page, name: string): Promise<void> {
 }
 
 /** `snap` with the picture's number counted for the caller. */
-function shooter(page: Page, from: number) {
+function shooter(page: Page, from: number, viewports: readonly Viewport[] = VIEWPORTS) {
   let n = from;
   return async (name: string): Promise<void> => {
-    await snap(page, `${String(n).padStart(3, "0")}-${name}`);
+    await snap(page, `${String(n).padStart(3, "0")}-${name}`, viewports);
     n += 1;
   };
 }
@@ -176,7 +183,7 @@ function shooter(page: Page, from: number) {
 const id = (page: Page, testid: string) => page.getByTestId(testid);
 
 /** The question on screen is the "select all that apply" kind of `mc`. */
-const isMulti = (page: Page): Promise<boolean> => id(page, "quiz-v2-mc-multi").isVisible();
+const isMulti = async (page: Page): Promise<boolean> => (await id(page, "quiz-v2-mc-multi").count()) > 0;
 
 /** `mc`, either kind: the fixtures' right ([0], or [0, 2]) or wrong ([1]). */
 async function answerMc(page: Page, right: boolean): Promise<void> {
@@ -244,6 +251,10 @@ async function open(
 
 /** Long-form types are capped at 30% of a session: one in a Quick five. */
 const LONG_FORM = new Set<QuizV2TypeKey>(["passage", "design", "scenario", "case", "explain", "dialogue", "steps"]);
+
+/** Types a session holds one of (`dialogue` by its cap, `label` because a
+ *  concept has one figure): asked beside `mc`, in a session per verdict. */
+const ONE_PER_SESSION = new Set<QuizV2TypeKey>(["dialogue", "label"]);
 /** Not plannable in function mode: drawn from the renderers' fixtures. */
 const BY_FIXTURE: readonly QuizV2TypeKey[] = ["calc", "steps", "passage", "highlight"];
 /** A type with a second way of being asked at the 2nd, 5th and 8th slot. */
@@ -296,7 +307,7 @@ test.describe("quiz v2: report pictures", () => {
     // The Advanced panel, in each of its two modes.
     await id(page, "quiz-v2-advanced-open").click();
     await expect(id(page, "quiz-v2-advanced")).toBeVisible();
-    const advanced = shooter(page, 3);
+    const advanced = shooter(page, 3, WITH_NARROW);
     await advanced("home-advanced-pick-empty");
     await id(page, "quiz-v2-advanced-concept-rich-node-cs-recursion").click();
     await id(page, "quiz-v2-advanced-length-quick").click();
@@ -321,10 +332,10 @@ test.describe("quiz v2: report pictures", () => {
     await page.goto(home);
     await expect(id(page, "quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
     await expect(id(page, "quiz-v2-history-loading")).toBeHidden();
-    await shooter(page, 7)("home-empty-no-concepts");
+    await shooter(page, 7, WITH_NARROW)("home-empty-no-concepts");
     await id(page, "quiz-v2-advanced-open").click();
     await expect(id(page, "quiz-v2-advanced")).toBeVisible();
-    await shooter(page, 8)("home-advanced-no-concepts");
+    await shooter(page, 8, WITH_NARROW)("home-advanced-no-concepts");
   });
 
   // ── a session, state by state ─────────────────────────────────────────────
@@ -526,7 +537,7 @@ test.describe("quiz v2: report pictures", () => {
       const shot = shooter(page, numberOf(key));
       const subject = key === "label" ? DIAGRAM_SUBJECT : undefined;
 
-      if (key === "dialogue") {
+      if (ONE_PER_SESSION.has(key)) {
         // One per session, beside `mc`; and one session cannot ask it twice.
         for (const right of [true, false]) {
           await open(page, [key, "mc"], "standard", subject);
@@ -645,13 +656,13 @@ test.describe("quiz v2: report pictures", () => {
     const sheets = path.join(OUT, "sheets");
     fs.rmSync(sheets, { recursive: true, force: true });
     fs.mkdirSync(sheets, { recursive: true });
-    for (const viewport of VIEWPORTS) {
+    for (const viewport of WITH_NARROW) {
       const dir = path.join(OUT, viewport.name);
       if (!fs.existsSync(dir)) continue;
       const files = fs.readdirSync(dir).filter((file) => file.endsWith(".png")).sort();
       // A desktop picture is wide and a phone's is narrow: four across, or six.
-      const across = viewport.name === "phone" ? 6 : 4;
-      const cell = viewport.name === "phone" ? 300 : 470;
+      const across = viewport.name === "desktop" ? 4 : 6;
+      const cell = viewport.name === "desktop" ? 470 : 300;
       for (let from = 0, n = 1; from < files.length; from += 12, n += 1) {
         const cells = files.slice(from, from + 12).map((file) => {
           const data = fs.readFileSync(path.join(dir, file)).toString("base64");

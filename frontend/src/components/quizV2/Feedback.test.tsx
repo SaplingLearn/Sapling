@@ -77,7 +77,7 @@ it("shows the mastery move, behind Why?", () => {
   expect(screen.getByTestId("quiz-v2-mastery-n1")).toHaveTextContent("52% → 64%");
 });
 
-it("says why mastery did not move", () => {
+it("says why mastery did not move, behind Why?", () => {
   // An unexplained flat bar after a correct answer reads as the app being
   // broken or the student being cheated.
   //
@@ -87,32 +87,48 @@ it("says why mastery did not move", () => {
   // `not_verified` under a green tick. The words come from
   // `lib/quizV2/unmoved`.
   render(
-    <Feedback
+    <FeedbackDetails
       result={result({
         mastery: { moved: false, unmoved_reason: "reported", concepts: [] },
       })}
     />,
   );
+  expect(screen.getByTestId("quiz-v2-why-panel")).toContainElement(screen.getByTestId("quiz-v2-unmoved"));
   expect(screen.getByTestId("quiz-v2-unmoved")).toHaveTextContent(
     "doesn't count towards your mastery",
   );
+});
+
+it("keeps the reason out of the verdict, where it stood under every answer", () => {
+  // Said once, where the mastery change is shown. Under every verdict it
+  // was a line nobody read, and it made the verdict a third taller.
+  render(
+    <Feedback
+      result={result({
+        mastery: { moved: false, unmoved_reason: "not_verified", concepts: [] },
+      })}
+    />,
+  );
+  expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-feedback")).not.toHaveTextContent("mastery");
 });
 
 it("prints no code when it has no words for one", () => {
   // A server newer than this build sends a reason this one has never
   // heard of. No message beats a leaked identifier on the screen.
   render(
-    <Feedback
+    <FeedbackDetails
       result={result({
         mastery: { moved: false, unmoved_reason: "some_new_rule", concepts: [] },
       })}
     />,
   );
   expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-why-panel")).not.toHaveTextContent("some_new_rule");
 });
 
 it("says nothing about unmoved mastery when it did move", () => {
-  render(<Feedback result={result()} />);
+  render(<FeedbackDetails result={result()} />);
   expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
 });
 
@@ -166,7 +182,10 @@ it("does not draw an undecided part as wrong", () => {
         feedback: {
           verdict: "ungraded",
           explanation: "",
-          parts: [{ label: "Step 1", correct: null, credit: 0 }],
+          parts: [
+            { label: "Step 1", correct: true, credit: 1 },
+            { label: "Step 2", correct: null, credit: 0 },
+          ],
         },
       })}
     />,
@@ -174,6 +193,39 @@ it("does not draw an undecided part as wrong", () => {
   const parts = screen.getByTestId("quiz-v2-parts");
   expect(parts).toHaveTextContent("Not marked:");
   expect(parts).not.toHaveTextContent("✕");
+});
+
+it("lists no marks for a question with one part: its mark is the verdict", () => {
+  // "✓ Answer" at the top of what Why? opens said what the banner had
+  // just said.
+  render(
+    <FeedbackDetails
+      result={result({
+        feedback: {
+          verdict: "correct",
+          explanation: "",
+          parts: [{ label: "Answer", correct: true, credit: 1 }],
+        },
+      })}
+    />,
+  );
+  expect(screen.queryByTestId("quiz-v2-parts")).toBeNull();
+});
+
+it("keeps a lone part that carries the grader's note", () => {
+  render(
+    <FeedbackDetails
+      result={result({
+        outcome: "partial",
+        feedback: {
+          verdict: "partial",
+          explanation: "",
+          parts: [{ label: "Answer", correct: false, credit: 0.5, note: "Right idea, wrong unit." }],
+        },
+      })}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-parts")).toHaveTextContent("Right idea, wrong unit.");
 });
 
 // ── §5.4: couldn't check ────────────────────────────────────────────────────
@@ -240,12 +292,16 @@ it("draws no empty line when the heading was all the server had to say", () => {
   expect(screen.queryByTestId("quiz-v2-explanation")).toBeNull();
 });
 
-it("says once that a self-assessment is not mastery: under the buttons, then as the reason", () => {
+it("says once in the verdict that a self-assessment is not mastery: under the buttons", () => {
   const ungraded = { ...UNGRADED, mastery: { moved: false, unmoved_reason: "ungraded", concepts: [] } };
   const { rerender } = render(<Feedback result={ungraded} onSelfAssess={vi.fn()} />);
   expect(screen.getByTestId("quiz-v2-self-assess")).toBeInTheDocument();
   expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
+  // Once they have said, the buttons go and nothing takes their place: the
+  // reason is in what "Why?" opens.
   rerender(<Feedback result={ungraded} onSelfAssess={vi.fn()} selfAssessed />);
+  expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
+  render(<FeedbackDetails result={ungraded} />);
   expect(screen.getByTestId("quiz-v2-unmoved")).toHaveTextContent("doesn't count towards your mastery");
 });
 

@@ -113,7 +113,10 @@ test.describe("quiz v2: the session without a mouse, and under axe", () => {
 
     // The second question is "select all that apply": the arrows only
     // move focus there, and Space ticks the row focus is on.
-    await expect(page.getByTestId("quiz-v2-mc-multi")).toBeVisible();
+    // Its "Select all that apply." line is drawn only when the prompt does
+    // not already say it; either way it is there, naming the group.
+    await expect(page.getByTestId("quiz-v2-mc-multi")).toBeAttached();
+    await expect(page.getByRole("group", { name: "Select all that apply." })).toBeVisible();
     await tabTo(page, "quiz-v2-option-0");
     await page.keyboard.press("ArrowDown");
     await expect(page.getByTestId("quiz-v2-option-1")).toBeFocused();

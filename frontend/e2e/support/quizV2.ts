@@ -22,9 +22,10 @@ export const COURSE_ID = "rich-course-cs101";
 export const CONCEPT_ID = "rich-node-cs-recursion";
 
 /**
- * The seeded concept with a curated diagram: "Cell Membrane" matches a
- * template in `lib/quizV2/diagramTemplates.json`, which is what makes a
- * `label` question plannable in function mode (no model draws one there).
+ * The seeded concept a `label` question can be asked on in function mode:
+ * "Cell Membrane", for which the function-mode handlers serve a drawn,
+ * checked figure (a membrane cross-section, four parts to name). No other
+ * seeded concept has one there.
  */
 export const DIAGRAM_SUBJECT = { course: "rich-course-bio110", concept: "rich-node-bio-membrane" };
 

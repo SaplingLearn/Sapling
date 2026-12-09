@@ -51,6 +51,16 @@ function keyIndices(result: TypeProps["result"]): number[] | null {
  *  student this list takes more than one answer. */
 export const SELECT_ALL = "Select all that apply.";
 
+/** Text as it is compared: one case, single spaces. */
+const said = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Whether the prompt printed above already tells the student to select
+ *  all that apply. The writer usually ends a multi-select's prompt with the
+ *  phrase, and the line under it was then the same sentence twice. */
+function promptSaysSelectAll(prompt: unknown): boolean {
+  return typeof prompt === "string" && said(prompt).includes(said(SELECT_ALL).replace(/\.$/, ""));
+}
+
 export function McQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const options = optionsOf(payload);
   const multi = payload.multi === true;
@@ -76,7 +86,13 @@ export function McQuestion({ payload, draft, onDraft, locked, result }: TypeProp
   return (
     <TypeRoot>
       {multi && (
-        <Instruction id={hintId} testid="quiz-v2-mc-multi">
+        // Read out as the group's name either way; drawn only when the
+        // prompt has not already said it.
+        <Instruction
+          id={hintId}
+          testid="quiz-v2-mc-multi"
+          className={promptSaysSelectAll(payload.prompt) ? "sr-only" : undefined}
+        >
           {SELECT_ALL}
         </Instruction>
       )}
@@ -113,7 +129,6 @@ const TF_OPTIONS = ["True", "False"];
 
 /** Whether the statement only repeats the prompt printed above it. */
 function echoes(statement: string, prompt: unknown): boolean {
-  const said = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
   return typeof prompt === "string" && said(prompt) === said(statement);
 }
 
@@ -216,8 +231,9 @@ export function FillQuestion({ payload, draft, onDraft, locked, result }: TypePr
   return (
     <TypeRoot testid="quiz-v2-fill">
       {/* Prose with fields in it: the sentence wraps as a sentence, and each
-          blank sits on the line it belongs to. */}
-      <p className="m-0 text-base leading-10 text-text">
+          blank sits on the line it belongs to. The line is 44px, so the
+          36px blanks of a wrapped sentence keep 8px between them. */}
+      <p className="m-0 text-base leading-11 text-text">
         {segments.map((segment, i) => {
           if (typeof segment === "string") return <span key={i}>{segment}</span>;
           const mark = markFor(segment.blank);

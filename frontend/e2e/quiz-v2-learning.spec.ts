@@ -119,11 +119,15 @@ test.describe("quiz v2", () => {
     );
     // This branch stubs the learning-system seam (`services/quiz_v2/wire.py`
     // `LEARNING_SYSTEM = False`, owner decision 2026-12-07): nothing reaches
-    // `apply_graph_update`, so no mastery event is written and the verdict
-    // says the answer did not count. The branch stacked on this one
-    // (`feat/quiz-v2-learning-system`) turns the connection on; there this
-    // is `toBeGreaterThan(0)` and the note is gone.
+    // `apply_graph_update`, so no mastery event is written and "Why?"
+    // says the answer did not count, where the mastery change is shown
+    // (the verdict itself no longer carries the line). The branch stacked
+    // on this one (`feat/quiz-v2-learning-system`) turns the connection on;
+    // there this is `toBeGreaterThan(0)` and the note is gone.
     expect(events[0].n).toBe(0);
+    await expect(page.getByTestId("quiz-v2-feedback")).not.toContainText(/mastery/i);
+    await page.getByTestId("quiz-v2-why-open").click();
+    await expect(page.getByTestId("quiz-v2-why-panel")).toBeVisible();
     await expect(page.getByTestId("quiz-v2-unmoved")).toBeVisible();
   });
 

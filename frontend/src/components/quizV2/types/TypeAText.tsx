@@ -60,8 +60,18 @@ const UNAVAILABLE =
   "disabled:cursor-not-allowed disabled:bg-bg-subtle disabled:text-ink-400 disabled:placeholder:text-ink-400";
 
 /** A small field inside a line of text or beside a label (a blank, a number,
- *  a table cell): the app's own (`ui/field`), with the answer's ink. */
-export const INLINE_FIELD = cn(fieldClass, "text-text placeholder:text-text-muted", UNAVAILABLE);
+ *  a table cell): the app's own (`ui/field`), with the answer's ink.
+ *
+ *  Its height and line height are its own. Left to inherit, a blank inside a
+ *  sentence took the sentence's tall line and stood 56px beside the 36px
+ *  fields of every other type, and a number stood 2px short of its unit's
+ *  select. */
+export const INLINE_FIELD = cn(
+  fieldClass,
+  // 36px, and `shared.AnswerSelect` sets the same on its button.
+  "h-9 leading-normal text-text placeholder:text-text-muted",
+  UNAVAILABLE,
+);
 
 /** What the counter says, and whether it is a nudge (quieter) rather than a tally. */
 function counterText(
@@ -219,21 +229,26 @@ export function RubricList({ result, testid }: { result: TypeProps["result"]; te
     })
     .filter((row) => row.text);
   if (!result || rubric.length === 0) return null;
+  // Whichever way the grader keyed the criterion.
+  const marks = rubric.map((row, index) => partMark(result.parts, row.id, row.text, String(index)));
+  // The mark's column is held only when some criterion has a mark to put
+  // in it. With none marked, the empty column pushed every criterion 30px
+  // in from its own heading.
+  const marked = marks.some((met) => met !== undefined);
   return (
     <QuietBox className="flex flex-col gap-2" data-testid={testid}>
       <PartLabel>Rubric</PartLabel>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      <ul className={cn("m-0 flex flex-col gap-2", marked ? "list-none p-0" : "list-disc pl-5")}>
         {rubric.map((row, index) => {
-          // Whichever way the grader keyed the criterion.
-          const met = partMark(result.parts, row.id, row.text, String(index));
+          const met = marks[index];
           return (
             <li
               key={row.id}
-              className="flex items-start gap-2 text-base text-text"
+              className={cn("text-base text-text", marked && "flex items-start gap-2")}
               data-testid={`${testid}-${index}`}
               data-met={met === undefined ? "unknown" : met ? "true" : "false"}
             >
-              <MarkSlot verdict={verdictOfMark(met)} />
+              {marked && <MarkSlot verdict={verdictOfMark(met)} />}
               {row.text}
             </li>
           );

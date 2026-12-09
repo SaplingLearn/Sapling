@@ -268,9 +268,10 @@ export function startSummary(concepts: number, minutes: number): string {
   return `${plural(concepts, "concept")} · about ${minutes} min`;
 }
 
-/** "Quick 5", "Standard 12", "Deep 20". */
-export function lengthOptions(config: QuizV2Config): { value: string; label: string }[] {
-  return config.lengths.map((l) => ({ value: l.key, label: `${l.name} ${l.items}` }));
+/** "Quick 5", "Standard 12", "Deep 20"; and the count alone (`short`) for
+ *  a field too narrow to hold the three names on one line. */
+export function lengthOptions(config: QuizV2Config): { value: string; label: string; short: string }[] {
+  return config.lengths.map((l) => ({ value: l.key, label: `${l.name} ${l.items}`, short: String(l.items) }));
 }
 
 /**
@@ -398,10 +399,11 @@ export function kindOf(category: string): QuizV2SourceSetKind {
   return "exam";
 }
 
-export const KIND_OPTIONS: { value: QuizV2SourceSetKind; label: string }[] = [
-  { value: "exam", label: "Past exam" },
-  { value: "homework", label: "Homework" },
-  { value: "study_guide", label: "Study guide" },
+/** `short` is the label on a phone too narrow for the three in full. */
+export const KIND_OPTIONS: { value: QuizV2SourceSetKind; label: string; short: string }[] = [
+  { value: "exam", label: "Past exam", short: "Exam" },
+  { value: "homework", label: "Homework", short: "Homework" },
+  { value: "study_guide", label: "Study guide", short: "Guide" },
 ];
 
 /**

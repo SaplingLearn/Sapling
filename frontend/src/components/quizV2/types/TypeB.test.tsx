@@ -33,6 +33,7 @@ import {
   whyAnswered,
 } from "./TypeB";
 import { rendererFor } from "./index";
+import { acrossFor } from "./shared";
 
 afterEach(() => cleanup());
 
@@ -106,6 +107,20 @@ it("draws each bar at its value, against a box with a height", () => {
   for (const box of [row, ...row.querySelectorAll('[data-testid="quiz-v2-chart-group"]')]) {
     expect(twStyle(box).alignItems).not.toBe("flex-end");
   }
+});
+
+it("writes each bar's value on the bar, not at the top of the plot", () => {
+  // The number headed its column, so a short bar's value floated far over
+  // it, on one line with every other bar's. It sits where its bar ends.
+  render(<Chart chart={parseChart(CHART)!} />);
+  const values = screen.getAllByTestId("quiz-v2-chart-value");
+  const fills = screen.getAllByTestId("quiz-v2-chart-fill");
+  expect(values.map((v) => v.textContent)).toEqual(["2", "5", "9"]);
+  values.forEach((value, i) => {
+    expect(value.parentElement).toBe(fills[i].parentElement);
+    expect(twStyle(value).position).toBe("absolute");
+    expect(value.style.bottom).toBe(fills[i].style.height);
+  });
 });
 
 it("does not describe a table twice", () => {
@@ -459,4 +474,54 @@ it("sets a design role's three choices side by side, as the frame does", () => {
   );
   expect(screen.getByTestId("quiz-v2-role-method").className).toContain("grid-cols-3");
   expect(screen.getByTestId("quiz-v2-role-control").className).not.toContain("grid-cols-3");
+});
+
+it("stacks a role's choices when they are phrases, which three across broke into three lines each", () => {
+  render(
+    <DesignQuestion
+      draft={null}
+      onDraft={vi.fn()}
+      payload={{
+        stem: "A lab tests whether Drug X blocks anaphase.",
+        roles: [
+          {
+            key: "iv",
+            prompt: "Independent variable",
+            options: ["Presence of Drug X", "Number of cells in anaphase", "Incubation temperature"],
+          },
+        ],
+      }}
+    />,
+  );
+  const group = screen.getByTestId("quiz-v2-role-iv");
+  expect(group.className).toContain("grid-cols-1");
+  expect(group.className).not.toContain("grid-cols-3");
+  expect(group.className).not.toContain("grid-cols-2");
+});
+
+it("shares a row only between short options, and only in full rows", () => {
+  // Three short: three across, where three are allowed.
+  expect(acrossFor(["Drug X", "Control", "Neither"], 3)).toBe(3);
+  // Never an option alone on the last row.
+  expect(acrossFor(["Drug X", "Control", "Neither"], 2)).toBe(1);
+  expect(acrossFor(["One", "Two", "Three", "Four"], 3)).toBe(2);
+  // A phrase fits a column of two and not a column of three.
+  expect(acrossFor(["Presence of Drug X", "Incubation temperature"], 3)).toBe(2);
+  // A sentence stacks whatever is asked for.
+  const sentence = "Two gametes get an extra chromosome and two get none";
+  expect(acrossFor([sentence, "All four gametes are normal"], 2)).toBe(1);
+  expect(acrossFor(["True", "False"], 1)).toBe(1);
+});
+
+it("does not leave a chart's third option alone on a second row", () => {
+  render(
+    <DataQuestion
+      draft={null}
+      onDraft={vi.fn()}
+      payload={{ chart: CHART, options: ["Drug X", "Control", "Neither"] }}
+    />,
+  );
+  const group = screen.getByTestId("quiz-v2-data-options");
+  expect(group.className).toContain("grid-cols-3");
+  expect(group.className).not.toContain("grid-cols-2");
 });

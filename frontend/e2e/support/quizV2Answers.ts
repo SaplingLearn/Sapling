@@ -49,9 +49,16 @@ async function pick(page: Page, testid: string): Promise<void> {
 
 // ── recall ─────────────────────────────────────────────────────────────────
 
-/** mc: right {"selected":[0]}, wrong {"selected":[1]}. */
+/**
+ * mc: right {"selected":[0]}, wrong {"selected":[1]}. The 2nd, 5th and 8th
+ * `mc` of a session is the "select all that apply" kind, whose right answer
+ * is {"selected":[0,2]} ([0] alone is partly right); [1] is wrong for both.
+ */
 const mc: Pair = {
-  right: (p) => pick(p, "quiz-v2-option-0"),
+  right: async (p) => {
+    await pick(p, "quiz-v2-option-0");
+    if ((await id(p, "quiz-v2-mc-multi").count()) > 0) await pick(p, "quiz-v2-option-2");
+  },
   wrong: (p) => pick(p, "quiz-v2-option-1"),
 };
 
@@ -226,10 +233,13 @@ async function labelSlots(page: Page, slots: Record<string, number>): Promise<vo
 }
 
 /**
- * label. Function mode reaches it on a concept with a curated diagram (the
- * rich seed's "Cell Membrane"), whose template has four numbered places:
+ * label. Function mode reaches it on the rich seed's "Cell Membrane": a
+ * drawn membrane cross-section with four numbered pins (s1..s4), and chips
+ * in slot order (Phospholipid head, Hydrophobic tail, Channel protein,
+ * Cholesterol):
  * right {"slots":{"s1":0,"s2":1,"s3":2,"s4":3}},
  * wrong {"slots":{"s1":1,"s2":0,"s3":3,"s4":2}}.
+ * One per session: it is asked beside `mc` and walked to.
  */
 const label: Pair = {
   right: (p) => labelSlots(p, { s1: 0, s2: 1, s3: 2, s4: 3 }),

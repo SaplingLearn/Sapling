@@ -141,8 +141,9 @@ export function DataQuestion({ payload, draft, onDraft, locked, result }: TypePr
               answerKey={isIndex(result?.key?.correct) ? [result?.key?.correct as number] : null}
               label="Choose one"
               testid="quiz-v2-data-options"
-              // Under a chart, short options pair up where there is room.
-              columns={chart ? 2 : 1}
+              // Under a chart, short options share a row where there is
+              // room: three across, or pairs of an even count.
+              columns={chart ? 3 : 1}
             />
           )}
     </TypeRoot>
@@ -414,7 +415,8 @@ export function DesignQuestion({ payload, draft, onDraft, locked, result }: Type
             answerKey={isIndex(keys[role.key]) ? [keys[role.key] as number] : null}
             label={role.prompt || role.key}
             testid={`quiz-v2-role-${role.key}`}
-            // A role's three choices sit side by side where there is room.
+            // A role's three choices sit side by side when each is a word
+            // or two; ones that are phrases stack (`acrossFor`).
             columns={role.options.length === 3 ? 3 : "auto"}
           />
         </Part>

@@ -28,7 +28,7 @@ import { Icon } from "@/components/Icon";
 import { useToast, type ToastVariant } from "@/components/ToastProvider";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/Popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 
@@ -339,10 +339,17 @@ export function QuizV2Session({
       exit={exit}
       actions={
         <>
-          {/* The one way into the material, in every phase (key: G). */}
-          <Button className={BAR_BUTTON} onClick={() => setPanel("guide")} data-testid="quiz-v2-guide-open">
+          {/* The one way into the material, in every phase (key: G). On a
+              phone it is its icon alone, under the same name, so the bar
+              stays one row. */}
+          <Button
+            aria-label="Study guide"
+            className={cn(BAR_BUTTON, "max-md:w-10 max-md:justify-center max-md:px-0")}
+            onClick={() => setPanel("guide")}
+            data-testid="quiz-v2-guide-open"
+          >
             <Icon name="art-doc" size={14} />
-            Study guide
+            <span className="max-md:hidden">Study guide</span>
           </Button>
           <ShortcutsButton open={showKeys} onToggle={() => toggle("keys")}>
             <ShortcutsPanel onClose={() => setPanel(null)} />
@@ -636,63 +643,78 @@ function whyOf(item: QuizV2Item): string[] {
 }
 
 /**
- * "How to answer": the help button beside the prompt, and its popover.
+ * The prompt's row: the prompt (`children`), the "How to answer" button on
+ * its first line, and that button's popover.
  *
  * A house `Popover` over the question rather than a block pushed in under
  * it: a student who asks what the controls do is looking AT the controls,
  * and moving them down the page as they ask is the opposite of an answer.
+ *
+ * It hangs from the whole ROW, not from the button, so it opens under the
+ * prompt's last line and never over the prompt. On a phone it is the row's
+ * width, which is the card's: hung from the button it was a 320px card over
+ * a 316px column, covering the prompt it was opened to explain.
  */
-function HowTo({
+function PromptRow({
   item,
   typeName,
   open,
   onOpenChange,
+  children,
 }: {
   item: QuizV2Item;
   typeName?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The prompt. */
+  children: React.ReactNode;
 }) {
   const howRef = React.useRef<HTMLButtonElement>(null);
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <Tooltip content="How to answer">
-        <PopoverTrigger asChild>
-          <Button
-            ref={howRef}
-            aria-label="How to answer this question"
-            className={cn(
-              // A 28px round on the prompt's 25px first line: a pixel up
-              // centres it on that line.
-              "-mt-px size-7 shrink-0 justify-center rounded-full p-0 text-text-muted",
-              open && "border-accent bg-sap-50 text-brand-forest",
-            )}
-            data-testid="quiz-v2-how-to"
-          >
-            {/* The app's icon set has no question mark. */}
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01" />
-            </svg>
-          </Button>
-        </PopoverTrigger>
-      </Tooltip>
+      <PopoverAnchor asChild>
+        <div className="flex items-start gap-3">
+          {children}
+          <Tooltip content="How to answer">
+            <PopoverTrigger asChild>
+              <Button
+                ref={howRef}
+                aria-label="How to answer this question"
+                className={cn(
+                  // A 28px round on the prompt's 25px first line: a pixel up
+                  // centres it on that line. 32px under a finger, on a phone.
+                  "-mt-px size-7 shrink-0 justify-center rounded-full p-0 text-text-muted max-md:-mt-1 max-md:size-8",
+                  open && "border-accent bg-sap-50 text-brand-forest",
+                )}
+                data-testid="quiz-v2-how-to"
+              >
+                {/* The app's icon set has no question mark. */}
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01" />
+                </svg>
+              </Button>
+            </PopoverTrigger>
+          </Tooltip>
+        </div>
+      </PopoverAnchor>
       <PopoverContent
         label="How to answer"
         side="bottom"
         align="end"
         // Over the question, under the leave dialog and the drawer: a
-        // house popover's own layer is above both.
-        className="z-150 gap-2 p-3"
+        // house popover's own layer is above both. The row's width on a
+        // phone (Radix names its anchor's width), the card's own above.
+        className="z-150 gap-2 p-3 max-md:w-(--radix-popover-trigger-width)"
         data-testid="quiz-v2-how-to-popover"
         // It stays while the student tries the controls it describes: a
         // press on the question does not dismiss it.
@@ -713,7 +735,7 @@ function HowTo({
             size="sm"
             onClick={() => onOpenChange(false)}
             aria-label="Close"
-            className="size-7 justify-center p-0 text-text-muted"
+            className="size-7 justify-center p-0 text-text-muted max-md:size-8"
             data-testid="quiz-v2-how-to-close"
           >
             <Icon name="x" size={12} />
@@ -790,7 +812,7 @@ const QuestionBlock = React.forwardRef<HTMLElement, {
           A warm-up first: this one builds on something earlier.
         </div>
       )}
-      <div className="flex items-start gap-3">
+      <PromptRow item={item} typeName={typeName} open={showHow} onOpenChange={onHowChange}>
         <h2
           // The Tutor's question (`learn/question/QuestionCard`): the serif
           // at 18px/600, line-height 1.4.
@@ -799,8 +821,7 @@ const QuestionBlock = React.forwardRef<HTMLElement, {
         >
           {String(item.payload.prompt ?? "")}
         </h2>
-        <HowTo item={item} typeName={typeName} open={showHow} onOpenChange={onHowChange} />
-      </div>
+      </PromptRow>
 
       <StemBox text={stem} />
 

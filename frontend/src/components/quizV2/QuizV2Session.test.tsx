@@ -249,6 +249,18 @@ it("opens the how-to from the button too", () => {
   expect(screen.getByTestId("quiz-v2-how-to")).toHaveAttribute("aria-expanded", "true");
 });
 
+it("hangs the how-to from the prompt's row, so it opens under the prompt and not over it", () => {
+  renderSession();
+  fireEvent.click(screen.getByTestId("quiz-v2-how-to"));
+  const popover = screen.getByTestId("quiz-v2-how-to-popover");
+  // On a phone it is as wide as the row it hangs from, which is the card.
+  expect(popover.className).toContain("max-md:w-(--radix-popover-trigger-width)");
+  // The row is the prompt and the button, and nothing of the popover's.
+  const row = screen.getByTestId("quiz-v2-prompt").parentElement!;
+  expect(row).toContainElement(screen.getByTestId("quiz-v2-how-to"));
+  expect(row).not.toContainElement(popover);
+});
+
 it("shuts the how-to from its own close, and from the button that opened it", () => {
   renderSession();
   const button = screen.getByTestId("quiz-v2-how-to");
@@ -466,6 +478,18 @@ it("draws the session frame: the quiz's title, then its controls, then the one w
     .map((el) => el.getAttribute("data-testid"))
     .filter((id) => id !== "quiz-v2-title" && id !== "back-link");
   expect(order).toEqual(["quiz-v2-guide-open", "quiz-v2-shortcuts-toggle", "quiz-v2-leave"]);
+  // One row on a phone: the study guide is its icon under the same name,
+  // the key card (no keyboard there) is gone, and a long title is cut.
+  const guide = screen.getByRole("button", { name: "Study guide" });
+  expect(guide).toBe(screen.getByTestId("quiz-v2-guide-open"));
+  expect(within(guide).getByText("Study guide").className).toContain("max-md:hidden");
+  const keys = screen.getByTestId("quiz-v2-shortcuts-toggle");
+  expect(keys.className).toContain("max-md:hidden");
+  // Its card still has somewhere to hang from there (`?` on a narrow
+  // window): the button's box, taken out of the row.
+  expect(keys.parentElement!.className).toContain("max-md:absolute");
+  expect(screen.getByTestId("quiz-v2-title").className).toContain("max-sm:truncate");
+  expect(screen.getByTestId("quiz-v2-title")).toHaveAttribute("title", "Cell respiration");
   fireEvent.click(within(screen.getByTestId("quiz-v2-leave")).getByRole("button"));
   expect(onLeave).toHaveBeenCalled();
   // One way out: no second close on the screen.

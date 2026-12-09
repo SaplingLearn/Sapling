@@ -69,6 +69,17 @@ it("puts every state in one column", () => {
   expect(column).toHaveTextContent("the screen");
 });
 
+it("keeps a focused control clear of the action bar stuck over the page", () => {
+  // A browser scrolls a focused control to the edge of the window, and the
+  // bar covers that edge: on a phone a tabbed-to control sat under it.
+  layout();
+  expect(screen.getByTestId("quiz-v2-column").className.split(" ")).toContain("**:scroll-mb-44");
+  cleanup();
+  // No bar, nothing to keep clear of.
+  frame();
+  expect(screen.getByTestId("quiz-v2-column").className).not.toContain("scroll-mb");
+});
+
 it("has one way out, last in the bar: a plain link once nothing is live", () => {
   frame({ actions: <button type="button">extra</button> });
   const bar = screen.getByRole("banner");
@@ -118,6 +129,16 @@ it("stands the verdict directly over the buttons, inside the same bar", () => {
   expect(within(row).getByTestId("verdict")).toBeInTheDocument();
   const check = within(bar).getByRole("button", { name: "Check" });
   expect(row.compareDocumentPosition(check) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("caps the verdict lower on a phone, so the question keeps most of the screen", () => {
+  layout({ banner: <div data-testid="verdict">Correct</div> });
+  const row = screen.getByTestId("quiz-v2-banner-row");
+  // It scrolls inside its own slot past the cap: 240px, and 192px on a
+  // phone, where the bars above and this one are stuck over a short page.
+  for (const cls of ["overflow-y-auto", "max-h-60", "max-md:max-h-48"]) {
+    expect(row.className).toContain(cls);
+  }
 });
 
 it("holds no gap for a verdict that is not there", () => {

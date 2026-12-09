@@ -126,13 +126,15 @@ export function Instruction({
   children,
   id,
   testid,
+  className,
 }: {
   children: React.ReactNode;
   id?: string;
   testid?: string;
+  className?: string;
 }) {
   return (
-    <p id={id} className="m-0 text-base text-text" data-testid={testid}>
+    <p id={id} className={cn("m-0 text-base text-text", className)} data-testid={testid}>
       {children}
     </p>
   );
@@ -310,30 +312,51 @@ export interface ChoiceGroupProps {
   testid: string;
   /** Prefix for each option's testid. */
   optionTestid?: string;
-  /** How many options sit side by side where the card is wide enough. The
-   *  card's width decides, not the viewport's: on a phone every list is one
-   *  column. `auto` pairs short options and stacks long ones. */
+  /** The most options that may sit side by side where the card is wide
+   *  enough. The card's width decides, not the viewport's: on a phone every
+   *  list is one column. It is a ceiling, not an order: only short options
+   *  share a row (`acrossFor`), and a list of sentences is one column
+   *  whatever is asked for. `auto` pairs four or more short options. */
   columns?: 1 | 2 | 3 | "auto";
 }
 
-/** How long an option can be and still read as one of a pair rather than a
- *  paragraph. */
-const PAIRABLE = 72;
+/**
+ * How long an option can be and still sit on one line of its column, by how
+ * many columns there are. The card is 686px inside, so a column of three
+ * leaves an option's words about 118px and a column of two about 230px, at
+ * 8px a character. Longer than that it wraps, and three wrapped options
+ * across were a row of three-line fragments to read down and then along.
+ */
+const ONE_LINE: Record<2 | 3, number> = { 2: 28, 3: 14 };
 
 /**
- * Whether these options should sit two to a row.
+ * How many of these options sit side by side, at most `most`.
  *
- * Four one-word answers stacked full-width spend most of the card saying
- * four words. An even count only: an odd option left alone in the first
- * column reads as a choice the student has been given a reason to treat
- * differently.
+ * Only short options share a row: sentences stack in one column. And only
+ * in full rows: an option left alone on the last row reads as a choice the
+ * student has been given a reason to treat differently.
  */
-function pairs(options: string[]): boolean {
-  return (
-    options.length >= 4 &&
-    options.length % 2 === 0 &&
-    options.every((option) => option.length <= PAIRABLE && !option.includes("\n"))
-  );
+export function acrossFor(options: string[], most: 1 | 2 | 3): 1 | 2 | 3 {
+  for (const across of [3, 2] as const) {
+    if (
+      across <= most &&
+      options.length >= across &&
+      options.length % across === 0 &&
+      options.every((option) => option.length <= ONE_LINE[across] && !option.includes("\n"))
+    ) {
+      return across;
+    }
+  }
+  return 1;
+}
+
+/**
+ * `auto`: four or more short options pair up. Four one-word answers stacked
+ * full-width spend most of the card saying four words; two or three are a
+ * short list either way and stay one.
+ */
+function autoAcross(options: string[]): 1 | 2 | 3 {
+  return options.length >= 4 ? acrossFor(options, 2) : 1;
 }
 
 /** A grid in every case, so rows that share a line share a height. The
@@ -372,7 +395,7 @@ export function ChoiceGroup({
     start: picked[0] ?? 0,
     onMove: multi ? undefined : onPick,
   });
-  const across = columns === "auto" ? (pairs(options) ? 2 : 1) : columns;
+  const across = columns === "auto" ? autoAcross(options) : acrossFor(options, columns);
   const prefix = optionTestid ?? `${testid}-option`;
 
   return (
@@ -494,6 +517,9 @@ export function AnswerSelect({
       ariaLabel={label}
       disabled={locked}
       className={cn(
+        // The inline field's height (`INLINE_FIELD`, 36px), so a select and
+        // the field beside it are one height exactly.
+        "[&>button]:h-9",
         SELECT_TONE[tone],
         value !== "" && "[&>button:disabled]:cursor-default [&>button:disabled]:text-text",
         className,

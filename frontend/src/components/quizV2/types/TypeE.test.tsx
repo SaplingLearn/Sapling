@@ -82,6 +82,14 @@ it("has no working box when the question does not ask for one", () => {
   expect(screen.queryByTestId("quiz-v2-calc-work")).toBeNull();
 });
 
+it("draws the number and the unit beside it at one height", () => {
+  render(<CalcQuestion payload={CALC} draft={null} onDraft={vi.fn()} />);
+  // The number is the inline field (36px); the select's button is told the
+  // same from its wrapper, where it stood 2px taller.
+  expect(screen.getByTestId("quiz-v2-calc-value").className).toContain("h-9");
+  expect(screen.getByTestId("quiz-v2-calc-unit").parentElement?.className).toContain("[&>button]:h-9");
+});
+
 it("chooses the unit from the house select", () => {
   const onDraft = vi.fn();
   render(<CalcQuestion payload={CALC} draft={{ value: "9.8" }} onDraft={onDraft} />);

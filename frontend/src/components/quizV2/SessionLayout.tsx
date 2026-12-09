@@ -10,7 +10,9 @@
  * state all share this:
  *
  *   TopBar        "Quiz" over the quiz's title; then any extra controls and,
- *                 last, the one way out
+ *                 last, the one way out. One row, on a phone too: the bar
+ *                 is stuck to the top, so a second row is taken from the
+ *                 question on every screen
  *   column        800px, centred, `px-8 pt-6 pb-14`, one gap between parts
  *   action bar    (the question screen only) the same width, stuck to the
  *                 bottom of the scrolling `<main>`
@@ -24,7 +26,7 @@ import React from "react";
 import { BackLink } from "@/components/BackLink";
 import { TopBar } from "@/components/TopBar";
 import { Button } from "@/components/ui/Button";
-import { Popover, PopoverTrigger } from "@/components/ui/Popover";
+import { Popover, PopoverAnchor, PopoverTrigger } from "@/components/ui/Popover";
 import { cn } from "@/lib/cn";
 
 import { quizStyles as s } from "./kit";
@@ -75,7 +77,20 @@ export function QuizFrame({ screen, title, exit, actions, footer, children }: Qu
     >
       <TopBar
         breadcrumb="Quiz"
-        title={<span data-testid="quiz-v2-title">{title}</span>}
+        title={
+          <span
+            data-testid="quiz-v2-title"
+            title={title}
+            // `TopBar` wraps its actions under a title they do not fit
+            // beside, and its title cannot shrink. On a phone the question
+            // screen's bar holds two controls after the title, so the title
+            // is held to what is left of a 390px row (136px) and cut with an
+            // ellipsis past it.
+            className={cn(Boolean(actions) && "max-sm:block max-sm:max-w-34 max-sm:truncate")}
+          >
+            {title}
+          </span>
+        }
         actions={
           <>
             {actions}
@@ -83,7 +98,15 @@ export function QuizFrame({ screen, title, exit, actions, footer, children }: Qu
           </>
         }
       />
-      <div className={cn(COLUMN, COLUMN_STACK)} data-testid="quiz-v2-column">
+      <div
+        // `**:scroll-mb-44`: the action bar is stuck over the bottom of the
+        // page, and a browser scrolls a focused control only as far as the
+        // edge of the window, which is under the bar. With no margin a
+        // keyboard user tabbed onto a control they could not see. 11rem is
+        // the bar at its tallest, a verdict on a phone.
+        className={cn(COLUMN, COLUMN_STACK, footer && "**:scroll-mb-44")}
+        data-testid="quiz-v2-column"
+      >
         {children}
       </div>
       {footer && (
@@ -143,29 +166,44 @@ export function ShortcutsButton({
 }) {
   return (
     <Popover open={open} onOpenChange={() => onToggle()}>
-      <PopoverTrigger asChild>
-        <Button
-          aria-label="Keyboard shortcuts"
-          data-testid="quiz-v2-shortcuts-toggle"
-          className={cn(BAR_BUTTON, "w-10 justify-center px-0 text-text-dim", open && "border-accent text-text")}
-        >
-          {/* The app's icon set has no keyboard. */}
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <rect x="2" y="6" width="20" height="12" rx="2" />
-            <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
-          </svg>
-        </Button>
-      </PopoverTrigger>
+      {/* The card hangs from this, which is the button's own box. On a
+          phone the button is gone, and a narrow window with a keyboard can
+          still ask for the card with `?`: there the anchor is the bar's
+          lower right corner, out of the row, so the card has somewhere to
+          hang from and the row holds no gap for it. */}
+      <PopoverAnchor asChild>
+        <span className="inline-flex shrink-0 max-md:absolute max-md:right-8 max-md:bottom-0">
+          <PopoverTrigger asChild>
+            <Button
+              aria-label="Keyboard shortcuts"
+              data-testid="quiz-v2-shortcuts-toggle"
+              // Not on a phone: there is no keyboard there, and the bar has
+              // one row to give.
+              className={cn(
+                BAR_BUTTON,
+                "w-10 justify-center px-0 text-text-dim max-md:hidden",
+                open && "border-accent text-text",
+              )}
+            >
+              {/* The app's icon set has no keyboard. */}
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="2" y="6" width="20" height="12" rx="2" />
+                <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
+              </svg>
+            </Button>
+          </PopoverTrigger>
+        </span>
+      </PopoverAnchor>
       {open && children}
     </Popover>
   );
@@ -217,8 +255,15 @@ export function SessionLayout({
             {/* Always passed, and renders nothing until there is a verdict:
                 `empty:hidden` so an empty slot holds no gap. A long
                 explanation scrolls inside its own slot rather than taking
-                the question's room on a short window. */}
-            <div className="max-h-60 overflow-y-auto empty:hidden" data-testid="quiz-v2-banner-row">
+                the question's room on a short window. The cap is smaller
+                on a phone (192px for 240px), where the bars above and this
+                one are stuck over a much shorter page: with it the question
+                keeps more than half of an 844px screen however long the
+                explanation is. */}
+            <div
+              className="max-h-60 overflow-y-auto empty:hidden max-md:max-h-48"
+              data-testid="quiz-v2-banner-row"
+            >
               {banner}
             </div>
             {footer}

@@ -361,6 +361,33 @@ it("reads a multi-select as checkboxes, and says so once", () => {
   expect(screen.getByRole("group")).toHaveAccessibleName(SELECT_ALL);
 });
 
+it("draws the line only when the prompt has not already said it, and names the group either way", () => {
+  // The fixture's prompt ends "Select all that apply.", as the writer's
+  // does: the line under it was the same sentence a second time.
+  expect(String(MULTI.payload.prompt).toLowerCase()).toContain("select all that apply");
+  const { unmount } = render(<McQuestion payload={MULTI.payload} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-mc-multi")).toHaveClass("sr-only");
+  expect(screen.getByRole("group")).toHaveAccessibleName(SELECT_ALL);
+  unmount();
+
+  for (const prompt of ["Which of these happen during meiosis I?", undefined]) {
+    const shown = render(<McQuestion payload={{ ...MULTI.payload, prompt }} draft={null} onDraft={vi.fn()} />);
+    expect(screen.getByTestId("quiz-v2-mc-multi")).not.toHaveClass("sr-only");
+    expect(screen.getByRole("group")).toHaveAccessibleName(SELECT_ALL);
+    shown.unmount();
+  }
+
+  // Whatever the case or the spacing.
+  render(
+    <McQuestion
+      payload={{ ...MULTI.payload, prompt: "Which happen in meiosis I? (SELECT  ALL THAT APPLY)" }}
+      draft={null}
+      onDraft={vi.fn()}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-mc-multi")).toHaveClass("sr-only");
+});
+
 it("does not say it on a single-select, which stays a radiogroup", () => {
   render(<McQuestion payload={ITEMS.mc.payload} draft={null} onDraft={vi.fn()} />);
   expect(screen.queryByText(SELECT_ALL)).toBeNull();

@@ -631,6 +631,17 @@ it("draws Opening, Building, the summary and the error in the same frame", async
     resume_position: null,
     concepts: CONCEPTS,
   });
+  // The writing is still going: one step said, nothing written, no end.
+  // With the file's default stream (a question and `ready` at once) the
+  // generation finished within a few microtasks of the session being read,
+  // so Building was on screen only between two renders and `findBy` saw it
+  // or did not, by the timing of the run.
+  api.follow.mockImplementation(() =>
+    (async function* () {
+      yield { event: "status", step: "read", detail: "" };
+      await new Promise(() => undefined);
+    })(),
+  );
   const building = view("session=qs_1&from=hub");
   expect(await screen.findByTestId("quiz-v2-loading")).toBeInTheDocument();
   expect(screen.getByTestId("quiz-v2-root")).toHaveAttribute("data-screen", "loading");

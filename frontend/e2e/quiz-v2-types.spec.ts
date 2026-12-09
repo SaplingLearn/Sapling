@@ -106,12 +106,17 @@ function describe(posted: Posted): string {
 const LONG_FORM = new Set<QuizV2TypeKey>(["passage", "design", "scenario", "case", "explain", "dialogue", "steps"]);
 
 /**
- * `dialogue` is capped at ONE per session (`MAX_DIALOGUE_PER_SESSION`), so it
- * is asked in a session with `mc` beside it, walked to, and answered once;
- * the right and the wrong answer are separate tests (the repeat guard would
- * drop the fixture's one dialogue item from a second session in one test).
+ * Types a session holds ONE of, so each is asked in a session with `mc`
+ * beside it, walked to, and answered once; the right and the wrong answer
+ * are separate tests (the repeat guard would drop the fixture's one item
+ * from a second session in one test).
+ *
+ * `dialogue` is capped by `MAX_DIALOGUE_PER_SESSION`. `label` is one per
+ * concept per session: a concept has one figure, so a second label slot on
+ * it is given to another chosen type, and a label-only session ends
+ * `not_enough_items`.
  */
-const ONE_PER_SESSION = new Set<QuizV2TypeKey>(["dialogue"]);
+const ONE_PER_SESSION = new Set<QuizV2TypeKey>(["dialogue", "label"]);
 
 /**
  * Types no function-mode session can contain, whatever the student picks.
@@ -130,9 +135,9 @@ const UNREACHABLE = new Set<QuizV2TypeKey>(["highlight", "calc", "steps", "passa
 
 /**
  * The concept a type is asked on, where the default one cannot carry it.
- * `label` is planned only for a concept with a diagram, and in function
- * mode that is a curated template matched by name: the rich seed's
- * "Cell Membrane".
+ * `label` is planned only for a concept with a figure to draw, and in
+ * function mode that is the rich seed's "Cell Membrane" (a drawn membrane
+ * cross-section with four parts to name).
  */
 const SUBJECT: Partial<Record<QuizV2TypeKey, { course: string; concept: string }>> = {
   label: DIAGRAM_SUBJECT,
