@@ -694,7 +694,9 @@ export class TreeEngine {
     }
   }
 
-  getStemPoints(): Float32Array {
+  // The point builders draw the engine's own tree, or the one passed in (the
+  // same tree earlier in its growth: rewind.ts).
+  getStemPoints(branches: readonly Branch[] = this.branches): Float32Array {
     const allPoints: number[] = [];
     const _up    = new THREE.Vector3();
     const _perp1 = new THREE.Vector3();
@@ -727,7 +729,7 @@ export class TreeEngine {
       if (r > 0.04) allPoints.push(px, py, pz);
     };
 
-    for (const branch of this.branches) {
+    for (const branch of branches) {
       const pres = branch.presence;
       if (pres < 0.01) continue;
       const segs = branch.segments;
@@ -767,12 +769,12 @@ export class TreeEngine {
     return new Float32Array(allPoints);
   }
 
-  getLeafPetiolePoints(): Float32Array {
+  getLeafPetiolePoints(branches: readonly Branch[] = this.branches, leaves: readonly Leaf[] = this.leaves): Float32Array {
     const allPoints: number[] = [];
     const presMap = new Map<number, number>();
-    for (const b of this.branches) presMap.set(b.id, b.presence);
+    for (const b of branches) presMap.set(b.id, b.presence);
 
-    for (const leaf of this.leaves) {
+    for (const leaf of leaves) {
       const pres = presMap.get(leaf.branchId) ?? 0;  // 0 = branch gone → skip render
       const s = leaf.scale * pres;
       if (s < 0.01) continue;
@@ -785,12 +787,12 @@ export class TreeEngine {
     return new Float32Array(allPoints);
   }
 
-  getLeafBladePoints(): Float32Array {
+  getLeafBladePoints(branches: readonly Branch[] = this.branches, leaves: readonly Leaf[] = this.leaves): Float32Array {
     const allPoints: number[] = [];
     const presMap = new Map<number, number>();
-    for (const b of this.branches) presMap.set(b.id, b.presence);
+    for (const b of branches) presMap.set(b.id, b.presence);
 
-    for (const leaf of this.leaves) {
+    for (const leaf of leaves) {
       const pres = presMap.get(leaf.branchId) ?? 0;  // 0 = branch gone → skip render
       const s = leaf.scale * pres;
       if (s < 0.01) continue;
@@ -804,12 +806,12 @@ export class TreeEngine {
     return new Float32Array(allPoints);
   }
 
-  getFlowerCenterPoints(): Float32Array {
+  getFlowerCenterPoints(branches: readonly Branch[] = this.branches, leaves: readonly Leaf[] = this.leaves): Float32Array {
     const allPoints: number[] = [];
     const presMap = new Map<number, number>();
-    for (const b of this.branches) presMap.set(b.id, b.presence);
+    for (const b of branches) presMap.set(b.id, b.presence);
 
-    for (const leaf of this.leaves) {
+    for (const leaf of leaves) {
       const pres = presMap.get(leaf.branchId) ?? 0;  // 0 = branch gone → skip render
       const s = leaf.scale * pres;
       if (s < 0.01 || leaf.centerCount === 0) continue;
