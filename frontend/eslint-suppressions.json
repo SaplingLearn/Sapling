@@ -173,9 +173,6 @@
   "src/components/screens/Dashboard.tsx": {
     "no-restricted-syntax": {
       "count": 11
-    },
-    "react/no-unescaped-entities": {
-      "count": 2
     }
   },
   "src/components/screens/Gradebook/Course.tsx": {

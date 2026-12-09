@@ -8,7 +8,7 @@ import { useStageConcepts } from "./useStageConcepts";
 import { BAR_BUTTON, StageSearch } from "./StageSearch";
 import { ConceptCard } from "./ConceptCard";
 import { cardMastery } from "../graph/concept/conceptModel";
-import { useConceptHistory } from "../graph/concept/useConceptActions";
+import { useConceptHistory, type ConceptHistory } from "../graph/concept/useConceptActions";
 import { cn } from "@/lib/cn";
 import { MASTERY_PALETTE, TIER_OPACITY, type MasteryTier } from "@/lib/graph/nodeStyle";
 import { graphUsesSkill, tierWord } from "@/lib/levels";
@@ -25,12 +25,13 @@ function readShown(): boolean {
 }
 
 /**
- * Shown by default. The stage mounts only once the dashboard's data is in
+ * Shown by default (and always at first, `alwaysAtFirst`, for the landing
+ * page's recording: StageRecording). The stage mounts only once the dashboard's data is in
  * (a skeleton comes first, also on the server), so the stored choice can be
  * read as the state starts, with no first frame in the wrong place.
  */
-function usePanelsShown(): [boolean, (shown: boolean) => void] {
-  const [shown, setShown] = React.useState(readShown);
+function usePanelsShown(alwaysAtFirst: boolean): [boolean, (shown: boolean) => void] {
+  const [shown, setShown] = React.useState(() => alwaysAtFirst || readShown());
   const set = (next: boolean) => {
     setShown(next);
     try {
@@ -60,8 +61,8 @@ function prefersReducedMotion(): boolean {
  * out. `animateIn` is set only by a click, so a page that opens with the
  * cards showing does not play their entrance.
  */
-function usePanels() {
-  const [shown, setShown] = usePanelsShown();
+function usePanels(alwaysAtFirst: boolean) {
+  const [shown, setShown] = usePanelsShown(alwaysAtFirst);
   const [mounted, setMounted] = React.useState(shown);
   const [animateIn, setAnimateIn] = React.useState(false);
   const exitTimer = React.useRef<number | undefined>(undefined);
@@ -102,6 +103,19 @@ const TIERS: MasteryTier[] = ["mastered", "learning", "struggling", "unexplored"
  * moves it 204px right (translate-x-51). The stage clips what is past it.
  */
 export const STAGE_BLEED = { top: 104, right: 408, bottom: 80, left: 204 };
+
+/**
+ * The stage as the landing page's recording plays it (landing-v5
+ * reel/DashboardRecording), on a sample student: the cards' history is the
+ * sample's own (nothing is fetched), each card is drawn inside the
+ * recording's frame (`cardContainer`, so it scales with the picture and
+ * stays out of reach), and this device's stored choices (the cards hidden,
+ * the mastery colours) are not read, so every visitor sees the same page.
+ */
+export type StageRecording = {
+  history: ConceptHistory;
+  cardContainer: HTMLElement | null;
+};
 
 /**
  * Frosted glass behind the text that sits on the graph: an oval of blur
@@ -171,6 +185,7 @@ export function DashboardStage({
   userId,
   reload,
   focusNodeId,
+  recording,
 }: {
   hero: React.ReactNode;
   actions: React.ReactNode;
@@ -188,8 +203,9 @@ export function DashboardStage({
   reload: () => Promise<unknown> | void;
   /** `?node=<id>`: open that concept's card. */
   focusNodeId: string | null;
+  recording?: StageRecording;
 }) {
-  const { shown, mounted, animateIn, toggle } = usePanels();
+  const { shown, mounted, animateIn, toggle } = usePanels(!!recording);
   const [laneRef, size] = useGraphSize<HTMLDivElement>({ w: 720, h: 420 });
   // Where the graph renders its zoom controls (GraphZoomControls).
   const [zoomSlot, setZoomSlot] = React.useState<HTMLDivElement | null>(null);
@@ -199,9 +215,11 @@ export function DashboardStage({
   // Hovering a node peeks its card beside it; a click opens that card (not
   // straight to /learn: Learn this is one press away there).
   const concepts = useStageConcepts({ nodes, edges, focusNodeId });
-  const history = useConceptHistory(userId);
+  const fetched = useConceptHistory(userId);
+  const history = recording?.history ?? fetched;
   const toggleLabel = shown ? "Hide panels" : "Show panels";
-  const [colorMode, setColorMode] = useGraphColorMode();
+  const [storedMode, setColorMode] = useGraphColorMode();
+  const colorMode = recording ? "course" : storedMode;
   const mastery = colorMode === "mastery";
 
   return (
@@ -264,6 +282,7 @@ export function DashboardStage({
           reload={reload}
           onClose={() => concepts.setSelected(null)}
           history={history}
+          container={recording?.cardContainer}
         />
       )}
 

@@ -58,7 +58,7 @@ function useNodeElement(scope: string, nodeId: string): Element | null {
 }
 
 export function ConceptCard({
-  node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage",
+  node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage", container,
 }: {
   node: GraphNode;
   state: ConceptCardState;
@@ -71,6 +71,8 @@ export function ConceptCard({
   history: ConceptHistory;
   /** The testid of the graph the node is drawn in. */
   scope?: string;
+  /** Where the card is drawn (ui/Popover): the page's body by default. */
+  container?: HTMLElement | null;
 }) {
   const open = state === "open";
   const el = useNodeElement(scope, node.id);
@@ -112,6 +114,7 @@ export function ConceptCard({
         sideOffset={14}
         alignOffset={-12}
         updatePositionStrategy="always"
+        container={container}
         width="w-72"
         data-testid="stage-concept-card"
         data-card-state={state}
