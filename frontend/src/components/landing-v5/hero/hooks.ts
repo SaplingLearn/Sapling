@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { departureAt } from '@/lib/landing/engine/tree/departure';
 import type { TreeScene } from '@/lib/landing/engine/tree/scene';
 import type { TreeFrame } from '@/lib/landing/engine/tree/viewFit';
 
@@ -16,6 +17,7 @@ export function useHeroTree(heroMounted: boolean, fog?: string) {
   const treeRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<TreeScene | null>(null);
   const frameRef = useRef<TreeFrame | null>(null);
+  const departRef = useRef(0);
   // Read by the async mount: the scene can arrive before or after the intro.
   const heroMountedRef = useRef(heroMounted);
   heroMountedRef.current = heroMounted;
@@ -29,6 +31,7 @@ export function useHeroTree(heroMounted: boolean, fog?: string) {
       const scene = mountTreeScene(el, { fog });
       sceneRef.current = scene;
       scene.frame(frameRef.current);
+      scene.depart(departRef.current);
       if (heroMountedRef.current) scene.start();
     });
     return () => {
@@ -47,7 +50,74 @@ export function useHeroTree(heroMounted: boolean, fog?: string) {
     sceneRef.current?.frame(frame);
   }, []);
 
-  return { treeRef, setFrame };
+  const setDepart = useCallback((p: number) => {
+    departRef.current = p;
+    sceneRef.current?.depart(p);
+  }, []);
+
+  return { treeRef, setFrame, setDepart };
+}
+
+/** How far the copy rises (vh) and how soft it goes (px of blur) as it
+ *  fades. */
+const COPY_RISE_VH = 3;
+const COPY_BLUR_PX = 6;
+
+/**
+ * Plays the hero out as the page scrolls through its runway (HeroSection;
+ * the timeline is lib/landing/engine/tree/departure.ts): `copy` (the copy,
+ * the drag hint) fades, rising a little and going soft, and is hidden once
+ * gone; `ground` (the fade over the meadow's foot) goes with the meadow, so
+ * the tree's points spread to the window's foot unmasked; `depart` hands the
+ * tree the same progress. Under reduced motion the hero has no runway and
+ * nothing here moves.
+ */
+export function useDeparture(
+  section: RefObject<HTMLElement | null>,
+  parts: { copy: readonly RefObject<HTMLElement | null>[]; ground: readonly RefObject<HTMLElement | null>[] },
+  depart: (p: number) => void,
+) {
+  const partsRef = useRef(parts);
+  useEffect(() => {
+    const el = section.current;
+    if (!el) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let raf = 0;
+    const apply = () => {
+      raf = 0;
+      // The scroll the pinned screen holds for: the runway less that screen.
+      const run = el.offsetHeight - ((el.firstElementChild as HTMLElement | null)?.offsetHeight ?? el.offsetHeight);
+      const p = reduce.matches || !(run > 1) ? 0 : Math.max(0, -el.getBoundingClientRect().top) / run;
+      const { copy: gone, ground } = departureAt(p);
+      for (const ref of partsRef.current.ground) {
+        if (ref.current) ref.current.style.opacity = ground > 0 ? String(1 - ground) : '';
+      }
+      for (const ref of partsRef.current.copy) {
+        const f = ref.current;
+        if (!f) continue;
+        f.style.opacity = gone > 0 ? String(1 - gone) : '';
+        f.style.translate = gone > 0 ? `0 ${(-COPY_RISE_VH * gone).toFixed(3)}vh` : '';
+        f.style.filter = gone > 0 ? `blur(${(COPY_BLUR_PX * gone).toFixed(2)}px)` : '';
+        f.style.visibility = gone >= 0.999 ? 'hidden' : '';
+      }
+      depart(p);
+    };
+    // Scroll fires far more often than the compositor paints: one write
+    // per frame.
+    const queue = () => {
+      if (!raf) raf = requestAnimationFrame(apply);
+    };
+    window.addEventListener('scroll', queue, { passive: true });
+    window.addEventListener('resize', queue);
+    reduce.addEventListener('change', queue);
+    apply();
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', queue);
+      window.removeEventListener('resize', queue);
+      reduce.removeEventListener('change', queue);
+    };
+  }, [section, depart]);
 }
 
 /**
@@ -104,35 +174,6 @@ export function useMeasuredFrame(
     run();
     return () => ro.disconnect();
   }, [setFrame]);
-}
-
-/**
- * Moves `ref` by `rate` pixels per scrolled pixel while the hero is on
- * screen: negative rises faster than the page (the copy), positive lags it.
- */
-export function useScrollShift(ref: RefObject<HTMLElement | null>, rate: number) {
-  useEffect(() => {
-    const apply = () => {
-      const sy = window.scrollY;
-      if (ref.current && sy < window.innerHeight) ref.current.style.transform = `translateY(${sy * rate}px)`;
-    };
-    // Scroll fires far more often than the compositor paints, and each call
-    // writes inline styles. Coalesce to one write per frame.
-    let queued = 0;
-    const onScroll = () => {
-      if (queued) return;
-      queued = requestAnimationFrame(() => {
-        queued = 0;
-        apply();
-      });
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    apply();
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      cancelAnimationFrame(queued);
-    };
-  }, [ref, rate]);
 }
 
 /**

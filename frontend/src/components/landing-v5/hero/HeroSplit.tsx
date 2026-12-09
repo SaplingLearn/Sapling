@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
-import { useFitLine, useHeroTree, useMeasuredFrame, useScrollShift } from './hooks';
+import { useDeparture, useFitLine, useHeroTree, useMeasuredFrame } from './hooks';
 import { Cta, DragHint, HERO_TAGLINE, HeroSection, Tagline, Wordmark, taglineBox, type HeroProps } from './parts';
 
 /** The nav bar's depth, px: nothing of the tree rises into it. */
@@ -75,8 +75,11 @@ const lockupCentre = (w: number) => (Math.max(0.097 * w, 22) + Math.min(0.34 * w
  * on 2026-12-02).
  */
 export function HeroSplit({ heroMounted, heroText2, onBeta, ctaLabel }: HeroProps) {
-  const { treeRef, setFrame } = useHeroTree(heroMounted);
+  const { treeRef, setFrame, setDepart } = useHeroTree(heroMounted);
+  const sectionRef = useRef<HTMLElement>(null);
   const copyRef = useRef<HTMLDivElement>(null);
+  const hintRef = useRef<HTMLDivElement>(null);
+  const fadeRef = useRef<HTMLDivElement>(null);
   const taglineRef = useRef<HTMLParagraphElement>(null);
   const ctaRef = useRef<HTMLDivElement>(null);
   const sampleRef = useRef<HTMLSpanElement>(null);
@@ -108,17 +111,18 @@ export function HeroSplit({ heroMounted, heroText2, onBeta, ctaLabel }: HeroProp
     },
     [treeRef, copyRef, taglineRef, ctaRef],
   );
-  // The copy rises a little faster than the page.
-  useScrollShift(copyRef, -0.3);
+  // Scrolled, the copy fades, then the tree takes the middle and comes apart.
+  useDeparture(sectionRef, { copy: [copyRef, hintRef], ground: [fadeRef] }, setDepart);
 
   return (
-    <HeroSection>
+    <HeroSection ref={sectionRef}>
       <div ref={treeRef} data-testid="landing-hero-tree" className="absolute inset-0 z-0" />
       {/* The bottom fade (14% of the height, here 41% of a taller band), plus
           one in the bottom left corner, so the ground thins out before it
           runs under the copy. The corner's fade ends on the band's own top
           edge, so that edge never shows as a line. */}
       <div
+        ref={fadeRef}
         aria-hidden
         className="absolute inset-x-0 bottom-0 z-10 pointer-events-none h-[34%] [background:radial-gradient(ellipse_60%_100%_at_0%_100%,_#F2F4F0_0%,_rgba(242,244,240,0.94)_52%,_rgba(242,244,240,0)_100%),_linear-gradient(0deg,_#F2F4F0_0%,_rgba(242,244,240,0.9)_9%,_rgba(242,244,240,0.55)_23%,_rgba(242,244,240,0)_41%)]"
       />
@@ -148,7 +152,9 @@ export function HeroSplit({ heroMounted, heroText2, onBeta, ctaLabel }: HeroProp
           {HERO_TAGLINE}
         </span>
       </div>
-      <DragHint on={heroMounted} className="absolute z-20 right-[max(4.2vw,_22px)] bottom-[5svh]" />
+      <div ref={hintRef} className="absolute z-20 right-[max(4.2vw,_22px)] bottom-[5svh]">
+        <DragHint on={heroMounted} />
+      </div>
     </HeroSection>
   );
 }

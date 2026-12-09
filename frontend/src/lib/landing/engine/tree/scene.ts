@@ -32,6 +32,9 @@
  * - The dots the hero had before the tree float in the tree's world, in the
  *   space the tree and the page's copy leave empty (floatingDots.ts).
  * - The loop stops while the hero is off screen.
+ * - The page plays the hero out in place before it scrolls away (`depart`,
+ *   departure.ts): the tree moves to the middle of the window, then comes
+ *   apart into a scatter of points while the meadow sinks away.
  * - `prefers-reduced-motion` and Playwright builds (IS_TEST_MODE) get one
  *   still frame of the finished tree: the growth is simulated off screen at
  *   the original's own maximum step, then drawn once from the final framing.
@@ -48,6 +51,7 @@ import { growPlan } from './plan';
 import { newSeed } from './rng';
 import { OLIVE, TREE_SETTINGS } from './species';
 import { createViewFit, type TreeFrame } from './viewFit';
+import { centredView, departureAt, scatter, type Layer, type ScatterView } from './departure';
 
 /** The landing page's ground (#F2F4F0, the hero's own fade colour). */
 const FOG_COLOR = '#F2F4F0';
@@ -71,6 +75,11 @@ const TREE_CLEARANCE = 0.022;
 const TREE_SKIRT = 0.03;
 const COPY_CLEARANCE = 0.006;
 
+/** How far the meadow sinks as the tree comes apart (world units). */
+const GROUND_SINK = 0.9;
+/** How much smaller the tree's points are drawn once faded out. */
+const DUST_SHRINK = 0.45;
+
 /** The largest frame step the original allows (its dt clamp). */
 const MAX_DT = 0.1;
 /** Simulated seconds the still frame may take to finish growing. */
@@ -81,6 +90,9 @@ export interface TreeScene {
   start(): void;
   /** Fits the tree into this room of the container; null = original framing. */
   frame(frame: TreeFrame | null): void;
+  /** How far through the hero's pinned scroll the page is (departure.ts):
+   *  0 is the hero as it stands. */
+  depart(p: number): void;
   dispose(): void;
 }
 
@@ -124,6 +136,13 @@ function applySway(src: Float32Array, t: number, inertiaX: number, inertiaZ: num
   return out;
 }
 
+/** The height of the highest of `pts` (x, y, z triples). */
+function highest(pts: Float32Array): number {
+  let top = 0;
+  for (let i = 1; i < pts.length; i += 3) if (pts[i] > top) top = pts[i];
+  return top;
+}
+
 function setPositions(g: THREE.BufferGeometry, pts: Float32Array) {
   g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
   if (pts.length) g.computeBoundingSphere();
@@ -147,7 +166,7 @@ export interface TreeSceneOptions {
 /** Mounts the tree into `container` (which it fills). It grows on start(). */
 export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions = {}): TreeScene {
   const renderer = createRenderer();
-  if (!renderer) return { start() {}, frame() {}, dispose() {} };
+  if (!renderer) return { start() {}, frame() {}, depart() {}, dispose() {} };
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(options.fog ?? FOG_COLOR, 8, 18);
@@ -248,6 +267,18 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
     leaf: OLIVE.leafColor, flowerCenter: OLIVE.flowerCenterColor,
   });
 
+  // The departure (departure.ts): where the page's scroll has it.
+  let dep = departureAt(0);
+  /** The fit, then the departure's move to the middle and its closing in. */
+  const fitView = (dt: number | null) => {
+    fit.update(vw, vh, dt, growth.time);
+    const tree = fit.tree, view = camera.view;
+    if (!tree || !view?.enabled || (dep.centre === 0 && dep.zoom === 1)) return;
+    const next = centredView(view, vw, vh, tree.cx, tree.cy, dep.centre, dep.zoom);
+    camera.setViewOffset(next.fullWidth, next.fullHeight, next.offsetX, next.offsetY, vw, vh);
+    camera.updateProjectionMatrix();
+  };
+
   let spinRamp = 0;
 
   // Particle sway state: only the azimuth's change drives the leaves.
@@ -292,7 +323,7 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
     flora.update(dt, engine.bloomLevel, engine.sizeFill, engine.foliageMode);
     rig.update(dt, growth.grown);
     controls.update(dt);
-    fit.update(vw, vh, dt, growth.time);
+    fitView(dt);
   };
 
   // Point sizes follow the fit (its `dots`): three.js sizes points from the
@@ -314,33 +345,98 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
   const clearZones = (): ClearZone[] => {
     const zones: ClearZone[] = [];
     const tree = fit.tree;
-    if (tree) {
+    // The tree's zone moves to the middle with it and closes as it comes
+    // apart, so the dots drift into the space it leaves.
+    const whole = (1 - dep.burst) * dep.zoom;
+    if (tree && whole > 0) {
       zones.push({
-        cx: tree.cx,
-        cy: tree.cy + TREE_SKIRT / 2,
-        rx: tree.rx + TREE_CLEARANCE,
-        ry: tree.ry + TREE_CLEARANCE + TREE_SKIRT / 2,
+        cx: tree.cx + (0.5 - tree.cx) * dep.centre,
+        cy: tree.cy + (0.5 - tree.cy) * dep.centre + (TREE_SKIRT / 2) * whole,
+        rx: (tree.rx + TREE_CLEARANCE) * whole,
+        ry: (tree.ry + TREE_CLEARANCE + TREE_SKIRT / 2) * whole,
       });
     }
-    for (const b of copyBoxes) {
-      zones.push({ cx: b.x + b.w / 2, cy: b.y + b.h / 2, rx: b.w / 2 + COPY_CLEARANCE, ry: b.h / 2 + COPY_CLEARANCE });
+    // The copy's boxes let the dots in as the copy fades.
+    const copyLeft = 1 - dep.copy;
+    if (copyLeft > 0) {
+      for (const b of copyBoxes) {
+        zones.push({ cx: b.x + b.w / 2, cy: b.y + b.h / 2, rx: (b.w / 2 + COPY_CLEARANCE) * copyLeft, ry: (b.h / 2 + COPY_CLEARANCE) * copyLeft });
+      }
     }
     return zones.slice(0, MAX_ZONES);
   };
+  const treeMats = new Set<THREE.Material>([stemMat, petioleMat, leafMat, centerMat]);
   let drawnScale = 1;
+  let drawnDust = 1;
   const sizePoints = () => {
-    if (Math.abs(fit.dots - drawnScale) < 0.004) return;
-    drawnScale = fit.dots;
-    for (const [mat, base] of sized) mat.size = base * drawnScale;
+    const want = fit.dots * dep.zoom;
+    // The tree's points shrink a little as they fade: dust, not discs.
+    const dust = 1 - DUST_SHRINK * dep.fade;
+    if (Math.abs(want - drawnScale) < 0.004 && dust === drawnDust) return;
+    drawnScale = want;
+    drawnDust = dust;
+    for (const [mat, base] of sized) mat.size = base * drawnScale * (treeMats.has(mat) ? dust : 1);
+  };
+
+  // What the departure fades: the tree's own points late in the burst, the
+  // meadow (every other point layer, the ground's plants included) as it
+  // sinks. A point's disc keeps its edge: the alpha test drops with the
+  // opacity, never to 0 (which would rebuild the shader).
+  const faders: Array<{ mat: THREE.PointsMaterial; base: number; tree: boolean; obj: THREE.Points }> = [];
+  scene.traverse(o => {
+    if (o instanceof THREE.Points && o.material instanceof THREE.PointsMaterial) {
+      const mat = o.material;
+      faders.push({ mat, base: mat.opacity, tree: treeMats.has(mat), obj: o });
+    }
+  });
+  let fadedAt = -1;
+  const fadePoints = () => {
+    const key = dep.fade * 1000 + dep.ground;
+    if (key === fadedAt) return;
+    fadedAt = key;
+    for (const { mat, base, tree, obj } of faders) {
+      // The tree's points keep their colours and fade as one once spread;
+      // the meadow fades as it sinks.
+      const left = 1 - (tree ? dep.fade : dep.ground);
+      mat.opacity = base * left;
+      mat.alphaTest = 0.5 * Math.max(left, 0.002);
+      obj.visible = left > 0.002;
+      if (!tree) obj.position.y = -GROUND_SINK * dep.ground;
+    }
+  };
+
+  /** The window's plane at the tree's middle, for the burst (departure.ts):
+   *  the camera's right and up, and how much of the world the window shows
+   *  there. */
+  const right = new THREE.Vector3(), up = new THREE.Vector3(), facing = new THREE.Vector3();
+  const scatterView = (top: number): ScatterView => {
+    camera.updateMatrixWorld();
+    camera.matrixWorld.extractBasis(right, up, facing);
+    const cx = controls.target.x, cy = top / 2, cz = controls.target.z;
+    // The camera looks down its -z: depth is the distance along that.
+    const depth = Math.max(0.1, -((cx - camera.position.x) * facing.x + (cy - camera.position.y) * facing.y + (cz - camera.position.z) * facing.z));
+    const halfH = (depth * tanHalf) / Math.max(0.05, fit.scale * dep.zoom);
+    return {
+      cx, cy, cz,
+      rx: right.x, ry: right.y, rz: right.z,
+      ux: up.x, uy: up.y, uz: up.z,
+      halfW: halfH * (vw / Math.max(1, vh)), halfH, top,
+    };
   };
 
   const draw = () => {
     sizePoints();
-    dots.update(swayTime, (vh * renderer.getPixelRatio() * fit.scale) / (2 * tanHalf), clearZones());
-    setPositions(stemGeom, engine.getStemPoints());
-    setPositions(petioleGeom, applySway(engine.getLeafPetiolePoints(), swayTime, inertiaX * 0.5, inertiaZ * 0.5, 0.7));
-    setPositions(leafGeom, applySway(engine.getLeafBladePoints(), swayTime, inertiaX, inertiaZ, 1.0));
-    setPositions(centerGeom, applySway(engine.getFlowerCenterPoints(), swayTime, inertiaX, inertiaZ, 1.0));
+    fadePoints();
+    dots.update(swayTime, (vh * renderer.getPixelRatio() * fit.scale * dep.zoom) / (2 * tanHalf), clearZones());
+    // The tree's points, coming apart about the axis it turns on.
+    const b = dep.burst;
+    const stems = engine.getStemPoints();
+    const plane = b > 0 ? scatterView(highest(stems)) : null;
+    const apart = (src: Float32Array, layer: Layer) => (plane ? scatter(src, layer, b, plane, swayTime) : src);
+    setPositions(stemGeom, apart(stems, 'stem'));
+    setPositions(petioleGeom, apart(applySway(engine.getLeafPetiolePoints(), swayTime, inertiaX * 0.5, inertiaZ * 0.5, 0.7), 'petiole'));
+    setPositions(leafGeom, apart(applySway(engine.getLeafBladePoints(), swayTime, inertiaX, inertiaZ, 1.0), 'leaf'));
+    setPositions(centerGeom, apart(applySway(engine.getFlowerCenterPoints(), swayTime, inertiaX, inertiaZ, 1.0), 'flower'));
     renderer.render(scene, camera);
   };
 
@@ -377,12 +473,12 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
       for (let s = 0; s < STILL_SIM_LIMIT_S / MAX_DT && !(rig.phase === 2 && growth.finished); s++) step(MAX_DT);
       stillDone = true;
     }
-    fit.update(vw, vh, null, growth.time);
+    fitView(null);
     draw();
   };
   /** A still picture of the scene as it stands (before the growth starts). */
   const drawStill = () => {
-    fit.update(vw, vh, null, growth.time);
+    fitView(null);
     draw();
   };
 
@@ -434,7 +530,7 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
     // A running zoom keeps its place and its speed across a resize (a zero
     // step: only the limit is re-applied); a still picture is re-fitted.
     if (!planned) return;
-    fit.update(vw, vh, still() || !started ? null : 0, growth.time);
+    fitView(still() || !started ? null : 0);
     if (still() || !started) draw();
   });
   ro.observe(container);
@@ -446,6 +542,15 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
       fit.setFrame(frame);
       copyBoxes = frame?.clear ?? [];
       if (planned && (still() || !started)) drawStill();
+    },
+    depart(p) {
+      const next = departureAt(p);
+      if (next.copy === dep.copy && next.centre === dep.centre && next.burst === dep.burst) return;
+      dep = next;
+      // A still picture is drawn again; a running one picks it up next frame.
+      if (planned && (still() || !started)) {
+        if (still()) renderStill(); else drawStill();
+      }
     },
     start() {
       if (started) return;

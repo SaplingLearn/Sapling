@@ -47,22 +47,36 @@ const risen = (on: boolean) => (on ? 'opacity-100 [transform:translateY(0)]' : '
 // The wordmark's own API sizes it in pixels; this makes it fill its box.
 const FLUID = { width: '100%' } as const;
 
-export function HeroSection({ className, children }: { className?: string; children: ReactNode }) {
+/**
+ * The hero's section. With motion allowed it is a runway (HERO_RUNWAY): its
+ * screen stays pinned while the first stretch of scroll plays the hero out
+ * in place (lib/landing/engine/tree/departure.ts, useDeparture), then
+ * scrolls away. Under reduced motion it is one screen that scrolls like any
+ * other. `className` lays out the pinned screen.
+ */
+export function HeroSection({ className, children, ref }: { className?: string; children: ReactNode; ref?: Ref<HTMLElement> }) {
   return (
     <section
+      ref={ref}
       className={cn(
-        'landing-page antialiased relative min-h-svh [font-family:var(--font-inter),_sans-serif] [color:var(--text,_#1a1a1a)] [background:transparent]',
-        className,
+        'landing-page antialiased relative [font-family:var(--font-inter),_sans-serif] [color:var(--text,_#1a1a1a)] [background:transparent]',
+        HERO_RUNWAY,
       )}
     >
-      <div aria-hidden className="absolute inset-0 pointer-events-none z-0">
-        <div className="sapling-mesh-blob sapling-mesh-blob--1" />
-        <div className="sapling-mesh-blob sapling-mesh-blob--2" />
+      <div className={cn('sticky top-0 min-h-svh motion-safe:h-svh overflow-clip', className)}>
+        <div aria-hidden className="absolute inset-0 pointer-events-none z-0">
+          <div className="sapling-mesh-blob sapling-mesh-blob--1" />
+          <div className="sapling-mesh-blob sapling-mesh-blob--2" />
+        </div>
+        {children}
       </div>
-      {children}
     </section>
   );
 }
+
+/** One screen pinned plus departure.ts's PIN_SCREENS (1.8) of scroll; a
+ *  literal for the class scanner, held to PIN_SCREENS by a test. */
+export const HERO_RUNWAY = 'motion-safe:h-[280svh]';
 
 export function Wordmark({
   on,
@@ -134,9 +148,10 @@ export function Cta({
    the tree's ground cut dead at that edge reads as a seam. Fade everything to
    that exact colour before the boundary instead. Above the tree, below the
    copy. */
-export function BottomFade() {
+export function BottomFade({ ref }: { ref?: Ref<HTMLDivElement> }) {
   return (
     <div
+      ref={ref}
       aria-hidden
       className="absolute inset-x-0 bottom-0 z-10 pointer-events-none h-[14%] [background:linear-gradient(0deg,_#F2F4F0_0%,_rgba(242,244,240,0.9)_22%,_rgba(242,244,240,0.55)_55%,_rgba(242,244,240,0)_100%)]"
     />
