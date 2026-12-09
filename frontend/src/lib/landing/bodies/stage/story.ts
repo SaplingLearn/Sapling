@@ -29,14 +29,15 @@ export const tierWord = (mastery: number) => TIER_LABEL[tierFor(mastery)].toLowe
 export const RECORDED_OUTCOMES: readonly boolean[] = [true, true, false];
 
 /** The recording Grow replays until the visitor has a result of their own:
- *  26% to 57%, struggling to learning, by the app's rule. */
+ *  26% to 47%, struggling to learning, by the app's rule. */
 export const RECORDED_RUN = {
   before: THREAD_START_MASTERY,
   after: masteryAfterSubmit(THREAD_START_MASTERY, RECORDED_OUTCOMES),
 } as const;
 
 /** The visitor has submitted a quiz (the store has moved; Start again puts
- *  it back, and the recording with it). No quiz lands back on 26%. */
+ *  it back, and the recording with it). No three-answer quiz lands back on
+ *  26% (stage.test.ts checks every outcome). */
 export const hasAnswered = (mastery: number) => Math.abs(mastery - THREAD_START_MASTERY) > 1e-9;
 
 /** Where Grow takes the concept: the visitor's result, or the recording's. */

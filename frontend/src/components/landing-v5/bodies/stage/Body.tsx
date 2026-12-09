@@ -44,7 +44,7 @@
  * Honest numbers. The quiz moves the concept by the app's own rule (lib/
  * landing/bodies/stage/bkt: the backend's knowledge tracing on the quiz's
  * mc evidence), so a quiz mostly missed lowers it, as the app would, and
- * the recorded run is 26% to 57%. The tutor is a recording, said so in its
+ * the recorded run is 26% to 47%. The tutor is a recording, said so in its
  * title row and its composer.
  *
  * Then the page's tail, every part on the page's one measure (the frame's

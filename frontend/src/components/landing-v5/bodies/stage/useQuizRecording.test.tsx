@@ -2,7 +2,7 @@
 /**
  * The recorded quiz at Check (./useQuizRecording): it answers itself on
  * the question screen, right, right, wrong (Grow's recording), its results
- * the recording's 57%, never written to the thread store; it waits while
+ * the recording's 47%, never written to the thread store; it waits while
  * off screen, never takes focus, and a press or "Your turn" hands the
  * visitor their own quiz.
  */

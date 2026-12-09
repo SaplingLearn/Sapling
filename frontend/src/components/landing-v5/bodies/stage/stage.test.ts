@@ -76,27 +76,35 @@ describe('the pinned scroll', () => {
 
 describe('the app’s scoring', () => {
   it('moves the concept as the backend’s knowledge tracing does (learning/bkt.py, mc channel, full weight)', () => {
-    // learning.bkt.update(p, 'mc', c) folded over the answers in question
-    // order, from 0.26, rounded to the hundredth.
+    // learning.bkt.update(p, 'mc', c, learn=last) folded over the answers in
+    // question order, from 0.26, rounded to the hundredth: only the last
+    // answer takes the learn step (learning.bkt.learn_steps).
     const from = (o: boolean[]) => masteryAfterSubmit(THREAD_START_MASTERY, o);
-    expect(from([true, true, false])).toBe(0.57);
-    expect(from([true, true, true])).toBe(0.97);
-    expect(from([true, false, false])).toBe(0.2);
-    expect(from([false, false, false])).toBe(0.17);
-    expect(from([false, false, true])).toBe(0.52);
-    expect(from([false, true, true])).toBe(0.84);
+    expect(from([true, true, false])).toBe(0.47);
+    expect(from([true, false, true])).toBe(0.47);
+    expect(from([false, true, true])).toBe(0.47);
+    expect(from([true, true, true])).toBe(0.95);
+    expect(from([true, false, false])).toBe(0.17);
+    expect(from([false, true, false])).toBe(0.17);
+    expect(from([false, false, true])).toBe(0.17);
+    expect(from([false, false, false])).toBe(0.15);
+  });
+
+  it('never lands a three-answer quiz back on the opening mastery (hasAnswered compares values)', () => {
+    const outcomes = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => [4, 2, 1].map((bit) => (n & bit) !== 0));
+    outcomes.forEach((o) => expect(hasAnswered(masteryAfterSubmit(THREAD_START_MASTERY, o))).toBe(true));
   });
 });
 
 describe('what the stage says', () => {
-  it('replays a recorded run scored by the app’s rule: 26% to 57%, struggling to learning', () => {
+  it('replays a recorded run scored by the app’s rule: 26% to 47%, struggling to learning', () => {
     expect(RECORDED_RUN.after).toBe(masteryAfterSubmit(THREAD_START_MASTERY, [true, true, false]));
-    expect(RECORDED_RUN.after).toBeCloseTo(0.57, 5);
+    expect(RECORDED_RUN.after).toBeCloseTo(0.47, 5);
     expect(growTarget(THREAD_START_MASTERY)).toBe(RECORDED_RUN.after);
     expect(growCase(THREAD_START_MASTERY)).toBe('recording');
     expect(growFoot(THREAD_START_MASTERY)).toEqual({
       title: 'Eigenvalues, now learning',
-      detail: 'A recorded quiz took it from 26% to 57%',
+      detail: 'A recorded quiz took it from 26% to 47%',
       actions: ['your-turn'],
     });
   });
@@ -107,12 +115,12 @@ describe('what the stage says', () => {
     const none = masteryAfterSubmit(THREAD_START_MASTERY, [false, false, false]);
     expect([all, one, none].every(hasAnswered)).toBe(true);
     expect(growCase(all)).toBe('gained');
-    expect(growFoot(all)).toMatchObject({ detail: 'Your quiz took it from 26% to 97%', actions: [] });
+    expect(growFoot(all)).toMatchObject({ detail: 'Your quiz took it from 26% to 95%', actions: [] });
     // One right of three: the app lowers the concept, and the page says so.
     expect(growCase(one)).toBe('slipped');
-    expect(growFoot(one)).toMatchObject({ title: 'Eigenvalues, still struggling', detail: 'Your quiz took it from 26% to 20%', actions: ['ask-tutor', 'try-again'] });
+    expect(growFoot(one)).toMatchObject({ title: 'Eigenvalues, still struggling', detail: 'Your quiz took it from 26% to 17%', actions: ['ask-tutor', 'try-again'] });
     expect(growCase(none)).toBe('slipped');
-    expect(growFoot(none).detail).toBe('Your quiz took it from 26% to 17%');
+    expect(growFoot(none).detail).toBe('Your quiz took it from 26% to 15%');
     // Up, but inside the tier.
     expect(growCase(0.28)).toBe('raised');
   });

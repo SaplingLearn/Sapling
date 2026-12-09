@@ -8,7 +8,7 @@
  *     stands, and that it moves when the quiz is submitted (not now). A
  *     tier mid-sentence is a word in the sentence ("is struggling").
  *   - QuizOutcome, once the quiz is submitted: the results screen's own
- *     reading (quiz/results: the concept's name and its move, "26% → 57% ·
+ *     reading (quiz/results: the concept's name and its move, "26% → 47% ·
  *     struggling → learning", the score rule, and the questions worth
  *     another look with their explanations), under the concept's mark
  *     growing from the mastery it had to the one it has, in the graph's

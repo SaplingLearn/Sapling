@@ -5,7 +5,7 @@
  * 2026-12-09: people will not think to click it, so it answers itself and
  * shows the right and the wrong answers). It is the run Grow replays
  * (story RECORDED_OUTCOMES: the two easy questions right, the medium one
- * missed, 26% to 57%), answered on the app's own question screen: an
+ * missed, 26% to 47%), answered on the app's own question screen: an
  * answer is chosen, Submit marks it, the verdict holds long enough to
  * read (a miss longer: it says the right answer), Next; See results
  * submits, and the concept moves only then, on the results screen. After

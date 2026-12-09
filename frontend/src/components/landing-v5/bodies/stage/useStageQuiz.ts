@@ -19,7 +19,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { masteryAfterSubmit } from '@/lib/landing/bodies/stage/bkt';
-import { setThreadMastery } from '@/lib/landing/thread';
+import { resetThreadMastery, setThreadMastery } from '@/lib/landing/thread';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { useLandingQuiz, type LandingQuizState } from '../../kit';
 
@@ -56,5 +56,9 @@ export function useStageCheck(opening: number): StageCheck {
   const recorded = useStageQuiz(opening, { record: false });
   const still = usePrefersReducedMotion();
   const [taken, setTaken] = useState(false);
+  // The store outlives the page (module state) but this quiz does not: leave
+  // and come back, and Check starts a fresh quiz, so Grow must forget the old
+  // result too.
+  useEffect(() => resetThreadMastery, []);
   return { quiz, recording: taken || still ? null : recorded, take: () => setTaken(true) };
 }
