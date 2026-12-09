@@ -4,10 +4,12 @@
  * concepts in the mastery colours, straight links), and where they sit
  * round the button. Pure data and geometry: nothing here touches the DOM.
  *
- * Wide (from WIDE_FROM px): each cluster beside the button, its nearest
- * concept linked into the button's side (the bridge). Narrow: PY 205 in the
- * band above the headline, HI 210 in the band under the button, no
- * bridges (the button runs the width).
+ * Wide (from WIDE_FROM px): HI 210 beside the button, its nearest concept
+ * linked into the button's side (the bridge); PY 205 low on the left, under
+ * the squirrel that stands beside the button pointing at it (StageClosing),
+ * with no bridge, since its line would run through the squirrel. Narrow:
+ * PY 205 in the band above the headline, HI 210 in the band under the
+ * button, no bridges.
  *
  * The timeline is one progress, 0..1 (useClosingMap): the clusters drift in
  * from the edges, their links draw outward from each course node, each
@@ -46,8 +48,8 @@ export interface MapCluster {
   nodes: MapNode[];
   /** Links as node index pairs, drawn from the first to the second, in order. */
   edges: [number, number][];
-  /** The node that links into the button (wide only). */
-  bridge: number;
+  /** The node that links into the button (wide only), if one does. */
+  bridge?: number;
 }
 
 const colourOf = (code: string, fallback: string) => DRAG_CLUSTERS.find((c) => c.code === code)?.color ?? fallback;
@@ -58,13 +60,12 @@ export const CLUSTERS: MapCluster[] = [
     colour: colourOf('PY 205', 'hsl(28 52% 42%)'),
     side: -1,
     nodes: [
-      { id: 'cta-py205', label: 'General Physics', hub: true, r: 15, wide: [330, -64], narrow: [80, 64], labelWide: 'above', labelNarrow: 'above' },
-      { id: 'cta-kinematics', label: 'Kinematics', r: 10, wide: [404, 42], narrow: [106, 116], labelWide: 'left', labelNarrow: 'below', tiers: ['learning', 'mastered'] },
-      { id: 'cta-momentum', label: 'Momentum', r: 11, wide: [170, -6], narrow: [196, 52], labelWide: 'below', labelNarrow: 'above', tiers: ['learning', 'mastered'] },
-      { id: 'cta-torque', label: 'Torque', r: 8, wide: [268, 86], narrow: [236, 108], labelWide: 'below', labelNarrow: 'below', tiers: ['struggling', 'learning'] },
+      { id: 'cta-py205', label: 'General Physics', hub: true, r: 15, wide: [340, 92], narrow: [80, 64], labelWide: 'above', labelNarrow: 'above' },
+      { id: 'cta-kinematics', label: 'Kinematics', r: 10, wide: [410, 196], narrow: [106, 116], labelWide: 'left', labelNarrow: 'below', tiers: ['learning', 'mastered'] },
+      { id: 'cta-momentum', label: 'Momentum', r: 11, wide: [176, 150], narrow: [196, 52], labelWide: 'below', labelNarrow: 'above', tiers: ['learning', 'mastered'] },
+      { id: 'cta-torque', label: 'Torque', r: 8, wide: [278, 240], narrow: [236, 108], labelWide: 'below', labelNarrow: 'below', tiers: ['struggling', 'learning'] },
     ],
     edges: [[0, 1], [0, 2], [1, 3]],
-    bridge: 2,
   },
   {
     code: 'HI 210',

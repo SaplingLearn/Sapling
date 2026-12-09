@@ -84,7 +84,7 @@ export const ClosingMap = forwardRef<HTMLDivElement>(function ClosingMap(_, ref)
       {CLUSTERS.map((c, ci) => (
         <span key={c.code} className="contents">
           {c.edges.map(([a, b], ei) => <span key={`${a}-${b}`} data-edge={`${ci}-${ei}`} className={cn(LINK, 'bg-moss-300')} />)}
-          <span data-bridge={ci} className={cn(LINK, 'bg-brand-forest/45')} />
+          {c.bridge !== undefined && <span data-bridge={ci} className={cn(LINK, 'bg-brand-forest/45')} />}
         </span>
       ))}
       {CLUSTERS.map((c, ci) => (

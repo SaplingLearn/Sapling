@@ -148,7 +148,7 @@ export function useClosingMap(refs: ClosingRefs) {
         });
         c.edges.forEach(([a, b], ei) => drawLink(edges[ci][ei], at[a], at[b], ramp(EDGE_AT[ci][ei][0], EDGE_AT[ci][ei][1], p)));
         const bridge = bridges[ci];
-        if (!bridge) return;
+        if (!bridge || c.bridge === undefined) return;
         if (!L.wide) {
           bridge.style.transform = 'scaleX(0)';
           return;

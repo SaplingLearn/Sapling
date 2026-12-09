@@ -52,8 +52,10 @@ function Shape({ fill, d, mask }: { fill: string; d: string; mask?: string }) {
 }
 
 function PoseArt({ name, pose, shown, maskId, shadow }: { name: string; pose: Pose; shown: boolean; maskId: string; shadow: boolean }) {
-  const fur = pose.parts.find((l) => l.part === 'fur')?.box ?? pose.parts[0].box;
-  const feet = around((fur[0] + fur[2]) / 2, GROUND);
+  // What it stands on: the span where it touches the ground (not the fur's
+  // box, which takes in an arm held out and put the shadow off to the side).
+  const [g0, g1] = pose.ground;
+  const feet = around((g0 + g1) / 2, GROUND);
   const art: ReactNode[] = [];
   pose.parts.forEach((layer, i) => {
     const box = layer.box;
@@ -104,7 +106,7 @@ function PoseArt({ name, pose, shown, maskId, shadow }: { name: string; pose: Po
           </mask>
         </defs>
       )}
-      {shadow && <ellipse data-sq="shadow" cx={(fur[0] + fur[2]) / 2} cy={GROUND} rx={(fur[2] - fur[0]) * 0.52} ry={34} className="fill-moss-900/10" style={feet} />}
+      {shadow && <ellipse data-sq="shadow" cx={(g0 + g1) / 2} cy={GROUND} rx={(g1 - g0) * 0.66} ry={30} className="fill-moss-900/10" style={feet} />}
       <g data-sq="hop" style={feet}>
         <g data-sq="breathe" style={feet}>
           {art}

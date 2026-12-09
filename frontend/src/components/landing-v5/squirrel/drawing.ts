@@ -8,11 +8,12 @@
  * layer the squirrel moves has a `part`. Every pose stands on GROUND. A pose that moves
  * an arm has `arms`: each arm's shape, the cut that takes it out of the
  * fur, and its shoulder; and `keep`, the body's block, which no cut takes.
+ * `ground` is the span [x0, x1] where it touches the ground (its shadow's).
  */
 export type Part = 'tail' | 'fur' | 'eye' | 'shine' | 'sprout';
 export interface Layer { fill: string; d: string; part?: Part; box: [number, number, number, number] }
 export interface Arm { side: 'left' | 'right'; d: string; cut: string; pivot: [number, number] }
-export interface Pose { parts: Layer[]; arms?: Arm[]; keep?: string }
+export interface Pose { parts: Layer[]; ground: [number, number]; arms?: Arm[]; keep?: string }
 export type PoseName = 'stand' | 'wave' | 'cheer' | 'acorn' | 'point' | 'read' | 'peek' | 'sleep' | 'think' | 'sad' | 'leap' | 'lean';
 
 /** Where every pose stands: its lowest point is on this line. */

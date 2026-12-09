@@ -54,7 +54,7 @@ const GuideRecording = dynamic(() => import('./GuideRecording').then((m) => m.Gu
  *  scaled down as a recording of a screen is (`zoom`). */
 const PLACE = {
   pin: { map: 'inset-x-0 top-[2%] h-[74%]', page: 'inset-0', zoom: '[zoom:0.78]' },
-  phone: { map: 'inset-x-9 top-[2%] h-[56%] max-[360px]:inset-x-12', page: 'inset-0', zoom: '[zoom:0.6]' },
+  phone: { map: 'inset-x-9 top-[20%] h-[56%] max-[360px]:inset-x-12', page: 'inset-0', zoom: '[zoom:0.6]' },
 };
 
 /** Wide: the stage, on the frame's paper with no border; the map over all
