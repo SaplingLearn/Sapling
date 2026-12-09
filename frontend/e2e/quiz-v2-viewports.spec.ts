@@ -21,7 +21,7 @@ import type { Page } from "@playwright/test";
 import { heightBand, widthBand } from "../src/lib/screenBands";
 
 import { expect, test } from "./support/fixtures";
-import { openQuizV2, openSetup, pickTypes, startSession } from "./support/quizV2";
+import { openQuizV2, pickTypes, startSession } from "./support/quizV2";
 import { sweepViewports, type SweepOptions } from "./support/viewports";
 
 const SESSION = '[data-testid="quiz-v2-session"]';
@@ -99,7 +99,6 @@ function session(screen: string, extra: Partial<SweepOptions> = {}): SweepOption
 
 async function mcSession(page: Page): Promise<void> {
   await openQuizV2(page);
-  await openSetup(page);
   await pickTypes(page, ["mc"]);
   await startSession(page);
 }

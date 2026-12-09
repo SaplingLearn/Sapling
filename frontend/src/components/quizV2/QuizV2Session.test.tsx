@@ -367,6 +367,25 @@ it("says Finish on the last question", () => {
   expect(screen.getByTestId("quiz-v2-next")).toHaveTextContent("Finish");
 });
 
+it("says Continue on the last question when the retry questions follow it", () => {
+  // §9.3: something in the main round was missed, so this is not the end.
+  renderSession({ phase: "feedback", result: result(), draft: { selected: 0 }, missed: true });
+  expect(screen.getByTestId("quiz-v2-next")).toHaveTextContent("Continue");
+});
+
+it("marks the retry round and offers the way past it, there and nowhere else", () => {
+  const onSkipToResults = vi.fn();
+  renderSession({ items: TWO, round: "retry" }, { onSkipToResults });
+  expect(screen.getByTestId("quiz-v2-retry-chip")).toHaveTextContent("Retry round");
+  expect(screen.getByRole("progressbar")).toHaveAccessibleName("Retry 1 of 2");
+  fireEvent.click(screen.getByTestId("quiz-v2-retry-skip"));
+  expect(onSkipToResults).toHaveBeenCalledTimes(1);
+  cleanup();
+  renderSession({ items: TWO }, { onSkipToResults });
+  expect(screen.queryByTestId("quiz-v2-retry-skip")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-retry-chip")).toBeNull();
+});
+
 // ── focus and announcements (A135) ──────────────────────────────────────────
 
 it("puts focus on the question", () => {

@@ -78,7 +78,7 @@ export interface QuizV2SummaryProps {
   onGraph?: () => void;
   onStudyGuide?: () => void;
   onHub?: () => void;
-  /** "Run it again": back to Session start with fresh state. */
+  /** "Run it again": a new session built the same way. */
   onRunAgain?: () => void;
   /** Retry what was missed, when a retry round is still on offer. */
   onRetry?: () => void;

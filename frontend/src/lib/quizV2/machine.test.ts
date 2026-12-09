@@ -23,6 +23,7 @@ import {
   offersSkip,
   progress,
   reduce,
+  retryFollows,
   showsXp,
   type QuizV2Event,
   type QuizV2State,
@@ -150,18 +151,27 @@ const beingWritten = (items: QuizV2Item[] = [], over: Record<string, unknown> = 
   ]);
 
 describe("questions that arrive one at a time (handoff §10.3)", () => {
-  it("a session with no questions yet still stops at Session start", () => {
-    // That screen is drawn from the plan, which exists before any question.
+  it("a session with no questions yet waits on Building your quiz", () => {
+    // No screen to confirm the quiz on: it starts when it has a question.
     const state = beingWritten();
-    expect(state.phase).toBe("preview");
+    expect(state.phase).toBe("building");
+    expect(state.begun).toBe(false);
     expect(state.generation).toBe("running");
     expect(state.wanted).toBe(5);
   });
 
-  it("pressing Start before the first question waits for it", () => {
-    const state = run([{ type: "session/wait" }], beingWritten());
+  it("the first question arriving does not start the quiz by itself", () => {
+    // The start is a request, and the screen makes it. Until the server
+    // has answered, the student is still on Building.
+    const state = run(
+      [{ type: "generation/items", items: [item("qi_0", { position: 0 })] }],
+      beingWritten(),
+    );
     expect(state.phase).toBe("building");
     expect(state.begun).toBe(false);
+    const started = run([{ type: "session/start" }], state);
+    expect(started.phase).toBe("answering");
+    expect(currentItem(started)?.id).toBe("qi_0");
   });
 
   it("new questions go after the ones already here, whatever their slot", () => {
@@ -375,10 +385,9 @@ describe("resume (§9.6)", () => {
     expect(state.index).toBe(1);
   });
 
-  it("goes straight back to the question, not back to the preview", () => {
-    // A session in progress has already started its clock. Asking a
-    // student to confirm a quiz they are halfway through would be the
-    // screen forgetting what they already did.
+  it("goes straight back to the question, without starting it again", () => {
+    // A session in progress has already been started: it is `begun` the
+    // moment it is read, so the screen makes no second start.
     const state = run([
       {
         type: "session/loaded",
@@ -478,8 +487,7 @@ describe("what the session is about (step 13)", () => {
     ] as QuizV2Event[]);
 
   it("keeps the session row, not just its id", () => {
-    // The preview reads `budget_ms` off it. Handing the screen a hand-built
-    // stand-in is how a preview starts quoting a time nobody computed.
+    // The summary reads its totals off it, not off a hand-built stand-in.
     expect(loaded().session?.budget_ms).toBe(300_000);
   });
 
@@ -494,9 +502,18 @@ describe("what the session is about (step 13)", () => {
     expect(loaded().concepts).toEqual([]);
   });
 
-  it("holds a loaded session on the preview", () => {
-    // §9.1: built, not started. The clock begins when the student confirms.
-    expect(loaded().phase).toBe("preview");
+  it("a built quiz that was never started opens on question 1", () => {
+    // Built, not started (`ready`): the Study hub's Resume card and the
+    // quiz history both link to one. There is nothing to confirm; it waits
+    // only for the server to mark it started.
+    const state = loaded();
+    expect(state.phase).toBe("building");
+    expect(state.begun).toBe(false);
+    expect(state.index).toBe(0);
+    const started = run([{ type: "session/start" }], state);
+    expect(started.phase).toBe("answering");
+    expect(started.begun).toBe(true);
+    expect(currentItem(started)?.id).toBe("qi_1");
   });
 });
 
@@ -553,7 +570,7 @@ describe("the wager (§9.2)", () => {
   it("is not asked for in the retry round", () => {
     // A stated confidence about a question they have already seen measures
     // their memory of the feedback.
-    const state = run([{ type: "retry/start", items: [item("qi_9")] }], answering());
+    const state = run([{ type: "retry/items", items: [item("qi_9")] }], answering());
     expect(needsWager(state)).toBe(false);
     expect(canCheck(state, true)).toBe(true);
   });
@@ -829,14 +846,106 @@ describe("moving on", () => {
 });
 
 describe("the retry round (§9.3)", () => {
+  const wrong = result({ outcome: "wrong" });
+  /** The one-question quiz, answered wrong and continued past. */
+  const missedOne = (from: QuizV2State = answering({ items: [item("qi_1")] })) =>
+    run([{ type: "answer/graded", result: wrong }, { type: "item/next" }], from);
+
   it("replaces the items and starts at the first", () => {
     const state = run(
-      [{ type: "item/next" }, { type: "retry/start", items: [item("qi_r1"), item("qi_r2")] }],
+      [{ type: "item/next" }, { type: "retry/items", items: [item("qi_r1"), item("qi_r2")] }],
       answering(),
     );
+    expect(state.phase).toBe("answering");
     expect(state.round).toBe("retry");
     expect(state.index).toBe(0);
     expect(currentItem(state)?.id).toBe("qi_r1");
+  });
+
+  it("follows a main round with a miss in it, with no screen in between", () => {
+    // A live session's items carry no answers, so the miss is remembered
+    // as it is graded. Without that the round was only ever reached by
+    // reloading the page at the end of the quiz.
+    const waiting = missedOne();
+    expect(waiting.phase).toBe("retry-wait");
+    expect(waiting.round).toBe("main");
+    const state = run([{ type: "retry/items", items: [item("qi_r1")] }], waiting);
+    expect(state.phase).toBe("answering");
+    expect(state.round).toBe("retry");
+    expect(currentItem(state)?.id).toBe("qi_r1");
+  });
+
+  it("says a retry follows as soon as the miss is final", () => {
+    const state = run([{ type: "answer/graded", result: wrong }], answering());
+    expect(retryFollows(state)).toBe(true);
+    expect(retryFollows(answering())).toBe(false);
+  });
+
+  it("ends on the summary when nothing was missed", () => {
+    const state = run(
+      [{ type: "answer/graded", result: result() }, { type: "item/next" }],
+      answering({ items: [item("qi_1")] }),
+    );
+    expect(state.phase).toBe("summary");
+  });
+
+  it("does not count a miss put right on the second attempt", () => {
+    // The server reads the question's last answer; so does this.
+    const state = run(
+      [
+        { type: "answer/graded", result: result({ outcome: "wrong", can_try_again: true }) },
+        { type: "attempt/again" },
+        { type: "answer/graded", result: result() },
+        { type: "item/next" },
+      ],
+      answering({ items: [item("qi_1")] }),
+    );
+    expect(state.phase).toBe("summary");
+  });
+
+  it("ends on the summary when there is nothing to re-ask", () => {
+    const state = run([{ type: "retry/items", items: [] }], missedOne());
+    expect(state.phase).toBe("summary");
+    expect(state.round).toBe("main");
+  });
+
+  it("ends on the summary after its last question, not on another round", () => {
+    const state = run(
+      [
+        { type: "retry/items", items: [item("qi_r1")] },
+        { type: "answer/graded", result: wrong },
+        { type: "item/next" },
+      ],
+      missedOne(),
+    );
+    expect(state.phase).toBe("summary");
+  });
+
+  it("can be skipped from any of its questions", () => {
+    const state = run(
+      [{ type: "retry/items", items: [item("qi_r1"), item("qi_r2")] }, { type: "retry/skipped" }],
+      missedOne(),
+    );
+    expect(state.phase).toBe("summary");
+  });
+
+  it("is asked for again by a session reloaded at the end of its main round", () => {
+    // A loaded session's items DO carry their answers.
+    const state = run([
+      {
+        type: "session/loaded",
+        view: {
+          session: sessionRow({ status: "in_progress" }),
+          items: [
+            item("qi_1", {
+              responses: [{ round: "main", outcome: "wrong" }] as QuizV2Item["responses"],
+            }),
+          ],
+          resume_position: null,
+        },
+      },
+    ]);
+    expect(state.phase).toBe("retry-wait");
   });
 });
 
