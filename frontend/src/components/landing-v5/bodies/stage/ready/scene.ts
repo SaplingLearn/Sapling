@@ -10,21 +10,22 @@
  *              framed close on Eigenvalues (as Grow left it), and pulls back
  *              to the course view as the frame docks
  *   0.00-0.08  isolate: everything but the guide's four concepts fades
- *   0.08-0.46  fall: three concepts (all but the mastered one) fall
- *              together, each with its name, into the bar low in the frame,
- *              and open into their segments
+ *   0.08-0.46  fall: three concepts (all but the mastered one) move
+ *              together, each with its name, into the guide's page
+ *              (GuideSheet) and open into their sections, the name landing
+ *              as the section's heading
  *   0.43-0.81  arc: the mastered concept travels alone over them on an arc
- *              and drops into the narrow last slot: mastered gets one line
- *   0.81-0.89  the real bar takes over; its tiers and the guide's caption
- *              fade in; the label becomes "Study guide"
- *   0.86-0.97  the page: the guide's title and countdown come in over the
- *              bar, then its three takeaways under the caption (GuidePage),
- *              each where the frame has room for it
+ *              and drops into the short last section: mastered gets one
+ *              heading's worth
+ *   0.81-0.89  the page takes over from the puppets; the label becomes
+ *              "Study guide"
+ *   0.84-0.95  the page: each section turns from its colour to the page's
+ *              paper, its colour kept as a rule down its edge, and its lines
+ *              of text come in
  *
  * From the isolate on, a camera keeps what the morph shows (the four nodes
- * where they are, the bar, its names and its caption) centred in the frame
- * (`cameraAt`), so the bar is never left low under an emptied map: as the
- * nodes come down into it, the whole group drifts to the frame's middle.
+ * where they are, the page) centred in the frame (`cameraAt`). The page
+ * fills the frame's height, so the camera barely moves.
  *
  * The wide layout (a laptop's "after": the words a header over a stage as
  * wide as the page) plays the same beats. Its label slot is a row of two
@@ -61,13 +62,9 @@ export const BEAT = {
   isolate: [0, 0.08],
   fall: [0.08, 0.46],
   arc: [0.43, 0.81],
-  head: [0.81, 0.89],
-  tiersFall: [0.4, 0.49],
   toGuide: [0.81, 0.89],
-  /** The rest of the guide's first screen: its title over the bar, then
-   *  its takeaways under it. */
-  pageTop: [0.86, 0.93],
-  pageFoot: [0.9, 0.97],
+  /** The sections turn to paper and their lines come in. */
+  page: [0.84, 0.95],
 } as const;
 
 type Edge = readonly [number, number];
@@ -86,15 +83,12 @@ export interface SceneFrame {
   /** Travel of the three that fall, and of the one on the arc (0..1, eased). */
   fall: number;
   arc: number;
-  /** The real bar is drawn (the puppets are gone). */
+  /** The page is drawn (the puppets are gone). */
   bar: boolean;
-  /** The tier under each fallen name, and under the arc's. */
-  tiersFall: number;
-  tiersArc: number;
-  /** The guide's caption under the bar. */
-  head: number;
-  /** The guide's title over the bar and its takeaways under it. */
-  page: [number, number];
+  /** The arc traveller's name, back in its section once it has landed. */
+  soloName: number;
+  /** The sections as the page's paper, their lines in (0 their colour). */
+  page: number;
   /** The label slot: each label's opacity and its rise (px; none wide). */
   labels: [number, number];
   lift: [number, number];
@@ -117,10 +111,8 @@ export function frameAt(p: number, early = false, wide = false): SceneFrame {
     fall: E(BEAT.fall[0], BEAT.fall[1], p),
     arc: E(BEAT.arc[0], BEAT.arc[1], p),
     bar: p >= BEAT.arc[1],
-    tiersFall: on(BEAT.tiersFall, p),
-    tiersArc: on([arcEnd - 0.015, arcEnd + 0.06], p),
-    head: on(BEAT.head, p),
-    page: [on(BEAT.pageTop, p), on(BEAT.pageFoot, p)],
+    soloName: on([arcEnd - 0.015, arcEnd + 0.06], p),
+    page: on(BEAT.page, p),
     labels: [1 - out0, in1],
     lift: wide ? [0, 0] : [-6 * out0, 6 * (1 - in1)],
     dots: wide ? [1, in1] : [0, 0],
@@ -138,7 +130,7 @@ export interface NodeSeat {
   alpha: number;
 }
 
-/** A segment of the bar: its box in the frame (px), and its corner. */
+/** A section of the page (in the morph, a segment): its box in the frame (px), and its corner. */
 export interface SegmentBox {
   x: number;
   y: number;
@@ -209,60 +201,21 @@ export interface NameBox {
   h: number;
 }
 
-/** Where each name lands: under its segment, from the segment's left edge
- *  (a column's label), kept inside [minX, maxX] (so the narrow last one ends
- *  where the bar ends), pushed right past its left neighbour if they would
- *  touch. When they do not all fit on one row, the first row keeps as many
- *  as fit, in the bar's order, and the rest go on a second row packed to
- *  the bar's end (the narrow last one still under its own segment), so the
- *  two rows read in the bar's order. Returns each box's top-left and the
- *  rows used. */
-export function layoutNames(segs: readonly SegmentBox[], sizes: readonly { w: number; h: number }[], top: number, minX: number, maxX: number, rowH: number, gap = 14) {
-  const xs: number[] = [];
-  let end = -Infinity;
-  let split = segs.length;
-  for (let i = 0; i < segs.length; i++) {
-    const w = sizes[i].w;
-    const x = Math.min(Math.max(segs[i].x, minX, end + gap), maxX - w);
-    if (x < end + gap) {
-      split = i;
-      break;
-    }
-    xs.push(x);
-    end = x + w;
-  }
-  // The second row, from the bar's end back.
-  let next = Infinity;
-  for (let i = segs.length - 1; i >= split; i--) {
-    const w = sizes[i].w;
-    xs[i] = Math.max(minX, Math.min(Math.max(segs[i].x, minX), maxX - w, next - gap - w));
-    next = xs[i];
-  }
-  const at = segs.map((_, i) => ({ x: xs[i], y: top + (i < split ? 0 : rowH) }));
-  return { at, rows: split < segs.length ? 2 : 1 };
-}
-
-/** The guide's panel as laid out (bar, names, caption), in the frame's px,
- *  and how far its title reaches over it and its takeaways under it (0 for
- *  a part the frame has no room for). */
+/** The guide's page as laid out, in the frame's px. */
 export interface Block {
   top: number;
   bottom: number;
-  above?: number;
-  below?: number;
 }
 
 /** The camera: how far (px; negative is up) the frame's contents move so
  *  that what the morph shows stays centred in the frame. That is the four
  *  nodes where they are now (each with its name under it until it lands,
- *  the arc's traveller at its height) and the guide's panel, with its title
- *  and takeaways as they come in. Nothing moves
+ *  the arc's traveller at its height) and the guide's page. Nothing moves
  *  while the whole map is shown: the camera comes in as the map's other
- *  nodes fade (`rest`), and it is still once every node has landed and the page is in. */
+ *  nodes fade (`rest`), and it is still once every node has landed. */
 export function cameraAt(seats: readonly NodeSeat[], segs: readonly SegmentBox[], names: readonly NameBox[], block: Block, f: SceneFrame, solo: number, frameH: number): number {
-  // The page's parts join the group as they come in.
-  let top = block.top - (block.above ?? 0) * f.page[0];
-  let bottom = block.bottom + (block.below ?? 0) * f.page[1];
+  let top = block.top;
+  let bottom = block.bottom;
   seats.forEach((seat, i) => {
     const t = i === solo ? f.arc : f.fall;
     const c = centreAt(seat, segs[i], t, i === solo);
@@ -275,7 +228,7 @@ export function cameraAt(seats: readonly NodeSeat[], segs: readonly SegmentBox[]
 
 /** A name at travel `t`: its offset from where the graph drew it. It rides
  *  with its puppet's centre, its place relative to the centre easing from
- *  under the node to under the segment. */
+ *  under the node to its corner of the section. */
 export function nameAt(seat: NodeSeat, seg: SegmentBox, name: NameBox, land: { x: number; y: number }, t: number, arc: boolean) {
   const c = centreAt(seat, seg, t, arc);
   const ex = seg.x + seg.w / 2;

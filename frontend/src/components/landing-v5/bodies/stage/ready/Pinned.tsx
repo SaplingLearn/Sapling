@@ -5,13 +5,13 @@
  * screens (a phone: 0.9), the words in the Stage's column and one frame
  * beside them (a phone: the words over the frame). In the frame:
  *
- *   map      MA 242's map, in the top of the frame (MapLayer)
- *   panel    low under the map: the guide's real bar, its caption under it
- *            (the assembly)
+ *   map      MA 242's map, over the frame (MapLayer)
+ *   page     the Exam 2 guide's page (GuideSheet): its four sections in one
+ *            column down the frame, each as tall as its room in the guide
  *   puppets  four shapes, one per concept of the Exam 2 guide, each with a
  *            copy of its node's outline, that carry the node into its
- *            segment of the bar; and the four names, copies of the map's
- *            own labels, that ride with them and stay under the bar
+ *            section; and the four names, copies of the map's own labels,
+ *            that ride with them and stay as the sections' headings
  *
  * All three sit in one camera layer that keeps what the morph shows centred
  * in the frame (scene.ts `cameraAt`). Every frame is painted from the
@@ -22,16 +22,15 @@
  * header across the page's measure (the statement on the left, the
  * sentence on the right, the label slot a row of two steps
  * under the statement), and the stage under it runs the same width on the
- * frame's paper, no border: the map over all of it, centred; the bar the
- * stage's width, under the map, all of it kept in the middle of the stage.
+ * frame's paper, no border: the map over all of it, centred; the page a
+ * column down its middle.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { WRAP } from '@/components/landing-v5/kit';
-import { tierLabel, tierText } from '@/components/studyGuide/shared/tiers';
 import { THREAD_COURSE_ID, useThreadMastery } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
-import { GuidePanel, masteredOf, useStageGuide } from './GuideLayer';
-import { GuideFoot, GuideTop } from './GuidePage';
+import { masteredOf, useStageGuide } from './GuideLayer';
+import { GuideSheet } from './GuideSheet';
 import { MapLayer } from './MapLayer';
 import { createPainter, type ManyParts, type OnePart } from './painter';
 import { useNear } from './useNear';
@@ -44,24 +43,22 @@ const GRID = 'grid-cols-[minmax(0,_4.5fr)_minmax(0,_7.5fr)] gap-x-14 xl:grid-col
 /** The frame: the Stage frame's surface. */
 const FRAME = 'relative isolate min-h-0 overflow-clip rounded-xl border border-border bg-bg-panel';
 
-/** Where each piece sits in the frame, by form: the map over all of the
- *  frame above the bar (so it is drawn as large as the frame allows), the
- *  bar laid out low, under the four nodes (its top at 63%, a phone's at
- *  58%); the camera keeps the group centred. */
+/** Where each piece sits in the frame, by form: the map over the frame
+ *  (so it is drawn as large as the frame allows), the page a column down
+ *  the frame's height with a little air over and under it. */
 const PLACE = {
-  pin: { map: 'inset-x-0 top-[2%] h-[74%]', panel: 'inset-x-10 top-[63%]' },
-  phone: { map: 'inset-x-9 top-[2%] h-[56%] max-[360px]:inset-x-12', panel: 'inset-x-3 top-[58%]' },
+  pin: { map: 'inset-x-0 top-[2%] h-[74%]', page: 'inset-x-8 inset-y-[6%]' },
+  phone: { map: 'inset-x-9 top-[2%] h-[56%] max-[360px]:inset-x-12', page: 'inset-x-3 inset-y-[3%]' },
 };
 
 /** Wide: the stage, on the frame's paper with no border; the map over all
- *  of it; the bar laid out under the map, its top at 67% (under the four
- *  nodes at every height the pin allows), inset about as the split's. */
+ *  of it; the page a column down its middle, a reading column's width. */
 const WIDE_STAGE = 'relative isolate min-h-0 flex-1 overflow-clip rounded-xl bg-bg-panel';
-const WIDE_PLACE = { map: 'inset-0', panel: 'inset-x-[clamp(32px,_3.4vw,_48px)] top-[67%]' };
+const WIDE_PLACE = { map: 'inset-0', page: 'inset-y-[clamp(24px,_6%,_44px)] inset-x-[max(32px,_calc(50%_-_420px))]' };
 
-/** The guide's title and takeaways (GuidePage) over and under the panel,
- *  out of its flow, unseen until the painter brings them in. */
-const PAGE_PART = 'pointer-events-none absolute inset-x-0 opacity-0 will-change-transform';
+/** A name's halo (the map's, for its links) thins to nothing as it lands
+ *  (the painter's --halo). */
+const NAME_HALO = '[&_text]:[stroke-width:calc(6px*var(--halo,1))]';
 
 /** The section's parts, as refs, and one painter over them. */
 function useParts(phone: boolean, wide: boolean) {
@@ -73,12 +70,11 @@ function useParts(phone: boolean, wide: boolean) {
   const key = sections.map((s) => s.concept ?? s.title).join('|');
   const solo = masteredOf(guide).index;
   const painter = useMemo(() => createPainter(key.split('|').map((c) => `${THREAD_COURSE_ID}:${c}`), solo, phone, wide), [key, solo, phone, wide]);
-  // A quiz the visitor took re-shares the bar: read its segments again.
+  // A quiz the visitor took re-shares the page: read its sections again.
   useEffect(() => painter.reset(), [painter, store]);
   const one = (k: OnePart) => (el: HTMLElement | null) => painter.attach(k, el);
   const at = (k: ManyParts, i: number) => (el: Element | null) => painter.attachAt(k, i, el);
-  const tiers = sections.map((s) => ({ label: tierLabel(s.tier), color: tierText(s.tier) }));
-  return { painter, one, at, tiers, guide };
+  return { painter, one, at, guide, count: sections.length };
 }
 
 export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: boolean }) {
@@ -88,7 +84,7 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
   const approaching = useNear(sectionRef, '300% 0px');
   const [mapOn, setMapOn] = useState(false);
   if (approaching && !mapOn) setMapOn(true);
-  const { painter, one, at, tiers, guide } = useParts(phone, wide);
+  const { painter, one, at, guide, count } = useParts(phone, wide);
   useScene(outer, (p) => painter.paint(p), true);
 
   // The geometry is read off the scroll path: on an idle frame once the map
@@ -123,31 +119,17 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
     <div ref={one('frame')} className={wide ? WIDE_STAGE : cn(FRAME, phone ? 'mt-4 flex-1 [@media(max-height:720px)]:mt-3' : 'h-full')} data-testid="exam-ready-frame">
       <div ref={one('camera')} className="absolute inset-0 will-change-transform">
         <MapLayer laneRef={one('lane')} on={mapOn} phone={phone} wide={wide} className={cn('absolute', place.map)} />
-        <div ref={one('assembly')} className={cn('absolute', place.panel)} data-md-assembly>
-          <GuidePanel mode={phone ? 'phone' : 'pin'} wide={wide} panelRef={one('panel')} />
-          {/* The rest of the guide's first screen (GuidePage), laid out
-              over and under the panel, out of its flow; unseen until the
-              painter brings it in. */}
-          <GuideTop guide={guide} unseen partRef={one('top')} className={cn(PAGE_PART, 'bottom-full mb-[clamp(22px,_3.4svh,_36px)]')} />
-          <GuideFoot guide={guide} unseen row={wide} partRef={one('foot')} className={cn(PAGE_PART, 'top-full mt-[clamp(22px,_3.4svh,_36px)]')} />
-        </div>
+        <GuideSheet guide={guide} unseen sheetRef={one('page')} className={cn('absolute opacity-0', place.page)} />
         <div aria-hidden className="pointer-events-none absolute inset-0">
-          {tiers.map((_, i) => (
+          {Array.from({ length: count }, (_, i) => (
             <div key={`p${i}`} ref={at('puppets', i)} className="absolute left-0 top-0 size-0 opacity-0 will-change-transform">
               <div ref={at('bodies', i)} className="absolute inset-0" />
               <svg ref={at('outlines', i)} className="absolute left-0 top-0 size-px overflow-visible" />
             </div>
           ))}
-          {tiers.map((t, i) => (
-            <div key={`n${i}`} ref={at('names', i)} className="absolute left-0 top-0 opacity-0 will-change-transform">
+          {Array.from({ length: count }, (_, i) => (
+            <div key={`n${i}`} ref={at('names', i)} className={cn('absolute left-0 top-0 opacity-0 will-change-transform', NAME_HALO)}>
               <svg ref={at('nameArt', i)} className="absolute left-0 top-0 size-px overflow-visible" />
-              <span
-                ref={at('tiers', i)}
-                className="absolute left-0 top-full mt-0.5 whitespace-nowrap font-sans text-[15px] font-semibold leading-[18px] opacity-0"
-                style={{ color: t.color }}
-              >
-                {t.label}
-              </span>
             </div>
           ))}
         </div>

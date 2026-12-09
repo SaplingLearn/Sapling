@@ -3,9 +3,9 @@
  * again after a resize; never per frame): each of the guide's four nodes as
  * the map draws it (centre, mean radius, opacity, and copies of its outline
  * and its name, so the puppet that takes its place is drawn by the same
- * path and the same text, pixel for pixel), and each segment of the guide's
- * real bar, laid out (invisible) where it will be drawn, with its fill and
- * its corner. All in the frame's px, from the corner of its padding box
+ * path and the same text, pixel for pixel), and each section of the guide's
+ * page (GuideSheet), laid out (invisible) where it will be drawn, with its
+ * fill and its corner. All in the frame's px, from the corner of its padding box
  * (where the puppets are placed from).
  */
 import type { NameBox, NodeSeat, SegmentBox } from './scene';
@@ -86,7 +86,10 @@ export function measure(frame: Element, lane: Element, bar: Element, ids: readon
     const cs = getComputedStyle(span);
     const zoom = (span as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom ?? 1;
     const round = (parseFloat(cs.borderTopLeftRadius) || 0) * zoom;
-    return { x: r.left - at.left, y: r.top - at.top, w: r.width, h: r.height, round, fill: cs.backgroundColor };
+    // A row that turns to paper keeps its colour in --fill: the puppet is
+    // that colour whatever the row shows now.
+    const fill = cs.getPropertyValue('--fill').trim() || cs.backgroundColor;
+    return { x: r.left - at.left, y: r.top - at.top, w: r.width, h: r.height, round, fill };
   });
   if (segments.some((s) => !s.w)) return null;
   const bb = bar.getBoundingClientRect();

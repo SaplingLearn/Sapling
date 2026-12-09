@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stageGuide } from '@/lib/landing/bodies/stage/guide';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
-import { fits } from './painter';
-import { BEAT, E, S, SEGMENT_RADIUS, cameraAt, centreAt, frameAt, layoutNames, nameAt, puppetAt, puppetBox, type NodeSeat, type SegmentBox } from './scene';
+import { BEAT, E, S, SEGMENT_RADIUS, cameraAt, centreAt, frameAt, nameAt, puppetAt, puppetBox, type NodeSeat, type SegmentBox } from './scene';
 import { APPROACH, damp, progressOf, TAU } from './useScene';
 
 /** Measured at 1440 x 900 (frame px): Vector spaces' node and segment. */
@@ -10,10 +9,10 @@ const seat: NodeSeat = { x: 265, y: 175, r: 22, alpha: 1 };
 const seg: SegmentBox = { x: 602, y: 440, w: 61, h: 100 };
 
 describe('exam ready: the storyboard', () => {
-  it('starts on the whole map and ends on the bar, with nothing moving at the ends', () => {
-    expect(frameAt(0)).toMatchObject({ lane: 1, rest: 1, swapped: false, fall: 0, arc: 0, bar: false, head: 0 });
+  it('starts on the whole map and ends on the guide’s page, with nothing moving at the ends', () => {
+    expect(frameAt(0)).toMatchObject({ lane: 1, rest: 1, swapped: false, fall: 0, arc: 0, bar: false, page: 0 });
     expect(frameAt(0).labels).toEqual([1, 0]);
-    expect(frameAt(1)).toMatchObject({ rest: 0, swapped: true, fall: 1, arc: 1, bar: true, head: 1 });
+    expect(frameAt(1)).toMatchObject({ rest: 0, swapped: true, fall: 1, arc: 1, bar: true, page: 1 });
     expect(frameAt(1).labels).toEqual([0, 1]);
     expect(frameAt(BEAT.approach[0]).lane).toBe(0);
     expect(-APPROACH).toBeLessThanOrEqual(BEAT.approachEarly[0]);
@@ -25,6 +24,12 @@ describe('exam ready: the storyboard', () => {
     // The guide is centred as the last node lands (the camera), so the
     // hold starts once its caption is in.
     expect(last).toBeGreaterThan(0.85);
+  });
+
+  it('turns the sections to paper only once the page is drawn', () => {
+    expect(frameAt(BEAT.arc[1]).page).toBe(0);
+    expect(BEAT.page[0]).toBeGreaterThan(BEAT.arc[1]);
+    expect(frameAt(BEAT.page[1]).page).toBe(1);
   });
 
   it('plays one beat at a time', () => {
@@ -53,30 +58,6 @@ describe('exam ready: the storyboard', () => {
     expect(cam(0.6)).toBeCloseTo(300 - (top + block.bottom) / 2, 6);
     // No jump anywhere along the scroll.
     for (let p = 0; p < 1; p += 0.01) expect(Math.abs(cam(p + 0.01) - cam(p))).toBeLessThan(40);
-  });
-
-  it('brings the guide’s title and takeaways in after the bar, and centres the whole page', () => {
-    expect(frameAt(BEAT.arc[1]).page).toEqual([0, 0]);
-    expect(BEAT.pageTop[0]).toBeGreaterThan(BEAT.arc[1]);
-    expect(BEAT.pageFoot[0]).toBeGreaterThan(BEAT.pageTop[0]);
-    expect(frameAt(1).page).toEqual([1, 1]);
-    const seats: NodeSeat[] = [{ x: 100, y: 120, r: 20, alpha: 1 }];
-    const segs: SegmentBox[] = [{ x: 60, y: 400, w: 200, h: 60 }];
-    const names = [{ x: 80, y: 145, w: 60, h: 18 }];
-    // The panel 380..520, its title 90 px over it, its takeaways 120 px under.
-    const block = { top: 380, bottom: 520, above: 90, below: 120 };
-    const cam = (p: number) => cameraAt(seats, segs, names, block, frameAt(p), 0, 600);
-    expect(cam(1)).toBeCloseTo(300 - (290 + 640) / 2, 6);
-    // Before the page comes in, the panel alone is centred.
-    expect(cam(BEAT.pageTop[0])).toBeCloseTo(300 - 450, 6);
-    for (let p = 0.8; p < 1; p += 0.005) expect(Math.abs(cam(p + 0.005) - cam(p))).toBeLessThan(12);
-  });
-
-  it('leaves out the takeaways, then the title, where the frame has no room', () => {
-    const block = { top: 200, bottom: 360 };
-    expect(fits(block, 90, 120, 600)).toEqual({ above: 90, below: 120 });
-    expect(fits(block, 90, 120, 420)).toEqual({ above: 90, below: 0 });
-    expect(fits(block, 90, 120, 260)).toEqual({ above: 0, below: 0 });
   });
 
   it('shows exactly one label at each rest', () => {
@@ -117,14 +98,6 @@ describe('exam ready: the morph', () => {
     const end = nameAt(seat, seg, name, { x: 567, y: 550 }, 1, true);
     expect(name.x + end.dx).toBeCloseTo(567, 6);
     expect(name.y + end.dy).toBeCloseTo(550, 6);
-  });
-
-  it('lays names in one row where they fit, two where they would touch', () => {
-    const segs = [0, 1, 2, 3].map((i) => ({ x: 12 + i * 103, y: 0, w: i < 3 ? 100 : 33, h: 70 }));
-    const { rows } = layoutNames(segs, [85, 112, 95, 95].map((w) => ({ w, h: 18 })), 80, 12, 346, 40);
-    expect(rows).toBe(2);
-    const wide = layoutNames(segs.map((s) => ({ ...s, x: s.x * 2, w: s.w * 2 })), [85, 112, 95, 95].map((w) => ({ w, h: 18 })), 80, 24, 700, 40);
-    expect(wide.rows).toBe(1);
   });
 
   it('shares the bar by tier for every quiz outcome (3:3:3:1, 5:3:3:1, 1:3:3:1)', () => {
