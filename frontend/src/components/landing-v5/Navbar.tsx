@@ -68,10 +68,10 @@ export function Navbar({
    *  small wordmark fades out (keeping its place) and comes back once the
    *  hero has scrolled away. */
   logo?: boolean;
-  /** True on a wide window: Sign In stands in the window's top right corner,
-   *  24px from each edge to its letters, rather than on the page's side
-   *  margin (asked for on 2026-12-06). The wordmark keeps the margin: the
-   *  page below is set on it. */
+  /** True on a wide window: Sign In stands alone at the top right, larger
+   *  (18px on a laptop, up to 22px), on the page's side margin and a little
+   *  down from the top. Tucked 24px into the corner (2026-12-06) it read
+   *  small and pushed into the corner (owner, 2026-12-08). */
   corner?: boolean;
   /** The text link's words: "Sign In", or "Open app" for a visitor who is
    *  already signed in (the page then points `onSignIn` into the app). */
@@ -98,11 +98,14 @@ export function Navbar({
           />
         </button>
 
-        <div className={cn('ld-nav-actions flex items-center gap-5.5 flex-nowrap shrink-0', corner && 'self-start -mt-0.5 -mr-[calc(max(4.2vw,22px)_-_24px)]')}>
+        <div className={cn('ld-nav-actions flex items-center gap-5.5 flex-nowrap shrink-0', corner && 'mt-[clamp(6px,_0.9vw,_14px)]')}>
           <button
             data-testid="signin-trigger"
             onClick={onSignIn}
-            className="ld-navlink ld-nav-signin font-sans font-bold text-lg tracking-[0.02em] [transition:color_400ms] whitespace-nowrap [background:none] border-0 cursor-pointer"
+            className={cn(
+              'ld-navlink ld-nav-signin font-sans font-bold text-lg tracking-[0.02em] [transition:color_400ms] whitespace-nowrap [background:none] border-0 cursor-pointer',
+              corner && 'text-[length:clamp(18px,_1.25vw,_22px)]',
+            )}
             style={{ color: theme.ink }}
           >
             {signInLabel}
