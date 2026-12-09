@@ -15,9 +15,11 @@ import { Journal } from '@/components/landing-v5/Journal';
 import { Gallery } from '@/components/landing-v5/Gallery';
 import { Hero } from '@/components/landing-v5/Hero';
 import { IntroOverlay } from '@/components/landing-v5/IntroOverlay';
+import { LookSwitcher } from '@/components/landing-v5/LookSwitcher';
 import { Navbar } from '@/components/landing-v5/Navbar';
 import { NAV_LIGHT } from '@/components/landing-v5/navTheme';
 import { useLanding, type ScrambleStep } from '@/components/landing/useLanding';
+import { useLandingLook } from '@/lib/landing/look';
 import { useOpenAccess } from '@/lib/openAccess';
 
 const HERO_CASCADE: ScrambleStep[] = [
@@ -73,10 +75,14 @@ export default function LandingPage() {
   // table and the scroll rule live on in navTheme.ts if one returns.
   const navTheme = NAV_LIGHT;
 
+  // Cool green (as shipped) or the app's warm paper, while we choose.
+  const [look, setLook] = useLandingLook();
+
   return (
     <div
       ref={rootRef}
-      className="landing-dc landing-v5 font-sans text-moss-900 text-base leading-[1.6] bg-[#f2f4f0] [background-image:radial-gradient(ellipse_100%_60%_at_50%_-10%,_rgba(255,255,255,0.55)_0%,_transparent_50%),_radial-gradient(ellipse_80%_50%_at_100%_40%,_rgba(255,255,255,0.2)_0%,_transparent_45%)] min-h-screen overflow-x-clip"
+      data-look={look}
+      className="landing-dc landing-v5 font-sans text-moss-900 text-base leading-[1.6] bg-[var(--ld-ground)] [background-image:radial-gradient(ellipse_100%_60%_at_50%_-10%,_rgba(255,255,255,0.55)_0%,_transparent_50%),_radial-gradient(ellipse_80%_50%_at_100%_40%,_rgba(255,255,255,0.2)_0%,_transparent_45%)] min-h-screen overflow-x-clip"
     >
       {/* ambient constellation, behind everything */}
       <canvas
@@ -131,14 +137,14 @@ export default function LandingPage() {
       />
 
       {/* ═══ Descent band ═══
-          Opaque, and exact-colour at both edges: it starts on the flat #F2F4F0
+          Opaque, and exact-colour at both edges: it starts on the flat var(--ld-ground)
           the hero's legibility band converges to, and ends on the act stage's
-          #E0E6DB edge tint. Solid-to-solid joins are the only seams that stay
+          var(--ld-descent-3) edge tint. Solid-to-solid joins are the only seams that stay
           invisible — the grounds either side carry washes no flat colour can
           match. */}
       <div
         aria-hidden="true"
-        className="relative h-[38vh] [background:linear-gradient(180deg,_#F2F4F0_0%,_#EFF1ED_35%,_#E9EDE4_70%,_#E0E6DB_100%)]"
+        className="relative h-[38vh] [background:linear-gradient(180deg,_var(--ld-ground)_0%,_var(--ld-descent-1)_35%,_var(--ld-descent-2)_70%,_var(--ld-descent-3)_100%)]"
       />
 
       <ActGraph
@@ -151,6 +157,7 @@ export default function LandingPage() {
         onExitExplore={actions.exitExplore}
         onQuiz={() => { actions.exitExplore(); setTimeout(() => actions.openGal(0, null), 260); }}
         onLearn={() => { actions.exitExplore(); setTimeout(() => actions.openGal(2, null), 260); }}
+        look={look}
       />
 
       <RiseBand />
@@ -175,6 +182,8 @@ export default function LandingPage() {
       <FinalCta onGetStarted={betaCta} ctaLabel={betaLabel} />
 
       <SiteFooter />
+
+      <LookSwitcher look={look} onChange={setLook} />
 
       <FeatureLab
         index={state.galIdx}

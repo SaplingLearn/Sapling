@@ -112,7 +112,7 @@ function Card({ i, ghost }: { i: number; ghost: boolean }) {
       <article
         data-tk={i}
         aria-hidden={ghost || undefined}
-        className="ld-galcard w-93 h-78.5 rounded-[20px] [background:#FDFCF9] border border-paper-200 [box-shadow:0_6px_18px_-6px_rgba(25,31,19,0.14)] pt-3 px-3 pb-4.5 flex flex-col relative overflow-hidden cursor-pointer select-none [transform-origin:top_left] [transition:transform_320ms_cubic-bezier(0.22,1,0.36,1)]"
+        className="ld-galcard w-93 h-78.5 rounded-[20px] [background:#FDFCF9] border border-paper-200 [box-shadow:0_6px_18px_-6px_color-mix(in_srgb,var(--moss-900)_14%,transparent)] pt-3 px-3 pb-4.5 flex flex-col relative overflow-hidden cursor-pointer select-none [transform-origin:top_left] [transition:transform_320ms_cubic-bezier(0.22,1,0.36,1)]"
       >
         <div aria-hidden="true" className="relative h-41.5 rounded-[13px] overflow-hidden bg-bg-panel border border-moss-50">
           {fit ? (

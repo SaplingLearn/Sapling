@@ -101,7 +101,7 @@ export function CardsDemo() {
           <div onClick={flip} className="relative flex-[1_1_auto] min-h-50 cursor-pointer">
             <div className="absolute inset-0 flex items-center justify-center [perspective:1600px]">
               <div className={cn("relative w-full max-w-150 aspect-video max-h-full [transform-style:preserve-3d] [transition:transform_560ms_cubic-bezier(0.4,0,0.2,1)]", flipped ? "[transform:rotateY(180deg)]" : "[transform:rotateY(0deg)]")}>
-                <div className="absolute inset-0 [backface-visibility:hidden] rounded-[18px] bg-bg-panel border border-paper-300 [box-shadow:0_18px_40px_-18px_rgba(25,31,19,0.28)] py-7.5 px-8.5 flex flex-col items-center justify-center text-center gap-3.5">
+                <div className="absolute inset-0 [backface-visibility:hidden] rounded-[18px] bg-bg-panel border border-paper-300 [box-shadow:0_18px_40px_-18px_color-mix(in_srgb,var(--moss-900)_28%,transparent)] py-7.5 px-8.5 flex flex-col items-center justify-center text-center gap-3.5">
                   <span className="font-sans text-xs tracking-[0.01em] text-moss-300">Front</span>
                   <span className="font-serif text-[length:clamp(20px,2.3vw,27px)] font-semibold leading-[1.3] text-moss-900">{card.q}</span>
                   <span className="absolute bottom-4 left-0 right-0 text-[11.5px] text-[#B8BDB4]">click to reveal</span>

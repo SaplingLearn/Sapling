@@ -18,7 +18,7 @@ export function IntroOverlay({
   return (
     <div
       aria-hidden="true"
-      className={cn("fixed inset-0 z-60 items-center justify-center bg-[#f2f4f0] [background-image:radial-gradient(ellipse_100%_70%_at_50%_30%,_rgba(255,255,255,0.9)_0%,_transparent_62%)] [transition:opacity_700ms_cubic-bezier(0.22,1,0.36,1)]", introGone ? "hidden" : "flex", heroMounted ? "opacity-0" : "opacity-100", heroMounted ? "pointer-events-none" : "pointer-events-auto")}
+      className={cn("fixed inset-0 z-60 items-center justify-center bg-[var(--ld-ground)] [background-image:radial-gradient(ellipse_100%_70%_at_50%_30%,_rgba(255,255,255,0.9)_0%,_transparent_62%)] [transition:opacity_700ms_cubic-bezier(0.22,1,0.36,1)]", introGone ? "hidden" : "flex", heroMounted ? "opacity-0" : "opacity-100", heroMounted ? "pointer-events-none" : "pointer-events-auto")}
     >
       <div className="flex flex-col items-center">
         <img src={SAPLING_SYMBOL_SRC} alt="" aria-hidden="true" width={saplingSymbolWidth(SYMBOL_HEIGHT)} height={SYMBOL_HEIGHT} />

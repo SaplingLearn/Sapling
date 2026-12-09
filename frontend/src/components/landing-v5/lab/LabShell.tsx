@@ -15,7 +15,7 @@ export const LABEL: React.CSSProperties = { fontFamily: "var(--font-suse), 'SUSE
 
 /** Lab-local tier swatches; see labData.ts for why they differ from the graph's. */
 export const LAB_TIER = {
-  mastered: '#5a7834', learning: '#c89b5e', struggling: '#b25855', unexplored: '#C7CBC2',
+  mastered: 'var(--ld-lab-mastered)', learning: 'var(--state-progress)', struggling: 'var(--state-struggle)', unexplored: 'var(--moss-200)',
 } as const;
 
 export function LabShell({ route, children }: { route: string; children: React.ReactNode }) {
@@ -54,9 +54,9 @@ export const PRIMARY_BTN: React.CSSProperties = {
 };
 
 export const GHOST_BTN: React.CSSProperties = {
-  padding: '10px 20px', borderRadius: 10, border: '1px solid #E0E6DA',
+  padding: '10px 20px', borderRadius: 10, border: '1px solid var(--moss-100)',
   background: '#FDFCF9', fontFamily: "var(--font-suse), 'SUSE', system-ui, sans-serif", fontSize: 13,
-  color: '#3B4233', cursor: 'pointer',
+  color: 'var(--moss-700)', cursor: 'pointer',
 };
 
 /** The segmented control used by the tutor and calendar demos. */

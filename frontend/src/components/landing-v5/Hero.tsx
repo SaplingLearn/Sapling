@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { PenSquare, Users } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { IS_TEST_MODE, now, random } from '@/lib/testMode';
 import { SaplingWordmark } from '@/components/SaplingWordmark';
@@ -24,8 +23,8 @@ const CLUSTER_INIT_POS = [
 ];
 
 /* The globals.css `prefers-reduced-motion` block only neutralizes CSS
-   animations and transitions. The hero's canvas and card RAF loops are JS and
-   have to opt out themselves, or a reduced-motion visitor keeps paying for a
+   animations and transitions. The hero's canvas RAF loop is JS and has to
+   opt out itself, or a reduced-motion visitor keeps paying for a
    60fps render they asked not to see. */
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
@@ -45,7 +44,6 @@ export function Hero({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const heroContentRef = useRef<HTMLDivElement>(null);
-  const floatingCardsRef = useRef<HTMLDivElement>(null);
   const parallaxYRef = useRef(0);
   const mouseRef = useRef({ x: 0, y: 0 });
 
@@ -240,55 +238,6 @@ export function Hero({
     };
   }, []);
 
-  // Floating cards parallax
-  useEffect(() => {
-    // The cards are static markup, so resolve the NodeList and parse their
-    // dataset floats once instead of re-doing both 60 times a second.
-    const cards = Array.from(
-      floatingCardsRef.current?.querySelectorAll<HTMLElement>('.floating-card') ?? [],
-    ).map(el => ({
-      el,
-      baseRot: parseFloat(el.dataset.baseRot || '0'),
-      dur: parseFloat(el.dataset.floatDur || '5000'),
-      delay: parseFloat(el.dataset.floatDelay || '0'),
-    }));
-    if (cards.length === 0) return;
-
-    const reduceMotion = window.matchMedia(REDUCED_MOTION_QUERY);
-    let animId = 0;
-    let animating = !IS_TEST_MODE && !reduceMotion.matches;
-
-    function paint() {
-      const t = Date.now();
-      const mx = mouseRef.current.x, my = mouseRef.current.y;
-      // Reduced motion keeps the cards' resting tilt but drops the drift,
-      // the mouse tilt and the scroll parallax.
-      const rx = animating ? -my * 5 : 0;
-      const ry = animating ? mx * 5 : 0;
-      const par = animating ? window.scrollY * -0.3 : 0;
-      for (const { el, baseRot, dur, delay } of cards) {
-        const floatY = animating ? Math.sin((t - delay) / dur * Math.PI * 2) * -8 : 0;
-        el.style.transform = `perspective(1000px) translateY(${floatY + par}px) rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${baseRot}deg)`;
-      }
-      if (animating) animId = requestAnimationFrame(paint);
-    }
-
-    const onMotionPrefChange = () => {
-      const next = !IS_TEST_MODE && !reduceMotion.matches;
-      if (next === animating) return;
-      animating = next;
-      cancelAnimationFrame(animId);
-      paint();
-    };
-    reduceMotion.addEventListener('change', onMotionPrefChange);
-
-    paint();
-    return () => {
-      reduceMotion.removeEventListener('change', onMotionPrefChange);
-      cancelAnimationFrame(animId);
-    };
-  }, []);
-
   return (
     <section
       className="landing-page antialiased relative min-h-svh flex flex-col items-center justify-center gap-12 pt-28 pb-8 [font-family:var(--font-inter),_sans-serif] [color:var(--text,_#1a1a1a)] [background:transparent]"
@@ -299,64 +248,25 @@ export function Hero({
       </div>
       <canvas ref={canvasRef} className="absolute inset-0 z-0 w-full h-full pointer-events-auto opacity-100" />
 
-      {/* Floating Glass Accent Cards */}
-      <div ref={floatingCardsRef} className="absolute inset-0 z-10 hidden lg:block pointer-events-none">
-        <div
-          className={cn("floating-card absolute w-52 liquid-glass rounded-lg p-5", "absolute top-[24%] right-[12%] [transition:opacity_0.6s_ease_1.0s]", heroMounted ? "opacity-100" : "opacity-0")}
-          data-base-rot="4" data-float-delay="1000" data-float-dur="6000"
-        >
-          {/*
-            Canonical knowledge-status tokens (globals.css:80-89), not literals
-            (#344 visual 1b). These four swatches and the graph act's node
-            colours are one viewport apart on the same page, so they have to be
-            the same palette — and it has to be the palette the signed-in
-            product actually uses. Colours only; nothing else in the hero moves.
-          */}
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-[var(--state-mastery)]" /><span className="text-[12px]/[16px] text-[var(--text-dim)]">Mastered</span></div>
-            <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-[var(--state-progress)]" /><span className="text-[12px]/[16px] text-[var(--text-dim)]">Learning</span></div>
-            <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-[var(--state-struggle)]" /><span className="text-[12px]/[16px] text-[var(--text-dim)]">Struggling</span></div>
-            <div className="flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-[var(--state-neutral)]" /><span className="text-[12px]/[16px] text-[var(--text-dim)]">Unexplored</span></div>
-          </div>
-        </div>
-
-        <div
-          className={cn("floating-card absolute w-44 liquid-glass rounded-lg p-4 flex flex-col gap-2", "absolute bottom-[34%] left-[14%] [transition:opacity_0.6s_ease_1.2s]", heroMounted ? "opacity-100" : "opacity-0")}
-          data-base-rot="-6" data-float-delay="500" data-float-dur="4500"
-        >
-          <div className="liquid-glass-subtle rounded-[12px] py-2 flex items-center justify-center gap-2">
-            <PenSquare className="text-[var(--text-dim)] w-4 h-4" strokeWidth={1.5} />
-            <span className="text-[12px]/[16px] text-[var(--text-dim)]">Quick Quiz</span>
-          </div>
-          <div className="liquid-glass-subtle rounded-[12px] py-2 flex items-center justify-center gap-2">
-            <Users className="text-[var(--text-dim)] w-4 h-4" strokeWidth={1.5} />
-            <span className="text-[12px]/[16px] text-[var(--text-dim)]">Study Room</span>
-          </div>
-        </div>
-      </div>
-
       {/* Bottom legibility band — the one v5 idea this hero borrows. On main the
           hero sat on a mesh that ran the whole page, so its blobs and point
           cloud could trail off however they liked; here the opaque descent
-          band below starts on a flat #F2F4F0, and a blurred blob cut dead at
+          band below starts on a flat var(--ld-ground), and a blurred blob cut dead at
           that edge reads as a seam. Fade everything to that exact colour before
-          the boundary instead. Above the canvas and the cards, below the copy. */}
+          the boundary instead. Above the canvas, below the copy. */}
       <div
         aria-hidden
-        className="absolute inset-x-0 bottom-0 z-10 pointer-events-none h-[26%] [background:linear-gradient(0deg,_#F2F4F0_0%,_rgba(242,244,240,0.9)_22%,_rgba(242,244,240,0.55)_55%,_rgba(242,244,240,0)_100%)]"
+        className="absolute inset-x-0 bottom-0 z-10 pointer-events-none h-[26%] [background:linear-gradient(0deg,_var(--ld-ground)_0%,_color-mix(in_srgb,_var(--ld-ground)_90%,_transparent)_22%,_color-mix(in_srgb,_var(--ld-ground)_55%,_transparent)_55%,_color-mix(in_srgb,_var(--ld-ground)_0%,_transparent)_100%)]"
       />
 
       {/* Hero Content */}
       <div ref={heroContentRef} className="relative z-20 flex flex-col items-center text-center max-w-4xl px-6">
         {/* Legibility glow behind the copy, the same plate ActGraph puts
             behind its captions: a radial wash of the page colour, softened
-            with a blur on the plate itself. It is deliberately NOT a
-            `backdrop-filter` veil — an earlier one (blur(4px), inset -10%/-16%,
-            wider than the text) also caught the floating cards either side
-            and left them hazy, and was removed for it. This wash calms the
-            point cloud behind the letterforms only: it reaches zero before
-            the column's edges, so the cards keep their focus. */}
-        <span aria-hidden="true" className="absolute left-0 right-0 top-[-6%] bottom-[-4%] pointer-events-none -z-1 [background:radial-gradient(ellipse_50%_50%_at_50%_46%,_rgba(242,244,240,0.86)_0%,_rgba(242,244,240,0.7)_45%,_rgba(242,244,240,0.3)_75%,_rgba(242,244,240,0)_100%)] [filter:blur(18px)]" />
+            with a blur on the plate itself. This wash calms the point cloud
+            behind the letterforms only: it reaches zero before the column's
+            edges. */}
+        <span aria-hidden="true" className="absolute left-0 right-0 top-[-6%] bottom-[-4%] pointer-events-none -z-1 [background:radial-gradient(ellipse_50%_50%_at_50%_46%,_color-mix(in_srgb,_var(--ld-ground)_86%,_transparent)_0%,_color-mix(in_srgb,_var(--ld-ground)_70%,_transparent)_45%,_color-mix(in_srgb,_var(--ld-ground)_30%,_transparent)_75%,_color-mix(in_srgb,_var(--ld-ground)_0%,_transparent)_100%)] [filter:blur(18px)]" />
         <h1 aria-label="Sapling" className={cn("[transition:opacity_700ms_ease_300ms,_transform_700ms_ease_300ms] my-0 mx-auto w-[min(78vw,_700px)]", heroMounted ? "opacity-100" : "opacity-0", heroMounted ? "[transform:translateY(0)]" : "[transform:translateY(25px)]")}>
           <SaplingWordmark width={700} decorative style={{ width: '100%' }} />
         </h1>
@@ -375,8 +285,7 @@ export function Hero({
             ends on the g and p and the gaps below are true visual gaps — and
             they grow as importance drops: 8 to the tagline (one lockup), 32 to
             the lede, 52 to the CTA. The tagline is display type at 1.2, not
-            body leading. The wordmark is fluid and capped at 13rem because a
-            fixed 208px ran into the right-hand card at 1440px wide. */}
+            body leading. The wordmark is fluid and capped at 13rem. */}
         <p className={cn("font-suse text-[16px] md:text-[18px] font-medium text-[var(--text)] max-w-[560px] mx-auto mt-6 md:mt-8 leading-[1.55] text-pretty", "[transition:all_700ms_cubic-bezier(0.22,1,0.36,1)_650ms]", heroMounted ? "opacity-100" : "opacity-0", heroMounted ? "[transform:translateY(0)]" : "[transform:translateY(25px)]")}>
           Start with the syllabus for the class you&apos;re taking right now. Sapling reads your
           whole course, learns what you know, and drills what is slipping.

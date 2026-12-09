@@ -79,7 +79,7 @@ export function GuideDemo() {
           <button
             onClick={generate}
             type="button"
-            className="ld-labprimary ml-auto py-2.5 px-4.5 rounded-[9px] border-0 [background:#191F13] text-bg-panel font-sans text-md font-semibold cursor-pointer"
+            className="ld-labprimary ml-auto py-2.5 px-4.5 rounded-[9px] border-0 [background:var(--moss-900)] text-bg-panel font-sans text-md font-semibold cursor-pointer"
           >
             {phase === 'guide' ? 'Regenerate' : 'Generate guide'}
           </button>

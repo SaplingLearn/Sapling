@@ -6,7 +6,7 @@
   },
   "src/app/(public)/page.tsx": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     }
   },
   "src/app/(public)/wiki/WikiRail.tsx": {
@@ -156,7 +156,7 @@
   },
   "src/components/landing-v5/IntroOverlay.tsx": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     }
   },
   "src/components/landing-v5/Journal.tsx": {

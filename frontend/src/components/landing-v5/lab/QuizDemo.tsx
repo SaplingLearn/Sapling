@@ -106,10 +106,10 @@ export function QuizDemo() {
           {q.options.map((o) => {
             const isPicked = o.label === picked;
             const correct = 'correct' in o && o.correct;
-            let bd = '#E3E0D5', bg = '#FDFCF9', fg = '#3B4233', mark = '', markCol = '';
-            if (reviewing && correct) { bd = '#68951F'; bg = '#EAF1E4'; fg = '#445D22'; mark = 'Correct'; markCol = '#445D22'; }
+            let bd = '#E3E0D5', bg = '#FDFCF9', fg = 'var(--moss-700)', mark = '', markCol = '';
+            if (reviewing && correct) { bd = '#68951F'; bg = 'var(--leaf-50)'; fg = '#445D22'; mark = 'Correct'; markCol = '#445D22'; }
             else if (reviewing && isPicked) { bd = '#b25855'; bg = 'rgba(178,88,85,0.09)'; fg = '#9c4b48'; mark = 'Your pick'; markCol = '#9c4b48'; }
-            else if (isPicked) { bd = '#68951F'; bg = '#EAF1E4'; fg = '#445D22'; }
+            else if (isPicked) { bd = '#68951F'; bg = 'var(--leaf-50)'; fg = '#445D22'; }
             return (
               <button
                 key={o.label}

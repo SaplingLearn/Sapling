@@ -96,6 +96,15 @@
   --paper-100: #ece9de;
   --paper-200: #e8e5da;
   --paper-300: #e3e0d5;
+  --ld-ground: #f2f4f0;
+  --ld-descent-1: #eff1ed;
+  --ld-descent-2: #e9ede4;
+  --ld-descent-3: #e0e6db;
+  --ld-stage-hi: #edf0e9;
+  --ld-stage-mid: #e6ebe1;
+  --ld-foliage: #becbb0;
+  --ld-foliage-2: #c6d3b9;
+  --ld-lab-mastered: #5a7834;
   --shadow-sm: 0 1px 2px rgba(25, 37, 11, 0.04), 0 1px 1px rgba(25, 37, 11, 0.03);
   --shadow-md: 0 4px 12px rgba(25, 37, 11, 0.06), 0 1px 2px rgba(25, 37, 11, 0.04);
   --shadow-lg: 0 20px 48px rgba(25, 37, 11, 0.10), 0 4px 8px rgba(25, 37, 11, 0.04);

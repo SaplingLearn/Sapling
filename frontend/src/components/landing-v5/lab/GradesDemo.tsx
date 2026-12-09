@@ -62,7 +62,7 @@ export function GradesDemo() {
         {GB_ROWS.map((r, i) => {
           const raw = parseFloat(earned[i]);
           const pct = isNaN(raw) ? null : Math.round((raw / r.possible) * 100);
-          const pctColor = pct === null ? '#C7CBC2' : pct >= 90 ? '#445D22' : pct >= 80 ? '#c89b5e' : '#b25855';
+          const pctColor = pct === null ? 'var(--moss-200)' : pct >= 90 ? '#445D22' : pct >= 80 ? '#c89b5e' : '#b25855';
           return (
             <div key={r.title} className="flex items-center gap-3 py-[11px] px-3.5 rounded-[11px] border border-paper-200 bg-bg-panel">
               <span className={cn("w-[9px] h-[9px] rounded-[3px] flex-[0_0_auto]", r.cat === 'Psets' ? "bg-leaf-500" : "bg-state-progress")} />

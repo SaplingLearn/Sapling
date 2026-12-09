@@ -87,7 +87,7 @@ const FOOTER_LINKS = [
 
 export function SiteFooter() {
   return (
-    <footer className="ld-footer border-t border-t-[rgba(25,31,19,0.08)] pt-12 px-8 pb-11 relative z-1">
+    <footer className="ld-footer border-t border-t-[color-mix(in_srgb,var(--moss-900)_8%,transparent)] pt-12 px-8 pb-11 relative z-1">
       <div className="ld-footer-row max-w-287.5 my-0 mx-auto flex items-center justify-between gap-6 flex-wrap">
         <div className="flex items-center gap-2">
           <SaplingWordmark width={64} />

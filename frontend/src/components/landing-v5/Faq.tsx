@@ -72,11 +72,11 @@ export function Faq({
           </div>
         </FadeIn>
 
-        <FadeIn style={{ borderTop: '1px solid rgba(25,31,19,0.12)' }}>
+        <FadeIn style={{ borderTop: '1px solid color-mix(in srgb, var(--moss-900) 12%, transparent)' }}>
           {FAQS.map((q, i) => {
             const open = openFaq === i;
             return (
-              <div key={q.q} className="border-b border-b-[rgba(25,31,19,0.12)]">
+              <div key={q.q} className="border-b border-b-[color-mix(in_srgb,var(--moss-900)_12%,transparent)]">
                 <button
                   onClick={() => onToggle(open ? -1 : i)}
                   aria-expanded={open}
@@ -86,7 +86,7 @@ export function Faq({
                     {q.q}
                   </span>
                   <span
-                    className={cn("shrink-0 w-7 h-7 rounded-[99px] border border-[rgba(25,31,19,0.18)] flex items-center justify-center [transition:transform_300ms_cubic-bezier(0.22,1,0.36,1),_background_300ms]", open ? "bg-leaf-50" : "bg-transparent", open ? "[transform:rotate(45deg)]" : "[transform:rotate(0deg)]")}
+                    className={cn("shrink-0 w-7 h-7 rounded-[99px] border border-[color-mix(in_srgb,var(--moss-900)_18%,transparent)] flex items-center justify-center [transition:transform_300ms_cubic-bezier(0.22,1,0.36,1),_background_300ms]", open ? "bg-leaf-50" : "bg-transparent", open ? "[transform:rotate(45deg)]" : "[transform:rotate(0deg)]")}
                   >
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#445D22" strokeWidth="2" strokeLinecap="round">
                       <path d="M12 5v14M5 12h14" />

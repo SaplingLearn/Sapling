@@ -300,6 +300,22 @@
   --paper-100: #ECE9DE;
   --paper-200: #E8E5DA;
   --paper-300: #E3E0D5;
+  /* The landing's ground, top to bottom: the page, then the descent band's
+     stops down to the graph stage. The warm look re-points all four onto the
+     app's paper (components.css, `.landing-v5[data-look="warm"]`). */
+  --ld-ground:    #F2F4F0;
+  --ld-descent-1: #EFF1ED;
+  --ld-descent-2: #E9EDE4;
+  --ld-descent-3: #E0E6DB;
+  /* The graph stage's own wash, light centre to its --ld-descent-3 edge. */
+  --ld-stage-hi:  #EDF0E9;
+  --ld-stage-mid: #E6EBE1;
+  /* The graph stage's out-of-focus foliage at the frame edges. */
+  --ld-foliage:   #BECBB0;
+  --ld-foliage-2: #C6D3B9;
+  /* The feature lab's mastered swatch: a darker olive than the graph's, for
+     the lab's cream cards. The warm look uses the app's --state-mastery. */
+  --ld-lab-mastered: #5A7834;
 }
 
 /* Light-mode only per .impeccable.md. Dark-mode rules removed to

@@ -19,15 +19,34 @@
  */
 
 import { clamp01, lerpColor, smooth } from '../color';
-import { XTIER_LABEL } from '../course';
+import { blobPath, blobProfile, wobbleFor } from '@/lib/graph/blobShape';
+import { currentLook, inkHex, rootHex, tierHex, tierLabelNow } from '../look';
 import { cv } from './dom';
 import type { BuiltGraph, GraphNode } from './graph';
 import { canvasFont } from '../fonts';
 
 /** Focal length for the perspective divide. */
 const FL = 1050;
-/** The grey every node starts as, before its tier colour bleeds in. */
-const GREY = '#83897e';
+/** A node's tier colour in the current look (the course node has its own). */
+function nodeHex(n: GraphNode): string {
+  return n.root ? rootHex(n.final) : tierHex(n.tier);
+}
+
+/**
+ * Fill one node: a round dot in the cool look, the tree's hand-drawn outline
+ * (`lib/graph/blobShape`, keyed on the label so a concept keeps its shape) in
+ * the warm one.
+ */
+function fillNode(ctx: CanvasRenderingContext2D, n: GraphNode, x: number, y: number, r: number, color: string): void {
+  ctx.fillStyle = color;
+  if (currentLook() === 'warm') {
+    ctx.fill(new Path2D(blobPath(blobProfile(n.label, wobbleFor(n.r)), r, x, y)));
+    return;
+  }
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
 
 export interface Cam {
   rotY: number;
@@ -197,7 +216,7 @@ export function drawScroll(
     const ex = a.x + (b.x - a.x) * ep;
     const ey = a.y + (b.y - a.y) * ep;
     const alpha = 0.16 * Math.min(1, a.sc) * (1 + 0.4 * smooth((p - 0.82) / 0.14));
-    ctx.strokeStyle = 'rgba(68,93,34,' + alpha.toFixed(3) + ')';
+    ctx.strokeStyle = 'rgba(' + inkHex().lineRgb + ',' + alpha.toFixed(3) + ')';
     ctx.lineWidth = 0.7;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
@@ -222,7 +241,9 @@ export function drawScroll(
       const sp = smooth((p - n.spawnAt) / 0.05);
       if (sp <= 0) return;
       const cp = smooth((p - n.colorAt) / 0.16);
-      const color = cp <= 0 ? GREY : cp >= 1 ? n.final : lerpColor(GREY, n.final, cp);
+      const grey = inkHex().grey;
+      const fin = nodeHex(n);
+      const color = cp <= 0 ? grey : cp >= 1 ? fin : lerpColor(grey, fin, cp);
       const breathe = 0.92 + 0.08 * Math.sin(t * 0.7 + n.seed);
       const fog = pr.z > 400 ? Math.max(0.15, 1 - (pr.z - 400) / 700) : 1;
       // overshoot slightly while spawning, so nodes pop rather than fade
@@ -230,11 +251,9 @@ export function drawScroll(
       if (hover === pr) r *= 1.6;
       if (r < 0.2) return;
       ctx.globalAlpha = fog * Math.min(1, sp * 1.4);
-      ctx.beginPath();
-      ctx.arc(pr.x, pr.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-      if (n.hub && cp > 0.35) {
+      fillNode(ctx, n, pr.x, pr.y, r, color);
+      // the halo is the landing's own; the app's nodes carry no ring
+      if (n.hub && cp > 0.35 && currentLook() === 'cool') {
         ctx.globalAlpha = 0.25 * fog * smooth((cp - 0.35) / 0.4);
         ctx.beginPath();
         ctx.arc(pr.x, pr.y, r + 6, 0, Math.PI * 2);
@@ -251,7 +270,7 @@ export function drawScroll(
     proj.forEach((pr) => {
       if (!pr.n.hub) return;
       ctx.globalAlpha = la * 0.85;
-      ctx.fillStyle = '#3B4233';
+      ctx.fillStyle = inkHex().body;
       ctx.fillText(pr.n.label, pr.x + 14, pr.y + 4);
     });
     ctx.globalAlpha = 1;
@@ -264,7 +283,7 @@ export function drawScroll(
   const hv = hover as Projected | null;
   if (hv && !hv.n.hub) {
     const cp = smooth((p - hv.n.colorAt) / 0.09);
-    const status = cp < 0.05 ? 'Unexplored' : XTIER_LABEL[hv.n.tier];
+    const status = tierLabelNow(cp < 0.05 ? 'unexplored' : hv.n.tier);
     const label = hv.n.label;
     ctx.font = '600 12px ' + canvasFont('sans');
     const tw = ctx.measureText(label).width;
@@ -277,16 +296,17 @@ export function drawScroll(
     // flip the chip when it would run off the right/top edge
     if (bx + bw > w - 12) bx = hv.x - bw - 16;
     if (by < 12) by = hv.y + 16;
-    ctx.fillStyle = 'rgba(253,252,249,0.96)';
-    ctx.strokeStyle = 'rgba(68,93,34,0.35)';
+    const ink = inkHex();
+    ctx.fillStyle = 'rgba(' + ink.panelRgb + ',0.96)';
+    ctx.strokeStyle = 'rgba(' + ink.lineRgb + ',0.35)';
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, bh, 9);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#191F13';
+    ctx.fillStyle = ink.strong;
     ctx.font = '600 12px ' + canvasFont('sans');
     ctx.fillText(label, bx + 12, by + 17);
-    ctx.fillStyle = cp < 0.05 ? '#9a9a9a' : hv.n.final;
+    ctx.fillStyle = tierHex(cp < 0.05 ? 'unexplored' : hv.n.tier);
     ctx.font = '9px ' + canvasFont('sans');
     ctx.fillText(status, bx + 12, by + 31);
   }
@@ -359,9 +379,10 @@ export function drawExplore(
     const eReveal = Math.min(spOf(ed.a), spOf(ed.b));
     if (eReveal <= 0.01) return;
     ctx.globalAlpha = dim * eReveal;
+    const line = inkHex().lineRgb;
     ctx.strokeStyle = hot
-      ? 'rgba(68,93,34,0.55)'
-      : 'rgba(68,93,34,' + (ed.cross ? 0.1 : 0.16) + ')';
+      ? 'rgba(' + line + ',0.55)'
+      : 'rgba(' + line + ',' + (ed.cross ? 0.1 : 0.16) + ')';
     ctx.lineWidth = hot ? 1.6 : 0.7;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
@@ -390,7 +411,8 @@ export function drawExplore(
       const own = smooth(clamp01((ck - stag * 0.4) / (1 - stag * 0.4 || 1)));
       const cf = st.expCpFrom ? st.expCpFrom[pr.i] || 0 : 1;
       const cp = cf + (1 - cf) * own;
-      const col = cp >= 0.999 ? n.final : lerpColor(GREY, n.final, cp);
+      const fin = nodeHex(n);
+      const col = cp >= 0.999 ? fin : lerpColor(inkHex().grey, fin, cp);
 
       // a node still mid-spawn keeps growing in rather than appearing at full size
       const sf = st.expSpFrom ? (st.expSpFrom[pr.i] === undefined ? 1 : st.expSpFrom[pr.i]) : 1;
@@ -400,30 +422,31 @@ export function drawExplore(
       r *= grow;
 
       ctx.globalAlpha = dim * fog * Math.min(1, sp * 1.6);
-      ctx.beginPath();
-      ctx.arc(pr.x, pr.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = col;
-      ctx.fill();
+      fillNode(ctx, n, pr.x, pr.y, r, col);
 
-      // mastery arc: the ring the app draws around every concept
+      // mastery arc: the landing's own ring. The app's tree draws none (a
+      // node's size and colour carry its mastery), so the warm look skips it.
+      const ink = inkHex();
       const ar = r + (n.root ? 9 : 6) * pr.sc;
-      ctx.globalAlpha = dim * fog * la;
-      ctx.beginPath();
-      ctx.arc(pr.x, pr.y, ar, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(25,31,19,0.10)';
-      ctx.lineWidth = 2.2 * pr.sc;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(pr.x, pr.y, ar, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * n.mastery);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2.2 * pr.sc;
-      ctx.stroke();
+      if (currentLook() === 'cool') {
+        ctx.globalAlpha = dim * fog * la;
+        ctx.beginPath();
+        ctx.arc(pr.x, pr.y, ar, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(' + ink.shadeRgb + ',0.10)';
+        ctx.lineWidth = 2.2 * pr.sc;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(pr.x, pr.y, ar, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * n.mastery);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.2 * pr.sc;
+        ctx.stroke();
+      }
 
       if (pr.i === sel) {
         ctx.globalAlpha = 1;
         ctx.beginPath();
         ctx.arc(pr.x, pr.y, ar + 8 * pr.sc, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(25,31,19,0.45)';
+        ctx.strokeStyle = 'rgba(' + ink.shadeRgb + ',0.45)';
         ctx.lineWidth = 1.4;
         ctx.stroke();
       }
@@ -437,7 +460,7 @@ export function drawExplore(
           : n.hub
             ? '11px ' + canvasFont('sans')
             : '11px ' + canvasFont('sans');
-        ctx.fillStyle = n.root ? '#191F13' : n.hub ? '#3B4233' : '#697062';
+        ctx.fillStyle = n.root ? ink.strong : n.hub ? ink.body : ink.muted;
         ctx.textAlign = 'center';
         ctx.fillText(n.hub ? n.label : n.label, pr.x, pr.y + ar + 15 * pr.sc + 4);
         ctx.textAlign = 'left';

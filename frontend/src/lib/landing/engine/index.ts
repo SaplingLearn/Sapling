@@ -447,21 +447,6 @@ export class LandingEngine {
       this.parallaxY = rawSy * 0.1;
     }
 
-    if (rawSy < vh * 1.6) {
-      M.cards.forEach((card) => {
-        const baseRot = parseFloat(card.dataset.baseRot || '0');
-        const dur = parseFloat(card.dataset.floatDur || '5000');
-        const delay = parseFloat(card.dataset.floatDelay || '0');
-        const floatY = Math.sin(((now - delay) / dur) * Math.PI * 2) * -8;
-        put(
-          card, 'transform',
-          'perspective(1000px) translateY(' + (floatY + syM * -0.3).toFixed(1) + 'px) rotateX(' +
-            (-this.mouse.y * 5).toFixed(2) + 'deg) rotateY(' +
-            (this.mouse.x * 5).toFixed(2) + 'deg) rotateZ(' + baseRot + 'deg)',
-        );
-      });
-    }
-
     M.depths.forEach((d) => {
       const depth = d.d * inten;
       let offset: number;
@@ -548,7 +533,7 @@ export class LandingEngine {
     M.ticks.forEach((t) => {
       const wn = ACT1_WINDOWS[t.i];
       const active = p >= wn[0] && p < (wn[1] === 1.01 ? 2 : wn[1] + 0.02);
-      put(t.el, 'background', active ? '#68951F' : 'rgba(25,31,19,0.14)');
+      put(t.el, 'background', active ? 'var(--leaf-500)' : 'color-mix(in srgb, var(--moss-900) 14%, transparent)');
       put(t.el, 'height', active ? '38px' : '26px');
     });
   }
@@ -697,21 +682,21 @@ export class LandingEngine {
         if (n.dot) {
           put(
             n.dot, 'background',
-            i < activeIdx ? '#7B9E51' : i === activeIdx ? '#68951F' : 'rgba(25,31,19,0.18)',
+            i < activeIdx ? '#7B9E51' : i === activeIdx ? 'var(--leaf-500)' : 'color-mix(in srgb, var(--moss-900) 18%, transparent)',
           );
-          put(n.dot, 'box-shadow', i === activeIdx ? '0 0 0 3px rgba(104,149,31,0.18)' : 'none');
+          put(n.dot, 'box-shadow', i === activeIdx ? '0 0 0 3px color-mix(in srgb, var(--leaf-500) 18%, transparent)' : 'none');
         }
-        put(n.btn, 'color', i === activeIdx ? '#445D22' : '#697062');
+        put(n.btn, 'color', i === activeIdx ? '#445D22' : 'var(--moss-500)');
         put(n.btn, 'background', i === activeIdx ? 'rgba(68,93,34,0.07)' : 'transparent');
       });
       M.jumpTicks.forEach((t, i) => {
         put(
           t, 'background',
           i === activeIdx
-            ? '#68951F'
+            ? 'var(--leaf-500)'
             : i < activeIdx
               ? 'rgba(123,158,81,0.6)'
-              : 'rgba(25,31,19,0.18)',
+              : 'color-mix(in srgb, var(--moss-900) 18%, transparent)',
         );
         put(t, 'transform', i === activeIdx ? 'scale(1.5)' : 'scale(1)');
       });

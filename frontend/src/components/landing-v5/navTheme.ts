@@ -36,16 +36,16 @@ export interface NavTheme {
 }
 
 export const NAV_LIGHT: NavTheme = {
-  ink: '#697062',
-  inkHi: '#191F13',
+  ink: 'var(--moss-500)',
+  inkHi: 'var(--moss-900)',
   logoFilter: 'brightness(1) invert(0)',
-  rule: 'rgba(25,31,19,0.14)',
-  pillBorder: 'rgba(25,31,19,0.14)',
+  rule: 'color-mix(in srgb, var(--moss-900) 14%, transparent)',
+  pillBorder: 'color-mix(in srgb, var(--moss-900) 14%, transparent)',
   pillBg: 'rgba(253,252,249,0.72)',
-  pillFg: '#191F13',
+  pillFg: 'var(--moss-900)',
   btnBg: '#445D22',
   btnFg: '#fff',
-  lift: '0 1px 2px rgba(25,31,19,0.14), 0 6px 16px -4px rgba(25,31,19,0.28)',
+  lift: '0 1px 2px color-mix(in srgb, var(--moss-900) 14%, transparent), 0 6px 16px -4px color-mix(in srgb, var(--moss-900) 28%, transparent)',
 };
 
 export const NAV_DARK: NavTheme = {

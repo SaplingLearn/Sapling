@@ -166,7 +166,7 @@ export function ActIngest({
               <div
                 data-ingest-doc="1"
                 data-tilt="1"
-                className="ld-ingest-doc relative h-full max-w-85 box-border flex flex-col [background:#FDFCF9] border border-paper-200 rounded-[14px] pt-5.5 px-5.5 pb-6 [box-shadow:0_30px_80px_rgba(25,31,19,0.16)]"
+                className="ld-ingest-doc relative h-full max-w-85 box-border flex flex-col [background:#FDFCF9] border border-paper-200 rounded-[14px] pt-5.5 px-5.5 pb-6 [box-shadow:0_30px_80px_color-mix(in_srgb,var(--moss-900)_16%,transparent)]"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-sans text-sm tracking-[0.01em] text-moss-500">CS 112 · syllabus.pdf</span>
@@ -176,7 +176,7 @@ export function ActIngest({
                   {/* OCR scan bar sweeping the page */}
                   <span
                     aria-hidden="true"
-                    className="absolute -left-5.5 -right-5.5 h-6.5 z-2 pointer-events-none [background:linear-gradient(180deg,_rgba(104,149,31,0)_0%,_rgba(104,149,31,0.13)_60%,_rgba(104,149,31,0.55)_96%,_rgba(104,149,31,0)_100%)] [animation:scanSweep_4.2s_cubic-bezier(0.6,0,0.4,1)_infinite]"
+                    className="absolute -left-5.5 -right-5.5 h-6.5 z-2 pointer-events-none [background:linear-gradient(180deg,_color-mix(in_srgb,var(--leaf-500)_0%,transparent)_0%,_color-mix(in_srgb,var(--leaf-500)_13%,transparent)_60%,_color-mix(in_srgb,var(--leaf-500)_55%,transparent)_96%,_color-mix(in_srgb,var(--leaf-500)_0%,transparent)_100%)] [animation:scanSweep_4.2s_cubic-bezier(0.6,0,0.4,1)_infinite]"
                   />
                   {DOC_LINES.map(([pre, bold, post], i) => (
                     <span
@@ -184,7 +184,7 @@ export function ActIngest({
                       data-docline={i}
                       className="block h-[17px] leading-[17px] text-[8.5px] text-moss-400 whitespace-nowrap overflow-hidden [transition:opacity_200ms_ease]"
                     >
-                      {pre}<b className="font-semibold text-moss-700 [box-shadow:inset_0_-4px_0_rgba(104,149,31,0.18)]">{bold}</b>{post}
+                      {pre}<b className="font-semibold text-moss-700 [box-shadow:inset_0_-4px_0_color-mix(in_srgb,var(--leaf-500)_18%,transparent)]">{bold}</b>{post}
                     </span>
                   ))}
                 </div>
@@ -201,7 +201,7 @@ export function ActIngest({
               <div className="ld-ingest-tiles relative w-full grid grid-cols-[1fr_1fr] [grid-auto-rows:1fr] gap-4">
                 <div data-ingest-tile="0" className="bg-bg-panel border border-paper-200 rounded-lg py-3.5 px-[15px] min-h-37.5 relative overflow-hidden flex flex-col gap-[9px] [transition:transform_220ms_ease,_box-shadow_220ms_ease]">
                   <TileHead label="Graph" i={0} />
-                  <div aria-hidden="true" className="ld-ingest-graph relative flex-1 rounded-md [background:#F6F8F4] border border-moss-50 overflow-hidden">
+                  <div aria-hidden="true" className="ld-ingest-graph relative flex-1 rounded-md [background:var(--moss-25)] border border-moss-50 overflow-hidden">
                     <svg width="100%" height="100%" viewBox="0 0 230 84" preserveAspectRatio="xMidYMid meet">
                       <line x1="115" y1="42" x2="52" y2="20" stroke="rgba(68,93,34,0.24)" />
                       <line x1="115" y1="42" x2="44" y2="64" stroke="rgba(68,93,34,0.24)" />
@@ -209,10 +209,10 @@ export function ActIngest({
                       <line x1="115" y1="42" x2="176" y2="66" stroke="rgba(68,93,34,0.14)" />
                       <circle cx="115" cy="42" r="8" fill="#68951F" />
                       <text x="115" y="45" textAnchor="middle" className="font-sans" fontSize="6.5" fill="#FDFCF9">112</text>
-                      <circle cx="52" cy="20" r="4.5" fill="#7B9E51" /><text x="52" y="12" textAnchor="middle" className="font-sans" fontSize="7" fill="#91978B">Trees</text>
-                      <circle cx="44" cy="64" r="4.5" fill="#7B9E51" /><text x="44" y="78" textAnchor="middle" className="font-sans" fontSize="7" fill="#91978B">Hashing</text>
-                      <circle cx="186" cy="24" r="4.5" fill="#7B9E51" /><text x="186" y="16" textAnchor="middle" className="font-sans" fontSize="7" fill="#91978B">Graphs</text>
-                      <circle cx="176" cy="66" r="4" fill="#C7CBC2" /><text x="176" y="79" textAnchor="middle" className="font-sans" fontSize="7" fill="#9FA49A">DP</text>
+                      <circle cx="52" cy="20" r="4.5" fill="#7B9E51" /><text x="52" y="12" textAnchor="middle" className="font-sans" fontSize="7" fill="var(--moss-400)">Trees</text>
+                      <circle cx="44" cy="64" r="4.5" fill="#7B9E51" /><text x="44" y="78" textAnchor="middle" className="font-sans" fontSize="7" fill="var(--moss-400)">Hashing</text>
+                      <circle cx="186" cy="24" r="4.5" fill="#7B9E51" /><text x="186" y="16" textAnchor="middle" className="font-sans" fontSize="7" fill="var(--moss-400)">Graphs</text>
+                      <circle cx="176" cy="66" r="4" fill="var(--moss-200)" /><text x="176" y="79" textAnchor="middle" className="font-sans" fontSize="7" fill="var(--moss-300)">DP</text>
                     </svg>
                     <span className="absolute left-[9px] bottom-1.5 font-sans text-[8.5px] tracking-[0.01em] text-moss-300">
                       Mastery 0%  ·  Unexplored
@@ -279,7 +279,7 @@ export function ActIngest({
                     data-chip={i}
                     data-dest={dest}
                     data-line={line}
-                    className={cn("absolute left-0 top-0 z-5 opacity-0 py-1.5 px-3 rounded-[99px] font-sans text-[12.5px] tracking-[0.01em] whitespace-nowrap [will-change:transform]", dark ? "bg-brand-forest" : "bg-bg-panel", dark ? "" : "border border-moss-100", dark ? "text-leaf-50" : "text-moss-700", dark ? "[box-shadow:0_8px_24px_rgba(68,93,34,0.3)]" : "[box-shadow:0_8px_24px_rgba(25,31,19,0.12)]")}
+                    className={cn("absolute left-0 top-0 z-5 opacity-0 py-1.5 px-3 rounded-[99px] font-sans text-[12.5px] tracking-[0.01em] whitespace-nowrap [will-change:transform]", dark ? "bg-brand-forest" : "bg-bg-panel", dark ? "" : "border border-moss-100", dark ? "text-leaf-50" : "text-moss-700", dark ? "[box-shadow:0_8px_24px_rgba(68,93,34,0.3)]" : "[box-shadow:0_8px_24px_color-mix(in_srgb,var(--moss-900)_12%,transparent)]")}
                   >
                     {label}
                   </span>

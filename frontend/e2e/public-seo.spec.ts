@@ -80,8 +80,8 @@ test("landing page ships social cards and a canonical URL (#169)", async ({ requ
  * asserted: the wordmark and tagline are empty on the server because they
  * scramble in on the client, so `aria-label` on the h1 carries the accessible
  * name and is checked here in its place. The hero is main's with v5's lede
- * kept, so its crawlable text is the lede, the floating-card labels and the
- * CTA; the acts below carry the rest of the product claims.
+ * kept, so its crawlable text is the lede and the CTA; the acts below carry
+ * the rest of the product claims.
  */
 test("the landing page's copy is in the server-rendered HTML (#344)", async ({ request }) => {
   const res = await request.get("/");
@@ -91,11 +91,10 @@ test("the landing page's copy is in the server-rendered HTML (#344)", async ({ r
   // the wordmark scrambles in client-side, so only its accessible name is server-rendered
   expect(html, "the wordmark's accessible name must survive SSR").toContain('aria-label="Sapling"');
 
-  // the hero's own server-rendered text: the lede, the knowledge-state card and the CTA
+  // the hero's own server-rendered text: the lede and the CTA
   expect(html, "the lede is the page's primary SEO payload").toContain(
     "Sapling reads your whole course",
   );
-  expect(html).toContain("Mastered");
   expect(html).toContain("Sign up for Beta Testing");
 
   // the acts below the hero state what the product does (the section eyebrows

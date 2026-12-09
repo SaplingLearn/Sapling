@@ -46,7 +46,6 @@ export interface NavEntry {
 }
 
 export interface Measured {
-  cards: HTMLElement[];
   depths: { el: HTMLElement; o: Off; d: number; pinned: boolean }[];
   tilts: { el: HTMLElement; o: Off }[];
   caps: { el: HTMLElement; i: number }[];
@@ -103,7 +102,6 @@ export function measure(
   }
 
   const M = {} as Measured;
-  M.cards = q('.floating-card');
   M.depths = q('[data-depth]').map((el) => ({
     el,
     o: off(el),

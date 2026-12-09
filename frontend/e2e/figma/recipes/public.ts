@@ -407,7 +407,7 @@ export const RECIPES_PUBLIC: RecipeBook = {
     persona: "public",
     run: async (page) => {
       await openLanding(page);
-      await expect(page.locator(".floating-card").first()).toBeVisible({ timeout: T });
+      await expect(page.locator('h1[aria-label="Sapling"]')).toBeVisible({ timeout: T });
       await expect(page.getByRole("button", { name: /Sign up for Beta Testing/ }).first()).toBeVisible();
     },
   },

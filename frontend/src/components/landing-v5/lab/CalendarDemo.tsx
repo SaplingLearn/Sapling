@@ -93,8 +93,8 @@ export function CalendarDemo() {
                 className="relative min-h-11 rounded-[8px] p-[5px] flex flex-col gap-[3px] items-start font-sans [transition:all_160ms]" style={{ ...(c.blank
                     ? { background: 'transparent', border: 'none', cursor: 'default' }
                     : {
-                        border: `1px solid ${selected ? '#68951F' : '#EDF0EA'}`,
-                        background: selected ? '#EAF1E4' : '#FDFCF9',
+                        border: `1px solid ${selected ? '#68951F' : 'var(--moss-50)'}`,
+                        background: selected ? 'var(--leaf-50)' : '#FDFCF9',
                         cursor: 'pointer',
                       }) }}
               >
@@ -131,7 +131,7 @@ export function CalendarDemo() {
           <button
             onClick={upload}
             type="button"
-            className="ld-labupload py-2.5 px-3 rounded-[9px] border border-dashed border-leaf-500 [background:#EAF1E4] font-sans text-[11.5px] tracking-[0.01em] text-brand-forest cursor-pointer"
+            className="ld-labupload py-2.5 px-3 rounded-[9px] border border-dashed border-leaf-500 [background:var(--leaf-50)] font-sans text-[11.5px] tracking-[0.01em] text-brand-forest cursor-pointer"
           >
             {uploading ? 'Reading syllabus…' : uploaded ? 'Syllabus applied' : '+ Upload ma242_syllabus.pdf'}
           </button>

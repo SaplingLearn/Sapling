@@ -64,7 +64,7 @@ export function Journal({
             <div key={p.title} className="flex [animation:cardFloat_7.5s_ease-in-out_infinite_both]" style={{ animationDelay: POST_FLOAT_DELAYS[i] }}>
               <a
                 href={`/news/${p.slug}`}
-                className="ld-post flex flex-col w-full [background:#FDFCF9] border border-[rgba(25,31,19,0.09)] rounded-lg pt-3.5 px-3.5 pb-5 text-inherit"
+                className="ld-post flex flex-col w-full [background:#FDFCF9] border border-[color-mix(in_srgb,var(--moss-900)_9%,transparent)] rounded-lg pt-3.5 px-3.5 pb-5 text-inherit"
               >
                 <div className="relative w-full rounded-[11px] overflow-hidden bg-[#EEF1EC] aspect-[860/574]">
                   <ArticleArt art={p.art} sizes="(max-width: 900px) 100vw, 33vw" />
@@ -130,7 +130,7 @@ export function Journal({
                   type="email"
                   placeholder="you@school.edu"
                   aria-label="Email address"
-                  className="ld-emailinput w-62.5 [background:#fdfcf9] border border-[rgba(25,31,19,0.14)] rounded-sm py-[13px] px-4 font-sans text-base text-moss-900 outline-none"
+                  className="ld-emailinput w-62.5 [background:#fdfcf9] border border-[color-mix(in_srgb,var(--moss-900)_14%,transparent)] rounded-sm py-[13px] px-4 font-sans text-base text-moss-900 outline-none"
                 />
                 <button
                   type="submit"

@@ -1249,35 +1249,6 @@
 .landing-page ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 3px; }
 .landing-page ::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,0.25); }
 
-/* ════════════════════════════════════════════════════════════════════
-   PANEL SURFACES  (was the LIQUID GLASS SYSTEM — removed in #102)
-   Solid surfaces only: no backdrop-filter / blur / frosted panels, per the
-   brand contract (.impeccable.md). Class names are kept so component markup
-   is unchanged; they now render as opaque --bg-panel cards.
-   ════════════════════════════════════════════════════════════════════ */
-
-.liquid-glass,
-.glass-panel {
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-.liquid-glass-strong {
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-}
-
-.liquid-glass-subtle {
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
-}
-
 .glass-input {
   background: var(--bg-input);
   border: 1px solid var(--border);
@@ -1362,7 +1333,7 @@ input[type="reset"]:disabled {
      canonical warm values from :root. */
 
   /* Marketing-specific additive tokens (Layer 2). */
-  --bg-mesh:       #f2f4f0;
+  --bg-mesh:       var(--ld-ground);
   --display-hero:  clamp(2.5rem, 5vw, 3rem);
   --display-hero-weight: 700;
   --surface-hero:  linear-gradient(145deg, #dce6d2 0%, #e9f0e2 45%, #f0ebe0 100%);
@@ -1403,24 +1374,6 @@ input[type="reset"]:disabled {
 @keyframes sapling-blob-settle {
   from { transform: translate(26px, -34px) scale(1.12); }
   to   { transform: translate(0, 0) scale(1); }
-}
-
-/* Landing floating-card surfaces — solid (glass removed, #102). */
-.landing-page .liquid-glass {
-  position: relative;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
-  transition: transform 500ms var(--ease),
-              box-shadow 500ms var(--ease);
-}
-.landing-page .liquid-glass-strong {
-  background: var(--bg-panel);
-  border-color: var(--border);
-}
-.landing-page .liquid-glass-subtle {
-  background: var(--bg-panel);
-  border-color: var(--border);
 }
 
 /* Landing sections / dividers / ambient glow. */
@@ -2422,7 +2375,7 @@ input[type="reset"]:disabled {
   --ld-coral:      #E27A63;
   --ld-ink:        #191F13;
   --ld-muted:      #697062;
-  --ld-page:       #f2f4f0;
+  --ld-page:       var(--ld-ground);
   --ld-stage:      #151D0A;
   --ld-stage-deep: #0f1508;
 
@@ -2454,12 +2407,56 @@ input[type="reset"]:disabled {
   overflow-x: clip;
 }
 
+/* ── The landing's two looks (lib/landing/look.ts) ─────────────────────
+   `cool` is the landing as it shipped: the tokens above. `warm` is the
+   signed-in app's paper and ink. The page root carries data-look; this
+   block re-points the ground, the marketing ramps the landing's utility
+   classes read (moss/leaf → the app's ink/sap), and the mastery colours, so
+   the whole page follows one attribute. The canvases follow the same choice
+   through look.ts. */
+.landing-v5[data-look="warm"] {
+  --ld-ground:    var(--bg);
+  --ld-descent-1: color-mix(in srgb, var(--bg) 50%, var(--ink-50));
+  --ld-descent-2: var(--ink-50);
+  --ld-descent-3: var(--ink-100);
+  --ld-stage-hi:  color-mix(in srgb, var(--bg) 40%, var(--ink-50));
+  --ld-stage-mid: color-mix(in srgb, var(--ink-50) 50%, var(--ink-100));
+  --ld-foliage:   var(--ink-200);
+  --ld-foliage-2: var(--ink-100);
+  --ld-page:      var(--bg);
+  --ld-ink:       var(--text);
+  --ld-muted:     var(--text-muted);
+  --ld-bright:    var(--brand-forest-bright);
+
+  --moss-900: var(--text);
+  --moss-700: var(--text-dim);
+  --moss-500: var(--text-muted);
+  --moss-400: var(--ink-400);
+  --moss-300: var(--ink-300);
+  --moss-200: var(--ink-200);
+  --moss-100: var(--ink-100);
+  --moss-75:  color-mix(in srgb, var(--ink-100) 50%, var(--ink-50));
+  --moss-50:  var(--ink-50);
+  --moss-25:  var(--bg-panel);
+  --leaf-800: var(--sap-800);
+  --leaf-500: var(--brand-forest-bright);
+  --leaf-100: var(--sap-100);
+  --leaf-50:  var(--sap-50);
+
+  /* the app's own mastery colours, not the landing's olive tier */
+  --state-mastery: var(--positive);
+  --ld-lab-mastered: var(--positive);
+}
+/* The app's ground is flat paper: no green mesh behind the hero. */
+.landing-v5[data-look="warm"] .sapling-mesh-blob { display: none; }
+/* ...and its nodes carry no glow, so neither do the drag-field clusters. */
+.landing-v5[data-look="warm"] .ld-drag-glow { visibility: hidden; }
+
 .landing-dc a       { color: var(--ld-deep); text-decoration: none; }
 .landing-dc a:hover { color: var(--ld-bright); }
 
 /* Three responsive rules carry the whole layout. */
 @media (max-width: 1023px) {
-  .landing-dc .floating-card { display: none !important; }
   .landing-dc .drag-field    { display: none !important; }
   /* engine/sim.ts re-homes the field's clusters into this fixed shell at
      build time, so hiding the field alone leaves them on screen — parked at
@@ -2725,9 +2722,9 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
      the ingest tiles on the floor. `svh` is the toolbar-visible height, so
      the stage always fits what can be seen; the vh line is the fallback. */
   .landing-v5 .ld-stage          { height: 100vh !important; height: 100svh !important; }
-  /* the graph stage's ground ends on solid #E0E6DB; the section behind it
+  /* the graph stage's ground ends on solid var(--ld-descent-3); the section behind it
      matches so the strip below a short stage reads as the same ground */
-  .landing-v5 #act-graph         { background: #E0E6DB; }
+  .landing-v5 #act-graph         { background: var(--ld-descent-3); }
 
   /* act II — the kicker, heading and pitch scroll in ahead of the act
      (.ld-ingest-intro, outside the section) and the pinned stage is all
@@ -2888,7 +2885,7 @@ html.ld-noscrollbar::-webkit-scrollbar { display: none; }
 .landing-v5 .ld-labaction:hover  { background: #EAF1E4; }
 .landing-v5 .ld-labrecent:hover  { border-color: #68951F; }
 .landing-v5 .ld-labsend:hover    { background: #68951F; }
-.landing-v5 .ld-labupload:hover  { background: #E0E6DA; }
+.landing-v5 .ld-labupload:hover  { background: var(--moss-100); }
 .landing-v5 .ld-labreply:hover   { border-color: #68951F; background: #EAF1E4; }
 .cp-newscard:hover { border-color: rgba(42,39,31,0.22); transform: translateY(-3px); }
 

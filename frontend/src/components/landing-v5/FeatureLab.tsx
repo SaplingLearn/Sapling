@@ -72,8 +72,8 @@ export function FeatureLab({
 
           </div>
 
-          <div className="ld-lab-demo [background:#F2F4F0] py-[clamp(20px,3.4vh,40px)] px-[clamp(20px,2.6vw,44px)] flex items-center justify-center min-w-0">
-            <div className="ld-lab-demo-frame relative w-full h-full max-h-165 rounded-[20px] overflow-hidden border border-[#E2E6DF] [background:#FDFCF9] [box-shadow:0_30px_70px_-30px_rgba(25,31,19,0.32)]">
+          <div className="ld-lab-demo [background:var(--ld-ground)] py-[clamp(20px,3.4vh,40px)] px-[clamp(20px,2.6vw,44px)] flex items-center justify-center min-w-0">
+            <div className="ld-lab-demo-frame relative w-full h-full max-h-165 rounded-[20px] overflow-hidden border border-[#E2E6DF] [background:#FDFCF9] [box-shadow:0_30px_70px_-30px_color-mix(in_srgb,var(--moss-900)_32%,transparent)]">
               <div className="absolute inset-0">
                 <FeatureLabDemo kind={LAB_KIND[g.kind]} />
               </div>
@@ -82,7 +82,7 @@ export function FeatureLab({
         </div>
 
         <div
-          className="ld-lab-rail flex-[0_0_auto] border-t border-t-paper-100 [background:#F6F8F4] py-3 px-[clamp(20px,3vw,40px)] flex gap-2.5 overflow-x-auto [animation:panelFade_420ms_ease_260ms_both]"
+          className="ld-lab-rail flex-[0_0_auto] border-t border-t-paper-100 [background:var(--moss-25)] py-3 px-[clamp(20px,3vw,40px)] flex gap-2.5 overflow-x-auto [animation:panelFade_420ms_ease_260ms_both]"
         >
           {GAL.map((r, i) => {
             const on = i === index;
@@ -106,7 +106,7 @@ export function FeatureLab({
         <button
           onClick={onClose}
           aria-label="Close"
-          className="ld-labclose absolute top-5 right-5 w-10.5 h-10.5 rounded-[99px] border border-[rgba(25,31,19,0.12)] [background:#FDFCF9] text-moss-900 cursor-pointer flex items-center justify-center [transition:all_250ms] z-3 [animation:panelFade_420ms_ease_240ms_both]"
+          className="ld-labclose absolute top-5 right-5 w-10.5 h-10.5 rounded-[99px] border border-[color-mix(in_srgb,var(--moss-900)_12%,transparent)] [background:#FDFCF9] text-moss-900 cursor-pointer flex items-center justify-center [transition:all_250ms] z-3 [animation:panelFade_420ms_ease_240ms_both]"
         >
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <path d="M18 6L6 18M6 6l12 12" />

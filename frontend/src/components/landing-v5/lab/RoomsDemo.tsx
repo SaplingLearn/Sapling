@@ -89,7 +89,7 @@ export function RoomsDemo() {
                 <g key={n.id}>
                   <circle cx={n.x} cy={n.y} r={r + 6} fill="none" stroke={RING[key]} strokeWidth="2" className="[transition:stroke_400ms_ease]" />
                   <circle cx={n.x} cy={n.y} r={r} fill={LAB_TIER[n.mine as keyof typeof LAB_TIER]} />
-                  <text x={n.x} y={n.y + r + 15} textAnchor="middle" className="font-sans" fontSize="9" fill="#697062">{n.name}</text>
+                  <text x={n.x} y={n.y + r + 15} textAnchor="middle" className="font-sans" fontSize="9" fill="var(--moss-500)">{n.name}</text>
                 </g>
               );
             })}
@@ -113,8 +113,8 @@ export function RoomsDemo() {
               <span className="font-sans text-2xs tracking-[0.01em] text-moss-300">{m.mine ? 'you' : m.who}</span>
               <span
                 className="py-[9px] px-3 rounded-[13px] text-[12.5px] leading-[1.5] max-w-57.5" style={{ ...(m.mine
-                    ? { background: '#445D22', color: '#F6F8F4', borderBottomRightRadius: 4 }
-                    : { background: '#FDFCF9', border: '1px solid #E0E6DA', color: '#3B4233', borderBottomLeftRadius: 4 }) }}
+                    ? { background: '#445D22', color: 'var(--moss-25)', borderBottomRightRadius: 4 }
+                    : { background: '#FDFCF9', border: '1px solid var(--moss-100)', color: 'var(--moss-700)', borderBottomLeftRadius: 4 }) }}
               >
                 {m.text}
               </span>

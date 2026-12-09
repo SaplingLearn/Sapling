@@ -65,7 +65,7 @@ function Cluster({ c }: { c: DragCluster }) {
               <circle
                 key={`glow-${i}`}
                 cx={n.cx} cy={n.cy} r={n.r + 8}
-                fill={c.color} opacity="0.15" className="[filter:blur(3px)]"
+                fill={c.color} opacity="0.15" className="ld-drag-glow [filter:blur(3px)]"
               />,
               <circle
                 key={`ring-${i}`}

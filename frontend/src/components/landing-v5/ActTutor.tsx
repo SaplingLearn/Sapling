@@ -123,7 +123,7 @@ export function ActTutor({
               <div
                 data-panel="0"
                 data-socratic="1"
-                className="absolute inset-0 [backface-visibility:hidden] rounded-xl p-5 box-border overflow-hidden bg-bg-panel border border-paper-200 [box-shadow:0_26px_54px_-22px_rgba(25,31,19,0.3)] grid grid-rows-[auto_minmax(0,1fr)_auto] gap-2.5" style={{ transform: `rotateY(0deg) translateZ(${RADIUS}px)` }}
+                className="absolute inset-0 [backface-visibility:hidden] rounded-xl p-5 box-border overflow-hidden bg-bg-panel border border-paper-200 [box-shadow:0_26px_54px_-22px_color-mix(in_srgb,var(--moss-900)_30%,transparent)] grid grid-rows-[auto_minmax(0,1fr)_auto] gap-2.5" style={{ transform: `rotateY(0deg) translateZ(${RADIUS}px)` }}
               >
                 <div className="flex items-center justify-between">
                   <span className="font-sans text-sm tracking-[0.01em] text-brand-forest">Socratic mode</span>
@@ -160,7 +160,7 @@ export function ActTutor({
               {/* ── face 1 · Expository ── */}
               <div
                 data-panel="1"
-                className="ld-tface-expo absolute inset-0 [backface-visibility:hidden] rounded-xl p-5 box-border overflow-hidden [background:#F6F8F4] border border-paper-200 [box-shadow:0_26px_54px_-22px_rgba(25,31,19,0.3)] grid grid-rows-[auto_auto_auto_minmax(0,1fr)_auto_auto] gap-[9px]"
+                className="ld-tface-expo absolute inset-0 [backface-visibility:hidden] rounded-xl p-5 box-border overflow-hidden [background:var(--moss-25)] border border-paper-200 [box-shadow:0_26px_54px_-22px_color-mix(in_srgb,var(--moss-900)_30%,transparent)] grid grid-rows-[auto_auto_auto_minmax(0,1fr)_auto_auto] gap-[9px]"
                 style={{ transform: `rotateY(120deg) translateZ(${RADIUS}px)` }}
               >
                 <div className="flex items-center justify-between">
@@ -178,8 +178,8 @@ export function ActTutor({
                 <div className="ld-tface-diagram min-h-0 grid grid-cols-[1fr_auto_1fr] gap-1.5 items-stretch [background:#FDFCF9] border border-paper-200 rounded-[12px] py-[9px] px-2.5 overflow-hidden">
                   <div className="min-h-0 flex flex-col items-center justify-center gap-[5px]">
                     <svg aria-hidden="true" width="100%" height="100%" className="flex-1 min-h-8.5" preserveAspectRatio="xMidYMid meet" viewBox="0 0 120 62">
-                      <line x1="82" y1="12" x2="52" y2="34" stroke="#E0E6DA" strokeWidth="1.5" />
-                      <line x1="52" y1="34" x2="26" y2="54" stroke="#E0E6DA" strokeWidth="1.5" />
+                      <line x1="82" y1="12" x2="52" y2="34" stroke="var(--moss-100)" strokeWidth="1.5" />
+                      <line x1="52" y1="34" x2="26" y2="54" stroke="var(--moss-100)" strokeWidth="1.5" />
                       <circle cx="82" cy="12" r="9" fill="#E27A63" />
                       <text x="82" y="15.5" textAnchor="middle" className="font-sans" fontSize="8" fill="#FDFCF9">+2</text>
                       <circle cx="52" cy="34" r="7" fill="#7B9E51" />
@@ -193,7 +193,7 @@ export function ActTutor({
                       <line x1="60" y1="16" x2="34" y2="46" stroke="#7B9E51" strokeWidth="1.5" />
                       <line x1="60" y1="16" x2="88" y2="46" stroke="#7B9E51" strokeWidth="1.5" />
                       <circle cx="60" cy="16" r="9" fill="#445D22" />
-                      <text x="60" y="19.5" textAnchor="middle" className="font-sans" fontSize="8" fill="#EAF1E4">0</text>
+                      <text x="60" y="19.5" textAnchor="middle" className="font-sans" fontSize="8" fill="var(--leaf-50)">0</text>
                       <circle cx="34" cy="46" r="7" fill="#7B9E51" />
                       <circle cx="88" cy="46" r="7" fill="#B1D28B" />
                     </svg>
@@ -232,7 +232,7 @@ export function ActTutor({
               {/* ── face 2 · TeachBack — light like its siblings since the graph act moved off the dark ground ── */}
               <div
                 data-panel="2"
-                className="ld-tface-teach absolute inset-0 [backface-visibility:hidden] rounded-xl box-border overflow-hidden [background:#FDFCF9] border border-paper-200 [box-shadow:0_26px_54px_-22px_rgba(25,31,19,0.3)] p-4.5 grid grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] gap-2"
+                className="ld-tface-teach absolute inset-0 [backface-visibility:hidden] rounded-xl box-border overflow-hidden [background:#FDFCF9] border border-paper-200 [box-shadow:0_26px_54px_-22px_color-mix(in_srgb,var(--moss-900)_30%,transparent)] p-4.5 grid grid-rows-[auto_auto_auto_minmax(0,1fr)_auto] gap-2"
                 style={{ transform: `rotateY(240deg) translateZ(${RADIUS}px)` }}
               >
                 <div className="flex items-center justify-between">

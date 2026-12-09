@@ -98,8 +98,8 @@ export function TutorDemo() {
             )}
             <span
               className="py-[11px] px-3.5 text-md leading-[1.6] max-w-[74%]" style={{ ...(m.isBot
-                  ? { background: '#F6F8F4', border: '1px solid #E6EAE2', borderRadius: '14px 14px 14px 4px', color: '#191F13' }
-                  : { background: '#445D22', color: '#EAF1E4', borderRadius: '14px 14px 4px 14px' }) }}
+                  ? { background: 'var(--moss-25)', border: '1px solid var(--moss-75)', borderRadius: '14px 14px 14px 4px', color: 'var(--moss-900)' }
+                  : { background: '#445D22', color: 'var(--leaf-50)', borderRadius: '14px 14px 4px 14px' }) }}
             >
               {m.text}
             </span>
