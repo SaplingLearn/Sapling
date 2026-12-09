@@ -63,11 +63,28 @@ export function useHeroTree(heroMounted: boolean, fog?: string) {
 const COPY_RISE_VH = 3;
 const COPY_BLUR_PX = 6;
 
+/** How each part follows the scroll (time constants, s). On the way out
+ *  it keeps up with the scroll; on the way back it eases in over about
+ *  two thirds of a second, the drag hint a beat after the copy, so a quick
+ *  scroll up brings them back gently instead of popping them in (owner,
+ *  2026-12-08). */
+export const COPY_LEAVE_TAU = 0.05;
+export const COPY_RETURN_TAU = [0.22, 0.34] as const;
+
+/** One step of a part's follow toward `target` (how far gone, 0..1) over
+ *  `dt` seconds: quick while it is going, slow while it comes back. */
+export function followCopy(shown: number, target: number, dt: number, part: number): number {
+  const tau = target < shown ? COPY_RETURN_TAU[Math.min(part, COPY_RETURN_TAU.length - 1)] : COPY_LEAVE_TAU;
+  const next = shown + (target - shown) * (1 - Math.exp(-Math.max(0, dt) / tau));
+  return Math.abs(next - target) < 1e-3 ? target : next;
+}
+
 /**
  * Plays the hero out as the page scrolls through its runway (HeroSection;
  * the timeline is lib/landing/engine/tree/departure.ts): `copy` (the copy,
- * the drag hint) fades, rising a little and going soft, and is hidden once
- * gone; `ground` (the fade over the meadow's foot) goes with the meadow, so
+ * then the drag hint) fades, rising a little and going
+ * soft, and is hidden once gone, each part following the scroll on its own
+ * lag (`followCopy`), so it comes back eased and in order; `ground` (the fade over the meadow's foot) goes with the meadow, so
  * the tree's points spread to the window's foot unmasked; `depart` hands the
  * tree the same progress. Under reduced motion the hero has no runway and
  * nothing here moves.
@@ -83,7 +100,12 @@ export function useDeparture(
     if (!el) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
     let raf = 0;
-    const apply = () => {
+    let last = 0;
+    let first = true;
+    let easing = false;
+    // How far gone each part of the copy is shown (it follows the scroll).
+    const shown = partsRef.current.copy.map(() => 0);
+    const apply = (now: number) => {
       raf = 0;
       // The scroll the pinned screen holds for: the runway less that screen.
       const run = el.offsetHeight - ((el.firstElementChild as HTMLElement | null)?.offsetHeight ?? el.offsetHeight);
@@ -92,25 +114,38 @@ export function useDeparture(
       for (const ref of partsRef.current.ground) {
         if (ref.current) ref.current.style.opacity = ground > 0 ? String(1 - ground) : '';
       }
-      for (const ref of partsRef.current.copy) {
+      // The first frame (a load or a reload part-way down) starts where the
+      // scroll is; after it, each part eases toward it, one frame's step
+      // when it starts again from rest.
+      const dt = first ? Infinity : easing ? Math.min(0.1, (now - last) / 1000) : 1 / 60;
+      first = false;
+      last = now;
+      let moving = false;
+      partsRef.current.copy.forEach((ref, i) => {
+        shown[i] = followCopy(shown[i], gone, dt, i);
+        if (shown[i] !== gone) moving = true;
         const f = ref.current;
-        if (!f) continue;
-        f.style.opacity = gone > 0 ? String(1 - gone) : '';
-        f.style.translate = gone > 0 ? `0 ${(-COPY_RISE_VH * gone).toFixed(3)}vh` : '';
-        f.style.filter = gone > 0 ? `blur(${(COPY_BLUR_PX * gone).toFixed(2)}px)` : '';
-        f.style.visibility = gone >= 0.999 ? 'hidden' : '';
-      }
+        if (!f) return;
+        const g = shown[i];
+        f.style.opacity = g > 0 ? String(1 - g) : '';
+        f.style.translate = g > 0 ? `0 ${(-COPY_RISE_VH * g).toFixed(3)}vh` : '';
+        f.style.filter = g > 0 ? `blur(${(COPY_BLUR_PX * g).toFixed(2)}px)` : '';
+        f.style.visibility = g >= 0.999 ? 'hidden' : '';
+      });
       depart(p);
+      // Still easing: the next frame, scroll or not.
+      easing = moving;
+      if (moving) queue();
     };
     // Scroll fires far more often than the compositor paints: one write
     // per frame.
-    const queue = () => {
+    function queue() {
       if (!raf) raf = requestAnimationFrame(apply);
-    };
+    }
     window.addEventListener('scroll', queue, { passive: true });
     window.addEventListener('resize', queue);
     reduce.addEventListener('change', queue);
-    apply();
+    apply(performance.now());
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('scroll', queue);
