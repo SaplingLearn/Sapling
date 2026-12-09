@@ -31,30 +31,31 @@ const section = (id: string) => `#${sectionAnchor(id)}`;
 const block = (id: string) => `[data-testid="guide-block-${id}"]`;
 const nextStep = 'guide-step-next-eig-example';
 
-/** About 23 seconds: the page's top, the weakest section with its worked
+/** About 14 seconds: the page's top, the weakest section with its worked
  *  example played and its question answered, then the rest of the guide
- *  down to the mastered one-liner. */
+ *  down to the mastered one-liner. Brisk: at a reading pace (23 seconds)
+ *  it took too long to get through the guide (owner, 2026-12-08). */
 export const SHOTS: readonly Shot[] = [
-  { to: null, move: 0, hold: 1.8 },
-  { to: section('eigenvalues'), move: 1.4, hold: 1.1 },
+  { to: null, move: 0, hold: 1 },
+  { to: section('eigenvalues'), move: 0.9, hold: 0.6 },
   {
     to: block('eig-example'),
-    move: 1.3,
-    hold: 3.2,
+    move: 0.8,
+    hold: 1.8,
     acts: [
-      { at: 0.5, click: nextStep },
+      { at: 0.3, click: nextStep },
+      { at: 0.8, click: nextStep },
       { at: 1.3, click: nextStep },
-      { at: 2.1, click: nextStep },
     ],
   },
-  { to: block('eig-check'), move: 1.3, hold: 2.8, acts: [{ at: 0.8, answer: { block: 'eig-check', option: 'a', correct: true } }] },
-  { to: section('diagonalization'), move: 1.4, hold: 1.6 },
-  { to: section('determinants'), move: 1.2, hold: 1.4 },
-  { to: section('vector-spaces'), move: 1.2, hold: 2.2 },
+  { to: block('eig-check'), move: 0.8, hold: 1.6, acts: [{ at: 0.4, answer: { block: 'eig-check', option: 'a', correct: true } }] },
+  { to: section('diagonalization'), move: 0.9, hold: 0.9 },
+  { to: section('determinants'), move: 0.8, hold: 0.8 },
+  { to: section('vector-spaces'), move: 0.8, hold: 1.4 },
 ];
 
 /** The fade at each end of the reel, seconds. */
-export const FADE = 0.5;
+export const FADE = 0.4;
 
 const SHOTS_LENGTH = SHOTS.reduce((sum, s) => sum + s.move + s.hold, 0);
 export const REEL_LENGTH = SHOTS_LENGTH + 2 * FADE;

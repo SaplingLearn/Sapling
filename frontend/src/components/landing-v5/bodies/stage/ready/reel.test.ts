@@ -24,3 +24,10 @@ describe('the recording’s reel', () => {
     for (const shot of SHOTS) for (const act of shot.acts ?? []) expect(act.at).toBeLessThan(shot.hold);
   });
 });
+
+describe('the reel’s pace', () => {
+  it('gets through the whole guide in about 14 seconds', () => {
+    expect(REEL_LENGTH).toBeGreaterThan(12);
+    expect(REEL_LENGTH).toBeLessThan(16);
+  });
+});
