@@ -2,7 +2,7 @@
 
 /**
  * Whether the loop stage pins (a sticky frame that swaps as the rail
- * advances) or stacks (four chapters down the page, each with its own
+ * advances) or stacks (five chapters down the page, each with its own
  * frame). It pins only on a window wide and tall enough to hold the whole
  * rail beside a frame that fits the quiz, answered wrong, without scrolling
  * inside it (checkFit): from 1024 x 680, so a 13-inch laptop's browser

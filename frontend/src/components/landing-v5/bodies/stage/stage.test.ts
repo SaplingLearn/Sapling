@@ -10,13 +10,13 @@ import { daysUntil } from '@/components/studyGuide/reader/readerModel';
 import { masteryAfterSubmit } from '@/lib/landing/bodies/stage/bkt';
 import { STAGE_GUIDE, STAGE_GUIDE_READ_ON, stageGuide } from '@/lib/landing/bodies/stage/guide';
 import { DIAGONAL_EXCHANGE, STAGE_SESSION } from '@/lib/landing/bodies/stage/sessions';
-import { RECORDED_RUN, STEP_LINES, growCallout, growCase, growFoot, growTarget, hasAnswered } from '@/lib/landing/bodies/stage/story';
+import { NEXT_CONCEPT_ID, RECORDED_RUN, STEP_LINES, growCallout, growCase, growFoot, growTarget, hasAnswered, nextPick } from '@/lib/landing/bodies/stage/story';
 import { SECOND_HOP, stageGraph } from '@/lib/landing/bodies/stage/graphData';
 import { tierFor } from '@/lib/graph/nodeStyle';
 import { SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
 import { THREAD_CONCEPT, THREAD_CONCEPT_ID, THREAD_COURSE_ID, THREAD_START_MASTERY } from '@/lib/landing/thread';
 import { THREAD_SESSIONS } from '@/lib/landing/threadSessions';
-import { FIT_DENSITY, FIT_OPTION_GAP, FIT_PARTS, NAV_CLEAR, PIN_PAD, PIN_PAD_CLASSES, clampFor, partAt, pinnedFrameHeight } from './checkFit';
+import { FIT_DENSITY, FIT_OPTION_GAP, FIT_PARTS, HEAD_SHORT, NAV_CLEAR, PIN_PAD, PIN_PAD_CLASSES, clampFor, partAt, pinnedFrameHeight } from './checkFit';
 import { CAMERA_CLOSER, FADED_COURSES, LEAD_NAME, NAMED } from './graphClasses';
 import { FRAME_ZONE } from '../../kit/constellationBeats';
 import { placeLabel } from './GrowCallout';
@@ -26,8 +26,8 @@ import { lastReplyAt, searchRow, searches } from './useLastReply';
 import { HIDE_IF_PINS, PIN_QUERY, SHOW_IF_PINS } from './usePinnedLoop';
 
 describe('the pinned scroll', () => {
-  it('holds 2.7 screens, each step 0.6 to 0.8 of one, in a track one screen taller', () => {
-    expect(PINNED_SCREENS).toBeCloseTo(2.7, 5);
+  it('holds 3.3 screens, each step 0.6 to 0.8 of one, in a track one screen taller', () => {
+    expect(PINNED_SCREENS).toBeCloseTo(3.3, 5);
     for (const s of LOOP_STEPS) {
       expect(s.weight).toBeGreaterThanOrEqual(0.6);
       expect(s.weight).toBeLessThanOrEqual(0.8);
@@ -38,8 +38,8 @@ describe('the pinned scroll', () => {
   it('picks the step and its progress, and fills the underlines behind it', () => {
     expect(stepAt(-1)).toEqual({ index: 0, local: 0 });
     expect(stepAt(0.8).index).toBe(1);
-    expect(stepAt(9)).toEqual({ index: 3, local: 1 });
-    expect(fillsAt(0.8 + 0.3)).toEqual([1, expect.closeTo(0.5, 9), 0, 0]);
+    expect(stepAt(9)).toEqual({ index: 4, local: 1 });
+    expect(fillsAt(0.8 + 0.3)).toEqual([1, expect.closeTo(0.5, 9), 0, 0, 0]);
   });
 
   it('holds the semester past the hand-off’s landing, then moves Map’s camera, and mounts the later views after the move', () => {
@@ -137,6 +137,21 @@ describe('what the stage says', () => {
     expect(LOOP_STEPS.every((s) => lineFor(s.key).split(' ').length <= 6)).toBe(true);
   });
 
+  it('puts next what Eigenvalues leads to once it has moved up a tier, else Eigenvalues again', () => {
+    // The recording, and a quiz that lifted it a tier: Diagonalization.
+    for (const m of [THREAD_START_MASTERY, RECORDED_RUN.after]) {
+      expect(nextPick(m).id).toBe(NEXT_CONCEPT_ID);
+      expect(nextPick(m).title).toBe('Next: Diagonalization');
+      expect(nextPick(m).moved).toBe(true);
+    }
+    // A quiz that left it struggling: it stays first.
+    const still = nextPick(THREAD_START_MASTERY + 0.02);
+    expect(still.id).toBe(THREAD_CONCEPT_ID);
+    expect(still.title).toBe(`Next: ${THREAD_CONCEPT} again`);
+    expect(still.moved).toBe(false);
+    expect(nextPick(0.1).id).toBe(THREAD_CONCEPT_ID);
+  });
+
   it('runs the week forward: the guide under the stage is Grow’s Saturday, written after the quiz', () => {
     // Grow is Saturday's: the exam is the Tuesday after.
     expect(daysUntil(STAGE_GUIDE.due_date, STAGE_GUIDE_READ_ON)).toBe(3);
@@ -225,6 +240,8 @@ describe('the pin', () => {
     // verdict card (two lines of explanation), the least grow, the footer.
     const need = (f: number) => 2 * partAt('padY', f) + 30 + 2 * partAt('stemMargin', f) + partAt('stemMin', f) + 4 * 56 + 3 * partAt('optionGap', f) + partAt('feedbackTop', f) + 96 + 12 + 48;
     expect(need(h)).toBeLessThanOrEqual(h);
+    // And the shortest window with the section's opening over the stage.
+    expect(need(pinnedFrameHeight(HEAD_SHORT + 1))).toBeLessThanOrEqual(pinnedFrameHeight(HEAD_SHORT + 1));
     // And in every frame up to the tallest.
     for (let f = h; f <= 820; f += 10) expect(need(f)).toBeLessThanOrEqual(f);
   });

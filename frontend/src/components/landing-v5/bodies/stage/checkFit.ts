@@ -31,13 +31,21 @@ export const CAPTION_GAP_CLASS = 'gap-3.5 [@media(max-height:760px)]:gap-2';
 export const RAIL_FOOT = 'pb-[42px] [@media(max-height:760px)]:pb-9';
 export const FRAME_MAX = 820;
 export const FRAME_MAX_CLASS = 'max-h-[820px]';
+/** The section's opening over the stage (LoopRail LoopHeader, PinnedLoop
+ *  STAGE_AREAS) on a window taller than HEAD_SHORT px: its label, its D2
+ *  statement and the row gap under them, at most (px). The stage grows by
+ *  it, so the frame keeps FRAME_MAX (STAGE_MAX_CLASS). */
+export const HEAD_SHORT = 820;
+export const HEAD_ROW = 140;
+export const STAGE_MAX_CLASS = 'max-h-[960px] [@media(max-height:820px)]:max-h-[820px]';
 
 const clampPad = ([lo, svh, hi]: readonly [number, number, number], vh: number) => Math.min(hi, Math.max(lo, (svh * vh) / 100));
 
 /** The pinned frame's height in a window `vh` px tall. */
 export function pinnedFrameHeight(vh: number): number {
   const gap = vh <= SHORT ? CAPTION_GAP_SHORT : CAPTION_GAP;
-  return Math.min(FRAME_MAX, vh - clampPad(PIN_PAD.top, vh) - clampPad(PIN_PAD.bottom, vh) - CAPTION_ROW - gap);
+  const head = vh > HEAD_SHORT ? HEAD_ROW : 0;
+  return Math.min(FRAME_MAX, vh - clampPad(PIN_PAD.top, vh) - clampPad(PIN_PAD.bottom, vh) - CAPTION_ROW - gap - head);
 }
 
 /** The frame heights the spacings run between: FIT_LO is the frame of the

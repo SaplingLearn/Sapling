@@ -15,10 +15,12 @@
  *     one, with the way to the visitor's own turn; or their result, with
  *     the loop's honest next step when it did not lift the concept a tier:
  *     back to the tutor's recorded session, or another go.
+ *   - Branch: the concept that comes next, ringed on the graph, and why
+ *     (story nextPick).
  * The hidden one is out of the accessibility tree and the tab order.
  */
 import type { GraphColorMode } from '@/lib/graph/nodeStyle';
-import { growFoot, type GrowAction } from '@/lib/landing/bodies/stage/story';
+import { growFoot, nextPick, type GrowAction } from '@/lib/landing/bodies/stage/story';
 import { SAMPLE_CONCEPT_COUNT, SAMPLE_COURSE_COUNT } from '@/lib/landing/sampleCourse';
 import { THREAD_COURSE_ID } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
@@ -52,6 +54,18 @@ export function MapKey({ on, course, colorMode, onColors }: MapKeyProps) {
         <p className={TITLE} data-testid="landing-stage-graph-label">{label}</p>
         <TierKeyButton mastery={colorMode === 'mastery'} hubColor={(info ?? courseOf(THREAD_COURSE_ID))?.color ?? ''} onToggle={onColors} />
       </div>
+    </div>
+  );
+}
+
+/** Branch: what comes next (story nextPick), the concept ringed on the
+ *  graph above it, its card open beside it (BranchMove). */
+export function BranchFoot({ on, mastery }: { on: boolean; mastery: number }) {
+  const { title, detail } = nextPick(mastery);
+  return (
+    <div aria-hidden={!on || undefined} inert={!on || undefined} data-testid="landing-stage-branch-foot" className={cn('flex flex-col items-start gap-y-1', on ? ON : OFF)}>
+      <p className={TITLE}>{title}</p>
+      <p className="m-0 text-base text-text-dim">{detail}</p>
     </div>
   );
 }

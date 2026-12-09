@@ -63,13 +63,13 @@ describe('the stage body, stacked', () => {
     expect(document.getElementById('cta-title')!.textContent).toBe('Start growing');
   });
 
-  it('tells the loop as four numbered chapters in the rail’s type, each with its line', () => {
+  it('tells the loop as five numbered chapters in the rail’s type, each with its line', () => {
     render(<Body onBeta={() => {}} />);
     const loop = document.getElementById('loop')!;
     expect(document.getElementById(loop.getAttribute('aria-labelledby')!)!.textContent).toBe('Fix a weak topic');
     const chapters = within(loop).getAllByRole('listitem').filter((li) => li.id.startsWith('loop-'));
-    expect(chapters.map((c) => c.id)).toEqual(['loop-map', 'loop-ask', 'loop-check', 'loop-grow']);
-    expect(chapters.map((c) => within(c).getByRole('heading', { level: 3 }).textContent)).toEqual(['1Map', '2Ask', '3Check', '4Grow']);
+    expect(chapters.map((c) => c.id)).toEqual(['loop-map', 'loop-ask', 'loop-check', 'loop-grow', 'loop-branch']);
+    expect(chapters.map((c) => within(c).getByRole('heading', { level: 3 }).textContent)).toEqual(['1Map', '2Ask', '3Check', '4Grow', '5Branch']);
     expect(within(chapters[0]).getByTestId('landing-stage-chapter-line').textContent).toBe('See which topics you’re weak on');
     expect(screen.queryByTestId('landing-stage-stake')).toBeNull();
     expect(screen.queryByTestId('landing-stage-scope')).toBeNull();
@@ -80,7 +80,7 @@ describe('the stage body, stacked', () => {
     render(<Body onBeta={() => {}} />);
     await screen.findByTestId('landing-stage-recorded');
     const lanes = [...document.querySelectorAll<HTMLElement>('[data-landing-graph-lane]')];
-    expect(lanes.map((l) => l.dataset.view)).toEqual(['semester', 'neighbourhood']);
+    expect(lanes.map((l) => l.dataset.view)).toEqual(['semester', 'neighbourhood', 'neighbourhood']);
     expect(screen.getByTestId('landing-stage-recorded').textContent).toBe('Recorded session');
     // The app's tutor has no modes to switch between: no mode row.
     expect(screen.queryByRole('group', { name: 'Tutor mode' })).toBeNull();

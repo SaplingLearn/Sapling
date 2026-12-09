@@ -28,7 +28,7 @@
  * moves; then each hub's mark at half size and toned back, and Eigenvalues'
  * name always drawn, so Eigenvalues, ringed, is what the picture is about;
  * no zoom stack (the scroll drives the camera). The foot
- * is the map's key or Grow's words (graphFoot); the change is written beside
+ * is the map's key, Grow's words or Branch's (graphFoot); the change is written beside
  * the node at Grow (GrowCallout). The graph takes no pointer (no drag, no
  * click), so the wheel and a finger on it scroll the page.
  *
@@ -38,12 +38,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefCallback, ty
 import { useGraphSize } from '@/components/graph/useGraphSize';
 import type { GraphColorMode } from '@/lib/graph/nodeStyle';
 import { stageGraph, type GraphView } from '@/lib/landing/bodies/stage/graphData';
-import { growCallout, type GrowAction } from '@/lib/landing/bodies/stage/story';
+import { growCallout, nextPick, type GrowAction } from '@/lib/landing/bodies/stage/story';
+import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { THREAD_CONCEPT_ID, THREAD_COURSE_ID, useThreadMastery } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
 import { GrowCallout } from './GrowCallout';
 import { CAMERA_CLOSER, CUT, EASED, FADED_COURSES, HUB_DOWN, LABEL_HALO, LEAD_NAME, NO_ARROWS, NO_ZOOM_STACK, SEMESTER_CLOSER, STILL } from './graphClasses';
-import { GrowFoot, MapKey } from './graphFoot';
+import { BranchStage } from './BranchMove';
+import { BranchFoot, GrowFoot, MapKey } from './graphFoot';
 import { measureMapCamera, type CameraApplied } from './handOffDom';
 import { mapCameraAt, mapCameraE, type MapCamera } from './handOffTimeline';
 import { LOOP_STEPS } from './steps';
@@ -90,8 +92,12 @@ export interface StageGraphProps {
   mastery: number;
   /** Semester: the camera is on MA 242. */
   zoomed?: boolean;
-  /** Which foot shows: the map's key, or Grow's words. */
-  foot: 'map' | 'grow';
+  /** Which foot shows: the map's key, Grow's words, or Branch's (Branch
+   *  also plays its move on the graph: BranchMove). */
+  foot: 'map' | 'grow' | 'branch';
+  /** The testid of Branch's camera (BranchMove): a graph Branch plays on
+   *  has one. */
+  branchScope?: string;
   /** The graph is on screen (the pinned stage hides Map's at every other
    *  step): leaving Map puts back the colour key. */
   shown?: boolean;
@@ -328,7 +334,7 @@ function useMapCamera(lane: RefObject<HTMLDivElement | null>, on: boolean): bool
   return on && onCourse;
 }
 
-export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, grown = false, cut = false, onAction, instant = false }: StageGraphProps) {
+export function StageGraph({ view, mastery, zoomed = false, foot, branchScope, shown = true, grown = false, cut = false, onAction, instant = false }: StageGraphProps) {
   const graph = useMemo(() => stageGraph(view, mastery), [view, mastery]);
   const links = useMemo(() => graph.edges.map((e) => [e.source, e.target] as const), [graph.edges]);
   const [sizeRef, size] = useGraphSize<HTMLDivElement>({ w: 620, h: 520 });
@@ -346,9 +352,21 @@ export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, 
   const phone = Boolean(size && size.w < PHONE);
   const storeMastery = useThreadMastery();
   const growing = foot === 'grow' && grown;
+  const pick = nextPick(storeMastery);
+  const reduced = usePrefersReducedMotion();
+  const drawGraph = (ringed: string) =>
+    size && LoadedGraph && (
+      <LoadedGraph
+        legible bare tooltip={false} nodes={graph.nodes} edges={graph.edges} width={size.w} height={size.h}
+        colorMode={colours.mode} {...FIT[phone ? 'phone' : 'wide']} initialZoom={FRAMED_ZOOM[view]} highlightId={ringed} refreshKey={Math.round(mastery * 100)}
+        zoomRequest={zoom} focusCourseId={view === 'semester' ? course : null}
+      />
+    );
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    // Branch's camera moves the picture up (BranchMove): what it carries past
+    // the frame's top fades out there instead of being cut.
+    <div className={cn('flex h-full min-h-0 flex-1 flex-col', branchScope && '[mask-image:linear-gradient(to_bottom,transparent,black_40px)]')}>
       <div
         ref={laneRef}
         data-landing-graph-lane
@@ -357,19 +375,18 @@ export function StageGraph({ view, mastery, zoomed = false, foot, shown = true, 
         onWheelCapture={(e) => e.stopPropagation()}
         className={laneClasses(view, cut, instant, pinned)}
       >
-        {size && loaded && LoadedGraph && (
-          <LoadedGraph
-            legible bare tooltip={false} nodes={graph.nodes} edges={graph.edges} width={size.w} height={size.h}
-            colorMode={colours.mode} {...FIT[phone ? 'phone' : 'wide']} initialZoom={FRAMED_ZOOM[view]} highlightId={THREAD_CONCEPT_ID} refreshKey={Math.round(mastery * 100)}
-            zoomRequest={zoom} focusCourseId={view === 'semester' ? course : null}
-          />
-        )}
+        {size && loaded && LoadedGraph && (branchScope ? (
+          <BranchStage on={foot === 'branch' && pick.moved} ready={drawn && settled} instant={instant || reduced} toId={pick.id} nodes={graph.nodes} scope={branchScope}>
+            {(ringed) => drawGraph(ringed)}
+          </BranchStage>
+        ) : drawGraph(THREAD_CONCEPT_ID))}
         <GrowCallout laneRef={lane} on={growing} change={growCallout(storeMastery)} links={links} />
       </div>
       {/* The key: uncovered by the act's card as it lands (useHandOff). */}
       <div data-reveal-foot className="relative grid px-7 pb-5 pt-3 max-sm:px-[22px] max-sm:pb-4 [&>*]:[grid-area:1/1]">
         <MapKey on={foot === 'map'} course={keyCourse(pinned, camOnCourse, view, course)} colorMode={colours.mode} onColors={colours.toggle} />
         <GrowFoot on={foot === 'grow'} mastery={storeMastery} onAction={onAction} />
+        <BranchFoot on={foot === 'branch'} mastery={storeMastery} />
       </div>
     </div>
   );

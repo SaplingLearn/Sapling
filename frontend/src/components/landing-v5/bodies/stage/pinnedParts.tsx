@@ -134,7 +134,7 @@ export const PULL_UP = 'motion-safe:-mt-[30svh]';
 export const PIN_PULL_UP = 'motion-safe:-mt-[100vh]';
 /** The pinned stage's track: the zone, then TRACK_HEIGHT (literals, for the
  *  class scanner; a test holds them to FRAME_ZONE and TRACK_HEIGHT). */
-export const ZONE_TRACK = '-mt-[100vh] h-[470vh]';
+export const ZONE_TRACK = '-mt-[100vh] h-[530vh]';
 /** The section over the act (its content and ground drawn above the act's
  *  fading foot). */
 export const OVER_ACT = 'relative z-1';

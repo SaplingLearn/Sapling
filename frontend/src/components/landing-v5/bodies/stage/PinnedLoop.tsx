@@ -4,7 +4,7 @@
  * The loop stage, pinned (wide windows at least 680 px tall, motion
  * allowed): one sticky screen on its own ground, the rail on the left, one
  * frame on the right with what it shows said under it (the scope), inside a
- * track 3.7 screens tall. As the page scrolls through it the rail advances
+ * track 4.3 screens tall. As the page scrolls through it the rail advances
  * (Map, Ask, Check, Grow) and the frame swaps the real component it holds:
  *
  *   Map    the knowledge graph: the whole semester, as the act left it,
@@ -15,6 +15,9 @@
  *   Grow   Eigenvalues and its neighbours, close up, changing in front of
  *          the reader: the visitor's result, or until they have one, a
  *          recorded run
+ *   Branch Grow's graph carries on: a branch grows to the concept that
+ *          builds on Eigenvalues, the ring and the camera follow it, and
+ *          its card opens (BranchMove)
  *
  * The act's page becomes the frame (useHandOff): for one screen both are
  * pinned, the act's screen clipped to a card that shrinks onto the frame,
@@ -41,11 +44,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { FRAME_SURFACE, WRAP, firstUsable, useStage } from '../../kit';
 import type { ActPort } from '../../kit/constellationParts';
-import { graphSummary, growTarget, type GrowAction } from '@/lib/landing/bodies/stage/story';
+import { graphSummary, growTarget, nextSummary, type GrowAction } from '@/lib/landing/bodies/stage/story';
 import { THREAD_START_MASTERY, useThreadMastery } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
-import { CAPTION_GAP_CLASS, FRAME_MAX_CLASS, PIN_PAD_CLASSES } from './checkFit';
-import { LoopRail } from './LoopRail';
+import { CAPTION_GAP_CLASS, STAGE_MAX_CLASS, PIN_PAD_CLASSES } from './checkFit';
+import { LoopHeader, LoopRail } from './LoopRail';
 import { Layer, OVER_ACT, PIN_PULL_UP, SkipLink, StepStatus, ZONE_TRACK } from './pinnedParts';
 import { StageGraph } from './StageGraph';
 import { QUIZ_SUMMARY, StageQuiz } from './StageQuiz';
@@ -60,11 +63,20 @@ import { useAskReplay, useGraphMastery } from './useStageViews';
 export const STAGE_FRAME = cn(FRAME_SURFACE, 'bg-bg-panel shadow-none');
 
 /** Which layer shows step `i`: one each. */
-const LAYER_OF = [0, 1, 2, 3] as const;
+const LAYER_OF = [0, 1, 2, 3, 3] as const;
 
 /** The rail and the frame: 4.5fr | 7.5fr, and from 1280 px 4fr | 8fr, the
- *  product the larger share (a 1024 px window's rail needs its room). */
-export const STAGE_GRID = 'grid-cols-[minmax(0,_4.5fr)_minmax(0,_7.5fr)] gap-x-14 xl:grid-cols-[minmax(0,_4fr)_minmax(0,_8fr)] xl:gap-x-12';
+ *  product the larger share (a 1024 px window's rail needs its room). The
+ *  gap is a variable: the section's opening reaches across it (LoopHeader). */
+export const STAGE_GRID =
+  'grid-cols-[minmax(0,_4.5fr)_minmax(0,_7.5fr)] [--stage-gap:--spacing(14)] gap-x-[var(--stage-gap)] xl:grid-cols-[minmax(0,_4fr)_minmax(0,_8fr)] xl:[--stage-gap:--spacing(12)]';
+/** Where the section's opening stands (LoopHeader): on a window taller
+ *  than 820 px a row of its own over the steps and the frame, the width of
+ *  the stage; on a shorter one over the steps, the frame running the whole
+ *  height beside both (the quiz needs every pixel of it). Its measures are
+ *  checkFit's HEAD_ROW. */
+export const STAGE_AREAS =
+  "grid-rows-[auto_minmax(0,_1fr)] [grid-template-areas:'head_head'_'rail_frame'] gap-y-[clamp(20px,_3svh,_36px)] [@media(max-height:820px)]:[grid-template-areas:'head_frame'_'rail_frame'] [@media(max-height:820px)]:gap-y-4";
 
 /** Moves focus as the step changes: into the step's view when the reader
  *  asked for it (the returned `intoView`, called before the step changes),
@@ -165,9 +177,10 @@ export function PinnedLoop({ next, check, act }: { next: string; check: StageChe
       <StepStatus index={index} jumping={jumping} />
       <div ref={trackRef} className={cn('relative bg-moss-75', ZONE_TRACK)}>
         <div ref={screenRef} className={cn('sticky top-0 flex h-svh flex-col', PIN_PAD_CLASSES)}>
-          <div className={cn(WRAP, 'my-auto grid min-h-0 flex-1', STAGE_GRID, FRAME_MAX_CLASS)}>
+          <div className={cn(WRAP, 'my-auto grid min-h-0 flex-1', STAGE_GRID, STAGE_AREAS, STAGE_MAX_CLASS)}>
+            <LoopHeader cut={before} />
             <LoopRail active={index} fillsRef={fillsRef} buttonsRef={buttonsRef} onPick={jump} frameId="loop-frame" cut={before} />
-            <div className={cn('flex min-h-0 flex-col', CAPTION_GAP_CLASS)}>
+            <div className={cn('flex min-h-0 flex-col [grid-area:frame]', CAPTION_GAP_CLASS)}>
               <div id="loop-frame" ref={frameRef} data-stage-frame className={cn('relative isolate min-h-0 flex-1 overflow-clip', STAGE_FRAME)}>
                 {mapReady && (
                   <Layer on={key === 'map'} cut={before} name="Knowledge graph" summary={graphSummary(zoomed ? 'course' : 'semester', THREAD_START_MASTERY)} testid="landing-stage-graph" layerRef={layer(0)} next={onward(0)}>
@@ -189,8 +202,18 @@ export function PinnedLoop({ next, check, act }: { next: string; check: StageChe
                         onSeeMap={() => goTo(STEP_INDEX.grow)}
                       />
                     </Layer>
-                    <Layer on={key === 'grow'} cut={before} name="Knowledge graph" summary={graphSummary('neighbourhood', growTarget(store))} testid="landing-stage-grow-graph" layerRef={layer(3)}>
-                      <StageGraph view="neighbourhood" mastery={graph.mastery} foot="grow" grown={graph.grown} cut={graph.cut} onAction={onGrowAction} />
+                    {/* Grow and Branch: one graph, so Branch's move carries
+                        on from Grow's picture (BranchMove). */}
+                    <Layer
+                      on={key === 'grow' || key === 'branch'}
+                      cut={before}
+                      name="Knowledge graph"
+                      summary={key === 'branch' ? nextSummary(store) : graphSummary('neighbourhood', growTarget(store))}
+                      testid="landing-stage-grow-graph"
+                      layerRef={layer(3)}
+                      next={key === 'grow' ? onward(3) : undefined}
+                    >
+                      <StageGraph view="neighbourhood" mastery={graph.mastery} foot={key === 'branch' ? 'branch' : 'grow'} branchScope="landing-stage-branch-graph" grown={graph.grown} cut={graph.cut} onAction={onGrowAction} />
                     </Layer>
                   </>
                 )}

@@ -57,7 +57,7 @@ function useNodeElement(scope: string, nodeId: string): Element | null {
 }
 
 export function ConceptCard({
-  node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage", container, navigate,
+  node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage", container, navigate, sideOffset = 14,
 }: {
   node: GraphNode;
   state: ConceptCardState;
@@ -74,6 +74,9 @@ export function ConceptCard({
   container?: HTMLElement | null;
   /** Where a study action goes instead of the router (`useConceptActions`). */
   navigate?: (href: string) => void;
+  /** The gap from the node's dot to the card (a host whose names run wider
+   *  than the dot keeps the card clear of them). */
+  sideOffset?: number;
 }) {
   const open = state === "open";
   const el = useNodeElement(scope, node.id);
@@ -112,7 +115,7 @@ export function ConceptCard({
         label={node.name}
         side="right"
         align="start"
-        sideOffset={14}
+        sideOffset={sideOffset}
         alignOffset={-12}
         updatePositionStrategy="always"
         container={container}

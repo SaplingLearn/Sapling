@@ -67,7 +67,7 @@ import type { Constellation as Scene } from '@/lib/landing/engine/constellation/
 import type { ActPort } from '../../kit/constellationParts';
 import { DAMPED, cardShown, follow } from './handOffCard';
 import { fade, holdGraphMotion, laneOf, measureReveal, onKeyboardFocus, pinnedDy, styleWriter, writeReveal, type Reveal } from './handOffDom';
-import { LINE_OUT, clipAt, gateAt, gone, handOffAt, insetOf, landingBox, smooth, wordsAt, type HandOffBeat } from './handOffTimeline';
+import { LINE_OUT, clipAt, gateOver, gone, handOffAt, insetOf, landingBox, smooth, wordsAt, type HandOffBeat } from './handOffTimeline';
 import { readSeats } from './readSeats';
 import { useStackedFade } from './useStackedFade';
 
@@ -97,7 +97,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
     // edge sets for the words.
     let land: Rect = { left: 0, top: 0, width: 1, height: 1 };
     let radius = 0, gate = 1;
-    let reveal: Reveal = { heading: [], rest: [], right: 0, foot: null };
+    let reveal: Reveal = { heading: [], rest: [], right: 0, bottom: 0, foot: null };
     let ground: HTMLElement | null = null;
     // The act's title card's sentence (it leaves first: too small to read
     // once the caption rides into the frame).
@@ -126,7 +126,7 @@ function useFrameHandOff(sectionRef: RefObject<HTMLElement | null>, parts: HandO
       radius = Math.max(0, (parseFloat(getComputedStyle(frame).borderTopLeftRadius) || 0) - 1);
       reveal = measureReveal(screen, frame);
       land = landingBox({ left: fr.left, top: fr.top - top, width: fr.width, height: fr.height });
-      gate = gateAt(reveal.right, land.left);
+      gate = gateOver(reveal.right, reveal.bottom, land);
       stale = true;
       queue();
     };

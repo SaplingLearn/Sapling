@@ -19,7 +19,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ProductFrame, type StageState } from '../../kit';
-import { graphSummary, growTarget, type GrowAction } from '@/lib/landing/bodies/stage/story';
+import { graphSummary, growTarget, nextSummary, type GrowAction } from '@/lib/landing/bodies/stage/story';
 import { THREAD_START_MASTERY, useThreadMastery } from '@/lib/landing/thread';
 import { THREAD_TOPIC } from '@/lib/landing/threadSessions';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
@@ -216,6 +216,26 @@ export function GrowFrame({ onAction }: { onAction: (a: GrowAction) => void }) {
       testid="landing-stage-grow-frame"
     >
       {(stage) => <GrowStage stage={stage} onAction={onAction} />}
+    </ProductFrame>
+  );
+}
+
+/** Branch: the close-up after the change; in view, the branch grows to
+ *  the concept that comes next and its card opens (BranchMove). */
+export function BranchFrame() {
+  const store = useThreadMastery();
+  return (
+    <ProductFrame
+      name="Knowledge graph"
+      summary={nextSummary(store)}
+      role="operable"
+      touch="scroll-through"
+      offscreen="keep"
+      reserve="h-[clamp(460px,_58svh,_580px)] max-sm:h-[min(480px,_120vw)]"
+      className={ON_GROUND}
+      testid="landing-stage-branch-frame"
+    >
+      {(stage) => <StageGraph view="neighbourhood" mastery={growTarget(store)} foot={live(stage) ? 'branch' : 'grow'} branchScope="landing-stage-branch-graph" instant={stage === 'static'} />}
     </ProductFrame>
   );
 }

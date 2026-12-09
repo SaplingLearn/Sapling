@@ -1,21 +1,21 @@
 /**
- * The loop stage's four steps (Map, Ask, Check, Grow) and where each one
+ * The loop stage's five steps (Map, Ask, Check, Grow, Branch) and where each one
  * stands on the pinned scroll. Pure data and arithmetic, so the stage's
  * timing is tested without a browser.
  *
- * A step's `weight` is how many screens of pinned scroll it holds: 2.7 in
+ * A step's `weight` is how many screens of pinned scroll it holds: 3.3 in
  * all. Map holds 0.8: the act's map has moved into the frame in the
  * hand-off's zone before it (useHandOff), so the frame opens on the whole
  * semester, held still through the zone's end and MAP_ZOOM_AT of Map; then
  * its camera eases onto MA 242, the course key naming MA 242 as it lands;
- * the rest of Map is the course. Ask and Grow hold 0.6, a step
+ * the rest of Map is the course. Ask, Grow and Branch hold 0.6, a step
  * changing within two wheel flicks; Check holds 0.7, so a small scroll while
  * answering never swaps the quiz away. With the act's short runway (1.15
- * pinned screens) and the zone (1) the page pins for 4.85 screens in all.
+ * pinned screens) and the zone (1) the page pins for 5.45 screens in all.
  */
 import { STEP_LINES } from '@/lib/landing/bodies/stage/story';
 
-export type StepKey = 'map' | 'ask' | 'check' | 'grow';
+export type StepKey = 'map' | 'ask' | 'check' | 'grow' | 'branch';
 
 export interface LoopStep {
   key: StepKey;
@@ -30,6 +30,7 @@ export const LOOP_STEPS: readonly LoopStep[] = [
   { key: 'ask', name: 'Ask', weight: 0.6 },
   { key: 'check', name: 'Check', weight: 0.7 },
   { key: 'grow', name: 'Grow', weight: 0.6 },
+  { key: 'branch', name: 'Branch', weight: 0.6 },
 ];
 
 /** How far through Map (0..1) the camera leaves the semester for MA 242:
@@ -53,7 +54,7 @@ export function zoomedAt(index: number, local: number, dir: number, was: boolean
  *  done (it takes 700 ms), well before Ask. */
 export const WARM_AT = 0.3;
 
-export const STEP_INDEX: Record<StepKey, number> = { map: 0, ask: 1, check: 2, grow: 3 };
+export const STEP_INDEX: Record<StepKey, number> = { map: 0, ask: 1, check: 2, grow: 3, branch: 4 };
 
 /** A step's line ("\n", if any, marks where a stacked chapter's line may
  *  break). */
@@ -66,12 +67,17 @@ export const inline = (line: string) => line.replace(/\n/g, ' ');
 
 /** The section's statement (its one heading). */
 export const LOOP_STATEMENT = 'Fix a weak topic';
+/** The section's label over its statement, and the line under it: the
+ *  loop opens as a section of its own (owner, 2026-12-09), set as the
+ *  Features section's header is. */
+export const LOOP_LABEL = 'How it works';
+export const LOOP_LINE = 'One concept, five steps';
 
 /** Screens of pinned scroll in all. */
 export const PINNED_SCREENS = LOOP_STEPS.reduce((sum, s) => sum + s.weight, 0);
 /** The track's height: the pinned scroll plus the stage's own screen
  *  (a literal, for Tailwind; a test holds it to PINNED_SCREENS). */
-export const TRACK_HEIGHT = 'h-[370vh]';
+export const TRACK_HEIGHT = 'h-[430vh]';
 
 /** Where each step starts, in screens of pinned scroll. */
 const STARTS = LOOP_STEPS.map((_, i) => LOOP_STEPS.slice(0, i).reduce((sum, s) => sum + s.weight, 0));

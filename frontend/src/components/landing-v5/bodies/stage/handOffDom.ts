@@ -47,8 +47,8 @@ function wordsRight(el: HTMLElement): number {
 }
 
 /** What the card uncovers (measured on mount and resize): the rail's
- *  heading (`data-reveal` 1), its words' right edge (the gate's:
- *  handOffTimeline gateAt), the rest of the rail (the steps' names and
+ *  heading (`data-reveal` 1), its words' right edge and its bottom (the
+ *  gate's: handOffTimeline gateOver), the rest of the rail (the steps' names and
  *  lines); the semester graph's key (`data-reveal-foot`, under its lane). */
 export function measureReveal(screen: HTMLElement, frame: HTMLElement) {
   const found = [...screen.querySelectorAll<HTMLElement>('[data-reveal]')];
@@ -56,8 +56,11 @@ export function measureReveal(screen: HTMLElement, frame: HTMLElement) {
   const heading = found.filter((el) => rank(el) === 1);
   const rest = found.filter((el) => rank(el) > 1);
   const right = Math.max(0, ...heading.map(wordsRight));
+  // Their lowest edge, from the screen's top (the top gate: handOffTimeline gateOver).
+  const top = screen.getBoundingClientRect().top;
+  const bottom = Math.max(0, ...heading.map((el) => el.getBoundingClientRect().bottom - top));
   const foot = laneOf(frame).lane?.parentElement?.querySelector<HTMLElement>('[data-reveal-foot]') ?? null;
-  return { heading, rest, right, foot };
+  return { heading, rest, right, bottom, foot };
 }
 export type Reveal = ReturnType<typeof measureReveal>;
 

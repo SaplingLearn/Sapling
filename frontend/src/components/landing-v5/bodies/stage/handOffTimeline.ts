@@ -148,6 +148,27 @@ export function edgePasses(x: number, landLeft: number): number {
  *  (`right`) by GATE_CLEAR. */
 export const gateAt = (right: number, landLeft: number) => edgePasses(right + GATE_CLEAR, landLeft);
 
+/** The first `s` at which the card's top edge (landing at `landTop`, from
+ *  the screen's top) is at `y` or below it (MOVE's end if it never is). */
+export function topPasses(y: number, landTop: number): number {
+  if (landTop < y) return MOVE[1];
+  let lo: number = MOVE[0], hi: number = MOVE[1];
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (smooth(MOVE[0], MOVE[1], mid) * landTop >= y) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+/** The gate for words over the frame (the section's opening, on a tall
+ *  window: they run across the frame's columns, so the left edge never
+ *  passes them): once the card's top edge has passed under their bottom
+ *  (`bottom`, from the screen's top) by GATE_CLEAR, or its left edge their
+ *  right, whichever is first. */
+export const gateOver = (right: number, bottom: number, land: { left: number; top: number }) =>
+  Math.min(gateAt(right, land.left), topPasses(bottom + GATE_CLEAR, land.top));
+
 /** The words round the card at `s`, gate `g` (the heading's): the
  *  heading, the act's caption (it leaves only once the heading is past
  *  0.6), the rest of the rail. */

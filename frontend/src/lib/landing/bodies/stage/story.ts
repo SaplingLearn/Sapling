@@ -17,7 +17,8 @@
  * concept a tier gets an honest next step, never "watch it grow".
  */
 import { TIER_LABEL, tierFor, type MasteryTier } from '@/lib/graph/nodeStyle';
-import { THREAD_CONCEPT, THREAD_COURSE_CODE, THREAD_START_MASTERY } from '@/lib/landing/thread';
+import { THREAD_CONCEPT, THREAD_CONCEPT_ID, THREAD_COURSE_CODE, THREAD_COURSE_ID, THREAD_START_MASTERY } from '@/lib/landing/thread';
+import { SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
 import { masteryAfterSubmit } from './bkt';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -68,7 +69,50 @@ export const STEP_LINES = {
   ask: 'The tutor explains, using your notes',
   check: 'Quiz yourself, no hints',
   grow: 'Your map updates with each answer',
+  branch: 'Start the topic it leads to',
 } as const;
+
+/** The concept Eigenvalues leads to on the sample map (it builds on
+ *  Eigenvalues): Branch's answer once Eigenvalues has moved up a tier
+ *  (owner, 2026-12-09: a fifth step, what to study next). */
+export const NEXT_CONCEPT_ID = `${THREAD_COURSE_ID}:Diagonalization`;
+const nextNode = SAMPLE_GRAPH.nodes.find((n) => n.id === NEXT_CONCEPT_ID);
+if (!nextNode) throw new Error(`The sample semester has no ${NEXT_CONCEPT_ID}`);
+export const NEXT_CONCEPT = nextNode.name;
+
+export interface NextPick {
+  /** The concept Branch rings on the graph. */
+  id: string;
+  /** Eigenvalues moved up a tier: the branch grows out to the next concept
+   *  and its card opens. Else the ring stays on Eigenvalues. */
+  moved: boolean;
+  /** "Next: Diagonalization". */
+  title: string;
+  /** Why it is next. */
+  detail: string;
+}
+
+/** What comes after Grow (Branch), honestly: the concept that builds on
+ *  Eigenvalues once Eigenvalues has moved up a tier (the recording's run,
+ *  or the visitor's quiz that lifted it); else Eigenvalues again, still
+ *  first. */
+export function nextPick(mastery: number): NextPick {
+  const kind = growCase(mastery);
+  if (kind === 'recording' || kind === 'gained') {
+    return {
+      id: NEXT_CONCEPT_ID,
+      moved: true,
+      title: `Next: ${NEXT_CONCEPT}`,
+      detail: `It builds on ${THREAD_CONCEPT}, and you haven’t started it`,
+    };
+  }
+  return {
+    id: THREAD_CONCEPT_ID,
+    moved: false,
+    title: `Next: ${THREAD_CONCEPT} again`,
+    detail: `It’s still ${tierWord(growTarget(mastery))}, so it stays first`,
+  };
+}
 
 /** What Grow writes beside the concept on the graph, in sentence case:
  *  "Struggling to learning", or "Still struggling". */
@@ -103,6 +147,13 @@ export function growFoot(mastery: number): GrowFoot {
     detail: kind === 'recording' ? `A recorded quiz took it from ${numbers}` : `Your quiz took it from ${numbers}`,
     actions: kind === 'recording' ? ['your-turn'] : moved ? [] : ['ask-tutor', 'try-again'],
   };
+}
+
+/** Branch's one-sentence text alternative. */
+export function nextSummary(mastery: number): string {
+  const pick = nextPick(mastery);
+  const name = pick.id === NEXT_CONCEPT_ID ? NEXT_CONCEPT : THREAD_CONCEPT;
+  return `${THREAD_CONCEPT} and its neighbours on the knowledge graph of ${THREAD_COURSE_CODE}, colored by mastery; ${name} is ringed as the next topic to study.`;
 }
 
 /** The graph's one-sentence text alternative. */

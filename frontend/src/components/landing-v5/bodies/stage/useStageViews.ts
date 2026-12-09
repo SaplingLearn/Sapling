@@ -35,7 +35,8 @@ export interface GraphShown {
 
 export function useGraphMastery(key: StepKey, store: number): GraphShown {
   const target = growTarget(store);
-  const atGrow = key === 'grow';
+  // Branch plays on Grow's graph, after the change (BranchMove).
+  const atGrow = key === 'grow' || key === 'branch';
   const [state, setState] = useState({ atGrow, mastery: THREAD_START_MASTERY, cut: false });
   // Arriving at Grow, the change eases.
   if (state.atGrow !== atGrow) setState({ ...state, atGrow, cut: atGrow ? false : state.cut });
