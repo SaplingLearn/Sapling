@@ -1,22 +1,28 @@
 # Quiz v2 — rollout
 
-How to take the new quiz from "merged, off" to "on for everyone", and how to
-stop if it goes wrong. Written for the person doing it, not as a summary of
+What to do before the new quiz merges, what to watch after, and how to stop
+if it goes wrong. Written for the person doing it, not as a summary of
 the design — for that, read `docs/design/quiz-v2.md`.
 
-One flag gates everything:
+There is no flag. The plan was a per-user `quiz_v2` flag rolled out in
+steps; the owner withdrew it on 2026-12-08 in favour of a clean swap. Quiz
+v2 is the quiz at `/quiz`: when PR #985 merges and deploys, every student
+has it. So everything in §1 to §3 happens before the merge, not after.
 
-| flag | scope | default | what it does |
-|---|---|---|---|
-| `quiz_v2` | per user | off | the `/api/quiz/v2` router 404s while it is off, so the feature does not exist for that student |
+Two things follow from that:
 
-With it off the product behaves exactly as it does today. That is pinned,
-not hoped: `tests/test_quiz_learning_flags_off.py` holds the old quiz's
-request and route flow byte-identical.
+- The only switch left is `hide_quiz`, the nav flag that hides the whole
+  Quiz destination and 404s `/api/quiz/v2` (bar `GET /resume`). It is a
+  stop for an emergency, not a rollout tool.
+- PR #985 ships with the learning system switched off
+  (`services/quiz_v2/wire.py::LEARNING_SYSTEM = False`): an answer is graded
+  and stored, and writes no evidence and moves no mastery. PR #1015 turns
+  that on. The checks below that are about mastery, misconceptions and
+  evidence are marked "(#1015)" and can only pass there.
 
 ---
 
-## 1. Before you turn anything on
+## 1. Before the merge
 
 ### Apply the migrations
 
@@ -28,10 +34,18 @@ development:
 20261206200100_quiz_v2_sessions.sql
 20261206200200_quiz_v2_items_responses.sql
 20261206200300_quiz_v2_sources.sql
-20261206200500_mastery_events_quiz_surface.sql
 20261206200600_quiz_v2_events.sql
 20261206200700_chunk_profiles.sql
+20261206200900_quiz_v2_items_is_spare.sql
+20261207004531_quiz_v2_item_events_text_id.sql
+20261207035518_user_settings_quiz_skip_anytime.sql
+20261207041645_quiz_v2_sessions_hub_delta.sql
+20261207042108_quiz_v2_sessions_version_draft.sql
 ```
+
+The first one seeds a `quiz_v2` flag row that nothing reads any more. The
+journal migration (`…_mastery_events_quiz_surface.sql`) is not in this PR;
+it comes with #1015.
 
 ```bash
 cd backend
@@ -65,28 +79,36 @@ second run does what the first did not reach and re-does nothing.
 
 ## 2. Staging
 
-```bash
-# 1. the flag, for yourself only
-curl -X POST "$STAGING/api/admin/flags/quiz_v2/targets" \
-     -H "Cookie: $ADMIN_COOKIE" -H 'Content-Type: application/json' \
-     -d '{"user_id": "<your user id>", "variant": "on"}'
+Staging has the quiz as soon as the branch is deployed there; there is
+nothing to turn on.
 
-# 2. the lanes
+```bash
+# 1. the lanes
 cd backend && python -m pytest tests/ -q
 RUN_INTEGRATION=1 SAPLING_MODEL_MODE=function \
   SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e \
   python -m pytest -m integration -q
 
-# 3. the E2E stack and its judges
+# 2. the E2E stack and its judges
 make e2e
-cd backend && venv/Scripts/python -m e2e_oracles quiz_v2 learn_loop ciphertext
+cd backend && venv/bin/python -m e2e_oracles --check quiz_v2 --check learn_loop --check ciphertext
 
-# 4. accessibility (A135: every student surface, every key state)
-cd frontend && npx playwright test e2e/a11y.spec.ts e2e/learn-keyboard.spec.ts
+# 3. accessibility (A135: every student surface, every key state)
+cd frontend && npx playwright test e2e/a11y.spec.ts e2e/quiz-v2-a11y.spec.ts e2e/learn-keyboard.spec.ts
+
+# 4. every question type through the real writer (needs ANTHROPIC_API_KEY, no database)
+cd backend && venv/bin/python -m scripts.quiz_v2_generate_all_types
 ```
 
 The `quiz_v2` oracle passes cleanly on a stack without the migrations, so a
-clean run there is only meaningful **after** step 1.
+clean run there is only meaningful **after** they are applied.
+
+Step 4 matters because function mode has no retrieval: `calc`, `steps`,
+`passage` and `highlight` are never planned in the E2E lane, and `label`
+only on a concept a curated diagram template names. The harness asks the
+real writer for one slot of each of the 26 types and of the planned
+variants (`mc.multi`, `sequence.rank`), runs the server's gates and checks
+on them, and exits 0 only when each has a servable, gradable item.
 
 ### Live evaluation
 
@@ -108,9 +130,9 @@ PY
 ```
 
 What good looks like: `served == wanted` on most sessions, `dropped` empty
-or a handful of `shape_invalid`, and `concepts` matching what Setup offered.
+or a handful of `shape_invalid`, and `concepts` matching what the quiz home offered.
 A consistent `gate_dropped` count means the writer and the checker disagree
-about something — read the items before turning the flag on for anyone else.
+about something: read the items before merging.
 
 ---
 
@@ -126,23 +148,24 @@ is the ones that are *supposed* to be refused.
 3. Deep / Custom, every type enabled → 20 items, no type more than ~30%.
 4. A concept with **no** material → every item labelled "General practice",
    none claiming a document.
-5. A course with no graph → Setup says so rather than offering an empty list.
+5. A course with no graph → the quiz home says so rather than offering an empty list.
 6. A second session on the same concept → different questions from the first
-   (the E6 repetition guard).
+   (the repeat check reads quiz v2's own items, `store.recent_questions`).
 
 **Answering (7)**
 
-7. A correct `mc` → mastery bar moves, key revealed after.
-8. A wrong `mc` marked **Sure** → a misconception is recorded; check
-   `misconceptions` for the row.
+7. A correct `mc` → key revealed after; the mastery bar moves (#1015).
+8. A wrong `mc` marked **Certain** → a misconception is recorded; check
+   `misconceptions` for the row (#1015).
 9. Three hints then Skip → skip unlocks only at the third, item returns at
-   the end, and the correct answer after a hint earns **half** weight.
+   the end, and the correct answer after a hint earns **half** weight (#1015).
 10. A hint on every type → never states the answer (invariant 27).
-11. Try again after a wrong answer → allowed once; after a *partial* answer
-    → refused.
+11. Try again after a wrong or partly right answer → allowed once, and the
+    first attempt's response holds the answer back.
 12. An `explain` answer pasted from the passage → graded, scored, and marked
     assisted (A164).
-13. Check twice very fast → one response row, one evidence write.
+13. Check twice very fast → one response row (and one evidence write, #1015);
+    the second request gets the stored answer with `unmoved_reason: "replayed"`.
 
 **Finishing (4)**
 
@@ -151,19 +174,19 @@ is the ones that are *supposed* to be refused.
     `quiz_v2_item_events.meta`.
 16. Complete, then complete again → nothing stamped twice.
 17. Leave mid-quiz, return within 7 days → resumes on the first unanswered
-    item with the stopwatch restored.
+    item with the answer you were writing restored.
 
-**The flag (1)**
+**The gate (1)**
 
-18. `quiz_v2` off for your user → every `/api/quiz/v2` path 404s, and the old
-    quiz is unchanged.
+18. `hide_quiz` on for your user → the Quiz destination is gone and every
+    `/api/quiz/v2` path 404s except `GET /resume`.
 
 ---
 
-## 4. Turning it on
+## 4. After the merge
 
-`quiz_v2` is per-user, so roll it the usual way: yourself, then staff, then
-a cohort, then everyone. Watch between each step.
+There is no step-by-step rollout: the merge is the rollout. Watch these
+from the first deploy.
 
 ### What to watch (§13)
 
@@ -178,21 +201,22 @@ a cohort, then everyone. Watch between each step.
 
 ### Stopping
 
-The flag has an env kill switch that beats every stored rule:
+There is no `quiz_v2` kill switch, because there is no `quiz_v2` flag. Two
+ways to stop:
 
-```bash
-SAPLING_FLAG_QUIZ_V2=off
-```
+- `hide_quiz` on (Admin → Flags, or `SAPLING_FLAG_HIDE_QUIZ=on`) hides Quiz
+  for everyone and 404s the API. A session in progress becomes unreachable
+  rather than lost, and resumes if the flag goes back off inside the 7-day
+  window. The old `/quiz` screen is deleted, so this leaves students with
+  no quiz, not the old one.
+- Revert the merge. That is the only way back to the old quiz screen.
 
-Turning `quiz_v2` off strands nothing: a session in progress becomes
-unreachable rather than lost, and resumes if you turn it back on inside the
-7-day window.
-
-**What a rollback does not undo:** evidence. A quiz answer is graded
-evidence and moves mastery through the single writer, exactly as a Tutor
-answer does; turning the flag off stops new answers, it does not retract old
-ones. If an item turns out to be wrong, retire it through the admin review
-queue, which voids its evidence properly (A123).
+**What stopping does not undo (#1015 onward):** evidence. Once the learning
+system is connected, a quiz answer is graded evidence and moves mastery
+through the single writer, exactly as a Tutor answer does; hiding the quiz
+stops new answers, it does not retract old ones. If an item turns out to be
+wrong, retire it through the admin review queue, which voids its evidence
+properly (A123). In #985 there is no evidence to undo.
 
 ---
 
@@ -219,7 +243,9 @@ queue, which voids its evidence properly (A123).
 
 Phase 4 is the replacement: when it merges, no code path, route, table
 writer or test of the old quiz remains, and every screen that opened the old
-quiz opens the new one (§14). It is a separate PR, after 100% rollout.
+quiz opens the new one (§14). It is a separate PR, after #985 and #1015 have
+merged. The `/quiz` screen itself was already swapped in #985; what is left
+is the old engine, which the Tutor's in-chat quiz still uses.
 
 > Read `docs/design/quiz-v2.md` §14 and §22 and this file, then replace the
 > old quiz with v2 in one PR.
@@ -231,8 +257,8 @@ quiz opens the new one (§14). It is a separate PR, after 100% rollout.
 > Rules, in order of how badly breaking them hurts:
 >
 > 1. **Nothing is deleted while a student can still be mid-session on it.**
->    Verify the `quiz_v2` flag is at 100% and no `quiz_attempts` row is
->    younger than the resume window before removing a writer.
+>    Verify no `quiz_attempts` row is younger than the resume window, and
+>    that nothing in the app still starts one, before removing a writer.
 > 2. **History survives.** Past attempts stay readable. If that means
 >    keeping a read path for the old tables, keep it and say so — a student
 >    losing their quiz history is a worse outcome than a tidy diff.
@@ -240,9 +266,8 @@ quiz opens the new one (§14). It is a separate PR, after 100% rollout.
 >    removing one client changes no belief, no weight and no amendment.
 >    §19.4 Q8 (remove `exam_twin`) belongs to this PR — it removes a mode of
 >    the OLD quiz, which is why it was deferred out of Phase 2/3.
-> 4. **The flag goes last.** Remove `quiz_v2` from the registry only once
->    nothing reads it, so the kill switch exists for as long as there is
->    anything to kill.
+> 4. **There is no `quiz_v2` flag to remove.** It was withdrawn before the
+>    merge; `20261206200000_quiz_v2_flag.sql` left a row nothing reads.
 >
 > Then: `services/quiz_v2/` loses its `v2`, the PR #846 migration check
 > (§15.8) is done, and `CLAUDE.md`'s repo map says "the quiz" again.

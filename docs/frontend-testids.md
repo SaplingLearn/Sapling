@@ -483,62 +483,49 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-leave` | the one way out, last in the top bar on every state: a wrapper round the house `BackLink` (`back-link`). `data-live="true"` while a session is live, when it is a button that opens the Leave dialog; otherwise a plain link |
 | `quiz-v2-column` | the frame's one centred column (800px), shared by every state |
 | `quiz-v2-opening` / `quiz-v2-finishing` | the skeletons shown while a session is read and while it is finalised (`aria-busy`, labelled) |
-| `quiz-v2-builder` | the Builder: a course by unit (§9.1's first lane) |
-| `quiz-v2-setup` | Setup: the chosen concepts and the settings rail |
 | `quiz-v2-loading` | "Building your quiz", with §6.1's four steps; it opens on question 1 by itself, and also holds the moment before the retry questions |
 | `quiz-v2-session` | the question screen's content in the column: the progress line and the question under it |
 | `quiz-v2-summary` | the finished session |
 | `quiz-v2-error` | a failure, `role="alert"` |
 
-**Builder** (`builder/QuizV2Builder.tsx`).
+**The quiz home** (`/quiz`: `QuizRoute.tsx` → `launcher/QuizLauncher.tsx`, `LauncherHome.tsx`, `StartCard.tsx`, `DueCard.tsx`, `MasteryCard.tsx`, `ConceptMap.tsx`, `HistoryList.tsx`). It replaced the Builder, Setup and the type picker; their `quiz-v2-builder*`, `quiz-v2-setup*`, `quiz-v2-type-picker*` and `quiz-v2-preset-*` ids no longer exist.
 
 | testid | element |
 | --- | --- |
-| `quiz-v2-builder-back` | back to where the student came from (§9.1's `?from=`) |
-| `quiz-v2-builder-search` | search concepts and units |
-| `quiz-v2-builder-focus` | "Focus on": narrow to one exam |
-| `quiz-v2-builder-map` | the dashboard's graph, the handoff's Map view |
-| `quiz-v2-builder-files` | §6.8 "Practice from your files", when reachable |
-| `quiz-v2-builder-empty` | nothing matched, or the course has no concepts |
-| `quiz-v2-builder-shelf-{unit}` | one unit's shelf, keyed by its name |
-| `quiz-v2-builder-quiz-unit-{unit}` | add that whole shelf to the tray |
-| `quiz-v2-builder-concept-{nodeId}` | one concept card, `role="checkbox"` |
-| `quiz-v2-builder-tray` | the fixed selection tray |
-| `quiz-v2-builder-chip-{nodeId}` | one chip in the tray |
-| `quiz-v2-builder-setup` | "Set up quiz" |
+| `quiz-v2-home` / `quiz-v2-home-loading` | the page's root, and its skeleton while the course is read |
+| `quiz-v2-opening` | "Opening your quiz…" (`role="status"`), shown in place of the home while a link that asked to start a quiz directly (`?start=1`) is being followed |
+| `quiz-v2-start-card` | the "Start a quiz" card |
+| `quiz-v2-subject` (+ `-option-{key}`) | what the quiz is about (`CustomSelect`) |
+| `quiz-v2-style` (+ `-option-{preset}`) | "Style", the question mix (`CustomSelect`) |
+| `quiz-v2-length` / `quiz-v2-length-{key}` | Quick / Standard / Deep (`ui/SegmentedControl`) |
+| `quiz-v2-start-summary` / `quiz-v2-start-why` | "N concepts · about M min", or why Start is refused |
+| `quiz-v2-advanced-open` | "More options": opens the Advanced panel |
+| `quiz-v2-start` | Start |
+| `quiz-v2-due-card` (+ `-due-loading`, `-due-none`, `-due-meta`, `-due-backlog`) | "Due for review": its skeleton, "All caught up", the review's question count, and how much stays due after it |
+| `quiz-v2-due-start` | start the review |
+| `quiz-v2-mastery-card` / `quiz-v2-mastery-percent` / `quiz-v2-mastery-line` | the course's mastery: the figure and its one sentence |
+| `quiz-v2-concept-map` / `quiz-v2-concept-map-caption` / `quiz-v2-map-node-{conceptId}` | the concept map; a node is `data-lit` when the quiz about to start covers it |
+| `quiz-v2-history` (+ `-history-loading`, `-history-empty`) | past quizzes |
+| `quiz-v2-history-resume` | the unfinished quiz, first in the list: a link back into it |
+| `quiz-v2-history-row-{id}` / `quiz-v2-history-score-{id}` | one past quiz and its score; no score is drawn when none was kept |
+| `quiz-v2-history-more` | "Show all N" / "Show fewer" |
 
-**Setup** (`QuizV2Setup.tsx`, `setup/ConceptCard.tsx`, `setup/SettingsRail.tsx`).
-
-| testid | element |
-| --- | --- |
-| `quiz-v2-setup-back` / `quiz-v2-setup-browse` | back, and "Browse all concepts" → the Builder |
-| `quiz-v2-setup-title` | the quiz's name, from its concepts |
-| `quiz-v2-setup-empty` | nothing picked yet |
-| `quiz-v2-setup-concept-{nodeId}` | one chosen concept's card |
-| `quiz-v2-setup-tier-{nodeId}` | its mastery tier pill |
-| `quiz-v2-setup-flag-{nodeId}` | Weak point / Going stale / Ready to learn — never a tier |
-| `quiz-v2-setup-remove-{nodeId}` | drop it; absent on the last one |
-| `quiz-v2-setup-add-{nodeId}` | one "Add to this quiz" suggestion |
-| `quiz-v2-setup-rail` | the settings rail |
-| `quiz-v2-length-{key}` | Quick / Standard / Deep |
-| `quiz-v2-open-types` | opens the type picker; names the current preset |
-| `quiz-v2-type-summary` | "10 types · Multiple choice, …" |
-| `quiz-v2-stopwatch-toggle` / `quiz-v2-prereq-toggle` | the two switches |
-| `quiz-v2-setup-split` | how the questions divide across the concepts |
-| `quiz-v2-start` / `quiz-v2-start-why` | Start Quiz, and why it is refused |
-
-**The type picker** (`setup/TypePicker.tsx`), a modal over Setup.
+**The Advanced panel** (`launcher/AdvancedPanel.tsx`, `ConceptPicker.tsx`, `FilePickers.tsx`), a house `Dialog` titled "Advanced quiz".
 
 | testid | element |
 | --- | --- |
-| `quiz-v2-type-picker` | the dialog |
-| `quiz-v2-preset-{key}` | one preset tile; `custom` is never one |
-| `quiz-v2-type-picker-why` | §16.4's explanation for the exam preset |
-| `quiz-v2-type-{key}` | one of the 26 types, `role="checkbox"` |
-| `quiz-v2-type-exampick-{key}` | the "Exam pick" badge |
-| `quiz-v2-type-preview` | the hovered/focused type's animated how-to-answer |
-| `quiz-v2-type-count` | "N out of 26 types chosen" |
-| `quiz-v2-type-picker-cancel` / `-apply` / `-close` | Cancel, Use these types, × |
+| `quiz-v2-advanced` | the panel's body |
+| `quiz-v2-advanced-mode` / `-mode-pick` / `-mode-twin` | "Choose what to cover" or "Copy an exam's format" |
+| `quiz-v2-advanced-search` | search the concepts |
+| `quiz-v2-advanced-concepts` (+ `-empty`) / `quiz-v2-advanced-unit-{name}` / `quiz-v2-advanced-concept-{conceptId}` | the concept list by unit; a unit row picks its whole unit |
+| `quiz-v2-advanced-count` / `quiz-v2-advanced-clear` | "N selected", and Clear |
+| `quiz-v2-advanced-files` / `quiz-v2-advanced-file-{id}` | the files to write from |
+| `quiz-v2-advanced-mix` (+ `-option-{preset}`) / `quiz-v2-advanced-length` (+ `-{key}`) | Style and length, as on the Start card |
+| `quiz-v2-twin-files` / `quiz-v2-twin-file-{id}` / `quiz-v2-twin-kind` | the exam to copy, and what kind of file it is |
+| `quiz-v2-twin-reading` / `quiz-v2-twin-error` | the file being read (`role="status"`), or why it could not be (`role="alert"`) |
+| `quiz-v2-files-loading` / `quiz-v2-files-empty` / `quiz-v2-files-failed` / `quiz-v2-files-library` | either file list's states, and the link to Library |
+| `quiz-v2-advanced-why` | why Start is refused |
+| `quiz-v2-advanced-cancel` / `quiz-v2-advanced-start` | Cancel, Start |
 
 **Loading** (`QuizV2Loading.tsx`).
 
@@ -582,17 +569,38 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 `quiz-v2-mc`, `-tf`, `-fill`, `-short`, `-explain`, `-connect`, `-compare`,
 `-flaw`, `-dialogue`, `-label`, `-sequence`, `-sketch`, `-sort`, `-highlight`,
 `-position`, `-calc`, `-manip`, `-predict`, `-build`, `-data`, `-scenario`,
-`-why`, `-case`, `-passage`, `-design`, `-steps`. Their inner controls are keyed
-by index or by the payload's own ids, under their own type's prefix —
-`quiz-v2-{type}-option-{index}` (`quiz-v2-tf-options-{index}` for
-true/false, whose prefix is written out),
-`quiz-v2-blank-{id}`, `quiz-v2-slot-{id}`, `quiz-v2-chip-{i}`,
-`quiz-v2-sequence-{pos}` (+ `-up-`/`-down-`, the keyboard path A135 requires for
-every drag), `quiz-v2-cell-{r}-{c}`, `quiz-v2-bucket-{key}`,
-`quiz-v2-sort-item-{i}`, `quiz-v2-connect-left-{i}` / `-right-{i}`,
-`quiz-v2-span-{i}`, `quiz-v2-block-{i}`, `quiz-v2-step-{i}`,
-`quiz-v2-position-{i}`, `quiz-v2-evidence-{i}`, `quiz-v2-turn-{i}`,
-`quiz-v2-sentence-{i}`, `quiz-v2-sketch-shape-{value}` (`line`, `step`, `curve`; `quiz-v2-sketch-line` is the drawn line), `quiz-v2-template-{id}`.
+`-why`, `-case`, `-passage`, `-design`, `-steps` (`types/*`, on one layout:
+`types/shared.tsx`). `quiz-v2-stem` is the stem, wherever it is drawn. Their
+inner controls are keyed by index or by the payload's own ids:
+
+| testid | element |
+| --- | --- |
+| `{list}-option-{i}` | one option of any list of choices (the house answer row). The lists: `quiz-v2-data-options`, `quiz-v2-data-part-{i}` (a `data` item with parts), `quiz-v2-passage-part-{i}`, `quiz-v2-case-part-{i}`, `quiz-v2-role-{key}` (`design`), `quiz-v2-why-answer` / `quiz-v2-why-reason`, `quiz-v2-predict-options`, `quiz-v2-flaw-lines` |
+| `quiz-v2-option-{i}` / `quiz-v2-mc-multi` | `mc`, whose list is the root: one option, and the "Select all that apply" line of an `mc.multi` item |
+| `quiz-v2-tf-statement` / `quiz-v2-tf-options` / `quiz-v2-tf-{i}` | `tf`: the statement, the pair, and True (0) or False (1) |
+| `{box}-input` (+ `-chars`, `-words`, `-verdict`) | a written answer: `quiz-v2-short`, `quiz-v2-explain`, `quiz-v2-scenario`, `quiz-v2-flaw-fix`, `quiz-v2-dialogue-reply`, `quiz-v2-case-part-{i}` |
+| `quiz-v2-{explain\|scenario\|dialogue}-rubric` (+ `-{i}`) | the rubric lines |
+| `{id}-model` | the model answer, once the verdict is final: `quiz-v2-short-model`, `-explain-model`, `-scenario-model`, `-flaw-model`, `-dialogue-model`, `quiz-v2-case-part-{i}-model`, `quiz-v2-sketch-model` |
+| `{id}-answer` | the right answer, shown once when the verdict is final and the answer was missed (`shared.tsx::Reveal`): `quiz-v2-fill-answer` (and `quiz-v2-blank-{id}-answer`), `-connect-answer`, `-compare-answer`, `-label-answer`, `-sequence-answer`, `-sort-answer`, `-highlight-answer`, `-position-answer`, `-calc-answer`, `-steps-answer`, `-sketch-answer`, `quiz-v2-evidence-{i}-answer` |
+| `quiz-v2-blank-{id}` | `fill`: one gap |
+| `quiz-v2-chart` (+ `-bar`, `-group`, `-value`, `-fill`, `-legend`, `-line`, `-table`, `-description`) / `quiz-v2-chart-missing` | `data`: the chart and its parts, or the notice when it cannot be drawn |
+| `quiz-v2-sentence-{i}` / `quiz-v2-evidence-{i}` / `quiz-v2-passage-cite-hint` | `passage`: a sentence of the source (the control that cites it), the evidence part's line saying which sentence is cited, and the line saying how to cite |
+| `quiz-v2-connect-how` / `-left-{i}` / `-right-{i}` / `-lines` / `-line-{i}` | `connect`: the instruction, the two columns, and the drawn links |
+| `quiz-v2-compare-card` / `quiz-v2-cell-{r}-{c}-box` / `quiz-v2-cell-{r}-{c}` (+ `-option-{index}`) | `compare`: the table, a cell (`data-mark` once marked), and its `CustomSelect` (a text input when the cell has no options) |
+| `quiz-v2-dialogue-persona` / `-opening` / `quiz-v2-turn-{i}` / `-typing` / `-send` / `-turns` / `-verdict` | `dialogue`: who is speaking, their first line, each turn, the reply on its way, Send, the turn count, and the verdict on the conversation |
+| `quiz-v2-label-how` / `quiz-v2-chip-{i}` / `quiz-v2-pin-{id}` / `quiz-v2-slot-{id}` | `label`: the instruction, a label to place, the numbered pin on the diagram, and the same number's place in the list (`data-state`) |
+| `quiz-v2-template-{id}` / `quiz-v2-generated-diagram` / `quiz-v2-ai-drawn` / `quiz-v2-diagram-missing` | `label`: a curated diagram, a generated one and its "AI-drawn" note, or the notice when there is none |
+| `quiz-v2-sequence-how` / `quiz-v2-sequence-{pos}` (+ `-up-{pos}` / `-down-{pos}`) | `sequence`: the instruction, a row, and the keyboard path A135 requires for every drag |
+| `quiz-v2-sort-how` / `quiz-v2-sort-item-{i}` / `quiz-v2-bucket-zone-{b}` / `quiz-v2-bucket-{b}` / `quiz-v2-sorted-{i}` | `sort`: the instruction, a card to place, a bucket and its button, and a placed card |
+| `quiz-v2-span-{i}` | `highlight`: one span |
+| `quiz-v2-position-{i}` (+ `-track-{i}`, `-pin-{i}`, `-ghost-{i}`) | `position`: one item's slider, its track and pin, and the right place once revealed |
+| `quiz-v2-sketch-board` / `-line` / `-clear` / `-shape-{line\|step\|curve}` / `-key-{i}` | `sketch`: the board, the drawn line, Clear, the shape picker, and the key's points once revealed |
+| `quiz-v2-calc-value` / `quiz-v2-calc-unit-box` / `quiz-v2-calc-unit` (+ `-option-{unit}`) | `calc`: the number, and the unit (`CustomSelect` in a box that carries `data-state`) |
+| `quiz-v2-calc-work` (+ `-work-chars`) / `quiz-v2-calc-work-shown` | `calc`: the working, always offered when the item allows it (there is no show-work toggle), and the working as submitted |
+| `quiz-v2-step-{i}` / `quiz-v2-step-note-{i}` | `steps`: one step, and a missed step's line inside `quiz-v2-steps-answer` |
+| `quiz-v2-manip-slider` / `-stop` / `-result` | `manip`: the slider, the stop it is set to in words, and the result |
+| `quiz-v2-predict-reveal` | `predict`: what happened, after the answer |
+| `quiz-v2-build-note` / `quiz-v2-block-{i}` / `quiz-v2-build-area` / `quiz-v2-build-placed-{pos}` / `quiz-v2-build-ghost` | `build`: the instruction, a block to place, the area, a placed block, and the correct order once the verdict is final and the answer was missed |
 
 **Summary, and the states.**
 

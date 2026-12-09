@@ -512,7 +512,7 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 
 </details>
 
-<details><summary><code>/api/quiz/v2</code> (20)</summary>
+<details><summary><code>/api/quiz/v2</code> (30)</summary>
 
 Quiz v2 (`docs/design/quiz-v2.md` §7), the quiz a student takes at `/quiz`.
 No flag. Under the `hide_quiz` nav gate, with one exemption: `GET
@@ -525,12 +525,12 @@ retrying is a property of the code, not of the raise site.
 
 - `GET /api/quiz/v2/config` — the 26 types, presets and lengths (no user data)
 - `GET /api/quiz/v2/setup` — concept tiles, read from the learner model
+- `GET /api/quiz/v2/reviews` — what is due to be tested again, for the quiz home's "Due for review" card
 - `POST /api/quiz/v2/sessions` — open a session: plans it, writes its row and answers `{session_id, wanted}` before any question exists; the questions are written after the response
 - `GET /api/quiz/v2/sessions/{session_id}/events` — **SSE**: the generation replayed from the start and then followed; four `status` steps, a `question_ready` per verified question, then `ready` or `error`
 - `GET /api/quiz/v2/sessions/{session_id}/items` — the questions written so far; **no keys**
 - `GET /api/quiz/v2/sessions/{session_id}` — render or resume; **no keys** for unanswered items
 - `POST /api/quiz/v2/sessions/{session_id}/start`
-- `POST /api/quiz/v2/sessions/{session_id}/stopwatch` — heartbeat; the server clamps (§9.5)
 - `POST /api/quiz/v2/sessions/{session_id}/retry` — the retry set (§9.3)
 - `POST /api/quiz/v2/sessions/{session_id}/complete` — claim-once
 - `POST /api/quiz/v2/sessions/{session_id}/abandon`
@@ -549,8 +549,11 @@ retrying is a property of the code, not of the raise site.
 - `POST /api/quiz/v2/items/{item_id}/self-assess` — for `ungraded`; never evidence
 - `POST /api/quiz/v2/items/{item_id}/dialogue` — one turn, up to six: `{text, transcript?}` → `{reply, turn, remaining, can_continue}`. `transcript` is the conversation before this turn, context for the classmate only; `reply` is empty when none came back
 - `POST /api/quiz/v2/items/{item_id}/report`
+- `GET /api/quiz/v2/items/{item_id}/source` — the material the question was written from, for the study-guide drawer
 - `POST /api/quiz/v2/source-sets` — Practice from your files (§6.8)
+- `GET /api/quiz/v2/source-sets` — the student's own sets
 - `GET /api/quiz/v2/source-sets/{set_id}`
+- `PATCH /api/quiz/v2/source-sets/{set_id}` — which blueprint questions to practise
 
 </details>
 

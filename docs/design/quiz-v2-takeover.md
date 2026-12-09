@@ -336,6 +336,11 @@ licensed for saplinglearn.com only, lives in the R2 bucket, and must be referenc
 
 ## 3. Order of authority
 
+> **Reversed by the owner on 2026-12-09.** The house design system (the app shell, the
+> components in `frontend/src/components/ui/`, the app's tokens) is the authority for how the
+> quiz looks, not the handoff. Item 1 below no longer holds, and the pinned sizes in §4 no
+> longer apply.
+
 1. Screens, layout, copy, motion, question-type UI → **the handoff wins**.
 2. Product/backend/learning — XP, mastery, evidence, data model, models, dictation, flags,
    commits, no AI attribution → **`docs/design/quiz-v2.md`** (owner-approved 2026-12-03) and
