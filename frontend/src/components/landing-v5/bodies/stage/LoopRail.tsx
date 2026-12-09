@@ -20,12 +20,16 @@
  * act's card has left its column (useHandOff).
  * After that only its colours, its lines arriving and its underlines move.
  *
- * The rail runs the frame's height: its steps spread down to the frame's
- * foot (the bottom padding is the empty caption row under the frame), and it
- * hangs from the frame's top edge. On a laptop's short window (820 px tall
- * or less) it closes up so all of it fits beside the frame: the heading
- * takes the D3 step's small end and the steps their least air. Elsewhere
- * the heading stops at 40 px; it is one line, in the rail's column.
+ * The heading and the steps are one block, set at one rhythm, and the block
+ * stands in the middle of the frame's height (the bottom padding is the
+ * empty caption row under the frame). It never spreads the steps down the
+ * frame: on a tall window that left a fifth of a screen between two steps
+ * (owner, 2026-12-08). The rhythm and the type grow a little with the
+ * window's height, so a tall window's rail is not a small block in a lot of
+ * air. On a laptop's short window (820 px tall or less) it closes up so all
+ * of it fits beside the frame: the heading takes the D3 step's small end
+ * and the steps their least air. Elsewhere the heading stops at 40 px; it
+ * is one line, in the rail's column.
  */
 import type { RefObject } from 'react';
 import { D3, fitOneLine } from '../../kit';
@@ -33,8 +37,10 @@ import { cn } from '@/lib/cn';
 import { RAIL_FOOT } from './checkFit';
 import { STEP_LINE, STEP_NAME, STEP_NUMBER } from './stepType';
 
-/** The rail's names at 24 px at every width (large text on the ground). */
-const RAIL_NAME = 'text-[length:1.5rem]';
+/** The rail's names at 24 px or more at every width (large text on the
+ *  ground), up to 30 px on a tall window; its lines up to 19 px. */
+const RAIL_NAME = 'text-[length:clamp(1.5rem,_2.9svh,_1.875rem)]';
+const RAIL_LINE = 'text-[length:clamp(15px,_1.9svh,_19px)]';
 import { LOOP_STATEMENT, LOOP_STEPS, inline, lineFor } from './steps';
 
 /** A line's colour follows the step. */
@@ -58,7 +64,7 @@ export interface LoopRailProps {
 export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId, cut }: LoopRailProps) {
   return (
     // Under the act's card in the hand-off, uncovered as it passes (useHandOff).
-    <div className={cn('flex h-full min-h-0 flex-col', RAIL_FOOT, cut && '[&_*]:![transition:none]')}>
+    <div className={cn('flex h-full min-h-0 flex-col justify-center', RAIL_FOOT, cut && '[&_*]:![transition:none]')}>
       <h2
         id="loop-title"
         data-reveal="1"
@@ -67,13 +73,13 @@ export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId, cut }:
       >
         {LOOP_STATEMENT}
       </h2>
-      <ol className={cn('m-0 mt-[clamp(16px,_3svh,_44px)] flex flex-1 list-none flex-col justify-between p-0 [@media(max-height:820px)]:mt-2')}>
+      <ol className="m-0 mt-[clamp(24px,_4.4svh,_52px)] flex list-none flex-col gap-[clamp(20px,_3.8svh,_44px)] p-0 [@media(max-height:820px)]:mt-4 [@media(max-height:820px)]:gap-3">
         {LOOP_STEPS.map((step, i) => {
           const on = i === active;
           const line = inline(lineFor(step.key));
           return (
             // On a laptop's short window the steps close up, so all four fit.
-            <li key={step.key} className="group relative py-[clamp(6px,_1.2svh,_18px)] last:pb-0 [@media(max-height:820px)]:py-1">
+            <li key={step.key} className="group relative">
               <h3 data-reveal="2" className="m-0">
                 <button
                   ref={(el) => { buttonsRef.current[i] = el; }}
@@ -114,7 +120,7 @@ export function LoopRail({ active, fillsRef, buttonsRef, onPick, frameId, cut }:
               </h3>
               <div data-reveal="3">
                 {/* Keyed on its words: a new line is a new node, fading in. */}
-                <p key={line} id={`loop-line-${step.key}`} className={cn(STEP_LINE, 'mt-1', LINE_MOTION, on ? 'text-moss-900' : 'text-moss-700')}>
+                <p key={line} id={`loop-line-${step.key}`} className={cn(STEP_LINE, RAIL_LINE, 'mt-1', LINE_MOTION, on ? 'text-moss-900' : 'text-moss-700')}>
                   {line}
                 </p>
                 {/* How far through the step the scroll is. */}
