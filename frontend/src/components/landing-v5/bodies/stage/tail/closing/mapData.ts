@@ -5,11 +5,11 @@
  * round the button. Pure data and geometry: nothing here touches the DOM.
  *
  * Wide (from WIDE_FROM px): HI 210 beside the button, its nearest concept
- * linked into the button's side (the bridge); PY 205 low on the left, under
- * the squirrel that stands beside the button pointing at it (StageClosing),
- * with no bridge, since its line would run through the squirrel. Narrow:
- * PY 205 in the band above the headline, HI 210 in the band under the
- * button, no bridges.
+ * linked into the button's side (the bridge); PY 205 low on the left, below
+ * and outside the squirrel that stands beside the button pointing at it
+ * (StageClosing), with no bridge, since its line would run through the
+ * squirrel. Narrow: PY 205 in the band above the headline, HI 210 in the
+ * band under the button, no bridges. Unlinked motes fill the room left.
  *
  * The timeline is one progress, 0..1 (useClosingMap): the clusters drift in
  * from the edges, their links draw outward from each course node, each
@@ -60,10 +60,10 @@ export const CLUSTERS: MapCluster[] = [
     colour: colourOf('PY 205', 'hsl(28 52% 42%)'),
     side: -1,
     nodes: [
-      { id: 'cta-py205', label: 'General Physics', hub: true, r: 15, wide: [340, 92], narrow: [80, 64], labelWide: 'above', labelNarrow: 'above' },
-      { id: 'cta-kinematics', label: 'Kinematics', r: 10, wide: [410, 196], narrow: [106, 116], labelWide: 'left', labelNarrow: 'below', tiers: ['learning', 'mastered'] },
-      { id: 'cta-momentum', label: 'Momentum', r: 11, wide: [176, 150], narrow: [196, 52], labelWide: 'below', labelNarrow: 'above', tiers: ['learning', 'mastered'] },
-      { id: 'cta-torque', label: 'Torque', r: 8, wide: [278, 240], narrow: [236, 108], labelWide: 'below', labelNarrow: 'below', tiers: ['struggling', 'learning'] },
+      { id: 'cta-py205', label: 'General Physics', hub: true, r: 15, wide: [430, 150], narrow: [80, 64], labelWide: 'above', labelNarrow: 'above' },
+      { id: 'cta-kinematics', label: 'Kinematics', r: 10, wide: [500, 250], narrow: [106, 116], labelWide: 'below', labelNarrow: 'below', tiers: ['learning', 'mastered'] },
+      { id: 'cta-momentum', label: 'Momentum', r: 11, wide: [280, 214], narrow: [196, 52], labelWide: 'below', labelNarrow: 'above', tiers: ['learning', 'mastered'] },
+      { id: 'cta-torque', label: 'Torque', r: 8, wide: [372, 290], narrow: [236, 108], labelWide: 'below', labelNarrow: 'below', tiers: ['struggling', 'learning'] },
     ],
     edges: [[0, 1], [0, 2], [1, 3]],
   },
@@ -81,21 +81,21 @@ export const CLUSTERS: MapCluster[] = [
   },
 ];
 
-/** Unlinked points, as the act's unnamed fillers: fractions of the section
- *  (wide; narrow keeps the two in the clear bands). */
-export const MOTES: { id: string; at: [number, number]; r: number; tier: Tier | 'unexplored'; narrow: boolean }[] = [
-  { id: 'cta-mote-a', at: [0.07, 0.2], r: 4, tier: 'unexplored', narrow: false },
-  { id: 'cta-mote-b', at: [0.9, 0.24], r: 3.5, tier: 'mastered', narrow: true },
-  { id: 'cta-mote-c', at: [0.93, 0.88], r: 4.5, tier: 'unexplored', narrow: false },
-  { id: 'cta-mote-d', at: [0.15, 0.86], r: 3, tier: 'mastered', narrow: true },
-];
+/** Unlinked points, as the act's unnamed fillers: each one's look is fixed
+ *  (radius and colour); where they sit, and how many show, is the
+ *  layout's (scatter), so they fill whatever room the words leave. */
+export const MOTES: { id: string; r: number; tier: Tier | 'unexplored' }[] = Array.from({ length: 34 }, (_, i) => ({
+  id: `cta-mote-${i}`,
+  r: 2.5 + ((i * 7) % 5) * 0.8,
+  tier: (['unexplored', 'mastered', 'unexplored', 'learning', 'unexplored', 'struggling', 'mastered', 'unexplored', 'learning'] as const)[i % 9],
+}));
 
 export const FILL = MASTERY_PALETTE;
 
 /** The wide layout from this width (the clusters need the button's sides). */
 export const WIDE_FROM = 960;
 /** The widest reach of a cluster from the button, label included, px. */
-const REACH = 500;
+const REACH = 540;
 
 export interface Placed {
   x: number;
@@ -107,18 +107,73 @@ export interface Layout {
   wide: boolean;
   /** Node places, per cluster, per node. */
   nodes: Placed[][];
+  /** Per mote, its place, or null where there is no room for it. */
   motes: (Placed | null)[];
   /** The button's centre and half size, in the section's box. */
   button: { x: number; y: number; hw: number; hh: number };
 }
 
+/** A box in the section to keep clear (the words, the button's row). */
+export interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** A seeded random in [0, 1) (mulberry32), so the scatter is the same on
+ *  every load. */
+function seeded(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Where a node's name sits, roughly (13 px type, 15 px on a course node):
+ *  kept clear of the motes. */
+function nameBox(n: MapNode, at: Placed, side: LabelSide): Rect {
+  const w = n.label.length * (n.hub ? 8.6 : 7.2) + 8;
+  const g = at.r + 8;
+  if (side === 'above') return { x0: at.x - w / 2, y0: at.y - g - 22, x1: at.x + w / 2, y1: at.y };
+  if (side === 'below') return { x0: at.x - w / 2, y0: at.y, x1: at.x + w / 2, y1: at.y + g + 22 };
+  if (side === 'left') return { x0: at.x - g - w, y0: at.y - 12, x1: at.x, y1: at.y + 12 };
+  return { x0: at.x, y0: at.y - 12, x1: at.x + g + w, y1: at.y + 12 };
+}
+
+/**
+ * The motes, spread over the room left in a `w` x `h` section: never in
+ * `clear` (with a margin) or on a node or its name, and no two nearer than
+ * the share of room each one has, so they spread evenly. One mote for about
+ * every 30,000 px² (26,000 narrow), at most MOTES.length.
+ */
+function scatter(w: number, h: number, clear: Rect[], nodes: Placed[], wide: boolean): (Placed | null)[] {
+  const random = seeded(0x5a9712);
+  const count = Math.min(MOTES.length, Math.round((w * h) / (wide ? 30000 : 26000)));
+  const apart = Math.sqrt((w * h) / (count * 2.4));
+  const out: Placed[] = [];
+  for (let k = 0; k < count * 80 && out.length < count; k++) {
+    const x = 18 + random() * (w - 36);
+    const y = 28 + random() * (h - 56);
+    if (clear.some((r) => x > r.x0 - 24 && x < r.x1 + 24 && y > r.y0 - 24 && y < r.y1 + 24)) continue;
+    if (nodes.some((n) => Math.hypot(n.x - x, n.y - y) < n.r + 40)) continue;
+    if (out.some((m) => Math.hypot(m.x - x, m.y - y) < apart)) continue;
+    out.push({ x, y, r: MOTES[out.length].r });
+  }
+  return MOTES.map((_, i) => out[i] ?? null);
+}
+
 /**
  * Where everything sits in a section `w` x `h` whose button is centred at
- * (bx, by) with half size (hw, hh); `gutter` is the page's side gutter and
+ * (bx, by) with half size (hw, hh); `gutter` is the page's side gutter,
  * `wide` whether the window is WIDE_FROM or wider (the labels' sides follow
- * the same media query).
+ * the same media query) and `clear` the boxes the motes keep off.
  */
-export function layoutMap(w: number, h: number, button: Layout['button'], gutter: number, wide: boolean): Layout {
+export function layoutMap(w: number, h: number, button: Layout['button'], gutter: number, wide: boolean, clear: Rect[] = []): Layout {
   const { x: bx, y: by, hw } = button;
   const s = wide ? Math.min(1, w / 1440, (bx - hw - gutter) / REACH) : Math.min(1, w / 390);
   const rs = Math.max(0.8, s);
@@ -131,7 +186,8 @@ export function layoutMap(w: number, h: number, button: Layout['button'], gutter
     const y = c.side < 0 ? n.narrow[1] : h - n.narrow[1];
     return { x, y, r: n.r * 0.85 };
   }));
-  const motes = MOTES.map((m) => (wide || m.narrow ? { x: m.at[0] * w, y: m.at[1] * h, r: m.r } : null));
+  const names = CLUSTERS.flatMap((c, ci) => c.nodes.map((n, ni) => nameBox(n, nodes[ci][ni], wide ? n.labelWide : n.labelNarrow)));
+  const motes = scatter(w, h, [...clear, ...names], nodes.flat(), wide);
   return { wide, nodes, motes, button };
 }
 

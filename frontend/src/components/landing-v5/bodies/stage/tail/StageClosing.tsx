@@ -12,7 +12,9 @@
  * reaches the button, the node the map grows toward. Scrubbed by the
  * scroll and eased, so it plays backwards going up, and a jump to the end
  * still plays it whole. On a fine pointer the button leans toward the
- * pointer and the link tied to it follows.
+ * pointer and the link tied to it follows. Unlinked motes fill the room
+ * the words leave, and every point gets out of the way of the mouse and
+ * ripples away from a press or tap, then eases home.
  *
  *   ┌──────────────────────────────────────────────────────────────┐
  *   │                       Start growing          (the page's     │
@@ -26,8 +28,9 @@
  * it, its hand level with the button's middle; while the button is
  * hovered or focused it cheers, hopping with its arms up (owner,
  * 2026-12-09: "the squirrel pointing at the button, to the side, probably
- * the left"). PY 205 sits low on the left, under it, with no link into the
- * button, which would run through the squirrel.
+ * the left"; then "make it bigger"). The button's row sits further under
+ * the line to give it room. PY 205 sits low on the left, below and outside
+ * it, with no link into the button, which would run through the squirrel.
  *
  * Narrow (under 960 px): PY 205 in the band above the headline, HI 210 in
  * the band under the button, no links into the button; the squirrel and
@@ -53,11 +56,12 @@ const SQUIRREL = { point: POINT, cheer: CHEER };
  * The squirrel's height (--sq) and where it stands. Its frame (point and
  * cheer together, Squirrel `frameOf`) is 0.919 as wide as it is tall, and
  * the pointing hand's middle is 0.695 of the way down, so the frame's top
- * sits that far above the button's middle. Wide: in the room left of the
- * button, its fingertips 12 px short of it. Narrow: the row makes room for
- * it on the left (the row's padding), and the two are centred together.
+ * sits that far above the button's middle; the row's top margin keeps that
+ * top under the line above. Wide: in the room left of the button, its
+ * fingertips 12 px short of it. Narrow: the row makes room for it on the
+ * left (the row's padding), and the two are centred together.
  */
-const ROW = 'relative mt-[clamp(32px,_3.4vw,_48px)] inline-flex [--sq:clamp(150px,_12.5vw,_196px)] max-[959px]:pl-[calc(0.919*var(--sq)_+_10px)] max-[959px]:[--sq:clamp(96px,_26vw,_128px)]';
+const ROW = 'relative mt-[clamp(84px,_8vw,_116px)] inline-flex [--sq:clamp(224px,_21vw,_304px)] max-[959px]:mt-[clamp(76px,_21vw,_100px)] max-[959px]:pl-[calc(0.919*var(--sq)_+_10px)] max-[959px]:[--sq:clamp(124px,_36vw,_168px)]';
 const BESIDE = 'absolute right-full top-[calc(50%_-_0.695*var(--sq))] mr-3 h-[var(--sq)] w-auto max-[959px]:left-0 max-[959px]:right-auto max-[959px]:mr-0';
 
 /** Bigger than D1 (6rem at most): the page's last and largest words, one
@@ -81,17 +85,17 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
       ref={section}
       id="cta"
       aria-labelledby="cta-title"
-      className="relative isolate overflow-hidden px-[max(4.2vw,_22px)] pb-[clamp(220px,_20vw,_300px)] pt-[clamp(108px,_15vh,_176px)] max-[959px]:pb-[172px] max-[959px]:pt-[176px]"
+      className="relative isolate overflow-hidden px-[max(4.2vw,_22px)] pb-[clamp(250px,_23vw,_340px)] pt-[clamp(108px,_15vh,_176px)] max-[959px]:pb-[172px] max-[959px]:pt-[176px]"
     >
       <ClosingMap ref={layer} />
 
       <div className="relative z-1 mx-auto flex max-w-[1240px] flex-col items-center text-center">
-        <h2 id="cta-title" ref={fitOneLine} className={HEADLINE}>
+        <h2 id="cta-title" ref={fitOneLine} data-keep-clear className={HEADLINE}>
           Start growing
         </h2>
-        <p className={cn(SENTENCE, 'relative z-1 mt-[clamp(20px,_2.2vw,_32px)] text-balance')}>Free during the beta</p>
+        <p data-keep-clear className={cn(SENTENCE, 'relative z-1 mt-[clamp(20px,_2.2vw,_32px)] text-balance')}>Free during the beta</p>
 
-        <div className={ROW}>
+        <div data-keep-clear className={ROW}>
           <Squirrel pose={cheer ? 'cheer' : 'point'} poses={SQUIRREL} className={BESIDE} />
           {/* The node the map grows toward: it leans, its link follows. */}
           <span ref={magnet} className="relative isolate inline-flex [will-change:transform]">
