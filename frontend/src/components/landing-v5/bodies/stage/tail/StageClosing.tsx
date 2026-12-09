@@ -1,45 +1,27 @@
 'use client';
 
 /**
- * The page's closing call to action: "Start growing", one line, its
- * line and its button, as the biggest type on the page, on the page's plain ground, and the page's
- * knowledge graph back one last time.
- *
- * The one motion (tail/closing): as the section comes up the window, a
- * map grows out of the button, the way the page's semester map draws one:
- * unnamed points, mostly the greens of things known, a few bigger hubs,
- * each linked to its nearest neighbours, round the words and never over
- * them; the link into the button's side first, then every point and link
- * in order of its distance from it. Scrubbed by the scroll and eased, so
- * it plays backwards going up, and a jump to the end still plays it whole.
- * Every point gets out of the way of the mouse (the one under it swells)
- * and ripples away from a press or tap, then eases home; on a fine pointer
- * the button leans toward the pointer and the link into it follows. The
- * owner, 2026-12-09: the named course clusters that stood here were
- * "irrelevant here"; keep nodes like the semester map's, mostly green.
+ * The page's closing call to action, kept simple (owner, 2026-12-09: "make
+ * this intuitive and simple", "center everything", "make the squirrel big,
+ * make it point to the button"): "Start growing", one line and the page's
+ * biggest type, then Sapling's squirrel and the button, centred together
+ * as one, the squirrel pointing at the button, and "Free during the beta"
+ * right under the button. Nothing else: the map, sprouts and dots that
+ * stood here before are gone.
  *
  *   ┌──────────────────────────────────────────────────────────────┐
- *   │  ·  ●──·        ·    Start growing       ·──●    ·      ·    │
- *   │    ·     ·  ·      Free during the beta      ·   ·──·        │
- *   │  ·──●          🐿 ➜ [ Join the beta ]───●──·        ·        │
- *   │       ·  ·──·    ·        ·     ·──●       ·    ·──·    ·    │
+ *   │                      Start growing                           │
+ *   │                 🐿                                           │
+ *   │                 🐿 ➜ [ Join the beta ]                       │
+ *   │                 🐿   Free during the beta                    │
  *   └──────────────────────────────────────────────────────────────┘
  *
- * Sapling's squirrel stands beside the button, on its left, pointing at
- * it, its hand level with the button's middle; while the button is
- * hovered or focused it cheers, hopping with its arms up (owner,
- * 2026-12-09: "the squirrel pointing at the button, to the side, probably
- * the left"; then "make it bigger"). The button's row sits further under
- * the line to give it room. No point stands on it, and no link runs
- * through it.
- *
- * Narrow (under 960 px): fewer points, round the words, and no link into
- * the button; the squirrel and the button side by side, centred as one.
- * Reduced motion: the finished
- * map, still. The map and the squirrel are decorative (aria-hidden); the
- * section is the heading, the line and the button, in that order.
+ * The squirrel stands on the button's left, its hand level with the
+ * button's middle; while the button is hovered or focused it cheers,
+ * hopping with its arms up. It is decorative (aria-hidden); the section is
+ * the heading, the button and its line, in that order.
  */
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { SENTENCE } from '../../../kit/typography';
@@ -47,35 +29,29 @@ import { ONE_LINE, fitOneLine } from '../../../kit/oneLine';
 import { CHEER } from '../../../squirrel/poses/cheer';
 import { POINT } from '../../../squirrel/poses/point';
 import { Squirrel } from '../../../squirrel/Squirrel';
-import { ClosingMap } from './closing/ClosingMap';
-import { useClosingMap } from './closing/useClosingMap';
 
 /** The squirrel beside the button: it points at it, and cheers for it. */
 const SQUIRREL = { point: POINT, cheer: CHEER };
-
-/**
- * The squirrel's height (--sq) and where it stands. Its frame (point and
- * cheer together, Squirrel `frameOf`) is 0.919 as wide as it is tall, and
- * the pointing hand's middle is 0.695 of the way down, so the frame's top
- * sits that far above the button's middle; the row's top margin keeps that
- * top under the line above. Wide: in the room left of the button, its
- * fingertips 12 px short of it. Narrow: the row makes room for it on the
- * left (the row's padding), and the two are centred together.
- */
-const ROW = 'relative mt-[clamp(84px,_8vw,_116px)] inline-flex [--sq:clamp(224px,_21vw,_304px)] max-[959px]:mt-[clamp(76px,_21vw,_100px)] max-[959px]:pl-[calc(0.919*var(--sq)_+_10px)] max-[959px]:[--sq:clamp(124px,_36vw,_168px)]';
-const BESIDE = 'absolute right-full top-[calc(50%_-_0.695*var(--sq))] mr-3 h-[var(--sq)] w-auto max-[959px]:left-0 max-[959px]:right-auto max-[959px]:mr-0';
 
 /** Bigger than D1 (6rem at most): the page's last and largest words, one
  *  line that spans a phone's width (14vw) and stops at 8.75rem. */
 const HEADLINE = `m-0 font-display font-semibold tracking-[-0.03em] text-moss-900 text-[length:clamp(2.9rem,_14vw,_8.75rem)] leading-[0.94] ${ONE_LINE}`;
 
+/**
+ * The squirrel and the button, centred together: the row makes room for
+ * the squirrel on its left (its padding) and the column centres the row.
+ * The squirrel is --sq tall; its frame (point and cheer together, Squirrel
+ * `frameOf`) is 0.919 as wide as it is tall with the pointing hand's
+ * middle 0.695 of the way down, so it stands 0.695 --sq above the
+ * button's middle (36 px down a 72 px button, 28 px down a 56 px one) and
+ * the row's top margin is what keeps its head clear of the heading.
+ */
+const ROW =
+  'relative mt-[calc(0.695*var(--sq)_-_12px)] inline-flex items-start pl-[calc(0.919*var(--sq)_+_14px)] [--sq:clamp(232px,_22vw,_320px)] max-[959px]:[--sq:clamp(132px,_38vw,_176px)] max-sm:mt-[calc(0.695*var(--sq)_-_10px)]';
+const BESIDE =
+  'absolute left-0 top-[calc(36px_-_0.695*var(--sq))] h-[var(--sq)] w-auto max-sm:top-[calc(28px_-_0.695*var(--sq))]';
+
 export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabel?: string }) {
-  const section = useRef<HTMLElement>(null);
-  const layer = useRef<HTMLDivElement>(null);
-  const magnet = useRef<HTMLSpanElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const label = useRef<HTMLSpanElement>(null);
-  useClosingMap({ section, layer, magnet, button, label });
   // The squirrel cheers while the button is hovered or focused.
   const [cheer, setCheer] = useState(false);
   const on = () => setCheer(true);
@@ -83,25 +59,19 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
 
   return (
     <section
-      ref={section}
       id="cta"
       aria-labelledby="cta-title"
-      className="relative isolate overflow-hidden px-[max(4.2vw,_22px)] pb-[clamp(250px,_23vw,_340px)] pt-[clamp(108px,_15vh,_176px)] max-[959px]:pb-[172px] max-[959px]:pt-[176px]"
+      className="relative px-[max(4.2vw,_22px)] pb-[clamp(88px,_9vw,_136px)] pt-[clamp(108px,_15vh,_176px)] max-[959px]:pt-[72px]"
     >
-      <ClosingMap ref={layer} />
-
-      <div className="relative z-1 mx-auto flex max-w-[1240px] flex-col items-center text-center">
-        <h2 id="cta-title" ref={fitOneLine} data-keep-clear className={HEADLINE}>
+      <div className="mx-auto flex max-w-[1240px] flex-col items-center text-center">
+        <h2 id="cta-title" ref={fitOneLine} className={HEADLINE}>
           Start growing
         </h2>
-        <p data-keep-clear className={cn(SENTENCE, 'relative z-1 mt-[clamp(20px,_2.2vw,_32px)] text-balance')}>Free during the beta</p>
 
-        <div data-keep-clear className={ROW}>
+        <div className={ROW}>
           <Squirrel pose={cheer ? 'cheer' : 'point'} poses={SQUIRREL} className={BESIDE} />
-          {/* The node the map grows out of: it leans, its link follows. */}
-          <span ref={magnet} className="relative isolate inline-flex [will-change:transform]">
+          <div className="flex flex-col items-center">
             <Button
-              ref={button}
               variant="primary"
               size="xl"
               onClick={onBeta}
@@ -117,9 +87,10 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
                 'max-sm:h-14 max-sm:px-6 max-sm:text-lg',
               )}
             >
-              <span ref={label} className="block [will-change:transform]">{ctaLabel ?? 'Join the beta'}</span>
+              {ctaLabel ?? 'Join the beta'}
             </Button>
-          </span>
+            <p className={cn(SENTENCE, 'mt-3 whitespace-nowrap')}>Free during the beta</p>
+          </div>
         </div>
       </div>
     </section>
