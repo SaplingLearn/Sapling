@@ -10,6 +10,10 @@
  * concepts the Start card would quiz, and while the student points at a
  * History row it lights that quiz's concepts instead.
  *
+ * Each thing is said once. What the quiz is on is the Start card's own
+ * choice, and how many concepts that is its summary; the map's caption only
+ * says whose concepts are lit, and the mastery card only measures them.
+ *
  * It holds what the student has chosen and nothing else. The page above it
  * (`QuizLauncher`) reads the data and opens the session; every start here
  * ends in one `onOpen` call with the request to send.
@@ -30,6 +34,7 @@ import { AdvancedPanel } from "./AdvancedPanel";
 import { ConceptMap } from "./ConceptMap";
 import { DueCard } from "./DueCard";
 import { HistoryList, type HistoryPreview } from "./HistoryList";
+import { BENTO, TILE } from "./homeKit";
 import {
   defaultLength,
   defaultPreset,
@@ -119,9 +124,9 @@ export function LauncherHome(props: LauncherHomeProps) {
 
   return (
     <>
-      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)_minmax(0,1fr)]">
+      <div className={BENTO}>
         <StartCard
-          className="sm:col-span-2 xl:col-start-2 xl:row-start-1"
+          className={TILE.start}
           options={options}
           subject={chosen.key}
           onSubject={setSubject}
@@ -153,7 +158,7 @@ export function LauncherHome(props: LauncherHomeProps) {
           onAdvanced={() => setAdvanced(true)}
         />
         <DueCard
-          className="xl:col-start-2 xl:row-start-2"
+          className={TILE.due}
           plan={due}
           loading={!props.reviews.ready}
           busy={busy}
@@ -163,28 +168,24 @@ export function LauncherHome(props: LauncherHomeProps) {
           }}
           focused={entry.reviews}
         />
-        <MasteryCard
-          className="xl:col-start-3 xl:row-start-2"
-          of={preview ? (preview.ids.length === 1 ? "this concept" : `these ${preview.ids.length}`) : chosen.label}
-          summary={mastery}
+        <MasteryCard className={TILE.mastery} summary={mastery} />
+        <ConceptMap
+          className={TILE.map}
+          tiles={tiles}
+          edges={edges}
+          lit={lit}
+          tone={preview ? "history" : "start"}
+          caption={preview ? preview.label : "This quiz"}
         />
-        <div className="flex h-96 flex-col sm:col-span-2 xl:col-span-1 xl:col-start-1 xl:row-span-2 xl:row-start-1 xl:h-auto">
-          <ConceptMap
-            tiles={tiles}
-            edges={edges}
-            lit={lit}
-            tone={preview ? "history" : "start"}
-            caption={preview ? preview.label : chosen.label}
-          />
-        </div>
+        <HistoryList
+          className={TILE.history}
+          loading={!props.past.ready}
+          resume={resumeLine(props.past.value.resume)}
+          rows={props.past.value.history.map((row) => historyLine(row, props.past.value.readAt))}
+          hrefFor={props.hrefFor}
+          onPreview={setPreview}
+        />
       </div>
-      <HistoryList
-        loading={!props.past.ready}
-        resume={resumeLine(props.past.value.resume)}
-        rows={props.past.value.history.map((row) => historyLine(row, props.past.value.readAt))}
-        hrefFor={props.hrefFor}
-        onPreview={setPreview}
-      />
       {advanced && !props.covered && (
         <AdvancedPanel
           form={form}

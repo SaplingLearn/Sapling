@@ -19,6 +19,7 @@
  * the paper chooses the concepts and the question types.
  */
 
+import { plural } from "@/lib/plural";
 import type { Document } from "@/lib/types";
 import { historyTitle, scorePercent } from "@/lib/quizV2/history";
 import type {
@@ -98,11 +99,6 @@ export function statusLine(tile: QuizV2ConceptTile): string {
   return `${tier} · ${flag.label}`;
 }
 
-/** "1 concept", "4 concepts". */
-export function conceptCount(n: number): string {
-  return `${n} ${n === 1 ? "concept" : "concepts"}`;
-}
-
 // ── what the quiz is on ─────────────────────────────────────────────────────
 
 /** `linked`: the concepts a link named. `course`: the whole course. */
@@ -125,11 +121,15 @@ export function subjectKey(subject: Subject): string {
   return subject.kind === "exam" ? `${EXAM_KEY}${subject.exam}` : subject.kind;
 }
 
-/** Two names, then a count: "Recursion, Loops and 2 more". */
-export function namesLine(names: string[]): string {
-  const named = names.map((n) => n.trim()).filter(Boolean);
-  if (named.length <= 2) return named.join(", ");
-  return `${named[0]}, ${named[1]} and ${named.length - 2} more`;
+/**
+ * What a set of concepts is called: "Recursion · Loops +2 more". The one
+ * wording for it, which is the History list's own (`historyTitle`), so a
+ * link's concepts, the quiz left unfinished and a finished quiz all read
+ * the same way.
+ */
+export function conceptsTitle(concepts: readonly { name: string }[]): string {
+  // `historyTitle` reads the names and nothing else of the row.
+  return historyTitle({ concepts } as unknown as QuizV2HistoryRow);
 }
 
 /** The tiles a link's concepts name, in the link's order. A concept the
@@ -159,8 +159,8 @@ export function subjectOptions(
     out.push({
       key: "linked",
       subject: { kind: "linked" },
-      label: namesLine(named.map((t) => t.name)),
-      sub: conceptCount(named.length),
+      label: conceptsTitle(named),
+      sub: plural(named.length, "concept"),
     });
   }
   out.push({
@@ -174,7 +174,7 @@ export function subjectOptions(
       key: `${EXAM_KEY}${exam}`,
       subject: { kind: "exam", exam },
       label: exam,
-      sub: conceptCount(tiles.filter((t) => (t.exams ?? []).includes(exam)).length),
+      sub: plural(tiles.filter((t) => (t.exams ?? []).includes(exam)).length, "concept"),
     });
   }
   return out;
@@ -265,7 +265,7 @@ export function minutesFor(config: QuizV2Config, preset: string, length: string)
 
 /** "9 concepts · about 16 min". */
 export function startSummary(concepts: number, minutes: number): string {
-  return `${conceptCount(concepts)} · about ${minutes} min`;
+  return `${plural(concepts, "concept")} · about ${minutes} min`;
 }
 
 /** "Quick 5", "Standard 12", "Deep 20". */
@@ -365,20 +365,6 @@ export function twinRequest(
     types: [],
     concepts: [],
   };
-}
-
-// ── the due card ────────────────────────────────────────────────────────────
-
-/** "8 questions". */
-export function questionCount(n: number): string {
-  return `${n} ${n === 1 ? "question" : "questions"}`;
-}
-
-/** "5 questions · about 6 minutes". */
-export function dueLine(plan: QuizV2ReviewPlan): string {
-  const q = `${plan.questions} question${plan.questions === 1 ? "" : "s"}`;
-  const m = `${plan.minutes} minute${plan.minutes === 1 ? "" : "s"}`;
-  return `${q} · about ${m}`;
 }
 
 // ── files ───────────────────────────────────────────────────────────────────
@@ -491,7 +477,7 @@ export interface HistoryLine {
   when: string;
   /** The concepts it covered, in the order it asked about them. */
   conceptIds: string[];
-  /** "12 questions": the date has its own column. */
+  /** "Nov 24 · 12 questions". */
   meta: string;
   /** "83%", or "" when the session kept no score. */
   score: string;
@@ -500,15 +486,13 @@ export interface HistoryLine {
 /** One finished quiz, as the home lists it. */
 export function historyLine(row: QuizV2HistoryRow, now: Date): HistoryLine {
   const percent = scorePercent(row);
-  const questions = row.questions
-    ? `${row.questions} question${row.questions === 1 ? "" : "s"}`
-    : "";
+  const when = whenLabel(row.completed_at, now);
   return {
     id: row.id,
     title: historyTitle(row),
-    when: whenLabel(row.completed_at, now),
+    when,
     conceptIds: row.concepts.map((c) => c.concept_id),
-    meta: questions,
+    meta: [when, row.questions ? plural(row.questions, "question") : ""].filter(Boolean).join(" · "),
     score: percent === null ? "" : `${percent}%`,
   };
 }
@@ -517,9 +501,7 @@ export interface ResumeLine {
   id: string;
   title: string;
   conceptIds: string[];
-  /** "4 of 12". */
-  progress: string;
-  /** "3 of 12 answered". */
+  /** "3 of 12 answered": how far in, said once. */
   meta: string;
 }
 
@@ -528,14 +510,12 @@ export function resumeLine(found: QuizV2Resumable | null): ResumeLine | null {
   const session = found?.session;
   const total = found?.progress?.total ?? 0;
   if (!session || total === 0) return null;
-  const names = (found?.concepts ?? []).map((c) => c.name);
-  const answered = found?.progress?.answered ?? 0;
+  const concepts = found?.concepts ?? [];
   return {
     id: session.id,
-    title: namesLine(names) || "Your quiz",
-    conceptIds: (found?.concepts ?? []).map((c) => c.concept_id),
-    progress: `${answered} of ${total}`,
-    meta: `${answered} of ${total} answered`,
+    title: conceptsTitle(concepts),
+    conceptIds: concepts.map((c) => c.concept_id),
+    meta: `${found?.progress?.answered ?? 0} of ${total} answered`,
   };
 }
 
@@ -563,7 +543,7 @@ export function masterySummary(
   const weak = chosen.filter((t) => t.misconception).length;
   const due = chosen.filter((t) => dueIds.has(t.concept_id)).length;
   const parts = [
-    weak > 0 ? `${weak} weak ${weak === 1 ? "point" : "points"}` : "",
+    weak > 0 ? plural(weak, "weak point") : "",
     due > 0 ? `${due} due` : "",
   ].filter(Boolean);
   if (parts.length > 0) return { percent, line: parts.join(" · ") };

@@ -4,18 +4,20 @@
  * Due for review (§16), as one of the quiz home's two small cards.
  *
  * A quick review is not a saved list: it is the concepts the schedule says
- * are due, and Start builds an ordinary quiz on them. The two numbers a
- * student needs are on the card before they commit: how many questions, and
- * about how long.
+ * are due, and Start builds an ordinary quiz on them. What a student needs
+ * before they commit is on the card, each number once: how many questions,
+ * how many concepts (of how many due, when this review does not clear the
+ * backlog), and about how long.
  */
 
 import React from "react";
 
-import { Button } from "@/components/ui/Button";
+import { Skeleton } from "@/components/Skeleton";
 import { cn } from "@/lib/cn";
+import { plural } from "@/lib/plural";
 import type { QuizV2ReviewPlan } from "@/lib/quizV2/types";
 
-import { conceptCount, questionCount } from "./launcherModel";
+import { FIGURE, HomeButton, HomeCard, NOTE } from "./homeKit";
 
 export interface DueCardProps {
   /** Null when nothing is due, or the read failed. */
@@ -30,12 +32,11 @@ export interface DueCardProps {
 }
 
 export function DueCard({ plan, loading, busy, starting, onStart, focused = false, className }: DueCardProps) {
-  const headingId = React.useId();
   const ref = React.useRef<HTMLElement>(null);
   const due = plan?.due ?? [];
 
   // Once, when the card first has something to say: a focus that landed on
-  // "Checking…" would be announced and then replaced.
+  // the loading card would be announced and then replaced.
   const landed = React.useRef(false);
   React.useEffect(() => {
     if (!focused || loading || landed.current) return;
@@ -45,56 +46,56 @@ export function DueCard({ plan, loading, busy, starting, onStart, focused = fals
   }, [focused, loading]);
 
   return (
-    <section
+    <HomeCard
       ref={ref}
       tabIndex={-1}
-      aria-labelledby={headingId}
-      className={cn(
-        "card flex min-w-0 flex-col gap-1.5 px-4.5 py-4 outline-none focus-visible:border-accent",
-        className,
-      )}
-      data-testid="quiz-v2-due-card"
+      title="Due for review"
+      aria-busy={loading || undefined}
+      className={cn("outline-none focus-visible:border-accent", className)}
+      testid="quiz-v2-due-card"
     >
-      <h2 id={headingId} className="m-0 font-sans text-xs font-semibold text-text-muted">
-        Due for review
-      </h2>
       {loading ? (
-        <p role="status" className="m-0 text-md text-text-muted" data-testid="quiz-v2-due-loading">
-          Checking what&apos;s due…
+        <DueLoading />
+      ) : !plan || due.length === 0 ? (
+        <p className={FIGURE} data-testid="quiz-v2-due-none">
+          All caught up
         </p>
-      ) : due.length === 0 ? (
-        <>
-          <p className="h-serif m-0 text-4xl leading-tight text-text">All caught up</p>
-          <p className="m-0 text-md text-text-muted" data-testid="quiz-v2-due-none">
-            Nothing due right now
-          </p>
-        </>
       ) : (
         <>
-          <p className="h-serif m-0 text-4xl leading-tight text-text tabular-nums" data-testid="quiz-v2-due-meta">
-            {questionCount(plan!.questions)}
-          </p>
-          <p className="m-0 text-md text-text-muted">
-            {conceptCount(due.length)} · about {plan!.minutes} min
-          </p>
-          {/* The backlog, only when this review does not clear it. */}
-          {plan!.due_total > due.length && (
-            <p className="m-0 text-sm text-text-muted" data-testid="quiz-v2-due-backlog">
-              {due.length} of {plan!.due_total} concepts due
+          <div className="flex flex-col gap-1">
+            <p className={FIGURE} data-testid="quiz-v2-due-meta">
+              {plural(plan.questions, "question")}
             </p>
-          )}
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={onStart}
-            disabled={busy}
-            className="mt-auto self-start"
-            data-testid="quiz-v2-due-start"
-          >
+            <p className={NOTE}>
+              {/* The backlog, only when this review does not clear it. */}
+              {plan.due_total > due.length ? (
+                <span data-testid="quiz-v2-due-backlog">
+                  {due.length} of {plan.due_total} concepts due
+                </span>
+              ) : (
+                plural(due.length, "concept")
+              )}
+              {" · "}about {plan.minutes} min
+            </p>
+          </div>
+          <HomeButton onClick={onStart} disabled={busy} className="mt-auto self-start" data-testid="quiz-v2-due-start">
             {starting ? "Starting…" : "Start review"}
-          </Button>
+          </HomeButton>
         </>
       )}
-    </section>
+    </HomeCard>
+  );
+}
+
+/** The card's own shapes while the schedule is read: figure, note, button. */
+function DueLoading() {
+  return (
+    <div role="status" aria-label="Checking what's due" className="flex flex-1 flex-col gap-4" data-testid="quiz-v2-due-loading">
+      <div className="flex flex-col gap-2">
+        <Skeleton width={148} height={32} />
+        <Skeleton width={172} height={13} />
+      </div>
+      <Skeleton width={124} height={40} className="mt-auto" />
+    </div>
   );
 }

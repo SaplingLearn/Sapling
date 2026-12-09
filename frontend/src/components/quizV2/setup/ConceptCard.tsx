@@ -11,17 +11,20 @@
  * read a concept's tier here.
  */
 
+import { tierFor } from "@/lib/graph/nodeStyle";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
 export type Tier = "mastered" | "learning" | "struggling" | "new";
 
-/** The handoff's thresholds, and the app's: `shown_mastery` is the same
- *  number the knowledge map bands, so the words have to match it. */
+/**
+ * The app's own bands (`tierFor`: 0.95 / 0.3 / 0.1), not a copy of them:
+ * `shown_mastery` is the number the knowledge map and the quiz summary band,
+ * so a concept is in the same tier here as it is there. The quiz calls the
+ * lowest one "new".
+ */
 export function tierOf(mastery: number): Tier {
-  if (mastery >= 0.75) return "mastered";
-  if (mastery >= 0.45) return "learning";
-  if (mastery >= 0.1) return "struggling";
-  return "new";
+  const tier = tierFor(mastery);
+  return tier === "unexplored" ? "new" : tier;
 }
 
 export const TIER_LABEL: Record<Tier, string> = {

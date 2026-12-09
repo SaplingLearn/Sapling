@@ -11,8 +11,9 @@ import {
   kindOf,
   lengthChips,
   masterySummary,
+  conceptsTitle,
+  historyLine,
   minutesFor,
-  namesLine,
   newSessionHref,
   offeredPresets,
   pastSessionHref,
@@ -45,10 +46,13 @@ it("searches names and units, ignoring case", () => {
   expect(searched(TILES, "")).toEqual(TILES);
 });
 
-it("names two concepts and counts the rest", () => {
-  expect(namesLine(["A"])).toBe("A");
-  expect(namesLine(["A", "B"])).toBe("A, B");
-  expect(namesLine(["A", "B", "C", "D"])).toBe("A, B and 2 more");
+it("names two concepts and counts the rest, the way History titles a quiz", () => {
+  const named = (...names: string[]) => names.map((name) => ({ name }));
+  expect(conceptsTitle(named("A"))).toBe("A");
+  expect(conceptsTitle(named("A", "B"))).toBe("A · B");
+  expect(conceptsTitle(named("A", "B", "C", "D"))).toBe("A · B +2 more");
+  // A link's concepts are named in the same words.
+  expect(subjectOptions(TILES, ["n2", "n1", "n3"], true)[0].label).toBe("Loops · Recursion +1 more");
 });
 
 it("offers a link's concepts first, and leaves out ones the student does not have", () => {
@@ -108,6 +112,39 @@ it("dates a quiz as Today or by its day", () => {
 it("has no resume line without an unfinished quiz", () => {
   expect(resumeLine(null)).toBeNull();
   expect(resumeLine({ session: null })).toBeNull();
+});
+
+it("titles an unfinished quiz as a finished one, and says how far in it is once", () => {
+  const concepts = [
+    { concept_id: "n1", name: "Recursion", mastery: 0.2 },
+    { concept_id: "n2", name: "Loops", mastery: 0.5 },
+    { concept_id: "n3", name: "Graphs", mastery: 0.8 },
+  ];
+  const session = { id: "qs_9" } as NonNullable<Parameters<typeof resumeLine>[0]>["session"];
+  expect(resumeLine({ session, progress: { answered: 3, total: 12 }, concepts })).toEqual({
+    id: "qs_9",
+    title: "Recursion · Loops +1 more",
+    conceptIds: ["n1", "n2", "n3"],
+    meta: "3 of 12 answered",
+  });
+  const finished = historyLine(
+    {
+      id: "qs_7",
+      course_id: "c1",
+      completed_at: new Date(2026, 10, 24, 9).toISOString(),
+      questions: 1,
+      answered: 1,
+      correct: 1,
+      concepts: concepts.map((c) => ({ ...c, before: null, after: null })) as never,
+    },
+    new Date(2026, 11, 8, 15),
+  );
+  expect(finished).toMatchObject({
+    title: "Recursion · Loops +1 more",
+    when: "Nov 24",
+    meta: "Nov 24 · 1 question",
+    score: "100%",
+  });
 });
 
 it("builds the home's address and the session's from it", () => {

@@ -8,20 +8,12 @@
 import React from "react";
 
 import { Button } from "@/components/ui/Button";
-import { CheckBox } from "@/components/ui/Menu";
 import { SearchField } from "@/components/ui/SearchField";
 import type { QuizV2ConceptTile } from "@/lib/quizV2/types";
 
 import { Field } from "./Field";
 import { searched, shelves, statusLine } from "./launcherModel";
-
-/** A row of a checklist: the tick, the name, and one muted line. */
-export const CHECK_ROW =
-  "flex w-full items-center gap-3 border-0 bg-transparent px-3 py-2 text-left text-md text-text " +
-  "hover:bg-bg-subtle aria-disabled:cursor-not-allowed aria-disabled:text-text-muted aria-disabled:hover:bg-transparent";
-
-/** The scrolling box a checklist sits in. */
-export const CHECK_LIST = "max-h-60 overflow-y-auto overscroll-contain rounded-md border border-border";
+import { PICK_LIST, PickRow } from "./PickList";
 
 export interface ConceptPickerProps {
   tiles: QuizV2ConceptTile[];
@@ -58,7 +50,7 @@ export function ConceptPicker({ tiles, selected, onToggle, onSet, onClear }: Con
         status={query ? `${found.length} found` : ""}
         testid="quiz-v2-advanced-search"
       />
-      <div className={CHECK_LIST} data-testid="quiz-v2-advanced-concepts">
+      <div className={PICK_LIST} data-testid="quiz-v2-advanced-concepts">
         {found.length === 0 ? (
           <p className="m-0 px-3 py-4 text-md text-text-muted" data-testid="quiz-v2-advanced-concepts-empty">
             {tiles.length === 0 ? "This course has no concepts yet." : "No concepts match that search."}
@@ -80,24 +72,17 @@ export function ConceptPicker({ tiles, selected, onToggle, onSet, onClear }: Con
                     {allOn ? "Clear" : "Select all"}
                   </Button>
                 </div>
-                {shelf.tiles.map((tile) => {
-                  const on = selected.includes(tile.concept_id);
-                  return (
-                    <button
-                      key={tile.concept_id}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={on}
-                      onClick={() => onToggle(tile.concept_id)}
-                      className={CHECK_ROW}
-                      data-testid={`quiz-v2-advanced-concept-${tile.concept_id}`}
-                    >
-                      <CheckBox checked={on} />
-                      <span className="min-w-0 flex-1 truncate font-medium">{tile.name}</span>
-                      <span className="shrink-0 text-sm text-text-muted">{statusLine(tile)}</span>
-                    </button>
-                  );
-                })}
+                {shelf.tiles.map((tile) => (
+                  <PickRow
+                    key={tile.concept_id}
+                    role="checkbox"
+                    checked={selected.includes(tile.concept_id)}
+                    onPick={() => onToggle(tile.concept_id)}
+                    name={tile.name}
+                    note={statusLine(tile)}
+                    testid={`quiz-v2-advanced-concept-${tile.concept_id}`}
+                  />
+                ))}
               </div>
             );
           })

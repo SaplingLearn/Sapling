@@ -122,8 +122,59 @@ it("opens on the student's first course, with the whole course chosen", async ()
   expect(screen.getByTestId("quiz-v2-length-quick")).toHaveTextContent("5");
   // The whole course on a Standard 12 is the twelve neediest, here all four.
   expect(screen.getByTestId("quiz-v2-start-summary")).toHaveTextContent("4 concepts · about");
-  expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent("Whole course · 4 of 4");
   expect(api.create).not.toHaveBeenCalled();
+});
+
+it("says what the quiz is on, and how many concepts that is, once", async () => {
+  view();
+  await screen.findByTestId("quiz-v2-start-card");
+  choose("exam:Midterm 1");
+  const home = screen.getByTestId("quiz-v2-home");
+  // The Start card's own choice names it; no other card repeats the name.
+  expect(home.textContent!.split("Midterm 1")).toHaveLength(2);
+  expect(screen.getByTestId("quiz-v2-subject")).toHaveTextContent("Midterm 1");
+  // Its summary counts the concepts; the map's caption is only its key.
+  expect(home.textContent!.split("2 concepts")).toHaveLength(2);
+  expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent(/^This quiz$/);
+  expect(screen.getByTestId("quiz-v2-mastery-card")).toHaveTextContent(/^Your mastery35%/);
+});
+
+it("draws every tile as one card, with one title style and one gap", async () => {
+  api.history.mockResolvedValue({
+    sessions: [
+      { id: "qs_7", course_id: "c1", completed_at: null, questions: 5, answered: 5, correct: 4, concepts: [] },
+    ],
+  });
+  view();
+  await screen.findByTestId("quiz-v2-history-row-qs_7");
+  const tiles = ["start-card", "due-card", "mastery-card", "concept-map", "history"].map((id) =>
+    screen.getByTestId(`quiz-v2-${id}`),
+  );
+  for (const tile of tiles) {
+    expect(tile).toHaveClass("card");
+    expect(tile).toHaveTwStyle({ padding: "20px" });
+    // All five sit in the one grid, so the gap between any two is the grid's.
+    expect(tile.parentElement).toBe(tiles[0].parentElement);
+  }
+  const titles = within(screen.getByTestId("quiz-v2-home")).getAllByRole("heading", { level: 2 });
+  expect(titles.map((h) => h.textContent)).toEqual([
+    "Start a quiz",
+    "Due for review",
+    "Your mastery",
+    "Concepts",
+    "History",
+  ]);
+  expect(new Set(titles.map((h) => h.className)).size).toBe(1);
+  expect(tiles[0].parentElement).toHaveTwStyle({ gap: "16px" });
+});
+
+it("keeps the buttons that sit side by side at one height, the primary last", async () => {
+  view();
+  const start = await screen.findByTestId("quiz-v2-start");
+  const more = screen.getByTestId("quiz-v2-advanced-open");
+  expect(start).toHaveTwStyle({ height: "40px" });
+  expect(more).toHaveTwStyle({ height: "40px" });
+  expect(more.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 it("starts a whole-course quiz on the concepts that need the most work", async () => {
@@ -208,6 +259,10 @@ it("says what is due and starts a quick review of it", async () => {
   view();
   expect(await screen.findByTestId("quiz-v2-due-meta")).toHaveTextContent("4 questions");
   expect(screen.getByTestId("quiz-v2-due-backlog")).toHaveTextContent("2 of 6 concepts due");
+  // Each number once: the questions, the concepts of the backlog, the time.
+  expect(screen.getByTestId("quiz-v2-due-card")).toHaveTextContent(
+    /^Due for review4 questions2 of 6 concepts due · about 3 minStart review$/,
+  );
   expect(api.reviews).toHaveBeenCalledWith("u1", { courseId: "c1" });
   fireEvent.click(screen.getByTestId("quiz-v2-due-start"));
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
@@ -222,10 +277,30 @@ it("says what is due and starts a quick review of it", async () => {
   });
 });
 
-it("says so quietly when nothing is due", async () => {
+it("says so once when nothing is due", async () => {
   view();
-  expect(await screen.findByTestId("quiz-v2-due-none")).toHaveTextContent("Nothing due right now");
+  await screen.findByTestId("quiz-v2-due-none");
+  expect(screen.getByTestId("quiz-v2-due-card")).toHaveTextContent(/^Due for reviewAll caught up$/);
   expect(screen.queryByTestId("quiz-v2-due-start")).toBeNull();
+});
+
+it("counts the due concepts plainly when the review clears them all", async () => {
+  api.reviews.mockResolvedValue({ ...DUE, due_total: 2 });
+  view();
+  await screen.findByTestId("quiz-v2-due-meta");
+  expect(screen.getByTestId("quiz-v2-due-card")).toHaveTextContent(
+    /^Due for review4 questions2 concepts · about 3 minStart review$/,
+  );
+  expect(screen.queryByTestId("quiz-v2-due-backlog")).toBeNull();
+});
+
+it("holds the due card's shape while the schedule is read", async () => {
+  api.reviews.mockReturnValue(new Promise(() => {}));
+  view();
+  const loading = await screen.findByTestId("quiz-v2-due-loading");
+  expect(loading).toHaveAttribute("role", "status");
+  expect(screen.getByTestId("quiz-v2-due-card")).toHaveAttribute("aria-busy", "true");
+  expect(loading.querySelectorAll(".skeleton").length).toBeGreaterThan(0);
 });
 
 it("keeps the page working when the due read fails", async () => {
@@ -249,8 +324,7 @@ it("lights the concepts the Start card would quiz, and the mastery card follows"
   choose("exam:Midterm 1");
   // Midterm 1 is Recursion (20%) and Loops (50%).
   expect(litIds()).toEqual(["n1", "n2"]);
-  expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent("Midterm 1 · 2 of 4");
-  expect(screen.getByTestId("quiz-v2-mastery-card")).toHaveTextContent("Your mastery of Midterm 1");
+  expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent("This quiz");
   expect(screen.getByTestId("quiz-v2-mastery-percent")).toHaveTextContent("35%");
 });
 
@@ -272,11 +346,12 @@ it("lights a past quiz's concepts while the student points at its row, then lets
   const row = await screen.findByTestId("quiz-v2-history-row-qs_7");
   fireEvent.mouseEnter(row);
   expect(litIds()).toEqual(["n3"]);
-  expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent("Nov 24 quiz · 1 of 4");
-  expect(screen.getByTestId("quiz-v2-mastery-card")).toHaveTextContent("Your mastery of this concept");
+  // The map's caption says whose concepts are lit; the mastery card follows.
+  expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent(/^Nov 24 quiz$/);
   expect(screen.getByTestId("quiz-v2-mastery-percent")).toHaveTextContent("80%");
   fireEvent.mouseLeave(row);
   expect(litIds()).toEqual(["n1", "n2", "n3", "n4"]);
+  expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent(/^This quiz$/);
   // Keyboard focus points at a row the same way.
   fireEvent.focus(row);
   expect(litIds()).toEqual(["n3"]);
@@ -288,7 +363,11 @@ it("lists the unfinished quiz first, then the finished ones", async () => {
   api.resume.mockResolvedValue({
     session: { id: "qs_9" },
     progress: { answered: 3, total: 12 },
-    concepts: [{ concept_id: "n1", name: "Recursion" }],
+    concepts: [
+      { concept_id: "n1", name: "Recursion" },
+      { concept_id: "n2", name: "Loops" },
+      { concept_id: "n3", name: "Graphs" },
+    ],
   });
   api.history.mockResolvedValue({
     sessions: [
@@ -309,15 +388,14 @@ it("lists the unfinished quiz first, then the finished ones", async () => {
   });
   view();
   const resume = await screen.findByTestId("quiz-v2-history-resume");
-  expect(resume).toHaveTextContent("Recursion");
-  expect(resume).toHaveTextContent("Unfinished · 3 of 12 answered");
-  expect(resume).toHaveTextContent("Continue");
+  // Titled as a finished quiz is, and "in progress" said once: the chip,
+  // beside how far in it is.
+  expect(resume).toHaveTextContent(/^Recursion · Loops \+1 more3 of 12 answeredIn progress$/);
+  expect(within(resume).getByText("In progress")).toHaveClass("chip");
   expect(resume).toHaveAttribute("href", "/quiz/session/qs_9?from=builder&return=%2Fquiz%3Fcourse%3Dc1");
 
   const finished = screen.getByTestId("quiz-v2-history-row-qs_7");
-  expect(finished).toHaveTextContent("Recursion · Loops");
-  expect(finished).toHaveTextContent("Nov 24");
-  expect(finished).toHaveTextContent("12 questions");
+  expect(finished).toHaveTextContent(/^Recursion · LoopsNov 24 · 12 questions75%$/);
   expect(finished).toHaveAttribute("href", "/quiz/session/qs_7?from=builder&return=%2Fquiz%3Fcourse%3Dc1");
   expect(screen.getByTestId("quiz-v2-history-score-qs_7")).toHaveTextContent("75%");
   // A session that kept no score shows none, rather than 0%.
@@ -357,7 +435,7 @@ it("opens on the concept a link named, and starts on it", async () => {
 
 it("names several linked concepts, in the link's order", async () => {
   view("concepts=n2,n1");
-  expect(await screen.findByTestId("quiz-v2-subject")).toHaveTextContent("Loops, Recursion");
+  expect(await screen.findByTestId("quiz-v2-subject")).toHaveTextContent("Loops · Recursion");
   fireEvent.click(screen.getByTestId("quiz-v2-start"));
   await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(sent().concepts).toEqual(["n2", "n1"]);
@@ -405,7 +483,10 @@ it("opens on the course a link named", async () => {
 it("waits for the course list before reading anything", async () => {
   term.value = { courses: [], enrolled: [], ready: false, failed: false };
   const { rerender } = view();
-  expect(screen.getByTestId("quiz-v2-home-loading")).toBeInTheDocument();
+  // The bento in outline, not a line of text.
+  const loading = screen.getByTestId("quiz-v2-home-loading");
+  expect(loading).toHaveAttribute("aria-busy", "true");
+  expect(loading.querySelectorAll(".card")).toHaveLength(5);
   expect(api.setup).not.toHaveBeenCalled();
   term.value = { courses: [COURSES[0]], enrolled: COURSES, ready: true, failed: false };
   rerender(<QuizLauncher />);

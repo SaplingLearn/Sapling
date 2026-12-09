@@ -228,7 +228,51 @@ it("says so when the files cannot be read, and still starts on concepts", async 
   expect(screen.getByTestId("quiz-v2-advanced-start")).toBeEnabled();
 });
 
-// ── length and question mix ─────────────────────────────────────────────────
+// ── the footer ──────────────────────────────────────────────────────────────
+
+it("ends in the house footer: the note, Cancel, then the one primary, at one height", async () => {
+  await openPanel();
+  const footer = screen.getByTestId("quiz-v2-advanced").querySelector("footer")!;
+  expect(Array.from(footer.children).map((el) => el.getAttribute("data-testid"))).toEqual([
+    "quiz-v2-advanced-why",
+    "quiz-v2-advanced-cancel",
+    "quiz-v2-advanced-start",
+  ]);
+  expect(screen.getByTestId("quiz-v2-advanced-cancel")).toHaveTwStyle({ height: "40px" });
+  expect(screen.getByTestId("quiz-v2-advanced-start")).toHaveTwStyle({ height: "40px" });
+});
+
+it("puts a file that could not be read in the footer's note, in place of the reason", async () => {
+  api.readSet.mockRejectedValue(new Error("down"));
+  await openPanel();
+  fireEvent.click(screen.getByTestId("quiz-v2-advanced-mode-twin"));
+  fireEvent.click(await screen.findByTestId("quiz-v2-twin-file-d1"));
+  fireEvent.click(screen.getByTestId("quiz-v2-advanced-start"));
+  const error = await screen.findByTestId("quiz-v2-twin-error");
+  expect(error.parentElement?.tagName).toBe("FOOTER");
+  expect(error).toHaveAttribute("role", "alert");
+  // It is the twin's: the other tab's footer does not carry it.
+  fireEvent.click(screen.getByTestId("quiz-v2-advanced-mode-pick"));
+  expect(screen.queryByTestId("quiz-v2-twin-error")).toBeNull();
+});
+
+// ── style and length ────────────────────────────────────────────────────────
+
+it("calls the style and the length what the Start card calls them", async () => {
+  const panel = await openPanel();
+  const labels = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll(".label-micro")).map((el) => el.textContent);
+  expect(labels(screen.getByTestId("quiz-v2-start-card"))).toEqual(["Studying for", "Style", "Length"]);
+  expect(labels(panel)).toEqual(["Concepts", "Unit 2", "Unit 1", "Files", "Style", "Length"]);
+});
+
+it("draws the files while they load as rows in outline", async () => {
+  api.documents.mockReturnValue(new Promise(() => {}));
+  await openPanel();
+  const loading = screen.getByTestId("quiz-v2-files-loading");
+  expect(loading).toHaveAttribute("aria-busy", "true");
+  expect(loading.querySelectorAll(".skeleton").length).toBeGreaterThan(0);
+});
 
 it("sends the length and the question mix the student picked", async () => {
   await openPanel();
@@ -308,7 +352,9 @@ it("reads the chosen file, keeps every question, and opens the practice", async 
   // One read, of the one file.
   expect(api.readSet).toHaveBeenCalledWith("u1", { kind: "exam", document_ids: ["d1"], course_id: "c1" });
   expect(await screen.findByTestId("quiz-v2-twin-reading")).toBeInTheDocument();
-  expect(start).toHaveTextContent("Reading your file…");
+  // Said once, in the footer's note; the button only says it is busy.
+  expect(screen.getByTestId("quiz-v2-twin-reading")).toHaveTextContent("Reading your file. This can take a minute.");
+  expect(start).toHaveTextContent(/^Reading…$/);
   expect(start).toBeDisabled();
   expect(api.create).not.toHaveBeenCalled();
 

@@ -39,6 +39,7 @@ import type { QuizV2GenerateRequest } from "@/lib/quizV2/types";
 import { ALL_COURSES, CoursePicker } from "../../study/CoursePicker";
 import { useTermCourses } from "../../studyGuide/home/useTermCourses";
 import { QuizV2Error } from "../QuizV2States";
+import { HomeLoading } from "./HomeLoading";
 import { LauncherHome, type StartKind } from "./LauncherHome";
 import {
   defaultLength,
@@ -94,11 +95,7 @@ function LauncherStatus({
     );
   }
   if (ready) return null;
-  return (
-    <p role="status" className="m-0 text-md text-text-muted" data-testid="quiz-v2-home-loading">
-      Getting your concepts…
-    </p>
-  );
+  return <HomeLoading />;
 }
 
 /**
@@ -227,8 +224,12 @@ export function QuizLauncher() {
           </>
         }
       />
-      {/* `tool-enter`: the Study tools' arrival fade (globals.css). */}
-      <div className="tool-enter flex w-full max-w-280 min-w-0 flex-col gap-6 px-8 pt-6 pb-14">
+      {/* The body of a page under a TopBar, as the Study guides home has it:
+          24px 32px 56px and a 24px gap, stepping down on a narrow screen.
+          Centred at the bento's own width: its tiles keep their size on a
+          wide screen and the space around them grows.
+          `tool-enter`: the Study tools' arrival fade (globals.css). */}
+      <div className="tool-enter mx-auto flex w-full max-w-280 min-w-0 flex-col gap-6 px-5 pt-4 pb-10 md:px-8 md:pt-6 md:pb-14">
         <LauncherStatus
           failure={failure}
           onRetry={() => failure && void open(failure.kind, failure.body)}
