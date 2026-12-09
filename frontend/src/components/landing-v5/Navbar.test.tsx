@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /**
  * The landing's top row: no bar under it at any scroll, and not fixed, so it
- * scrolls away with the hero and never comes back over the page.
+ * scrolls away with the hero and never comes back over the page. Sign In is
+ * held in the window's corner; past a stacked hero it is the solid button
+ * and Get Started has slid away.
  */
 import React, { useRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -9,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Navbar } from './Navbar';
 import { NAV_LIGHT } from './navTheme';
 
-function Page() {
+function Page({ condensed = false }: { condensed?: boolean }) {
   const navRef = useRef<HTMLElement | null>(null);
   return (
     <div>
@@ -21,6 +23,7 @@ function Page() {
         onLogoClick={() => {}}
         onSignIn={() => {}}
         onGetStarted={() => {}}
+        condensed={condensed}
       />
       <section data-testid="hero" />
       <section data-testid="after" />
@@ -64,5 +67,30 @@ describe('Navbar row', () => {
     heroBottomAt(-400);
     expect(bar()).toHaveTwStyle({ position: 'absolute' });
     expect(bar().style.transform).toBe('');
+  });
+
+  it('holds Sign In in the window, not in the row', () => {
+    render(<Page />);
+    expect(screen.getByTestId('signin-trigger').parentElement).toHaveTwStyle({ position: 'fixed' });
+  });
+
+  it('over the hero, Sign In is words beside the Get Started button', () => {
+    render(<Page />);
+    const signIn = screen.getByTestId('signin-trigger');
+    expect(signIn.style.background).toBe('transparent');
+    expect(screen.getByTestId('landing-get-started').parentElement).not.toHaveAttribute('inert');
+    expect(screen.getByTestId('landing-get-started')).toHaveTwStyle({ opacity: '1' });
+  });
+
+  it('past a stacked hero, Sign In is the solid button and Get Started is gone', () => {
+    render(<Page condensed />);
+    const signIn = screen.getByTestId('signin-trigger');
+    // The Get Started button's own fill and ink (jsdom gives them as rgb()).
+    const cta = screen.getByTestId('landing-get-started');
+    expect(signIn.style.background).toBe(cta.style.background);
+    expect(signIn.style.color).toBe(cta.style.color);
+    expect(cta.parentElement).toHaveAttribute('inert');
+    expect(cta.parentElement).toHaveTwStyle({ maxWidth: '0px' });
+    expect(cta).toHaveTwStyle({ opacity: '0', visibility: 'hidden' });
   });
 });

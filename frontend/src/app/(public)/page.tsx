@@ -112,6 +112,7 @@ export default function LandingPage() {
         getStarted={!split}
         corner={split}
         logo={navLogo}
+        condensed={!split && pastHero}
       />
 
       <SignInModal

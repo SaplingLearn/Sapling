@@ -8,7 +8,10 @@
  * the whole way down (owner, 2026-12-08: "always there as the user
  * scrolls"), as bare words: no band, blur or hairline ever crosses the
  * page, and nothing pops in or out. Over the hero it sits on the hero's own
- * ground, which is drawn for it. (A fixed bar, hidden on a scroll down and
+ * ground, which is drawn for it. Past a stacked hero (phones, narrow
+ * windows), where the sections run under the corner, Get Started slides
+ * away and Sign In fills in as the solid button, so it reads over whatever
+ * passes beneath (`condensed`). (A fixed bar, hidden on a scroll down and
  * shown on any scroll up, then solid, then frosted past the hero, were each
  * tried and dropped.)
  *
@@ -49,6 +52,9 @@ const risen = (on: boolean) => (on ? '[transform:translateY(0)]' : '[transform:t
  *  tighter (components.css, under 640px). */
 const HELD = 'fixed z-50 top-5 right-[max(4.2vw,22px)] h-10 max-sm:top-3.5 max-sm:right-[18px]';
 
+/** Sign In and Get Started change face together, over the same time. */
+const FOLD = '[transition-duration:420ms] [transition-timing-function:var(--ease-out)]';
+
 export function Navbar({
   navRef,
   heroMounted,
@@ -61,6 +67,7 @@ export function Navbar({
   logo = true,
   corner = false,
   signInLabel = 'Sign In',
+  condensed = false,
 }: {
   navRef: React.RefObject<HTMLElement | null>;
   heroMounted: boolean;
@@ -84,7 +91,13 @@ export function Navbar({
   /** The text link's words: "Sign In", or "Open app" for a visitor who is
    *  already signed in (the page then points `onSignIn` into the app). */
   signInLabel?: string;
+  /** True once a stacked hero has scrolled away: Get Started slides out to
+   *  the right (the hero and the closing carry the sign-up) and Sign In,
+   *  alone in the corner, takes the solid button's face. As bare words it
+   *  ran into the headings scrolling under it on a phone. */
+  condensed?: boolean;
 }) {
+  const solid = condensed && getStarted;
   return (
     <nav
       ref={navRef}
@@ -113,22 +126,40 @@ export function Navbar({
           data-testid="signin-trigger"
           onClick={onSignIn}
           className={cn(
-            'ld-navlink ld-nav-signin font-sans font-bold text-lg tracking-[0.02em] [transition:color_400ms] whitespace-nowrap [background:none] border-0 cursor-pointer',
+            'ld-navlink ld-nav-signin font-sans font-bold text-lg tracking-[0.02em] whitespace-nowrap border-0 rounded-[7px] cursor-pointer [transition-property:color,background-color,box-shadow,padding]',
+            FOLD,
             corner && 'text-[length:clamp(18px,_1.25vw,_22px)]',
+            solid ? 'ld-btn-solid py-2.5 px-3.5 sm:py-[11px] sm:px-[21px]' : 'p-0',
           )}
-          style={{ color: theme.ink }}
+          style={solid ? { background: theme.btnBg, color: theme.btnFg, boxShadow: theme.lift } : { background: 'transparent', color: theme.ink }}
         >
           {signInLabel}
         </button>
         {getStarted && (
-          <button
-            data-testid="landing-get-started"
-            onClick={onGetStarted}
-            style={{ background: theme.btnBg, color: theme.btnFg, boxShadow: theme.lift }}
-            className="ld-btn-solid ld-nav-cta border-0 rounded-[7px] py-[11px] px-[21px] font-sans font-semibold text-lg cursor-pointer whitespace-nowrap [transition:filter_200ms,_background_500ms,_color_500ms]"
+          // Folds to no width (and out of the row's gap) as it slides out:
+          // nothing clips it, the button runs on past the window's edge.
+          <div
+            inert={solid || undefined}
+            className={cn(
+              'flex [transition-property:max-width,margin]',
+              FOLD,
+              solid ? 'max-w-0 -ml-3.5 sm:-ml-5.5' : 'max-w-48 ml-0',
+            )}
           >
-            Get Started
-          </button>
+            <button
+              data-testid="landing-get-started"
+              onClick={onGetStarted}
+              style={{ background: theme.btnBg, color: theme.btnFg, boxShadow: theme.lift }}
+              className={cn(
+                'ld-btn-solid ld-nav-cta border-0 rounded-[7px] py-[11px] px-[21px] font-sans font-semibold text-lg cursor-pointer whitespace-nowrap',
+                solid
+                  ? 'opacity-0 invisible [transition:filter_200ms,_opacity_250ms,_visibility_0s_linear_250ms]'
+                  : 'opacity-100 visible [transition:filter_200ms,_opacity_300ms_120ms]',
+              )}
+            >
+              Get Started
+            </button>
+          </div>
         )}
       </div>
     </nav>
