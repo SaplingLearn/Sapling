@@ -33,7 +33,6 @@ export const FRAME_MS = 900;
 /** How many frames each scene has. Frame 0 is always "untouched". */
 const FRAMES: Record<PreviewScene, number> = {
   "pick-one": 2,
-  "pick-many": 3,
   "fill-gap": 3,
   write: 3,
   "drag-to-targets": 3,
@@ -44,9 +43,8 @@ const FRAMES: Record<PreviewScene, number> = {
   "place-on-scale": 3,
   "number-and-unit": 3,
   "number-steps": 3,
-  "pick-direction": 3,
   converse: 3,
-  "rank-and-reason": 4,
+  rank: 3,
 };
 
 export function frameCount(scene: PreviewScene): number {
@@ -86,7 +84,8 @@ export function usePreviewFrame(scene: PreviewScene, playing = true): number {
 //
 // Each is a small arrangement of the same three primitives: a row, a chip and
 // a target. They are drawn with tokens and no colour of their own, so a
-// preview in dark mode is the same preview.
+// preview in dark mode is the same preview. Every size is a class: a scene
+// has no inline style but the one value that is worked out as it plays.
 
 function Row({
   children,
@@ -120,13 +119,9 @@ function Row({
   );
 }
 
+/** A line of text, as a bar. `width` is a width class (`w-2/3`, `w-8`). */
 function Bar({ width }: { width: string }) {
-  return (
-    <span
-      className="inline-block h-1.5 rounded-full bg-current opacity-40 transition-all"
-      style={{ width }}
-    />
-  );
+  return <span className={cn("inline-block h-1.5 rounded-full bg-current/40 transition-all", width)} />;
 }
 
 /**
@@ -143,19 +138,7 @@ function ScenePickOne({ frame }: SceneProps) {
     <div className="flex flex-col gap-1.5">
       {[0, 1, 2].map((i) => (
         <Row key={i} active={frame >= 1 && i === 1}>
-          <Bar width={["70%", "52%", "60%"][i]} />
-        </Row>
-      ))}
-    </div>
-  );
-}
-
-function ScenePickMany({ frame }: SceneProps) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      {[0, 1, 2].map((i) => (
-        <Row key={i} active={(frame >= 1 && i === 0) || (frame >= 2 && i === 2)}>
-          <Bar width={["62%", "48%", "70%"][i]} />
+          <Bar width={["w-2/3", "w-1/2", "w-3/5"][i]} />
         </Row>
       ))}
     </div>
@@ -165,10 +148,10 @@ function ScenePickMany({ frame }: SceneProps) {
 function SceneFillGap({ frame }: SceneProps) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
-      <Bar width="34px" />
+      <Bar width="w-8" />
       <span
         className={cn(
-          "inline-flex h-5 min-w-11.5 items-center justify-center rounded-xs border px-1 transition-colors",
+          "inline-flex h-5 min-w-12 items-center justify-center rounded-xs border px-1 transition-colors",
           frame >= 1
             ? "border-accent text-text"
             : "border-dashed border-border",
@@ -176,17 +159,17 @@ function SceneFillGap({ frame }: SceneProps) {
       >
         {frame >= 2 ? "answer" : frame >= 1 ? "|" : ""}
       </span>
-      <Bar width="28px" />
-      <Bar width="40px" />
+      <Bar width="w-7" />
+      <Bar width="w-10" />
     </div>
   );
 }
 
 function SceneWrite({ frame }: SceneProps) {
   return (
-    <div className="flex h-14.5 flex-col gap-1.5 rounded-sm border border-border p-2 text-text-muted">
-      <Bar width={frame >= 1 ? "80%" : "0%"} />
-      <Bar width={frame >= 2 ? "62%" : "0%"} />
+    <div className="flex h-14 flex-col gap-1.5 rounded-sm border border-border p-2 text-text-muted">
+      <Bar width={frame >= 1 ? "w-4/5" : "w-0"} />
+      <Bar width={frame >= 2 ? "w-3/5" : "w-0"} />
     </div>
   );
 }
@@ -197,7 +180,7 @@ function SceneDragToTargets({ frame }: SceneProps) {
       <div className="flex flex-col gap-1.5">
         {[0, 1].map((i) => (
           <Row key={i} filled={frame < 1 + i}>
-            <Bar width="34px" />
+            <Bar width="w-8" />
           </Row>
         ))}
       </div>
@@ -205,7 +188,7 @@ function SceneDragToTargets({ frame }: SceneProps) {
       <div className="flex flex-col gap-1.5">
         {[0, 1].map((i) => (
           <Row key={i} active={frame >= 1 + i}>
-            <Bar width="34px" />
+            <Bar width="w-8" />
           </Row>
         ))}
       </div>
@@ -219,7 +202,7 @@ function SceneReorder({ frame }: SceneProps) {
       {(frame === 0 ? [2, 0, 1] : frame === 1 ? [0, 2, 1] : [0, 1, 2]).map((n, i) => (
         <Row key={n} active={frame >= 2} filled>
           <span className="w-3 text-text-muted">{i + 1}</span>
-          <Bar width={["56%", "44%", "64%"][n]} />
+          <Bar width={["w-1/2", "w-2/5", "w-3/5"][n]} />
         </Row>
       ))}
     </div>
@@ -232,11 +215,11 @@ function SceneBucket({ frame }: SceneProps) {
       {[0, 1].map((b) => (
         <div
           key={b}
-          className="flex h-14.5 flex-1 flex-col gap-1 rounded-sm border border-dashed border-border p-1.5"
+          className="flex h-14 flex-1 flex-col gap-1 rounded-sm border border-dashed border-border p-1.5"
         >
           {frame > b && (
             <Row active filled>
-              <Bar width="70%" />
+              <Bar width="w-2/3" />
             </Row>
           )}
         </div>
@@ -253,11 +236,11 @@ function SceneSelectSpans({ frame }: SceneProps) {
           key={i}
           className={cn(
             "h-2 rounded-sm transition-colors",
+            ["w-11/12", "w-3/4", "w-5/6"][i],
             (frame >= 1 && i === 0) || (frame >= 2 && i === 2)
               ? "bg-accent/35"
               : "bg-border",
           )}
-          style={{ width: ["92%", "76%", "84%"][i] }}
         />
       ))}
     </div>
@@ -266,7 +249,7 @@ function SceneSelectSpans({ frame }: SceneProps) {
 
 function SceneDrawCurve({ frame }: SceneProps) {
   return (
-    <svg viewBox="0 0 120 56" className="h-14.5 w-full" aria-hidden="true">
+    <svg viewBox="0 0 120 56" className="h-14 w-full" aria-hidden="true">
       <path d="M10 48 L112 48 M10 48 L10 6" className="stroke-border" fill="none" strokeWidth="1.5" />
       <path
         d="M12 46 C 40 44, 56 30, 72 18 S 100 8, 110 8"
@@ -289,8 +272,10 @@ function ScenePlaceOnScale({ frame }: SceneProps) {
       {[0, 1].map((i) => (
         <div key={i} className="relative h-1 rounded-full bg-border">
           <span
-            className="absolute -top-1.5 h-4 w-4 rounded-full border border-accent bg-bg-panel transition-all duration-300"
-            style={{ left: frame >= 1 + i ? (i ? "70%" : "28%") : "0%" }}
+            className={cn(
+              "absolute -top-1.5 size-4 rounded-full border border-accent bg-bg-panel transition-all duration-300",
+              frame >= 1 + i ? (i ? "left-2/3" : "left-1/4") : "left-0",
+            )}
           />
         </div>
       ))}
@@ -301,7 +286,7 @@ function ScenePlaceOnScale({ frame }: SceneProps) {
 function SceneNumberAndUnit({ frame }: SceneProps) {
   return (
     <div className="flex items-center gap-2">
-      <span className="inline-flex h-7 min-w-14.5 items-center justify-center rounded-sm border border-border px-2 text-xs text-text">
+      <span className="inline-flex h-7 min-w-14 items-center justify-center rounded-sm border border-border px-2 text-xs text-text">
         {frame >= 1 ? "9.8" : ""}
       </span>
       <span
@@ -324,35 +309,8 @@ function SceneNumberSteps({ frame }: SceneProps) {
       {[0, 1, 2].map((i) => (
         <Row key={i} filled={frame > i}>
           <span className="w-3 text-text-muted">{i + 1}</span>
-          <Bar width="40%" />
+          <Bar width="w-2/5" />
           <span className="ml-auto text-text">{frame > i ? "✓" : ""}</span>
-        </Row>
-      ))}
-    </div>
-  );
-}
-
-function ScenePickDirection({ frame }: SceneProps) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      {[0, 1].map((i) => (
-        <Row key={i} filled>
-          <Bar width="38%" />
-          <span className="ml-auto flex gap-1">
-            {["↑", "–", "↓"].map((arrow, a) => (
-              <span
-                key={arrow}
-                className={cn(
-                  "inline-flex size-4 items-center justify-center rounded-xs text-2xs",
-                  frame >= 1 + i && a === (i ? 2 : 0)
-                    ? "bg-accent/15 text-text"
-                    : "text-text-muted",
-                )}
-              >
-                {arrow}
-              </span>
-            ))}
-          </span>
         </Row>
       ))}
     </div>
@@ -363,18 +321,18 @@ function SceneConverse({ frame }: SceneProps) {
   return (
     <div className="flex flex-col gap-1.5">
       <Row filled>
-        <Bar width="64%" />
+        <Bar width="w-3/5" />
       </Row>
       {frame >= 1 && (
         <div className="flex justify-end">
           <Row active>
-            <Bar width="46px" />
+            <Bar width="w-12" />
           </Row>
         </div>
       )}
       {frame >= 2 && (
         <Row filled>
-          <Bar width="52%" />
+          <Bar width="w-1/2" />
         </Row>
       )}
     </div>
@@ -382,48 +340,39 @@ function SceneConverse({ frame }: SceneProps) {
 }
 
 /**
- * The handoff's `rank` preview (`qtype-previews.js`), beat for beat.
+ * The `sequence.rank` preview.
  *
- * Three rows beside the fixed places 1, 2 and 3. The third is picked up,
- * lands first while the other two step down one place, and then the reason
- * is written under the list. That last beat is what separates this from
- * `reorder`: the list is not the whole answer.
+ * Three rows beside the fixed places 1, 2 and 3. The third is picked up and
+ * lands first while the other two step down one place. What separates it
+ * from `reorder` is the places: they stay put and the rows move past them,
+ * because in a ranking "1" is a rank and not the first thing to happen.
  *
- * Unlike `reorder`, nothing ends up highlighted. There the last frame is
- * the finished order; here a row is only lit while it is being carried, as
- * the handoff draws it, and the last frame is the written reason.
- *
- * The handoff's prompt line, its real item names and its moving pointer are
- * left out, as they are from every scene here (see `definitions.ts`).
+ * Nothing is written after the list: a ranking is the whole answer
+ * (`services/quiz_v2/types/sequence.py`), and a scene that ended on a
+ * "Why first?" line promised a box the question does not have.
  */
-function SceneRankAndReason({ frame }: SceneProps) {
-  // Row 2 is the one that moves. It is in the hand from the frame it is
-  // picked up until the frame after it lands.
+function SceneRank({ frame }: SceneProps) {
+  // Row 2 is the one that moves. It is in the hand while it is carried and
+  // set down, tinted, in the last frame.
   const order = frame >= 2 ? [2, 0, 1] : [0, 1, 2];
-  const carrying = frame === 1 || frame === 2;
   return (
     <div className="flex flex-col gap-1.5">
       {order.map((n, place) => (
         <div key={n} className="flex items-center gap-2 text-xs">
           <span className="w-3 text-center text-text-muted">{place + 1}</span>
           <div className="flex-1">
-            <Row lifted={carrying && n === 2} filled>
-              <Bar width={["38%", "66%", "50%"][n]} />
+            <Row lifted={frame === 1 && n === 2} active={frame >= 2 && n === 2} filled>
+              <Bar width={["w-2/5", "w-2/3", "w-1/2"][n]} />
             </Row>
           </div>
         </div>
       ))}
-      <div className="flex h-4 items-center gap-2 text-xs text-text-dim">
-        {frame >= 3 && <span className="whitespace-nowrap">Why first?</span>}
-        <Bar width={frame >= 3 ? "52%" : "0%"} />
-      </div>
     </div>
   );
 }
 
 const SCENES: Record<PreviewScene, (p: SceneProps) => React.ReactElement> = {
   "pick-one": ScenePickOne,
-  "pick-many": ScenePickMany,
   "fill-gap": SceneFillGap,
   "write": SceneWrite,
   "drag-to-targets": SceneDragToTargets,
@@ -434,9 +383,8 @@ const SCENES: Record<PreviewScene, (p: SceneProps) => React.ReactElement> = {
   "place-on-scale": ScenePlaceOnScale,
   "number-and-unit": SceneNumberAndUnit,
   "number-steps": SceneNumberSteps,
-  "pick-direction": ScenePickDirection,
   "converse": SceneConverse,
-  "rank-and-reason": SceneRankAndReason,
+  "rank": SceneRank,
 };
 
 function Scene({ scene, frame }: { scene: PreviewScene; frame: number }) {
@@ -469,7 +417,6 @@ export function HowToAnswerScene({
 export function HowToAnswer({
   type,
   variant,
-  typeName,
   playing = true,
   className,
 }: {
@@ -478,8 +425,6 @@ export function HowToAnswer({
    *  the type and nothing of the question: two items of one variant get the
    *  same panel. */
   variant?: string | null;
-  /** The catalog's display name ("Multiple choice"). */
-  typeName?: string;
   playing?: boolean;
   className?: string;
 }) {
@@ -495,13 +440,10 @@ export function HowToAnswer({
   }
   return (
     <div className={cn("flex flex-col gap-2", className)} data-testid="quiz-v2-type-preview">
-      {typeName && (
-        <p className="label-micro m-0">{typeName}</p>
-      )}
       <HowToAnswerScene preview={preview} playing={playing} />
-      <p className="text-sm text-text">{preview.caption}</p>
-      <p className="text-xs text-text-muted">{preview.answered}</p>
-      {preview.partial && <p className="text-xs text-text-muted">{preview.partial}</p>}
+      <p className="m-0 text-base text-text">{preview.caption}</p>
+      <p className="m-0 text-sm text-text-muted">{preview.answered}</p>
+      {preview.partial && <p className="m-0 text-sm text-text-muted">{preview.partial}</p>}
     </div>
   );
 }

@@ -65,7 +65,7 @@ it("reserves the mark's slot before there is a mark", () => {
   rerender(<OptionRow letter="A" text="Metaphase" state="partial" testid="opt" />);
   const slot = screen.getByTestId("opt").lastElementChild!;
   expect(slot).toHaveClass("answer-option__mark");
-  expect(slot.querySelector("svg")).not.toBeNull();
+  expect(slot.querySelector('[role="img"]')).toHaveAccessibleName("Partly right");
 });
 
 it("stays reachable once the answer is marked", () => {

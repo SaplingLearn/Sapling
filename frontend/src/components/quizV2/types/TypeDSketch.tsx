@@ -3,15 +3,23 @@
 /**
  * Sketch (spec §4.18).
  *
- * A tool row of the app's own chip and buttons over a 1000x300 board. The line is a pointer drawing (a mouse, a
- * finger or a stylus through one path), or the shape is said as a choice, which
- * is the keyboard path and is graded as the same claim.
+ * A board to draw on, and under it the shapes a student can name instead.
+ * The line is a pointer drawing (a mouse, a finger or a stylus through one
+ * path), or the shape is said as a choice, which is the keyboard path and is
+ * graded as the same claim.
  *
- * - **checking and try again** (`locked`, no `result`): the board and the chips
- *   stop responding; the line stays as drawn and nothing about the key shows;
+ * The board is drawn in real pixels: it is as wide as the card and its
+ * height follows from that, so its lines and its labels are the same size on
+ * a phone as on a desktop. (A fixed 1000x300 canvas scaled to fit made the
+ * axis label 4px tall at a phone's width.) What is stored does not depend on
+ * the board's size: a drawn point is a fraction of the board, y up.
+ *
+ * - **checking and try again** (`locked`, no `result`): the board and the
+ *   shapes stop responding; the line stays as drawn and nothing about the key
+ *   shows;
  * - **final** (`result`): the model curve is laid over the student's line as a
- *   dashed stroke with its key points named, and the shape the key names is
- *   marked on the chips.
+ *   dashed stroke with its key points named, the shape the key names is
+ *   marked, and the right shape is written under the board.
  *
  * The prototype's Eraser and Undo are not here: they need a draft of several
  * strokes, and what this type sends is one polyline (`strokes`) and a `shape`.
@@ -19,14 +27,22 @@
 
 import React from "react";
 
-import { Button, Chip } from "@/components/ui";
+import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
-
-import { VerdictBadge, quizStyles as q } from "../kit";
 
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord } from "./contract";
-import { RAISE_PLAIN, answerTone, isFinal } from "./TypeDTone";
+import { EdgeBox, Instruction, Note, Reveal, TypeRoot } from "./shared";
+import {
+  FILL_TONE,
+  STROKE_TONE,
+  VerdictMark,
+  answerTone,
+  isFinal,
+  partMark,
+  verdictOfMark,
+  type Verdict,
+} from "./tone";
 
 /**
  * The shapes a student can claim without drawing: the server's own three
@@ -43,18 +59,34 @@ export const SKETCH_SHAPES = [
   { value: "curve", label: "A curve" },
 ];
 
-/** The board's own units: 1000x300, the frame's canvas. */
-const BOARD_W = 1000;
-const BOARD_H = 300;
-/** Where the axes are drawn. Decoration only: a drawn point is stored as a
- *  fraction of the whole board, as it always was. */
-const AXIS_X = 40;
-const AXIS_Y = 270;
-const GRID_Y = [75, 150, 225];
+/** The board before it has been measured, and its height as a share of its
+ *  width, held between a phone's and a desktop's. */
+const BOARD_W = 640;
+const BOARD_RATIO = 0.42;
+const BOARD_MIN_H = 180;
+const BOARD_MAX_H = 320;
+/** The axes' inset from the board's edge, in px. Decoration only. */
+const AXIS = 12;
+const GRID = [0.25, 0.5, 0.75];
 
-/** A fraction of the board, y up, as a point on it. */
-function onBoard([x, y]: number[]): string {
-  return `${x * BOARD_W},${(1 - y) * BOARD_H}`;
+/** The board's size in px: the width of the element it fills. */
+function useBoardSize() {
+  const frameRef = React.useRef<HTMLDivElement>(null);
+  const [width, setWidth] = React.useState(0);
+
+  React.useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver((entries) => {
+      setWidth(Math.round(entries[0]?.contentRect.width ?? 0));
+    });
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, []);
+
+  const w = width || BOARD_W;
+  const h = Math.round(Math.min(BOARD_MAX_H, Math.max(BOARD_MIN_H, w * BOARD_RATIO)));
+  return { frameRef, w, h };
 }
 
 interface KeyPoint {
@@ -72,6 +104,67 @@ function keyPointsOf(value: unknown): KeyPoint[] {
     .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
 }
 
+const POINT_GLYPH: Record<Verdict, string> = { right: "✓ ", wrong: "✕ ", part: "" };
+
+/** The model curve and its named points, drawn only once the key is on
+ *  screen. A point the grader marked says so: a check or a cross before its
+ *  name, in the verdict's colour. */
+function ModelCurve({
+  points,
+  at,
+  parts,
+}: {
+  points: KeyPoint[];
+  at: (point: number[]) => [number, number];
+  parts: Record<string, boolean> | null | undefined;
+}) {
+  return (
+    <>
+      {points.length > 1 && (
+        <polyline
+          points={points.map((p) => at([p.x, p.y]).join(",")).join(" ")}
+          className="stroke-info"
+          fill="none"
+          strokeWidth={2}
+          strokeDasharray="6 5"
+          data-testid="quiz-v2-sketch-model"
+        />
+      )}
+      {points.map((p, i) => {
+        const [cx, cy] = at([p.x, p.y]);
+        // A label on the right half is written to the left of its point, so
+        // the last one does not run off the board.
+        const flip = p.x > 0.6;
+        // The grader names a point by its label, or by where it is.
+        const verdict = verdictOfMark(partMark(parts, p.label || `x=${p.x.toFixed(2)}`));
+        return (
+          <g key={i} data-state={verdict ?? undefined} data-testid={`quiz-v2-sketch-key-${i}`}>
+            <circle
+              cx={cx}
+              cy={cy}
+              r={5}
+              className={verdict ? cn(FILL_TONE[verdict], STROKE_TONE[verdict]) : "fill-bg-panel stroke-info"}
+              strokeWidth={2}
+            />
+            {p.label && (
+              <text
+                x={cx + (flip ? -10 : 10)}
+                y={cy}
+                textAnchor={flip ? "end" : "start"}
+                dominantBaseline="central"
+                className={cn("text-sm font-semibold", verdict ? FILL_TONE[verdict] : "fill-info")}
+              >
+                {verdict && POINT_GLYPH[verdict]}
+                {p.label}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
 export function SketchQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const axes = asRecord(payload.axes);
   const yLabel = String(axes.y_label ?? "");
@@ -84,12 +177,15 @@ export function SketchQuestion({ payload, draft, onDraft, locked, result }: Type
   const keyPoints = final ? keyPointsOf(result?.key?.points) : [];
   const keyShape = final && typeof result?.key?.shape === "string" ? result.key.shape : "";
   const [drawing, setDrawing] = React.useState(false);
-  const boardRef = React.useRef<SVGSVGElement>(null);
+  const { frameRef, w: boardW, h: boardH } = useBoardSize();
+
+  /** A fraction of the board, y up, as a point on it. */
+  const onBoard = ([x, y]: number[]): [number, number] => [x * boardW, (1 - y) * boardH];
 
   /** Pointer position as a 0..1 fraction of the board, y up. */
-  const at = (e: React.PointerEvent): [number, number] | null => {
-    const box = boardRef.current?.getBoundingClientRect();
-    if (!box || box.width === 0 || box.height === 0) return null;
+  const at = (e: React.PointerEvent<SVGSVGElement>): [number, number] | null => {
+    const box = e.currentTarget.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0) return null;
     const x = (e.clientX - box.left) / box.width;
     const y = 1 - (e.clientY - box.top) / box.height;
     // Rounded: this goes to the server as the answer, and
@@ -99,160 +195,133 @@ export function SketchQuestion({ payload, draft, onDraft, locked, result }: Type
     return [clamp(x), clamp(y)];
   };
 
-  const extend = (e: React.PointerEvent, first = false) => {
+  const extend = (e: React.PointerEvent<SVGSVGElement>, first = false) => {
     if (locked) return;
     const point = at(e);
     if (!point) return;
     onDraft({ ...asRecord(draft), strokes: first ? [point] : [...strokes, point] });
   };
 
-  const canClear = !locked && strokes.length > 1;
+  const shapeVerdict = (value: string): Verdict | null => {
+    if (!final || keyShape === "") return null;
+    if (keyShape === value) return "right";
+    return shape === value ? "wrong" : null;
+  };
+  const keyShapeLabel = SKETCH_SHAPES.find((option) => option.value === keyShape)?.label;
 
   return (
-    <div
-      className="flex flex-col gap-3"
-      data-testid="quiz-v2-sketch"
-      data-locked={locked ? "true" : undefined}
-      data-final={final ? "true" : undefined}
-    >
-      <div className="flex flex-wrap items-center gap-2.5" role="toolbar" aria-label="Drawing tools">
-        {/* The pen is the only tool, so it is a label saying it is on, not a
-            button that would do nothing. */}
-        <Chip variant="accent" data-testid="quiz-v2-sketch-pen">
-          Pen
-        </Chip>
+    <TypeRoot testid="quiz-v2-sketch" locked={locked} final={final}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Instruction>Draw the line on the graph, or say what shape it has below.</Instruction>
         <Button
           size="sm"
           onClick={() => onDraft({ ...asRecord(draft), strokes: [] })}
-          disabled={!canClear}
-          className={cn(q.raisedSm, RAISE_PLAIN)}
+          disabled={locked || strokes.length < 2}
+          className="min-h-8"
           data-testid="quiz-v2-sketch-clear"
         >
           Clear
         </Button>
       </div>
-      <div>
-        {/* "Draw on the graph" (handoff). Pointer events rather than
-            mouse: one path covers a mouse, a finger and a stylus, and
-            `setPointerCapture` keeps the line going if the student
-            wanders outside the box mid-stroke. */}
-        <svg
-          ref={boardRef}
-          viewBox={`0 0 ${BOARD_W} ${BOARD_H}`}
-          // The app's card, as a drawing surface.
-          className="card h-auto w-full touch-none"
-          role="application"
-          aria-label="Draw the shape of the relationship"
-          onPointerDown={(e) => {
-            if (locked) return;
-            (e.target as Element).setPointerCapture?.(e.pointerId);
-            setDrawing(true);
-            extend(e, true);
-          }}
-          onPointerMove={(e) => drawing && extend(e)}
-          onPointerUp={() => setDrawing(false)}
-          onPointerCancel={() => setDrawing(false)}
-          data-testid="quiz-v2-sketch-board"
-        >
-          {GRID_Y.map((y) => (
-            <line
-              key={y}
-              x1={AXIS_X}
-              x2={BOARD_W - 20}
-              y1={y}
-              y2={y}
-              strokeDasharray="2 6"
-              className="stroke-border"
-            />
-          ))}
-          <path
-            d={`M${AXIS_X} 20 L${AXIS_X} ${AXIS_Y} L${BOARD_W - 20} ${AXIS_Y}`}
-            className="stroke-text-dim"
-            fill="none"
-            strokeWidth={2}
-          />
-          <text x={AXIS_X + 10} y={18} className="fill-text-muted text-sm">
-            {yLabel}
-          </text>
-          {keyPoints.length > 1 && (
-            <polyline
-              points={keyPoints.map((p) => onBoard([p.x, p.y])).join(" ")}
-              className="stroke-info"
+      <EdgeBox className="flex flex-col gap-1.5">
+        {yLabel && <Note>{yLabel}</Note>}
+        <div ref={frameRef}>
+          {/* Pointer events rather than mouse: one path covers a mouse, a
+              finger and a stylus, and `setPointerCapture` keeps the line
+              going if the student wanders outside the board mid-stroke. */}
+          <svg
+            viewBox={`0 0 ${boardW} ${boardH}`}
+            className={cn("block w-full touch-none", !locked && "cursor-crosshair")}
+            // Runtime: the height that goes with the measured width.
+            style={{ height: boardH }}
+            role="application"
+            aria-label="Draw the shape of the relationship"
+            onPointerDown={(e) => {
+              if (locked) return;
+              (e.target as Element).setPointerCapture?.(e.pointerId);
+              setDrawing(true);
+              extend(e, true);
+            }}
+            onPointerMove={(e) => drawing && extend(e)}
+            onPointerUp={() => setDrawing(false)}
+            onPointerCancel={() => setDrawing(false)}
+            data-testid="quiz-v2-sketch-board"
+          >
+            {GRID.map((share) => (
+              <line
+                key={share}
+                x1={AXIS}
+                x2={boardW - AXIS}
+                y1={boardH * share}
+                y2={boardH * share}
+                strokeDasharray="2 6"
+                className="stroke-border"
+              />
+            ))}
+            <path
+              d={`M${AXIS} ${AXIS} L${AXIS} ${boardH - AXIS} L${boardW - AXIS} ${boardH - AXIS}`}
+              className="stroke-text-dim"
               fill="none"
-              strokeWidth={3}
-              strokeDasharray="8 6"
-              data-testid="quiz-v2-sketch-model"
+              strokeWidth={2}
             />
-          )}
-          {keyPoints.map((p, i) => (
-            <g key={i} data-testid={`quiz-v2-sketch-key-${i}`}>
-              <circle cx={p.x * BOARD_W} cy={(1 - p.y) * BOARD_H} r={9} className="fill-bg-panel stroke-info" strokeWidth={2} />
-              {p.label && (
-                <text x={p.x * BOARD_W + 16} y={(1 - p.y) * BOARD_H + 4} className="fill-info text-md font-semibold">
-                  {p.label}
-                </text>
-              )}
-            </g>
-          ))}
-          {strokes.length > 1 && (
-            <polyline
-              points={strokes.map(onBoard).join(" ")}
-              className="stroke-accent"
-              fill="none"
-              strokeWidth={4}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              data-testid="quiz-v2-sketch-line"
-            />
-          )}
-        </svg>
-        <div className="mt-1.5 flex justify-between px-2 text-xs font-semibold text-text-dim">
+            <ModelCurve points={keyPoints} at={onBoard} parts={result?.parts} />
+            {strokes.length > 1 && (
+              <polyline
+                points={strokes.map((point) => onBoard(point).join(",")).join(" ")}
+                className="stroke-accent"
+                fill="none"
+                strokeWidth={3}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                data-testid="quiz-v2-sketch-line"
+              />
+            )}
+          </svg>
+        </div>
+        <div className="flex justify-between gap-2 text-sm text-text-muted">
           {xLabels.map((label, i) => (
             <span key={i}>{label}</span>
           ))}
         </div>
-      </div>
+      </EdgeBox>
       {/* A135: drawing needs a pointer, so the shape is also a choice — and
           the shape is what §4.18 actually grades, which makes choosing it a
           full answer rather than a lesser one. */}
-      <fieldset className="flex flex-col gap-2" disabled={locked}>
-        <legend className="mb-2 text-md text-text">Or say what shape it has</legend>
-        <div className="flex flex-wrap gap-2.5">
+      <fieldset className="m-0 min-w-0 border-0 p-0" disabled={locked}>
+        <legend className="label-micro mb-2 p-0">Or say what shape it has</legend>
+        <div className="flex flex-wrap gap-2">
           {SKETCH_SHAPES.map((option) => {
             const chosen = shape === option.value;
-            const isKey = final && keyShape === option.value;
-            const wrongPick = final && chosen && keyShape !== "" && !isKey;
+            const verdict = shapeVerdict(option.value);
             return (
               <Button
                 key={option.value}
                 onClick={() => !locked && onDraft({ ...asRecord(draft), shape: option.value })}
                 disabled={locked}
                 aria-pressed={chosen}
-                data-state={isKey ? "right" : wrongPick ? "wrong" : undefined}
+                data-state={verdict ?? undefined}
                 className={cn(
                   "min-h-10",
-                  q.raisedSm,
                   // The chosen shape is the student's answer and keeps its
                   // ink when locked; the others take the button's own
                   // disabled look.
-                  isKey
-                    ? answerTone("right")
-                    : wrongPick
-                      ? answerTone("wrong")
-                      : chosen
-                        ? cn(answerTone("sel"), q.lifted)
-                        : RAISE_PLAIN,
+                  (verdict || chosen) && answerTone(verdict ?? "sel"),
                 )}
                 data-testid={`quiz-v2-sketch-shape-${option.value}`}
               >
                 {option.label}
-                {(isKey || wrongPick) && <VerdictBadge verdict={isKey ? "correct" : "wrong"} size={20} />}
+                {verdict && <VerdictMark verdict={verdict} small />}
               </Button>
             );
           })}
         </div>
       </fieldset>
-    </div>
+      {final && result?.outcome !== "correct" && keyShapeLabel && (
+        <Reveal testid="quiz-v2-sketch-answer">
+          {keyShapeLabel}. The dashed line on the graph is the model answer.
+        </Reveal>
+      )}
+    </TypeRoot>
   );
 }
 

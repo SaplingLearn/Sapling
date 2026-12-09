@@ -21,8 +21,9 @@ import type { AnswerState } from "@/components/ui";
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
 import { AnswerRow, AnswerRowBody } from "./OptionRow";
-import { optionState, wordCount } from "./shared";
-import { RubricList, WrittenBox, markOf } from "./TypeAText";
+import { Part, PartLabel, TypeRoot, optionState, useRovingGroup, wordCount } from "./shared";
+import { ModelAnswer, RubricList, WrittenBox, markOf } from "./TypeAText";
+import { partMark, verdictOfMark } from "./tone";
 
 export { ConnectQuestion, connectAnswered } from "./TypeCConnect";
 export { CompareQuestion, compareAnswered } from "./TypeCCompare";
@@ -40,10 +41,11 @@ export const EXPLAIN_MIN_WORDS = 3;
 
 // ── explain (§4.11) ────────────────────────────────────────────────────────
 
-export function ExplainQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
+export function ExplainQuestion({ draft, onDraft, locked, result }: TypeProps) {
   return (
-    <div className="flex flex-col gap-3" data-testid="quiz-v2-explain">
-      {payload.prompt ? <p className="text-base text-text">{String(payload.prompt)}</p> : null}
+    <TypeRoot testid="quiz-v2-explain">
+      {/* What to explain is the card's own heading; the box is all that
+          goes under it. */}
       <WrittenBox
         value={typeof draft?.text === "string" ? draft.text : ""}
         onChange={(text) => onDraft({ ...asRecord(draft), text })}
@@ -56,7 +58,8 @@ export function ExplainQuestion({ payload, draft, onDraft, locked, result }: Typ
         mark={markOf(result)}
       />
       <RubricList result={result} testid="quiz-v2-explain-rubric" />
-    </div>
+      <ModelAnswer result={result} testid="quiz-v2-explain-model" />
+    </TypeRoot>
   );
 }
 
@@ -84,27 +87,18 @@ function FlawLines({
   locked: boolean;
   answerKey: number | null;
 }) {
-  const [focus, setFocus] = React.useState(0);
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    if (locked || lines.length === 0) return;
-    const step =
-      event.key === "ArrowDown" || event.key === "ArrowRight"
-        ? 1
-        : event.key === "ArrowUp" || event.key === "ArrowLeft"
-          ? -1
-          : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = (focus + step + lines.length) % lines.length;
-    setFocus(next);
-    onPick(next);
-  };
+  const roving = useRovingGroup({
+    count: lines.length,
+    disabled: locked,
+    start: picked ?? 0,
+    onMove: onPick,
+  });
 
   return (
     <div
       role="radiogroup"
       aria-label="Which line is wrong?"
-      onKeyDown={onKeyDown}
+      onKeyDown={roving.onKeyDown}
       className="flex flex-col gap-3"
       data-testid="quiz-v2-flaw-lines"
     >
@@ -130,9 +124,9 @@ function FlawLines({
                   ? " — your pick, not the wrong line"
                   : ""
             }`}
-            tabIndex={index === focus ? 0 : -1}
+            tabIndex={roving.tabIndexOf(index)}
             onSelect={() => {
-              setFocus(index);
+              roving.setFocus(index);
               if (!locked) onPick(index);
             }}
             testid={`quiz-v2-flaw-lines-option-${index}`}
@@ -149,33 +143,44 @@ export function FlawQuestion({ payload, draft, onDraft, locked, result }: TypePr
   const lines = asArray(payload.lines).map((l) => String(l ?? ""));
   const picked = draft?.line;
   const keyLine = result?.key?.wrong_line;
+  const hasLine = isIndex(picked);
+  const fixId = React.useId();
+  // The grader marks the fix on its own ("Fix"); a result without that part
+  // marks the box by the whole answer.
+  const fixMark = result ? (verdictOfMark(partMark(result.parts, "Fix")) ?? markOf(result)) : null;
 
   return (
-    <div className="flex flex-col gap-3" data-testid="quiz-v2-flaw">
+    <TypeRoot testid="quiz-v2-flaw">
       <FlawLines
         lines={lines}
-        picked={isIndex(picked) ? (picked as number) : null}
+        picked={hasLine ? (picked as number) : null}
         onPick={(index) => onDraft({ ...asRecord(draft), line: index })}
         locked={Boolean(locked)}
         answerKey={isIndex(keyLine) ? (keyLine as number) : null}
       />
-      {/* The fix is asked for ONLY after a line is picked. §4.14 scores a
+      {/* The fix can only be written once a line is picked: §4.14 scores a
           wrong line at 0 whatever the fix says, so asking for the fix first
-          invites a student to write a paragraph that cannot earn anything. */}
-      {isIndex(picked) && (
+          invites a paragraph that cannot earn anything. The box is there
+          from the start, switched off, so picking a line does not push the
+          rest of the card down. */}
+      <Part>
+        <PartLabel htmlFor={fixId}>Your fix</PartLabel>
         <WrittenBox
+          id={fixId}
           value={typeof draft?.fix === "string" ? draft.fix : ""}
           onChange={(fix) => onDraft({ ...asRecord(draft), fix })}
           locked={locked}
+          disabled={!hasLine}
           label="Your fix"
           testid="quiz-v2-flaw-fix"
           rows={2}
           counter={false}
-          placeholder="How would you fix it?"
-          mark={markOf(result)}
+          placeholder={hasLine ? "How would you fix it?" : "Choose the wrong line first"}
+          mark={fixMark}
         />
-      )}
-    </div>
+      </Part>
+      <ModelAnswer result={result} testid="quiz-v2-flaw-model" field="fix_model" label="Model fix" />
+    </TypeRoot>
   );
 }
 

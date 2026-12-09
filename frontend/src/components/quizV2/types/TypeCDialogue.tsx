@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * `dialogue` (§4.15): a card with the classmate's name over a thread of
- * bubbles (theirs in the info blue on the left, the student's in forest green
- * on the right), and under it a reply box with the app's primary button to
- * send it.
+ * `dialogue` (§4.15): the classmate's name over a thread of bubbles (theirs
+ * on the left, the student's tinted on the right), and under it a reply box
+ * with the app's primary button to send it. Once the conversation is marked,
+ * the rubric and a model answer follow it.
  *
  * Enter sends the reply, as the simulation's `draftKey` does (takeover §4 left
  * this one to the type); Shift+Enter writes a new line. The keypress stops here
@@ -16,11 +16,12 @@ import React from "react";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-import { quizStyles as q } from "../kit";
 import s from "../quizV2.module.css";
 import type { DialogueTurn, Draft, TypeProps } from "./contract";
 import { asArray, asRecord } from "./contract";
-import { WrittenBox } from "./TypeAText";
+import { EdgeBox, Note, PartLabel, TypeRoot } from "./shared";
+import { VerdictLine, verdictOf } from "./tone";
+import { ModelAnswer, RubricList, WrittenBox } from "./TypeAText";
 
 /** Spec §4.15: at most six student turns, and Finish after the first. */
 export const DIALOGUE_MAX_TURNS = 6;
@@ -100,15 +101,82 @@ function useClassmate({ payload, draft, onDraft, locked, onAsk }: TypeProps) {
   return { typing, say };
 }
 
+/** A bubble. Theirs sits left on the quiet ground, the student's right on
+ *  the accent tint; each leaves a gutter on its far side so the two voices
+ *  never run the full width. */
+const BUBBLE = "rounded-md px-3 py-2 text-base leading-snug text-text";
+const THEIRS = cn(BUBBLE, "mr-8 self-start bg-bg-subtle");
+const MINE = cn(BUBBLE, "ml-8 self-end bg-accent-soft");
+
+/** The three dots while the classmate is typing, each a beat behind the last. */
+const TYPING_DELAYS_MS = [0, 150, 300];
+
+function Thread({
+  persona,
+  opening,
+  turns,
+  typing,
+}: {
+  persona: string;
+  opening: string;
+  turns: Turn[];
+  typing: boolean;
+}) {
+  return (
+    <EdgeBox className="flex flex-col gap-3">
+      <PartLabel>
+        <span data-testid="quiz-v2-dialogue-persona">{persona}</span>
+      </PartLabel>
+      {opening && (
+        <div className={THEIRS} data-testid="quiz-v2-dialogue-opening">
+          {opening}
+        </div>
+      )}
+      <div className="flex flex-col gap-3" role="log" aria-label={`Conversation with ${persona}`}>
+        {turns.map((turn, i) => (
+          <div
+            key={i}
+            className={turn.role === "student" ? MINE : THEIRS}
+            data-role={turn.role}
+            data-testid={`quiz-v2-turn-${i}`}
+          >
+            <span className="sr-only">{turn.role === "student" ? "You: " : `${persona}: `}</span>
+            {turn.text}
+          </div>
+        ))}
+        {typing && (
+          <div
+            className={cn(THEIRS, "flex items-center gap-1.5 py-3")}
+            role="status"
+            data-testid="quiz-v2-dialogue-typing"
+          >
+            <span className="sr-only">{persona} is typing</span>
+            {TYPING_DELAYS_MS.map((delay) => (
+              <span
+                key={delay}
+                aria-hidden="true"
+                className={cn("size-2 rounded-full bg-text-muted", s.dot)}
+                // Runtime: each dot's own delay.
+                style={{ animationDelay: `${delay}ms` }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </EdgeBox>
+  );
+}
+
 export function DialogueQuestion(props: TypeProps) {
-  const { payload, draft, locked } = props;
+  const { payload, draft, locked, result } = props;
   const persona = String(payload.persona ?? "A classmate");
-  const opening = String(payload.opening ?? "");
   const turns = turnsOf(draft);
   const used = studentTurns(draft);
   const spent = used >= DIALOGUE_MAX_TURNS;
   const [reply, setReply] = React.useState("");
   const { typing, say } = useClassmate(props);
+  // The conversation is marked as a whole: its verdict, in words, under it.
+  const verdict = verdictOf(result);
 
   const send = () => {
     // One line at a time: the classmate answers before the next is sent.
@@ -118,73 +186,20 @@ export function DialogueQuestion(props: TypeProps) {
   };
 
   return (
-    <div className="flex flex-col gap-3" data-testid="quiz-v2-dialogue">
-      <div className="card flex flex-col gap-3 p-5">
-        <div className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="grid size-10 place-items-center rounded-full bg-info-soft text-base font-bold text-info"
-          >
-            {persona.trim().charAt(0).toUpperCase()}
-          </span>
-          <span
-            className="text-md font-semibold text-info"
-            data-testid="quiz-v2-dialogue-persona"
-          >
-            {persona}
-          </span>
-        </div>
-        {opening && (
-          <div
-            className="max-w-[80%] self-start rounded-lg bg-info-soft px-4 py-2.5 text-lg leading-snug text-text"
-            data-testid="quiz-v2-dialogue-opening"
-          >
-            {opening}
-          </div>
-        )}
-        <div className="flex flex-col gap-3" role="log" aria-label={`Conversation with ${persona}`}>
-          {turns.map((turn, i) => (
-            <div
-              key={i}
-              className={cn(
-                "max-w-[80%] rounded-lg px-4 py-2.5 text-lg leading-snug",
-                turn.role === "student"
-                  ? "self-end bg-brand-forest text-bg"
-                  : "self-start bg-info-soft text-text",
-              )}
-              data-role={turn.role}
-              data-testid={`quiz-v2-turn-${i}`}
-            >
-              <span className="sr-only">{turn.role === "student" ? "You: " : `${persona}: `}</span>
-              {turn.text}
-            </div>
-          ))}
-          {typing && !locked && (
-            <div
-              className="flex items-center gap-1.5 self-start rounded-lg bg-info-soft px-4 py-3.5"
-              role="status"
-              data-testid="quiz-v2-dialogue-typing"
-            >
-              <span className="sr-only">{persona} is typing</span>
-              {[0, 150, 300].map((delay) => (
-                <span
-                  key={delay}
-                  aria-hidden="true"
-                  className={cn("size-2 rounded-full bg-info", s.dot)}
-                  style={{ animationDelay: `${delay}ms` }}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+    <TypeRoot testid="quiz-v2-dialogue">
+      <Thread
+        persona={persona}
+        opening={String(payload.opening ?? "")}
+        turns={turns}
+        typing={typing && !locked}
+      />
       {!locked && (
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-stretch gap-2.5">
+          <div className="flex items-start gap-2">
             <WrittenBox
               value={reply}
               onChange={setReply}
-              locked={spent}
+              disabled={spent}
               label={`Reply to ${persona}`}
               testid="quiz-v2-dialogue-reply"
               rows={1}
@@ -204,20 +219,22 @@ export function DialogueQuestion(props: TypeProps) {
               size="lg"
               onClick={send}
               disabled={spent || typing || !reply.trim()}
-              className={cn("[--raise:var(--raise-accent)]", q.raised)}
               data-testid="quiz-v2-dialogue-send"
             >
               Send
             </Button>
           </div>
-          <span className="text-xs text-text-muted" data-testid="quiz-v2-dialogue-turns">
+          <Note testid="quiz-v2-dialogue-turns">
             {spent
               ? "That is all six turns — finish when you are ready."
               : `Turn ${used + 1} of ${DIALOGUE_MAX_TURNS}`}
-          </span>
+          </Note>
         </div>
       )}
-    </div>
+      {verdict && <VerdictLine verdict={verdict} testid="quiz-v2-dialogue-verdict" />}
+      <RubricList result={result} testid="quiz-v2-dialogue-rubric" />
+      <ModelAnswer result={result} testid="quiz-v2-dialogue-model" />
+    </TypeRoot>
   );
 }
 

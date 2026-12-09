@@ -5,8 +5,7 @@
  *
  * The four a student meets most, so the keyboard matters most here: a
  * practised student should be able to answer `mc` without reaching for the
- * mouse. Options are a radiogroup with a roving tab stop and arrow keys, and
- * 1–9 pick directly.
+ * mouse. Options are one tab stop with the arrow keys inside it.
  *
  * `tf` is `mc` with two fixed options rather than its own widget — the
  * calculation variant puts a computed claim in the statement ("Each cell has
@@ -20,10 +19,9 @@ import { cn } from "@/lib/cn";
 
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
-import { quizStyles as s } from "../kit";
-import { ChoiceGroup, wordCount } from "./shared";
+import { ChoiceGroup, Instruction, Reveal, RevealList, TypeRoot, wordCount } from "./shared";
 import {
-  ANSWER_FIELD,
+  INLINE_FIELD,
   MAX_CHARS,
   ModelAnswer,
   WrittenBox,
@@ -32,6 +30,7 @@ import {
   markOf,
   type Mark,
 } from "./TypeAText";
+import { VerdictMark, partMark, verdictOfMark } from "./tone";
 
 export { wordCount };
 
@@ -48,9 +47,14 @@ function keyIndices(result: TypeProps["result"]): number[] | null {
   return null;
 }
 
+/** Said once, above a multi-select: it is the only thing that tells a
+ *  student this list takes more than one answer. */
+export const SELECT_ALL = "Select all that apply.";
+
 export function McQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const options = optionsOf(payload);
   const multi = payload.multi === true;
+  const hintId = React.useId();
   // `selected` is a LIST on the wire whether or not the question takes
   // several answers — `mc`'s answer is `selected: list[int]`, and a single
   // choice is a list of one. Sending a bare index was rejected by the
@@ -70,20 +74,28 @@ export function McQuestion({ payload, draft, onDraft, locked, result }: TypeProp
   };
 
   return (
-    <ChoiceGroup
-      options={options}
-      picked={picked}
-      onPick={choose}
-      multi={multi}
-      locked={locked}
-      answerKey={keyIndices(result)}
-      label={multi ? "Choose all that apply" : "Choose one"}
-      testid="quiz-v2-mc"
-      optionTestid="quiz-v2-option"
-      // One to a row, 12 apart, however short the options are.
-      columns={1}
-      gap={12}
-    />
+    <TypeRoot>
+      {multi && (
+        <Instruction id={hintId} testid="quiz-v2-mc-multi">
+          {SELECT_ALL}
+        </Instruction>
+      )}
+      <ChoiceGroup
+        options={options}
+        picked={picked}
+        onPick={choose}
+        multi={multi}
+        locked={locked}
+        answerKey={keyIndices(result)}
+        label="Choose one"
+        // The visible line names a multi-select, so it is said once.
+        labelledBy={multi ? hintId : undefined}
+        testid="quiz-v2-mc"
+        optionTestid="quiz-v2-option"
+        // One to a row, however short the options are.
+        columns={1}
+      />
+    </TypeRoot>
   );
 }
 
@@ -99,6 +111,12 @@ export function mcAnswered(draft: Draft, _payload: Record<string, unknown>): boo
 
 const TF_OPTIONS = ["True", "False"];
 
+/** Whether the statement only repeats the prompt printed above it. */
+function echoes(statement: string, prompt: unknown): boolean {
+  const said = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+  return typeof prompt === "string" && said(prompt) === said(statement);
+}
+
 export function TfQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const statement = String(payload.statement ?? "");
   const value = draft?.value;
@@ -106,8 +124,12 @@ export function TfQuestion({ payload, draft, onDraft, locked, result }: TypeProp
   const keyValue = result?.key?.value;
 
   return (
-    <div className="flex flex-col gap-3" data-testid="quiz-v2-tf">
-      {statement && <p className="text-base text-text">{statement}</p>}
+    <TypeRoot testid="quiz-v2-tf">
+      {/* The statement is what is being judged, so it is shown, unless the
+          prompt above already is that statement word for word. */}
+      {statement && !echoes(statement, payload.prompt) && (
+        <Instruction testid="quiz-v2-tf-statement">{statement}</Instruction>
+      )}
       <ChoiceGroup
         options={TF_OPTIONS}
         picked={picked}
@@ -116,15 +138,14 @@ export function TfQuestion({ payload, draft, onDraft, locked, result }: TypeProp
         answerKey={typeof keyValue === "boolean" ? [keyValue ? 0 : 1] : null}
         label="True or false"
         testid="quiz-v2-tf-options"
-        // Side by side.
+        // Side by side where the card has the room.
         columns={2}
-        gap={12}
         // The options keep their original testids: they are the public
         // contract (docs/frontend-testids.md), and a journey that finds
         // `quiz-v2-tf-1` should keep finding it.
         optionTestid="quiz-v2-tf"
       />
-    </div>
+    </TypeRoot>
   );
 }
 
@@ -167,75 +188,86 @@ export function FillQuestion({ payload, draft, onDraft, locked, result }: TypePr
   const segments = segmentsOf(payload);
   const ids = blankIds(payload);
   const blanks = asRecord(draft?.blanks);
-  const parts = result?.parts ?? null;
   const whole = markOf(result);
 
   const set = (id: string, value: string) => {
     if (locked) return;
     onDraft({ blanks: { ...blanks, [id]: clipChars(value) } });
   };
-  // By blank id, then by position (the grader may label a part either way);
-  // a single blank with no part marks takes the whole answer's.
+  // By blank id, then by position (the grader may label a part either way).
+  // With no part marks, a blank takes the whole answer's where that settles
+  // it: one blank is the whole answer, and an answer marked right or wrong
+  // outright is right or wrong in every blank.
   const markFor = (id: string): Mark => {
     if (!result) return null;
-    const part = parts?.[id] ?? parts?.[String(ids.indexOf(id))];
-    if (part === true) return "right";
-    if (part === false) return "wrong";
-    return ids.length === 1 ? whole : null;
+    const part = verdictOfMark(partMark(result.parts, id, String(ids.indexOf(id))));
+    return part ?? (ids.length === 1 || whole !== "part" ? whole : null);
   };
-  // Only a blank marked wrong reveals what it should have said, and only
-  // once the key is on screen (a retryable miss hands down no result).
+  // A blank that was not right says what it should have been, and only once
+  // the key is on screen (a retryable miss hands down no result).
   const reveals = ids
-    .map((id, index) => ({ id, index, answer: markFor(id) === "wrong" ? blankAnswer(result, id) : null }))
+    .map((id, index) => ({
+      id,
+      index,
+      answer: result && markFor(id) !== "right" ? blankAnswer(result, id) : null,
+    }))
     .filter((row) => row.answer);
 
   return (
-    <div className="flex flex-col gap-3" data-testid="quiz-v2-fill">
-      <p className="flex flex-wrap items-center gap-2 text-lg leading-10 text-text">
-        {segments.map((segment, i) =>
-          typeof segment === "string" ? (
-            <span key={i}>{segment}</span>
-          ) : (
-            <input
-              key={i}
-              type="text"
-              // §4.3 marks each blank on its own, so each gets its own label
-              // rather than one for the sentence: a screen reader on blank 3
-              // of 4 should say which one it is.
-              aria-label={`Blank ${i + 1}`}
-              value={String(blanks[segment.blank] ?? "")}
-              onChange={(e) => set(segment.blank, e.target.value)}
-              disabled={locked}
-              maxLength={MAX_CHARS}
-              placeholder="type here"
-              data-locked={locked ? "true" : "false"}
-              data-mark={markFor(segment.blank) ?? "none"}
-              // The blank's own width hint, else 200px.
-              style={segment.width ? { width: `${segment.width}ch` } : undefined}
-              className={cn(
-                // The app's field, in the sentence: its own width, and the
-                // typed word a weight up so it reads as the answer.
-                ANSWER_FIELD,
-                "w-50 min-w-[6ch] font-semibold placeholder:font-normal",
-                markClass(markFor(segment.blank)),
-                s.raisedSm,
-              )}
-              data-testid={`quiz-v2-blank-${segment.blank}`}
-            />
-          ),
-        )}
+    <TypeRoot testid="quiz-v2-fill">
+      {/* Prose with fields in it: the sentence wraps as a sentence, and each
+          blank sits on the line it belongs to. */}
+      <p className="m-0 text-base leading-10 text-text">
+        {segments.map((segment, i) => {
+          if (typeof segment === "string") return <span key={i}>{segment}</span>;
+          const mark = markFor(segment.blank);
+          return (
+            <span key={i} className="mx-1 inline-flex max-w-full items-center gap-1.5 align-middle">
+              <input
+                type="text"
+                // §4.3 marks each blank on its own, so each gets its own label
+                // rather than one for the sentence: a screen reader on blank 3
+                // of 4 should say which one it is.
+                aria-label={`Blank ${ids.indexOf(segment.blank) + 1}`}
+                value={String(blanks[segment.blank] ?? "")}
+                onChange={(e) => set(segment.blank, e.target.value)}
+                readOnly={locked}
+                maxLength={MAX_CHARS}
+                placeholder="type here"
+                data-locked={locked ? "true" : "false"}
+                data-mark={mark ?? "none"}
+                // Runtime: the blank's own width hint, in characters.
+                style={segment.width ? { width: `${segment.width}ch` } : undefined}
+                className={cn(
+                  INLINE_FIELD,
+                  // Its own width in the sentence, and the typed word a
+                  // weight up so it reads as the answer.
+                  "w-40 max-w-full min-w-16 font-semibold placeholder:font-normal",
+                  markClass(mark),
+                )}
+                data-testid={`quiz-v2-blank-${segment.blank}`}
+              />
+              {mark && <VerdictMark verdict={mark} small />}
+            </span>
+          );
+        })}
       </p>
-      {reveals.map((row) => (
-        <p
-          key={row.id}
-          className="text-base font-bold text-accent"
-          data-testid={`quiz-v2-blank-${row.id}-answer`}
-        >
-          {ids.length > 1 ? `Answer, blank ${row.index + 1}: ` : "Answer: "}
-          {row.answer}
-        </p>
-      ))}
-    </div>
+      {reveals.length > 0 && (
+        <Reveal testid="quiz-v2-fill-answer">
+          {ids.length === 1 ? (
+            <span data-testid={`quiz-v2-blank-${reveals[0].id}-answer`}>{reveals[0].answer}</span>
+          ) : (
+            <RevealList>
+              {reveals.map((row) => (
+                <li key={row.id} data-testid={`quiz-v2-blank-${row.id}-answer`}>
+                  Blank {row.index + 1}: {row.answer}
+                </li>
+              ))}
+            </RevealList>
+          )}
+        </Reveal>
+      )}
+    </TypeRoot>
   );
 }
 
@@ -254,22 +286,21 @@ export function fillAnswered(draft: Draft, payload: Record<string, unknown>): bo
 export function ShortQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const maxWords = typeof payload.max_words === "number" ? payload.max_words : null;
   return (
-    <div className="flex flex-col gap-3" data-testid="quiz-v2-short">
+    <TypeRoot testid="quiz-v2-short">
       <WrittenBox
         value={typeof draft?.text === "string" ? draft.text : ""}
         onChange={(text) => onDraft({ text })}
         locked={locked}
         label="Your answer"
         testid="quiz-v2-short"
-        // The frame's one-line box; two rows so a second sentence has
-        // somewhere to go without a scrollbar.
+        // Two rows, so a second sentence has somewhere to go.
         rows={2}
         maxWords={maxWords}
         counter={false}
         mark={markOf(result)}
       />
       <ModelAnswer result={result} testid="quiz-v2-short-model" />
-    </div>
+    </TypeRoot>
   );
 }
 

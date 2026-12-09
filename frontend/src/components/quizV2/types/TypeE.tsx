@@ -21,111 +21,121 @@
  * checked, or after a first wrong attempt, it is `locked` with no `result`:
  * every input is locked, the answer stays as the student left it, and nothing
  * says what is right. Only a `result` (the final feedback) marks the answer
- * and shows the right one in place.
+ * and shows the right one, in the one reveal box at the foot of the type.
  */
 
 import React from "react";
 
-import { Button, fieldClass, type AnswerState } from "@/components/ui";
+import { Button } from "@/components/ui";
+import { FIELD_CLASS } from "@/components/learn/loopShared";
 import { cn } from "@/lib/cn";
-
-import { VerdictBadge, quizStyles as q } from "../kit";
 
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, hasText, isIndex } from "./contract";
-import { AnswerRow, AnswerRowMark } from "./OptionRow";
-import { RAISE_PLAIN, answerTone, isFinal, keyIndices } from "./TypeDTone";
-import { ANSWER_FIELD, MAX_CHARS } from "./TypeAText";
+import {
+  AnswerSelect,
+  ChoiceGroup,
+  EDGE_BOX,
+  EdgeBox,
+  Instruction,
+  Note,
+  Ordinal,
+  PartLabel,
+  QuietBox,
+  Reveal,
+  RevealList,
+  TypeRoot,
+} from "./shared";
+import {
+  FIELD_TONE,
+  MarkSlot,
+  TONE,
+  VerdictMark,
+  answerTone,
+  isFinal,
+  keyIndices,
+  partVerdict,
+  type Verdict,
+} from "./tone";
+import { CharsNote, INLINE_FIELD, MAX_CHARS } from "./TypeAText";
 
 // ── calc (§4.22) ───────────────────────────────────────────────────────────
 
 /** §4.22: work lines are stored and shown back, never graded. */
 export const MAX_WORK_LINES = 8;
 
-/** The working counts toward the same 2,000-character cap as a written answer
- *  (takeover §10b); the counter shows from here, as the written box's does. */
-const NEAR_CAP = 1800;
-
 /** The server's `Answer.value` is at most 128 characters. */
 const MAX_VALUE_CHARS = 128;
 
-/** A number or a unit: the app's field at the answer size, as wide as a
- *  figure needs rather than the row. */
-const VALUE = cn(ANSWER_FIELD, "w-55 font-semibold");
+/** A number: the app's small field, as wide as a figure needs and never
+ *  wider than the card. */
+const VALUE = cn(INLINE_FIELD, "w-40 max-w-full font-semibold");
 
-/** The optional working: a toggle, then a box capped at the written-answer
- *  limit with its counter. Kept apart from the answer so each stays readable. */
+/**
+ * The optional working: a box under the answer, capped at the written-answer
+ * limit with its counter.
+ *
+ * It is there from the start rather than behind a "show your working" link:
+ * opening it pushed everything under it down the card mid-answer.
+ */
 function CalcWork({ work, onWork }: { work: string[]; onWork: (next: string[]) => void }) {
-  const [showWork, setShowWork] = React.useState(work.length > 0);
+  const id = React.useId();
   const workText = work.join("\n");
-  const atCap = workText.length >= MAX_CHARS;
   return (
-    <div className="flex flex-col gap-1.5">
-      {showWork ? (
-        <>
-          <label className="text-xs text-text-muted" htmlFor="quiz-v2-calc-work">
-            Your working — kept with your answer, not marked
-          </label>
-          <textarea
-            id="quiz-v2-calc-work"
-            value={workText}
-            onChange={(e) => onWork(e.target.value.slice(0, MAX_CHARS).split("\n").slice(0, MAX_WORK_LINES))}
-            maxLength={MAX_CHARS}
-            rows={3}
-            // The app's field, in the code face so a column of working lines up.
-            className={cn(fieldClass, "px-3 py-2.5 font-code text-base text-text")}
-            data-testid="quiz-v2-calc-work"
-          />
-          {workText.length >= NEAR_CAP && (
-            <span
-              className={cn("self-end text-xs", atCap ? "font-semibold text-text" : "text-text-dim")}
-              data-testid="quiz-v2-calc-work-chars"
-              data-at-cap={atCap ? "true" : "false"}
-            >
-              {atCap
-                ? `${MAX_CHARS.toLocaleString("en-US")} characters, the most one answer can hold`
-                : `${workText.length.toLocaleString("en-US")} / ${MAX_CHARS.toLocaleString("en-US")} characters`}
-            </span>
-          )}
-        </>
-      ) : (
-        <Button
-          variant="link"
-          onClick={() => setShowWork(true)}
-          className="self-start"
-          data-testid="quiz-v2-calc-show-work"
-        >
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M9 6l6 6-6 6" />
-          </svg>
-          Show your working (optional)
-        </Button>
-      )}
+    <div className="flex flex-col gap-2">
+      <PartLabel htmlFor={id}>Your working (optional, not marked)</PartLabel>
+      <textarea
+        id={id}
+        value={workText}
+        onChange={(e) => onWork(e.target.value.slice(0, MAX_CHARS).split("\n").slice(0, MAX_WORK_LINES))}
+        maxLength={MAX_CHARS}
+        rows={3}
+        // The written-answer field, in the code face so a column of working
+        // lines up.
+        className={cn(FIELD_CLASS, "font-code text-text")}
+        data-testid="quiz-v2-calc-work"
+      />
+      <span className="flex min-h-5 justify-end">
+        <CharsNote length={workText.length} testid="quiz-v2-calc-work-chars" />
+      </span>
     </div>
   );
 }
 
 /** How a graded calc answer is marked: the number and the unit on their own
  *  (right number, wrong unit is a partly right answer, so the unit is what to
- *  look at), and the key's own answer when the student did not get it. All
- *  `undefined` / empty until the key is revealed. */
-function calcMarks(result: TypeProps["result"]) {
-  if (!isFinal(result)) {
-    return { value: "", unit: "", valueState: undefined, unitState: undefined, answer: "" };
-  }
+ *  look at). Nothing until the key is revealed. */
+function calcVerdicts(result: TypeProps["result"]): { value: Verdict | null; unit: Verdict | null } {
+  if (!isFinal(result)) return { value: null, unit: null };
   const outcome = result?.outcome;
-  const valueRight = outcome === "correct" || outcome === "partial";
-  const unitRight = outcome === "correct";
-  const keyValue = result?.key?.value;
-  const keyUnit = typeof result?.key?.unit === "string" ? result.key.unit : "";
-  const hasKey = keyValue !== undefined && keyValue !== null;
   return {
-    value: valueRight ? "border-positive" : "border-state-struggle",
-    unit: unitRight ? "border-positive" : "border-state-struggle",
-    valueState: valueRight ? "right" : "wrong",
-    unitState: unitRight ? "right" : "wrong",
-    answer: hasKey && outcome !== "correct" ? `${String(keyValue)}${keyUnit ? ` ${keyUnit}` : ""}` : "",
+    value: outcome === "correct" || outcome === "partial" ? "right" : "wrong",
+    unit: outcome === "correct" ? "right" : "wrong",
   };
+}
+
+/** The key's own answer and working, once the student did not get it. */
+function CalcReveal({ result }: { result: TypeProps["result"] }) {
+  if (!isFinal(result) || result?.outcome === "correct") return null;
+  const keyValue = result?.key?.value;
+  if (keyValue === undefined || keyValue === null) return null;
+  const keyUnit = typeof result?.key?.unit === "string" ? result.key.unit : "";
+  const worked = asArray(result?.key?.worked).filter((line): line is string => hasText(line));
+  return (
+    <Reveal testid="quiz-v2-calc-answer">
+      <span className="font-semibold">
+        {String(keyValue)}
+        {keyUnit ? ` ${keyUnit}` : ""}
+      </span>
+      {worked.length > 0 && (
+        <RevealList ordered>
+          {worked.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </RevealList>
+      )}
+    </Reveal>
+  );
 }
 
 export function CalcQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
@@ -135,71 +145,62 @@ export function CalcQuestion({ payload, draft, onDraft, locked, result }: TypePr
   const unit = typeof draft?.unit === "string" ? draft.unit : "";
   const work = asArray(draft?.work).map((w) => String(w ?? ""));
   const final = isFinal(result);
+  const verdicts = calcVerdicts(result);
 
   const patch = (next: Record<string, unknown>) => onDraft({ ...asRecord(draft), ...next });
 
-  const marks = calcMarks(result);
-
   return (
-    <div
-      className="flex flex-col gap-3"
-      data-testid="quiz-v2-calc"
-      data-locked={locked ? "true" : undefined}
-      data-final={final ? "true" : undefined}
-    >
+    <TypeRoot testid="quiz-v2-calc" locked={locked} final={final}>
       <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="text"
-          // `text`, not `number`: a number input silently drops what it
-          // cannot parse, so "3.0e8" or a stray comma would vanish as the
-          // student typed it and they would never know why. §5.2 parses it
-          // on the server, where the rules are written down.
-          inputMode="decimal"
-          value={value}
-          onChange={(e) => !locked && patch({ value: e.target.value })}
-          disabled={locked}
-          maxLength={MAX_VALUE_CHARS}
-          aria-label="Your answer"
-          className={cn(VALUE, marks.value)}
-          data-state={marks.valueState}
-          data-testid="quiz-v2-calc-value"
-        />
+        <span className="flex max-w-full items-center gap-2">
+          <input
+            type="text"
+            // `text`, not `number`: a number input silently drops what it
+            // cannot parse, so "3.0e8" or a stray comma would vanish as the
+            // student typed it and they would never know why. §5.2 parses it
+            // on the server, where the rules are written down.
+            inputMode="decimal"
+            value={value}
+            onChange={(e) => !locked && patch({ value: e.target.value })}
+            readOnly={locked}
+            maxLength={MAX_VALUE_CHARS}
+            aria-label={verdicts.value ? `Your answer, ${verdicts.value === "right" ? "correct" : "incorrect"}` : "Your answer"}
+            className={cn(VALUE, verdicts.value && FIELD_TONE[verdicts.value])}
+            data-state={verdicts.value ?? undefined}
+            data-testid="quiz-v2-calc-value"
+          />
+          <MarkSlot verdict={verdicts.value} />
+        </span>
         {units.length > 0 && (
-          <select
-            value={unit}
-            onChange={(e) => !locked && patch({ unit: e.target.value })}
-            disabled={locked}
-            aria-label="Unit"
-            // Matched to the value input beside it, as wide as its units.
-            className={cn(VALUE, "w-auto", marks.unit)}
-            data-state={marks.unitState}
-            data-testid="quiz-v2-calc-unit"
+          <span
+            className="flex max-w-full items-center gap-2"
+            data-state={verdicts.unit ?? undefined}
+            data-testid="quiz-v2-calc-unit-box"
           >
-            <option value="">Unit…</option>
-            {units.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
-        )}
-        {marks.answer && (
-          // The right answer, in place, once the key is revealed.
-          <span className="text-base font-semibold text-accent-ink" data-testid="quiz-v2-calc-answer">
-            Answer: {marks.answer}
+            <AnswerSelect
+              value={unit}
+              options={units.map((u) => ({ value: u, label: u }))}
+              onChange={(next) => patch({ unit: next })}
+              label="Unit"
+              placeholder="Unit…"
+              locked={locked}
+              tone={verdicts.unit ?? "plain"}
+              className="w-32"
+              testid="quiz-v2-calc-unit"
+            />
+            <MarkSlot verdict={verdicts.unit} />
           </span>
         )}
       </div>
-      {allowWork && !locked && (
-        <CalcWork work={work} onWork={(next) => patch({ work: next })} />
-      )}
+      {allowWork && !locked && <CalcWork work={work} onWork={(next) => patch({ work: next })} />}
       {locked && work.length > 0 && (
-        <div className="rounded-md border border-border bg-bg-subtle p-3" data-testid="quiz-v2-calc-work-shown">
-          <p className="mb-1 text-xs text-text-muted">Your working</p>
-          <pre className="whitespace-pre-wrap font-code text-md text-text">{work.join("\n")}</pre>
-        </div>
+        <QuietBox className="flex flex-col gap-1" data-testid="quiz-v2-calc-work-shown">
+          <PartLabel>Your working</PartLabel>
+          <pre className="m-0 font-code text-md whitespace-pre-wrap text-text">{work.join("\n")}</pre>
+        </QuietBox>
       )}
-    </div>
+      <CalcReveal result={result} />
+    </TypeRoot>
   );
 }
 
@@ -215,13 +216,27 @@ export function calcAnswered(draft: Draft, payload: Record<string, unknown>): bo
 interface Step {
   label: string;
   placeholder: string;
+  unit: string;
 }
 
 function stepsOf(payload: Record<string, unknown>): Step[] {
   return asArray(payload.steps).map((s) => {
     const row = asRecord(s);
-    return { label: String(row.label ?? ""), placeholder: String(row.placeholder ?? "") };
+    return {
+      label: String(row.label ?? ""),
+      placeholder: String(row.placeholder ?? ""),
+      unit: typeof row.unit === "string" ? row.unit : "",
+    };
   });
+}
+
+/** What the key says a step should have been: its value as the key shows it,
+ *  and why. */
+function stepNote(keyStep: Record<string, unknown> | undefined): string {
+  return [keyStep?.show ?? keyStep?.value, keyStep?.why]
+    .filter((t): t is string => typeof t === "string" && t.trim() !== "")
+    .map((t) => t.trim().replace(/\.$/, ""))
+    .join(". ");
 }
 
 export function StepsQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
@@ -231,76 +246,76 @@ export function StepsQuestion({ payload, draft, onDraft, locked, result }: TypeP
   // at all — every Check on a `steps` item was refused.
   const values = asLines(draft?.steps, steps.length);
   const final = isFinal(result);
-  const parts = result?.parts ?? null;
   const keySteps = final ? asArray(result?.key?.steps).map(asRecord) : [];
 
+  // The grader keys each step's mark by its label; never decided before the
+  // key is revealed.
+  const verdictOf = (index: number): Verdict | null => partVerdict(result, steps[index].label, String(index));
+  // Every step that was not marked right says what it should have been.
+  const missed = steps.flatMap((_step, index) => {
+    const note = final && verdictOf(index) !== "right" ? stepNote(keySteps[index]) : "";
+    return note ? [{ index, note }] : [];
+  });
+
   return (
-    <ol
-      className="flex flex-col gap-2.5"
-      data-testid="quiz-v2-steps"
-      data-locked={locked ? "true" : undefined}
-      data-final={final ? "true" : undefined}
-    >
-      {steps.map((step, index) => {
-        // The grader keys each step's mark by its label; never decided before
-        // the key is revealed.
-        const part = parts?.[step.label] ?? parts?.[String(index)];
-        const good = !final ? null : typeof part === "boolean" ? part : result?.outcome === "correct" ? true : null;
-        const note =
-          good === false
-            ? [keySteps[index]?.show ?? keySteps[index]?.value, keySteps[index]?.why]
-                .filter((t): t is string => typeof t === "string" && t.trim() !== "")
-            : [];
-        return (
-          <li
-            key={index}
-            className={cn(
-              "flex flex-col gap-1.5 rounded-md border px-4 py-3",
-              good === true
-                ? "border-positive/30 bg-quiz-right"
-                : good === false
-                  ? "border-state-struggle/30 bg-quiz-wrong"
-                  : "border-border bg-bg-panel",
-            )}
-            data-state={good === true ? "right" : good === false ? "wrong" : undefined}
-          >
-            <div className="flex items-center gap-3">
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-bg-inset text-md font-semibold text-text-dim">
-                {index + 1}
+    <TypeRoot>
+      <ol
+        className="m-0 flex list-none flex-col gap-3 p-0"
+        data-testid="quiz-v2-steps"
+        data-locked={locked ? "true" : undefined}
+        data-final={final ? "true" : undefined}
+      >
+        {steps.map((step, index) => {
+          const verdict = verdictOf(index);
+          return (
+            <li
+              key={index}
+              // The label takes the row and the answer wraps under it when
+              // the card is too narrow for both.
+              className={cn(EDGE_BOX, "flex flex-wrap items-center gap-3", verdict && TONE[verdict])}
+              data-state={verdict ?? undefined}
+            >
+              <span className="flex min-w-40 flex-1 items-center gap-3">
+                <Ordinal n={index + 1} />
+                <span className="min-w-0 flex-1 text-base text-text">{step.label}</span>
               </span>
-              <span className="flex-1 text-base text-text">{step.label}</span>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={values[index] ?? ""}
-                onChange={(e) =>
-                  !locked &&
-                  onDraft({
-                    steps: values.map((v, i) => (i === index ? e.target.value : v)),
-                  })
-                }
-                disabled={locked}
-                placeholder={step.placeholder}
-                aria-label={step.label || `Step ${index + 1}`}
-                className={cn(
+              <span className="flex max-w-full items-center gap-2">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={values[index] ?? ""}
+                  onChange={(e) =>
+                    !locked &&
+                    onDraft({
+                      steps: values.map((v, i) => (i === index ? e.target.value : v)),
+                    })
+                  }
+                  readOnly={locked}
+                  placeholder={step.placeholder}
+                  aria-label={step.label || `Step ${index + 1}`}
                   // The same field as the calc value.
-                  VALUE,
-                  "placeholder:font-normal",
-                  good === true ? "border-positive" : good === false ? "border-state-struggle" : "",
-                )}
-                data-testid={`quiz-v2-step-${index}`}
-              />
-              {good !== null && <VerdictBadge verdict={good ? "correct" : "wrong"} size={22} />}
-            </div>
-            {note.length > 0 && (
-              <p className="pl-10 text-md text-err-ink" data-testid={`quiz-v2-step-note-${index}`}>
-                Answer: {note.join(". ")}
-              </p>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+                  className={cn(VALUE, "placeholder:font-normal", verdict && FIELD_TONE[verdict])}
+                  data-testid={`quiz-v2-step-${index}`}
+                />
+                {step.unit && <span className="text-base text-text-muted">{step.unit}</span>}
+                <MarkSlot verdict={verdict} />
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {missed.length > 0 && (
+        <Reveal label={missed.length === 1 ? "Correct answer" : "Correct answers"} testid="quiz-v2-steps-answer">
+          <RevealList>
+            {missed.map((row) => (
+              <li key={row.index} data-testid={`quiz-v2-step-note-${row.index}`}>
+                Step {row.index + 1}: {row.note}.
+              </li>
+            ))}
+          </RevealList>
+        </Reveal>
+      )}
+    </TypeRoot>
   );
 }
 
@@ -323,73 +338,114 @@ export function stepsAnswered(draft: Draft, payload: Record<string, unknown>): b
 
 // ── manip (§4.24) ──────────────────────────────────────────────────────────
 
-export function ManipQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
-  const control = asRecord(payload.control);
-  const stops = asArray(control.stops).map((s) => String(s ?? ""));
-  const stop = draft?.stop;
-  const chosen = isIndex(stop) ? (stop as number) : -1;
-  const final = isFinal(result);
-  const keyStop = final && isIndex(result?.key?.stop) ? (result?.key?.stop as number) : null;
-  const right = final && (result?.outcome === "correct" || (keyStop !== null && keyStop === chosen));
+/** A stop's name under the slider. The first sits at the left edge and the
+ *  last at the right, as the slider's own ends do. */
+function stopAlign(index: number, count: number): string {
+  if (index === 0) return "text-left";
+  return index === count - 1 ? "text-right" : "text-center";
+}
 
+/** The stops' names under the slider, the chosen one in ink. Decorative: the
+ *  line above says the setting, and the reveal names the right one. */
+function ManipStops({
+  stops,
+  chosen,
+  verdictOf,
+}: {
+  stops: string[];
+  chosen: number;
+  verdictOf: (index: number) => Verdict | null;
+}) {
   return (
-    <div
-      className="flex flex-col gap-3 rounded-lg bg-bg-subtle px-6 py-8"
-      data-testid="quiz-v2-manip"
-      data-locked={locked ? "true" : undefined}
-      data-final={final ? "true" : undefined}
-    >
-      {/* §4.24: the simulated result is hidden until feedback. A student who
-          can see the outcome before answering is reading it off, not
-          working it out. The frame draws the cells here; the payload does
-          not carry a drawing, so the unknown is one "?" and the outcome is
-          the key's own sentence. */}
-      <div className="flex min-h-33 items-center justify-center" data-testid="quiz-v2-manip-result">
-        {final ? (
-          <span className="max-w-160 text-center text-lg text-text">
-            {String(result?.key?.outcome ?? "See the feedback below.")}
-          </span>
-        ) : (
-          <span className="grid size-18 place-items-center rounded-full border-2 border-sap-300 bg-sap-100 text-2xl font-semibold text-text-muted">
-            ?
-          </span>
-        )}
-      </div>
-      <p className="m-0 text-center text-base text-text-dim" data-testid="quiz-v2-manip-stop">
-        {chosen < 0 ? "Move the slider" : stops[chosen]}
-      </p>
-      <input
-        type="range"
-        min={0}
-        max={Math.max(0, stops.length - 1)}
-        step={1}
-        value={chosen < 0 ? 0 : chosen}
-        onChange={(e) => !locked && onDraft({ stop: Number(e.target.value) })}
-        disabled={locked}
-        aria-label="Change the setting"
-        aria-valuetext={stops[chosen < 0 ? 0 : chosen]}
-        className="w-full accent-accent"
-        data-testid="quiz-v2-manip-slider"
-      />
-      <div className="flex justify-between gap-2 text-md text-text-dim" aria-hidden="true">
-        {stops.map((label, i) => (
+    <div className="flex gap-2 text-sm text-text-muted" aria-hidden="true">
+      {stops.map((label, i) => {
+        const verdict = verdictOf(i);
+        return (
           <span
             key={i}
             className={cn(
-              "inline-flex items-center gap-1",
-              i === chosen ? "font-bold text-text" : "font-medium",
+              "min-w-0 flex-1 break-words",
+              stopAlign(i, stops.length),
+              i === chosen && "font-semibold text-text",
             )}
-            data-state={
-              !final ? undefined : i === chosen ? (right ? "right" : "wrong") : i === keyStop ? "right" : undefined
-            }
+            data-state={verdict ?? undefined}
           >
             {label}
-            {final && i === chosen && <VerdictBadge verdict={right ? "correct" : "wrong"} size={16} />}
-            {final && i === keyStop && i !== chosen && <VerdictBadge verdict="correct" size={16} />}
           </span>
-        ))}
-      </div>
+        );
+      })}
     </div>
+  );
+}
+
+/** What the key says of a manip answer once it is final: whether the chosen
+ *  stop is the key's, the key's stop, and what that setting does. */
+function manipKey(result: TypeProps["result"], chosen: number) {
+  if (!isFinal(result)) return { right: false, keyStop: null, outcome: "" };
+  const keyStop = isIndex(result?.key?.stop) ? (result?.key?.stop as number) : null;
+  return {
+    right: result?.outcome === "correct" || (keyStop !== null && keyStop === chosen),
+    keyStop,
+    outcome: hasText(result?.key?.outcome) ? String(result?.key?.outcome) : "",
+  };
+}
+
+export function ManipQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
+  const control = asRecord(payload.control);
+  const controlLabel = hasText(control.label) ? String(control.label) : "Setting";
+  const stops = asArray(control.stops).map((s) => String(s ?? ""));
+  const chosen = isIndex(draft?.stop) ? (draft?.stop as number) : -1;
+  const final = isFinal(result);
+  const { right, keyStop, outcome } = manipKey(result, chosen);
+  const sliderId = React.useId();
+  const missed = final && !right && keyStop !== null;
+
+  const stopVerdict = (index: number): Verdict | null => {
+    if (!final) return null;
+    if (index === chosen) return right ? "right" : "wrong";
+    return index === keyStop ? "right" : null;
+  };
+
+  return (
+    <TypeRoot testid="quiz-v2-manip" locked={locked} final={final}>
+      <EdgeBox className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <PartLabel htmlFor={sliderId}>{controlLabel}</PartLabel>
+          {/* What the slider is set to, in words: the stop names under it
+              cannot all be read on a phone. */}
+          <span className="flex items-center gap-2">
+            <Instruction testid="quiz-v2-manip-stop">
+              {chosen < 0 ? "Move the slider to choose a setting" : stops[chosen]}
+            </Instruction>
+            <MarkSlot verdict={chosen < 0 ? null : stopVerdict(chosen)} />
+          </span>
+        </div>
+        <input
+          id={sliderId}
+          type="range"
+          min={0}
+          max={Math.max(0, stops.length - 1)}
+          step={1}
+          value={Math.max(0, chosen)}
+          onChange={(e) => !locked && onDraft({ stop: Number(e.target.value) })}
+          disabled={locked}
+          aria-valuetext={stops[Math.max(0, chosen)]}
+          className="h-8 w-full accent-accent"
+          data-testid="quiz-v2-manip-slider"
+        />
+        <ManipStops stops={stops} chosen={chosen} verdictOf={stopVerdict} />
+      </EdgeBox>
+      {/* §4.24: the simulated result is hidden until feedback. A student who
+          can see the outcome before answering is reading it off, not working
+          it out. The payload carries no drawing, so the outcome is the key's
+          own sentence. */}
+      {final && (outcome || missed) && (
+        <Reveal label={missed ? "Correct setting" : "What happens"} testid="quiz-v2-manip-result">
+          {missed && <span className="font-semibold">{stops[keyStop]}. </span>}
+          {outcome}
+        </Reveal>
+      )}
+    </TypeRoot>
   );
 }
 
@@ -402,110 +458,35 @@ export function manipAnswered(draft: Draft): boolean {
 
 // ── predict (§4.25) ────────────────────────────────────────────────────────
 
-/** "2 chromosomes" is drawn as the frame draws it: the number large, the unit
- *  small under it. Any other option is plain text in the same tile. */
-function splitOption(option: string): { big: string; small: string } | null {
-  const match = /^(-?[\d.,/]{1,8})\s+(\S.*)$/.exec(option);
-  return match ? { big: match[1], small: match[2] } : null;
-}
-
 export function PredictQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const options = asArray(payload.options).map((o) => String(o ?? ""));
   const selected = isIndex(draft?.selected) ? (draft?.selected as number) : -1;
   const final = isFinal(result);
-  const keyCorrect = result?.key?.correct;
-  const [focus, setFocus] = React.useState(0);
-
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    if (locked || options.length === 0) return;
-    const step =
-      event.key === "ArrowRight" || event.key === "ArrowDown"
-        ? 1
-        : event.key === "ArrowLeft" || event.key === "ArrowUp"
-          ? -1
-          : 0;
-    if (step === 0) return;
-    event.preventDefault();
-    const next = (focus + step + options.length) % options.length;
-    setFocus(next);
-    onDraft({ selected: next });
-  };
+  const keyCorrect = final && isIndex(result?.key?.correct) ? (result?.key?.correct as number) : null;
+  const revealText = final && hasText(result?.key?.reveal_text) ? String(result?.key?.reveal_text) : "";
 
   return (
-    <div
-      className="flex flex-col gap-3"
-      data-testid="quiz-v2-predict"
-      data-locked={locked ? "true" : undefined}
-      data-final={final ? "true" : undefined}
-    >
-      <p className="text-md text-text">What do you think happens?</p>
-      <div
-        role="radiogroup"
-        aria-label="Your prediction"
-        onKeyDown={onKeyDown}
-        className={cn("grid gap-3", options.length <= 4 ? "grid-flow-col auto-cols-fr" : "grid-cols-4")}
-        data-testid="quiz-v2-predict-options"
-      >
-        {options.map((option, index) => {
-          const chosen = index === selected;
-          const isKey = final && isIndex(keyCorrect) && keyCorrect === index;
-          const wrongPick = final && chosen && !isKey && isIndex(keyCorrect);
-          const parts = splitOption(option);
-          // The house answer row's looks, on a tile: `AnswerRow` rather than
-          // `ui/AnswerOption` because a prediction is a number over its
-          // unit, not a lettered line of text.
-          const look: AnswerState = isKey
-            ? "correct"
-            : wrongPick
-              ? "chosen-wrong"
-              : chosen
-                ? "selected"
-                : "default";
-          return (
-            <AnswerRow
-              key={index}
-              look={look}
-              state={isKey ? "right" : wrongPick ? "wrong" : chosen ? "selected" : undefined}
-              checked={chosen}
-              disabled={locked}
-              label={`${option}${isKey ? " — correct answer" : wrongPick ? " — your answer, incorrect" : ""}`}
-              tabIndex={index === (selected >= 0 ? selected : focus) ? 0 : -1}
-              onSelect={() => {
-                setFocus(index);
-                if (!locked) onDraft({ selected: index });
-              }}
-              className="relative min-h-22 flex-col justify-center gap-0.5 p-3 text-center"
-              testid={`quiz-v2-predict-options-option-${index}`}
-            >
-              {parts ? (
-                <>
-                  <span className="font-serif text-5xl leading-none font-semibold text-text">{parts.big}</span>
-                  <span className="text-sm text-text-muted">{parts.small}</span>
-                </>
-              ) : (
-                <span className="text-lg text-text">{option}</span>
-              )}
-              {/* The row's own ✓ / ✕, in the tile's corner. */}
-              <AnswerRowMark look={look} className="absolute top-2 right-2" />
-            </AnswerRow>
-          );
-        })}
-      </div>
+    <TypeRoot testid="quiz-v2-predict" locked={locked} final={final}>
+      {/* A prediction is a choice like any other: the house answer rows, and
+          the right one marked on its row. */}
+      <ChoiceGroup
+        options={options}
+        picked={selected >= 0 ? [selected] : []}
+        onPick={(index) => onDraft({ selected: index })}
+        locked={locked}
+        answerKey={keyCorrect === null ? null : [keyCorrect]}
+        label="Your prediction"
+        testid="quiz-v2-predict-options"
+      />
       {/* Committing BEFORE the reveal is the whole type (§4.25). The reveal
-          is drawn only once the answer is in and graded. */}
-      {final && (
-        <p
-          className="rounded-md bg-bg-subtle px-5 py-4 text-center text-lg text-text"
-          data-testid="quiz-v2-predict-reveal"
-        >
-          {typeof result?.key?.reveal_text === "string" && result.key.reveal_text
-            ? result.key.reveal_text
-            : isIndex(keyCorrect)
-              ? `What happens: ${options[keyCorrect as number]}`
-              : "See the feedback below."}
-        </p>
+          is drawn only once the answer is in and graded, under everything
+          the student was looking at. */}
+      {revealText && (
+        <Reveal label="What happens" testid="quiz-v2-predict-reveal">
+          {revealText}
+        </Reveal>
       )}
-    </div>
+    </TypeRoot>
   );
 }
 
@@ -516,12 +497,12 @@ export function predictAnswered(draft: Draft): boolean {
 // ── build (§4.26) ──────────────────────────────────────────────────────────
 
 /** A piece's height: the app's button, a step taller so a marked piece
- *  holds its badge without growing. */
-const PIECE = "min-h-10";
+ *  holds its mark without growing. */
+const PIECE = "min-h-10 text-left";
 
 export function BuildQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const blocks = asArray(payload.blocks).map((b) => String(b ?? ""));
-  const sequence = (asArray(draft?.sequence).filter(isIndex) as number[]) ?? [];
+  const sequence = asArray(draft?.sequence).filter(isIndex) as number[];
   const final = isFinal(result);
   const keySequence = final ? keyIndices(result?.key?.sequence) : null;
   const allRight = final && result?.outcome === "correct";
@@ -535,89 +516,82 @@ export function BuildQuestion({ payload, draft, onDraft, locked, result }: TypeP
     onDraft({ sequence: sequence.filter((_b, i) => i !== position) });
   };
 
+  const verdictAt = (position: number): Verdict | null => {
+    if (!final) return null;
+    if (allRight) return "right";
+    return keySequence ? (keySequence[position] === sequence[position] ? "right" : "wrong") : null;
+  };
+
   return (
-    <div
-      className="flex flex-col gap-3"
-      data-testid="quiz-v2-build"
-      data-locked={locked ? "true" : undefined}
-      data-final={final ? "true" : undefined}
-    >
+    <TypeRoot testid="quiz-v2-build" locked={locked} final={final}>
+      {/* §4.26's blocks include decoys, so "use them all" is the wrong
+          instruction and saying nothing would imply it. */}
+      <Instruction testid="quiz-v2-build-note">
+        Choose the pieces in order. Not every piece belongs. Select a placed piece to take it out.
+      </Instruction>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Pieces">
+        {blocks.map((block, index) => {
+          const used = sequence.includes(index);
+          return (
+            // A used piece keeps its place here with the button's own
+            // unavailable look, so the answer below never jumps up.
+            <Button
+              key={index}
+              onClick={() => add(index)}
+              disabled={locked || used}
+              aria-label={used ? `${block}, placed` : undefined}
+              data-used={used ? "true" : "false"}
+              className={PIECE}
+              data-testid={`quiz-v2-block-${index}`}
+            >
+              {block}
+            </Button>
+          );
+        })}
+      </div>
       <div
         className={cn(
-          "flex min-h-18 flex-wrap items-center gap-2 rounded-md border-2 p-3 transition-colors",
-          final
-            ? cn(allRight ? "border-positive bg-quiz-right" : "border-state-struggle bg-quiz-wrong")
-            : "border-dashed border-border-strong bg-bg-subtle",
+          EDGE_BOX,
+          "flex min-h-18 flex-wrap items-center gap-2 transition-colors",
+          final ? TONE[allRight ? "right" : "wrong"] : "border-dashed border-border-strong",
         )}
+        role="group"
+        aria-label="Your answer"
         data-state={final ? (allRight ? "right" : "wrong") : undefined}
         data-testid="quiz-v2-build-area"
       >
         {sequence.length === 0 ? (
-          <span className="text-md text-text-muted">Choose the pieces in order.</span>
+          <Note>Your pieces appear here, in the order you choose them.</Note>
         ) : (
           sequence.map((blockIndex, position) => {
-            const good = !final ? null : allRight ? true : keySequence ? keySequence[position] === blockIndex : null;
+            const verdict = verdictAt(position);
             return (
               <Button
                 key={position}
                 onClick={() => removeAt(position)}
                 disabled={locked}
-                aria-label={`${position + 1}: ${blocks[blockIndex]}.${good === null ? " Select to remove." : good ? " Correct." : " Incorrect."}`}
-                data-state={good === true ? "right" : good === false ? "wrong" : undefined}
-                className={cn(
-                  PIECE,
-                  q.raisedSm,
-                  answerTone(good === true ? "right" : good === false ? "wrong" : "plain"),
-                )}
+                aria-label={`${position + 1}: ${blocks[blockIndex]}.${verdict === null ? " Select to remove." : verdict === "right" ? " Correct." : " Incorrect."}`}
+                data-state={verdict ?? undefined}
+                className={cn(PIECE, answerTone(verdict ?? "plain"))}
                 data-testid={`quiz-v2-build-placed-${position}`}
               >
-                {blocks[blockIndex]}
-                {good !== null && <VerdictBadge verdict={good ? "correct" : "wrong"} size={22} />}
+                <span className="min-w-0 flex-1">{blocks[blockIndex]}</span>
+                {verdict && <VerdictMark verdict={verdict} small />}
               </Button>
             );
           })
         )}
       </div>
       {final && !allRight && keySequence && (
-        // The right order as ghost outlines, so the student's own chips above
-        // stay as they built them.
-        <div className="flex flex-wrap items-center gap-2" data-testid="quiz-v2-build-ghost">
-          <span className="text-md font-semibold text-err-ink">Should be</span>
-          {keySequence.map((blockIndex, position) => (
-            <span
-              key={position}
-              // The button's shape as an outline: where a piece belongs, not
-              // a piece.
-              className="inline-flex min-h-10 items-center rounded-sm border border-dashed border-positive px-3.5 text-md font-medium text-text-dim"
-            >
-              {blocks[blockIndex]}
-            </span>
-          ))}
-        </div>
+        <Reveal label="Correct order" testid="quiz-v2-build-ghost">
+          <RevealList ordered>
+            {keySequence.map((blockIndex, position) => (
+              <li key={position}>{blocks[blockIndex]}</li>
+            ))}
+          </RevealList>
+        </Reveal>
       )}
-      <div className="flex flex-wrap gap-2.5" role="group" aria-label="Pieces">
-        {blocks.map((block, index) =>
-          sequence.includes(index) ? null : (
-            <Button
-              key={index}
-              onClick={() => add(index)}
-              disabled={locked}
-              className={cn(PIECE, q.raisedSm, RAISE_PLAIN)}
-              data-testid={`quiz-v2-block-${index}`}
-            >
-              {block}
-            </Button>
-          ),
-        )}
-      </div>
-      {/* §4.26's blocks include decoys, so "use them all" is the wrong
-          instruction and saying nothing would imply it. */}
-      {!locked && (
-        <p className="text-xs text-text-muted" data-testid="quiz-v2-build-note">
-          Not every piece belongs.
-        </p>
-      )}
-    </div>
+    </TypeRoot>
   );
 }
 

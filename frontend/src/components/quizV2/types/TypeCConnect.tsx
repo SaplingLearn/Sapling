@@ -5,14 +5,18 @@
  * each item to its match, every pair in its own colour, and a dot of that
  * colour on both ends.
  *
- * The interaction is unchanged: click an item, then its match, or drag one onto
- * the other; both go through the same `pair`. What changed is what a pair looks
- * like, and what the marked answer shows:
+ * Click an item, then its match, or drag one onto the other; both go through
+ * the same `pair`. What a pair looks like, and what the marked answer shows:
  *
  * - while answering, and on a first (retryable) miss, the pairs are the
  *   student's own colours and nothing says which are right;
  * - on the final Check the right pairs turn green with their line, the wrong
- *   ones coral.
+ *   ones coral, and the pairs that were wrong are listed with their matches.
+ *
+ * The keys are as tall as their text needs, so a long match wraps on a
+ * phone instead of being cut off. The lines are drawn from where the keys
+ * actually are: their centres are measured, and measured again whenever one
+ * changes size.
  */
 
 import React from "react";
@@ -20,10 +24,10 @@ import React from "react";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-import { quizStyles as q } from "../kit";
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, isIndex } from "./contract";
-import { answerTone } from "./TypeDTone";
+import { Held, Instruction, Reveal, RevealList, TypeRoot } from "./shared";
+import { STROKE_TONE, VerdictMark, answerTone, partMark, verdictOfMark, type Verdict } from "./tone";
 import { useDragDrop } from "./useDragDrop";
 
 /** One colour per pair, from the app's chart tokens. */
@@ -36,29 +40,78 @@ const PAIR_COLORS = [
   "var(--c-rose)",
 ];
 
-/** A key's height and the gap between keys, in px; the line geometry is
- *  computed from them so the curves leave from the middle of each key. */
+const pairColor = (index: number) => PAIR_COLORS[index % PAIR_COLORS.length];
+
+/** A key's least height and the gap between keys, in px: where the lines
+ *  are drawn before the keys have been measured. */
 const ROW = 48;
 const GAP = 12;
 
-const pairColor = (index: number) => PAIR_COLORS[index % PAIR_COLORS.length];
+/** A key: the house button, at least 48px tall, its text wrapping. */
+const KEY = "min-h-12 w-full gap-2 text-left leading-tight";
 
-type Mark = "right" | "wrong" | "none";
+interface Anchors {
+  left: number[];
+  right: number[];
+  height: number;
+}
 
-/** A key's tone by its mark. Both columns are the student's answer, so a
- *  locked key keeps its ink (`answerTone`). */
-const markTone = (mark: Mark) => answerTone(mark === "none" ? "plain" : mark);
+/**
+ * Where each key's vertical centre is, measured from the top of the board,
+ * so a line leaves from the middle of its key whatever height the key
+ * wrapped to. Measured by a `ResizeObserver`, which also reports once when
+ * it starts watching.
+ */
+function useAnchors(count: number) {
+  const boardRef = React.useRef<HTMLDivElement>(null);
+  const [anchors, setAnchors] = React.useState<Anchors | null>(null);
 
-/** A key: the house button, 48px tall because the lines leave from the
- *  middle of each one (`ROW`). */
-const KEY = "h-12 gap-3 text-left leading-tight";
+  React.useEffect(() => {
+    const board = boardRef.current;
+    if (!board || typeof ResizeObserver === "undefined") return undefined;
+    const keys = (side: string) => Array.from(board.querySelectorAll(`[data-side="${side}"]`));
+    const measure = () => {
+      const box = board.getBoundingClientRect();
+      const centre = (key: Element) => {
+        const at = key.getBoundingClientRect();
+        return at.top - box.top + at.height / 2;
+      };
+      setAnchors({ left: keys("left").map(centre), right: keys("right").map(centre), height: box.height });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(board);
+    [...keys("left"), ...keys("right")].forEach((key) => observer.observe(key));
+    return () => observer.disconnect();
+  }, [count]);
+
+  const fallback = (index: number) => index * (ROW + GAP) + ROW / 2;
+  return {
+    boardRef,
+    height: anchors?.height || Math.max(1, count * ROW + (count - 1) * GAP),
+    leftAt: (index: number) => anchors?.left[index] ?? fallback(index),
+    rightAt: (index: number) => anchors?.right[index] ?? fallback(index),
+  };
+}
+
+/** The end of a pair: its colour once paired, an empty ring until then. */
+function PairDot({ color }: { color: string | null }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("size-2.5 shrink-0 rounded-full", color === null && "border border-border-strong")}
+      // Runtime: the pair's own colour.
+      style={color === null ? undefined : { background: color }}
+    />
+  );
+}
 
 export function ConnectQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const left = asArray(payload.left).map((s) => String(s ?? ""));
   const right = asArray(payload.right).map((s) => String(s ?? ""));
   const pairs = asRecord(draft?.pairs);
-  const parts = result?.parts ?? null;
+  const keyPairs = asArray(result?.key?.pairs);
   const [held, setHeld] = React.useState<number | null>(null);
+  const { boardRef, height: boardHeight, leftAt, rightAt } = useAnchors(Math.max(left.length, right.length));
 
   const pair = (leftIndex: number, rightIndex: number) => {
     if (locked) return;
@@ -70,135 +123,135 @@ export function ConnectQuestion({ payload, draft, onDraft, locked, result }: Typ
   const matchedBy = (rightIndex: number) =>
     left.findIndex((_item, i) => pairs[String(i)] === rightIndex);
 
-  // Marks exist only on the final Check; a retryable miss hands down no result.
-  const markOf = (leftIndex: number): Mark => {
-    const marked = parts?.[String(leftIndex)];
-    return marked === true ? "right" : marked === false ? "wrong" : "none";
+  // Marks exist only on the final Check; a retryable miss hands down no
+  // result. The grader's own mark for the pair first (it names a pair by
+  // its item), then the key.
+  const verdictOf = (leftIndex: number): Verdict | null => {
+    if (!result) return null;
+    const marked = verdictOfMark(partMark(result.parts, left[leftIndex], String(leftIndex)));
+    if (marked) return marked;
+    if (result.outcome === "correct") return "right";
+    const expected = keyPairs[leftIndex];
+    return isIndex(expected) ? (pairs[String(leftIndex)] === expected ? "right" : "wrong") : null;
   };
 
-  const rows = Math.max(left.length, right.length);
-  const height = Math.max(0, rows * ROW + (rows - 1) * GAP);
-  const centre = (index: number) => index * (ROW + GAP) + ROW / 2;
+  const missed = left.flatMap((item, index) => {
+    const expected = keyPairs[index];
+    return verdictOf(index) === "wrong" && isIndex(expected)
+      ? [{ index, item, match: right[expected as number] }]
+      : [];
+  });
 
   return (
-    <div className="flex flex-col gap-3" data-testid="quiz-v2-connect">
-      <div className="grid grid-cols-[minmax(0,1fr)_clamp(--spacing(24),26%,--spacing(65))_minmax(0,1fr)]">
-        <div className="flex flex-col gap-3" role="group" aria-label="Items">
-          {left.map((item, index) => {
-            const mark = markOf(index);
-            const done = isIndex(pairs[String(index)]);
-            return (
-              <Button
-                key={index}
-                {...drag.source(index)}
-                onClick={() => !locked && setHeld(held === index ? null : index)}
-                disabled={locked}
-                aria-pressed={held === index}
-                aria-label={
-                  done
-                    ? `${item}, paired with ${right[pairs[String(index)] as number]}`
-                    : `${item}, not paired`
-                }
-                data-mark={mark}
-                data-paired={done ? "true" : "false"}
-                className={cn(
-                  KEY,
-                  "justify-between",
-                  q.raisedSm,
-                  held === index ? cn(answerTone("sel"), q.lifted) : markTone(mark),
-                )}
-                data-testid={`quiz-v2-connect-left-${index}`}
-              >
-                <span className="min-w-0 overflow-hidden">{item}</span>
-                <span
-                  aria-hidden="true"
+    <TypeRoot testid="quiz-v2-connect">
+      <Instruction testid="quiz-v2-connect-how">
+        Select an item, then its match. You can also drag an item onto its match.
+        <Held>{held === null || locked ? "" : ` Matching “${left[held]}”. Now select its match.`}</Held>
+      </Instruction>
+      <div className="@container w-full">
+        <div ref={boardRef} className="flex items-start">
+          <div className="flex min-w-0 flex-1 flex-col gap-3" role="group" aria-label="Items">
+            {left.map((item, index) => {
+              const verdict = verdictOf(index);
+              const done = isIndex(pairs[String(index)]);
+              return (
+                <Button
+                  key={index}
+                  {...drag.source(index)}
+                  onClick={() => !locked && setHeld(held === index ? null : index)}
+                  disabled={locked}
+                  aria-pressed={held === index}
+                  aria-label={
+                    done
+                      ? `${item}, paired with ${right[pairs[String(index)] as number]}`
+                      : `${item}, not paired`
+                  }
+                  data-side="left"
+                  data-mark={verdict ?? "none"}
+                  data-paired={done ? "true" : "false"}
+                  className={cn(KEY, answerTone(held === index ? "sel" : (verdict ?? "plain")))}
+                  data-testid={`quiz-v2-connect-left-${index}`}
+                >
+                  <span className="min-w-0 flex-1 break-words">{item}</span>
+                  {verdict ? <VerdictMark verdict={verdict} small /> : <PairDot color={done ? pairColor(index) : null} />}
+                </Button>
+              );
+            })}
+          </div>
+          <div className="relative w-8 shrink-0 self-stretch @md:w-16">
+            <svg
+              viewBox={`0 0 100 ${boardHeight}`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="absolute inset-0 size-full"
+              data-testid="quiz-v2-connect-lines"
+            >
+              {left.map((_item, index) => {
+                const target = pairs[String(index)];
+                if (!isIndex(target)) return null;
+                const verdict = verdictOf(index);
+                const from = leftAt(index);
+                const to = rightAt(target as number);
+                return (
+                  <path
+                    key={index}
+                    d={`M0 ${from} C 50 ${from}, 50 ${to}, 100 ${to}`}
+                    fill="none"
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                    className={verdict ? STROKE_TONE[verdict] : undefined}
+                    // Runtime: an unmarked pair's line is the pair's colour.
+                    stroke={verdict ? undefined : pairColor(index)}
+                    data-mark={verdict ?? "none"}
+                    data-testid={`quiz-v2-connect-line-${index}`}
+                  />
+                );
+              })}
+            </svg>
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-3" role="group" aria-label="Matches">
+            {right.map((option, index) => {
+              const owner = matchedBy(index);
+              const verdict = owner >= 0 ? verdictOf(owner) : null;
+              return (
+                <Button
+                  key={index}
+                  {...drag.target(index)}
+                  onClick={() => held !== null && pair(held, index)}
+                  disabled={locked || held === null}
+                  aria-label={`Match with ${option}`}
+                  data-side="right"
+                  data-mark={verdict ?? "none"}
                   className={cn(
-                    "size-2.5 shrink-0 rounded-full",
-                    !done && "border border-border-strong",
+                    KEY,
+                    answerTone(drag.over === index ? "sel" : (verdict ?? "plain")),
+                    // Not a target until an item is held: a quieter ink, never
+                    // a fade, so the match can still be read.
+                    held === null && !locked && owner < 0 && "disabled:text-text-dim",
                   )}
-                  style={done ? { background: pairColor(index) } : undefined}
-                />
-              </Button>
-            );
-          })}
-        </div>
-        <svg
-          viewBox={`0 0 100 ${height || 1}`}
-          preserveAspectRatio="none"
-          aria-hidden="true"
-          className="h-full w-full"
-          data-testid="quiz-v2-connect-lines"
-          style={{ height }}
-        >
-          {left.map((_item, index) => {
-            const target = pairs[String(index)];
-            if (!isIndex(target)) return null;
-            const mark = markOf(index);
-            const from = centre(index);
-            const to = centre(target as number);
-            return (
-              <path
-                key={index}
-                d={`M0 ${from} C 50 ${from}, 50 ${to}, 100 ${to}`}
-                fill="none"
-                strokeWidth={3}
-                strokeLinecap="round"
-                vectorEffect="non-scaling-stroke"
-                stroke={
-                  mark === "right"
-                    ? "var(--positive)"
-                    : mark === "wrong"
-                      ? "var(--state-struggle)"
-                      : pairColor(index)
-                }
-                data-mark={mark}
-                data-testid={`quiz-v2-connect-line-${index}`}
-              />
-            );
-          })}
-        </svg>
-        <div className="flex flex-col gap-3" role="group" aria-label="Matches">
-          {right.map((option, index) => {
-            const owner = matchedBy(index);
-            const mark = owner >= 0 ? markOf(owner) : "none";
-            return (
-              <Button
-                key={index}
-                {...drag.target(index)}
-                onClick={() => held !== null && pair(held, index)}
-                disabled={locked || held === null}
-                aria-label={`Match with ${option}`}
-                data-mark={mark}
-                className={cn(
-                  KEY,
-                  q.raisedSm,
-                  drag.over === index ? cn(answerTone("sel"), q.lifted) : markTone(mark),
-                  // Not a target until an item is held: a quieter ink, never
-                  // a fade, so the match can still be read.
-                  held === null && !locked && owner < 0 && "disabled:text-text-dim",
-                )}
-                data-testid={`quiz-v2-connect-right-${index}`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-2.5 shrink-0 rounded-full",
-                    owner < 0 && "border border-border-strong",
-                  )}
-                  style={owner >= 0 ? { background: pairColor(owner) } : undefined}
-                />
-                <span className="min-w-0 overflow-hidden">{option}</span>
-              </Button>
-            );
-          })}
+                  data-testid={`quiz-v2-connect-right-${index}`}
+                >
+                  <PairDot color={owner >= 0 ? pairColor(owner) : null} />
+                  <span className="min-w-0 flex-1 break-words">{option}</span>
+                </Button>
+              );
+            })}
+          </div>
         </div>
       </div>
-      {!locked && (
-        <p className="text-xs text-text-muted" data-testid="quiz-v2-connect-how">
-          {held === null ? "Click an item, then its match." : `Matching “${left[held]}”.`}
-        </p>
+      {missed.length > 0 && (
+        <Reveal label="Correct matches" testid="quiz-v2-connect-answer">
+          <RevealList>
+            {missed.map((row) => (
+              <li key={row.index}>
+                {row.item} → {row.match}
+              </li>
+            ))}
+          </RevealList>
+        </Reveal>
       )}
-    </div>
+    </TypeRoot>
   );
 }
 

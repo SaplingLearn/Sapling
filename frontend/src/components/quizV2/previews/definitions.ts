@@ -6,41 +6,42 @@
  * student meeting `position` or `manip` for the first time should not have to
  * work out the interaction while also doing the thinking.
  *
- * **One per type, plus one per variant that is answered differently.** The
- * handoff has 27 previews for 26 types: `sequence` has a second one, `rank`,
- * because ordering by "best first" and then saying why is not the same thing
- * to do as putting steps in the order they happen. That is the catalog's
- * `sequence.rank` variant, so a preview may name a `variant`, and
+ * **One per type, plus one per variant that is answered differently.** There
+ * are 27 previews for 26 types: `sequence` has a second one, `rank`, because
+ * a student ranking things ("most first") reads the numbered places 1, 2, 3
+ * differently from one putting steps in the order they happen. That is the
+ * catalog's `sequence.rank` variant, so a preview may name a `variant`, and
  * `previewFor` prefers it over the type's own.
  *
  * **Shape, not pixels.** Each type declares a SCENE — a handful of generic
  * interactions (pick one, drag these, type a number) — plus a caption. The
  * scene vocabulary is deliberately small and shared: a `label` and a `sort`
- * are both "drag these onto those", and building twenty-six bespoke
+ * are both "move these onto those", and building twenty-six bespoke
  * animations would be twenty-six things to keep in step with twenty-six
  * renderers.
  *
- * **The captions are the design handoff's, verbatim** (`qtype-previews.js`
- * in the Sapling Quiz Design Handoff export). The handoff's own rule is to
- * keep its given text word for word, and §0 gives the simulation the last
- * word on what a student reads.
+ * **Every line here is true of the renderer.** The captions began as the
+ * design handoff's (`qtype-previews.js`), and where the handoff promised
+ * something the type does not do (a reason after a ranking, a microphone, a
+ * direction per row) the caption now says what the student will find. The
+ * scene is chosen the same way: a type answered by choosing shows a choice,
+ * not a text box.
  *
- * `answered` and `partial` below are the other half and come from §4 — what
- * counts as answered, and where part marks come from — because those are
- * behaviour, where the spec wins.
+ * `answered` is what each type's `...Answered` function in `types/` asks for
+ * before Check lights, and `partial` is where the grader gives part marks
+ * (`backend/services/quiz_v2/grading`). A type marked all-or-nothing has no
+ * `partial`.
  */
 
 /** The interactions a preview can show. One per way of answering. */
 export type PreviewScene =
   /** Pick one of a list. */
   | "pick-one"
-  /** Pick several of a list. */
-  | "pick-many"
   /** Type into a gap inside a sentence. */
   | "fill-gap"
   /** Write prose into a box. */
   | "write"
-  /** Drag chips onto fixed targets. */
+  /** Move chips onto fixed targets. */
   | "drag-to-targets"
   /** Put a list into order. */
   | "reorder"
@@ -56,12 +57,10 @@ export type PreviewScene =
   | "number-and-unit"
   /** Type a number into each of several steps. */
   | "number-steps"
-  /** Pick a direction for each row. */
-  | "pick-direction"
   /** Reply in a conversation. */
   | "converse"
-  /** Move the best item to the top of a list, then write why it is first. */
-  | "rank-and-reason";
+  /** Carry one item to first place in a numbered list. */
+  | "rank";
 
 export interface Preview {
   /** The type key this belongs to. */
@@ -91,7 +90,7 @@ export const PREVIEWS: Preview[] = [
   {
     type: "mc",
     scene: "pick-one",
-    caption: "Pick one answer. Works for concepts or calculations.",
+    caption: "Pick one answer, or every answer that fits when the question says “Select all that apply”.",
     answered: "Check lights up once an option is selected.",
   },
   {
@@ -117,69 +116,72 @@ export const PREVIEWS: Preview[] = [
   // ── Exam-style ───────────────────────────────────────────────────────────
   {
     type: "data",
-    scene: "write",
-    caption: "Read the chart, then answer from the evidence.",
-    answered: "Check lights up once you have answered.",
+    scene: "pick-one",
+    caption: "Read the chart, then pick the answer the evidence supports.",
+    answered: "Check lights up once every part has an answer.",
+    partial: "Where there are several parts, each is marked on its own.",
   },
   {
     type: "passage",
-    scene: "write",
-    caption: "Read the passage, mark the evidence, then answer.",
-    answered: "Check lights up once you have written something.",
+    scene: "select-spans",
+    caption: "Read the passage and answer each part. Where a part asks for evidence, select the sentence that shows it.",
+    answered: "Check lights up once every part has an answer.",
+    partial: "Each part is marked on its own.",
   },
   {
     type: "design",
-    scene: "write",
+    scene: "pick-one",
     caption: "Choose what to change, what to measure and what to compare against.",
-    answered: "Check lights up once you have written something.",
+    answered: "Check lights up once every part has a choice.",
     partial: "Each part of the design is marked separately.",
   },
   {
     type: "scenario",
     scene: "write",
     caption: "Apply what you know to a situation you haven't seen.",
-    answered: "Check lights up once you have written something.",
+    answered: "Check lights up once you have written a few words.",
   },
   {
     type: "why",
-    scene: "write",
+    scene: "pick-one",
     caption: "Pick an answer, then the reason behind it.",
-    answered: "Check lights up once both the answer and the reason have something in them.",
+    answered: "Check lights up once you have picked both an answer and a reason.",
     partial: "A right answer with a wrong reason earns part marks.",
   },
   {
     type: "case",
     scene: "write",
-    caption: "Answer linked questions about one case.",
-    answered: "Check lights up once the current part is answered.",
+    caption: "Answer linked questions about one case. Some parts are a choice and some are written.",
+    answered: "Check lights up once every part is answered.",
+    partial: "Each part is marked on its own.",
   },
 
   // ── Concepts ─────────────────────────────────────────────────────────────
   {
     type: "explain",
     scene: "write",
-    caption: "Type it, or tap the mic and say it out loud.",
-    answered: "Check lights up once you have written something.",
+    caption: "Explain it in your own words.",
+    answered: "Check lights up once you have written a few words.",
   },
   {
     type: "connect",
     scene: "drag-to-targets",
-    caption: "Click an item, then its match.",
+    caption: "Select an item, then its match. You can also drag one onto the other.",
     answered: "Check lights up once every item is paired.",
     partial: "Each correct pair counts, so most-right earns most of the marks.",
   },
   {
     type: "compare",
-    scene: "write",
+    scene: "fill-gap",
     caption: "Fill each cell of the table.",
-    answered: "Check lights up once every row has an answer.",
-    partial: "Rows are marked separately.",
+    answered: "Check lights up once every cell has an answer.",
+    partial: "Each cell is marked on its own.",
   },
   {
     type: "flaw",
-    scene: "write",
-    caption: "Click the wrong line, then type a fix.",
-    answered: "Check lights up once you have named the flaw.",
+    scene: "pick-one",
+    caption: "Select the wrong line, then type a fix.",
+    answered: "Check lights up once you have chosen a line and written a fix.",
     partial: "Naming the flaw and fixing it are marked separately.",
   },
   {
@@ -193,40 +195,40 @@ export const PREVIEWS: Preview[] = [
   {
     type: "label",
     scene: "drag-to-targets",
-    caption: "Drag labels onto the diagram.",
-    answered: "Check lights up once every slot has a label.",
-    partial: "Each slot is marked on its own.",
+    caption: "Move each label to its numbered place on the diagram.",
+    answered: "Check lights up once every place has a label.",
+    partial: "Each place is marked on its own.",
   },
   {
     type: "sequence",
     scene: "reorder",
-    caption: "Drag the cards into the right order.",
+    caption: "Drag the rows into the order they happen, or use the arrows.",
     answered: "Check lights up straight away — the starting order counts as an answer.",
     partial: "Marked by how many pairs are the right way round, not all-or-nothing.",
   },
   {
-    // The handoff's `rank` key. The caption is its own; `answered` and
-    // `partial` are `sequence`'s word for word, because the two variants are
-    // graded identically and only the prompt differs
-    // (`services/quiz_v2/types/sequence.py`).
+    // The catalog's `sequence.rank`. `answered` and `partial` are
+    // `sequence`'s word for word, because the two variants are answered and
+    // graded identically and only what the order means differs
+    // (`services/quiz_v2/types/sequence.py`: there is no reason to write).
     type: "sequence",
     variant: "sequence.rank",
-    scene: "rank-and-reason",
-    caption: "Drag to put the best choice first, then say why.",
+    scene: "rank",
+    caption: "Drag the rows to rank them as the question asks, number 1 at the top, or use the arrows.",
     answered: "Check lights up straight away — the starting order counts as an answer.",
     partial: "Marked by how many pairs are the right way round, not all-or-nothing.",
   },
   {
     type: "sketch",
     scene: "draw-curve",
-    caption: "Draw on the graph. Sapling marks key points after.",
-    answered: "Check lights up once you have drawn a line.",
+    caption: "Draw on the graph, or say what shape the line has. Sapling marks key points after.",
+    answered: "Check lights up once you have drawn a line or chosen a shape.",
     partial: "Each key point your line passes near earns its mark.",
   },
   {
     type: "sort",
     scene: "bucket",
-    caption: "Drop each item into the right group.",
+    caption: "Put each item into the right group.",
     answered: "Check lights up once every item is in a group.",
     partial: "Each item is marked on its own.",
   },
@@ -240,7 +242,7 @@ export const PREVIEWS: Preview[] = [
   {
     type: "position",
     scene: "place-on-scale",
-    caption: "Drag markers along the scale.",
+    caption: "Drag each marker along its line of the scale.",
     answered: "Check lights up once every marker has been moved.",
     partial: "Getting the order right earns most of the marks even if the exact values are off.",
   },
@@ -249,7 +251,7 @@ export const PREVIEWS: Preview[] = [
   {
     type: "calc",
     scene: "number-and-unit",
-    caption: "Enter a number and unit. Show your working.",
+    caption: "Enter a number and choose its unit. Any working you add is kept but not marked.",
     answered: "Check lights up once there is a number and a unit.",
     partial: "The right number with the wrong unit earns half.",
   },
@@ -262,23 +264,21 @@ export const PREVIEWS: Preview[] = [
   },
   {
     type: "manip",
-    scene: "pick-direction",
-    caption: "Move the slider to your answer, then check it.",
-    answered: "Check lights up once every row has a direction.",
-    partial: "Each row is marked on its own.",
+    scene: "place-on-scale",
+    caption: "Move the slider to the setting you think is right, then check it.",
+    answered: "Check lights up once you have moved the slider.",
   },
   {
     type: "predict",
-    scene: "write",
-    caption: "Commit to a prediction, then watch what happens.",
+    scene: "pick-one",
+    caption: "Commit to a prediction, then see what happens.",
     answered: "Check lights up once you have predicted.",
   },
   {
     type: "build",
-    scene: "reorder",
-    caption: "Assemble the answer from blocks. Some are decoys.",
-    answered: "Check lights up once every piece is placed.",
-    partial: "Each piece in the right place counts.",
+    scene: "drag-to-targets",
+    caption: "Assemble the answer by choosing pieces in order. Some are decoys.",
+    answered: "Check lights up once you have chosen a piece.",
   },
 ];
 

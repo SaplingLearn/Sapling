@@ -351,7 +351,7 @@ it("shows a scenario answer as left, with no model answer, until the final Check
     <ScenarioQuestion payload={{ stem: "s" }} draft={{ text: "a b c d e f" }} onDraft={vi.fn()} locked />,
   );
   const box = screen.getByTestId("quiz-v2-scenario-input");
-  expect(box).toBeDisabled();
+  expect(box).toHaveAttribute("readonly");
   expect(box).toHaveAttribute("data-mark", "none");
   expect(screen.queryByTestId("quiz-v2-scenario-model")).toBeNull();
 });
@@ -367,7 +367,7 @@ it("marks a wrong scenario answer and reveals the model answer", () => {
     />,
   );
   expect(screen.getByTestId("quiz-v2-scenario-input")).toHaveAttribute("data-mark", "wrong");
-  expect(screen.getByTestId("quiz-v2-scenario-model")).toHaveTextContent("Model answer: Pairing fails.");
+  expect(screen.getByTestId("quiz-v2-scenario-model")).toHaveTextContent("Model answerPairing fails.");
 });
 
 const PASSAGE_EVIDENCE = {
@@ -392,11 +392,14 @@ it("marks a wrong evidence sentence coral and underlines the cited one on the fi
       draft={{ parts: { "0": 1 } }}
       onDraft={vi.fn()}
       locked
-      result={{ outcome: "wrong", key: { parts: [{ correct: 2 }] } }}
+      // The key's own shape for an evidence part (`types/passage.py`).
+      result={{ outcome: "wrong", key: { parts: [{ sentence: 2, also_accept: [] }] } }}
     />,
   );
   expect(screen.getByTestId("quiz-v2-sentence-1")).toHaveAttribute("data-mark", "wrong");
   expect(screen.getByTestId("quiz-v2-sentence-2")).toHaveAttribute("data-mark", "key");
+  // And the sentence is written out under the part, once.
+  expect(screen.getByTestId("quiz-v2-evidence-0-answer")).toHaveTextContent("Three.");
 });
 
 it("marks a right evidence sentence green", () => {

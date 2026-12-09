@@ -123,8 +123,25 @@ export const FALLBACK: QuizV2TypeRenderer = {
   answered: shortAnswered,
 };
 
+/** The unknown types already reported, so one missing renderer is one line
+ *  in the console and not one per render. */
+const reported = new Set<string>();
+
+/** Development only: say that a type has no renderer. The student still
+ *  gets the written-answer box; the person building the type gets told. */
+function reportUnknown(type: string): void {
+  if (process.env.NODE_ENV === "production" || reported.has(type)) return;
+  reported.add(type);
+  console.warn(
+    `[quiz-v2] No renderer for question type "${type}": falling back to a written answer. Add it to types/index.ts.`,
+  );
+}
+
 export function rendererFor(type: string): QuizV2TypeRenderer {
-  return RENDERERS[type] ?? FALLBACK;
+  const renderer = RENDERERS[type];
+  if (renderer) return renderer;
+  reportUnknown(type);
+  return FALLBACK;
 }
 
 /**

@@ -136,7 +136,7 @@ it("places a label in two steps rather than a drag", () => {
 
 it("says what it is holding", () => {
   render(<LabelQuestion payload={LABEL} draft={null} onDraft={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-label-how")).toHaveTextContent("Drag a label");
+  expect(screen.getByTestId("quiz-v2-label-how")).toHaveTextContent("Select a label, then the numbered place");
   fireEvent.click(screen.getByTestId("quiz-v2-chip-1"));
   expect(screen.getByTestId("quiz-v2-label-how")).toHaveTextContent("Membrane");
 });
@@ -150,8 +150,9 @@ it("takes a label back off a slot", () => {
 
 it("tells a screen reader what each slot holds", () => {
   render(<LabelQuestion payload={LABEL} draft={{ slots: { s1: 0 } }} onDraft={vi.fn()} />);
-  expect(screen.getByLabelText(/s1: Nucleus/)).toBeInTheDocument();
-  expect(screen.getByLabelText(/s2: empty/)).toBeInTheDocument();
+  // A place is spoken by its number, the one drawn on its pin.
+  expect(screen.getByLabelText(/Place 1: Nucleus/)).toBe(screen.getByTestId("quiz-v2-slot-s1"));
+  expect(screen.getByLabelText(/Place 2: empty/)).toBe(screen.getByTestId("quiz-v2-slot-s2"));
 });
 
 it("shows the AI-drawn tag on a generated diagram", () => {
@@ -272,9 +273,13 @@ it("takes an item back out of a bucket", () => {
   expect(onDraft).toHaveBeenCalledWith({ bucket_of: {} });
 });
 
-it("stops offering an item once it is sorted", () => {
+it("stops offering an item once it is sorted, and keeps its place in the list", () => {
+  // The item stays where it was, unavailable, so the groups under the list
+  // never jump up as it empties.
   render(<SortQuestion payload={SORT} draft={{ bucket_of: { "0": 0 } }} onDraft={vi.fn()} />);
-  expect(screen.queryByTestId("quiz-v2-sort-item-0")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-sort-item-0")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-sort-item-0")).toHaveAttribute("data-placed", "true");
+  expect(screen.getByTestId("quiz-v2-sort-item-1")).toBeEnabled();
   expect(screen.getByTestId("quiz-v2-sorted-0")).toBeInTheDocument();
 });
 
@@ -339,9 +344,13 @@ it("needs every marker actually moved", () => {
   expect(positionAnswered({ positions: [0.25, 0.9] }, POSITION)).toBe(true);
 });
 
-it("shows a dash until a marker is placed", () => {
-  render(<PositionQuestion payload={POSITION} draft={null} onDraft={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-position")).toHaveTextContent("—");
+it("says a marker is not placed until it is", () => {
+  const { rerender } = render(<PositionQuestion payload={POSITION} draft={null} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-position-pin-0")).toHaveAttribute("data-state", "unplaced");
+  expect(screen.getByTestId("quiz-v2-position-pin-0")).toHaveTextContent("Not placed");
+  rerender(<PositionQuestion payload={POSITION} draft={{ positions: [0.25, -1] }} onDraft={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-position-pin-0")).not.toHaveTextContent("Not placed");
+  expect(screen.getByTestId("quiz-v2-position-pin-1")).toHaveTextContent("Not placed");
 });
 
 // ── registry ────────────────────────────────────────────────────────────────
@@ -374,7 +383,7 @@ it("drags a label onto a slot", () => {
 
 it("tells a student who cannot drag what else to do", () => {
   render(<LabelQuestion payload={LABEL} draft={null} onDraft={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-label-how")).toHaveTextContent("or choose a label");
+  expect(screen.getByTestId("quiz-v2-label-how")).toHaveTextContent("You can also drag it there");
 });
 
 it("drags an item into a bucket", () => {
@@ -482,7 +491,10 @@ it("shows the right order in place on a wrong sequence", () => {
   );
   expect(screen.getByTestId("quiz-v2-sequence")).toHaveAttribute("data-final", "true");
   expect(dataStates(["quiz-v2-sequence-0", "quiz-v2-sequence-1", "quiz-v2-sequence-2"])).toEqual(["wrong", "wrong", "wrong"]);
-  expect(screen.getByTestId("quiz-v2-sequence-0")).toHaveTextContent("Should be Prophase");
+  // The rows stay as the student left them; the right order is listed
+  // once, under them.
+  expect(screen.getByTestId("quiz-v2-sequence-0")).toHaveTextContent("Anaphase");
+  expect(screen.getByTestId("quiz-v2-sequence-answer")).toHaveTextContent("Correct orderProphaseMetaphaseAnaphase");
   expect(screen.getAllByRole("img", { name: "Incorrect" })).toHaveLength(3);
   // The move arrows are gone once the answer is final.
   expect(screen.queryByTestId("quiz-v2-sequence-up-1")).toBeNull();
@@ -515,7 +527,7 @@ it("locks the label bank and slots while checking, and shows no expected label",
   expect(screen.getByTestId("quiz-v2-slot-s1")).toBeDisabled();
   expect(screen.getByTestId("quiz-v2-slot-s1")).toHaveAttribute("data-state", "placed");
   expect(screen.getByTestId("quiz-v2-slot-s2")).toHaveAttribute("data-state", "empty");
-  expect(screen.queryByTestId("quiz-v2-label-how")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-label-answer")).toBeNull();
 });
 
 it("puts the right label in a wrong slot, and ticks a right one", () => {
@@ -531,9 +543,11 @@ it("puts the right label in a wrong slot, and ticks a right one", () => {
   expect(screen.getByTestId("quiz-v2-label")).toHaveAttribute("data-final", "true");
   expect(screen.getByTestId("quiz-v2-slot-s1")).toHaveAttribute("data-state", "right");
   expect(screen.getByTestId("quiz-v2-slot-s2")).toHaveAttribute("data-state", "wrong");
-  // The slot the student got wrong now says what belongs there.
-  expect(screen.getByTestId("quiz-v2-slot-s2")).toHaveTextContent("Membrane");
-  expect(screen.getByLabelText(/s2: Membrane. Incorrect/)).toBeInTheDocument();
+  // The slot keeps what the student put there, and the label that belongs
+  // in it is listed once, by its number, under the diagram.
+  expect(screen.getByTestId("quiz-v2-slot-s2")).toHaveTextContent("Nucleus");
+  expect(screen.getByLabelText(/Place 2: Nucleus. Incorrect/)).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-label-answer")).toHaveTextContent("Correct labels2. Membrane");
 });
 
 it("locks sort items while checking and keeps the placement unmarked", () => {
@@ -543,9 +557,11 @@ it("locks sort items while checking and keeps the placement unmarked", () => {
   expect(screen.getByTestId("quiz-v2-sorted-0")).not.toHaveAttribute("data-state");
 });
 
-it("says all items are sorted once the pool is empty", () => {
+it("keeps every item in the list once all are sorted", () => {
   render(<SortQuestion payload={SORT} draft={{ bucket_of: { "0": 0, "1": 1, "2": 1 } }} onDraft={vi.fn()} />);
-  expect(screen.getByText("All items sorted.")).toBeInTheDocument();
+  for (const item of [0, 1, 2]) {
+    expect(screen.getByTestId(`quiz-v2-sort-item-${item}`)).toBeDisabled();
+  }
 });
 
 it("marks each sorted item against the key, leaving it in the bucket it was put in", () => {
@@ -613,14 +629,18 @@ it("locks the position markers while checking", () => {
 it("drags a pin along the track and sends the same fractions as the slider", () => {
   const onDraft = vi.fn();
   render(<PositionQuestion payload={POSITION} draft={{ positions: [0.2, 0.8] }} onDraft={onDraft} />);
-  const pin = screen.getByTestId("quiz-v2-position-pin-0");
-  const panel = pin.parentElement as HTMLElement;
-  panel.getBoundingClientRect = () =>
-    ({ left: 0, top: 0, width: 1000, height: 230, right: 1000, bottom: 230, x: 0, y: 0 }) as DOMRect;
-  const grip = pin.firstElementChild as HTMLElement;
-  fireEvent.pointerDown(grip, { clientX: 500 });
-  // 500 of 1000 on a track that runs 40..960 is the middle.
+  const track = screen.getByTestId("quiz-v2-position-track-0");
+  // The rail is what a fraction is measured against: the track inset by
+  // half a pin at each end.
+  const rail = track.firstElementChild as HTMLElement;
+  rail.getBoundingClientRect = () =>
+    ({ left: 12, top: 0, width: 976, height: 32, right: 988, bottom: 32, x: 12, y: 0 }) as DOMRect;
+  fireEvent.pointerDown(track, { clientX: 500 });
+  // 500 on a rail that runs 12..988 is the middle.
   expect(onDraft).toHaveBeenCalledWith({ positions: [0.5, 0.8] });
+  // And a press past the end is the end, not past it.
+  fireEvent.pointerDown(track, { clientX: 2000 });
+  expect(onDraft).toHaveBeenLastCalledWith({ positions: [1, 0.8] });
 });
 
 it("marks each marker by its place in the key's order, with a ghost where the key has values", () => {
@@ -669,8 +689,31 @@ it("lays the model curve over the sketch and marks the shape once final", () => 
   );
   expect(screen.getByTestId("quiz-v2-sketch-model")).toBeInTheDocument();
   expect(screen.getByTestId("quiz-v2-sketch-key-0")).toHaveTextContent("Starts low");
+  // The right shape is also written out, once, under the board.
+  expect(screen.getByTestId("quiz-v2-sketch-answer")).toHaveTextContent("A curve");
   // The student's own line is still there under it.
   expect(screen.getByTestId("quiz-v2-sketch-line")).toBeInTheDocument();
   expect(screen.getByTestId("quiz-v2-sketch-shape-curve")).toHaveAttribute("data-state", "right");
   expect(screen.getByTestId("quiz-v2-sketch-shape-step")).toHaveAttribute("data-state", "wrong");
+});
+
+it("marks each key point the grader marked, by its name", () => {
+  render(
+    <SketchQuestion
+      payload={AXES}
+      draft={{ strokes: [[0, 0], [1, 1]] }}
+      onDraft={vi.fn()}
+      locked
+      result={{
+        outcome: "partial",
+        // The grader names a point by its label, or by where it is.
+        parts: { "Starts low": true, "x=0.90": false },
+        key: { points: [{ x: 0.1, y: 0.1, label: "Starts low" }, { x: 0.9, y: 0.9 }], shape: "curve" },
+      }}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-sketch-key-0")).toHaveAttribute("data-state", "right");
+  // A check before the name: the verdict is not left to colour alone.
+  expect(screen.getByTestId("quiz-v2-sketch-key-0")).toHaveTextContent("✓ Starts low");
+  expect(screen.getByTestId("quiz-v2-sketch-key-1")).toHaveAttribute("data-state", "wrong");
 });

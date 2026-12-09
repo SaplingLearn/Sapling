@@ -5,30 +5,34 @@
  * `short`, `scenario`, `explain` and `flaw` boxes, a case's written parts
  * and the dialogue's reply.
  *
- * The box is the app's text field (`ui/field`), at the answer rows' text
- * size so a written answer does not read smaller than a choice. What it
- * adds to the field:
+ * The box is the app's learner-facing answer field (`FIELD_CLASS`, the one
+ * the Tutor's question cards use). What it adds to the field:
  *
  * - **The 2,000-character cap** (takeover §10b). The server clips at the same
  *   number, so a longer paste used to be accepted on screen and quietly cut on
  *   the wire; here the box refuses it, and says so when the student is close.
- * - **The counter the frame draws**: "12 words", right-aligned under the box.
- * - **Marked in place.** After the final Check the border turns green or coral
- *   by the outcome, and a wrong answer shows the model answer beneath it. Before
- *   that (and on a first, retryable miss) the box shows the answer as the
- *   student left it and nothing else: `mark` is only ever set from a result,
- *   and a result is only handed down once the key may be shown.
+ * - **The counter**: "12 words", right-aligned under the box.
+ * - **Marked in place.** After the final Check the border takes the verdict's
+ *   colour and the verdict is written under the box. Before that (and on a
+ *   first, retryable miss) the box shows the answer as the student left it
+ *   and nothing else: `mark` is only ever set from a result, and a result is
+ *   only handed down once the key may be shown.
+ *
+ * A submitted answer is `readOnly`, not `disabled`: it is what the student is
+ * being marked on, so it keeps its ink and can still be selected and read.
+ * `disabled` is for a box that cannot be written in yet.
  */
 
 import React from "react";
 
+import { FIELD_CLASS } from "@/components/learn/loopShared";
 import { fieldClass } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-import { VerdictBadge, quizStyles as s } from "../kit";
 import { asArray, asRecord } from "./contract";
 import type { TypeProps } from "./contract";
-import { wordCount } from "./shared";
+import { MarkSlot, FIELD_TONE, VerdictLine, partMark, verdictOf, verdictOfMark, type Verdict } from "./tone";
+import { Note, PartLabel, QuietBox, Reveal, wordCount } from "./shared";
 
 /** Takeover §10b; the server's `MAX_TEXT_CHARS`. */
 export const MAX_CHARS = 2000;
@@ -36,82 +40,80 @@ export const MAX_CHARS = 2000;
 /** Warn from here: 90% of the cap. */
 const NEAR_CAP = 1800;
 
-export type Mark = "right" | "wrong" | null;
+export type Mark = Verdict | null;
 
-/** How the whole answer was marked, for a box that is one answer. A partly
- *  right or ungraded answer is not coloured either way. */
-export function markOf(result: TypeProps["result"]): Mark {
-  if (!result) return null;
-  if (result.outcome === "correct") return "right";
-  if (result.outcome === "wrong") return "wrong";
-  return null;
-}
+/** How the whole answer was marked, for a box that is one answer. */
+export const markOf = verdictOf;
 
 export function clipChars(text: string): string {
   return text.length > MAX_CHARS ? text.slice(0, MAX_CHARS) : text;
 }
 
-const MARK_CLASS: Record<"right" | "wrong" | "none", string> = {
-  right: "border-positive [--raise:var(--quiz-right-raise)]",
-  wrong: "border-state-struggle [--raise:var(--quiz-wrong-raise)]",
-  none: "[--raise:var(--raise-neutral)]",
-};
-
-/** A field's border and raise by how it was marked. The border carries the
- *  outcome, as it does on the v1 quiz's written answer; nothing else about
- *  the field changes. */
+/** A field's border by how it was marked. The border carries the verdict
+ *  and nothing else about the field changes. */
 export function markClass(mark: Mark): string {
-  return MARK_CLASS[mark ?? "none"];
+  return FIELD_TONE[mark ?? "plain"];
 }
 
-/** The app's text field at the answer rows' size (16px on a 10/12 inset,
- *  as the v1 quiz's `.quiz-question__written-input` sets it), and with that
- *  rule's locked look: full ink, no browser fade. The first build greyed
- *  the box on Check and the answer the student was being marked on looked
- *  switched off. */
-export const ANSWER_FIELD = cn(
-  fieldClass,
-  "px-3 py-2.5 text-lg leading-normal text-text placeholder:text-text-muted",
-  "disabled:opacity-100 disabled:[-webkit-text-fill-color:var(--text)]",
-);
+/** A field that cannot be used yet: the house's muted inks, never a fade. */
+const UNAVAILABLE =
+  "disabled:cursor-not-allowed disabled:bg-bg-subtle disabled:text-ink-400 disabled:placeholder:text-ink-400";
+
+/** A small field inside a line of text or beside a label (a blank, a number,
+ *  a table cell): the app's own (`ui/field`), with the answer's ink. */
+export const INLINE_FIELD = cn(fieldClass, "text-text placeholder:text-text-muted", UNAVAILABLE);
 
 /** What the counter says, and whether it is a nudge (quieter) rather than a tally. */
 function counterText(
   words: number,
   minWords: number | null,
   maxWords: number | null,
-): { text: string; quiet: boolean } {
+): string {
   const count = `${words} ${words === 1 ? "word" : "words"}`;
   if (minWords !== null && words > 0 && words < minWords) {
     const more = minWords - words;
-    return {
-      text: `${count} · ${more} more word${more === 1 ? "" : "s"} before you can check`,
-      quiet: true,
-    };
+    return `${count} · ${more} more word${more === 1 ? "" : "s"} before you can check`;
   }
   if (maxWords !== null) {
     const over = words > maxWords;
-    return {
-      text: `${words} / ${maxWords} words${over ? " — a bit long, but it will still be marked" : ""}`,
-      quiet: over,
-    };
+    return `${words} / ${maxWords} words${over ? " — a bit long, but it will still be marked" : ""}`;
   }
-  return { text: count, quiet: false };
+  return count;
 }
 
-function charsText(length: number): string {
+export function charsText(length: number): string {
   const cap = MAX_CHARS.toLocaleString("en-US");
   return length >= MAX_CHARS
     ? `${cap} characters, the most one answer can hold`
     : `${length.toLocaleString("en-US")} / ${cap} characters`;
 }
 
+/** "1,850 / 2,000 characters", shown only from 90% of the cap. */
+export function CharsNote({ length, testid }: { length: number; testid: string }) {
+  if (length < NEAR_CAP) return null;
+  const atCap = length >= MAX_CHARS;
+  return (
+    <span
+      className={cn("text-sm", atCap ? "font-semibold text-text" : "text-text-muted")}
+      data-testid={testid}
+      data-at-cap={atCap ? "true" : "false"}
+    >
+      {charsText(length)}
+    </span>
+  );
+}
+
 export interface WrittenBoxProps {
   value: string;
   onChange: (value: string) => void;
+  /** Submitted: the answer can be read and no longer changed. */
   locked?: boolean;
+  /** Not available yet (a fix before its line is chosen). */
+  disabled?: boolean;
   label: string;
   testid: string;
+  /** The textarea's id, where a visible `<label>` names it. */
+  id?: string;
   rows?: number;
   /** §4.4: a suggested length. A nudge, never a limit. */
   maxWords?: number | null;
@@ -119,7 +121,7 @@ export interface WrittenBoxProps {
   minWords?: number | null;
   placeholder?: string;
   mark?: Mark;
-  /** The frame draws no counter on a one-line answer. */
+  /** No word count under a one-line answer. */
   counter?: boolean;
   onKeyDown?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   className?: string;
@@ -129,8 +131,10 @@ export function WrittenBox({
   value,
   onChange,
   locked = false,
+  disabled = false,
   label,
   testid,
+  id,
   rows = 3,
   maxWords = null,
   minWords = null,
@@ -140,58 +144,49 @@ export function WrittenBox({
   onKeyDown,
   className,
 }: WrittenBoxProps) {
-  const words = wordCount(value);
-  const { text: wordsText, quiet } = counterText(words, minWords, maxWords);
-  const atCap = value.length >= MAX_CHARS;
   const noteId = `${testid}-note`;
-  const showNote = counter || minWords !== null || maxWords !== null;
+  const showCount = counter || minWords !== null || maxWords !== null;
 
   return (
-    <div className={cn("flex flex-col gap-2", className)}>
+    <div className={cn("flex flex-col gap-1.5", className)}>
       <textarea
+        id={id}
         value={value}
         onChange={(e) => !locked && onChange(clipChars(e.target.value))}
         onKeyDown={onKeyDown}
-        disabled={locked}
+        readOnly={locked}
+        disabled={disabled}
         maxLength={MAX_CHARS}
         rows={rows}
-        aria-label={label}
-        aria-describedby={showNote ? noteId : undefined}
+        // A visible label, where there is one, names the box.
+        aria-label={id ? undefined : label}
+        aria-describedby={showCount ? noteId : undefined}
         placeholder={placeholder}
         data-locked={locked ? "true" : "false"}
         data-mark={mark ?? "none"}
-        // `resize-none` because the height is the hint about how much to
-        // write; a dragged-out box is the student guessing.
-        className={cn(ANSWER_FIELD, "resize-none", markClass(mark), s.raised)}
+        className={cn(FIELD_CLASS, "text-text placeholder:text-text-muted", UNAVAILABLE, markClass(mark))}
         data-testid={`${testid}-input`}
       />
-      {showNote && (
-        <div className="flex items-center justify-end gap-3">
-          {value.length >= NEAR_CAP && (
-            <span
-              className={cn("text-xs", atCap ? "font-semibold text-text" : "text-text-dim")}
-              data-testid={`${testid}-chars`}
-              data-at-cap={atCap ? "true" : "false"}
-            >
-              {charsText(value.length)}
-            </span>
-          )}
-          <p
-            id={noteId}
-            // Neither state is an error: one is "not yet", the other is "a
-            // bit long". §4 grades the answer, not its length.
-            className={cn("text-sm", quiet ? "text-text-dim" : "text-text-muted")}
-            data-testid={`${testid}-words`}
-          >
-            {wordsText}
-          </p>
+      {(showCount || mark) && (
+        <div className="flex min-h-5 items-center justify-between gap-3">
+          <span>{mark && <VerdictLine verdict={mark} testid={`${testid}-verdict`} />}</span>
+          <span className="flex items-center gap-3">
+            <CharsNote length={value.length} testid={`${testid}-chars`} />
+            {showCount && (
+              // Neither state is an error: one is "not yet", the other is "a
+              // bit long". §4 grades the answer, not its length.
+              <Note id={noteId} testid={`${testid}-words`}>
+                {counterText(wordCount(value), minWords, maxWords)}
+              </Note>
+            )}
+          </span>
         </div>
       )}
     </div>
   );
 }
 
-/** "Model answer: …", shown under a written answer that was not right. */
+/** The model answer, shown under a written answer that was not right. */
 export function ModelAnswer({
   result,
   testid,
@@ -208,24 +203,13 @@ export function ModelAnswer({
     return null;
   }
   return (
-    <p className="text-base leading-relaxed font-bold text-accent" data-testid={testid}>
-      {label}: {text}
-    </p>
+    <Reveal label={label} testid={testid}>
+      {text}
+    </Reveal>
   );
 }
 
-/** Which criterion marks arrived, whichever way the grader keyed them. */
-function criterionMark(
-  parts: Record<string, boolean> | null | undefined,
-  id: string,
-  text: string,
-  index: number,
-): boolean | undefined {
-  if (!parts) return undefined;
-  return parts[id] ?? parts[text] ?? parts[String(index)];
-}
-
-/** The rubric card under an explained answer: met and unmet, in place. */
+/** The rubric under an explained answer: each criterion met or not, in place. */
 export function RubricList({ result, testid }: { result: TypeProps["result"]; testid: string }) {
   const rubric = asArray(result?.key?.rubric)
     .map((row, index) => {
@@ -236,42 +220,35 @@ export function RubricList({ result, testid }: { result: TypeProps["result"]; te
     .filter((row) => row.text);
   if (!result || rubric.length === 0) return null;
   return (
-    <div className="card px-4 py-3.5" data-testid={testid}>
-      <p className="label-micro mb-2.5">Rubric</p>
-      <ul className="flex flex-col gap-2">
+    <QuietBox className="flex flex-col gap-2" data-testid={testid}>
+      <PartLabel>Rubric</PartLabel>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {rubric.map((row, index) => {
-          const met = criterionMark(result.parts, row.id, row.text, index);
+          // Whichever way the grader keyed the criterion.
+          const met = partMark(result.parts, row.id, row.text, String(index));
           return (
             <li
               key={row.id}
-              className="flex items-center gap-2.5 text-base text-text"
+              className="flex items-start gap-2 text-base text-text"
               data-testid={`${testid}-${index}`}
               data-met={met === undefined ? "unknown" : met ? "true" : "false"}
             >
-              {met === undefined ? (
-                <span className="size-5.5 shrink-0 rounded-full border border-border-strong" />
-              ) : (
-                <VerdictBadge verdict={met ? "correct" : "wrong"} size={22} />
-              )}
+              <MarkSlot verdict={verdictOfMark(met)} />
               {row.text}
             </li>
           );
         })}
       </ul>
-    </div>
+    </QuietBox>
   );
 }
 
-/** The scenario, case or source a question hangs off, on the info tint so
- *  it reads as something to read rather than something to press. */
+/** The scenario, case or source a question hangs off: material to read. */
 export function StemBox({ text, testid }: { text: string; testid?: string }) {
   if (!text) return null;
   return (
-    <div
-      className="rounded-md border border-border bg-info-soft px-4 py-3 text-lg leading-relaxed text-text"
-      data-testid={testid ?? "quiz-v2-stem"}
-    >
+    <QuietBox className="text-base leading-relaxed text-text" data-testid={testid ?? "quiz-v2-stem"}>
       {text}
-    </div>
+    </QuietBox>
   );
 }

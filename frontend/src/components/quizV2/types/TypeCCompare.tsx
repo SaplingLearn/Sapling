@@ -1,32 +1,92 @@
 "use client";
 
 /**
- * `compare` (§4.13): one card, a tinted header row, and a labelled row per
- * feature with a choice in each column.
+ * `compare` (§4.13): a labelled row per feature with a choice in each
+ * column.
  *
- * It stays a real table whose cells are labelled by row and column. Each cell
- * is the app's text field (`ui/field`). A chosen cell takes the selected tone
- * the option rows have; on the final Check each cell turns green with a check
- * or coral with a cross, by the grader's mark for that cell. A retryable miss hands down no marks, so the table shows the
- * student's own choices and nothing else.
+ * It is a real table whose cells are labelled by row and column. Where the
+ * card is wide enough it reads as one: the column names once, in the head.
+ * On a phone the rows stack, and each cell carries its column's name beside
+ * it instead, so nothing has to scroll sideways.
+ *
+ * A cell is the house select (or the app's text field, where the item gives
+ * no options). On the final Check each cell takes the grader's mark for
+ * that cell, and the cells that were not right are listed with what they
+ * should have been. A retryable miss hands down no marks, so the table
+ * shows the student's own choices and nothing else.
  */
 
 import React from "react";
 
-import { fieldClass } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-import { VerdictBadge } from "../kit";
 import type { Draft, TypeProps } from "./contract";
 import { asArray, hasText, isIndex } from "./contract";
+import { AnswerSelect, Reveal, RevealList, TypeRoot } from "./shared";
+import { INLINE_FIELD } from "./TypeAText";
+import { FIELD_TONE, MarkSlot, partMark, verdictOfMark, type Tone, type Verdict } from "./tone";
 
-const CELL_LOOK = {
-  right: "border-positive bg-quiz-right",
-  wrong: "border-state-struggle bg-quiz-wrong",
-  chosen: "border-accent bg-accent-soft",
-  // The field as the app draws it.
-  open: "",
-} as const;
+type Cell = string | number | null;
+
+/** A cell's verdict: the grader's own mark for it (named "Row / Column", or
+ *  by position), else the key where the cell is a choice. */
+function cellVerdict(
+  result: TypeProps["result"],
+  labels: string[],
+  value: Cell,
+  expected: unknown,
+): Verdict | null {
+  if (!result) return null;
+  const marked = verdictOfMark(partMark(result.parts, ...labels));
+  if (marked) return marked;
+  if (result.outcome === "correct") return "right";
+  return isIndex(expected) && isIndex(value) ? (value === expected ? "right" : "wrong") : null;
+}
+
+function CellControl({
+  value,
+  options,
+  onChange,
+  locked,
+  tone,
+  label,
+  testid,
+}: {
+  value: Cell;
+  options: string[];
+  onChange: (value: string | number) => void;
+  locked: boolean;
+  tone: Tone;
+  label: string;
+  testid: string;
+}) {
+  if (options.length > 0) {
+    return (
+      <AnswerSelect
+        value={isIndex(value) ? String(value) : ""}
+        options={options.map((option, i) => ({ value: String(i), label: option }))}
+        onChange={(next) => onChange(Number(next))}
+        label={label}
+        placeholder="Choose…"
+        locked={locked}
+        tone={tone}
+        className="min-w-0 flex-1"
+        testid={testid}
+      />
+    );
+  }
+  return (
+    <input
+      type="text"
+      value={typeof value === "string" ? value : ""}
+      onChange={(e) => !locked && onChange(e.target.value)}
+      readOnly={locked}
+      aria-label={label}
+      className={cn(INLINE_FIELD, "min-w-0 flex-1", FIELD_TONE[tone])}
+      data-testid={testid}
+    />
+  );
+}
 
 export function CompareQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const columns = asArray(payload.columns).map((c) => String(c ?? ""));
@@ -37,7 +97,7 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
   // record keyed "0.0" failed to parse on every Check — the type could not
   // be answered at all.
   const cells = asGrid(draft?.cells, rows.length, columns.length);
-  const parts = result?.parts ?? null;
+  const keyCells = asArray(result?.key?.cells).map(asArray);
 
   const set = (row: number, col: number, value: string | number) => {
     const next = cells.map((line) => [...line]);
@@ -45,96 +105,103 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
     onDraft({ cells: next });
   };
 
+  const verdictAt = (r: number, c: number) =>
+    cellVerdict(result, [`${rows[r]} / ${columns[c]}`, `${r}.${c}`], cells[r]?.[c] ?? null, keyCells[r]?.[c]);
+
+  /** What a cell should have held, in words. */
+  const expectedAt = (r: number, c: number): string | null => {
+    const expected = keyCells[r]?.[c];
+    if (isIndex(expected)) return cellOptions[expected as number] ?? null;
+    return typeof expected === "string" && expected ? expected : null;
+  };
+
+  const missed = rows.flatMap((row, r) =>
+    columns.flatMap((column, c) => {
+      const answer = verdictAt(r, c) === "wrong" ? expectedAt(r, c) : null;
+      return answer ? [{ id: `${r}-${c}`, label: `${row}, ${column}`, answer }] : [];
+    }),
+  );
+
   return (
-    <div className="card overflow-hidden" data-testid="quiz-v2-compare-card">
-      <table className="w-full border-collapse text-md" data-testid="quiz-v2-compare">
-        <thead>
-          <tr className="bg-bg-subtle">
-            <th scope="col" className="w-[28%] p-3 text-left text-text-muted">
+    <TypeRoot>
+      <div className="@container w-full" data-testid="quiz-v2-compare-card">
+        <table className="w-full border-collapse @max-lg:block" data-testid="quiz-v2-compare">
+          <thead className="@max-lg:sr-only">
+            <tr>
               {/* The row label column has no heading of its own; naming it
                   "Feature" would claim something about the rows we do not
                   know. */}
-            </th>
-            {columns.map((column, i) => (
-              <th key={i} scope="col" className="p-3 text-left text-base font-semibold text-text">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, r) => (
-            <tr key={r} className="border-t border-border">
-              <th scope="row" className="p-3 text-left text-base font-semibold text-text">
-                {row}
-              </th>
-              {columns.map((_column, c) => {
-                const value = cells[r]?.[c] ?? null;
-                const marked = parts?.[`${r}.${c}`];
-                const filled = isIndex(value) || hasText(value);
-                const look =
-                  marked === true
-                    ? "right"
-                    : marked === false
-                      ? "wrong"
-                      : filled
-                        ? "chosen"
-                        : "open";
-                const label = `${row}, ${columns[c]}`;
-                const field = cn(
-                  fieldClass,
-                  "h-10 min-w-0 flex-1 px-3 text-base text-text",
-                  CELL_LOOK[look],
-                );
-                return (
-                  <td key={c} className="px-3 py-2">
-                    <div className="flex items-center gap-2.5">
-                      {cellOptions.length > 0 ? (
-                        <select
-                          value={isIndex(value) ? String(value) : ""}
-                          onChange={(e) => !locked && set(r, c, Number(e.target.value))}
-                          disabled={locked}
-                          aria-label={label}
-                          data-mark={marked === undefined ? "none" : marked ? "right" : "wrong"}
-                          className={field}
-                          data-testid={`quiz-v2-cell-${r}-${c}`}
-                        >
-                          <option value="">Choose…</option>
-                          {cellOptions.map((option, i) => (
-                            <option key={i} value={i}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type="text"
-                          value={typeof value === "string" ? value : ""}
-                          onChange={(e) => !locked && set(r, c, e.target.value)}
-                          disabled={locked}
-                          aria-label={label}
-                          data-mark={marked === undefined ? "none" : marked ? "right" : "wrong"}
-                          className={field}
-                          data-testid={`quiz-v2-cell-${r}-${c}`}
-                        />
-                      )}
-                      {/* The mark's slot is held whether or not there is a
-                          mark in it, so the final Check does not move the
-                          column under the student's eye. */}
-                      <span className="grid size-5.5 shrink-0 place-items-center">
-                        {marked !== undefined && (
-                          <VerdictBadge verdict={marked ? "correct" : "wrong"} size={22} />
-                        )}
-                      </span>
-                    </div>
-                  </td>
-                );
-              })}
+              <td className="w-1/4 p-0" />
+              {columns.map((column, i) => (
+                <th key={i} scope="col" className="label-micro px-2 pb-2 text-left">
+                  {column}
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody className="@max-lg:flex @max-lg:flex-col @max-lg:gap-4">
+            {rows.map((row, r) => (
+              <tr
+                key={r}
+                className="border-t border-border @max-lg:flex @max-lg:flex-col @max-lg:gap-2 @max-lg:border-0"
+              >
+                <th
+                  scope="row"
+                  className="py-2 pr-2 text-left text-base font-medium text-text @max-lg:p-0"
+                >
+                  {row}
+                </th>
+                {columns.map((column, c) => {
+                  const value = cells[r]?.[c] ?? null;
+                  const verdict = verdictAt(r, c);
+                  const filled = isIndex(value) || hasText(value);
+                  return (
+                    <td
+                      key={c}
+                      className="p-2 align-middle @max-lg:p-0"
+                      data-mark={verdict ?? "none"}
+                      data-testid={`quiz-v2-cell-${r}-${c}-box`}
+                    >
+                      <div className="flex items-center gap-2">
+                        {/* Stacked, the head row is gone, so each cell says
+                            which column it is. */}
+                        <span className="label-micro w-24 shrink-0 @lg:hidden" aria-hidden="true">
+                          {column}
+                        </span>
+                        <CellControl
+                          value={value}
+                          options={cellOptions}
+                          onChange={(next) => set(r, c, next)}
+                          locked={Boolean(locked)}
+                          tone={verdict ?? (filled ? "sel" : "plain")}
+                          label={`${row}, ${column}`}
+                          testid={`quiz-v2-cell-${r}-${c}`}
+                        />
+                        {/* The mark's slot is held whether or not there is a
+                            mark in it, so the final Check does not move the
+                            column under the student's eye. */}
+                        <MarkSlot verdict={verdict} />
+                      </div>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {missed.length > 0 && (
+        <Reveal testid="quiz-v2-compare-answer">
+          <RevealList>
+            {missed.map((cell) => (
+              <li key={cell.id}>
+                {cell.label}: {cell.answer}
+              </li>
+            ))}
+          </RevealList>
+        </Reveal>
+      )}
+    </TypeRoot>
   );
 }
 
@@ -147,7 +214,7 @@ export function CompareQuestion({ payload, draft, onDraft, locked, result }: Typ
  * which parsed as nothing at all, so every Check on a `compare` item was
  * refused and the type could not be answered.
  */
-function asGrid(value: unknown, rows: number, columns: number): (string | number | null)[][] {
+function asGrid(value: unknown, rows: number, columns: number): Cell[][] {
   const grid = asArray(value);
   return Array.from({ length: rows }, (_row, r) => {
     const line = asArray(grid[r]);

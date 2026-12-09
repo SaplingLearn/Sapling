@@ -68,7 +68,7 @@ it("pairs by clicking an item then its match", () => {
 
 it("says what it is matching", () => {
   render(<ConnectQuestion payload={CONNECT} draft={null} onDraft={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-connect-how")).toHaveTextContent("Click an item, then its match");
+  expect(screen.getByTestId("quiz-v2-connect-how")).toHaveTextContent("Select an item, then its match");
   fireEvent.click(screen.getByTestId("quiz-v2-connect-left-1"));
   expect(screen.getByTestId("quiz-v2-connect-how")).toHaveTextContent("Ribosome");
 });
@@ -136,7 +136,10 @@ it("uses a select when the payload offers cell options", () => {
       onDraft={vi.fn()}
     />,
   );
-  expect(screen.getByTestId("quiz-v2-cell-0-0").tagName).toBe("SELECT");
+  // The house select, not a native one: a button that opens a listbox.
+  const cell = screen.getByTestId("quiz-v2-cell-0-0");
+  expect(cell.tagName).toBe("BUTTON");
+  expect(cell).toHaveAccessibleName(/Mitosis.*Divisions|Divisions.*Mitosis|Choose/);
 });
 
 it("uses a text box when it does not", () => {
@@ -162,11 +165,13 @@ const FLAW = { lines: ["All swans are white.", "This is a swan.", "So it is whit
 
 it("asks for the fix only after a line is picked", () => {
   // §4.14 scores a wrong line at 0 whatever the fix says. Asking for the
-  // fix first invites a paragraph that cannot earn anything.
+  // fix first invites a paragraph that cannot earn anything. The box is on
+  // screen from the start, unavailable, so picking a line moves nothing.
   const { rerender } = render(<FlawQuestion payload={FLAW} draft={null} onDraft={vi.fn()} />);
-  expect(screen.queryByTestId("quiz-v2-flaw-fix-input")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-flaw-fix-input")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-flaw-fix-input")).toHaveAttribute("placeholder", "Choose the wrong line first");
   rerender(<FlawQuestion payload={FLAW} draft={{ line: 0 }} onDraft={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-flaw-fix-input")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-flaw-fix-input")).toBeEnabled();
 });
 
 it("needs both a line and a fix", () => {
@@ -321,7 +326,6 @@ it("marks right pairs green and wrong ones coral, keys and lines both, on the fi
   expect(screen.getByTestId("quiz-v2-connect-right-1")).toHaveAttribute("data-mark", "right");
   expect(screen.getByTestId("quiz-v2-connect-right-0")).toHaveAttribute("data-mark", "wrong");
   expect(screen.getByTestId("quiz-v2-connect-line-1")).toHaveAttribute("data-mark", "wrong");
-  expect(screen.queryByTestId("quiz-v2-connect-how")).toBeNull();
 });
 
 const COMPARE_CELLS = { cells: [[0, 1], [1, 0]] };
@@ -330,9 +334,8 @@ const COMPARE_OPTS = { ...COMPARE, cell_options: ["One", "Two"] };
 it("locks every compare cell while checking and marks none", () => {
   render(<CompareQuestion payload={COMPARE_OPTS} draft={COMPARE_CELLS} onDraft={vi.fn()} locked />);
   for (const cell of ["0-0", "0-1", "1-0", "1-1"]) {
-    const select = screen.getByTestId(`quiz-v2-cell-${cell}`);
-    expect(select).toBeDisabled();
-    expect(select).toHaveAttribute("data-mark", "none");
+    expect(screen.getByTestId(`quiz-v2-cell-${cell}`)).toBeDisabled();
+    expect(screen.getByTestId(`quiz-v2-cell-${cell}-box`)).toHaveAttribute("data-mark", "none");
   }
   expect(screen.queryByRole("img")).toBeNull();
 });
@@ -347,8 +350,8 @@ it("marks each compare cell with a check or a cross on the final Check", () => {
       result={{ outcome: "partial", parts: { "0.0": true, "0.1": false, "1.0": true, "1.1": true } }}
     />,
   );
-  expect(screen.getByTestId("quiz-v2-cell-0-0")).toHaveAttribute("data-mark", "right");
-  expect(screen.getByTestId("quiz-v2-cell-0-1")).toHaveAttribute("data-mark", "wrong");
+  expect(screen.getByTestId("quiz-v2-cell-0-0-box")).toHaveAttribute("data-mark", "right");
+  expect(screen.getByTestId("quiz-v2-cell-0-1-box")).toHaveAttribute("data-mark", "wrong");
   expect(screen.getAllByRole("img", { name: "Correct" })).toHaveLength(3);
   expect(screen.getAllByRole("img", { name: "Incorrect" })).toHaveLength(1);
 });
@@ -366,7 +369,7 @@ it("shows an explanation as left, with no rubric, until the final Check", () => 
   render(
     <ExplainQuestion payload={{}} draft={{ text: "It just happens randomly." }} onDraft={vi.fn()} locked />,
   );
-  expect(screen.getByTestId("quiz-v2-explain-input")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-explain-input")).toHaveAttribute("readonly");
   expect(screen.getByTestId("quiz-v2-explain-input")).toHaveAttribute("data-mark", "none");
   expect(screen.queryByTestId("quiz-v2-explain-rubric")).toBeNull();
 });
@@ -401,7 +404,7 @@ it("locks the flaw lines and shows the student's pick, nothing else, on a try-ag
   render(<FlawQuestion payload={FLAW_LINES} draft={{ line: 0, fix: "x" }} onDraft={vi.fn()} locked />);
   expect(screen.getByTestId("quiz-v2-flaw-lines-option-0")).toHaveAttribute("data-state", "selected");
   expect(screen.getByTestId("quiz-v2-flaw-lines-option-1")).toHaveAttribute("data-state", "default");
-  expect(screen.getByTestId("quiz-v2-flaw-fix-input")).toBeDisabled();
+  expect(screen.getByTestId("quiz-v2-flaw-fix-input")).toHaveAttribute("readonly");
   expect(screen.queryByRole("img")).toBeNull();
 });
 

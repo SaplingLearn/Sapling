@@ -83,6 +83,28 @@ it("mentions partial credit only where the type has it", () => {
   expect(previewFor("sequence")?.partial).toBeTruthy();
   expect(previewFor("mc")?.partial).toBeUndefined();
   expect(previewFor("tf")?.partial).toBeUndefined();
+  // Marked all-or-nothing by the grader (`grading/choice.py`,
+  // `grading/ordering.py`): one setting, one exact sequence.
+  expect(previewFor("manip")?.partial).toBeUndefined();
+  expect(previewFor("build")?.partial).toBeUndefined();
+});
+
+it("says only what the renderer does", () => {
+  // Each of these was once promised here and is not in the type.
+  const all = PREVIEWS.map((p) => `${p.caption} ${p.answered} ${p.partial ?? ""}`).join(" ");
+  expect(all).not.toMatch(/say why|the mic|out loud|direction|every piece is placed/i);
+  // Types answered by choosing do not say "written".
+  for (const type of ["data", "passage", "design", "why", "predict"]) {
+    expect(previewFor(type)?.answered).not.toMatch(/written/i);
+    expect(previewFor(type)?.scene).not.toBe("write");
+  }
+  // One slider, not a row of directions.
+  expect(previewFor("manip")?.scene).toBe("place-on-scale");
+  expect(previewFor("manip")?.answered).toMatch(/moved the slider/);
+  // Check lights after the first piece: decoys mean there is no "all".
+  expect(previewFor("build")?.answered).toMatch(/a piece/);
+  expect(previewFor("compare")?.answered).toMatch(/every cell/);
+  expect(previewFor("flaw")?.answered).toMatch(/line.*fix/);
 });
 
 it("never tells a student something is simple", () => {
@@ -105,19 +127,23 @@ it("tells a sequence student the starting order already counts", () => {
 
 // ── rank: the variant with a preview of its own ─────────────────────────────
 
-it("shows a rank question the rank preview, in the handoff's words", () => {
+it("shows a rank question the rank preview, and promises no reason box", () => {
   // Without the variant, a "most variation first" question got the caption
-  // for putting steps in the order they happen.
+  // for putting steps in the order they happen. And the type collects an
+  // order and nothing else (`types/sequence.py`), so the caption must not
+  // say "then say why".
   const rank = previewFor("sequence", "sequence.rank");
-  expect(rank?.caption).toBe("Drag to put the best choice first, then say why.");
-  expect(rank?.scene).toBe("rank-and-reason");
+  expect(rank?.caption).toMatch(/rank/i);
+  expect(rank?.caption).not.toMatch(/why/i);
+  expect(rank?.scene).toBe("rank");
 
   render(<HowToAnswer type="sequence" variant="sequence.rank" />);
-  expect(screen.getByTestId("quiz-v2-type-preview")).toHaveTextContent("then say why");
+  expect(screen.getByTestId("quiz-v2-type-preview")).toHaveTextContent("number 1 at the top");
+  expect(screen.getByTestId("quiz-v2-type-preview")).not.toHaveTextContent(/why/i);
 });
 
 it("keeps the plain sequence preview for every other sequence question", () => {
-  const plain = "Drag the cards into the right order.";
+  const plain = "Drag the rows into the order they happen, or use the arrows.";
   expect(previewFor("sequence")?.caption).toBe(plain);
   expect(previewFor("sequence", null)?.caption).toBe(plain);
   // `sequence.time` is answered the way the type is, so it has no entry.
@@ -148,20 +174,31 @@ it("tells a rank student the same marking rules as sequence", () => {
   expect(rank?.partial).toBe(plain?.partial);
 });
 
-it("ends the rank scene on the written reason, in the new order", () => {
+it("ends the rank scene on the new order, and on nothing written", () => {
   // Reduced motion (mocked on for this file) holds the last frame, which
-  // has to be the whole answer: the moved row first, and the reason.
+  // has to be the whole answer: the moved row first, beside the places.
   render(<HowToAnswer type="sequence" variant="sequence.rank" />);
   const scene = screen.getByTestId("quiz-v2-preview-scene");
-  expect(scene.dataset.frame).toBe(String(frameCount("rank-and-reason") - 1));
-  expect(scene).toHaveTextContent("Why first?");
+  expect(scene.dataset.frame).toBe(String(frameCount("rank") - 1));
   expect(scene).toHaveTextContent(/1.*2.*3/);
+  expect(scene).not.toHaveTextContent(/why/i);
 });
 
-it("walks the rank scene through pick up, move, then reason", () => {
-  expect(frameCount("rank-and-reason")).toBe(4);
-  expect(frameAt("rank-and-reason", 3)).toBe(3);
-  expect(frameAt("rank-and-reason", 4)).toBe(0);
+it("walks the rank scene through pick up and set down", () => {
+  expect(frameCount("rank")).toBe(3);
+  expect(frameAt("rank", 2)).toBe(2);
+  expect(frameAt("rank", 3)).toBe(0);
+});
+
+it("draws every scene without an inline size", () => {
+  // Sizes are classes; the one inline style left is the curve's progress,
+  // which is worked out as it plays.
+  for (const preview of PREVIEWS) {
+    const { container } = render(<HowToAnswer type={preview.type} variant={preview.variant} />);
+    const styled = [...container.querySelectorAll("[style]")];
+    expect(styled.every((el) => el.tagName.toLowerCase() === "path")).toBe(true);
+    cleanup();
+  }
 });
 
 // ── the loop ────────────────────────────────────────────────────────────────
@@ -190,11 +227,6 @@ it("hides the scene from screen readers", () => {
   // accessible version of the same information.
   render(<HowToAnswer type="mc" />);
   expect(screen.getByTestId("quiz-v2-preview-scene")).toHaveAttribute("aria-hidden", "true");
-});
-
-it("names the type when it is given one", () => {
-  render(<HowToAnswer type="mc" typeName="Multiple choice" />);
-  expect(screen.getByTestId("quiz-v2-type-preview")).toHaveTextContent("Multiple choice");
 });
 
 // ── tied to the backend catalog ─────────────────────────────────────────────
