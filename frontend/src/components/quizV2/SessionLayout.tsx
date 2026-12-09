@@ -5,8 +5,8 @@
  *
  * Three fixed bands over a full-height column:
  *
- * - a **76px header** — leave, the progress pill, the XP
- *   star, the shortcut card's button;
+ * - a **76px header** — leave, the progress pill, the shortcut card's
+ *   button;
  * - a **52px meta row** — which concept, which source, and the three
  *   things about THIS question a student would otherwise have to
  *   remember: that they skipped it earlier, that this is the retry round,
@@ -38,9 +38,8 @@ export interface SessionLayoutProps {
   /** §9.3: the retry round's way out, "Skip to results". Drawn in the meta
    *  row beside the "Retry round" chip, and only in that round. */
   onSkipToResults?: () => void;
-  /** Progress and XP, already assembled by the caller. */
+  /** Progress, already assembled by the caller. */
   progress: React.ReactNode;
-  xp?: React.ReactNode;
   /** The shortcut card's button and the card itself. The card is the
    *  CONTENT of a house `Popover` (`ShortcutsPanel`); this layout holds the
    *  popover and its trigger, so the card hangs from the button. */
@@ -83,7 +82,6 @@ export function SessionLayout({
   onLeave,
   onSkipToResults,
   progress,
-  xp,
   shortcutsOpen = false,
   onToggleShortcuts,
   shortcuts,
@@ -133,7 +131,6 @@ export function SessionLayout({
         )}
         {progress}
         <div className="relative flex items-center gap-4.5">
-          {xp}
           {onToggleShortcuts && (
             // The trigger reports every press as "the other state", so one
             // handler opens and shuts it. The card turns the popover's own

@@ -145,9 +145,8 @@ describe("the wager (§6.4)", () => {
   });
 
   it("says nothing once one is chosen, rather than inventing a stake", () => {
-    // The design prints "+10 / −5" and friends here. Those are the OLD
-    // per-answer XP rules; §6.4 withholds them until the owner writes
-    // mastery-XP copy, so the line goes quiet instead.
+    // The design prints "+10 / −5" and friends here. A wager stakes
+    // nothing in the app, so the line goes quiet instead.
     render(<WagerTrack value="certain" onChange={() => {}} />);
     expect(screen.getByTestId("quiz-v2-wager-caption")).toHaveTextContent("");
   });

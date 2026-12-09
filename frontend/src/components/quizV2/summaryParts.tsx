@@ -19,7 +19,6 @@ import { Icon } from "@/components/Icon";
 import { Chip } from "@/components/ui/Chip";
 import { cn } from "@/lib/cn";
 import { tierFor } from "@/lib/graph/nodeStyle";
-import { useCountTo } from "@/lib/quizV2/useCountTo";
 import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
 
 import { quizStyles as s } from "./kit";
@@ -110,9 +109,10 @@ export function AnswerSquares({
   );
 }
 
-/** A fix in the retry round is gold, so it never reads as a first-time
- *  right answer. */
-const RETRY_CORRECT = "bg-xp-gold text-bg";
+/** A fix in the retry round is amber, the retry round's own colour (its
+ *  progress bar is the same), so it never reads as a first-time right
+ *  answer. */
+const RETRY_CORRECT = "bg-state-progress text-bg";
 
 function Square({
   mark,
@@ -213,41 +213,6 @@ export function SummaryStats({ stats }: { stats: SummaryStat[] }) {
         </div>
       ))}
     </div>
-  );
-}
-
-/**
- * The session's net mastery XP, counting from nothing to its total.
- *
- * It is the NET of the session, so it can be zero or below: that still
- * counts and still shows, and nothing else on the screen changes. A loss is
- * neutral grey, never red (spec §9.2). A screen reader gets the final total
- * once rather than every step of the count.
- */
-export function SummaryXp({ total, settled }: { total: number; settled: boolean }) {
-  const shown = useCountTo(settled ? total : 0);
-  const sign = total < 0 ? "\u2212" : "+";
-  const grey = total <= 0;
-  return (
-    <span
-      className={cn(
-        "h-serif inline-flex items-center gap-2.5 text-6xl leading-none font-semibold whitespace-nowrap tabular-nums",
-        grey && "text-text-muted",
-      )}
-      data-testid="quiz-v2-summary-xp"
-    >
-      <svg
-        width="28"
-        height="28"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-        className={grey ? "text-text-muted" : "text-xp-gold"}
-      >
-        <path d="M12 2l3 7h7l-5.5 4.5L18 21l-6-4-6 4 1.5-7.5L2 9h7z" fill="currentColor" />
-      </svg>
-      <span className="sr-only">{`${sign}${Math.abs(total)} XP`}</span>
-      <span aria-hidden="true">{`${sign}${Math.abs(shown)} XP`}</span>
-    </span>
   );
 }
 
@@ -362,7 +327,7 @@ export function MasteryRow({
 const CONFETTI_COLORS = [
   "var(--sap-500)",
   "var(--sap-300)",
-  "var(--xp-gold)",
+  "var(--state-progress)",
   "var(--info)",
   "var(--state-struggle)",
   "var(--sap-100)",

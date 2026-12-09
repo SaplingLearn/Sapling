@@ -24,7 +24,6 @@ import type {
   QuizV2MasteryChange,
   QuizV2Session,
   QuizV2SessionConcept,
-  QuizV2Xp,
   QuizV2SessionView,
   QuizV2Wager,
 } from "./types";
@@ -71,22 +70,17 @@ export interface QuizV2State {
   hints: QuizV2Hint[];
   /** The last graded result, shown on the feedback card. */
   result: QuizV2AnswerResult | null;
-  /** What this question's FIRST attempt moved, when a second is coming
-   *  (handoff §6.1: "attempt 1 wrong or partly right changes no XP"). The
-   *  evidence was real and the server has counted it; it is just not
-   *  announced until the question has its final verdict, and then as one
-   *  number for the whole question. */
-  held: { xp: number; before: Record<string, number> } | null;
+  /** Where each concept's mastery stood before this question's FIRST
+   *  attempt, when a second is coming (handoff §6.1). The evidence was real
+   *  and the server has counted it; it is just not announced until the
+   *  question has its final verdict, and then as one change for the whole
+   *  question. */
+  held: { before: Record<string, number> } | null;
   /** Settings → Quiz → "Skip anytime" (handoff §6.5): Skip needs no hints
    *  first. The server enforces the same setting. */
   skipAnytime: boolean;
   /** What the session asks about, named. */
   concepts: QuizV2SessionConcept[];
-  /** §6.3's running total for the header star, seeded by the session read
-   *  and then owned by each graded answer. Kept beside `result` rather
-   *  than inside it so the star survives moving to the next question,
-   *  which clears the result. */
-  xp: QuizV2Xp | null;
   /** What the session MOVED, accumulated answer by answer: `before` is the
    *  first reading we were given for a concept and `after` the latest, so
    *  the summary's meters span the whole session rather than the last
@@ -135,7 +129,6 @@ export const initialState: QuizV2State = {
   session: null,
   items: [],
   concepts: [],
-  xp: null,
   mastery: [],
   missed: false,
   generation: null,
@@ -264,11 +257,6 @@ function endOfRound(state: QuizV2State): QuizV2Phase {
 const conceptsOf = (view: QuizV2SessionView): QuizV2SessionConcept[] =>
   view.concepts ?? [];
 
-/** The session's XP total, or none — §6.3's starting value for the header
- *  star. Out here for the same reason as `conceptsOf`: inline, its `??`
- *  was the one branch that pushed `reduce` over the ratchet. */
-const xpOf = (view: QuizV2SessionView): QuizV2Xp | null => view.xp ?? null;
-
 /**
  * What an SSE generation frame means to the machine (§6.1).
  *
@@ -335,12 +323,23 @@ const freshItem = (): Pick<
  * A graded answer (handoff §6.1, §6.3).
  *
  * A first attempt that can be tried again is not the question's verdict
- * yet, so what it moved is HELD: the header's total stays where it was and
- * nothing floats. The final attempt then announces the question as a
- * whole — both attempts' XP in one number, and the concept's mastery from
- * where it stood before the first.
+ * yet, so what it moved is HELD. The final attempt then announces the
+ * question as a whole: the concept's mastery from where it stood before
+ * the first.
+ *
+ * A replayed answer can come back without `mastery`. It is still a
+ * verdict, so it is stored with an empty one: no concept changed, and no
+ * reason is claimed for that.
  */
-function graded(state: QuizV2State, result: QuizV2AnswerResult): QuizV2State {
+function graded(state: QuizV2State, answer: QuizV2AnswerResult): QuizV2State {
+  const result: QuizV2AnswerResult = {
+    ...answer,
+    mastery: {
+      moved: answer.mastery?.moved === true,
+      unmoved_reason: answer.mastery?.unmoved_reason,
+      concepts: answer.mastery?.concepts ?? [],
+    },
+  };
   const base = {
     ...state,
     phase: "feedback" as const,
@@ -354,23 +353,15 @@ function graded(state: QuizV2State, result: QuizV2AnswerResult): QuizV2State {
   };
   if (result.can_try_again) {
     const before = { ...(state.held?.before ?? {}) };
-    for (const change of result.mastery?.concepts ?? []) {
+    for (const change of result.mastery.concepts) {
       if (!(change.concept_id in before)) before[change.concept_id] = change.before;
     }
-    return {
-      ...base,
-      held: { xp: (state.held?.xp ?? 0) + result.xp.delta, before },
-      result: {
-        ...result,
-        xp: { ...result.xp, delta: 0, total: result.xp.total - result.xp.delta },
-      },
-    };
+    return { ...base, held: { before }, result };
   }
   const held = state.held;
   const whole: QuizV2AnswerResult = held
     ? {
         ...result,
-        xp: { ...result.xp, delta: result.xp.delta + held.xp },
         mastery: {
           ...result.mastery,
           concepts: result.mastery.concepts.map((change) => ({
@@ -380,9 +371,7 @@ function graded(state: QuizV2State, result: QuizV2AnswerResult): QuizV2State {
         },
       }
     : result;
-  // The header's star keeps the new total after this card is gone. Without
-  // a delta: the float belongs to the answer, not to the next question.
-  return { ...base, held: null, result: whole, xp: { ...whole.xp, delta: 0 } };
+  return { ...base, held: null, result: whole };
 }
 
 /**
@@ -481,7 +470,6 @@ function loaded(state: QuizV2State, view: QuizV2SessionView): QuizV2State {
     session,
     items,
     concepts: conceptsOf(view),
-    xp: xpOf(view),
     skipAnytime: view.prefs?.skip_anytime === true,
     generation,
     wanted: wantedOf(session, items),
@@ -781,8 +769,3 @@ export const progress = (
   const marked = state.phase === "feedback" && state.result != null && !state.result.can_try_again;
   return { position, done: Math.min(total, state.index + (marked ? 1 : 0)), total };
 };
-
-/** §9.4: the XP chip is hidden entirely when the flag is off — not shown as
- *  zero, which would read as "you earned nothing". */
-export const showsXp = (state: QuizV2State): boolean =>
-  state.result?.xp?.enabled === true;

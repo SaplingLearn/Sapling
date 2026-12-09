@@ -35,7 +35,6 @@ import {
   type Approved,
   type CompareOptions,
 } from "./support/designDiff";
-import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import { openQuizV2, pickTypes, startSession } from "./support/quizV2";
 import { settle } from "./support/viewports";
@@ -53,7 +52,6 @@ const SESSION_PARTS: Record<string, string> = {
   stopwatchTime: '[data-testid="quiz-v2-stopwatch-time"]',
   stopwatchPauseButton: '[data-testid="quiz-v2-stopwatch-pause"]',
   stopwatchHideButton: '[data-testid="quiz-v2-stopwatch-hide"]',
-  xpValue: '[data-testid="quiz-v2-header"] [data-testid="quiz-v2-xp"] > span',
   shortcutsButton: '[data-testid="quiz-v2-shortcuts-toggle"]',
   chipRow: ':has(> [data-testid="quiz-v2-meta"])',
   chipRowInner: '[data-testid="quiz-v2-meta"]',
@@ -80,9 +78,8 @@ const SESSION_PARTS: Record<string, string> = {
   verdictBanner: '[data-testid="quiz-v2-feedback"]',
   verdictIcon: '[data-testid="quiz-v2-feedback"] > [role="img"]',
   verdictLabel: '[data-testid="quiz-v2-verdict"]',
-  // The prototype puts "Attempt 1 of 2" where the XP goes.
-  verdictXp:
-    '[data-testid="quiz-v2-feedback"] :is([data-testid="quiz-v2-xp"], [data-testid="quiz-v2-attempt"])',
+  // "Attempt 1 of 2", beside the verdict while Try again is on offer.
+  verdictAttempt: '[data-testid="quiz-v2-feedback"] [data-testid="quiz-v2-attempt"]',
   verdictText: '[data-testid="quiz-v2-explanation"]',
   whyPanel: '[data-testid="quiz-v2-why-panel"]',
   sourceKey: '[data-testid="quiz-v2-source-key"]',
@@ -105,10 +102,10 @@ const FIXED_WIDTH = [
 
 /** Whose type is their own, and whose text can wrap (`support/designDiff.ts`). */
 const TEXT = [
-  "progressLabel", "stopwatchTime", "xpValue", "conceptChip", "sourceChip", "questionTimer",
+  "progressLabel", "stopwatchTime", "conceptChip", "sourceChip", "questionTimer",
   "prompt", "hintKey", "guideKey", "sourceKey", "skipKey", "checkKey", "whyKey", "continueKey",
   "wagerUnsure", "wagerFairly", "wagerCertain", "wagerCaption",
-  "verdictLabel", "verdictXp", "verdictText", "leaveDialogKeepGoing", "leaveDialogLeave",
+  "verdictLabel", "verdictAttempt", "verdictText", "leaveDialogKeepGoing", "leaveDialogLeave",
 ];
 const LINES = ["prompt", "verdictLabel", "verdictText", "wagerCaption"];
 
@@ -275,16 +272,15 @@ test.describe("quiz v2: the session against its design", () => {
     // The design's own frame, at 1×.
     await page.setViewportSize({ width: 1440, height: 900 });
     await openQuizV2(page);
-    await showXp(page);
     await pickTypes(page, ["mc"]);
     await startSession(page);
     const tallies: Tally[] = [];
 
     // The prototype's first question is a warm-up; the fixture's is not.
     const noWarmUp = { infoBanner: "the fixture's first item is not a prerequisite warm-up" };
-    // The design prints a stake under a set wager ("+10 / −5"). Those are
-    // the old per-answer XP rules; brief §5f withholds them until the owner
-    // writes mastery-XP copy, so with a wager set the line is empty.
+    // The design prints a stake under a set wager ("+10 / −5"). A wager
+    // stakes nothing in the app (brief §5f), so with one set the line is
+    // empty.
     const noStake = { ...noWarmUp, wagerCaption: "brief §5f: the stake line is withheld" };
 
     await check(page, "session-mc-default", tallies, { notHere: noWarmUp });
@@ -329,7 +325,6 @@ test.describe("quiz v2: the session against its design", () => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await openQuizV2(page);
-    await showXp(page);
     await pickTypes(page, ["mc"]);
     await startSession(page);
     const tallies: Tally[] = [];
@@ -363,30 +358,6 @@ test.describe("quiz v2: the session against its design", () => {
     settleUp(tallies);
   });
 });
-
-/**
- * The XP parts are drawn only when `mastery_xp` is on. It is a global flag
- * and switching it on anywhere real is the owner's decision; this is the
- * slot's throwaway database, reset before the next test, so the header's
- * XP and the banner's XP line can be measured like everything else.
- */
-async function showXp(page: Page): Promise<void> {
-  await queryRaw(
-    `INSERT INTO feature_flags (key, default_variant) VALUES ('mastery_xp', 'on')
-     ON CONFLICT (key) DO UPDATE SET default_variant = 'on'`,
-  );
-  // The backend reads flags from a snapshot it re-validates every few
-  // seconds, so a session started straight away is still an XP-less one.
-  await expect
-    .poll(
-      async () => {
-        const answer = await page.request.get(new URL("/api/flags", page.url()).toString());
-        return ((await answer.json()) as { flags?: Record<string, string> }).flags?.mastery_xp;
-      },
-      { timeout: 45_000, message: "the backend never saw mastery_xp switched on" },
-    )
-    .toBe("on");
-}
 
 /** Every state's count in one message, and a failure if any is not zero. */
 function settleUp(tallies: Tally[]): void {

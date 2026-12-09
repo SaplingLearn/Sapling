@@ -374,11 +374,10 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
   /**
    * §7: finalise the session once the student reaches the end.
    *
-   * The evidence and the XP were already written one answer at a time — a
-   * quiz abandoned at question eleven still taught the learning system
-   * eleven things. What `complete` adds is the things that only exist for a
-   * FINISHED session: the streak, the completion achievements, and the
-   * session's own final score.
+   * The evidence was already written one answer at a time — a quiz
+   * abandoned at question eleven still taught the learning system eleven
+   * things. What `complete` adds is the things that only exist for a
+   * FINISHED session: its own final score and the summary's "What next".
    *
    * Claimed once. The server is idempotent about it (§7's claim-once), but
    * a screen that re-posts on every render would be asking it to prove that
@@ -397,8 +396,8 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
         setHandoffs(finished.handoffs ?? []);
         dispatch({ type: "session/finished", session: finished.session, items: finished.items });
       } catch {
-        // A failed finalise costs a streak and the summary's detail, not
-        // the screen: it is drawn from what this sitting holds.
+        // A failed finalise costs the summary's detail, not the screen: it
+        // is drawn from what this sitting holds.
         dispatch({ type: "session/finished" });
       }
     })();

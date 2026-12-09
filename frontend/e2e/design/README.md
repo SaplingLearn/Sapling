@@ -62,13 +62,13 @@ Math.random is seeded. The stopwatch (a 1 s interval) and the generation steps
 0:00 unless a flow ticks it. The simulator's one-shot timers for Check latency,
 the dialogue reply, the predict lock-in and toast auto-close are held until the
 flow releases them. Finite CSS animations are awaited, looping ones are parked at
-t=0. The XP counters run in real time and are waited out. Each flow starts with
+t=0. The simulator's count-up numbers run in real time and are waited out. Each flow starts with
 the panel's Restart, so a state does not depend on the one captured before it.
 
 ### Known wrinkle
 
 In a full run a question's `default` state can still carry the previous
-question's hint float (the "−2 XP" beside the Hint key, and a `floatXp` part):
-the simulator clears it on a 1.2 s timer the harness is holding. Capturing that
-one id with `--only` does not have it. It changes the footer's text and adds one
-part; no measured style of any other part differs.
+question's hint float (a short figure beside the Hint key): the simulator clears
+it on a 1.2 s timer the harness is holding. Capturing that one id with `--only`
+does not have it. It changes the footer's text; no measured style of any part
+differs.

@@ -9,7 +9,6 @@
  * a student's use of the product:
  *
  * - a flat mastery bar with no explanation reads as being cheated;
- * - red for lost XP reads as punishment for ordinary forgetting;
  * - an honest "I missed it" that seemed to cost mastery teaches dishonesty;
  * - the answer shown beside a "Try again" button makes the retry a sham.
  */
@@ -25,7 +24,6 @@ import {
   revealsKey,
   toneFor,
   verdictLabel,
-  xpLabel,
 } from "./Feedback";
 import type { QuizV2AnswerResult } from "@/lib/quizV2/types";
 
@@ -41,7 +39,6 @@ function result(over: Partial<QuizV2AnswerResult> = {}): QuizV2AnswerResult {
       moved: true,
       concepts: [{ concept_id: "n1", name: "Photosynthesis", before: 0.52, after: 0.64 }],
     },
-    xp: { delta: 118, total: 4200, enabled: true },
     can_try_again: false,
     ...over,
   } as QuizV2AnswerResult;
@@ -131,34 +128,6 @@ it("renders a concept whose meter stayed put without a misleading arrow", () => 
   expect(screen.getByTestId("quiz-v2-mastery-n1")).not.toHaveTextContent("→");
 });
 
-// ── XP ──────────────────────────────────────────────────────────────────────
-
-it("writes a gain and a loss the same way", () => {
-  expect(xpLabel(118)).toBe("+118 XP");
-  // A real minus sign: "-40" renders narrow and reads as a dash, and this
-  // is the number students screenshot.
-  expect(xpLabel(-40)).toBe("−40 XP");
-  // §6.3: zero is "+0 XP", in grey — not "No XP change". Under mastery XP
-  // a zero is a result, not an absence: the answer was graded and the
-  // shown mastery came back where it started.
-  expect(xpLabel(0)).toBe("+0 XP");
-});
-
-it("never shows lost XP as an alarm", () => {
-  // §9.2: neutral grey, never red. XP tracks mastery, mastery decays, and a
-  // student who sees red for ordinary forgetting learns to avoid the quiz.
-  render(<Feedback result={result({ xp: { delta: -40, total: 100, enabled: true } })} />);
-  const xp = screen.getByTestId("quiz-v2-xp");
-  expect(xp).toHaveTextContent("−40 XP");
-  expect(xp.className).not.toContain("err");
-});
-
-it("hides XP entirely when the flag is off", () => {
-  // §9.4: absent, not shown as zero.
-  render(<Feedback result={result({ xp: { delta: 0, total: 0, enabled: false } })} />);
-  expect(screen.queryByTestId("quiz-v2-xp")).toBeNull();
-});
-
 // ── part marks ──────────────────────────────────────────────────────────────
 
 it("marks each part and shows the answer for the wrong ones", () => {
@@ -210,7 +179,6 @@ const UNGRADED = result({
     unchecked_reason: "grader_timeout",
   },
   mastery: { moved: false, unmoved_reason: "We couldn't check this one, so it didn't count.", concepts: [] },
-  xp: { delta: 0, total: 100, enabled: true },
 });
 
 it("offers I got it and I missed it", () => {
@@ -269,13 +237,10 @@ it("does not offer it when the server says it may not", () => {
   expect(screen.getByTestId("quiz-v2-next")).toBeInTheDocument();
 });
 
-it("announces no XP on a first attempt that can be tried again", () => {
-  // Handoff §6.1: "Attempt 1 wrong or partly right changes no XP." The
-  // question's XP is announced once, with its final verdict.
+it("says which attempt it was on a first attempt that can be tried again", () => {
   render(<Feedback result={result({ outcome: "partial", can_try_again: true })} attemptLabel="Attempt 1 of 2" />);
   expect(screen.getByTestId("quiz-v2-verdict")).toHaveTextContent("Almost there");
   expect(screen.getByTestId("quiz-v2-attempt")).toHaveTextContent("Attempt 1 of 2");
-  expect(screen.queryByTestId("quiz-v2-xp")).toBeNull();
 });
 
 it("withholds the key while Try again is still on offer", () => {
@@ -321,22 +286,16 @@ it("tints the banner by outcome, through the repo's own tokens", () => {
   expect(toneFor("wrong")).toContain("bg-err-soft");
 });
 
-it("tinting the banner is not alarming about XP", () => {
-  // §9.2 forbids red on the XP number. The banner's tone is the outcome's;
-  // the number below it stays neutral.
-  render(<Feedback result={result({ outcome: "wrong", xp: { delta: -5, total: 10, enabled: true } })} />);
-  expect(screen.getByTestId("quiz-v2-xp").className).not.toContain("err");
-});
-
 it("calls the button Continue, as the handoff does", () => {
   render(<FeedbackCta result={result()} onNext={vi.fn()} />);
   expect(screen.getByTestId("quiz-v2-next")).toHaveTextContent("Continue");
 });
 
-it("keeps the banner to the verdict, the XP and the explanation", () => {
+it("keeps the banner to the verdict and the explanation", () => {
   // Handoff §6.1. The keys are the footer's and the marks are behind
   // "Why?": a banner that also held Continue, the part marks and the
-  // mastery list was a card to read, not a verdict to see.
+  // mastery list was a card to read, not a verdict to see. The concept's
+  // change is behind "Why?" too, and only there.
   render(
     <Feedback
       result={result({
@@ -350,7 +309,8 @@ it("keeps the banner to the verdict, the XP and the explanation", () => {
   );
   const banner = screen.getByTestId("quiz-v2-feedback");
   expect(banner).toHaveTextContent("Nice work!");
-  expect(banner).toHaveTextContent("+118 XP");
+  expect(banner).not.toHaveTextContent("Photosynthesis");
+  expect(banner).not.toHaveTextContent("52%");
   expect(banner).toHaveTextContent("Because the enzyme denatures.");
   expect(banner.querySelector("button")).toBeNull();
   expect(screen.queryByTestId("quiz-v2-parts")).toBeNull();

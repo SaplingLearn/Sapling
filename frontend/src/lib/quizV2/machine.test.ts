@@ -24,7 +24,6 @@ import {
   progress,
   reduce,
   retryFollows,
-  showsXp,
   type QuizV2Event,
   type QuizV2State,
 } from "./machine";
@@ -48,7 +47,6 @@ const result = (over: Partial<QuizV2AnswerResult> = {}): QuizV2AnswerResult => (
   feedback: { verdict: "correct", explanation: "", parts: [] },
   key: {},
   mastery: { moved: true, concepts: [] },
-  xp: { delta: 10, total: 100, enabled: true },
   can_try_again: false,
   ...over,
 });
@@ -997,40 +995,20 @@ describe("progress", () => {
   });
 });
 
-describe("XP (§9.4)", () => {
-  it("is shown when the flag is on", () => {
-    const state = run([{ type: "answer/graded", result: result() }], answering());
-    expect(showsXp(state)).toBe(true);
-  });
-
-  it("is hidden entirely when the flag is off", () => {
-    // Not shown as zero, which would read as "you earned nothing".
-    const state = run(
-      [{ type: "answer/graded", result: result({ xp: { delta: 0, total: 0, enabled: false } }) }],
-      answering(),
-    );
-    expect(showsXp(state)).toBe(false);
-  });
-});
-
-describe("XP is announced once per question (handoff §6.1, §6.3)", () => {
+describe("a question's mastery is announced once (handoff §6.1)", () => {
   const first = result({
     outcome: "wrong",
     can_try_again: true,
-    xp: { delta: -6, total: 94, enabled: true },
     mastery: { moved: true, concepts: [{ concept_id: "n1", name: "Meiosis", before: 0.52, after: 0.5 }] },
   });
   const second = result({
     outcome: "correct",
-    xp: { delta: 10, total: 104, enabled: true },
     mastery: { moved: true, concepts: [{ concept_id: "n1", name: "Meiosis", before: 0.5, after: 0.58 }] },
   });
 
-  it("a first attempt that can be tried again moves nothing on screen", () => {
-    // "Attempt 1 wrong or partly right changes no XP."
+  it("a first attempt that can be tried again holds where the concept stood", () => {
     const state = run([{ type: "answer/graded", result: first }], answering());
-    expect(state.result?.xp).toEqual({ delta: 0, total: 100, enabled: true });
-    expect(state.held?.xp).toBe(-6);
+    expect(state.held).toEqual({ before: { n1: 0.52 } });
   });
 
   it("the final attempt announces the whole question", () => {
@@ -1042,25 +1020,41 @@ describe("XP is announced once per question (handoff §6.1, §6.3)", () => {
       ],
       answering(),
     );
-    // -6 then +10: one number, and the total the server ended on.
-    expect(state.result?.xp).toEqual({ delta: 4, total: 104, enabled: true });
     // From where the concept stood before the FIRST attempt.
     expect(state.result?.mastery.concepts[0]).toMatchObject({ before: 0.52, after: 0.58 });
     expect(state.held).toBeNull();
   });
 
-  it("the header keeps the new total on the next question, with nothing floating", () => {
-    // It used to fall back to the total the session opened with.
-    const state = run(
-      [{ type: "answer/graded", result: result({ xp: { delta: 10, total: 110, enabled: true } }) }, { type: "item/next" }],
-      answering(),
-    );
-    expect(state.result).toBeNull();
-    expect(state.xp).toEqual({ delta: 0, total: 110, enabled: true });
-  });
-
   it("nothing is carried into the next question", () => {
     const state = run([{ type: "answer/graded", result: first }, { type: "item/skipped" }], answering());
+    expect(state.held).toBeNull();
+  });
+});
+
+describe("an answer that comes back without its mastery (a replayed request)", () => {
+  const bare = (over: Partial<QuizV2AnswerResult> = {}): QuizV2AnswerResult => {
+    const { mastery: _mastery, ...rest } = result(over);
+    return rest as QuizV2AnswerResult;
+  };
+
+  it("is still a verdict, with no concept changed and no reason claimed", () => {
+    const state = run([{ type: "answer/graded", result: bare() }], answering());
+    expect(state.phase).toBe("feedback");
+    expect(state.result?.mastery).toEqual({ moved: false, concepts: [] });
+    expect(state.mastery).toEqual([]);
+  });
+
+  it("does not throw on either attempt of a question tried twice", () => {
+    const state = run(
+      [
+        { type: "answer/graded", result: bare({ outcome: "wrong", can_try_again: true }) },
+        { type: "attempt/again" },
+        { type: "answer/graded", result: bare() },
+      ],
+      answering(),
+    );
+    expect(state.result?.outcome).toBe("correct");
+    expect(state.result?.mastery.concepts).toEqual([]);
     expect(state.held).toBeNull();
   });
 });
@@ -1076,7 +1070,7 @@ describe("the end of a session", () => {
   const at = { ...initialState, sessionId: "qs_1", phase: "summary" as const };
 
   it("takes the server's rows, which carry every answer", () => {
-    const session = { id: "qs_1", xp_delta: 8 } as never;
+    const session = { id: "qs_1" } as never;
     const items = [{ id: "i0", position: 0, responses: [{ round: "main" }] }] as never;
     const next = reduce(at, { type: "session/finished", session, items });
     expect(next.finished).toBe(true);

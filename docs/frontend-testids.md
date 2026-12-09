@@ -550,8 +550,7 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | --- | --- |
 | `quiz-v2-progress` | the progress bar, `role="progressbar"` over the whole session |
 | `quiz-v2-stopwatch` / `-time` / `-pause` / `-hide` / `-show` | §9.5's clock. Hidden collapses to `-show`, so `-time` is absent rather than reading dashes |
-| `quiz-v2-xp` / `quiz-v2-xp-delta` | the XP star and the figure that floats off it; both absent when `mastery_xp` is off |
-| `quiz-v2-header` | the fixed top band: leave, progress, the clock, XP, the key card's button. Its height and inset follow the screen-size band |
+| `quiz-v2-header` | the fixed top band: leave, progress, the clock, the key card's button. Its height and inset follow the screen-size band |
 | `quiz-v2-meta` / `quiz-v2-concept` / `quiz-v2-source` | the 52px meta row and its first two chips |
 | `quiz-v2-column` | the 1000px question column inside the scrolling middle: the prompt, the answer and the hints stack in it |
 | `quiz-v2-returning` / `quiz-v2-retry-chip` | "Skipped earlier" (§9.2) and "Retry round" (§9.3) |
@@ -568,7 +567,7 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-guide-open` / `quiz-v2-guide` (+ `-close`, `-loading`, `-empty`, `-mark`) | §9.2's study-guide drawer, on `G` |
 | `quiz-v2-hints` | the hints served so far |
 | `quiz-v2-how-to` / `quiz-v2-how-to-popover` / `-close` | the "?" over the question, and the popover it opens |
-| `quiz-v2-banner-row` / `quiz-v2-feedback` / `quiz-v2-verdict` / `quiz-v2-explanation` | the verdict banner: a row of its own between the question and the footer, holding the label, the XP and the explanation |
+| `quiz-v2-banner-row` / `quiz-v2-feedback` / `quiz-v2-verdict` / `quiz-v2-explanation` | the verdict banner: a row of its own between the question and the footer, holding the label and the explanation |
 | `quiz-v2-check-failed` / `quiz-v2-check-retry` | in the same row when Check could not reach the server (`role="alert"`): the sentence, and "Try again", which sends the same answer again |
 | `quiz-v2-parts` / `quiz-v2-mark-{i}` | per-part marks (§5.1), inside `quiz-v2-why-panel` |
 | `quiz-v2-misconception` | the named mix-up, when there is one |
@@ -600,7 +599,7 @@ every drag), `quiz-v2-cell-{r}-{c}`, `quiz-v2-bucket-{key}`,
 
 | testid | element |
 | --- | --- |
-| `quiz-v2-summary-score` / `-time` / `-hints` / `-xp` | the headline numbers |
+| `quiz-v2-summary-score` / `-time` / `-hints` | the headline numbers |
 | `quiz-v2-squares` / `quiz-v2-square-{n}` / `quiz-v2-square-retry-{n}` / `quiz-v2-squares-caption` | every question as one labelled square; the retry round past a divider |
 | `quiz-v2-time-chart` | where the time went, one labelled bar per question |
 | `quiz-v2-leveled` | a concept that crossed into mastery this session |

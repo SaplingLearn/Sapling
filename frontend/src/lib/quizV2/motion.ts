@@ -36,8 +36,6 @@ export const QUIZ_DURATION_MS = {
   pop: 400,
   /** qs-shake, a wrong answer. §5.2; Sim:1503 (`qs-shake .45s ease`). */
   shake: 450,
-  /** qs-float, the XP delta rising off the counter. §5.2; Sim:210 (`1.1s`). The hint float at Sim:635 is 1.2s but under mastery XP it is not built. */
-  float: 1100,
   /** qs-sq, a chip or verdict mark landing. §5.3; Sim:163, 224, 266 (`.35s`; Sim:615-618 use `.4s .1s`, Sim:742 `.4s`). */
   sq: 350,
   /** qs-fade, the "Skipped earlier" pill and model answers. §5.2; Sim:220, 315, 372 (`.3s`). The scrims use `.2s`: QUIZ_VARIANTS.scrimFade. */
@@ -86,7 +84,7 @@ export const QUIZ_DURATION_MS = {
 export const QUIZ_EASE = {
   /** CSS `ease`, the default when the prototype writes no curve. */
   ease: [0.25, 0.1, 0.25, 1],
-  /** CSS `ease-out`: qs-float (Sim:210) and the incoming question's opacity (Sim:1457). */
+  /** CSS `ease-out`: the incoming question's opacity (Sim:1457). */
   decel: [0, 0, 0.58, 1],
   /** CSS `ease-in`: the outgoing question, which leaves faster than it arrived (Sim:1457). */
   accel: [0.42, 0, 1, 1],
@@ -141,12 +139,6 @@ export const QUIZ_TIMING_MS = {
   tipFade: 250,
   /** A plain notification closes itself after this long; sticky ones wait for "Got it" (Sim:1042). */
   noteClose: 3200,
-  /** The XP float is removed after this long (Sim:1048); it matches `QUIZ_DURATION_MS.float`. */
-  xpFloat: 1100,
-  /** The hint float (Sim:1167). Not built: under mastery XP a hint has no XP of its own (§5.2). */
-  hintFloat: 1200,
-  /** The level-up burst is removed after this long (Sim:1129). Not built. */
-  burst: 1800,
   /** Deterministic types resolve a Check after this long in the prototype (Sim:1118). Production waits for the server (§5.2). */
   checkResolve: 750,
   /** Predict and reveal: the answer is checked this long after Lock in (Sim:1219). */
@@ -157,12 +149,6 @@ export const QUIZ_TIMING_MS = {
   micTranscribe: 1400,
   /** The mic seconds counter (Sim:1205). */
   secondTick: 1000,
-  /** The XP counter and the summary's count-up tick every this long (Sim:1014, 1015). */
-  countTick: 30,
-  /** The XP header counter moves by max(1, round(|diff| / this)) per tick (Sim:1013). */
-  xpCounterDivisor: 6,
-  /** The summary's net-XP count-up moves by max(1, round(|remaining| / this)) per tick (Sim:1014). */
-  summaryCounterDivisor: 14,
   /** "Show 'checking...'" after this long (§5.2). Production only. */
   checkingLabelAfter: 1500,
   /** Time out a Check into the error state after this long (§5.2). Production only. */

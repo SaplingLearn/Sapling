@@ -25,7 +25,6 @@ import {
   Confetti,
   MasteryRow,
   SummaryStats,
-  SummaryXp,
   useSettled,
 } from "./summaryParts";
 
@@ -70,7 +69,7 @@ it("says nothing where there is no caption", () => {
   expect(screen.queryByTestId("quiz-v2-squares-caption")).toBeNull();
 });
 
-it("draws a fix on retry in gold, apart from a first-time right answer", () => {
+it("draws a fix on retry in amber, apart from a first-time right answer", () => {
   render(<AnswerSquares marks={["correct"]} retryMarks={["correct"]} />);
   const first = twStyle(screen.getByTestId("quiz-v2-square-1")).backgroundColor;
   const fixed = twStyle(screen.getByTestId("quiz-v2-square-retry-1")).backgroundColor;
@@ -103,52 +102,6 @@ it("draws a glyph the icon set does not have from its own path", () => {
     <SummaryStats stats={[{ path: "M5 12h14", value: "1", label: "Skipped", testid: "s-skip" }]} />,
   );
   expect(container.querySelector("svg path")).toHaveAttribute("d", "M5 12h14");
-});
-
-// ── the net XP ──────────────────────────────────────────────────────────────
-
-it("counts up from nothing to the session's XP, once settled", () => {
-  vi.useFakeTimers();
-  const { rerender } = render(<SummaryXp total={60} settled={false} />);
-  const el = screen.getByTestId("quiz-v2-summary-xp");
-  expect(el.querySelector("[aria-hidden=true]:not(svg)")).toHaveTextContent("+0 XP");
-  rerender(<SummaryXp total={60} settled />);
-  act(() => {
-    vi.advanceTimersByTime(30);
-  });
-  expect(el.querySelector("[aria-hidden=true]:not(svg)")).toHaveTextContent("+10 XP");
-  act(() => {
-    vi.advanceTimersByTime(3000);
-  });
-  expect(el.querySelector("[aria-hidden=true]:not(svg)")).toHaveTextContent("+60 XP");
-});
-
-it("tells a screen reader the final total, not each step of the count", () => {
-  render(<SummaryXp total={60} settled={false} />);
-  expect(screen.getByTestId("quiz-v2-summary-xp").querySelector(".sr-only")).toHaveTextContent(
-    "+60 XP",
-  );
-});
-
-it("shows a net loss as a signed grey number, never red", () => {
-  reduced.value = true;
-  render(<SummaryXp total={-12} settled />);
-  const el = screen.getByTestId("quiz-v2-summary-xp");
-  expect(el).toHaveTextContent("\u221212 XP");
-  expect(el.className).toContain("text-text-muted");
-  expect(el.className).not.toMatch(/err|struggle|red/);
-});
-
-it("still shows a session that netted nothing", () => {
-  reduced.value = true;
-  render(<SummaryXp total={0} settled />);
-  expect(screen.getByTestId("quiz-v2-summary-xp")).toHaveTextContent("+0 XP");
-});
-
-it("jumps straight to the total under reduced motion", () => {
-  reduced.value = true;
-  render(<SummaryXp total={60} settled={false} />);
-  expect(screen.getByTestId("quiz-v2-summary-xp")).toHaveTextContent("+60 XP");
 });
 
 // ── the settle delay ────────────────────────────────────────────────────────
@@ -242,13 +195,6 @@ it("marks crossing into mastery, once", () => {
   rerender(<MasteryRow name="Mitosis" before={0.92} after={0.95} testid="m" />);
   expect(screen.queryByTestId("quiz-v2-leveled")).toBeNull();
 });
-
-// ── the time chart ──────────────────────────────────────────────────────────
-
-const BARS = [
-  { ms: 27_000, aimMs: 45_000, name: "Q1 Multiple choice" },
-  { ms: 250_000, aimMs: 180_000, name: "Q2 Case study" },
-];
 
 // ── the confetti ────────────────────────────────────────────────────────────
 

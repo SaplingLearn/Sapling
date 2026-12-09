@@ -18,7 +18,7 @@ import { QuizV2Summary } from "./QuizV2Summary";
 
 afterEach(() => cleanup());
 
-const SESSION = { id: "qs_1", xp_delta: 206, budget_ms: 2700000 } as unknown as QuizV2Session;
+const SESSION = { id: "qs_1", budget_ms: 2700000 } as unknown as QuizV2Session;
 
 function item(
   id: string,
@@ -57,19 +57,6 @@ it("headlines with the course and scope when it has them", () => {
   render(<QuizV2Summary session={SESSION} items={ITEMS} heading="BIO 201 · Meiosis" />);
   expect(screen.getByText("BIO 201 · Meiosis")).toBeInTheDocument();
   expect(screen.getByText("Session complete")).toBeInTheDocument();
-});
-
-it("shows the net XP signed, and nothing XP when it is off", () => {
-  const { rerender } = render(<QuizV2Summary session={SESSION} items={ITEMS} xpEnabled />);
-  expect(screen.getByTestId("quiz-v2-summary-xp")).toHaveTextContent("+206 XP");
-  rerender(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.queryByTestId("quiz-v2-summary-xp")).toBeNull();
-});
-
-it("still shows a session that lost XP, in the same place", () => {
-  const lost = { ...SESSION, xp_delta: -14 } as unknown as QuizV2Session;
-  render(<QuizV2Summary session={lost} items={ITEMS} xpEnabled />);
-  expect(screen.getByTestId("quiz-v2-summary-xp")).toHaveTextContent("−14 XP");
 });
 
 it("captions the squares the way the frame does, with the retry fix", () => {

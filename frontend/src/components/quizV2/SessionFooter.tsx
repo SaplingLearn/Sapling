@@ -84,9 +84,8 @@ export function WagerTrack({
   hidden?: boolean;
 }) {
   // §6.4's caption, and only it. The design also prints a stake per
-  // option ("+10 / −5"); those numbers are the old per-answer XP rules and
-  // the handoff withholds them until the owner writes mastery-XP copy, so
-  // once a wager is set the line goes quiet rather than inventing one.
+  // option ("+10 / −5"), but a wager stakes nothing here, so once one is
+  // set the line goes quiet rather than inventing one.
   const caption = hinted
     ? "Hints used: wager set to Unsure."
     : value === null

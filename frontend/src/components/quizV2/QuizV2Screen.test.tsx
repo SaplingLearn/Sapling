@@ -483,7 +483,6 @@ const WRONG = {
   feedback: { verdict: "wrong", explanation: "", parts: [] },
   key: {},
   mastery: { moved: false, concepts: [] },
-  xp: { delta: 0, total: 0, enabled: false },
   can_try_again: false,
 };
 

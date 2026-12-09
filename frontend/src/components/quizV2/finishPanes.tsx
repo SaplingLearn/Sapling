@@ -48,7 +48,6 @@ export function FinishPane({
       mastery={state.mastery}
       score={score}
       typeNames={typeNames}
-      xpEnabled={state.xp?.enabled === true}
       handoffs={handoffs}
       onHub={onHub}
       onRunAgain={onRunAgain}

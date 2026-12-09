@@ -119,10 +119,6 @@ describe("the stylesheet's declarations use the named timings", () => {
 });
 
 describe("JS sequencing delays", () => {
-  it("keeps the XP float's removal in step with its animation", () => {
-    expect(QUIZ_TIMING_MS.xpFloat).toBe(QUIZ_DURATION_MS.float);
-  });
-
   it("holds the sizes the prototype's code writes", () => {
     expect(QUIZ_TIMING_MS.screenSwap).toBe(230);
     expect(QUIZ_TIMING_MS.slideOut).toBe(190);

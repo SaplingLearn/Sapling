@@ -447,7 +447,6 @@ const SESSION = {
   id: "qs_1",
   elapsed_ms: 2292000,
   budget_ms: 2700000,
-  xp_delta: 186,
 } as unknown as QuizV2Session;
 
 function answered(id: string, outcome: string, credit: number): QuizV2Item {
@@ -506,17 +505,6 @@ it("draws a square per question, and says what each one means", () => {
 it("reports the hints used", () => {
   render(<QuizV2Summary session={SESSION} items={ITEMS} />);
   expect(screen.getByTestId("quiz-v2-summary-hints")).toHaveTextContent("3");
-});
-
-it("hides XP when the flag is off", () => {
-  // §9.4: absent, not zero.
-  render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.queryByTestId("quiz-v2-summary-xp")).toBeNull();
-});
-
-it("shows XP when it is on", () => {
-  render(<QuizV2Summary session={SESSION} items={ITEMS} xpEnabled />);
-  expect(screen.getByTestId("quiz-v2-summary-xp")).toHaveTextContent("+186 XP");
 });
 
 it("shows the mastery meters the caller supplies", () => {

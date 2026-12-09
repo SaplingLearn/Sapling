@@ -3,10 +3,10 @@
 /**
  * One question, assembled (Phase 3; spec §9.2).
  *
- * The chrome (progress, XP, wager), the type's own renderer, the
+ * The chrome (progress, wager), the type's own renderer, the
  * action bar and the feedback card. This is the only place that knows they
  * go together, which is what keeps the twenty-six renderers ignorant of
- * hints, wagers, XP and everything else they should not have to think about.
+ * hints, wagers and everything else they should not have to think about.
  *
  * **The keyboard is here, not in the types.** Enter checks, H takes a hint,
  * 1–3 set the wager, ? opens the how-to. A type that handled Enter itself
@@ -61,7 +61,6 @@ import {
   QuizSourceChip,
   sourceLabel,
 
-  QuizXpChip,
   WAGERS,
 } from "./SessionChrome";
 import {
@@ -185,22 +184,6 @@ function Verdict({
       isRetry={state.round === "retry"}
     />
   );
-}
-
-/**
- * §9.4's XP star, from the last graded answer.
- *
- * `enabled: false` renders nothing at all — the `mastery_xp` flag is off,
- * and a chip reading "0 XP" would tell a student they earned nothing
- * rather than that the feature is not on for them.
- *
- * Before the first answer this is the SESSION's total (`state.xp`, from
- * the session read); after one it is the answer's, which also carries the
- * delta the float animates. The star is on screen from question one
- * either way, as §3.3 draws it.
- */
-function SessionXp({ xp }: { xp?: QuizV2AnswerResult["xp"] }) {
-  return <QuizXpChip total={xp?.total ?? 0} delta={xp?.delta} enabled={xp?.enabled === true} />;
 }
 
 /**
@@ -358,7 +341,6 @@ export function QuizV2Session({
       progress={
         <QuizProgress position={position} done={done} total={total} retry={state.round === "retry"} />
       }
-      xp={<SessionXp xp={state.result?.xp ?? state.xp ?? undefined} />}
       shortcutsOpen={showKeys}
       onToggleShortcuts={() => toggle("keys")}
       shortcuts={<ShortcutsPanel onClose={() => setPanel(null)} />}

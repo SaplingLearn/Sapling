@@ -237,7 +237,6 @@ function sessionParts(S) {
     stopwatchPauseButton: [S.getByRole("button", { name: /^(Pause|Resume) stopwatch$/ }), "L197"],
     stopwatchHideButton: [S.getByRole("button", { name: "Hide stopwatch" }), "L201"],
     stopwatchShowButton: [S.getByRole("button", { name: "Show stopwatch" }), "L206"],
-    xpValue: [header.locator("span").filter({ hasText: /^[\d,]+ XP$/ }).first(), "L209"],
     shortcutsButton: [S.getByRole("button", { name: "Keyboard shortcuts" }), "L212"],
     chipRow: [chipRow, "L216"],
     chipRowInner: [chipInner, "L217"],
@@ -263,7 +262,8 @@ function sessionParts(S) {
     verdictBanner: [banner, "L615"],
     verdictIcon: [banner.locator(":scope > *").first(), "L616-618"],
     verdictLabel: [bannerLabel, "L621"],
-    verdictXp: [bannerLabel.locator("xpath=following-sibling::span[1]"), "L622"],
+    // The span beside the label holds "Attempt 1 of 2" when Try again is on offer.
+    verdictAttempt: [bannerLabel.locator("xpath=following-sibling::span[1]").filter({ hasText: /^Attempt \d of \d$/ }), "L622"],
     verdictText: [bannerLabel.locator("xpath=../following-sibling::span[1]"), "L624"],
     footer: [footer, "L630"],
     hintKey: [footer.getByRole("button", { name: /^Hint/ }), "L634"],
@@ -284,7 +284,6 @@ function sessionParts(S) {
     leaveDialogKeepGoing: [S.getByRole("button", { name: "Keep going" }), "L820"],
     leaveDialogLeave: [S.getByRole("dialog", { name: "Leave session?" }).getByRole("button", { name: "Leave", exact: true }), "L819"],
     notification: [S.getByRole("status").filter({ hasText: /recommended time|Skipped\./ }), "L827"],
-    floatXp: [S.locator("span").filter({ hasText: /^[+−]\d+ XP$/ }), "L210"],
   };
 }
 
@@ -417,7 +416,6 @@ const SUMMARY_PARTS = (S) => {
   const results = S.getByRole("region", { name: "Results" });
   return {
     title: [S.locator("h1"), "L734"],
-    xpTotal: [S.getByText(/^\+\d[\d,]* XP$/), "L736"],
     results: [results, "L738"],
     answerSquares: [results.getByRole("img"), "L742"],
     resultsCaption: [results.getByText(/correct · /), "L746"],
@@ -1015,23 +1013,6 @@ async function mcSideFlows(h) {
     await cap(mc + "partial-try-again", "Q1; panel outcome 'Partly' (forced), Check: 'Almost there', attempt 1 of 2 (L1388-1389)");
   });
 
-  if (flowWanted([mc + "correct-xp-float"])) await guarded(h, "mc-xp-float", async () => {
-    await h.restart(); await h.jump(q);
-    await h.A().getByRole("radio", { name: "Cohesin proteins at the centromere", exact: true }).click();
-    await h.wager("Fairly sure");
-    await h.clickCheck();
-    await h.waitHeld(750);
-    await h.release(750);
-    await h.waitOutcome();
-    await h.settle();
-    // the "+30 XP" float (L210, qs-float 1.1s) is re-created by Check; park it mid-flight
-    await h.page.evaluate(() => {
-      const fl = document.getAnimations().filter((a) => a.animationName === "qs-float");
-      fl.forEach((a) => { a.pause(); a.currentTime = 550; });
-    });
-    await cap(mc + "correct-xp-float", "Q1; right answer, Check; the +XP float parked at t=550ms of its 1100ms animation (qs-float, L25, L210)");
-  });
-
   if (flowWanted([mc + "error-banner"])) await guarded(h, "mc-error", async () => {
     await h.restart(); await h.jump(q);
     await h.outcome("Can't check");
@@ -1320,7 +1301,7 @@ const manifest = {
     generation: "setInterval(1400) gated; harness ticks loading steps",
     heldTimers: "750, 1100, 2000, 3200 ms one-shots held until released by the flow",
     droppedTimers: "3000 ms loading-tip rotation",
-    animations: "finite awaited; infinite parked at t=0; one parked mid-flight on purpose per xp-float / confetti state",
+    animations: "finite awaited; infinite parked at t=0; the confetti state's are parked mid-flight on purpose",
     notRealtimeFrozen: "the XP counters (30 ms interval) run for real and are waited out until the page text is stable",
   },
   externalRequests: [...externalLog].map(([url, count]) => ({ url, count, servedFrom: "cache in <out>/_cache after first fetch" })),

@@ -8,7 +8,7 @@
  * are most likely to learn something — and the moment they are most likely
  * to decide the quiz is unfair and stop trusting it.
  *
- * Four decisions shape all of it:
+ * Three decisions shape all of it:
  *
  * **"Didn't count" is a rule, not a failure.** When mastery did not move the
  * card says why (§8.2). An unexplained flat bar after a correct answer reads
@@ -16,13 +16,9 @@
  * reported, so it doesn't count towards mastery" reads as a rule, and rules
  * can be trusted.
  *
- * **Losing XP is never alarming.** §9.2: a negative change is neutral grey,
- * never red. XP tracks mastery, mastery decays, and a student who sees red
- * for ordinary forgetting learns to avoid the quiz.
- *
  * **"We couldn't check this" is honest and costs nothing** (§5.4). The
  * self-assessment is for the student's own score and calibration; it is
- * never evidence, so it moves neither mastery nor XP — and the card says so,
+ * never evidence, so it moves no mastery — and the card says so,
  * because a student who thinks their honest "I missed it" lowered their
  * mastery will stop being honest.
  *
@@ -40,7 +36,6 @@ import { unmovedCopy } from "@/lib/quizV2/unmoved";
 import { QuizArt, Raised, VerdictBadge, quizStyles as s } from "./kit";
 import type {
   QuizV2AnswerResult,
-  QuizV2Mastery,
   QuizV2MasteryChange,
   QuizV2Outcome,
   QuizV2PartMark,
@@ -98,9 +93,6 @@ export function verdictLabel(
  * #e1ecd7, `warn-soft` its #f7e6d8, `err-soft` its #f5d8d3 — so this is the
  * design's palette reached through the repo's own AA-checked pairs rather
  * than through new hex (`frontend/CLAUDE.md`).
- *
- * Tinting the BANNER by outcome is not the same as alarming about XP: §9.2
- * forbids red on the XP number, which stays neutral grey below.
  */
 const TONE: Record<QuizV2Outcome, string> = {
   correct: "bg-sap-100 text-accent-ink",
@@ -135,45 +127,6 @@ export function toneFor(outcome: QuizV2Outcome): string {
 /** Percent, as the meters and the graph show it (§9.4). */
 export function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
-}
-
-/**
- * The XP line (§9.2): "+118 XP" or "−40 XP".
- *
- * A real minus sign, not a hyphen: "-40" renders narrow and reads as a
- * dash, and this number is the one students screenshot.
- *
- * Zero is "+0 XP", in the same grey as a loss — not "No XP change". §6.3
- * is explicit that a zero still counts and still shows, and the reason is
- * that under mastery XP a zero is a RESULT, not an absence: the student
- * answered, the graph was updated, and the shown mastery came back where
- * it was. "No XP change" reads as "nothing happened here", which is the
- * one thing it does not mean.
- */
-export function xpLabel(delta: number): string {
-  return delta >= 0 ? `+${delta} XP` : `−${Math.abs(delta)} XP`;
-}
-
-/** §9.2/§6.3: a gain is green, a loss or no change is neutral grey — NEVER
- *  red, even inside a "wrong"-toned banner. XP tracks mastery and mastery
- *  decays, so red on an ordinary loss reads as punishment. */
-function xpTone(delta: number): string {
-  return delta > 0 ? "text-positive" : "text-text-muted";
-}
-
-/**
- * §6.3's banner line: "+118 XP · Photosynthesis 52% → 64%" — the XP change
- * and the concept it moved, in one sentence. Only the first concept: the
- * design's own example never shows more than one, and a multi-concept
- * answer still has the full per-concept list below for the rest.
- */
-function xpTail(mastery: QuizV2Mastery): string {
-  const change = mastery.concepts[0];
-  if (!change) return "";
-  const same = change.after === change.before;
-  return same
-    ? ` · ${change.name} ${percent(change.before)}`
-    : ` · ${change.name} ${percent(change.before)} → ${percent(change.after)}`;
 }
 
 function MasteryLine({ change }: { change: QuizV2MasteryChange }) {
@@ -255,15 +208,13 @@ export interface FeedbackProps {
 }
 
 /**
- * The verdict banner (`Quiz Simulation.dc.html`:613-627; handoff §6.1:
- * "The banner shows the verdict label, the XP change, and the
- * explanation").
+ * The verdict banner (`Quiz Simulation.dc.html`:613-627; handoff §6.1).
  *
- * Those three things and nothing else, in a row of its own between the
- * question and the footer. It used to be a card in the question column
- * that also carried Continue, Try again, the per-part marks, the mastery
- * list and the report link; the simulation puts the two keys in the
- * footer (`FeedbackCta`) and everything longer behind "Why?"
+ * The verdict label and the explanation and nothing else, in a row of its
+ * own between the question and the footer. It used to be a card in the
+ * question column that also carried Continue, Try again, the per-part
+ * marks, the mastery list and the report link; the simulation puts the two
+ * keys in the footer (`FeedbackCta`) and everything longer behind "Why?"
  * (`FeedbackDetails`), so the verdict can be read in one look.
  *
  * Three lines the simulation does not draw stay here, because each is
@@ -280,7 +231,7 @@ export function Feedback({
   isRetry = false,
   className,
 }: FeedbackProps) {
-  const { outcome, feedback, mastery, xp } = result;
+  const { outcome, feedback, mastery } = result;
   const ungraded = outcome === "ungraded";
   // §6.2's attempt-1 partly/wrong body is a fixed sentence, not the
   // per-question explanation — showing the answer's own explanation here
@@ -309,23 +260,6 @@ export function Feedback({
           <h2 className="font-serif text-[24px] font-semibold" data-testid="quiz-v2-verdict">
             {verdictLabel(outcome, { attempt: attemptNumber, retry: isRetry })}
           </h2>
-          {/* §9.4: hidden entirely when the flag is off — absent, not zero.
-              Beside the verdict: what it cost or earned is part of the same
-              sentence. §6.3: green for a gain, neutral grey for a loss or
-              zero — NEVER the banner's own red, even on a "wrong" card, and
-              the "· Concept 52% → 64%" tail names what moved. */}
-          {/* Not on a first attempt that can be tried again: that is not
-              the question's verdict yet, and its XP is announced once,
-              with the final one (handoff §6.1). */}
-          {xp.enabled && !attempt1Retryable && (
-            <span
-              className={cn("text-[15px] font-bold tracking-[-0.02em]", xpTone(xp.delta))}
-              data-testid="quiz-v2-xp"
-            >
-              {xpLabel(xp.delta)}
-              {xpTail(mastery)}
-            </span>
-          )}
           {/* "Attempt 1 of 2" (handoff). A student offered a retry should
               know it is the only one before they spend it. */}
           {attemptLabel && (

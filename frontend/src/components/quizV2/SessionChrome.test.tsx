@@ -4,8 +4,7 @@
  *
  * One rule runs through all of these: the frame must not move. A layout that
  * shifts under a student mid-question pulls their eye off the question, so
- * the XP chip is absent rather
- * than empty, and the progress bar animates its fill and not its box.
+ * the progress bar animates its fill and not its box.
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +13,6 @@ import {
   QuizProgress,
   QuizSourceChip,
   QuizWagerBar,
-  QuizXpChip,
   WAGERS,
 } from "./SessionChrome";
 
@@ -52,39 +50,6 @@ describe("progress", () => {
   it("survives a session with no items", () => {
     render(<QuizProgress done={0} total={0} />);
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
-  });
-});
-
-describe("the XP chip (§9.4)", () => {
-  it("shows the total", () => {
-    render(<QuizXpChip total={23_410} enabled />);
-    expect(screen.getByText(/23,410 XP/)).toBeInTheDocument();
-  });
-
-  it("renders NOTHING when the flag is off", () => {
-    // Not "0 XP", which would tell a student they earned nothing rather
-    // than that the feature is not on for them.
-    const { container } = render(<QuizXpChip total={0} enabled={false} />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it("shows a gain", () => {
-    render(<QuizXpChip total={100} delta={118} enabled />);
-    expect(screen.getByText("+118")).toBeInTheDocument();
-  });
-
-  it("shows a loss without alarm styling", () => {
-    // XP going down is decay or a wrong answer — both normal. Red would
-    // make a working system look broken.
-    render(<QuizXpChip total={100} delta={-40} enabled />);
-    const delta = screen.getByText("-40");
-    expect(delta).toBeInTheDocument();
-    expect(delta.className).not.toContain("err");
-  });
-
-  it("omits a zero change rather than showing +0", () => {
-    render(<QuizXpChip total={100} delta={0} enabled />);
-    expect(screen.queryByText(/[+-]?0$/)).not.toBeInTheDocument();
   });
 });
 
@@ -165,12 +130,5 @@ describe("anchors a journey can hold on to (docs/frontend-testids.md)", () => {
     expect(screen.getByTestId("quiz-v2-wager")).toHaveAttribute("role", "radiogroup");
     fireEvent.click(screen.getByTestId("quiz-v2-wager-certain"));
     expect(onChange).toHaveBeenCalledWith("certain");
-  });
-
-  it("names the XP chip, and still renders none when the flag is off", () => {
-    const { rerender } = render(<QuizXpChip total={24500} delta={118} enabled />);
-    expect(screen.getByTestId("quiz-v2-xp")).toHaveTextContent("24,500 XP");
-    rerender(<QuizXpChip total={24500} delta={118} enabled={false} />);
-    expect(screen.queryByTestId("quiz-v2-xp")).toBeNull();
   });
 });

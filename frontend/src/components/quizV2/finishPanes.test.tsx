@@ -9,8 +9,8 @@ import type { QuizV2Item, QuizV2Session } from "@/lib/quizV2/types";
 import { FinishPane } from "./finishPanes";
 
 vi.mock("./QuizV2Summary", () => ({
-  QuizV2Summary: ({ xpEnabled, typeNames }: { xpEnabled?: boolean; typeNames?: Record<string, string> }) => (
-    <div data-testid="quiz-v2-summary" data-xp={String(xpEnabled)} data-types={JSON.stringify(typeNames)} />
+  QuizV2Summary: ({ typeNames }: { typeNames?: Record<string, string> }) => (
+    <div data-testid="quiz-v2-summary" data-types={JSON.stringify(typeNames)} />
   ),
 }));
 
@@ -18,7 +18,7 @@ afterEach(cleanup);
 
 const SESSION = {
   id: "qs_1", entry: "hub", status: "completed", length: "standard", preset: "exam_style",
-  types: ["mc"], stopwatch_on: true, xp_delta: -12,
+  types: ["mc"], stopwatch_on: true,
 } as unknown as QuizV2Session;
 
 function item(id: string, concept: string, outcome?: "correct" | "partial" | "wrong"): QuizV2Item {
@@ -50,16 +50,15 @@ it("draws nothing until the completion call is back", () => {
   expect(screen.queryByTestId("quiz-v2-summary")).toBeNull();
 });
 
-it("ends a quiz on the summary, with the type names and whether XP is on", () => {
+it("ends a quiz on the summary, with the type names", () => {
   render(
     <FinishPane
-      state={state({ xp: { enabled: true, delta: 0, total: 40 } })}
+      state={state({})}
       types={[{ key: "mc", name: "Multiple choice" } as never]}
       {...PROPS}
     />,
   );
   const summary = screen.getByTestId("quiz-v2-summary");
-  expect(summary).toHaveAttribute("data-xp", "true");
   expect(summary).toHaveAttribute("data-types", JSON.stringify({ mc: "Multiple choice" }));
 });
 

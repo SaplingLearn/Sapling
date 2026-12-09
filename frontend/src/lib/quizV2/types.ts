@@ -117,7 +117,6 @@ export interface QuizV2Response {
   time_ms: number;
   grader: "deterministic" | "ai" | "self";
   feedback?: QuizV2Feedback;
-  xp_delta?: number;
   answered_at?: string;
 }
 
@@ -160,14 +159,6 @@ export interface QuizV2Mastery {
   concepts: QuizV2MasteryChange[];
 }
 
-/** §9.4. `enabled: false` means the `mastery_xp` flag is off, and the chip is
- *  hidden entirely — not shown as zero. */
-export interface QuizV2Xp {
-  delta: number;
-  total: number;
-  enabled: boolean;
-}
-
 /** `POST /items/{id}/answer` (§7). */
 export interface QuizV2AnswerResult {
   outcome: QuizV2Outcome;
@@ -176,7 +167,6 @@ export interface QuizV2AnswerResult {
   /** The reveal. The ONLY place a key reaches the browser during a session. */
   key: Record<string, unknown>;
   mastery: QuizV2Mastery;
-  xp: QuizV2Xp;
   /** §9.2: Try again is offered once, after a wrong main-round answer. */
   can_try_again: boolean;
   /** The session's `version` after this answer. */
@@ -196,7 +186,6 @@ export interface QuizV2Session {
   elapsed_ms: number;
   /** Σ of the served items' recommended times (§3.1). */
   budget_ms: number;
-  xp_delta?: number;
   /** How many answers and skips the session has taken. Sent back with each
    *  write so the server can refuse a tab it has left behind (§3.6). */
   version?: number;
@@ -249,12 +238,6 @@ export interface QuizV2SessionView {
    *  still has to call a concept something a student recognises. Absent on
    *  an older server, so every reader treats it as optional. */
   concepts?: QuizV2SessionConcept[];
-  /** §3.3's header star, before any answer has been graded. The design
-   *  shows a running XP total from question one; without this the chip
-   *  had nothing to read until the first result came back, so the star
-   *  was simply missing for the whole first question. Absent on an older
-   *  server, so every reader treats it as optional. */
-  xp?: QuizV2Xp;
 }
 
 /** One concept a session asks about, named. */

@@ -57,7 +57,6 @@ function result(over: Partial<QuizV2AnswerResult> = {}): QuizV2AnswerResult {
     feedback: { verdict: "wrong", explanation: "It is the mitochondrion.", parts: [] },
     key: { correct: 1 },
     mastery: { moved: true, concepts: [] },
-    xp: { delta: 0, total: 0, enabled: false },
     can_try_again: false,
     ...over,
   } as QuizV2AnswerResult;
@@ -406,11 +405,6 @@ it("marks a warm-up as one", () => {
 });
 
 // ── the chrome ──────────────────────────────────────────────────────────────
-
-it("hides the XP chip when the flag is off", () => {
-  renderSession({ phase: "feedback", result: result(), draft: { selected: 0 } });
-  expect(screen.queryByTestId("quiz-v2-xp-chip")).toBeNull();
-});
 
 it("offers a way out", () => {
   const onLeave = vi.fn();

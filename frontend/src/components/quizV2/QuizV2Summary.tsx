@@ -3,9 +3,9 @@
 /**
  * Session summary (Phase 3 step 14; spec §9.5).
  *
- * The simulation's `summary` frame: the headline with the session's net
- * mastery XP, the squares and three numbers, the mastery rows
- * per question under them, what you learned beside them, and the two keys.
+ * The simulation's `summary` frame: the headline, the squares and three
+ * numbers, the mastery rows per question under them, what you learned
+ * beside them, and the two keys.
  *
  * **It reports, it does not congratulate.** A summary that says "Great
  * job!" after 34 of 50 is talking past the student. The numbers are the
@@ -14,7 +14,7 @@
  *
  * **Every number is the main round's** (`summary.ts`). Counting the retry
  * would have the quiz mark its own homework; the retries get their own
- * gold squares and a clause in the caption instead, because "2 missed, 2
+ * amber squares and a clause in the caption instead, because "2 missed, 2
  * fixed on retry" is worth saying and is not the same claim as getting them
  * right first time.
  */
@@ -35,7 +35,6 @@ import {
   Confetti,
   MasteryRow,
   SummaryStats,
-  SummaryXp,
   useSettled,
 } from "./summaryParts";
 import {
@@ -52,6 +51,8 @@ export interface LearnedLine {
 }
 
 export interface QuizV2SummaryProps {
+  /** The finished session's row. Kept so the caller's wiring is unchanged;
+   *  nothing on the frame reads it today. */
   session: QuizV2Session;
   items: QuizV2Item[];
   /** "BIO 201 · Meiosis": the course and the scope. Falls back to the
@@ -74,7 +75,6 @@ export interface QuizV2SummaryProps {
   /** `POST /complete`'s own count. Kept so the caller's wiring is unchanged;
    *  the frame's headline number is the share answered correctly. */
   score?: { correct: number; answered: number; total: number } | null;
-  xpEnabled?: boolean;
   onGraph?: () => void;
   onStudyGuide?: () => void;
   onHub?: () => void;
@@ -85,13 +85,11 @@ export interface QuizV2SummaryProps {
 }
 
 export function QuizV2Summary({
-  session,
   items,
   heading,
   mastery = [],
   learned = [],
   handoffs = [],
-  xpEnabled = false,
   onGraph,
   onStudyGuide,
   onHub,
@@ -120,8 +118,6 @@ export function QuizV2Summary({
             Session complete
           </h1>
         </div>
-        {/* §9.4: absent when the flag is off, not shown as zero. */}
-        {xpEnabled && <SummaryXp total={session.xp_delta ?? 0} settled={settled} />}
       </header>
 
       <section
