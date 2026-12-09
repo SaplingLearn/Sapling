@@ -113,12 +113,12 @@ describe('classifySaveError', () => {
 });
 
 describe('handoffFor', () => {
-  it('goes to the dashboard, the gradebook, or Google Calendar consent (a full page load)', () => {
+  it('goes to the dashboard, Connected accounts, or Google Calendar consent (a full page load)', () => {
     expect(handoffFor('u1', {})).toEqual({ route: '/dashboard' });
-    expect(handoffFor('u1', { gradescope: true })).toEqual({ route: '/gradebook' });
+    expect(handoffFor('u1', { gradescope: true })).toEqual({ route: '/settings/connections' });
     expect(handoffFor('u1', { gcal: true })).toEqual({ page: '/api/calendar/auth-url?user_id=u1' });
     expect(handoffFor('u 1', { gcal: true, gradescope: true })).toEqual({
-      page: '/api/calendar/auth-url?user_id=u%201&next=%2Fgradebook',
+      page: '/api/calendar/auth-url?user_id=u%201&next=%2Fsettings%2Fconnections',
     });
     expect(handoffFor('u1', { gcal: false, gradescope: false })).toEqual({ route: '/dashboard' });
   });

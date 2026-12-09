@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import { declarations, normalizeColor, renderedDeclarations } from "./designParity";
+import { LibrarySkeleton } from "./LibrarySkeleton";
 import { toClasses } from "../../../scripts/codemods/css-to-tailwind.mjs";
 
 vi.mock("@/context/UserContext", () => ({
@@ -254,7 +255,12 @@ beforeEach(() => {
 
 describe("every design declaration was ported", () => {
   it("the Library drops nothing", async () => {
-    const view = render(<ToastProvider><Library /></ToastProvider>);
+    const view = render(
+      <>
+        <ToastProvider><Library /></ToastProvider>
+        <LibrarySkeleton view="list" />
+      </>,
+    );
     await screen.findByTestId("library-doc-d1");
     expect(dropped(LIBRARY_DESIGN, view.container as HTMLElement)).toEqual([]);
   });

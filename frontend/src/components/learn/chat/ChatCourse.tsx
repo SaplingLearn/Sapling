@@ -33,11 +33,12 @@ import { tutorCourseHref, withReturn } from "@/lib/returnTarget";
 import { type Artifact, varietyFirst } from "./artifacts/model";
 import { ArtifactWindow } from "./ArtifactWindow";
 import { CourseHead } from "./course/CourseHead";
-import { CoursePlan } from "./course/CoursePlan";
+import { CoursePlan } from "./course/CoursePlanSection";
 import { CourseAsk, CourseChats } from "./course/CourseChats";
 import { CourseArtifacts } from "./course/CourseArtifacts";
 import { CourseConcepts, conceptsShown } from "./course/CourseConcepts";
 import { CourseFiles } from "./course/CourseFiles";
+import { CourseAssignments } from "./course/CourseAssignments";
 import type { AttachedFile } from "@/components/chat/AttachPicker";
 
 type Material = { id: string; file_name: string; course_id?: string | null; category?: string | null; page_count?: number | null;
@@ -137,6 +138,7 @@ export function ChatCourse({
             attach={{ documents: materials, courseId, courses: [course], uploadHref: filesHref }} />
           <CoursePlan read={plans} courseId={courseId} code={code} skillById={skillById} nameOf={nameOf}
             onAllPlans={onAllPlans} onNewPlan={newPlan} onStartSession={onStartPlanSession} />
+          <CourseAssignments course={course} />
           <div className="@container min-w-0">
             <div className="grid grid-cols-1 items-start gap-7.5 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @3xl:gap-8">
               <CourseChats course={course} code={code} sessions={sessions} onOpen={onOpen} onRetry={onRetrySessions} />

@@ -1,0 +1,58 @@
+Phase 5, block 4: trash, restore, re-queue. Range, 2026-12-03 17:05 UTC, default sec profile
+(db_user_scope=enforce, jobs_queue on, function mode). Script: ~/aud/p5/restore.py in the sandbox.
+V = rich-user-active (victim), O = sec-user-outsider, C = rich-user-second (classmate, same course).
+Request ids and cookies left out. One psql call in the script failed for an unrelated reason
+(the script ran under `ulimit -v`, and `docker exec` could not start a thread); marked below.
+
+== 1. a fresh upload by V ==
+POST /api/documents/upload/sync ok.docx                 200  id de13bd4e-...  (no ciphertext in the response)
+   documents: index_status=skipped attempts=1 trashed=f shareability=course_material
+   jobs document.index for the doc: succeeded 1
+   (function mode never embeds: "skipped" is the designed outcome, services/document_indexing.py:465-471)
+
+== 2. someone else's document ==
+O  DELETE /api/documents/doc/<doc>                      404 "Document not found."
+O  DELETE /api/documents/doc/<doc>?user_id=<V>          403 "Forbidden: not your account"
+O  DELETE /api/documents/doc/<doc>?hard=1               404 "Document not found in Trash."
+C  DELETE /api/documents/doc/<doc>                      404
+V  DELETE /api/documents/doc/<doc>                      200 {"deleted":true}
+O  POST   /api/documents/doc/<doc>/restore {}           404 "Document not found in Trash."
+O  POST   /api/documents/doc/<doc>/restore {user_id: V} 403 "Forbidden: not your account"
+C  POST   /api/documents/doc/<doc>/restore {}           404
+O  DELETE /api/documents/doc/<doc>?hard=1 (trashed now) 404
+O  GET    /api/documents/user/<V>/trash                 403
+V  POST   /api/admin/documents/<doc>/reindex            403 "Admin access required"
+V  GET    /api/admin/documents/unindexed                403
+   documents: index_status=skipped attempts=1 trashed=t          (nothing O or C sent changed the row)
+V  POST   /api/documents/doc/<doc>/restore {}           200 {"restored":true}
+   documents: index_status=skipped attempts=1 trashed=f          (jobs count: psql call failed, see top)
+V  POST   /api/documents/doc/<doc>/restore {} (again)   404 "Document not found in Trash."
+
+== 3. a seeded document with shared chunks (sec-canary-doc-shared, owner V): delete, restore ==
+before:    documents: index_status=indexed attempts=0 trashed=f shareability=course_material
+           course_chunks: 92a478bb... shared (sources 0, contributors 1)
+                          bf46cb31... shared (sources 1, contributors 1)
+V DELETE   200
+in trash:  course_chunks: 0 rows        (both withdrawn, the row with no source row included)
+V restore  200
+restored:  documents: index_status=skipped attempts=1 trashed=f     jobs document.index: succeeded 1
+           course_chunks: 0 rows
+   The re-index ran (one job, as the service role, on the stored row) and ended "skipped" because the
+   range never embeds. So the range shows the withdrawal and the re-queue, and CANNOT show the
+   visibility a real re-index writes. That half is code + phase 3/4 (P3-S11): index_document reads
+   user_settings.share_class_context and documents.shareability from the database at index time
+   (chunk_visibility.visibility_for), nothing from the restore request.
+   The canary chunks were put back afterwards with `python -m db.seed_sec_personas`.
+
+== 4. delete -> restore loop as V, as fast as the client can send ==
+cycle 28: restore 429 retry-after=590 "You've restored a lot of documents in a short time. Try again in 10 minutes."
+cycles=28 in 1.5 s; DELETE 200 x28 (no limiter on delete); restore 200 x27
+   27 + the 3 restores above = 30, the DOCUMENT_RESTORE limit (30 / 10 min per student)
+jobs type=document.index: 3 before -> 5 after (27 restores made 2 jobs: the dedupe key collapses waiting jobs)
+   by status afterwards: queued 1, succeeded 4
+document after the refused restore: index_status=pending attempts=0 trashed=t
+   (the 28th DELETE went through, its restore was refused: the document stays in the Trash and the
+    queued job finds it deleted, document_indexing._deleted_since_load)
+POST /api/documents/upload/sync while restore is limited   200 (separate budget)
+llm_usage rows in the window: classifier 2, concepts 2, course_summary 2, summary 2
+   = the two uploads in this script; the 30 restores made no model call

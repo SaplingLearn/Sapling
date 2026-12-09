@@ -103,10 +103,66 @@ def test_no_limit_means_no_dollar_cap(world):
     assert ai_budget.check(UID, "tutor", "develop").level == "normal"
 
 
-def test_no_limit_keeps_the_other_caps(world, monkeypatch):
-    usage = ai_budget._Usage(Decimal("900"), Decimal("40"), config.STUDENT_DAILY_TOKENS, 0, 0, ())
-    world(None, usage)
+def _counts(tokens: int = 0, grades: int = 0, minute_rows: int = 0) -> ai_budget._Usage:
+    stamps = tuple(NOW for _ in range(minute_rows))
+    return ai_budget._Usage(Decimal("0"), Decimal("0"), tokens, grades, minute_rows, stamps)
+
+
+def test_no_limit_lifts_the_daily_count_caps(world, monkeypatch):
+    # owner decision 2026-12-08: an unlimited account is never paused by tokens, calls or grades
+    world(None, _counts(tokens=config.STUDENT_DAILY_TOKENS * 50, grades=config.STUDENT_DAILY_GRADES * 50))
+    monkeypatch.setattr(ai_budget, "_tutor_calls_today", lambda *a: config.STUDENT_DAILY_TUTOR_CALLS * 50)
+    assert _close().level == "normal"
+    assert ai_budget.check(UID, "tutor", "develop").level == "normal"
+    assert ai_budget.check(UID, "grader").level == "normal"
+    ai_budget.admit_counted_tutor_call(UID, config.STUDENT_DAILY_TUTOR_CALLS * 50)  # admits
+
+
+def test_no_limit_keeps_the_rate_limit(world):
+    world(None, _counts(minute_rows=config.LEARN_RATE_LIMIT_PER_MIN))
+    assert ai_budget.check(UID, "tutor", "develop").scope == "rate_limit"
+
+
+def test_the_count_caps_scale_with_the_plan(world, monkeypatch):
+    # Pro's $1.50 is 7.5 Free days: 7.5x the configured tokens, tutor calls and grades
+    tokens = config.STUDENT_DAILY_TOKENS
+    world(Decimal("1.50"), _counts(tokens=int(tokens * 7.5) - 1))
+    assert _close().level == "normal"
+    world(Decimal("1.50"), _counts(tokens=int(tokens * 7.5)))
     assert _close().scope == "daily_tokens"
+    calls = config.STUDENT_DAILY_TUTOR_CALLS
+    monkeypatch.setattr(ai_budget, "_tutor_calls_today", lambda *a: int(calls * 7.5) - 1)
+    world(Decimal("1.50"), _counts())
+    assert ai_budget.check(UID, "tutor", "develop").level == "normal"
+    ai_budget.admit_counted_tutor_call(UID, int(calls * 7.5))  # the last call inside the cap
+    with pytest.raises(ai_budget.AIBudgetExceeded):
+        ai_budget.admit_counted_tutor_call(UID, int(calls * 7.5) + 1)
+    world(Decimal("1.50"), _counts(grades=int(config.STUDENT_DAILY_GRADES * 7.5)))
+    assert ai_budget.check(UID, "grader").scope == "daily_grades"
+
+
+def test_free_and_smaller_plans_keep_the_configured_count_caps(world):
+    for limit in (Decimal("0.20"), Decimal("0.05")):
+        world(limit, _counts(tokens=config.STUDENT_DAILY_TOKENS))
+        assert _close().scope == "daily_tokens"
+
+
+def test_an_unreadable_plan_keeps_the_configured_count_caps(world):
+    world(limits.PlanUnreadable("ReadTimeout"), _counts(tokens=config.STUDENT_DAILY_TOKENS))
+    assert _close().scope == "daily_tokens"
+
+
+def test_the_rate_limit_counts_only_the_students_own_turns(monkeypatch):
+    # an upload's pipeline and check-item drafting land many rows a minute under the student;
+    # none of them pause the chat
+    rows = [{"created_at": NOW.isoformat(), "task": task, "cost_usd": 0, "total_tokens": 10}
+            for task in ("ocr_vision", "check_items", "check_items_verify", "classifier",
+                         "topic_checklist", "decision", "quiz") * 10]
+    usage = ai_budget._summarise(rows, NOW)
+    assert usage.minute_rows == 0
+    assert usage.day_tokens == 700  # still counted toward the day
+    turns = [{"created_at": NOW.isoformat(), "task": t} for t in sorted(ai_budget.RATE_LIMITED_TASKS)]
+    assert ai_budget._summarise(turns, NOW).minute_rows == len(ai_budget.RATE_LIMITED_TASKS)
 
 
 def test_a_zero_limit_means_no_ai_at_all(world):
@@ -215,3 +271,10 @@ def test_the_checklist_ledger_applies_the_same_monthly_multiplier():
            / "20261208030110_checklist_budget_follows_plan.sql").read_text(encoding="utf-8")
     assert sql.count(f"cap_monthly := cap_daily * {ai_budget.PLAN_MONTHLY_MULTIPLIER};") == 2
     assert sql.count("cap_daily := (public.ai_plan_resolve(p_user_id)->>'limit_usd')::numeric;") == 2
+
+
+def test_every_rate_limited_task_is_a_model_slot():
+    # a renamed slot would silently stop counting toward the rate limit
+    from agents import _providers
+
+    assert ai_budget.RATE_LIMITED_TASKS <= set(_providers._DEFAULTS)

@@ -41,7 +41,7 @@
   },
   "src/components/Gradebook/AssignmentList.tsx": {
     "no-restricted-syntax": {
-      "count": 7
+      "count": 3
     }
   },
   "src/components/Gradebook/AssignmentModal.tsx": {
@@ -177,7 +177,7 @@
   },
   "src/components/screens/Gradebook/Course.tsx": {
     "no-restricted-syntax": {
-      "count": 10
+      "count": 6
     }
   },
   "src/components/screens/Settings.tsx": {

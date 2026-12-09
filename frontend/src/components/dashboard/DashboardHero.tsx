@@ -66,7 +66,7 @@ function Typewriter({
       {shown}
       <span
         aria-hidden
-        className="ml-px text-accent font-extralight [transition:opacity_0.1s]" style={{ opacity: done ? 0 : cursorOn ? 1 : 0 }}
+        className="ml-px text-accent font-extralight transition-opacity duration-100" style={{ opacity: done ? 0 : cursorOn ? 1 : 0 }}
       >
         |
       </span>
@@ -90,14 +90,14 @@ export function renderHeroBlock({
       className={cn(centered ? "text-center" : "text-left", isMobile ? "py-3.5 px-1" : "pt-1.5 px-0 pb-4.5")}
     >
       <h1
-        className={cn("h-serif", "m-0 font-semibold text-text tracking-[-0.02em] leading-[1.15]", isMobile ? "text-[34px]" : "text-[42px]")}
+        className={cn("h-serif", "m-0 font-semibold text-text tracking-[-0.02em] leading-[1.15]", isMobile ? "text-5xl" : "text-6xl")}
       >
         <Typewriter text={greetingText} onDone={onGreetingDone} />
       </h1>
       {quote && (
         <p
           aria-hidden={!greetingDone}
-          className={cn("body-serif", "max-w-160 text-base italic text-text-dim leading-[1.55] [transition:opacity_0.55s_var(--ease)_0.15s,_transform_0.55s_var(--ease)_0.15s]", centered ? "mt-2 mx-auto mb-0" : "mt-2 mx-0 mb-0", greetingDone ? "opacity-100" : "opacity-0", greetingDone ? "[transform:translateY(0)]" : "[transform:translateY(-6px)]")}
+          className={cn("body-serif", "max-w-160 text-base italic text-text-dim leading-[1.55] transition-[opacity,translate] duration-(--dur-slower) ease-(--ease) delay-150", centered ? "mt-2 mx-auto mb-0" : "mt-2 mx-0 mb-0", greetingDone ? "opacity-100" : "opacity-0", greetingDone ? "translate-y-0" : "-translate-y-1.5")}
         >
           &quot;{quote}&quot;
         </p>

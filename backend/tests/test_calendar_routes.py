@@ -606,3 +606,30 @@ class TestImportExtractWireFormat:
         body = r.json()
         assert any(a["title"] == "HW 1" for a in body.get("assignments") or [])
         assert body.get("course_title") == "MATH 101"
+
+
+# ── Gradescope visibility on the Calendar ────────────────────────────────────
+
+class TestCalendarVisibilityFilter:
+    from datetime import datetime as _dt, timezone as _tz
+
+    def test_a_gradescope_deadline_stays_listed_through_its_local_evening(self):
+        # 8pm Eastern on Dec 8 is 01:00 UTC Dec 9. An item due Dec 8 is still
+        # due today for that student, so the cutoff must not have moved on.
+        from routes.calendar import _calendar_visibility_filter
+
+        now = self._dt(2026, 12, 9, 1, 0, tzinfo=self._tz.utc)
+        assert "due_date.gte.2026-12-08" in _calendar_visibility_filter(now)
+
+    def test_the_cutoff_moves_on_once_the_day_is_over_everywhere(self):
+        from routes.calendar import _calendar_visibility_filter
+
+        now = self._dt(2026, 12, 9, 12, 0, tzinfo=self._tz.utc)
+        assert "due_date.gte.2026-12-09" in _calendar_visibility_filter(now)
+
+    def test_only_gradescope_rows_are_filtered(self):
+        from routes.calendar import _calendar_visibility_filter
+
+        rule = _calendar_visibility_filter()
+        assert rule.startswith("(source.is.null,source.neq.gradescope,and(")
+        assert "points_earned.is.null" in rule

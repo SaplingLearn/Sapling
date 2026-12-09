@@ -20,7 +20,7 @@ from pydantic_ai.exceptions import UsageLimitExceeded, UnexpectedModelBehavior
 from main import app
 from tests.db_fakes import fake_table, with_async_twins
 from tests.split_patches import patch_documents
-from tests.upload_fixtures import docx_bytes, pptx_bytes
+from tests.upload_fixtures import docx_bytes, pptx_bytes, xlsx_bytes
 
 # #117: the converted handlers run on the async seam; a sync PostgREST call
 # creeping back onto the event loop raises instead of only logging.
@@ -437,6 +437,23 @@ class TestUploadValidation:
             r = _make_upload(filename="lecture.pptx", content_type=ct, content=pptx_bytes())
 
         assert r.status_code == 200
+
+    def test_accepts_xlsx_by_extension(self):
+        result = _make_orchestrator_result(category="other")
+        row = {"id": "d4", "file_name": "grades.xlsx"}
+        with (
+            _mock_validate_user(),
+            patch_documents("extract_text_from_file", return_value=_doc_text("xlsx text")) as ocr,
+            patch_documents("process_document", return_value=result),
+            patch_documents("table", return_value=fake_table()) as t,
+        ):
+            t.return_value.select.return_value = []
+            t.return_value.insert.return_value = [row]
+            ct = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            r = _make_upload(filename="grades.xlsx", content_type=ct, content=xlsx_bytes())
+
+        assert r.status_code == 200
+        assert ocr.call_args.args[2] == ct
 
     def test_sync_ocr_failure_returns_422_not_500(self):
         """An extractor exception must surface as a clean 4xx with a friendly

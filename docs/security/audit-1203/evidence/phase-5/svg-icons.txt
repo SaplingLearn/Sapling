@@ -1,0 +1,78 @@
+AUD 12-03 phase 5: SVG achievement icons on the range (2026-12-03 16:48-16:56 UTC)
+Route: POST /api/admin/achievements/{achievement_id}/icon  {"file_base64", "content_type": "image/svg+xml"}
+As rich-user-admin (fresh session). Range Storage: storage-api v1.70.3 behind kong 2.8.1.
+
+== 1. The bucket as the migrations build it (0011: avatars = jpeg/png/webp/gif) ==
+benign                    502 Icon upload failed (Supabase 400): {"statusCode":"415","error":"invalid_mime_type","message":"mime type image/svg+xml is not supported"}
+plain_script              400 SVG icons may not contain scripts, event handlers, embedded HTML, entities or links to other resources
+utf16le_bom_script        400 SVG icons need a square viewBox        <- NOT the active-content check
+utf16be_bom_script        400 SVG icons need a square viewBox
+utf16le_nobom_decl        400 SVG icons need a square viewBox
+css_import                502 (validator passed it; Storage refused the MIME type)
+css_style_attr_url        502   "
+css_filter_attr_url       502   "
+ns_prefixed_svg_script    502   "
+ns_prefixed_xhtml_script  502   "
+ns_xhtml_iframe_srcdoc    502   "
+ns_xhtml_meta_refresh     502   "
+ns_xhtml_form             502   "
+iso2022jp_escape_script   502   "
+utf7_decl_script          502   "
+doctype_entity            400 SVG icons may not contain scripts...
+foreignobject             400 SVG icons may not contain scripts...
+onload                    400 SVG icons may not contain scripts...
+big_500k / deep_nest_20k  502 (validator passed)
+=> on a bucket built by the migrations no SVG icon can be stored at all, a benign one included.
+   main.py's lifespan asks for the union with image/svg+xml but ensure_bucket_exists never
+   changes a bucket that exists.
+
+== 2. Same cases after widening the RANGE bucket to what main.py asks for ==
+   update storage.buckets set allowed_mime_types = '{image/jpeg,image/png,image/webp,image/gif,image/svg+xml}' where id='avatars'
+benign                    200 {"icon_url":"http://127.0.0.1:54421/storage/v1/object/public/avatars/achievement-icons/<id>.svg"}
+plain_script              400 (active content)
+utf16le_bom / utf16be_bom / utf16le_nobom_decl   400 square viewBox (accident)
+css_import                200   css_style_attr_url 200   css_filter_attr_url 200
+ns_prefixed_svg_script    200   ns_prefixed_xhtml_script 200   ns_xhtml_iframe_srcdoc 200
+ns_xhtml_meta_refresh     200   ns_xhtml_form 200
+iso2022jp_escape_script   200   utf7_decl_script 200
+doctype_entity 400   foreignobject 400   onload 400
+big_500k 200   deep_nest_20k 200
+Every 200 was read back byte-identical.
+
+== 3. What Storage serves for the stored object (curl -D -) ==
+GET /storage/v1/object/public/avatars/achievement-icons/<id>.svg      (no credential)
+HTTP/1.1 200 OK
+Content-Type: image/svg+xml
+accept-ranges: bytes
+etag: "24025543341a76052842d814ce0cb51d"
+x-robots-tag: none
+cache-control: no-cache
+Access-Control-Allow-Origin: *
+Via: kong/2.8.1
+(no Content-Disposition, no X-Content-Type-Options, no Content-Security-Policy)
+With ?download=x.html the same object answers  content-disposition: attachment; filename=x.html  (the caller's choice, not the server's default).
+
+== 4. Chromium 151 (playwright headless shell, inside the sandbox) ==
+DIRECT = the object URL opened as the document. IMG = <img src> plus SVG <image href> on a page of another origin
+(how frontend/src/components/growth/BadgeArt.tsx:113 draws an icon).
+Payload script: document.title = "AUD-P5-XSS " + location.origin. A listener on 127.0.0.1:5999 records outbound requests.
+
+benign                   DIRECT title=""                                  outbound=[]            IMG title="host" outbound=[]
+ns_prefixed_svg_script   DIRECT title="AUD-P5-XSS http://127.0.0.1:54421"  outbound=[]            IMG title="host" outbound=[]
+ns_prefixed_xhtml_script DIRECT title="AUD-P5-XSS http://127.0.0.1:54421"  outbound=[]            IMG title="host" outbound=[]
+ns_xhtml_iframe_srcdoc   DIRECT title="AUD-P5-XSS http://127.0.0.1:54421"  outbound=[]            IMG title="host" outbound=[]
+iso2022jp_escape_script  DIRECT title="AUD-P5-XSS http://127.0.0.1:54421"  outbound=[]            IMG title="host" (image does not decode)
+ns_xhtml_meta_refresh    DIRECT final url = http://127.0.0.1:5999/phish    outbound=["/phish"]    IMG title="host" outbound=[]
+ns_xhtml_form            DIRECT form rendered, no request until submitted                          IMG title="host" outbound=[]
+utf7_decl_script         DIRECT title=""  (Chromium has no UTF-7: not exploitable)                IMG title="host" outbound=[]
+css_import               DIRECT outbound=["/a.css"]                                               IMG outbound=[]
+css_style_attr_url       DIRECT outbound=["/p.svg"]                                               IMG outbound=[]
+css_filter_attr_url      DIRECT outbound=[]                                                       IMG outbound=[]
+css_bg_image             DIRECT outbound=["/bg.png","/track.png"]                                 IMG outbound=[]
+=> four payloads run script on the Storage origin on direct navigation; none does anything inside <img>/<image>.
+
+== 5. The id in the path is free text ==
+POST /api/admin/achievements/audp5-benign/icon -> 500 {"detail":"Internal server error."}
+backend log: httpx.HTTPStatusError: Client error '400 Bad Request' for url '.../rest/v1/achievements?id=eq.audp5-benign'
+storage.objects afterwards: achievement-icons/audp5-benign.svg | image/svg+xml | 139   (written BEFORE the row update failed)
+The twelve audp5-* objects used for the browser check were all stored this way, each request answering 500.

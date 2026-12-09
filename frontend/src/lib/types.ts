@@ -344,6 +344,8 @@ export interface GradedAssignment {
   assignment_type: string | null;
   notes: string | null;
   source: "manual" | "syllabus" | "gradescope";
+  gradescope_assignment_path?: string | null;
+  gradescope_assignment_url?: string;
   // Bell curve fields — null when no curve applied
   curve_class_mean: number | null;
   curve_class_sd: number | null;

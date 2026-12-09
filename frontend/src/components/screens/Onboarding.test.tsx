@@ -1121,7 +1121,7 @@ describe("Onboarding: Connect", () => {
     expect(chosen.textContent?.trim()).toBe("Will connect after setup");
     expect(screen.queryByText(/Connected ✓/)).toBeNull();
     fireEvent.click(continueBtn());
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/gradebook"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/settings/connections"));
   });
 
   it("a chosen account can be un-chosen", async () => {
@@ -1134,7 +1134,7 @@ describe("Onboarding: Connect", () => {
     expect(screen.getByTestId("onboarding-connect-gradescope").textContent).toBe("Connect");
   });
 
-  it("Google Calendar is a full page load to its consent flow, back to the gradebook when Gradescope was chosen too", async () => {
+  it("Google Calendar is a full page load to its consent flow, back to Connected accounts when Gradescope was chosen too", async () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign, reload: vi.fn() });
     seedDraft("user_a", { ...AT_CONNECT, conn: { gradescope: true } });
@@ -1145,7 +1145,7 @@ describe("Onboarding: Connect", () => {
     expect(screen.getByTestId("onboarding-consent").textContent).toContain("Google will ask for your permission");
     fireEvent.click(screen.getByTestId("onboarding-consent-continue"));
     fireEvent.click(continueBtn());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("/api/calendar/auth-url?user_id=user_a&next=%2Fgradebook"));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/api/calendar/auth-url?user_id=user_a&next=%2Fsettings%2Fconnections"));
     expect(replace).not.toHaveBeenCalled();
   });
 

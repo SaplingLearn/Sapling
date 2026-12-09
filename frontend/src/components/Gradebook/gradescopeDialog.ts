@@ -10,7 +10,6 @@ export type Stage =
   | "verification-error"
   | "choose-mode"
   | "credentials"
-  | "cookies"
   | "bu-sso-form"
   | "bu-sso-waiting"
   | "connected" // settings-mode: creds saved, no course to sync
@@ -19,14 +18,13 @@ export type Stage =
   | "syncing"
   | "done";
 
-const DEFAULT_TITLE = "Pull grades from Gradescope";
+const DEFAULT_TITLE = "Sync Gradescope assignments";
 
 const STAGE_TITLES = {
   "loading": DEFAULT_TITLE,
   "verification-error": "Couldn't verify Gradescope",
   "choose-mode": "Connect Gradescope",
   "credentials": "Sign in with Gradescope password",
-  "cookies": "Paste your Gradescope session",
   "bu-sso-form": "Sign in with BU SSO",
   "bu-sso-waiting": "Waiting for Duo approval",
   "connected": "Gradescope is connected",
@@ -51,6 +49,6 @@ export function canDismissGradescopeDialog(stage: Stage, saving: boolean, syncPe
 /** Settings-mode copy once saved credentials were verified by a live listing. */
 export function connectedCopy(courseCount: number): string {
   return courseCount > 0
-    ? `Your Gradescope account is verified with ${courseCount} student course${courseCount === 1 ? "" : "s"}. Go to a course in the gradebook to link it and sync grades.`
+    ? `Your Gradescope account is verified with ${courseCount} student course${courseCount === 1 ? "" : "s"}. Sapling syncs assignments for courses it can match by name and term.`
     : "Sign-in was verified, but this account has no student courses. Check that you used the same Gradescope account you use for your classes.";
 }

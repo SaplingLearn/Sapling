@@ -26,7 +26,7 @@ import { LibraryNextCtas } from "@/components/library/LibraryNextCtas";
 
 const MAX_FILES = 5;
 const MAX_SIZE = 100 * 1024 * 1024;
-const ALLOWED = /\.(pdf|docx|pptx)$/i;
+const ALLOWED = /\.(pdf|docx|pptx|xlsx)$/i;
 /** The inline "+ Add a course" search shows while the student has fewer courses than this. */
 const INLINE_ADD_COURSE_BELOW = 10;
 /** How many of a processed file's concepts its row previews. */
@@ -190,7 +190,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
       .slice(0, MAX_FILES - items.length)
       .filter(f => {
         if (!ALLOWED.test(f.name)) {
-          toast.error(`${f.name}: only PDF / DOCX / PPTX are accepted.`);
+          toast.error(`${f.name}: only PDF / DOCX / PPTX / XLSX are accepted.`);
           return false;
         }
         if (f.size > MAX_SIZE) {
@@ -386,7 +386,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
               {dragging ? "Drop to add files" : "Drag & drop up to 5 files"}
             </div>
             <div className="text-sm text-text-muted mb-3">
-              PDF, DOCX, PPTX · max 100 MB each
+              PDF, DOCX, PPTX, XLSX · max 100 MB each
             </div>
             <label data-testid="upload-modal-browse" className="btn btn--primary btn--sm">
               <Icon name="upload" size={12} /> Browse
@@ -394,7 +394,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                 data-testid="upload-modal-file-input"
                 type="file"
                 multiple
-                accept=".pdf,.docx,.pptx"
+                accept=".pdf,.docx,.pptx,.xlsx"
                 hidden
                 onChange={e => {
                   if (e.target.files) addFiles(Array.from(e.target.files));

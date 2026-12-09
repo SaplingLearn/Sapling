@@ -1,0 +1,69 @@
+AUD 12-03 phase 5: upload routes on the range (2026-12-03 16:55-17:05 UTC). Session values never printed.
+victim = rich-user-active, outsider = sec-user-outsider, admin = rich-user-admin (fresh session).
+"GET" lines are the object fetched from Storage with NO credential.
+
+== A. avatar: POST /api/profile/{user_id}/avatar  {"file_b64", "content_type"} ==
+no session                                401 Not authenticated
+outsider, victim's id in the path          403 Forbidden: not your account
+outsider, ..%2Fvictim in the path          404 Not Found
+victim, 8x8 png                            200 {"avatar_url":"http://127.0.0.1:54421/storage/v1/object/public/avatars/avatars/rich-user-active/avatar.png"}
+  GET -> 200 content-type: image/png, cache-control: no-cache, x-robots-tag: none, access-control-allow-origin: *
+         (no content-disposition, no x-content-type-options, no content-security-policy)
+svg declared image/svg+xml                 415 Unsupported image type. Allowed: jpeg, png, webp, gif
+svg declared image/png                     415
+html declared image/png                    415
+gif+html polyglot declared image/png       200 .../avatars/rich-user-active/avatar.gif     <- type and extension from the bytes
+  GET -> 200 content-type: image/gif ; body starts GIF89a
+png + trailing html                        200 .../avatar.png ; GET -> image/png, 150 bytes (the tail is stored)
+png header declaring 60000x60000           413 Image dimensions too large
+5 MB + 1 byte                              413 File too large. Maximum size is 5 MB
+10 M characters of base64                  413 File too large (decoded, then refused)
+13 MB JSON body                            413 Request body too large. Maximum size is 12 MB.   (Content-Length, before the body is read)
+14 MB chunked, no Content-Length           413 Request body too large. Maximum size is 12 MB.   (counted while streaming)
+storage.objects afterwards: avatars/rich-user-active/avatar.gif AND avatars/rich-user-active/avatar.png
+  (the avatar replaced by one of another type is still stored and still public: AUD-P5-06)
+
+== B. Storage directly with the anon key ==
+PUT  /object/avatars/avatars/rich-user-active/avatar.png  x-upsert: true   403 new row violates row-level security policy
+POST /object/avatars/avatars/aud-p5/x.png                                  403 new row violates row-level security policy
+DELETE /object/avatars/avatars/rich-user-active/avatar.png                 403 Access denied
+POST /object/list/avatars {"prefix":"avatars/"}                            200 []
+GET  /bucket                                                               200 []
+GET  /object/public/avatars/avatars/rich-user-active/avatar.png (no key)   200 image/png        <- public by design
+POST /object/sign/avatars/...                                              404 Object not found
+storage.objects has no policy at all on the range (select * from pg_policies where schemaname='storage': 0 rows).
+
+== C. issue screenshot: POST /api/issue-reports/screenshot (multipart "file") ==
+no session                                 401
+victim, png named "../../../etc/x.html"    200 {"path":"rich-user-active/41193bca-5ced-47bc-823d-c9a4a2b7c23a.png"}   <- filename unused
+svg declared image/png                     415 ; svg declared image/svg+xml 415
+gif+html polyglot declared image/png       200 {"path":"rich-user-active/ae628268-....gif"}
+empty file                                 400 Empty file.
+5 MB + 1                                   413
+stored: rich-user-active/<uuid>.gif | image/gif ; rich-user-active/<uuid>.png | image/png   (bucket issues-media-files, public=false)
+GET /object/public/issues-media-files/<path>  (no key)      404 Bucket not found
+GET /object/authenticated/... , /object/... , POST /object/sign/...   (anon key)   404 Object not found
+DELETE (anon key)                          403 Access denied ; list (anon key) 200 []
+outsider POST /api/issue-reports naming the victim's path     422 A screenshot must be one you uploaded with this report.
+outsider, "<own id>/../<victim path>"                         422 string_pattern_mismatch
+outsider, "javascript:alert(1)"                               422 string_pattern_mismatch
+Range bucket settings: file_size_limit NULL, allowed_mime_types NULL (0029's UPDATE ran before anything created the bucket).
+
+== D. resume: POST /api/careers/apply (public multipart) ==
+The range has no application_resumes bucket (no migration creates it); one was created private for this probe.
+pdf                                        200 {"ok":true,"id":"50e81811-..."}
+html declared application/pdf              415 Unsupported resume type
+html with "%PDF-1.4" in a leading comment  200 ; stored as <uuid>.pdf, mimetype application/pdf   <- inert: type from the bytes
+5 MB + 1                                   413 Resume too large
+13 MB anonymous multipart                  413 Request body too large. Maximum size is 12 MB.
+linkedin_url "javascript:alert(document.domain)//linkedin" and portfolio_link "javascript:alert(1)" were both accepted (200) and stored.
+
+== E. admin uploads ==
+student POST /api/admin/cosmetics/assets            403 Admin access required
+admin png                                           200 {"asset_url":".../object/public/avatars/cosmetics/b5d5b166e26f43cea770c5c5e2681825.png"} ; GET image/png
+admin svg                                           415
+student POST /api/admin/achievements/x/icon         403
+admin icon, id "..\..\avatars\rich-user-active\avatar"            502 Storage: InvalidKey achievement-icons/..\..\avatars\...
+admin icon, id "x?y" (x%3Fy)                                      500 ; storage.objects now has "achievement-icons/x" (image/png): the "?" split the Storage URL
+admin icon, id double-encoded "../avatars/rich-user-active/avatar"  502 Storage: InvalidKey .../achievement-icons/../avatars/rich-user-active/avatar.png
+  (the traversal is refused by Storage's key rules, not by the route)

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import {
   agendaOf, busiestWeek, countdown, coursesOf, loadText, monthCells, monthLine, rangeText, startOfWeek,
-  semesterLanes, toItems, weekCells, weekLine, weekLoads } from "./calendarModel";
+  semesterLanes, toItems, undatedOf, weekCells, weekLine, weekLoads } from "./calendarModel";
 
 const TODAY = new Date(2026, 2, 11);
 const course = (id: string, code: string, color: string | null = null) =>
@@ -37,6 +37,13 @@ describe("items", () => {
     expect(ITEMS[0].color).toBe("#123456");
     expect(ITEMS.find((i) => i.id === "q4")!.course).toBe("MA 123");
     expect(coursesOf(ITEMS).map((c) => c.label)).toEqual(["CS 112", "MA 123"]);
+  });
+
+  it("shows Gradescope final projects as projects and leaves undated Gradescope work out", () => {
+    const project = { ...a("project", "Final Project Submission", "2026-03-31", "cs", "exam"), source: "gradescope" };
+    const quiz = { ...a("quiz", "Quiz 1", null, "cs", "quiz"), source: "gradescope" };
+    expect(toItems([project], COURSES)[0].kind).toBe("Project");
+    expect(undatedOf([quiz, ASSIGNMENTS.at(-1)!], COURSES).map(item => item.id)).toEqual(["nodate"]);
   });
 
   it("counts down in words", () => {
