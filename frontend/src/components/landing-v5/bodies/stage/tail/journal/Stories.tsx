@@ -2,11 +2,11 @@
  * The journal front's two kinds of story (tail/StageJournal).
  *
  * LeadStory: the feature. A large picture that drifts slowly in its frame
- * as the page scrolls (journal.module.css), then the meta line, a title one
- * step under the section's statement, the excerpt and the read time.
+ * as the page scrolls (journal.module.css), then a title one step under the
+ * section's statement, the meta line under it, the excerpt and the read time.
  *
- * SideStory: a rail entry. A small picture beside the meta line, the title
- * and the read time; the excerpt only where the rail has room for it.
+ * SideStory: a rail entry. A small picture beside the title, the meta line
+ * under it and the read time; the excerpt only where the rail has room for it.
  *
  * Each is one link to its article. Its accessible name is the title; the
  * meta line describes it, so a screen reader hears "Why we built Sapling,
@@ -37,10 +37,10 @@ export function LeadStory({ post }: { post: Post }) {
         </div>
       </div>
       <div className="flex flex-col gap-3">
-        <Meta post={post} id={`${id}-meta`} />
         <h3 id={`${id}-title`} className={cn(TITLE, 'text-[length:clamp(1.75rem,_2.5vw,_2.375rem)] leading-[1.1]')}>
           {post.title}
         </h3>
+        <Meta post={post} id={`${id}-meta`} />
         <p className={cn(SENTENCE, 'max-w-[46ch]')}>{post.excerpt}</p>
         <ReadTime time={post.time} className="mt-1" />
       </div>
@@ -68,10 +68,10 @@ export function SideStory({ post }: { post: Post }) {
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-2">
-        <Meta post={post} id={`${id}-meta`} />
         <h3 id={`${id}-title`} className={cn(TITLE, 'text-[length:clamp(1.2rem,_1.6vw,_1.5rem)] leading-[1.18]')}>
           {post.title}
         </h3>
+        <Meta post={post} id={`${id}-meta`} />
         <p className="m-0 hidden text-[15px] leading-[1.6] text-moss-700 text-pretty xl:block">{post.excerpt}</p>
         <ReadTime time={post.time} className="mt-1" />
       </div>

@@ -160,26 +160,26 @@ export function Body({ onBeta, ctaLabel, footer }: BodyProps) {
       {/* The app's reel, under one stable id: the stage's skip link lands
           here. (The map turning into Exam 2's study guide, ready/ExamReady,
           is not on the page: the features' deck has the study guide's card.) */}
-      <div id={AFTER_LOOP} className={GROUND_FADE}>
-        <StageReel />
+      <div className={bands.sand}>
+        <div id={AFTER_LOOP} className={GROUND_FADE}>
+          <StageReel />
+        </div>
       </div>
       {/* Every tool, one card each, as a fanned deck under its tabs
           (features/). */}
       <StageFeatures onBeta={onBeta} ctaLabel={ctaLabel} />
-      {/* The journal (tail/), on the page's deep band (bands.module.css):
-          the band's own air around the section's half seams, and room over
-          it for the deck's fan, whose last cards hang under the features'
-          section. */}
+      {/* The journal (tail/) and the questions, on the page's deep band
+          (bands.module.css): the band's own air around the sections' half
+          seams, and room over it for the deck's fan, whose last cards hang
+          under the features' section. The questions come right before the
+          call to action they lead into, under the kit's own statement (the
+          guardrail). */}
       <div data-band="dark" className={cn(bands.deep, BAND_AIR, 'mt-[clamp(20px,_4vh,_56px)]')}>
         <StageJournal />
+        <Answers squirrel className={cn(ANSWERS_FULL, HALF_SEAMS)} />
       </div>
-      {/* The questions, right before the call to action they lead into,
-          under the kit's own statement (the guardrail). Half the tail's
-          seam at each side, as every plain section in the tail gives
-          (seams.ts). */}
-      <Answers squirrel className={cn(ANSWERS_FULL, HALF_SEAMS)} />
-      {/* The ending and the footer, on the forest band. */}
-      <div data-band="dark" className={bands.forest}>
+      {/* The ending and the footer, on a white ground. */}
+      <div className={bands.white}>
         <StageClosing onBeta={onBeta} ctaLabel={ctaLabel} footer={footer} />
       </div>
     </>

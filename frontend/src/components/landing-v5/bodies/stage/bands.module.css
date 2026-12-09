@@ -7,17 +7,36 @@
  * sits on it), so its words, rules and buttons turn to suit the ground
  * without a second set of classes.
  *
- *   deep     the journal: the page's darkest ground, moss at its deepest;
- *   forest   the ending and the footer: the brand's own green, with the
- *            call to action as a pale button on it.
+ *   sand     the dashboard reel: a warm, light ground that is not green,
+ *            so the recorded app's green sidebar stands out on it;
+ *   deep     the journal and the questions: the page's darkest ground,
+ *            moss at its deepest;
+ *   white    the ending and the footer: plain white, the call to action
+ *            the brand's green button on it.
  *
- * Both are dark grounds: Body marks them `data-band="dark"`, which is what
- * the bar's Sign In reads to turn pale over them (navTheme).
+ * Deep is a dark ground: Body marks it `data-band="dark"`, which is what
+ * the bar's Sign In reads to turn pale over it (navTheme). Sand and white
+ * keep the page's own ink.
  */
-.deep,
-.forest {
+.sand {
+  background: #f1e3cf;
+}
+
+.white {
+  background: #ffffff;
+}
+
+.deep {
   position: relative;
+  background: #1c2614;
   color: var(--moss-900);
+  /* The words: warm neutrals, so nothing on the dark reads as green. */
+  --band-ink: #efe9dd;
+  --moss-900: #f7f4ee;
+  --moss-700: #ddd6ca;
+  --moss-500: #b5ad9f;
+  --moss-400: #9d9588;
+  --moss-300: #877f73;
   /* Hairlines and washes: the band's pale ink, thinned. */
   --moss-200: color-mix(in srgb, var(--band-ink) 28%, transparent);
   --moss-100: color-mix(in srgb, var(--band-ink) 17%, transparent);
@@ -26,39 +45,9 @@
   --moss-25: color-mix(in srgb, var(--band-ink) 5%, transparent);
   /* The links' hover (components.css `.ld-navlink`). */
   --ld-ink: var(--moss-900);
-}
-
-.deep {
-  background: #1c2614;
-  --band-ink: #e9f0e0;
-  --moss-900: #f4f7ef;
-  --moss-700: #d6ddcc;
-  --moss-500: #a9b29c;
-  --moss-400: #8f9883;
-  --moss-300: #7b8470;
-  /* Links and marks: the brand green, lifted to read on the dark. */
-  --brand-forest: #bfd893;
-  --brand-forest-hover: #d3e6b0;
-  --accent-fg: #1c2614;
-}
-
-.forest {
-  background: #445d22;
-  --band-ink: #f1f6e7;
-  --moss-900: #f8faf3;
-  --moss-700: #e3ead6;
-  --moss-500: #cdd8bb;
-  --moss-400: #b9c6a4;
-  --moss-300: #a6b58f;
-  /* The button is the page's pale ground with the brand green for words. */
-  --brand-forest: #f6f8f1;
+  /* Links and marks: white, not green (owner, 2026-12-09); the underline
+     and weight set a link apart from the words around it. */
+  --brand-forest: #ffffff;
   --brand-forest-hover: #ffffff;
-  --accent-fg: #2f4316;
-}
-
-/* The footer's wordmark is an image in the brand's greens: flattened to
-   one pale tone on the green, as the bar's is on a dark ground (navTheme
-   NAV_DARK). */
-.forest footer img {
-  filter: brightness(0) invert(0.93);
+  --accent-fg: #1c2614;
 }
