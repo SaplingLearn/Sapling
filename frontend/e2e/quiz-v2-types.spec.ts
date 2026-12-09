@@ -25,6 +25,7 @@ import {
   QUIZ_V2_TYPES,
   type QuizV2TypeKey,
   openQuizV2,
+  openSetup,
   pickTypes,
   startSession,
   typeOnScreen,
@@ -206,6 +207,7 @@ async function walkTo(page: Page, key: QuizV2TypeKey): Promise<void> {
 
 async function open(page: Page, types: QuizV2TypeKey[], length: "quick" | "standard"): Promise<void> {
   await openQuizV2(page);
+  await openSetup(page);
   await pickTypes(page, types);
   await startSession(page, length);
 }

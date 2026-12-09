@@ -28,7 +28,8 @@ import type { EnrolledCourse } from "@/lib/api";
 import type { StudyNext } from "@/lib/studyApi";
 import type { AssessmentConcepts, ChecklistTopic } from "@/lib/topicChecklistApi";
 import { StudyHubSkeleton } from "../Skeleton";
-import { DailyGoalCard } from "./DailyGoalCard";
+import { UpdatedDailyGoal } from "./quizUpdate/UpdatedDailyGoal";
+import { QuizUpdateProvider } from "./quizUpdate/QuizUpdateContext";
 import { DatesEditorModal } from "./DatesEditorModal";
 import { ExamTabs } from "./ExamTabs";
 import { FocusCard, FocusEmpty } from "./FocusCard";
@@ -96,10 +97,12 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
   if (!graph) return <StudyHubSkeleton isMobile={isMobile} />;
 
   return (
+    <QuizUpdateProvider>
     <HubPage courses={courses} course={course} onPickCourse={pickCourse} userId={userId} today={today} isMobile={isMobile} quizShown={quizShown}
       tutorShown={tutorShown}
       graph={graph} cards={cards} records={records} outline={outline} links={links} outlineReady={outlineReady} reloadOutline={reloadOutline}
       learnerNext={learnerNext} st={st} set={set} closeTileMenu={closeTileMenu} railReviews={railReviews} />
+    </QuizUpdateProvider>
   );
 }
 
@@ -223,7 +226,7 @@ function HubPage(props: {
               unless the student has one. */}
           {quizShown && <QuizV2ResumeRail courseId={course.course_id} />}
           <section aria-label="Daily goal" className={s.dailyGoal}>
-            <DailyGoalCard daily={records.daily} onSave={records.saveGoal} />
+            <UpdatedDailyGoal daily={records.daily} onSave={records.saveGoal} />
             {/* One review row (owner, 2026-12-01): the learning loop's Review,
                 when the page passes it, takes Quick Reviews' place. */}
             {props.railReviews ?? (

@@ -12,6 +12,7 @@ import { Glyph, TOOL } from "./hubUi";
 import s from "./StudyHub.module.css";
 import { StudyModal } from "./StudyModal";
 import { cn } from "@/lib/cn";
+import { LeadActivityRow, useHasLeadRow, useLeadSessionKey } from "./quizUpdate/LeadActivityRow";
 
 type Chip = RecentRow["chips"][number];
 
@@ -68,12 +69,19 @@ export function RecentActivity({ rows, onPickConcept, onShowAll }: {
   onPickConcept: (conceptId: string) => void;
   onShowAll: () => void;
 }) {
+  // After a quiz v2 session the update's own row leads (quizUpdate/); null otherwise.
+  const hasLead = useHasLeadRow();
+  // That session is in the quiz history too: its own row is left out of the
+  // rail, or the quiz just finished would be listed twice.
+  const leadKey = useLeadSessionKey();
+  const shown = leadKey ? rows.filter(row => row.key !== leadKey) : rows;
   return (
     <section aria-label="Recent activity" className="flex flex-col gap-0.5 pt-4 border-t border-t-border">
       <span className="label-micro mb-1.5">Recent Activity</span>
-      {rows.length === 0 && <span className="text-md text-text-muted">Quizzes, flashcards, and study guides for this course will show up here.</span>}
-      {rows.slice(0, RECENT_SHOWN).map(row => <Row key={row.key} row={row} onPickConcept={onPickConcept} />)}
-      {rows.length > RECENT_SHOWN && (
+      {shown.length === 0 && !hasLead && <span className="text-md text-text-muted">Quizzes, flashcards, and study guides for this course will show up here.</span>}
+      <LeadActivityRow />
+      {shown.slice(0, RECENT_SHOWN).map(row => <Row key={row.key} row={row} onPickConcept={onPickConcept} />)}
+      {shown.length > RECENT_SHOWN && (
         <button type="button" className="btn btn--ghost btn--sm self-start mt-1 -ml-2.5 text-text-dim" data-testid="recent-toggle" aria-haspopup="dialog"
           onClick={onShowAll}
           // -10px: the ghost button's own side padding, so its label lines

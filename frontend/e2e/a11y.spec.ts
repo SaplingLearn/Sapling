@@ -14,9 +14,9 @@
  *    home, the New study guide dialog with its class list open and with a
  *    class chosen, a guide open; flashcards), notes, settings (every tab),
  *    another student's profile, quiz (the Builder empty and
- *    with a selection, Setup, the 26-type picker, generating, a question,
- *    its three panels, a refused control and the leave dialog —
- *    docs/design/quiz-v2.md §10.3),
+ *    with a selection, Setup, the 26-type picker, generating, the session
+ *    preview, a question, its three panels, a refused control and the
+ *    leave dialog — docs/design/quiz-v2.md §10.3),
  *    the admin check-item queue and key audit;
  *  - the learning loop (on for every student): the Tutor home (ChatHome), a
  *    plan session (its plan sidebar), the
@@ -334,36 +334,40 @@ test("settings and a profile", async ({ page }) => {
   await expectAccessible(page, "profile: another student");
 });
 
-test("quiz: the home, the Advanced panel, a question and a verdict", async ({ page }) => {
+test("quiz: the Builder, Setup, the type picker, the preview and a verdict", async ({ page }) => {
   test.setTimeout(QUIZ_TIMEOUT_MS);
-  await page.goto(`/quiz?course=${QUIZ_COURSE}&concept=${QUIZ_NODE}&from=hub`);
+  await page.goto(`/quiz?course=${QUIZ_COURSE}&from=hub`);
 
-  await expect(page.getByTestId("quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
-  await expectAccessible(page, "quiz v2: home");
+  await expect(page.getByTestId("quiz-v2-builder")).toBeVisible({ timeout: 30_000 });
+  await expectAccessible(page, "quiz v2: builder");
+  await page.getByTestId(`quiz-v2-builder-concept-${QUIZ_NODE}`).click();
+  // With something in the tray the fixed bar gains its chips and its button.
+  await expect(page.getByTestId("quiz-v2-builder-setup")).toBeEnabled();
+  await expectAccessible(page, "quiz v2: builder with a selection");
 
-  await page.getByTestId("quiz-v2-advanced-open").click();
-  // The link's concept arrives ticked: a checklist by unit, the files, the
-  // length and the question mix, in a dialog.
-  await expect(page.getByTestId(`quiz-v2-advanced-concept-${QUIZ_NODE}`)).toBeVisible();
-  await expectAccessible(page, "quiz v2: advanced");
-  await page.getByTestId("quiz-v2-advanced-mode-twin").click();
-  await expect(
-    page.getByTestId("quiz-v2-twin-files").or(page.getByTestId("quiz-v2-files-empty")),
-  ).toBeVisible();
-  await expectAccessible(page, "quiz v2: advanced, copy an exam's format");
-  await page.getByTestId("quiz-v2-advanced-cancel").click();
-  await expect(page.getByTestId("quiz-v2-advanced")).toBeHidden();
+  await page.getByTestId("quiz-v2-builder-setup").click();
+  await expect(page.getByTestId("quiz-v2-setup")).toBeVisible();
+  await expectAccessible(page, "quiz v2: setup");
+
+  await page.getByTestId("quiz-v2-open-types").click();
+  await expect(page.getByTestId("quiz-v2-type-picker")).toBeVisible();
+  // The 26 types as a modal: a radiogroup of presets over five groups of
+  // checkboxes, which is the densest control surface in the feature.
+  await expectAccessible(page, "quiz v2: question types");
+  await page.getByTestId("quiz-v2-type-picker-cancel").click();
 
   await page.getByTestId("quiz-v2-length-quick").click();
   await page.getByTestId("quiz-v2-start").click();
   await expect(page.getByTestId("quiz-v2-loading")).toBeVisible();
   await expectAccessible(page, "quiz v2: generating");
 
-  // Building opens on question 1 by itself: there is no screen between.
-  await expect(page.getByTestId("quiz-v2-session")).toBeVisible({
+  await expect(page.getByTestId("quiz-v2-session-preview")).toBeVisible({
     timeout: GENERATE_TIMEOUT,
   });
+  await expectAccessible(page, "quiz v2: session preview");
+
+  await page.getByTestId("quiz-v2-preview-start").click();
+  await expect(page.getByTestId("quiz-v2-session")).toBeVisible();
   await expectAccessible(page, "quiz v2: a question");
 
   // The three panels that open OVER a question. Each one is a surface a
