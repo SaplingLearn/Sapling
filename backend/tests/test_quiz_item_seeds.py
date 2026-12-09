@@ -1,4 +1,4 @@
-"""Staff propose, the gates decide (§19.4 Q7, A165).
+"""Staff propose, the gates decide (§19.4 Q7, A169).
 
 The invariant this row is checked against is "the quiz still serves no check
 item", and the way it holds is that nothing here produces a check item — it

@@ -5,7 +5,7 @@ item — its stem, the group's scenario, the passage, the excerpt hint 2 pointed
 at, the study-guide section they opened during it — is marked ``copied``.
 
 It is still graded and still scored. What changes is what it is evidence OF:
-a copied CORRECT answer counts as **assisted**, at half weight (A164), and the
+a copied CORRECT answer counts as **assisted**, at half weight (A168), and the
 feedback says "Try putting it in your own words." Copying the passage into the
 answer box is a real thing students do, and it tells you nothing about whether
 they understood it — but it is not cheating either, and marking it wrong would

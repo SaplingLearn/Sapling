@@ -25,7 +25,7 @@ links Due on Study (spec §9.3, §19.2). A quiz-only retry list would be a
 second review queue that the learning system could not see.
 
 Retry items are ISOMORPHS — same concept, type and difficulty, a surface the
-student has not met (A160/§8.2) — because a re-served revealed item is never
+student has not met (A164/§8.2) — because a re-served revealed item is never
 evidence. This module picks WHAT to retry; ``services/quiz_v2/isomorphs.py``
 supplies the spare.
 

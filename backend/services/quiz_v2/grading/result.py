@@ -32,7 +32,7 @@ CORRECT_AT = 0.999
 #: Spec §8.2: a structured answer this close to right counts as correct at
 #: half weight (the `near` flag), because "almost the right order" is not the
 #: same kind of not-knowing as "the wrong order". The number is the learning
-#: loop's (§13 A157, `params.NEAR_CREDIT_MIN`): the flag and the threshold
+#: loop's (§13 A161, `params.NEAR_CREDIT_MIN`): the flag and the threshold
 #: that sets it must not be able to drift apart.
 NEAR_AT = NEAR_CREDIT_MIN
 

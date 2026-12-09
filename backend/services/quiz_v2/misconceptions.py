@@ -1,6 +1,6 @@
 """What a v2 answer tells the learning system about a wrong idea (§5.5).
 
-A157/A146's rule, unchanged, read off a v2 grade instead of a check item:
+A161/A146's rule, unchanged, read off a v2 grade instead of a check item:
 
 - a **"Sure" wrong** answer on a **verified** item whose chosen distractor
   or failed rubric criterion carries a key RECORDS that key;

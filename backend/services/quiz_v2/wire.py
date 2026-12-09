@@ -1578,7 +1578,7 @@ async def retry(session_id: str, *, user_id: str) -> dict:
     await _spares_ready(
         session_id, [by_item[m.item_id] for m in plan.retry],
         user_id=user_id, course_id=(rendered.get("session") or {}).get("course_id"))
-    # §9.3 / A160: the round serves ISOMORPHS, not the items that were
+    # §9.3 / A164: the round serves ISOMORPHS, not the items that were
     # missed. Re-serving a missed item is a memory test — the student has
     # seen its key, so the second answer measures how well they read the
     # feedback — and a revealed item is never evidence, which would make the

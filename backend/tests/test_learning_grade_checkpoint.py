@@ -164,7 +164,7 @@ def test_ignored_raw_evidence_keys_cannot_serialize_reference_or_rubric():
     sealed = cp.seal(checkpoint)
     decoded = json.loads(opened(sealed))
     # The Evidence contract as it serializes. §13 A141's `multi_concept` and
-    # A156-A158 and A164's `part_of`, `near`, `surface_type`, `part_index`
+    # A156-A162 and A168's `part_of`, `near`, `surface_type`, `part_index`
     # and `copied` are
     # dumped only when set, so a plain
     # loop observation seals byte-identically to what it did before those

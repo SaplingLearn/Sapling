@@ -265,7 +265,7 @@ def test_the_confidence_label_is_only_a_misconception_input():
 
 
 def test_a_near_answer_counts_correct_at_half_weight():
-    """A157: "almost the right order" is not the same kind of not-knowing as
+    """A161: "almost the right order" is not the same kind of not-knowing as
     "the wrong order"."""
     ev = correct_on("sequence", )
     near = Evidence(**{**ev.model_dump(), "near": True})

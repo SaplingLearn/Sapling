@@ -1,4 +1,4 @@
-"""Promoting a quiz v2 item to a check-item seed (spec §19.4 Q7, A165).
+"""Promoting a quiz v2 item to a check-item seed (spec §19.4 Q7, A169).
 
 A quiz question that has been answered by forty students, discriminates
 well and has never been reported is better evidence of a good item than

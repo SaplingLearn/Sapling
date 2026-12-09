@@ -120,7 +120,7 @@ def test_the_prompt_states_the_quality_rules_the_checking_step_enforces():
 
 
 def test_the_prompt_forbids_a_hint_that_states_the_answer():
-    """Hints are leak-checked before they are served (A159), but a writer
+    """Hints are leak-checked before they are served (A163), but a writer
     that routinely wrote leaky hints would have most of them withheld and
     the student would get nothing."""
     assert "never at the answer" in writer._SYSTEM_PROMPT or \

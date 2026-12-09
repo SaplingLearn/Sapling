@@ -149,7 +149,7 @@ class TestEvidenceWeight:
         assert weight_factors(_ev(correct=False, assisted=True, max_rung=2)) == []
 
     def test_a_part_of_a_multi_part_item_is_a_fraction_of_an_observation(self):
-        """§13 A167 (quiz v2 §8.2): answering five parts of one case is not
+        """§13 A171 (quiz v2 §8.2): answering five parts of one case is not
         five independent measurements — the parts share a stem, a setup and
         whatever the student decided first."""
         from learning.evidence import evidence_weight
@@ -189,7 +189,7 @@ class TestEvidenceWeight:
         assert evidence_weight(ev) == pytest.approx(0.5 ** 4 * 0.25)
 
     def test_a_nearly_right_structured_answer_is_correct_at_half_weight(self):
-        """§13 A157: one adjacent swap is not the wrong order, and recording
+        """§13 A161: one adjacent swap is not the wrong order, and recording
         it as incorrect would lower belief for a student who has the idea."""
         from learning.evidence import evidence_weight, weight_factors
         from learning.params import WEIGHT_NEAR
@@ -222,7 +222,7 @@ class TestEvidenceWeight:
 
     def test_neither_flag_appears_in_the_dump_unless_it_is_set(self):
         """§13 A141's rule, extended: every evidence row, fingerprint and
-        sealed checkpoint written before A167/A157 has the dict it always
+        sealed checkpoint written before A171/A161 has the dict it always
         had, so a void replay and a grade checkpoint still agree."""
         plain = _ev().model_dump()
         assert "part_of" not in plain and "near" not in plain

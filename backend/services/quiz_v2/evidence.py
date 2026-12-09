@@ -24,7 +24,7 @@ depending on the item), and when it did, that wins.
 
 **3. One observation or several?** A multi-part item is one observation per
 part, each carrying ``part_of`` so the whole item is worth about one
-observation (A167). A ``why`` is two: the answer on ``mc`` and the reason on
+observation (A171). A ``why`` is two: the answer on ``mc`` and the reason on
 ``mc_reasoned``.
 
 **4. At what weight?** Never computed here. The flags — assisted, recheck,
@@ -149,7 +149,7 @@ class ItemFacts:
     same_session_recheck: bool = False
     #: A141: the item combines an apex with its prerequisites.
     multi_concept: bool = False
-    #: A164 (spec §5.2): the written answer quoted a run of what the student
+    #: A168 (spec §5.2): the written answer quoted a run of what the student
     #: was shown. Decided by services/quiz_v2/grading/copy_check.py.
     copied: bool = False
     #: The student's stated confidence, as its 0..1 level. Stored for
@@ -294,7 +294,7 @@ def map_answer(grade: Grade, facts: ItemFacts) -> Mapping:
 
     if facts.type_key in MULTI_PART_TYPES and len(parts) > 1:
         # One observation per part, each carrying part_of so the whole item
-        # is worth about one observation rather than n (A167).
+        # is worth about one observation rather than n (A171).
         evidence = [
             _observation(
                 node_id, facts,

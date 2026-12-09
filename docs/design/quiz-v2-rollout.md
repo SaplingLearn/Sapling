@@ -163,7 +163,7 @@ is the ones that are *supposed* to be refused.
 11. Try again after a wrong or partly right answer → allowed once, and the
     first attempt's response holds the answer back.
 12. An `explain` answer pasted from the passage → graded, scored, and marked
-    assisted (A164).
+    assisted (A168).
 13. Check twice very fast → one response row (and one evidence write, #1015);
     the second request gets the stored answer with `unmoved_reason: "replayed"`.
 

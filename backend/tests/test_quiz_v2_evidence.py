@@ -159,7 +159,7 @@ def test_a_multi_select_mc_lands_on_the_reasoned_channel():
     assert map_answer(grade, facts("mc")).evidence[0].channel == "mc_reasoned"
 
 
-# ── near (A157) ─────────────────────────────────────────────────────────────
+# ── near (A161) ─────────────────────────────────────────────────────────────
 
 
 def test_a_nearly_right_order_is_a_correct_observation_at_half_weight():
@@ -306,7 +306,7 @@ def test_stated_confidence_is_carried_but_never_weighs_anything():
 
 
 def test_every_observation_names_the_surface_it_came_from():
-    """§13 A158: the per-type statistics and the format profile have to keep
+    """§13 A162: the per-type statistics and the format profile have to keep
     working after the item's own row is gone."""
     for type_key in final_types():
         for observation in map_answer(graded_fixture(type_key), facts(type_key)).evidence:
@@ -441,7 +441,7 @@ def test_7_stated_confidence_never_changes_the_belief():
 
 
 def test_a_near_miss_raises_belief_less_than_a_clean_answer_and_more_than_a_miss():
-    """A157's whole claim, measured: one adjacent swap sits between knowing
+    """A161's whole claim, measured: one adjacent swap sits between knowing
     and not knowing, and must not be recorded as either."""
     f = ITEMS["sequence"]
     near = map_answer(
@@ -497,7 +497,7 @@ def test_an_observation_is_accepted_by_the_loops_own_model():
             Evidence.model_validate(observation.model_dump())
 
 
-# ── The copy check (A164, spec §5.2) ────────────────────────────────────────
+# ── The copy check (A168, spec §5.2) ────────────────────────────────────────
 
 
 def test_a_copied_correct_answer_is_assisted_and_halved():

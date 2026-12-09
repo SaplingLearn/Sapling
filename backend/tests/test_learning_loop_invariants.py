@@ -40,10 +40,10 @@ PURE_MODULES = (
     "stem_match.py",  # A125: does a text quote a posed item's stem (texts in, hashes out)
     "item_stats.py",  # A131: classical item analysis of the journal (rows in, statistics out)
     "quiz_evidence.py",  # A132: the quiz's stated confidence and lint gate (values in, decisions out)
-    # A165 (quiz v2 §8.4): the mastery number the quiz shows (learner
+    # A169 (quiz v2 §8.4): the mastery number the quiz shows (learner
     # state in, a number out).
     "shown_mastery.py",
-    # A166 (quiz v2 §19.4 Q7): which quiz items staff may propose as
+    # A170 (quiz v2 §19.4 Q7): which quiz items staff may propose as
     # check-item seeds, and what a seed is (statistics in, a decision out).
     "quiz_item_seeds.py",
     "help_abuse.py",  # A133: help abuse over the ledger, attempt and step events (rows in, report out)
