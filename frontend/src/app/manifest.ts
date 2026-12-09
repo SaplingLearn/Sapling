@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Sapling — learn through conversation',
+    name: 'Sapling: learn through conversation',
     short_name: 'Sapling',
     description:
       'Upload your syllabus, slides and notes and Sapling maps what you know in each ' +

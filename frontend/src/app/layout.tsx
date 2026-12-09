@@ -19,7 +19,7 @@ const DESCRIPTION =
 export const metadata: Metadata = {
   metadataBase: new URL(resolveSiteUrl(process.env)),
   title: {
-    default: 'Sapling — learn through conversation',
+    default: 'Sapling: learn through conversation',
     template: '%s · Sapling',
   },
   description: DESCRIPTION,
@@ -27,16 +27,16 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     siteName: 'Sapling',
-    title: 'Sapling — learn through conversation',
+    title: 'Sapling: learn through conversation',
     description: DESCRIPTION,
     url: '/',
     images: [
-      { url: '/og.png', width: 1200, height: 630, alt: 'Sapling — learn through conversation' },
+      { url: '/og.png', width: 1200, height: 630, alt: 'Sapling: learn through conversation' },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Sapling — learn through conversation',
+    title: 'Sapling: learn through conversation',
     description: DESCRIPTION,
     images: ['/og.png'],
   },

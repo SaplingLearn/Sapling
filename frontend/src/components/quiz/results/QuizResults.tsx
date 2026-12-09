@@ -299,7 +299,7 @@ export function QuizResults({
 
       {isPerfect ? (
         <p className="quiz-results__perfect" data-testid="quiz-results-perfect">
-          Nothing to review — every answer was right.{grew ? ` ${concept.name} keeps growing on your tree.` : ""}
+          Nothing to review: every answer was right.{grew ? ` ${concept.name} keeps growing on your tree.` : ""}
         </p>
       ) : (
         <MissedList

@@ -484,8 +484,8 @@ export function withFullStop(answer: string): string {
 
 /** The miss line in plain text (the algebra key is typeset separately). */
 export function missLine(correctAnswer: string | null | undefined, correctLabel: string | undefined): string {
-  if (correctAnswer) return `Not quite — the expected answer is ${withFullStop(correctAnswer)}`;
-  if (correctLabel) return `Not quite — the answer is ${correctLabel}.`;
+  if (correctAnswer) return `Not quite. The expected answer is ${withFullStop(correctAnswer)}`;
+  if (correctLabel) return `Not quite. The answer is ${correctLabel}.`;
   return "Not quite.";
 }
 

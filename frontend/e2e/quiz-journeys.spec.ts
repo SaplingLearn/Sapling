@@ -468,7 +468,7 @@ test("ask-without-abandoning: the tutor opens over the question, streams, closes
   const correct = CORRECT_LABELS[0];
   await chooseAndSubmit(page, chosen);
   const verdict = page.getByTestId("quiz-review-verdict");
-  await expect(verdict).toContainText(`Not quite — the answer is ${correct}.`, {
+  await expect(verdict).toContainText(`Not quite. The answer is ${correct}.`, {
     timeout: SUBMIT_TIMEOUT,
   });
   await expect(verdict).toContainText(explanationOf(1, correct));
@@ -499,7 +499,7 @@ test("ask-without-abandoning: the tutor opens over the question, streams, closes
   // THE POINT: the question is exactly as it was left — same item, same
   // choice, same verdict. The old screen navigated away and lost all of it.
   await expectOnQuestion(page, 1);
-  await expect(verdict).toContainText(`Not quite — the answer is ${correct}.`);
+  await expect(verdict).toContainText(`Not quite. The answer is ${correct}.`);
   await expect(page.getByTestId(`quiz-answer-option-${chosen}`)).toHaveAttribute(
     "aria-checked",
     "true",

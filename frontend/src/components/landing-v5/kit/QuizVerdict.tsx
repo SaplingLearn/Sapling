@@ -67,7 +67,7 @@ export function QuizOutcome({ session, animate, concept = THREAD_CONCEPT }: {
         <MissedList items={missed} />
       ) : (
         <p className="quiz-results__perfect" data-testid="quiz-results-perfect">
-          Nothing to review — every answer was right.{after > before ? ` ${concept} keeps growing on your tree.` : ''}
+          Nothing to review: every answer was right.{after > before ? ` ${concept} keeps growing on your tree.` : ''}
         </p>
       )}
     </div>
