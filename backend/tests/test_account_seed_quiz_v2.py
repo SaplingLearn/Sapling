@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 
 import pytest
 
@@ -431,14 +431,17 @@ def test_quick_review_plan_reads_the_seeded_state(seeded):
     graph = {n["concept_name"]: n for n in _rows(seeded, "graph_nodes")
              if n["course_id"] == _session(seeded, "finished_mixed")["course_id"]}
     states = _states(seeded)
-    now = datetime.now(timezone.utc)
+    # Midday of the seed's day, not the clock: every review is seeded at
+    # 18:00, so after 18:00 UTC a date eight days out is seven whole days away
+    # and "coming within a week" would turn on the hour the suite runs.
+    now = datetime.combine(TODAY, time(12), tzinfo=timezone.utc)
     needs = [
         planner.ConceptNeed(
             node_id=n["id"], name=name, mastery=shown_mastery(states.get(n["id"])),
             stale=review_rules.is_due_state(states.get(n["id"]), now))
         for name, n in graph.items()
     ]
-    plan = review_rules.plan(needs, states)
+    plan = review_rules.plan(needs, states, now=now)
     assert plan["due_total"] == 4 and plan["questions"] == 4
     assert [d["name"] for d in plan["due"]] == sorted(
         (d["name"] for d in plan["due"]), key=lambda n: shown_mastery(states[graph[n]["id"]]))
