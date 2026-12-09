@@ -27,6 +27,9 @@ export const FAN_DROP = 150;
 
 /** A leaving or arriving card is drawn above the whole deck. */
 const ABOVE = 100;
+/** What stands beside the deck (its squirrel) is drawn above even a card
+ *  in flight, so a card that leaves or comes in passes behind it. */
+export const OVER_FLIGHT = ABOVE + 100;
 /** One card's move to its next place, a flight off or onto the deck, and
  *  the wait between two cards that fly (ms). */
 export const SHIFT_MS = 720;

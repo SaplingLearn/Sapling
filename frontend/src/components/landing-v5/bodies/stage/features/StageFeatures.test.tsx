@@ -94,7 +94,9 @@ describe('the features section', () => {
     expect(FEATURES.map((f) => f.name)).toContain('Knowledge tree');
     expect(FEATURES.map((f) => f.name)).not.toContain('Study rooms');
     render(<StageFeatures onBeta={() => {}} />);
-    expect(screen.getByTestId('landing-feature-tree').querySelector('svg')).not.toBeNull();
+    // Its picture is a recording of the app's tree, loaded when it plays:
+    // the card says what it shows.
+    expect(screen.getByTestId('landing-feature-tree').textContent).toContain('See what you know');
   });
 });
 
@@ -138,7 +140,8 @@ describe('the deck on its own', () => {
     show(1);
     fireEvent.pointerEnter(screen.getByTestId('landing-features-stack'));
     fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
-    act(() => void vi.advanceTimersByTime(TURN_EVERY_MS - 1));
+    const notes = FEATURES.find((f) => f.id === 'notes')?.stay ?? TURN_EVERY_MS;
+    act(() => void vi.advanceTimersByTime(notes - 1));
     expect(id()).toBe('notes');
     act(() => void vi.advanceTimersByTime(1));
     expect(id()).toBe('calendar');

@@ -7,6 +7,7 @@ import {
   listGradescopeLinks,
   syncGradescopeCourse,
   type GradescopeLink,
+  type GradescopeSyncResult,
 } from "@/lib/api/gradescope";
 import { humanizeError } from "@/lib/errorMessage";
 import { gradescopeConnectionState, needsGradescopeSignIn } from "./gradescopeState";
@@ -18,16 +19,31 @@ type Connection =
   | { kind: "loading" | "unavailable" | "disconnected" | "unlinked" }
   | { kind: "linked"; link: GradescopeLink };
 
+/** The landing page's recording of the gradebook (landing-v5 Grades card):
+ *  the course is linked to `link` from the start, a press syncs through
+ *  `sync`, and a sync is stamped `now`. Nothing is read from the network or
+ *  read from or written to this device, and no link prefetches. Unset in
+ *  the app. */
+export type GradescopeRecording = {
+  link: GradescopeLink;
+  sync: () => Promise<GradescopeSyncResult>;
+  now: Date;
+};
+
 type Props = {
   userId: string;
   courseId: string;
   semester: string | undefined;
   onSynced: () => void;
+  recording?: GradescopeRecording;
 };
 
-export function CourseGradescope({ userId, courseId, semester, onSynced }: Props) {
+export function CourseGradescope({ userId, courseId, semester, onSynced, recording }: Props) {
   const preferenceKey = `sapling.gradescope.auto:${JSON.stringify([userId, courseId, semester])}`;
-  const [connection, setConnection] = React.useState<Connection>({ kind: "loading" });
+  const [connection, setConnection] = React.useState<Connection>(
+    recording ? { kind: "linked", link: recording.link } : { kind: "loading" },
+  );
+  const recorded = recording !== undefined;
   const [auto, setAuto] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState("");
@@ -43,6 +59,7 @@ export function CourseGradescope({ userId, courseId, semester, onSynced }: Props
   }, []);
 
   React.useEffect(() => {
+    if (recorded) return;
     let cancelled = false;
     try { setAuto(localStorage.getItem(preferenceKey) === "on"); }
     catch { setAuto(false); }
@@ -65,7 +82,7 @@ export function CourseGradescope({ userId, courseId, semester, onSynced }: Props
     }
     void load();
     return () => { cancelled = true; };
-  }, [userId, courseId, semester, preferenceKey]);
+  }, [userId, courseId, semester, preferenceKey, recorded]);
 
   const sync = React.useCallback(async () => {
     if (!linked || running.current) return;
@@ -74,12 +91,12 @@ export function CourseGradescope({ userId, courseId, semester, onSynced }: Props
     setBusy(true);
     setMessage("");
     try {
-      const result = await syncGradescopeCourse(userId, courseId, semester);
+      const result = await (recording ? recording.sync() : syncGradescopeCourse(userId, courseId, semester));
       if (!active.current) return;
       if (result.failed) {
         setMessage("Some Gradescope assignments couldn’t be synced.");
       } else {
-        setConnection({ kind: "linked", link: { ...linked, last_synced_at: new Date().toISOString() } });
+        setConnection({ kind: "linked", link: { ...linked, last_synced_at: (recording?.now ?? new Date()).toISOString() } });
         setMessage("Gradescope synced.");
       }
       if (result.inserted || result.updated) onSynced();
@@ -91,7 +108,7 @@ export function CourseGradescope({ userId, courseId, semester, onSynced }: Props
       running.current = false;
       if (active.current) setBusy(false);
     }
-  }, [linked, userId, courseId, semester, onSynced]);
+  }, [linked, userId, courseId, semester, onSynced, recording]);
 
   React.useEffect(() => {
     if (!auto || !linked) return;
@@ -113,6 +130,10 @@ export function CourseGradescope({ userId, courseId, semester, onSynced }: Props
 
   function toggle() {
     const next = !auto;
+    if (recorded) {
+      setAuto(next);
+      return;
+    }
     try {
       localStorage.setItem(preferenceKey, next ? "on" : "off");
       setAuto(next);
@@ -131,7 +152,7 @@ export function CourseGradescope({ userId, courseId, semester, onSynced }: Props
           </button>
           <div className="flex flex-wrap items-center gap-2 text-xs text-text-dim">
             {syncedAt && <time dateTime={syncedAt}>Synced {new Date(syncedAt).toLocaleString()}</time>}
-            <Link href="/settings/connections">Settings</Link>
+            <Link href="/settings/connections" prefetch={recorded ? false : undefined}>Settings</Link>
           </div>
           <label className="flex items-center gap-2 text-sm text-text-dim">
             <input type="checkbox" role="switch" checked={auto} onChange={toggle} />
@@ -140,7 +161,7 @@ export function CourseGradescope({ userId, courseId, semester, onSynced }: Props
         </>
       ) : (
         <>
-          <Link href="/settings/connections" className="btn btn--sm no-underline">
+          <Link href="/settings/connections" prefetch={recorded ? false : undefined} className="btn btn--sm no-underline">
             {connection.kind === "disconnected" ? "Set up Gradescope sync" : "Gradescope settings"}
           </Link>
           {connection.kind === "unlinked" && <span className="text-xs text-text-muted">No matching Gradescope course.</span>}

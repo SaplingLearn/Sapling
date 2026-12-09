@@ -25,9 +25,9 @@
  * wants a way to stop anything that moves on its own, so a Pause / Play is
  * there for the keyboard, unseen until Tab reaches it (as the reel's is).
  *
- * The front card's picture plays its tool in use, once, each time the card
- * comes to the front while the deck is on screen (FeatureArt,
- * art.module.css): the card is marked `data-play` and the rest is CSS.
+ * The front card's picture plays its tool in use, a recording of the app's
+ * own screen (FeatureArt, ./art), while the deck is on screen: the card is
+ * marked `data-play`, and a card the deck turns away from starts over.
  *
  * Under 1024 px there is no fan: the tabs scroll sideways and the one card
  * stacks its words over its picture. Under reduced motion nothing moves:
@@ -44,12 +44,12 @@ import { fitOneLine } from '@/components/landing-v5/kit/oneLine';
 import { D2, LABEL, SENTENCE, WRAP } from '@/components/landing-v5/kit/typography';
 import { useOnScreenMotion } from '@/components/landing-v5/kit/useOnScreenMotion';
 import { cn } from '@/lib/cn';
-import { LEAN } from '../../../squirrel/poses/lean';
+import { POINT } from '../../../squirrel/poses/point';
 import { Squirrel } from '../../../squirrel/Squirrel';
 import { HALF_SEAMS } from '../seams';
 import { FeatureArt } from './FeatureArt';
 import { FEATURES, faceOf, panelId, tabId, wellOf, type Feature } from './features';
-import { FAN_DROP, restPose, slotOf, transformOf } from './stack';
+import { FAN_DROP, OVER_FLIGHT, restPose, slotOf, transformOf } from './stack';
 import { useStackMotion } from './useStackMotion';
 
 /** How long the deck rests on a card before it turns to the next (ms): its
@@ -59,7 +59,7 @@ export const TURN_EVERY_MS = 6500;
 /** How much of the deck must show before it plays and turns. */
 const IN_VIEW = 0.35;
 
-const SQUIRREL = { lean: LEAN };
+const SQUIRREL = { point: POINT };
 const COUNT = FEATURES.length;
 
 const FOCUS = 'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]';
@@ -275,13 +275,16 @@ export function StageFeatures({ onBeta, ctaLabel }: { onBeta: () => void; ctaLab
             {turning ? <Pause aria-hidden size={16} strokeWidth={2.2} /> : <Play aria-hidden size={16} strokeWidth={2.2} />}
           </button>
 
-          <div ref={stage} style={{ '--fan-drop': `${FAN_DROP}px` } as CSSProperties} className={STAGE} data-testid="landing-features-stack">
-            {/* Beside the deck, its feet on the front card's foot line. */}
+          <div ref={stage} style={{ '--fan-drop': `${FAN_DROP}px`, '--over': OVER_FLIGHT } as CSSProperties} className={STAGE} data-testid="landing-features-stack">
+            {/* Beside the deck, its feet on the front card's foot line,
+                pointing at it: a whole pose (the lean is cut flat at its
+                hips, drawn to stand behind an edge, and read as severed out
+                here). Above the cards, so one in flight passes behind it. */}
             <Squirrel
-              pose="lean"
+              pose="point"
               poses={SQUIRREL}
               testId="squirrel-features"
-              className="absolute bottom-[var(--fan-drop)] left-0 h-[clamp(112px,_11vw,_168px)] w-auto max-lg:hidden"
+              className="absolute bottom-[var(--fan-drop)] left-0 z-[var(--over)] h-[clamp(112px,_11vw,_168px)] w-auto max-lg:hidden"
             />
             {FEATURES.map((feature, i) => (
               <FeatureCard
