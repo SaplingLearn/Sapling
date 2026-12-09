@@ -62,7 +62,9 @@ async def aload_inputs(guide: GuideRow, material_ids: list[str]) -> Inputs:
     # The graph is keyed on the abstract course. The lookup is cached, but its
     # first call per offering reads the database.
     course_id = await run_in_threadpool(academics.offering_course_id, guide.offering_id)
-    scores = await signals.amastery(guide.user_id, course_id) if course_id else {}
+    # The skill every screen shows (spec §13 A160): the outline's tiers and
+    # shares match the rest of the app, and Not started reads as unexplored.
+    scores = await signals.askills(guide.user_id, course_id) if course_id else {}
     taught = [name for source in sources for name in source.concepts]
     history = guide.use_history and bool(scores)
     due_date = None

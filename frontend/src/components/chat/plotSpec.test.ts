@@ -28,18 +28,27 @@ afterEach(() => {
 // math-codegen as raw JavaScript.
 const PAYLOAD = 'x + ["(globalThis.__plotHit=1, 0)"]';
 
-describe("the payload is live (control)", () => {
-  it("runs when function-plot compiles it unvalidated", () => {
-    // Proves the rejections below guard a real gadget, not a hypothetical.
-    // If a function-plot upgrade defuses it this fails: re-check C1 then.
-    // The default (interval) sampler, as a plain `plot: <expr>` series uses.
-    // It may throw afterwards; the side effect has already run by then.
-    try {
-      EvalInterval({ fn: PAYLOAD }, "fn", { x: { lo: 1, hi: 1 } });
-    } catch {
-      /* evaluation error after the injected code ran */
+describe("the payload under the patched dependency (control)", () => {
+  // C1 was live through math-codegen 0.4.3: a string in an array literal was
+  // emitted as raw JavaScript. 0.4.4 (GHSA-p6x5-p4xf-cc4r, 2026-12) emits it
+  // as a string, so none of these runs through either sampler any more.
+  // safeExpression below stays as the second layer. If this fails, the
+  // lockfile has gone back to a vulnerable math-codegen: fix that first.
+  it.each([
+    PAYLOAD,
+    "x + ['(globalThis.__plotHit=1, 0)']",
+    "x + [`(globalThis.__plotHit=1, 0)`]",
+    'x + [["(globalThis.__plotHit=1, 0)"]]',
+    '"(globalThis.__plotHit=1, 0)"',
+  ])("does not run %s", (fn) => {
+    for (const evaluate of [EvalInterval, EvalBuiltIn]) {
+      try {
+        evaluate({ fn }, "fn", { x: { lo: 1, hi: 1 } } as never);
+      } catch {
+        /* an evaluation error is fine; running the string is not */
+      }
     }
-    expect(g.__plotHit).toBe(1);
+    expect(g.__plotHit).toBeUndefined();
   });
 });
 

@@ -13,7 +13,6 @@ from services.study_guides import cards, scopes, signals, store
 from services.study_guides.errors import StudyGuideError
 from services.study_guides.scopes import Scope
 from services.study_guides.store import GuideRow
-from learning.mastery import ladder_tier
 
 _WITHHELD = {"correct_id": None, "explain_correct": None, "explain_incorrect": None}
 
@@ -81,7 +80,7 @@ async def _amastery(guide: GuideRow, course_id: str) -> dict[str, Tier]:
     if not mentioned or not course_id:
         return {}
     # spec §13 A160: the skill every screen shows, cut by the one ladder
-    live = {name: ladder_tier(skill) for name, skill in (await signals.askills(guide.user_id, course_id)).items()}
+    live = signals.tiers(await signals.askills(guide.user_id, course_id))
     by_key = {signals.concept_key(name): tier for name, tier in live.items()}
     return {
         name: by_key[signals.concept_key(name)]

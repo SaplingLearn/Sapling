@@ -409,3 +409,49 @@ def test_completed_old_operation_receipt_replays_before_order_or_version_checks(
     current = deepcopy(transport.committed_states)
     replay = run_with(factory, {"evidence": [old]})
     assert replay == initial and transport.committed_states == current
+
+
+# ── committed_weight (spec §13 A157: the verdict's credit reads the journal) ──
+
+
+def _journal_world(monkeypatch, rows):
+    import learning.evidence_transaction as tx
+
+    seen = {}
+
+    class _Table:
+        def select(self, columns, filters=None, **kw):
+            seen.update(columns=columns, filters=filters)
+            return rows
+
+    monkeypatch.setattr(tx, "table", lambda name: _Table())
+    return seen
+
+
+def test_committed_weight_is_the_journaled_weight_of_that_answer(monkeypatch):
+    import uuid
+
+    from learning.evidence_transaction import committed_weight
+
+    op = str(uuid4())
+    ids = [str(uuid.uuid5(uuid.UUID(op), str(seq))) for seq in range(2)]
+    seen = _journal_world(monkeypatch, [
+        {"id": ids[1], "node_id": "parent", "question_hash": None, "weight": 0.5},
+        {"id": ids[0], "node_id": "n1", "question_hash": "qh", "weight": WEIGHT_SAME_SITTING},
+    ])
+    receipt = {"changes": [{}, {}]}
+    assert committed_weight("u1", op, receipt, "n1", "qh") == WEIGHT_SAME_SITTING
+    assert "weight" in seen["columns"]
+    # owner-scoped through the node, by the ids the commit gave its rows
+    assert seen["filters"] == {"id": f"in.({','.join(ids)})", "graph_nodes.user_id": "eq.u1"}
+    assert committed_weight("u1", op, receipt, "n1", "other") is None
+
+
+def test_committed_weight_refuses_a_journal_it_cannot_read_whole(monkeypatch):
+    from learning.evidence_transaction import committed_weight
+
+    _journal_world(monkeypatch, [])  # the commit's rows are not there
+    with pytest.raises(PlanningPersistenceUnavailable):
+        committed_weight("u1", str(uuid4()), {"changes": [{}]}, "n1", "qh")
+    with pytest.raises(PlanningPersistenceUnavailable):
+        committed_weight("u1", str(uuid4()), {}, "n1", "qh")  # not a receipt

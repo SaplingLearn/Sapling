@@ -533,9 +533,12 @@ it Not started; one perfect quiz read 99.7% and Mastered). Four rows:
   migration; the A123 replay re-decides only the rows journaled with the
   factor (a void can only end a sitting earlier), so a journal with nothing
   void still replays exactly. From scratch, five right multiple-choice answers
-  in one quiz now read about 83% (was 99.7%). Known gap: a loop check's
-  verdict credit (#866 K07) is sealed before the writer runs, so it does not
-  yet name this factor. Code: `learning/evidence.py::in_same_sitting`,
+  in one quiz now read about 83% (was 99.7%). A loop check's verdict credit
+  (#866 K07) names the factor too: no receipt field carries the sitting, so
+  `checkpoint._credited` reads the weight the journal holds for the answer
+  (`evidence_transaction.committed_weight`) and marks the sitting when that is
+  the sitting's weight; an unreadable journal leaves the receipt's credit.
+  Code: `learning/evidence.py::in_same_sitting`,
   `services/graph_service.py::_marked_sitting`,
   `learning/evidence_replay.py::replayed_weight`.
 - **A158**: the Mastered badge (`skill_mastered`) needs, on top of
@@ -560,10 +563,9 @@ it Not started; one perfect quiz read 99.7% and Mastered). Four rows:
   cut by the ladder (`learning/mastery.py::ladder_tier`) and worded by it
   (Not started, Getting started, Developing, Proficient); "Mastered" names only
   the A158 badge. A shown skill is capped at 99%, since the model never reaches
-  certainty. Not moved: a study guide's section tier and weight are still cut
-  from the stored score when the guide is written, because they are in the
-  writer's prompt and its recorded eval requests; the reader words them as a
-  snapshot. Code: `services/quiz_learning.py::skill_wire`,
+  certainty. A study guide's plan, its writer's outline tiers and shares, and
+  its reader all read the same skill (`signals.askills`); a section's tier is
+  the one at writing time, which the reader says. Code: `services/quiz_learning.py::skill_wire`,
   `learning/mastery.py::ladder_tier`, `learning/quiz_plan.py::SKILL_PERCENT_MAX`,
   `services/topic_checklist_service.py::_shown_skills`,
   `services/study_guides/signals.py::askills`; frontend
