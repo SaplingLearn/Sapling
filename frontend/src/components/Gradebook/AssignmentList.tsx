@@ -20,6 +20,12 @@ interface Props {
   onEditGrade: (id: string, pointsEarned: number | null) => void;
   onEditFull: (a: GradedAssignment) => void;
   highlightedCategory?: string | null;
+  /** The list's search text and category filter ("" = all), owned by the
+   *  page so a composition-bar click can clear one that hides its category. */
+  search: string;
+  onSearchChange: (search: string) => void;
+  filter: string;
+  onFilterChange: (filter: string) => void;
 }
 
 type SortKey = "due" | "name" | "score";
@@ -43,6 +49,10 @@ export function AssignmentList({
   onEditGrade,
   onEditFull,
   highlightedCategory,
+  search,
+  onSearchChange,
+  filter,
+  onFilterChange,
 }: Props) {
   const dropped = droppedIds ?? new Set<string>();
   const sortedCats = React.useMemo(
@@ -55,9 +65,7 @@ export function AssignmentList({
     return new Map(curvedAssignments.map((a) => [a.id, a]));
   }, [curvedAssignments]);
 
-  const [search, setSearch] = React.useState("");
   const [sort, setSort] = React.useState<SortKey>("due");
-  const [filter, setFilter] = React.useState("");
   const grouped = React.useMemo(() => {
     const map = new Map<string | null, GradedAssignment[]>();
     const query = search.trim().toLocaleLowerCase();
@@ -104,7 +112,7 @@ export function AssignmentList({
               placeholder="Search"
               label="Search assignments"
               value={search}
-              onChange={setSearch}
+              onChange={onSearchChange}
               trailing={
                 <>
                   <SearchFieldMenu
@@ -126,7 +134,7 @@ export function AssignmentList({
                       ...sortedCats.map(cat => ({ value: cat.id, label: cat.name, swatch: categoryColor(cat.name) })),
                       ...(assignments.some(a => !a.category_id) ? [{ value: "uncategorized", label: "Uncategorized", swatch: "none" }] : []),
                     ]}
-                    onChange={value => setFilter(value === "all" ? "" : value)}
+                    onChange={value => onFilterChange(value === "all" ? "" : value)}
                   />
                 </>
               }

@@ -7,7 +7,7 @@
     "src/components/screens/Admin.tsx": 1071,
     "src/components/screens/AdminAnalytics.tsx": 898,
     "src/components/screens/Dashboard.tsx": 866,
-    "src/components/screens/Gradebook/Course.tsx": 1166,
+    "src/components/screens/Gradebook/Course.tsx": 1165,
     "src/components/screens/Social.tsx": 1413,
     "src/lib/graph/radialLayout.ts": 1022
   }

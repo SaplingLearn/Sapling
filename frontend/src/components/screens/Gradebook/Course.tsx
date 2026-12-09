@@ -38,6 +38,8 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/cn";
 
+const CURVE_MODES = [{ value: "raw" as const, label: "Raw" }, { value: "curved" as const, label: "Curved" }];
+
 const DEFAULT_SCALE: LetterScaleTier[] = [
   { letter: "A",  min: 93 },
   { letter: "A-", min: 90 },
@@ -237,12 +239,14 @@ export function GradebookCourseScreen({ courseId }: Props) {
   const [editWeights, setEditWeights] = React.useState(false);
   const [editScale, setEditScale] = React.useState(false);
   const [highlightedCategory, setHighlightedCategory] = React.useState<string | null>(null);
+  const [listSearch, setListSearch] = React.useState("");
+  const [listFilter, setListFilter] = React.useState("");
   const [assignModal, setAssignModal] = React.useState<{
     open: boolean;
     initial: import("@/lib/types").GradedAssignment | null;
   }>({ open: false, initial: null });
   const [predictorCurveEnabled, setPredictorCurveEnabled] = React.useState(false);
-  const [hypotheticals, setHypotheticals] = React.useState<
+  const [triedScores, setHypotheticals] = React.useState<
     Map<string, { earned: number; possible: number; curveClassMean: number | null; curveClassSd: number | null }>
   >(new Map());
   const [curveSettingsOpen, setCurveSettingsOpen] = React.useState(false);
@@ -328,17 +332,26 @@ export function GradebookCourseScreen({ courseId }: Props) {
   );
 
   const focusCategory = React.useCallback((categoryId: string) => {
-    const el = document.getElementById(`category-${categoryId}`);
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    // Show the category first: a search or another category's filter would
+    // leave it unrendered, with nothing to scroll to.
+    setListSearch("");
+    setListFilter((f) => (f && f !== categoryId ? "" : f));
     setHighlightedCategory(categoryId);
     window.setTimeout(() => setHighlightedCategory(null), 1600);
+    const scroll = () => document.getElementById(`category-${categoryId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.requestAnimationFrame(scroll);
   }, []);
 
   const ungradedAssignments = React.useMemo(
     () => (data?.assignments ?? []).filter((a) => a.points_earned === null),
     [data],
   );
+
+  // Tried scores for assignments that are still ungraded: one graded since
+  // (in the modal, by a Gradescope sync) or deleted no longer predicts.
+  const hypotheticals = React.useMemo(() => new Map(
+    [...triedScores].filter(([id]) => ungradedAssignments.some((a) => a.id === id)),
+  ), [triedScores, ungradedAssignments]);
 
   // The predictor is always on the page; a prediction exists once a score is tried.
   const isPredicting = hypotheticals.size > 0;
@@ -493,13 +506,9 @@ export function GradebookCourseScreen({ courseId }: Props) {
         actions={
           <>
             {data && hasCurve && (
-              <Toggle
-                size="sm"
-                testid="gradebook-curve-mode"
-                options={[{ value: "raw", label: "Raw" }, { value: "curved", label: "Curved" }]}
+              <Toggle size="sm" testid="gradebook-curve-mode" options={CURVE_MODES}
                 value={data.curve_mode === "curved" ? "curved" : "raw"}
-                onChange={(mode) => { if (mode !== data.curve_mode) void handleToggleCurveMode(); }}
-              />
+                onChange={(mode) => { if (mode !== data.curve_mode) void handleToggleCurveMode(); }} />
             )}
             <BackLink
               href={data?.semester ? `/gradebook?semester=${encodeURIComponent(data.semester)}` : "/gradebook"}
@@ -548,19 +557,11 @@ export function GradebookCourseScreen({ courseId }: Props) {
                     ? (predictedProjection?.current ?? null)
                     : null
                 }
-                policyActions={
-                  <>
-                    <Button variant="link" className="text-sm" onClick={() => setEditWeights(true)}>
-                      Edit weights
-                    </Button>
-                    <Button variant="link" className="text-sm" onClick={() => setEditScale(true)}>
-                      Letter scale
-                    </Button>
-                    <Button variant="link" className="text-sm" title="Bell curve policy" onClick={() => setCurveSettingsOpen(true)}>
-                      Curve
-                    </Button>
-                  </>
-                }
+                policyActions={([
+                  ["Edit weights", setEditWeights], ["Letter scale", setEditScale], ["Curve", setCurveSettingsOpen],
+                ] as const).map(([label, open]) => (
+                  <Button key={label} variant="link" className="text-sm" onClick={() => open(true)}>{label}</Button>
+                ))}
                 onSegmentClick={focusCategory}
                 isPredicted={isPredicting}
               />
@@ -581,6 +582,10 @@ export function GradebookCourseScreen({ courseId }: Props) {
                 categories={data.categories}
                 droppedIds={droppedAssignmentIds(data.categories, data.assignments)}
                 highlightedCategory={highlightedCategory}
+                search={listSearch}
+                onSearchChange={setListSearch}
+                filter={listFilter}
+                onFilterChange={setListFilter}
                 onAdd={() => setAssignModal({ open: true, initial: null })}
                 onEditFull={(a) => setAssignModal({ open: true, initial: a })}
                 onEditGrade={onEditGrade}

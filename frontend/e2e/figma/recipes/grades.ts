@@ -274,9 +274,10 @@ const syllabusExtract = (weights: number[]) => ({
 });
 
 async function syllabusPick(page: Page): Promise<void> {
+  // Upload syllabus opens from the empty semester (the top bar has none).
+  await mockJson(page, "/api/gradebook/summary", { courses: [], gpa: null, semester: "Spring 2026" });
   await page.goto("/gradebook");
-  await visible(page, "gradebook-transcript-open");
-  await page.getByRole("button", { name: "Upload syllabus" }).first().click();
+  await page.getByTestId("gradebook-upload-syllabus").click();
   const select = dialog(page).getByLabel("Course");
   await expect(select.locator(`option[value="${COURSE_CS101}"]`)).toHaveCount(1, { timeout: 30_000 });
   await select.selectOption(COURSE_CS101);
@@ -773,7 +774,7 @@ const coursePage: RecipeBook = {
     run: async (page) => {
       await hold(page, COURSE_DETAIL, "GET");
       await page.goto(CS101_S26);
-      await expect(page.getByRole("link", { name: "← Gradebook" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("link", { name: "Back to Grades" })).toBeVisible({ timeout: 30_000 });
       await expect(page.locator("main .skeleton").first()).toBeVisible();
     },
   },
@@ -819,7 +820,7 @@ const coursePage: RecipeBook = {
     run: async (page) => {
       await openCourse(page, course({ categories: [], assignments: [], percent: null, letter: null }));
       await text(page, /No categories yet/);
-      await expect(page.getByRole("button", { name: "Edit Weights" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Edit weights" })).toBeVisible();
     },
   },
 
@@ -959,22 +960,23 @@ const coursePage: RecipeBook = {
         page,
         course({ assignments: ASGS.filter((a) => a.points_earned !== null) }),
       );
-      await text(page, "Predict your grade by adding an unscored assignment.");
+      await text(page, "Add an assignment without a score to try one here.");
     },
   },
 
   "course/predictor-collapsed": {
     run: async (page) => {
       await openCourse(page, course());
-      await expect(page.getByRole("button", { name: /Predict My Grade/ })).toBeVisible();
+      // Always open: the idle predictor, before any score is tried.
+      await visible(page, "gradebook-predictor");
     },
   },
 
   "course/predictor-open": {
     run: async (page) => {
       await openCourse(page, course());
-      await page.getByRole("button", { name: /Predict My Grade/ }).click();
-      await text(page, "Hypothetical Scores");
+      await page.getByTestId("gradebook-predictor").locator('input[type="range"]').first().press("ArrowRight");
+      await visible(page, "gradebook-predicted");
       await expect(page.locator(".chip--accent", { hasText: "Predicted" })).toBeVisible();
     },
   },
@@ -987,7 +989,6 @@ const coursePage: RecipeBook = {
           assignments: [...ASGS, asg("fig-a-quiz", "Pop quiz (points TBA)", "fig-cat-exam", null, null, null)],
         }),
       );
-      await page.getByRole("button", { name: /Predict My Grade/ }).click();
       await text(page, "⚠ No Total Score");
     },
   },
@@ -995,10 +996,7 @@ const coursePage: RecipeBook = {
   "course/predictor-curved": {
     run: async (page) => {
       await openCourse(page, CURVED);
-      await page.getByRole("button", { name: /Predict My Grade/ }).click();
-      await text(page, "Hypothetical Scores");
-      // Topbar has its own Raw/Curved pill; the predictor's is the last one.
-      await page.getByRole("button", { name: "Curved", exact: true }).last().click();
+      await page.getByTestId("gradebook-predictor-curve-curved").click();
       await text(page, "Bell Curve:");
       await text(page, "✓ Curve Active");
     },
@@ -1081,7 +1079,7 @@ const coursePage: RecipeBook = {
   "course/edit-weights": {
     run: async (page) => {
       await openCourse(page, course());
-      await page.getByRole("button", { name: "Edit Weights" }).click();
+      await page.getByRole("button", { name: "Edit weights" }).click();
       await expect(page.getByRole("dialog", { name: "Edit categories & weights" })).toBeVisible();
       await expect(dialog(page).getByText(/Total: 100\.0% ✓/)).toBeVisible();
     },
@@ -1090,7 +1088,7 @@ const coursePage: RecipeBook = {
   "course/edit-weights-invalid": {
     run: async (page) => {
       await openCourse(page, course());
-      await page.getByRole("button", { name: "Edit Weights" }).click();
+      await page.getByRole("button", { name: "Edit weights" }).click();
       const firstWeight = dialog(page).locator('input[type="number"][max="100"]').first();
       await firstWeight.fill("45");
       await expect(dialog(page).getByText(/need 100%/)).toBeVisible();
@@ -1100,7 +1098,7 @@ const coursePage: RecipeBook = {
   "course/edit-weights-dragover": {
     run: async (page) => {
       await openCourse(page, course());
-      await page.getByRole("button", { name: "Edit Weights" }).click();
+      await page.getByRole("button", { name: "Edit weights" }).click();
       const rows = dialog(page).locator("li[draggable]");
       await expect(rows).toHaveCount(4);
       await rows.nth(0).dispatchEvent("dragstart");
@@ -1112,7 +1110,7 @@ const coursePage: RecipeBook = {
   "course/letter-scale": {
     run: async (page) => {
       await openCourse(page);
-      await page.getByRole("button", { name: "Letter Scale" }).click();
+      await page.getByRole("button", { name: "Letter scale" }).click();
       await expect(page.getByRole("dialog", { name: "Letter scale" })).toBeVisible();
     },
   },
@@ -1120,7 +1118,7 @@ const coursePage: RecipeBook = {
   "course/letter-scale-invalid": {
     run: async (page) => {
       await openCourse(page);
-      await page.getByRole("button", { name: "Letter Scale" }).click();
+      await page.getByRole("button", { name: "Letter scale" }).click();
       await dialog(page).locator('input[type="number"]').first().fill("10");
       await expect(dialog(page).getByText("Tiers must be sorted descending by minimum.")).toBeVisible();
     },
