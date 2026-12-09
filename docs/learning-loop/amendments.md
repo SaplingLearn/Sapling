@@ -19,10 +19,10 @@ without a validated cut-point" (a candidate for an A/B test, not a research
 finding); "reopen" means the row changed a package that was already built;
 "owner decision" means the product owner decided it, not a reviewer.
 
-**Numbering.** Rows run from A1 to A156. **A56–A59 and A64–A69 were never
+**Numbering.** Rows run from A1 to A160. **A56–A59 and A64–A69 were never
 assigned** (packages built in parallel reserved number ranges; nothing in the
 repository cites those numbers; since A142 the spec's table says so where
-they would be). There are 143 rows, all indexed below. A143–A147 are one
+they would be). There are 147 rows, all indexed below. A143–A147 are one
 package, the quiz in the learning system (five flags, all off by default).
 
 **Status markers.** Most rows are in force. These are not, or not wholly:
@@ -96,7 +96,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 
 ## By theme
 
-### Evidence and the learner model (17)
+### Evidence and the learner model (21)
 
 | A | Area | Change | Main code |
 |---|---|---|---|
@@ -117,6 +117,10 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A144 | quiz | The learner model chooses each quiz question's difficulty and misconception target; the model only writes it, behind `quiz_planned_questions` | `backend/learning/quiz_plan.py::question_specs` |
 | A146 | quiz | The quiz records a "Sure" wrong answer's tagged misconception and resolves one (A127), behind `quiz_misconceptions` | `backend/services/quiz_learning.py::misconceptions_after_submit` |
 | A150 | starting belief | A stored score is a concept's starting belief (supersedes HANDOFF-03), journaled so the void replay starts there too; a never-studied concept stays off the map when propagation reaches it | `backend/learning/learner_state.py::unmeasured_state` |
+| A157 | same sitting | The first graded answer on a concept in a sitting counts in full; later ones in the same sitting (no answer of its own for 3 hours ends it) count at 0.25, right or wrong; the void replay re-decides only rows journaled with the factor (amends §3.1, extends A154) | `backend/learning/evidence.py::in_same_sitting` |
+| A158 | Mastered badge | The badge also needs the concept to have held up: a correct strong unassisted answer at least 7 days after its first graded answer | `backend/learning/mastery.py::held_up_nodes` |
+| A159 | exam readiness | An exam's readiness is served today and on its day (each covered concept's skill read at the exam's date) | `backend/services/study/readiness.py::get_readiness` |
+| A160 | no skill until measured | The quiz plan and learner-next send no skill (null `p_known` and `band`, `measured: false`) for a concept with no graded answer of its own; the prior still ranks it | `backend/services/quiz_learning.py::skill_wire` |
 
 ### Measurement and evaluation (16)
 
@@ -423,6 +427,10 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A152 | Teaching policy | guide ask | A study guide's Ask teaches from the first turn through `guide_ask` (extends A99) |
 | A153 | Learner model | model agreement | Planning, probe, attempts, slips and review bands agree with the learner model (extends A120, A122) |
 | A154 | Learner model | one opportunity per operation | One learn step per concept per graded operation (amends §3.1) |
+| A157 | Evidence and the learner model | same sitting | Later answers on a concept in one sitting count at 0.25 (amends §3.1) |
+| A158 | Evidence and the learner model | Mastered badge | The badge also needs a strong unassisted right answer a week after the first |
+| A159 | Evidence and the learner model | exam readiness | Readiness today and on the exam's day |
+| A160 | Evidence and the learner model | no skill until measured | No skill on the wire for a concept never graded; never the prior |
 
 ## Where the spec and the code disagree
 
@@ -508,3 +516,38 @@ in §13:
   names; unreadable checks or a lost help row make nothing (503). Owner
   decision 2026-12-03; amends A125 and A154. Code:
   `services/tutor_artifacts/generation.py::OPEN_CHECK_RUNG`.
+
+### Owner decision: honest mastery (2026-12-08)
+
+The owner found the mastery numbers grew too fast and disagreed between
+screens (Quiz read a never-graded concept as 35% Developing while Study read
+it Not started; one perfect quiz read 99.7% and Mastered). Four rows:
+
+- **A157**: answers in one sitting are not independent evidence. The first
+  graded answer on a concept in a sitting counts in full; every later one in
+  the same sitting counts at `WEIGHT_SAME_SITTING` (0.25 †), right or wrong.
+  A sitting ends when the concept has had no graded answer of its own for
+  `SITTING_WINDOW_HOURS` (3 †), read from `learner_state.fsrs_last_review_at`
+  (propagation never moves it). The single writer sets `Evidence.same_sitting`
+  (absent from the dump when False) and journals the derived weight, so no
+  migration; the A123 replay re-decides only the rows journaled with the
+  factor (a void can only end a sitting earlier), so a journal with nothing
+  void still replays exactly. From scratch, five right multiple-choice answers
+  in one quiz now read about 83% (was 99.7%). Known gap: a loop check's
+  verdict credit (#866 K07) is sealed before the writer runs, so it does not
+  yet name this factor. Code: `learning/evidence.py::in_same_sitting`,
+  `services/graph_service.py::_marked_sitting`,
+  `learning/evidence_replay.py::replayed_weight`.
+- **A158**: the Mastered badge (`skill_mastered`) needs, on top of
+  `bkt.is_mastered`, a held-up answer: a correct strong-channel answer with
+  no help at least `POSTTEST_WINDOWS_DAYS[0]` (7) days after the concept's
+  first graded answer, from the graph read's non-void journal. An unread
+  journal shows no badge. Code: `learning/mastery.py::held_up_nodes`.
+- **A159**: `GET /api/study/{user_id}/readiness` serves one exam's covered
+  concepts with each one's skill today and read at the exam's date, and the
+  mean of each (Not started counts as 0). The Study overhaul reads it; the
+  current hub does not yet. Code: `services/study/readiness.py`.
+- **A160**: the quiz plan and learner-next send no skill for a concept with no
+  graded answer of its own (`opps == 0`, the graph skill's rule): `p_known`
+  and `band` are null and `measured` is false. The prior still ranks it.
+  Code: `services/quiz_learning.py::skill_wire`.

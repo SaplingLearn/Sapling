@@ -47,7 +47,7 @@ WEIGHT_LOW_CONFIDENCE = 0.5
 # tracing) the apex's effective slip exceeds the item channel's: a partial
 # observation, at the loop's one partial weight.
 WEIGHT_MULTI_CONCEPT = 0.5
-# † Same sitting (owner decision 2026-12-08, spec §13 A156): answers on one
+# † Same sitting (owner decision 2026-12-08, spec §13 A157): answers on one
 # concept close together are not independent evidence — BKT reads five right
 # answers in one quiz as five separate proofs (35% → 99.7%). The first graded
 # answer on a concept in a sitting counts in full; every later one in the same

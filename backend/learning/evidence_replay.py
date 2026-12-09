@@ -250,9 +250,9 @@ class Observation:
     recheck: bool
     retention: float | None
     propagated_to: tuple[str, ...] | None  # None: written before A123 journaled it
-    # Spec §13 A156: the row's weight without the same-sitting factor, when the
+    # Spec §13 A157: the row's weight without the same-sitting factor, when the
     # writer journaled it WITH that factor (None otherwise: every row from
-    # before A156, and every first answer of a sitting). A void can only take
+    # before A157, and every first answer of a sitting). A void can only take
     # answers away, so it can only end a sitting earlier: the replay re-decides
     # these rows alone, and a row journaled at its full weight replays as written.
     unsat_weight: float | None = None
@@ -276,7 +276,7 @@ def _derived_recheck(row: Mapping, *, channel, correct, idk, assisted, max_rung,
     if not (correct and not assisted and max_rung == 0):
         return False
     confidence = row.get("confidence")
-    # Spec §13 A156: a same-sitting answer's weight carries WEIGHT_SAME_SITTING
+    # Spec §13 A157: a same-sitting answer's weight carries WEIGHT_SAME_SITTING
     # too. A row from before A123 predates it (False matches it exactly); the
     # search reads the recheck flag either way, and only that flag is returned.
     found = {
@@ -300,7 +300,7 @@ def _derived_recheck(row: Mapping, *, channel, correct, idk, assisted, max_rung,
 def _sitting_free_weight(
     row: Mapping, *, channel, correct, idk, assisted, max_rung, recheck, weight
 ) -> float | None:
-    """Spec §13 A156: the weight the row would carry outside a sitting, when
+    """Spec §13 A157: the weight the row would carry outside a sitting, when
     its journaled weight is exactly that times WEIGHT_SAME_SITTING (the writer
     applied the factor); None when it is not (the factor was not applied)."""
     try:
@@ -373,7 +373,7 @@ def observation(row: Mapping) -> Observation:
 
 
 def replayed_weight(ob: Observation, st: LearnerState, now: datetime) -> float:
-    """Spec §13 A156: the weight a row takes in the replay — as journaled,
+    """Spec §13 A157: the weight a row takes in the replay — as journaled,
     unless the writer applied the same-sitting factor and the replayed history
     (with void answers gone) no longer puts the row in a sitting."""
     if ob.unsat_weight is not None and not in_same_sitting(st.fsrs_last_review_at, now):

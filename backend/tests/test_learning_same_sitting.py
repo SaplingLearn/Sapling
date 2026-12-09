@@ -1,4 +1,4 @@
-"""Spec §13 A156: answers on one concept in the same sitting are not
+"""Spec §13 A157: answers on one concept in the same sitting are not
 independent evidence. The first graded answer in a sitting counts in full;
 every later one in it counts at WEIGHT_SAME_SITTING, right or wrong. A sitting
 ends when the concept has had no graded answer of its own for

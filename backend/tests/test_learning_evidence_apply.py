@@ -913,7 +913,7 @@ class TestApplyEvidence:
             edges=[],
         )
         rows = _event_rows(mocks)
-        # Every answer after the first is also the same sitting (spec §13 A156):
+        # Every answer after the first is also the same sitting (spec §13 A157):
         # only the matching hash is a recheck on top of that.
         assert [r["weight"] for r in rows] == [
             1.0,

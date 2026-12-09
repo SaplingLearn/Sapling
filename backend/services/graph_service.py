@@ -1315,7 +1315,7 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
 
 
 def _marked_sitting(ev: Evidence, st, now: datetime) -> Evidence:
-    """Spec §13 A156: the evidence marked a same-sitting answer when its concept
+    """Spec §13 A157: the evidence marked a same-sitting answer when its concept
     already had a graded answer of its own within the sitting window (an
     earlier one in this operation included: it moved fsrs_last_review_at to
     `now`). The weight it then derives is journaled, so the A123 replay

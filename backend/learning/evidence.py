@@ -185,7 +185,7 @@ class Evidence(BaseModel):
     # only then), because the item's own row can be withdrawn or retired.
     # Absent from the dump, so from the fingerprint, when False.
     multi_concept: bool = False
-    # Spec §13 A156: a later graded answer on this concept in the same sitting
+    # Spec §13 A157: a later graded answer on this concept in the same sitting
     # (learning.evidence.in_same_sitting) — evidence_weight applies
     # WEIGHT_SAME_SITTING. Set by the single writer only (graph_service), like
     # a writer-forced recheck; the journal keeps the derived weight, which is
@@ -255,7 +255,7 @@ class Evidence(BaseModel):
         data = handler(self)
         if isinstance(data, dict) and not self.multi_concept:
             data.pop("multi_concept", None)
-        # Spec §13 A156: the same for `same_sitting`, which only the writer sets.
+        # Spec §13 A157: the same for `same_sitting`, which only the writer sets.
         if isinstance(data, dict) and not self.same_sitting:
             data.pop("same_sitting", None)
         return data
@@ -350,7 +350,7 @@ def weight_factors(ev: Evidence) -> list[WeightFactor]:
 
 
 def in_same_sitting(last_review_at: datetime | None, now: datetime) -> bool:
-    """Spec §13 A156: the concept already had a graded answer of its own in
+    """Spec §13 A157: the concept already had a graded answer of its own in
     this sitting — its last one (learner_state.fsrs_last_review_at, which
     only a graded observation moves, never a neighbour's propagation) is less
     than SITTING_WINDOW_HOURS before `now`. An earlier answer in the same

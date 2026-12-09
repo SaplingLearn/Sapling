@@ -11,7 +11,7 @@ export type LoopCredit = 'full' | 'partial' | 'none';
  *  same-session re-check (the concept's answer was shown, or this question was
  *  already checked, this session); `low_confidence` = the grader's low
  *  confidence; `multi_concept` = a multi-concept item's apex; `same_sitting`
- *  = a later answer on the concept in the same sitting (spec §13 A156). */
+ *  = a later answer on the concept in the same sitting (spec §13 A157). */
 export type LoopCreditReason = 'hint' | 'recheck' | 'low_confidence' | 'multi_concept' | 'same_sitting';
 
 /** The check-answer response fields (present on a correct verdict only;
