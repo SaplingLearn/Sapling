@@ -45,13 +45,16 @@ const HEADLINE = `m-0 font-display font-semibold tracking-[-0.03em] text-moss-90
  * 12 px short of it. Its frame (point and cheer together, Squirrel
  * `frameOf`) is 0.919 as wide as it is tall with the pointing hand's
  * middle 0.695 of the way down, so it stands 0.695 --sq above the
- * button's middle, and the column's top margin keeps its head clear of
- * the heading. Under 960 px it is as big as the room beside the button
+ * button's middle (36 px down it, 28 px on a phone). The column's top
+ * margin puts the frame's top 0.05 --sq above the heading's box, which
+ * keeps the tail just under the heading's letters (owner, 2026-12-09:
+ * "move the button up"); the heading is drawn over the squirrel, so a hop
+ * goes behind its letters. Under 960 px it is as big as the room beside the button
  * allows (half the window less half the button, 112 px or 71 px on a
  * phone, less 18 px), at most 240 px (150 px on a phone).
  */
 const COLUMN =
-  'relative mt-[calc(0.695*var(--sq)_-_12px)] flex flex-col items-center [--sq:clamp(232px,_22vw,_320px)] max-[959px]:[--sq:clamp(96px,_calc((50vw_-_130px)/0.919),_240px)] max-sm:[--sq:clamp(80px,_calc((50vw_-_89px)/0.919),_150px)]';
+  'relative mt-[calc(0.645*var(--sq)_-_36px)] flex flex-col items-center [--sq:clamp(232px,_22vw,_320px)] max-[959px]:[--sq:clamp(96px,_calc((50vw_-_130px)/0.919),_240px)] max-sm:mt-[calc(0.645*var(--sq)_-_28px)] max-sm:[--sq:clamp(80px,_calc((50vw_-_89px)/0.919),_150px)]';
 const BESIDE = 'absolute right-full top-[calc(50%_-_0.695*var(--sq))] mr-3 h-[var(--sq)] w-auto';
 
 export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabel?: string }) {
@@ -67,7 +70,7 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
       className="relative px-[max(4.2vw,_22px)] pb-[clamp(88px,_9vw,_136px)] pt-[clamp(108px,_15vh,_176px)] max-[959px]:pt-[72px]"
     >
       <div className="mx-auto flex max-w-[1240px] flex-col items-center text-center">
-        <h2 id="cta-title" ref={fitOneLine} className={HEADLINE}>
+        <h2 id="cta-title" ref={fitOneLine} className={cn(HEADLINE, 'relative z-1')}>
           Start growing
         </h2>
 
