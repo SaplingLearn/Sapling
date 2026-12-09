@@ -47,7 +47,7 @@ test("nothing overflows the phone viewport and the nav stays on one line", async
 });
 
 /** The page's sections below the hero, in order. */
-const SECTIONS = ["constellation", "loop", "dashboard", "exam-ready", "journal", "answers", "cta"];
+const SECTIONS = ["constellation", "loop", "dashboard", "features", "journal", "answers", "cta"];
 
 test("the page runs act, stage and tail in order, never wider than the phone", async ({ page }) => {
   await openLanding(page);

@@ -12,7 +12,7 @@ import { usePastHero, useWideHero } from '@/components/landing-v5/hero/hooks';
 import { HERO_TAGLINE } from '@/components/landing-v5/hero/parts';
 import { IntroOverlay } from '@/components/landing-v5/IntroOverlay';
 import { Navbar } from '@/components/landing-v5/Navbar';
-import { NAV_LIGHT } from '@/components/landing-v5/navTheme';
+import { NAV_DARK, NAV_LIGHT, useNavDark } from '@/components/landing-v5/navTheme';
 import { useSmoothScroll } from '@/components/landing-v5/useSmoothScroll';
 import { useLanding, type ScrambleStep } from '@/components/landing/useLanding';
 import { useOpenAccess } from '@/lib/openAccess';
@@ -81,16 +81,15 @@ export default function LandingPage() {
   const pastHero = usePastHero();
   const navLogo = !split || pastHero;
 
-  // Pinned light: the page has no full-bleed dark section for the bar to
-  // invert over. The dark table and the scroll rule live on in navTheme.ts
-  // if one returns.
-  const navTheme = NAV_LIGHT;
+  // Pale over the body's dark colour bands (the journal, the ending), dark
+  // everywhere else: the ground under the bar's row decides (navTheme.ts).
+  const navTheme = useNavDark() ? NAV_DARK : NAV_LIGHT;
 
   return (
     <div
       ref={rootRef}
-      // A flat ground: the sections meet on one colour, which is what lets
-      // the ending's scene fade into it without a seam.
+      // One ground under every section but the body's colour bands, which
+      // paint their own over it (bodies/stage/bands.module.css).
       className="landing-dc landing-v5 font-sans text-moss-900 text-base leading-[1.6] bg-[#f2f4f0] min-h-screen overflow-x-clip"
     >
 

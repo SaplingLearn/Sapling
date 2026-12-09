@@ -48,8 +48,9 @@
  * title row and its composer.
  *
  * Then the page's tail, every part on the page's one measure (the frame's
- * right edge): the dashboard reel (reel/), the map turning into Exam 2's
- * study guide (ready/), the journal, the answers, and the ending, which
+ * right edge): the app's reel (reel/: the dashboard, a concept taken to the
+ * tutor, the sidebar back), the features as a fanned deck of cards under
+ * their tabs (features/), the journal, the answers, and the ending, which
  * calls back to the week ("Start with your next exam.") on the stage's moss
  * ground again: the page closes on the loop's band.
  *
@@ -108,10 +109,11 @@ import { cn } from '@/lib/cn';
 import { PinnedLoop } from './PinnedLoop';
 import { GROUND_FADE, PIN_PULL_UP } from './pinnedParts';
 import { StackedLoop } from './StackedLoop';
+import { StageFeatures } from './features/StageFeatures';
 import { StageReel } from './reel/StageReel';
 import { StageClosing } from './tail/StageClosing';
 import { StageJournal } from './tail/StageJournal';
-import { ExamReady } from './ready/ExamReady';
+import bands from './bands.module.css';
 import { HALF_SEAMS } from './seams';
 import { TRACK_HEIGHT } from './steps';
 import { HIDE_IF_PINS, SHOW_IF_PINS, usePinnedLoop } from './usePinnedLoop';
@@ -127,6 +129,11 @@ export const AFTER_LOOP = 'after-loop';
  *  880 px): one right edge from the stage's frame to the ending. The piece
  *  is the section's second column. */
 const ANSWERS_FULL = '[&>div>div:nth-child(2)]:max-w-none';
+
+/** A band's own air, over and under its section's half seams: the section
+ *  no longer shares a ground with its neighbours, so it stands a full
+ *  section's air inside its band. */
+const BAND_AIR = 'py-[clamp(20px,_3.5vh,_44px)]';
 
 export function Body({ onBeta, ctaLabel, footer }: BodyProps) {
   const pinned = usePinnedLoop();
@@ -150,20 +157,31 @@ export function Body({ onBeta, ctaLabel, footer }: BodyProps) {
           <div aria-hidden className={cn(SHOW_IF_PINS, TRACK_HEIGHT, PIN_PULL_UP)} />
         </>
       )}
-      {/* The dashboard reel, then the map turning into Exam 2's study guide,
-          under one stable id: the stage's skip link lands here. */}
+      {/* The app's reel, under one stable id: the stage's skip link lands
+          here. (The map turning into Exam 2's study guide, ready/ExamReady,
+          is not on the page: the features' deck has the study guide's card.) */}
       <div id={AFTER_LOOP} className={GROUND_FADE}>
         <StageReel />
-        <ExamReady />
       </div>
-      {/* The journal (tail/). */}
-      <StageJournal />
+      {/* Every tool, one card each, as a fanned deck under its tabs
+          (features/). */}
+      <StageFeatures onBeta={onBeta} ctaLabel={ctaLabel} />
+      {/* The journal (tail/), on the page's deep band (bands.module.css):
+          the band's own air around the section's half seams, and room over
+          it for the deck's fan, whose last cards hang under the features'
+          section. */}
+      <div data-band="dark" className={cn(bands.deep, BAND_AIR, 'mt-[clamp(20px,_4vh,_56px)]')}>
+        <StageJournal />
+      </div>
       {/* The questions, right before the call to action they lead into,
           under the kit's own statement (the guardrail). Half the tail's
           seam at each side, as every plain section in the tail gives
           (seams.ts). */}
       <Answers squirrel className={cn(ANSWERS_FULL, HALF_SEAMS)} />
-      <StageClosing onBeta={onBeta} ctaLabel={ctaLabel} footer={footer} />
+      {/* The ending and the footer, on the forest band. */}
+      <div data-band="dark" className={bands.forest}>
+        <StageClosing onBeta={onBeta} ctaLabel={ctaLabel} footer={footer} />
+      </div>
     </>
   );
 }

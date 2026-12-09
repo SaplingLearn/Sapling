@@ -53,10 +53,10 @@ afterEach(() => {
 });
 
 describe('the stage body, stacked', () => {
-  it('runs act, loop, the dashboard, Exam 2’s guide, journal, answers, ending; the act hands off on its short runway', () => {
+  it('runs act, loop, the app’s reel, the features, journal, answers, ending; the act hands off on its short runway', () => {
     render(<Body onBeta={() => {}} />);
-    expect([...document.querySelectorAll('section')].map((s) => s.id)).toEqual(['constellation', 'loop', 'dashboard', 'exam-ready', 'journal', 'answers', 'cta']);
-    expect([...document.getElementById('after-loop')!.querySelectorAll('section')].map((s) => s.id)).toEqual(['dashboard', 'exam-ready']);
+    expect([...document.querySelectorAll('section')].map((s) => s.id)).toEqual(['constellation', 'loop', 'dashboard', 'features', 'journal', 'answers', 'cta']);
+    expect([...document.getElementById('after-loop')!.querySelectorAll('section')].map((s) => s.id)).toEqual(['dashboard']);
     const act = document.getElementById('constellation')!;
     expect(act.dataset.handoff).toBe('true');
     expect(act.dataset.runway).toBe('short');
