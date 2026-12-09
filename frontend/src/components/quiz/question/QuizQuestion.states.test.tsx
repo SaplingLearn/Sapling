@@ -262,7 +262,7 @@ describe("QuizQuestion — every verdict line", () => {
         items: [item(0, { selectedIndex: 2, verdict: { ...wrongB, correctAnswer: "The exit" } }), item(1), item(2)],
       }),
     );
-    expect(feedback()).toHaveTextContent("Not quite — the expected answer is The exit.");
+    expect(feedback()).toHaveTextContent("Not quite. The expected answer is The exit.");
   });
 
   it("shows a correct answer's explanation alone in the card", () => {
@@ -294,7 +294,7 @@ describe("QuizQuestion — every verdict line", () => {
       }),
     );
     const line = feedback().querySelector(".quiz-question__verdict-line")!;
-    expect(line).toHaveTextContent("Not quite — the expected answer is x2 + 1.");
+    expect(line).toHaveTextContent("Not quite. The expected answer is x2 + 1.");
     expect(line.querySelector(".quiz-question__verdict-expr sup")).toHaveTextContent("2");
     expect(document.querySelector(".quiz-question__written")).toHaveClass("quiz-question__written--symbolic");
     expect(document.querySelector(".quiz-written")).toHaveAttribute("data-verdict", "incorrect");
@@ -316,7 +316,7 @@ describe("QuizQuestion — at-end reveal rules", () => {
       }),
     );
     expect(feedback()).toHaveAttribute("data-outcome", "incorrect");
-    expect(feedback()).toHaveTextContent("Not quite — the answer is B.");
+    expect(feedback()).toHaveTextContent("Not quite. The answer is B.");
     expect(screen.getByTestId("quiz-next")).toHaveTextContent("See results");
     expect(document.activeElement).toBe(feedback());
   });

@@ -208,9 +208,14 @@ export function legibleNodeOpacity(
   return (focusId && !focusSet.has(n.id)) || (!focusId && !inCourseFocus(n, focusCourseId)) ? 0.15 : 1;
 }
 
-/** A concept label's font size: focused labels stay readable however far out. */
-export function conceptLabelSize(legible: boolean, focused: boolean, scale: number): number {
-  return legible && focused ? Math.min(24, 10.5 / Math.min(1, scale)) : 10.5;
+/**
+ * A concept label's font size: focused labels stay readable however far out.
+ * A leading label (the host's highlighted concept, `conceptLabels.lead`) is at
+ * least 13; and no label is drawn under `minPx` screen pixels.
+ */
+export function conceptLabelSize(legible: boolean, focused: boolean, scale: number, lead = false, minPx = 0): number {
+  const size = Math.max(legible && focused ? Math.min(24, 10.5 / Math.min(1, scale)) : 10.5, minPx / scale);
+  return lead ? Math.max(13, size * 1.15) : size;
 }
 
 /**
@@ -224,9 +229,13 @@ export function courseLabelSize(scale: number, floorZoom: number): number {
   return 13 / Math.min(1, Math.max(scale, floorZoom));
 }
 
-/** A concept label's weight: the focused concept's own label is bold. */
-export function conceptLabelWeight(legible: boolean, isFocus: boolean): number | undefined {
-  return legible && isFocus ? 600 : undefined;
+/** A concept label's colour: dimmed, except a leading one, in text colour. */
+export const conceptLabelFill = (lead = false) => (lead ? "var(--text)" : "var(--text-dim)");
+
+/** A concept label's weight: the focused concept's own label is bold, and
+ *  so is a leading one. */
+export function conceptLabelWeight(legible: boolean, isFocus: boolean, lead = false): number | undefined {
+  return lead || (legible && isFocus) ? 600 : undefined;
 }
 
 /** A concept label's opacity: legible labels follow focus, else fade in with zoom. */

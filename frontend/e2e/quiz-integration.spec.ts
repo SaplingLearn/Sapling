@@ -277,7 +277,7 @@ test("Ask about this seeds the tutor, streams, and leaves the attempt intact", a
   await chooseOption(page, "A");
   await page.getByTestId("quiz-submit-answer").click();
   await expect(page.getByTestId("quiz-review-verdict")).toContainText(
-    "Not quite — the answer is B.",
+    "Not quite. The answer is B.",
   );
 
   await page.getByTestId("quiz-ask").click();
@@ -314,7 +314,7 @@ test("Ask about this seeds the tutor, streams, and leaves the attempt intact", a
   await expect(sheet).toHaveCount(0);
   await expect(panel).toContainText(scriptedStem(1));
   await expect(page.getByTestId("quiz-review-verdict")).toContainText(
-    "Not quite — the answer is B.",
+    "Not quite. The answer is B.",
   );
 
   // …and the attempt is still open in the database, not orphaned or scored.
@@ -535,7 +535,7 @@ test("screenshots for the lead", async ({ page }) => {
   await chooseOption(page, "B");
   await page.getByTestId("quiz-submit-answer").click();
   await expect(page.getByTestId("quiz-review-verdict")).toContainText(
-    "Not quite — the answer is C.",
+    "Not quite. The answer is C.",
   );
   await expect(page.getByTestId("quiz-ask")).toBeVisible();
   await page.screenshot({ path: `${dir}/shot-answered.png`, fullPage: false });

@@ -21,7 +21,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
-import { BUBBLE, TUTOR_ROW, USER_BUBBLE } from "@/components/chat/ChatPanel";
+import { BUBBLE, TUTOR_ROW, TutorMark, USER_BUBBLE } from "@/components/chat/ChatPanel";
 import { TRAIL_LINE } from "@/components/chat/ActivityTrail";
 import { buildQuizHref, type EntryRequest } from "@/lib/quiz/source";
 import type { QuizItem, QuizSession } from "@/lib/quiz/types";
@@ -91,6 +91,7 @@ function QuestionRecord({ item, mode, concept, count, showVerdict }: {
   return (
     <>
       <section aria-labelledby={`${ids}-l`} data-testid="chat-quiz-record" data-index={item.index} className={cn(TUTOR_ROW, "w-full")}>
+        <TutorMark />
         <QuizLabel id={`${ids}-l`} mode={mode} concept={concept} count={count} />
         <p id={`${ids}-q`} className={cn(BUBBLE, "m-0 whitespace-pre-wrap")}>{item.question.question}</p>
         {mc && item.question.options.length > 0 && (
@@ -101,7 +102,7 @@ function QuestionRecord({ item, mode, concept, count, showVerdict }: {
         {!written && verdict}
       </section>
       {written && <p className={cn(USER_BUBBLE, "m-0")} data-testid="chat-quiz-written">{written}</p>}
-      {written && verdict && <div className={TUTOR_ROW}>{verdict}</div>}
+      {written && verdict && <div className={TUTOR_ROW}><TutorMark />{verdict}</div>}
     </>
   );
 }
@@ -130,6 +131,7 @@ function QuestionTurn({ quiz, item, mode, concept, count }: {
   return (
     <section ref={turnRef} aria-labelledby={`${ids}-l`} data-testid="chat-quiz-question" data-index={item.index}
       data-format={view.format} className={cn(TUTOR_ROW, "w-full")}>
+      <TutorMark />
       <QuizLabel id={`${ids}-l`} mode={mode} concept={concept} count={count} />
       <p id={stemId} className={cn(BUBBLE, "m-0 whitespace-pre-wrap")}>{item.question.question}</p>
       {mc ? (

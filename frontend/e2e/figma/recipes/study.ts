@@ -903,7 +903,7 @@ export const RECIPES_STUDY: RecipeBook = {
     run: async (page) => {
       await startQuiz(page, { feedback: "as-you-go" });
       await answerShown(page, 0, "A");
-      await expect(page.getByTestId("quiz-review-verdict")).toContainText("Not quite — the answer is B.");
+      await expect(page.getByTestId("quiz-review-verdict")).toContainText("Not quite. The answer is B.");
     },
   },
 
@@ -996,7 +996,7 @@ export const RECIPES_STUDY: RecipeBook = {
       await page.getByTestId("quiz-written-answer").fill("the recursive step");
       await page.getByTestId("quiz-submit-answer").click();
       await expect(page.getByTestId("quiz-review-verdict")).toContainText(
-        "Not quite — the expected answer is the base case.",
+        "Not quite. The expected answer is the base case.",
         { timeout: 30_000 },
       );
     },

@@ -28,14 +28,19 @@ export interface PopoverContentProps extends React.ComponentPropsWithoutRef<type
   label: string;
   /** Card width as a Tailwind class. */
   width?: string;
+  /** Where the card is drawn: the page's body by default. A card about
+   *  something inside a scaled or inert picture (the landing page's
+   *  recording of the dashboard) is drawn inside it, so it scales with it
+   *  and stays out of reach. */
+  container?: HTMLElement | null;
 }
 
 export const PopoverContent = React.forwardRef<HTMLDivElement, PopoverContentProps>(function PopoverContent(
-  { label, width = "w-80", className, sideOffset = 8, collisionPadding = 16, children, ...rest },
+  { label, width = "w-80", className, sideOffset = 8, collisionPadding = 16, container, children, ...rest },
   ref,
 ) {
   return (
-    <RadixPopover.Portal>
+    <RadixPopover.Portal container={container ?? undefined}>
       <RadixPopover.Content
         ref={ref}
         role="dialog"

@@ -658,8 +658,10 @@ export function GradebookCourseScreen({ courseId }: Props) {
 
 // ───────────────────────────────────────────────────────────────────────────
 // Current and what-if grades sit beside the course's Gradescope controls.
+// Exported, with GradeCompositionBar, for the landing page's recording of
+// this screen (landing-v5 Grades card).
 // ───────────────────────────────────────────────────────────────────────────
-function Masthead({
+export function Masthead({
   data, predictedLetter, predictedPercent, children,
 }: {
   data: GradebookCourse;
@@ -743,7 +745,7 @@ interface TipState {
   y: number;
 }
 
-function GradeCompositionBar({
+export function GradeCompositionBar({
   categories,
   assignments,
   letterScale,

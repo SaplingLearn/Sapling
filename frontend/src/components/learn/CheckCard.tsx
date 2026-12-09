@@ -23,7 +23,7 @@ import { type LoopCheckItem } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { BUBBLE, TUTOR_ROW } from "@/components/chat/ChatPanel";
+import { BUBBLE, TUTOR_ROW, TutorMark } from "@/components/chat/ChatPanel";
 import { TRAIL_LINE } from "@/components/chat/ActivityTrail";
 import { COMPOSER_TEXT_ACTION } from "@/components/chat/ComposerFrames";
 import { ConfidenceControl } from "./ConfidenceControl";
@@ -185,6 +185,7 @@ export function CheckCard({
       data-answered={live ? undefined : "true"}
       className={cn(TUTOR_ROW, "w-full")}
     >
+      <TutorMark />
       <CheckLabel id={headingId} concept={conceptName} credit={credit} />
       <div data-testid="loop-check-prompt" data-question-hash={item.question_hash} data-format={item.format}>
         <p id={promptId} className={cn(BUBBLE, "m-0 whitespace-pre-wrap")}>{item.prompt}</p>
