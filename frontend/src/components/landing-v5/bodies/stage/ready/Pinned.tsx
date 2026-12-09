@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * The section pinned: one sticky screen while the page scrolls 0.95
- * screens (a phone: 0.82), the words in the Stage's column and one frame
+ * The section pinned: one sticky screen while the page scrolls 1.05
+ * screens (a phone: 0.9), the words in the Stage's column and one frame
  * beside them (a phone: the words over the frame). In the frame:
  *
  *   map      MA 242's map, in the top of the frame (MapLayer)
@@ -31,6 +31,7 @@ import { tierLabel, tierText } from '@/components/studyGuide/shared/tiers';
 import { THREAD_COURSE_ID, useThreadMastery } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
 import { GuidePanel, masteredOf, useStageGuide } from './GuideLayer';
+import { GuideFoot, GuideTop } from './GuidePage';
 import { MapLayer } from './MapLayer';
 import { createPainter, type ManyParts, type OnePart } from './painter';
 import { useNear } from './useNear';
@@ -58,6 +59,10 @@ const PLACE = {
 const WIDE_STAGE = 'relative isolate min-h-0 flex-1 overflow-clip rounded-xl bg-bg-panel';
 const WIDE_PLACE = { map: 'inset-0', panel: 'inset-x-[clamp(32px,_3.4vw,_48px)] top-[67%]' };
 
+/** The guide's title and takeaways (GuidePage) over and under the panel,
+ *  out of its flow, unseen until the painter brings them in. */
+const PAGE_PART = 'pointer-events-none absolute inset-x-0 opacity-0 will-change-transform';
+
 /** The section's parts, as refs, and one painter over them. */
 function useParts(phone: boolean, wide: boolean) {
   const guide = useStageGuide();
@@ -73,7 +78,7 @@ function useParts(phone: boolean, wide: boolean) {
   const one = (k: OnePart) => (el: HTMLElement | null) => painter.attach(k, el);
   const at = (k: ManyParts, i: number) => (el: Element | null) => painter.attachAt(k, i, el);
   const tiers = sections.map((s) => ({ label: tierLabel(s.tier), color: tierText(s.tier) }));
-  return { painter, one, at, tiers };
+  return { painter, one, at, tiers, guide };
 }
 
 export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: boolean }) {
@@ -83,7 +88,7 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
   const approaching = useNear(sectionRef, '300% 0px');
   const [mapOn, setMapOn] = useState(false);
   if (approaching && !mapOn) setMapOn(true);
-  const { painter, one, at, tiers } = useParts(phone, wide);
+  const { painter, one, at, tiers, guide } = useParts(phone, wide);
   useScene(outer, (p) => painter.paint(p), true);
 
   // The geometry is read off the scroll path: on an idle frame once the map
@@ -120,6 +125,11 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
         <MapLayer laneRef={one('lane')} on={mapOn} phone={phone} wide={wide} className={cn('absolute', place.map)} />
         <div ref={one('assembly')} className={cn('absolute', place.panel)} data-md-assembly>
           <GuidePanel mode={phone ? 'phone' : 'pin'} wide={wide} panelRef={one('panel')} />
+          {/* The rest of the guide's first screen (GuidePage), laid out
+              over and under the panel, out of its flow; unseen until the
+              painter brings it in. */}
+          <GuideTop guide={guide} unseen partRef={one('top')} className={cn(PAGE_PART, 'bottom-full mb-[clamp(22px,_3.4svh,_36px)]')} />
+          <GuideFoot guide={guide} unseen row={wide} partRef={one('foot')} className={cn(PAGE_PART, 'top-full mt-[clamp(22px,_3.4svh,_36px)]')} />
         </div>
         <div aria-hidden className="pointer-events-none absolute inset-0">
           {tiers.map((_, i) => (
@@ -152,7 +162,7 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
       id="exam-ready" data-testid="landing-exam-ready"
       className={phone ? 'py-[clamp(36px,_6vh,_72px)]' : 'py-[clamp(48px,_8.5vh,_100px)]'}
     >
-      <div ref={outer} className={cn('relative', phone ? 'h-[182svh]' : 'h-[195svh]')}>
+      <div ref={outer} className={cn('relative', phone ? 'h-[190svh]' : 'h-[205svh]')}>
         {wide ? (
           <div className="sticky top-0 flex h-svh flex-col pb-[clamp(40px,_6svh,_64px)] pt-[clamp(96px,_11svh,_112px)]">
             <div className={cn(WRAP, 'my-auto flex h-full max-h-[880px] min-h-0 flex-col')}>

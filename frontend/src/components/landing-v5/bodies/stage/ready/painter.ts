@@ -21,7 +21,7 @@ import { measure, type Measured } from './measure';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-export type OnePart = 'frame' | 'camera' | 'lane' | 'panel' | 'assembly';
+export type OnePart = 'frame' | 'camera' | 'lane' | 'panel' | 'assembly' | 'top' | 'foot';
 export type ManyParts = 'puppets' | 'bodies' | 'outlines' | 'names' | 'nameArt' | 'tiers' | 'labels' | 'dots' | 'links';
 type Parts = Record<OnePart, HTMLElement | null> & Record<ManyParts, (Element | null)[]>;
 
@@ -41,8 +41,22 @@ const CLOSE_UP = 2.1;
  *  slot, with its tier, once it has landed. */
 const SOLO_NAME_OUT: readonly [number, number] = [0.5, 0.68];
 
+/** The least air (px) the guide's page keeps over and under it in the
+ *  frame; a part that would take it is left out (`fits`). */
+const PAGE_AIR = 28;
+
+/** How far the page's parts reach past the panel (`block`), given the
+ *  frame's height: the takeaways are left out first, then the title, until
+ *  what is left fits with PAGE_AIR over and under it. */
+export function fits(block: Block, above: number, below: number, frameH: number): { above: number; below: number } {
+  const room = frameH - 2 * PAGE_AIR - (block.bottom - block.top);
+  if (above + below <= room) return { above, below };
+  if (above <= room) return { above, below: 0 };
+  return { above: 0, below: 0 };
+}
+
 export function createPainter(ids: readonly string[], soloIndex: number, early = false, wide = false) {
-  const parts = { frame: null, camera: null, lane: null, panel: null, assembly: null, puppets: [], bodies: [], outlines: [], names: [], nameArt: [], tiers: [], labels: [], dots: [], links: [] } as Parts;
+  const parts = { frame: null, camera: null, lane: null, panel: null, assembly: null, top: null, foot: null, puppets: [], bodies: [], outlines: [], names: [], nameArt: [], tiers: [], labels: [], dots: [], links: [] } as Parts;
   const written = new WeakMap<object, Map<string, string>>();
   let entered = false;
   /** Where the close-up is centred: Eigenvalues' node, in the lane's own
@@ -62,12 +76,20 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
 
   /** The guide's panel where it is laid out, in the frame's px (the bar's
    *  top down to the caption's foot). */
-  const blockOf = (bar: Measured['bar']): Block => {
+  const blockOf = (bar: Measured['bar'], frameH: number): Block => {
     const asm = parts.assembly?.getBoundingClientRect();
     const fr = parts.frame?.getBoundingClientRect();
     if (!asm || !fr) return { top: bar.top, bottom: bar.bottom };
-    const top = asm.top - fr.top - (parts.frame?.clientTop ?? 0);
-    return { top: Math.min(top, bar.top), bottom: top + asm.height };
+    const y0 = fr.top + (parts.frame?.clientTop ?? 0);
+    const top = asm.top - y0;
+    const block = { top: Math.min(top, bar.top), bottom: top + asm.height };
+    // The page's parts, laid out (unseen) over and under the panel, read
+    // from their layout boxes (their own rise is a transform).
+    const t = parts.top;
+    const b = parts.foot;
+    const above = t?.offsetHeight ? top - block.top - t.offsetTop : 0;
+    const below = b?.offsetHeight ? b.offsetTop + b.offsetHeight - asm.height : 0;
+    return { ...block, ...fits(block, above, below, frameH) };
   };
 
   /** Reads the morph's ends and places the puppets and the names, with the
@@ -122,7 +144,8 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
       set(el, 'height', `${r2(n.h)}px`);
       parts.nameArt[i]?.replaceChildren(n.text);
     });
-    geo = { ...g, land, block: blockOf(g.bar), frameH: parts.frame.clientHeight };
+    const frameH = parts.frame.clientHeight;
+    geo = { ...g, land, block: blockOf(g.bar, frameH), frameH };
     return true;
   };
 
@@ -191,6 +214,14 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
   const paintGuide = (f: SceneFrame) => {
     set(barOf(), 'opacity', f.bar ? '1' : '0');
     set(parts.panel, '--md-head', `${r3(f.head)}`);
+    // The page's parts rise 8 px into place as they come in; a part the
+    // frame has no room for stays out.
+    const fit = geo?.block;
+    [parts.top, parts.foot].forEach((el, i) => {
+      const shown = fit && (i === 0 ? fit.above : fit.below) ? f.page[i] : 0;
+      set(el, 'opacity', `${r3(shown)}`);
+      set(el, 'transform', `translate3d(0, ${r2(8 * (1 - shown))}px, 0)`);
+    });
   };
 
   return {

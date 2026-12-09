@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stageGuide } from '@/lib/landing/bodies/stage/guide';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
+import { fits } from './painter';
 import { BEAT, E, S, SEGMENT_RADIUS, cameraAt, centreAt, frameAt, layoutNames, nameAt, puppetAt, puppetBox, type NodeSeat, type SegmentBox } from './scene';
 import { APPROACH, damp, progressOf, TAU } from './useScene';
 
@@ -52,6 +53,30 @@ describe('exam ready: the storyboard', () => {
     expect(cam(0.6)).toBeCloseTo(300 - (top + block.bottom) / 2, 6);
     // No jump anywhere along the scroll.
     for (let p = 0; p < 1; p += 0.01) expect(Math.abs(cam(p + 0.01) - cam(p))).toBeLessThan(40);
+  });
+
+  it('brings the guide’s title and takeaways in after the bar, and centres the whole page', () => {
+    expect(frameAt(BEAT.arc[1]).page).toEqual([0, 0]);
+    expect(BEAT.pageTop[0]).toBeGreaterThan(BEAT.arc[1]);
+    expect(BEAT.pageFoot[0]).toBeGreaterThan(BEAT.pageTop[0]);
+    expect(frameAt(1).page).toEqual([1, 1]);
+    const seats: NodeSeat[] = [{ x: 100, y: 120, r: 20, alpha: 1 }];
+    const segs: SegmentBox[] = [{ x: 60, y: 400, w: 200, h: 60 }];
+    const names = [{ x: 80, y: 145, w: 60, h: 18 }];
+    // The panel 380..520, its title 90 px over it, its takeaways 120 px under.
+    const block = { top: 380, bottom: 520, above: 90, below: 120 };
+    const cam = (p: number) => cameraAt(seats, segs, names, block, frameAt(p), 0, 600);
+    expect(cam(1)).toBeCloseTo(300 - (290 + 640) / 2, 6);
+    // Before the page comes in, the panel alone is centred.
+    expect(cam(BEAT.pageTop[0])).toBeCloseTo(300 - 450, 6);
+    for (let p = 0.8; p < 1; p += 0.005) expect(Math.abs(cam(p + 0.005) - cam(p))).toBeLessThan(12);
+  });
+
+  it('leaves out the takeaways, then the title, where the frame has no room', () => {
+    const block = { top: 200, bottom: 360 };
+    expect(fits(block, 90, 120, 600)).toEqual({ above: 90, below: 120 });
+    expect(fits(block, 90, 120, 420)).toEqual({ above: 90, below: 0 });
+    expect(fits(block, 90, 120, 260)).toEqual({ above: 0, below: 0 });
   });
 
   it('shows exactly one label at each rest', () => {

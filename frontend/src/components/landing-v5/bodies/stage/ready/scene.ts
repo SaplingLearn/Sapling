@@ -3,7 +3,7 @@
  * progress through the pin, 0..1, below 0 while the frame approaches;
  * useScene). Every value on screen is one of these, so scrolling back up
  * plays the same frames backwards, and nothing here knows about the DOM.
- * The pin is 0.95 screens of scroll (a phone's 0.82), so 0.1 of `p` is
+ * The pin is 1.05 screens of scroll (a phone's 0.9), so 0.1 of `p` is
  * about a tenth of a screen.
  *
  *  -0.44-0.00  the map draws in once the Stage's graph has left the window,
@@ -17,6 +17,9 @@
  *              and drops into the narrow last slot: mastered gets one line
  *   0.81-0.89  the real bar takes over; its tiers and the guide's caption
  *              fade in; the label becomes "Study guide"
+ *   0.86-0.97  the page: the guide's title and countdown come in over the
+ *              bar, then its three takeaways under the caption (GuidePage),
+ *              each where the frame has room for it
  *
  * From the isolate on, a camera keeps what the morph shows (the four nodes
  * where they are, the bar, its names and its caption) centred in the frame
@@ -61,6 +64,10 @@ export const BEAT = {
   head: [0.81, 0.89],
   tiersFall: [0.4, 0.49],
   toGuide: [0.81, 0.89],
+  /** The rest of the guide's first screen: its title over the bar, then
+   *  its takeaways under it. */
+  pageTop: [0.86, 0.93],
+  pageFoot: [0.9, 0.97],
 } as const;
 
 type Edge = readonly [number, number];
@@ -86,6 +93,8 @@ export interface SceneFrame {
   tiersArc: number;
   /** The guide's caption under the bar. */
   head: number;
+  /** The guide's title over the bar and its takeaways under it. */
+  page: [number, number];
   /** The label slot: each label's opacity and its rise (px; none wide). */
   labels: [number, number];
   lift: [number, number];
@@ -111,6 +120,7 @@ export function frameAt(p: number, early = false, wide = false): SceneFrame {
     tiersFall: on(BEAT.tiersFall, p),
     tiersArc: on([arcEnd - 0.015, arcEnd + 0.06], p),
     head: on(BEAT.head, p),
+    page: [on(BEAT.pageTop, p), on(BEAT.pageFoot, p)],
     labels: [1 - out0, in1],
     lift: wide ? [0, 0] : [-6 * out0, 6 * (1 - in1)],
     dots: wide ? [1, in1] : [0, 0],
@@ -232,21 +242,27 @@ export function layoutNames(segs: readonly SegmentBox[], sizes: readonly { w: nu
   return { at, rows: split < segs.length ? 2 : 1 };
 }
 
-/** The guide's panel as laid out (bar, names, caption), in the frame's px. */
+/** The guide's panel as laid out (bar, names, caption), in the frame's px,
+ *  and how far its title reaches over it and its takeaways under it (0 for
+ *  a part the frame has no room for). */
 export interface Block {
   top: number;
   bottom: number;
+  above?: number;
+  below?: number;
 }
 
 /** The camera: how far (px; negative is up) the frame's contents move so
  *  that what the morph shows stays centred in the frame. That is the four
  *  nodes where they are now (each with its name under it until it lands,
- *  the arc's traveller at its height) and the guide's panel. Nothing moves
+ *  the arc's traveller at its height) and the guide's panel, with its title
+ *  and takeaways as they come in. Nothing moves
  *  while the whole map is shown: the camera comes in as the map's other
- *  nodes fade (`rest`), and it is still once every node has landed. */
+ *  nodes fade (`rest`), and it is still once every node has landed and the page is in. */
 export function cameraAt(seats: readonly NodeSeat[], segs: readonly SegmentBox[], names: readonly NameBox[], block: Block, f: SceneFrame, solo: number, frameH: number): number {
-  let top = block.top;
-  let bottom = block.bottom;
+  // The page's parts join the group as they come in.
+  let top = block.top - (block.above ?? 0) * f.page[0];
+  let bottom = block.bottom + (block.below ?? 0) * f.page[1];
   seats.forEach((seat, i) => {
     const t = i === solo ? f.arc : f.fall;
     const c = centreAt(seat, segs[i], t, i === solo);
