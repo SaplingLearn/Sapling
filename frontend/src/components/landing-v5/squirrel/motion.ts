@@ -135,15 +135,15 @@ export function hopAt(t: number): { up: number; squash: number } {
 }
 
 /** A spring of `hz` and `damping` driven by the body's vertical
- *  acceleration over `count` hops, then let settle for `settle`; its swing
+ *  acceleration over `count` hops of `size`, then let settle for `settle`; its swing
  *  scaled to `degrees` at most and brought to rest by its end. A tail or a
  *  sprout thrown by the hop. */
-function thrown(count: number, settle: number, hz: number, damping: number, degrees: number): number[] {
-  const frames = Math.round(((count * HOP_MS + settle) / 1000) * FPS);
+function thrown(count: number, settle: number, hz: number, damping: number, degrees: number, size = HOP_SIZE): number[] {
+  const frames = Math.round(((count * size.ms + settle) / 1000) * FPS);
   const dt = 1 / FPS;
   const height = (i: number) => {
-    const t = (i * dt * 1000) / HOP_MS;
-    return t > 0 && t < count ? LIFT * hopAt(t % 1).up : 0;
+    const t = (i * dt * 1000) / size.ms;
+    return t > 0 && t < count ? size.lift * hopAt(t % 1).up : 0;
   };
   const w = TAU * hz;
   let angle = 0;
@@ -164,25 +164,31 @@ function curve(part: string, values: number[], at: (v: number) => Keyframe, extr
   return { part, keyframes: values.map((v, i) => ({ ...at(v), offset: i / (values.length - 1) })), options: { duration, ...extra } };
 }
 
-/** `count` hops: the body, its shadow, and the tail and sprout it throws;
- *  with `arms`, both arms thrown up at each top. */
-export function hops(count: number, arms = false): Move[] {
+/** A hop's size: how long one takes (ms) and how high it goes (drawing
+ *  units). */
+interface HopSize { ms: number; lift: number }
+const HOP_SIZE: HopSize = { ms: HOP_MS, lift: LIFT };
+
+/** `count` hops of `size`: the body, its shadow, and the tail and sprout it
+ *  throws; with `arms`, both arms thrown up at each top. */
+export function hops(count: number, arms = false, size = HOP_SIZE): Move[] {
   const at = (t: number) => hopAt(t >= 1 ? 1 : (t * count) % 1);
+  const length = count * size.ms;
   const moves: Move[] = [
-    once('hop', count * HOP_MS, (t) => {
+    once('hop', length, (t) => {
       const h = at(t);
-      return body(LIFT * h.up, h.squash);
+      return body(size.lift * h.up, h.squash);
     }),
-    once('shadow', count * HOP_MS, (t) => {
+    once('shadow', length, (t) => {
       const h = at(t);
       return { transform: `scale(${r3(1 - 0.38 * h.up + 0.05 * Math.max(0, h.squash))})`, opacity: r3(1 - 0.45 * h.up) };
     }),
-    curve('tail', thrown(count, 700, 1.6, 0.22, 9), rotate, ON_TOP),
-    curve('sprout', thrown(count, 600, 2.6, 0.16, 16), rotate, ON_TOP),
+    curve('tail', thrown(count, 700, 1.6, 0.22, 9, size), rotate, ON_TOP),
+    curve('sprout', thrown(count, 600, 2.6, 0.16, 16, size), rotate, ON_TOP),
   ];
   if (arms) {
     // The left arm turns clockwise to rise, the right one anticlockwise.
-    const pump = (part: string, side: number) => once(part, count * HOP_MS, (t) => rotate(side * (16 * at(t).up - 3 * Math.max(0, at(t).squash))));
+    const pump = (part: string, side: number) => once(part, length, (t) => rotate(side * (16 * at(t).up - 3 * Math.max(0, at(t).squash))));
     moves.push(pump('arm-left', 1), pump('arm-right', -1));
   }
   return moves;
@@ -190,6 +196,10 @@ export function hops(count: number, arms = false): Move[] {
 
 /** A hover's hop. */
 export const HOP: Move[] = hops(1);
+
+/** A press's jump: one hop about 1.8 times as high, a little longer in the
+ *  air, both arms thrown up. */
+export const JUMP: Move[] = hops(1, true, { ms: 920, lift: 340 });
 
 // ---- the acts
 

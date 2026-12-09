@@ -3,23 +3,25 @@
 /**
  * The page's closing call to action, kept simple (owner, 2026-12-09: "make
  * this intuitive and simple", "center everything", "make the squirrel big,
- * make it point to the button"): "Start growing", one line and the page's
- * biggest type, then Sapling's squirrel and the button, centred together
- * as one, the squirrel pointing at the button, and "Free during the beta"
- * right under the button. Nothing else: the map, sprouts and dots that
- * stood here before are gone.
+ * make it point to the button"; then "the button should still be
+ * centered, the squirrel to the left of it"): "Start growing", one line
+ * and the page's biggest type, the button centred under it with "Free
+ * during the beta" right under the button, and Sapling's squirrel on the
+ * button's left, pointing at it. Nothing else: the map, sprouts and dots
+ * that stood here before are gone.
  *
  *   ┌──────────────────────────────────────────────────────────────┐
  *   │                      Start growing                           │
- *   │                 🐿                                           │
- *   │                 🐿 ➜ [ Join the beta ]                       │
- *   │                 🐿   Free during the beta                    │
+ *   │            🐿                                                │
+ *   │            🐿 ➜ [ Join the beta ]                            │
+ *   │            🐿   Free during the beta                         │
  *   └──────────────────────────────────────────────────────────────┘
  *
- * The squirrel stands on the button's left, its hand level with the
- * button's middle; while the button is hovered or focused it cheers,
- * hopping with its arms up. It is decorative (aria-hidden); the section is
- * the heading, the button and its line, in that order.
+ * The squirrel's hand is level with the button's middle; while the button
+ * is hovered or focused it cheers, hopping with its arms up (its eyes
+ * follow the pointer and a click makes it jump, as every squirrel's do).
+ * It is decorative (aria-hidden); the section is the heading, the button
+ * and its line, in that order.
  */
 import { useState } from 'react';
 import { Button } from '@/components/ui';
@@ -38,18 +40,19 @@ const SQUIRREL = { point: POINT, cheer: CHEER };
 const HEADLINE = `m-0 font-display font-semibold tracking-[-0.03em] text-moss-900 text-[length:clamp(2.9rem,_14vw,_8.75rem)] leading-[0.94] ${ONE_LINE}`;
 
 /**
- * The squirrel and the button, centred together: the row makes room for
- * the squirrel on its left (its padding) and the column centres the row.
- * The squirrel is --sq tall; its frame (point and cheer together, Squirrel
+ * The button's column, centred, and the squirrel's height (--sq). The
+ * squirrel stands in the room left of the button, its frame's right edge
+ * 12 px short of it. Its frame (point and cheer together, Squirrel
  * `frameOf`) is 0.919 as wide as it is tall with the pointing hand's
  * middle 0.695 of the way down, so it stands 0.695 --sq above the
- * button's middle (36 px down a 72 px button, 28 px down a 56 px one) and
- * the row's top margin is what keeps its head clear of the heading.
+ * button's middle, and the column's top margin keeps its head clear of
+ * the heading. Under 960 px it is as big as the room beside the button
+ * allows (half the window less half the button, 112 px or 71 px on a
+ * phone, less 18 px), at most 240 px (150 px on a phone).
  */
-const ROW =
-  'relative mt-[calc(0.695*var(--sq)_-_12px)] inline-flex items-start pl-[calc(0.919*var(--sq)_+_14px)] [--sq:clamp(232px,_22vw,_320px)] max-[959px]:[--sq:clamp(132px,_38vw,_176px)] max-sm:mt-[calc(0.695*var(--sq)_-_10px)]';
-const BESIDE =
-  'absolute left-0 top-[calc(36px_-_0.695*var(--sq))] h-[var(--sq)] w-auto max-sm:top-[calc(28px_-_0.695*var(--sq))]';
+const COLUMN =
+  'relative mt-[calc(0.695*var(--sq)_-_12px)] flex flex-col items-center [--sq:clamp(232px,_22vw,_320px)] max-[959px]:[--sq:clamp(96px,_calc((50vw_-_130px)/0.919),_240px)] max-sm:[--sq:clamp(80px,_calc((50vw_-_89px)/0.919),_150px)]';
+const BESIDE = 'absolute right-full top-[calc(50%_-_0.695*var(--sq))] mr-3 h-[var(--sq)] w-auto';
 
 export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabel?: string }) {
   // The squirrel cheers while the button is hovered or focused.
@@ -68,9 +71,9 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
           Start growing
         </h2>
 
-        <div className={ROW}>
-          <Squirrel pose={cheer ? 'cheer' : 'point'} poses={SQUIRREL} className={BESIDE} />
-          <div className="flex flex-col items-center">
+        <div className={COLUMN}>
+          <span className="relative inline-flex">
+            <Squirrel pose={cheer ? 'cheer' : 'point'} poses={SQUIRREL} className={BESIDE} />
             <Button
               variant="primary"
               size="xl"
@@ -89,8 +92,8 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
             >
               {ctaLabel ?? 'Join the beta'}
             </Button>
-            <p className={cn(SENTENCE, 'mt-3 whitespace-nowrap')}>Free during the beta</p>
-          </div>
+          </span>
+          <p className={cn(SENTENCE, 'mt-3 whitespace-nowrap')}>Free during the beta</p>
         </div>
       </div>
     </section>

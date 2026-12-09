@@ -17,17 +17,29 @@
  * A page passes the poses it shows ({ wave: WAVE, cheer: CHEER }), each
  * imported from its own file, so it bundles only those.
  *
+ * Its eyes follow the pointer (useLook), and a click or tap on it makes it
+ * jump; a hover makes it hop.
+ *
  * Decorative: hidden from a screen reader, and still under reduced motion.
  */
 import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { cn } from '@/lib/cn';
 import { useOnScreenMotion } from '../kit/useOnScreenMotion';
 import { GROUND, MIDDLE, type Pose, type PoseName } from './drawing';
-import { BLINK, BLINKS, HOP, LEAVE, POP, act, blinkGap, doubleBlink, idle, lengthOf, tailPivot, type Move } from './motion';
+import { BLINK, BLINKS, HOP, JUMP, LEAVE, POP, act, blinkGap, doubleBlink, idle, lengthOf, tailPivot, type Move } from './motion';
 
 const FUR = '#dc8b3c';
 /** Room around the drawing for its sway, in drawing units. */
 const ROOM = 24;
+
+/** How the eyes ease toward where they look. */
+const LOOKING = '[transition:transform_180ms_var(--ease-out)]';
+/** How far the eyes turn (drawing units, across and down) at most, how
+ *  much further their shine goes (a share of that), and how far off the
+ *  pointer is (px) when they have turned all the way. */
+const LOOK: [number, number] = [22, 15];
+const GLINT = 0.4;
+const LOOK_REACH = 360;
 
 const around = (x: number, y: number): CSSProperties => ({ transformOrigin: `${x}px ${y}px`, transformBox: 'view-box' });
 const middle = (b: number[]) => around((b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
@@ -79,10 +91,18 @@ function PoseArt({ name, pose, shown, maskId, shadow }: { name: string; pose: Po
       );
     } else if (layer.part === 'eye') {
       const shine = pose.parts[i + 1]?.part === 'shine' ? pose.parts[i + 1] : null;
+      // Looking (useLook) moves the eyes and, a little further, their
+      // shine; blinking squeezes the eyes from their middle.
       art.push(
-        <g key={i} data-sq="eyes" style={middle(box)}>
-          <Shape {...layer} />
-          {shine && <Shape {...shine} />}
+        <g key={i} data-sq="look" className={LOOKING}>
+          <g data-sq="eyes" style={middle(box)}>
+            <Shape {...layer} />
+            {shine && (
+              <g data-sq="glint" className={LOOKING}>
+                <Shape {...shine} />
+              </g>
+            )}
+          </g>
         </g>,
       );
     } else if (layer.part === 'sprout') {
@@ -184,15 +204,73 @@ function usePoseMotion(svg: RefObject<SVGSVGElement | null>, pose: string, runni
       until = performance.now() + lengthOf(HOP);
       play(group, HOP);
     };
+    // A click or tap makes it jump, over whatever it was doing.
+    const jump = () => {
+      until = performance.now() + lengthOf(JUMP);
+      play(group, JUMP);
+    };
     root.addEventListener('pointerenter', hop);
+    root.addEventListener('click', jump);
     return () => {
       timers.forEach(clearTimeout);
       root.removeEventListener('pointerenter', hop);
+      root.removeEventListener('click', jump);
       // A pose fading out keeps moving until its fade is done.
       if (group.getAnimations().some((a) => a.id === 'leave')) return;
       group.getAnimations({ subtree: true }).forEach((a) => a.cancel());
     };
   }, [svg, pose, running]);
+}
+
+/** Its eyes follow the pointer while `running`: toward it, further the
+ *  further off it is (all the way from LOOK_REACH px), and back to the
+ *  middle once it leaves the page. */
+function useLook(svg: RefObject<SVGSVGElement | null>, running: boolean) {
+  useEffect(() => {
+    const root = svg.current;
+    if (!root || !running) return;
+    let at: { x: number; y: number } | null = null;
+    let raf = 0;
+    const turn = (el: SVGGElement, x: number, y: number) => {
+      el.style.transform = x || y ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)` : '';
+    };
+    const aim = () => {
+      raf = 0;
+      root.querySelectorAll<SVGGElement>('[data-sq="look"]').forEach((look) => {
+        const glint = look.querySelector<SVGGElement>('[data-sq="glint"]');
+        let x = 0, y = 0;
+        if (at) {
+          const r = look.getBoundingClientRect();
+          const dx = at.x - (r.left + r.width / 2), dy = at.y - (r.top + r.height / 2);
+          const d = Math.hypot(dx, dy);
+          const k = d > 1 ? Math.min(1, d / LOOK_REACH) / d : 0;
+          [x, y] = [dx * k * LOOK[0], dy * k * LOOK[1]];
+        }
+        turn(look, x, y);
+        if (glint) turn(glint, x * GLINT, y * GLINT);
+      });
+    };
+    const follow = (e: PointerEvent) => {
+      at = { x: e.clientX, y: e.clientY };
+      if (!raf) raf = requestAnimationFrame(aim);
+    };
+    const away = () => {
+      at = null;
+      if (!raf) raf = requestAnimationFrame(aim);
+    };
+    window.addEventListener('pointermove', follow, { passive: true });
+    window.addEventListener('pointerdown', follow, { passive: true });
+    document.documentElement.addEventListener('pointerleave', away);
+    window.addEventListener('blur', away);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('pointermove', follow);
+      window.removeEventListener('pointerdown', follow);
+      document.documentElement.removeEventListener('pointerleave', away);
+      window.removeEventListener('blur', away);
+      root.querySelectorAll<SVGGElement>('[data-sq="look"], [data-sq="glint"]').forEach((el) => turn(el, 0, 0));
+    };
+  }, [svg, running]);
 }
 
 export function Squirrel<P extends PoseName>({
@@ -219,6 +297,7 @@ export function Squirrel<P extends PoseName>({
   const running = useOnScreenMotion(svg);
   usePoseChange(svg, pose, running);
   usePoseMotion(svg, pose, running);
+  useLook(svg, running);
   const entries = Object.entries(poses) as [PoseName, Pose][];
   const frame = frameOf(
     entries.map(([, p]) => p),
@@ -230,7 +309,7 @@ export function Squirrel<P extends PoseName>({
       aria-hidden
       focusable="false"
       viewBox={frame.join(' ')}
-      className={cn('block overflow-visible', className)}
+      className={cn('block cursor-pointer overflow-visible', className)}
       style={{ aspectRatio: `${frame[2]} / ${frame[3]}` }}
       data-testid={testId}
       data-state={pose}
