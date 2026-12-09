@@ -32,13 +32,14 @@ const section = (id: string) => `#${sectionAnchor(id)}`;
 const block = (id: string) => `[data-testid="guide-block-${id}"]`;
 const nextStep = 'guide-step-next-eig-example';
 
-/** About 14 seconds: the page's top, the weakest section with its worked
- *  example played and its question answered, then the rest of the guide
- *  down to the mastered one-liner. Brisk: at a reading pace (23 seconds)
- *  it took too long to get through the guide (owner, 2026-12-08). */
+/** About 15 seconds: the page's top, the weakest section (its opening
+ *  passage held long enough to read) with its worked example played and
+ *  its question answered, then the rest of the guide down to the mastered
+ *  one-liner. Brisk: at a reading pace (23 seconds) it took too long to get
+ *  through the guide (owner, 2026-12-08). */
 export const SHOTS: readonly Shot[] = [
   { to: null, move: 0, hold: 1 },
-  { to: section('eigenvalues'), move: 0.9, hold: 0.6 },
+  { to: section('eigenvalues'), move: 0.9, hold: 1.4 },
   {
     to: block('eig-example'),
     move: 0.8,
@@ -50,8 +51,8 @@ export const SHOTS: readonly Shot[] = [
     ],
   },
   { to: block('eig-check'), move: 0.8, hold: 1.6, acts: [{ at: 0.4, answer: { block: 'eig-check', option: 'a', correct: true } }] },
-  { to: section('diagonalization'), move: 0.9, hold: 0.9 },
-  { to: section('determinants'), move: 0.8, hold: 0.8 },
+  { to: section('diagonalization'), move: 0.9, hold: 1.1 },
+  { to: section('determinants'), move: 0.8, hold: 0.9 },
   { to: section('vector-spaces'), move: 0.8, hold: 1.4 },
 ];
 
