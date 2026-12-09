@@ -38,7 +38,7 @@ import { STAGE_GUIDE_READ_ON } from '@/lib/landing/bodies/stage/guide';
 import type { CheckAnswer, GuideDetail } from '@/lib/studyGuide/types';
 import { cn } from '@/lib/cn';
 import { ONE_PALETTE } from './GuideLayer';
-import { FADE, REEL_LENGTH, SHOTS, reelAt } from './reel';
+import { FADE, REEL_LENGTH, SHOTS, glide, reelAt } from './reel';
 
 const still = () => {};
 
@@ -66,7 +66,19 @@ const WINDOW = cn(
 );
 /** The page, moved by the reel (and scaled by the painter's --rec-on); no
  *  block's Regenerate. */
-const PAGE = '[translate:0_calc(var(--rec-y,0)_*_var(--rec-on,1)_*_-1px)] [&_[data-testid^=guide-block-regenerate]]:hidden';
+const PAGE = '[translate:0_calc(var(--rec-y,0)_*_var(--rec-on,1)_*_-1px)] [&_[data-testid^=guide-block-regenerate]]:hidden [interpolate-size:allow-keywords]';
+
+/** A worked example's step opens out as it is shown, from no height, so the
+ *  button under it slides down instead of jumping (the reader's own step
+ *  appears at once). Where a browser cannot animate to the step's own
+ *  height, it fades in at full height. No minimum height: a step is a
+ *  column's flex item, which would otherwise keep its content's height. */
+const STEPS =
+  '[&_[data-testid^=guide-block-]:has([data-testid^=guide-step-])_li]:overflow-clip [&_[data-testid^=guide-block-]:has([data-testid^=guide-step-])_li]:min-h-0 [&_[data-testid^=guide-block-]:has([data-testid^=guide-step-])_li]:[transition:height_380ms_var(--ease-out),padding_380ms_var(--ease-out),opacity_300ms_var(--ease-out)] [&_[data-testid^=guide-block-]:has([data-testid^=guide-step-])_li]:starting:h-0 [&_[data-testid^=guide-block-]:has([data-testid^=guide-step-])_li]:starting:py-0 [&_[data-testid^=guide-block-]:has([data-testid^=guide-step-])_li]:starting:opacity-0';
+
+/** A check's result rises in as the answer lands. */
+const RESULT =
+  '[&_[data-testid^=guide-check-result-]]:[transition:opacity_320ms_var(--ease-out),translate_320ms_var(--ease-out)] [&_[data-testid^=guide-check-result-]]:starting:opacity-0 [&_[data-testid^=guide-check-result-]]:starting:translate-y-1';
 
 export const RECORDING_LABEL =
   'A recording of the Exam 2 study guide in Sapling: the most room for Eigenvalues, a worked example played step by step, and a check question answered.';
@@ -184,7 +196,8 @@ export function GuideRecording({ guide, always = false, rootRef, className, scal
       if (t >= REEL_LENGTH) restart(t - REEL_LENGTH);
       const r = reelAt(t);
       const from = targetOf(r.shot - 1);
-      const y = r.into >= 0 || r.travel >= 1 ? targetOf(r.shot) : from + (targetOf(r.shot) - from) * r.travel;
+      const to = targetOf(r.shot);
+      const y = r.moving < 0 ? to : from + (to - from) * glide(r.moving, to - from, SHOTS[r.shot].move);
       write(r.fade < 1 && r.shot === 0 ? 0 : y, r.fade);
       if (r.into >= 0) act(r.shot, r.into);
     };
@@ -207,7 +220,7 @@ export function GuideRecording({ guide, always = false, rootRef, className, scal
 
   return (
     <div ref={setRoot} role="img" aria-label={RECORDING_LABEL} data-rec={always ? 'on' : 'off'} className={cn(WINDOW, className)} style={{ ...ONE_PALETTE, ...style }}>
-      <div ref={page} inert className={PAGE}>
+      <div ref={page} inert className={cn(PAGE, STEPS, RESULT)}>
         <div className={scale}>
           <ReaderProvider value={reader}>
             <div key={take} className={cn(s.shell, 'max-w-none pb-16')}>
