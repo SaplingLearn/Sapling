@@ -6,7 +6,15 @@
  * Playback: the clip plays while a third of its frame is on screen and
  * pauses when it leaves, so it never runs unseen. A keyboard visitor's
  * Pause (the only control: StageReel) holds for the rest of the visit;
- * their Play lets it run again whenever it is on screen. Under reduced motion it waits on its poster until they press Play.
+ * their Play lets it run again whenever it is on screen. Under reduced
+ * motion it waits on its poster until they press Play.
+ *
+ * `stuck`: on screen, not paused by the visitor, and still not moving,
+ * because of reduced motion or because the browser refused to start it
+ * (Safari and Low Power Mode can refuse even a muted clip; the owner saw
+ * only the poster, 2026-12-09). StageReel then shows its Play, and the
+ * visitor's next click or key anywhere tries again: a browser that wanted
+ * a gesture has one.
  *
  * Motion: as the frame comes up the window it stands up from a slight
  * backward lean and grows to full size (rotateX 10° to 0, scale 0.9 to 1),
@@ -21,12 +29,14 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const ease = (t: number) => 1 - (1 - t) ** 3;
 
 /** Plays or pauses `v`: on screen and not paused by the visitor (nor, until
- *  they press Play, by reduced motion). `failed` hears a refused play. */
-function playback(v: HTMLVideoElement, onScreen: boolean, choice: Choice, failed: () => void) {
+ *  they press Play, by reduced motion). `failed` hears a refused play.
+ *  Says whether reduced motion alone is holding it on its poster. */
+function playback(v: HTMLVideoElement, onScreen: boolean, choice: Choice, failed: () => void): boolean {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const want = onScreen && (choice === 'play' || (choice === 'auto' && !reduce));
   if (want && v.paused) void v.play().catch(failed);
   else if (!want && !v.paused) v.pause();
+  return onScreen && choice === 'auto' && reduce;
 }
 
 /** Writes the frame's lean for where it stands in the window: from its top
@@ -46,6 +56,7 @@ function lean(el: HTMLElement, still: boolean) {
 
 export function useReel(frame: RefObject<HTMLDivElement | null>, video: RefObject<HTMLVideoElement | null>) {
   const [playing, setPlaying] = useState(false);
+  const [stuck, setStuck] = useState(false);
   const choice = useRef<Choice>('auto');
   const seen = useRef(false);
 
@@ -53,20 +64,43 @@ export function useReel(frame: RefObject<HTMLDivElement | null>, video: RefObjec
   useEffect(() => {
     const el = frame.current, v = video.current;
     if (!el || !v || typeof IntersectionObserver === 'undefined') return;
-    const onPlay = () => setPlaying(true);
+    // The visitor's next click or key, after a refusal. Not their press of
+    // the Play itself, which plays it (a retry as well would start it and
+    // the press then pause it).
+    const retry = (e: Event) => {
+      if (e.target instanceof Element && el.contains(e.target) && e.target.closest('button')) return;
+      if (seen.current && choice.current === 'auto' && v.paused) void v.play().catch(() => setStuck(seen.current));
+    };
+    const listen = (on: boolean) => {
+      for (const type of ['pointerdown', 'keydown']) {
+        if (on) window.addEventListener(type, retry);
+        else window.removeEventListener(type, retry);
+      }
+    };
+    const onPlay = () => {
+      setPlaying(true);
+      setStuck(false);
+      listen(false);
+    };
     const onPause = () => setPlaying(false);
-    const failed = () => setPlaying(!v.paused);
+    // Refused: say so, and try again on the visitor's next gesture.
+    const failed = () => {
+      setPlaying(!v.paused);
+      setStuck(v.paused && seen.current && choice.current === 'auto');
+      listen(true);
+    };
     v.addEventListener('play', onPlay);
     v.addEventListener('pause', onPause);
     const io = new IntersectionObserver(([e]) => {
       seen.current = e.intersectionRatio >= 0.33;
-      playback(v, seen.current, choice.current, failed);
+      setStuck(playback(v, seen.current, choice.current, failed));
     }, { threshold: [0, 0.33, 0.66] });
     io.observe(el);
     return () => {
       io.disconnect();
       v.removeEventListener('play', onPlay);
       v.removeEventListener('pause', onPause);
+      listen(false);
     };
   }, [frame, video]);
 
@@ -98,9 +132,10 @@ export function useReel(frame: RefObject<HTMLDivElement | null>, video: RefObjec
   const toggle = () => {
     const v = video.current;
     choice.current = playing ? 'pause' : 'play';
+    setStuck(false);
     // Pressed, it is on screen, however little of it shows.
     if (v) playback(v, true, choice.current, () => setPlaying(!v.paused));
   };
 
-  return { playing, toggle };
+  return { playing, stuck, toggle };
 }

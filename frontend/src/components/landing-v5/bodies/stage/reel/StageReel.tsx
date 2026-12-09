@@ -10,8 +10,9 @@
  * with no visible control (owner, 2026-12-08: it runs continuously). WCAG
  * 2.2.2 still wants a way to pause anything that moves for more than five
  * seconds, so a Pause / Play is there for the keyboard: unseen until Tab
- * reaches it, then shown in the frame's corner. Under reduced motion it
- * waits on its poster until asked. The frame stands up from a slight lean as it
+ * reaches it, then shown in the frame's corner. Under reduced motion, or
+ * where the browser refuses to start it, it waits on its poster with its
+ * Play shown until asked. The frame stands up from a slight lean as it
  * arrives (useReel), its one motion.
  *
  * Sapling's squirrel peeks over the frame's top edge, near its right
@@ -43,7 +44,7 @@ export function StageReel() {
   const frame = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   useEntrance(copy);
-  const { playing, toggle } = useReel(frame, video);
+  const { playing, stuck, toggle } = useReel(frame, video);
   return (
     <section id="dashboard" aria-labelledby="dashboard-title" className={cn('relative z-1', HALF_SEAMS)}>
       <div className={WRAP}>
@@ -85,14 +86,19 @@ export function StageReel() {
                 onClick={toggle}
                 aria-label={playing ? 'Pause the dashboard video' : 'Play the dashboard video'}
                 className={cn(
-                  'absolute right-3 bottom-3 grid size-10 place-items-center rounded-full border border-moss-200 bg-bg-panel/90 text-moss-900 shadow-sm backdrop-blur-sm',
-                  // Keyboard only: unseen and unclickable until Tab reaches it.
-                  'pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100',
-                  '[transition:background-color_var(--dur)_var(--ease-out),scale_var(--dur)_var(--ease-out)] hover:bg-bg-panel active:scale-95',
+                  'absolute grid place-items-center rounded-full border border-moss-200 bg-bg-panel/90 text-moss-900 shadow-sm backdrop-blur-sm',
+                  // Keyboard only: unseen and unclickable in the corner until
+                  // Tab reaches it. Stuck on its poster (useReel), it is a
+                  // large Play in the middle: in the corner it sat on the
+                  // recorded dashboard's own zoom bar and read as part of it.
+                  stuck
+                    ? 'inset-0 m-auto size-16 shadow-md'
+                    : 'right-3 bottom-3 size-10 pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100',
+                  '[transition:background-color_var(--dur)_var(--ease-out),scale_var(--dur)_var(--ease-out),opacity_var(--dur)_var(--ease-out)] hover:bg-bg-panel active:scale-95',
                   'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]',
                 )}
               >
-                {playing ? <Pause aria-hidden size={16} strokeWidth={2.2} /> : <Play aria-hidden size={16} strokeWidth={2.2} />}
+                {playing ? <Pause aria-hidden size={16} strokeWidth={2.2} /> : <Play aria-hidden size={stuck ? 26 : 16} strokeWidth={2.2} className={cn(stuck && 'translate-x-0.5')} />}
               </button>
             </div>
           </div>
