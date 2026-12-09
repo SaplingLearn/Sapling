@@ -5,7 +5,7 @@
  * stage/guide: written after the quiz, Eigenvalues where Grow left it, its
  * room re-shared by tier as the app's planner shares it), its mastered
  * section (the arc's traveller), and the palette that makes a node and its
- * section one colour. The page itself is GuideSheet.
+ * segment one colour. The page itself is GuideRecording.
  */
 import { useMemo, type CSSProperties } from 'react';
 import { MASTERY_PALETTE } from '@/lib/graph/nodeStyle';
@@ -23,7 +23,7 @@ export const ONE_PALETTE = {
 } as CSSProperties;
 
 /** The guide's mastered section: the arc's traveller, which drops alone
- *  into the short last section. The last one, so a quiz that masters
+ *  into the narrow last segment of the space bar. The last one, so a quiz that masters
  *  Eigenvalues still sends Vector spaces (mastered in the sample from the
  *  start). */
 export const masteredOf = (guide: GuideDetail) => {

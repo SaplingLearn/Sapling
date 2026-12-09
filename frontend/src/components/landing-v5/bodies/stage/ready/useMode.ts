@@ -4,12 +4,13 @@
  * Which form the section takes:
  *
  *   pin    a laptop or larger (the Stage's own query: from 1024 x 680), motion
- *          allowed: words beside the frame, pinned for 1.05 screens
+ *          allowed: words beside the frame, pinned for 1.3 screens
  *   phone  narrower, at least 640 tall (room for the map and the bar in the
  *          frame), motion allowed: the words over the frame, pinned for
- *          0.82 screens
+ *          1.15 screens
  *   still  reduced motion, or a window too short to pin: the end state in
- *          normal flow, nothing moves
+ *          normal flow (the guide's recording plays only where motion is
+ *          allowed)
  *
  * The server and the first client render are `still` (complete, and safe).
  */

@@ -9,35 +9,36 @@ const seat: NodeSeat = { x: 265, y: 175, r: 22, alpha: 1 };
 const seg: SegmentBox = { x: 602, y: 440, w: 61, h: 100 };
 
 describe('exam ready: the storyboard', () => {
-  it('starts on the whole map and ends on the guide’s page, with nothing moving at the ends', () => {
-    expect(frameAt(0)).toMatchObject({ lane: 1, rest: 1, swapped: false, fall: 0, arc: 0, bar: false, page: 0 });
+  it('starts on the whole map and ends on the guide’s page, playing, with nothing moving at the ends', () => {
+    expect(frameAt(0)).toMatchObject({ lane: 1, rest: 1, swapped: false, fall: 0, arc: 0, page: 0, rec: 0, play: 'off' });
     expect(frameAt(0).labels).toEqual([1, 0]);
-    expect(frameAt(1)).toMatchObject({ rest: 0, swapped: true, fall: 1, arc: 1, bar: true, page: 1 });
+    expect(frameAt(1)).toMatchObject({ rest: 0, swapped: true, fall: 1, arc: 1, page: 1, rec: 1, play: 'on' });
     expect(frameAt(1).labels).toEqual([0, 1]);
     expect(frameAt(BEAT.approach[0]).lane).toBe(0);
     expect(-APPROACH).toBeLessThanOrEqual(BEAT.approachEarly[0]);
   });
 
-  it('ends before the pin does: the last beat leaves a short hold', () => {
+  it('ends before the pin does: the recording plays through a hold', () => {
     const last = Math.max(...Object.values(BEAT).map((b) => b[1]));
-    expect(last).toBeLessThan(1);
-    // The guide is centred as the last node lands (the camera), so the
-    // hold starts once its caption is in.
-    expect(last).toBeGreaterThan(0.85);
+    expect(last).toBe(BEAT.rec[1]);
+    expect(1 - last).toBeGreaterThan(0.12);
   });
 
-  it('turns the sections to paper only once the page is drawn', () => {
-    expect(frameAt(BEAT.arc[1]).page).toBe(0);
-    expect(BEAT.page[0]).toBeGreaterThan(BEAT.arc[1]);
+  it('brings the page in once every node has landed, and plays it only once it is whole', () => {
+    expect(frameAt(BEAT.arc[1] - 0.001).page).toBe(0);
+    expect(BEAT.page[0]).toBeGreaterThanOrEqual(BEAT.arc[1]);
     expect(frameAt(BEAT.page[1]).page).toBe(1);
+    expect(BEAT.rec[0]).toBeGreaterThanOrEqual(BEAT.page[1]);
+    expect(frameAt(BEAT.rec[0]).play).toBe('off');
+    expect(frameAt((BEAT.rec[0] + BEAT.rec[1]) / 2).play).toBe('hold');
+    expect(frameAt(BEAT.rec[1]).play).toBe('on');
   });
 
   it('plays one beat at a time', () => {
     expect(frameAt(BEAT.fall[0]).rest).toBe(0);
     expect(frameAt(BEAT.fall[0]).swapped).toBe(false);
     expect(frameAt(BEAT.arc[0]).arc).toBe(0);
-    expect(frameAt(BEAT.arc[1] - 0.001).bar).toBe(false);
-    expect(frameAt(BEAT.arc[1]).bar).toBe(true);
+    expect(frameAt(BEAT.arc[1]).arc).toBe(1);
   });
 
   it('keeps what the morph shows centred: still on the whole map, the group in the middle once it lands', () => {

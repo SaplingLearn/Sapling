@@ -3,29 +3,29 @@
  * progress through the pin, 0..1, below 0 while the frame approaches;
  * useScene). Every value on screen is one of these, so scrolling back up
  * plays the same frames backwards, and nothing here knows about the DOM.
- * The pin is 1.05 screens of scroll (a phone's 0.9), so 0.1 of `p` is
- * about a tenth of a screen.
+ * The pin is 1.3 screens of scroll (a phone's 1.15), so 0.1 of `p` is
+ * about an eighth of a screen.
  *
  *  -0.44-0.00  the map draws in once the Stage's graph has left the window,
  *              framed close on Eigenvalues (as Grow left it), and pulls back
  *              to the course view as the frame docks
- *   0.00-0.08  isolate: everything but the guide's four concepts fades
- *   0.08-0.46  fall: three concepts (all but the mastered one) move
- *              together, each with its name, into the guide's page
- *              (GuideSheet) and open into their sections, the name landing
- *              as the section's heading
- *   0.43-0.81  arc: the mastered concept travels alone over them on an arc
- *              and drops into the short last section: mastered gets one
- *              heading's worth
- *   0.81-0.89  the page takes over from the puppets; the label becomes
- *              "Study guide"
- *   0.84-0.95  the page: each section turns from its colour to the page's
- *              paper, its colour kept as a rule down its edge, and its lines
- *              of text come in
+ *   0.00-0.07  isolate: everything but the guide's four concepts fades
+ *   0.07-0.40  fall: three concepts (all but the mastered one) move
+ *              together into the guide's space bar (the app's own, in the
+ *              guide's page: GuideRecording) and open into its segments,
+ *              each name riding to its entry in the bar's key
+ *   0.37-0.68  arc: the mastered concept travels alone over them on an arc
+ *              and drops into the narrow last segment
+ *   0.68-0.78  the page comes in around the bar (the nodes are its
+ *              segments now) and the names give way to the key's; the label
+ *              becomes "Study guide"
+ *   0.78-0.83  the recording may start: the page's scroll is let go (a page
+ *              scrolled back up meets the bar where the nodes left it)
+ *   0.83-1.00  held, the recording playing
  *
  * From the isolate on, a camera keeps what the morph shows (the four nodes
  * where they are, the page) centred in the frame (`cameraAt`). The page
- * fills the frame's height, so the camera barely moves.
+ * fills the frame, so the camera barely moves.
  *
  * The wide layout (a laptop's "after": the words a header over a stage as
  * wide as the page) plays the same beats. Its label slot is a row of two
@@ -59,13 +59,19 @@ export const BEAT = {
    *  draws in earlier, as the frame comes up, not just as it docks. */
   approachEarly: [-0.56, -0.2],
   pullEarly: [-0.56, 0],
-  isolate: [0, 0.08],
-  fall: [0.08, 0.46],
-  arc: [0.43, 0.81],
-  toGuide: [0.81, 0.89],
-  /** The sections turn to paper and their lines come in. */
-  page: [0.84, 0.95],
+  isolate: [0, 0.07],
+  fall: [0.07, 0.4],
+  arc: [0.37, 0.68],
+  toGuide: [0.68, 0.76],
+  /** The page comes in around the bar. */
+  page: [0.68, 0.78],
+  /** The recording's scroll is let go; it plays from the end of this. */
+  rec: [0.78, 0.83],
 } as const;
+
+/** What the recording may do: play, wait where it is, or go back to the
+ *  top (GuideRecording's `data-rec`). */
+export type Play = 'off' | 'hold' | 'on';
 
 type Edge = readonly [number, number];
 const on = (b: Edge, p: number) => S(b[0], b[1], p);
@@ -83,12 +89,15 @@ export interface SceneFrame {
   /** Travel of the three that fall, and of the one on the arc (0..1, eased). */
   fall: number;
   arc: number;
-  /** The page is drawn (the puppets are gone). */
-  bar: boolean;
-  /** The arc traveller's name, back in its section once it has landed. */
-  soloName: number;
-  /** The sections as the page's paper, their lines in (0 their colour). */
+  /** The page's opacity: it comes in around the landed nodes, which go
+   *  once it is whole. */
   page: number;
+  /** The arc traveller's name, back by its segment once it has landed. */
+  soloName: number;
+  /** How much of the recording's scroll is shown (0 the page's top), and
+   *  whether it plays. */
+  rec: number;
+  play: Play;
   /** The label slot: each label's opacity and its rise (px; none wide). */
   labels: [number, number];
   lift: [number, number];
@@ -110,9 +119,10 @@ export function frameAt(p: number, early = false, wide = false): SceneFrame {
     swapped: p > BEAT.fall[0],
     fall: E(BEAT.fall[0], BEAT.fall[1], p),
     arc: E(BEAT.arc[0], BEAT.arc[1], p),
-    bar: p >= BEAT.arc[1],
-    soloName: on([arcEnd - 0.015, arcEnd + 0.06], p),
     page: on(BEAT.page, p),
+    soloName: on([arcEnd - 0.015, arcEnd + 0.04], p),
+    rec: on(BEAT.rec, p),
+    play: p >= BEAT.rec[1] ? 'on' : p > BEAT.rec[0] ? 'hold' : 'off',
     labels: [1 - out0, in1],
     lift: wide ? [0, 0] : [-6 * out0, 6 * (1 - in1)],
     dots: wide ? [1, in1] : [0, 0],
@@ -130,7 +140,8 @@ export interface NodeSeat {
   alpha: number;
 }
 
-/** A section of the page (in the morph, a segment): its box in the frame (px), and its corner. */
+/** A segment of the guide's space bar: its box in the frame (px), and its
+ *  corner. */
 export interface SegmentBox {
   x: number;
   y: number;
@@ -201,7 +212,7 @@ export interface NameBox {
   h: number;
 }
 
-/** The guide's page as laid out, in the frame's px. */
+/** What the morph lands in, as laid out, in the frame's px. */
 export interface Block {
   top: number;
   bottom: number;
@@ -228,7 +239,7 @@ export function cameraAt(seats: readonly NodeSeat[], segs: readonly SegmentBox[]
 
 /** A name at travel `t`: its offset from where the graph drew it. It rides
  *  with its puppet's centre, its place relative to the centre easing from
- *  under the node to its corner of the section. */
+ *  under the node to its entry in the bar's key. */
 export function nameAt(seat: NodeSeat, seg: SegmentBox, name: NameBox, land: { x: number; y: number }, t: number, arc: boolean) {
   const c = centreAt(seat, seg, t, arc);
   const ex = seg.x + seg.w / 2;

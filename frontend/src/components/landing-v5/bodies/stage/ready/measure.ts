@@ -3,10 +3,11 @@
  * again after a resize; never per frame): each of the guide's four nodes as
  * the map draws it (centre, mean radius, opacity, and copies of its outline
  * and its name, so the puppet that takes its place is drawn by the same
- * path and the same text, pixel for pixel), and each section of the guide's
- * page (GuideSheet), laid out (invisible) where it will be drawn, with its
- * fill and its corner. All in the frame's px, from the corner of its padding box
- * (where the puppets are placed from).
+ * path and the same text, pixel for pixel), each segment of the guide's
+ * space bar (the app's SpaceBar, in the page GuideRecording draws, laid out
+ * where it will be shown) with its fill and its corner, and where each
+ * entry of the bar's key starts its text. All in the frame's px, from the
+ * corner of its padding box (where the puppets are placed from).
  */
 import type { NameBox, NodeSeat, SegmentBox } from './scene';
 
@@ -20,8 +21,9 @@ export interface Measured {
    *  from the box's corner. */
   names: (NameBox & { alpha: number; text: SVGGElement })[];
   segments: (SegmentBox & { fill: string })[];
-  /** The bar's box in the frame. */
-  bar: { left: number; right: number; top: number; bottom: number };
+  /** Where each entry of the bar's key starts its text: the name lands
+   *  there. */
+  keys: { x: number; y: number; h: number }[];
 }
 
 /** The frame's padding-box corner, in the viewport. */
@@ -72,13 +74,27 @@ function readNode(lane: Element, id: string, at: { left: number; top: number }) 
   };
 }
 
-/** The four nodes (by id, in the bar's order) and the bar's segments, or
- *  null while either is not laid out. */
-export function measure(frame: Element, lane: Element, bar: Element, ids: readonly string[]): Measured | null {
+/** Where the text of a key entry starts: its first run of text, after the
+ *  swatch. */
+function keyText(li: Element, at: { left: number; top: number }) {
+  const text = Array.from(li.childNodes).find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+  if (!text) return null;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const r = range.getBoundingClientRect();
+  return r.width ? { x: r.left - at.left, y: r.top - at.top, h: r.height } : null;
+}
+
+/** The four nodes (by id, in the bar's order), the space bar's segments
+ *  and its key in `page`, or null while any is not laid out. */
+export function measure(frame: Element, lane: Element, page: Element, ids: readonly string[]): Measured | null {
   const at = origin(frame);
   const nodes = ids.map((id) => readNode(lane, id, at));
-  const spans = Array.from(bar.children) as HTMLElement[];
-  if (nodes.some((n) => !n) || spans.length !== ids.length) return null;
+  const space = page.querySelector('[data-testid="guide-space-bar"]');
+  const bar = space?.querySelector('[role="img"]');
+  const spans = Array.from(bar?.children ?? []) as HTMLElement[];
+  const keys = Array.from(space?.querySelectorAll('li') ?? []).map((li) => keyText(li, at));
+  if (nodes.some((n) => !n) || spans.length !== ids.length || keys.length !== ids.length || keys.some((k) => !k)) return null;
   const segments = spans.map((span) => {
     // The page paints a box's fill on whole pixels: the puppet lands there.
     const b = span.getBoundingClientRect();
@@ -86,19 +102,16 @@ export function measure(frame: Element, lane: Element, bar: Element, ids: readon
     const cs = getComputedStyle(span);
     const zoom = (span as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom ?? 1;
     const round = (parseFloat(cs.borderTopLeftRadius) || 0) * zoom;
-    // A row that turns to paper keeps its colour in --fill: the puppet is
-    // that colour whatever the row shows now.
-    const fill = cs.getPropertyValue('--fill').trim() || cs.backgroundColor;
+    const fill = cs.backgroundColor;
     return { x: r.left - at.left, y: r.top - at.top, w: r.width, h: r.height, round, fill };
   });
   if (segments.some((s) => !s.w)) return null;
-  const bb = bar.getBoundingClientRect();
   const ok = nodes as NonNullable<(typeof nodes)[number]>[];
   return {
     seats: ok.map((n) => n.seat),
     outlines: ok.map((n) => n.outline),
     names: ok.map((n) => n.name),
     segments,
-    bar: { left: bb.left - at.left, right: bb.right - at.left, top: bb.top - at.top, bottom: bb.bottom - at.top },
+    keys: keys as Measured['keys'],
   };
 }

@@ -1,23 +1,25 @@
 /**
  * Writes one frame of the storyboard (scene.ts `frameAt`) onto the section's
- * elements: transform, opacity and clip-path, plus two custom properties the
- * map's and the page's CSS read. Each write is skipped when its value has
+ * elements: transform, opacity and clip-path, plus the custom properties the
+ * map's and the page's CSS read, and the recording's cue (GuideRecording's
+ * `data-rec`). Each write is skipped when its value has
  * not changed, so a held beat costs nothing.
  *
  * The morph's geometry is read from the page (measure.ts) once, before the
  * nodes move (on an idle frame after the map has settled, or on the first
  * frame that needs it), and again only after a resize. The puppets are then
- * placed once on their sections of the page; each carries a copy of its node's outline
- * and its name rides beside it as a copy of the graph's own label, so the
+ * placed once on the guide's space bar; each carries a copy of its node's
+ * outline and its name rides beside it as a copy of the graph's own label
+ * to the bar's key, so the
  * swap from the graph to the puppets (on the first moving frame) changes no
  * pixel. Per frame only transforms, clips and opacities change.
  *
  * Everything in the frame sits in one camera layer, moved each frame by
  * scene.ts `cameraAt` so what the morph shows stays centred in the frame;
- * the guide's page is read once, where it is laid out.
+ * the guide's page is read once, where it is laid out, at the top of its
+ * recording.
  */
-import { NAME_INSET } from './GuideSheet';
-import { BEAT, S, cameraAt, frameAt, nameAt, puppetAt, puppetBox, type SceneFrame } from './scene';
+import { BEAT, S, cameraAt, frameAt, nameAt, puppetAt, puppetBox, type Play, type SceneFrame } from './scene';
 import { measure, type Measured } from './measure';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -45,7 +47,8 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
   /** Where the close-up is centred: Eigenvalues' node, in the lane's own
    *  (unscaled) px, and the lane's centre. */
   let focus: { ox: number; oy: number; cx: number; cy: number } | null = null;
-  let geo: (Measured & { land: { x: number; y: number }[]; frameH: number }) | null = null;
+  let geo: (Measured & { land: { x: number; y: number }[]; shrink: number[]; frameH: number }) | null = null;
+  let cue: Play | null = null;
 
   const set = (el: Element | null | undefined, prop: string, value: string) => {
     if (!el) return;
@@ -56,17 +59,22 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
     (el as HTMLElement).style.setProperty(prop.startsWith('--') ? prop : prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`), value);
   };
   /** Reads the morph's ends and places the puppets and the names, with the
-   *  camera at rest (the geometry is the layout's, not the moved layer's). */
+   *  camera at rest and the recording at the page's top (the geometry is the
+   *  layout's, not the moved layers'). */
   const place = () => {
     const b = parts.page;
     if (!parts.frame || !parts.lane || !b) return false;
     const cam = parts.camera;
     const moved = cam?.style.transform ?? '';
+    const rec = b.style.getPropertyValue('--rec-on');
     if (cam) cam.style.transform = 'none';
+    b.style.setProperty('--rec-on', '0');
     try {
       return placeAt(b);
     } finally {
       if (cam) cam.style.transform = moved;
+      if (rec) b.style.setProperty('--rec-on', rec);
+      else b.style.removeProperty('--rec-on');
     }
   };
 
@@ -74,8 +82,9 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
     if (!parts.frame || !parts.lane) return false;
     const g = measure(parts.frame, parts.lane, b, ids);
     if (!g) return false;
-    // Each name lands as its section's heading, in the section's corner.
-    const land = g.segments.map((seg) => ({ x: seg.x + NAME_INSET.x, y: seg.y + NAME_INSET.y }));
+    // Each name lands on its entry in the bar's key, at the key's size.
+    const land = g.keys.map((k) => ({ x: k.x, y: k.y }));
+    const shrink = g.keys.map((k, i) => k.h / (g.names[i].h || k.h));
     parts.puppets.forEach((el, i) => {
       if (!el) return;
       const box = puppetBox(g.seats[i], g.segments[i]);
@@ -99,10 +108,11 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
       set(el, 'top', `${r2(n.y)}px`);
       set(el, 'width', `${r2(n.w)}px`);
       set(el, 'height', `${r2(n.h)}px`);
+      set(el, 'transformOrigin', '0 0');
       parts.nameArt[i]?.replaceChildren(n.text);
     });
     const frameH = parts.frame.clientHeight;
-    geo = { ...g, land, frameH };
+    geo = { ...g, land, shrink, frameH };
     return true;
   };
 
@@ -140,7 +150,8 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
   };
 
   const paintMorph = (f: SceneFrame) => {
-    const shown = f.swapped && !f.bar && geo !== null;
+    // The puppets are the bar until the page around them is whole.
+    const shown = f.swapped && f.page < 1 && geo !== null;
     parts.puppets.forEach((el, i) => {
       if (!el) return;
       if (!shown || !geo) return set(el, 'opacity', '0');
@@ -160,17 +171,24 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
       const n = nameAt(geo.seats[i], geo.segments[i], geo.names[i], geo.land[i], t, solo);
       const a = geo.names[i].alpha;
       const riding = a + (1 - a) * t;
-      set(el, 'opacity', `${r3(solo ? Math.max(riding * (1 - S(SOLO_NAME_OUT[0], SOLO_NAME_OUT[1], t)), f.soloName) : riding)}`);
-      set(el, 'transform', `translate3d(${r2(n.dx)}px, ${r2(n.dy)}px, 0)`);
+      // It gives way to the key's own text as the page comes in.
+      const named = solo ? Math.max(riding * (1 - S(SOLO_NAME_OUT[0], SOLO_NAME_OUT[1], t)), f.soloName) : riding;
+      set(el, 'opacity', `${r3(named * (1 - f.page))}`);
+      const k = 1 + (geo.shrink[i] - 1) * t;
+      set(el, 'transform', `translate3d(${r2(n.dx)}px, ${r2(n.dy)}px, 0) scale(${r3(k)})`);
       // The halo that keeps a name legible over the map's links goes as it
-      // lands: on its section, the name is a heading.
+      // lands: in the key, it is a line of text.
       set(el, '--halo', `${r3(1 - t)}`);
     });
   };
 
   const paintGuide = (f: SceneFrame) => {
-    set(parts.page, 'opacity', f.bar ? '1' : '0');
-    set(parts.page, '--md-page', `${r3(f.page)}`);
+    set(parts.page, 'opacity', `${r3(f.page)}`);
+    set(parts.page, '--rec-on', `${r3(f.rec)}`);
+    if (parts.page && cue !== f.play) {
+      cue = f.play;
+      parts.page.dataset.rec = f.play;
+    }
   };
 
   return {
@@ -189,6 +207,7 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
     reset() {
       geo = null;
       focus = null;
+      cue = null;
     },
     paint(p: number) {
       const f = frameAt(p, early, wide);
@@ -201,7 +220,7 @@ export function createPainter(ids: readonly string[], soloIndex: number, early =
       if (parts.lane) parts.lane.toggleAttribute('data-swapped', f.swapped && geo !== null);
       paintMorph(f);
       paintGuide(f);
-      const cam = geo ? cameraAt(geo.seats, geo.segments, geo.names, { top: geo.bar.top, bottom: geo.bar.bottom }, f, soloIndex, geo.frameH) : 0;
+      const cam = geo ? cameraAt(geo.seats, geo.segments, geo.names, { top: 0, bottom: geo.frameH }, f, soloIndex, geo.frameH) : 0;
       set(parts.camera, 'transform', cam ? `translate3d(0, ${r2(cam)}px, 0)` : 'none');
       parts.labels.forEach((el, i) => {
         set(el, 'opacity', `${r3(f.labels[i])}`);
