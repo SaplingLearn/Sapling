@@ -39,6 +39,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: "Tools",
     items: [
+      { href: "/gradebook", label: "Grades", icon: "star", flag: "hide_grades" },
       { href: "/notetaker",      label: "Notetaker",      icon: "pencil",  flag: "hide_notetaker" },
       { href: "/course-planner", label: "Course Planner", icon: "planner", flag: "hide_course_planner" },
     ],
@@ -54,7 +55,6 @@ export const NAV_SECTIONS: NavSection[] = [
 export type NestedNavFeature = { href: string; label: string; flag: string; section: string };
 export const NESTED_NAV_FEATURES: NestedNavFeature[] = [
   { href: "/quiz", label: "Quiz", flag: "hide_quiz", section: "Learn" },
-  { href: "/gradebook", label: "Grades", flag: "hide_grades", section: "Tools" },
 ];
 
 /**

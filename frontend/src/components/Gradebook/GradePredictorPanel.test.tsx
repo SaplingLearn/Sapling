@@ -56,15 +56,11 @@ function renderRow(
   if (hyp !== undefined) hypotheticals.set(assignment.id, hyp);
   const utils = render(
     <GradePredictorPanel
-      open
-      onToggle={() => {}}
       ungradedAssignments={[assignment]}
       categories={categories}
       hypotheticals={hypotheticals}
       onHypotheticalChange={onHypotheticalChange}
       onReset={() => {}}
-      predictedPercent={null}
-      predictedLetter={null}
       isCurved={!!opts.curve}
       predictorCurveEnabled={!!opts.curve}
       onTogglePredictorCurve={() => {}}

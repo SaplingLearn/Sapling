@@ -3,6 +3,9 @@ import React from "react";
 import type { GradedAssignment, GradeCategory } from "@/lib/types";
 import { categoryColor } from "@/components/Gradebook/categoryColor";
 import { cn } from "@/lib/cn";
+import { Icon } from "@/components/Icon";
+import { Button, SearchFieldDivider, SearchFieldMenu } from "@/components/ui";
+import { SearchField } from "@/components/ui/SearchField";
 
 interface Props {
   assignments: GradedAssignment[];
@@ -17,6 +20,18 @@ interface Props {
   onEditGrade: (id: string, pointsEarned: number | null) => void;
   onEditFull: (a: GradedAssignment) => void;
   highlightedCategory?: string | null;
+}
+
+type SortKey = "due" | "name" | "score";
+const SORTS: { value: SortKey; label: string }[] = [
+  { value: "due", label: "Due date" },
+  { value: "name", label: "Name" },
+  { value: "score", label: "Score" },
+];
+
+function scoreFraction(assignment: GradedAssignment) {
+  const { points_earned: earned, points_possible: possible } = assignment;
+  return earned !== null && possible !== null && possible > 0 ? earned / possible : -1;
 }
 
 export function AssignmentList({
@@ -40,9 +55,15 @@ export function AssignmentList({
     return new Map(curvedAssignments.map((a) => [a.id, a]));
   }, [curvedAssignments]);
 
+  const [search, setSearch] = React.useState("");
+  const [sort, setSort] = React.useState<SortKey>("due");
+  const [filter, setFilter] = React.useState("");
   const grouped = React.useMemo(() => {
     const map = new Map<string | null, GradedAssignment[]>();
+    const query = search.trim().toLocaleLowerCase();
     for (const a of assignments) {
+      if (filter && (a.category_id ?? "uncategorized") !== filter) continue;
+      if (!a.title.toLocaleLowerCase().includes(query)) continue;
       const list = map.get(a.category_id) ?? [];
       list.push(a);
       map.set(a.category_id, list);
@@ -50,6 +71,8 @@ export function AssignmentList({
     // Most recent due date first, nulls last.
     for (const [, list] of map) {
       list.sort((a, b) => {
+        if (sort === "score") return scoreFraction(b) - scoreFraction(a);
+        if (sort === "name") return a.title.localeCompare(b.title, undefined, { numeric: true });
         if (a.due_date && b.due_date) return b.due_date.localeCompare(a.due_date);
         if (a.due_date) return -1;
         if (b.due_date) return 1;
@@ -57,84 +80,64 @@ export function AssignmentList({
       });
     }
     return map;
-  }, [assignments]);
+  }, [assignments, filter, search, sort]);
 
   const uncategorized = grouped.get(null) ?? [];
   const hasAny = assignments.length > 0;
-  const [hoveredTab, setHoveredTab] = React.useState<string | null>(null);
 
   return (
     <section>
       <div
-        className="flex justify-between items-baseline mb-7 gap-4 pb-3.5 border-b border-b-border"
+        className="flex flex-wrap justify-between items-baseline mb-7 gap-4 pb-3.5 border-b border-b-border"
       >
         <h2
           className="font-display font-medium text-2xl leading-[1.15] tracking-[-0.01em] text-text m-0"
         >
-          Assignments
+          Graded work
         </h2>
-        <div className="flex gap-2.5 items-center flex-wrap">
-          <button
-            type="button"
-            data-testid="gradebook-add-assignment"
-            onClick={onAdd}
-            className="btn btn--primary py-2 px-3.5 text-md"
-          >
-            + Add Assignment
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasAny && (
+            <SearchField
+              size="sm"
+              className="w-110 max-w-full"
+              testid="gradebook-assignment-search"
+              placeholder="Search"
+              label="Search assignments"
+              value={search}
+              onChange={setSearch}
+              trailing={
+                <>
+                  <SearchFieldMenu
+                    label="Sort"
+                    size="sm"
+                    testid="gradebook-assignment-sort"
+                    value={sort}
+                    options={SORTS}
+                    onChange={setSort}
+                  />
+                  <SearchFieldDivider />
+                  <SearchFieldMenu
+                    label="Category"
+                    size="sm"
+                    testid="gradebook-assignment-category"
+                    value={filter || "all"}
+                    options={[
+                      { value: "all", label: "All", swatch: "none" },
+                      ...sortedCats.map(cat => ({ value: cat.id, label: cat.name, swatch: categoryColor(cat.name) })),
+                      ...(assignments.some(a => !a.category_id) ? [{ value: "uncategorized", label: "Uncategorized", swatch: "none" }] : []),
+                    ]}
+                    onChange={value => setFilter(value === "all" ? "" : value)}
+                  />
+                </>
+              }
+            />
+          )}
+          <Button variant="primary" size="sm" data-testid="gradebook-add-assignment" onClick={onAdd}>
+            <Icon name="plus" size={13} /> Add assignment
+          </Button>
         </div>
       </div>
-
-      {hasAny && (
-        <div
-          className="flex gap-1.5 flex-wrap mb-7"
-        >
-          {sortedCats.map((cat) => {
-            const items = grouped.get(cat.id) ?? [];
-            if (items.length === 0) return null;
-            const isActive = highlightedCategory === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => {
-                  const el = document.getElementById(`category-${cat.id}`);
-                  if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-                }}
-                onMouseEnter={() => setHoveredTab(cat.id)}
-                onMouseLeave={() => setHoveredTab(null)}
-                className={cn("py-[5px] px-3.5 rounded-[var(--r-full)] text-sm font-sans cursor-pointer [transition:border-color_0.12s,_background_0.12s,_color_0.12s] whitespace-nowrap", isActive ? "font-semibold" : "font-normal")} style={{ border: `1.5px solid ${isActive ? categoryColor(cat.name) : hoveredTab === cat.id ? "var(--border-strong)" : "var(--border)"}`, background: isActive
-                    ? `color-mix(in oklch, ${categoryColor(cat.name)}, transparent 85%)`
-                    : hoveredTab === cat.id ? "var(--bg-subtle)" : "var(--bg)", color: isActive ? categoryColor(cat.name) : hoveredTab === cat.id ? "var(--text)" : "var(--text-dim)" }}
-              >
-                {cat.name}
-                <span
-                  className="mono text-2xs text-text-muted ml-[5px]"
-                >
-                  {items.length}
-                </span>
-              </button>
-            );
-          })}
-          {uncategorized.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                const el = document.getElementById("category-uncategorized");
-                if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
-              onMouseEnter={() => setHoveredTab("__uncategorized__")}
-              onMouseLeave={() => setHoveredTab(null)}
-              className={cn(cn("py-[5px] px-3.5 rounded-[var(--r-full)] text-sm font-sans cursor-pointer [transition:border-color_0.12s,_background_0.12s,_color_0.12s] whitespace-nowrap", hoveredTab === "__uncategorized__" ? "bg-bg-subtle" : "bg-bg", hoveredTab === "__uncategorized__" ? "text-text" : "text-text-dim"), hoveredTab === "__uncategorized__" ? "border-[1.5px] border-border-strong" : "border-[1.5px] border-border")}
-            >
-              Uncategorized
-              <span className="mono text-2xs text-text-muted ml-[5px]">
-                {uncategorized.length}
-              </span>
-            </button>
-          )}
-        </div>
-      )}
+      {hasAny && grouped.size === 0 && <p className="text-sm text-text-muted">No assignments match your filters.</p>}
 
       {!hasAny ? (
         <EmptyEntries onAdd={onAdd} />
@@ -288,8 +291,15 @@ function CategoryGroup({
                   {a.due_date ? `Due ${a.due_date.slice(5, 7)}/${a.due_date.slice(8, 10)}/${a.due_date.slice(0, 4)}` : "No Due Date"}
                 </div>
               </button>
+              {a.gradescope_assignment_url && (
+                <a href={a.gradescope_assignment_url} target="_blank" rel="noopener noreferrer"
+                  className="text-xs text-text-dim shrink-0" aria-label={`View ${a.title} on Gradescope`}>
+                  Gradescope ↗
+                </a>
+              )}
               <div className="flex items-center gap-0.5 shrink-0">
                 <input
+                  key={a.points_earned ?? "ungraded"}
                   type="number"
                   placeholder="—"
                   defaultValue={a.points_earned ?? ""}

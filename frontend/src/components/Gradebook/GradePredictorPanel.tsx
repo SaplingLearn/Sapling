@@ -11,39 +11,37 @@ import {
   type HypotheticalScore,
   type SliderRowValues,
 } from "./predictorRow";
-import { cn } from "@/lib/cn";
+import { Button, Toggle } from "@/components/ui";
 
 interface Props {
-  open: boolean;
-  onToggle: () => void;
   ungradedAssignments: GradedAssignment[];
   categories: GradeCategory[];
   hypotheticals: Map<string, HypotheticalScore>;
   onHypotheticalChange: (id: string, score: HypotheticalScore) => void;
   onReset: () => void;
-  predictedPercent: number | null;
-  predictedLetter: string | null;
   isCurved: boolean;
   predictorCurveEnabled: boolean;
   onTogglePredictorCurve: () => void;
 }
 
+/**
+ * "Predict your grade": a section of the course page, always open. Each
+ * ungraded assignment gets a slider; the first score tried makes a prediction
+ * (the masthead's Predicted grade, the dashed composition bar), and Reset
+ * clears them. Nothing here is saved.
+ */
 export function GradePredictorPanel({
-  open,
-  onToggle,
   ungradedAssignments,
   categories,
   hypotheticals,
   onHypotheticalChange,
   onReset,
-  predictedPercent,
-  predictedLetter,
   isCurved,
   predictorCurveEnabled,
   onTogglePredictorCurve,
 }: Props) {
   const catMap = React.useMemo(
-    () => new Map(categories.map((c) => [c.id, c.name])),
+    () => new Map<string | null, string>(categories.map((c) => [c.id, c.name])),
     [categories],
   );
 
@@ -54,142 +52,56 @@ export function GradePredictorPanel({
         (a.points_possible !== null && (a.points_possible as number) > 0) ||
         (hypotheticals.get(a.id)?.possible ?? 0) > 0,
     );
-
-  if (ungradedAssignments.length === 0) {
-    return (
-      <div
-        className="border-t border-t-border py-2.5 px-0 text-sm text-text-muted font-sans"
-      >
-        Predict your grade by adding an unscored assignment.
-      </div>
-    );
-  }
+  const count = ungradedAssignments.length;
 
   return (
-    <div className="mb-(--pad-xl)">
-      {/* Toggle row */}
-      <button
-        type="button"
-        onClick={onToggle}
-        className={cn("flex items-center gap-2 w-full py-2.5 px-0 [background:none] border-0 border-t border-t-border cursor-pointer text-left font-sans", open ? "border-b-0" : "border-b border-b-border")}
-      >
-        <span
-          className={cn("inline-block [transition:transform_0.2s] text-accent text-md", open ? "[transform:rotate(0deg)]" : "[transform:rotate(-90deg)]")}
-        >
-          ▾
-        </span>
-        <span className="text-md font-medium text-accent">
-          Predict My Grade
-        </span>
-        <span className="text-xs text-text-dim">
-          Set hypothetical scores for {ungradedAssignments.length} ungraded assignment
-          {ungradedAssignments.length !== 1 ? "s" : ""}
-        </span>
-      </button>
-
-      {open && (
-        <PredictorBody
-          ungradedAssignments={ungradedAssignments}
-          catMap={catMap}
-          hypotheticals={hypotheticals}
-          onHypotheticalChange={onHypotheticalChange}
-          onReset={onReset}
-          predictedPercent={predictedPercent}
-          predictedLetter={predictedLetter}
-          allHaveTotal={allHaveTotal}
-          isCurved={isCurved}
-          predictorCurveEnabled={predictorCurveEnabled}
-          onTogglePredictorCurve={onTogglePredictorCurve}
-        />
-      )}
-    </div>
-  );
-}
-
-function PredictorBody({
-  ungradedAssignments,
-  catMap,
-  hypotheticals,
-  onHypotheticalChange,
-  onReset,
-  predictedPercent: _predictedPercent,
-  predictedLetter: _predictedLetter,
-  allHaveTotal,
-  isCurved,
-  predictorCurveEnabled,
-  onTogglePredictorCurve,
-}: {
-  ungradedAssignments: GradedAssignment[];
-  catMap: Map<string | null, string>;
-  hypotheticals: Map<string, HypotheticalScore>;
-  onHypotheticalChange: (id: string, score: HypotheticalScore) => void;
-  onReset: () => void;
-  predictedPercent: number | null;
-  predictedLetter: string | null;
-  allHaveTotal: boolean;
-  isCurved: boolean;
-  predictorCurveEnabled: boolean;
-  onTogglePredictorCurve: () => void;
-}) {
-  return (
-    <div
-      className="bg-bg-subtle border border-border rounded-md py-(--pad-md) px-(--pad-lg) mt-2"
-    >
-      {/* Header */}
-      <div
-        className="flex items-center justify-between mb-4 pb-3 border-b border-b-border"
-      >
-        <div className="flex items-center gap-2.5">
-          <span
-            className="mono text-sm text-text-muted"
-          >
-            {!allHaveTotal ? "Set totals to enable prediction" : "Hypothetical Scores"}
+    <section className="mb-11" data-testid="gradebook-predictor">
+      <div className="flex items-baseline justify-between gap-4 flex-wrap pb-3 border-b border-b-border">
+        <div className="flex items-baseline gap-4 min-w-0 flex-wrap">
+          <span className="mono text-sm text-text-muted font-semibold">Predict your grade</span>
+          <span className="text-sm text-text-dim">
+            {count === 0
+              ? "Add an assignment without a score to try one here."
+              : allHaveTotal
+                ? `Try scores for ${count} ungraded assignment${count !== 1 ? "s" : ""}. Nothing is saved.`
+                : "Set each assignment's total to predict your grade."}
           </span>
-          {isCurved && (
-            <div className="flex bg-bg rounded-[20px] p-0.5 border border-border">
-              {(["Raw", "Curved"] as const).map((mode) => {
-                const active = mode === "Curved" ? predictorCurveEnabled : !predictorCurveEnabled;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={active ? undefined : onTogglePredictorCurve}
-                    className={cn("py-[3px] px-2.5 rounded-[18px] text-2xs font-medium border-0 font-sans", active ? "bg-accent" : "bg-transparent", active ? "text-accent-fg" : "text-text-dim", active ? "cursor-default" : "cursor-pointer")}
-                  >
-                    {mode}
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
-        <button
-          type="button"
-          onClick={onReset}
-          className="btn py-1 px-3 text-sm bg-accent-fg"
-        >
-          Reset All
-        </button>
+        {count > 0 && (isCurved || hypotheticals.size > 0) && (
+          <div className="flex items-center gap-4">
+            {isCurved && (
+              <Toggle
+                size="sm"
+                testid="gradebook-predictor-curve"
+                options={[{ value: "raw", label: "Raw" }, { value: "curved", label: "Curved" }]}
+                value={predictorCurveEnabled ? "curved" : "raw"}
+                onChange={(mode) => { if ((mode === "curved") !== predictorCurveEnabled) onTogglePredictorCurve(); }}
+              />
+            )}
+            {hypotheticals.size > 0 && (
+              <Button variant="link" className="text-sm" onClick={onReset}>
+                Reset
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Per-assignment slider rows */}
-      <div className="flex flex-col gap-0.5">
-        {ungradedAssignments.map((a) => (
-          <AssignmentSliderRow
-            key={a.id}
-            assignment={a}
-            categoryName={catMap.get(a.category_id) ?? "Uncategorized"}
-            hyp={hypotheticals.get(a.id) ?? null}
-            isCurved={predictorCurveEnabled}
-            onChange={(score) => onHypotheticalChange(a.id, score)}
-          />
-        ))}
-      </div>
-
-      <p className="text-xs text-text-muted mt-3.5 mb-0">
-        Scores shown are hypothetical only. Nothing is saved until you enter grades above.
-      </p>
-    </div>
+      {count > 0 && (
+        <div className="flex flex-col gap-0.5">
+          {ungradedAssignments.map((a) => (
+            <AssignmentSliderRow
+              key={a.id}
+              assignment={a}
+              categoryName={catMap.get(a.category_id) ?? "Uncategorized"}
+              hyp={hypotheticals.get(a.id) ?? null}
+              isCurved={predictorCurveEnabled}
+              onChange={(score) => onHypotheticalChange(a.id, score)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -33,7 +33,7 @@
 }
 
 :global(.skeleton).crumb { width: 92px; height: 12px; margin-bottom: var(--sp-2); }
-:global(.skeleton).scaleBtn { width: 92px; height: 26px; border-radius: var(--r-sm); }
+:global(.skeleton).title { width: 260px; height: 36px; }
 
 /* ── Masthead ───────────────────────────────────────────────────────────── */
 
