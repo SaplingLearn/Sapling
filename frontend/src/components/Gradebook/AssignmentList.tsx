@@ -3,6 +3,9 @@ import React from "react";
 import type { GradedAssignment, GradeCategory } from "@/lib/types";
 import { categoryColor } from "@/components/Gradebook/categoryColor";
 import { cn } from "@/lib/cn";
+import { Icon } from "@/components/Icon";
+import { Button, SearchFieldDivider, SearchFieldMenu } from "@/components/ui";
+import { SearchField } from "@/components/ui/SearchField";
 
 interface Props {
   assignments: GradedAssignment[];
@@ -18,6 +21,13 @@ interface Props {
   onEditFull: (a: GradedAssignment) => void;
   highlightedCategory?: string | null;
 }
+
+type SortKey = "due" | "name" | "score";
+const SORTS: { value: SortKey; label: string }[] = [
+  { value: "due", label: "Due date" },
+  { value: "name", label: "Name" },
+  { value: "score", label: "Score" },
+];
 
 function scoreFraction(assignment: GradedAssignment) {
   const { points_earned: earned, points_possible: possible } = assignment;
@@ -46,7 +56,7 @@ export function AssignmentList({
   }, [curvedAssignments]);
 
   const [search, setSearch] = React.useState("");
-  const [sort, setSort] = React.useState("due");
+  const [sort, setSort] = React.useState<SortKey>("due");
   const [filter, setFilter] = React.useState("");
   const grouped = React.useMemo(() => {
     const map = new Map<string | null, GradedAssignment[]>();
@@ -85,31 +95,47 @@ export function AssignmentList({
         >
           Assignments
         </h2>
-        {hasAny && (
-          <div className="flex flex-wrap items-center gap-2">
-            <input type="search" aria-label="Search assignments" placeholder="Search assignments"
-              className="rounded-sm border border-border bg-bg-input px-2 py-1"
-              value={search} onChange={event => setSearch(event.target.value)} />
-            <label className="text-sm text-text-dim">
-              Sort{" "}
-              <select className="rounded-sm border border-border bg-bg-input p-1"
-                value={sort} onChange={event => setSort(event.target.value)}>
-                <option value="due">Due date</option>
-                <option value="name">Name</option>
-                <option value="score">Score</option>
-              </select>
-            </label>
-            <label className="text-sm text-text-dim">
-              Category{" "}
-              <select className="rounded-sm border border-border bg-bg-input p-1"
-                value={filter} onChange={event => setFilter(event.target.value)}>
-                <option value="">All</option>
-                {sortedCats.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}
-                {assignments.some(a => !a.category_id) && <option value="uncategorized">Uncategorized</option>}
-              </select>
-            </label>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {hasAny && (
+            <SearchField
+              size="sm"
+              className="w-110 max-w-full"
+              testid="gradebook-assignment-search"
+              placeholder="Search"
+              label="Search assignments"
+              value={search}
+              onChange={setSearch}
+              trailing={
+                <>
+                  <SearchFieldMenu
+                    label="Sort"
+                    size="sm"
+                    testid="gradebook-assignment-sort"
+                    value={sort}
+                    options={SORTS}
+                    onChange={setSort}
+                  />
+                  <SearchFieldDivider />
+                  <SearchFieldMenu
+                    label="Category"
+                    size="sm"
+                    testid="gradebook-assignment-category"
+                    value={filter || "all"}
+                    options={[
+                      { value: "all", label: "All", swatch: "none" },
+                      ...sortedCats.map(cat => ({ value: cat.id, label: cat.name, swatch: categoryColor(cat.name) })),
+                      ...(assignments.some(a => !a.category_id) ? [{ value: "uncategorized", label: "Uncategorized", swatch: "none" }] : []),
+                    ]}
+                    onChange={value => setFilter(value === "all" ? "" : value)}
+                  />
+                </>
+              }
+            />
+          )}
+          <Button variant="primary" size="sm" data-testid="gradebook-add-assignment" onClick={onAdd}>
+            <Icon name="plus" size={13} /> Add assignment
+          </Button>
+        </div>
       </div>
       {hasAny && grouped.size === 0 && <p className="text-sm text-text-muted">No assignments match your filters.</p>}
 

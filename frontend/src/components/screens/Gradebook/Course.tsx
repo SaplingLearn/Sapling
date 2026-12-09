@@ -2,7 +2,6 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { useOverlayBehaviour } from "@/components/Dialog";
-import Link from "next/link";
 import { TopBar } from "@/components/TopBar";
 import { FullHeightScreen } from "@/components/FullHeightScreen";
 import { CoursePageSkeleton, GradebookCourseLoading } from "./CourseSkeleton";
@@ -22,14 +21,15 @@ import { humanizeError } from "@/lib/errorMessage";
 import { applyCurveToAssignment, hasCurveData } from "@/components/Gradebook/curveUtils";
 import { EditWeightsModal } from "@/components/Gradebook/EditWeightsModal";
 import { CourseGradescope } from "@/components/Gradebook/CourseGradescope";
-import { CourseDeadlines } from "@/components/Gradebook/CourseDeadlines";
 import { AssignmentList } from "@/components/Gradebook/AssignmentList";
 import { AssignmentModal, type AssignmentDraft } from "@/components/Gradebook/AssignmentModal";
 import { LetterScaleEditor } from "@/components/Gradebook/LetterScaleEditor";
 import { percentColor } from "@/components/Gradebook/CourseCard";
 import { projectGrade, droppedAssignmentIds } from "@/components/Gradebook/GradeProjector";
 import { GradePredictorPanel } from "@/components/Gradebook/GradePredictorPanel";
-import { Button } from "@/components/ui";
+import { Button, Toggle } from "@/components/ui";
+import { TargetGradePicker } from "@/components/Gradebook/TargetGradePicker";
+import { BackLink } from "@/components/BackLink";
 import type {
   GradebookCourse,
   GradeCategory,
@@ -241,7 +241,6 @@ export function GradebookCourseScreen({ courseId }: Props) {
     open: boolean;
     initial: import("@/lib/types").GradedAssignment | null;
   }>({ open: false, initial: null });
-  const [predictorOpen, setPredictorOpen] = React.useState(false);
   const [predictorCurveEnabled, setPredictorCurveEnabled] = React.useState(false);
   const [hypotheticals, setHypotheticals] = React.useState<
     Map<string, { earned: number; possible: number; curveClassMean: number | null; curveClassSd: number | null }>
@@ -341,8 +340,11 @@ export function GradebookCourseScreen({ courseId }: Props) {
     [data],
   );
 
+  // The predictor is always on the page; a prediction exists once a score is tried.
+  const isPredicting = hypotheticals.size > 0;
+
   const augmentedAssignments = React.useMemo(() => {
-    if (!predictorOpen || !data) return data?.assignments ?? [];
+    if (!isPredicting || !data) return data?.assignments ?? [];
     const curvePolicy = predictorCurveEnabled && data.curve_mode === "curved"
       && data.curve_avg_target != null && data.curve_sd_delta != null ? {
       curve_avg_target: data.curve_avg_target,
@@ -364,14 +366,14 @@ export function GradebookCourseScreen({ courseId }: Props) {
       if (curvePolicy) result = applyCurveToAssignment(result, curvePolicy);
       return result;
     });
-  }, [predictorOpen, data, hypotheticals, predictorCurveEnabled]);
+  }, [isPredicting, data, hypotheticals, predictorCurveEnabled]);
 
   const predictedProjection = React.useMemo(
     () =>
-      predictorOpen && data
+      isPredicting && data
         ? projectGrade(data.categories, augmentedAssignments)
         : null,
-    [predictorOpen, data, augmentedAssignments],
+    [isPredicting, data, augmentedAssignments],
   );
 
   const predictedCurvedPercent = React.useMemo(() => {
@@ -406,13 +408,6 @@ export function GradebookCourseScreen({ courseId }: Props) {
 
   const handleResetPredictor = React.useCallback(() => {
     setHypotheticals(new Map());
-  }, []);
-
-  const handleTogglePredictor = React.useCallback(() => {
-    setPredictorOpen((prev) => {
-      if (prev) setHypotheticals(new Map()); // reset hypotheticals on close
-      return !prev;
-    });
   }, []);
 
   const hasCurve = React.useMemo(
@@ -496,56 +491,21 @@ export function GradebookCourseScreen({ courseId }: Props) {
         title={data?.course_name}
         breadcrumb={data && [data.course_code, data.semester].filter(Boolean).join(" · ")}
         actions={
-          <div className="flex gap-2 items-center">
-            {data && (
-              <>
-                <button
-                  type="button"
-                  data-testid="gradebook-add-assignment"
-                  className="btn btn--primary"
-                  onClick={() => setAssignModal({ open: true, initial: null })}
-                >
-                  + Add assignment
-                </button>
-                {hasCurve && (
-                  <div className="flex bg-bg-subtle rounded-[20px] p-0.5">
-                    {(["raw", "curved"] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={data.curve_mode !== mode ? handleToggleCurveMode : undefined}
-                        className={cn("py-1 px-3 rounded-[18px] text-xs font-medium border-0 font-sans", data.curve_mode === mode ? "bg-accent" : "bg-transparent", data.curve_mode === mode ? "text-accent-fg" : "text-text-dim", data.curve_mode !== mode ? "cursor-pointer" : "cursor-default")}
-                      >
-                        {mode === "raw" ? "Raw" : "Curved"}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setCurveSettingsOpen(true)}
-                  className="btn py-1 px-3 text-sm flex items-center gap-[5px]"
-                  title="Bell curve policy"
-                >
-                  <span>⚙</span>
-                  <span>Curve</span>
-                </button>
-              </>
+          <>
+            {data && hasCurve && (
+              <Toggle
+                size="sm"
+                testid="gradebook-curve-mode"
+                options={[{ value: "raw", label: "Raw" }, { value: "curved", label: "Curved" }]}
+                value={data.curve_mode === "curved" ? "curved" : "raw"}
+                onChange={(mode) => { if (mode !== data.curve_mode) void handleToggleCurveMode(); }}
+              />
             )}
-            <button
-              type="button"
-              onClick={() => setEditScale(true)}
-              className="btn py-1 px-3 text-sm"
-            >
-              Letter Scale
-            </button>
-            <Link
+            <BackLink
               href={data?.semester ? `/gradebook?semester=${encodeURIComponent(data.semester)}` : "/gradebook"}
-              className="btn no-underline"
-            >
-              ← Grades
-            </Link>
-          </div>
+              label="Grades"
+            />
+          </>
         }
       />
       <main
@@ -576,7 +536,7 @@ export function GradebookCourseScreen({ courseId }: Props) {
               <GradeCompositionBar
                 categories={data.categories}
                 assignments={
-                  predictorOpen
+                  isPredicting
                     ? augmentedAssignments
                     : data.curve_mode === "curved"
                       ? curvedAssignments
@@ -584,47 +544,47 @@ export function GradebookCourseScreen({ courseId }: Props) {
                 }
                 letterScale={data.letter_scale}
                 currentPercent={
-                  predictorOpen
+                  isPredicting
                     ? (predictedProjection?.current ?? null)
                     : null
                 }
-                onEditWeights={() => setEditWeights(true)}
+                policyActions={
+                  <>
+                    <Button variant="link" className="text-sm" onClick={() => setEditWeights(true)}>
+                      Edit weights
+                    </Button>
+                    <Button variant="link" className="text-sm" onClick={() => setEditScale(true)}>
+                      Letter scale
+                    </Button>
+                    <Button variant="link" className="text-sm" title="Bell curve policy" onClick={() => setCurveSettingsOpen(true)}>
+                      Curve
+                    </Button>
+                  </>
+                }
                 onSegmentClick={focusCategory}
-                isPredicted={predictorOpen}
+                isPredicted={isPredicting}
               />
               <GradePredictorPanel
-                open={predictorOpen}
-                onToggle={handleTogglePredictor}
                 ungradedAssignments={ungradedAssignments}
                 categories={data.categories}
                 hypotheticals={hypotheticals}
                 onHypotheticalChange={handleHypotheticalChange}
                 onReset={handleResetPredictor}
-                predictedPercent={predictedCurvedPercent}
-                predictedLetter={predictedLetter}
                 isCurved={data.curve_mode === "curved"}
                 predictorCurveEnabled={predictorCurveEnabled}
                 onTogglePredictorCurve={() => setPredictorCurveEnabled((v) => !v)}
               />
               {/* AssignmentList always receives real grades — the predictor is display-only */}
-              <div className="grid items-start gap-8 lg:grid-cols-3">
-                <div className="min-w-0 lg:col-span-2">
-                  <AssignmentList
-                    assignments={data.assignments}
-                    curvedAssignments={data.curve_mode === "curved" ? curvedAssignments : undefined}
-                    categories={data.categories}
-                    droppedIds={droppedAssignmentIds(data.categories, data.assignments)}
-                    highlightedCategory={highlightedCategory}
-                    onAdd={() => setAssignModal({ open: true, initial: null })}
-                    onEditFull={(a) => setAssignModal({ open: true, initial: a })}
-                    onEditGrade={onEditGrade}
-                  />
-                </div>
-                <CourseDeadlines
-                  assignments={data.assignments}
-                  onOpen={assignment => setAssignModal({ open: true, initial: assignment })}
-                />
-              </div>
+              <AssignmentList
+                assignments={data.assignments}
+                curvedAssignments={data.curve_mode === "curved" ? curvedAssignments : undefined}
+                categories={data.categories}
+                droppedIds={droppedAssignmentIds(data.categories, data.assignments)}
+                highlightedCategory={highlightedCategory}
+                onAdd={() => setAssignModal({ open: true, initial: null })}
+                onEditFull={(a) => setAssignModal({ open: true, initial: a })}
+                onEditGrade={onEditGrade}
+              />
             </>
           ) : null}
         </div>
@@ -741,14 +701,19 @@ function Masthead({
             </span>
           </div>
         </div>
-        <span className="text-text-muted mb-2.5" aria-hidden="true">›</span>
-        <div>
-          <div className="label-micro mb-1.5">Predicted</div>
-          <div className="flex items-baseline gap-2.5" style={{ color: percentColor(predictedPercent) }}>
-            <span className="font-display text-4xl leading-none">{predictedLetter ?? "—"}</span>
-            {predictedPercent !== null && <span className="mono text-md font-semibold">{predictedPercent.toFixed(1)}%</span>}
-          </div>
-        </div>
+        {/* Only once a score is tried in the predictor below. */}
+        {predictedPercent !== null && (
+          <>
+            <span className="text-text-muted mb-2.5" aria-hidden="true">›</span>
+            <div data-testid="gradebook-predicted">
+              <div className="label-micro mb-1.5">Predicted</div>
+              <div className="flex items-baseline gap-2.5" style={{ color: percentColor(predictedPercent) }}>
+                <span className="font-display text-4xl leading-none">{predictedLetter ?? "—"}</span>
+                <span className="mono text-md font-semibold">{predictedPercent.toFixed(1)}%</span>
+              </div>
+            </div>
+          </>
+        )}
       </div>
       {children}
     </header>
@@ -783,7 +748,7 @@ function GradeCompositionBar({
   assignments,
   letterScale,
   currentPercent,
-  onEditWeights,
+  policyActions,
   onSegmentClick,
   isPredicted = false,
 }: {
@@ -791,7 +756,8 @@ function GradeCompositionBar({
   assignments: GradedAssignment[];
   letterScale: LetterScaleTier[] | null;
   currentPercent: number | null;
-  onEditWeights: () => void;
+  /** The grading-policy links (weights, letter scale, curve) in the head. */
+  policyActions: React.ReactNode;
   onSegmentClick: (categoryId: string) => void;
   isPredicted?: boolean;
 }) {
@@ -832,7 +798,7 @@ function GradeCompositionBar({
       <section
         className="mb-10 py-7 px-6 rounded-md bg-bg-panel border border-border"
       >
-        <SectionHead label="Composition" onEdit={onEditWeights} />
+        <SectionHead label="Composition" actions={policyActions} />
         <div
           className="font-serif text-text-dim text-[15px] leading-[1.55] mt-2"
         >
@@ -847,7 +813,7 @@ function GradeCompositionBar({
     <section className="mb-11">
       <SectionHead
         label="Composition"
-        onEdit={onEditWeights}
+        actions={policyActions}
         meta={
           <>
             {isPredicted && (
@@ -1039,8 +1005,9 @@ function GradeCompositionBar({
       )}
 
       {/* Legend */}
+      <div className="flex items-center justify-between gap-4 mt-5.5 flex-wrap">
       <div
-        className="flex gap-5 mt-5.5 text-xs text-text-dim flex-wrap"
+        className="flex gap-5 text-xs text-text-dim flex-wrap"
       >
         <LegendSwatch fill="var(--sap-500)" label="Earned" />
         <LegendSwatch
@@ -1053,18 +1020,9 @@ function GradeCompositionBar({
           isImage
         />
       </div>
+      <TargetGradePicker scale={scale} value={targetLetter} onChange={setTargetLetter} />
+      </div>
 
-      <label className="mt-5 flex items-center gap-2 text-sm text-text-dim">
-        Target grade
-        <select
-          className="rounded-sm border border-border bg-bg-input p-1"
-          value={targetLetter}
-          onChange={event => setTargetLetter(event.target.value)}
-        >
-          <option value="">Next grade</option>
-          {scale.map(tier => <option key={tier.letter} value={tier.letter}>{tier.letter}</option>)}
-        </select>
-      </label>
 
       {/* Cursor-following tooltip */}
       {tip && <CompositionTooltip tip={tip} />}
@@ -1074,11 +1032,11 @@ function GradeCompositionBar({
 
 function SectionHead({
   label,
-  onEdit,
+  actions,
   meta,
 }: {
   label: string;
-  onEdit: () => void;
+  actions: React.ReactNode;
   meta?: React.ReactNode;
 }) {
   return (
@@ -1093,13 +1051,7 @@ function SectionHead({
         </span>
         {meta}
       </div>
-      <button
-        type="button"
-        onClick={onEdit}
-        className="font-sans text-sm font-medium text-text-dim [background:none] border-0 p-0 cursor-pointer underline [text-underline-offset:3px] decoration-border-strong"
-      >
-        Edit Weights
-      </button>
+      <div className="flex items-baseline gap-4">{actions}</div>
     </div>
   );
 }
