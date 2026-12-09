@@ -13,6 +13,7 @@ import { HERO_TAGLINE } from '@/components/landing-v5/hero/parts';
 import { IntroOverlay } from '@/components/landing-v5/IntroOverlay';
 import { Navbar } from '@/components/landing-v5/Navbar';
 import { NAV_LIGHT } from '@/components/landing-v5/navTheme';
+import { useSmoothScroll } from '@/components/landing-v5/useSmoothScroll';
 import { useLanding, type ScrambleStep } from '@/components/landing/useLanding';
 import { useOpenAccess } from '@/lib/openAccess';
 import { useUser } from '@/context/UserContext';
@@ -31,6 +32,8 @@ const HERO_CASCADE: ScrambleStep[] = [
  */
 export default function LandingPage() {
   const { rootRef, navRef, state, set, actions } = useLanding({ loadCounter: true, cascade: HERO_CASCADE, engine: false });
+  // Lenis: the wheel glides the page (useSmoothScroll).
+  useSmoothScroll();
 
   // Carried over from the page this replaced: the nav's Sign In still opens
   // the real OAuth modal rather than scrolling somewhere.
