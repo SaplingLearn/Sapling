@@ -40,6 +40,9 @@ PURE_MODULES = (
     "stem_match.py",  # A125: does a text quote a posed item's stem (texts in, hashes out)
     "item_stats.py",  # A131: classical item analysis of the journal (rows in, statistics out)
     "quiz_evidence.py",  # A132: the quiz's stated confidence and lint gate (values in, decisions out)
+    # A161 (quiz v2 §19.2.3): which quiz FORMATS a student is good at,
+    # from the journal's surface_type (rows in, per-format numbers out).
+    "format_profile.py",
     # A165 (quiz v2 §9.4): the mastery number every surface shows, and
     # the XP that is 1,000x the sum of it (learner state in, numbers out).
     "shown_mastery.py",

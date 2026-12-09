@@ -224,6 +224,10 @@ per type), and the time parts of §6.8 (summary contents).
 real implementation is reached again. Nothing else in `services/quiz_v2/`
 knows the difference.
 
+**On `feat/quiz-v2-learning-system` the constant is `True`** and the table
+below describes #985 beneath it, not this branch: evidence, mastery and XP
+flow, and the two tests named at the end of this section run.
+
 It stubs as **a student with no learner state** — a path the system already
 handles everywhere, because a brand-new student is exactly that. So no pure
 module was touched and no neutral value was invented: `read_states` answering
