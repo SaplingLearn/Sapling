@@ -4,13 +4,12 @@
  * The foot of the stage's graph (StageGraph), one per step, in one place,
  * crossfading:
  *   - Map: the graph frame's own key (kit/graphFrameParts: what is drawn,
- *     and the tier key that switches the colours, with its "Course" entry),
- *     as the dashboard's stage draws it, and beside what is drawn the
- *     dashboard's own course key (components/graph/CoursesKey, "My
- *     courses": each course's colour and code) laid out in a row, marking
- *     MA 242 as the dashboard marks the course it has zoomed to, once the
- *     camera lands, so the move onto it is named. The camera is the
- *     scroll's, so the key only says where it is (it is not a control);
+ *     "22 concepts across 3 courses", then "8 concepts in MA 242" once the
+ *     camera lands, so the move onto it is named, and under it the tier
+ *     key that switches the colours, with its "Course" entry), as the
+ *     dashboard's stage draws it. One key only: the dashboard's course key
+ *     beside it put two rows of dots side by side (owner, 2026-12-08:
+ *     "pick one"), and every hub carries its course's code on the graph;
  *   - Grow: what moved, in words (the node changes on the graph, with its
  *     change written beside it: GrowCallout): the recorded run, said to be
  *     one, with the way to the visitor's own turn; or their result, with
@@ -18,10 +17,9 @@
  *     back to the tutor's recorded session, or another go.
  * The hidden one is out of the accessibility tree and the tab order.
  */
-import { CoursesKey, courseProgressFor } from '@/components/graph/CoursesKey';
 import type { GraphColorMode } from '@/lib/graph/nodeStyle';
 import { growFoot, type GrowAction } from '@/lib/landing/bodies/stage/story';
-import { SAMPLE_CONCEPT_COUNT, SAMPLE_COURSE_COUNT, SAMPLE_GRAPH } from '@/lib/landing/sampleCourse';
+import { SAMPLE_CONCEPT_COUNT, SAMPLE_COURSE_COUNT } from '@/lib/landing/sampleCourse';
 import { THREAD_COURSE_ID } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
 import { TierKeyButton, courseOf } from '../../kit/graphFrameParts';
@@ -37,18 +35,6 @@ const TITLE = 'h-serif m-0 text-[20px] leading-[1.2] text-text';
 const LINK =
   "relative pointer-events-auto cursor-pointer rounded-md border-0 bg-transparent p-0 text-base font-semibold text-brand-forest underline underline-offset-4 after:absolute after:inset-x-[-6px] after:inset-y-[-12px] after:content-['']";
 
-/** The sample semester's courses as the dashboard's course key reads them. */
-const COURSE_ROWS = courseProgressFor(
-  SAMPLE_GRAPH.nodes
-    .filter((n) => n.is_subject_root)
-    .map((n) => ({ course_id: n.course_id, course_code: n.name.split(' - ')[0], course_name: n.name.split(' - ')[1] ?? n.name, color: n.color })),
-  SAMPLE_GRAPH.nodes,
-);
-/** The dashboard's key, which stands in the graph's corner, laid out as a
- *  row beside what is drawn (its own rows, dots and chosen ring). */
-const KEY_ROW =
-  'max-sm:hidden [&>[role=group]]:!static [&>[role=group]]:!max-w-none [&>[role=group]]:!p-0 [&>[role=group]>div]:!flex-row [&>[role=group]>div]:gap-3 [&_button]:!mx-0 [&_button]:px-2';
-
 export interface MapKeyProps {
   on: boolean;
   /** The course the camera is on, or null for the whole semester. */
@@ -63,14 +49,7 @@ export function MapKey({ on, course, colorMode, onColors }: MapKeyProps) {
   return (
     <div data-landing-graph-key aria-hidden={!on || undefined} inert={!on || undefined} className={cn(FOOT, PHONE_KEY, on ? ON : OFF)}>
       <div className="flex w-full flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-          <p className={TITLE} data-testid="landing-stage-graph-label">{label}</p>
-          {/* Says where the camera is; the frame's description names the
-              courses, so it is not read twice. */}
-          <div aria-hidden inert className={KEY_ROW} data-testid="landing-stage-courses">
-            <CoursesKey courseProgress={COURSE_ROWS} testIdPrefix="landing-stage" selectedCourseId={course} />
-          </div>
-        </div>
+        <p className={TITLE} data-testid="landing-stage-graph-label">{label}</p>
         <TierKeyButton mastery={colorMode === 'mastery'} hubColor={(info ?? courseOf(THREAD_COURSE_ID))?.color ?? ''} onToggle={onColors} />
       </div>
     </div>
