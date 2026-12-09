@@ -34,13 +34,32 @@ class TestAttachSkill:
     ])
     def test_mastered_is_the_backend_rule_on_the_decayed_belief(self, p, strong, mastered):
         nodes = [{"id": "n1"}]
-        gs._attach_skill(nodes, {"n1": _state("n1", p, opps=6, strong=strong)})
+        gs._attach_skill(nodes, {"n1": _state("n1", p, opps=6, strong=strong)}, _HELD_UP)
         assert nodes[0]["skill_mastered"] is mastered
+
+    def test_mastered_also_needs_the_concept_to_have_held_up(self):
+        """Spec §13 A158: belief and counts can all come from one sitting; the
+        badge also needs a strong unhelped right answer a week after the first."""
+        state = {"n1": _state("n1", 0.985, opps=6, strong=3)}
+        for rows in ([], _HELD_UP[:1], None):  # no journal, one sitting, journal unread
+            nodes = [{"id": "n1"}]
+            gs._attach_skill(nodes, state, rows)
+            assert nodes[0]["skill_mastered"] is False, rows
 
     def test_subject_roots_carry_neither(self):
         nodes = [{"id": "subject_root__c1", "is_subject_root": True}]
         gs._attach_skill(nodes, {})
         assert nodes == [{"id": "subject_root__c1", "is_subject_root": True}]
+
+
+#: n1's journal: a first graded answer, then a strong unhelped right answer
+#: a week later (learning.mastery.held_up_nodes).
+_HELD_UP = [
+    {"node_id": "n1", "created_at": "2026-11-01T12:00:00+00:00", "event_type": "evidence",
+     "channel": "free_response", "correct": True, "assisted": False, "max_rung": 0},
+    {"node_id": "n1", "created_at": "2026-11-09T12:00:00+00:00", "event_type": "evidence",
+     "channel": "free_response", "correct": True, "assisted": False, "max_rung": 0},
+]
 
 
 def _client_get(captured: dict, path: str = "/api/graph/user_a"):
