@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 from typing import NamedTuple
 import config
 from services.loop.flags import _GRADING_CLAIM, _GRADING_CLAIM_AT
@@ -26,6 +27,7 @@ from learning.evidence_transaction import (
     EvidenceItemRetired,
     EvidenceObservationSuperseded,
     EvidenceTransactionConflict,
+    committed_weight,
     read_receipt as read_evidence_receipt,
 )
 from learning.learner_state import LearnerState, read_states
@@ -406,17 +408,41 @@ def _attested_observation(checkpoint, receipt, node_id) -> dict:
     return final
 
 
-def _credited(checkpoint, node_id: str, committed: dict) -> dict:
+def _credited(checkpoint, node_id: str, committed: dict, receipt: dict | None = None) -> dict:
     """#866 K07: what this grade was credited at — the weight the one writer
     journaled for it (evidence_weight over the sealed evidence row, with the
     writer's final same-session re-check flag from the committed receipt) and
     the factors that reduced it (learning.evidence.weight_factors). Stored on
     the graded step, so the feedback turn says what the journal holds, never a
-    second rule rebuilt from the rung."""
+    second rule rebuilt from the rung.
+
+    Spec §13 A157: the writer decides the same sitting itself and no receipt
+    field carries it, so the journaled weight says it — the sealed row with
+    the sitting factor when that is the weight the journal holds. A journal
+    that cannot be read leaves the receipt's credit (the grade is saved
+    either way; this is only what its feedback says)."""
     original = next(row for row in checkpoint.evidence if row["node_id"] == node_id)
     recheck = bool(original.get("same_session_recheck") or committed.get("same_session_recheck"))
     ev = Evidence.model_validate({**original, "same_session_recheck": recheck})
+    if receipt is not None and not ev.same_sitting:
+        ev = _sitting_from_journal(checkpoint, node_id, ev, receipt)
     return {"credit_weight": ev.weight, "credit_factors": weight_factors(ev)}
+
+
+def _sitting_from_journal(checkpoint, node_id: str, ev: Evidence, receipt: dict) -> Evidence:
+    try:
+        journaled = committed_weight(
+            checkpoint.user_id, checkpoint.operation_id, receipt, node_id, checkpoint.question_hash
+        )
+    except PlanningPersistenceUnavailable:
+        logger.warning("loop.credit_journal_unavailable")
+        return ev
+    if journaled is None:
+        return ev
+    sitting = Evidence.model_validate({**ev.model_dump(), "same_sitting": True})
+    if math.isclose(journaled, sitting.weight, abs_tol=1e-9) and not math.isclose(journaled, ev.weight, abs_tol=1e-9):
+        return sitting
+    return ev
 
 
 class _BandOutcome(NamedTuple):
@@ -648,7 +674,7 @@ def _finish_check_checkpoint(checkpoint, scope, request, *, deps=None, difficult
     c = checkpoint.continuation
     graded = copy.deepcopy(c["graded"])
     committed = _committed_grade_observation(checkpoint, receipt, graded["node_id"])
-    graded.update(_credited(checkpoint, graded["node_id"], committed))
+    graded.update(_credited(checkpoint, graded["node_id"], committed, receipt if isinstance(receipt, dict) else None))
     if graded.get("goal_observation") is not None:
         graded["goal_observation"].update(committed)
     # spec §13 A122: the band controller's verdict on the concept, read now that

@@ -165,7 +165,7 @@ def test_ignored_raw_evidence_keys_cannot_serialize_reference_or_rubric():
     decoded = json.loads(opened(sealed))
     # the Evidence contract as it serializes: spec §13 A141's `multi_concept`
     # is dumped only when set, so a single-concept row seals byte-identically
-    assert set(decoded["evidence"][0]) == set(Evidence.model_fields) - {"multi_concept"}
+    assert set(decoded["evidence"][0]) == set(Evidence.model_fields) - {"multi_concept", "same_sitting"}
     assert "forbidden-reference" not in opened(sealed)
     assert "forbidden-rubric" not in opened(sealed)
     assert "unapproved-extra-copy" not in opened(sealed)

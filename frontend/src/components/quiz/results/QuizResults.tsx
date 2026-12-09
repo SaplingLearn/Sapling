@@ -123,7 +123,7 @@ export function headerFor(
 ): { line: string | null; grew: boolean } {
   if (result.learning) {
     const own = ownChange(result.learning, conceptId);
-    return { line: own ? `Skill ${skillMove(own)}` : null, grew: !!own && own.after > own.before };
+    return { line: own ? `Skill ${skillMove(own)}` : null, grew: !!own && own.after > (own.before ?? 0) };
   }
   const { mastery_before: before, mastery_after: after } = result;
   return { line: masteryLine(before, after, tiers, false), grew: masteryMove(before, after) === "up" };

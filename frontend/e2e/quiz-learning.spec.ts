@@ -100,7 +100,9 @@ test("plan, planned, gated, routed: the learner model chooses, the gates verify,
 
   // ── A143: the home's suggestion is the learner model's, and it says why ──
   await openQuizHome(page, "/quiz");
-  await expect(page.getByTestId("quiz-plan-reason")).toContainText("Skill meter:", { timeout: SUBMIT_TIMEOUT });
+  // Every seeded concept is unmeasured after the reset (no graded answer of
+  // its own), so the reason says so rather than show a prior (spec §13 A160).
+  await expect(page.getByTestId("quiz-plan-reason")).toContainText("Not started yet.", { timeout: SUBMIT_TIMEOUT });
 
   // ── A144 + A145: the planned questions, verified ──────────────────────────
   await openQuizHome(page, `/quiz?concept=${NODE_ID}`);
@@ -124,7 +126,9 @@ test("plan, planned, gated, routed: the learner model chooses, the gates verify,
   await expect(block).toBeVisible();
   // One measure: the quizzed concept's skill move leads the results; the block
   // lists only the other meters its evidence reached ("Also moved").
-  await expect(page.getByTestId("quiz-results-mastery")).toContainText("Skill rose from");
+  // This was the concept's first graded answer, so its meter STARTS here
+  // rather than rising from a prior the screens never showed (A160).
+  await expect(page.getByTestId("quiz-results-mastery")).toContainText("Skill started at");
   await expect(block.getByTestId("quiz-results-due")).toBeVisible();
   const learn = block.getByTestId("quiz-next-step-learn");
   await expect(learn).toHaveAttribute("href", /^\/learn\?topic=/);

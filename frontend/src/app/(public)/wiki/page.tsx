@@ -220,8 +220,9 @@ export default function WikiPage() {
                 {WIKI_MASTERY_FORMULA}
               </div>
               <p className="font-serif text-2xl leading-[1.55] text-ink-600 mx-0 mb-0 mt-3.5">
-                That is one quiz. Around seventeen correct answers in a row take a concept from
-                nothing to mastered, roughly three or four full quizzes.
+                That is one answer. Answers given within a few hours of each other count for less
+                after the first, so one long sitting cannot reach Proficient. Mastered also needs a
+                strong answer a week or more after the first, so it is earned across days.
               </p>
               <div className="mt-3.5">
                 <div className="flex flex-col">

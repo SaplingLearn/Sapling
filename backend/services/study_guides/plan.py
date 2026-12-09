@@ -4,11 +4,11 @@ no model call, so the modal can redraw it on every change.
 """
 from __future__ import annotations
 
-from learning.bkt import tier_for_stored
+from learning.mastery import ladder_tier
 from models.study_guide import Depth, GuidePlan, GuideRequest, PlanSection, Tier
 from services.study_guides.materials import aload_concepts
 from services.study_guides.scopes import aresolve_offering
-from services.study_guides.signals import amastery, concept_key
+from services.study_guides.signals import askills, concept_key
 
 #: How many sections a guide of each depth has at most.
 SECTION_COUNT: dict[Depth, int] = {"cram": 3, "standard": 5, "deep": 8}
@@ -50,29 +50,30 @@ def _distinct(concepts: list[str]) -> list[str]:
     return list(seen.values())
 
 
-def _weakest(names: list[str], known: dict[str, float], limit: int) -> list[str]:
-    """The ``limit`` lowest-scoring names (unknown counts as 0), still in
-    their original order. With no scores this is the first ``limit``."""
+def _weakest(names: list[str], known: dict[str, float | None], limit: int) -> list[str]:
+    """The ``limit`` lowest-skill names (unknown or Not started counts as 0),
+    still in their original order. With no skills this is the first ``limit``."""
     if len(names) <= limit:
         return names
-    keep = sorted(range(len(names)), key=lambda i: known.get(concept_key(names[i]), 0.0))[:limit]
+    keep = sorted(range(len(names)), key=lambda i: known.get(concept_key(names[i])) or 0.0)[:limit]
     return [names[i] for i in sorted(keep)]
 
 
-def _tier(score: float | None) -> Tier:
-    return "unexplored" if score is None else tier_for_stored(score)
+def _tier(skill: float | None) -> Tier:
+    return ladder_tier(skill)
 
 
 def plan_sections(
-    concepts: list[str], scores: dict[str, float], *, depth: Depth, use_history: bool,
+    concepts: list[str], scores: dict[str, float | None], *, depth: Depth, use_history: bool,
 ) -> list[PlanSection]:
     """One planned section per concept of the chosen materials.
 
     ``concepts`` is the materials' concept names in order; ``scores`` is the
-    student's mastery per concept name. Past the depth's section count, the
-    weakest concepts are kept with history on and the first ones with it off.
-    A concept the tree does not have, and every concept with history off, is
-    ``unexplored``.
+    student's skill per concept name as every screen shows it (spec §13 A160,
+    None = Not started). Past the depth's section count, the weakest concepts
+    are kept with history on and the first ones with it off. A concept the
+    tree does not have, one never graded, and every concept with history off,
+    is ``unexplored``.
     """
     known = {concept_key(name): score for name, score in scores.items()} if use_history else {}
     names = _weakest(_distinct(concepts), known, SECTION_COUNT[depth])
@@ -90,7 +91,7 @@ async def aplan(user_id: str, request: GuideRequest) -> GuidePlan:
     offering_id = await aresolve_offering(user_id, request.course_id, request.semester)
     concepts = await aload_concepts(user_id, offering_id, request.material_ids)
     use_history = request.use_history
-    scores = await amastery(user_id, request.course_id) if use_history and concepts else {}
+    scores = await askills(user_id, request.course_id) if use_history and concepts else {}
     sections = plan_sections(concepts, scores, depth=request.depth, use_history=use_history)
     return GuidePlan(
         sections=sections, minutes=len(sections) * MINUTES_PER_SECTION[request.depth],

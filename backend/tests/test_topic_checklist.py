@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
+from types import SimpleNamespace
 from fastapi import HTTPException
 from pydantic import ValidationError
 from pydantic_ai.messages import ModelResponse, ToolCallPart
@@ -134,6 +135,18 @@ def state(monkeypatch):
         return LoggedTable(db, name)
 
     monkeypatch.setattr(svc, "table", service_table)
+
+    def learner_states(user_id, node_ids, now=None):
+        """Spec §13 A160: the checklist shows each concept's skill. Here a node
+        studied at least once carries its stored score as its skill (one
+        graded answer per study); a node never studied has no state."""
+        ids = set(node_ids)
+        return {
+            n["id"]: SimpleNamespace(p_known=float(n["mastery_score"]), opps=int(n["times_studied"]))
+            for n in db["graph_nodes"] if n["id"] in ids and (n.get("times_studied") or 0) > 0
+        }
+
+    monkeypatch.setattr(svc, "read_states", learner_states)
     monkeypatch.setattr(academics, "table", lambda name: MemoryTable(db, name))
     monkeypatch.setattr(ai_budget, "table", lambda name: MemoryTable(db, name))
     monkeypatch.setattr(ai_budget, "_utcnow", lambda: NOW)
@@ -206,17 +219,20 @@ def test_live_priorities_and_manual_checkmark_do_not_raise_mastery(state):
     assert svc.set_reviewed("u", "course", recursion["id"], False)["topics"][0]["checked"] is False
 
 
-def test_seeded_mastery_without_study_history_needs_review_only_after_checking(state):
+def test_seeded_mastery_without_study_history_is_not_started(state):
     db, _ = state
     db["graph_nodes"][0].update(mastery_score=0.25, times_studied=0, last_studied_at=None)
     original = copy.deepcopy(db["graph_nodes"])
     initial = svc.refresh_checklist("u", "course")["topics"][0]
     assert initial["name"] == "Recursion" and initial["status"] == "not_started"
-    assert initial["checked"] is False and initial["mastery_score"] == 0.25
+    # spec §13 A160: a seeded score with no graded answer is Not started (no
+    # skill), as on every other screen
+    assert initial["checked"] is False and initial["mastery_score"] is None
 
     reviewed = svc.set_reviewed("u", "course", initial["id"], True)["topics"][0]
-    assert reviewed["checked"] is True and reviewed["status"] == "needs_review"
-    assert reviewed["review_reasons"] == ["Weak mastery"]
+    # checked just now and never graded: no weakness is known, nothing overdue
+    assert reviewed["checked"] is True and reviewed["status"] == "in_progress"
+    assert reviewed["review_reasons"] == []
     assert svc.get_checklist("u", "course")["topics"][0]["checked"] is True
     unchecked = svc.set_reviewed("u", "course", initial["id"], False)["topics"][0]
     assert unchecked["checked"] is False and unchecked["status"] == "not_started"
@@ -232,20 +248,21 @@ def test_seven_day_review_boundary_and_unstudied_topics(state):
     assert by_name["Recursion"]["status"] == "needs_review"
     assert by_name["Recursion"]["review_reasons"] == ["Review overdue"]
     checked = svc.set_reviewed("u", "course", svc.topic_key("Recursion"), True)
-    assert next(t for t in checked["topics"] if t["name"] == "Recursion")["status"] == "in_progress"
+    assert next(t for t in checked["topics"] if t["name"] == "Recursion")["status"] == "proficient"  # 0.9
 
 
 @pytest.mark.parametrize("score,status", [
     (0.0, "needs_review"),
     (0.1, "needs_review"),
-    (0.299999, "needs_review"),
+    (0.2999, "needs_review"),  # skills read at 4 digits, as the graph sends them
     (0.3, "in_progress"),
     (0.44, "in_progress"),
-    (0.8, "in_progress"),
-    (0.9, "in_progress"),
-    (0.949999, "in_progress"),
-    (0.95, "mastered"),
-    (0.99, "mastered"),
+    (0.7999, "in_progress"),
+    # spec §13 A160: the one ladder — Proficient from 80%; Mastered is the
+    # earned badge (A158), which no checklist status claims
+    (0.8, "proficient"),
+    (0.95, "proficient"),
+    (0.99, "proficient"),
 ])
 def test_checklist_status_matches_canonical_graph_presentation_boundaries(state, score, status):
     db, _ = state
@@ -609,7 +626,7 @@ def test_prerequisite_gaps_count_only_known_weak_unreviewed_prerequisites(state)
     db["graph_nodes"].append({**db["graph_nodes"][0], "id": "fn", "concept_name": "Functions",
                               "mastery_score": 0.25})
     recursion = next(t for t in svc.refresh_checklist("u", "course")["topics"] if t["name"] == "Recursion")
-    assert recursion["status"] == "mastered"
+    assert recursion["status"] == "proficient"
     assert recursion["prerequisite_gaps"] == ["Functions"] and recursion["priority"] == "high"
     # The student's own checkmark on the prerequisite closes the gap.
     checked = svc.set_reviewed("u", "course", svc.topic_key("Functions"), True)
@@ -617,7 +634,7 @@ def test_prerequisite_gaps_count_only_known_weak_unreviewed_prerequisites(state)
     assert recursion["prerequisite_gaps"] == [] and recursion["priority"] == "normal"
 
 
-@pytest.mark.parametrize("score,gaps", [(0.299999, ["Functions"]), (0.3, []), (0.44, [])])
+@pytest.mark.parametrize("score,gaps", [(0.2999, ["Functions"]), (0.3, []), (0.44, [])])
 def test_prerequisite_gaps_use_the_same_canonical_weak_boundary(state, score, gaps):
     db, _ = state
     db["graph_nodes"][0].update(mastery_score=0.95)

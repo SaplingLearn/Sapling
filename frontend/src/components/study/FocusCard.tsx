@@ -136,7 +136,7 @@ export function FocusCard({ concept, upNext, masteredExam, prereqs, cardCount, q
   concept: Concept;
   /** It is the head of the study queue (rather than a concept the student clicked off it). */
   upNext: boolean;
-  /** The selected exam, once all it covers is mastered: the queue is then the rest of the course's. */
+  /** The selected exam, once all it covers is proficient: the queue is then the rest of the course's. */
   masteredExam: string | null;
   /** The concepts it rests on, as the graph has them. */
   prereqs: Concept[];
@@ -169,7 +169,7 @@ export function FocusCard({ concept, upNext, masteredExam, prereqs, cardCount, q
           is about the queue), so picking one does not change the block's height. */}
       {masteredExam && (
         <p key={`${masteredExam}:${upNext}`} data-testid="focus-fallback-note" data-flip={`focus-note:${masteredExam}:${upNext}`} data-flip-how="fade" className={f.fallbackNote}>
-          Everything on {masteredExam} is mastered.{upNext && " From the rest of the course:"}
+          Everything on {masteredExam} is proficient.{upNext && " From the rest of the course:"}
         </p>
       )}
       {/* One row, like the Dashboard's lead plan row: the concept on the
@@ -218,7 +218,7 @@ export function FocusEmpty({ hasConcepts, pending = false }: { hasConcepts: bool
     return <div key="pending" data-testid="focus-pending" aria-busy="true" data-flip="focus-empty:pending" data-flip-how="fade" className={`${s.focusEmpty} ${f.block}`} />;
   }
   const [title, body] = hasConcepts
-    ? ["Every concept is mastered", "Keep them fresh with a mixed quiz before the exam."]
+    ? ["Every concept is proficient", "Keep them fresh with a mixed quiz before the exam."]
     : ["No concepts yet", "Upload course material in the Library to build this course's roadmap."];
   return (
     <div key={String(hasConcepts)} className={`${s.focusEmpty} ${f.block} ${f.emptyBlock}`} data-flip={`focus-empty:${hasConcepts}`} data-flip-how="fade">

@@ -27,6 +27,7 @@ import { useRouter } from "next/navigation";
 import { useFlag } from "@/context/FlagsContext";
 import { graphUsesSkill, tierWord } from "@/lib/levels";
 import { treeNodeActions, type TreeNodeAction } from "@/lib/treeNodeActions";
+import { skillPercentOf } from "@/lib/levels";
 
 export type ConceptCardState = "peek" | "open";
 
@@ -225,7 +226,7 @@ function CardHead({ node, mastery, open, onClose }: {
   onClose: () => void;
 }) {
   const root = !!node.is_subject_root;
-  const pct = Math.round(mastery * 100);
+  const pct = skillPercentOf(mastery);
   // On a skill graph (the learning loop on) the tier reads as the ladder's level.
   const tier = root
     ? "Course"

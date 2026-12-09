@@ -25,6 +25,7 @@ import { firstNextIn } from "@/lib/learnerNext";
 import type { Assignment, Session } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import { cn } from "@/lib/cn";
+import { graphUsesSkill, tierWord } from "@/lib/levels";
 import type { StudyNext } from "@/lib/studyApi";
 
 type DatedAssignment = Assignment & { due_date: string };
@@ -304,6 +305,27 @@ export function useQuizShown(): boolean {
   return !useIsNavHidden()("/quiz");
 }
 
+type TodayStats = { streak: number; mastered: number; total: number; learning: number; struggling: number; unexplored: number };
+
+type LegendTier = "mastered" | "learning" | "struggling" | "unexplored";
+
+/** A count's word. On a skill graph the counts are the one ladder's levels
+ *  (lib/levels.ts): the top one is Proficient, never "mastered" (that is the
+ *  earned badge, spec §13 A158). */
+function legendWord(tier: LegendTier, onLadder: boolean): string {
+  if (tier === "unexplored" && !onLadder) return "new";
+  return tierWord(tier, onLadder).toLowerCase();
+}
+
+function masteryLegend(stats: TodayStats, onLadder: boolean) {
+  return ([
+    [legendWord("mastered", onLadder), stats.mastered, "var(--state-mastery)"],
+    [legendWord("learning", onLadder), stats.learning, "var(--state-progress)"],
+    [legendWord("struggling", onLadder), stats.struggling, "var(--state-struggle)"],
+    [legendWord("unexplored", onLadder), stats.unexplored, "var(--state-neutral)"],
+  ] as const).filter(([, n]) => n > 0);
+}
+
 export function TodayColumn(props: {
   sessions: Session[];
   nodes: GraphNode[];
@@ -311,7 +333,7 @@ export function TodayColumn(props: {
   learnerNext?: StudyNext | null;
   assignments: DatedAssignment[];
   hasCourses: boolean;
-  stats: { streak: number; mastered: number; total: number; learning: number; struggling: number; unexplored: number };
+  stats: TodayStats;
   /** users.longest_streak, when /api/gamification/me loaded. */
   bestStreak?: number | null;
   /** YYYY-MM-DD days with XP this week (/api/gamification/activity). */
@@ -369,12 +391,9 @@ export function TodayColumn(props: {
     else if (item.href) navigate(item.href);
   };
 
-  const legend = ([
-    ["mastered", stats.mastered, "var(--state-mastery)"],
-    ["learning", stats.learning, "var(--state-progress)"],
-    ["struggling", stats.struggling, "var(--state-struggle)"],
-    ["new", stats.unexplored, "var(--state-neutral)"],
-  ] as const).filter(([, n]) => n > 0);
+  const onLadder = graphUsesSkill(nodes);
+  const word = (tier: LegendTier) => legendWord(tier, onLadder);
+  const legend = masteryLegend(stats, onLadder);
 
   const streakCard = (
     <>
@@ -493,7 +512,7 @@ export function TodayColumn(props: {
           {stats.total > 0 ? (
             <div className="flex items-baseline gap-1.5">
               <span className="h-serif text-3xl font-semibold leading-none">{stats.mastered}</span>
-              <span className="text-md text-text-muted">of {stats.total} concepts mastered</span>
+              <span className="text-md text-text-muted">of {stats.total} concepts {word("mastered")}</span>
             </div>
           ) : (
             <div className="text-sm text-text-muted pt-[3px]">

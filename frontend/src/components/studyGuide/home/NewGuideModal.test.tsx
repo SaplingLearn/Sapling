@@ -309,12 +309,12 @@ describe("planned outline", () => {
     expect(mocks.plan).toHaveBeenCalledTimes(1);
     expect(mocks.plan).toHaveBeenCalledWith("u1", DEFAULT_REQUEST, expect.any(AbortSignal));
     expect(first).toHaveTextContent("Recursion");
-    expect(first).toHaveTextContent("Struggling");
+    expect(first).toHaveTextContent("Getting started");
     expect(first).toHaveTextContent("60%");
     expect(first).toHaveAttribute("data-tier", "struggling");
     const second = screen.getByTestId("guide-new-outline-section-1");
     expect(second).toHaveTextContent("Loops");
-    expect(second).toHaveTextContent("Learning");
+    expect(second).toHaveTextContent("Developing");
     expect(second).toHaveTextContent("40%");
     expect(screen.queryByTestId("guide-new-outline-section-2")).toBeNull();
     expect(screen.getByTestId("guide-new-outline-minutes")).toHaveTextContent("about 12 min");

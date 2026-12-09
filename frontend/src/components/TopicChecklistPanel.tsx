@@ -5,12 +5,14 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useMotionPresets } from "@/lib/motion";
 import styles from "./TopicChecklistPanel.module.css";
 import { getTopicChecklist, refreshTopicChecklist, setTopicReviewed, type TopicChecklist } from "@/lib/topicChecklistApi";
+import { skillPercentOf } from "@/lib/levels";
 
 const STATUS_LABELS = {
   not_started: "Not started",
   needs_review: "Needs review",
   in_progress: "In progress",
-  mastered: "Mastered",
+  // the one ladder's top level; "Mastered" is the earned badge (spec §13 A158)
+  proficient: "Proficient",
 };
 
 export function TopicChecklistPanel({ userId, courseId, semester, semesters = [] }: {
@@ -136,7 +138,7 @@ export function TopicChecklistPanel({ userId, courseId, semester, semesters = []
                     <div className={styles.topicHead}>
                       <label><input data-testid={`topic-checklist-check-${topic.id}`} type="checkbox" aria-label={`Studied ${topic.name}`} checked={topic.checked} disabled={busy} onChange={(e) => update(topic.id, e.target.checked)} /> {topic.name}</label>
                       <span className={styles.meta}>{STATUS_LABELS[topic.status]}{topic.priority === "high" ? " · Prioritize" : ""}</span>
-                      {topic.mastery_score !== null && <span className={styles.meta}>Mastery {Math.round(topic.mastery_score * 100)}%</span>}
+                      {topic.mastery_score !== null && <span className={styles.meta}>Skill {skillPercentOf(topic.mastery_score)}%</span>}
                     </div>
                     <p className={styles.description}>{topic.description}</p>
                     {!!topic.review_reasons.length && <p className={styles.meta}>{topic.review_reasons.join(" · ")}</p>}
