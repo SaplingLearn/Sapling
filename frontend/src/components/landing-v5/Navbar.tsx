@@ -3,12 +3,14 @@
 /**
  * The landing's top row: the wordmark and Sign In, full-bleed, at the top of
  * the page, with no bar under them (owner, 2026-12-08: "drop the entire
- * bar"). It is not fixed: it scrolls away with the hero and never comes
- * back over the page, so nothing pops in and out as the pinned sections
- * move, and no band, blur or hairline ever crosses the page. Over the hero
- * it sits on the hero's own ground, which is drawn for it. (A fixed bar,
- * hidden on a scroll down and shown on any scroll up, then solid, then
- * frosted past the hero, were each tried and dropped.)
+ * bar"). The wordmark is not fixed: it scrolls away with the hero. Sign In
+ * (with Get Started where the bar has it) stays in the window's top right
+ * the whole way down (owner, 2026-12-08: "always there as the user
+ * scrolls"), as bare words: no band, blur or hairline ever crosses the
+ * page, and nothing pops in or out. Over the hero it sits on the hero's own
+ * ground, which is drawn for it. (A fixed bar, hidden on a scroll down and
+ * shown on any scroll up, then solid, then frosted past the hero, were each
+ * tried and dropped.)
  *
  * The words are set bold in Sapling's own colours, with no shadow behind
  * them. A scrim, per-group capsules, a glow on the glyphs and ink that
@@ -38,8 +40,14 @@ import { SaplingWordmark } from '@/components/SaplingWordmark';
 import type { NavTheme } from './navTheme';
 import { cn } from "@/lib/cn";
 
-/** The row's entrance. */
-const ROW_MOTION = '[transition:opacity_800ms_var(--ease-out),_transform_400ms_var(--ease-out)]';
+/** The row's entrance: it comes down into place as the hero mounts. */
+const ROW_MOTION = '[transition:transform_400ms_var(--ease-out)]';
+const risen = (on: boolean) => (on ? '[transform:translateY(0)]' : '[transform:translateY(-30px)]');
+
+/** The actions, held in the window's top right: level with the wordmark
+ *  (the row's padding, the wordmark's 40px line). A phone's row is
+ *  tighter (components.css, under 640px). */
+const HELD = 'fixed z-50 top-5 right-[max(4.2vw,22px)] h-10 max-sm:top-3.5 max-sm:right-[18px]';
 
 export function Navbar({
   navRef,
@@ -80,10 +88,12 @@ export function Navbar({
   return (
     <nav
       ref={navRef}
-      className={cn("sapling-nav", "absolute top-0 left-0 right-0 z-50 py-5 px-[max(4.2vw,22px)]", ROW_MOTION, exploring ? "pointer-events-none" : "pointer-events-auto", heroMounted ? "[transform:translateY(0)]" : "[transform:translateY(-30px)]")}
+      className={cn("sapling-nav", "absolute top-0 left-0 right-0 z-50 py-5 px-[max(4.2vw,22px)] [transition:opacity_800ms_var(--ease-out)]", exploring ? "pointer-events-none" : "pointer-events-auto")}
       style={{ opacity: exploring ? 0 : heroMounted ? 1 : 0 }}
     >
-      <div className="ld-nav-row flex items-center justify-between gap-5">
+      {/* No transform on the nav itself: it would hold the actions to it
+          instead of to the window. */}
+      <div className={cn('ld-nav-row flex items-center justify-between gap-5', ROW_MOTION, risen(heroMounted))}>
         <button
           onClick={onLogoClick}
           aria-hidden={!logo || undefined}
@@ -97,30 +107,29 @@ export function Navbar({
             style={{ filter: theme.logoFilter, transition: 'filter 500ms' }}
           />
         </button>
-
-        <div className={cn('ld-nav-actions flex items-center gap-5.5 flex-nowrap shrink-0', corner && 'mt-[clamp(6px,_0.9vw,_14px)]')}>
-          <button
-            data-testid="signin-trigger"
-            onClick={onSignIn}
-            className={cn(
-              'ld-navlink ld-nav-signin font-sans font-bold text-lg tracking-[0.02em] [transition:color_400ms] whitespace-nowrap [background:none] border-0 cursor-pointer',
-              corner && 'text-[length:clamp(18px,_1.25vw,_22px)]',
-            )}
-            style={{ color: theme.ink }}
-          >
-            {signInLabel}
-          </button>
-          {getStarted && (
-            <button
-              data-testid="landing-get-started"
-              onClick={onGetStarted}
-              style={{ background: theme.btnBg, color: theme.btnFg, boxShadow: theme.lift }}
-              className="ld-btn-solid ld-nav-cta border-0 rounded-[7px] py-[11px] px-[21px] font-sans font-semibold text-lg cursor-pointer whitespace-nowrap [transition:filter_200ms,_background_500ms,_color_500ms]"
-            >
-              Get Started
-            </button>
+      </div>
+      <div className={cn('ld-nav-actions flex items-center gap-5.5 flex-nowrap', HELD, ROW_MOTION, risen(heroMounted), corner && 'mt-[clamp(6px,_0.9vw,_14px)]')}>
+        <button
+          data-testid="signin-trigger"
+          onClick={onSignIn}
+          className={cn(
+            'ld-navlink ld-nav-signin font-sans font-bold text-lg tracking-[0.02em] [transition:color_400ms] whitespace-nowrap [background:none] border-0 cursor-pointer',
+            corner && 'text-[length:clamp(18px,_1.25vw,_22px)]',
           )}
-        </div>
+          style={{ color: theme.ink }}
+        >
+          {signInLabel}
+        </button>
+        {getStarted && (
+          <button
+            data-testid="landing-get-started"
+            onClick={onGetStarted}
+            style={{ background: theme.btnBg, color: theme.btnFg, boxShadow: theme.lift }}
+            className="ld-btn-solid ld-nav-cta border-0 rounded-[7px] py-[11px] px-[21px] font-sans font-semibold text-lg cursor-pointer whitespace-nowrap [transition:filter_200ms,_background_500ms,_color_500ms]"
+          >
+            Get Started
+          </button>
+        )}
       </div>
     </nav>
   );
