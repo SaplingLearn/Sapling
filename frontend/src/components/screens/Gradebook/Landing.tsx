@@ -232,7 +232,7 @@ export function GradebookLanding() {
             />
           )}
           {userId && (
-            <div className="inline-flex items-center gap-0.5 rounded-[var(--r-full)] bg-bg-soft p-[3px]">
+            <div className="inline-flex items-center gap-0.5 rounded-[var(--r-full)] bg-bg-soft p-0.75">
               {termGpa !== null && (
                 <span
                   data-testid="gradebook-term-gpa"
@@ -248,7 +248,7 @@ export function GradebookLanding() {
               <button
                 type="button"
                 data-testid="gradebook-transcript-open"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--r-full)] border-0 bg-bg-panel py-[5px] pl-2.5 pr-3 font-sans text-sm font-semibold text-text shadow-sm [transition:color_var(--dur-fast)_var(--ease),box-shadow_var(--dur-fast)_var(--ease)] hover:shadow-md"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--r-full)] border-0 bg-bg-panel py-1.25 pl-2.5 pr-3 font-sans text-sm font-semibold text-text shadow-sm [transition:color_var(--dur-fast)_var(--ease),box-shadow_var(--dur-fast)_var(--ease)] hover:shadow-md"
                 onClick={() => setTranscriptOpen(true)}
               >
                 <Icon name="art-doc" size={13} />
