@@ -6,7 +6,7 @@ import { initialState } from "@/lib/quizV2/machine";
 import type { QuizV2State } from "@/lib/quizV2/machine";
 import type { QuizV2Item, QuizV2Session } from "@/lib/quizV2/types";
 
-import { FinishPane, hubAfter, reviewResults } from "./finishPanes";
+import { FinishPane } from "./finishPanes";
 
 vi.mock("./QuizV2Summary", () => ({
   QuizV2Summary: ({ xpEnabled, typeNames }: { xpEnabled?: boolean; typeNames?: Record<string, string> }) => (
@@ -63,25 +63,15 @@ it("ends a quiz on the summary, with the type names and whether XP is on", () =>
   expect(summary).toHaveAttribute("data-types", JSON.stringify({ mc: "Multiple choice" }));
 });
 
-it("ends a quick review on its own screen", () => {
+it("ends a quick review on the summary, like every other quiz", () => {
+  // A quick review is an ordinary session on the due concepts (owner
+  // decision, 2026-12-08): it has no ending of its own.
   render(
     <FinishPane
       state={state({ session: { ...SESSION, entry: "quick_review" } })}
       {...PROPS}
     />,
   );
-  expect(screen.queryByTestId("quiz-v2-summary")).toBeNull();
-  expect(screen.getByTestId("quiz-v2-review-done")).toBeInTheDocument();
-});
-
-it("lists a review's answered questions, and counts partly right as missed", () => {
-  expect(reviewResults(state({}))).toEqual([
-    { concept: "Meiosis", prompt: "Prompt i0", rating: "correct" },
-    { concept: "Meiosis", prompt: "Prompt i1", rating: "missed" },
-  ]);
-});
-
-it("tells the hub which session just ended", () => {
-  expect(hubAfter("qs_1")).toBe("/study?after=qs_1");
-  expect(hubAfter(null)).toBe("/study");
+  expect(screen.getByTestId("quiz-v2-summary")).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-v2-review-done")).toBeNull();
 });

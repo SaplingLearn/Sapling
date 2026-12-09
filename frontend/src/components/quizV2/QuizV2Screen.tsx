@@ -30,8 +30,6 @@ import {
   fetchQuizV2Config,
   fetchQuizV2ItemSource,
   fetchQuizV2Session,
-  fetchQuizV2Reviews,
-  fetchQuizV2Setup,
   newClientRequestId,
   reportQuizV2Item,
   selfAssessQuizV2Item,
@@ -53,31 +51,16 @@ import type {
   QuizV2Wager,
 } from "@/lib/quizV2/types";
 
-import { QuizV2Builder } from "./builder/QuizV2Builder";
-import { QuizV2Preview } from "./QuizV2Preview";
-import { BuildingPane, NO_EXAM_PRESET, hasExam, isOpening, plannedOr, sessionHref } from "./sessionPanes";
-import { QuizV2Reviews } from "./QuizV2Reviews";
-import type { QuizV2ReviewPlan } from "./QuizV2Reviews";
-import { QuizV2RetryIntro } from "./QuizV2RetryIntro";
+import { BuildingPane, isOpening, sessionHref } from "./sessionPanes";
 import { readEntry } from "@/lib/quizV2/entry";
 import { codeOf, creationFailure, refusalFor } from "@/lib/quizV2/refusals";
 import type { Refusal } from "@/lib/quizV2/refusals";
 import { QuizV2Root, screenOf } from "./QuizV2Root";
 import type { QuizV2Screen } from "./QuizV2Root";
-import { PracticePane } from "./practice/PracticePane";
 import { QuizV2Session } from "./QuizV2Session";
-import { QuizV2Setup } from "./QuizV2Setup";
-import type { SetupChoice } from "./QuizV2Setup";
-import { QuizV2LeaveDialog, QuizV2StaleDialog } from "./QuizV2States";
-import { FinishPane, hubAfter } from "./finishPanes";
-
-const EMPTY_CHOICE: SetupChoice = {
-  concepts: [],
-  length: "standard",
-  preset: "ai_next_exam",
-  types: [],
-  prereqWarmups: false,
-};
+import { QuizV2LeaveDialog, QuizV2StaleDialog, START_FAILED } from "./QuizV2States";
+import { FinishPane } from "./finishPanes";
+import { homeHref } from "./launcher/launcherModel";
 
 /**
  * The question itself, and the three side-effect buttons beside it.
@@ -158,6 +141,10 @@ function SessionPane({
       }}
       onNext={() => dispatch({ type: "item/next" })}
       onLeave={onLeave}
+      // §9.3: the retry round is extra, and its way out is always there.
+      // No request: the answers already given in it are recorded, and the
+      // summary's completion call is what ends the session.
+      onSkipToResults={() => dispatch({ type: "retry/skipped" })}
       typeName={typeName}
       checking={checking}
       refusal={refusal}
@@ -188,294 +175,9 @@ function SessionPane({
   );
 }
 
-/**
- * What to build, for the three ways a quiz is started.
- *
- * Pulled out of the screen because it is three decisions, not one, and
- * they are the decisions a reader most often comes here to check:
- *
- * - **Practice from your files** (§6.8): the paper has already chosen the
- *   concepts and the types, so a twin session sends the SET and nothing
- *   else about shape.
- * - **A quick review** (§16): an ORDINARY session on the due concepts.
- *   No review mode, no second grader, no separate rules (owner decision,
- *   2026-12-05) — the only differences are which concepts, that it is
- *   short, and that the row records where the student came from.
- * - **Everything else**: what the picker says.
- */
-function quizRequest(
-  choice: SetupChoice,
-  entry: string,
-  sourceSetId?: string,
-  reviewConcepts?: string[],
-) {
-  const review = Boolean(reviewConcepts?.length);
-  return {
-    entry: sourceSetId ? "files" : review ? "quick_review" : entry,
-    source_set_id: sourceSetId,
-    length: review ? "quick" : choice.length,
-    preset: choice.preset,
-    types: choice.types,
-    concepts: review ? reviewConcepts! : choice.concepts,
-    prereq_warmups: choice.prereqWarmups,
-  };
-}
-
-/**
- * §16's quick reviews, with its own read.
- *
- * Self-contained rather than fed by the screen, for the same reason
- * `SetupPane` is: the screen is already at the complexity the ratchet
- * allows, and a due-concept query belongs to the one pane that asks it.
- * Nobody who opens the Builder pays for this read.
- */
-function ReviewsPane({
-  userId,
-  courseId,
-  starting,
-  onStart,
-  onBack,
-}: {
-  userId: string | null;
-  courseId: string | null;
-  starting: boolean;
-  onStart: (conceptIds: string[]) => void;
-  onBack: () => void;
-}) {
-  const [plan, setPlan] = React.useState<QuizV2ReviewPlan | null>(null);
-  const [loading, setLoading] = React.useState(true);
-
-  React.useEffect(() => {
-    if (!userId) return;
-    let live = true;
-    setLoading(true);
-    void fetchQuizV2Reviews(userId, { courseId })
-      .then((found) => {
-        if (live) setPlan(found);
-      })
-      // A failed read leaves "nothing due", which is what an empty one
-      // says too — a quick review is help, not a promise, and an error
-      // screen here would be worse than the truth being briefly unknown.
-      .catch(() => undefined)
-      .finally(() => {
-        if (live) setLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [userId, courseId]);
-
-  return (
-    <QuizV2Reviews
-      plan={plan}
-      loading={loading}
-      starting={starting}
-      onStart={onStart}
-      onBack={onBack}
-    />
-  );
-}
-
-/**
- * Browse, or configure (§9.1).
- *
- * `chosen` is null until the student says, so a link's concepts — which
- * arrive a render after the screen mounts — still get to decide. Someone
- * who named a concept has already browsed somewhere else; someone who
- * opened /quiz with nothing in hand has not.
- */
-export function browseByDefault(
-  chosen: boolean | null,
-  fromLink: readonly string[],
-  picked: readonly string[],
-): boolean {
-  if (chosen !== null) return chosen;
-  return fromLink.length === 0 && picked.length === 0;
-}
-
 /** A type's display name, or none — the catalog is the only source. */
 function typeNameOf(config: QuizV2Config | null, key: string): string | undefined {
   return config?.types.find((t) => t.key === key)?.name;
-}
-
-/**
- * Choosing what to practise: the picker, or §6.8's own flow.
- *
- * One component rather than two branches in the screen, because the
- * screen is already at the complexity the ratchet allows — and because
- * "which of the two ways in is this" is one question, asked once.
- *
- * Practice from your files sits IN FRONT of the picker rather than
- * inside it: a student's own paper chooses the concepts and the types,
- * so none of the picker's questions apply to it.
- */
-function SetupPane({
-  files,
-  reviews,
-  onStartReview,
-  config,
-  userId,
-  courseId,
-  concepts,
-  choice,
-  setChoice,
-  browsing,
-  setBrowsing,
-  onStart,
-  onStartFromFiles,
-  onFilesBack,
-  onOpenSession,
-  onFiles,
-  onReviews,
-  starting,
-  backLabel,
-  onBack,
-}: {
-  files: boolean;
-  /** §16: show the quick-reviews pane instead of the picker. */
-  reviews: boolean;
-  onStartReview: (conceptIds: string[]) => void;
-  config: QuizV2Config | null;
-  userId: string | null;
-  courseId?: string | null;
-  concepts: Parameters<typeof QuizV2Setup>[0]["concepts"];
-  choice: SetupChoice;
-  setChoice: React.Dispatch<React.SetStateAction<SetupChoice>>;
-  browsing: boolean;
-  setBrowsing: (next: boolean) => void;
-  onStart: () => void;
-  onStartFromFiles: (setId: string) => void;
-  onFilesBack: () => void;
-  /** The files library's Start and Review: a practice that already exists. */
-  onOpenSession: (sessionId: string) => void;
-  onFiles: () => void;
-  onReviews: () => void;
-  starting: boolean;
-  backLabel?: string;
-  onBack?: () => void;
-}) {
-  // §16: a student who came to clear what is due has already chosen, so
-  // none of the picker's questions apply to them — the same reason
-  // Practice from your files stands in front of it.
-  if (reviews) {
-    return (
-      <ReviewsPane
-        userId={userId}
-        courseId={courseId ?? null}
-        starting={starting}
-        onStart={onStartReview}
-        onBack={onBack ?? (() => undefined)}
-      />
-    );
-  }
-  if (files) {
-    return (
-      <PracticePane
-        userId={userId}
-        courseId={courseId}
-        // The catalog's display name, or the raw key: a blueprint row
-        // with a type this build does not know is still a question off
-        // the student's paper, and naming it something beats naming it
-        // nothing.
-        typeName={(key) => typeNameOf(config, key) ?? key}
-        starting={starting}
-        onStart={onStartFromFiles}
-        onBack={onFilesBack}
-        backLabel="Quiz Builder"
-        onOpenSession={onOpenSession}
-      />
-    );
-  }
-  if (!config) return null;
-  return (
-    <PickPane
-      config={config}
-      concepts={concepts}
-      choice={choice}
-      setChoice={setChoice}
-      browsing={browsing}
-      setBrowsing={setBrowsing}
-      onStart={onStart}
-      starting={starting}
-      backLabel={backLabel}
-      onBack={onBack}
-      onFiles={onFiles}
-      onReviews={onReviews}
-    />
-  );
-}
-
-/**
- * Choosing what the quiz is about, then how it works (§9.1).
- *
- * The Builder and Setup are one step of the flow with two screens, and they
- * share a selection, so they share a component rather than two copies of
- * the same `choice.concepts` plumbing.
- */
-function PickPane({
-  config,
-  concepts,
-  choice,
-  setChoice,
-  browsing,
-  setBrowsing,
-  onStart,
-  starting,
-  backLabel,
-  onBack,
-  onFiles,
-  onReviews,
-}: {
-  config: QuizV2Config;
-  concepts: Parameters<typeof QuizV2Setup>[0]["concepts"];
-  choice: SetupChoice;
-  setChoice: React.Dispatch<React.SetStateAction<SetupChoice>>;
-  browsing: boolean;
-  setBrowsing: (next: boolean) => void;
-  onStart: () => void;
-  starting: boolean;
-  backLabel?: string;
-  onBack?: () => void;
-  /** §6.8: leave the picker for Practice from your files. */
-  onFiles?: () => void;
-  onReviews?: () => void;
-}) {
-  if (browsing) {
-    return (
-      <QuizV2Builder
-        concepts={concepts}
-        selected={choice.concepts}
-        onSelected={(update) => {
-          // Picking in the Builder IS browsing, so say so. Until someone
-          // says, `browseByDefault` reads "has a concept in hand" as
-          // "arrived with one, skip the Builder", and the first pick here
-          // is exactly that: it opened Setup under the student's cursor
-          // with one concept, and the tray was never reached.
-          setBrowsing(true);
-          setChoice((c) => ({ ...c, concepts: update(c.concepts) }));
-        }}
-        onSetUp={() => setBrowsing(false)}
-        backLabel={backLabel}
-        onBack={onBack}
-        onFiles={onFiles}
-        onReviews={onReviews}
-      />
-    );
-  }
-  return (
-    <QuizV2Setup
-      config={config}
-      concepts={concepts}
-      value={choice}
-      onChange={setChoice}
-      onStart={onStart}
-      starting={starting}
-      backLabel={backLabel}
-      onBack={onBack}
-      onBrowse={() => setBrowsing(true)}
-      hasExam={hasExam(concepts)}
-    />
-  );
 }
 
 /**
@@ -495,8 +197,8 @@ function shellProps(
   return {
     status: state.phase,
     // The screen the machine actually reached, passed in rather than
-    // recomputed: `screenFor(status)` cannot tell a preview from a setup,
-    // and `screenOf` needs `starting`, which only the screen has.
+    // recomputed: `screenFor(status)` knows only the session's status, and
+    // `screenOf` needs `starting`, which only the screen has.
     screen,
     errorCode: state.error?.code ?? null,
     onRetry: state.error?.retryable ? onRetry : undefined,
@@ -509,7 +211,8 @@ function shellProps(
  * phase.
  *
  * Two effects here need exactly this — finalise at the summary, ask for the
- * retry set at the intro — and both are requests that must not repeat. The
+ * retry set when the main round ends — and both are requests that must not
+ * repeat. The
  * server is idempotent about each, but a screen that re-posts on every
  * render would be asking it to prove that on every render.
  */
@@ -532,88 +235,6 @@ function useOncePerSession(
   }, [sessionId, ready, state.phase, want]);
 }
 
-/**
- * The confirm screen, given what the screen already holds.
- *
- * It reads three things off `config` — the type names, the length's name —
- * and a component that took them as six props would just be the same
- * lookups one level up.
- */
-function PreviewPane({
-  state,
-  config,
-  choice,
-  onStart,
-  backLabel,
-  onBack,
-}: {
-  state: QuizV2State;
-  config: QuizV2Config | null;
-  choice: SetupChoice;
-  onStart: () => void;
-  backLabel?: string;
-  onBack?: () => void;
-}) {
-  if (!state.session) return null;
-  // The SESSION's length, not the picker's. They match for a quiz built
-  // from Setup and differ for one built anywhere else — a quick review is
-  // `quick` however the picker was left — and a preview describing a quiz
-  // other than the one that was built is the one thing it must not do.
-  const lengthName = config?.lengths.find(
-    (l) => l.key === (state.session!.length || choice.length),
-  )?.name;
-  return (
-    <QuizV2Preview
-      session={state.session}
-      // The PLAN's slots while the questions are still being written
-      // (handoff §10.3): Session start says what the quiz will be, and
-      // counting only what has arrived would have it say "2 questions" and
-      // then change its mind as the student read it.
-      items={plannedOr(state)}
-      concepts={state.concepts}
-      types={config?.types}
-      lengthName={lengthName}
-      onStart={onStart}
-      backLabel={backLabel}
-      onBack={onBack}
-    />
-  );
-}
-
-/**
- * §9.3's intro, with the round it offers.
- *
- * Its own component for the same reason `SessionPane` is: the mapping from
- * the server's item IDS back to the loaded items is the one piece of logic
- * here, and it belongs next to the screen that needs it rather than inside
- * an already-long render.
- */
-function RetryPane({
-  state,
-  dispatch,
-  onReviewQueue,
-}: {
-  state: QuizV2State;
-  dispatch: React.Dispatch<QuizV2Event>;
-  onReviewQueue: () => void;
-}) {
-  const offered = state.retry;
-  return (
-    <QuizV2RetryIntro
-      count={offered?.items.length ?? 0}
-      savedToReview={offered?.savedToReview ?? 0}
-      missed={offered?.missed}
-      moreSaved={offered?.moreSaved}
-      starting={offered === null}
-      // The new versions came back with the offer (§9.3), so starting the
-      // round is not another generation and not another request.
-      onStart={() => dispatch({ type: "retry/start", items: offered?.items ?? [] })}
-      onSkip={() => dispatch({ type: "retry/skipped" })}
-      onReviewQueue={onReviewQueue}
-    />
-  );
-}
-
 /** Keyed by its session: "Run it again" and Try again open a new session
  *  at a new URL, and a screen that kept the old one's state would go on
  *  showing the quiz that had just ended. */
@@ -627,21 +248,7 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
   const { userId } = useUser();
   const [state, dispatch] = React.useReducer(reduce, initialState);
   const [config, setConfig] = React.useState<QuizV2Config | null>(null);
-  // Whether the config fetch ANSWERED and failed, as opposed to not having
-  // answered yet. Both look like `config === null`, and only one of them
-  // is something to tell the student about.
-  const [configFailed, setConfigFailed] = React.useState(false);
-  const [concepts, setConcepts] = React.useState<Parameters<typeof QuizV2Setup>[0]["concepts"]>([]);
-  const [choice, setChoice] = React.useState<SetupChoice>(EMPTY_CHOICE);
   const [leaving, setLeaving] = React.useState(false);
-  // §6.8: Practice from your files, in front of the picker. Local to the
-  // screen because nothing about it is session state — no session exists
-  // until the student has chosen a paper and we have read it.
-  const [files, setFiles] = React.useState(false);
-  // Browse or configure (§9.1). A student who arrived naming a concept has
-  // already browsed somewhere else, so they go straight to Setup; one who
-  // opened /quiz with nothing in hand gets the Builder.
-  const [browsing, setBrowsing] = React.useState<boolean | null>(null);
   const [starting, setStarting] = React.useState(false);
 
   // The one read of the URL (§9.1). Memoised on the query string, so the
@@ -657,55 +264,21 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
   );
   const { back, courseId } = entry;
 
-  // Setup's data. One trip: §7's `/config` carries everything the screen
-  // needs to draw itself, so the picker is never half-rendered.
+  // The catalog: the session names a question's type from it. Choosing a
+  // quiz is the quiz home's job (`launcher/QuizLauncher`), so this screen
+  // reads nothing else, and a session without the catalog still runs.
   React.useEffect(() => {
     if (!userId) return;
     let live = true;
-    setConfigFailed(false);
-    void (async () => {
-      try {
-        const [cfg, setup] = await Promise.all([
-          fetchQuizV2Config(userId),
-          fetchQuizV2Setup(userId, { courseId }),
-        ]);
-        if (!live) return;
-        setConfig(cfg);
-        setConcepts(setup.concepts ?? []);
-        setChoice((c) => {
-          // "Best for next exam" needs an exam. A course whose outline has
-          // none starts on the generic exam mix instead (frame `s-noexam`).
-          const preset = c.types.length || hasExam(setup.concepts ?? [])
-            ? c.preset
-            : NO_EXAM_PRESET;
-          return {
-            ...c,
-            preset,
-            types: c.types.length
-              ? c.types
-              : (cfg.presets.find((p) => p.key === preset)?.types ?? []),
-            concepts: c.concepts.length ? c.concepts : entry.concepts,
-          };
-        });
-      } catch {
-        // Setup with no config is a screen a student cannot use. The error
-        // state below says so rather than rendering an empty picker.
-        //
-        // `configFailed` and not `config === null`, because null is also
-        // what "the request is still in flight" looks like: treating the
-        // two as one showed every student who opened /quiz an error that
-        // said the quiz had been removed, before the first fetch had even
-        // answered.
-        if (live) {
-          setConfig(null);
-          setConfigFailed(true);
-        }
-      }
-    })();
+    void fetchQuizV2Config(userId)
+      .then((cfg) => {
+        if (live) setConfig(cfg);
+      })
+      .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [userId, courseId, entry.concepts]);
+  }, [userId]);
 
   // What the server said no to, in its own words (§7). Not a boolean:
   // six of the thirteen codes are REFUSALS rather than failures, and
@@ -747,25 +320,19 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
     }
   }, [userId, starting, router, params]);
 
-  const start = React.useCallback(
-    (sourceSetId?: string, reviewConcepts?: string[]) =>
-      open({
-        course_id: courseId,
-        ...quizRequest(choice, entry.entry, sourceSetId, reviewConcepts),
-      }),
-    [open, courseId, entry.entry, choice],
-  );
-
   /**
    * Try again, from the error screen.
    *
-   * On a session's own page the choices that built it are not in this
-   * component any more — they were made on Setup, a navigation ago — so the
-   * quiz is rebuilt from what the failed session recorded about itself.
+   * The choices that built this quiz were made on the quiz home, a
+   * navigation ago, so it is rebuilt from what the failed session recorded
+   * about itself.
    */
   const retry = React.useCallback(() => {
     const failed = state.session;
-    if (!failed) return start();
+    // The session was never read, or it is built and only its start did not
+    // arrive: read it again, which starts it, rather than building a second
+    // one.
+    if (!failed || state.error?.code === START_FAILED) return window.location.reload();
     return open({
       course_id: failed.course_id,
       entry: failed.entry,
@@ -774,7 +341,7 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
       types: failed.types,
       concepts: failed.plan?.concepts ?? [],
     });
-  }, [state.session, start, open]);
+  }, [state.session, state.error, open]);
 
   // The questions arrive after the session does; keep listening while they
   // are being written.
@@ -782,43 +349,24 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
   // §9.2: the answer being written is kept, so a refresh restores it.
   useQuizV2DraftAutosave(userId, state, dispatch);
 
-  // §9.1: "Start quiz" on the hub's Up next card skips Setup. The student
-  // already chose there, so asking them again on a screen they did not ask
-  // for would be the app making them repeat themselves.
-  //
-  // Guarded on `started` rather than on the machine's state: generation
-  // takes ten seconds, and without a latch a re-render during it would
-  // build a second quiz and spend a second slot of the day's twenty.
-  const started = React.useRef(false);
-  React.useEffect(() => {
-    if (!entry.start || entry.sessionId || !config || started.current) return;
-    started.current = true;
-    void start();
-  }, [entry.start, entry.sessionId, config, start]);
-
   /**
-   * §9.3: ask what the retry round would be, once the main one is over.
+   * §9.3: ask what the retry round is, once the main one is over with
+   * something missed. Its questions then follow with no screen in between.
    *
    * Asked rather than assumed, because the SERVER decides it: which five of
    * the misses are worth re-asking, whether an isomorph exists for each,
-   * and how many concepts go to the review queue instead. A client that
-   * guessed would promise a round the backend will not serve.
+   * and how many concepts go to the review queue instead. The new versions
+   * come back with the answer, so the round is not another generation.
    */
-  useOncePerSession(state, "retry-intro", Boolean(userId), (id) => {
+  useOncePerSession(state, "retry-wait", Boolean(userId), (id) => {
     void (async () => {
       try {
         const set = await fetchQuizV2RetrySet(userId!, id);
-        dispatch({
-          type: "retry/offered",
-          items: set.items,
-          savedToReview: set.saved_to_quick_review,
-          missed: set.missed,
-          moreSaved: set.more_saved,
-        });
+        dispatch({ type: "retry/items", items: set.items });
       } catch {
-        // Nothing to offer is a real answer, and the intro says so. A
+        // No round is a real answer: the quiz ends on its summary. A
         // student is not held on a screen because one request failed.
-        dispatch({ type: "retry/offered", items: [], savedToReview: 0 });
+        dispatch({ type: "retry/items", items: [] });
       }
     })();
   });
@@ -884,23 +432,25 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
 
   const begin = React.useCallback(async () => {
     if (!userId || !state.sessionId) return;
-    if (state.items.length === 0) {
-      // Start was pressed before the first question exists. Show the
-      // building screen; the effect below starts the clock when one does.
-      dispatch({ type: "session/wait" });
-      return;
-    }
     try {
       await startQuizV2Session(userId, state.sessionId);
       dispatch({ type: "session/start" });
     } catch (err) {
-      refuse(err);
+      // Building has no question to float a refusal over. A session that
+      // is gone, or open in another tab, is said the way it always is; a
+      // start that simply did not arrive gets the error screen, whose Try
+      // again opens the same quiz.
+      if (codeOf(err) === "QUIZ_V2_STALE" || refusalFor(err).fatal) return refuse(err);
+      dispatch({ type: "generation/error", code: START_FAILED, retryable: true });
     }
-  }, [userId, state.sessionId, state.items.length, refuse]);
+  }, [userId, state.sessionId, refuse]);
 
-  // The student pressed Start and has been waiting for the first question.
-  // It exists now, so start — once: the latch is what stops a re-render
-  // during the request from starting the clock twice.
+  // A quiz starts by itself, on its first question (owner decision,
+  // 2026-12-08: no screen to confirm it on). That covers one still being
+  // written, the moment its first question exists, and one that was built
+  // and never started (`ready`: the Study hub's Resume card, the quiz
+  // history). Once: the latch is what stops a re-render during the request
+  // from starting it twice.
   const beginning = React.useRef<string | null>(null);
   React.useEffect(() => {
     const waitingToStart = state.phase === "building" && !state.begun && state.items.length > 0;
@@ -968,10 +518,6 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
   // A session's own page (or the hub's "Start quiz", which skips Setup)
   // has nothing to show until the session has been read.
   const screen = screenOf(state, isOpening(entry, starting));
-  // Hoisted: four screens offer the same Back, and computing it four times
-  // was four chances for them to disagree about where it goes.
-  const backLabel = back?.label;
-  const onBack = back ? () => router.push(back.href) : undefined;
   /**
    * §9.6: Leave keeps the session.
    *
@@ -988,7 +534,9 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
     }
     router.push(back?.href ?? "/study");
   };
-  const reconfigure = () => router.refresh();
+  // "Change the mix": back to the quiz home, where a quiz is chosen.
+  const reconfigure = () =>
+    router.push(entry.from === "builder" && back ? back.href : homeHref(params, courseId));
   // §19.3.6: a link to a page a `hide_*` flag hides would only land on the
   // dashboard (NavFeatureGate), so an exit to a hidden surface is dropped
   // rather than offered. The map is the dashboard's graph (#950), which is
@@ -1002,70 +550,8 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
     // gone, #950), so it is always reachable.
     visibility: { study: studyVisible, tutor: tutorVisible, quiz: quizVisible, tree: true },
   });
-  // Browsing is the default only when nothing was asked for. `browsing`
-  // starts null so a link's concepts, which arrive one render later, still
-  // decide it.
-  const showBuilder = browseByDefault(browsing, entry.concepts, choice.concepts);
-
-  if (!config && screen === "setup") {
-    // Not an error until the request has answered. `/config` and `/setup`
-    // take a moment on a cold load, and for that moment this branch told
-    // every student that the quiz they had not asked for yet could not be
-    // found — a dead end on the first screen of the feature, cleared only
-    // by pressing the button that reloads the page.
-    return configFailed ? (
-      <QuizV2Root errorCode="QUIZ_V2_SETUP_UNAVAILABLE" onRetry={reconfigure} onSetup={reconfigure} />
-    ) : (
-      <QuizV2Root>
-        <p role="status" className="text-md text-text-muted" data-testid="quiz-v2-setup-loading">
-          Getting your concepts…
-        </p>
-      </QuizV2Root>
-    );
-  }
-
   return (
     <QuizV2Root {...shellProps(state, () => void retry(), reconfigure, screen)}>
-      {screen === "setup" && (
-        <SetupPane
-          files={files}
-          reviews={entry.reviews}
-          onStartReview={(conceptIds) => void start(undefined, conceptIds)}
-          config={config}
-          userId={userId}
-          courseId={courseId}
-          concepts={concepts}
-          choice={choice}
-          setChoice={setChoice}
-          browsing={showBuilder}
-          setBrowsing={setBrowsing}
-          onStart={() => void start()}
-          onStartFromFiles={(setId) => void start(setId)}
-          onFilesBack={() => setFiles(false)}
-          onOpenSession={(sessionId) => router.push(sessionHref(sessionId, params))}
-          onFiles={() => setFiles(true)}
-          onReviews={() => router.push("/quiz?from=hub&reviews=1")}
-          starting={starting}
-          backLabel={backLabel}
-          onBack={onBack}
-        />
-      )}
-
-      {screen === "preview" && state.session && (
-        <PreviewPane
-          state={state}
-          config={config}
-          choice={choice}
-          onStart={begin}
-          backLabel={backLabel}
-          onBack={onBack}
-        />
-      )}
-
-      {screen === "retry-intro" && (
-        <RetryPane state={state} dispatch={dispatch} onReviewQueue={() => router.push("/study")} />
-      )}
-
       <BuildingPane screen={screen} state={state} onLeave={() => setLeaving(true)} />
 
       {screen === "session" && item && (
@@ -1091,7 +577,7 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
           types={config?.types}
           score={score}
           handoffs={summaryCtas}
-          onHub={() => router.push(studyVisible ? hubAfter(state.sessionId) : "/dashboard")}
+          onHub={() => router.push(studyVisible ? "/study" : "/dashboard")}
           onRunAgain={retry}
         />
       )}

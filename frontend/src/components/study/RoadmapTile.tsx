@@ -17,7 +17,6 @@ import { NEXT_TAG, RoadmapTileFace } from "./RoadmapParts";
 import type { Concept } from "./studyModel";
 import type { SetHub } from "./useHubState";
 import type { ToolKey, ToolNav } from "./useToolNav";
-import { UpdatedTile } from "./quizUpdate/UpdatedTile";
 
 /* The small tags that ride a tile's top edge (Roadmap.module.css `.tag`). */
 const RELATION_TAG: Record<Exclude<TileRelation, "">, string> = {
@@ -108,7 +107,7 @@ const tileClass = (isSel: boolean, isNext: boolean, dim: boolean) => {
   return isNext ? `${s.tile} ${s.tileNext}${dimmed}` : `${s.tile}${dimmed}`;
 };
 
-type TileProps = {
+export function RoadmapTile({ tile, menuOpen, cardCount, quizShown, nav, set, closeTileMenu }: {
   tile: Tile;
   menuOpen: boolean;
   /** Flashcards the student already has on this concept. */
@@ -117,24 +116,6 @@ type TileProps = {
   nav: ToolNav;
   set: SetHub;
   closeTileMenu: (conceptId: string) => void;
-};
-
-/** A tile; after a quiz session (`/study?after=`) the
- *  concepts it touched play their progress update through `UpdatedTile`, which
- *  hands this the tile with the shown numbers and its extras. Any other tile
- *  is drawn exactly as `TileView` draws it. */
-export function RoadmapTile(props: TileProps) {
-  return (
-    <UpdatedTile tile={props.tile}>
-      {(tile, extras, glow) => <TileView {...props} tile={tile} extras={extras} glow={glow} />}
-    </UpdatedTile>
-  );
-}
-
-function TileView({ tile, menuOpen, cardCount, quizShown, nav, set, closeTileMenu, extras, glow }: TileProps & {
-  /** The progress update's bar and chip; null for every tile it does not touch. */
-  extras: React.ReactNode;
-  glow: string;
 }) {
   const { t, isSel, isNext, dim } = tile;
   const owner = React.useRef<HTMLDivElement | null>(null);
@@ -146,7 +127,7 @@ function TileView({ tile, menuOpen, cardCount, quizShown, nav, set, closeTileMen
     // "..." and its menu stop theirs) selects: the select button's click,
     // Enter or Space on it (its own click), or a click on the padding or marks.
     // The tile that owns the open menu is lifted above its siblings, or the next tile paints over the menu.
-    <div ref={owner} data-testid={`tile-${t.id}`} data-flip={`tile:${t.id}`} data-dim={dim || undefined} className={`${tileClass(isSel, isNext, dim)} ${rm.tileBox}${menuOpen ? ` ${s.lifted}` : ""}${glow ? ` ${glow}` : ""}`}
+    <div ref={owner} data-testid={`tile-${t.id}`} data-flip={`tile:${t.id}`} data-dim={dim || undefined} className={`${tileClass(isSel, isNext, dim)} ${rm.tileBox}${menuOpen ? ` ${s.lifted}` : ""}`}
       onClick={toggle}
       onMouseEnter={() => set({ hover: t.id })} onMouseLeave={() => set({ hover: null })}>
       {/* No handler of its own: its click bubbles to the tile's. */}
@@ -159,7 +140,6 @@ function TileView({ tile, menuOpen, cardCount, quizShown, nav, set, closeTileMen
         onClick={e => { e.stopPropagation(); set({ topic: t.id, tileMenu: menuOpen ? null : t.id }); }}>
         <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="currentColor"><circle cx="2.5" cy="7" r="1.3" /><circle cx="7" cy="7" r="1.3" /><circle cx="11.5" cy="7" r="1.3" /></svg>
       </button>
-      {extras}
       {menuOpen && <TileMenu concept={t} cardCount={cardCount} quizShown={quizShown} nav={nav} onClose={() => set({ tileMenu: null })} />}
     </div>
   );

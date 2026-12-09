@@ -206,9 +206,9 @@ export interface QuizV2Session {
   /** Counts and enums only: served, wanted, drop reasons, gate verdicts. */
   generation_json?: Record<string, unknown>;
   /** The plan behind the quiz, written when the session is created and
-   *  before any question is (handoff §10.3). `slots` is what Session start
-   *  counts — the type mix and the number of questions — while the
-   *  questions themselves are still being written. `notes` is §16.4's
+   *  before any question is (handoff §10.3). `slots` is the type mix and
+   *  the number of questions, known while the questions themselves are
+   *  still being written. `notes` is §16.4's
    *  substitution lines ("Label isn't available for these concepts, so we
    *  used Sequence instead"). */
   plan?: { notes?: string[]; slots?: QuizV2PlanSlot[]; concepts?: string[] };
@@ -245,7 +245,7 @@ export interface QuizV2SessionView {
   resume_position: number | null;
   /** The concepts this session asks about, in the order it asks about them,
    *  with the mastery the graph shows today. Rides beside the items rather
-   *  than inside them: §3.2 keeps names out of an item row, and the preview
+   *  than inside them: §3.2 keeps names out of an item row, and the session
    *  still has to call a concept something a student recognises. Absent on
    *  an older server, so every reader treats it as optional. */
   concepts?: QuizV2SessionConcept[];
@@ -257,7 +257,7 @@ export interface QuizV2SessionView {
   xp?: QuizV2Xp;
 }
 
-/** One row of the preview's "Focus concepts" list. */
+/** One concept a session asks about, named. */
 export interface QuizV2SessionConcept {
   concept_id: string;
   name: string;
@@ -300,31 +300,6 @@ export interface QuizV2SourceSet {
   titles?: string[];
   created_at?: string;
   questions: QuizV2Blueprint[];
-}
-
-/** One session made from a set, as the library counts it (§6.8). */
-export interface QuizV2PracticeRun {
-  session_id: string;
-  status: string;
-  created_at?: string | null;
-  total: number;
-  answered: number;
-  /** Credit earned over the answered items, 0..total. */
-  earned: number;
-}
-
-/** `GET /source-sets`: one past set, without its rows. */
-export interface QuizV2SourceSetSummary {
-  id: string;
-  kind: QuizV2SourceSetKind;
-  status: "reading" | "ready" | "failed";
-  course_id?: string | null;
-  created_at?: string | null;
-  question_count: number;
-  included_count: number;
-  points: number;
-  titles: string[];
-  practice: QuizV2PracticeRun[];
 }
 
 /** `GET /items/{id}/source` (§9.2): what the study-guide drawer renders.
@@ -380,6 +355,9 @@ export interface QuizV2Config {
   types: QuizV2TypeInfo[];
   presets: QuizV2Preset[];
   lengths: QuizV2Length[];
+  /** What a quiz is when the student changes nothing (`catalog.py`'s
+   *  `DEFAULT_PRESET` / `DEFAULT_LENGTH`). Absent on an older server. */
+  defaults?: { preset: string; length: string };
 }
 
 /** `GET /setup` (§7). */
@@ -408,6 +386,32 @@ export interface QuizV2Setup {
   presets: QuizV2Preset[];
   lengths: QuizV2Length[];
   entry?: string | null;
+}
+
+/** One concept that is due to be tested again (`GET /reviews`). */
+export interface QuizV2ReviewConcept {
+  concept_id: string;
+  name: string;
+  mastery: number;
+  misconception?: boolean;
+}
+
+/**
+ * `GET /reviews` (§16): what is due now, and what is coming.
+ *
+ * A quick review is not a saved list. It is the concepts the schedule says
+ * are due, and starting one builds an ordinary session on them.
+ */
+export interface QuizV2ReviewPlan {
+  due: QuizV2ReviewConcept[];
+  /** The whole backlog, not only what this review takes. */
+  due_total: number;
+  /** `days: null` is "soon": the stored schedule is behind the retention
+   *  target, so the only honest claim is that it is coming. */
+  upcoming: { concept_id: string; name: string; days: number | null }[];
+  questions: number;
+  minutes: number;
+  course_id?: string | null;
 }
 
 /**
@@ -485,50 +489,6 @@ export interface QuizV2Hint {
   skip_unlocked: boolean;
 }
 
-/** `POST /sessions/{id}/retry` (§9.3). */
-/**
- * One question the retry round is about to fix, as the intro lists it
- * (handoff §6.7): the question the student MISSED, not the new version
- * they are about to be asked.
- */
-export interface QuizV2RetryMissed {
-  item_id: string;
-  /** The missed question's concept, named. Empty when it has none. */
-  concept: string;
-  /** The missed question's own prompt. */
-  prompt: string;
-  type: QuizV2TypeKey;
-  /** Why it was picked: "sure" is a wrong answer wagered Fairly sure or
-   *  Certain ("You were sure"), "weak" a weak concept ("Weak point"). */
-  reason: "sure" | "weak" | null;
-}
-
-/**
- * The Study Hub's progress update for one finished session (handoff §8.6).
- * Every number is the server's, read from the same evidence result the
- * summary shows; the Hub animates from `before` to `after` and computes
- * nothing.
- */
-export interface QuizV2HubDelta {
-  session_id: string;
-  /** True once the update has been played: draw the final state. */
-  seen: boolean;
-  /** The new first row of Recent activity. */
-  activity: {
-    title: string;
-    questions: number;
-    minutes: number;
-    correct: number;
-    answered: number;
-  };
-  /** In session order. `before`/`after` are 0..1 shown mastery. */
-  concepts: QuizV2MasteryChange[];
-  /** Today's study minutes, before and after this session. */
-  minutes: { before: number; after: number };
-  /** How many concepts this session added to Quick Reviews. */
-  reviews_added: number;
-}
-
 /** One concept of a finished session, as `GET /history` lists it. */
 export interface QuizV2HistoryConcept {
   concept_id: string;
@@ -565,20 +525,19 @@ export interface QuizV2HistoryRow {
   concepts: QuizV2HistoryConcept[];
 }
 
+/**
+ * `POST /sessions/{id}/retry` (§9.3): the retry round, which follows the
+ * main one with no screen in between.
+ *
+ * The server also sends what the removed intro listed (`missed`,
+ * `more_saved`, `saved_to_quick_review`); nothing here reads them.
+ */
 export interface QuizV2RetrySet {
-  /** One per retry question, in the round's order. */
-  missed?: QuizV2RetryMissed[];
-  /** Missed QUESTIONS that did not make the round ("N more questions
-   *  saved to your Quick Review"). */
-  more_saved?: number;
   /** The spare ITEMS themselves, not ids: §9.3's spares are written with
    *  the main batch but are not in the main round's list, so there is
    *  nothing for a client to look an id up in — and a second fetch here
    *  is exactly the wait writing them in advance was meant to avoid. */
   items: QuizV2Item[];
-  /** Concepts, not items: what the student will actually meet in the review
-   *  queue. */
-  saved_to_quick_review: number;
 }
 
 /** `POST /sessions/{id}/complete` (§7). */

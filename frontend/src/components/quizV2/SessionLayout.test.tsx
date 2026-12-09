@@ -60,6 +60,18 @@ it("marks the retry round", () => {
   expect(screen.getByTestId("quiz-v2-retry-chip")).toHaveTextContent("Retry round");
 });
 
+it("offers the way past the retry round, in that round only", () => {
+  // There is no intro to skip it from any more, so the round carries its
+  // own "Skip to results".
+  const onSkipToResults = vi.fn();
+  const { unmount } = view({ meta: { concept: "Mitosis", retry: true }, onSkipToResults });
+  fireEvent.click(screen.getByRole("button", { name: "Skip to results" }));
+  expect(onSkipToResults).toHaveBeenCalledTimes(1);
+  unmount();
+  view({ meta: { concept: "Mitosis" }, onSkipToResults });
+  expect(screen.queryByTestId("quiz-v2-retry-skip")).toBeNull();
+});
+
 it("shows what they wagered, once they have", () => {
   view({ meta: { concept: "Mitosis", wager: "Fairly sure" } });
   expect(screen.getByTestId("quiz-v2-wager-chip")).toHaveTextContent("Fairly sure");

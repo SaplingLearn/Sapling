@@ -1,11 +1,10 @@
 /**
  * Quiz v2 end to end (`docs/design/quiz-v2.md` §21.3).
  *
- *   browse → set up → preview → answer → summary
- *                                  the Builder shelves a course by unit, the
- *                                  tray carries the selection to Setup, the
- *                                  preview says what was actually built, and
- *                                  a correct answer moves real mastery.
+ *   pick → answer                  the quiz home's Advanced panel lists a
+ *                                  course by unit, the built quiz opens on
+ *                                  question 1, and a correct answer moves
+ *                                  real mastery.
  *   leave → resume                 §9.6: progress is kept and the hub offers
  *                                  it back; walking in lands on the first
  *                                  UNANSWERED question, not the start.
@@ -21,6 +20,7 @@ import type { Page } from "@playwright/test";
 import { expectAccessible } from "./support/a11y";
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
+import { pickTypes } from "./support/quizV2";
 import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
 
 /** `agents/function_handlers_e2e.py::E2E_QUIZ_V2_MARKER`. */
@@ -47,21 +47,7 @@ async function signedIn(page: Page): Promise<void> {
  * being a test of the flow and becomes a test of its own helper. The 26
  * renderers have their own unit suites; this is about the session.
  */
-async function pickMultipleChoiceOnly(page: Page): Promise<void> {
-  await page.getByTestId("quiz-v2-open-types").click();
-  const picker = page.getByTestId("quiz-v2-type-picker");
-  await expect(picker).toBeVisible();
-  // "Quick recall" is the smallest preset, so the fewest types have to come
-  // back off.
-  await page.getByTestId("quiz-v2-preset-recall").click();
-  for (const key of ["tf", "fill", "short", "sequence", "sort"]) {
-    const tile = page.getByTestId(`quiz-v2-type-${key}`);
-    if ((await tile.getAttribute("aria-checked")) === "true") await tile.click();
-  }
-  await expect(page.getByTestId("quiz-v2-type-count")).toContainText("1 out of");
-  await page.getByTestId("quiz-v2-type-picker-apply").click();
-  await expect(picker).toBeHidden();
-}
+const pickMultipleChoiceOnly = (page: Page) => pickTypes(page, ["mc"]);
 
 /** Answer the question on screen: a wager, the right option, then Check. */
 async function answerCorrectly(page: Page): Promise<void> {
@@ -73,52 +59,44 @@ async function answerCorrectly(page: Page): Promise<void> {
 }
 
 test.describe("quiz v2", () => {
-  test("a student browses, builds, answers, and the answer is evidence", async ({ page }) => {
+  test("a student picks a concept, builds, answers, and the answer is evidence", async ({ page }) => {
     await signedIn(page);
 
-    // ── the Builder: a course by unit (§9.1) ────────────────────────────
-    const builder = page.getByTestId("quiz-v2-builder");
-    await expect(builder).toBeVisible();
-    // The shelves are the roadmap's, so a seeded course has named units
-    // rather than one undifferentiated list.
-    await expect(page.getByTestId("quiz-v2-builder-setup")).toBeDisabled();
-    await page.getByTestId("quiz-v2-builder-concept-rich-node-cs-recursion").click();
-    await expect(page.getByTestId("quiz-v2-builder-chip-rich-node-cs-recursion")).toBeVisible();
-    await expectAccessible(page, "quiz v2 builder");
-    await page.getByTestId("quiz-v2-builder-setup").click();
+    // ── the quiz home: one page, in the app shell ───────────────────────
+    await expect(page.getByTestId("quiz-v2-start-card")).toBeVisible();
+    await expect(page.getByTestId("quiz-v2-due-card")).toBeVisible();
+    await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
+    await expectAccessible(page, "quiz v2 home");
 
-    // ── Setup: what was picked, and how it will run ─────────────────────
-    await expect(page.getByTestId("quiz-v2-setup")).toBeVisible();
-    await expect(page.getByTestId("quiz-v2-setup-title")).toContainText("Recursion");
-    await expect(page.getByTestId("quiz-v2-setup-concept-rich-node-cs-recursion")).toBeVisible();
-    await page.getByTestId("quiz-v2-length-quick").click();
+    // ── Advanced: the course's concepts, and how the quiz will run ──────
+    await page.getByTestId("quiz-v2-advanced-open").click();
+    const concept = page.getByTestId("quiz-v2-advanced-concept-rich-node-cs-recursion");
+    await expect(concept).toBeVisible();
+    // Nothing ticked yet, so there is nothing to start.
+    await expect(page.getByTestId("quiz-v2-advanced-start")).toBeDisabled();
+    await concept.click();
+    await expect(concept).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("quiz-v2-advanced-count")).toContainText("1 selected");
+    await page.getByTestId("quiz-v2-advanced-length-quick").click();
+    await expectAccessible(page, "quiz v2 advanced");
     await pickMultipleChoiceOnly(page);
-    await expectAccessible(page, "quiz v2 setup");
-    await page.getByTestId("quiz-v2-start").click();
+    await page.getByTestId("quiz-v2-advanced-start").click();
 
-    // ── loading, then the preview (§6.1, §9.1) ──────────────────────────
-    await expect(page.getByTestId("quiz-v2-loading")).toBeVisible();
-    const preview = page.getByTestId("quiz-v2-session-preview");
-    await expect(preview).toBeVisible({ timeout: GENERATE_TIMEOUT });
-    // Counted, not forecast: the mix is the served items' own types.
-    await expect(page.getByTestId("quiz-v2-preview-type-mc")).toBeVisible();
-    await expect(page.getByTestId("quiz-v2-preview-concept-rich-node-cs-recursion")).toBeVisible();
-    await expectAccessible(page, "quiz v2 session preview");
+    // ── Building your quiz, then question 1 (§6.1) ──────────────────────
+    // No screen in between: the quiz starts when its first question exists.
+    await expect(page.getByTestId("quiz-v2-session")).toBeVisible({ timeout: GENERATE_TIMEOUT });
+    await expect(page.getByTestId("quiz-v2-progress")).toBeVisible();
 
-    // Nothing is measured until they agree.
-    const beforeStart = await queryRaw(
+    // Nothing is measured until they answer.
+    const beforeAnswer = await queryRaw(
       "select count(*)::int as n from quiz_v2_item_responses r "
       + "join quiz_v2_items i on i.id = r.item_id "
       + "join quiz_v2_sessions s on s.id = i.session_id where s.user_id = $1",
       [USER_ACTIVE],
     );
-    expect(beforeStart[0].n).toBe(0);
-
-    await page.getByTestId("quiz-v2-preview-start").click();
+    expect(beforeAnswer[0].n).toBe(0);
 
     // ── the session ─────────────────────────────────────────────────────
-    await expect(page.getByTestId("quiz-v2-session")).toBeVisible();
-    await expect(page.getByTestId("quiz-v2-progress")).toBeVisible();
     await answerCorrectly(page);
     await expect(page.getByTestId("quiz-v2-verdict")).toContainText(/nice work/i);
     await expectAccessible(page, "quiz v2 feedback");
@@ -142,16 +120,17 @@ test.describe("quiz v2", () => {
   });
 
   test("leaving keeps the session, and the hub offers it back (§9.6)", async ({ page }) => {
-    await signedIn(page);
-    await page.getByTestId("quiz-v2-builder-concept-rich-node-cs-recursion").click();
-    await page.getByTestId("quiz-v2-builder-setup").click();
+    // The link every "Quiz me on this" button sends: the home opens on it.
+    await page.goto(
+      `${FRONTEND_URL}/quiz?course=${COURSE_ID}&concept=rich-node-cs-recursion&from=hub`,
+    );
+    await expect(page.getByTestId("quiz-v2-start-summary")).toContainText("Recursion");
     await page.getByTestId("quiz-v2-length-quick").click();
     await pickMultipleChoiceOnly(page);
     await page.getByTestId("quiz-v2-start").click();
-    await expect(page.getByTestId("quiz-v2-session-preview")).toBeVisible({
+    await expect(page.getByTestId("quiz-v2-session")).toBeVisible({
       timeout: GENERATE_TIMEOUT,
     });
-    await page.getByTestId("quiz-v2-preview-start").click();
     await answerCorrectly(page);
     await page.getByTestId("quiz-v2-next").click();
 
@@ -174,26 +153,23 @@ test.describe("quiz v2", () => {
     await expect(page.getByTestId("quiz-v2-resume-progress")).toContainText("Question 2 of");
     await page.getByTestId("quiz-v2-resume").click();
 
-    // A resume walks straight back into the question, not into a second
-    // confirm screen: the clock has already been running.
+    // A resume walks straight back into the question.
     await expect(page.getByTestId("quiz-v2-session")).toBeVisible();
-    await expect(page.getByTestId("quiz-v2-session-preview")).toBeHidden();
     await expect(page.getByTestId("quiz-v2-prompt")).toContainText(MARKER);
   });
 
-  test("the hub's Up next skips Setup and lands on the preview (§9.1)", async ({ page }) => {
+  test("the hub's Up next skips the quiz home and lands on question 1 (§9.1)", async ({ page }) => {
     // What `useToolNav.quizHref` builds: a concept, a return path and
     // `start=1`. The student already chose on the hub.
     await page.goto(
       `${FRONTEND_URL}/quiz?concept=rich-node-cs-recursion&from=link`
       + `&return=%2Fstudy%3Fcourse%3D${COURSE_ID}&start=1`,
     );
-    await expect(page.getByTestId("quiz-v2-loading")).toBeVisible();
-    await expect(page.getByTestId("quiz-v2-session-preview")).toBeVisible({
+    await expect(page.getByTestId("quiz-v2-session")).toBeVisible({
       timeout: GENERATE_TIMEOUT,
     });
-    // It was never shown Setup.
-    await expect(page.getByTestId("quiz-v2-setup")).toBeHidden();
+    // It was never shown the quiz home.
+    await expect(page.getByTestId("quiz-v2-start-card")).toBeHidden();
 
     // `?from=link&return=/study` is the hub, and the session says so — the
     // URL's vocabulary is not the column's (§3.1's eight entries).

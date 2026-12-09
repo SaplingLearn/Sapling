@@ -50,9 +50,10 @@ export function scorePercent(row: QuizV2HistoryRow): number | null {
 const pct = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100);
 
 /**
- * How far a concept's mastery moved, in whole percentage points (the hub
- * update's own arithmetic, `quizUpdate/timeline.ts::conceptMove`). `null`
- * when the session recorded no starting or ending value.
+ * How far a concept's mastery moved, in whole percentage points: each end
+ * rounded to a whole percent first, so the difference is the one between
+ * the two numbers a student is shown. `null` when the session recorded no
+ * starting or ending value.
  */
 export function masteryPoints(concept: QuizV2HistoryConcept): number | null {
   if (concept.before == null || concept.after == null) return null;
