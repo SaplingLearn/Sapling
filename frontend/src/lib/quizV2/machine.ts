@@ -21,6 +21,7 @@ import type {
   QuizV2GenerationFrame,
   QuizV2Hint,
   QuizV2Item,
+  QuizV2RetryMissed,
   QuizV2MasteryChange,
   QuizV2Session,
   QuizV2SessionConcept,
@@ -32,17 +33,14 @@ import type {
 /** Where the student is (§9.1). */
 export type QuizV2Phase =
   | "loading"
-  /** "Building your quiz": the next question does not exist yet, or the
-   *  quiz is built and has not been started yet. It ends by itself: a quiz
-   *  starts as soon as it has a first question, with no screen to confirm
-   *  it on (owner decision, 2026-12-08). */
+  | "preview"
+  /** "Building your quiz": the student has pressed Start (or reached the
+   *  end of what is written so far) and the next question does not exist
+   *  yet. It ends by itself, when one does. */
   | "building"
   | "answering"
   | "feedback"
-  /** §9.3: the main round ended with something missed, and the retry
-   *  round's questions have been asked for. It ends by itself too: the
-   *  retry questions follow, or the summary when there are none. */
-  | "retry-wait"
+  | "retry-intro"
   | "summary"
   | "error";
 
@@ -54,9 +52,9 @@ export const MAX_ATTEMPTS = 2;
 export interface QuizV2State {
   phase: QuizV2Phase;
   sessionId: string | null;
-  /** The session row itself, once one has been loaded. The summary reads
-   *  its totals, and would otherwise have to be handed a hand-built
-   *  stand-in. */
+  /** The session row itself, once one has been loaded. The preview reads
+   *  its `budget_ms` and the summary its totals, and both would otherwise
+   *  have to be handed a hand-built stand-in. */
   session: QuizV2Session | null;
   items: QuizV2Item[];
   /** Index into `items`, not an item id: the retry round re-orders them. */
@@ -80,7 +78,7 @@ export interface QuizV2State {
   /** Settings → Quiz → "Skip anytime" (handoff §6.5): Skip needs no hints
    *  first. The server enforces the same setting. */
   skipAnytime: boolean;
-  /** What the session asks about, named. */
+  /** What the session asks about, named: the preview's focus list. */
   concepts: QuizV2SessionConcept[];
   /** §6.3's running total for the header star, seeded by the session read
    *  and then owned by each graded answer. Kept beside `result` rather
@@ -93,11 +91,17 @@ export interface QuizV2State {
    *  question. The server sends both on every graded answer (§8.2); the
    *  client only remembers them. */
   mastery: QuizV2MasteryChange[];
-  /** A main-round question of THIS sitting ended wrong, so a retry round
-   *  follows the main one (§9.3). Kept because a live session's items do
-   *  not carry their answers; a loaded session's do, and `missedAny` reads
-   *  both. */
-  missed: boolean;
+  /** §9.3's round, once the main one is over: how many isomorphs the
+   *  server found and how many concepts went to the review queue. Null
+   *  until it has been asked for. */
+  retry: {
+    items: QuizV2Item[];
+    savedToReview: number;
+    /** The questions the round fixes, as the intro lists them (handoff §6.7). */
+    missed?: QuizV2RetryMissed[];
+    /** Missed QUESTIONS that did not fit the round. */
+    moreSaved?: number;
+  } | null;
   /** Whether the questions are still being written (handoff §10.3). A
    *  session is created first and its questions arrive one at a time, so
    *  `items` grows while this is `running`. Null before any session. */
@@ -105,8 +109,8 @@ export interface QuizV2State {
   /** How many questions the plan asked for. The count a student is shown
    *  until generation is over, because `items.length` is still climbing. */
   wanted: number;
-  /** The session has been started: the quiz is the student's. A
-   *  generation that fails after this only ends early. */
+  /** The student has pressed Start: the clock is running and the quiz is
+   *  theirs. A generation that fails after this only ends early. */
   begun: boolean;
   /** The server has answered the session's completion (or failed to). The
    *  summary waits for it: the answers of this sitting are recorded on the
@@ -137,7 +141,7 @@ export const initialState: QuizV2State = {
   concepts: [],
   xp: null,
   mastery: [],
-  missed: false,
+  retry: null,
   generation: null,
   wanted: 0,
   begun: false,
@@ -169,7 +173,8 @@ export type QuizV2Event =
   | { type: "generation/done"; short: boolean }
   | { type: "generation/error"; code: string; retryable: boolean }
   | { type: "session/loaded"; view: QuizV2SessionView }
-  /** The server has marked the session started. */
+  /** Start was pressed before the first question existed. */
+  | { type: "session/wait" }
   | { type: "session/start" }
   | { type: "answer/draft"; value: Record<string, unknown> }
   | { type: "answer/wager"; wager: QuizV2Wager }
@@ -178,10 +183,14 @@ export type QuizV2Event =
   | { type: "item/next" }
   | { type: "item/skipped" }
   | { type: "attempt/again" }
-  /** §9.3: the retry round's questions, as the server chose them. With
-   *  none, the quiz is over. */
-  | { type: "retry/items"; items: QuizV2Item[] }
-  /** "Skip to results", during the retry round. */
+  | {
+      type: "retry/offered";
+      items: QuizV2Item[];
+      savedToReview: number;
+      missed?: QuizV2RetryMissed[];
+      moreSaved?: number;
+    }
+  | { type: "retry/start"; items: QuizV2Item[] }
   | { type: "retry/skipped" }
   | { type: "session/complete" }
   /** A write was answered with the session's new `version`. */
@@ -236,13 +245,10 @@ function wantedOf(session: QuizV2Session, items: readonly QuizV2Item[]): number 
  *
  * Read off the ANSWERS rather than a counter, because a counter is a second
  * place for the truth to live: an item answered twice, or one whose retry
- * was graded, would have to remember to leave it alone. Only a LOADED
- * session's items carry their answers, though, so the ones given in this
- * sitting are remembered as they are graded (`state.missed`): without that
- * a session played straight through never reached its retry round.
+ * was graded, would have to remember to leave it alone.
  */
 function missedAny(state: QuizV2State): boolean {
-  return state.missed || state.items.some((item) =>
+  return state.items.some((item) =>
     (item.responses ?? []).some((r) => r.round === "main" && r.outcome === "wrong"),
   );
 }
@@ -251,11 +257,11 @@ function missedAny(state: QuizV2State): boolean {
  * Where the last question leads.
  *
  * §9.3: the main round's end is not the quiz's end when something was
- * missed — the retry questions follow, once the server has said which.
- * Only the MAIN round earns one; a retry of a retry is not a round.
+ * missed — the retry intro comes first. Only the MAIN round earns one; a
+ * retry of a retry is not a round.
  */
 function endOfRound(state: QuizV2State): QuizV2Phase {
-  return state.round === "main" && missedAny(state) ? "retry-wait" : "summary";
+  return state.round === "main" && missedAny(state) ? "retry-intro" : "summary";
 }
 
 /** A session view's concept list, or none. Here rather than inline in the
@@ -346,11 +352,6 @@ function graded(state: QuizV2State, result: QuizV2AnswerResult): QuizV2State {
     phase: "feedback" as const,
     mastery: mergeMastery(state.mastery, result),
     version: result.version ?? state.version,
-    // The question's FINAL answer is what the server reads (§9.3): a miss
-    // put right on the second attempt is not one.
-    missed: state.missed || (
-      state.round === "main" && !result.can_try_again && result.outcome === "wrong"
-    ),
   };
   if (result.can_try_again) {
     const before = { ...(state.held?.before ?? {}) };
@@ -442,10 +443,11 @@ function returningTail(state: QuizV2State): number {
 /**
  * Where a loaded session puts the student (§9.1, §9.6; handoff §10.3).
  *
- * A session that has not been started waits on "Building your quiz" for
- * its first question and its start, which the screen makes without being
- * asked: a built quiz opens on question 1. One the student is partway
- * through goes straight back to the first question they have not answered.
+ * A session that has not been started stops at Session start, whether or
+ * not its questions exist yet: that screen is drawn from the plan. One the
+ * student is partway through goes straight back to the first question they
+ * have not answered — re-confirming it would be asking them to agree to a
+ * quiz they are halfway through.
  */
 /**
  * The answer that was being written when the page was last open (§9.2).
@@ -502,7 +504,7 @@ function loaded(state: QuizV2State, view: QuizV2SessionView): QuizV2State {
       },
     };
   }
-  if (!begun) return { ...next, index: 0, phase: "building" };
+  if (!begun) return { ...next, index: 0, phase: "preview" };
   const opened = settle(next, index);
   // Last, onto the question the session opens on: `settle` gives every
   // question a clean slate, and this is the one that had something on it.
@@ -557,13 +559,13 @@ function generationOver(state: QuizV2State): QuizV2State {
 }
 
 /** The events about the session as a whole and not the question on it:
- *  the retry round's questions, the session's end, and what another tab
- *  has done to it. Out of `reduce` so that stays one readable switch. */
+ *  the retry round's offer and start, the session's end, and what another
+ *  tab has done to it. Out of `reduce` so that stays one readable switch. */
 function ending(
   state: QuizV2State,
   event: Extract<QuizV2Event, {
     type:
-      | "retry/items" | "retry/skipped"
+      | "retry/offered" | "retry/skipped" | "retry/start"
       | "session/complete" | "session/finished"
       | "session/version" | "session/stale";
   }>,
@@ -575,13 +577,21 @@ function ending(
     case "session/stale":
       return { ...state, stale: true };
 
+    case "retry/offered":
+      return {
+        ...state,
+        retry: {
+          items: event.items,
+          savedToReview: event.savedToReview,
+          missed: event.missed,
+          moreSaved: event.moreSaved,
+        },
+      };
+
     case "retry/skipped":
       return { ...state, phase: "summary" };
 
-    case "retry/items":
-      // Nothing to re-ask is a real answer (no new version of a missed
-      // question exists, or the request failed): the quiz is over.
-      if (event.items.length === 0) return { ...state, phase: "summary" };
+    case "retry/start":
       return {
         ...state,
         phase: "answering",
@@ -630,6 +640,9 @@ export function reduce(state: QuizV2State, event: QuizV2Event): QuizV2State {
 
     case "session/loaded":
       return loaded(state, event.view);
+
+    case "session/wait":
+      return { ...state, phase: "building" };
 
     case "session/start":
       return { ...state, phase: "answering", begun: true, ...freshItem() };
@@ -743,11 +756,6 @@ export const canTryAgain = (state: QuizV2State): boolean =>
  *  it. "I got it" is stored for the score and is never evidence. */
 export const needsSelfAssess = (state: QuizV2State): boolean =>
   state.phase === "feedback" && state.result?.outcome === "ungraded";
-
-/** §9.3: the main round's end will not be the quiz's end, because
- *  something in it was missed. The last question then says "Continue". */
-export const retryFollows = (state: QuizV2State): boolean =>
-  state.round === "main" && missedAny(state);
 
 export const isLastItem = (state: QuizV2State): boolean =>
   !(state.round === "main" && state.generation === "running") &&

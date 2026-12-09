@@ -37,7 +37,7 @@ import {
 } from "./support/designDiff";
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
-import { openQuizV2, pickTypes, startSession } from "./support/quizV2";
+import { openQuizV2, openSetup, pickTypes, startSession } from "./support/quizV2";
 import { settle } from "./support/viewports";
 
 const APP_SHOTS = path.resolve(__dirname, "design/out/app");
@@ -276,6 +276,7 @@ test.describe("quiz v2: the session against its design", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openQuizV2(page);
     await showXp(page);
+    await openSetup(page);
     await pickTypes(page, ["mc"]);
     await startSession(page);
     const tallies: Tally[] = [];
@@ -330,6 +331,7 @@ test.describe("quiz v2: the session against its design", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openQuizV2(page);
     await showXp(page);
+    await openSetup(page);
     await pickTypes(page, ["mc"]);
     await startSession(page);
     const tallies: Tally[] = [];

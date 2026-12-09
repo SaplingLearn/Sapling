@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * `/quiz`: the quiz home, and the `?session=` forward (§3.6).
+ * `/quiz`: the quiz screen, and the `?session=` forward (§3.6).
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
@@ -13,11 +13,11 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => query.value,
 }));
 
-const homeRendered = vi.fn();
-vi.mock("./launcher/QuizLauncher", () => ({
-  QuizLauncher: () => {
-    homeRendered();
-    return <div data-testid="quiz-v2-home" />;
+const v2Rendered = vi.fn();
+vi.mock("./QuizV2Screen", () => ({
+  QuizV2Screen: () => {
+    v2Rendered();
+    return <div data-testid="quiz-v2" />;
   },
 }));
 
@@ -25,14 +25,14 @@ import { QuizRoute } from "./QuizRoute";
 
 afterEach(() => {
   cleanup();
-  homeRendered.mockClear();
+  v2Rendered.mockClear();
   replace.mockClear();
   query.value = new URLSearchParams();
 });
 
-it("renders the quiz home", () => {
+it("renders the quiz", () => {
   render(<QuizRoute />);
-  expect(screen.getByTestId("quiz-v2-home")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2")).toBeInTheDocument();
   expect(replace).not.toHaveBeenCalled();
 });
 
@@ -48,10 +48,10 @@ it("forwards ?session= to the session's own URL", () => {
   expect(replace).toHaveBeenCalledWith("/quiz/session/qs_7?from=hub");
 });
 
-it("does not draw the home while it is redirecting", () => {
-  // The route it is about to reach mounts the session. The home drawn here
-  // for a frame would read as the link having gone wrong.
+it("does not mount the screen while it is redirecting", () => {
+  // The route it is about to reach mounts the session. Rendering it here
+  // too would load the same session twice.
   query.value = new URLSearchParams("session=qs_7");
   render(<QuizRoute />);
-  expect(homeRendered).not.toHaveBeenCalled();
+  expect(v2Rendered).not.toHaveBeenCalled();
 });

@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 /**
  * Recent Activity's rail with a quiz v2 session in it: the session's row is a
- * link to its summary, so its mastery chip must not follow that link. A quiz
- * that has just ended is an ordinary row, like every other: the rail reads
- * nothing off the URL.
+ * link to its summary, so its mastery chip must not follow that link, and
+ * right after the quiz (`/study?after=<session>`) the update's own row stands
+ * for it, so it is not listed a second time.
  */
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+
+const url = vi.hoisted(() => ({ after: null as string | null }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(url.after ? { after: url.after } : {}),
+}));
 
 import { RecentActivity } from "./RecentActivity";
 import type { RecentRow } from "./hubModel";
@@ -26,7 +31,10 @@ const rail = (rows: RecentRow[], onPickConcept = vi.fn()) => {
   return { onPickConcept, region: screen.getByRole("region", { name: "Recent activity" }) };
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  url.after = null;
+});
 
 describe("Recent Activity with a quiz v2 session", () => {
   it("the session's row opens its summary; the older quiz's row leads nowhere", () => {
@@ -46,20 +54,16 @@ describe("Recent Activity with a quiz v2 session", () => {
     expect(onPickConcept).toHaveBeenCalledWith("rec");
   });
 
-  it("the quiz that just ended is listed once, first, as the history gives it", () => {
-    // The summary's "Back to study hub" lands on plain /study. Nothing
-    // stands in for the session's row, so nothing may hide it either.
+  it("right after that quiz, the update's row stands for it: it is not listed twice", () => {
+    url.after = "qs_1";
     const { region } = rail([SESSION, ATTEMPT]);
-    const links = within(region).getAllByRole("link");
-    expect(links).toHaveLength(1);
-    expect(links[0].getAttribute("data-testid")).toBe("recent-vqs_1");
-    expect(region.textContent?.indexOf("Recursion · Loops")).toBeLessThan(
-      region.textContent?.indexOf("Recursion Quiz") ?? -1,
-    );
+    expect(within(region).queryByTestId("recent-vqs_1")).toBeNull();
+    expect(within(region).getByText("Recursion Quiz")).toBeTruthy();
   });
 
-  it("says what will show up here when there is nothing yet", () => {
-    const { region } = rail([]);
-    expect(within(region).getByText(/will show up here/)).toBeTruthy();
+  it("another session's update leaves this one's row where it is", () => {
+    url.after = "qs_other";
+    const { region } = rail([SESSION, ATTEMPT]);
+    expect(within(region).getByTestId("recent-vqs_1")).toBeTruthy();
   });
 });

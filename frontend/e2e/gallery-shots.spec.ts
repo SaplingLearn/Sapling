@@ -109,18 +109,15 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
     await expect(page.getByTestId("loop-readonly-transcript")).toBeVisible({ timeout: 30_000 });
   },
 
-  // The quiz home for the seeded course, opened on the struggling concept.
-  // It stops before a question: the showcase handlers
+  // The quiz's first screen for the seeded course, with the struggling
+  // concept picked. It stops before a question: the showcase handlers
   // (agents/function_handlers_showcase.py) register no quiz writer for this
   // screen, so a session cannot be built on the gallery stack.
   "shot-quiz": async (page) => {
-    await page.goto(
-      `/quiz?course=${COURSE_CS}&concept=${NODE_RECURSION}&from=dashboard&return=%2Fdashboard`,
-    );
-    await expect(page.getByTestId("quiz-v2-start-summary")).toContainText("Recursion", {
-      timeout: 30_000,
-    });
-    await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
+    await page.goto(`/quiz?course=${COURSE_CS}&from=dashboard&return=%2Fdashboard`);
+    await expect(page.getByTestId("quiz-v2-builder")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId(`quiz-v2-builder-concept-${NODE_RECURSION}`).click();
+    await expect(page.getByTestId(`quiz-v2-builder-chip-${NODE_RECURSION}`)).toBeVisible();
   },
 
   // Flashcards and the Study Guide are pages of their own since #870: the two

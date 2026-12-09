@@ -171,6 +171,10 @@ export const QUIZ_TIMING_MS = {
 
 /** Stagger and delay formulas, in seconds, written as the prototype computes them. */
 export const QUIZ_STAGGER = {
+  /** Session-start type rows: `qs-up .5s` at 0.3s + i x 0.05s (Sim:113, 1399). */
+  startRow: { base: 0.3, step: 0.05 },
+  /** Retry-intro missed list: 0.15s + i x 0.1s (Sim:1533). */
+  retryMissed: { base: 0.15, step: 0.1 },
   /** Summary answer squares, `qs-sq .4s`: 0.4s + i x 0.08s; retry squares continue the sequence (Sim:742, 1401). */
   summarySquare: { base: 0.4, step: 0.08 },
   /** Summary stat rows, `qs-up .4s`: 0.5s + i x 0.12s (Sim:750, 1409). */

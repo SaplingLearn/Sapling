@@ -21,6 +21,7 @@
 
 import { API_URL, fetchJSON } from "@/lib/api";
 import { findBlockEnd } from "@/lib/sse";
+import type { QuizV2ReviewPlan } from "@/components/quizV2/QuizV2Reviews";
 import type {
   QuizV2AnswerRequest,
   QuizV2AnswerResult,
@@ -34,8 +35,8 @@ import type {
   QuizV2ItemSource,
   QuizV2SourceSet,
   QuizV2SourceSetKind,
+  QuizV2SourceSetSummary,
   QuizV2Resumable,
-  QuizV2ReviewPlan,
   QuizV2RetrySet,
   QuizV2Session,
   QuizV2SessionView,
@@ -313,9 +314,10 @@ export const fetchQuizV2ItemSource = (
 /**
  * §6.8: open a set over the student's own files and read them.
  *
- * The read is part of THIS request rather than a job to poll, so the
- * answer is the set with every question found on the file. It is slow on
- * purpose, and the launcher says so while it waits.
+ * The read is part of THIS request rather than a job to poll: the whole
+ * flow is "pick files, see what was on them", and a set that answered
+ * `reading` and then filled in silently would need a poll this screen
+ * does not have. It is slow on purpose, and the screen says so.
  */
 export const createQuizV2SourceSet = (
   userId: string,
@@ -326,13 +328,25 @@ export const createQuizV2SourceSet = (
     body: JSON.stringify(body),
   });
 
+/** The student's own past sets and the practice made from each (§6.8). */
+export const fetchQuizV2SourceSets = (
+  userId: string,
+  courseId?: string | null,
+): Promise<{ sets: QuizV2SourceSetSummary[] }> =>
+  fetchJSON(withUser("/source-sets", userId, courseId ? { course_id: courseId } : undefined));
+
+export const fetchQuizV2SourceSet = (
+  userId: string,
+  setId: string,
+): Promise<QuizV2SourceSet> =>
+  fetchJSON<QuizV2SourceSet>(withUser(`/source-sets/${setId}`, userId));
+
 /**
- * Which of a set's questions are practised (§6.8): every row whose id is
- * not in `excluded`.
+ * Which questions the student wants practised (§6.8's Blueprint screen).
  *
- * The server builds from what it has stored, so this is sent before the
- * session is made. The launcher practises every question the read found,
- * and sends an empty list.
+ * Sent rather than held in the browser: they untick here and generate on
+ * the next screen, and a reload between the two must not quietly put back
+ * the questions they just removed.
  */
 export const updateQuizV2SourceSet = (
   userId: string,

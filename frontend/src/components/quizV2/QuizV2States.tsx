@@ -27,9 +27,6 @@ import { Z } from "@/lib/designTokens";
 
 import { Raised } from "./kit";
 
-/** The client's code for a built quiz whose start request failed. */
-export const START_FAILED = "QUIZ_V2_START_FAILED";
-
 /** §11's generation failures, as a student reads them. */
 export const ERRORS: Record<string, { title: string; body: string; action: "retry" | "setup" | "wait" }> = {
   QUIZ_V2_GENERATION_FAILED: {
@@ -41,19 +38,11 @@ export const ERRORS: Record<string, { title: string; body: string; action: "retr
     action: "retry",
   },
   // Not one of §7's codes — the client's own, for the case where the quiz
-  // home itself could not load. Saying "we couldn't find that quiz"
+  // builder itself could not load. Saying "we couldn't find that quiz"
   // here would be a sentence about a quiz the student has not asked for.
   QUIZ_V2_SETUP_UNAVAILABLE: {
-    title: "We couldn't load your quiz page",
+    title: "We couldn't load the quiz builder",
     body: "Your concepts didn't come through. Nothing was lost — try again.",
-    action: "retry",
-  },
-  // The client's own too: the quiz is built, and the request that opens it
-  // on question 1 did not arrive. Trying again reads the same quiz again;
-  // it does not build another.
-  QUIZ_V2_START_FAILED: {
-    title: "We couldn't open your quiz",
-    body: "Your quiz is built and waiting. Nothing was lost — try again.",
     action: "retry",
   },
   QUIZ_V2_NOT_ENOUGH_ITEMS: {

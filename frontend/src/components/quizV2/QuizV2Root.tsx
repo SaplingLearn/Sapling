@@ -17,6 +17,8 @@ export type QuizV2Screen =
    *  yet, and not Setup — the student did not come here to choose. */
   | "opening"
   | "loading"
+  | "preview"
+  | "retry-intro"
   | "session"
   | "summary"
   | "error";
@@ -61,11 +63,15 @@ export function screenOf(
 ): QuizV2Screen {
   if (state.error) return "error";
   if (state.phase === "summary") return "summary";
-  // "Building your quiz": the next question is still being written
-  // (handoff §10.3), or the quiz is built and about to open on question 1.
-  // The same screen holds the moment between the main round and the retry
-  // questions (§9.3), which the server is choosing.
-  if (state.phase === "building" || state.phase === "retry-wait") return "loading";
+  // The quiz exists and is waiting to be confirmed (§9.1). Its own screen,
+  // not the session's: nothing has been asked yet, so nothing is measured
+  // yet, and a student who backs out here has spent no attempt.
+  if (state.phase === "preview") return "preview";
+  // §9.3's intro: the main round is over but the quiz is not.
+  if (state.phase === "retry-intro") return "retry-intro";
+  // "Building your quiz": Start has been pressed and the next question is
+  // still being written (handoff §10.3).
+  if (state.phase === "building") return "loading";
   if (state.phase !== "loading") return "session";
   // `loading` is the state before anything has been read. On a session's
   // own page that is a session on its way; anywhere else nothing has been
@@ -78,8 +84,8 @@ export function screenOf(
 /**
  * Which screens own the whole viewport (handoff §3.2).
  *
- * Building, every question, feedback, the drawer, shortcuts, the leave
- * dialog, retry and the summary are **focus mode**: no SideNav, no
+ * Session start, Building, every question, feedback, the drawer, shortcuts,
+ * the leave dialog, retry and the summary are **focus mode**: no SideNav, no
  * TopNav, no app top bar, and the only way out is the session's own close or
  * the summary's buttons. Setup and the Builder stay in the app shell, because
  * a student choosing what to practise has not committed to anything yet.
@@ -94,9 +100,10 @@ export interface QuizV2RootProps {
   /**
    * The screen the SCREEN decided, when it has one.
    *
-   * `screenFor(status)` only knows the session's status, and the machine
-   * knows more: a quiz waiting on its next question is `in_progress` and
-   * on Building, not on a question. The caller knows; it says.
+   * `screenFor(status)` cannot tell a preview from a setup — both are a
+   * session that has not started — so a root left to derive it on its own
+   * put `data-screen="setup"` on the preview and would have handed it the
+   * app shell. The caller knows; it says.
    */
   screen?: QuizV2Screen;
   from?: string | null;
@@ -122,7 +129,10 @@ export function QuizV2Root({
       // Focus mode is full-bleed: `SessionLayout` owns the fixed 76px header,
       // the 100px footer and the scrolling middle, so a width or a padding
       // here would fight it. In the app shell the column is 1000px, which is
-      // what the reference's screens are drawn at.
+      // what the reference's screens are drawn at — the session's option list
+      // measures exactly 1000 and the preview's type grid is ten 81px columns
+      // plus nine 10px gaps, which is 900. At `max-w-3xl` (768px) every one of
+      // those wrapped.
       className={
         focus
           ? "flex w-full flex-col"
