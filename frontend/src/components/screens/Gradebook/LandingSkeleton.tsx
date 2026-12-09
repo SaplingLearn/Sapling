@@ -27,14 +27,14 @@ export function CourseGridSkeleton() {
 
 /**
  * The Grades landing before the student is known (Landing.tsx) and before
- * its page has mounted (the route's loading.tsx): the TopBar with its Upload
- * syllabus action, the semester toggle and Transcript, then the card grid —
+ * its page has mounted (the route's loading.tsx): the TopBar, the semester
+ * toggle and Transcript, then the card grid —
  * the frame Landing.tsx draws, placeholders where its data goes.
  */
 export function GradebookLandingLoading() {
   return (
     <FullHeightScreen>
-      <TopBar title="Grades" actions={<B className={s.upload} />} />
+      <TopBar title="Grades" />
       <main className={s.main} role="status" aria-busy="true" aria-label="Loading your grades" data-testid="gradebook-skeleton">
         <div className={s.head}>
           <SemesterChipsSkeleton />
