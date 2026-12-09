@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The bar's ground: clear while the hero is under it, frosted (the page's
- * colour over a blur) once the hero has scrolled out from under it, and
- * clear again on the way back up. It never hides on a scroll down.
+ * The landing's top row: no bar under it at any scroll, and not fixed, so it
+ * scrolls away with the hero and never comes back over the page.
  */
 import React, { useRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -42,7 +41,7 @@ function heroBottomAt(bottom: number) {
 
 const bar = () => screen.getByRole('navigation');
 
-describe('Navbar ground', () => {
+describe('Navbar row', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
   });
@@ -51,28 +50,19 @@ describe('Navbar ground', () => {
     vi.useRealTimers();
   });
 
-  it('is clear over the hero, frosted past it, and clear again on the way back', () => {
+  it('has no bar under it, over the hero or past it', () => {
     render(<Page />);
-    heroBottomAt(900);
-    expect(bar().dataset.surface).toBe('clear');
-    expect(bar().className).toContain('bg-transparent');
-
-    // jsdom lays nothing out, so the bar is 0 px tall: past the hero is a
-    // hero bottom at or above the window's top.
-    heroBottomAt(-1);
-    expect(bar().dataset.surface).toBe('frosted');
-    expect(bar().className).toContain('backdrop-blur-[16px]');
-    // Sign In darkens on the frosted ground, where what scrolls beneath can dim it.
-    expect(screen.getByTestId('signin-trigger').style.color).toBe('var(--color-moss-700)');
-
-    heroBottomAt(120);
-    expect(bar().dataset.surface).toBe('clear');
+    for (const bottom of [900, -1, -400]) {
+      heroBottomAt(bottom);
+      expect(bar().className).not.toMatch(/bg-\[|backdrop|box-shadow|shadow/);
+      expect(bar().dataset.surface).toBeUndefined();
+    }
   });
 
-  it('stays on the screen while the page scrolls down', () => {
+  it('scrolls away with the page instead of following it', () => {
     render(<Page />);
     heroBottomAt(-400);
+    expect(bar()).toHaveTwStyle({ position: 'absolute' });
     expect(bar().style.transform).toBe('');
-    expect(bar().className).not.toContain('translateY(-100%)');
   });
 });

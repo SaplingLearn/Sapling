@@ -17,12 +17,12 @@
  * Do not wire it to the stage body's guardrails band (slots/trust, the one
  * dark slab). That band is inset from the window's edges, so an inverted
  * bar would hang past it, and a clear bar over it failed AA (the wordmark
- * 1.52:1, Sign In 2.09:1 on leaf-800) and ran into its label. Past the hero
- * the bar stands on its own frosted ground instead (`useNavSolid`), so the
- * light theme is right wherever the bar is shown.
+ * 1.52:1, Sign In 2.09:1 on leaf-800) and ran into its label. The row now
+ * stays at the top of the page (Navbar), over the hero only, so the light
+ * theme is right wherever it is shown.
  */
 
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useState } from 'react';
 
 export interface NavTheme {
   /** Resting link colour. */
@@ -112,44 +112,4 @@ export function useNavDark(enabled = true): boolean {
   }, [enabled]);
 
   return dark;
-}
-
-/**
- * True once the hero has scrolled out from under the bar. From there the
- * bar stands on its own frosted ground (Navbar: the page's colour over a
- * blur, and a hairline), so what scrolls beneath it never reads through
- * its words. Over the hero it stays clear, as the hero is drawn for it.
- *
- * The hero is the first section in the bar's own parent (the landing
- * root); without one, most of a screen scrolled stands in for it. One rect
- * read per frame while scrolling; state changes only when the answer does.
- */
-export function useNavSolid(navRef: RefObject<HTMLElement | null>): boolean {
-  const [solid, setSolid] = useState(false);
-
-  useEffect(() => {
-    let raf = 0;
-    const read = () => {
-      raf = 0;
-      const nav = navRef.current;
-      const hero = nav?.parentElement?.querySelector(':scope > section');
-      const next = hero
-        ? hero.getBoundingClientRect().bottom <= (nav?.offsetHeight ?? 0)
-        : window.scrollY > window.innerHeight * 0.6;
-      setSolid((was) => (was === next ? was : next));
-    };
-    const queue = () => {
-      if (!raf) raf = requestAnimationFrame(read);
-    };
-    queue();
-    window.addEventListener('scroll', queue, { passive: true });
-    window.addEventListener('resize', queue);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', queue);
-      window.removeEventListener('resize', queue);
-    };
-  }, [navRef]);
-
-  return solid;
 }
