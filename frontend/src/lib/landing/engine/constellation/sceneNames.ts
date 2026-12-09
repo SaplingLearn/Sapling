@@ -1,7 +1,15 @@
 /*
  * The constellation's names (scene.ts): the page's own elements, which the
  * scene only moves, fades and colours. Each stands just right of its
- * point's ring. Handed off (./handOff), a name the frame's real graph draws
+ * point's ring, unless there it would cover a name already standing or
+ * another named point: then on its left, right-aligned, if that side is
+ * clear. The followed concept (Eigenvalues) stands first, then the course
+ * codes, then the other concepts in order; a concept with neither side
+ * clear fades out (a code or the followed concept keeps its side). A name
+ * picks its side while it is unseen; once seen it keeps it while it is
+ * clear, and slides across, or fades, in a few frames. A tall, narrow
+ * window squeezes the turning picture sideways, and a code and the concept
+ * beside it (STAT 101 and Probability) would otherwise stand on each other. Handed off (./handOff), a name the frame's real graph draws
  * goes onto the real one with its point, on the move's own curve (a
  * course's code round its hub's lower right, faded while the points cross;
  * a concept's round its point at the point's own pace), its size and its
@@ -11,6 +19,7 @@
  * where their points go.
  */
 import { codeAt, codeSeenAt, lerp, nameAt, nameTurnOf, tuckOf, type Point, type SceneHandOff, type Seat, type Seats } from './handOff';
+import { SAMPLE_QUIZ } from '@/lib/landing/sampleCourse';
 import type { Star } from './points';
 
 /** A name's paper halo on the frame's paper (the kit draws it on the
@@ -51,7 +60,31 @@ interface Name {
   /** How far its letters' middle stands above its box's, unscaled px
    *  (the real graph's text box is its letters'). */
   rise: number;
+  /** Its box in the act, px (read once it is first seen, and again after
+   *  the seats are read, which follows a resize). */
+  box: { w: number; h: number } | null;
+  /** The side it wants (1: its point's left) and how far it stands there. */
+  want: 0 | 1;
+  flip: number;
+  /** Whether it has room, and how far it is shown for it (0..1). */
+  fits: boolean;
+  room: number;
+  /** It never gives up its place: a code, or the followed concept. */
+  kept: boolean;
 }
+
+interface Box {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+/** How fast a seen name slides across its point, or fades for room, per frame. */
+const FLIP_RATE = 0.22;
+/** A named point's half size as another name keeps off it, px. */
+const DOT = 5;
+const ease = (from: number, to: number) => (Math.abs(to - from) < 0.01 ? to : from + (to - from) * FLIP_RATE);
 
 const fixed = (v: number, d = 1) => v.toFixed(d);
 
@@ -75,6 +108,7 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     const cs = getComputedStyle(el);
     return {
       el, hub: Boolean(star.hub), ink: cs.color, fontPx: parseFloat(cs.fontSize) || 16, scale: 1, w: 0, rise: 0, side: false,
+      box: null, want: 0, flip: 0, fits: true, room: 1, kept: Boolean(star.hub) || star.id === SAMPLE_QUIZ.conceptId,
     };
   });
 
@@ -82,10 +116,41 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
     if (el && el.style.getPropertyValue(prop) !== value) el.style.setProperty(prop, value);
   };
 
+  /** Each act name's side this frame (module doc): `places[i]` is name
+   *  `i`'s. */
+  const pickSides = (places: readonly (NamePlace | null)[]) => {
+    const standing: Box[] = [];
+    const seen = (p: NamePlace | null): p is NamePlace => Boolean(p && p.shown > 0.01);
+    const dots = places.map((p) => (seen(p) ? { x0: p.at.x - DOT, x1: p.at.x + DOT, y0: p.at.y - DOT, y1: p.at.y + DOT } : null));
+    const rank = (n: Name | null) => (!n ? 3 : n.kept && !n.hub ? 0 : n.hub ? 1 : 2);
+    const order = names.map((_, i) => i).sort((a, b) => rank(names[a]) - rank(names[b]));
+    for (const i of order) {
+      const n = names[i], p = places[i];
+      if (!n || !seen(p)) continue;
+      n.box ??= { w: n.el.offsetWidth, h: n.el.offsetHeight };
+      const { w, h } = n.box;
+      const y0 = p.at.y - h / 2, y1 = p.at.y + h / 2;
+      const sides = [
+        { x0: p.at.x + p.reach, x1: p.at.x + p.reach + w, y0, y1 },
+        { x0: p.at.x - p.reach - w, x1: p.at.x - p.reach, y0, y1 },
+      ];
+      const clear = sides.map((b) => !standing.some((s) => overlaps(s, b)) && !dots.some((d, j) => d && j !== i && overlaps(d, b)));
+      const fresh = p.shown < 0.05;
+      // Unseen: the first clear side. Seen: its own while clear, else the other.
+      const pick = fresh ? (clear[0] || !clear[1] ? 0 : 1) : clear[n.want] || !clear[1 - n.want] ? n.want : ((1 - n.want) as 0 | 1);
+      n.want = pick;
+      n.fits = n.kept || clear[pick];
+      n.flip = fresh ? n.want : ease(n.flip, n.want);
+      n.room = fresh ? Number(n.fits) : ease(n.room, Number(n.fits));
+      if (n.fits) standing.push(sides[pick]);
+    }
+  };
+
   /** As the act draws it. */
   const placeAct = (n: Name, p: NamePlace) => {
-    write(n.el, 'opacity', fixed(p.shown, 3));
-    write(n.el, 'transform', `translate(${fixed(p.at.x + p.reach)}px, ${fixed(p.at.y)}px) translateY(-50%)`);
+    const f = n.flip;
+    write(n.el, 'opacity', fixed(p.shown * n.room, 3));
+    write(n.el, 'transform', `translate(${fixed(p.at.x + p.reach * (1 - 2 * f))}px, ${fixed(p.at.y)}px) translate(${fixed(-100 * f)}%, -50%)`);
     write(n.el, 'color', '');
     write(n.el, 'text-shadow', '');
     write(n.el, '-webkit-text-stroke', '');
@@ -97,14 +162,15 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
   const placeHanded = (n: Name, p: NamePlace, hand: SceneHandOff) => {
     const seat = n.seat;
     const flat = hand.flat;
-    const way = { at: p.at, reach: p.reach, flat, label: seat, own: p.own, scale: n.scale };
+    const way = { at: p.at, reach: p.reach, flat, label: seat, own: p.own, scale: n.scale, flip: n.flip };
     const to = n.hub ? codeAt({ ...way, width: n.w, side: n.side }) : nameAt({ ...way, width: n.w });
     // How far it has gone onto the real name (each on its own pace).
     const onto = seat ? (n.hub ? tuckOf(flat) : nameTurnOf(flat)) : 0;
     // Seated, as the real name draws (its own opacity; a code faded while
     // the points cross), else fading.
     const seen = seat ? lerp(1, seat.alpha ?? 1, flat) * (n.hub ? codeSeenAt(flat) : 1) : hand.names;
-    write(n.el, 'opacity', fixed(p.shown * seen, 3));
+    // A name the act had no room for comes in with the move.
+    write(n.el, 'opacity', fixed(p.shown * seen * lerp(n.room, 1, flat), 3));
     // Its letters' middle onto the real name's as it goes onto it.
     const y = to.y + onto * n.rise * to.scale;
     write(n.el, 'transform', `translate(${fixed(to.x)}px, ${fixed(y)}px) translate(${fixed(to.shift)}%, -50%) scale(${fixed(to.scale, 3)})`);
@@ -123,19 +189,25 @@ export function nameLayer(labels: readonly (HTMLElement | null)[], named: readon
   };
 
   return {
-    /** Places name `i` (`p` null: not shown). */
-    place(i: number, p: NamePlace | null, hand: SceneHandOff | null) {
-      const n = names[i];
-      if (!n) return;
-      if (!p) write(n.el, 'opacity', '0');
-      else if (hand) placeHanded(n, p, hand);
-      else placeAct(n, p);
+    /** Places every name (`places[i]` is name `i`'s; null: not shown). In
+     *  the act each picks its side first; handed off, each starts from the
+     *  side it stood on. */
+    placeAll(places: readonly (NamePlace | null)[], hand: SceneHandOff | null) {
+      if (!hand) pickSides(places);
+      places.forEach((p, i) => {
+        const n = names[i];
+        if (!n) return;
+        if (!p) write(n.el, 'opacity', '0');
+        else if (hand) placeHanded(n, p, hand);
+        else placeAct(n, p);
+      });
     },
     /** Where the real graph draws each name; reads each one's box once
      *  (reads only), for the scale that makes it as wide as the real one. */
     seat(seats: Seats | null) {
       names.forEach((n, i) => {
         if (!n) return;
+        n.box = null;
         const id = named[i].id;
         n.seat = id ? seats?.nodes.get(id)?.label : undefined;
         if (!n.seat) return;

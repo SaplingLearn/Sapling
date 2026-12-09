@@ -90,14 +90,14 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
   const placeNames = (placed: Map<number, Posed>, hand: SceneHandOff | null, through: number, pixelsPerUnit: number) => {
     const hubs = smooth(0.3, 0.44, through);
     const concepts = smooth(namesAt[0], namesAt[1], through);
-    NAMED.forEach((star, i) => {
+    const places = NAMED.map((star, i): NamePlace | null => {
       const v = placed.get(NAMED_AT[i]);
-      if (!v) return names.place(i, null, hand);
+      if (!v) return null;
       const shown = (star.hub ? hubs : concepts) * (1 - smooth(14, 20, v.p.depth));
       const reach = (star.size * RIM_REACH * pixelsPerUnit) / v.p.depth / 2 + 8;
-      const place: NamePlace = { at: v.now, reach, shown, own: v.own };
-      names.place(i, place, hand);
+      return { at: v.now, reach, shown, own: v.own };
     });
+    names.placeAll(places, hand);
   };
 
   /** The named lines as the scene has them, for their own layer. */

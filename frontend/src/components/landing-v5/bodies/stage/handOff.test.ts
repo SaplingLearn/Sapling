@@ -179,6 +179,19 @@ describe('the frame hand-off', () => {
     }
   });
 
+  it('starts a name that stood on its point’s left in the act from there', () => {
+    const way = { at: { x: 200, y: 300 }, reach: 20, scale: 1.25, label: { x: 700, y: 512, size: 20 }, own: { x: 700, y: 500, r: 8 }, flip: 1 };
+    // Right-aligned just short of its point.
+    expect(nameAt({ ...way, flat: 0.4, label: undefined })).toEqual({ x: 180, y: 300, shift: -100, scale: 1 });
+    // Centred as far left as it stood right: its right edge at `reach`.
+    expect(nameAt({ ...way, flat: 0, width: 40 })).toEqual({ x: 160, y: 300, shift: -50, scale: 1 });
+    expect(nameAt({ ...way, at: { x: 700, y: 500 }, flat: 1 })).toEqual({ x: 700, y: 512, shift: -50, scale: 1.25 });
+    for (const flat of samples(20)) {
+      const n = nameAt({ ...way, flat });
+      expect(Math.hypot(n.x - way.at.x, n.y - way.at.y)).toBeGreaterThan(way.own.r);
+    }
+  });
+
   it('hands the words over at the gate the card’s edge sets: a statement always up, nothing partly under the card', () => {
     for (const { view, card } of WINDOWS) {
       const right = card.left - 90;

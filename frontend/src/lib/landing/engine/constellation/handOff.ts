@@ -147,15 +147,23 @@ export interface NameWay {
   label?: Seat['label'];
   own?: Point & { r: number };
   scale: number;
+  /** How far the name stood on its point's left in the act, 0..1 (a name
+   *  that would cover another stands there, sceneNames). */
+  flip?: number;
 }
+
+/** Beside its point in the act: right of it, or `flip` of the way to its
+ *  left (right-aligned there). */
+const besideAt = ({ at, reach, flip = 0 }: NameWay) => ({ x: at.x + reach * (1 - 2 * flip), y: at.y, shift: flip ? -100 * flip : 0, scale: 1 });
 
 /** A name (its width `width`, unscaled) `t` of the way from beside its
  *  point (`at`, now) round the point's lower right to the real name, on a
  *  circle's arc about the point, so it never crosses its own disc;
  *  centred (`shift` -50). */
-function roundAt({ at, reach, label, own, scale }: NameWay, width: number, t: number) {
-  if (!label || !own) return { x: at.x + reach, y: at.y, shift: 0, scale: 1 };
-  const from = { x: reach + width / 2, y: 0 };
+function roundAt(way: NameWay, width: number, t: number) {
+  const { at, reach, label, own, scale, flip = 0 } = way;
+  if (!label || !own) return besideAt(way);
+  const from = { x: (reach + width / 2) * (1 - 2 * flip), y: 0 };
   const to = { x: label.x - own.x, y: label.y - own.y };
   const a0 = Math.atan2(from.y, from.x);
   let turn = Math.atan2(to.y, to.x) - a0;
@@ -176,7 +184,7 @@ export const nameTurnOf = (flat: number) => paceOf(LEAD_X, flat).x;
  *  the real name, on its point's pace (nameTurnOf). */
 export function nameAt(way: NameWay & { width?: number }) {
   const width = way.width ?? 0;
-  if (!way.label || !way.own) return { x: way.at.x + way.reach, y: way.at.y, shift: 0, scale: 1 };
+  if (!way.label || !way.own) return besideAt(way);
   return roundAt(way, width, nameTurnOf(way.flat));
 }
 
