@@ -32,7 +32,7 @@ export const SENTENCE = 'm-0 text-[length:clamp(16px,_1.25vw,_19px)] leading-[1.
 export const LABEL = 'm-0 font-sans text-lg font-semibold leading-[1.3] text-brand-forest';
 
 /** Side gutter (the nav's and the hero's) and the page's measure. */
-export const WRAP = 'mx-auto w-full max-w-[1240px] px-[max(4.2vw,_22px)]';
+export const WRAP = 'mx-auto w-full max-w-[1400px] px-[max(4.2vw,_22px)]';
 /** The air above and below a section. */
 export const SECTION_Y = 'py-[clamp(72px,_12vh,_144px)]';
 /** Tighter air for the page's tail (index, answers, ending): about 135 px

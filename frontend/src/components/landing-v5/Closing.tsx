@@ -21,7 +21,7 @@ const FOOTER_LINKS = [
   { label: 'FAQ', href: '/faq' },
 ];
 
-/** The footer stands on the sections' wrap (kit/typography WRAP: 1240 px
+/** The footer stands on the sections' wrap (kit/typography WRAP: 1400 px
  *  with the nav's gutter), so its left edge is the sections' left edge. */
 export function SiteFooter() {
   return (

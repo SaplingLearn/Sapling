@@ -108,7 +108,7 @@ export function SkipLink({ to }: { to: string }) {
     <a
       href={`#${to}`}
       onClick={onClick}
-      className="sr-only focus:not-sr-only focus:absolute focus:left-[calc(max(0px,_(100%_-_1240px)/2)_+_max(4.2vw,_22px))] focus:top-[calc(4svh_+_8px)] focus:z-30 focus:rounded-md focus:bg-bg-panel focus:px-3 focus:py-2 focus:text-base focus:font-semibold focus:text-moss-900 focus:shadow-md"
+      className="sr-only focus:not-sr-only focus:absolute focus:left-[calc(max(0px,_(100%_-_1400px)/2)_+_max(4.2vw,_22px))] focus:top-[calc(4svh_+_8px)] focus:z-30 focus:rounded-md focus:bg-bg-panel focus:px-3 focus:py-2 focus:text-base focus:font-semibold focus:text-moss-900 focus:shadow-md"
     >
       Skip the study loop
     </a>
