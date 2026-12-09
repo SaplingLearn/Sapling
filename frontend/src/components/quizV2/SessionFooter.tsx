@@ -121,7 +121,7 @@ export function WagerTrack({
               data-testid={`quiz-v2-wager-${w.value}`}
               className={cn(
                 "h-8 rounded-full px-3.5 text-md whitespace-nowrap transition-[background-color,color,box-shadow,transform] duration-200",
-                on && "bg-brand-forest font-bold text-white",
+                on && cn("-translate-y-px bg-brand-forest font-bold text-white [--raise:var(--raise-accent)]", s.raisedCard),
                 !on && !disabled && "font-medium text-ink-600 hover:bg-bg-subtle",
                 // While the answer is being checked the track is not a
                 // control. Muted ink, never a fade (a fade took the labels

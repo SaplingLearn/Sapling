@@ -80,39 +80,62 @@
   --quiz-ease-fall: cubic-bezier(0.3, 0.6, 0.6, 1);
 }
 
-/* ── the raised surface, FLATTENED (build manual §1b, override 1) ─────
+/* ── the raised surface (handoff §4.3) ───────────────────────────────
  *
- * This PR ships quiz v2 on the house design system: flat surfaces, the
- * repo's own `ui/` components. The handoff's raised 3D style returns in
- * its own PR on top of this one, which is why these classes are emptied
- * of their lift rather than deleted, and why `--raise-*` stays in
- * tokens.css. Restoring the 3D is this block and nothing else.
+ * The 3D style: a surface stands off the page on a solid edge in its own
+ * tone's darker sibling (`--raise`, set per tone by the element), sinks
+ * onto that edge when pressed, and rises when chosen.
  *
- * Kept: the transitions. Tone and border still animate, so a verdict
- * still arrives rather than snapping — that is motion, not 3D.
- *
- * `.raised` is on every `Raised` key (kit.tsx), and a `Raised` is the
- * house `.btn` now; `.raisedSm` sits on house buttons too. So neither sets
- * a colour of its own, pressed included: a rule here outranks
- * `.btn--primary` (same layer, higher specificity) and would turn a
- * pressed primary pale under white type.
+ * `.raised` is on every `Raised` key (kit.tsx), which is the house `.btn`;
+ * `.raisedSm` sits on house buttons, fields and pins. So nothing here sets
+ * a colour: a background rule would outrank `.btn--primary` (same layer,
+ * higher specificity) and turn a pressed primary pale under white type.
+ * Only the edge and the movement are the quiz's.
  */
 
 .raised {
+  box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
   transition:
+    transform var(--quiz-dur-press) var(--quiz-ease-ease),
+    box-shadow var(--quiz-dur-press) var(--quiz-ease-ease),
     background var(--quiz-dur-tone) var(--quiz-ease-ease),
     border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
 }
+.raised:active:not(:disabled) {
+  transform: translateY(var(--sp-2));
+  box-shadow: 0 var(--quiz-press) 0 var(--raise, var(--raise-neutral));
+}
+.raised:disabled {
+  box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
+}
 
+/* The row's lift. Level with the buttons rather than deeper than them:
+ * 6px under the prototype's 60px row was a tenth of its height, and the
+ * same 6px under a 44px row reads as a shelf. */
 .raisedSm {
+  box-shadow: 0 var(--quiz-lift-sm) 0 var(--raise, var(--raise-neutral));
   transition:
+    transform var(--quiz-dur-press) var(--quiz-ease-ease),
+    box-shadow var(--quiz-dur-press) var(--quiz-ease-ease),
     background var(--quiz-dur-tone) var(--quiz-ease-ease),
     border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
 }
+.raisedSm:active:not(:disabled) {
+  transform: translateY(var(--sp-2));
+  box-shadow: none;
+}
 
-/* The chosen state was a lift OFF the page. Flat, selection is carried by
- * the border and fill the tone already supplies, so this adds nothing. */
+/* The chosen state lifts OFF the page rather than pressing into it, so
+ * "selected" and "being pressed" never look like the same thing. */
 .lifted {
+  transform: translateY(calc(-1 * var(--sp-1)));
+  box-shadow: 0 var(--sp-3) 0 var(--raise, var(--raise-neutral));
+}
+
+/* A surface that stands on its edge but is not a key: a card, a file row,
+ * the chosen wager. No press of its own. */
+.raisedCard {
+  box-shadow: 0 var(--quiz-lift) 0 var(--raise, var(--raise-neutral));
 }
 
 /* ── motion (the simulation's `qs-*` keyframes) ──────────────────────── */

@@ -35,6 +35,18 @@ import s from "./quizV2.module.css";
 
 export type Tone = "neutral" | "accent" | "info" | "warn" | "err" | "ok";
 
+/** The edge colour per tone: a darker sibling of the surface above it
+ *  (handoff §4.3). Read by `.raised` in quizV2.module.css. */
+const RAISE: Record<Tone, string> = {
+  neutral: "[--raise:var(--raise-neutral)]",
+  accent: "[--raise:var(--raise-accent)]",
+  info: "[--raise:var(--raise-info)]",
+  // The simulation's `FB.btnShadow`: the two ink tokens.
+  warn: "[--raise:var(--warn-ink)]",
+  err: "[--raise:var(--err-ink)]",
+  ok: "[--raise:var(--raise-ok)]",
+};
+
 /**
  * The fills the house button has no variant for: the verdict colours. A
  * marked answer's way forward takes the colour of its banner ("Try again"
@@ -72,8 +84,8 @@ export interface RaisedProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
    *  the app has one filled button and it is the forest one; a solid
    *  `warn` or `err` keeps its verdict colour. */
   fill?: "solid" | "soft" | "plain";
-  /** The chosen state. It carries the `lifted` hook and nothing else here:
-   *  flat, selection is the border and fill the tone already supplies. */
+  /** The chosen state: it rises off the page (`.lifted`), so "selected"
+   *  and "being pressed" never look alike. */
   chosen?: boolean;
   size?: "sm" | "md" | "lg";
 }
@@ -119,9 +131,14 @@ export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function 
       className={cn(
         // `.btn` is left-aligned; a key with a minimum width centres its label.
         "justify-center whitespace-nowrap",
+        // The handoff's key (§4.3): a 2px edge on a 12px corner in bold,
+        // which is what makes it read as a block standing on its shadow
+        // rather than a pill. Over `.btn`, which sets 1px, --r-sm and 500.
+        "rounded-quiz-key border-2 font-bold",
         HEIGHT[size],
         verdict && cn(verdict, "border-transparent enabled:hover:brightness-105", MUTED),
         fill === "soft" && tone !== "neutral" && cn(SOFT[tone], MUTED),
+        RAISE[fill === "plain" ? "neutral" : tone],
         s.raised,
         chosen && s.lifted,
         className,
