@@ -12,16 +12,18 @@
  *
  * Function mode serves `backend/tests/quiz_v2_fixtures.py`, whose `right`
  * and `wrong` answers `quizV2Answers.ts` reproduces. AI-graded types
- * (`explain`, `scenario`, `dialogue`, and the written parts) go to the
- * `grader` handler in `agents/function_handlers_e2e.py`, which credits an
- * answer only if it carries `E2E_GRADER_CORRECT`; a student's honest right
- * answer therefore grades NOT correct there, and `RIGHT_OUTCOME` says so.
+ * (`explain`, `scenario`, `dialogue`, and the written parts of `flaw` and
+ * `case`) go to the `grader` handler in `agents/function_handlers_e2e.py`,
+ * which credits an answer only if it carries `E2E_GRADER_CORRECT`; the
+ * drivers' right answers to those carry it, so every type's right answer
+ * is stored `correct`.
  */
 import type { Page, Response } from "@playwright/test";
 
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import {
+  DIAGRAM_SUBJECT,
   QUIZ_V2_TYPES,
   type QuizV2TypeKey,
   openQuizV2,
@@ -31,22 +33,6 @@ import {
 } from "./support/quizV2";
 import { answerQuestion, type Verdict } from "./support/quizV2Answers";
 import { USER_ACTIVE } from "./support/stack";
-
-/**
- * The outcome a RIGHT answer must be stored with; absent = "correct".
- *
- * Types with an AI-graded half go to the function-mode `grader` handler,
- * which never credits an answer that lacks `E2E_GRADER_CORRECT`, and the
- * server then answers `ungraded` / `grader_undecided` for the fixture's own
- * right answer. That is the seam's behaviour, pinned here so a change shows.
- */
-const RIGHT_OUTCOME: Partial<Record<QuizV2TypeKey, string>> = {
-  explain: "ungraded",
-  scenario: "ungraded",
-  dialogue: "ungraded",
-  flaw: "ungraded",
-  case: "ungraded",
-};
 
 /** Console messages that are the dev server's, not the app's. Listed on
  *  purpose: anything else fails the test. */
@@ -128,18 +114,29 @@ const LONG_FORM = new Set<QuizV2TypeKey>(["passage", "design", "scenario", "case
 const ONE_PER_SESSION = new Set<QuizV2TypeKey>(["dialogue"]);
 
 /**
- * Types no session can contain today, whatever the student picks.
+ * Types no function-mode session can contain, whatever the student picks.
  *
- * The planner refuses each of these unless it is told something about the
- * concept's material (`fit.py::_never`: `calc` and `steps` want a
- * quantitative course, `label` a diagram, `passage` and `highlight` enough
- * prose), and nothing computes that yet: `wire.py` builds every
- * `ConceptNeed` with an empty `Material`. So generation answers "no
- * question of that type fits" and there is no question to answer here.
- * Marked `fixme`, not removed: each becomes a real test the day the
- * material signals exist (brief §6, "Walked on 2026-12-06").
+ * The planner refuses each of these unless the concept's material has what
+ * the type needs (`fit.py::_never`: `calc` and `steps` want a quantitative
+ * course, `passage` and `highlight` enough prose), and that is read off the
+ * retrieved course chunks. Function mode retrieves nothing (no embeddings),
+ * so the material is empty, generation answers "no question of that type
+ * fits", and there is no question to answer here. Marked `fixme`, not
+ * removed: each is a real test on a stack with retrieval.
+ *
+ * `label` needs a diagram, and is reachable: see `SUBJECT`.
  */
-const UNREACHABLE = new Set<QuizV2TypeKey>(["label", "highlight", "calc", "steps", "passage"]);
+const UNREACHABLE = new Set<QuizV2TypeKey>(["highlight", "calc", "steps", "passage"]);
+
+/**
+ * The concept a type is asked on, where the default one cannot carry it.
+ * `label` is planned only for a concept with a diagram, and in function
+ * mode that is a curated template matched by name: the rich seed's
+ * "Cell Membrane".
+ */
+const SUBJECT: Partial<Record<QuizV2TypeKey, { course: string; concept: string }>> = {
+  label: DIAGRAM_SUBJECT,
+};
 
 interface Seen {
   consoleErrors: string[];
@@ -177,7 +174,7 @@ async function answerAndCheck(page: Page, key: QuizV2TypeKey, verdict: Verdict):
   const rows = await storedOutcome(posted.itemId);
   expect(rows, describe(posted)).toHaveLength(1);
   expect(rows[0], `stored outcome vs the response: ${describe(posted)}`).toBe(posted.json.outcome);
-  if (verdict === "right") expect(rows[0], describe(posted)).toBe(RIGHT_OUTCOME[key] ?? "correct");
+  if (verdict === "right") expect(rows[0], describe(posted)).toBe("correct");
   else expect(rows[0], describe(posted)).not.toBe("correct");
   return posted;
 }
@@ -205,7 +202,7 @@ async function walkTo(page: Page, key: QuizV2TypeKey): Promise<void> {
 }
 
 async function open(page: Page, types: QuizV2TypeKey[], length: "quick" | "standard"): Promise<void> {
-  await openQuizV2(page);
+  await openQuizV2(page, SUBJECT[types[0]]);
   await pickTypes(page, types);
   await startSession(page, length);
 }

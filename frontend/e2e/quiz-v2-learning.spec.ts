@@ -3,8 +3,10 @@
  *
  *   pick → answer                  the quiz home's Advanced panel lists a
  *                                  course by unit, the built quiz opens on
- *                                  question 1, and a correct answer moves
- *                                  real mastery.
+ *                                  question 1, and a correct answer is
+ *                                  stored and graded. (Mastery is the
+ *                                  learning-system branch's: this one
+ *                                  stubs that seam, see the test.)
  *   leave → resume                 §9.6: progress is kept and the hub offers
  *                                  it back; walking in lands on the first
  *                                  UNANSWERED question, not the start.
@@ -59,7 +61,7 @@ async function answerCorrectly(page: Page): Promise<void> {
 }
 
 test.describe("quiz v2", () => {
-  test("a student picks a concept, builds, answers, and the answer is evidence", async ({ page }) => {
+  test("a student picks a concept, builds, answers, and the answer is stored and graded", async ({ page }) => {
     await signedIn(page);
 
     // ── the quiz home: one page, in the app shell ───────────────────────
@@ -101,8 +103,7 @@ test.describe("quiz v2", () => {
     await expect(page.getByTestId("quiz-v2-verdict")).toContainText(/nice work/i);
     await expectAccessible(page, "quiz v2 feedback");
 
-    // The answer is REAL evidence: one graded response, and the learning
-    // system's single writer moved the concept.
+    // The answer is stored: one graded response.
     const graded = await queryRaw(
       "select r.outcome, r.grader from quiz_v2_item_responses r "
       + "join quiz_v2_items i on i.id = r.item_id "
@@ -116,7 +117,14 @@ test.describe("quiz v2", () => {
       "select count(*)::int as n from node_mastery_events where node_id = $1",
       ["rich-node-cs-recursion"],
     );
-    expect(events[0].n).toBeGreaterThan(0);
+    // This branch stubs the learning-system seam (`services/quiz_v2/wire.py`
+    // `LEARNING_SYSTEM = False`, owner decision 2026-12-07): nothing reaches
+    // `apply_graph_update`, so no mastery event is written and the verdict
+    // says the answer did not count. The branch stacked on this one
+    // (`feat/quiz-v2-learning-system`) turns the connection on; there this
+    // is `toBeGreaterThan(0)` and the note is gone.
+    expect(events[0].n).toBe(0);
+    await expect(page.getByTestId("quiz-v2-unmoved")).toBeVisible();
   });
 
   test("leaving keeps the session, and the hub offers it back (§9.6)", async ({ page }) => {
@@ -143,11 +151,18 @@ test.describe("quiz v2", () => {
     // Back where the quiz was opened from.
     await page.waitForURL(/\/study(\?|$)/);
 
-    const abandoned = await queryRaw(
-      "select status from quiz_v2_sessions where user_id = $1 order by created_at desc limit 1",
-      [USER_ACTIVE],
-    );
-    expect(abandoned[0].status).toBe("abandoned");
+    // Polled: Leave navigates without waiting for its POST (§9.6, by
+    // design), so the row can still say `in_progress` for a moment after
+    // the hub has opened.
+    await expect
+      .poll(async () => {
+        const rows = await queryRaw(
+          "select status from quiz_v2_sessions where user_id = $1 order by created_at desc limit 1",
+          [USER_ACTIVE],
+        );
+        return rows[0]?.status;
+      })
+      .toBe("abandoned");
 
     // The hub's rail offers it back, and says how far in they got.
     await page.goto(`${FRONTEND_URL}/study`);

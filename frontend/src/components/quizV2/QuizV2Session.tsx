@@ -70,6 +70,7 @@ import type { Refusal } from "@/lib/quizV2/refusals";
 import { HowToAnswer } from "./previews/HowToAnswer";
 import { isAnswered, rendererFor } from "./types";
 import type { TypeProps } from "./types/contract";
+import { StemBox } from "./types/TypeAText";
 
 export interface QuizV2SessionProps {
   state: QuizV2State;
@@ -748,8 +749,11 @@ const QuestionBlock = React.forwardRef<HTMLElement, {
   { item, state, dispatch, done, total, typeName, showHow, onHowChange, showing, onAsk },
   ref,
 ) {
-  const { Component } = rendererFor(item.type);
+  const { Component, ownStem } = rendererFor(item.type);
   const marked = showing ? state.result : null;
+  // The setup text. A few types place it themselves; for every other one
+  // it is drawn here, once, so a stem is never served and not shown.
+  const stem = ownStem ? "" : stemOf(item.payload);
   return (
     <section
       ref={ref}
@@ -798,6 +802,8 @@ const QuestionBlock = React.forwardRef<HTMLElement, {
         <HowTo item={item} typeName={typeName} open={showHow} onOpenChange={onHowChange} />
       </div>
 
+      <StemBox text={stem} />
+
       {/* §5.2's verdict motion. Wrong SHAKES, correct POPS, partly does
           neither: the answer itself moves, not a banner over it, so the
           thing that reacts is the thing the student just touched. Keyed on
@@ -826,6 +832,11 @@ const QuestionBlock = React.forwardRef<HTMLElement, {
     </section>
   );
 });
+
+/** A payload's setup text, or "" when it has none worth a box. */
+function stemOf(payload: Record<string, unknown>): string {
+  return typeof payload.stem === "string" ? payload.stem.trim() : "";
+}
 
 /** The grader's part marks, in the shape a renderer marks its own parts with. */
 function partMap(result: { feedback: { parts: { label: string; correct: boolean | null }[] } }) {

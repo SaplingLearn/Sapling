@@ -120,7 +120,10 @@ export function VerdictMark({
       role="img"
       aria-label={VERDICT_WORD[verdict]}
       className={cn(
-        "inline-grid shrink-0 place-items-center rounded-full font-bold text-text-on-fill",
+        // `inline-flex`, never `inline-grid`: with the theme's `--spacing-grid`
+        // Tailwind reads that name as `inline-size: var(--grid-gap)` too, and
+        // the mark comes out a sliver instead of a circle.
+        "inline-flex shrink-0 items-center justify-center rounded-full font-bold text-text-on-fill",
         small ? "size-4 text-2xs" : "size-5.5 text-sm",
         MARK_FILL[verdict],
         className,

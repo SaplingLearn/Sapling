@@ -45,6 +45,9 @@ function session(page: Page, screen: string, extra: Partial<SweepOptions> = {}):
     // No band space is read (`space` is empty); the type asks for a surface.
     surface: "session",
     frame: MAIN,
+    // The action bar is stuck to the foot of the page's scroller, and on a
+    // short window a marked question scrolls under it and its verdict.
+    stuck: '[data-testid="quiz-v2-action-bar"]',
     flexible: ["quiz-v2-column", "quiz-v2-session", "quiz-v2-body", ...(extra.flexible ?? [])],
     centred: ['[data-testid="quiz-v2-column"]', '[data-testid="quiz-v2-action-bar"]', ...(extra.centred ?? [])],
     onScreen: [

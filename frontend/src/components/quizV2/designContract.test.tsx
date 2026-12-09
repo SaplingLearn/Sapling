@@ -51,6 +51,9 @@ const FILES = [
   "kit.tsx",
 ];
 const read = (name: string) => fs.readFileSync(path.resolve(__dirname, name), "utf8");
+
+/** The last button in a row: where the one primary action goes. */
+const lastButton = (row: HTMLElement) => [...row.querySelectorAll("button")].at(-1);
 /** Source with its comments taken out: prose may name what code may not. */
 const code = (name: string) =>
   read(name)
@@ -141,7 +144,11 @@ describe("the action row", () => {
       .map((el) => el.getAttribute("data-testid"))
       .filter((id) => ["quiz-v2-wager", "quiz-v2-hint", "quiz-v2-skip", "quiz-v2-check"].includes(id!));
     expect(order).toEqual(["quiz-v2-wager", "quiz-v2-hint", "quiz-v2-skip", "quiz-v2-check"]);
-    expect(footer.lastElementChild).toBe(screen.getByTestId("quiz-v2-check"));
+    expect(lastButton(footer)).toBe(screen.getByTestId("quiz-v2-check"));
+    // The buttons are one group at the row's end, so a narrow row breaks
+    // between "How sure?" and the buttons and never between two buttons.
+    expect(screen.getByTestId("quiz-v2-check").parentElement).toBe(screen.getByTestId("quiz-v2-hint").parentElement);
+    expect(footer.lastElementChild).toHaveClass("ml-auto", "justify-end");
     expect(screen.getByTestId("quiz-v2-check")).toHaveClass("btn--primary");
     expect(screen.getByTestId("quiz-v2-skip")).toHaveClass("btn--ghost");
   });
@@ -163,7 +170,7 @@ describe("the action row", () => {
       </SessionFooter>,
     );
     const next = screen.getByTestId("quiz-v2-next");
-    expect(screen.getByTestId("quiz-v2-footer").lastElementChild).toBe(next);
+    expect(lastButton(screen.getByTestId("quiz-v2-footer"))).toBe(next);
     expect(next).toHaveClass("btn", "btn--primary", "min-w-24");
     cleanup();
     render(<CheckButton ready onCheck={() => undefined} />);

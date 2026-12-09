@@ -22,6 +22,13 @@ export const COURSE_ID = "rich-course-cs101";
 export const CONCEPT_ID = "rich-node-cs-recursion";
 
 /**
+ * The seeded concept with a curated diagram: "Cell Membrane" matches a
+ * template in `lib/quizV2/diagramTemplates.json`, which is what makes a
+ * `label` question plannable in function mode (no model draws one there).
+ */
+export const DIAGRAM_SUBJECT = { course: "rich-course-bio110", concept: "rich-node-bio-membrane" };
+
+/**
  * The 26 keys, from the catalog (`backend/services/quiz_v2/catalog.py`).
  * Written out rather than read from `/config`: a list fetched from the
  * thing under test would shrink with it in silence.
@@ -55,9 +62,12 @@ export async function resetGenerationLimit(): Promise<void> {
  * Open the quiz home on the seeded student's course, with one concept as
  * the quiz's subject (the link every "Quiz me on this" button sends).
  */
-export async function openQuizV2(page: Page): Promise<void> {
+export async function openQuizV2(
+  page: Page,
+  subject: { course: string; concept: string } = { course: COURSE_ID, concept: CONCEPT_ID },
+): Promise<void> {
   await resetGenerationLimit();
-  await page.goto(`${FRONTEND_URL}/quiz?course=${COURSE_ID}&concept=${CONCEPT_ID}&from=hub`);
+  await page.goto(`${FRONTEND_URL}/quiz?course=${subject.course}&concept=${subject.concept}&from=hub`);
   await expect(page.getByTestId("quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
 }
 
@@ -97,6 +107,49 @@ export async function startSession(
     throw new Error(`generation failed: ${(await failed.innerText()).replace(/\s+/g, " ")}`);
   }
   await expect(page.getByTestId("quiz-v2-prompt")).toBeVisible();
+}
+
+/**
+ * Keep the next session on "Building your quiz" until `release()`.
+ *
+ * Function mode writes a quiz in well under a second, so by the time the
+ * session's page asks, the quiz is usually built and the building screen is
+ * never drawn. This makes the page see what a student on a real model sees:
+ * the session's first read says it is still being written, and the
+ * generation stream is not answered until `release()`. The stream itself is
+ * the server's, replayed from its start as it is for any late reader; only
+ * its timing is held. Call it before the click that starts the quiz.
+ */
+export async function holdBuilding(page: Page): Promise<{ release: () => void }> {
+  let open: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  let held = true;
+  // The session's own read only: `/sessions/{id}?user_id=`, not `/items`,
+  // `/events` or `/start` below it.
+  await page.route(/\/api\/quiz\/v2\/sessions\/[^/?]+\?/, async (route) => {
+    if (!held || route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const view = (await response.json()) as {
+      session: { status: string; generation_json?: Record<string, unknown> };
+      items: unknown[];
+    };
+    view.session.status = "generating";
+    view.session.generation_json = { ...(view.session.generation_json ?? {}), state: "running" };
+    view.items = [];
+    await route.fulfill({ response, json: view });
+  });
+  await page.route(/\/api\/quiz\/v2\/sessions\/[^/]+\/events/, async (route) => {
+    await gate;
+    await route.fallback();
+  });
+  return {
+    release: () => {
+      held = false;
+      open();
+    },
+  };
 }
 
 /**

@@ -199,7 +199,10 @@ export function Ordinal({ n }: { n: number }) {
 /** A key on the keyboard, named: the shortcut card's "Enter", "H", "Esc". */
 export function Keycap({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className={cn("inline-grid h-6 min-w-7 px-1.5 text-xs whitespace-nowrap", KEYCAP)}>
+    // `inline-flex`, never `inline-grid`: the theme's `--spacing-grid` makes
+    // that name an `inline-size` too, which pins the cap to the grid gap and
+    // lets "1 / 2 / 3" run out of it.
+    <kbd className={cn("inline-flex h-6 min-w-7 items-center justify-center px-1.5 text-xs whitespace-nowrap", KEYCAP)}>
       {children}
     </kbd>
   );

@@ -74,6 +74,15 @@ export interface QuizV2TypeRenderer {
    * cannot submit rather than a screen that will not render.
    */
   answered: (draft: Draft, payload: Record<string, unknown>) => boolean;
+  /**
+   * True when the renderer draws `payload.stem` itself, in its own place
+   * (a scenario above its box, a case above its parts). Every other type
+   * leaves the stem to the question card, which draws it once between the
+   * prompt and the renderer: any type's writer shape may carry a stem (the
+   * overflow of an over-long prompt lands there), and one that nobody drew
+   * would be half a question.
+   */
+  ownStem?: boolean;
 }
 
 /** A non-empty string, after trimming. The commonest answered rule. */

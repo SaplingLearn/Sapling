@@ -225,8 +225,13 @@ export function Feedback({
     result.can_try_again && (outcome === "partial" || outcome === "wrong");
   const explanation = attempt1Retryable
     ? "Not quite yet. Take another look, use a hint if you need one, and try once more."
-    : feedback.explanation;
-  const unmoved = mastery.moved ? null : unmovedCopy(mastery.unmoved_reason);
+    : withoutHeading(feedback.explanation, verdictLabel(outcome, { attempt: attemptNumber, retry: isRetry }));
+  // While "I got it / I missed it" is on offer, the line under those buttons
+  // already says this is for the score and not for mastery; a second line
+  // saying it again in other words is the card repeating itself.
+  const selfAssessing = ungraded && Boolean(onSelfAssess) && !selfAssessed;
+  const unmoved = mastery.moved || selfAssessing ? null : unmovedCopy(mastery.unmoved_reason);
+  const mixUp = mixUpSentence(feedback.misconception);
 
   return (
     <section
@@ -307,14 +312,42 @@ export function Feedback({
         {/* §5.5: the misconception ("Easy to mix up: they line up before
             they split."). It is the line that teaches: the verdict says
             what happened, this says why it is tempting. */}
-        {feedback.misconception && (
+        {mixUp && (
           <p className={QUIET} data-testid="quiz-v2-misconception">
-            {feedback.misconception}
+            {mixUp}
           </p>
         )}
       </div>
     </section>
   );
+}
+
+/**
+ * The explanation without the card's own heading at its front.
+ *
+ * The server's remark for an answer it could not check is "We couldn't
+ * check this one.", which is the heading word for word, so the card read
+ * the same sentence twice, one under the other.
+ */
+export function withoutHeading(explanation: string | null | undefined, heading: string): string {
+  const text = (explanation ?? "").trim();
+  const said = heading.trim().replace(/[.!]+$/, "").toLowerCase();
+  if (!said || !text.toLowerCase().startsWith(said)) return text;
+  return text.slice(said.length).replace(/^[.!]*\s*/, "");
+}
+
+/**
+ * The misconception as something to read, or nothing.
+ *
+ * The server files a misconception under a snake_case KEY
+ * (`confuses_meiosis_i_and_ii`: the writer is told to write one, because it
+ * is an identifier), and that key is what `feedback.misconception` carries.
+ * A key is not a sentence, so it is never printed under the verdict; only
+ * prose is.
+ */
+export function mixUpSentence(value: string | null | undefined): string | null {
+  const text = (value ?? "").trim();
+  return /\s/.test(text) ? text : null;
 }
 
 /**

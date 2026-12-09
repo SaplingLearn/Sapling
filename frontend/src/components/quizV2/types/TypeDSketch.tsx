@@ -231,7 +231,10 @@ export function SketchQuestion({ payload, draft, onDraft, locked, result }: Type
               going if the student wanders outside the board mid-stroke. */}
           <svg
             viewBox={`0 0 ${boardW} ${boardH}`}
-            className={cn("block w-full touch-none", !locked && "cursor-crosshair")}
+            // `overflow-visible`: a point of the model answer can sit on
+            // the board's very edge (y = 1), and the SVG would cut its dot
+            // and its name in half. The box's padding takes the spill.
+            className={cn("block w-full touch-none overflow-visible", !locked && "cursor-crosshair")}
             // Runtime: the height that goes with the measured width.
             style={{ height: boardH }}
             role="application"

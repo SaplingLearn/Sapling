@@ -80,6 +80,13 @@ export interface SweepOptions {
   frame?: string;
   /** Selectors that must be wholly on screen without scrolling. */
   onScreen?: readonly string[];
+  /**
+   * A bar stuck to the bottom of the page's own scroller (`position:
+   * sticky`), which the rest of the page scrolls under. What is behind it
+   * cannot be seen, so it overlaps nothing: the same rule as a part cut by
+   * its scroller, for a layout where the bar lives inside the scroller.
+   */
+  stuck?: string;
   /** Read a length off the page and say which band token it must equal. */
   space?: readonly SpaceCheck[];
   /** Extra per-size assertions a screen needs. */
@@ -107,8 +114,8 @@ export async function settle(page: Page): Promise<void> {
   });
 }
 
-async function measure(page: Page, root: string): Promise<Measured> {
-  return page.evaluate((rootSelector) => {
+async function measure(page: Page, root: string, stuck?: string): Promise<Measured> {
+  return page.evaluate(([rootSelector, stuckSelector]) => {
     const rootEl = document.querySelector(rootSelector);
     if (!rootEl) throw new Error(`no ${rootSelector} on the page`);
     const name = (el: Element): string => {
@@ -152,6 +159,7 @@ async function measure(page: Page, root: string): Promise<Measured> {
     // sits in. A long question scrolls under the verdict row and the
     // footer by design; the part of it that is scrolled away overlaps
     // nothing, and counting it would forbid the scroller from scrolling.
+    const stuckEl = document.querySelector(stuckSelector);
     const seenBox = (el: Element, box: { x: number; y: number; w: number; h: number }) => {
       let left = box.x;
       let top = box.y;
@@ -167,6 +175,9 @@ async function measure(page: Page, root: string): Promise<Measured> {
         right = Math.min(right, r.right);
         bottom = Math.min(bottom, r.bottom);
       }
+      // ...and by the bar the page scrolls under (`stuck`), for every part
+      // that is not the bar's own.
+      if (stuckEl && !stuckEl.contains(el)) bottom = Math.min(bottom, stuckEl.getBoundingClientRect().top);
       return { x: left, y: top, w: Math.max(0, right - left), h: Math.max(0, bottom - top) };
     };
     const visible = Object.fromEntries(nodes.map(([key, el]) => [key, seenBox(el, parts[key])]));
@@ -193,7 +204,8 @@ async function measure(page: Page, root: string): Promise<Measured> {
       overlaps: overlaps.sort(),
       sideways,
     };
-  }, root);
+    // No bar: a selector that matches nothing.
+  }, [root, stuck ?? ":not(*)"] as const);
 }
 
 async function boxOf(page: Page, selector: string): Promise<Box | null> {
@@ -299,7 +311,7 @@ async function problemsHere(
   design: Measured,
   size: { width: number; height: number },
 ): Promise<string[]> {
-  const here = await measure(page, options.root);
+  const here = await measure(page, options.root, options.stuck);
   const band = bandSpace(options.surface, size.width, size.height);
   const problems = sizeProblems(design, here, new Set(options.flexible ?? []));
   for (const item of added(design.clipped, here.clipped)) problems.push(`${item} is clipped`);
@@ -328,7 +340,7 @@ export async function sweepViewports(page: Page, options: SweepOptions): Promise
   const [dw, dh] = DESIGN_VIEWPORT;
   await page.setViewportSize({ width: dw, height: dh });
   await settle(page);
-  const design = await measure(page, options.root);
+  const design = await measure(page, options.root, options.stuck);
   expect(Object.keys(design.parts).length, `${options.screen}: nothing to measure under ${options.root}`).toBeGreaterThan(0);
 
   const failures: string[] = [];

@@ -29,6 +29,11 @@ afterEach(() => cleanup());
 
 /** In the app's toast provider, as the root layout mounts it: the session
  *  says its one-line explanations through `useToast()`. */
+/** The last button in the action row: where the one primary action goes.
+ *  (The buttons are a group inside the row, so the row's own last child is
+ *  that group.) */
+const lastButton = (row: HTMLElement) => [...row.querySelectorAll("button")].at(-1);
+
 const render = (ui: React.ReactElement) => renderBare(ui, { wrapper: ToastProvider });
 
 /** The app's toasts on screen, as text. */
@@ -423,7 +428,7 @@ it("says the retry round once and offers the way past it, there and nowhere else
   // The way past is the row's ghost opt-out, before the primary.
   const skip = screen.getByTestId("quiz-v2-retry-skip");
   expect(skip).toHaveClass("btn--ghost");
-  expect(screen.getByTestId("quiz-v2-footer").lastElementChild).toBe(screen.getByTestId("quiz-v2-check"));
+  expect(lastButton(screen.getByTestId("quiz-v2-footer"))).toBe(screen.getByTestId("quiz-v2-check"));
   fireEvent.click(skip);
   expect(onSkipToResults).toHaveBeenCalledTimes(1);
   cleanup();
@@ -505,6 +510,48 @@ it("puts the question in the house card, with the prompt as its heading", () => 
   // The help button is beside the prompt, on its first line.
   expect(prompt.parentElement).toContainElement(screen.getByTestId("quiz-v2-how-to"));
   expect(prompt.parentElement).toHaveClass("items-start");
+});
+
+it("draws a stem once, between the prompt and the answer, for a type that has no place for it", () => {
+  // Any type's writer shape may carry a stem (an over-long prompt's
+  // overflow lands there), and most renderers never look at it.
+  const item = {
+    ...ITEM,
+    payload: { ...ITEM.payload, stem: "A cell is starved of oxygen for an hour." },
+  } as unknown as QuizV2Item;
+  renderSession({ items: [item] });
+  const stems = screen.getAllByTestId("quiz-v2-stem");
+  expect(stems).toHaveLength(1);
+  expect(stems[0]).toHaveTextContent("starved of oxygen");
+  expect(stems[0]).toHaveClass("rounded-md", "bg-bg-subtle");
+  // Inside the card, after the prompt and before the renderer.
+  const card = screen.getByTestId("quiz-v2-question");
+  expect(card).toContainElement(stems[0]);
+  const after = (a: Element, b: Element) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(after(screen.getByTestId("quiz-v2-prompt"), stems[0])).toBe(true);
+  expect(after(stems[0], screen.getByTestId("quiz-v2-mc"))).toBe(true);
+});
+
+it("leaves the stem to a renderer that draws its own, and draws no box without one", () => {
+  const scenario = {
+    ...ITEM,
+    type: "scenario",
+    payload: { prompt: "What happens next?", stem: "A patient stops taking the drug." },
+  } as unknown as QuizV2Item;
+  renderSession({ items: [scenario] });
+  const stems = screen.getAllByTestId("quiz-v2-stem");
+  expect(stems).toHaveLength(1);
+  expect(screen.getByTestId("quiz-v2-scenario")).toContainElement(stems[0]);
+  cleanup();
+
+  // No stem, or only blank space: no empty box.
+  renderSession();
+  expect(screen.queryByTestId("quiz-v2-stem")).toBeNull();
+  cleanup();
+  const blank = { ...ITEM, payload: { ...ITEM.payload, stem: "   " } } as unknown as QuizV2Item;
+  renderSession({ items: [blank] });
+  expect(screen.queryByTestId("quiz-v2-stem")).toBeNull();
 });
 
 it("renders nothing when there is no item", () => {
@@ -674,7 +721,7 @@ it("turns help into review once the verdict is final", () => {
   // "Why?", then the way forward, which is last.
   const footer = screen.getByTestId("quiz-v2-footer");
   expect(footer).toContainElement(screen.getByTestId("quiz-v2-why-open"));
-  expect(footer.lastElementChild).toBe(screen.getByTestId("quiz-v2-next"));
+  expect(lastButton(footer)).toBe(screen.getByTestId("quiz-v2-next"));
   // The verdict stands over the buttons inside the sticky bar, not in the
   // column, so it is next to Continue however long the question is.
   const bar = screen.getByTestId("quiz-v2-action-bar");
@@ -737,7 +784,7 @@ it("keeps the first miss's footer to a hint and one more try", () => {
   expect(screen.getByTestId("quiz-v2-hint")).toBeInTheDocument();
   expect(screen.queryByText("Lecture 4, p. 12")).toBeNull();
   expect(screen.queryByTestId("quiz-v2-why-open")).toBeNull();
-  expect(screen.getByTestId("quiz-v2-footer").lastElementChild).toBe(screen.getByTestId("quiz-v2-try-again"));
+  expect(lastButton(screen.getByTestId("quiz-v2-footer"))).toBe(screen.getByTestId("quiz-v2-try-again"));
   expect(screen.queryByTestId("quiz-v2-next")).toBeNull();
 });
 

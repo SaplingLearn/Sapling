@@ -48,6 +48,7 @@ import { queryRaw, seedTeachPromptItems } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import { learningParams } from "./support/params";
 import { showsAnotherItem } from "./support/probe";
+import { holdBuilding } from "./support/quizV2";
 import { mintStorageState } from "./support/session";
 import { USER_CAPPED, USER_LOOP } from "./support/stack";
 import { liveCheck, liveCheckCard, liveProbe, passQuickGuess, sendInComposer, startTopicSession, startTyped } from "./support/tutor";
@@ -355,10 +356,14 @@ test("quiz: the home, the Advanced panel, a question and a verdict", async ({ pa
   await page.getByTestId("quiz-v2-advanced-cancel").click();
   await expect(page.getByTestId("quiz-v2-advanced")).toBeHidden();
 
+  // Function mode builds a quiz faster than the building screen can be
+  // scanned, so it is held there until it has been.
+  const building = await holdBuilding(page);
   await page.getByTestId("quiz-v2-length-quick").click();
   await page.getByTestId("quiz-v2-start").click();
   await expect(page.getByTestId("quiz-v2-loading")).toBeVisible();
   await expectAccessible(page, "quiz v2: generating");
+  building.release();
 
   // Building opens on question 1 by itself: there is no screen between.
   await expect(page.getByTestId("quiz-v2-session")).toBeVisible({

@@ -111,10 +111,19 @@ test.describe("quiz v2: the session without a mouse, and under axe", () => {
     await expect(page.getByTestId("quiz-v2-progress")).toContainText("Question 2 of");
     await expect(page.getByTestId("quiz-v2-feedback")).toBeHidden();
 
-    // A miss: Enter is Try again, and focus goes back to the question so
-    // the next key press is an answer and not a button in the bar.
+    // The second question is "select all that apply": the arrows only
+    // move focus there, and Space ticks the row focus is on.
+    await expect(page.getByTestId("quiz-v2-mc-multi")).toBeVisible();
     await tabTo(page, "quiz-v2-option-0");
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("quiz-v2-option-1")).toBeFocused();
+    await expect(page.getByTestId("quiz-v2-option-1")).toHaveAttribute("aria-checked", "false");
+    await page.keyboard.press("Space");
+    await expect(page.getByTestId("quiz-v2-option-1")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("quiz-v2-option-0")).toHaveAttribute("aria-checked", "false");
+
+    // A miss: Enter is Try again, and focus goes back to the question so
+    // the next key press is an answer and not a button in the bar.
     await page.keyboard.press("3");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("quiz-v2-try-again")).toBeVisible();

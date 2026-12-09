@@ -9,6 +9,12 @@
  *
  * One table, `DRIVERS`: type key -> { right, wrong }, each commented with the
  * fixture answer it reproduces (in the wire shape the server grades).
+ *
+ * Written answers are marked by the rubric grader, and function mode's
+ * grader (`agents/function_handlers_e2e.py::_grader_handler`) credits an
+ * answer only when it carries `E2E_GRADER_CORRECT`. So the RIGHT answer to
+ * an AI-graded part is the fixture's sentence with that token after it
+ * (`credited`); the wrong one is the fixture's own.
  */
 import type { Locator, Page } from "@playwright/test";
 
@@ -24,6 +30,12 @@ interface Pair {
 }
 
 const id = (page: Page, testid: string): Locator => page.getByTestId(testid);
+
+/** `agents/function_handlers_e2e.py::E2E_GRADER_CORRECT_TOKEN`. */
+const GRADER_CORRECT = "E2E_GRADER_CORRECT";
+
+/** A written answer function mode's grader credits. */
+const credited = (text: string): string => `${text} ${GRADER_CORRECT}`;
 
 /** Click one testid after another. */
 async function clicks(page: Page, testids: string[]): Promise<void> {
@@ -98,7 +110,7 @@ const design: Pair = {
 const scenario: Pair = {
   right: (p) =>
     id(p, "quiz-v2-scenario-input").fill(
-      "No crossing over happens, so the homologues segregate at random and the gametes end up aneuploid.",
+      credited("No crossing over happens, so the homologues segregate at random and the gametes end up aneuploid."),
     ),
   wrong: (p) => id(p, "quiz-v2-scenario-input").fill("The cell would simply divide faster than usual here."),
 };
@@ -114,7 +126,7 @@ const why: Pair = {
 const caseType: Pair = {
   right: async (p) => {
     await pick(p, "quiz-v2-case-part-0-option-0");
-    await id(p, "quiz-v2-case-part-1-input").fill("Trisomy 21");
+    await id(p, "quiz-v2-case-part-1-input").fill(credited("Trisomy 21"));
   },
   wrong: async (p) => {
     await pick(p, "quiz-v2-case-part-0-option-2");
@@ -130,7 +142,7 @@ const caseType: Pair = {
 const explain: Pair = {
   right: (p) =>
     id(p, "quiz-v2-explain-input").fill(
-      "Meiosis I separates the homologous pairs, so each cell gets one chromosome from each pair instead of both.",
+      credited("Meiosis I separates the homologous pairs, so each cell gets one chromosome from each pair instead of both."),
     ),
   wrong: (p) => id(p, "quiz-v2-explain-input").fill("Because it happens twice."),
 };
@@ -150,10 +162,12 @@ const connect: Pair = {
   wrong: (p) => connectPairs(p, { 0: 0, 1: 3, 2: 1, 3: 2 }),
 };
 
+/** Each cell is the house select: open it, then choose the option's row. */
 async function fillGrid(page: Page, cells: number[][]): Promise<void> {
   for (const [r, row] of cells.entries()) {
     for (const [c, option] of row.entries()) {
-      await id(page, `quiz-v2-cell-${r}-${c}`).selectOption(String(option));
+      await id(page, `quiz-v2-cell-${r}-${c}`).click();
+      await id(page, `quiz-v2-cell-${r}-${c}-option-${option}`).click();
     }
   }
 }
@@ -169,7 +183,7 @@ const compare: Pair = {
 const flaw: Pair = {
   right: async (p) => {
     await pick(p, "quiz-v2-flaw-lines-option-1");
-    await id(p, "quiz-v2-flaw-fix-input").fill("Homologous chromosomes separate in meiosis I.");
+    await id(p, "quiz-v2-flaw-fix-input").fill(credited("Homologous chromosomes separate in meiosis I."));
   },
   wrong: async (p) => {
     await pick(p, "quiz-v2-flaw-lines-option-3");
@@ -196,7 +210,7 @@ const dialogue: Pair = {
   right: (p) =>
     sayInDialogue(
       p,
-      "No, meiosis I separates the homologous pairs. The sister chromatids stay joined until anaphase II.",
+      credited("No, meiosis I separates the homologous pairs. The sister chromatids stay joined until anaphase II."),
     ),
   wrong: (p) => sayInDialogue(p, "Yes, that sounds right to me."),
 };
@@ -211,10 +225,15 @@ async function labelSlots(page: Page, slots: Record<string, number>): Promise<vo
   }
 }
 
-/** label: right {"slots":{"s1":0,"s2":1,"s3":2}}, wrong {"slots":{"s1":2,"s2":3,"s3":1}}. */
+/**
+ * label. Function mode reaches it on a concept with a curated diagram (the
+ * rich seed's "Cell Membrane"), whose template has four numbered places:
+ * right {"slots":{"s1":0,"s2":1,"s3":2,"s4":3}},
+ * wrong {"slots":{"s1":1,"s2":0,"s3":3,"s4":2}}.
+ */
 const label: Pair = {
-  right: (p) => labelSlots(p, { s1: 0, s2: 1, s3: 2 }),
-  wrong: (p) => labelSlots(p, { s1: 2, s2: 3, s3: 1 }),
+  right: (p) => labelSlots(p, { s1: 0, s2: 1, s3: 2, s4: 3 }),
+  wrong: (p) => labelSlots(p, { s1: 1, s2: 0, s3: 3, s4: 2 }),
 };
 
 /**
@@ -315,7 +334,8 @@ const position: Pair = {
 
 async function calcAnswer(page: Page, value: string, unit: string): Promise<void> {
   await id(page, "quiz-v2-calc-value").fill(value);
-  await id(page, "quiz-v2-calc-unit").selectOption(unit);
+  await id(page, "quiz-v2-calc-unit").click();
+  await id(page, `quiz-v2-calc-unit-option-${unit}`).click();
 }
 
 /** calc: right {"value":"1.6","unit":"pg"}, wrong {"value":"3.2","unit":"pg"}. */

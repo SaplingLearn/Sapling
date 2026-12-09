@@ -215,6 +215,40 @@ it("offers self-assessment only when we could not check", () => {
   expect(screen.queryByTestId("quiz-v2-self-assess")).toBeNull();
 });
 
+it("does not say its own heading again as the first line under it", () => {
+  // The server's remark for an unchecked answer IS the heading.
+  render(
+    <Feedback
+      result={{
+        ...UNGRADED,
+        feedback: { ...UNGRADED.feedback, explanation: "We couldn't check this one. The rate levels off." },
+      }}
+      onSelfAssess={vi.fn()}
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-verdict")).toHaveTextContent("We couldn't check this one");
+  expect(screen.getByTestId("quiz-v2-explanation")).toHaveTextContent(/^The rate levels off\.$/);
+});
+
+it("draws no empty line when the heading was all the server had to say", () => {
+  render(
+    <Feedback
+      result={{ ...UNGRADED, feedback: { ...UNGRADED.feedback, explanation: "We couldn't check this one." } }}
+      onSelfAssess={vi.fn()}
+    />,
+  );
+  expect(screen.queryByTestId("quiz-v2-explanation")).toBeNull();
+});
+
+it("says once that a self-assessment is not mastery: under the buttons, then as the reason", () => {
+  const ungraded = { ...UNGRADED, mastery: { moved: false, unmoved_reason: "ungraded", concepts: [] } };
+  const { rerender } = render(<Feedback result={ungraded} onSelfAssess={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-self-assess")).toBeInTheDocument();
+  expect(screen.queryByTestId("quiz-v2-unmoved")).toBeNull();
+  rerender(<Feedback result={ungraded} onSelfAssess={vi.fn()} selfAssessed />);
+  expect(screen.getByTestId("quiz-v2-unmoved")).toHaveTextContent("doesn't count towards your mastery");
+});
+
 it("points at the model answer", () => {
   render(<Feedback result={UNGRADED} onSelfAssess={vi.fn()} />);
   expect(screen.getByTestId("quiz-v2-ungraded")).toHaveTextContent("model answer");
@@ -399,6 +433,26 @@ it("shows the misconception line", () => {
 it("says nothing when there is no misconception to name", () => {
   render(<Feedback result={result()} />);
   expect(screen.queryByTestId("quiz-v2-misconception")).toBeNull();
+});
+
+it("never prints the misconception's filing key as if it were a sentence", () => {
+  // What the server really sends: the snake_case key the mistake is filed
+  // under. It names the mistake to the system, not to the student.
+  render(
+    <Feedback
+      result={result({
+        outcome: "wrong",
+        feedback: {
+          verdict: "wrong",
+          explanation: "They line up first.",
+          parts: [],
+          misconception: "confuses_meiosis_i_and_ii",
+        },
+      })}
+    />,
+  );
+  expect(screen.queryByTestId("quiz-v2-misconception")).toBeNull();
+  expect(screen.getByTestId("quiz-v2-feedback")).not.toHaveTextContent("confuses_meiosis_i_and_ii");
 });
 
 // ── the house button ────────────────────────────────────────────────────────

@@ -36,8 +36,11 @@ export function SessionFooter({ leading, children }: SessionFooterProps) {
   return (
     <div className="flex min-h-9 flex-wrap items-center gap-2" data-testid="quiz-v2-footer">
       {leading}
-      <span className="flex-1" />
-      {children}
+      {/* One group, pushed to the row's end. The buttons used to be loose
+          beside a spacer, so on a phone the row broke between them: the
+          retry round left Check alone at the start of a second line, and
+          the answering row sat left where the verdict's row sits right. */}
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">{children}</div>
     </div>
   );
 }
