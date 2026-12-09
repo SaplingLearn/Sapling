@@ -23,6 +23,15 @@ export const SCREENS = [
 export type ScreenId = (typeof SCREENS)[number]["id"];
 export const LAST = SCREENS.length - 1;
 
+/**
+ * The guided flow (flag `guided_onboarding`): the "Get to know Sapling"
+ * chapter's two places ask for a daily
+ * goal ("tour", only with Study shown: goal.ts asksGoal) and show the plan
+ * ("features") instead of the tour; this chapter list goes with the goal. The places
+ * are the same, so a stored draft's numbers mean the same in either flow.
+ */
+export const GUIDED_CHAPTERS: readonly string[] = CHAPTERS.map(c => (c === "Get to know Sapling" ? "Your goal" : c));
+
 export function screenIndex(id: ScreenId): number {
   return SCREENS.findIndex(s => s.id === id);
 }

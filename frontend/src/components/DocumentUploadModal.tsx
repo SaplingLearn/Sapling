@@ -23,10 +23,11 @@ import { cn } from "@/lib/cn";
 import { libraryNext } from "@/lib/libraryNext";
 import { useIsNavHidden } from "@/lib/useNavHidden";
 import { LibraryNextCtas } from "@/components/library/LibraryNextCtas";
+import { UPLOAD_ACCEPT, UPLOAD_ALLOWED, UPLOAD_MAX_BYTES } from "@/lib/uploadLimits";
 
 const MAX_FILES = 5;
-const MAX_SIZE = 100 * 1024 * 1024;
-const ALLOWED = /\.(pdf|docx|pptx|xlsx)$/i;
+const MAX_SIZE = UPLOAD_MAX_BYTES;
+const ALLOWED = UPLOAD_ALLOWED;
 /** The inline "+ Add a course" search shows while the student has fewer courses than this. */
 const INLINE_ADD_COURSE_BELOW = 10;
 /** How many of a processed file's concepts its row previews. */
@@ -394,7 +395,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                 data-testid="upload-modal-file-input"
                 type="file"
                 multiple
-                accept=".pdf,.docx,.pptx,.xlsx"
+                accept={UPLOAD_ACCEPT}
                 hidden
                 onChange={e => {
                   if (e.target.files) addFiles(Array.from(e.target.files));

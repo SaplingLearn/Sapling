@@ -98,7 +98,23 @@ export type Handoff = { route: string } | { page: string };
  * (the backend redirects to Google); it brings the student back to the
  * Connected accounts when they chose Gradescope too, where they sign in to it.
  */
+/** Where the hand-off goes first: the one place handoffFor and handoffLabel agree on. */
+function handoffFirst(conn: ConnChoices): "gcal" | "gradescope" | "dashboard" {
+  if (conn.gcal) return "gcal";
+  return conn.gradescope ? "gradescope" : "dashboard";
+}
+
+/** What the button into the hand-off says (the guided first-map step). */
+export function handoffLabel(conn: ConnChoices): string {
+  return {
+    gcal: "Continue to Google Calendar",
+    gradescope: "Continue to Gradescope",
+    dashboard: "Go to my dashboard",
+  }[handoffFirst(conn)];
+}
+
 export function handoffFor(userId: string, conn: ConnChoices): Handoff {
-  if (conn.gcal) return { page: calendarAuthUrl(userId, conn.gradescope ? "/settings/connections" : undefined) };
-  return { route: conn.gradescope ? "/settings/connections" : "/dashboard" };
+  const first = handoffFirst(conn);
+  if (first === "gcal") return { page: calendarAuthUrl(userId, conn.gradescope ? "/settings/connections" : undefined) };
+  return { route: first === "gradescope" ? "/settings/connections" : "/dashboard" };
 }

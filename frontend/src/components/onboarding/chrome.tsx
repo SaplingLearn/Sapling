@@ -74,15 +74,21 @@ const STEP_FILL = "h-full rounded-full bg-accent [transition:width_500ms_var(--e
  * from a screen reader, which is told "Step n of 7: name" instead (the
  * count is flow.ts CHAPTERS').
  */
-export function Progress({ active, screen, done }: { active: boolean; screen: number; done: number[] }) {
+export function Progress({ active, screen, done, chapters = CHAPTERS }: {
+  active: boolean;
+  screen: number;
+  done: number[];
+  /** The chapters' names: the guided flow names one differently (flow.ts GUIDED_CHAPTERS). */
+  chapters?: readonly string[];
+}) {
   const current = SCREENS[screen].ch;
   return (
     <div className="ob-progress flex flex-col items-center gap-2" style={fade(active)} aria-hidden={!active}>
       <p className="sr-only" data-testid="onboarding-step">
-        Step {current + 1} of {CHAPTERS.length}: {CHAPTERS[current]}
+        Step {current + 1} of {chapters.length}: {chapters[current]}
       </p>
       <div className="flex items-center gap-1.5">
-        {CHAPTERS.map((label, i) => {
+        {chapters.map((label, i) => {
           const total = SCREENS.filter(s => s.ch === i).length;
           const pos = SCREENS.slice(0, screen + 1).filter(s => s.ch === i).length;
           const isCurrent = current === i;
@@ -101,7 +107,7 @@ export function Progress({ active, screen, done }: { active: boolean; screen: nu
         })}
       </div>
       <p className="m-0 whitespace-nowrap text-sm leading-none text-text-muted [text-shadow:var(--ob-halo)]" aria-hidden="true">
-        <span className="font-medium text-text">{CHAPTERS[current]}</span> · {current + 1} of {CHAPTERS.length}
+        <span className="font-medium text-text">{chapters[current]}</span> · {current + 1} of {chapters.length}
       </p>
     </div>
   );

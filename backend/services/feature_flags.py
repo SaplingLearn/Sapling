@@ -129,6 +129,15 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "chips and a note, asked two minutes into a page (paced and cooled "
             "down by lib/feedbackPacing.ts). Off: it never opens on its own; the "
             "end-of-session prompt is unaffected.", True),
+    # The guided onboarding (frontend/src/components/onboarding: goal.ts,
+    # guidedScreens.tsx, FirstMapStep.tsx): the tour's two screens ask for a
+    # daily goal (with Study shown) and show the plan, and a student with
+    # courses (and the Library shown) builds a first map from one file after
+    # the save. Frontend only; no API reads it. Off: the flow is as before.
+    FlagDef("guided_onboarding", ("off", "on"),
+            "The guided onboarding: asks for a daily goal, shows the plan, and "
+            "(with courses) builds the first map from one uploaded file after "
+            "setup. Off: the classic flow.", True),
     # docs/safety/crisis-support.md: the crisis-support path. On: a student
     # message that states suicidal ideation, self-harm or acute danger gets
     # the fixed resources card INSTEAD of a model turn, on every surface

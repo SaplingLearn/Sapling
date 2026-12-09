@@ -173,6 +173,8 @@ const FLAG_KILL_SWITCHES = [
   // reconciliation (#685). No job reads it; shared so the switch reads the
   // same on every service.
   "posthog_erasure_sweep",
+  // the guided onboarding (frontend only; shared so the switch reads the same everywhere)
+  "guided_onboarding",
   // docs/safety/crisis-support.md: the crisis-support screen on student AI
   // routes. No job reads it; shared so the switch reads the same everywhere.
   "crisis_support",

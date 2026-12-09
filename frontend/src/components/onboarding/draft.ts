@@ -6,6 +6,7 @@
 import type { OnboardingCourse } from "@/lib/api";
 import { readOnboardingDraft } from "@/lib/onboardingDraft";
 import { LAST, SCREENS, screenIndex, type ConnChoices, type ScreenId } from "./flow";
+import { GOAL_OPTIONS } from "./goal";
 
 export interface Draft {
   /** The first name to call the student by. */
@@ -33,6 +34,8 @@ export interface Draft {
   privOk: boolean;
   /** Accounts to connect once the profile is saved. */
   conn: ConnChoices;
+  /** The guided flow's daily goal in minutes (goal.ts); 0 = not chosen. */
+  goal: number;
   screen: number;
   /** Finished chapter indexes; each one grows a cluster on the graph. */
   done: number[];
@@ -42,7 +45,7 @@ export const EMPTY_DRAFT: Draft = {
   name: "", lastName: "", dobM: "", dobD: "", dobY: "", school: "", year: "", majors: [], minors: [],
   courses: [], coursesLater: false,
   termsEnd: false, termsOk: false, privEnd: false, privOk: false,
-  conn: {}, screen: 0, done: [],
+  conn: {}, goal: 0, screen: 0, done: [],
 };
 
 const TERMS_SCREEN = screenIndex("terms");
@@ -95,6 +98,8 @@ export function loadDraft(userId: string): Draft | null {
   if (!saved) return null;
   const merged = { ...EMPTY_DRAFT, ...saved, ...NOT_AGREED } as Draft & Record<string, unknown>;
   const d = saved.flow === DRAFT_FLOW ? merged : fromNineScreens(merged);
+  // Only a goal the screen offers; anything else is asked again.
+  d.goal = GOAL_OPTIONS.some(o => o.minutes === d.goal) ? d.goal : 0;
   // The stamp is storage's, and so were the versions older drafts kept beside those answers.
   delete d.flow;
   delete d.termsVersion;
@@ -102,9 +107,11 @@ export function loadDraft(userId: string): Draft | null {
   return resumable(d) ? { ...d, screen: Math.min(d.screen, TERMS_SCREEN) } : null;
 }
 
-/** Whether the screen's answers let the student move on. */
-export function canAdvance(id: ScreenId, d: Draft, age: number | null, blocked: boolean): boolean {
+/** Whether the screen's answers let the student move on. `goal`: the guided
+ * flow asks for a daily goal in the tour's place (goal.ts asksGoal). */
+export function canAdvance(id: ScreenId, d: Draft, age: number | null, blocked: boolean, goal = false): boolean {
   switch (id) {
+    case "tour": return !goal || d.goal > 0;
     case "name": return d.name.trim().length > 0;
     case "birthday": return !blocked && age !== null && age >= 13;
     case "school": return d.school === "bu";
