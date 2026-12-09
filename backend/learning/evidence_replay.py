@@ -45,7 +45,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from learning import bkt, fsrs
-from learning.evidence import Evidence, evidence_weight, is_strong_channel
+from learning.evidence import Evidence, evidence_weight, in_same_sitting, is_strong_channel
 from learning.learner_state import LearnerState, _from_row, _parse_ts, state_row, unmeasured_state
 from learning.params import (
     BKT_L0,
@@ -54,6 +54,7 @@ from learning.params import (
     FSRS_RETENTION_DEFAULT,
     FSRS_S0_GOOD,
     LADDER_MAX_RUNG,
+    WEIGHT_SAME_SITTING,
 )
 
 _ONE_DAY = timedelta(days=1)
@@ -249,6 +250,12 @@ class Observation:
     recheck: bool
     retention: float | None
     propagated_to: tuple[str, ...] | None  # None: written before A123 journaled it
+    # Spec §13 A156: the row's weight without the same-sitting factor, when the
+    # writer journaled it WITH that factor (None otherwise: every row from
+    # before A156, and every first answer of a sitting). A void can only take
+    # answers away, so it can only end a sitting earlier: the replay re-decides
+    # these rows alone, and a row journaled at its full weight replays as written.
+    unsat_weight: float | None = None
 
 
 def _number(value) -> float:
@@ -269,21 +276,45 @@ def _derived_recheck(row: Mapping, *, channel, correct, idk, assisted, max_rung,
     if not (correct and not assisted and max_rung == 0):
         return False
     confidence = row.get("confidence")
-    found = [
+    # Spec §13 A156: a same-sitting answer's weight carries WEIGHT_SAME_SITTING
+    # too. A row from before A123 predates it (False matches it exactly); the
+    # search reads the recheck flag either way, and only that flag is returned.
+    found = {
         flag
         for flag in (False, True)
+        for sitting in (False, True)
         if evidence_weight(
             Evidence(
                 node_id=str(row.get("node_id")), channel=channel, correct=correct, idk=idk,
                 assisted=assisted, max_rung=max_rung, confidence=confidence,
-                same_session_recheck=flag,
+                same_session_recheck=flag, same_sitting=sitting,
             )
         )
         == weight
-    ]
+    }
     if len(found) != 1:
         raise ReplayError("journal recheck flag undecidable from its weight")
-    return found[0]
+    return found.pop()
+
+
+def _sitting_free_weight(
+    row: Mapping, *, channel, correct, idk, assisted, max_rung, recheck, weight
+) -> float | None:
+    """Spec §13 A156: the weight the row would carry outside a sitting, when
+    its journaled weight is exactly that times WEIGHT_SAME_SITTING (the writer
+    applied the factor); None when it is not (the factor was not applied)."""
+    try:
+        base = evidence_weight(
+            Evidence(
+                node_id=str(row.get("node_id")), channel=channel, correct=correct, idk=idk,
+                assisted=assisted, max_rung=max_rung, confidence=row.get("confidence"),
+                same_session_recheck=recheck, multi_concept=row.get("multi_concept") is True,
+            )
+        )
+    except ValueError:  # a row Evidence refuses carries no factor the writer derived
+        return None
+    damped = base * WEIGHT_SAME_SITTING
+    return base if damped != base and weight == damped else None
 
 
 def observation(row: Mapping) -> Observation:
@@ -330,11 +361,24 @@ def observation(row: Mapping) -> Observation:
         raise
     except Exception as exc:  # KeyError, a bad timestamp, a model refusal
         raise ReplayError("journal row unreadable") from exc
+    unsat_weight = _sitting_free_weight(
+        row, channel=channel, correct=correct, idk=idk, assisted=assisted,
+        max_rung=max_rung, recheck=recheck, weight=weight,
+    )
     return Observation(
         id=event_id, node_id=node_id, at=at, channel=channel, correct=correct, idk=idk,
         assisted=assisted, max_rung=max_rung, weight=weight, recheck=recheck,
-        retention=retention, propagated_to=targets,
+        retention=retention, propagated_to=targets, unsat_weight=unsat_weight,
     )
+
+
+def replayed_weight(ob: Observation, st: LearnerState, now: datetime) -> float:
+    """Spec §13 A156: the weight a row takes in the replay — as journaled,
+    unless the writer applied the same-sitting factor and the replayed history
+    (with void answers gone) no longer puts the row in a sitting."""
+    if ob.unsat_weight is not None and not in_same_sitting(st.fsrs_last_review_at, now):
+        return ob.unsat_weight
+    return ob.weight
 
 
 def journaled_seeds(rows: Iterable[Mapping]) -> dict[str, float]:
@@ -465,9 +509,10 @@ def replay(
         op = [ob for ob in op if ob.node_id in owned]
         for ob, learn in zip(op, bkt.learn_steps([ob.node_id for ob in op]), strict=True):
             st = load(ob.node_id)
+            weight = replayed_weight(ob, st, now)
             trace[ob.id] = observe(
                 st, channel=ob.channel, correct=ob.correct, idk=ob.idk, assisted=ob.assisted,
-                max_rung=ob.max_rung, weight=ob.weight, recheck=ob.recheck, now=now,
+                max_rung=ob.max_rung, weight=weight, recheck=ob.recheck, now=now,
                 retention=ob.retention, learn=learn,
             )
             stored[ob.node_id] = state_row(st, now)
@@ -477,7 +522,7 @@ def replay(
                 tst = load(target_id)
                 p_stored = propagate(
                     tst, channel=channel, correct=target_correct, weight=target_weight,
-                    source_weight=ob.weight, now=now,
+                    source_weight=weight, now=now,
                 )
                 stored[target_id] = state_row(replace(tst, p_known=p_stored), now)
                 before = shown.get(target_id)

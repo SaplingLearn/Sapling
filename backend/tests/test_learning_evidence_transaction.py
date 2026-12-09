@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from learning import bkt
+from learning.params import WEIGHT_SAME_SESSION_RECHECK, WEIGHT_SAME_SITTING
 from learning.evidence import Evidence, PlanningPersistenceUnavailable
 from learning.evidence_transaction import (
     EvidenceObservationSuperseded,
@@ -134,7 +135,9 @@ def test_cross_session_legacy_exposure_cannot_certify_a_fresh_independent_observ
     assert observation["previously_seen"] is True and observation["independent"] is False
     # This reconciles provenance only; cross-session exposure is not silently
     # converted into the distinct same-session weighted recheck policy.
-    assert event["weight"] == 1.0 and observation["same_session_recheck"] is False
+    # The two answers are moments apart, so the second is the same sitting
+    # (spec §13 A156): that factor alone, never the recheck's.
+    assert event["weight"] == WEIGHT_SAME_SITTING and observation["same_session_recheck"] is False
     assert payload == original
     receipt = receipt_with(factory, operation)
     assert receipt["observations"] == [observation]
@@ -155,7 +158,10 @@ def test_final_receipt_records_within_batch_hash_exposure_in_original_order(same
     assert [o["previously_seen"] for o in observations] == [False, True]
     assert [o["independent"] for o in observations] == [True, False]
     assert observations[1]["same_session_recheck"] is same_session
-    assert (transport.committed_events[1]["weight"] < 1.0) is same_session
+    # The second answer is the same sitting either way (spec §13 A156); only a
+    # same-session one is a recheck too.
+    recheck = WEIGHT_SAME_SESSION_RECHECK if same_session else 1.0
+    assert transport.committed_events[1]["weight"] == recheck * WEIGHT_SAME_SITTING
 
 
 def test_stale_unseen_snapshot_rebuilds_after_a_different_session_exposes_same_hash():
@@ -281,7 +287,12 @@ def test_stale_snapshot_recomputes_from_newer_scalar_not_old_prior():
     result = run_with(factory, {"evidence": [grade()]})
     assert len(calls) == 2
     assert result[0]["before"] == pytest.approx(p_after_other)
-    assert result[0]["after"] == pytest.approx(bkt.update(p_after_other, "free_response", True))
+    # The newer scalar is another answer on the concept moments ago (its
+    # fsrs_last_review_at is this operation's `now`), so the recompute reads
+    # this one as the same sitting (spec §13 A156).
+    assert result[0]["after"] == pytest.approx(
+        bkt.update(p_after_other, "free_response", True, weight=WEIGHT_SAME_SITTING)
+    )
     assert transport.committed_states["n1"]["opps"] == 2
 
 

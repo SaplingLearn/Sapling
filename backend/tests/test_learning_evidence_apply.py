@@ -26,6 +26,7 @@ from learning.params import (
     WEIGHT_LOW_CONFIDENCE,
     WEIGHT_PROPAGATION,
     WEIGHT_SAME_SESSION_RECHECK,
+    WEIGHT_SAME_SITTING,
 )
 
 NOW = datetime(2026, 9, 26, 12, 0, tzinfo=timezone.utc)
@@ -912,7 +913,14 @@ class TestApplyEvidence:
             edges=[],
         )
         rows = _event_rows(mocks)
-        assert [r["weight"] for r in rows] == [1.0, WEIGHT_SAME_SESSION_RECHECK, 1.0, 1.0]
+        # Every answer after the first is also the same sitting (spec §13 A156):
+        # only the matching hash is a recheck on top of that.
+        assert [r["weight"] for r in rows] == [
+            1.0,
+            WEIGHT_SAME_SESSION_RECHECK * WEIGHT_SAME_SITTING,
+            WEIGHT_SAME_SITTING,
+            WEIGHT_SAME_SITTING,
+        ]
 
     def test_idk_lowers_p_resets_streak_and_is_marked_in_the_journal(self):
         from learning import bkt

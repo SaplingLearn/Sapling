@@ -27,6 +27,7 @@ const REASON_WHY: Record<LoopCreditReason, string> = {
   recheck: "this idea was already checked earlier this session",
   low_confidence: "the tutor couldn't be fully sure how to read it",
   multi_concept: "it tests more than one concept at once",
+  same_sitting: "you'd already answered this concept in this sitting",
 };
 
 /** The result in a word or two: Right, Partly right (it counts in part), Not quite. */

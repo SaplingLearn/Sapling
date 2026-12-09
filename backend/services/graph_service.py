@@ -20,6 +20,7 @@ from learning.evidence import (
     PREREQ_RELATIONSHIP_TYPE,
     Evidence,
     evidence_weight,
+    in_same_sitting,
     planning_observation,
 )
 from learning.learner_state import LearnerState, read_states, state_row, unmeasured_state
@@ -1229,9 +1230,10 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
             )
             continue
         ev = _marked_repeat(ev, prepared, seen_checks, exposed_hashes)
+        st = states[ev.node_id]
+        ev = _marked_sitting(ev, st, now)
         w = evidence_weight(ev)
 
-        st = states[ev.node_id]
         # weight 0.0 (correct after H4..H6) returns p_before unchanged; a
         # correct re-check of a question already asked this session is not a
         # first attempt (spec §3.3): an opportunity only, it neither extends
@@ -1297,6 +1299,17 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
 
         _propagate_to(targets, prepared, states, w, now)
     return changes
+
+
+def _marked_sitting(ev: Evidence, st, now: datetime) -> Evidence:
+    """Spec §13 A156: the evidence marked a same-sitting answer when its concept
+    already had a graded answer of its own within the sitting window (an
+    earlier one in this operation included: it moved fsrs_last_review_at to
+    `now`). The weight it then derives is journaled, so the A123 replay
+    reproduces it without re-deciding the sitting."""
+    if ev.same_sitting or not in_same_sitting(st.fsrs_last_review_at, now):
+        return ev
+    return Evidence.model_validate({**ev.model_dump(), "same_sitting": True})
 
 
 def _marked_repeat(ev: Evidence, prepared, seen_checks: set, exposed_hashes: set[str]) -> Evidence:
