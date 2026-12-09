@@ -20,41 +20,51 @@ from typing import Annotated
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
-    JsonIntKeys,
     MAX_OPTIONS,
     MIN_OPTIONS,
     BaseAnswer,
     BaseKey,
     BasePayload,
     ItemInvalid,
+    JsonIntKeys,
     StrictModel,
     check_distinct,
     check_index,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "passage"
 
+MAX_PARTS = 4
 MIN_WORDS = 150
 MAX_WORDS = 400
 
 #: Said to the writer beside the shape. The word range is checked by code,
 #: not by the schema, so the shape alone never mentioned it: the real
 #: writer handed back 95 words and the item was dropped.
+#: The target is stated inside the band, not as the band: asked for "150 to
+#: 400" the writer aims at the floor (166 words in one real run, refused in
+#: another), and a passage a few words short is a whole long-form item lost.
 WRITER_RULES = (
-    f"the sentences together make a passage of {MIN_WORDS} to {MAX_WORDS} "
-    "words, in 2 to 4 paragraphs"
+    f"the sentences together make a passage of {MIN_WORDS + 60} to "
+    f"{MAX_WORDS - 60} words (refused under {MIN_WORDS} or over {MAX_WORDS}), "
+    "in 2 to 4 paragraphs"
 )
 
 
 class ChoicePart(StrictModel):
     kind: str = Field(pattern=r"^choice$")
-    prompt: str = Field(min_length=1, max_length=400)
-    options: list[str] = Field(min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
+    prompt: Annotated[str, clip_prose(400, "passage part prompt")] = (
+        Field(min_length=1, max_length=400))
+    options: Annotated[list[str], clip_list(MAX_OPTIONS, "passage part options")] = Field(
+        min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
 
 
 class EvidencePart(StrictModel):
     kind: str = Field(pattern=r"^evidence$")
-    prompt: str = Field(min_length=1, max_length=400)
+    prompt: Annotated[str, clip_prose(400, "passage part prompt")] = (
+        Field(min_length=1, max_length=400))
 
 
 class ChoiceKey(StrictModel):
@@ -63,15 +73,21 @@ class ChoiceKey(StrictModel):
 
 class EvidenceKey(StrictModel):
     sentence: int = Field(ge=0)
-    also_accept: list[int] = Field(default_factory=list, max_length=4)
+    also_accept: Annotated[list[int], clip_list(4, "passage also_accept")] = Field(
+        default_factory=list, max_length=4)
 
 
 class Payload(BasePayload):
-    source_label: str = Field(min_length=1, max_length=200)
+    source_label: Annotated[str, clip_prose(200, "passage source_label")] = Field(
+        min_length=1, max_length=200)
     sentences: list[str] = Field(min_length=3, max_length=60)
     #: Indices into `sentences` where a paragraph starts; 0 is implied.
-    paragraph_starts: list[int] = Field(default_factory=list, max_length=8)
-    parts: list[ChoicePart | EvidencePart] = Field(min_length=1, max_length=4)
+    paragraph_starts: Annotated[list[int], clip_list(8, "passage paragraph_starts")] = Field(
+        default_factory=list, max_length=8)
+    parts: Annotated[
+        list[ChoicePart | EvidencePart], clip_list(MAX_PARTS, "passage parts"),
+    ] = Field(
+        min_length=1, max_length=MAX_PARTS)
 
     @property
     def word_count(self) -> int:
@@ -79,7 +95,10 @@ class Payload(BasePayload):
 
 
 class Key(BaseKey):
-    parts: list[ChoiceKey | EvidenceKey] = Field(min_length=1, max_length=4)
+    parts: Annotated[
+        list[ChoiceKey | EvidenceKey], clip_list(MAX_PARTS, "passage key parts"),
+    ] = Field(
+        min_length=1, max_length=MAX_PARTS)
 
 
 class Answer(BaseAnswer):

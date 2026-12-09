@@ -12,6 +12,8 @@ the right answer — they know the process.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -21,6 +23,7 @@ from services.quiz_v2.types.base import (
     ItemInvalid,
     check_distinct,
     check_index,
+    clip_list,
 )
 
 KEY = "sequence"
@@ -31,14 +34,16 @@ MAX_ITEMS = 10
 
 class Payload(BasePayload):
     #: Already shuffled when stored: what the student sees is this order.
-    items: list[str] = Field(min_length=MIN_ITEMS, max_length=MAX_ITEMS)
+    items: Annotated[list[str], clip_list(MAX_ITEMS, "sequence items")] = Field(
+        min_length=MIN_ITEMS, max_length=MAX_ITEMS)
     #: True for the rank variant; the prompt says "most ... first".
     rank: bool = False
 
 
 class Key(BaseKey):
     #: The correct order, as indices into `items`.
-    order: list[int] = Field(min_length=MIN_ITEMS, max_length=MAX_ITEMS)
+    order: Annotated[list[int], clip_list(MAX_ITEMS, "sequence order")] = Field(
+        min_length=MIN_ITEMS, max_length=MAX_ITEMS)
 
 
 class Answer(BaseAnswer):

@@ -16,35 +16,41 @@ from typing import Annotated
 from pydantic import Field, model_validator
 
 from services.quiz_v2.types.base import (
-    JsonIntKeys,
     MAX_OPTIONS,
     MIN_OPTIONS,
     BaseAnswer,
     BaseKey,
     BasePayload,
     ItemInvalid,
+    JsonIntKeys,
     StrictModel,
     check_distinct,
     check_index,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "data"
 
+#: The parts form asks at most this many things about one chart.
+MAX_PARTS = 4
+
 
 class Series(StrictModel):
-    name: str = Field(min_length=1, max_length=80)
+    name: Annotated[str, clip_prose(80, "data series name")] = Field(min_length=1, max_length=80)
     values: list[float] = Field(min_length=1, max_length=50)
 
 
 class Chart(StrictModel):
     kind: str = Field(pattern=r"^(bar|line|table|scatter)$")
-    title: str = Field(min_length=1, max_length=200)
+    title: Annotated[str, clip_prose(200, "data chart title")] = Field(min_length=1, max_length=200)
     series: list[Series] = Field(min_length=1, max_length=6)
     categories: list[str] = Field(default_factory=list, max_length=50)
     units: str | None = Field(default=None, max_length=40)
     #: Spec §4.5: an accessible text description, read instead of the drawing.
     #: Required — a chart nobody can hear is not an accessible question (§17).
-    description: str = Field(min_length=1, max_length=1000)
+    description: Annotated[str, clip_prose(1000, "data chart description")] = Field(
+        min_length=1, max_length=1000)
     #: §16.2: synthetic data is allowed but must say so ("Example data").
     illustrative: bool = False
 
@@ -58,16 +64,20 @@ class Chart(StrictModel):
 
 
 class Part(StrictModel):
-    prompt: str = Field(min_length=1, max_length=400)
-    options: list[str] = Field(min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
+    prompt: Annotated[str, clip_prose(400, "data part prompt")] = (
+        Field(min_length=1, max_length=400))
+    options: Annotated[list[str], clip_list(MAX_OPTIONS, "data part options")] = Field(
+        min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
 
 
 class Payload(BasePayload):
     chart: Chart
     #: Either a single choice about the chart...
-    options: list[str] = Field(default_factory=list, max_length=MAX_OPTIONS)
+    options: Annotated[list[str], clip_list(MAX_OPTIONS, "data options")] = Field(
+        default_factory=list, max_length=MAX_OPTIONS)
     #: ...or several parts, each its own choice. Never both.
-    parts: list[Part] = Field(default_factory=list, max_length=4)
+    parts: Annotated[list[Part], clip_list(MAX_PARTS, "data parts")] = Field(
+        default_factory=list, max_length=MAX_PARTS)
 
     @model_validator(mode="after")
     def _one_shape_or_the_other(self):
@@ -78,7 +88,8 @@ class Payload(BasePayload):
 
 class Key(BaseKey):
     correct: int | None = None
-    parts: list[int] = Field(default_factory=list, max_length=4)
+    parts: Annotated[list[int], clip_list(MAX_PARTS, "data key parts")] = Field(
+        default_factory=list, max_length=MAX_PARTS)
 
 
 class Answer(BaseAnswer):

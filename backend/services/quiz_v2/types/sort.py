@@ -22,6 +22,7 @@ from services.quiz_v2.types.base import (
     JsonIntKeys,
     check_distinct,
     check_index,
+    clip_list,
 )
 
 KEY = "sort"
@@ -35,12 +36,14 @@ MAX_ITEMS = 12
 class Payload(BasePayload):
     buckets: list[str] = Field(min_length=MIN_BUCKETS, max_length=MAX_BUCKETS)
     #: Already shuffled when stored.
-    items: list[str] = Field(min_length=MIN_ITEMS, max_length=MAX_ITEMS)
+    items: Annotated[list[str], clip_list(MAX_ITEMS, "sort items")] = Field(
+        min_length=MIN_ITEMS, max_length=MAX_ITEMS)
 
 
 class Key(BaseKey):
     #: bucket_of[i] is the bucket index item i belongs in.
-    bucket_of: list[int] = Field(min_length=MIN_ITEMS, max_length=MAX_ITEMS)
+    bucket_of: Annotated[list[int], clip_list(MAX_ITEMS, "sort bucket_of")] = Field(
+        min_length=MIN_ITEMS, max_length=MAX_ITEMS)
 
 
 class Answer(BaseAnswer):

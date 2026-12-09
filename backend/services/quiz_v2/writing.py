@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Mapping, Sequence
 
 from agents import quiz_v2_writer
 from agents._providers import model_mode
@@ -45,12 +46,18 @@ async def write_items(
     course_id: str | None,
     groups: dict[int, str] | None = None,
     templates: dict[int, object] | None = None,
+    avoid: Mapping[str, Sequence[str]] | None = None,
 ) -> list[checking.Candidate]:
     """Every slot, written. Order is the planner's, not the model's.
 
     Results are re-sorted by slot after the batches come back: they finish
     out of order, and the served order is a decision the planner made (it
     interleaved the types and put the warm-ups first).
+
+    `avoid` is §6.5 step 4 said in advance: by concept node id, the stems
+    this student was already asked. The check drops a repeat either way;
+    a writer that was never shown the list can only find out by being
+    dropped, and its one top-up is then spent writing the same question.
     """
     batches = _batches(list(specs))
     if not batches:
@@ -68,7 +75,7 @@ async def write_items(
         async with gate:
             return await _write_batch(
                 batch, sources, user_id=user_id, course_id=course_id,
-                groups=groups, templates=templates)
+                groups=groups, templates=templates, avoid=avoid)
 
     results = await asyncio.gather(
         *(bounded(batch) for batch in batches), return_exceptions=True)
@@ -92,8 +99,9 @@ async def _write_batch(
     course_id: str | None,
     groups: dict[int, str] | None = None,
     templates: dict[int, object] | None = None,
+    avoid: Mapping[str, Sequence[str]] | None = None,
 ) -> list[checking.Candidate]:
-    briefs = [_brief(spec, sources, groups, templates) for spec in batch]
+    briefs = [_brief(spec, sources, groups, templates, avoid) for spec in batch]
     deps = SaplingDeps(
         user_id=user_id,
         course_id=course_id,
@@ -142,7 +150,7 @@ def _lined_up(items: list, batch: list) -> list[tuple]:
         seen: set[int] = set()
         for item in items:
             position = read(item.slot)
-            if position not in seen and type_at.get(position) == item.type_key:
+            if position not in seen and type_at.get(position) == _type_of(item):
                 seen.add(position)
         return len(seen)
 
@@ -152,8 +160,24 @@ def _lined_up(items: list, batch: list) -> list[tuple]:
     return [(item, best(item.slot)) for item in items]
 
 
+def _type_of(item) -> str:
+    """The type an item says it is, with a variant id read as its type.
+
+    A writer told "type: mc, variant mc.multi" answers `mc.multi` as often
+    as `mc`. Found with the real writer the first time a variant was asked
+    for on purpose: both `mc` slots and both `sequence` slots came back
+    named for their variant, failed the type check and were dropped. The
+    variant is not a type (spec §4), so it is read as the type it is a form
+    of; anything else is still a mismatch.
+    """
+    named = str(item.type_key)
+    base = named.split(".", 1)[0]
+    return base if named in catalog.VARIANTS.get(base, ()) else named
+
+
 def _brief(spec, sources: dict, groups: dict | None = None,
-           templates: dict | None = None) -> str:
+           templates: dict | None = None,
+           avoid: Mapping[str, Sequence[str]] | None = None) -> str:
     """One slot's brief, with its passages quoted as data.
 
     `groups` maps a slot position to the shared scenario it belongs to
@@ -171,9 +195,11 @@ def _brief(spec, sources: dict, groups: dict | None = None,
         difficulty=spec.difficulty,
         payload_shape=types.payload_shape(spec.type_key),
         key_shape=types.key_shape(spec.type_key),
+        variant=getattr(spec, "variant", None),
         section=(spec.sections or (None,))[0],
         source_mode=source.kind if source else grounding.GENERAL,
         passages=grounding.passages_for(source) if source else [],
+        avoid=[stem for stem in (avoid or {}).get(spec.concept_node_id, ()) if stem],
         group_stem=(groups or {}).get(spec.position),
         diagram=_diagram_brief(spec, templates),
         twin_of=getattr(spec, "twin_of", None),
@@ -210,7 +236,7 @@ def _candidate(item, by_slot: dict, sources: dict,
     spec = by_slot.get(item.slot if slot is None else slot)
     if spec is None:
         return None
-    if item.type_key != spec.type_key:
+    if _type_of(item) != spec.type_key:
         logger.info("quiz_v2: slot %s came back as %s, wanted %s",
                     item.slot, item.type_key, spec.type_key)
         return None
@@ -239,6 +265,19 @@ def _candidate(item, by_slot: dict, sources: dict,
     payload["source"] = (source.citation() if source
                          else {"kind": grounding.GENERAL})
     payload["explanation"] = item.explanation
+    # Spec §4: the variant the planner asked for is the server's fact too.
+    # The writer was told to write a ranking; whether it remembered the
+    # flag decides only which caption the student reads above it.
+    payload.update(catalog.VARIANT_FLAGS.get(getattr(spec, "variant", None) or "", {}))
+    # A slip with one reading (an option's text where its index belongs) is
+    # put right here rather than costing the student the question.
+    repaired = types.repair(spec.type_key, payload, key)
+    if repaired != (payload, key):
+        # Logged like a clip is (CLAUDE.md, bounds are local): a repair that
+        # starts happening on every item is a brief that needs rewording.
+        logger.info("quiz_v2: slot %s (%s) was repaired before the check",
+                    spec.position, spec.type_key)
+    payload, key = repaired
 
     # Spec §4.16 step 1, same rule as the concept and the source above: the
     # template's geometry is the server's fact. A writer that moved a slot,

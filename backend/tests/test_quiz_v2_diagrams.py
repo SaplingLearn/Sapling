@@ -200,6 +200,18 @@ def test_a_label_too_short_to_name_a_part_is_refused():
 # ── step 4: a solver with only the drawing can place every chip ─────────────
 
 
+def test_one_label_on_two_slots_is_redrawn_not_served():
+    """A sarcomere has two Z-discs, and the real drawer gave both slots the
+    one name. A chip answers one slot, so the item was refused as a shape
+    after every check had passed, with no redraw (two real runs)."""
+    labels = ["Z-disc", "M-line", " z-Disc", "Thick filament"]
+    verdict = check(labels, material="Z-disc M-line thick filament",
+                    blind_solved={"a": 0}, key={"a": 0})
+    assert not verdict.ok
+    assert verdict.retryable
+    assert "Z-disc" in verdict.retry_hint
+
+
 def test_a_perfect_blind_solve_passes():
     key = {"s1": 0, "s2": 1, "s3": 2}
     verdict = check(["nucleus", "cytoplasm", "membrane"], material=MATERIAL,

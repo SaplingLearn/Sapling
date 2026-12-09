@@ -54,6 +54,27 @@ def test_a_question_about_another_concept_is_dropped():
     assert run([candidate()], named="n_other")[0].gate_status == gating.DROPPED
 
 
+def test_a_design_question_the_checker_calls_no_concept_is_practice():
+    """`design` asks which variable is changed in an experiment ABOUT the
+    concept, and the checker is told not to name a concept that is only the
+    setting. It answered NONE for a sound item three real runs out of
+    three, which dropped it; a session of that type could not be built.
+    Not evidence for the concept, but a question: practice."""
+    asked = candidate(type_key="design")
+    assert run([asked], named=gating.NO_CONCEPT)[0].gate_status == gating.PRACTICE
+
+
+def test_a_design_question_about_another_listed_concept_is_still_dropped():
+    assert run([candidate(type_key="design")], named="n_other")[0].gate_status \
+        == gating.DROPPED
+
+
+def test_no_concept_still_drops_every_other_type():
+    for type_key in sorted(set(ITEMS) - gating.METHOD_TYPES):
+        asked = candidate(type_key=type_key)
+        assert run([asked], named=gating.NO_CONCEPT)[0].gate_status == gating.DROPPED, type_key
+
+
 def test_a_disputed_key_is_dropped():
     """An independent model reading what the student reads could not reach
     the stored answer: the item is unanswerable, not hard."""

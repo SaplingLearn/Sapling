@@ -11,6 +11,8 @@ thing.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -22,13 +24,16 @@ from services.quiz_v2.types.base import (
     ItemInvalid,
     check_distinct,
     check_index,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "predict"
 
 
 class Payload(BasePayload):
-    options: list[str] = Field(min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
+    options: Annotated[list[str], clip_list(MAX_OPTIONS, "predict options")] = Field(
+        min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
     #: Which reveal the client plays after Check.
     reveal: str = Field(default="text", pattern=r"^(text|cells|bar|line)$")
 
@@ -36,7 +41,8 @@ class Payload(BasePayload):
 class Key(BaseKey):
     correct: int = Field(ge=0)
     #: What the reveal shows. Keyed, not in the payload: it IS the answer.
-    reveal_text: str = Field(min_length=1, max_length=400)
+    reveal_text: Annotated[str, clip_prose(400, "predict reveal_text")] = (
+        Field(min_length=1, max_length=400))
 
 
 class Answer(BaseAnswer):

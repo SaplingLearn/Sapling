@@ -69,6 +69,21 @@ class Verdict:
 #: inline at three call sites, so "unavailable is not a pass" is one fact.
 UNAVAILABLE = Verdict(PRACTICE)
 
+#: What the concept check's "none of the listed concepts" is recorded as
+#: (`wire._align_all`), in place of a node id.
+NO_CONCEPT = "__none__"
+
+#: Types that ask about a METHOD, with the concept as the setting. `design`
+#: asks which variable is changed and which is measured in an experiment
+#: ABOUT the concept, and A119's checker is told to name what a question
+#: asks the student to find, "not a concept the question names only as its
+#: setting". So for these it answers NONE, correctly, every time: with the
+#: real checker a sound `design` item was dropped in three runs out of
+#: three, and a session of that type could not be built. NONE on one of
+#: these is "not evidence for this concept", which is PRACTICE; naming a
+#: DIFFERENT listed concept still drops it, as for any type.
+METHOD_TYPES = frozenset({"design"})
+
 
 def decide(alignment: str, key: str, *, grounded: bool) -> Verdict:
     """The loop's own rule, in this module's shape."""
@@ -189,6 +204,8 @@ async def _gate_one(candidate, *, check_alignment, solve_blind, concept_names,
     wanted = candidate.concept_node_id
     named = await check_alignment(candidate, concept_names)
     alignment = _alignment_of(named, wanted)
+    if named == NO_CONCEPT and candidate.type_key in METHOD_TYPES:
+        alignment = quiz_gates.ALIGNMENT_UNVERIFIED
 
     solved = await solve_blind(candidate)
     key = _key_of(solved, candidate)
@@ -351,6 +368,8 @@ def counts(candidates: list) -> dict[str, int]:
 
 
 __all__ = [
+    "METHOD_TYPES",
+    "NO_CONCEPT",
     "can_solve",
     "reads",
     "solve_options",

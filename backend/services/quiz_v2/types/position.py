@@ -11,6 +11,10 @@ one end is real, partial knowledge.
 
 from __future__ import annotations
 
+import logging
+
+from typing import Annotated
+
 from pydantic import Field, model_validator
 
 from services.quiz_v2.types.base import (
@@ -21,30 +25,69 @@ from services.quiz_v2.types.base import (
     StrictModel,
     check_distinct,
     check_index,
+    clamp,
+    clip_list,
+    clip_prose,
 )
+
+logger = logging.getLogger(__name__)
 
 KEY = "position"
 
 MIN_MARKERS = 3
 MAX_MARKERS = 8
+DEFAULT_TOL = 0.12
+
+#: Said to the writer beside the shape. `values` reads like "each marker's
+#: quantity", and the real writer filled it with them (1.25, 10, 2.5, 5 for
+#: four standard errors) on a scale that runs 0 to 1.
+WRITER_RULES = (
+    "order lists the marker indexes from the min_label end to the max_label "
+    "end; leave values and tol out, because a value is a place on the scale "
+    "between 0 and 1 and never the quantity a marker stands for"
+)
 
 
 class Scale(StrictModel):
-    min_label: str = Field(min_length=1, max_length=80)
-    max_label: str = Field(min_length=1, max_length=80)
+    min_label: Annotated[str, clip_prose(80, "position min_label")] = (
+        Field(min_length=1, max_length=80))
+    max_label: Annotated[str, clip_prose(80, "position max_label")] = (
+        Field(min_length=1, max_length=80))
 
 
 class Payload(BasePayload):
     scale: Scale
-    markers: list[str] = Field(min_length=MIN_MARKERS, max_length=MAX_MARKERS)
+    markers: Annotated[list[str], clip_list(MAX_MARKERS, "position markers")] = Field(
+        min_length=MIN_MARKERS, max_length=MAX_MARKERS)
 
 
 class Key(BaseKey):
     #: The correct order, as indices into `markers`.
-    order: list[int] = Field(min_length=MIN_MARKERS, max_length=MAX_MARKERS)
+    order: Annotated[list[int], clip_list(MAX_MARKERS, "position order")] = Field(
+        min_length=MIN_MARKERS, max_length=MAX_MARKERS)
     #: Optional exact positions, 0..1, indexed like `markers`.
-    values: list[float] = Field(default_factory=list, max_length=MAX_MARKERS)
-    tol: float = Field(default=0.12, gt=0.0, le=0.5)
+    values: Annotated[list[float], clip_list(MAX_MARKERS, "position values")] = Field(
+        default_factory=list, max_length=MAX_MARKERS)
+    tol: Annotated[float, clamp(None, 0.5, "position tol", unset=DEFAULT_TOL)] = Field(
+        default=DEFAULT_TOL, gt=0.0, le=0.5)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _values_off_the_scale_are_not_positions(cls, data):
+        """Values outside 0..1 are the markers' own quantities, written
+        where places on the scale belong. Moving each to the nearest end
+        would put every marker at 1.0 and call that a key; the ORDER is the
+        answer (spec §4.21) and is untouched, so the values are dropped and
+        the item is graded on order alone."""
+        if not isinstance(data, dict):
+            return data
+        values = data.get("values")
+        if isinstance(values, list) and any(
+                isinstance(v, (int, float)) and not isinstance(v, bool)
+                and not 0.0 <= v <= 1.0 for v in values):
+            logger.warning("quiz_v2: position values were off the 0..1 scale; dropped")
+            data = {k: v for k, v in data.items() if k != "values"}
+        return data
 
     @model_validator(mode="after")
     def _values_cover_every_marker(self):

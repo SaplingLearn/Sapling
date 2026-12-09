@@ -1691,9 +1691,44 @@ def _quiz_v2_fixtures() -> dict:
     return ITEMS
 
 
-def _quiz_v2_item(slot: int, type_key: str) -> dict:
+def _quiz_v2_variant_fixtures() -> dict:
+    """The fixtures for the variants a slot can ask for on purpose
+    (`mc.multi`, `sequence.rank`, the two calculation wordings)."""
+    try:
+        from tests.quiz_v2_fixtures import VARIANT_ITEMS
+    except Exception:  # noqa: BLE001 - the stack must still boot
+        return {}
+    return VARIANT_ITEMS
+
+
+def quiz_v2_prompt(prompt: str, slot: int, avoid: str = "") -> str:
+    """One slot's prompt: the fixture's, marked, and its own.
+
+    The fixture's words stay whole, so a journey still recognises the
+    question. The number is what makes it THIS slot's question: the same
+    fixture in two slots was one `question_hash`, the session's own repeat
+    guard dropped the second, and a session of one type served one item.
+
+    `avoid` is the slot's do-not-repeat block, as the writer's brief
+    carries it. A real writer that is shown a question it already asked
+    writes another; this does the same thing the only way a script can, by
+    taking the next unused number, so a second quiz on a concept is not
+    thrown away whole as repeats of the first.
+    """
+    numbered = f"{E2E_QUIZ_V2_MARKER} {prompt} (question {slot + 1})"
+    take = 2
+    while numbered in avoid:
+        numbered = f"{E2E_QUIZ_V2_MARKER} {prompt} (question {slot + 1}, take {take})"
+        take += 1
+    return numbered
+
+
+def _quiz_v2_item(slot: int, type_key: str, variant: str = "", avoid: str = "") -> dict:
     fixtures = _quiz_v2_fixtures()
     fixture = fixtures.get(type_key)
+    written_as = _quiz_v2_variant_fixtures().get(variant)
+    if fixture is not None and written_as is not None and written_as.get("type") == type_key:
+        fixture = written_as
     if fixture is None:
         # A slot asking for a type with no fixture gets a question, not a
         # 502 — one bad slot must not cost the whole session. The reported
@@ -1704,7 +1739,7 @@ def _quiz_v2_item(slot: int, type_key: str) -> dict:
         fixture = fixtures.get(type_key)
     if fixture is None:
         payload = {
-            "prompt": f"{E2E_QUIZ_V2_MARKER} Which phase separates the homologues?",
+            "prompt": quiz_v2_prompt("Which phase separates the homologues?", slot, avoid),
             "concept": {"name": "Meiosis"},
             "source": {"kind": "general"},
             "options": ["Anaphase I", "Anaphase II"],
@@ -1713,7 +1748,7 @@ def _quiz_v2_item(slot: int, type_key: str) -> dict:
     else:
         payload = dict(fixture["payload"])
         key = fixture["key"]
-        payload["prompt"] = f"{E2E_QUIZ_V2_MARKER} {payload['prompt']}"
+        payload["prompt"] = quiz_v2_prompt(payload["prompt"], slot, avoid)
     return {
         "slot": slot,
         "type_key": type_key,
@@ -1730,12 +1765,14 @@ def _quiz_v2_item(slot: int, type_key: str) -> dict:
     }
 
 
-#: SLOT n / type: <key> — the shape agents/quiz_v2_writer.py::slot_brief writes.
-_QUIZ_V2_SLOT = re.compile(r"^SLOT (\d+)\s*\n\s*type: ([a-z_]+)", re.M)
+#: SLOT n / type: <key> (<name>), variant <id> — the shape
+#: agents/quiz_v2_writer.py::slot_brief writes. The variant is optional.
+_QUIZ_V2_SLOT = re.compile(
+    r"^SLOT (\d+)\s*\n\s*type: ([a-z_]+)(?: \([^)\n]*\))?(?:, variant ([a-z_.]+))?", re.M)
 
 
 def _quiz_v2_write_handler(messages, info) -> ModelResponse:
-    """One item per slot, of exactly the type the slot asked for.
+    """One item per slot, of exactly the type and variant the slot asked for.
 
     Reading the slots back rather than returning a fixed list is the one
     place this file echoes the request, and it has to: the planner decides
@@ -1743,8 +1780,18 @@ def _quiz_v2_write_handler(messages, info) -> ModelResponse:
     journey through the other 25 types a journey through `mc`.
     """
     prompt = _last_user_prompt_text(messages)
-    slots = _QUIZ_V2_SLOT.findall(prompt) or [("0", E2E_QUIZ_V2_FALLBACK_TYPE)]
-    items = [_quiz_v2_item(int(n), type_key) for n, type_key in slots]
+    found = list(_QUIZ_V2_SLOT.finditer(prompt))
+    if not found:
+        items = [_quiz_v2_item(0, E2E_QUIZ_V2_FALLBACK_TYPE)]
+    else:
+        # A slot's brief runs to the next slot's, and its do-not-repeat
+        # block is inside it: each slot is shown only its own concept's.
+        ends = [m.start() for m in found[1:]] + [len(prompt)]
+        items = [
+            _quiz_v2_item(int(m.group(1)), m.group(2), m.group(3) or "",
+                          prompt[m.end():end])
+            for m, end in zip(found, ends, strict=True)
+        ]
     return ModelResponse(parts=[TextPart(content=json.dumps({"items": items}))])
 
 

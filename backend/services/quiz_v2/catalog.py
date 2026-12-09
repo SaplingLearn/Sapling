@@ -106,6 +106,65 @@ VARIANTS: dict[str, tuple[str, ...]] = {
     "fill": ("fill.single", "fill.multi"),
 }
 
+#: One slot in this many of a type is its alternate form: "Select all that
+#: apply" for `mc`, a ranking for `sequence`. The SECOND of every three, so a
+#: session with two of the type already has one, and a session of only that
+#: type is still two-thirds the form a student expects.
+VARIANT_EVERY = 3
+
+#: The payload flags a deliberate variant stands for. Once the planner has
+#: asked for the variant the flag is the server's fact, exactly as the
+#: concept and the source are: a writer that wrote a ranking and forgot
+#: ``rank`` would otherwise be shown with the caption for a timeline.
+VARIANT_FLAGS: dict[str, dict[str, bool]] = {
+    "mc.multi": {"multi": True},
+    "mc.tf_calc": {"calculation": True},
+    "tf.calc": {"calculation": True},
+    "sequence.rank": {"rank": True},
+}
+
+#: The preset whose `mc` and `tf` are worded as calculations (spec §4).
+CALCULATION_PRESET = "calc"
+
+
+def planned_variant(type_key: str, nth: int, *, calculation: bool = False) -> str | None:
+    """The variant the planner asks for on the `nth` slot (from 0) of a type.
+
+    Deterministic, like the rest of the plan: which slot is the multi-select
+    is a count, never a draw. `fill` is not planned: one gap or several is
+    the sentence's own shape, and `variant_of` records which it came out as.
+    """
+    alternate = nth % VARIANT_EVERY == 1
+    if type_key == "mc":
+        if alternate:
+            return "mc.multi"
+        return "mc.tf_calc" if calculation else "mc.single"
+    if type_key == "sequence":
+        return "sequence.rank" if alternate else "sequence.time"
+    if type_key == "tf":
+        return "tf.calc" if calculation else None
+    return None
+
+
+def variant_of(type_key: str, payload: dict) -> str | None:
+    """The variant an item IS, read off what was written (``quiz_v2_items.variant``).
+
+    From the payload rather than the plan, so the column never claims a
+    multi-select the writer did not write. None for a type with no variants.
+    """
+    if type_key == "mc":
+        if payload.get("multi") is True:
+            return "mc.multi"
+        return "mc.tf_calc" if payload.get("calculation") is True else "mc.single"
+    if type_key == "tf":
+        return "tf.calc" if payload.get("calculation") is True else None
+    if type_key == "sequence":
+        return "sequence.rank" if payload.get("rank") is True else "sequence.time"
+    if type_key == "fill":
+        blanks = sum(1 for part in payload.get("segments") or [] if isinstance(part, dict))
+        return "fill.multi" if blanks > 1 else "fill.single"
+    return None
+
 #: Spec §6.3: long types are capped at this share of a session, so a Deep quiz
 #: cannot be twenty passages.
 LONG_FORM_MAX_SHARE = 0.30
@@ -235,6 +294,7 @@ def config_payload() -> dict:
 
 __all__ = [
     "BY_KEY",
+    "CALCULATION_PRESET",
     "DEFAULT_ENTRY",
     "DEFAULT_LENGTH",
     "DEFAULT_PRESET",
@@ -249,11 +309,15 @@ __all__ = [
     "TYPES",
     "TYPE_KEYS",
     "VARIANTS",
+    "VARIANT_EVERY",
+    "VARIANT_FLAGS",
     "GraderKind",
     "Length",
     "Preset",
     "QuestionType",
     "config_payload",
     "entry_or_default",
+    "planned_variant",
     "session_budget_ms",
+    "variant_of",
 ]

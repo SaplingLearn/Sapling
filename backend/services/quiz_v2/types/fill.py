@@ -13,6 +13,8 @@ gap must not put the whole answer in front of a model.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field, model_validator
 
 from services.quiz_v2.types.base import (
@@ -22,6 +24,8 @@ from services.quiz_v2.types.base import (
     ItemInvalid,
     StrictModel,
     check_size,
+    clamp,
+    clip_list,
 )
 
 KEY = "fill"
@@ -33,7 +37,9 @@ class Blank(StrictModel):
     """A gap in the sentence. ``width`` is a rendering hint in characters."""
 
     blank: str = Field(min_length=1, max_length=40)
-    width: int | None = Field(default=None, ge=1, le=80)
+    width: Annotated[
+        int, Field(ge=1, le=80), clamp(1, 80, "fill width"),
+    ] | None = None
 
 
 class Numeric(StrictModel):
@@ -42,7 +48,8 @@ class Numeric(StrictModel):
 
 
 class BlankKey(StrictModel):
-    accepted: list[str] = Field(default_factory=list, max_length=12)
+    accepted: Annotated[list[str], clip_list(12, "fill accepted")] = Field(
+        default_factory=list, max_length=12)
     numeric: Numeric | None = None
 
     @model_validator(mode="after")

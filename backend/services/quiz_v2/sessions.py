@@ -916,6 +916,10 @@ def _store_items(session_id: str, passed: list[checking.Checked], sources: dict,
                 session_id=session_id,
                 position=candidate.slot,
                 type=candidate.type_key,
+                # Spec §4: the form the item came out as, read off the
+                # payload. The column was always NULL, so nothing could
+                # count multi-selects or show a ranking its own caption.
+                variant=catalog.variant_of(candidate.type_key, candidate.payload),
                 payload=candidate.payload,
                 concept_node_id=candidate.concept_node_id,
                 source=source.citation() if source else {"kind": "general"},

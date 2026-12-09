@@ -12,6 +12,8 @@ right sentence would score perfectly on precision alone. F1 = 1 is correct,
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field, model_validator
 
 from services.quiz_v2.types.base import (
@@ -20,6 +22,7 @@ from services.quiz_v2.types.base import (
     BasePayload,
     ItemInvalid,
     check_index,
+    clip_list,
 )
 
 KEY = "highlight"
@@ -28,8 +31,10 @@ KEY = "highlight"
 class Payload(BasePayload):
     #: One of the two, never both: whole sentences, or tokens for a
     #: finer-grained selection.
-    sentences: list[str] = Field(default_factory=list, max_length=40)
-    tokens: list[str] = Field(default_factory=list, max_length=300)
+    sentences: Annotated[list[str], clip_list(40, "highlight sentences")] = Field(
+        default_factory=list, max_length=40)
+    tokens: Annotated[list[str], clip_list(300, "highlight tokens")] = Field(
+        default_factory=list, max_length=300)
 
     @model_validator(mode="after")
     def _one_granularity(self):

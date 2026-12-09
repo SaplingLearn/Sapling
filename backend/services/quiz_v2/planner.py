@@ -26,16 +26,18 @@ are read by the session service and handed in.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Container
 
 from services.quiz_v2.catalog import (
     BY_KEY,
+    CALCULATION_PRESET,
     LENGTH_BY_KEY,
     LONG_FORM_MAX_SHARE,
     MAX_DIALOGUE_PER_SESSION,
     PRESET_BY_KEY,
     TYPE_KEYS,
+    planned_variant,
 )
 from services.quiz_v2.fit import Material, fit_for, substitute_for
 
@@ -115,6 +117,10 @@ class PlannedItem:
     stale: bool = False
     has_misconception: bool = False
     substitution_reason: str = ""
+    #: Spec §4: the form of the type this slot asks for (`mc.multi`,
+    #: `sequence.rank`), or None for a type with one form. The writer is
+    #: told it; the stored row records the form the item came out as.
+    variant: str | None = None
 
 
 @dataclass(frozen=True)
@@ -380,7 +386,27 @@ def plan_session(
             has_misconception=concept.has_misconception,
         ))
     _note_unusable_types(selected, concepts, items, notes)
+    items = _with_variants(items, calculation=preset == CALCULATION_PRESET)
     return Plan(items=items, notes=notes, groups=_group_runs(items, by_id, total))
+
+
+def _with_variants(items: list[PlannedItem], *, calculation: bool) -> list[PlannedItem]:
+    """Spec §4: which slots are a type's alternate form.
+
+    Variants are not types, so the picker never offers them and nothing
+    chose them: "Select all that apply" and ranking were in the catalog and
+    in the renderer, and no session ever asked for one. Counted per type in
+    plan order (`catalog.planned_variant`), so the same setup plans the same
+    forms every time.
+    """
+    seen: dict[str, int] = {}
+    out = []
+    for item in items:
+        nth = seen.get(item.type_key, 0)
+        seen[item.type_key] = nth + 1
+        out.append(replace(
+            item, variant=planned_variant(item.type_key, nth, calculation=calculation)))
+    return out
 
 
 def _group_runs(

@@ -31,9 +31,10 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic_ai import Agent
 
+from agents._bounded import clip_list_value, clip_prose_value
 from agents._providers import model_for
 from agents.deps import SaplingDeps
 from services.prompt_safety import INJECTION_GUARD_PROMPT
@@ -53,6 +54,13 @@ MAX_PROMPT_WORDS = 35
 
 #: Spec §6.4 rule 5: every item carries three hints, nudge to near-solution.
 HINTS_PER_ITEM = 3
+
+#: A hint is a question or a pointer, one or two sentences.
+MAX_HINT_CHARS = 400
+
+#: The explanation shown with the feedback: the payload's own bound
+#: (`services/quiz_v2/types/base.py::MAX_EXPLANATION_CHARS`).
+MAX_EXPLANATION_CHARS = 1000
 
 Bloom = Literal["remember", "understand", "apply", "analyze", "evaluate", "create"]
 
@@ -95,6 +103,29 @@ class WrittenItem(BaseModel):
     #: step 4: the source is what was USED, never what was hoped for).
     used_chunk_ids: list[str] = Field(default_factory=list)
 
+    # The bounds below are applied HERE, not stated in the schema. Claude's
+    # strict JSON output cannot hold a length or a count while it writes, so
+    # a schema bound would only be a sentence in a description, and an
+    # overshoot would fail the whole batch and spend an output retry
+    # (CLAUDE.md, "Structured-output bounds are local on Claude"). One long
+    # explanation must not cost four questions.
+
+    @field_validator("explanation", mode="before")
+    @classmethod
+    def _clip_explanation(cls, explanation):
+        return clip_prose_value(
+            explanation, MAX_EXPLANATION_CHARS, "quiz_v2_write explanation")
+
+    @field_validator("hints", mode="before")
+    @classmethod
+    def _clip_hints(cls, hints):
+        """The first three, each cut to a hint's length."""
+        hints = clip_list_value(hints, HINTS_PER_ITEM, "quiz_v2_write hints")
+        if not isinstance(hints, list):
+            return hints
+        return [clip_prose_value(hint, MAX_HINT_CHARS, "quiz_v2_write hint")
+                for hint in hints]
+
 
 class WrittenBatch(BaseModel):
     items: list[WrittenItem]
@@ -111,6 +142,12 @@ _SYSTEM_PROMPT = (
     "- One unambiguous best answer. Distractors are plausible, each tied to a real "
     "misconception a student of this course would have, similar in length and "
     "grammar to the key. Never \"all of the above\" or \"none of the above\".\n"
+    "- Every question tests its slot's CONCEPT: a student who understands the "
+    "concept can answer it and one who does not cannot. A passage may also "
+    "mention a method, a neighbouring topic or a side fact; that is setting, "
+    "never the thing asked. An independent checker names the concept each "
+    "question tests, and a question it cannot tie to the slot's concept is "
+    "thrown away.\n"
     "- Stay inside the course's level and inside the passages you were given. "
     "Never state a fact the passages contradict. When you were given no passages, "
     "write from general knowledge of the course's subject and say nothing that "
@@ -137,10 +174,42 @@ _SYSTEM_PROMPT = (
     "the answer. An item whose every block is used is not a question.\n"
     "- payload_json and key_json are JSON objects in exactly the shape the slot "
     "names. Put nothing in payload_json that gives the answer away.\n"
+    "- every index in a key counts from 0: the first option, item, line or "
+    "sentence is 0, never 1.\n"
     "- used_chunk_ids names the passages you ACTUALLY used. An item written from "
     "general knowledge names none; claiming a passage you did not use makes the "
     "citation a lie.\n"
 )
+
+
+#: What each variant asks of the writer (spec §4). The id alone tells a model
+#: nothing, and the two that matter are easy to get half right: a
+#: "select all" with `multi` left false is refused as a single-answer item
+#: naming two answers, and a ranking with no measure in its prompt cannot be
+#: answered.
+VARIANT_RULES: dict[str, str] = {
+    "mc.single": "exactly one option is correct; multi stays false",
+    "mc.multi": (
+        "\"Select all that apply\": set multi to true, make TWO OR MORE options "
+        "correct but never all of them, list every correct index in the key, "
+        "and say in the prompt that more than one may apply"
+    ),
+    "mc.tf_calc": (
+        "the student must COMPUTE the answer: give the numbers in the prompt, "
+        "make every option a value with its unit, exactly one correct, and "
+        "set calculation to true"
+    ),
+    "tf.calc": (
+        "the statement is a computed claim, a number with its unit that the "
+        "student must work out to judge; set calculation to true"
+    ),
+    "sequence.time": "a process in the order it HAPPENS; rank stays false",
+    "sequence.rank": (
+        "an ordering by AMOUNT, not by time: set rank to true, and name in "
+        "the prompt the measure and which end comes first (\"most ... "
+        "first\"). No two items may tie"
+    ),
+}
 
 
 def build_agent() -> Agent[SaplingDeps, WrittenBatch]:
@@ -194,6 +263,11 @@ def slot_brief(
         f"  payload shape: {payload_shape}",
         f"  key shape: {key_shape}",
     ]
+    if variant in VARIANT_RULES:
+        # The variant is a form of the type, not a type: said here because
+        # a model handed "variant mc.multi" answers type_key "mc.multi".
+        lines.insert(2, f"  variant rule (type_key is still {type_key}): "
+                        f"{VARIANT_RULES[variant]}")
     if diagram:
         # Spec §4.16 step 1: a curated template. The writer fills the
         # labels; it never places them, and the geometry it returns is
@@ -239,6 +313,9 @@ def batch_message(briefs: list[str]) -> str:
 __all__ = [
     "HINTS_PER_ITEM",
     "MAX_BATCH_ITEMS",
+    "MAX_EXPLANATION_CHARS",
+    "MAX_HINT_CHARS",
+    "VARIANT_RULES",
     "MAX_CONCURRENT_BATCHES",
     "MAX_PROMPT_WORDS",
     "WrittenBatch",

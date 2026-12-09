@@ -74,6 +74,9 @@ def _spec(item: dict, names: dict[str, str]) -> planner.PlannedItem:
         type_key=str(item["type"]),
         difficulty=str(item.get("difficulty") or "medium"),
         blueprint_id=item.get("blueprint_id"),
+        # A new version is the same FORM: a missed "select all" is retried
+        # as one, not as the single-answer question beside it.
+        variant=item.get("variant"),
     )
 
 

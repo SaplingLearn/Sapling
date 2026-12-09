@@ -38,7 +38,7 @@ def wired(monkeypatch):
         wire, "_concept_needs",
         lambda user_id, course_id, chosen, **kw: (seen.concepts, course_id or "c1"))
     monkeypatch.setattr(wire, "_preferences", lambda user_id, course_id: {})
-    monkeypatch.setattr(wire, "_recent_hashes", lambda user_id, concepts: frozenset())
+    monkeypatch.setattr(wire, "_recently_asked", lambda user_id, concepts: {})
 
     async def open_session(**kw):
         seen.opened.append(kw)

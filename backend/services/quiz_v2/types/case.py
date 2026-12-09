@@ -18,31 +18,42 @@ from typing import Annotated
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
-    JsonIntKeys,
     MAX_OPTIONS,
+    MAX_STEM_CHARS,
     MIN_OPTIONS,
     BaseAnswer,
     BaseKey,
     BasePayload,
-    ItemInvalid,
-    StrictModel,
     ClippedText,
+    ItemInvalid,
+    JsonIntKeys,
+    StrictModel,
     check_distinct,
     check_index,
+    clamp,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "case"
 
+MAX_PARTS = 5
+
 
 class ChoicePart(StrictModel):
-    prompt: str = Field(min_length=1, max_length=400)
-    options: list[str] = Field(min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
+    prompt: Annotated[str, clip_prose(400, "case part prompt")] = (
+        Field(min_length=1, max_length=400))
+    options: Annotated[list[str], clip_list(MAX_OPTIONS, "case part options")] = Field(
+        min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
 
 
 class WrittenPart(StrictModel):
-    prompt: str = Field(min_length=1, max_length=400)
+    prompt: Annotated[str, clip_prose(400, "case part prompt")] = (
+        Field(min_length=1, max_length=400))
     written: bool = True
-    max_words: int | None = Field(default=None, ge=1, le=200)
+    max_words: Annotated[
+        int, Field(ge=1, le=200), clamp(1, 200, "case max_words"),
+    ] | None = None
 
 
 class ChoiceKey(StrictModel):
@@ -50,17 +61,22 @@ class ChoiceKey(StrictModel):
 
 
 class WrittenKey(StrictModel):
-    model_answer: str = Field(min_length=1, max_length=1500)
-    keywords: list[list[str]] = Field(default_factory=list, max_length=8)
+    model_answer: Annotated[str, clip_prose(1500, "case model_answer")] = Field(
+        min_length=1, max_length=1500)
+    keywords: Annotated[list[list[str]], clip_list(8, "case keywords")] = Field(
+        default_factory=list, max_length=8)
 
 
 class Payload(BasePayload):
-    stem: str = Field(min_length=1, max_length=4000)
-    parts: list[ChoicePart | WrittenPart] = Field(min_length=2, max_length=5)
+    stem: Annotated[str, clip_prose(MAX_STEM_CHARS, "case stem")] = Field(
+        min_length=1, max_length=MAX_STEM_CHARS)
+    parts: Annotated[list[ChoicePart | WrittenPart], clip_list(MAX_PARTS, "case parts")] = Field(
+        min_length=2, max_length=MAX_PARTS)
 
 
 class Key(BaseKey):
-    parts: list[ChoiceKey | WrittenKey] = Field(min_length=2, max_length=5)
+    parts: Annotated[list[ChoiceKey | WrittenKey], clip_list(MAX_PARTS, "case key parts")] = Field(
+        min_length=2, max_length=MAX_PARTS)
 
 
 class Answer(BaseAnswer):

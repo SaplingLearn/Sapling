@@ -270,14 +270,15 @@ async def _build(opened, *, user_id: str, course_id, concepts: list,
     """
     failed = False
     try:
-        recent = await asyncio.to_thread(_recent_hashes, user_id, concepts)
+        asked = await asyncio.to_thread(_recently_asked, user_id, concepts)
+        recent = _hashes_of(asked)
         async for frame in session_service.build(
             opened,
             user_id=user_id,
             course_id=course_id,
             concepts=concepts,
             types=types,
-            write_batch=_write_batch(user_id, course_id),
+            write_batch=_write_batch(user_id, course_id, avoid=_stems_of(asked)),
             ground=_ground(user_id, course_id),
             gate=_gate(user_id, course_id, concepts),
             draw=_draw(user_id, course_id),
@@ -483,28 +484,53 @@ def _session_material(user_id: str, course_id, names: dict[str, str]) -> dict:
     }
 
 
-def _recent_hashes(user_id: str, concepts: list) -> frozenset[str]:
-    """Spec §6.5 step 4: what this student has already been asked.
+def _recently_asked(user_id: str, concepts: list) -> dict[str, list[tuple[str, str]]]:
+    """Spec §6.5 step 4: what this student has already been asked, as
+    (question_hash, stem) by concept node id, newest first.
 
-    Read through the quiz's existing repetition helper, per concept, so v1
-    and v2 share one memory — a question the old quiz asked last week is
-    still a repeat. Per concept rather than per student because that is the
-    helper's shape, and because a repeat only matters within the concept it
-    was asked about.
+    Two memories, one list. This quiz's own items come first
+    (`store.recent_questions`): until they were read here, the guard knew
+    only the old quiz's attempts, so a student's second quiz on a concept
+    could be their first one again. The old quiz's attempts follow, through
+    its repetition helper, so a question it asked last week is still a
+    repeat. Per concept, because a repeat only matters within the concept
+    it was asked about.
+
+    The SAME entries are the hashes the check refuses and the stems the
+    writer is shown, capped together: a question the writer was not told
+    about is one it is not dropped for.
     """
     from services.quiz_v2.shared.repetition import recent_question_identities
 
-    found: set[str] = set()
+    try:
+        found = store.recent_questions(user_id, [c.node_id for c in concepts])
+    except Exception:  # noqa: BLE001 - a repeat is better than an outage
+        logger.warning("quiz_v2: repetition read failed", exc_info=True)
+        found = {}
     for concept in concepts:
+        asked = found.setdefault(concept.node_id, [])
+        known = {qhash for qhash, _ in asked}
         try:
-            found.update(
-                q.question_hash
-                for q in recent_question_identities(user_id, concept.node_id)
-                if q.question_hash
-            )
+            older = recent_question_identities(user_id, concept.node_id)
         except Exception:  # noqa: BLE001 - a repeat is better than an outage
             logger.warning("quiz_v2: repetition read failed", exc_info=True)
-    return frozenset(found)
+            continue
+        asked.extend(
+            (q.question_hash, q.stem) for q in older
+            if q.question_hash and q.question_hash not in known
+        )
+        del asked[store.RECENT_PER_CONCEPT:]
+    return found
+
+
+def _hashes_of(asked: dict) -> frozenset[str]:
+    return frozenset(qhash for entries in asked.values() for qhash, _ in entries)
+
+
+def _stems_of(asked: dict) -> dict[str, list[str]]:
+    return {node_id: [stem for _, stem in entries if stem]
+            for node_id, entries in asked.items()}
+
 
 
 def _ground(user_id: str, course_id):
@@ -713,7 +739,7 @@ async def _align_all(candidates, names, by_name, *, user_id, course_id) -> dict:
         else:
             # Named a concept that is not the course's, or NONE. A119
             # rejects both, and so does the gate: MISALIGNED, which drops.
-            found[str(verdict.item)] = "__none__"
+            found[str(verdict.item)] = gating.NO_CONCEPT
     return found
 
 
@@ -761,18 +787,19 @@ async def _solve_all(candidates, *, user_id, course_id) -> dict:
     return {str(s.item): str(s.answer) for s in solutions}
 
 
-def _write_batch(user_id: str, course_id):
+def _write_batch(user_id: str, course_id, *, avoid: dict | None = None):
     """Spec §6.4: the writer agent, batched and run concurrently.
 
     `groups` is §4.0's stem map, supplied per call by the session service —
-    it is the one caller that has the plan.
+    it is the one caller that has the plan. `avoid` is the do-not-repeat
+    list by concept (`_recently_asked`), the same for every batch.
     """
     async def write(specs, sources, groups=None, templates=None):
         from services.quiz_v2.writing import write_items
 
         return await write_items(
             specs, sources, user_id=user_id, course_id=course_id,
-            groups=groups, templates=templates)
+            groups=groups, templates=templates, avoid=avoid)
 
     return write
 
@@ -1132,11 +1159,12 @@ async def _write_spares(session_id: str, missed: list[dict], *,
         }
         concepts = [planner.ConceptNeed(node_id=node, name=name)
                     for node, name in names.items()]
-        recent = await asyncio.to_thread(_recent_hashes, user_id, concepts)
+        asked = await asyncio.to_thread(_recently_asked, user_id, concepts)
+        recent = _hashes_of(asked)
         await spare_writer.write(
             session_id, [i for i in todo if str(i["concept_node_id"]) in names],
             names=names,
-            write_batch=_write_batch(user_id, course_id),
+            write_batch=_write_batch(user_id, course_id, avoid=_stems_of(asked)),
             ground=_ground(user_id, course_id),
             gate=_gate(user_id, course_id, concepts),
             recent_hashes=recent,

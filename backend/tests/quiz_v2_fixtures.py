@@ -541,6 +541,80 @@ ITEMS: dict[str, dict[str, Any]] = {
 }
 
 
+#: variant id -> the same five things, plus the `type` it is a form of.
+#:
+#: Only the variants that are WRITTEN differently (spec §4): a payload flag
+#: the planner asks for on purpose (`catalog.VARIANT_FLAGS`). The plain forms
+#: (`mc.single`, `sequence.time`, both `fill` ones) are the fixtures above.
+#: A separate table, because every table-driven test iterates `ITEMS` as
+#: "one per type" and a twenty-seventh key would be a type that is not one.
+#:
+#: `sequence.rank` keeps the plain fixture's right and wrong ORDERS, so a
+#: journey that drags the same way answers both forms.
+VARIANT_ITEMS: dict[str, dict[str, Any]] = {
+    "mc.multi": {
+        "type": "mc",
+        "payload": _base(
+            "Which of these happen during meiosis I? Select all that apply.",
+            options=[
+                "Homologues pair",
+                "Sister chromatids separate",
+                "Crossing over",
+                "Four haploid cells form",
+            ],
+            multi=True,
+        ),
+        "key": {"correct": [0, 2]},
+        "right": {"selected": [0, 2]},
+        "wrong": {"selected": [1]},
+        "unanswered": {"selected": []},
+    },
+    "mc.tf_calc": {
+        "type": "mc",
+        "payload": _base(
+            "A cell holds 6.4 pg of DNA after S phase. How much does each cell "
+            "hold after meiosis II?",
+            options=["1.6 pg", "3.2 pg", "6.4 pg", "12.8 pg"],
+            calculation=True,
+        ),
+        "key": {"correct": [0]},
+        "right": {"selected": [0]},
+        "wrong": {"selected": [1]},
+        "unanswered": {"selected": []},
+    },
+    "tf.calc": {
+        "type": "tf",
+        "payload": _base(
+            "True or false?",
+            statement="A cell with 6.4 pg of DNA after S phase gives cells of "
+                      "3.2 pg each after meiosis II.",
+            calculation=True,
+        ),
+        "key": {"value": False},
+        "right": {"value": False},
+        "wrong": {"value": True},
+        "unanswered": {"value": None},
+    },
+    "sequence.rank": {
+        "type": "sequence",
+        "payload": _base(
+            "Rank these human cells by DNA per cell, most first.",
+            items=[
+                "Sperm cell",
+                "Primary spermatocyte after S phase",
+                "Mature red blood cell",
+                "Secondary spermatocyte",
+            ],
+            rank=True,
+        ),
+        "key": {"order": [1, 3, 0, 2]},
+        "right": {"order": [1, 3, 0, 2]},
+        "wrong": {"order": [2, 0, 3, 1]},
+        "unanswered": {"order": []},
+    },
+}
+
+
 def item(type_key: str) -> tuple[dict, dict]:
     """The fixture's (payload, key) for one type."""
     fixture = ITEMS[type_key]

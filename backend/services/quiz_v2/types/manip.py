@@ -11,6 +11,8 @@ Check is what makes it teach.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -21,6 +23,8 @@ from services.quiz_v2.types.base import (
     StrictModel,
     check_distinct,
     check_index,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "manip"
@@ -28,8 +32,9 @@ KEY = "manip"
 
 class Control(StrictModel):
     kind: str = Field(pattern=r"^slider$")
-    label: str = Field(min_length=1, max_length=120)
-    stops: list[str] = Field(min_length=2, max_length=8)
+    label: Annotated[str, clip_prose(120, "manip control label")] = (
+        Field(min_length=1, max_length=120))
+    stops: Annotated[list[str], clip_list(8, "manip stops")] = Field(min_length=2, max_length=8)
 
 
 class Payload(BasePayload):
@@ -42,7 +47,7 @@ class Key(BaseKey):
     stop: int = Field(ge=0)
     #: The outcome, revealed with the feedback. In the key, not the payload:
     #: showing it before the answer would give the question away.
-    outcome: str = Field(min_length=1, max_length=400)
+    outcome: Annotated[str, clip_prose(400, "manip outcome")] = Field(min_length=1, max_length=400)
 
 
 class Answer(BaseAnswer):

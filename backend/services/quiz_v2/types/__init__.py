@@ -113,6 +113,20 @@ def parse_answer(type_key: str, value: Any) -> BaseModel:
     return _parse(module_for(type_key).Answer, value, f"{type_key} answer")
 
 
+def repair(type_key: str, payload: dict, key: dict) -> tuple[dict, dict]:
+    """A writer's slip that has exactly one reading, put right (spec §6.5).
+
+    Run on what the writer sent, before it is validated. Not a second
+    chance at a wrong answer: a type's `repair` changes only the FORM of
+    something whose meaning is already fixed (the text of an option where
+    its index belongs, a spare entry no key points at), and returns its
+    input when it is not sure. Everything else is still `validate_item`'s
+    to refuse.
+    """
+    fix = getattr(module_for(type_key), "repair", None)
+    return fix(payload, key) if fix is not None else (payload, key)
+
+
 def validate_item(type_key: str, payload: Any, key: Any) -> tuple[BaseModel, BaseModel]:
     """Spec §6.5 step 1: parse both halves and run the type's own checks.
 
@@ -349,5 +363,6 @@ __all__ = [
     "parse_answer",
     "parse_key",
     "parse_payload",
+    "repair",
     "validate_item",
 ]

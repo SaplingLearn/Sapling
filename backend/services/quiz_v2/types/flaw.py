@@ -11,6 +11,8 @@ not broken is not a fix.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -20,6 +22,8 @@ from services.quiz_v2.types.base import (
     ClippedText,
     ItemInvalid,
     check_index,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "flaw"
@@ -29,13 +33,16 @@ MAX_LINES = 12
 
 
 class Payload(BasePayload):
-    lines: list[str] = Field(min_length=MIN_LINES, max_length=MAX_LINES)
+    lines: Annotated[list[str], clip_list(MAX_LINES, "flaw lines")] = Field(
+        min_length=MIN_LINES, max_length=MAX_LINES)
 
 
 class Key(BaseKey):
     wrong_line: int = Field(ge=0)
-    fix_model: str = Field(min_length=1, max_length=1000)
-    fix_keywords: list[list[str]] = Field(default_factory=list, max_length=6)
+    fix_model: Annotated[str, clip_prose(1000, "flaw fix_model")] = (
+        Field(min_length=1, max_length=1000))
+    fix_keywords: Annotated[list[list[str]], clip_list(6, "flaw fix_keywords")] = Field(
+        default_factory=list, max_length=6)
 
 
 class Answer(BaseAnswer):

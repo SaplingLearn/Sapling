@@ -12,6 +12,8 @@ ordering exercise — without them the student could assemble by elimination.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -21,6 +23,7 @@ from services.quiz_v2.types.base import (
     ItemInvalid,
     check_distinct,
     check_index,
+    clip_list,
 )
 
 KEY = "build"
@@ -31,7 +34,8 @@ MAX_BLOCKS = 10
 
 class Payload(BasePayload):
     #: Shuffled, and including decoys that belong in no correct sequence.
-    blocks: list[str] = Field(min_length=MIN_BLOCKS, max_length=MAX_BLOCKS)
+    blocks: Annotated[list[str], clip_list(MAX_BLOCKS, "build blocks")] = Field(
+        min_length=MIN_BLOCKS, max_length=MAX_BLOCKS)
 
 
 class Key(BaseKey):

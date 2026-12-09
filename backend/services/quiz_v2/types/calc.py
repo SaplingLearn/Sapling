@@ -16,6 +16,8 @@ a true and useful thing to say.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field, model_validator
 
 from services.quiz_v2.types.base import (
@@ -23,6 +25,8 @@ from services.quiz_v2.types.base import (
     BaseKey,
     BasePayload,
     ItemInvalid,
+    clamp,
+    clip_list,
 )
 
 KEY = "calc"
@@ -31,7 +35,8 @@ KEY = "calc"
 class Payload(BasePayload):
     #: The units the student picks from. One entry means the unit is fixed
     #: and shown, not chosen.
-    units: list[str] = Field(default_factory=list, max_length=8)
+    units: Annotated[list[str], clip_list(8, "calc units")] = (
+        Field(default_factory=list, max_length=8))
     allow_work: bool = True
 
 
@@ -40,9 +45,12 @@ class Key(BaseKey):
     unit: str | None = Field(default=None, max_length=40)
     tol_abs: float | None = Field(default=None, ge=0.0)
     tol_rel: float | None = Field(default=None, ge=0.0)
-    sig_figs: int | None = Field(default=None, ge=1, le=10)
+    sig_figs: Annotated[
+        int, Field(ge=1, le=10), clamp(1, 10, "calc sig_figs"),
+    ] | None = None
     #: The worked solution, shown with the feedback and recomputed in §6.5.
-    worked: list[str] = Field(default_factory=list, max_length=12)
+    worked: Annotated[list[str], clip_list(12, "calc worked")] = (
+        Field(default_factory=list, max_length=12))
 
     @model_validator(mode="after")
     def _one_tolerance_rule(self):

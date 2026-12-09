@@ -19,6 +19,8 @@ twice drops the item and substitutes the type.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field, field_validator, model_validator
 
 from services.quiz_v2.types.base import (
@@ -29,6 +31,7 @@ from services.quiz_v2.types.base import (
     StrictModel,
     check_distinct,
     check_index,
+    clip_list,
 )
 
 KEY = "label"
@@ -123,7 +126,8 @@ class Slot(StrictModel):
 class Payload(BasePayload):
     diagram: TemplateDiagram | GeneratedDiagram
     slots: list[Slot] = Field(min_length=MIN_SLOTS, max_length=MAX_SLOTS)
-    chips: list[str] = Field(min_length=MIN_SLOTS, max_length=MAX_SLOTS + 2)
+    chips: Annotated[list[str], clip_list(MAX_SLOTS + 2, "label chips")] = Field(
+        min_length=MIN_SLOTS, max_length=MAX_SLOTS + 2)
     #: Shown to the student: "AI-drawn diagram (simplified)" when it is ours.
     drawn_by: str = Field(pattern=r"^(library|ai)$")
 

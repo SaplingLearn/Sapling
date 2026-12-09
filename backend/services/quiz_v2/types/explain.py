@@ -12,6 +12,8 @@ padded one.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -21,6 +23,9 @@ from services.quiz_v2.types.base import (
     ClippedText,
     ItemInvalid,
     StrictModel,
+    clamp,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "explain"
@@ -30,18 +35,23 @@ MIN_WORDS = 3
 
 class Criterion(StrictModel):
     id: str = Field(min_length=1, max_length=40)
-    criterion: str = Field(min_length=1, max_length=400)
-    weight: float = Field(gt=0.0, le=1.0)
+    criterion: Annotated[str, clip_prose(400, "explain criterion")] = (
+        Field(min_length=1, max_length=400))
+    weight: Annotated[float, clamp(None, 1.0, "explain weight")] = Field(gt=0.0, le=1.0)
 
 
 class Payload(BasePayload):
     dictation: bool = True
-    max_words: int | None = Field(default=None, ge=1, le=400)
+    max_words: Annotated[
+        int, Field(ge=1, le=400), clamp(1, 400, "explain max_words"),
+    ] | None = None
 
 
 class Key(BaseKey):
-    model_answer: str = Field(min_length=1, max_length=3000)
-    rubric: list[Criterion] = Field(min_length=1, max_length=8)
+    model_answer: Annotated[str, clip_prose(3000, "explain model_answer")] = Field(
+        min_length=1, max_length=3000)
+    rubric: Annotated[list[Criterion], clip_list(8, "explain rubric")] = (
+        Field(min_length=1, max_length=8))
 
 
 class Answer(BaseAnswer):

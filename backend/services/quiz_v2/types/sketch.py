@@ -13,6 +13,8 @@ misses the knee still scores.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -21,6 +23,9 @@ from services.quiz_v2.types.base import (
     BasePayload,
     ItemInvalid,
     StrictModel,
+    clamp,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "sketch"
@@ -31,26 +36,32 @@ MAX_POINTS = 6
 
 class Axes(StrictModel):
     x_labels: list[str] = Field(min_length=2, max_length=12)
-    y_label: str = Field(min_length=1, max_length=80)
+    y_label: Annotated[str, clip_prose(80, "sketch y_label")] = Field(min_length=1, max_length=80)
 
 
 class KeyPoint(StrictModel):
     """A point the curve must pass near, in normalised 0..1 coordinates."""
 
-    x: float = Field(ge=0.0, le=1.0)
-    y: float = Field(ge=0.0, le=1.0)
-    tol: float = Field(default=0.12, gt=0.0, le=0.5)
+    x: Annotated[float, clamp(0.0, 1.0, "sketch x")] = Field(ge=0.0, le=1.0)
+    y: Annotated[float, clamp(0.0, 1.0, "sketch y")] = Field(ge=0.0, le=1.0)
+    tol: Annotated[float, clamp(None, 0.5, "sketch tol", unset=0.12)] = Field(
+        default=0.12, gt=0.0, le=0.5)
     #: What this point means, for the feedback ("the plateau after S phase").
-    label: str | None = Field(default=None, max_length=120)
+    label: Annotated[
+        str, clip_prose(120, "sketch point label"), Field(max_length=120),
+    ] | None = None
 
 
 class Payload(BasePayload):
     axes: Axes
-    key_points_hint: str | None = Field(default=None, max_length=300)
+    key_points_hint: Annotated[
+        str, clip_prose(300, "sketch key_points_hint"), Field(max_length=300),
+    ] | None = None
 
 
 class Key(BaseKey):
-    points: list[KeyPoint] = Field(min_length=MIN_POINTS, max_length=MAX_POINTS)
+    points: Annotated[list[KeyPoint], clip_list(MAX_POINTS, "sketch points")] = Field(
+        min_length=MIN_POINTS, max_length=MAX_POINTS)
     shape: str = Field(pattern=r"^(step|curve|line)$")
 
 

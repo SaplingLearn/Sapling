@@ -13,6 +13,8 @@ sees that the recognition landed and the reasoning did not.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -23,14 +25,17 @@ from services.quiz_v2.types.base import (
     BasePayload,
     check_distinct,
     check_index,
+    clip_list,
 )
 
 KEY = "why"
 
 
 class Payload(BasePayload):
-    options: list[str] = Field(min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
-    reasons: list[str] = Field(min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
+    options: Annotated[list[str], clip_list(MAX_OPTIONS, "why options")] = Field(
+        min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
+    reasons: Annotated[list[str], clip_list(MAX_OPTIONS, "why reasons")] = Field(
+        min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
 
 
 class Key(BaseKey):

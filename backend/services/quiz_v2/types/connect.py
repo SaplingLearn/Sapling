@@ -26,6 +26,7 @@ from services.quiz_v2.types.base import (
     JsonIntKeys,
     check_distinct,
     check_index,
+    clip_list,
 )
 
 KEY = "connect"
@@ -33,22 +34,59 @@ KEY = "connect"
 MIN_PAIRS = 3
 MAX_PAIRS = 8
 
+#: Said to the writer beside the shape. The two lists look independent, and
+#: the real writer added a spare entry to the right-hand one as a decoy;
+#: the columns must pair off exactly, so the whole item was dropped.
+WRITER_RULES = (
+    "left and right are the same length and pair off exactly: every right "
+    "entry is the match of one left entry, with no spare entries, and "
+    "pairs[i] is the index in right that belongs with left[i]"
+)
+
 
 class Payload(BasePayload):
-    left: list[str] = Field(min_length=MIN_PAIRS, max_length=MAX_PAIRS)
+    left: Annotated[list[str], clip_list(MAX_PAIRS, "connect left")] = Field(
+        min_length=MIN_PAIRS, max_length=MAX_PAIRS)
     #: Already shuffled when it is stored, so the order the student sees is
     #: the order in the payload and the key is read against it.
-    right: list[str] = Field(min_length=MIN_PAIRS, max_length=MAX_PAIRS)
+    right: Annotated[list[str], clip_list(MAX_PAIRS, "connect right")] = Field(
+        min_length=MIN_PAIRS, max_length=MAX_PAIRS)
 
 
 class Key(BaseKey):
     #: pairs[i] is the index in `right` that belongs with left[i].
-    pairs: list[int] = Field(min_length=MIN_PAIRS, max_length=MAX_PAIRS)
+    pairs: Annotated[list[int], clip_list(MAX_PAIRS, "connect pairs")] = Field(
+        min_length=MIN_PAIRS, max_length=MAX_PAIRS)
 
 
 class Answer(BaseAnswer):
     #: left index -> right index. Partial by nature: a student can match some.
     pairs: Annotated[dict[int, int], JsonIntKeys] = Field(default_factory=dict)
+
+
+def repair(payload: dict, key: dict) -> tuple[dict, dict]:
+    """Spare right-hand entries no pair uses are removed.
+
+    A writer that adds a decoy to the right column has written every pair
+    correctly and one line too many. The pairs say which entries are
+    matches, so the others can go and the key be renumbered, and nothing a
+    student is asked changes. Only when the key is whole: one distinct,
+    in-range entry per left item.
+    """
+    left, right, pairs = payload.get("left"), payload.get("right"), key.get("pairs")
+    if not (isinstance(left, list) and isinstance(right, list) and isinstance(pairs, list)):
+        return payload, key
+    whole = (
+        len(right) > len(left) == len(pairs) == len(set(map(str, pairs)))
+        and all(isinstance(p, int) and not isinstance(p, bool) and 0 <= p < len(right)
+                for p in pairs)
+    )
+    if not whole:
+        return payload, key
+    kept = [index for index in range(len(right)) if index in set(pairs)]
+    moved = {old: new for new, old in enumerate(kept)}
+    return ({**payload, "right": [right[index] for index in kept]},
+            {**key, "pairs": [moved[p] for p in pairs]})
 
 
 def validate_item(payload: Payload, key: Key) -> None:

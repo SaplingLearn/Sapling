@@ -12,15 +12,21 @@ question, and letting it through would send a shrug to the grader.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
+    MAX_STEM_CHARS,
     BaseAnswer,
     BaseKey,
     BasePayload,
     ClippedText,
     ItemInvalid,
     StrictModel,
+    clamp,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "scenario"
@@ -30,21 +36,26 @@ MIN_WORDS = 6
 
 class Criterion(StrictModel):
     id: str = Field(min_length=1, max_length=40)
-    criterion: str = Field(min_length=1, max_length=400)
-    weight: float = Field(gt=0.0, le=1.0)
+    criterion: Annotated[str, clip_prose(400, "scenario criterion")] = (
+        Field(min_length=1, max_length=400))
+    weight: Annotated[float, clamp(None, 1.0, "scenario weight")] = Field(gt=0.0, le=1.0)
 
 
 class Payload(BasePayload):
     #: The scenario itself. Required here, unlike the optional BasePayload
     #: stem: without it there is no new situation to reason about.
-    stem: str = Field(min_length=1, max_length=4000)
+    stem: Annotated[str, clip_prose(MAX_STEM_CHARS, "scenario stem")] = Field(
+        min_length=1, max_length=MAX_STEM_CHARS)
     dictation: bool = True
 
 
 class Key(BaseKey):
-    model_answer: str = Field(min_length=1, max_length=3000)
-    rubric: list[Criterion] = Field(min_length=1, max_length=8)
-    keywords: list[str] = Field(default_factory=list, max_length=20)
+    model_answer: Annotated[str, clip_prose(3000, "scenario model_answer")] = Field(
+        min_length=1, max_length=3000)
+    rubric: Annotated[list[Criterion], clip_list(8, "scenario rubric")] = (
+        Field(min_length=1, max_length=8))
+    keywords: Annotated[list[str], clip_list(20, "scenario keywords")] = Field(
+        default_factory=list, max_length=20)
 
 
 class Answer(BaseAnswer):

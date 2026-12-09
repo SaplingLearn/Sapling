@@ -15,6 +15,8 @@ The persona's opening line is leak-checked against the key before it is shown
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field
 
 from services.quiz_v2.types.base import (
@@ -24,6 +26,9 @@ from services.quiz_v2.types.base import (
     ClippedText,
     ItemInvalid,
     StrictModel,
+    clamp,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "dialogue"
@@ -34,8 +39,9 @@ MIN_TURNS_TO_FINISH = 1
 
 class Criterion(StrictModel):
     id: str = Field(min_length=1, max_length=40)
-    criterion: str = Field(min_length=1, max_length=400)
-    weight: float = Field(gt=0.0, le=1.0)
+    criterion: Annotated[str, clip_prose(400, "dialogue criterion")] = (
+        Field(min_length=1, max_length=400))
+    weight: Annotated[float, clamp(None, 1.0, "dialogue weight")] = Field(gt=0.0, le=1.0)
 
 
 class Turn(StrictModel):
@@ -44,16 +50,22 @@ class Turn(StrictModel):
 
 
 class Payload(BasePayload):
-    persona: str = Field(min_length=1, max_length=400)
-    opening: str = Field(min_length=1, max_length=1000)
-    max_turns: int = Field(default=MAX_TURNS, ge=1, le=MAX_TURNS)
+    persona: Annotated[str, clip_prose(400, "dialogue persona")] = (
+        Field(min_length=1, max_length=400))
+    opening: Annotated[str, clip_prose(1000, "dialogue opening")] = (
+        Field(min_length=1, max_length=1000))
+    max_turns: Annotated[int, clamp(1, MAX_TURNS, "dialogue max_turns")] = Field(
+        default=MAX_TURNS, ge=1, le=MAX_TURNS)
 
 
 class Key(BaseKey):
     #: The misconception the persona holds; the rubric is about correcting it.
-    held_belief: str = Field(min_length=1, max_length=400)
-    model_answer: str = Field(min_length=1, max_length=3000)
-    rubric: list[Criterion] = Field(min_length=1, max_length=8)
+    held_belief: Annotated[str, clip_prose(400, "dialogue held_belief")] = (
+        Field(min_length=1, max_length=400))
+    model_answer: Annotated[str, clip_prose(3000, "dialogue model_answer")] = Field(
+        min_length=1, max_length=3000)
+    rubric: Annotated[list[Criterion], clip_list(8, "dialogue rubric")] = (
+        Field(min_length=1, max_length=8))
 
 
 class Answer(BaseAnswer):

@@ -337,6 +337,11 @@ def test_the_writer_is_told_how_long_a_passage_is():
     from services.quiz_v2.types import passage
 
     shape = types.payload_shape("passage")
-    assert f"{passage.MIN_WORDS} to {passage.MAX_WORDS} words" in shape
+    # The target sits inside the band: asked for "150 to 400" the real
+    # writer aimed at the floor and a passage a few words short was lost.
+    low, high = passage.MIN_WORDS + 60, passage.MAX_WORDS - 60
+    assert passage.MIN_WORDS < low < high < passage.MAX_WORDS
+    assert f"{low} to {high} words" in shape
+    assert f"under {passage.MIN_WORDS} or over {passage.MAX_WORDS}" in shape
     # A type with no such rule says nothing extra.
     assert ";" not in types.payload_shape("mc")

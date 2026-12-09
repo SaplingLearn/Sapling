@@ -124,6 +124,20 @@ def check(
         return Verdict(False, TOO_SHORT,
                        f"these labels are too short to name a part: {short}")
 
+    # A structure with two of one part (a sarcomere's two Z-discs) is drawn
+    # with two slots and one name. A chip answers ONE slot, so the item
+    # would be refused as a shape after every other check had passed, with
+    # no redraw. Caught here it is a schema fault, which gets its retry.
+    names = [normalize_text(la) for la in labels]
+    twice = sorted({la for la, name in zip(labels, names, strict=True)
+                    if names.count(name) > 1})
+    if twice:
+        return Verdict(
+            False, SCHEMA,
+            f"two slots carry the same label: {twice}. Label each part once, "
+            "or tell them apart (left, right; outer, inner).",
+        )
+
     # The concept name counts as material: a diagram of "the nephron" whose
     # labels are nephron parts is grounded even on a course with no lecture
     # indexed yet, and refusing that would mean a library-less course never

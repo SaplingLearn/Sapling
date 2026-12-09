@@ -24,11 +24,22 @@ Pure: Pydantic and the stdlib. No I/O, no model, no database.
 
 from __future__ import annotations
 
+import logging
+import math
 import re
 
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+logger = logging.getLogger(__name__)
 
 #: Spec §17: a pasted answer is clipped rather than refused, so a student who
 #: pastes an essay sees a counter instead of an error.
@@ -37,6 +48,12 @@ MAX_TEXT_CHARS = 2000
 #: Spec §4: a prompt is a question, not a paragraph. The stem and the passage
 #: carry the length; this is the ask.
 MAX_PROMPT_CHARS = 400
+
+#: The setup shown above a prompt: a scenario, a case, a shared situation.
+MAX_STEM_CHARS = 4000
+
+#: 1-3 sentences, shown with the feedback.
+MAX_EXPLANATION_CHARS = 1000
 
 #: Spec §4.1: between two and six options. Fewer is not a choice; more is a
 #: reading test.
@@ -51,6 +68,116 @@ class ItemInvalid(ValueError):
     one more, rather than serving a question whose key does not point at an
     option or whose sentence index is past the passage.
     """
+
+
+# ── bounds are clipped, never the reason an item is dropped ─────────────────
+#
+# Claude's strict JSON output cannot enforce a length, a count or a range
+# while it writes (CLAUDE.md, "Structured-output bounds are local on
+# Claude"): the bound is only a sentence in the field's description, and a
+# writer that runs a few words over hands back an item that is right in
+# every way that matters. Refusing it costs the student a question, so a
+# bound on something the WRITER composes is applied on the way in:
+#
+#   prose     cut at a word boundary (`agents/_bounded.py::clip_prose_value`)
+#   a list    its first N entries, in the writer's order
+#   a number  moved to the nearest end of its range
+#
+# What is never repaired is STRUCTURE: an unknown field, a wrong type, a
+# missing field, too FEW entries, a key that points outside its list. Those
+# still raise, and a list that is cut is still checked against its key by
+# the type's own `validate_item`, so a cut that removed something the key
+# needs drops the item exactly as before.
+
+
+def clip_prose(limit: int, field: str) -> BeforeValidator:
+    """`Annotated[str, clip_prose(N, "x")] = Field(max_length=N)`.
+
+    The one clipper is the agents' (`agents/_bounded.py`). It is imported
+    when a value is actually over, because that package loads the model
+    framework and these modules are otherwise Pydantic and the stdlib.
+    """
+    def clip(value: Any) -> Any:
+        if isinstance(value, str) and len(value) > limit:
+            from agents._bounded import clip_prose_value
+
+            return clip_prose_value(value, limit, f"quiz_v2 {field}")
+        return value
+
+    return BeforeValidator(clip)
+
+
+def clip_list(limit: int, field: str) -> BeforeValidator:
+    """`Annotated[list[X], clip_list(N, "x")] = Field(max_length=N)`: the
+    first N, in the writer's order. Too few is still an error."""
+    def clip(value: Any) -> Any:
+        if isinstance(value, list) and len(value) > limit:
+            from agents._bounded import clip_list_value
+
+            return clip_list_value(value, limit, f"quiz_v2 {field}")
+        return value
+
+    return BeforeValidator(clip)
+
+
+def clamp(low: float | None, high: float | None, field: str, *,
+          unset: float | None = None) -> BeforeValidator:
+    """A finite number moved to the nearest end of `low`..`high`.
+
+    Anything else passes through for the field to judge: a string, a bool,
+    a NaN. An end that is None is open. Give an integer field integer ends:
+    these models are strict, and the end is what is returned.
+
+    `unset` is for a tolerance, which must be more than nothing: a zero or
+    a negative one becomes `unset`, the value an absent one would get.
+    """
+    def fix(value: Any) -> Any:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return value
+        if not math.isfinite(value):
+            return value
+        if unset is not None and value <= 0:
+            # A tolerance of zero is "I stated none", not "exactly here":
+            # the field's own default is what an absent one gets.
+            logger.warning("quiz_v2: %s was %s; using %s", field, value, unset)
+            return unset
+        fixed = value
+        if low is not None and fixed < low:
+            fixed = low
+        if high is not None and fixed > high:
+            fixed = high
+        if fixed != value:
+            logger.warning("quiz_v2: moved %s from %s to %s", field, value, fixed)
+        return fixed
+
+    return BeforeValidator(fix)
+
+
+#: Where a sentence ends inside a prompt: its mark, then the space after it.
+_SENTENCE_END = re.compile(r"(?<=[.?!])\s+")
+
+
+def split_long_prompt(prompt: str, limit: int) -> tuple[str, str]:
+    """An over-long prompt as (the setup before the ask, the ask).
+
+    A prompt runs over when the writer puts the setup in it: three
+    sentences of situation, then the question. Cutting it at the limit
+    would keep the situation and lose the question, which is the one part
+    that cannot go. So the LAST sentence stays the prompt and what came
+    before it is returned to be shown above, as the stem.
+
+    ("", prompt) when there is no sentence break to split at, or when the
+    last sentence alone is over the limit; the caller clips that.
+    """
+    text = prompt.strip()
+    breaks = list(_SENTENCE_END.finditer(text))
+    if not breaks:
+        return "", text
+    last = breaks[-1]
+    lead, ask = text[:last.start()].strip(), text[last.end():].strip()
+    if not lead or not ask or len(ask) > limit:
+        return "", text
+    return lead, ask
 
 
 class StrictModel(BaseModel):
@@ -126,8 +253,11 @@ class Group(StrictModel):
 class BasePayload(StrictModel):
     """The fields every payload shares (spec §4, "All payloads share")."""
 
-    prompt: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
-    stem: str | None = Field(default=None, max_length=4000)
+    prompt: Annotated[str, clip_prose(MAX_PROMPT_CHARS, "prompt")] = Field(
+        min_length=1, max_length=MAX_PROMPT_CHARS)
+    stem: Annotated[
+        str, clip_prose(MAX_STEM_CHARS, "stem"), Field(max_length=MAX_STEM_CHARS),
+    ] | None = None
     concept: Concept
     source: Source
     media: list[Media] = Field(default_factory=list, max_length=4)
@@ -135,7 +265,33 @@ class BasePayload(StrictModel):
     #: 1-3 sentences, shown with the feedback. Part of the payload rather than
     #: the key because it explains the concept, never the answer — but it is
     #: served only after an answer, with the key.
-    explanation: str | None = Field(default=None, max_length=1000)
+    explanation: Annotated[
+        str,
+        clip_prose(MAX_EXPLANATION_CHARS, "explanation"),
+        Field(max_length=MAX_EXPLANATION_CHARS),
+    ] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _a_long_prompt_keeps_its_question(cls, data: Any) -> Any:
+        """An over-long prompt gives its setup to the stem (see
+        `split_long_prompt`). What is still over after that is clipped by
+        the fields' own bounds."""
+        if not isinstance(data, dict):
+            return data
+        prompt = data.get("prompt")
+        if not isinstance(prompt, str) or len(prompt) <= MAX_PROMPT_CHARS:
+            return data
+        lead, ask = split_long_prompt(prompt, MAX_PROMPT_CHARS)
+        if not lead:
+            return data
+        stem = data.get("stem")
+        before = stem.strip() if isinstance(stem, str) else ""
+        logger.warning(
+            "quiz_v2: a %d-character prompt gave its setup to the stem",
+            len(prompt))
+        return {**data, "prompt": ask,
+                "stem": f"{before}\n\n{lead}" if before else lead}
 
 
 #: Spec §5.5: a misconception is a KEY — `confuses_meiosis_i_and_ii`, not a
@@ -254,8 +410,10 @@ def check_size(values: list, low: int, high: int, what: str) -> None:
 
 
 __all__ = [
+    "MAX_EXPLANATION_CHARS",
     "MAX_OPTIONS",
     "MAX_PROMPT_CHARS",
+    "MAX_STEM_CHARS",
     "MAX_TEXT_CHARS",
     "MIN_OPTIONS",
     "BaseAnswer",
@@ -271,5 +429,9 @@ __all__ = [
     "check_distinct",
     "check_index",
     "check_size",
+    "clamp",
+    "clip_list",
+    "clip_prose",
     "clip_text",
+    "split_long_prompt",
 ]

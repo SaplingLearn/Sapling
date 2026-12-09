@@ -12,6 +12,8 @@ exactly which role the student mixed up.
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import Field, model_validator
 
 from services.quiz_v2.types.base import (
@@ -24,6 +26,8 @@ from services.quiz_v2.types.base import (
     StrictModel,
     check_distinct,
     check_index,
+    clip_list,
+    clip_prose,
 )
 
 KEY = "design"
@@ -33,8 +37,10 @@ ROLES = ("iv", "dv", "control", "constants", "hypothesis", "sample")
 
 class Role(StrictModel):
     key: str = Field(pattern=r"^(iv|dv|control|constants|hypothesis|sample)$")
-    prompt: str = Field(min_length=1, max_length=300)
-    options: list[str] = Field(min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
+    prompt: Annotated[str, clip_prose(300, "design role prompt")] = (
+        Field(min_length=1, max_length=300))
+    options: Annotated[list[str], clip_list(MAX_OPTIONS, "design role options")] = Field(
+        min_length=MIN_OPTIONS, max_length=MAX_OPTIONS)
 
 
 class Payload(BasePayload):

@@ -34,7 +34,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from db.connection import table
+from db.connection import pg_quote_value, table
 from db.scope import runs_as_service
 from services import encryption
 from services.encryption import decrypt_json_column, encrypt_json
@@ -393,6 +393,69 @@ def session_items(session_id: str, *, spares: bool = False) -> list[dict]:
     return rows
 
 
+#: How many of one concept's newest questions the repeat guard remembers
+#: (§6.5 step 4). The writer is shown the same list, so it is a prompt
+#: budget as well: about fifteen stems is a few hundred tokens.
+RECENT_PER_CONCEPT = 15
+
+#: The one read's ceiling, however many concepts the session has.
+RECENT_SCAN_ROWS = 300
+
+#: Not remembered. A diagram of a concept is the same diagram the next
+#: time: a drawn one's prompt is a fixed sentence and its chips are the
+#: parts' names, so its identity repeats by construction, and refusing it
+#: as a repeat would mean a concept is labelled once, ever.
+RECENT_SKIPS_TYPES = ("label",)
+
+
+@runs_as_service
+def recent_questions(
+    user_id: str,
+    concept_node_ids: list[str],
+    *,
+    per_concept: int = RECENT_PER_CONCEPT,
+) -> dict[str, list[tuple[str, str]]]:
+    """The questions this student was last given on each concept: for each
+    concept id, up to `per_concept` (question_hash, prompt), newest first.
+
+    The student's own, through the session that owns each item (spares a
+    student was never shown are left out). Raises what the read raises: the
+    caller decides that a repeat is better than no quiz.
+
+    One bounded read for the session's concepts, newest rows first, so a
+    concept whose questions are all older than the newest RECENT_SCAN_ROWS
+    of its neighbours comes back with fewer than it has. That errs toward a
+    repeat, which is what every failure of this guard does.
+    """
+    wanted = [c for c in dict.fromkeys(concept_node_ids) if c]
+    if not user_id or not wanted:
+        return {}
+    found: dict[str, list[tuple[str, str]]] = {}
+    for part in _chunks(wanted):
+        rows = table(ITEMS).select(
+            "id,concept_node_id,question_hash,payload_json,created_at,"
+            "quiz_v2_sessions!inner(user_id)",
+            filters={
+                "quiz_v2_sessions.user_id": f"eq.{user_id}",
+                "concept_node_id": f"in.({','.join(pg_quote_value(c) for c in part)})",
+                "type": f"not.in.({','.join(RECENT_SKIPS_TYPES)})",
+                "is_spare": "is.false",
+                "question_hash": "not.is.null",
+            },
+            order="created_at.desc,id.desc",
+            limit=RECENT_SCAN_ROWS,
+        ) or []
+        for row in rows:
+            kept = found.setdefault(str(row["concept_node_id"]), [])
+            qhash = str(row["question_hash"])
+            if len(kept) >= per_concept or any(qhash == h for h, _ in kept):
+                continue
+            payload = decrypt_json_column(
+                row.get("payload_json"), bind=_bind(ITEMS, "payload_json", row)) or {}
+            kept.append((qhash, str(payload.get("prompt") or "").strip()))
+    return found
+
+
 @runs_as_service
 def item_positions(session_id: str) -> list[dict]:
     """Which of a session's main-round questions exist, in served order.
@@ -654,6 +717,7 @@ __all__ = [
     "RESUMABLE",
     "RESUME_DAYS",
     "RETRY",
+    "RECENT_PER_CONCEPT",
     "RETRY_ROUND",
     "SESSIONS",
     "STATUSES",
@@ -674,6 +738,7 @@ __all__ = [
     "new_item_id",
     "new_response_id",
     "new_session_id",
+    "recent_questions",
     "resumable_sessions",
     "responses_for",
     "save_response",
