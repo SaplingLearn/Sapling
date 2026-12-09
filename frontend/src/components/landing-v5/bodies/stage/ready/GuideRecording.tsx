@@ -66,8 +66,11 @@ const WINDOW = cn(
   '[mask-image:linear-gradient(to_bottom,transparent,black_14px,black_calc(100%_-_44px),transparent)]',
 );
 /** The page, moved by the reel (and scaled by the painter's --rec-on); no
- *  block's Regenerate. */
-const PAGE = '[translate:0_calc(var(--rec-y,0)_*_var(--rec-on,1)_*_-1px)] [&_[data-testid^=guide-block-regenerate]]:hidden [interpolate-size:allow-keywords]';
+ *  block's Regenerate. Its text runs the full width of the column, as the
+ *  blocks do: the reader's own measure (66ch for a paragraph, 56ch for a
+ *  question) left a band of empty space down the right of the small frame
+ *  (owner, 2026-12-09). */
+const PAGE = '[translate:0_calc(var(--rec-y,0)_*_var(--rec-on,1)_*_-1px)] [&_[data-testid^=guide-block-regenerate]]:hidden [&_p]:max-w-none [interpolate-size:allow-keywords]';
 
 /** A worked example's step opens out as it is shown, from no height, so the
  *  button under it slides down instead of jumping (the reader's own step
