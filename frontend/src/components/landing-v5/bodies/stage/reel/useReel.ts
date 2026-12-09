@@ -16,6 +16,12 @@
  * scrubbed by the scroll, written to the node per frame and only while it is
  * near the window. Upright, it carries no transform at all, so the page in
  * it is drawn sharp. Reduced motion: flat and full size.
+ *
+ * The hold (StageReel HOLD, on a window that pins): the statement and the
+ * frame sit in a block that sticks for a runway's worth of scroll, and
+ * here they are moved up through it as the runway goes, so the page slows
+ * over the recording and never stops (`driftAt`). The frame is upright by
+ * the time the hold begins.
  */
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
 import type { RecordingRun } from './DashboardRecording';
@@ -40,18 +46,56 @@ export function runFor(onScreen: boolean, choice: Choice, reduce: boolean): Reco
   return choice === 'play' || !reduce ? 'play' : 'off';
 }
 
-/** Writes the frame's lean for where it stands in the window: from its top
- *  at the window's foot (leaning back 10°, at 90%) to its top 15% down
- *  (upright, full size, no transform). Far off screen it is left alone. */
-function lean(el: HTMLElement, still: boolean) {
-  const r = el.getBoundingClientRect();
+/** How fast the held statement and frame move while the runway scrolls by,
+ *  as a share of the scroll's own speed: slowed, never stopped. */
+export const HOLD_SPEED = 0.25;
+
+/** How far the held block's top still is from the window's top, as a share
+ *  of the window, when the frame starts to stand up; it is upright as the
+ *  hold begins. */
+const STANDS_OVER = 0.6;
+
+/** Where the held body sits in its block (px, down positive) when the
+ *  runway's top is `top` from the window's top: the body moves `runway *
+ *  HOLD_SPEED` up through the hold, half of it before the centre and half
+ *  after, and stays at each end outside it, so nothing jumps as the block
+ *  sticks or lets go. */
+export function driftAt(top: number, runway: number, vh: number): number {
+  if (runway <= 0) return 0;
+  const through = clamp01((vh - top) / runway);
+  return (0.5 - through) * runway * HOLD_SPEED;
+}
+
+/** How far the frame has stood up (0 leaning, 1 upright). Held, it is
+ *  upright as the block reaches the window's top (`blockTop` 0); else when
+ *  its own top is 15% down the window. */
+export function stoodUp(vh: number, frameTop: number, blockTop: number | null): number {
+  const t = blockTop === null ? (vh - frameTop) / (0.85 * vh) : 1 - blockTop / (STANDS_OVER * vh);
+  return ease(clamp01(t));
+}
+
+/** Writes the frame's lean for where it stands in the window (leaning back
+ *  10°, at 90%, to upright, full size, no transform), and the held body's
+ *  place in its block. Far off screen the frame is left alone. */
+function place(el: HTMLElement, still: boolean, body: HTMLElement | null | undefined, runway: HTMLElement | null | undefined) {
   const vh = window.innerHeight;
+  // The runway has a height only on a window that holds.
+  const room = runway?.offsetHeight ?? 0;
+  const runwayTop = room > 0 && runway ? runway.getBoundingClientRect().top : null;
+  if (body) {
+    const y = runwayTop === null ? 0 : driftAt(runwayTop, room, vh);
+    body.style.translate = y ? `0 ${y.toFixed(1)}px` : '';
+  }
+  const r = el.getBoundingClientRect();
   if (!still && (r.top > vh + 200 || r.bottom < -200)) return;
-  const p = still ? 1 : ease(clamp01((vh - r.top) / (0.85 * vh)));
+  // The block is one window tall and ends where the runway starts.
+  const p = still ? 1 : stoodUp(vh, r.top, runwayTop === null ? null : runwayTop - vh);
   el.style.transform = p >= 1 ? '' : `rotateX(${((1 - p) * 10).toFixed(2)}deg) scale(${(0.9 + 0.1 * p).toFixed(4)})`;
 }
 
-export function useReel(frame: RefObject<HTMLDivElement | null>) {
+/** `body` and `runway`: the held statement and frame, and the runway after
+ *  their block (StageReel HOLD). */
+export function useReel(frame: RefObject<HTMLDivElement | null>, body?: RefObject<HTMLElement | null>, runway?: RefObject<HTMLElement | null>) {
   const [near, setNear] = useState(false);
   const [onScreen, setOnScreen] = useState(false);
   const reduce = useSyncExternalStore(watchReduce, () => window.matchMedia(REDUCE).matches, () => false);
@@ -79,7 +123,7 @@ export function useReel(frame: RefObject<HTMLDivElement | null>) {
     let raf = 0;
     const draw = () => {
       raf = 0;
-      if (frame.current) lean(frame.current, reduce);
+      if (frame.current) place(frame.current, reduce, body?.current, runway?.current);
     };
     const kick = () => {
       if (!raf) raf = requestAnimationFrame(draw);
@@ -92,7 +136,7 @@ export function useReel(frame: RefObject<HTMLDivElement | null>) {
       window.removeEventListener('scroll', kick);
       window.removeEventListener('resize', kick);
     };
-  }, [frame, reduce]);
+  }, [frame, reduce, body, runway]);
 
   const run = runFor(onScreen, choice, reduce);
   const playing = run === 'play';

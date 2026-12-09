@@ -329,8 +329,10 @@
    has already unmounted it and this rule is moot. Keep the width in sync with
    MOBILE_BREAKPOINT in lib/useIsMobile.ts. */
 @media (max-width: 767px) {
-  [data-app-sidenav],
-  [data-sidenav-slot] {
+  /* Not the landing page's recording of the app (SideNav `recording`): a
+     phone's picture of the desktop page keeps its rail. */
+  [data-app-sidenav]:not([data-recorded]),
+  [data-sidenav-slot]:not([data-recorded]) {
     display: none;
   }
 }

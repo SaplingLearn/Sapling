@@ -3,7 +3,8 @@
  * dashboard plays (components/landing-v5/bodies/stage/reel/
  * DashboardRecording). Four courses, 51 concepts, a seven-day streak, a
  * plan for today with two things done and a deadline coming, and the quiz
- * and tutor history behind one concept's card. Fixture data, never a real
+ * and tutor history behind one concept's card, and the plans and chats the
+ * Tutor's own sidebar lists. Fixture data, never a real
  * account; typed as the dashboard's own components take it.
  *
  * Dates are kept as days before today and turned into timestamps against
@@ -14,6 +15,7 @@
 import type { Assignment, EnrolledCourse, Session } from '@/lib/api';
 import type { GraphEdge, GraphNode } from '@/lib/data';
 import { tierFor } from '@/lib/graph/nodeStyle';
+import type { Plan, PlanSession } from '@/lib/plans/types';
 import type { AttemptSummary } from '@/lib/quiz/types';
 
 export const DEMO_STUDENT = 'Maya';
@@ -276,6 +278,58 @@ function attemptsAt(c: Clock): AttemptSummary[] {
   ];
 }
 
+/** A chat as the Tutor's sidebar lists it (components/learn/tutor/
+ *  sidebarModel `SidebarChat`). */
+export interface DemoChat {
+  id: string;
+  title: string;
+  courseId: string;
+  when: string;
+}
+
+/** The chat the recording opens from the Eigenvalues card. */
+export const DEMO_OPENED_CHAT = 'demo-chat-eigenvalues-now';
+
+/** The plans in progress: Midterm 2 in Linear Algebra, two sessions in and
+ *  on its third (Eigenvalues is in it), and the homework that is due. */
+function plansAt(c: Clock): Plan[] {
+  const day = (offset: number) => dayKey(c.midnight + offset * DAY + DAY / 2);
+  const session = (index: number, done: boolean, next: boolean, offset: number, code: Code, slugs: string[], kind: PlanSession['kind'] = 'learn'): PlanSession => ({
+    index, kind, state: done ? 'done' : next ? 'next' : 'upcoming', date: day(offset),
+    concept_ids: slugs.map((s) => nodeId(code, s)), check_in: index === 1,
+    session_id: done ? `demo-plan-session-${code}-${index}` : null, finished_at: done ? daysAgo(c, -offset) : null,
+  });
+  const plan = (id: string, code: Code, kind: Plan['target']['kind'], title: string, due: number, sessions: PlanSession[]): Plan => {
+    const ids = [...new Set(sessions.flatMap((s) => s.concept_ids))];
+    return {
+      id: `demo-plan-${id}`, course_id: courseId(code), status: 'active', concept_ids: ids, prerequisite_ids: [], note: '',
+      target: { kind, ref_id: `demo-${id}`, title, date: day(due), concept_ids: ids }, sessions,
+      readiness_start: {}, readiness_end: null, created_at: daysAgo(c, 6), ended_at: null,
+    };
+  };
+  return [
+    plan('midterm-2', 'math210', 'exam', 'Midterm 2', 6, [
+      session(1, true, false, -5, 'math210', ['matrices', 'multiplication']),
+      session(2, true, false, -3, 'math210', ['inverses', 'determinants']),
+      session(3, false, true, 0, 'math210', ['eigenvalues', 'eigenvectors']),
+      session(4, false, false, 3, 'math210', ['determinants', 'eigenvalues'], 'practice_exam'),
+    ]),
+    plan('homework-6', 'cs101', 'assignment', 'Homework 6: Recursion', 2, [
+      session(1, true, false, -3, 'cs101', ['functions', 'recursion']),
+      session(2, false, true, 0, 'cs101', ['recursion']),
+    ]),
+  ];
+}
+
+/** The Tutor's recent chats, newest first: the one just opened, then the
+ *  sessions the dashboard already shows. */
+function chatsAt(c: Clock, sessions: Session[]): DemoChat[] {
+  const earlier = [...sessions]
+    .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
+    .map((s) => ({ id: s.id, title: s.topic, courseId: s.course_id as string, when: s.started_at }));
+  return [{ id: DEMO_OPENED_CHAT, title: 'Eigenvalues', courseId: courseId('math210'), when: new Date(c.nowMs).toISOString() }, ...earlier];
+}
+
 export interface DashboardDemo {
   nodes: GraphNode[];
   edges: GraphEdge[];
@@ -288,6 +342,8 @@ export interface DashboardDemo {
   xpDays: Set<string>;
   /** Finished quizzes, as the concept cards list them. */
   attempts: AttemptSummary[];
+  /** The Tutor's own sidebar: the plans in progress and the recent chats. */
+  tutor: { plans: Plan[]; chats: DemoChat[] };
 }
 
 export const DEMO_STREAK = 7;
@@ -298,11 +354,13 @@ export function dashboardDemo(nowMs: number): DashboardDemo {
   const { nodes, edges } = graphAt(c);
   const concepts = nodes.filter((n) => !n.is_subject_root);
   const count = (tier: GraphNode['mastery_tier']) => concepts.filter((n) => n.mastery_tier === tier).length;
+  const sessions = sessionsAt(c);
   return {
     nodes,
     edges,
     courses: codes.map(course),
-    sessions: sessionsAt(c),
+    sessions,
+    tutor: { plans: plansAt(c), chats: chatsAt(c, sessions) },
     assignments: [
       {
         id: 'demo-homework-6', user_id: 'demo', title: 'Homework 6: Recursion', assignment_type: 'homework',
@@ -320,6 +378,9 @@ export function dashboardDemo(nowMs: number): DashboardDemo {
   };
 }
 
-/** The concepts the recording's pointer visits. */
-export const DEMO_CLICKED = nodeId('cs101', 'recursion');
-export const DEMO_PEEKED = nodeId('math210', 'eigenvalues');
+/** The concept the recording's pointer opens and takes to the tutor, the
+ *  course code the tutor's title row names for it, and the concept today's
+ *  homework is about. */
+export const DEMO_OPENED = nodeId('math210', 'eigenvalues');
+export const DEMO_OPENED_COURSE = COURSES.math210.code;
+export const DEMO_HOMEWORK = nodeId('cs101', 'recursion');

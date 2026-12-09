@@ -109,12 +109,17 @@ export const STAGE_BLEED = { top: 104, right: 408, bottom: 80, left: 204 };
  * reel/DashboardRecording), on a sample student: the cards' history is the
  * sample's own (nothing is fetched), each card is drawn inside the
  * recording's frame (`cardContainer`, so it scales with the picture and
- * stays out of reach), and this device's stored choices (the cards hidden,
+ * stays out of reach), a card's study action goes where the recording says
+ * (`navigate`), the words sit on the stage with no frosted glass behind
+ * them, and this device's stored choices (the cards hidden,
  * the mastery colours) are not read, so every visitor sees the same page.
  */
 export type StageRecording = {
   history: ConceptHistory;
   cardContainer: HTMLElement | null;
+  /** Where a card's study action goes: the recording's own next screen,
+   *  never the router. */
+  navigate?: (href: string) => void;
 };
 
 /**
@@ -220,6 +225,11 @@ export function DashboardStage({
   const toggleLabel = shown ? "Hide panels" : "Show panels";
   const [storedMode, setColorMode] = useGraphColorMode();
   const colorMode = recording ? "course" : storedMode;
+  // A recording has no frosted glass: its frame leans in 3D as it arrives,
+  // and there Chrome draws a masked backdrop blur as a hard-edged box that
+  // also picks up the sidebar's green. The sample's graph never runs under
+  // the words, so nothing is lost.
+  const frost = !recording;
   const mastery = colorMode === "mastery";
 
   return (
@@ -266,8 +276,8 @@ export function DashboardStage({
       {/* The lines' places come from renderHeroBlock: the greeting 6–54px,
           the quote 62–84px. */}
       <div data-testid="dashboard-stage-hero" className="absolute left-10 top-8.5 max-w-150 isolate">
-        <FrostOval className="-top-9.5 h-34" />
-        <FrostOval className="top-4.5 h-27.5" />
+        {frost && <FrostOval className="-top-9.5 h-34" />}
+        {frost && <FrostOval className="top-4.5 h-27.5" />}
         {hero}
       </div>
 
@@ -283,6 +293,7 @@ export function DashboardStage({
           onClose={() => concepts.setSelected(null)}
           history={history}
           container={recording?.cardContainer}
+          navigate={recording?.navigate}
         />
       )}
 
@@ -292,8 +303,8 @@ export function DashboardStage({
           becomes a pill, so it reads as something to press. */}
       <section aria-label="Your knowledge graph" className="absolute left-10 bottom-7 isolate flex flex-col gap-2.5 pointer-events-none">
         {/* The size line is 0–24px, the key 34–62px. */}
-        <FrostOval className="-top-11 h-28" />
-        <FrostOval className="-top-2.5 h-29" />
+        {frost && <FrostOval className="-top-11 h-28" />}
+        {frost && <FrostOval className="-top-2.5 h-29" />}
         <p className="m-0 h-serif text-[20px] leading-[1.2]">
           {`${conceptCount} ${conceptCount === 1 ? "concept" : "concepts"} across ${courseCount} ${courseCount === 1 ? "course" : "courses"}`}
         </p>

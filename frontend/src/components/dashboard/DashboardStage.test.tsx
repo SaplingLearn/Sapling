@@ -53,7 +53,7 @@ const focus = {
   zoomRequest: null, zoomedCourse: null, zoomToCourse: vi.fn(),
 };
 
-function renderStage(nodes: GraphNode[] = []) {
+function renderStage(nodes: GraphNode[] = [], recording?: React.ComponentProps<typeof DashboardStage>["recording"]) {
   render(
     <DashboardStage
       hero={<h1>Good morning, Rich</h1>}
@@ -69,6 +69,7 @@ function renderStage(nodes: GraphNode[] = []) {
       userId="u1"
       reload={vi.fn()}
       focusNodeId={null}
+      recording={recording}
     />,
   );
 }
@@ -169,6 +170,12 @@ describe("DashboardStage", () => {
         expect(blurs).toEqual([3, 7, 14]);
       }
     }
+  });
+
+  it("a recording of the stage has no frosted glass (its leaning frame would draw each blur as a box)", () => {
+    renderStage([], { history: { attempts: [], sessions: [], ensure: () => {} }, cardContainer: null });
+    expect(screen.getByTestId("dashboard-stage-hero")).toHaveTextContent("Good morning, Rich");
+    expect(document.querySelectorAll("[data-frost]")).toHaveLength(0);
   });
 
   it("remembers hidden panels on this device", () => {

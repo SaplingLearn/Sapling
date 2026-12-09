@@ -1,26 +1,36 @@
 'use client';
 
 /**
- * Maya's dashboard (lib/landing/dashboardDemo) in the app's own pieces,
- * played like a screen recording of a student using it (./script): the
- * dashboard stage with its greeting, its knowledge graph, the streak,
- * today's plan and the courses, and a pointer that goes to Recursion,
- * clicks it, reads the card that opens, closes it, peeks at Eigenvalues and
- * goes over to today's plan.
+ * Maya's Sapling (lib/landing/dashboardDemo) in the app's own pieces, played
+ * like a screen recording of a student using it (./script): the app's frame
+ * with its sidebar (components/SideNav) and, in its page, the dashboard
+ * stage with its greeting, its knowledge graph, the streak, today's plan
+ * and the courses. A pointer goes to Eigenvalues, clicks it, reads the card
+ * that opens and presses its Learn; the page becomes the Tutor on that
+ * concept (the Tutor's own sidebar, components/learn/tutor/TutorSidebar,
+ * beside the app's chat panel, ../StageTutor, on a recorded session) and
+ * the app's sidebar marks Tutor; the reply arrives and the picture stays
+ * there about two seconds; then the pointer goes to the
+ * sidebar, which opens under it as it does in the app, presses Dashboard,
+ * and is back where it started, over today's plan.
  *
  * Nothing is faked: the pointer's hover and click are events on the graph's
- * own nodes and the card's own Close, so the graph lights a concept's
- * neighbours, the card peeks and opens, and today's plan answers, exactly
- * as they do in the app. No request leaves: the sample's history is handed
- * to the cards, and nothing is written to this device (StageRecording).
+ * own nodes, the card's own Learn and the sidebar's own links, so the graph
+ * lights a concept's neighbours, the card peeks and opens, the rail opens
+ * and marks where it is, and today's plan answers, exactly as they do in
+ * the app. Only the going is the recording's: a press that would change the
+ * route changes the recording's screen instead (StageRecording `navigate`,
+ * NavRecording), so the landing page never leaves. No request leaves
+ * either: the sample's history is handed to the cards, the tutor's session
+ * is a recording that says so, and nothing is written to this device.
  *
- * The page is laid out at a laptop's size and scaled to the frame (vector,
+ * The window is laid out at a laptop's size and scaled to the frame (vector,
  * so a phone's small copy is crisp), and the cards are drawn inside it.
  * Nothing in it can be reached or clicked (inert): it is a picture, named as
  * one. `run` says what it does: "play" plays, "pause" holds where it is, and
  * "off" (off screen, or reduced motion) puts it back at its start, at rest.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CourseProgressRow } from '@/components/dashboard/CourseProgressRow';
 import { renderHeroBlock } from '@/components/dashboard/DashboardHero';
 import { DashboardStage, type StageRecording } from '@/components/dashboard/DashboardStage';
@@ -28,17 +38,23 @@ import { getWeekDays, relativeTime } from '@/components/dashboard/dashboardModel
 import { DashboardActions, TodayColumn } from '@/components/dashboard/TodayColumn';
 import { useCourseFocus } from '@/components/dashboard/useCourseFocus';
 import { courseProgressFor } from '@/components/graph/CoursesKey';
-import { DEMO_GREETING, DEMO_QUOTE, dashboardDemo } from '@/lib/landing/dashboardDemo';
-import { BEATS, REEL_LENGTH, actsBetween, beatAt, hoverable, type Act, type Spot } from './script';
+import { SideNav, type NavRecording } from '@/components/SideNav';
+import { cn } from '@/lib/cn';
+import { TutorSidebar } from '@/components/learn/tutor/TutorSidebar';
+import { DEMO_GREETING, DEMO_OPENED_CHAT, DEMO_OPENED_COURSE, DEMO_QUOTE, DEMO_STUDENT, dashboardDemo } from '@/lib/landing/dashboardDemo';
+import { StageTutor } from '../StageTutor';
+import { BEATS, REEL_LENGTH, SCREEN_PATH, actsBetween, beatAt, hoverable, screenFor, type Act, type Screen, type Spot } from './script';
 
 export type RecordingRun = 'play' | 'pause' | 'off';
 
-/** The page's width: a laptop's window, 1296 by 864 (the page's classes),
- *  tall enough for the cards' column to show whole. */
-const PAGE_W = 1296;
+/** The window's width: a laptop's, 1368 by 912 (the window's classes). The
+ *  sidebar's rail takes 64 px and the frame 8 px round the page, which
+ *  leaves the dashboard 1296 by 896, tall enough for the cards' column to
+ *  show whole. */
+const PAGE_W = 1368;
 
 export const DASHBOARD_LABEL =
-  "A recording of a student's Sapling dashboard: a seven-day streak, today's plan, four courses and the knowledge map, where a click on Recursion opens its card.";
+  "A recording of a student using Sapling: the dashboard with a seven-day streak, today's plan, four courses and the knowledge map; a click on Eigenvalues opens its card, Learn opens the tutor on it, and the sidebar goes back to the dashboard.";
 
 const still = () => {};
 
@@ -49,17 +65,22 @@ interface Point {
 
 /** Where the pointer rests: the open middle of the graph, below its
  *  clusters. */
-const REST: Point = { x: 650, y: 600 };
+const REST: Point = { x: 714, y: 608 };
 
-/** The element a spot is on, in the page (the cards are drawn inside it). */
+/** The element a spot is on, in the window (the cards are drawn inside it). */
 function elementOf(page: HTMLElement, spot: Spot): Element | null {
   switch (spot.kind) {
     case 'node':
       return page.querySelector(`[data-testid="graph-node"][data-node-id="${spot.id}"] [data-testid="graph-node-circle"]`);
     case 'quizzes':
       return page.querySelector('[data-testid="stage-concept-card-quizzes"] ul');
-    case 'close':
-      return page.querySelector('[data-testid="stage-concept-card"] button[aria-label="Close"]');
+    case 'learn':
+      return page.querySelector('[data-testid="tree-node-action-teach"]');
+    case 'reply':
+      return page.querySelector('[data-reel-screen="tutor"] [role="log"]');
+    case 'rail':
+    case 'nav':
+      return page.querySelector(`[data-app-sidenav] a[href="${spot.href}"][data-testid^="nav-link-"]`);
     case 'plan':
       return page.querySelector(`[data-testid="${spot.testId}"]`);
     default:
@@ -73,7 +94,11 @@ const AIM: Record<Spot['kind'], Point> = {
   rest: { x: 0.5, y: 0.5 },
   node: { x: 0.5, y: 0.5 },
   quizzes: { x: 0.34, y: 0.4 },
-  close: { x: 0.5, y: 0.5 },
+  learn: { x: 0.5, y: 0.55 },
+  reply: { x: 0.6, y: 0.66 },
+  // The closed rail's row is its icon; the open one's, icon then name.
+  rail: { x: 0.5, y: 0.5 },
+  nav: { x: 0.36, y: 0.56 },
   plan: { x: 0.42, y: 0.42 },
 };
 
@@ -115,14 +140,24 @@ function along(a: Point, b: Point, p: number): Point {
 
 /** The pointer entering (`on`) or leaving a spot, as the browser tells
  *  React: one `out` event from the element left, naming the one entered.
- *  Nodes listen for pointer events, plan rows for mouse events. */
+ *  Nodes listen for pointer events and plan rows for mouse events. The
+ *  sidebar listens for both: its rail opens when the pointer comes in off
+ *  the page (`rail`) and closes when it goes back (`nav`, left); a row
+ *  lights on the mouse (`nav`). Going from the rail to a row never leaves
+ *  the sidebar, so it tells the rail nothing. Off a concept or a plan row
+ *  the pointer is on the dashboard's stage. */
 function hover(page: HTMLElement, spot: Spot, on: boolean) {
   const el = elementOf(page, spot);
-  const stage = page.querySelector('[data-testid="dashboard-stage"]');
-  if (!el || !stage) return;
-  const [from, to] = on ? [stage, el] : [el, stage];
+  const side = spot.kind === 'rail' || spot.kind === 'nav';
+  const other = page.querySelector(side ? '[data-reel-panel]' : '[data-testid="dashboard-stage"]');
+  if (!el || !other) return;
+  if (spot.kind === 'rail' && !on) return;
+  const [from, to] = on ? [other, el] : [el, other];
   const init = { bubbles: true, relatedTarget: to };
-  from.dispatchEvent(spot.kind === 'node' ? new PointerEvent('pointerout', init) : new MouseEvent('mouseout', init));
+  const pointer = spot.kind === 'node' || spot.kind === 'rail' || (spot.kind === 'nav' && !on);
+  const mouse = spot.kind === 'plan' || spot.kind === 'nav';
+  if (pointer) from.dispatchEvent(new PointerEvent('pointerout', init));
+  if (mouse) from.dispatchEvent(new MouseEvent('mouseout', init));
 }
 
 function click(page: HTMLElement, spot: Spot) {
@@ -148,6 +183,10 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
   const [cards, setCards] = useState<HTMLDivElement | null>(null);
   // A fresh take remounts the stage: nothing open, nothing hovered.
   const [take, setTake] = useState(0);
+  // The screen in the page, and how many times the dashboard has been left:
+  // coming back to it is a fresh page, as it is in the app.
+  const [screen, setScreen] = useState<Screen>('dashboard');
+  const [left, setLeft] = useState(0);
   // The greeting types itself again each time the recording starts.
   const [greet, setGreet] = useState(0);
   const [greeted, setGreeted] = useState(false);
@@ -166,6 +205,7 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
       // Stopped for good (off screen): back to the start.
       setStarted(false);
       setTake((k) => k + 1);
+      setScreen('dashboard');
     }
   }
   // Seconds into the reel and the pointer's glide; kept across a pause.
@@ -175,10 +215,19 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
   const [nowMs] = useState(() => Date.now());
   const demo = useMemo(() => dashboardDemo(nowMs), [nowMs]);
   const focus = useCourseFocus();
+  // A press that would change the route changes the screen instead.
+  const navigate = useCallback((href: string) => {
+    const next = screenFor(href);
+    if (!next) return;
+    // Leaving the dashboard (the only way to another screen is from it).
+    if (next !== 'dashboard') setLeft((n) => n + 1);
+    setScreen(next);
+  }, []);
   const recording = useMemo<StageRecording>(
-    () => ({ history: { attempts: demo.attempts, sessions: demo.sessions, ensure: still }, cardContainer: cards }),
-    [demo, cards],
+    () => ({ history: { attempts: demo.attempts, sessions: demo.sessions, ensure: still }, cardContainer: cards, navigate }),
+    [demo, cards, navigate],
   );
+  const nav = useMemo<NavRecording>(() => ({ pathname: SCREEN_PATH[screen], userName: DEMO_STUDENT, onNavigate: navigate }), [screen, navigate]);
   const view = useMemo(() => {
     const today = new Date(nowMs);
     const code = new Map(demo.courses.map((c) => [c.course_id, c.course_code]));
@@ -275,11 +324,17 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
       <div
         ref={page}
         inert
-        className="absolute left-0 top-0 flex h-[864px] w-[1296px] origin-top-left flex-col"
+        className="absolute left-0 top-0 flex h-[912px] w-[1368px] origin-top-left flex-row bg-sidenav-bg"
         style={{ transform: `scale(${scale})`, visibility: scale ? undefined : 'hidden' }}
       >
+        <SideNav recording={nav} />
+        {/* The page, as the app's frame holds it (ShellFrame): one rounded
+            panel inside the sidebar's colour. Both screens stay laid out;
+            the one not shown is unseen. */}
+        <div data-reel-panel className="relative my-2 mr-2 min-w-0 flex-1 overflow-hidden rounded-md bg-bg">
+        <div data-reel-screen="dashboard" className={cn('absolute inset-0 flex flex-col', screen !== 'dashboard' && 'invisible')}>
         <DashboardStage
-          key={take}
+          key={`${take}-${left}`}
           hero={<div key={greet}>{hero}</div>}
           actions={<DashboardActions navigate={still} />}
           suggest={null}
@@ -314,6 +369,33 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
           recording={recording}
         />
         <div ref={setCards} />
+        </div>
+        {/* The Tutor as the app lays it out: its own sidebar (New plan and
+            New chat, the courses, the plans in progress, the recent chats,
+            the one just opened marked), then the conversation. */}
+        <div data-reel-screen="tutor" className={cn('absolute inset-0 flex flex-row bg-bg-panel', screen !== 'tutor' && 'invisible')}>
+          <TutorSidebar
+            courses={demo.courses}
+            courseId={null}
+            plans={demo.tutor.plans}
+            chats={demo.tutor.chats}
+            currentChatId={DEMO_OPENED_CHAT}
+            query=""
+            setQuery={still}
+            newDisabled={false}
+            showNew
+            onNewPlan={still}
+            onNewChat={still}
+            onCourse={still}
+            onPlan={still}
+            onPlans={still}
+            onChat={still}
+            onAllChats={still}
+            onHide={still}
+          />
+          <StageTutor key={`${take}-${left}`} run={screen === 'tutor' && run === 'play'} finished={false} course={DEMO_OPENED_COURSE} picture />
+        </div>
+        </div>
         <div ref={ring} aria-hidden className="pointer-events-none absolute -left-6 -top-6 z-400 size-12 rounded-full border-2 border-text/40 opacity-0" />
         <div
           ref={pointer}

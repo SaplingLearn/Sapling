@@ -23,7 +23,6 @@ import { cn } from "@/lib/cn";
 import { relativeStudied } from "@/lib/quiz/relativeTime";
 import { formatMasteryDelta, TIER_META } from "../graph/concept/conceptModel";
 import { useAddConcept, useConceptActions, type ConceptHistory } from "../graph/concept/useConceptActions";
-import { useRouter } from "next/navigation";
 import { useFlag } from "@/context/FlagsContext";
 import { graphUsesSkill, tierWord } from "@/lib/levels";
 import { treeNodeActions, type TreeNodeAction } from "@/lib/treeNodeActions";
@@ -58,7 +57,7 @@ function useNodeElement(scope: string, nodeId: string): Element | null {
 }
 
 export function ConceptCard({
-  node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage", container,
+  node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage", container, navigate,
 }: {
   node: GraphNode;
   state: ConceptCardState;
@@ -73,6 +72,8 @@ export function ConceptCard({
   scope?: string;
   /** Where the card is drawn (ui/Popover): the page's body by default. */
   container?: HTMLElement | null;
+  /** Where a study action goes instead of the router (`useConceptActions`). */
+  navigate?: (href: string) => void;
 }) {
   const open = state === "open";
   const el = useNodeElement(scope, node.id);
@@ -87,7 +88,7 @@ export function ConceptCard({
   );
   const actions = useConceptActions({
     userId, selected: open ? node : null, setSelected: (n) => { if (!n) onClose(); }, reload,
-    source: "dashboard", returnPath: dashboardConceptHref, history,
+    source: "dashboard", returnPath: dashboardConceptHref, history, navigate,
   });
   const courseId = node.course_id || (node.is_subject_root ? node.id.replace(/^subject_root__/, "") : null);
   const add = useAddConcept({ userId, courseId, selected: node.is_subject_root ? null : node, reload });
@@ -188,7 +189,6 @@ function CardActions({ node, actions }: {
   node: GraphNode;
   actions: ReturnType<typeof useConceptActions>;
 }) {
-  const router = useRouter();
   const quizShown = useFlag("hide_quiz") !== "on";
   const studyShown = useFlag("hide_study") !== "on";
   const tutorShown = useFlag("hide_tutor") !== "on";
@@ -196,7 +196,7 @@ function CardActions({ node, actions }: {
   const run = (a: TreeNodeAction) => {
     if (a.key === "teach") actions.onLearn(node);
     else if (a.key === "quiz") actions.onQuiz(node);
-    else router.push(a.href);
+    else actions.go(a.href);
   };
   return (
     <nav

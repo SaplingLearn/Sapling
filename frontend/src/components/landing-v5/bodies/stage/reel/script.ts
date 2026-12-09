@@ -1,6 +1,6 @@
 /**
- * The dashboard recording's script (DashboardRecording): where a student's
- * pointer goes on Maya's dashboard, as beats in time. Each beat glides the
+ * The app recording's script (DashboardRecording): where a student's
+ * pointer goes in Maya's Sapling, as beats in time. Each beat glides the
  * pointer to a spot within `move` seconds and rests there `hold` seconds,
  * clicking once if it says so. Arriving on a concept or a plan row is the
  * pointer entering it (the graph lights the concept's neighbours and peeks
@@ -8,14 +8,17 @@
  * leaving it. The last beat comes back to where the first one rests, with
  * nothing left open, so the loop has no seam.
  *
- * The story: the pointer goes to Recursion (the concept Homework 6 is
- * about), clicks it, and its card opens; it reads the card's recent
- * quizzes, closes it, rests on Eigenvalues for a peek, then goes over to
- * today's plan and the homework that is due.
+ * The story: on the dashboard the pointer goes to Eigenvalues, a weak
+ * concept, clicks it, and its card opens; it reads the card's recent
+ * quizzes and presses the card's Learn, which opens the Tutor on that
+ * concept; the tutor's reply arrives and is read; then the pointer goes to
+ * the sidebar's rail, which opens under it, moves onto Dashboard and
+ * presses it, and back on the dashboard looks at the homework that is due
+ * on today's plan.
  *
  * Pure, so the timing is tested without a page.
  */
-import { DEMO_CLICKED, DEMO_PEEKED } from '@/lib/landing/dashboardDemo';
+import { DEMO_OPENED } from '@/lib/landing/dashboardDemo';
 import { bezier } from '../ready/reel';
 
 export type Spot =
@@ -25,8 +28,16 @@ export type Spot =
   | { kind: 'node'; id: string }
   /** The open card's recent quizzes. */
   | { kind: 'quizzes' }
-  /** The open card's Close. */
-  | { kind: 'close' }
+  /** The open card's Learn: it opens the Tutor on the concept. */
+  | { kind: 'learn' }
+  /** The tutor's reply, being read. */
+  | { kind: 'reply' }
+  /** The sidebar's closed rail, at a destination's icon: the rail opens
+   *  under the pointer. */
+  | { kind: 'rail'; href: string }
+  /** A destination in the open sidebar, by its path (its row has moved as
+   *  the rail opened, so this is a second, short glide). */
+  | { kind: 'nav'; href: string }
   /** A row of today's plan, by its data-testid. */
   | { kind: 'plan'; testId: string };
 
@@ -45,15 +56,32 @@ const REST: Spot = { kind: 'rest' };
 /** The homework's plan row (TodayColumn: `dashboard-plan-due-<id>`). */
 export const HOMEWORK_ROW = 'dashboard-plan-due-demo-homework-6';
 
-/** About 14 seconds. The card holds long enough to read its head and
- *  quizzes; the peek on Eigenvalues long enough to read its head. */
+/** The screens the recording shows, and the path the sidebar stands on for
+ *  each. */
+export type Screen = 'dashboard' | 'tutor';
+export const SCREEN_PATH: Record<Screen, string> = { dashboard: '/dashboard', tutor: '/learn' };
+
+/** The screen a press on a link to `href` opens; null when the recording
+ *  has no such screen (the press does nothing). */
+export function screenFor(href: string): Screen | null {
+  const path = href.split(/[?#]/)[0];
+  return (Object.keys(SCREEN_PATH) as Screen[]).find((s) => SCREEN_PATH[s] === path) ?? null;
+}
+
+/** About 18 seconds. The card holds long enough to read its head and
+ *  quizzes; the tutor stays about two seconds with the pointer still (its
+ *  reply arrives as the pointer comes over, owner 2026-12-09); the
+ *  rail long enough to open (the app waits 120 ms, then widens) and show
+ *  its names before the pointer picks one. */
 export const BEATS: readonly Beat[] = [
   { to: REST, move: 0, hold: 0.8 },
-  { to: { kind: 'node', id: DEMO_CLICKED }, move: 1.1, hold: 1.3, click: 0.75 },
-  { to: { kind: 'quizzes' }, move: 0.7, hold: 2.2 },
-  { to: { kind: 'close' }, move: 0.6, hold: 0.5, click: 0.15 },
-  { to: { kind: 'node', id: DEMO_PEEKED }, move: 1.2, hold: 1.6 },
-  { to: { kind: 'plan', testId: HOMEWORK_ROW }, move: 1.1, hold: 1.5 },
+  { to: { kind: 'node', id: DEMO_OPENED }, move: 1.1, hold: 1.3, click: 0.75 },
+  { to: { kind: 'quizzes' }, move: 0.7, hold: 1.7 },
+  { to: { kind: 'learn' }, move: 0.7, hold: 0.6, click: 0.3 },
+  { to: { kind: 'reply' }, move: 1.1, hold: 2.1 },
+  { to: { kind: 'rail', href: SCREEN_PATH.dashboard }, move: 1.2, hold: 0.7 },
+  { to: { kind: 'nav', href: SCREEN_PATH.dashboard }, move: 0.4, hold: 0.8, click: 0.35 },
+  { to: { kind: 'plan', testId: HOMEWORK_ROW }, move: 1.3, hold: 1.5 },
   { to: REST, move: 1.1, hold: 0.6 },
 ];
 
@@ -63,7 +91,7 @@ export const REEL_LENGTH = BEATS.reduce((sum, b) => sum + b.move + b.hold, 0);
 const STARTS = BEATS.reduce<number[]>((at, b, i) => [...at, i === 0 ? 0 : at[i - 1] + BEATS[i - 1].move + BEATS[i - 1].hold], []);
 
 /** Spots the pointer enters and leaves (the app answers both). */
-export const hoverable = (s: Spot) => s.kind === 'node' || s.kind === 'plan';
+export const hoverable = (s: Spot) => s.kind === 'node' || s.kind === 'plan' || s.kind === 'rail' || s.kind === 'nav';
 
 export interface BeatPoint {
   /** The beat under way. */

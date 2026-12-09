@@ -1,10 +1,11 @@
 'use client';
 
 /**
- * The dashboard, shown whole: right after "Fix a weak topic" has
- * followed one concept, the app's own dashboard on a sample student, played
- * like a short screen recording (DashboardRecording: a pointer clicks a
- * concept and its card opens), under one centred statement. One big framed
+ * The app, shown whole: right after "Fix a weak topic" has followed one
+ * concept, the app's own frame (sidebar and page) on a sample student,
+ * played like a short screen recording (DashboardRecording: a pointer opens
+ * a concept's card on the dashboard, takes it to the tutor with the card's
+ * Learn, and comes back by the sidebar), under one centred statement. One big framed
  * screen, the page's widest picture. Not a video: the page is drawn live,
  * so it is sharp at any size and always the app's current look.
  *
@@ -38,55 +39,100 @@ const DashboardRecording = dynamic(() => import('./DashboardRecording').then((m)
 
 const SQUIRREL = { peek: PEEK };
 
+/**
+ * The hold (owner, 2026-12-09: scrolling slows over the recording; it does
+ * not stop, and the statement and the frame are held together, centred in
+ * the window). On a window that pins (usePinnedLoop's question, in CSS, so
+ * the page is one height from the first paint):
+ *
+ *   block   one window tall and sticky: it stays while the runway under it
+ *           scrolls by;
+ *   body    the statement and the frame, centred in it. useReel moves it
+ *           up through the block as the runway goes, at HOLD_SPEED of the
+ *           scroll, so the page slows over the recording and never stops:
+ *           a little under centre as the hold begins, a little over as it
+ *           ends, centred half way;
+ *   slot    the room the frame may take under the statement: the frame is
+ *           as wide as a 3:2 frame can be in it (`cqw`, `cqh`), so the
+ *           statement and the whole frame show together. The slot is no
+ *           taller than the widest frame, so on a tall window the pair is
+ *           still centred;
+ *   frame   sizes the squirrel on its edge (its own container).
+ *
+ * No runway on a short or narrow window or under reduced motion: there
+ * every class below is off and the page is as it was.
+ */
+/* Written out in full: Tailwind only builds classes it can read literally
+   (the media query is usePinnedLoop's PIN_QUERY with motion allowed; a test
+   holds them together). */
+const HOLD = {
+  block: '[@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:sticky [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:top-0 [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:flex [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:h-screen [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:flex-col [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:py-[4vh]',
+  body: '[@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:flex [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:min-h-0 [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:flex-1 [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:flex-col [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:justify-center [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:will-change-[translate]',
+  slot: '[@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:mt-[clamp(20px,_4vh,_48px)] [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:flex [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:min-h-0 [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:flex-1 [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:justify-center [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:[container-type:size] [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:max-h-[min(934px,_61vw)]',
+  frame: '[@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:w-[min(100cqw,_150cqh)] [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:shrink-0 [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:[container-type:inline-size]',
+  squirrel: '[@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:h-[8.3cqw]',
+  runway: 'hidden [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:block [@media(min-width:1024px)_and_(min-height:680px)_and_(prefers-reduced-motion:no-preference)]:h-[80vh]',
+};
+
+/** The hold's classes, for the test that holds them to PIN_QUERY. */
+export const REEL_HOLD = HOLD;
+
 export function StageReel() {
   const copy = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
+  const held = useRef<HTMLDivElement>(null);
+  const runway = useRef<HTMLDivElement>(null);
   useEntrance(copy);
-  const { near, run, playing, toggle } = useReel(frame);
+  const { near, run, playing, toggle } = useReel(frame, held, runway);
   return (
     <section id="dashboard" aria-labelledby="dashboard-title" className={cn('relative z-1', HALF_SEAMS)}>
       <div className={WRAP}>
-        <div ref={copy} className={cn(ENTER.group, 'flex flex-col items-center gap-5 text-center')}>
-          <h2 id="dashboard-title" ref={fitOneLine} className={cn(D2, ENTER.statement)}>
-            Your plan for today
-          </h2>
-          <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[44ch] text-balance')}>
-            Sapling picks what to study first
-          </p>
-        </div>
-
-        <div className="mt-[clamp(40px,_7vh,_72px)] [perspective:1600px]">
-          {/* The frame and the squirrel on its edge lean as one. */}
-          <div ref={frame} className="relative origin-[50%_100%]">
-            <Squirrel
-              pose="peek"
-              poses={SQUIRREL}
-              shadow={false}
-              testId="squirrel-dashboard"
-              // On the edge: nothing of it shows below the frame's top.
-              className="absolute bottom-full right-[9%] h-[clamp(56px,_7.6vw,_116px)] w-auto [clip-path:inset(-80%_-80%_0_-80%)]"
-            />
-            <div className="relative aspect-[3/2] overflow-hidden rounded-xl border border-moss-200 [background:var(--surface-stage)] shadow-lg">
-              {near && <DashboardRecording run={run} />}
+        <div className={HOLD.block}>
+          <div ref={held} data-testid="landing-reel-held" className={HOLD.body}>
+            <div ref={copy} className={cn(ENTER.group, 'flex shrink-0 flex-col items-center gap-5 text-center')}>
+              <h2 id="dashboard-title" ref={fitOneLine} className={cn(D2, ENTER.statement)}>
+                Your plan for today
+              </h2>
+              <p className={cn(SENTENCE, ENTER.sentence, 'max-w-[44ch] text-balance')}>
+                Sapling picks what to study first
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={toggle}
-              aria-label={playing ? 'Pause the dashboard recording' : 'Play the dashboard recording'}
-              className={cn(
-                'absolute right-0 top-full mt-3 grid size-10 place-items-center rounded-full border border-moss-200 bg-bg-panel/90 text-moss-900 shadow-sm backdrop-blur-sm',
-                // Keyboard only: unseen and unclickable until Tab reaches
-                // it, then just under the frame's corner (inside, it sat on
-                // the dashboard's own zoom bar and read as part of it).
-                'pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100',
-                '[transition:background-color_var(--dur)_var(--ease-out),scale_var(--dur)_var(--ease-out),opacity_var(--dur)_var(--ease-out)] hover:bg-bg-panel active:scale-95',
-                'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]',
-              )}
-            >
-              {playing ? <Pause aria-hidden size={16} strokeWidth={2.2} /> : <Play aria-hidden size={16} strokeWidth={2.2} />}
-            </button>
+
+            <div className={cn('mt-[clamp(40px,_7vh,_72px)] [perspective:1600px]', HOLD.slot)}>
+              {/* The frame and the squirrel on its edge lean as one. */}
+              <div ref={frame} className={cn('relative origin-[50%_100%]', HOLD.frame)}>
+                <Squirrel
+                  pose="peek"
+                  poses={SQUIRREL}
+                  shadow={false}
+                  testId="squirrel-dashboard"
+                  // On the edge: nothing of it shows below the frame's top.
+                  className={cn('absolute bottom-full right-[9%] h-[clamp(56px,_7.6vw,_116px)] w-auto [clip-path:inset(-80%_-80%_0_-80%)]', HOLD.squirrel)}
+                />
+                <div className="relative aspect-[3/2] overflow-hidden rounded-xl border border-moss-200 [background:var(--surface-stage)] shadow-lg">
+                  {near && <DashboardRecording run={run} />}
+                </div>
+                <button
+                  type="button"
+                  onClick={toggle}
+                  aria-label={playing ? 'Pause the dashboard recording' : 'Play the dashboard recording'}
+                  className={cn(
+                    'absolute right-0 top-full mt-3 grid size-10 place-items-center rounded-full border border-moss-200 bg-bg-panel/90 text-moss-900 shadow-sm backdrop-blur-sm',
+                    // Keyboard only: unseen and unclickable until Tab reaches
+                    // it, then just under the frame's corner (inside, it sat on
+                    // the dashboard's own zoom bar and read as part of it).
+                    'pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100',
+                    '[transition:background-color_var(--dur)_var(--ease-out),scale_var(--dur)_var(--ease-out),opacity_var(--dur)_var(--ease-out)] hover:bg-bg-panel active:scale-95',
+                    'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]',
+                  )}
+                >
+                  {playing ? <Pause aria-hidden size={16} strokeWidth={2.2} /> : <Play aria-hidden size={16} strokeWidth={2.2} />}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
+        <div ref={runway} aria-hidden data-testid="landing-reel-hold" className={HOLD.runway} />
       </div>
     </section>
   );

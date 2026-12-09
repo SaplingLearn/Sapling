@@ -72,11 +72,11 @@ const TRIM: Record<TutorFill, string> = {
 
 /** The title row: the topic, its course, "Recorded session" and the
  *  replay's control, over a hairline, on the chat's own column. */
-function Header({ control, live = false }: { control: ReactNode; live?: boolean }) {
+function Header({ control, live = false, course = THREAD_TOPIC.course }: { control: ReactNode; live?: boolean; course?: string }) {
   return (
     <div className={cn('flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border bg-bg-panel pb-2.5 pt-3.5', CHAT_COLUMN)}>
       <span className="h-serif text-[22px] text-text">{THREAD_TOPIC.topic}</span>
-      <span className="text-sm text-text-dim">{THREAD_TOPIC.course}</span>
+      <span className="text-sm text-text-dim">{course}</span>
       <span className="ml-auto flex items-baseline gap-3">
         <span className="text-sm text-text-dim" data-testid={live ? 'landing-stage-recorded' : undefined}>Recorded session</span>
         {control}
@@ -91,9 +91,11 @@ interface SessionProps {
   run: boolean;
   finished: boolean;
   fill: TutorFill;
+  course?: string;
+  picture: boolean;
 }
 
-function Session({ run, finished, fill }: SessionProps) {
+function Session({ run, finished, fill, course, picture }: SessionProps) {
   const session = STAGE_SESSION;
   const { messages, streaming, activity, done, finish, restart } = useLastReply(session.turns, { run, finished });
   // Reduced motion: the session whole, with nothing to replay.
@@ -103,7 +105,7 @@ function Session({ run, finished, fill }: SessionProps) {
   const takeOver = (e: PointerEvent | KeyboardEvent) => {
     if (!done && !(e.target instanceof Element && e.target.closest('[data-replay-control]'))) finish();
   };
-  const control = still ? null : (
+  const control = still || picture ? null : (
     // One button whose word changes (Show all, then Replay): focus on it
     // survives the reply finishing.
     <button
@@ -119,7 +121,7 @@ function Session({ run, finished, fill }: SessionProps) {
   const all = session.turns.map((t, i) => ({ id: `turn-${i}`, role: t.role, content: t.text }));
   return (
     <div
-      className={cn('min-h-0 flex-1', fill === 'frame' ? 'flex flex-col' : 'grid [&>*]:[grid-area:1/1]', TRIM[fill])}
+      className={cn('min-h-0 flex-1', fill === 'frame' ? 'flex flex-col' : 'grid [&>*]:[grid-area:1/1]', !picture && TRIM[fill])}
       data-testid="landing-stage-tutor-panel"
       onPointerDownCapture={takeOver}
       onKeyDownCapture={takeOver}
@@ -134,7 +136,7 @@ function Session({ run, finished, fill }: SessionProps) {
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col">
-        <Header control={control} live />
+        <Header control={control} live={!picture} course={course} />
         <div className="flex min-h-0 flex-1 flex-col">
           <ChatPanel messages={messages} streamingText={streaming} streamingActivity={activity} onSend={ignore} disabled placeholder={COMPOSER_NOTE} />
         </div>
@@ -143,11 +145,27 @@ function Session({ run, finished, fill }: SessionProps) {
   );
 }
 
-/** `run`: play the last reply now. `finished`: show the session whole. */
-export function StageTutor({ run, finished, fill = 'frame' }: { run: boolean; finished: boolean; fill?: TutorFill }) {
+/** `run`: play the last reply now. `finished`: show the session whole.
+ *  `course`: the course the title row names (the page's MA 242, unless the
+ *  panel is shown on another sample student's course). `picture`: the panel
+ *  as part of a recording of the app (reel/DashboardRecording), which plays
+ *  it itself: no replay control. */
+export function StageTutor({
+  run,
+  finished,
+  fill = 'frame',
+  course,
+  picture = false,
+}: {
+  run: boolean;
+  finished: boolean;
+  fill?: TutorFill;
+  course?: string;
+  picture?: boolean;
+}) {
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col', GUTTER, READABLE, NARROW, fill === 'frame' && [SHORT, ON_COMPOSER])}>
-      <Session run={run} finished={finished} fill={fill} />
+    <div className={cn('flex min-h-0 flex-1 flex-col', GUTTER, READABLE, NARROW, fill === 'frame' && [!picture && SHORT, ON_COMPOSER])}>
+      <Session run={run} finished={finished} fill={fill} course={course} picture={picture} />
     </div>
   );
 }

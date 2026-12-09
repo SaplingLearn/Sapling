@@ -70,7 +70,7 @@ export type ConceptHistory = ReturnType<typeof useConceptHistory>;
  * quiz comes back to the host (`returnPath`), on the concept it was about.
  */
 export function useConceptActions({
-  userId, selected, setSelected, reload, source, returnPath, history,
+  userId, selected, setSelected, reload, source, returnPath, history, navigate,
 }: {
   userId: string | null | undefined;
   selected: GraphNode | null;
@@ -82,8 +82,12 @@ export function useConceptActions({
   /** The host's path, focused on a concept (or not, for a course quiz). */
   returnPath: (conceptId?: string) => string;
   history: ConceptHistory;
+  /** Where a study action goes instead of the router (the landing page's
+   *  recording of the dashboard, which plays its own screens). */
+  navigate?: (href: string) => void;
 }) {
   const router = useRouter();
+  const go = navigate ?? ((href: string) => router.push(href));
   const toast = useToast();
   const { attempts, sessions: allSessions, ensure } = history;
 
@@ -98,7 +102,7 @@ export function useConceptActions({
   }, [selected, allSessions]);
   const recentQuizzes = React.useMemo(() => recentQuizzesFor(attempts, selected), [attempts, selected]);
 
-  const onLearn = (n: GraphNode) => router.push(learnHrefForNode(n));
+  const onLearn = (n: GraphNode) => go(learnHrefForNode(n));
 
   // Quick quiz (#537 §6): a concept is addressed by ID (a name is only unique
   // within a course), and the link carries where it came from, so every quiz
@@ -109,13 +113,13 @@ export function useConceptActions({
   const onQuiz = (n: GraphNode) => {
     if (n.is_subject_root) {
       const courseId = n.course_id || n.id.replace(/^subject_root__/, "");
-      router.push(buildQuizHref({ course: courseId }, { kind: source, returnTo: returnPath() }));
+      go(buildQuizHref({ course: courseId }, { kind: source, returnTo: returnPath() }));
       return;
     }
-    router.push(buildQuizHref({ concept: n.id }, { kind: source, returnTo: returnPath(n.id), conceptId: n.id }));
+    go(buildQuizHref({ concept: n.id }, { kind: source, returnTo: returnPath(n.id), conceptId: n.id }));
   };
 
-  const onOpenSession = (id: string) => router.push(`/learn?resume=${encodeURIComponent(id)}`);
+  const onOpenSession = (id: string) => go(`/learn?resume=${encodeURIComponent(id)}`);
 
   const del = useConfirm(async () => {
     if (!userId || !selected) return;
@@ -129,7 +133,7 @@ export function useConceptActions({
     }
   });
 
-  return { attempts, recentQuizzes, sessionsForSelected, onLearn, onQuiz, onOpenSession, del };
+  return { attempts, recentQuizzes, sessionsForSelected, onLearn, onQuiz, onOpenSession, go, del };
 }
 
 /**
