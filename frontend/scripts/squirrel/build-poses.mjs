@@ -266,6 +266,88 @@ const boxOf = (rings) =>
 /** How near the ground line an outline counts as standing on it, units. */
 const FOOT = 6;
 
+// ---- the tail's curl
+//
+// The export's tail is one flat shape. One line gives it the look of a
+// curled tail: a spiral, CURL turns, round the middle of the tail's
+// roundest part (the centre of the largest circle inside it), from near
+// that middle out to CURL_REACH of that circle's radius, ending on the side
+// that faces the tail's base so the line seems to come up from it. It
+// winds the way the tail curls: toward the body. Drawn as one tapered
+// shape, thin at its inner end, in CURL_FILL.
+
+const CURL_FILL = '#a5612a';
+/** Turns, the inner and outer radius as shares of the circle's, and the
+ *  line's width at its inner and outer end, units. */
+const CURL = { turns: 1.25, inner: 0.14, outer: 0.7, thin: 9, thick: 24 };
+
+/** Even-odd: whether `pt` is inside `ring`. */
+function insideRing(pt, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > pt[1] !== yj > pt[1] && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** The centre and radius of the largest circle inside `ring`, on a `step`
+ *  grid. */
+function roundest(ring, step = 4) {
+  const box = boxOf([ring]);
+  const edge = ring.filter((_, i) => i % 3 === 0);
+  let best = { centre: [0, 0], radius: 0 };
+  for (let y = box[1]; y <= box[3]; y += step) {
+    for (let x = box[0]; x <= box[2]; x += step) {
+      if (!insideRing([x, y], ring)) continue;
+      let near = Infinity;
+      for (const e of edge) near = Math.min(near, (e[0] - x) ** 2 + (e[1] - y) ** 2);
+      if (near > best.radius ** 2) best = { centre: [x, y], radius: Math.sqrt(near) };
+    }
+  }
+  return best;
+}
+
+/** The curl for a tail whose outline is `rings` on a body whose middle is
+ *  at `bodyX`: one closed ring, its two sides and round ends. */
+function tailCurl(rings, bodyX) {
+  const ring = rings.reduce((big, r) => (r.length > big.length ? r : big));
+  const { centre, radius } = roundest(ring);
+  // The base: where the tail meets the ground under the body.
+  const base = ring.reduce((low, q) => (q[1] > low[1] || (q[1] === low[1] && Math.abs(q[0] - bodyX) < Math.abs(low[0] - bodyX)) ? q : low));
+  const end = Math.atan2(base[1] - centre[1], base[0] - centre[0]);
+  // Inward along the tail's curl: clockwise on screen (y down) when the
+  // body is to the right of the curl.
+  const sense = bodyX >= centre[0] ? 1 : -1;
+  const steps = 160;
+  const spine = Array.from({ length: steps + 1 }, (_, k) => {
+    const t = k / steps; // 0 at the outer end, 1 at the inner
+    const a = end + sense * t * CURL.turns * 2 * Math.PI;
+    const r = radius * (CURL.outer + (CURL.inner - CURL.outer) * t);
+    return { at: [centre[0] + r * Math.cos(a), centre[1] + r * Math.sin(a)], w: (CURL.thick + (CURL.thin - CURL.thick) * t) / 2 };
+  });
+  const normal = (k) => {
+    const a = spine[Math.max(0, k - 1)].at;
+    const b = spine[Math.min(steps, k + 1)].at;
+    const t = unit(sub(b, a));
+    return [-t[1], t[0]];
+  };
+  const left = spine.map((s, k) => add(s.at, mul(normal(k), s.w)));
+  const right = spine.map((s, k) => sub(s.at, mul(normal(k), s.w)));
+  // Round ends: half circles from one side to the other.
+  const cap = (k, from) => {
+    const s = spine[k];
+    const n = normal(k);
+    const a0 = Math.atan2(from * n[1], from * n[0]);
+    return Array.from({ length: 13 }, (_, j) => {
+      const a = a0 + (Math.PI * j) / 12 * (k === 0 ? -1 : 1) * from;
+      return [s.at[0] + s.w * Math.cos(a), s.at[1] + s.w * Math.sin(a)];
+    }).slice(1, -1);
+  };
+  return [[...left, ...cap(steps, 1), ...right.reverse(), ...cap(0, -1)]];
+}
+
 // ---- the arms (poses.py's measurements, in reference units)
 
 const S = ([x, y]) => [(x + 1.8) * 10, (y - 129.6) * 10];
@@ -312,6 +394,9 @@ const ARMS = {
   point: [['right', armOut(14, 22, [82.5, 217])]],
 };
 
+/** The middle of the standing body, across: the curl winds toward it. */
+const MIDDLE_X = Math.round(S([(BODY.x0 + BODY.x1) / 2, 0])[0]);
+
 // ---- the poses
 
 const poses = {};
@@ -324,6 +409,10 @@ for (const name of POSES) {
   const layers = found.map((l) => ({ fill: l.fill, rings: l.rings.map((r) => r.map(([x, y]) => [x, y + dy])) }));
   let furSeen = false;
   const parts = layers.map((l, i) => {
+    if (i === 0) {
+      const curl = { fill: CURL_FILL, d: pathOf(tailCurl(l.rings, MIDDLE_X)) };
+      return { fill: l.fill, d: pathOf(l.rings), part: 'tail', box: boxOf(l.rings), detail: [curl] };
+    }
     let part;
     if (i === 0) part = 'tail';
     else if (l.fill === FUR && !furSeen) {
@@ -354,13 +443,14 @@ const drawing = `${HEAD}
  * page bundles only the poses it shows) is its layers back to front, in
  * drawing units (about 1,000 wide); the fills are the drawing's own
  * colours, like an image's. Each layer has its box [x0, y0, x1, y1], and a
- * layer the squirrel moves has a \`part\`. Every pose stands on GROUND. A pose that moves
+ * layer the squirrel moves has a \`part\`; the tail's curl (one spiral line
+ * on it) is its \`detail\`, drawn over it and moved with it. Every pose stands on GROUND. A pose that moves
  * an arm has \`arms\`: each arm's shape, the cut that takes it out of the
  * fur, and its shoulder; and \`keep\`, the body's block, which no cut takes.
  * \`ground\` is the span [x0, x1] where it touches the ground (its shadow's).
  */
 export type Part = 'tail' | 'fur' | 'eye' | 'shine' | 'sprout';
-export interface Layer { fill: string; d: string; part?: Part; box: [number, number, number, number] }
+export interface Layer { fill: string; d: string; part?: Part; box: [number, number, number, number]; detail?: { fill: string; d: string }[] }
 export interface Arm { side: 'left' | 'right'; d: string; cut: string; pivot: [number, number] }
 export interface Pose { parts: Layer[]; ground: [number, number]; arms?: Arm[]; keep?: string }
 export type PoseName = ${POSES.map((p) => `'${p}'`).join(' | ')};
@@ -369,7 +459,7 @@ export type PoseName = ${POSES.map((p) => `'${p}'`).join(' | ')};
 export const GROUND = ${GROUND};
 
 /** The middle of a standing squirrel's body, across. */
-export const MIDDLE = ${Math.round(S([(BODY.x0 + BODY.x1) / 2, 0])[0])};
+export const MIDDLE = ${MIDDLE_X};
 `;
 const files = [['drawing.ts', drawing]];
 for (const name of POSES) {

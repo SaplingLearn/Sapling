@@ -65,6 +65,7 @@ function PoseArt({ name, pose, shown, maskId, shadow }: { name: string; pose: Po
       art.push(
         <g key={i} data-sq="tail" style={around(box[0] + fx * (box[2] - box[0]), box[1] + fy * (box[3] - box[1]))}>
           <Shape {...layer} />
+          {layer.detail?.map((fur, k) => <Shape key={k} {...fur} />)}
         </g>,
       );
     } else if (layer.part === 'fur') {

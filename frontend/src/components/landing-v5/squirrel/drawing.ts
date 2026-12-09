@@ -5,13 +5,14 @@
  * page bundles only the poses it shows) is its layers back to front, in
  * drawing units (about 1,000 wide); the fills are the drawing's own
  * colours, like an image's. Each layer has its box [x0, y0, x1, y1], and a
- * layer the squirrel moves has a `part`. Every pose stands on GROUND. A pose that moves
+ * layer the squirrel moves has a `part`; the tail's curl (one spiral line
+ * on it) is its `detail`, drawn over it and moved with it. Every pose stands on GROUND. A pose that moves
  * an arm has `arms`: each arm's shape, the cut that takes it out of the
  * fur, and its shoulder; and `keep`, the body's block, which no cut takes.
  * `ground` is the span [x0, x1] where it touches the ground (its shadow's).
  */
 export type Part = 'tail' | 'fur' | 'eye' | 'shine' | 'sprout';
-export interface Layer { fill: string; d: string; part?: Part; box: [number, number, number, number] }
+export interface Layer { fill: string; d: string; part?: Part; box: [number, number, number, number]; detail?: { fill: string; d: string }[] }
 export interface Arm { side: 'left' | 'right'; d: string; cut: string; pivot: [number, number] }
 export interface Pose { parts: Layer[]; ground: [number, number]; arms?: Arm[]; keep?: string }
 export type PoseName = 'stand' | 'wave' | 'cheer' | 'acorn' | 'point' | 'read' | 'peek' | 'sleep' | 'think' | 'sad' | 'leap' | 'lean';
