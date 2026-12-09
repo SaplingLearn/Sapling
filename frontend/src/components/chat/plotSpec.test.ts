@@ -28,27 +28,31 @@ afterEach(() => {
 // math-codegen as raw JavaScript.
 const PAYLOAD = 'x + ["(globalThis.__plotHit=1, 0)"]';
 
-describe("the payload under the patched dependency (control)", () => {
-  // C1 was live through math-codegen 0.4.3: a string in an array literal was
-  // emitted as raw JavaScript. 0.4.4 (GHSA-p6x5-p4xf-cc4r, 2026-12) emits it
-  // as a string, so none of these runs through either sampler any more.
-  // safeExpression below stays as the second layer. If this fails, the
-  // lockfile has gone back to a vulnerable math-codegen: fix that first.
+describe("the payload is defused upstream (control)", () => {
+  // Until math-codegen 0.4.4 this payload ran (GHSA-p6x5-p4xf-cc4r, our
+  // C1): a string in an array literal was emitted as raw JavaScript. 0.4.4
+  // makes the built-in and interval factories refuse anything but numbers.
+  // This pins that fix for the payload and its variants, so a lockfile
+  // downgrade fails here; safeExpression below still rejects them all, as a
+  // second layer.
   it.each([
     PAYLOAD,
     "x + ['(globalThis.__plotHit=1, 0)']",
     "x + [`(globalThis.__plotHit=1, 0)`]",
     'x + [["(globalThis.__plotHit=1, 0)"]]',
     '"(globalThis.__plotHit=1, 0)"',
-  ])("does not run %s", (fn) => {
-    for (const evaluate of [EvalInterval, EvalBuiltIn]) {
+  ])("does not run %s even when function-plot compiles it unvalidated", (fn) => {
+    for (const run of [
+      () => EvalInterval({ fn }, "fn", { x: { lo: 1, hi: 1 } }),
+      () => EvalBuiltIn({ fn }, "fn", { x: 1 }),
+    ]) {
       try {
-        evaluate({ fn }, "fn", { x: { lo: 1, hi: 1 } } as never);
+        run();
       } catch {
-        /* an evaluation error is fine; running the string is not */
+        /* the patched factory throws on a non-number */
       }
+      expect(g.__plotHit).toBeUndefined();
     }
-    expect(g.__plotHit).toBeUndefined();
   });
 });
 

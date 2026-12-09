@@ -3,6 +3,7 @@ import React from "react";
 import { FullHeightScreen } from "@/components/FullHeightScreen";
 import { SkeletonBlock as B } from "@/components/SkeletonBlock";
 import { TopBar } from "@/components/TopBar";
+import { BackLink } from "@/components/BackLink";
 import s from "./CourseSkeleton.module.css";
 
 /**
@@ -109,13 +110,13 @@ export function CoursePageSkeleton({ segmentCount = 4 }: { segmentCount?: number
 
 /**
  * The course page before the student is known (Course.tsx) and before the
- * page has mounted (the route's loading.tsx): the TopBar's way back and its
- * Letter Scale action, then the page's centred column with the skeleton.
+ * page has mounted (the route's loading.tsx): the TopBar's course code, name
+ * and way back to Grades, then the page's centred column with the skeleton.
  */
 export function GradebookCourseLoading() {
   return (
     <FullHeightScreen>
-      <TopBar breadcrumb={<B className={s.crumb} />} actions={<B className={s.scaleBtn} />} />
+      <TopBar breadcrumb={<B className={s.crumb} />} title={<B className={s.title} />} actions={<BackLink href="/gradebook" label="Grades" />} />
       <main className={s.main}>
         <div className={s.column}>
           <CoursePageSkeleton />

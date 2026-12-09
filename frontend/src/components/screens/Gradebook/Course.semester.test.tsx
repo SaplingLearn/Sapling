@@ -130,7 +130,7 @@ describe("GradebookCourseScreen ?semester= (#139)", () => {
 // #468 review: mutations must resolve the SAME enrollment the page shows.
 // Each helper drives the real modal UI down to its Save click.
 async function saveWeightsThroughModal(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Edit Weights" }));
+  await user.click(await screen.findByRole("button", { name: "Edit weights" }));
   await screen.findByRole("dialog");
   await user.click(screen.getByRole("button", { name: "Save" }));
 }
