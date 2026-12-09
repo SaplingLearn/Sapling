@@ -25,7 +25,7 @@ afterEach(() => {
 
 function Check() {
   const state = useStageQuiz(THREAD_START_MASTERY);
-  return <CheckFrame state={state} growId="loop-grow" />;
+  return <CheckFrame check={{ quiz: state, recording: null, take: () => {} }} growId="loop-grow" />;
 }
 
 describe('the phone’s Ask crop', () => {

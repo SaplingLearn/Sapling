@@ -18,7 +18,7 @@
  *               as Map.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { ProductFrame, type LandingQuizState, type StageState } from '../../kit';
+import { ProductFrame, type StageState } from '../../kit';
 import { graphSummary, growTarget, type GrowAction } from '@/lib/landing/bodies/stage/story';
 import { THREAD_START_MASTERY, useThreadMastery } from '@/lib/landing/thread';
 import { THREAD_TOPIC } from '@/lib/landing/threadSessions';
@@ -30,6 +30,7 @@ import { StageGraph } from './StageGraph';
 import { QUIZ_SUMMARY, StageQuiz } from './StageQuiz';
 import { StageTutor, TUTOR_SUMMARY } from './StageTutor';
 import { SETTLE_MS } from './useStageViews';
+import type { StageCheck } from './useStageQuiz';
 
 /** A frame on the stage's ground: the app's paper on the moss. */
 const ON_GROUND = cn(FULL_BLEED, 'bg-bg-panel shadow-none');
@@ -148,8 +149,9 @@ export const CHECK_TIGHT = [
 ].join(' ');
 
 /** The quiz, its state held by the page (StackedLoop), so Grow's "Try
- *  again" can start it over. */
-export function CheckFrame({ state, growId }: { state: LandingQuizState; growId: string }) {
+ *  again" can start it over; its recording plays while the frame is half
+ *  in view. */
+export function CheckFrame({ check, growId }: { check: StageCheck; growId: string }) {
   const reduced = usePrefersReducedMotion();
   return (
     <ProductFrame
@@ -162,9 +164,17 @@ export function CheckFrame({ state, growId }: { state: LandingQuizState; growId:
       className={ON_GROUND}
       testid="landing-quiz"
     >
-      {() => (
+      {(stage) => (
         <div className={CHECK_TIGHT} data-testid="landing-stage-check-tight">
-          <StageQuiz fit="grow" state={state} opening={THREAD_START_MASTERY} onSeeMap={() => goToChapter(growId, !reduced)} />
+          <StageQuiz
+            fit="grow"
+            state={check.quiz}
+            recording={check.recording}
+            playing={stage === 'visible'}
+            onTake={check.take}
+            opening={THREAD_START_MASTERY}
+            onSeeMap={() => goToChapter(growId, !reduced)}
+          />
         </div>
       )}
     </ProductFrame>

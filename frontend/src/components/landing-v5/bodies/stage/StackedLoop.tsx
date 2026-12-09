@@ -34,25 +34,27 @@ import { useRef } from 'react';
 import type { GrowAction } from '@/lib/landing/bodies/stage/story';
 import { usePrefersReducedMotion } from '@/lib/usePrefersReducedMotion';
 import { cn } from '@/lib/cn';
-import { D2, ENTER, Entrance, WRAP, fitOneLine, type LandingQuizState } from '../../kit';
+import { D2, ENTER, Entrance, WRAP, fitOneLine } from '../../kit';
 import { GROUND, OVER_ACT, PULL_UP } from './pinnedParts';
 import { StageChapter } from './StageChapter';
 import { AskFrame, CheckFrame, GrowFrame, MapFrame, goToChapter } from './stackedFrames';
 import { LOOP_STATEMENT, LOOP_STEPS, lineFor } from './steps';
 import { useHandOff } from './useHandOff';
+import type { StageCheck } from './useStageQuiz';
 
 const id = (key: string) => `loop-${key}`;
-const [map, ask, check, grow] = LOOP_STEPS;
+const [map, ask, checkStep, grow] = LOOP_STEPS;
 
 /** `className`: Body hides the stacked page on a window about to pin.
- *  `quiz`: the page's quiz state (Body). */
-export function StackedLoop({ quiz, className }: { quiz: LandingQuizState; className?: string }) {
+ *  `check`: the page's quiz and its recording (Body). */
+export function StackedLoop({ check, className }: { check: StageCheck; className?: string }) {
   const sectionRef = useRef<HTMLElement>(null);
   useHandOff(sectionRef);
   const reduced = usePrefersReducedMotion();
   // Grow's next steps: the quiz (another go starts it over), or the tutor.
   const onGrowAction = (action: GrowAction) => {
-    if (action === 'try-again') quiz.restart();
+    if (action === 'try-again') check.quiz.restart();
+    if (action === 'your-turn') check.take();
     goToChapter(id(action === 'ask-tutor' ? 'ask' : 'check'), !reduced);
   };
   return (
@@ -78,8 +80,8 @@ export function StackedLoop({ quiz, className }: { quiz: LandingQuizState; class
           <StageChapter id={id('ask')} n={2} name={ask.name} line={lineFor('ask')}>
             <AskFrame />
           </StageChapter>
-          <StageChapter id={id('check')} n={3} name={check.name} line={lineFor('check')}>
-            <CheckFrame state={quiz} growId={id('grow')} />
+          <StageChapter id={id('check')} n={3} name={checkStep.name} line={lineFor('check')}>
+            <CheckFrame check={check} growId={id('grow')} />
           </StageChapter>
           <StageChapter id={id('grow')} n={4} name={grow.name} line={lineFor('grow')} testid="landing-stage-grow-chapter">
             <GrowFrame onAction={onGrowAction} />

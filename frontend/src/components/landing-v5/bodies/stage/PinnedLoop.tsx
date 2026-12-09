@@ -39,7 +39,7 @@
  * has held for a moment.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { FRAME_SURFACE, WRAP, firstUsable, useStage, type LandingQuizState } from '../../kit';
+import { FRAME_SURFACE, WRAP, firstUsable, useStage } from '../../kit';
 import type { ActPort } from '../../kit/constellationParts';
 import { graphSummary, growTarget, type GrowAction } from '@/lib/landing/bodies/stage/story';
 import { THREAD_START_MASTERY, useThreadMastery } from '@/lib/landing/thread';
@@ -52,6 +52,7 @@ import { QUIZ_SUMMARY, StageQuiz } from './StageQuiz';
 import { StageTutor, TUTOR_SUMMARY } from './StageTutor';
 import { LOOP_STEPS, STEP_INDEX } from './steps';
 import { useLoopScroll } from './useLoopScroll';
+import type { StageCheck } from './useStageQuiz';
 import { useHandOff } from './useHandOff';
 import { useAskReplay, useGraphMastery } from './useStageViews';
 
@@ -121,10 +122,10 @@ function useIdle(on: boolean): boolean {
   return idle;
 }
 
-/** `next`: the id past the stage (its skip link). `quiz`: the page's quiz
- *  state (Body), shared with the stacked page. `act`: the act's parts, for
+/** `next`: the id past the stage (its skip link). `check`: the page's quiz
+ *  and its recording (Body), shared with the stacked page. `act`: the act's parts, for
  *  the hand-off (the kit's Constellation `port`). */
-export function PinnedLoop({ next, quiz, act }: { next: string; quiz: LandingQuizState; act: RefObject<ActPort | null> }) {
+export function PinnedLoop({ next, check, act }: { next: string; check: StageCheck; act: RefObject<ActPort | null> }) {
   const sectionRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
@@ -152,7 +153,8 @@ export function PinnedLoop({ next, quiz, act }: { next: string; quiz: LandingQui
   /** "Next" from the end of view `i`. */
   const onward = (i: number) => (i + 1 < LOOP_STEPS.length ? { name: LOOP_STEPS[i + 1].name, go: () => goTo(i + 1) } : undefined);
   const onGrowAction = (action: GrowAction) => {
-    if (action === 'try-again') quiz.restart();
+    if (action === 'try-again') check.quiz.restart();
+    if (action === 'your-turn') check.take();
     goTo(action === 'ask-tutor' ? STEP_INDEX.ask : STEP_INDEX.check);
   };
   const layer = (i: number) => (el: HTMLDivElement | null) => { layersRef.current[i] = el; };
@@ -178,7 +180,14 @@ export function PinnedLoop({ next, quiz, act }: { next: string; quiz: LandingQui
                       <StageTutor run={ask.run} finished={ask.finished} />
                     </Layer>
                     <Layer on={key === 'check'} cut={before} name="Quiz" summary={QUIZ_SUMMARY} testid="landing-stage-quiz" layerRef={layer(2)} next={onward(2)}>
-                      <StageQuiz state={quiz} opening={THREAD_START_MASTERY} onSeeMap={() => goTo(STEP_INDEX.grow)} />
+                      <StageQuiz
+                        state={check.quiz}
+                        recording={check.recording}
+                        playing={key === 'check'}
+                        onTake={check.take}
+                        opening={THREAD_START_MASTERY}
+                        onSeeMap={() => goTo(STEP_INDEX.grow)}
+                      />
                     </Layer>
                     <Layer on={key === 'grow'} cut={before} name="Knowledge graph" summary={graphSummary('neighbourhood', growTarget(store))} testid="landing-stage-grow-graph" layerRef={layer(3)}>
                       <StageGraph view="neighbourhood" mastery={graph.mastery} foot="grow" grown={graph.grown} cut={graph.cut} onAction={onGrowAction} />

@@ -115,7 +115,7 @@ import { ExamReady } from './ready/ExamReady';
 import { HALF_SEAMS } from './seams';
 import { TRACK_HEIGHT } from './steps';
 import { HIDE_IF_PINS, SHOW_IF_PINS, usePinnedLoop } from './usePinnedLoop';
-import { useStageQuiz } from './useStageQuiz';
+import { useStageCheck } from './useStageQuiz';
 
 /** The ending, calling back to the week the stage told. */
 export const ENDING = 'Start with your next exam.';
@@ -130,19 +130,20 @@ const ANSWERS_FULL = '[&>div>div:nth-child(2)]:max-w-none';
 
 export function Body({ onBeta, ctaLabel }: BodyProps) {
   const pinned = usePinnedLoop();
-  // One quiz for the page: the pinned stage and the stacked page are the
-  // same stage at two window sizes, so crossing the pin keeps the answers.
-  const quiz = useStageQuiz(THREAD_START_MASTERY);
+  // One quiz for the page (and one recording of it, until the visitor
+  // takes theirs): the pinned stage and the stacked page are the same
+  // stage at two window sizes, so crossing the pin keeps the answers.
+  const check = useStageCheck(THREAD_START_MASTERY);
   // The act hands its parts to the pinned stage's hand-off.
   const act = useRef<ActPort | null>(null);
   return (
     <>
       <Constellation skipTo="loop" runway="short" handoff="frame" port={act} />
       {pinned ? (
-        <PinnedLoop next={AFTER_LOOP} quiz={quiz} act={act} />
+        <PinnedLoop next={AFTER_LOOP} check={check} act={act} />
       ) : (
         <>
-          <StackedLoop quiz={quiz} className={HIDE_IF_PINS} />
+          <StackedLoop check={check} className={HIDE_IF_PINS} />
           {/* Until the pinned stage replaces it: the pinned section's height
               and pull, on a window that will pin, so the page never changes
               height. */}
