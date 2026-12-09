@@ -16,7 +16,7 @@ import { Button } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
 import { getGraph, uploadDocumentStream, type OnboardingCourse, type UploadEvent } from "@/lib/api";
-import type { GraphEdge, GraphNode } from "@/lib/data";
+import { apiToGraph, type GraphEdge, type GraphNode } from "@/lib/data";
 import { KnowledgeGraph } from "@/components/graph/KnowledgeGraph";
 import { useGraphSize } from "@/components/graph/useGraphSize";
 import { TIMEOUT_MESSAGE, UPLOAD_TIMEOUT_MS, mintRequestId } from "@/components/library/useUploadQueue";
@@ -37,7 +37,9 @@ export type FirstMapState =
   | { kind: "pick" }
   | { kind: "working"; stage: 0 | 1 | 2; code: string }
   | { kind: "done"; code: string; concepts: number }
-  | { kind: "failed" };
+  /** `file`: the upload that failed on its way through, which "Try again"
+   *  sends again; null when the file itself was refused before sending. */
+  | { kind: "failed"; file: File | null };
 
 /** The line under each state's heading. */
 export function firstMapSub(s: FirstMapState): string {
@@ -51,7 +53,7 @@ export function firstMapSub(s: FirstMapState): string {
         ? `Sapling found ${plural(s.concepts, "concept")} in ${s.code}.`
         : `Your ${s.code} file is in. Add more material later and your map grows.`;
     case "failed":
-      return "Try another one, or skip for now.";
+      return s.file ? "Try it again, or skip for now." : "Try another one, or skip for now.";
   }
 }
 
@@ -170,7 +172,7 @@ export function FirstMapStep({
     const problem = fileProblem(file);
     if (problem) {
       setError(problem);
-      setState({ kind: "failed" });
+      setState({ kind: "failed", file: null });
       return;
     }
     const key = attemptKey(course.id, file);
@@ -189,7 +191,7 @@ export function FirstMapStep({
     }, UPLOAD_TIMEOUT_MS);
     const fail = (message: string) => {
       setError(message);
-      setState({ kind: "failed" });
+      setState({ kind: "failed", file });
     };
     // Skipped or gone: nothing more to show. Timed out: say so.
     const stopped = () => {
@@ -220,7 +222,9 @@ export function FirstMapStep({
       try {
         const g = await loadGraph(userId);
         if (stopped()) return;
-        const mine = railGraphOf({ nodes: g.nodes as GraphNode[], edges: g.edges as GraphEdge[] }, course.id);
+        // Through the app's adapter: the raw payload names a concept
+        // `concept_name`, and the renderer draws `name`.
+        const mine = railGraphOf(apiToGraph(g, []), course.id);
         setGraph(mine.nodes.some(n => !n.is_subject_root) ? mine : null);
       } catch {
         // The map is a bonus here: the file is in, and the dashboard shows it.
@@ -335,13 +339,15 @@ export function FirstMapStep({
       </p>
     );
   } else {
-    title = "That file didn't work";
+    // A refused file is the file's problem; a failure on the way through may
+    // be ours (a timeout, the model), so it is not blamed on the file.
+    title = state.file ? "That didn't go through" : "That file didn't work";
     body = (
       <div className={cn(PANEL, "flex w-full flex-col items-center gap-2 rounded-md px-6 py-5 text-center")} role="alert">
         <p className="m-0 text-base text-text" data-testid="onboarding-first-map-error">
           {error || "Something went wrong while reading it."}
         </p>
-        <p className="m-0 text-sm text-text-muted">A text PDF or a Word file usually works.</p>
+        {!state.file && <p className="m-0 text-sm text-text-muted">A text PDF or a Word file usually works.</p>}
       </div>
     );
   }
@@ -375,9 +381,19 @@ export function FirstMapStep({
             variant="primary"
             size="lg"
             className="w-full max-w-75 justify-center py-3 shadow-sm"
+            onClick={() => (state.file ? void upload(state.file) : setState({ kind: "pick" }))}
+          >
+            {state.file ? "Try again" : "Try another file"}
+          </Button>
+        )}
+        {state.kind === "failed" && state.file && (
+          <Button
+            data-testid="onboarding-first-map-another"
+            variant="link"
+            className="text-base [text-shadow:var(--ob-halo)]"
             onClick={() => setState({ kind: "pick" })}
           >
-            Try another file
+            Choose another file
           </Button>
         )}
         {state.kind !== "done" && (

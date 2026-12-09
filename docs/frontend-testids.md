@@ -237,7 +237,8 @@ The guided flow (flag `guided_onboarding`; `components/onboarding/goal.ts`, `gui
 | `onboarding-first-map-stages` | the three stages while the file is read |
 | `onboarding-first-map-graph` | the course's map once it is read (the app's `graph-container` inside) |
 | `onboarding-first-map-said` | visually hidden live line (`role="status"`): each stage as it starts, then the result |
-| `onboarding-first-map-error` / `onboarding-first-map-retry` | why the file failed, and "Try another file" |
+| `onboarding-first-map-error` / `onboarding-first-map-retry` | why the upload failed; "Try again" (the same file) after a failure on the way through, "Try another file" after a refused file |
+| `onboarding-first-map-another` | "Choose another file", beside "Try again" |
 | `onboarding-first-map-continue` | into the app once the map is there ("Go to my dashboard", or the connection hand-off's name) |
 | `onboarding-first-map-skip` | "Skip for now": into the app at any point before the map is done |
 
@@ -578,6 +579,10 @@ never collide in the DOM.
 | `dashboard-course-rows` / `dashboard-mastery-tree` | the mastery card's per-course rows and its Open Tree link |
 | `dashboard-learn-next` / `dashboard-study-room` | the top-nav layout's Learn next card (`dashboard/LearnNextCard.tsx`) and its Study room button |
 | `dashboard-learn-next-item` | one Learn next recommendation, repeated with **no suffix** (an older server names no concept); carries `data-node-id` when the recommendation names its concept. With the learning loop on it opens the Tutor on that concept (`?concept=&course=`, #866 K05), otherwise main's `?topic=&mode=socratic` link |
+| `dashboard-getting-started` | the "Getting started" card (flag `guided_onboarding`; `dashboard/GettingStarted.tsx`), first in the right column in place of `dashboard-plan` for a new student until closed; `data-complete="true"` once every step is done |
+| `dashboard-getting-started-step-{stepId}` | one step (`courses` / `file` / `tutor` / `quiz` / `deadlines`, suffixed with the step's fixed id); `data-state` is `done`, `next` or `todo` |
+| `dashboard-getting-started-start-here` / `dashboard-getting-started-go` | the next step's "Start here" mark and its button |
+| `dashboard-getting-started-progress` / `dashboard-getting-started-close` / `dashboard-getting-started-finish` | the "N of M done" line, the close (X) button, and the all-done state's "Show today's plan" button |
 | `dashboard-retention-due` / `dashboard-retention-open` | the "A retention check is due" notice (spec §13 A126; only while the shell's due read says so) and its button to `/study?retention-course={courseId}` — a link, never an opened check |
 
 ### `calendar`

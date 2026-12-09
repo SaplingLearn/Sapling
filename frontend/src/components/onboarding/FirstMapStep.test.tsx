@@ -18,7 +18,9 @@ vi.mock("@/lib/api", async importOriginal => ({
   getGraph: (...a: unknown[]) => getGraph(...a),
 }));
 vi.mock("@/components/graph/KnowledgeGraph", () => ({
-  KnowledgeGraph: ({ nodes }: { nodes: { id: string }[] }) => <div data-testid="kg" data-count={nodes.length} />,
+  KnowledgeGraph: ({ nodes }: { nodes: { id: string; name?: string }[] }) => (
+    <div data-testid="kg" data-count={nodes.length} data-names={nodes.map(n => n.name ?? "<none>").join(",")} />
+  ),
 }));
 
 import { FirstMapStep, fileProblem, firstMapSub, stageFor } from "./FirstMapStep";
@@ -28,8 +30,11 @@ const COURSES = [
   { id: "c1", course_code: "CAS CS 111", course_name: "Intro to CS" },
   { id: "c2", course_code: "CAS MA 123", course_name: "Calculus I" },
 ];
+// The shape GET /api/graph answers with (lib/types.ts): a concept's name is
+// `concept_name`, which the step must adapt to the renderer's `name`.
 const node = (id: string, course_id: string, root = false) => ({
-  id, name: id, subject: "", color: "", course_id, mastery_tier: "unexplored" as const, mastery_score: 0,
+  id, concept_name: `Concept ${id}`, subject: "", course_id, mastery_tier: "unexplored" as const, mastery_score: 0,
+  times_studied: 0, last_studied_at: null,
   ...(root ? { is_subject_root: true } : {}),
 });
 const GRAPH = {
@@ -130,6 +135,8 @@ describe("FirstMapStep", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Your CAS CS 111 map" })).toBeTruthy();
     expect(screen.getByTestId("onboarding-first-map-said").textContent).toBe("Sapling found 2 concepts in CAS CS 111.");
     expect(screen.getByTestId("kg").getAttribute("data-count")).toBe("3");
+    // Every node reaches the renderer named (an unnamed one crashes it).
+    expect(screen.getByTestId("kg").getAttribute("data-names")).toBe("Concept r1,Concept a,Concept b");
     fireEvent.click(screen.getByTestId("onboarding-first-map-continue"));
     expect(onContinue).toHaveBeenCalled();
   });
@@ -146,11 +153,11 @@ describe("FirstMapStep", () => {
   it("a retry of the same file reuses its request id; another file gets a new one", async () => {
     uploadDocumentStream.mockResolvedValue({ kind: "failed", message: "Nope.", afterResult: false });
     mount();
-    const same = file();
-    fireEvent.change(screen.getByTestId("onboarding-first-map-file"), { target: { files: [same] } });
+    choose();
+    // "Try again" sends the same file again, under the same request id.
     fireEvent.click(await screen.findByTestId("onboarding-first-map-retry"));
-    fireEvent.change(screen.getByTestId("onboarding-first-map-file"), { target: { files: [same] } });
-    fireEvent.click(await screen.findByTestId("onboarding-first-map-retry"));
+    await waitFor(() => expect(uploadDocumentStream).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByTestId("onboarding-first-map-another"));
     fireEvent.change(screen.getByTestId("onboarding-first-map-file"), {
       target: { files: [new File(["y"], "other.pdf", { type: "application/pdf" })] },
     });
@@ -166,14 +173,29 @@ describe("FirstMapStep", () => {
     expect(screen.getByTestId("onboarding-first-map-drop").textContent).toContain("CAS CS 111");
   });
 
-  it("says when the file failed, and lets the student try another", async () => {
+  it("says when an upload failed without blaming the file, and offers the same file again or another", async () => {
     uploadDocumentStream.mockResolvedValueOnce({ kind: "failed", message: "That file is empty.", afterResult: false });
     mount();
     choose();
     expect(await screen.findByTestId("onboarding-first-map-error")).toBeTruthy();
     expect(screen.getByTestId("onboarding-first-map-error").textContent).toBe("That file is empty.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("That didn't go through");
+    expect(screen.getByTestId("onboarding-first-map-retry").textContent).toBe("Try again");
+    fireEvent.click(screen.getByTestId("onboarding-first-map-another"));
+    expect(screen.getByTestId("onboarding-first-map-drop")).toBeTruthy();
+  });
+
+  it("a file refused before sending is the file's problem: only another file is offered", async () => {
+    mount();
+    fireEvent.change(screen.getByTestId("onboarding-first-map-file"), {
+      target: { files: [new File(["x"], "photo.png", { type: "image/png" })] },
+    });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("That file didn't work");
+    expect(screen.getByTestId("onboarding-first-map-retry").textContent).toBe("Try another file");
+    expect(screen.queryByTestId("onboarding-first-map-another")).toBeNull();
     fireEvent.click(screen.getByTestId("onboarding-first-map-retry"));
     expect(screen.getByTestId("onboarding-first-map-drop")).toBeTruthy();
+    expect(uploadDocumentStream).not.toHaveBeenCalled();
   });
 
   it("treats a rejected upload (400 before the stream) as a failure", async () => {

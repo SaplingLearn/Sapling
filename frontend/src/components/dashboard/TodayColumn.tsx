@@ -26,6 +26,7 @@ import type { Assignment, Session } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import { cn } from "@/lib/cn";
 import type { StudyNext } from "@/lib/studyApi";
+import { GettingStartedCard, useGettingStarted } from "./GettingStarted";
 
 type DatedAssignment = Assignment & { due_date: string };
 
@@ -299,6 +300,20 @@ export function DashboardActions({ navigate }: { navigate: (href: string) => voi
   );
 }
 
+/** The column's cards in order. A new student's Getting started card comes
+ *  first and takes the plan's place; otherwise the stage shows streak, plan,
+ *  courses and the column streak, courses, plan. */
+function columnCards(
+  stage: boolean,
+  gettingStarted: React.ReactNode,
+  streak: React.ReactNode,
+  plan: React.ReactNode,
+  courses: React.ReactNode,
+): React.ReactNode {
+  if (gettingStarted) return <>{gettingStarted}{streak}{courses}</>;
+  return stage ? <>{streak}{plan}{courses}</> : <>{streak}{courses}{plan}</>;
+}
+
 /** Whether Quiz is shown to this student (hide_quiz off): the plan's quiz item and the dashboard's suggest card need it. */
 export function useQuizShown(): boolean {
   return !useIsNavHidden()("/quiz");
@@ -336,6 +351,10 @@ export function TodayColumn(props: {
   const stage = props.variant === "stage";
 
   const quizShown = useQuizShown();
+  // A new student's "Getting started" card takes the plan's place until it is closed.
+  const gettingStarted = useGettingStarted({
+    courses: Number(hasCourses), sessions: sessions.length, deadlines: assignments.length,
+  });
   const plan = React.useMemo(
     () => buildTodayPlan({ sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown }),
     [sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown],
@@ -554,11 +573,12 @@ export function TodayColumn(props: {
     </>
   );
 
+  const welcome = gettingStarted && (
+    <GettingStartedCard state={gettingStarted} stage={stage} navigate={navigate} openCourses={openCourses} />
+  );
   return (
     <div data-testid="dashboard-today-column" data-variant={stage ? "stage" : "column"} className="flex flex-col gap-4 min-w-0 min-h-0">
-      {streakCard}
-      {stage ? planCard : coursesCard}
-      {stage ? coursesCard : planCard}
+      {columnCards(stage, welcome || null, streakCard, planCard, coursesCard)}
     </div>
   );
 }

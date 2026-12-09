@@ -2,7 +2,8 @@
  * The guided onboarding (flag `guided_onboarding`, on for this student only):
  * one whole walk against the real backend. The "Get to know Sapling" places
  * ask for a daily goal and show the plan, and after the save the student
- * builds a first map from one file.
+ * builds a first map from one file. On the dashboard, the same flag's
+ * "Getting started" card picks up where onboarding left off.
  *
  * What only a real stack can show: the flag reaching a page outside the app
  * shell, the save landing before the upload (the upload needs the
@@ -24,7 +25,7 @@ import { FRONTEND_URL, USER_NEW } from "./support/stack";
 const COURSE_ENG = "rich-course-eng150";
 const FIXTURE_PDF = path.join(__dirname, "fixtures", "upload-journey.pdf");
 
-test("the guided onboarding: daily goal, plan, then a first map from one file", async ({ browser }) => {
+test("the guided onboarding: daily goal, plan, a first map from one file, then Getting started", async ({ browser }) => {
   test.setTimeout(240_000);
   await setUserFlag("guided_onboarding", USER_NEW, "on");
 
@@ -40,7 +41,9 @@ test("the guided onboarding: daily goal, plan, then a first map from one file", 
     // ── About you ─────────────────────────────────────────────────────────
     const name = page.getByTestId("onboarding-name");
     await expect(name).toBeVisible({ timeout: 15_000 });
-    await expect(next).toBeEnabled();
+    // The intro (~3 s, after the draft loads) hands the screen over; on a
+    // cold stack the first test can wait a while for that load.
+    await expect(next).toBeEnabled({ timeout: 15_000 });
     await name.fill("Robin");
     await next.click();
 
@@ -106,10 +109,40 @@ test("the guided onboarding: daily goal, plan, then a first map from one file", 
     await expect(page.getByTestId("onboarding-first-map-said")).toHaveText(/^Sapling found \d+ concepts? in /);
     await expect(page.getByTestId("onboarding-first-map-graph")).toBeVisible();
     await expect(page.getByTestId("onboarding-first-map-graph").getByTestId("graph-container")).toBeVisible();
+    // Drawn, not the renderer's crash fallback (an unadapted API node has no
+    // `name`, and the canvas throws on its label).
+    await expect(page.getByTestId("onboarding-first-map-graph").getByTestId("graph-crash-fallback")).toHaveCount(0);
 
     await page.getByTestId("onboarding-first-map-continue").click();
     await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
     await expect(page.getByTestId("app-shell")).toBeVisible();
+
+    // ── Getting started: onboarding's work already ticked, the tutor next ─
+    const card = page.getByTestId("dashboard-getting-started");
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("dashboard-plan")).toHaveCount(0);
+    const gsStep = (id: string) => page.getByTestId(`dashboard-getting-started-step-${id}`);
+    await expect(gsStep("courses")).toHaveAttribute("data-state", "done");
+    // The file from the first map counts, and is celebrated once.
+    await expect(gsStep("file")).toHaveAttribute("data-state", "done");
+    await expect(gsStep("file")).toContainText("Your first file is in");
+    await expect(gsStep("tutor")).toHaveAttribute("data-state", "next");
+    await expect(gsStep("tutor").getByTestId("dashboard-getting-started-start-here")).toBeVisible();
+    await expect(page.getByTestId("dashboard-getting-started-progress")).toHaveText(/^2 of [3-5] done$/);
+
+    // Back on the dashboard, the celebration has been had: only the tick stays.
+    await page.reload();
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(gsStep("file")).toHaveAttribute("data-state", "done");
+    await expect(gsStep("file")).not.toContainText("Your first file is in");
+
+    // Closed for good: today's plan takes its place, also after a reload.
+    await page.getByTestId("dashboard-getting-started-close").click();
+    await expect(card).toHaveCount(0);
+    await expect(page.getByTestId("dashboard-plan")).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId("dashboard-plan")).toBeVisible({ timeout: 30_000 });
+    await expect(card).toHaveCount(0);
   } finally {
     await context.close();
   }

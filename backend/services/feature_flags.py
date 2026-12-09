@@ -133,11 +133,14 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # guidedScreens.tsx, FirstMapStep.tsx): the tour's two screens ask for a
     # daily goal (with Study shown) and show the plan, and a student with
     # courses (and the Library shown) builds a first map from one file after
-    # the save. Frontend only; no API reads it. Off: the flow is as before.
+    # the save. Then, on the dashboard, a new student's "Getting started" card
+    # (components/dashboard/GettingStarted.tsx) takes today's plan's place
+    # until closed. Frontend only; no API reads it. Off: both as before.
     FlagDef("guided_onboarding", ("off", "on"),
             "The guided onboarding: asks for a daily goal, shows the plan, and "
             "(with courses) builds the first map from one uploaded file after "
-            "setup. Off: the classic flow.", True),
+            "setup; then a Getting started card on a new student's dashboard. "
+            "Off: the classic flow and today's plan.", True),
     # docs/safety/crisis-support.md: the crisis-support path. On: a student
     # message that states suicidal ideation, self-harm or acute danger gets
     # the fixed resources card INSTEAD of a model turn, on every surface

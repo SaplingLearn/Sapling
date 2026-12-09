@@ -58,13 +58,16 @@ export function GoalScreen({ goal, courseCodes, onGoal }: {
             </label>
           ))}
         </fieldset>
-        {/* What the choice comes to, said as it is made: plain arithmetic, no promise. */}
+        {/* What the choice comes to, said as it is made: plain arithmetic, no
+            promise. Its line is held open before the pick, so choosing one
+            does not move the screen. */}
         <p
-          className="m-0 text-center text-sm leading-normal text-text-muted [text-shadow:var(--ob-halo)]"
+          className="m-0 text-center text-sm leading-normal text-balance text-text-muted [text-shadow:var(--ob-halo)]"
           role="status"
           data-testid="onboarding-goal-note"
         >
-          {goal > 0 && `${weeklyLine(goal, courseCodes)} `}You can change it any time in Study.
+          <span className="block min-h-lh">{goal > 0 && `${weeklyLine(goal, courseCodes)} `}</span>
+          You can change it any time in Study.
         </p>
       </ScreenBody>
     </Screen>
