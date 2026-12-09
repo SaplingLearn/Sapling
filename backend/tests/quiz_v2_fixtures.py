@@ -14,6 +14,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from agents.function_handlers_e2e import (
+    E2E_QUIZ_V2_DIAGRAM,
+    E2E_QUIZ_V2_DIAGRAM_LABELS,
+)
+
 CONCEPT = {"id": "node-meiosis", "name": "Meiosis"}
 SOURCE_MATERIAL = {
     "kind": "material",
@@ -357,16 +362,18 @@ ITEMS: dict[str, dict[str, Any]] = {
         "unanswered": {"transcript": []},
     },
     "label": {
+        # A DRAWN diagram, as every served `label` item has: a payload with
+        # no shapes is an empty box with pins on it, and `validate_item`
+        # refuses one. The fourth chip is a distractor.
         "payload": _base(
             "Label the stage.",
-            diagram={"kind": "template", "id": "meiosis-anaphase-i"},
+            diagram={"kind": "generated", "spec": E2E_QUIZ_V2_DIAGRAM},
             slots=[
-                {"id": "s1", "x": 40.0, "y": 30.0},
-                {"id": "s2", "x": 160.0, "y": 30.0},
-                {"id": "s3", "x": 100.0, "y": 140.0},
+                {"id": slot["id"], "x": slot["x"], "y": slot["y"]}
+                for slot in E2E_QUIZ_V2_DIAGRAM["slots"]
             ],
-            chips=["Homologous pair", "Spindle fibre", "Centromere", "Nuclear envelope"],
-            drawn_by="library",
+            chips=[*E2E_QUIZ_V2_DIAGRAM_LABELS, "Nuclear envelope"],
+            drawn_by="ai",
         ),
         "key": {"slots": {"s1": 0, "s2": 1, "s3": 2}},
         "right": {"slots": {"s1": 0, "s2": 1, "s3": 2}},

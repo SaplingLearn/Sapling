@@ -155,7 +155,7 @@ def _spec(position=0, node="n1", type_key="mc"):
 
 
 def test_the_brief_lists_what_this_concept_was_already_asked():
-    brief = writing._brief(_spec(), {}, None, None,
+    brief = writing._brief(_spec(), {}, None,
                            {"n1": ["What does meiosis halve?"], "n2": ["Elsewhere?"]})
     assert "do NOT write anything close to these, already asked:" in brief
     assert "- What does meiosis halve?" in brief
@@ -163,7 +163,7 @@ def test_the_brief_lists_what_this_concept_was_already_asked():
 
 
 def test_a_concept_never_asked_about_has_no_such_block():
-    assert "already asked" not in writing._brief(_spec(), {}, None, None, {"n2": ["Q?"]})
+    assert "already asked" not in writing._brief(_spec(), {}, None, {"n2": ["Q?"]})
     assert "already asked" not in writing._brief(_spec(), {})
 
 

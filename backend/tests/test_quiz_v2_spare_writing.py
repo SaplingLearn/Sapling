@@ -60,7 +60,7 @@ async def ground(_concept):
 
 
 def writer(*, prompt="A new question?", seen=None, fail=False):
-    async def write_batch(specs, sources, groups=None, templates=None):
+    async def write_batch(specs, sources, groups=None):
         if fail:
             raise RuntimeError("the model is down")
         if seen is not None:

@@ -312,17 +312,94 @@ def test_every_quiz_v2_slot_has_a_handler(slot, function_mode):
     assert slot in _FUNCTION_HANDLERS
 
 
-def test_the_scripted_diagram_is_typed_data_not_markup():
+def _scripted_diagrams() -> dict:
+    from agents import function_handlers_e2e as handlers
+
+    return {
+        "meiosis": (handlers.E2E_QUIZ_V2_DIAGRAM, handlers.E2E_QUIZ_V2_DIAGRAM_LABELS),
+        "membrane": (handlers.E2E_QUIZ_V2_MEMBRANE, handlers.E2E_QUIZ_V2_MEMBRANE_LABELS),
+    }
+
+
+@pytest.mark.parametrize("name", ["meiosis", "membrane"])
+def test_the_scripted_diagram_is_typed_data_not_markup(name):
     """Spec §4.16: the renderer draws React SVG elements from numbers and
     token names. A fixture carrying markup would make the journey prove the
     opposite of what it is for."""
-    from agents.function_handlers_e2e import E2E_QUIZ_V2_DIAGRAM
-
-    serialised = json.dumps(E2E_QUIZ_V2_DIAGRAM)
+    diagram, _labels = _scripted_diagrams()[name]
+    serialised = json.dumps(diagram)
     assert "<" not in serialised
     assert "script" not in serialised.lower()
-    for shape in E2E_QUIZ_V2_DIAGRAM["shapes"]:
+    for shape in diagram["shapes"]:
         assert shape["kind"] in ("rect", "ellipse", "polygon", "path", "line", "arrow")
+
+
+@pytest.mark.parametrize("name", ["meiosis", "membrane"])
+def test_a_scripted_diagram_is_a_figure_whose_slots_and_labels_agree(name):
+    """What the Playwright lane and its screenshots show: real shapes, a
+    label per slot, and no slot that carries its own answer to the student."""
+    diagram, labels = _scripted_diagrams()[name]
+    assert len(diagram["shapes"]) >= 10
+    assert len(labels) == len(diagram["slots"])
+    assert all("answer" not in slot for slot in diagram["slots"])
+    types.validate_item("label", {
+        "prompt": "Label it.",
+        "concept": {"name": "Meiosis"},
+        "source": {"kind": "general"},
+        "diagram": {"kind": "generated", "spec": diagram},
+        "slots": [{"id": s["id"], "x": s["x"], "y": s["y"]} for s in diagram["slots"]],
+        "chips": labels,
+        "drawn_by": "ai",
+    }, {"slots": {s["id"]: i for i, s in enumerate(diagram["slots"])}})
+
+
+def _draw(prompt: str) -> dict:
+    from agents import function_handlers_e2e as handlers
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    reply = handlers._quiz_v2_diagram_handler(
+        [ModelRequest(parts=[UserPromptPart(content=prompt)])], None)
+    return json.loads(reply.parts[0].content)
+
+
+def test_the_scripted_drawer_draws_what_it_was_asked_for():
+    """The labels are checked against the curated part list, so one fixed
+    diagram would be refused on every concept but its own. The membrane has
+    a real figure, any other list a box per part, and a concept with no
+    list the meiosis figure."""
+    from agents import function_handlers_e2e as handlers
+    from agents.quiz_v2_diagram import DrawnDiagram, draw_message
+    from services.quiz_v2 import diagram_templates
+
+    membrane = diagram_templates.match("Cell Membrane")
+    drawn = _draw(draw_message("Cell Membrane", parts=list(membrane.parts)))
+    assert [s["answer"] for s in drawn["slots"]] == handlers.E2E_QUIZ_V2_MEMBRANE_LABELS
+    assert [s["answer"].lower() for s in drawn["slots"]] == list(membrane.parts)
+    assert len(drawn["shapes"]) == len(handlers.E2E_QUIZ_V2_MEMBRANE["shapes"])
+
+    heart = diagram_templates.match("The heart")
+    drawn = _draw(draw_message("The heart", parts=list(heart.parts)))
+    assert [s["answer"].lower() for s in drawn["slots"]] == list(heart.parts)
+    assert len(drawn["shapes"]) == len(heart.parts)
+
+    assert _draw(draw_message("Sarcomere")) == handlers.E2E_QUIZ_V2_DRAWN
+    for prompt in (draw_message("Cell Membrane", parts=list(membrane.parts)),
+                   draw_message("The heart", parts=list(heart.parts)),
+                   draw_message("Sarcomere")):
+        DrawnDiagram.model_validate(_draw(prompt))
+
+
+def test_the_unit_fixture_carries_the_scripted_meiosis_figure():
+    """One definition of "a valid label item": the fixture the graders are
+    tested on is drawn from the same constant the lane serves."""
+    from agents import function_handlers_e2e as handlers
+    from quiz_v2_fixtures import ITEMS
+
+    payload = ITEMS["label"]["payload"]
+    assert payload["diagram"] == {"kind": "generated",
+                                  "spec": handlers.E2E_QUIZ_V2_DIAGRAM}
+    assert payload["chips"][:3] == handlers.E2E_QUIZ_V2_DIAGRAM_LABELS
+    assert payload["drawn_by"] == "ai"
 
 
 def test_the_scripted_diagram_passes_the_geometry_checks():

@@ -596,24 +596,171 @@
    "payload": {
     "prompt": "Label the stage.",
     "diagram": {
-     "kind": "template",
-     "id": "meiosis-anaphase-i"
+     "kind": "generated",
+     "spec": {
+      "viewbox": [
+       400.0,
+       300.0
+      ],
+      "shapes": [
+       {
+        "id": "cell",
+        "kind": "ellipse",
+        "geometry": [
+         200.0,
+         150.0,
+         185.0,
+         128.0
+        ],
+        "d": null,
+        "fill_token": "panel",
+        "stroke_token": "ink"
+       },
+       {
+        "id": "fibre_left",
+        "kind": "line",
+        "geometry": [
+         45.0,
+         150.0,
+         181.0,
+         150.0
+        ],
+        "d": null,
+        "fill_token": "none",
+        "stroke_token": "muted"
+       },
+       {
+        "id": "fibre_right",
+        "kind": "line",
+        "geometry": [
+         355.0,
+         150.0,
+         219.0,
+         150.0
+        ],
+        "d": null,
+        "fill_token": "none",
+        "stroke_token": "muted"
+       },
+       {
+        "id": "pole_left",
+        "kind": "ellipse",
+        "geometry": [
+         45.0,
+         150.0,
+         5.0,
+         5.0
+        ],
+        "d": null,
+        "fill_token": "ink",
+        "stroke_token": "ink"
+       },
+       {
+        "id": "pole_right",
+        "kind": "ellipse",
+        "geometry": [
+         355.0,
+         150.0,
+         5.0,
+         5.0
+        ],
+        "d": null,
+        "fill_token": "ink",
+        "stroke_token": "ink"
+       },
+       {
+        "id": "pair",
+        "kind": "ellipse",
+        "geometry": [
+         200.0,
+         150.0,
+         40.0,
+         44.0
+        ],
+        "d": null,
+        "fill_token": "none",
+        "stroke_token": "dim"
+       },
+       {
+        "id": "homologue_left",
+        "kind": "path",
+        "geometry": [],
+        "d": "M175 120 L195 180 M195 120 L175 180",
+        "fill_token": "none",
+        "stroke_token": "accent"
+       },
+       {
+        "id": "homologue_right",
+        "kind": "path",
+        "geometry": [],
+        "d": "M205 120 L225 180 M225 120 L205 180",
+        "fill_token": "none",
+        "stroke_token": "struggle"
+       },
+       {
+        "id": "centromere_left",
+        "kind": "ellipse",
+        "geometry": [
+         185.0,
+         150.0,
+         4.0,
+         4.0
+        ],
+        "d": null,
+        "fill_token": "ink",
+        "stroke_token": "ink"
+       },
+       {
+        "id": "centromere_right",
+        "kind": "ellipse",
+        "geometry": [
+         215.0,
+         150.0,
+         4.0,
+         4.0
+        ],
+        "d": null,
+        "fill_token": "ink",
+        "stroke_token": "ink"
+       }
+      ],
+      "slots": [
+       {
+        "id": "s1",
+        "x": 200.0,
+        "y": 72.0,
+        "anchor_shape_id": "pair"
+       },
+       {
+        "id": "s2",
+        "x": 110.0,
+        "y": 215.0,
+        "anchor_shape_id": "fibre_left"
+       },
+       {
+        "id": "s3",
+        "x": 215.0,
+        "y": 235.0,
+        "anchor_shape_id": "centromere_right"
+       }
+      ]
+     }
     },
     "slots": [
      {
       "id": "s1",
-      "x": 40.0,
-      "y": 30.0
+      "x": 200.0,
+      "y": 72.0
      },
      {
       "id": "s2",
-      "x": 160.0,
-      "y": 30.0
+      "x": 110.0,
+      "y": 215.0
      },
      {
       "id": "s3",
-      "x": 100.0,
-      "y": 140.0
+      "x": 215.0,
+      "y": 235.0
      }
     ],
     "chips": [
@@ -622,7 +769,7 @@
      "Centromere",
      "Nuclear envelope"
     ],
-    "drawn_by": "library"
+    "drawn_by": "ai"
    },
    "key": {
     "slots": {

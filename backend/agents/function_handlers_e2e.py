@@ -749,6 +749,20 @@ _CONCEPT_LINE_RE = re.compile(r"^- (.+)$", re.M)
 _COMPONENT_RE = re.compile(r"^COMPONENT (\S+):", re.M)
 
 
+#: How a drawn `label` question opens (drawing.py::generated_payload), on the
+#: QUESTION line of its ITEM block.
+_E2E_DRAWN_LABEL_QUESTION = "QUESTION: Label the parts of {name}."
+
+
+def _drawn_label_concept(block: str, listed: list[str]) -> str | None:
+    """The listed concept a drawn `label` question names, if it names one."""
+    return next(
+        (name for name in listed
+         if _E2E_DRAWN_LABEL_QUESTION.format(name=name) in block),
+        None,
+    )
+
+
 def _verify_handler(messages, info) -> ModelResponse:
     text, tool = _last_user_prompt_text(messages), info.output_tools[0]
     combining = "components" in (tool.parameters_json_schema or {}).get("properties", {})
@@ -779,12 +793,19 @@ def _verify_handler(messages, info) -> ModelResponse:
         # session could never reach three items — every quiz v2 run in
         # function mode ended QUIZ_V2_NOT_ENOUGH_ITEMS.
         quizzed = E2E_QUIZ_V2_MARKER in block and not marked
+        # A drawn `label` question is the one quiz v2 item with no marker:
+        # its prompt is composed in code from the concept's own name
+        # (services/quiz_v2/drawing.py::generated_payload), so the concept it
+        # tests is the listed one it names. Read as unmarked it answered
+        # "none", the gate dropped it as MISALIGNED, and no scripted session
+        # ever served a label question.
+        drawn = None if marked or quizzed else _drawn_label_concept(block, listed)
         concepts.append({
             "item": item,
             "asks": E2E_VERIFY_ASKS,
             "concept": (
                 marked.group(1) if marked
-                else (listed[0] if quizzed and listed else "none")
+                else (listed[0] if quizzed and listed else drawn or "none")
             ),
         })
         components += [
@@ -1832,43 +1853,174 @@ def _quiz_v2_profile_handler(messages, info) -> ModelResponse:
     }))])
 
 
-#: §4.16: a typed spec the renderer draws — never SVG, never markup. Three
-#: slots, far enough apart to pass the geometry checks.
-E2E_QUIZ_V2_DIAGRAM = {
-    "viewbox": [200.0, 200.0],
-    "shapes": [
-        {"id": "cell", "kind": "ellipse", "geometry": [100.0, 100.0, 80.0, 60.0],
-         "fill_token": "panel", "stroke_token": "ink"},
-        {"id": "spindle", "kind": "line", "geometry": [20.0, 20.0, 180.0, 180.0],
+# §4.16: typed specs the renderer draws — never SVG, never markup. Two real
+# figures and a plain one, because a scripted diagram is what the Playwright
+# lane and its screenshots show: a `label` question has to look like one.
+# Every label diagram is DRAWN (a curated template holds no artwork), so in
+# this lane the drawing agent is what every `label` question goes through.
+# No shape here is a pointer: the renderer draws the line from each pin to
+# its anchor shape (GeneratedDiagram.tsx::leaderTo).
+
+
+def _lipid(n: int, x: float, head_y: float, tail_from: float, tail_to: float) -> list[dict]:
+    """One phospholipid: a head and its two tails."""
+    return [
+        {"id": f"head_{n}", "kind": "ellipse", "geometry": [x, head_y, 13.0, 13.0],
+         "d": None, "fill_token": "panel", "stroke_token": "ink"},
+        {"id": f"tails_{n}", "kind": "path", "geometry": [],
+         "d": f"M{x - 5:g} {tail_from:g} L{x - 5:g} {tail_to:g} "
+              f"M{x + 5:g} {tail_from:g} L{x + 5:g} {tail_to:g}",
          "fill_token": "none", "stroke_token": "muted"},
+    ]
+
+
+#: A cell membrane in cross-section: the diagram a session on the rich
+#: seed's "Cell Membrane" serves. Its four parts are the curated
+#: `cell_membrane` template's, in the template's order, so the slots, the
+#: chips and the key agree: chip i belongs in slot s(i+1).
+E2E_QUIZ_V2_MEMBRANE_LABELS = ["Phospholipid head", "Hydrophobic tail",
+                               "Channel protein", "Cholesterol"]
+E2E_QUIZ_V2_MEMBRANE = {
+    "viewbox": [400.0, 300.0],
+    "shapes": [
+        # The outer leaflet (cholesterol takes the place of one lipid), then
+        # the inner one.
+        *[shape for n, x in enumerate((75.0, 120.0, 210.0, 255.0, 365.0))
+          for shape in _lipid(n, x, 95.0, 108.0, 146.0)],
+        *[shape for n, x in enumerate((75.0, 120.0, 165.0, 210.0, 255.0, 365.0), start=5)
+          for shape in _lipid(n, x, 205.0, 192.0, 154.0)],
+        {"id": "cholesterol", "kind": "polygon",
+         "geometry": [165.0, 119.0, 174.5, 124.5, 174.5, 135.5,
+                      165.0, 141.0, 155.5, 135.5, 155.5, 124.5],
+         "d": None, "fill_token": "accent", "stroke_token": "ink"},
+        {"id": "cholesterol_tail", "kind": "line",
+         "geometry": [165.0, 141.0, 165.0, 149.0],
+         "d": None, "fill_token": "none", "stroke_token": "ink"},
+        {"id": "channel_left", "kind": "path", "geometry": [],
+         "d": "M290 78 Q272 150 290 222 L306 222 L306 78 Z",
+         "fill_token": "border", "stroke_token": "ink"},
+        {"id": "channel_right", "kind": "path", "geometry": [],
+         "d": "M330 78 Q348 150 330 222 L314 222 L314 78 Z",
+         "fill_token": "border", "stroke_token": "ink"},
     ],
     "slots": [
-        {"id": "s1", "x": 40.0, "y": 30.0, "anchor_shape_id": "cell"},
-        {"id": "s2", "x": 160.0, "y": 30.0, "anchor_shape_id": "cell"},
-        {"id": "s3", "x": 100.0, "y": 150.0, "anchor_shape_id": "spindle"},
+        {"id": "s1", "x": 75.0, "y": 45.0, "anchor_shape_id": "head_0"},
+        {"id": "s2", "x": 25.0, "y": 150.0, "anchor_shape_id": "tails_0"},
+        {"id": "s3", "x": 310.0, "y": 150.0, "anchor_shape_id": "channel_left"},
+        {"id": "s4", "x": 165.0, "y": 45.0, "anchor_shape_id": "cholesterol"},
     ],
 }
 
-
-#: The same diagram in the shape the AGENT returns it: slots carry their
-#: answers, which `as_payload` strips before the payload is stored. The two
-#: constants are separate because the difference between them — whether a
-#: slot knows its own answer — is exactly what must not leak to the student
-#: or to the blind solve.
+#: A pair of homologous chromosomes on the spindle: the diagram the unit
+#: suite's `label` fixture carries (tests/quiz_v2_fixtures.py), and the one
+#: drawn for a concept no curated template names.
 E2E_QUIZ_V2_DIAGRAM_LABELS = ["Homologous pair", "Spindle fibre", "Centromere"]
-E2E_QUIZ_V2_DRAWN = {
-    "viewbox": list(E2E_QUIZ_V2_DIAGRAM["viewbox"]),
-    "shapes": [dict(shape) for shape in E2E_QUIZ_V2_DIAGRAM["shapes"]],
+E2E_QUIZ_V2_DIAGRAM = {
+    "viewbox": [400.0, 300.0],
+    "shapes": [
+        {"id": "cell", "kind": "ellipse", "geometry": [200.0, 150.0, 185.0, 128.0],
+         "d": None, "fill_token": "panel", "stroke_token": "ink"},
+        {"id": "fibre_left", "kind": "line", "geometry": [45.0, 150.0, 181.0, 150.0],
+         "d": None, "fill_token": "none", "stroke_token": "muted"},
+        {"id": "fibre_right", "kind": "line", "geometry": [355.0, 150.0, 219.0, 150.0],
+         "d": None, "fill_token": "none", "stroke_token": "muted"},
+        {"id": "pole_left", "kind": "ellipse", "geometry": [45.0, 150.0, 5.0, 5.0],
+         "d": None, "fill_token": "ink", "stroke_token": "ink"},
+        {"id": "pole_right", "kind": "ellipse", "geometry": [355.0, 150.0, 5.0, 5.0],
+         "d": None, "fill_token": "ink", "stroke_token": "ink"},
+        {"id": "pair", "kind": "ellipse", "geometry": [200.0, 150.0, 40.0, 44.0],
+         "d": None, "fill_token": "none", "stroke_token": "dim"},
+        {"id": "homologue_left", "kind": "path", "geometry": [],
+         "d": "M175 120 L195 180 M195 120 L175 180",
+         "fill_token": "none", "stroke_token": "accent"},
+        {"id": "homologue_right", "kind": "path", "geometry": [],
+         "d": "M205 120 L225 180 M225 120 L205 180",
+         "fill_token": "none", "stroke_token": "struggle"},
+        {"id": "centromere_left", "kind": "ellipse", "geometry": [185.0, 150.0, 4.0, 4.0],
+         "d": None, "fill_token": "ink", "stroke_token": "ink"},
+        {"id": "centromere_right", "kind": "ellipse", "geometry": [215.0, 150.0, 4.0, 4.0],
+         "d": None, "fill_token": "ink", "stroke_token": "ink"},
+    ],
     "slots": [
-        {**slot, "answer": answer}
-        for slot, answer in zip(E2E_QUIZ_V2_DIAGRAM["slots"],
-                                E2E_QUIZ_V2_DIAGRAM_LABELS, strict=True)
+        {"id": "s1", "x": 200.0, "y": 72.0, "anchor_shape_id": "pair"},
+        {"id": "s2", "x": 110.0, "y": 215.0, "anchor_shape_id": "fibre_left"},
+        {"id": "s3", "x": 215.0, "y": 235.0, "anchor_shape_id": "centromere_right"},
     ],
 }
+
+
+def _quiz_v2_drawn(diagram: dict, labels: list[str]) -> dict:
+    """A diagram in the shape the AGENT returns it: slots carry their
+    answers, which `as_payload` strips before the payload is stored. Whether
+    a slot knows its own answer is exactly what must not leak to the student
+    or to the blind solve, so the stored constants above never do."""
+    return {
+        "viewbox": list(diagram["viewbox"]),
+        "shapes": [dict(shape) for shape in diagram["shapes"]],
+        "slots": [{**slot, "answer": answer}
+                  for slot, answer in zip(diagram["slots"], labels, strict=True)],
+    }
+
+
+E2E_QUIZ_V2_DRAWN = _quiz_v2_drawn(E2E_QUIZ_V2_DIAGRAM, E2E_QUIZ_V2_DIAGRAM_LABELS)
+
+#: Parts to a row in the plain figure below.
+_QUIZ_V2_PLAIN_COLUMNS = 4
+
+
+def _quiz_v2_plain_diagram(parts: list[str]) -> dict:
+    """A box per part, for a curated part list with no figure of its own.
+
+    Not a picture of anything, and it does not pretend to be: it is what
+    lets a scripted session on ANY template-named concept walk the drawn
+    path (shapes, pins well apart, a key that agrees) instead of failing
+    the check on parts it was never asked about.
+    """
+    parts = parts[:8]
+    rows = -(-len(parts) // _QUIZ_V2_PLAIN_COLUMNS)
+    shapes, slots = [], []
+    for n, part in enumerate(parts):
+        row, column = divmod(n, _QUIZ_V2_PLAIN_COLUMNS)
+        x = 50.0 + 100.0 * column
+        y = 150.0 if rows == 1 else 90.0 + 120.0 * row
+        shapes.append({"id": f"part_{n + 1}", "kind": "rect",
+                       "geometry": [x - 38.0, y - 34.0, 76.0, 68.0], "d": None,
+                       "fill_token": "panel", "stroke_token": "ink"})
+        slots.append({"id": f"s{n + 1}", "x": x, "y": y,
+                      "anchor_shape_id": f"part_{n + 1}",
+                      "answer": part[:1].upper() + part[1:]})
+    return {"viewbox": [400.0, 300.0], "shapes": shapes, "slots": slots}
+
+
+def _quiz_v2_diagram_parts(prompt: str) -> list[str]:
+    """The curated part list the request carries, if it carries one
+    (agents/quiz_v2_diagram.py::draw_message)."""
+    from agents.quiz_v2_diagram import PARTS_LINE
+
+    for line in prompt.splitlines():
+        if line.startswith(PARTS_LINE):
+            return [part.strip() for part in line[len(PARTS_LINE):].split(",")
+                    if part.strip()]
+    return []
 
 
 def _quiz_v2_diagram_handler(messages, info) -> ModelResponse:
-    return ModelResponse(parts=[TextPart(content=json.dumps(E2E_QUIZ_V2_DRAWN))])
+    """The diagram for what was asked.
+
+    The request names the parts a curated template lists, and the labels are
+    checked against that list, so a fixed diagram would be refused on every
+    concept but its own. The cell membrane has a real figure; any other
+    part list gets the plain one; a concept with no list gets the meiosis
+    figure.
+    """
+    parts = _quiz_v2_diagram_parts(_last_user_prompt_text(messages))
+    if [p.lower() for p in parts] == [la.lower() for la in E2E_QUIZ_V2_MEMBRANE_LABELS]:
+        drawn = _quiz_v2_drawn(E2E_QUIZ_V2_MEMBRANE, E2E_QUIZ_V2_MEMBRANE_LABELS)
+    elif len(parts) >= 3:
+        drawn = _quiz_v2_plain_diagram(parts)
+    else:
+        drawn = E2E_QUIZ_V2_DRAWN
+    return ModelResponse(parts=[TextPart(content=json.dumps(drawn))])
 
 
 #: §6.8: one question read off an uploaded exam.

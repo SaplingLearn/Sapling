@@ -16,18 +16,24 @@ import pytest
 from pydantic import ValidationError
 
 from agents.quiz_v2_diagram import (
+    _SYSTEM_PROMPT,
     MAX_ATTEMPTS,
+    PARTS_LINE,
     DrawnDiagram,
     as_payload,
     draw_message,
 )
+from services.quiz_v2 import diagram_templates
 from services.quiz_v2.diagrams import (
     BLIND_SOLVE,
+    GEOMETRY,
     MIN_GROUNDED_SHARE,
     TOO_SHORT,
     UNGROUNDED,
+    Verdict,
     check,
     grounded_share,
+    shape_verdict,
     should_retry,
     substitution_note,
 )
@@ -121,6 +127,79 @@ def test_the_chips_and_the_key_line_up():
     assert key["slots"] == {"s1": 0, "s2": 1, "s3": 2}
 
 
+def _named(**kw) -> DrawnDiagram:
+    """A drawer that names things after what they are, as the real one does."""
+    return drawn(
+        shapes=[
+            {"id": "nucleus_blob", "kind": "ellipse",
+             "geometry": [100.0, 100.0, 30.0, 30.0]},
+            {"id": "cytoplasm_fill", "kind": "ellipse",
+             "geometry": [100.0, 100.0, 80.0, 60.0]},
+            {"id": "membrane_outline", "kind": "ellipse",
+             "geometry": [100.0, 100.0, 90.0, 70.0]},
+        ],
+        slots=[
+            {"id": "slot_nucleus", "x": 30.0, "y": 30.0,
+             "anchor_shape_id": "nucleus_blob", "answer": "nucleus"},
+            {"id": "slot_cytoplasm", "x": 170.0, "y": 30.0,
+             "anchor_shape_id": "cytoplasm_fill", "answer": "cytoplasm"},
+            {"id": "slot_membrane", "x": 100.0, "y": 170.0,
+             "anchor_shape_id": "membrane_outline", "answer": "membrane"},
+        ], **kw)
+
+
+def test_the_drawers_names_for_its_shapes_and_slots_are_not_served():
+    """Found on a real run: `slot_dendrite`, on shape `dendrite_upper`,
+    with a chip that says "Dendrite". The blind solve passed by reading,
+    and the answer was in the page the student was sent."""
+    import json
+
+    spec, key, chips = as_payload(_named())
+    assert [s["id"] for s in spec["shapes"]] == ["a1", "a2", "a3"]
+    assert [(s["id"], s["anchor_shape_id"]) for s in spec["slots"]] == [
+        ("s1", "a1"), ("s2", "a2"), ("s3", "a3")]
+    assert key == {"slots": {"s1": 0, "s2": 1, "s3": 2}}
+    served = json.dumps(spec).lower()
+    for answer in chips:
+        assert answer not in served
+
+
+def test_the_blind_solver_is_shown_no_name_the_drawer_chose():
+    from agents.quiz_v2_diagram_solve import solve_message
+
+    spec, _key, chips = as_payload(_named())
+    message = solve_message(spec, list(reversed(chips)))
+    diagram, _, labels = message.partition("Labels, by index:")
+    for answer in chips:
+        assert answer not in diagram.lower()
+        assert answer in labels
+    # What it IS shown: which shape each pin points at, and the colours.
+    assert "s1 at (30.0, 30.0), pointing at shape a1" in diagram
+    assert "(fill none, stroke ink)" in diagram
+
+
+def test_a_slot_anchored_to_a_shape_never_drawn_is_still_refused():
+    """Renumbering must not quietly repair it: the pin would point at
+    nothing, or at whichever shape took the number."""
+    from agents.quiz_v2_diagram import NO_SHAPE
+
+    named = _named()
+    named.slots[1].anchor_shape_id = "a1"  # not a name the drawer gave anything
+    spec, key, chips = as_payload(named)
+    assert spec["slots"][1]["anchor_shape_id"] == NO_SHAPE
+    verdict = shape_verdict(_item(spec, chips), key)
+    assert verdict.reason == GEOMETRY and "s2" in verdict.retry_hint
+
+
+def test_two_shapes_given_one_name_are_told_apart():
+    named = _named()
+    named.shapes[1].id = "nucleus_blob"
+    named.slots[1].anchor_shape_id = "nucleus_blob"
+    spec, _key, _chips = as_payload(named)
+    assert [s["id"] for s in spec["shapes"]] == ["a1", "a2", "a3"]
+    assert spec["slots"][1]["anchor_shape_id"] == "a1"
+
+
 def test_the_payload_it_produces_validates_as_a_label_item():
     """The round trip that matters: what the agent draws is what the type
     accepts, or the whole path is theatre."""
@@ -191,6 +270,36 @@ def test_the_concept_name_counts_as_material():
     assert verdict.ok
 
 
+NEURON = diagram_templates.match("Neuron")
+
+
+def test_a_curated_part_list_counts_as_material():
+    """"Neuron" does not say "dendrite". On a course with nothing indexed
+    the labels of a neuron were ungrounded and the diagram refused, so a
+    concept a template names could be planned and never drawn."""
+    labels = ["dendrite", "cell body", "axon", "axon terminal"]
+    assert not check(labels, material="", concept="Neuron",
+                     key={}, blind_solved={}).ok
+    assert check(labels, material="", concept="Neuron", parts=NEURON.parts,
+                 key={}, blind_solved={}).ok
+
+
+def test_a_curated_part_list_does_not_ground_other_parts():
+    """It is the check as well as the guidance: parts neither the list nor
+    the material names are still refused."""
+    verdict = check(["golgi", "lysosome", "centriole"], material="",
+                    concept="Neuron", parts=NEURON.parts,
+                    key={}, blind_solved={})
+    assert verdict.reason == UNGROUNDED
+
+
+def test_a_curated_part_list_is_no_pass_on_the_blind_solve():
+    key = {"s1": 0, "s2": 1, "s3": 2, "s4": 3}
+    verdict = check(list(NEURON.parts), concept="Neuron", parts=NEURON.parts,
+                    key=key, blind_solved={**key, "s1": 1, "s2": 0})
+    assert verdict.reason == BLIND_SOLVE
+
+
 def test_a_label_too_short_to_name_a_part_is_refused():
     """An axis tick or a stray letter makes the question a reading test."""
     verdict = check(["a", "b", "c"], material=MATERIAL, key={}, blind_solved={})
@@ -251,6 +360,45 @@ def test_a_diagram_with_no_key_cannot_be_verified():
     assert not verdict.ok
 
 
+# ── steps 1 and 2, as a verdict that can be retried ─────────────────────────
+
+
+def _item(spec: dict, chips: list[str]) -> dict:
+    return {
+        "prompt": "Label the cell.",
+        "concept": {"id": "n1", "name": "Cell structure"},
+        "source": {"kind": "general"},
+        "diagram": {"kind": "generated", "spec": spec},
+        "slots": [{"id": s["id"], "x": s["x"], "y": s["y"]} for s in spec["slots"]],
+        "chips": chips,
+        "drawn_by": "ai",
+    }
+
+
+def test_a_drawing_the_type_accepts_has_a_passing_shape_verdict():
+    spec, key, chips = as_payload(drawn())
+    assert shape_verdict(_item(spec, chips), key) == Verdict(True)
+
+
+def test_a_drawing_the_type_refuses_is_a_geometry_fault_with_the_reason():
+    """The validator's own sentence is the hint: it names the slots or the
+    shape, which is what a redraw needs to be told."""
+    spec, key, chips = as_payload(drawn())
+    spec["slots"][1]["x"] = spec["slots"][0]["x"] + 5.0
+    verdict = shape_verdict(_item(spec, chips), key)
+    assert not verdict.ok and verdict.reason == GEOMETRY
+    assert "s1" in verdict.retry_hint and "s2" in verdict.retry_hint
+    assert should_retry(verdict, attempt=1, max_attempts=MAX_ATTEMPTS)
+
+
+def test_a_payload_with_no_drawing_has_a_failing_shape_verdict():
+    spec, key, chips = as_payload(drawn())
+    item = {**_item(spec, chips),
+            "diagram": {"kind": "template", "id": "animal_cell"},
+            "drawn_by": "library"}
+    assert shape_verdict(item, key).reason == GEOMETRY
+
+
 # ── one regeneration, then substitute (§4.16 step 3, §16.4) ─────────────────
 
 
@@ -299,3 +447,27 @@ def test_a_course_with_no_material_is_told_to_stay_standard():
 def test_the_passages_are_quoted_with_their_ids():
     message = draw_message("Cell structure", passages=[("c1", "The nucleus holds DNA.")])
     assert "[c1]" in message and "nucleus holds DNA" in message
+
+
+def test_the_drawer_is_given_a_curated_part_list_as_guidance():
+    """What a template knows goes to the drawer in one line the
+    function-mode handler can read back (`PARTS_LINE`), and it is guidance:
+    a concept the tag caught by accident is drawn as what it is."""
+    message = draw_message("Neuron", parts=list(NEURON.parts))
+    assert f"{PARTS_LINE} dendrite, cell body, axon, axon terminal" in message.splitlines()
+    assert "unless the material shows the concept is about something else" in message
+    assert PARTS_LINE not in draw_message("Sarcomere")
+
+
+def test_the_drawer_is_asked_for_what_the_checks_will_hold_it_to():
+    """The canvas, the gap between pins and a visible stroke are rules in
+    `types/label.py`. A drawer never told them spends its one redraw
+    finding out."""
+    gap = round(label_type.MIN_SLOT_GAP_SHARE * label_type.VIEWBOX[0])
+    assert "[400, 300]" in _SYSTEM_PROMPT
+    assert f"at least {gap} units from every other slot" in _SYSTEM_PROMPT
+    # The pin's line to its anchor is how a student reads the diagram, so
+    # the drawer has to know it is drawn.
+    assert "a line from the pin to its anchor shape" in _SYSTEM_PROMPT
+    assert "Every shape must be visible" in _SYSTEM_PROMPT
+    assert "Every slot names a DIFFERENT part" in _SYSTEM_PROMPT

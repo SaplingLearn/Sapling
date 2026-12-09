@@ -12,7 +12,17 @@
  * drawn in its own units and scales with the card, so a label written
  * inside it shrinks with it: at a phone's width it was 7px type in a 22px
  * target. A slot is ordinary text at an ordinary size at every width, and
- * the pin only has to carry a number.
+ * the pin only has to carry a number. The pins are laid OVER the figure as
+ * ordinary elements for the same reason: a pin is 28px at every width. The
+ * figure draws a thin line from each pin to the part it names
+ * (`GeneratedDiagram.tsx::leaderTo`), so a pin beside the drawing is not a
+ * guess at which nearby part it means.
+ *
+ * The figure is always a drawing (`GeneratedDiagram`). A payload with
+ * nothing to draw (a spec that does not parse, or a `template` diagram,
+ * which names a curated diagram and carries no shapes) gets no frame at
+ * all: the slots stay, with a note where the figure would be. An empty box
+ * with numbered pins on it reads as a question that has not loaded.
  *
  * Three states, kept apart:
  * - **checking and try again** (`locked`, no `result`): every label and slot
@@ -27,16 +37,14 @@ import React from "react";
 
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import TEMPLATES from "@/lib/quizV2/diagramTemplates.json";
 
 import type { Draft, TypeProps } from "./contract";
 import { asArray, asRecord, isIndex } from "./contract";
-import { AI_DRAWN_LABEL, GeneratedDiagram, parseDiagram } from "./GeneratedDiagram";
+import { AI_DRAWN_LABEL, GeneratedDiagram, parseDiagram, placeOn, type DiagramSpec } from "./GeneratedDiagram";
 import { Held, Instruction, Note, Ordinal, PIECE_BOX, QuietBox, Reveal, RevealList, TypeRoot } from "./shared";
 import {
-  FILL_TONE,
+  DOT_TONE,
   MarkSlot,
-  STROKE_TONE,
   TONE,
   answerTone,
   isFinal,
@@ -47,63 +55,15 @@ import {
 } from "./tone";
 import { useDragDrop, type DragHandlers } from "./useDragDrop";
 
-interface TemplateDef {
-  id: string;
-  name: string;
-  parts: string[];
-  slots: { id: string; x: number; y: number }[];
-  viewbox: number[];
-}
-
-const TEMPLATE_BY_ID: Record<string, TemplateDef> = Object.fromEntries(
-  (TEMPLATES as TemplateDef[]).map((t) => [t.id, t]),
-);
-
-export function templateById(id: string): TemplateDef | undefined {
-  return TEMPLATE_BY_ID[id];
-}
-
-/**
- * A curated template's frame.
- *
- * The artwork for the twenty templates is a design-handoff asset
- * (`frontend/src/components/quizV2/diagrams/`, §4.16 step 1) and is not in
- * the repo yet. Until it is, the pins are drawn from the shared JSON — the
- * same coordinates the backend keys the answer on — so the question is
- * fully answerable, and the drawing drops in behind them without this
- * component changing.
- */
-function TemplateFrame({
-  template,
-  children,
-}: {
-  template: TemplateDef;
-  children?: React.ReactNode;
-}) {
-  const [w, h] = template.viewbox;
-  return (
-    <svg
-      viewBox={`0 0 ${w} ${h}`}
-      className="h-auto w-full"
-      role="img"
-      aria-label={template.name}
-      data-testid={`quiz-v2-template-${template.id}`}
-    >
-      {children}
-    </svg>
-  );
-}
-
-/** A pin's radius, in the figure's own units. */
-const PIN_R = 13;
-
 /** A pin's disc and number by the slot's tone: the verdict's own fill once
  *  it is marked. */
-function pinLook(tone: Tone): { disc: string; ink: string } {
-  if (tone === "plain") return { disc: "fill-bg-panel stroke-border-strong", ink: "fill-text" };
-  if (tone === "sel") return { disc: "fill-accent-soft stroke-accent", ink: "fill-text" };
-  return { disc: cn(FILL_TONE[tone], STROKE_TONE[tone]), ink: "fill-text-on-fill" };
-}
+const PIN_TONE: Record<Tone, string> = {
+  plain: "border-border-strong bg-bg-panel text-text",
+  sel: "border-accent bg-accent-soft text-text",
+  right: cn(DOT_TONE.right, "text-text-on-fill"),
+  wrong: cn(DOT_TONE.wrong, "text-text-on-fill"),
+  part: cn(DOT_TONE.part, "text-text-on-fill"),
+};
 
 interface SlotView {
   id: string;
@@ -116,41 +76,48 @@ interface SlotView {
 
 const toneOf = (slot: SlotView): Tone => slot.verdict ?? (slot.chip >= 0 ? "sel" : "plain");
 
-/** The numbered pins, drawn over the figure. Each takes a drop and a click,
- *  as its slot does; the slot is what the keyboard reaches. */
+/** The numbered pins, laid over the figure. Each takes a drop and a click,
+ *  as its slot does; the slot is what the keyboard and a screen reader
+ *  reach, so a pin is out of both. */
 function Pins({
+  spec,
   slots,
   drag,
   onPick,
+  locked,
 }: {
+  spec: DiagramSpec;
   slots: SlotView[];
   drag: DragHandlers;
   onPick: (slot: SlotView) => void;
+  locked?: boolean;
 }) {
   return (
     <>
-      {slots.map((slot, n) => {
-        const look = pinLook(toneOf(slot));
-        return (
-          <g
-            key={slot.id}
-            transform={`translate(${slot.x} ${slot.y})`}
-            {...drag.target(slot.id)}
-            onClick={() => onPick(slot)}
-            className="cursor-pointer"
-            data-testid={`quiz-v2-pin-${slot.id}`}
-          >
-            <circle r={PIN_R} strokeWidth={1.5} className={look.disc} />
-            <text
-              textAnchor="middle"
-              dominantBaseline="central"
-              className={cn("text-md font-semibold select-none", look.ink)}
-            >
-              {n + 1}
-            </text>
-          </g>
-        );
-      })}
+      {slots.map((slot, n) => (
+        <button
+          key={slot.id}
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          disabled={locked}
+          {...drag.target(slot.id)}
+          onClick={() => onPick(slot)}
+          className={cn(
+            // A fixed size, not the figure's units: 28px on a phone and on
+            // a desktop, whatever the drawing was scaled to.
+            "absolute grid size-7 -translate-1/2 place-items-center rounded-full border text-sm font-semibold transition-colors select-none",
+            PIN_TONE[toneOf(slot)],
+            drag.over === slot.id && "border-accent bg-accent-soft",
+            locked ? "cursor-default" : "cursor-pointer",
+          )}
+          // Runtime: the slot's own place on the drawing.
+          style={placeOn(spec, slot.x, slot.y)}
+          data-testid={`quiz-v2-pin-${slot.id}`}
+        >
+          {n + 1}
+        </button>
+      ))}
     </>
   );
 }
@@ -215,9 +182,17 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
     setHeld(null);
   };
 
-  const generated = diagram.kind === "generated" ? parseDiagram(diagram.spec) : null;
-  const template = diagram.kind === "template" ? templateById(String(diagram.id ?? "")) : undefined;
-  const pins = <Pins slots={slots} drag={drag} onPick={pick} />;
+  // Parsed once per payload: the spec does not change while a question is
+  // on screen, and the missing-figure log below must not repeat per render.
+  const figure = React.useMemo(
+    () => (diagram.kind === "generated" ? parseDiagram(diagram.spec) : null),
+    [diagram.kind, diagram.spec],
+  );
+  React.useEffect(() => {
+    if (figure === null && process.env.NODE_ENV === "development") {
+      console.warn("quiz v2: a label question has no drawable diagram", payload.diagram);
+    }
+  }, [figure, payload.diagram]);
 
   const missed = slots.flatMap((slot, n) => {
     const expected = keySlots[slot.id];
@@ -258,15 +233,14 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
       </div>
       <div className="@container w-full">
         <div className="grid grid-cols-1 items-start gap-4 @2xl:grid-cols-2">
-          {generated || template ? (
+          {figure ? (
             <QuietBox>
-              {generated ? (
-                <GeneratedDiagram spec={generated}>{pins}</GeneratedDiagram>
-              ) : (
-                template && <TemplateFrame template={template}>{pins}</TemplateFrame>
-              )}
+              <GeneratedDiagram spec={figure}>
+                <Pins spec={figure} slots={slots} drag={drag} onPick={pick} locked={locked} />
+              </GeneratedDiagram>
             </QuietBox>
           ) : (
+            // No frame and no pins: the places below still take the labels.
             <Note testid="quiz-v2-diagram-missing">
               This diagram could not be drawn. You can report the question from the feedback card.
             </Note>
@@ -309,7 +283,7 @@ export function LabelQuestion({ payload, draft, onDraft, locked, result }: TypeP
       </div>
       {/* §4.16: a student should always know which diagrams came from their
           course and which came from us. */}
-      {generated && <Note testid="quiz-v2-ai-drawn">{AI_DRAWN_LABEL}</Note>}
+      {figure && <Note testid="quiz-v2-ai-drawn">{AI_DRAWN_LABEL}</Note>}
       {missed.length > 0 && (
         <Reveal label="Correct labels" testid="quiz-v2-label-answer">
           <RevealList>

@@ -77,7 +77,7 @@ def test_a_model_can_write_this_type(type_key):
         pytest.skip("§4.16: a label's diagram is the drawing stage's, below")
 
     spec = _Spec(type_key)
-    candidate = writing._candidate(_writer_reply(type_key), {0: spec}, {}, None)
+    candidate = writing._candidate(_writer_reply(type_key), {0: spec}, {})
     assert candidate is not None, f"{type_key}: the writer's reply was dropped"
 
     # The three the server owns and the writer is never shown.
@@ -94,7 +94,7 @@ def test_a_label_needs_its_diagram_from_the_drawing_stage():
     finish a `label` — which is exactly why a slot with no diagram must be
     substituted rather than handed to the writer (`_no_diagrams`)."""
     spec = _Spec("label")
-    candidate = writing._candidate(_writer_reply("label"), {0: spec}, {}, None)
+    candidate = writing._candidate(_writer_reply("label"), {0: spec}, {})
     assert candidate is not None
     with pytest.raises(types.ItemInvalid):
         types.validate_item("label", candidate.payload, candidate.key)
@@ -157,11 +157,11 @@ async def test_a_label_slot_is_substituted_when_nothing_can_draw_it():
     """
     from services.quiz_v2 import sessions
 
-    specs, templates, finished, notes = await sessions._draw_diagrams(
+    specs, finished, notes = await sessions._draw_diagrams(
         [_label_slot()], {}, [_Concept("n1")],
         types=["mc", "label"], draw=None,
     )
-    assert templates == {} and finished == []
+    assert finished == []
     assert [s.type_key for s in specs] == ["mc"], "the slot should become a type they chose"
     assert specs[0].substituted_from == "label"
     assert notes and "label" in notes[0].lower()
@@ -177,7 +177,7 @@ async def test_a_drawing_stage_that_raises_substitutes_rather_than_drops():
     async def boom(_specs, _sources):
         raise RuntimeError("the drawer is down")
 
-    specs, _templates, _finished, notes = await sessions._draw_diagrams(
+    specs, _finished, notes = await sessions._draw_diagrams(
         [_label_slot()], {}, [_Concept("n1")],
         types=["mc", "label"], draw=boom,
     )

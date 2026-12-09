@@ -14,9 +14,12 @@ What it runs, in production's own order:
     slot for each variant a plan asks for on purpose (`mc.multi`,
     `sequence.rank`), and a few extras that gate nothing (`--extras`): the
     two calculation wordings, a second `data` slot, a generated diagram;
-  * `label` goes through the drawing stage first (`sessions._draw_diagrams`
-    with `wire._draw`): "Neuron" matches a curated template, the writer fills
-    its chips and the server puts the geometry back;
+  * `label` never reaches the writer: it goes through the drawing stage
+    (`sessions._draw_diagrams` with `wire._draw`), which draws the diagram,
+    blind-solves it and checks it. "Neuron" is a concept a curated template
+    names, asked with NO material: the template's part list is what the
+    drawer is told and what its labels are checked against. The extra row
+    "label (drawn)" is a structure no template names, drawn from material;
   * `writing.write_items`: the real batches of four, the real briefs;
   * `wire._gate`: the concept check and the blind solve, per batch
     (`--no-gate` skips them);
@@ -120,8 +123,10 @@ COURSE = "harness-course"
 
 BIO = "Cellular respiration"
 STATS = "Standard error of the mean"
+#: A concept a curated template names (`diagram_templates`), given no
+#: material: drawn from the template's part list alone.
 NEURON = "Neuron"
-#: A structure with no curated template, so its diagram has to be drawn.
+#: A structure no curated template names: drawn from the material.
 DRAWN = "Sarcomere"
 
 _BIO_NOTES = (
@@ -498,19 +503,21 @@ async def _write(rows: list[Row]) -> list[checking.Candidate]:
     specs = [row.spec for row in rows]
     labels = [s for s in specs if s.type_key == "label"]
     plain = [s for s in specs if s.type_key != "label"]
-    to_write, templates, drawn = list(plain), {}, []
+    drawn: list[checking.Candidate] = []
     if labels:
-        kept, templates, drawn, notes = await sessions._draw_diagrams(
+        # `types=["label"]`: nothing to substitute, so a diagram that could
+        # not be drawn leaves its row empty and the table says so, where a
+        # session would have written the slot as another type.
+        _kept, drawn, notes = await sessions._draw_diagrams(
             labels, SOURCES, CONCEPTS, types=["label"], draw=wire._draw(USER, COURSE))
-        to_write += kept
         by_position = {row.spec.position: row for row in rows}
-        kept_at = {s.position for s in kept} | {c.slot for c in drawn}
+        drawn_at = {c.slot for c in drawn}
         for spec in labels:
-            if spec.position not in kept_at:
+            if spec.position not in drawn_at:
                 by_position[spec.position].notes.append(
                     "the diagram was refused: " + "; ".join(n for n in notes if n))
     written = await writing.write_items(
-        to_write, SOURCES, user_id=USER, course_id=COURSE, templates=templates)
+        plain, SOURCES, user_id=USER, course_id=COURSE) if plain else []
     return [*written, *drawn]
 
 
@@ -553,6 +560,19 @@ def _why_dropped(candidate: checking.Candidate, checked: checking.Checked) -> st
     return ""
 
 
+def _diagram_note(payload: dict) -> str:
+    """What was drawn: a `label` row with no shapes is the empty box."""
+    diagram = payload.get("diagram") or {}
+    spec = diagram.get("spec") or {}
+    shapes = spec.get("shapes") or []
+    kinds = sorted({str(shape.get("kind")) for shape in shapes})
+    width, height = (spec.get("viewbox") or [0, 0])[:2]
+    return (f"diagram: {diagram.get('kind')}, drawn by {payload.get('drawn_by')}, "
+            f"{len(shapes)} shapes ({', '.join(kinds)}) on {width:g}x{height:g}, "
+            f"{len(payload.get('slots') or [])} slots, chips: "
+            + " | ".join(str(chip) for chip in payload.get("chips") or []))
+
+
 def _observe(row: Row) -> None:
     """What the table should say about one written item."""
     candidate = row.candidate
@@ -565,7 +585,7 @@ def _observe(row: Row) -> None:
     if candidate.type_key == "data":
         row.notes.append("form: " + ("options" if candidate.payload.get("options") else "parts"))
     if candidate.type_key == "label":
-        row.notes.append("diagram: " + str(candidate.payload.get("drawn_by")))
+        row.notes.append(_diagram_note(candidate.payload))
     row.notes.append(f"gate: {candidate.gate_status}")
     if row.checked.servable:
         row.graded = grade_both(candidate.type_key, candidate.payload, candidate.key)
@@ -672,6 +692,8 @@ def _preflight(fixtures: bool) -> str | None:
           + ", concept check " + model_name_for("check_items_verify")
           + ", blind solve " + model_name_for("check_items_solve")
           + ", diagram solve " + model_name_for("quiz_check"))
+    if diagram_templates.match(NEURON) is None:
+        return f"{NEURON!r} no longer matches a curated template; pick another NEURON concept"
     if diagram_templates.match(DRAWN) is not None:
         return f"{DRAWN!r} now matches a curated template; pick another DRAWN concept"
     return None

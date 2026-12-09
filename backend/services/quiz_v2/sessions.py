@@ -469,8 +469,9 @@ def _writer_batch_size() -> int:
 async def _draw_diagrams(specs, sources, concepts, *, types, draw):
     """Spec §4.16 steps 1–4, over every `label` slot in the plan.
 
-    Returns (the specs to write, the curated templates by slot, the items
-    already finished, the preview's substitution notes).
+    Returns (the specs to write, the items already finished, the preview's
+    substitution notes). No `label` spec is ever among the specs to write:
+    a slot is either a finished item with its drawing, or another type.
 
     A slot whose diagram could not be verified does not come back empty: it
     comes back as another TYPE the student selected, with a line the preview
@@ -491,17 +492,13 @@ async def _draw_diagrams(specs, sources, concepts, *, types, draw):
         logger.warning("quiz_v2: the drawing stage failed", exc_info=True)
         return _no_diagrams(specs, material_by_node, types)
 
-    out, templates, finished, notes = [], {}, [], []
+    out, finished, notes = [], [], []
     for spec in specs:
         found = resolved.get(spec.position)
-        if found is None:
+        if spec.type_key != drawing.TYPE_KEY:
             out.append(spec)
             continue
-        if found.template is not None:
-            templates[spec.position] = found.template
-            out.append(spec)
-            continue
-        if found.generated:
+        if found is not None and found.generated:
             finished.append(checking.Candidate(
                 slot=spec.position,
                 type_key=drawing.TYPE_KEY,
@@ -520,17 +517,16 @@ async def _draw_diagrams(specs, sources, concepts, *, types, draw):
         notes.append(note)
         if replacement is not None:
             out.append(replacement)
-    return out, templates, finished, notes
+    return out, finished, notes
 
 
 def _no_diagrams(specs, material_by_node: dict, types):
     """Every `label` slot substituted, because no diagram can be drawn.
 
     A `label` payload REQUIRES a diagram, and the writer is never shown one
-    — §4.16 makes the geometry the server's, so the writer owns the chips
-    and nothing else. Which means a `label` spec that reaches the writer
-    with no template produces a payload missing three required fields, and
-    `validate_item` drops it.
+    — §4.16 makes the drawing the server's. Which means a `label` spec that
+    reaches the writer produces a payload missing three required fields,
+    and `validate_item` drops it.
 
     Silently. The student asked for twelve questions, got eleven, and
     nothing anywhere said why. Both ways the drawing stage can be absent —
@@ -553,7 +549,7 @@ def _no_diagrams(specs, material_by_node: dict, types):
         notes.append(note)
         if replacement is not None:
             out.append(replacement)
-    return out, {}, [], notes
+    return out, [], notes
 
 
 def _finish_payload(payload: dict, spec, sources: dict) -> dict:
@@ -700,7 +696,6 @@ async def _run(
     blueprints = {item.position: item.blueprint_id
                   for item in planned.items if item.blueprint_id}
     round_ = _Round(planned.items, wanted=wanted, recent_hashes=recent_hashes)
-    templates: dict = {}
     limit = asyncio.Semaphore(MAX_CONCURRENT_BATCHES)
 
     async def written(specs: list) -> list:
@@ -709,24 +704,28 @@ async def _run(
         `verified` — and items would be served as evidence-eligible having
         passed no check at all."""
         async with limit:
-            candidates = await write_batch(specs, sources, stems, templates)
+            candidates = await write_batch(specs, sources, stems)
             if gate is not None and candidates:
                 candidates = await gate(candidates)
             return candidates
 
+    def as_another_type(specs: list) -> list:
+        """What the writer is given for these slots: a slot that became
+        another type is written, and retried, as what it became."""
+        for spec in specs:
+            round_.spec_by_slot[spec.position] = spec
+        return specs
+
     async def labelled(specs: list) -> list:
         """§4.16: a `label` item IS its diagram, so the diagram is resolved
-        BEFORE the writer. A curated template becomes a brief (the writer
-        fills the labels); a generated one is drawn, verified and finished
-        here, so it never enters a batch; one that cannot be verified takes
-        its slot's type with it. Its own task, so a diagram being drawn
-        does not hold up the questions that need none."""
-        to_write, found, drawn, _notes = await _draw_diagrams(
+        BEFORE the writer and the writer never sees the slot. It is drawn,
+        verified and finished here, so it never enters a batch; one that
+        cannot be drawn takes another type the student chose. Its own
+        task, so a diagram being drawn does not hold up the questions that
+        need none."""
+        to_write, drawn, _notes = await _draw_diagrams(
             specs, sources, concepts, types=selected_types, draw=draw)
-        templates.update(found)
-        for spec in to_write:
-            # A substituted slot is retried as what it became.
-            round_.spec_by_slot[spec.position] = spec
+        to_write = as_another_type(to_write)
         candidates = await written(to_write) if to_write else []
         if gate is not None and drawn:
             drawn = await gate(drawn)
@@ -748,7 +747,15 @@ async def _run(
         # One top-up for the slots that are still empty (§6.5 step 5). The
         # holes, not the last N of the plan: taking the tail rewrote slots
         # that had already passed and left the real holes unfilled.
-        holes = round_.holes()
+        # A `label` hole is a drawing a later check refused. The writer
+        # cannot write one (it is never shown a diagram), so the slot takes
+        # another type here rather than costing a write that must be
+        # dropped.
+        holes, _drawn, _notes = _no_diagrams(
+            round_.holes(),
+            {c.node_id: getattr(c, "material", None) for c in concepts},
+            selected_types)
+        holes = as_another_type(holes)
         if holes and checking.MAX_TOPUP_ROUNDS:
             tasks = [asyncio.ensure_future(written(batch))
                      for batch in _batches(holes, getattr(planned, "groups", []))]

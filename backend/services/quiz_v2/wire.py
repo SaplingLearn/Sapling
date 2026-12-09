@@ -794,12 +794,12 @@ def _write_batch(user_id: str, course_id, *, avoid: dict | None = None):
     it is the one caller that has the plan. `avoid` is the do-not-repeat
     list by concept (`_recently_asked`), the same for every batch.
     """
-    async def write(specs, sources, groups=None, templates=None):
+    async def write(specs, sources, groups=None):
         from services.quiz_v2.writing import write_items
 
         return await write_items(
             specs, sources, user_id=user_id, course_id=course_id,
-            groups=groups, templates=templates, avoid=avoid)
+            groups=groups, avoid=avoid)
 
     return write
 
@@ -860,7 +860,7 @@ def _draw_one(user_id: str, course_id):
     error: a provider timeout and a model that returned nonsense both mean
     we have no diagram we can check, and §4.16 is fail-closed about that.
     """
-    async def draw_one(spec, *, material="", retry_reason=None):
+    async def draw_one(spec, *, material="", parts=None, retry_reason=None):
         from agents.deps import SaplingDeps
         from agents.quiz_v2_diagram import as_payload, build_agent, draw_message
         from agents.usage import record_agent_usage
@@ -870,6 +870,7 @@ def _draw_one(user_id: str, course_id):
                            feature="quiz_v2_diagram")
         message = draw_message(
             spec.concept_name,
+            parts=parts,
             passages=[("material", material)] if material else None,
             retry_reason=retry_reason,
         )

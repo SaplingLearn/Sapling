@@ -423,10 +423,99 @@ def test_slots_too_close_together_are_refused():
         types.validate_item("label", crowded, key)
 
 
-def test_a_template_diagram_may_not_claim_to_be_ai_drawn():
+def _template_payload(**overrides):
+    payload, _ = item("label")
+    return {**payload, "diagram": {"kind": "template", "id": "cell_membrane"},
+            "drawn_by": "library", **overrides}
+
+
+def test_a_template_diagram_is_never_servable():
+    """A template names a curated diagram and carries no shapes. Served, it
+    was an empty box with numbered pins on it, so no new item may be one —
+    whatever it says about who drew it."""
+    _, key = item("label")
+    for drawn_by in ("library", "ai"):
+        with pytest.raises(ItemInvalid, match="no drawing"):
+            types.validate_item("label", _template_payload(drawn_by=drawn_by), key)
+
+
+def test_a_stored_template_row_still_parses():
+    """Refused at the gate, not at the door: a row written before the
+    templates stopped being served is still read and graded."""
+    _, key = item("label")
+    assert types.parse_payload("label", _template_payload()).diagram.kind == "template"
+    assert types.parse_key("label", key).slots
+
+
+def _with_shape(**shape):
+    spec = {**GENERATED["spec"], "shapes": [
+        {"id": "body", "kind": "ellipse", "geometry": [100.0, 100.0, 80.0, 60.0],
+         "fill_token": "panel", "stroke_token": "ink", **shape},
+        {"id": "arm", "kind": "line", "geometry": [20.0, 20.0, 60.0, 60.0]},
+    ]}
+    return _generated_payload(diagram={"kind": "generated", "spec": spec})
+
+
+@pytest.mark.parametrize("shape, said", [
+    ({"geometry": [100.0, 100.0, 80.0]}, "needs 4 numbers"),
+    ({"geometry": [100.0, 100.0, 0.0, 60.0]}, "has no size"),
+    ({"kind": "rect", "geometry": [10.0, 10.0, 50.0, -5.0]}, "has no size"),
+    ({"kind": "line", "geometry": [5.0, 5.0, 5.0, 5.0]}, "has no length"),
+    ({"kind": "polygon", "geometry": [0.0, 0.0, 10.0, 0.0]}, "needs 6 numbers"),
+    ({"kind": "polygon", "geometry": [0.0, 0.0, 10.0, 0.0, 5.0, 9.0, 1.0]}, "odd number"),
+    ({"kind": "path", "geometry": [], "d": "M10 10"}, "draws no line"),
+    ({"kind": "path", "geometry": [], "d": "L10 10 L20 20"}, "draws no line"),
+    ({"fill_token": "none", "stroke_token": "none"}, "no fill and no stroke"),
+], ids=["too few numbers", "no width", "negative height", "no length",
+        "two-point polygon", "odd polygon", "a path that only moves",
+        "a path with no start", "invisible"])
+def test_a_shape_the_renderer_cannot_draw_is_refused(shape, said):
+    """Every shape in a served diagram is one the student sees. The
+    frontend twin is `GeneratedDiagram.tsx::drawable`; a diagram whose
+    shapes all fail it would be the empty box again."""
+    _, key = item("label")
+    with pytest.raises(ItemInvalid, match=said):
+        types.validate_item("label", _with_shape(**shape), key)
+
+
+def test_a_filled_shape_needs_no_stroke():
+    _, key = item("label")
+    types.validate_item(
+        "label", _with_shape(fill_token="accent", stroke_token="none"), key)
+
+
+@pytest.mark.parametrize("viewbox", [[200.0, 320.0], [900.0, 200.0]],
+                         ids=["tall", "ribbon"])
+def test_a_diagram_too_tall_or_too_flat_for_the_card_is_refused(viewbox):
+    """The figure fills the width of its box. A tall one pushes the slots
+    off a phone's screen; a ribbon leaves no room for its pins."""
+    _, key = item("label")
+    spec = {**GENERATED["spec"], "viewbox": viewbox}
+    with pytest.raises(ItemInvalid, match="viewbox"):
+        types.validate_item(
+            "label", _generated_payload(diagram={"kind": "generated", "spec": spec}), key)
+
+
+def test_pins_that_would_overlap_on_a_phone_are_refused():
+    """A pin keeps its size while the figure is scaled, so the distance
+    that matters is a share of the diagram's width: 30 units is plenty on a
+    200-unit drawing and two pins on top of each other on an 800-unit one."""
     payload, key = item("label")
-    with pytest.raises(ItemInvalid):
-        types.validate_item("label", {**payload, "drawn_by": "ai"}, key)
+    slots = [
+        {"id": "s1", "x": 100.0, "y": 100.0, "anchor_shape_id": "body"},
+        {"id": "s2", "x": 130.0, "y": 100.0, "anchor_shape_id": "body"},
+        {"id": "s3", "x": 100.0, "y": 180.0, "anchor_shape_id": "body"},
+    ]
+
+    def at(width, height):
+        spec = {**GENERATED["spec"], "viewbox": [width, height], "slots": slots}
+        return {**payload, "diagram": {"kind": "generated", "spec": spec},
+                "slots": [{k: s[k] for k in ("id", "x", "y")} for s in slots],
+                "drawn_by": "ai"}
+
+    types.validate_item("label", at(200.0, 200.0), key)
+    with pytest.raises(ItemInvalid, match="too close"):
+        types.validate_item("label", at(800.0, 600.0), key)
 
 
 def test_label_refuses_one_chip_answering_two_slots():

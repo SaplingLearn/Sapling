@@ -589,7 +589,7 @@ inner controls are keyed by index or by the payload's own ids:
 | `quiz-v2-compare-card` / `quiz-v2-cell-{r}-{c}-box` / `quiz-v2-cell-{r}-{c}` (+ `-option-{index}`) | `compare`: the table, a cell (`data-mark` once marked), and its `CustomSelect` (a text input when the cell has no options) |
 | `quiz-v2-dialogue-persona` / `-opening` / `quiz-v2-turn-{i}` / `-typing` / `-send` / `-turns` / `-verdict` | `dialogue`: who is speaking, their first line, each turn, the reply on its way, Send, the turn count, and the verdict on the conversation |
 | `quiz-v2-label-how` / `quiz-v2-chip-{i}` / `quiz-v2-pin-{id}` / `quiz-v2-slot-{id}` | `label`: the instruction, a label to place, the numbered pin on the diagram, and the same number's place in the list (`data-state`) |
-| `quiz-v2-template-{id}` / `quiz-v2-generated-diagram` / `quiz-v2-ai-drawn` / `quiz-v2-diagram-missing` | `label`: a curated diagram, a generated one and its "AI-drawn" note, or the notice when there is none |
+| `quiz-v2-generated-diagram` / `quiz-v2-leader-{id}` / `quiz-v2-ai-drawn` / `quiz-v2-diagram-missing` | `label`: the drawn diagram, the line from pin `{id}` to the part it names, the "AI-drawn" note, or the notice when nothing could be drawn (never an empty frame) |
 | `quiz-v2-sequence-how` / `quiz-v2-sequence-{pos}` (+ `-up-{pos}` / `-down-{pos}`) | `sequence`: the instruction, a row, and the keyboard path A135 requires for every drag |
 | `quiz-v2-sort-how` / `quiz-v2-sort-item-{i}` / `quiz-v2-bucket-zone-{b}` / `quiz-v2-bucket-{b}` / `quiz-v2-sorted-{i}` | `sort`: the instruction, a card to place, a bucket and its button, and a placed card |
 | `quiz-v2-span-{i}` | `highlight`: one span |

@@ -109,7 +109,7 @@ async def write(
             for node in dict.fromkeys(spec.concept_node_id for spec in specs)
         ]
         sources = await sessions._ground_all(concepts, ground)
-        candidates = await write_batch(specs, sources, None, {})
+        candidates = await write_batch(specs, sources, None)
         if gate is not None and candidates:
             candidates = await gate(candidates)
         # Not the question it replaces, nor anything else this student has

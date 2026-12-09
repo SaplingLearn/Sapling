@@ -238,7 +238,6 @@ def slot_brief(
     passages: list[tuple[str, str]] | None = None,
     avoid: list[str] | None = None,
     group_stem: str | None = None,
-    diagram: str | None = None,
     twin_of: str | None = None,
 ) -> str:
     """One slot's brief, as the user message carries it.
@@ -268,11 +267,6 @@ def slot_brief(
         # a model handed "variant mc.multi" answers type_key "mc.multi".
         lines.insert(2, f"  variant rule (type_key is still {type_key}): "
                         f"{VARIANT_RULES[variant]}")
-    if diagram:
-        # Spec §4.16 step 1: a curated template. The writer fills the
-        # labels; it never places them, and the geometry it returns is
-        # overwritten with the template's own.
-        lines.append(f"  diagram: {diagram}")
     if group_stem:
         lines.append(
             "  shared scenario (shown above this question; the question must be "

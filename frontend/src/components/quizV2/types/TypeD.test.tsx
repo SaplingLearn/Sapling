@@ -14,7 +14,7 @@
  * path that is not M/L/Q/C/Z and numbers is refused — in the browser, not
  * only on the server.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -32,7 +32,6 @@ import {
   sequenceAnswered,
   sketchAnswered,
   sortAnswered,
-  templateById,
   SKETCH_SHAPES,
 } from "./TypeD";
 import { rendererFor } from "./index";
@@ -90,7 +89,7 @@ it("accepts only the path grammar the spec allows", () => {
 it("draws nothing for a path it refuses", () => {
   const spec = parseDiagram({
     ...SPEC,
-    shapes: [{ id: "p", kind: "path", geometry: [], d: "m0 0 l1 1" }],
+    shapes: [...SPEC.shapes, { id: "p", kind: "path", geometry: [], d: "m0 0 l1 1" }],
   })!;
   const { container } = render(<GeneratedDiagram spec={spec} />);
   expect(container.querySelectorAll("path[d]")).toHaveLength(1); // only the arrow marker
@@ -160,9 +159,10 @@ it("shows the AI-drawn tag on a generated diagram", () => {
   expect(screen.getByTestId("quiz-v2-ai-drawn")).toHaveTextContent(AI_DRAWN_LABEL);
 });
 
-it("does not show the AI-drawn tag on a curated one", () => {
-  // A student should be able to trust that a library diagram is a library
-  // diagram.
+it("draws no frame for a template diagram, which carries no drawing", () => {
+  // A template names a curated diagram and holds no shapes. Drawn, it was
+  // an empty box with numbered pins on it; the tests of what is shown
+  // instead are in `TypeDLabel.test.tsx`.
   render(
     <LabelQuestion
       payload={{ ...LABEL, diagram: { kind: "template", id: "animal_cell" }, drawn_by: "library" }}
@@ -171,12 +171,7 @@ it("does not show the AI-drawn tag on a curated one", () => {
     />,
   );
   expect(screen.queryByTestId("quiz-v2-ai-drawn")).toBeNull();
-  expect(screen.getByTestId("quiz-v2-template-animal_cell")).toBeInTheDocument();
-});
-
-it("knows the twenty curated templates", () => {
-  expect(templateById("animal_cell")?.name).toBe("Animal cell");
-  expect(templateById("not_a_template")).toBeUndefined();
+  expect(screen.getByTestId("quiz-v2-diagram-missing")).toBeInTheDocument();
 });
 
 it("says so when the diagram cannot be drawn", () => {
@@ -264,6 +259,17 @@ it("sorts in two steps rather than a drag", () => {
   fireEvent.click(screen.getByTestId("quiz-v2-sort-item-1"));
   fireEvent.click(screen.getByTestId("quiz-v2-bucket-1"));
   expect(onDraft).toHaveBeenCalledWith({ bucket_of: { "1": 1 } });
+});
+
+it("says a group is empty until something is sorted into it, and lets a press through", () => {
+  const onDraft = vi.fn();
+  render(<SortQuestion payload={SORT} draft={{ bucket_of: { "0": 0 } }} onDraft={onDraft} />);
+  // A dashed frame with only its name in it read as a part that had not
+  // loaded. The filled group says nothing.
+  expect(screen.getByTestId("quiz-v2-bucket-zone-0")).not.toHaveTextContent("Nothing here yet.");
+  const empty = within(screen.getByTestId("quiz-v2-bucket-zone-1")).getByText("Nothing here yet.");
+  // The line is not a target of its own: a press on it lands on the group.
+  expect(empty.className).toContain("pointer-events-none");
 });
 
 it("takes an item back out of a bucket", () => {

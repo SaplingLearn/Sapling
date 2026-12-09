@@ -5,9 +5,12 @@ asks the question a student will ask: *given this drawing and these chips,
 where does each one go?*
 
 **It is given exactly what the student is given** — the shapes with their
-geometry and the chips — and nothing else. Not the key, not the material,
-not the concept's part list, not the answers the drawer attached to its own
-slots. That is the entire point. A solver holding the answer key agrees
+geometry and colours, each pin with the shape its line points at, and the
+chips — and nothing else. Not the key, not the material, not the concept's
+part list, not the answers the drawer attached to its own slots, and not
+the drawer's NAMES for its shapes and slots: `quiz_v2_diagram.as_payload`
+numbers them before the spec reaches this module, because a slot called
+`slot_dendrite` is the answer key by another route. That is the entire point. A solver holding the answer key agrees
 with the drawing every time, and the check becomes a model confirming its
 own work (A145, the same rule that keeps the item gates off the writer's
 model).
@@ -68,8 +71,9 @@ _SYSTEM_PROMPT = (
     "You are shown a diagram as a list of shapes with coordinates, and a set "
     "of labels. Decide which label belongs at which marked slot, using only "
     "the drawing.\n\n"
-    "You do NOT have the answer key, and you must not infer one from the "
-    "slot ids — they are arbitrary names, not hints.\n\n"
+    "You do NOT have the answer key. The shape and slot ids are numbered in "
+    "drawing order and mean nothing. Each slot says which shape it points "
+    "at: the student sees a numbered pin with a line to that shape.\n\n"
     "Place every label exactly once. If the drawing does not show enough to "
     "tell the slots apart — shapes that look identical, slots that could "
     "take any label, a drawing too vague to read — set unreadable to true "
@@ -103,13 +107,16 @@ def solve_message(spec: dict, chips: list[str]) -> str:
     lines.append("  shapes:")
     for shape in (spec.get("shapes") or [])[:MAX_SHAPES]:
         geometry = shape.get("geometry") or shape.get("d") or ""
+        # The colours too: a student tells two bars apart by them.
         lines.append(
             f"    - {shape.get('id')}: {shape.get('kind')} {geometry}"
+            f" (fill {shape.get('fill_token') or 'none'},"
+            f" stroke {shape.get('stroke_token') or 'ink'})"
         )
     lines.append("  slots (where a label goes):")
     for slot in spec.get("slots") or []:
         anchor = slot.get("anchor_shape_id")
-        where = f", on shape {anchor}" if anchor else ""
+        where = f", pointing at shape {anchor}" if anchor else ""
         lines.append(
             f"    - {slot.get('id')} at ({slot.get('x')}, {slot.get('y')}){where}"
         )

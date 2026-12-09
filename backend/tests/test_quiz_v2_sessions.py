@@ -112,7 +112,7 @@ def writer(*, type_key="mc", broken=(), always_broken=(), calls=None):
     """
     asked: dict[int, int] = {}
 
-    async def write_batch(specs, sources, groups=None, templates=None):
+    async def write_batch(specs, sources, groups=None):
         if calls is not None:
             calls.append([spec.position for spec in specs])
         out = []
@@ -201,7 +201,7 @@ def test_a_session_row_exists_before_the_first_model_call(fake_store):
     """So a generation that dies leaves something an operator can find."""
     seen = []
 
-    async def write_batch(specs, sources, groups=None, templates=None):
+    async def write_batch(specs, sources, groups=None):
         seen.append(len(fake_store.sessions))
         return await writer()(specs, sources)
 
@@ -263,7 +263,7 @@ def test_the_first_writer_call_is_the_small_one(fake_store):
 def test_the_student_can_start_before_the_last_question_is_written(fake_store):
     """The later batches here do not return until the session is `ready`.
     A generation that waited for every batch before saying so would hang."""
-    async def write_batch(specs, sources, groups=None, templates=None):
+    async def write_batch(specs, sources, groups=None):
         if 0 not in [spec.position for spec in specs]:
             for _ in range(200):
                 if only_session(fake_store)["status"] == store.READY:
@@ -280,7 +280,7 @@ def test_the_student_can_start_before_the_last_question_is_written(fake_store):
 
 def test_a_question_keeps_the_slot_it_was_planned_for(fake_store):
     """Batches finish in any order; the planner's interleaving must not."""
-    async def write_batch(specs, sources, groups=None, templates=None):
+    async def write_batch(specs, sources, groups=None):
         # The first batch is the slowest to come back.
         if 0 in [spec.position for spec in specs]:
             await asyncio.sleep(0.02)
@@ -307,7 +307,7 @@ def test_the_writers_hints_are_stored_with_the_question(fake_store):
 
 def test_one_quiz_never_asks_the_same_question_twice(fake_store):
     """Two batches written apart can write the same question."""
-    async def write_batch(specs, sources, groups=None, templates=None):
+    async def write_batch(specs, sources, groups=None):
         return [candidate(spec, prompt="The same question?") for spec in specs]
 
     frames = generate(fake_store, write_batch=write_batch)
@@ -318,7 +318,7 @@ def test_one_quiz_never_asks_the_same_question_twice(fake_store):
 # ── what happens when it goes wrong (§11) ───────────────────────────────────
 
 
-async def explode(_specs, _sources, _groups=None, _templates=None):
+async def explode(_specs, _sources, _groups=None):
     raise RuntimeError("the model went away")
 
 
@@ -343,7 +343,7 @@ def test_one_batch_failing_costs_that_batch_not_the_quiz(fake_store):
     their one rewrite."""
     state = {"failed": False}
 
-    async def flaky(specs, sources, groups=None, templates=None):
+    async def flaky(specs, sources, groups=None):
         if not state["failed"] and 0 in [spec.position for spec in specs]:
             state["failed"] = True
             raise RuntimeError("one call timed out")
@@ -415,7 +415,7 @@ def test_the_minimum_is_three_and_three_fifths():
 def test_a_student_already_answering_keeps_their_quiz(fake_store):
     """The questions in front of them are real. A later batch failing must
     not take the session away, or walk its status back."""
-    async def write_batch(specs, sources, groups=None, templates=None):
+    async def write_batch(specs, sources, groups=None):
         if 0 in [spec.position for spec in specs]:
             return await writer()(specs, sources)
         # By the time the rest come back empty, the student has pressed Start.

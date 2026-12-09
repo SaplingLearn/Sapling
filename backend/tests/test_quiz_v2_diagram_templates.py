@@ -1,27 +1,26 @@
-"""The curated diagram registry (step 15c; §4.16 step 1).
+"""The curated diagram registry (§4.16 step 1).
 
 Two things to hold. The matching has to be NARROW — a wrong diagram is
 worse than a written question, because a student cannot argue with a
-picture. And the JSON the frontend reads has to be the Python the backend
-picks from, or a template the backend chooses is a blank diagram in a quiz.
+picture. And a template is what is KNOWN about a diagram (its parts), never
+something served: it holds no artwork, so every concept it names is drawn
+by the drawing stage (`test_quiz_v2_drawing.py`).
 """
 from __future__ import annotations
 
-import json
-import pathlib
+import dataclasses
 
 import pytest
 
+from services.quiz_v2 import profiles
 from services.quiz_v2.diagram_templates import (
     BY_ID,
     MAX_SLOTS,
     MIN_SLOTS,
     TEMPLATES,
-    as_json,
     match,
 )
-from services.quiz_v2.types.label import MIN_SLOT_DISTANCE_PX
-
+from services.quiz_v2.shared.text import normalize_text
 
 # ── the registry is well formed ─────────────────────────────────────────────
 
@@ -35,39 +34,35 @@ def test_every_template_has_a_unique_id():
 
 
 @pytest.mark.parametrize("template", TEMPLATES, ids=lambda t: t.id)
-def test_every_template_has_a_servable_number_of_slots(template):
+def test_every_template_lists_a_servable_number_of_parts(template):
+    """The drawer is told to label these, one slot each, and a diagram
+    serves between three and eight slots."""
     assert MIN_SLOTS <= template.slot_count <= MAX_SLOTS
+    assert template.slot_count == len(template.parts)
 
 
 @pytest.mark.parametrize("template", TEMPLATES, ids=lambda t: t.id)
-def test_every_slot_is_inside_its_viewbox(template):
-    width, height = template.viewbox
-    for _sid, x, y in template.slots:
-        assert 0 <= x <= width and 0 <= y <= height
+def test_no_template_lists_a_part_twice(template):
+    """Two slots with one name is a diagram the check refuses
+    (`diagrams.check`): a chip answers one slot."""
+    names = [normalize_text(part) for part in template.parts]
+    assert all(names) and len(set(names)) == len(names)
+
+
+def test_a_template_holds_no_geometry_and_no_artwork():
+    """What made the empty box: slot coordinates with nothing drawn under
+    them. A template that grows positions again can be served again."""
+    assert {f.name for f in dataclasses.fields(TEMPLATES[0])} == {
+        "id", "name", "tags", "parts"}
 
 
 @pytest.mark.parametrize("template", TEMPLATES, ids=lambda t: t.id)
-def test_no_two_slots_are_a_drag_and_drop_coin_toss(template):
-    """The same rule `types/label.py` enforces on a generated diagram: two
-    labels a student cannot tell apart make the question a guess."""
-    slots = template.slots
-    for i, (_a, ax, ay) in enumerate(slots):
-        for _b, bx, by in slots[i + 1:]:
-            assert (abs(ax - bx) >= MIN_SLOT_DISTANCE_PX
-                    or abs(ay - by) >= MIN_SLOT_DISTANCE_PX)
-
-
-@pytest.mark.parametrize("template", TEMPLATES, ids=lambda t: t.id)
-def test_every_slot_has_a_part_for_the_writer_to_name(template):
-    """`parts` tells the writer what each slot is for. A slot with nothing
-    to name is a slot the writer fills with whatever it likes."""
-    assert len(template.parts) == template.slot_count
-
-
-@pytest.mark.parametrize("template", TEMPLATES, ids=lambda t: t.id)
-def test_every_slot_id_is_unique_within_its_template(template):
-    ids = [sid for sid, _x, _y in template.slots]
-    assert len(set(ids)) == len(ids)
+def test_a_template_concept_can_be_planned_with_no_course_material(template):
+    """§4.16: the curated list is what is known about the diagram, so a
+    concept it names may be given a `label` slot on a course with nothing
+    indexed. The drawing stage then draws it or substitutes the type."""
+    material = profiles.material_for_concept({}, {}, "n1", template.name)
+    assert material.has_diagram and not material.affordances
 
 
 # ── matching is narrow ──────────────────────────────────────────────────────
@@ -86,6 +81,14 @@ def test_every_slot_id_is_unique_within_its_template(template):
 def test_a_concept_finds_its_diagram(concept, expected):
     found = match(concept)
     assert found is not None and found.id == expected
+
+
+@pytest.mark.parametrize("template", TEMPLATES, ids=lambda t: t.id)
+def test_every_template_is_found_by_its_own_name(template):
+    """A tag is matched as whole words after punctuation is dropped, so a
+    tag holding a hyphen ("free-body") or a stem ("mitochondri") matched
+    nothing at all, its own template's name included."""
+    assert match(template.name) is template
 
 
 def test_punctuation_does_not_hide_a_match():
@@ -116,35 +119,3 @@ def test_the_first_match_in_registry_order_wins():
     membrane."""
     found = match("Cell structure")
     assert found is not None and found.id == "animal_cell"
-
-
-# ── the frontend reads the same list ────────────────────────────────────────
-
-
-def _committed() -> list[dict]:
-    path = (pathlib.Path(__file__).resolve().parents[2]
-            / "frontend" / "src" / "lib" / "quizV2" / "diagramTemplates.json")
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def test_the_exported_json_matches_the_python():
-    """A template the backend can pick but the frontend cannot draw is a
-    blank diagram in a student's quiz. Re-export with
-    `python scripts/export_diagram_templates.py`."""
-    assert _committed() == as_json()
-
-
-def test_the_exported_json_carries_what_the_renderer_needs():
-    for entry in _committed():
-        assert entry["id"] and entry["name"]
-        assert len(entry["viewbox"]) == 2
-        assert entry["slots"] and all(
-            {"id", "x", "y"} == set(s) for s in entry["slots"])
-
-
-def test_the_exported_json_carries_no_answers():
-    """`parts` says what each slot is ABOUT, for the writer. The chips a
-    student drags are the writer's, and the key is never in a file the
-    browser downloads."""
-    for entry in _committed():
-        assert "key" not in entry and "answer" not in entry

@@ -4,25 +4,28 @@ A `label` item IS its diagram, so the diagram has to exist before the item
 can be written. This module is the stage that resolves one, in the order
 §4.16 sets out:
 
-1. **A curated template**, matched on the concept name. Drawn by a person,
-   correct, and free. The writer only fills the labels — and the template's
-   own geometry is written back over whatever the writer said, so a model
-   cannot move a curated slot.
-2. **Drawn by the model**, as a typed spec, when no template fits. The agent
-   returns the shapes, the slots AND their answers, so a generated item
-   needs no writer at all.
-3. **Verified before serving**: relevance and a blind solve (`diagrams.py`),
-   one regeneration, then give up.
+1. **What is known about it.** A curated template, matched on the concept
+   name, lists the parts a diagram of this concept labels. It is guidance
+   for the drawer and grounding for the check, and nothing else: a template
+   holds no artwork, so it is never what a student is shown.
+2. **Drawn by the model**, as a typed spec. The agent returns the shapes,
+   the slots AND their answers, so a `label` item needs no writer at all.
+3. **Verified before serving**: schema and geometry, relevance and a blind
+   solve (`diagrams.py`), one regeneration, then give up.
 4. **Give up by SUBSTITUTING the type** — never by drawing something we
-   could not check. A diagram is the one thing in a quiz a student cannot
-   argue with: a wrong sentence invites a second look, a wrong drawing just
-   looks authoritative.
+   could not check, and never by serving a diagram with nothing drawn. A
+   diagram is the one thing in a quiz a student cannot argue with: a wrong
+   sentence invites a second look, a wrong drawing just looks authoritative.
 
-The split: `diagram_templates` matches, `agents/quiz_v2_diagram` draws,
-`diagrams` judges, and this module is the one that decides which of the
-three a slot gets and what happens when none of them works. Model calls are
-injected (`draw_one`, `solve_blind`), so the whole flow is testable without
-a model and the E2E lane runs it on function-mode handlers.
+One diagram per concept per session. A second drawing of one structure
+names the same parts, so it is the same question; the later slots take
+another type the student chose (step 4's exit) without paying for a draw.
+
+The split: `diagram_templates` knows the parts, `agents/quiz_v2_diagram`
+draws, `diagrams` judges, and this module decides what a slot gets and what
+happens when drawing does not work. Model calls are injected (`draw_one`,
+`solve_blind`), so the whole flow is testable without a model and the E2E
+lane runs it on function-mode handlers.
 """
 
 from __future__ import annotations
@@ -42,9 +45,7 @@ logger = logging.getLogger("routes.quiz_v2")
 #: dial.
 MAX_CONCURRENT = 2
 
-#: What `drawn_by` says. The student is always told which diagrams came
-#: from their course and which came from us.
-LIBRARY = "library"
+#: What `drawn_by` says: the student is always told a diagram is ours.
 AI = "ai"
 
 TYPE_KEY = "label"
@@ -54,13 +55,11 @@ TYPE_KEY = "label"
 class Drawn:
     """One resolved label slot.
 
-    Either a curated template the writer will fill, or a complete generated
-    item (`payload`/`key`), or neither — in which case the slot's type is
-    substituted and `reason` says which check refused it.
+    Either a complete drawn item (`payload`/`key`), or nothing — in which
+    case the slot's type is substituted and `reason` says why.
     """
 
     position: int
-    template: object | None = None
     payload: dict | None = None
     key: dict | None = None
     #: Which §4.16 check refused the diagram. An enum from `diagrams.py`,
@@ -70,71 +69,22 @@ class Drawn:
 
     @property
     def substituted(self) -> bool:
-        return self.template is None and self.payload is None
+        return self.payload is None
 
     @property
     def generated(self) -> bool:
         return self.payload is not None
 
 
-def template_brief(template) -> str:
-    """What the writer is told about a curated diagram (§4.16 step 1).
+def known_parts(concept_name: str) -> list[str]:
+    """What a curated template says a diagram of this concept labels.
 
-    It names the slots IN ORDER and asks for one chip per slot in that same
-    order, because a label whose chips and slots disagree is an item whose
-    key is wrong in a way no validator can see — both halves parse, they
-    just mean different things.
-
-    The parts are the slots' SUBJECTS, not the chips themselves: "the part
-    that filters the blood" is what the slot is for, and the writer names it
-    in the course's own words.
+    Empty for a concept no template names: the drawer then has the material
+    and the concept alone, which is how every diagram was drawn before the
+    templates fed this stage.
     """
-    slots = ", ".join(
-        f"{slot_id} ({part})" if part else slot_id
-        for slot_id, part in zip(
-            [s[0] for s in template.slots],
-            list(template.parts) + [""] * len(template.slots),
-            strict=False,
-        )
-    )
-    return (
-        f"this diagram is a curated template, id `{template.id}` "
-        f"({template.name}). Its slots, in order: {slots}. "
-        f"Set diagram to {{\"kind\": \"template\", \"id\": \"{template.id}\"}} "
-        "and give exactly one chip per slot, in that slot order, so chips[0] "
-        "belongs in the first slot. Name each part in the course's own words. "
-        "Do not invent slots, move them, or change their ids."
-    )
-
-
-def apply_template(payload: dict, key: dict, template) -> tuple[dict, dict]:
-    """Put the template's own geometry back (§4.16 step 1).
-
-    The writer fills labels; it does not place them. Whatever it said about
-    `slots`, `diagram` or `drawn_by` is replaced here with the curated
-    values, so a model that moved a slot — or claimed its template diagram
-    was AI-drawn — changes nothing a student sees.
-
-    The key is rebuilt from chip ORDER rather than trusted: the brief asked
-    for one chip per slot in slot order, and deriving it means a writer that
-    got the key wrong while getting the chips right still produces a correct
-    item.
-    """
-    payload = dict(payload)
-    payload["diagram"] = {"kind": "template", "id": template.id}
-    payload["slots"] = [
-        {"id": slot_id, "x": x, "y": y} for slot_id, x, y in template.slots
-    ]
-    payload["drawn_by"] = LIBRARY
-    chips = [str(c) for c in (payload.get("chips") or [])][:template.slot_count]
-    payload["chips"] = chips
-    key = dict(key)
-    key["slots"] = {
-        slot_id: index
-        for index, (slot_id, _x, _y) in enumerate(template.slots)
-        if index < len(chips)
-    }
-    return payload, key
+    template = diagram_templates.match(concept_name)
+    return list(template.parts) if template is not None else []
 
 
 def generated_payload(spec, drawn_spec: dict, chips: list[str]) -> dict:
@@ -164,10 +114,18 @@ async def resolve_all(specs, sources, *, draw_one, solve_blind,
     A slot that resolves to nothing comes back SUBSTITUTED rather than
     missing, because a session that silently serves eleven items when the
     student asked for twelve has no way to say why.
+
+    The FIRST slot of each concept is the one that is drawn. The planner
+    will happily plan three `label` slots on one concept, and three
+    drawings of one structure are one question asked three times.
     """
     wanted = [s for s in specs if s.type_key == TYPE_KEY]
     if not wanted:
         return {}
+    first: dict = {}
+    for spec in sorted(wanted, key=lambda s: s.position):
+        first.setdefault(spec.concept_node_id, spec)
+    to_draw = list(first.values())
     gate = asyncio.Semaphore(MAX_CONCURRENT)
 
     async def one(spec):
@@ -177,10 +135,10 @@ async def resolve_all(specs, sources, *, draw_one, solve_blind,
                 material_for=material_for,
             )
 
-    done = await asyncio.gather(*(one(s) for s in wanted),
+    done = await asyncio.gather(*(one(s) for s in to_draw),
                                 return_exceptions=True)
     out = {}
-    for spec, result in zip(wanted, done, strict=True):
+    for spec, result in zip(to_draw, done, strict=True):
         if isinstance(result, BaseException):
             # A drawing that raised is a drawing we cannot check, which is
             # the case this whole module exists to refuse.
@@ -188,42 +146,43 @@ async def resolve_all(specs, sources, *, draw_one, solve_blind,
                            exc_info=result)
             result = Drawn(spec.position, reason=diagrams.SCHEMA)
         out[spec.position] = result
+    for spec in wanted:
+        out.setdefault(spec.position,
+                       Drawn(spec.position, reason=diagrams.ONE_PER_CONCEPT))
     return out
 
 
 async def resolve(spec, sources, *, draw_one, solve_blind, material_for=None):
-    """One label slot (§4.16 steps 1–4)."""
-    template = diagram_templates.match(spec.concept_name)
-    if template is not None:
-        return Drawn(spec.position, template=template)
-
+    """One label slot (§4.16 steps 1–4): drawn, verified, or refused."""
+    parts = known_parts(spec.concept_name)
     material = ""
     if material_for is not None:
         material = material_for(spec, sources) or ""
 
     retry_reason = None
+    verdict = diagrams.Verdict(False, diagrams.SCHEMA, "no diagram came back")
     for attempt in range(1, diagrams_max_attempts() + 1):
-        drawn = await draw_one(spec, material=material,
+        drawn = await draw_one(spec, material=material, parts=parts,
                                retry_reason=retry_reason)
         if drawn is None:
             verdict = diagrams.Verdict(False, diagrams.SCHEMA,
                                        "no diagram came back")
         else:
             drawn_spec, key, chips = drawn
+            payload = generated_payload(spec, drawn_spec, chips)
+            slot_key = {"slots": dict(key.get("slots") or {})}
             verdict = await _verify(
-                drawn_spec, key, chips, spec,
-                material=material, solve_blind=solve_blind,
+                payload, slot_key, spec,
+                material=material, parts=parts, solve_blind=solve_blind,
             )
             if verdict.ok:
-                return Drawn(
-                    spec.position,
-                    payload=generated_payload(spec, drawn_spec, chips),
-                    key={"slots": dict(key.get("slots") or {})},
-                )
+                return Drawn(spec.position, payload=payload, key=slot_key)
         if not diagrams.should_retry(verdict, attempt, diagrams_max_attempts()):
             break
         retry_reason = verdict.retry_hint
 
+    logger.info("quiz_v2: no diagram for slot %s (%s)", spec.position,
+                verdict.reason)
     return Drawn(spec.position, reason=verdict.reason)
 
 
@@ -233,8 +192,12 @@ def diagrams_max_attempts() -> int:
     return MAX_ATTEMPTS
 
 
-async def _verify(drawn_spec, key, chips, spec, *, material, solve_blind):
-    """§4.16 step 3 on a diagram that already parsed.
+async def _verify(payload, key, spec, *, material, parts, solve_blind):
+    """§4.16 steps 1–3 on one drawn item.
+
+    Schema and geometry first: they cost nothing, and a drawing the
+    renderer cannot draw (or one whose pins would overlap) is not worth a
+    blind solve.
 
     The blind solve is given the shapes and the chips and NOTHING else —
     not the key, not the material, not the concept's part list. That is the
@@ -242,16 +205,34 @@ async def _verify(drawn_spec, key, chips, spec, *, material, solve_blind):
     place every chip, or the student cannot either and the item is
     unanswerable rather than hard.
     """
-    labels = [str(c) for c in chips]
-    slot_key = {str(k): int(v) for k, v in (key.get("slots") or {}).items()}
-    solved = await solve_blind(drawn_spec, labels)
+    shape = diagrams.shape_verdict(_as_item(payload, spec), key)
+    if not shape.ok:
+        return shape
+    labels = [str(c) for c in payload["chips"]]
+    slot_key = {str(k): int(v) for k, v in key["slots"].items()}
+    solved = await solve_blind(payload["diagram"]["spec"], labels)
     return diagrams.check(
         labels,
         material=material,
         concept=spec.concept_name,
+        parts=parts,
         blind_solved=solved,
         key=slot_key,
     )
+
+
+def _as_item(payload: dict, spec) -> dict:
+    """The drawn payload with the fields every stored item carries.
+
+    The session writes the real concept and source over these before the
+    item is stored (`sessions._finish_payload`); they are here so the
+    type's validator can be asked about the DRAWING now.
+    """
+    return {
+        **payload,
+        "concept": {"id": spec.concept_node_id, "name": spec.concept_name},
+        "source": {"kind": "general"},
+    }
 
 
 def substituted_spec(spec, *, selected, material):
@@ -288,14 +269,12 @@ def substituted_spec(spec, *, selected, material):
 
 __all__ = [
     "AI",
-    "LIBRARY",
     "MAX_CONCURRENT",
     "TYPE_KEY",
     "Drawn",
-    "apply_template",
     "generated_payload",
+    "known_parts",
     "resolve",
     "resolve_all",
     "substituted_spec",
-    "template_brief",
 ]

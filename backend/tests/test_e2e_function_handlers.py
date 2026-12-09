@@ -894,6 +894,39 @@ def test_e2e_alignment_handler_answers_none_for_an_unmarked_item(e2e_seam):
     assert dict(verdicts(out)["1"].asked) == {"c1": True, "c2": True}
 
 
+def test_e2e_alignment_handler_names_the_concept_of_a_drawn_label_question(e2e_seam):
+    """A drawn quiz `label` question carries no marker: its prompt is composed
+    in code from the concept's name (services/quiz_v2/drawing.py). The handler
+    names that concept when the course lists it, so the gate does not drop the
+    question as misaligned (it did, and no scripted session served a label
+    question); a diagram of a concept the course does not list is still none."""
+    from agents.check_items_verify import (
+        VerifyItem,
+        build_verify_prompt,
+        check_items_verify_agent,
+    )
+    from services.quiz_v2 import drawing, gating
+
+    def question(name: str) -> str:
+        spec = type("Spec", (), {"concept_name": name})()
+        payload = drawing.generated_payload(
+            spec, {"slots": [{"id": "s1", "x": 1.0, "y": 2.0}]}, ["Cholesterol"])
+        return gating.reads(payload)
+
+    items = [
+        VerifyItem("1", "free", question("Cell Membrane"), None, (), ()),
+        VerifyItem("2", "free", question("Nephron"), None, (), ()),
+    ]
+    with check_items_verify_agent.override(model=model_for("check_items_verify")):
+        out = check_items_verify_agent.run_sync(
+            build_verify_prompt(["Meiosis", "Cell Membrane"], items), deps=_deps()
+        ).output
+    # Read the way the quiz reads it (services/quiz_v2/wire.py::_align_all):
+    # a quiz item has no criteria, so `verdicts` would hold no row for it.
+    assert {c.item: c.concept for c in out.concepts} == {
+        "1": "Cell Membrane", "2": "none"}
+
+
 def test_env_module_key_check_verifies_every_e2e_item(e2e_seam):
     """Spec §13 A124: in function mode the key check runs on the upload's
     request path after the alignment check, and an unavailable check stores

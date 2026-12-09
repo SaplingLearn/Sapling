@@ -197,7 +197,7 @@ def test_a_ranking_written_without_its_flag_still_gets_it():
     fixture = VARIANT_ITEMS["sequence.rank"]
     item = _Written(spec.position, "sequence", _as_written(fixture, drop=("rank",)),
                     fixture["key"])
-    candidate = writing._candidate(item, {spec.position: spec}, {}, None)
+    candidate = writing._candidate(item, {spec.position: spec}, {})
     assert candidate.payload["rank"] is True
     assert checking.check(candidate).servable
 
@@ -209,7 +209,7 @@ def test_a_select_all_written_without_its_flag_is_not_lost():
     fixture = VARIANT_ITEMS["mc.multi"]
     item = _Written(spec.position, "mc", _as_written(fixture, drop=("multi",)),
                     fixture["key"])
-    candidate = writing._candidate(item, {spec.position: spec}, {}, None)
+    candidate = writing._candidate(item, {spec.position: spec}, {})
     assert candidate.payload["multi"] is True
     assert checking.check(candidate).servable
 
@@ -218,7 +218,7 @@ def test_a_plain_slot_is_not_given_a_flag_it_did_not_write():
     spec = _plan(["mc"])[0]
     assert spec.variant == "mc.single"
     item = _Written(spec.position, "mc", _as_written(ITEMS["mc"]), ITEMS["mc"]["key"])
-    candidate = writing._candidate(item, {spec.position: spec}, {}, None)
+    candidate = writing._candidate(item, {spec.position: spec}, {})
     assert "multi" not in candidate.payload
 
 
@@ -300,10 +300,10 @@ FILLS_A_SESSION = sorted(catalog.TYPE_KEYS - {"label", "dialogue"})
 @pytest.mark.parametrize("type_key", FILLS_A_SESSION)
 def test_a_scripted_session_of_one_type_keeps_every_question(
         type_key, function_mode, variant_store):
-    async def write_batch(specs, sources, groups=None, templates=None):
+    async def write_batch(specs, sources, groups=None):
         return await writing.write_items(
             specs, sources, user_id="u1", course_id="c1",
-            groups=groups, templates=templates)
+            groups=groups)
 
     planned = len(_plan([type_key]))
     assert planned > 1
@@ -315,40 +315,120 @@ def test_a_scripted_session_of_one_type_keeps_every_question(
     assert len({row["payload"]["prompt"] for row in variant_store.items}) == planned
 
 
-@pytest.mark.parametrize("name, template, slots", [
-    ("Cell Membrane", "cell_membrane", 4),
-    ("DNA Replication", "dna", 4),
-])
-def test_a_scripted_label_session_is_served_on_a_concept_with_a_curated_diagram(
-        name, template, slots, function_mode, variant_store):
-    """`label` needs no material when the concept's NAME has a curated
-    template (§4.16 step 1), so the function-mode lane can reach it today
-    on the rich seed's biology concepts, with no retrieval at all. This is
-    the Material `wire._session_material` builds when retrieval is off.
-
-    The chips are the fixture's, cut to the template's slots, and the key
-    is every slot in order: what the Playwright helper has to place."""
+def _label_session(name, types_, *, length="quick"):
+    """A scripted session on one concept a curated template names, with no
+    material: the Material `wire._session_material` builds when retrieval
+    is off, and the real drawing stage on the function-mode seam."""
     from services.quiz_v2 import profiles, wire
 
     material = profiles.material_for_concept({}, {}, "n1", name)
     assert material.has_diagram and not material.affordances
 
-    async def write_batch(specs, sources, groups=None, templates=None):
+    async def write_batch(specs, sources, groups=None):
+        # §4.16: the writer is never shown a diagram, so it must never be
+        # handed the slot. One that reached it was written with no drawing.
+        assert all(spec.type_key != "label" for spec in specs)
         return await writing.write_items(
-            specs, sources, user_id="u1", course_id="c1",
-            groups=groups, templates=templates)
+            specs, sources, user_id="u1", course_id="c1", groups=groups)
 
-    frames = run(sessions.generate(**options(
-        length="quick", preset="custom", types=["label"],
+    return run(sessions.generate(**options(
+        length=length, preset="custom", types=types_,
         concepts=[planner.ConceptNeed(node_id="n1", name=name, material=material)],
         write_batch=write_batch, draw=wire._draw("u1", "c1"))))
+
+
+@pytest.mark.parametrize("name, parts", [
+    ("Cell Membrane", ["Phospholipid head", "Hydrophobic tail",
+                       "Channel protein", "Cholesterol"]),
+    ("DNA Replication", ["Sugar-phosphate backbone", "Hydrogen bond",
+                         "Base pair", "Nucleotide"]),
+])
+def test_a_scripted_label_question_is_a_drawn_figure_on_a_template_concept(
+        name, parts, function_mode, variant_store):
+    """`label` needs no material when the concept's NAME has a curated
+    template (§4.16 step 1), so the function-mode lane can reach it on the
+    rich seed's biology concepts with no retrieval at all. What it serves
+    is a DRAWN diagram: shapes, one slot per part the template lists, the
+    chips in slot order and the key that says so — what the Playwright
+    helper has to place. Never the template itself, which has no artwork.
+
+    One per concept: the plan asks for three `label` slots here, the first
+    is the diagram and the others are written as the other type chosen."""
+    frames = _label_session(name, ["label", "mc"])
     assert frames[-1]["event"] == "ready", frames[-1]
-    assert len(variant_store.items) == 5
-    assert len({row["payload"]["prompt"] for row in variant_store.items}) == 5
-    for row in variant_store.items:
-        assert row["payload"]["diagram"] == {"kind": "template", "id": template}
-        assert row["payload"]["chips"] == ITEMS["label"]["payload"]["chips"][:slots]
-        assert row["key"]["slots"] == {f"s{n + 1}": n for n in range(slots)}
+    rows = sorted(variant_store.items, key=lambda row: row["position"])
+    assert [row["type"] for row in rows] == ["label", "mc", "mc", "mc", "mc"]
+
+    payload, key = rows[0]["payload"], rows[0]["key"]
+    assert payload["prompt"] == f"Label the parts of {name}."
+    assert payload["diagram"]["kind"] == "generated"
+    assert payload["diagram"]["spec"]["shapes"], "a label with nothing drawn"
+    assert payload["drawn_by"] == "ai"
+    assert payload["chips"] == parts
+    assert [slot["id"] for slot in payload["slots"]] == ["s1", "s2", "s3", "s4"]
+    assert key["slots"] == {"s1": 0, "s2": 1, "s3": 2, "s4": 3}
+    types.validate_item("label", payload, key)
+    # The key's own answer is right and the helper's wrong one is not.
+    assert grading.grade("label", payload, key, {"slots": key["slots"]}).outcome \
+        == grading.CORRECT
+    assert grading.grade("label", payload, key, {
+        "slots": {"s1": 1, "s2": 0, "s3": 3, "s4": 2}}).outcome != grading.CORRECT
+
+
+def test_a_session_of_only_label_on_one_concept_is_not_a_quiz(
+        function_mode, variant_store):
+    """One diagram per concept, and nothing else was chosen to stand in for
+    the other slots: one question is below the floor (§11), and the student
+    is told rather than served the same diagram five times."""
+    frames = _label_session("Cell Membrane", ["label"])
+    assert frames[-1]["event"] == "error", frames[-1]
+    assert [row["type"] for row in variant_store.items] == ["label"]
+
+
+def test_a_label_the_gate_dropped_is_topped_up_as_another_type(
+        function_mode, variant_store):
+    """A drawn item a later check refuses leaves a hole, and the top-up
+    writes holes. The writer cannot write a `label` (`_label_session`
+    asserts it is never asked to): the hole takes another type the student
+    chose, and the quiz still has every question."""
+    from dataclasses import replace
+
+    from services.quiz_v2 import profiles, wire
+
+    asked: list[list[str]] = []
+
+    async def write_batch(specs, sources, groups=None):
+        asked.append([spec.type_key for spec in specs])
+        return await writing.write_items(
+            specs, sources, user_id="u1", course_id="c1", groups=groups)
+
+    async def gate(candidates):
+        return [replace(c, gate_status="dropped") if c.type_key == "label" else c
+                for c in candidates]
+
+    material = profiles.material_for_concept({}, {}, "n1", "Cell Membrane")
+    frames = run(sessions.generate(**options(
+        length="quick", preset="custom", types=["label", "mc"],
+        concepts=[planner.ConceptNeed(node_id="n1", name="Cell Membrane",
+                                      material=material)],
+        write_batch=write_batch, draw=wire._draw("u1", "c1"), gate=gate)))
+    assert frames[-1]["event"] == "ready", frames[-1]
+    assert all(type_key != "label" for batch in asked for type_key in batch)
+    rows = sorted(variant_store.items, key=lambda row: row["position"])
+    assert [row["type"] for row in rows] == ["mc"] * 5
+
+
+def test_no_scripted_label_item_is_ever_a_template(function_mode, variant_store):
+    """The empty box, stated as a property of what is STORED: across a
+    mixed session on a template concept, every `label` row carries shapes."""
+    frames = _label_session("Cell Membrane", ["label", "sequence", "mc"],
+                            length="standard")
+    assert frames[-1]["event"] == "ready", frames[-1]
+    labels = [row for row in variant_store.items if row["type"] == "label"]
+    assert len(labels) == 1
+    for row in labels:
+        assert row["payload"]["diagram"]["kind"] == "generated"
+        assert len(row["payload"]["diagram"]["spec"]["shapes"]) > 20
 
 
 def test_every_scripted_question_is_still_the_fixture_and_still_marked(function_mode):

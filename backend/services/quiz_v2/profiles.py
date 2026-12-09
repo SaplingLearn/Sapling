@@ -147,10 +147,14 @@ def material_for_concept(
       chunks hold no numbers can still be asked a calculation in a course
       that plainly has them, and the item is labelled general.
     - **has_diagram** is a curated template for the name (§4.16 step 1), or
-      named parts in this concept's material (step 2). The second is a
-      diagram that can be TRIED: the drawing stage draws it, checks it, and
-      substitutes the type when the check fails. Saying no here would mean
-      a concept with real visual structure could never reach that stage.
+      named parts in this concept's material (step 2). Either way it is a
+      diagram that can be TRIED, not one that exists: a template is a list
+      of parts with no artwork, so both go to the drawing stage, which
+      draws the diagram, checks it, and substitutes the type when the check
+      fails. The template is why a concept with no material at all can
+      still be planned a `label`: its part list stands in for the material
+      the labels are checked against. Saying no here would mean a concept
+      with real visual structure could never reach that stage.
     - **prose_words** counts only the chunks profiled as holding an argument
       or a process about this concept. A long page of definitions is not a
       passage, however many words it has.

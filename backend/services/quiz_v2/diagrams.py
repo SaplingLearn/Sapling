@@ -12,16 +12,19 @@ rather than drawing it and hoping.
 2. **Geometry** — slots inside the viewbox, anchored to a real shape, far
    enough apart to tell apart, between three and eight of them.
 3. **Relevance** — the labels name parts the material or the concept card
-   actually discusses. A part that is correct but was never taught is not a
-   fair thing to ask.
+   actually discusses, or parts a curated template lists for the concept
+   (`diagram_templates.py`). A part that is correct but was never taught is
+   not a fair thing to ask.
 4. **Blind solve** — an independent model, given only the shape list and
    the chips, places every chip correctly. If it cannot, a student with the
    same information cannot either, and the item is unanswerable rather than
    hard.
 
-Steps 1 and 2 are the type's own. This module is 3 and 4, plus the rule
-that joins them: one regeneration, then the item is dropped and the type
-substituted with a preview note (§16.4).
+Steps 1 and 2 are the type's own (`shape_verdict` runs them here, before
+the blind solve is paid for, so a drawing with a fixable fault is redrawn
+rather than dropped later as a bad shape). This module is 3 and 4, plus the
+rule that joins them: one regeneration, then the item is dropped and the
+type substituted with a preview note (§16.4).
 
 Pure: the blind solve's answer is handed in. The decisions below are a
 function of their arguments.
@@ -33,6 +36,8 @@ import logging
 from dataclasses import dataclass
 
 from services.quiz_v2.shared.text import normalize_text
+from services.quiz_v2.types import ItemInvalid, validate_item
+from services.quiz_v2.types.label import KEY as LABEL
 
 logger = logging.getLogger("routes.quiz_v2")
 
@@ -58,6 +63,10 @@ GEOMETRY = "diagram_geometry"
 UNGROUNDED = "diagram_labels_ungrounded"
 BLIND_SOLVE = "diagram_blind_solve_failed"
 TOO_SHORT = "diagram_label_too_short"
+#: Not a fault in a drawing: this concept already has its diagram in the
+#: session. A second drawing of one structure names the same parts, so it
+#: is the same question, and it would cost a draw and a solve to find out.
+ONE_PER_CONCEPT = "diagram_one_per_concept"
 
 
 @dataclass(frozen=True)
@@ -104,20 +113,39 @@ def grounded_share(labels: list[str], material: str) -> float:
     return hits / len(labels)
 
 
+def shape_verdict(payload: dict, key: dict) -> Verdict:
+    """Steps 1 and 2 of §4.16 on a drawn item: does it parse, and is its
+    geometry one the renderer can draw and a student can use?
+
+    The type's own validator decides (`types/label.py`); this turns its
+    refusal into a verdict that can be RETRIED, with the validator's own
+    sentence as the hint. Without it the same fault was found one stage
+    later, where nothing redraws: the item was dropped as a bad shape and
+    its slot left empty.
+    """
+    try:
+        validate_item(LABEL, payload, key)
+    except ItemInvalid as exc:
+        return Verdict(False, GEOMETRY, str(exc))
+    return Verdict(True)
+
+
 def check(
     labels: list[str],
     *,
     material: str = "",
     concept: str = "",
+    parts: tuple[str, ...] | list[str] = (),
     blind_solved: dict[str, int] | None = None,
     key: dict[str, int] | None = None,
 ) -> Verdict:
     """Steps 3 and 4 of §4.16, on a diagram that already parsed.
 
-    `blind_solved` is what the independent model placed, `key` is the truth.
-    `None` means the solve did not run or did not answer — which FAILS, by
-    the same fail-closed rule the item gates use: an unverified diagram is
-    not a verified one.
+    `parts` is the curated template's list for this concept, when it has
+    one. `blind_solved` is what the independent model placed, `key` is the
+    truth. `None` means the solve did not run or did not answer — which
+    FAILS, by the same fail-closed rule the item gates use: an unverified
+    diagram is not a verified one.
     """
     short = [la for la in labels if len(la.strip()) < MIN_LABEL_CHARS]
     if short:
@@ -138,11 +166,13 @@ def check(
             "or tell them apart (left, right; outer, inner).",
         )
 
-    # The concept name counts as material: a diagram of "the nephron" whose
-    # labels are nephron parts is grounded even on a course with no lecture
-    # indexed yet, and refusing that would mean a library-less course never
-    # sees a generated diagram at all.
-    haystack = f"{material} {concept}".strip()
+    # The concept name counts as material, and so does a curated template's
+    # part list: a person wrote down what a diagram of "the neuron" labels,
+    # which is the one thing known about it on a course with no lecture
+    # indexed yet. Refusing those parts would mean a library-less course
+    # never sees a diagram at all; accepting ANY part would let the drawer
+    # label a neuron with whatever it liked.
+    haystack = " ".join([material, concept, *parts]).strip()
     share = grounded_share(labels, haystack)
     if share < MIN_GROUNDED_SHARE:
         return Verdict(
@@ -195,12 +225,14 @@ __all__ = [
     "GEOMETRY",
     "MIN_GROUNDED_SHARE",
     "MIN_LABEL_CHARS",
+    "ONE_PER_CONCEPT",
     "SCHEMA",
     "TOO_SHORT",
     "UNGROUNDED",
     "Verdict",
     "check",
     "grounded_share",
+    "shape_verdict",
     "should_retry",
     "substitution_note",
 ]

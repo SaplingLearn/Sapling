@@ -49,6 +49,7 @@ import {
   Held,
   InlineToggle,
   Instruction,
+  Note,
   Ordinal,
   PIECE_BOX,
   Reveal,
@@ -68,7 +69,7 @@ import {
 } from "./tone";
 import { useDragDrop } from "./useDragDrop";
 
-export { LabelQuestion, labelAnswered, templateById } from "./TypeDLabel";
+export { LabelQuestion, labelAnswered } from "./TypeDLabel";
 export { PositionQuestion, positionAnswered } from "./TypeDPosition";
 export { SKETCH_SHAPES, SketchQuestion, sketchAnswered } from "./TypeDSketch";
 
@@ -248,6 +249,7 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
   };
 
   const sorting = held !== null || drag.dragging !== null;
+  const inBucket = (b: number) => items.some((_item, index) => placed[String(index)] === b);
   const missed = items.flatMap((item, index) =>
     verdictOf(index) === "wrong" && keyBuckets && buckets[keyBuckets[index]] !== undefined
       ? [{ index, item, bucket: buckets[keyBuckets[index]] }]
@@ -323,6 +325,14 @@ export function SortQuestion({ payload, draft, onDraft, locked, result }: TypePr
               >
                 {bucket}
               </button>
+              {/* An empty group says so: a dashed frame with only a name in
+                  it read as a part of the page that had not loaded. The
+                  line lets a press through to the group under it. */}
+              {!inBucket(b) && (
+                <Note className="pointer-events-none">
+                  {locked ? "Nothing sorted here." : "Nothing here yet."}
+                </Note>
+              )}
               {items.map((item, index) => {
                 if (placed[String(index)] !== b) return null;
                 const verdict = verdictOf(index);

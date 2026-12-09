@@ -60,7 +60,7 @@ Phases 2 and 3 ship in **one PR** (`feat/quiz-v2`, many commits, no flag). Phase
 | XP | **None.** Quiz v2 awards no XP and shows none. An answer moves mastery, and the mastery change is what the quiz shows after every answer. Stated confidence, hints and attempts act only through mastery. Details §9.4. |
 | Models | Haiku 5.5 for every quiz_v2 agent slot, including "Best for next exam" (no Sonnet escalation). Env-overridable like every slot. The learning loop's own slots (grader, `quiz_check`) keep their configured models. |
 | Dictation | Browser speech only (Web Speech API). Unsupported browser → the mic button is hidden; no server transcription. |
-| Label diagrams | Curated templates first; otherwise the Anthropic model generates a diagram **as typed data** (never raw SVG), drawn by our own renderer and verified before serving; unverifiable → the type is substituted. Details §4.16. |
+| Label diagrams | Always drawn: the Anthropic model generates a diagram **as typed data** (never raw SVG), drawn by our own renderer and verified before serving; unverifiable → the type is substituted. A curated template is a list of parts that guides and checks the drawing, never artwork. Details §4.16. |
 | PR #846 migration | Unknown whether it was applied; it affects only Phase 4. Claude Code asks the owner to check before Phase 4 (§22); it does not block Phases 2–3. |
 
 ---
@@ -363,30 +363,55 @@ AI grader over the whole transcript with the rubric "did the student correct the
 accurately, with a reason". Max 6 student turns; Finish enables after 1.
 
 ### 4.16 `label`
-payload `{diagram: {kind:'template', id} | {kind:'generated', spec}, slots:[{id,x,y}], chips: string[], drawn_by: 'library'|'ai'}` ·
+payload `{diagram: {kind:'generated', spec}, slots:[{id,x,y}], chips: string[], drawn_by: 'ai'}` ·
 key `{slots: {id: chipIndex}}` · answer `{slots}`.
 
-Where the diagram comes from, in order:
+(`{kind:'template', id}` with `drawn_by:'library'` is a retired shape: it still parses, so a stored
+row can be read and graded, and `validate_item` refuses it for anything new.)
 
-1. **Curated template** (`frontend/src/components/quizV2/diagrams/`, ~20 to start: animal cell, plant
+Every diagram is DRAWN. The handoff described a library of vetted SVG templates and never delivered
+one, so a served template was an empty box with numbered pins on it.
+
+1. **What a curated template knows** (`services/quiz_v2/diagram_templates.py`, 20: animal cell, plant
    cell, heart, neuron, mitochondrion, DNA, flower, eye, ear, kidney nephron, simple circuit, cell
    membrane, atom, water cycle, rock cycle, plate boundary, supply/demand axes, free-body block,
-   right triangle, Earth layers), keyed by concept tag. The writer only fills labels.
-2. **Generated on the fly** when no template fits and the concept has visual structure (§16.2). Agent
+   right triangle, Earth layers), matched on the concept's name: the PARTS such a diagram labels,
+   and nothing else. No artwork, no coordinates. A match makes the concept plannable with no course
+   material (`profiles.material_for_concept`, `has_diagram`); the parts go to the drawer as guidance
+   ("label these, unless the material shows the concept is about something else") and into the text
+   the labels are checked against in step 3, where they stand in for material a course has not
+   indexed.
+2. **Drawn** for every `label` slot, template or not. Agent
    `agents/quiz_v2_diagram.py`, slot `quiz_v2_diagram` (Haiku 5.5, existing Anthropic key), returns a
    **typed spec**, never SVG or HTML: `{viewbox:[w,h], shapes:[{id, kind:'rect'|'ellipse'|'polygon'|'path'|'line'|'arrow', geometry (numbers only), fill_token, stroke_token}], slots:[{id, x, y, anchor_shape_id, answer}]}`.
    `path` geometry is a restricted command list (`M L Q C Z`, numbers only); colours are design-token
    names, not CSS. The frontend `GeneratedDiagram` renderer draws it with React SVG elements (no
-   `dangerouslySetInnerHTML`), so nothing the model writes can execute.
+   `dangerouslySetInnerHTML`), so nothing the model writes can execute. The drawer's own ids are
+   replaced (`a1…` for shapes, `s1…` for slots) before the spec goes anywhere: it names a slot after
+   its answer, and that name would reach the blind solve and the student's page. The renderer lays a
+   fixed-size numbered pin over each slot and draws a line from it to its anchor shape, which is how
+   the student (and the solver, who is told the anchor) knows which part a pin names.
 3. **Verification before serving** (fail-closed, per the learning loop's W4 visual-pipeline spike):
-   schema valid; geometry sane (every slot inside the viewbox and on or next to its anchor shape, slots
-   ≥ 24 px apart, 3–8 slots, shapes non-degenerate); the labels are parts of the concept named in the
-   cited material or the concept card; and a **blind solve** on the independent `quiz_check` slot
-   (given only the shape list with geometry and the chips, it must place every chip correctly).
-   Any failure → regenerate once → still failing → the item is dropped and the type substituted with the
-   preview note (§16.4). Generated diagrams are labelled "AI-drawn diagram (simplified)". A generated
-   `label` item is evidence only when this verification and the §6.5 gates pass.
-4. Neither possible → the generator never emits `label`.
+   schema valid; geometry sane (viewbox between 1:1 and 2:1, every slot inside it and anchored to a
+   shape, slots at least 12% of the width apart so two pins never overlap on a phone, 3–8 slots,
+   every shape visible and non-degenerate: `types/label.py::undrawable`, twin of the renderer's
+   `drawable`); no label on two slots; the labels are parts named in the cited material, the concept
+   name or the template's part list; and a **blind solve** on the independent `quiz_check` slot
+   (given only the shapes with geometry and colours, each slot with the shape it points at, and the
+   chips, it must place every chip correctly).
+   A fault a redraw can fix (geometry, a repeated label, a failed blind solve) → regenerate once,
+   told what was wrong → still failing → the slot is written as another type the student chose, with
+   the preview note (§16.4), or dropped when there is none. Generated diagrams are labelled
+   "AI-drawn diagram (simplified)". A generated `label` item is evidence only when this verification
+   and the §6.5 gates pass.
+4. **One diagram per concept per session.** Two drawings of one structure name the same parts, which
+   is one question asked twice (and the repeat guard drops the second). The first `label` slot on a
+   concept is drawn; its others take another chosen type. A session of only `label` on one concept
+   therefore has one question, which is below the floor (§11): the student is told to add a type or
+   a concept.
+5. No visual structure and no template → the planner never emits `label`.
+6. **Never a blank.** If a stored payload has nothing the renderer can draw, the question shows its
+   slots with "This diagram could not be drawn" instead of an empty frame.
 
 ### 4.17 `sequence`
 payload `{items: string[]}` (shuffled) · key `{order: int[]}` · answer `{order}`.
@@ -567,7 +592,7 @@ writer and the check (§6.4, §6.5 step 4).
   at least 1 item per selected concept, prereq warm-ups first (max 2) when the switch is on and a
   prerequisite is below Learning.
 - **Type assignment:** cycle through the enabled types, weighted by preset, filtered by fit:
-  - `label` only when a diagram template matches the concept tag; `sketch` only for quantities over a
+  - `label` only when the concept has visual structure or a diagram template names it (§4.16); `sketch` only for quantities over a
     process; `calc`/`steps` only when the material/concept is quantitative (detected from chunks or the
     course subject); `passage` needs ≥ 150 words of relevant prose material **or** a humanities/social
     course (general passages allowed there); `dialogue` max 1 per session; long types (`passage`, `case`,
@@ -654,7 +679,10 @@ fixture in two slots was one `question_hash`, so a session of one type served on
 Function mode has no retrieval (embeddings are off), so the planner is told nothing about a
 concept's material. `calc`, `steps`, `passage` and `highlight` therefore cannot be planned there
 (`fit.py::_never`), and `label` can only on a concept whose name matches a curated diagram template
-(`diagram_templates.match`). Those types are covered by the unit suite and by the harness in §12.
+(`diagram_templates.match`). There the scripted drawer is handed the template's parts and draws them
+(a real figure for the rich seed's "Cell Membrane", a box per part for any other list), so the lane
+walks the drawing stage real mode does; one diagram per concept, so a scripted `label` question is
+reached beside a second type. Those types are covered by the unit suite and by the harness in §12.
 
 ### 6.7 Cost and limits
 
@@ -1049,7 +1077,7 @@ after 90 days. `docs/design/quiz-v2-rollout.md` is the runbook.
 ## 15. Owner decisions (all resolved, 2026-12-03)
 
 1. **Channels:** existing channels only (`tf` → `mc`, structured types → `mc_reasoned`).
-2. **Label diagrams:** curated templates, then verified generated diagrams (§4.16).
+2. **Label diagrams:** always a verified generated diagram; a curated template supplies the parts (§4.16).
 3. **Dictation:** browser speech only.
 4. **Models:** Haiku 5.5 for all quiz_v2 slots, including "Best for next exam".
 5. **Amendments:** the owner approves them; each §19.4 row is an A-row "approved by owner".
@@ -1395,7 +1423,7 @@ core / advanced). Profiles are refreshed when a document is re-indexed. Library-
 | compare | comparison (2 entities × ≥ 3 attributes) | yes | only one entity exists in the course |
 | flaw | process or quantity with ≥ 3 steps, or argument | yes | — |
 | dialogue | misconception (+ cause_effect to correct it) | yes | max 1 per session |
-| label | structure with nameable parts (anatomy, apparatus, circuit, map, cycle, axes) | yes: curated template, else a verified generated diagram (§4.16) | no visual structure (pure definitions, dates); verification fails twice |
+| label | structure with nameable parts (anatomy, apparatus, circuit, map, cycle, axes) | yes: a verified generated diagram, guided by a curated part list where one matches (§4.16) | no visual structure (pure definitions, dates); verification fails twice |
 | sequence | process (≥ 3 ordered stages) or an ordinal ranking (rank variant) | yes | order is arbitrary |
 | sketch | quantity that changes over a process/time | yes | no graphable variable |
 | sort | category (≥ 2 groups, ≥ 6 items) | yes | — |
@@ -1465,7 +1493,7 @@ Every item shows a source chip, and a "Why this question?" popover on the feedba
 | Library has slides for some concepts only | Mixed sources per item, each labelled correctly. |
 | Only a syllabus uploaded | `catalog` items; objectives drive relevance. |
 | Student picks only Calculate in a history course | Calculate unavailable (non-quantitative) → substituted by the closest selected type; if none, preview explains and offers Setup. |
-| Student picks only Label with no diagram template | A verified generated diagram is used; if it can't be verified, the same substitution path. Never a broken or unverified diagram. |
+| Student picks only Label | Every diagram is generated and verified, one per concept; a slot that can't be drawn or verified takes the same substitution path, and with no other type chosen a single-concept quiz falls below the floor and says so. Never a broken, blank or unverified diagram. |
 | One concept from the Study page, Quick length | 5 items on that concept (+ ≤ 1 warm-up), default preset, preview first. |
 | Many concepts (10+) | Each gets ≥ 1 item up to the length; Deep recommended in Setup. |
 | Focus on one section | Items limited to that section's chunks; general items still stay in the section's scope. |
