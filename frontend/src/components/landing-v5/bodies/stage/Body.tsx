@@ -161,7 +161,7 @@ export function Body({ onBeta, ctaLabel }: BodyProps) {
           under the kit's own statement (the guardrail). Half the tail's
           seam at each side, as every plain section in the tail gives
           (seams.ts). */}
-      <Answers className={cn(ANSWERS_FULL, HALF_SEAMS)} />
+      <Answers squirrel className={cn(ANSWERS_FULL, HALF_SEAMS)} />
       <StageClosing onBeta={onBeta} ctaLabel={ctaLabel} />
     </>
   );

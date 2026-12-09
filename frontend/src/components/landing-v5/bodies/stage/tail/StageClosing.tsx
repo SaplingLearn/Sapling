@@ -26,17 +26,29 @@
  * phone). Reduced motion: the finished map, still. The map is decorative
  * (aria-hidden); the section is the heading, the line and the button, in
  * that order.
+ *
+ * Under the button, Sapling's squirrel, large, standing on the page's
+ * bottom edge (on a narrow window, above HI 210's band): it waves, and
+ * while the button is hovered or focused it cheers, hopping with its arms
+ * up (owner, 2026-12-08: "the squirrel at the bottom of the landing page,
+ * enlarged, cool looking"). Decorative, like the map.
  */
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { SENTENCE } from '../../../kit/typography';
 import { ONE_LINE, fitOneLine } from '../../../kit/oneLine';
+import { CHEER } from '../../../squirrel/poses/cheer';
+import { WAVE } from '../../../squirrel/poses/wave';
+import { Squirrel } from '../../../squirrel/Squirrel';
 import { ClosingMap } from './closing/ClosingMap';
 import { useClosingMap } from './closing/useClosingMap';
 
 /** Bigger than D1 (6rem at most): the page's last and largest words, one
  *  line that spans a phone's width (14vw) and stops at 8.75rem. */
+/** The squirrel under the button: it waves, and cheers for the button. */
+const SQUIRREL = { wave: WAVE, cheer: CHEER };
+
 const HEADLINE = `m-0 font-display font-semibold tracking-[-0.03em] text-moss-900 text-[length:clamp(2.9rem,_14vw,_8.75rem)] leading-[0.94] ${ONE_LINE}`;
 
 export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabel?: string }) {
@@ -46,13 +58,17 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
   const button = useRef<HTMLButtonElement>(null);
   const label = useRef<HTMLSpanElement>(null);
   useClosingMap({ section, layer, magnet, button, label });
+  // The squirrel cheers while the button is hovered or focused.
+  const [cheer, setCheer] = useState(false);
+  const on = () => setCheer(true);
+  const off = () => setCheer(false);
 
   return (
     <section
       ref={section}
       id="cta"
       aria-labelledby="cta-title"
-      className="relative isolate overflow-hidden px-[max(4.2vw,_22px)] pb-[clamp(120px,_16vh,_184px)] pt-[clamp(108px,_15vh,_176px)] max-[959px]:pb-[172px] max-[959px]:pt-[176px]"
+      className="relative isolate overflow-hidden px-[max(4.2vw,_22px)] pb-2 pt-[clamp(108px,_15vh,_176px)] max-[959px]:pb-[172px] max-[959px]:pt-[176px]"
     >
       <ClosingMap ref={layer} />
 
@@ -69,6 +85,10 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
             variant="primary"
             size="xl"
             onClick={onBeta}
+            onPointerEnter={on}
+            onPointerLeave={off}
+            onFocus={on}
+            onBlur={off}
             data-testid="final-cta"
             className={cn(
               'h-16 justify-center rounded-md px-10 text-xl shadow-none',
@@ -80,6 +100,13 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
             <span ref={label} className="block [will-change:transform]">{ctaLabel ?? 'Join the beta'}</span>
           </Button>
         </span>
+
+        <Squirrel
+          pose={cheer ? 'cheer' : 'wave'}
+          poses={SQUIRREL}
+          centred
+          className="mt-[clamp(40px,_5vw,_72px)] h-[clamp(220px,_28vw,_420px)] w-auto"
+        />
       </div>
     </section>
   );

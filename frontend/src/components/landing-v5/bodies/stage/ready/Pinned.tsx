@@ -26,7 +26,7 @@
  * column down its middle.
  *
  * The recording is its own chunk, fetched with the map (three screens
- * early).
+ * early). On the frame's top edge Sapling's squirrel reads (Reader).
  */
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -35,6 +35,7 @@ import { THREAD_COURSE_ID, useThreadMastery } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
 import { masteredOf, useStageGuide } from './GuideLayer';
 import { MapLayer } from './MapLayer';
+import { Reader } from './Reader';
 import { createPainter, type ManyParts, type OnePart } from './painter';
 import { useNear } from './useNear';
 import { useScene } from './useScene';
@@ -121,7 +122,7 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
 
   const place = wide ? WIDE_PLACE : PLACE[phone ? 'phone' : 'pin'];
   const frame = (
-    <div ref={one('frame')} className={wide ? WIDE_STAGE : cn(FRAME, phone ? 'mt-4 flex-1 [@media(max-height:720px)]:mt-3' : 'h-full')} data-testid="exam-ready-frame">
+    <div ref={one('frame')} className={wide ? WIDE_STAGE : cn(FRAME, phone ? 'flex-1' : 'h-full')} data-testid="exam-ready-frame">
       <div ref={one('camera')} className="absolute inset-0 will-change-transform">
         <MapLayer laneRef={one('lane')} on={mapOn} phone={phone} wide={wide} className={cn('absolute', place.map)} />
         {mapOn && <GuideRecording guide={guide} rootRef={one('page')} scale={place.zoom} className={cn('absolute opacity-0', place.page)} />}
@@ -157,14 +158,20 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
                 <Statement />
                 <Steps className="mt-[clamp(14px,_2.2svh,_22px)]" part={(i) => at('labels', i)} dot={(i) => at('dots', i)} link={(i) => at('links', i)} />
               </div>
-              <div className="mt-[clamp(18px,_3svh,_30px)] flex min-h-0 flex-1 flex-col">{frame}</div>
+              <div className="relative mt-[clamp(18px,_3svh,_30px)] flex min-h-0 flex-1 flex-col">
+                <Reader />
+                {frame}
+              </div>
             </div>
           </div>
         ) : phone ? (
           // The site's bar stays on the screen: the words start under it.
           <div className="sticky top-0 flex h-svh flex-col px-4 pb-5 pt-[84px] [@media(max-height:720px)]:pb-4 [@media(max-height:720px)]:pt-[76px]">
             <Statement />
-            {frame}
+            <div className="relative mt-4 flex min-h-0 flex-1 flex-col [@media(max-height:720px)]:mt-3">
+              <Reader small />
+              {frame}
+            </div>
           </div>
         ) : (
           <div className="sticky top-0 flex h-svh flex-col pb-[clamp(72px,_11svh,_112px)] pt-[clamp(100px,_11svh,_112px)]">
@@ -173,7 +180,10 @@ export function Pinned({ phone, wide: asked = false }: { phone: boolean; wide?: 
                 <Statement />
                 <Label className="mt-7" part={(i) => at('labels', i)} />
               </div>
-              {frame}
+              <div className="relative min-h-0">
+                <Reader />
+                {frame}
+              </div>
             </div>
           </div>
         )}

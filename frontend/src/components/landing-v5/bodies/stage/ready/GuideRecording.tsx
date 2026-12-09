@@ -37,6 +37,7 @@ import { Chip } from '@/components/ui';
 import { STAGE_GUIDE_READ_ON } from '@/lib/landing/bodies/stage/guide';
 import type { CheckAnswer, GuideDetail } from '@/lib/studyGuide/types';
 import { cn } from '@/lib/cn';
+import { useOnScreenMotion } from '../../../kit/useOnScreenMotion';
 import { ONE_PALETTE } from './GuideLayer';
 import { FADE, REEL_LENGTH, SHOTS, glide, reelAt } from './reel';
 
@@ -96,35 +97,13 @@ interface RecordingProps {
   style?: CSSProperties;
 }
 
-function useRunning(root: React.RefObject<HTMLDivElement | null>) {
-  const [running, setRunning] = useState(false);
-  useEffect(() => {
-    const el = root.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let seen = false;
-    const decide = () => setRunning(seen && !reduce.matches);
-    const io = new IntersectionObserver(([entry]) => {
-      seen = entry.isIntersecting;
-      decide();
-    });
-    io.observe(el);
-    reduce.addEventListener('change', decide);
-    return () => {
-      io.disconnect();
-      reduce.removeEventListener('change', decide);
-    };
-  }, [root]);
-  return running;
-}
-
 export function GuideRecording({ guide, always = false, rootRef, className, scale, style }: RecordingProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const [answers, setAnswers] = useState<Record<string, CheckAnswer>>({});
   // A new take remounts the page: its worked example starts unrevealed.
   const [take, setTake] = useState(0);
-  const running = useRunning(root);
+  const running = useOnScreenMotion(root);
   // Each section named by its concept ("Eigenvalues"), in its heading and
   // in the bar's key.
   const shown = useMemo(

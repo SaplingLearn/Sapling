@@ -1,0 +1,240 @@
+'use client';
+
+/**
+ * Sapling's squirrel, drawn from the designer's poses (poses/*.ts) and kept
+ * moving (motion.ts) while it is on screen and the visitor allows motion.
+ *
+ * Every pose stands on the drawing's ground (GROUND), so a squirrel that
+ * can change pose draws each one it may show in the same place and shows
+ * one: the new one springs in from its feet while the old one fades. Its
+ * frame fits every pose it may show, standing on the frame's bottom edge.
+ * Each pose is grouped so its parts can move on their own: the whole
+ * (`pose`, for the change), a hop and a breath from the feet, the tail from
+ * where it meets the body, the eyes from their middle, the sprout from its
+ * stem, and, in a pose that moves an arm, the arm from its shoulder (with
+ * the fur cut where the arm was, drawing.ts).
+ *
+ * A page passes the poses it shows ({ wave: WAVE, cheer: CHEER }), each
+ * imported from its own file, so it bundles only those.
+ *
+ * Decorative: hidden from a screen reader, and still under reduced motion.
+ */
+import { useEffect, useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { cn } from '@/lib/cn';
+import { useOnScreenMotion } from '../kit/useOnScreenMotion';
+import { GROUND, MIDDLE, type Pose, type PoseName } from './drawing';
+import { BLINK, BLINKS, HOP, LEAVE, POP, act, blinkGap, doubleBlink, idle, lengthOf, tailPivot, type Move } from './motion';
+
+const FUR = '#dc8b3c';
+/** Room around the drawing for its sway, in drawing units. */
+const ROOM = 24;
+
+const around = (x: number, y: number): CSSProperties => ({ transformOrigin: `${x}px ${y}px`, transformBox: 'view-box' });
+const middle = (b: number[]) => around((b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
+
+/** The frame that holds every pose given: [x, y, width, height]. With
+ *  `centred`, as wide either side of the body's middle, so the body (not
+ *  the tail) is in the middle of the frame. */
+export function frameOf(poses: Pose[], centred = false): [number, number, number, number] {
+  const boxes = poses.flatMap((p) => p.parts.map((l) => l.box));
+  let x0 = Math.min(...boxes.map((b) => b[0])) - ROOM;
+  let x1 = Math.max(...boxes.map((b) => b[2])) + ROOM;
+  if (centred) {
+    const half = Math.max(MIDDLE - x0, x1 - MIDDLE);
+    [x0, x1] = [MIDDLE - half, MIDDLE + half];
+  }
+  const y0 = Math.min(...boxes.map((b) => b[1])) - ROOM;
+  return [x0, y0, x1 - x0, GROUND - y0];
+}
+
+function Shape({ fill, d, mask }: { fill: string; d: string; mask?: string }) {
+  return <path fill={fill} fillRule="evenodd" d={d} mask={mask} />;
+}
+
+function PoseArt({ name, pose, shown, maskId, shadow }: { name: string; pose: Pose; shown: boolean; maskId: string; shadow: boolean }) {
+  const fur = pose.parts.find((l) => l.part === 'fur')?.box ?? pose.parts[0].box;
+  const feet = around((fur[0] + fur[2]) / 2, GROUND);
+  const art: ReactNode[] = [];
+  pose.parts.forEach((layer, i) => {
+    const box = layer.box;
+    if (layer.part === 'shine') return; // drawn with the eyes
+    if (layer.part === 'tail') {
+      const [fx, fy] = tailPivot(name as PoseName);
+      art.push(
+        <g key={i} data-sq="tail" style={around(box[0] + fx * (box[2] - box[0]), box[1] + fy * (box[3] - box[1]))}>
+          <Shape {...layer} />
+        </g>,
+      );
+    } else if (layer.part === 'fur') {
+      art.push(<Shape key={i} {...layer} mask={pose.arms ? `url(#${maskId})` : undefined} />);
+      pose.arms?.forEach((arm) =>
+        art.push(
+          <g key={`${i}-${arm.side}`} data-sq={`arm-${arm.side}`} style={around(arm.pivot[0], arm.pivot[1])}>
+            <path fill={FUR} d={arm.d} />
+          </g>,
+        ),
+      );
+    } else if (layer.part === 'eye') {
+      const shine = pose.parts[i + 1]?.part === 'shine' ? pose.parts[i + 1] : null;
+      art.push(
+        <g key={i} data-sq="eyes" style={middle(box)}>
+          <Shape {...layer} />
+          {shine && <Shape {...shine} />}
+        </g>,
+      );
+    } else if (layer.part === 'sprout') {
+      art.push(
+        <g key={i} data-sq="sprout" style={around((box[0] + box[2]) / 2, box[3])}>
+          <Shape {...layer} />
+        </g>,
+      );
+    } else art.push(<Shape key={i} {...layer} />);
+  });
+  const big = { x: -2000, y: -2000, width: 6000, height: 6000 };
+  return (
+    <g data-pose={name} data-sq="pose" visibility={shown ? undefined : 'hidden'} style={feet}>
+      {pose.arms && (
+        <defs>
+          <mask id={maskId} maskUnits="userSpaceOnUse" {...big}>
+            <rect {...big} fill="white" />
+            {pose.arms.map((arm) => (
+              <path key={arm.side} d={arm.cut} fill="black" />
+            ))}
+            <path d={pose.keep} fill="white" />
+          </mask>
+        </defs>
+      )}
+      {shadow && <ellipse data-sq="shadow" cx={(fur[0] + fur[2]) / 2} cy={GROUND} rx={(fur[2] - fur[0]) * 0.52} ry={34} className="fill-moss-900/10" style={feet} />}
+      <g data-sq="hop" style={feet}>
+        <g data-sq="breathe" style={feet}>
+          {art}
+        </g>
+      </g>
+    </g>
+  );
+}
+
+function play(group: Element, moves: Move[]) {
+  for (const m of moves) {
+    const el = m.part === 'pose' ? group : group.querySelector(`[data-sq="${m.part}"]`);
+    el?.animate(m.keyframes, m.options);
+  }
+}
+
+/** The change of pose: the old one fades, the new one springs in. Before
+ *  paint, so neither flashes. Once the fade is done the old one stops. */
+function usePoseChange(svg: RefObject<SVGSVGElement | null>, pose: string, running: boolean) {
+  const shown = useRef(pose);
+  const live = useRef(running);
+  useLayoutEffect(() => {
+    live.current = running;
+  }, [running]);
+  useLayoutEffect(() => {
+    const was = shown.current;
+    shown.current = pose;
+    const root = svg.current;
+    if (!root || was === pose || !live.current) return;
+    const old = root.querySelector(`[data-pose="${was}"]`);
+    const now = root.querySelector(`[data-pose="${pose}"]`);
+    if (!old || !now) return;
+    // Shown again before its fade was done: it starts over.
+    now.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+    play(now, [POP]);
+    const leave = old.animate(LEAVE.keyframes, LEAVE.options);
+    leave.finished.then(
+      () => old.getAnimations({ subtree: true }).forEach((a) => a.cancel()),
+      () => {},
+    );
+  }, [svg, pose]);
+}
+
+/** Plays a pose's idle, blinks and act while `running`. */
+function usePoseMotion(svg: RefObject<SVGSVGElement | null>, pose: string, running: boolean) {
+  useEffect(() => {
+    const root = svg.current;
+    const group = root?.querySelector(`[data-pose="${pose}"]`);
+    if (!root || !group || !running) return;
+    const name = pose as PoseName;
+    const timers: number[] = [];
+    const later = (fn: () => void, ms: number) => timers.push(window.setTimeout(fn, ms));
+    play(group, idle(name));
+    if (BLINKS.has(name)) {
+      const blink = () => {
+        play(group, [BLINK]);
+        if (doubleBlink(Math.random())) later(() => play(group, [BLINK]), 280);
+        later(blink, blinkGap(Math.random()));
+      };
+      later(blink, blinkGap(Math.random()));
+    }
+    const own = act(name);
+    if (own) {
+      const burst = () => {
+        play(group, own.moves);
+        later(burst, lengthOf(own.moves) + own.rest[0] + Math.random() * (own.rest[1] - own.rest[0]));
+      };
+      later(burst, own.first);
+    }
+    // A hover makes it hop, unless it is already hopping.
+    let until = 0;
+    const hop = () => {
+      if (performance.now() < until || name === 'cheer' || name === 'sleep') return;
+      until = performance.now() + lengthOf(HOP);
+      play(group, HOP);
+    };
+    root.addEventListener('pointerenter', hop);
+    return () => {
+      timers.forEach(clearTimeout);
+      root.removeEventListener('pointerenter', hop);
+      // A pose fading out keeps moving until its fade is done.
+      if (group.getAnimations().some((a) => a.id === 'leave')) return;
+      group.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+    };
+  }, [svg, pose, running]);
+}
+
+export function Squirrel<P extends PoseName>({
+  pose,
+  poses,
+  className,
+  centred = false,
+  shadow = true,
+  testId = 'squirrel',
+}: {
+  /** The pose shown. */
+  pose: P;
+  /** Every pose this squirrel may show, each from its own file (poses/). */
+  poses: Partial<Record<PoseName, Pose>> & Record<P, Pose>;
+  className?: string;
+  /** Its body, not its tail, in the middle of its box. */
+  centred?: boolean;
+  /** Its shadow on the ground; off where it peeks over an edge. */
+  shadow?: boolean;
+  testId?: string;
+}) {
+  const svg = useRef<SVGSVGElement>(null);
+  const id = useId().replace(/:/g, '');
+  const running = useOnScreenMotion(svg);
+  usePoseChange(svg, pose, running);
+  usePoseMotion(svg, pose, running);
+  const entries = Object.entries(poses) as [PoseName, Pose][];
+  const frame = frameOf(
+    entries.map(([, p]) => p),
+    centred,
+  );
+  return (
+    <svg
+      ref={svg}
+      aria-hidden
+      focusable="false"
+      viewBox={frame.join(' ')}
+      className={cn('block overflow-visible', className)}
+      style={{ aspectRatio: `${frame[2]} / ${frame[3]}` }}
+      data-testid={testId}
+      data-state={pose}
+    >
+      {entries.map(([name, art]) => (
+        <PoseArt key={name} name={name} pose={art} shown={name === pose} maskId={`${id}-${name}`} shadow={shadow} />
+      ))}
+    </svg>
+  );
+}

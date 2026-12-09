@@ -16,6 +16,8 @@ import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { FAQS, type Faq } from '@/lib/landing/content';
 import { cn } from '@/lib/cn';
+import { THINK } from '../squirrel/poses/think';
+import { Squirrel } from '../squirrel/Squirrel';
 import { LandingSection, type SectionSpacing } from './LandingSection';
 
 /** Cheating, "what if the AI gets something wrong?", ChatGPT, your files. */
@@ -31,13 +33,18 @@ export interface AnswersProps {
   spacing?: SectionSpacing;
   /** The copy's entrance (default true). */
   entrance?: boolean;
+  /** Sapling's squirrel, thinking, on the questions' top rule. */
+  squirrel?: boolean;
   className?: string;
 }
 
-function Accordion({ faqs, id }: { faqs: Faq[]; id: string }) {
+const SQUIRREL = { think: THINK };
+
+function Accordion({ faqs, id, squirrel }: { faqs: Faq[]; id: string; squirrel: boolean }) {
   const [open, setOpen] = useState(-1);
   return (
-    <div className="w-full border-t border-moss-200">
+    <div className="relative w-full border-t border-moss-200">
+      {squirrel && <Squirrel pose="think" poses={SQUIRREL} centred testId="squirrel-answers" className="absolute bottom-full right-1 h-14 w-auto sm:right-6 sm:h-[clamp(64px,_7vw,_104px)]" />}
       {faqs.map((faq, i) => {
         const on = open === i;
         return (
@@ -84,6 +91,7 @@ export function Answers({
   picks = ANSWER_PICKS,
   spacing = 'tight',
   entrance = true,
+  squirrel = false,
   className,
 }: AnswersProps) {
   const faqs = picks.map((i) => FAQS[i]).filter(Boolean);
@@ -98,7 +106,7 @@ export function Answers({
       className={className}
       pieceClassName="flex max-w-[880px] flex-col items-start gap-6"
     >
-      <Accordion faqs={faqs} id={id} />
+      <Accordion faqs={faqs} id={id} squirrel={squirrel} />
       <Link href="/faq" className="text-lg font-semibold text-brand-forest underline underline-offset-4">
         Read the full FAQ
       </Link>

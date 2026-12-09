@@ -10,12 +10,14 @@
  *
  * Wide (the laptop's "after", from 1024 px; under it exactly the split's):
  * the statement a header across the measure and the frame under it as wide,
- * on its paper with no border, the page a column down its middle.
+ * on its paper with no border, the page a column down its middle, and
+ * Sapling's squirrel reading on its top edge (Reader).
  */
 import dynamic from 'next/dynamic';
 import { WRAP } from '@/components/landing-v5/kit';
 import { cn } from '@/lib/cn';
 import { useStageGuide } from './GuideLayer';
+import { Reader } from './Reader';
 import { Statement, TITLE_ID } from './Words';
 
 /** The Stage's columns from 1024 px; one column under it. */
@@ -45,8 +47,11 @@ export function Still({ wide = false }: { wide?: boolean }) {
       {wide ? (
         <div className={cn(WRAP, 'grid grid-cols-1 gap-y-8 lg:gap-y-[clamp(24px,_4vh,_40px)]')}>
           <Statement />
-          <div className={cn(FRAME, 'lg:border-transparent')} data-testid="exam-ready-frame">
-            <GuideRecording guide={guide} always className={PAGE} scale={SCALE} />
+          <div className="relative">
+            <Reader />
+            <div className={cn(FRAME, 'lg:border-transparent')} data-testid="exam-ready-frame">
+              <GuideRecording guide={guide} always className={PAGE} scale={SCALE} />
+            </div>
           </div>
         </div>
       ) : (
