@@ -2,8 +2,8 @@
 
 /**
  * The Exam 2 guide in the app's own reader (components/studyGuide/reader:
- * the header with its chips and "How this guide spends its space" bar, the
- * takeaways, each section with its blocks), played like a screen recording
+ * the header's title, countdown chip and "How this guide spends its space"
+ * bar, then each section with its blocks), played like a screen recording
  * of a student using it (./reel): the page scrolls to the weakest section,
  * a worked example's steps come up one by one, a check question is
  * answered, and the page goes on down to the mastered one-liner, then
@@ -16,18 +16,24 @@
  * a page scrolled back up meets the bar where the nodes left it. The still
  * form plays it whenever it is on screen (`always`).
  *
+ * Pared down from the reader's page (owner, 2026-12-08: "simplify, not too
+ * much"): the title is the exam's name, the one chip its countdown, each
+ * section is named by its concept, and the deck, the other chips, the
+ * menu, the takeaways and each block's Regenerate are left out. Every word
+ * is the reader's own.
+ *
  * Nothing in it can be reached or clicked (inert): it is a picture, named
  * as one. It plays only while on screen, and not at all under reduced
  * motion (the page's top stands still). Each frame writes one custom
  * property and an opacity; the reader re-renders only for an act.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { GuideHeader } from '@/components/studyGuide/reader/GuideHeader';
+import { SpacePanel } from '@/components/studyGuide/reader/GuideHeader';
 import { ReaderProvider, type Reader } from '@/components/studyGuide/reader/ReaderContext';
 import s from '@/components/studyGuide/reader/reader.module.css';
-import { daysUntil } from '@/components/studyGuide/reader/readerModel';
+import { daysLeftLabel, daysUntil } from '@/components/studyGuide/reader/readerModel';
 import { SectionView } from '@/components/studyGuide/reader/SectionView';
-import { Takeaways } from '@/components/studyGuide/reader/Takeaways';
+import { Chip } from '@/components/ui';
 import { STAGE_GUIDE_READ_ON } from '@/lib/landing/bodies/stage/guide';
 import type { CheckAnswer, GuideDetail } from '@/lib/studyGuide/types';
 import { cn } from '@/lib/cn';
@@ -58,8 +64,9 @@ const WINDOW = cn(
   'relative overflow-hidden [--rec-on:1]',
   '[mask-image:linear-gradient(to_bottom,transparent,black_14px,black_calc(100%_-_44px),transparent)]',
 );
-/** The page, moved by the reel (and scaled by the painter's --rec-on). */
-const PAGE = '[translate:0_calc(var(--rec-y,0)_*_var(--rec-on,1)_*_-1px)]';
+/** The page, moved by the reel (and scaled by the painter's --rec-on); no
+ *  block's Regenerate. */
+const PAGE = '[translate:0_calc(var(--rec-y,0)_*_var(--rec-on,1)_*_-1px)] [&_[data-testid^=guide-block-regenerate]]:hidden';
 
 export const RECORDING_LABEL =
   'A recording of the Exam 2 study guide in Sapling: the most room for Eigenvalues, a worked example played step by step, and a check question answered.';
@@ -106,7 +113,13 @@ export function GuideRecording({ guide, always = false, rootRef, className, scal
   // A new take remounts the page: its worked example starts unrevealed.
   const [take, setTake] = useState(0);
   const running = useRunning(root);
-  const shown = useMemo(() => ({ ...guide, answers }), [guide, answers]);
+  // Each section named by its concept ("Eigenvalues"), in its heading and
+  // in the bar's key.
+  const shown = useMemo(
+    () => ({ ...guide, answers, content: { ...guide.content, sections: guide.content.sections.map((x) => ({ ...x, title: x.concept ?? x.title })) } }),
+    [guide, answers],
+  );
+  const days = daysUntil(shown.due_date, STAGE_GUIDE_READ_ON);
   const reader = useMemo(() => readerOf(shown), [shown]);
 
   useEffect(() => {
@@ -199,8 +212,16 @@ export function GuideRecording({ guide, always = false, rootRef, className, scal
           <ReaderProvider value={reader}>
             <div key={take} className={cn(s.shell, 'max-w-none pb-16')}>
               <article className={cn(s.article, 'basis-auto')}>
-                <GuideHeader guide={shown} days={daysUntil(shown.due_date, STAGE_GUIDE_READ_ON)} onSave={still} onRegenerate={still} />
-                <Takeaways takeaways={shown.content.takeaways} generating={false} />
+                {/* No rule under it: the first section's own rule follows. */}
+                <header className={cn(s.header, 'border-b-0 pb-0')}>
+                  <h2 className={cn('h-serif', s.title)}>{shown.scope_label}</h2>
+                  {days !== null && (
+                    <div className={s.chips}>
+                      <Chip variant="err">{daysLeftLabel(days)}</Chip>
+                    </div>
+                  )}
+                  <SpacePanel guide={shown} />
+                </header>
                 {shown.content.sections.map((section, i) => (
                   <SectionView key={section.id} section={section} index={i} phase="written" read={false} onToggleRead={still} onRetry={still} />
                 ))}
