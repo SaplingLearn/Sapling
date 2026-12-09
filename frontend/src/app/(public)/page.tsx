@@ -145,10 +145,9 @@ export default function LandingPage() {
       />
 
       {/* With open access on, the body says the page's "Sign up" too;
-          otherwise its own sentence-case "Join the beta". */}
-      <Body onBeta={betaCta} ctaLabel={openAccess ? betaLabel : undefined} />
-
-      <SiteFooter />
+          otherwise its own sentence-case "Join the beta". The footer
+          shares the last screen with the body's call to action. */}
+      <Body onBeta={betaCta} ctaLabel={openAccess ? betaLabel : undefined} footer={<SiteFooter />} />
     </div>
   );
 }

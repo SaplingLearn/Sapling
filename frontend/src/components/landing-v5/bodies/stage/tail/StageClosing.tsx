@@ -22,8 +22,14 @@
  * follow the pointer and a click makes it jump, as every squirrel's do).
  * It is decorative (aria-hidden); the section is the heading, the button
  * and its line, in that order.
+ *
+ * The call to action is a screen of its own (owner, 2026-12-09: "the CTA
+ * should be its own page frame, the questions are going into it"): it and
+ * the page's footer fill the window at least, the footer at the bottom
+ * and the section's words in the middle of the rest, so at the page's end
+ * none of the questions above show.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { SENTENCE } from '../../../kit/typography';
@@ -69,48 +75,51 @@ const COLUMN = [
 const BESIDE =
   'absolute right-full top-[calc(42px_-_0.695*var(--sq))] mr-3 h-[var(--sq)] w-auto max-sm:top-[calc(33px_-_0.695*var(--sq))]';
 
-export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabel?: string }) {
+export function StageClosing({ onBeta, ctaLabel, footer }: { onBeta: () => void; ctaLabel?: string; footer?: ReactNode }) {
   // The squirrel cheers while the button is hovered or focused.
   const [cheer, setCheer] = useState(false);
   const on = () => setCheer(true);
   const off = () => setCheer(false);
 
   return (
-    <section
-      id="cta"
-      aria-labelledby="cta-title"
-      className="relative px-[max(4.2vw,_22px)] pb-[clamp(88px,_9vw,_136px)] pt-[clamp(108px,_15vh,_176px)] max-[959px]:pt-[72px]"
-    >
-      <div className={cn(HD, 'mx-auto flex max-w-[1240px] flex-col items-center text-center')}>
-        <h2 id="cta-title" ref={fitOneLine} className={cn(HEADLINE, 'relative z-1')}>
-          Start growing
-        </h2>
+    <div className="flex min-h-svh flex-col">
+      <section
+        id="cta"
+        aria-labelledby="cta-title"
+        className="relative flex flex-1 flex-col justify-center px-[max(4.2vw,_22px)] py-[clamp(64px,_8vh,_112px)]"
+      >
+        <div className={cn(HD, 'mx-auto flex max-w-[1240px] flex-col items-center text-center')}>
+          <h2 id="cta-title" ref={fitOneLine} className={cn(HEADLINE, 'relative z-1')}>
+            Start growing
+          </h2>
 
-        <div className={COLUMN}>
-          <span className="relative inline-flex">
-            <Squirrel pose={cheer ? 'cheer' : 'point'} poses={SQUIRREL} className={BESIDE} />
-            <Button
-              variant="primary"
-              size="xl"
-              onClick={onBeta}
-              onPointerEnter={on}
-              onPointerLeave={off}
-              onFocus={on}
-              onBlur={off}
-              data-testid="final-cta"
-              className={cn(
-                'h-[72px] justify-center rounded-md px-12 text-2xl shadow-none',
-                '[transition:transform_160ms_var(--ease-out),filter_160ms_var(--ease-out)] active:scale-[0.97] active:brightness-95 active:duration-[60ms]',
-                'focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-brand-forest',
-                'max-sm:h-14 max-sm:px-6 max-sm:text-lg',
-              )}
-            >
-              {ctaLabel ?? 'Join the beta'}
-            </Button>
-          </span>
-          <p className={cn(SENTENCE, 'mt-3 whitespace-nowrap')}>Free during the beta</p>
+          <div className={COLUMN}>
+            <span className="relative inline-flex">
+              <Squirrel pose={cheer ? 'cheer' : 'point'} poses={SQUIRREL} className={BESIDE} />
+              <Button
+                variant="primary"
+                size="xl"
+                onClick={onBeta}
+                onPointerEnter={on}
+                onPointerLeave={off}
+                onFocus={on}
+                onBlur={off}
+                data-testid="final-cta"
+                className={cn(
+                  'h-[72px] justify-center rounded-md px-12 text-2xl shadow-none',
+                  '[transition:transform_160ms_var(--ease-out),filter_160ms_var(--ease-out)] active:scale-[0.97] active:brightness-95 active:duration-[60ms]',
+                  'focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-brand-forest',
+                  'max-sm:h-14 max-sm:px-6 max-sm:text-lg',
+                )}
+              >
+                {ctaLabel ?? 'Join the beta'}
+              </Button>
+            </span>
+            <p className={cn(SENTENCE, 'mt-3 whitespace-nowrap')}>Free during the beta</p>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+      {footer}
+    </div>
   );
 }

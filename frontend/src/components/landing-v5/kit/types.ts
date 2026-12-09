@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 /**
  * The kit's shared shapes: what every body below the hero is handed, and the
  * stage state a product frame hands its real component.
@@ -11,6 +13,9 @@ export interface BodyProps {
   /** The button's label when the page has one to impose ("Sign up" while
    *  open access is on); without it the kit says "Join the beta". */
   ctaLabel?: string;
+  /** The page's footer: the body's call to action and it share the last
+   *  screen (bodies/stage/tail/StageClosing). */
+  footer?: ReactNode;
 }
 
 /**

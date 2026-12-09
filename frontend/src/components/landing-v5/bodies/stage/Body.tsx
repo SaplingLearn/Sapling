@@ -128,7 +128,7 @@ export const AFTER_LOOP = 'after-loop';
  *  is the section's second column. */
 const ANSWERS_FULL = '[&>div>div:nth-child(2)]:max-w-none';
 
-export function Body({ onBeta, ctaLabel }: BodyProps) {
+export function Body({ onBeta, ctaLabel, footer }: BodyProps) {
   const pinned = usePinnedLoop();
   // One quiz for the page (and one recording of it, until the visitor
   // takes theirs): the pinned stage and the stacked page are the same
@@ -163,7 +163,7 @@ export function Body({ onBeta, ctaLabel }: BodyProps) {
           seam at each side, as every plain section in the tail gives
           (seams.ts). */}
       <Answers squirrel className={cn(ANSWERS_FULL, HALF_SEAMS)} />
-      <StageClosing onBeta={onBeta} ctaLabel={ctaLabel} />
+      <StageClosing onBeta={onBeta} ctaLabel={ctaLabel} footer={footer} />
     </>
   );
 }
