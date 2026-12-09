@@ -30,11 +30,12 @@ import { handoffLearnHref, handoffStudyHref, handoffTreeHref } from "@/lib/learn
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { BAND_WORDS } from "@/lib/quiz/proposals";
 import type { QuizLearning } from "@/lib/quiz/types";
+import { skillPercentOf } from "@/lib/levels";
 
 /** The bands as the results say them: the quiz home's words. */
 export { BAND_WORDS };
 
-const pct = (value: number) => Math.round(value * 100);
+const pct = (value: number) => skillPercentOf(value);
 
 /** Where "Learn {concept}" goes: Learn opens a session on the concept (#866 K05). */
 export function learnHref(learn: NonNullable<QuizLearning["learn"]>): string {
@@ -67,8 +68,10 @@ export function dueIn(iso: string | null, now: Date = new Date()): string | null
   return `in ${days} days`;
 }
 
-/** "rose from 35% to 62% (now developing)": one skill meter's move. */
+/** "rose from 35% to 62% (now developing)": one skill meter's move; a
+ *  concept graded for the first time "started at 62% (developing)". */
 export function skillMove(change: QuizLearning["changes"][number]): string {
+  if (change.before == null) return `started at ${pct(change.after)}% (${BAND_WORDS[change.band_after]})`;
   const verb = change.after >= change.before ? "rose" : "fell";
   const band =
     change.band_after === change.band_before

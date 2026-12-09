@@ -250,7 +250,9 @@ def _scope_nodes(nodes_raw: list | None, allowed_course_ids: set[str] | None) ->
 #: `id` names a row for the spec §13 A123 void rule (a void row is no part of
 #: the velocity or the week); it is not part of the API shape (`_assemble_graph`
 #: drops it).
-_NODE_EVENTS_SELECT = "id,node_id,delta,reason,created_at,event_type,channel,correct,assisted,max_rung"
+_NODE_EVENTS_SELECT = (
+    "id,node_id,delta,reason,created_at,event_type,channel,correct,assisted,max_rung,p_before,p_after"
+)
 #: The keys a node's `mastery_events` carry on the wire (the read's other
 #: columns serve the Mastered badge's held-up rule, spec §13 A158).
 _WIRE_EVENT_KEYS = ("node_id", "delta", "reason", "created_at")
@@ -323,18 +325,29 @@ def _week_cutoff() -> datetime:
 
 
 def _sum_week_deltas(event_rows: list, cutoff: datetime) -> dict[str, float]:
-    """node id -> the summed ``delta`` of its events at or after ``cutoff``.
-    A node with none is absent. Rows without a readable timestamp or delta
-    are skipped, as ``_compute_velocity`` skips them."""
+    """node id -> how much its graded answers at or after ``cutoff`` moved the
+    skill the screens show (spec §13 A160): each evidence row's ``p_after``
+    less the skill shown before it — its ``p_before`` (the decayed read), or 0
+    when it is the node's first graded answer (the concept read Not started).
+    Only evidence rows count: since PKG-14b nothing else moves mastery, and a
+    legacy or seeded row is no answer. ``event_rows`` is the node's complete
+    history, oldest first, so the first answer is known. A node with no
+    answer in the window is absent; an unreadable row is skipped."""
     out: dict[str, float] = {}
+    answered: set = set()
     for ev in event_rows:
+        if ev.get("event_type") != EVIDENCE_EVENT_TYPE:
+            continue
+        node = ev.get("node_id")
+        first = node not in answered
+        answered.add(node)
         try:
             if _parse_event_ts(_event_ts(ev)) < cutoff:
                 continue
-            delta = float(ev.get("delta") or 0.0)
+            delta = float(ev["p_after"]) - (0.0 if first else float(ev["p_before"]))
         except Exception:
             continue
-        out[ev.get("node_id")] = out.get(ev.get("node_id"), 0.0) + delta
+        out[node] = out.get(node, 0.0) + delta
     return out
 
 

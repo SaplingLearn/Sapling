@@ -120,7 +120,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A157 | same sitting | The first graded answer on a concept in a sitting counts in full; later ones in the same sitting (no answer of its own for 3 hours ends it) count at 0.25, right or wrong; the void replay re-decides only rows journaled with the factor (amends §3.1, extends A154) | `backend/learning/evidence.py::in_same_sitting` |
 | A158 | Mastered badge | The badge also needs the concept to have held up: a correct strong unassisted answer at least 7 days after its first graded answer | `backend/learning/mastery.py::held_up_nodes` |
 | A159 | exam readiness | An exam's readiness is served today and on its day (each covered concept's skill read at the exam's date) | `backend/services/study/readiness.py::get_readiness` |
-| A160 | no skill until measured | The quiz plan and learner-next send no skill (null `p_known` and `band`, `measured: false`) for a concept with no graded answer of its own; the prior still ranks it | `backend/services/quiz_learning.py::skill_wire` |
+| A160 | one skill, one ladder | No skill on the wire for a concept with no graded answer of its own (quiz plan, learner-next, quiz results `before`); the checklist, week delta and study guide reader read the same skill, cut and worded by the one ladder; shown skill capped at 99% | `backend/services/quiz_learning.py::skill_wire`, `backend/learning/mastery.py::ladder_tier` |
 
 ### Measurement and evaluation (16)
 
@@ -430,7 +430,7 @@ graph `times_studied` / `last_studied_at` + tier/score. Formula and UI contract:
 | A157 | Evidence and the learner model | same sitting | Later answers on a concept in one sitting count at 0.25 (amends §3.1) |
 | A158 | Evidence and the learner model | Mastered badge | The badge also needs a strong unassisted right answer a week after the first |
 | A159 | Evidence and the learner model | exam readiness | Readiness today and on the exam's day |
-| A160 | Evidence and the learner model | no skill until measured | No skill on the wire for a concept never graded; never the prior |
+| A160 | Evidence and the learner model | one skill, one ladder | Every screen shows the one skill and the ladder's words; Not started until graded; Mastered is only the badge |
 
 ## Where the spec and the code disagree
 
@@ -547,7 +547,24 @@ it Not started; one perfect quiz read 99.7% and Mastered). Four rows:
   concepts with each one's skill today and read at the exam's date, and the
   mean of each (Not started counts as 0). The Study overhaul reads it; the
   current hub does not yet. Code: `services/study/readiness.py`.
-- **A160**: the quiz plan and learner-next send no skill for a concept with no
-  graded answer of its own (`opps == 0`, the graph skill's rule): `p_known`
-  and `band` are null and `measured` is false. The prior still ranks it.
-  Code: `services/quiz_learning.py::skill_wire`.
+- **A160**: one skill number and one ladder on every screen. The quiz plan and
+  learner-next send no skill for a concept with no graded answer of its own
+  (`opps == 0`, the graph skill's rule): `p_known` and `band` are null and
+  `measured` is false; the prior still ranks it. The quiz results block sends
+  `before: null` for a concept answered for the first time, so the screen says
+  its meter started rather than rose from a prior it never showed. The rest
+  read the same skill: the topic checklist's status (`proficient` from
+  `BAND_DEVELOP_MAX`, replacing a 95% "mastered"), its prerequisite gaps, the
+  graph's week delta (evidence only, from `p_before`/`p_after`), and the study
+  guide reader's live concept tiers and an answer's tier move. Every tier is
+  cut by the ladder (`learning/mastery.py::ladder_tier`) and worded by it
+  (Not started, Getting started, Developing, Proficient); "Mastered" names only
+  the A158 badge. A shown skill is capped at 99%, since the model never reaches
+  certainty. Not moved: a study guide's section tier and weight are still cut
+  from the stored score when the guide is written, because they are in the
+  writer's prompt and its recorded eval requests; the reader words them as a
+  snapshot. Code: `services/quiz_learning.py::skill_wire`,
+  `learning/mastery.py::ladder_tier`, `learning/quiz_plan.py::SKILL_PERCENT_MAX`,
+  `services/topic_checklist_service.py::_shown_skills`,
+  `services/study_guides/signals.py::askills`; frontend
+  `lib/levels.ts::skillPercentOf`.

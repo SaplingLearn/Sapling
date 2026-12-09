@@ -11,7 +11,10 @@ import logging
 from dataclasses import dataclass
 
 from db.connection import pg_quote_value, table
+from starlette.concurrency import run_in_threadpool
+
 from learning.bkt import stored_score, tier_for_stored
+from learning.learner_state import read_states
 from models.study_guide import Tier
 from services.concept_edges import normalize as concept_key
 from services.encryption import bind, decrypt_json_column
@@ -46,6 +49,20 @@ async def _anodes(user_id: str, course_id: str) -> list[dict]:
         order="concept_name.asc,id.asc",
     ) or []
     return [row for row in rows if (row.get("concept_name") or "").strip()]
+
+
+async def askills(user_id: str, course_id: str) -> dict[str, float | None]:
+    """Spec §13 A160: each concept's skill as every screen shows it, per
+    concept name — the decayed belief once it has a graded answer of its own,
+    else None (Not started). For what the reader SHOWS; the writer's inputs
+    keep `amastery`'s stored scores, which its recorded requests carry."""
+    nodes = await _anodes(user_id, course_id)
+    states = await run_in_threadpool(read_states, user_id, [n["id"] for n in nodes])
+    return {n["concept_name"]: _skill(states.get(n["id"])) for n in nodes}
+
+
+def _skill(state) -> float | None:
+    return state.p_known if state is not None and state.opps > 0 else None
 
 
 async def amastery(user_id: str, course_id: str) -> dict[str, float]:

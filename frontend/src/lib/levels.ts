@@ -137,3 +137,13 @@ export function applySkill<G extends { nodes: SkillNode[]; stats?: TierCounts & 
   }
   return graph;
 }
+
+/** The highest whole percent a skill shows. The belief tops out below 1 (the
+ *  backend caps it at 0.999), and "all of it" is the Mastered badge's to say
+ *  (spec §13 A158), never a rounded-up number. */
+export const SKILL_PERCENT_MAX = 99;
+
+/** A skill (0–1) as the whole percent every screen shows: 0–99, never 100. */
+export function skillPercentOf(p: number): number {
+  return Math.max(0, Math.min(SKILL_PERCENT_MAX, Math.round((Number(p) || 0) * 100)));
+}

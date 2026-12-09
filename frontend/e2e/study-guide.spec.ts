@@ -75,14 +75,32 @@ const SYLLABUS_DOC = "rich-doc-cs-syllabus";
 
 /** `E2E_STUDY_GUIDE_OUTLINE`. The server sets each section's id, tier and
  *  share: the concepts are struggling, learning and mastered for the seeded
- *  student, which weigh 5, 3 and 1 (services/study_guides/plan.py). */
+ *  student, which weigh 5, 3 and 1 (services/study_guides/plan.py). The
+ *  reader names a tier in the one ladder's words (spec §13 A160). */
 const GUIDE_TITLE = "Recursion and what it builds on";
 const TAKEAWAY = "Every recursive function needs a base case so it can stop calling itself.";
 const SECTIONS = [
-  { id: "s1", title: "Recursion", tier: "Struggling", share: 56 },
-  { id: "s2", title: "Control flow", tier: "Learning", share: 33 },
-  { id: "s3", title: "Variables and types", tier: "Mastered", share: 11 },
+  { id: "s1", title: "Recursion", tier: "Getting started", share: 56 },
+  { id: "s2", title: "Control flow", tier: "Developing", share: 33 },
+  { id: "s3", title: "Variables and types", tier: "Proficient", share: 11 },
 ] as const;
+
+/** The seeded Variables concept (db/seed_local_rich.py). */
+const VARIABLES_NODE = "rich-node-cs-variables";
+
+/** The ladder's word for a concept's skill as the reader shows it (spec §13
+ *  A160): Not started until it has a graded answer of its own, then its band
+ *  (learning/params.py BAND_NOVICE_MAX 0.30, BAND_DEVELOP_MAX 0.80). */
+async function ladderWordOf(nodeId: string): Promise<string> {
+  const rows = await queryRaw(
+    `SELECT p_known, opps FROM learner_state WHERE user_id = $1 AND node_id = $2`,
+    [USER_ACTIVE, nodeId],
+  );
+  const row = rows[0];
+  if (!row || Number(row.opps) <= 0) return "Not started";
+  const p = Number(row.p_known);
+  return p < 0.3 ? "Getting started" : p < 0.8 ? "Developing" : "Proficient";
+}
 
 /**
  * `E2E_STUDY_GUIDE_SECTION_TEXT`, the body of every section. Item ids are
@@ -790,7 +808,7 @@ test("the seeded guide opens whole, with nothing generated", async ({ page }) =>
   // The mastered section is one line, and opens.
   const expand = page.getByTestId("guide-section-expand-s1");
   await expect(expand).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("guide-outline-s1")).toContainText("Mastered, one line");
+  await expect(page.getByTestId("guide-outline-s1")).toContainText("Proficient, one line");
   await expect(page.getByTestId("guide-block-s1-i2")).toBeHidden();
   await expect(page.getByTestId("guide-prose-s1-i1")).toBeHidden();
   await expand.click();
@@ -819,11 +837,26 @@ test("the seeded guide opens whole, with nothing generated", async ({ page }) =>
   await expect(example).toContainText("0 of 2 steps");
   await expect(stepOne).toBeHidden();
 
-  // The concept map joins mastery as it is now.
-  await expect(page.getByTestId("guide-concept-s3-i2-0")).toContainText("Variables and Types");
-  await expect(page.getByTestId("guide-concept-s3-i2-0")).toContainText("Mastered");
+  // The concept map joins the skill every screen shows (spec §13 A160): the
+  // rich seed has no graded answers, so Variables reads Not started until it
+  // has one, then its level; Recursion reads whatever this run left it at.
+  const variables = page.getByTestId("guide-concept-s3-i2-0");
+  await expect(variables).toContainText("Variables and Types");
+  await expect(variables).toContainText(await ladderWordOf(VARIABLES_NODE));
   await expect(page.getByTestId("guide-concept-s3-i2-2")).toContainText("Recursion");
-  await expect(page.getByTestId("guide-concept-s3-i2-2")).toContainText("Struggling");
+  await expect(page.getByTestId("guide-concept-s3-i2-2")).toContainText(await ladderWordOf(NODE_ID));
+  await queryRaw(
+    `INSERT INTO learner_state (user_id, node_id, p_known, opps, n_strong_unassisted, fsrs_s, last_evidence_at)
+     VALUES ($1, $2, 0.9, 3, 1, 365, now())
+     ON CONFLICT (user_id, node_id) DO NOTHING`,
+    [USER_ACTIVE, VARIABLES_NODE],
+  );
+  try {
+    await page.reload();
+    await expect(variables).toContainText("Proficient", { timeout: LOAD_TIMEOUT });
+  } finally {
+    await queryRaw(`DELETE FROM learner_state WHERE user_id = $1 AND node_id = $2 AND opps = 3 AND fsrs_s = 365`, [USER_ACTIVE, VARIABLES_NODE]);
+  }
 
   // The questions are open and unanswered.
   for (const check of ["s2-i4", "s3-i3"]) {

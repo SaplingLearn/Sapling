@@ -143,7 +143,7 @@ describe("what the reader draws", () => {
     expect(screen.getByText("Standard")).toBeInTheDocument();
     expect(screen.getByText("Midterm Exam in 6 days")).toBeInTheDocument();
     expect(screen.getByText("3 sources · about 12 min")).toBeInTheDocument();
-    expect(within(screen.getByTestId("guide-space-bar")).getByText("Loops · Struggling")).toBeInTheDocument();
+    expect(within(screen.getByTestId("guide-space-bar")).getByText("Loops · Getting started")).toBeInTheDocument();
     for (const takeaway of guide.content.takeaways) expect(screen.getByText(takeaway)).toBeInTheDocument();
   });
 
@@ -253,8 +253,8 @@ describe("the outline", () => {
     const loops = screen.getByTestId("guide-outline-s1");
     expect(loops).toHaveAttribute("href", "#guide-section-s1");
     // Written when the student was struggling; they have moved on since.
-    expect(loops).toHaveTextContent("Learning");
-    expect(screen.getByTestId("guide-outline-s4")).toHaveTextContent("Mastered, one line");
+    expect(loops).toHaveTextContent("Developing");
+    expect(screen.getByTestId("guide-outline-s4")).toHaveTextContent("Proficient, one line");
     expect(screen.getByTestId("guide-section-s1")).toHaveAttribute("id", "guide-section-s1");
   });
 });
@@ -263,7 +263,7 @@ describe("the mastered section", () => {
   it("opens as one line and expands to the full section", async () => {
     const user = await open();
     const section = screen.getByTestId("guide-section-s4");
-    expect(within(section).getByText("You have mastered this, so it gets one line.")).toBeInTheDocument();
+    expect(within(section).getByText("You were already strong on this when the guide was written, so it gets one line.")).toBeInTheDocument();
     expect(within(section).getByText("A variable is a name bound to a value.")).toBeInTheDocument();
     expect(screen.getByTestId("guide-prose-s4-i1")).not.toBeVisible();
 
@@ -431,10 +431,10 @@ describe("the check block", () => {
 
     const result = await screen.findByTestId("guide-check-result-s1-i8");
     expect(result).toHaveTextContent("Correct. 0, 2, 4 and 6 pass the test.");
-    expect(result).toHaveTextContent("Loops: Struggling to Learning");
+    expect(result).toHaveTextContent("Loops: Getting started to Developing");
     expect(screen.getByTestId("guide-check-option-s1-i8-b")).toHaveAccessibleName(/correct answer/);
-    expect(screen.getByTestId("guide-outline-s1")).toHaveTextContent("Learning");
-    expect(screen.getByTestId("guide-concept-s1-i7-1")).toHaveTextContent("Learning");
+    expect(screen.getByTestId("guide-outline-s1")).toHaveTextContent("Developing");
+    expect(screen.getByTestId("guide-concept-s1-i7-1")).toHaveTextContent("Developing");
   });
 
   it("leaves mastery out of the result when the tier did not change", async () => {
@@ -445,7 +445,7 @@ describe("the check block", () => {
     await user.click(screen.getByTestId("guide-check-option-s1-i8-b"));
     const result = await screen.findByTestId("guide-check-result-s1-i8");
     expect(result).toHaveTextContent("Correct.");
-    expect(result).not.toHaveTextContent("Struggling to");
+    expect(result).not.toHaveTextContent("Getting started to");
   });
 
   it("restores a stored answer when the guide loads", async () => {
@@ -469,11 +469,11 @@ describe("the check block", () => {
 });
 
 describe("the concept map and the tutor", () => {
-  it("shows each concept's live mastery, and Not Started for one the tree lacks", async () => {
+  it("shows each concept's live mastery, and Not started for one the tree lacks", async () => {
     await open(fixtureGuide({ mastery: { Loops: "struggling", Variables: "mastered" } }));
-    expect(screen.getByTestId("guide-concept-s1-i7-0")).toHaveTextContent("FoundationsVariablesMastered");
-    expect(screen.getByTestId("guide-concept-s1-i7-1")).toHaveTextContent("Struggling");
-    expect(screen.getByTestId("guide-concept-s1-i7-2")).toHaveTextContent("Not Started");
+    expect(screen.getByTestId("guide-concept-s1-i7-0")).toHaveTextContent("FoundationsVariablesProficient");
+    expect(screen.getByTestId("guide-concept-s1-i7-1")).toHaveTextContent("Getting started");
+    expect(screen.getByTestId("guide-concept-s1-i7-2")).toHaveTextContent("Not started");
   });
 
   it("opens the tutor on the selected concept with the chosen prompt", async () => {

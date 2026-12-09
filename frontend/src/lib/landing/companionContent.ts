@@ -207,7 +207,7 @@ export const WIKI_TIERS = [
 export const WIKI_MASTERY_FORMULA = 'after = P(knows it | your answer), then + learning step';
 
 export const WIKI_MASTERY_MOVES = [
-  { source:'Quiz answer', value:'evidence', note:'Each question is one piece of evidence, weighed by how easy it is to guess. A question counts once a day, so retaking a quiz cannot farm mastery.' },
+  { source:'Quiz answer', value:'evidence', note:'Each question is one piece of evidence, weighed by how easy it is to guess. A question counts once a day, and answers on a concept within the same few hours count for less after the first, so retaking a quiz cannot farm mastery.' },
   { source:'Graded check', value:'evidence', note:'A check item you answer in Learn. Hints you used lower the credit, and a shown answer earns none.' },
   { source:'Tutor turn', value:'no change', note:'Conversation never moves mastery. Only graded answers do, so no chat can hand you a mastered node.' },
   { source:'New concept', value:'0.00', note:'Whatever planted it — a document, a note, a tutor session — a concept arrives unexplored. Extracting seeds your tree, it does not grade it.' },

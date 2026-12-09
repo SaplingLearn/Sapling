@@ -842,6 +842,9 @@ def _neighbours(user_id: str, node_id: str) -> list[str]:
 class SkillSnapshot:
     order: tuple[str, ...]  # the quizzed node first, then its neighbours
     p_known: dict[str, float]
+    # Spec §13 A160: the nodes with a graded answer of their own at the read.
+    # Any other is Not started on every screen, whatever belief it starts from.
+    measured: frozenset[str] = frozenset()
 
 
 def _unmeasured_starts(user_id: str, node_ids: Sequence[str]) -> dict[str, float]:
@@ -870,7 +873,11 @@ def skill_snapshot(user_id: str, node_id: str, order: Sequence[str] | None = Non
     except Exception as exc:  # noqa: BLE001 - A143 is advisory: no snapshot means no results routing
         logger.warning("quiz: skill snapshot unreadable: %s", type(exc).__name__)
         return None
-    return SkillSnapshot(tuple(nodes), {n: (states[n].p_known if n in states else starts[n]) for n in nodes})
+    return SkillSnapshot(
+        tuple(nodes),
+        {n: (states[n].p_known if n in states else starts[n]) for n in nodes},
+        frozenset(n for n in nodes if _measured(states.get(n))),
+    )
 
 
 def _pause_novice(user_id: str) -> bool:
@@ -969,7 +976,12 @@ def results_block(
         return None
     if after is None:
         return None
-    changes = quiz_plan.skill_changes(before.p_known, after.p_known, before.order)
+    # Spec §13 A160: a meter reads as the screens did — a node that was Not
+    # started moves from 0 (sent as None), and one still not measured after
+    # (moved only by a neighbour's propagation) is no meter at all.
+    shown_before = {n: (p if n in before.measured else 0.0) for n, p in before.p_known.items()}
+    shown_after = {n: p for n, p in after.p_known.items() if n in after.measured}
+    changes = quiz_plan.skill_changes(shown_before, shown_after, before.order)
     step = _servable_step(quiz_plan.next_step(states, edges, now), user_id, course_id, now, tz_offset_min)
     own = next((s for s in states if s.node_id == node_id), None)
     learn = (
@@ -987,9 +999,9 @@ def results_block(
                 "concept_id": c.node_id,
                 "concept_name": names.get(c.node_id, ""),
                 # quiz_plan.shown_percent reads a change as the screen will
-                "before": round(c.before, quiz_plan.RESULTS_DECIMALS),
+                "before": round(c.before, quiz_plan.RESULTS_DECIMALS) if c.node_id in before.measured else None,
                 "after": round(c.after, quiz_plan.RESULTS_DECIMALS),
-                "band_before": c.band_before,
+                "band_before": c.band_before if c.node_id in before.measured else None,
                 "band_after": c.band_after,
             }
             for c in changes

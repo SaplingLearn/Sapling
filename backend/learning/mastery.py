@@ -18,8 +18,10 @@ is never a held-up answer.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from typing import Literal
 from datetime import datetime, timedelta
 
+from learning.bkt import band
 from learning.evidence import EVIDENCE_EVENT_TYPE
 from learning.learner_state import _parse_ts
 from learning.params import POSTTEST_WINDOWS_DAYS, STRONG_CHANNELS
@@ -53,3 +55,19 @@ def held_up_nodes(event_rows: Iterable[Mapping]) -> set[str]:
         if _held_up_answer(row) and at - start >= HELD_UP_AFTER:
             held.add(node_id)
     return held
+
+
+LadderTier = Literal["mastered", "learning", "struggling", "unexplored"]
+_BAND_TIER: dict[str, LadderTier] = {"novice": "struggling", "develop": "learning", "profic": "mastered"}
+
+
+def ladder_tier(skill: float | None) -> LadderTier:
+    """A skill as the four-tier vocabulary older readers keep, cut by the one
+    ladder (spec §13 A160; frontend lib/levels.ts LEVEL_TIER): Not started
+    (None) is "unexplored", then "struggling" (Getting started, below
+    BAND_NOVICE_MAX), "learning" (Developing) and "mastered" — which on the
+    ladder reads Proficient. The Mastered BADGE is `held_up_nodes` plus
+    `bkt.is_mastered`, never a tier."""
+    if skill is None:
+        return "unexplored"
+    return _BAND_TIER[band(skill)]

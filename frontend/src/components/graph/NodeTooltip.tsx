@@ -3,6 +3,7 @@
 import React from "react";
 import type { GraphNode } from "@/lib/data";
 import styles from "./graph.module.css";
+import { skillPercentOf } from "@/lib/levels";
 
 /** How far the hover card sits below and right of the pointer, in px. */
 export const TOOLTIP_OFFSET = 14;
@@ -43,7 +44,7 @@ export function renderTooltip(
         <div className={styles.tipMasteryHead}>
           <span>{hovered.is_subject_root ? "Avg. mastery" : "Mastery"}</span>
           <span className={`mono ${styles.tipValue}`}>
-            {Math.round(mastery * 100)}%
+            {skillPercentOf(mastery)}%
           </span>
         </div>
         <div className={styles.tipTrack}>

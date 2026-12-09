@@ -433,10 +433,10 @@ describe("StudyHub", () => {
     // on the block's prerequisite line that OPENS the reason. Neither is in
     // flow, so neither moves the roadmap when the selection changes.
     expect(screen.queryByTestId("focus-gap-warning")).toBeNull();
-    expect(within(screen.getByTestId("tile-rec")).getByTitle(/isn't mastered yet/)).toBeTruthy();
-    const gapMark = within(card).getByLabelText(/Recursion · .*isn't mastered yet/);
+    expect(within(screen.getByTestId("tile-rec")).getByTitle(/isn't proficient yet/)).toBeTruthy();
+    const gapMark = within(card).getByLabelText(/Recursion · .*isn't proficient yet/);
     fireEvent.mouseEnter(gapMark.parentElement as HTMLElement);
-    expect(within(screen.getByTestId("focus-gap-warning")).getByText(/isn't mastered yet/)).toBeTruthy();
+    expect(within(screen.getByTestId("focus-gap-warning")).getByText(/isn't proficient yet/)).toBeTruthy();
     fireEvent.mouseLeave(gapMark.parentElement as HTMLElement);
     expect(screen.queryByTestId("focus-gap-warning")).toBeNull();
     // Hovering another tile used to re-render the card for it, reflowing the
@@ -1033,7 +1033,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     await pickExam2();
     const card = screen.getByTestId("focus-card");
     expect(screen.getByTestId("focus-fallback-note").textContent)
-      .toBe("Everything on Exam 2 is mastered. From the rest of the course:");
+      .toBe("Everything on Exam 2 is proficient. From the rest of the course:");
     expect(within(card).getByTestId("focus-fallback-note")).toBeTruthy();
     expect(within(card).getByText("Up Next")).toBeTruthy();
     expect(within(card).getByText("Recursion")).toBeTruthy();
@@ -1043,7 +1043,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     // its first half, so the block does not change height.
     fireEvent.click(screen.getByTestId("tile-var"));
     expect(within(screen.getByTestId("focus-card")).getByText("Variables")).toBeTruthy();
-    expect(screen.getByTestId("focus-fallback-note").textContent).toBe("Everything on Exam 2 is mastered.");
+    expect(screen.getByTestId("focus-fallback-note").textContent).toBe("Everything on Exam 2 is proficient.");
   });
 
   describe("one change, not a replay", () => {

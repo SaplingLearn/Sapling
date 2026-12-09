@@ -38,6 +38,7 @@ import { queueOf } from "./machine";
 import { daysAgo, relativeStudied } from "./relativeTime";
 import { QUEUE_MAX } from "./session";
 import type { AttemptSummary, PlanReason, PlannedConcept, QuizPlan, QuizSession, SkillBand } from "./types";
+import { skillPercentOf } from "@/lib/levels";
 
 /** The tiers `get_recommendations` considers worth suggesting. `mastered` and
  *  `subject_root` are excluded by the same filter. */
@@ -108,7 +109,7 @@ export function latestCompletedAttempt(
 }
 
 function pct(score: number): number {
-  return Math.round(score * 100);
+  return skillPercentOf(score);
 }
 
 /** The skill bands in a student's words, mid-sentence: the one ladder's
@@ -358,7 +359,7 @@ export function entrySelection(
 
 /** "62%" — the skill meter, as the card and the rows read it. */
 export function skillPercent(pKnown: number): string {
-  return `${Math.round(pKnown * 100)}%`;
+  return `${skillPercentOf(pKnown)}%`;
 }
 
 /** Why the learner model proposes a concept, in a student's words. */

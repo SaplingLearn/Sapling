@@ -455,9 +455,10 @@ export interface QuizLearning {
   changes: {
     concept_id: string;
     concept_name: string;
-    before: number;
+    /** Null: the concept was Not started before this quiz (spec §13 A160). */
+    before: number | null;
     after: number;
-    band_before: SkillBand;
+    band_before: SkillBand | null;
     band_after: SkillBand;
   }[];
   review: {
