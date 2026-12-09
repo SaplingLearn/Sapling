@@ -22,15 +22,11 @@ import { D3, SENTENCE, WRAP } from '@/components/landing-v5/kit/typography';
 import { fitOneLine } from '@/components/landing-v5/kit/oneLine';
 import { cn } from '@/lib/cn';
 import { POSTS } from '@/lib/landing/content';
-import { ACORN } from '../../../squirrel/poses/acorn';
-import { Squirrel } from '../../../squirrel/Squirrel';
 import { HALF_SEAMS } from '../seams';
 import { LeadStory, SideStory } from './journal/Stories';
 
 /** The story that leads, when it is among the latest three. */
 const LEAD_SLUG = 'why-we-built-sapling';
-
-const SQUIRREL = { acorn: ACORN };
 
 function AllStories({ className }: { className?: string }) {
   return (
@@ -73,16 +69,6 @@ export function StageJournal() {
         </header>
 
         <div className="relative mt-[clamp(36px,_5.5vh,_56px)] grid gap-y-10 border-t border-moss-200 pt-[clamp(28px,_4.5vh,_44px)] lg:grid-cols-[minmax(0,_7fr)_minmax(0,_5fr)] lg:gap-x-0">
-          {/* Sapling's squirrel, nibbling its acorn on the rule: over the
-              rail's line on a wide window, clear of "All stories" on a
-              tablet, at the right on a phone. */}
-          <Squirrel
-            pose="acorn"
-            poses={SQUIRREL}
-            centred
-            testId="squirrel-journal"
-            className="absolute bottom-full right-2 h-[clamp(64px,_7vw,_104px)] w-auto sm:right-[34%] lg:right-auto lg:left-[58.333%] lg:-translate-x-1/2"
-          />
           <div className="lg:pr-12 xl:pr-14">
             <LeadStory post={lead} />
           </div>
