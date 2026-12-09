@@ -93,7 +93,7 @@ export function AssignmentList({
         <h2
           className="font-display font-medium text-2xl leading-[1.15] tracking-[-0.01em] text-text m-0"
         >
-          Assignments
+          Graded work
         </h2>
         <div className="flex flex-wrap items-center gap-2">
           {hasAny && (
