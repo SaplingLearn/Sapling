@@ -31,6 +31,9 @@ interface Run {
   end: number;
   /** [seconds, zoom] each frame. */
   path: [number, number][];
+  /** Where the grown tree stands, and the tree as seen, each frame. */
+  homes: { cx: number; cy: number }[];
+  seen: { cx: number; cy: number }[];
 }
 
 function run(seed: number, frameS: (i: number) => number, seconds = 12): Run {
@@ -46,6 +49,8 @@ function run(seed: number, frameS: (i: number) => number, seconds = 12): Run {
   fit.setPlan(plan);
   fit.update(VW, VH, null, 0);
   const path: [number, number][] = [];
+  const homes: Run['homes'] = [];
+  const seen: Run['seen'] = [];
   let t = 0;
   for (let i = 0; t < seconds; i++) {
     const dt = frameS(i);
@@ -55,8 +60,10 @@ function run(seed: number, frameS: (i: number) => number, seconds = 12): Run {
     camera.lookAt(target);
     fit.update(VW, VH, dt, growth.time);
     path.push([t, fit.zoom]);
+    if (fit.home) homes.push({ ...fit.home });
+    if (fit.tree) seen.push({ cx: fit.tree.cx, cy: fit.tree.cy });
   }
-  return { growth, plan, end: plan.end, path };
+  return { growth, plan, end: plan.end, path, homes, seen };
 }
 
 const at = (path: [number, number][], t: number) => path.find(([s]) => s >= t)?.[1] ?? path[path.length - 1][1];
@@ -100,6 +107,17 @@ describe('the hero tree camera', () => {
       expect(Math.abs(at(runs[2].path, t) / at(runs[1].path, t) - 1)).toBeLessThan(0.01);
     }
   }, 120_000);
+
+  it('holds the grown tree\'s place still while the tree grows and turns', () => {
+    const { homes, seen } = run(7, UNEVEN, 8);
+    const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+    expect(homes.length).toBeGreaterThan(100);
+    // The tree as seen wanders (what the departure's pan used to follow);
+    // its home never moves.
+    expect(spread(seen.map((h) => h.cx)) + spread(seen.map((h) => h.cy))).toBeGreaterThan(0.05);
+    expect(spread(homes.map((h) => h.cx))).toBe(0);
+    expect(spread(homes.map((h) => h.cy))).toBe(0);
+  }, 60_000);
 
   it.each([1, 42])('pulls back once for another tree (seed %i)', (seed) => {
     expectOneMove(run(seed, HZ60, 8));

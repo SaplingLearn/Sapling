@@ -206,6 +206,12 @@ export interface ViewFit {
    *  wherever it swings): its centre and half-size as fractions of the view.
    *  Null before a fit. */
   readonly tree: { cx: number; cy: number; rx: number; ry: number } | null;
+  /** Where the grown tree stands in the window, as fractions of the view:
+   *  the trunk's line across, and the middle between the ground line and
+   *  the crown's top once grown and framed. It holds still while the tree
+   *  grows and turns (the layout and the plan alone decide it), so a move
+   *  that follows it never shakes (the hero's departure). Null before a fit. */
+  readonly home: { cx: number; cy: number } | null;
 }
 
 /** The share of the tree's segments it has as a sapling: the growth clock's
@@ -520,6 +526,7 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
   };
 
   let tree: ViewFit['tree'] = null;
+  let home: ViewFit['home'] = null;
 
   return {
     get scale() {
@@ -533,6 +540,9 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
     },
     get tree() {
       return tree;
+    },
+    get home() {
+      return home;
     },
     setFrame(next) {
       // The copy's boxes (`clear`) move while the tagline types itself in;
@@ -554,6 +564,7 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
         scale = 1;
         dots = 1;
         tree = null;
+        home = null;
         camera.clearViewOffset();
         camera.updateProjectionMatrix();
         return;
@@ -609,6 +620,11 @@ export function createViewFit(camera: THREE.PerspectiveCamera, engine: TreeEngin
       const top = floor - (sight.base - seenTop) * scale;
       const left = trunk + seenLeft * scale, right = trunk + seenRight * scale;
       tree = { cx: (left + right) / 2, cy: (top + floor) / 2, rx: (right - left) / 2, ry: (floor - top) / 2 };
+      // The grown tree, framed: the plan's last moment at the move's last
+      // zoom (without a plan, the rise line stands in for its crown).
+      const grown = plan?.samples[plan.samples.length - 1]?.sight;
+      const crown = grown ? floor - (grown.base - grown.crown) * Math.max(MIN_SCALE, final * grown.distance) : frame.rise;
+      home = { cx: trunk, cy: (crown + floor) / 2 };
       camera.setViewOffset(fullW, fullH, fullW / 2 - trunk * vw, (sight.base * scale - floor) * vh, vw, vh);
       camera.updateProjectionMatrix();
     },

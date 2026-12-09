@@ -78,6 +78,10 @@ const TREE_SKIRT = 0.03;
 const COPY_CLEARANCE = 0.006;
 
 
+/** How closely the running scene follows the scroll, seconds (an
+ *  exponential's time constant): a few frames, enough to smooth the
+ *  scroll's whole-pixel steps, too few to feel behind. */
+const SCROLL_EASE = 0.09;
 /** The largest frame step the original allows (its dt clamp). */
 const MAX_DT = 0.1;
 /** Simulated seconds the still frame may take to finish growing. */
@@ -258,14 +262,31 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
     leaf: OLIVE.leafColor, flowerCenter: OLIVE.flowerCenterColor,
   });
 
-  // The departure (departure.ts): where the page's scroll has it.
+  // The departure (departure.ts): where the page's scroll has it (`aimed`),
+  // and where the running scene shows it (`shown`), a few frames behind.
+  // The scroll arrives in whole pixels, one to three a frame, and now and
+  // then a frame late; followed exactly, every such step jolted the camera.
+  let aimed = 0;
+  let shown = 0;
   let dep = departureAt(0);
+  const showDeparture = (p: number) => {
+    shown = p;
+    dep = departureAt(p);
+  };
+  const followScroll = (dt: number) => {
+    if (shown === aimed) return;
+    const gap = aimed - shown;
+    showDeparture(Math.abs(gap) < 1e-4 ? aimed : shown + gap * (1 - Math.exp(-dt / SCROLL_EASE)));
+  };
   /** The fit, then the departure's move to the middle and its closing in. */
   const fitView = (dt: number | null) => {
     fit.update(vw, vh, dt, growth.time);
-    const tree = fit.tree, view = camera.view;
-    if (!tree || !view?.enabled || dep.centre === 0) return;
-    const next = centredView(view, vw, vh, tree.cx, tree.cy, dep.centre);
+    // Towards where the grown tree stands, never the tree as it is this
+    // frame: a growing tree's outline jumps as branches set out and swings
+    // as it turns, and a pan that followed it shook.
+    const home = fit.home, view = camera.view;
+    if (!home || !view?.enabled || dep.centre === 0) return;
+    const next = centredView(view, vw, vh, home.cx, home.cy, dep.centre);
     camera.setViewOffset(next.fullWidth, next.fullHeight, next.offsetX, next.offsetY, vw, vh);
     camera.updateProjectionMatrix();
   };
@@ -308,9 +329,13 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
 
   /** One frame of the original's loop, minus the GPU upload and draw. */
   const step = (dt: number) => {
+    followScroll(dt);
     spin(dt);
     trackInertia(dt);
-    growth.advance(dt);
+    // The growth waits while the reader has the tree ungrowing (they may
+    // scroll on long before it is grown): one tree, standing still, goes
+    // back into the ground, and grows on from there if they scroll back.
+    if (dep.rewind === 0) growth.advance(dt);
     // The meadow's plants grow with the tree, and go back into the ground
     // after it (departure.ts).
     const fill = engine.sizeFill * (1 - dep.meadow);
@@ -477,6 +502,8 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
     if (!started) { drawStill(); return; }
     if (!visible) return;
     lastTime = performance.now();
+    // Back on screen: from where the scroll is now, not where it was.
+    showDeparture(aimed);
     animate();
   };
 
@@ -509,10 +536,12 @@ export function mountTreeScene(container: HTMLElement, options: TreeSceneOptions
       if (planned && (still() || !started)) drawStill();
     },
     depart(p) {
-      const next = departureAt(p);
-      if (next.copy === dep.copy && next.centre === dep.centre && next.rewind === dep.rewind && next.meadow === dep.meadow && next.ground === dep.ground) return;
-      dep = next;
-      // A still picture is drawn again; a running one picks it up next frame.
+      if (p === aimed) return;
+      aimed = p;
+      // A running scene follows it frame by frame; a still picture is drawn
+      // again where it is.
+      if (animId) return;
+      showDeparture(p);
       if (planned && (still() || !started)) {
         if (still()) renderStill(); else drawStill();
       }
