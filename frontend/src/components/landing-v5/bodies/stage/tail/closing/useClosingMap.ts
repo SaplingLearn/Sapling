@@ -6,15 +6,18 @@
  * One progress, 0..1, follows the button's row up the window (from 98% of
  * the window to 60%, or wherever the page's end leaves it), eased and
  * speed-capped so a jump to the page's end still plays the whole growth in
- * about a second, and scrolling back plays it backwards (closingMap has the
- * timeline). The map's points breathe a few px while the section is near
- * the window, and get out of the way: a mouse pushes every point within
- * NUDGE_REACH aside (a concept or course node under it swells), and a
- * press or tap anywhere in the section sends a ripple through them; each
- * eases back home. On a fine pointer the button leans toward it (at most 12
- * by 8 px) and its label a little further; the bridges are tied to the
- * button, so they follow. Reduced motion: the finished map, still, with no
- * lean, push or ripple.
+ * about a second, and scrolling back plays it backwards. The map grows out
+ * of the button (mapData has the timeline): the link into its side first,
+ * then each point, nearest first, swelling up from nothing, and each link
+ * drawing outward once its nearer end is in.
+ *
+ * The points breathe a few px while the section is near the window, and
+ * get out of the way: a mouse pushes every point within NUDGE_REACH aside
+ * (the one under it swells), and a press or tap anywhere but the button
+ * sends a ripple through them; each eases back home, its links with it.
+ * On a fine pointer the button leans toward it (at most 12 by 8 px) and
+ * its label a little further; the link into it follows. Reduced motion:
+ * the finished map, still, with no lean, push or ripple.
  *
  * Everything is written to the nodes (transform and opacity), per frame,
  * only while the section is within 200 px of the window.
@@ -22,7 +25,7 @@
 import { useEffect, type RefObject } from 'react';
 import { hashSeed } from '@/lib/data';
 import {
-  ARRIVE, BRIDGE, CLUSTERS, EDGE_AT, MOTES, TIER_AT, TIER_SPAN, WIDE_FROM, clamp01, layoutMap, ramp, type Layout, type Rect,
+  BRIDGE, LINK_MAX, LINK_SPAN, POINTS, POINT_SPAN, WIDE_FROM, clamp01, layoutMap, ramp, type Layout, type Rect,
 } from './mapData';
 
 export interface ClosingRefs {
@@ -48,7 +51,7 @@ function drawLink(el: HTMLElement | null, a: Pt, b: Pt, p: number) {
   if (!el) return;
   const dx = b.x - a.x, dy = b.y - a.y;
   const len = Math.hypot(dx, dy) * p;
-  el.style.transform = `translate3d(${a.x.toFixed(1)}px, ${(a.y - 0.75).toFixed(1)}px, 0) rotate(${Math.atan2(dy, dx).toFixed(4)}rad) scaleX(${len.toFixed(1)})`;
+  el.style.transform = `translate3d(${a.x.toFixed(1)}px, ${(a.y - 0.5).toFixed(1)}px, 0) rotate(${Math.atan2(dy, dx).toFixed(4)}rad) scaleX(${len.toFixed(1)})`;
 }
 
 /** A slow drift for a point: a few px, its own phase and period. */
@@ -59,8 +62,7 @@ function drifter(id: string, amp: number) {
   return (t: number): Pt => ({ x: amp * Math.sin(t * w1 + p1), y: amp * Math.cos(t * w2 + p2) });
 }
 
-const DRIFT = CLUSTERS.map((c) => c.nodes.map((n) => drifter(n.id, n.hub ? 2 : 3.2)));
-const MOTE_DRIFT = MOTES.map((m) => drifter(m.id, 7));
+const DRIFT = POINTS.map((p) => drifter(p.id, p.r > 8 ? 2.5 : 4.5));
 
 /** How near (px past the button's edge) the pointer starts to pull it. */
 const PULL = 96;
@@ -73,14 +75,15 @@ const NUDGE = 34;
 const RIPPLE_REACH = 260;
 const RIPPLE = 40;
 const RIPPLE_S = 0.9;
-/** How much a node under the mouse swells. */
-const SWELL = 0.3;
+/** How much a point under the mouse swells. */
+const SWELL = 0.45;
 
 /** A point's push and swell, eased toward what the pointer asks. */
 interface Give { x: number; y: number; hot: number }
+type Ripple = { x: number; y: number; age: number } | null;
 
 /** The push the pointer and the ripple ask of a point at `at`. */
-function asked(at: Pt, pointer: Pt | null, ripple: { x: number; y: number; age: number } | null): Pt {
+function asked(at: Pt, pointer: Pt | null, ripple: Ripple): Pt {
   let x = 0, y = 0;
   const away = (from: Pt, reach: number, most: number) => {
     const dx = at.x - from.x, dy = at.y - from.y;
@@ -104,7 +107,7 @@ function ease(g: Give, want: Pt, hot: number, dt: number) {
   if (Math.abs(g.x) < 0.01 && Math.abs(g.y) < 0.01) g.x = g.y = 0;
 }
 
-/** The boxes in the section the motes keep off: each marked data-keep-clear,
+/** The boxes in the section the map keeps off: each marked data-keep-clear,
  *  and any drawing inside one (the squirrel stands outside its row's box). */
 function clearBoxes(section: HTMLElement): Rect[] {
   const sr = section.getBoundingClientRect();
@@ -122,13 +125,10 @@ export function useClosingMap(refs: ClosingRefs) {
     // The map is decorative: without the observers (jsdom) it stays unshown.
     if (typeof IntersectionObserver === 'undefined' || typeof ResizeObserver === 'undefined') return;
     const q = (sel: string) => layer.querySelector<HTMLElement>(sel);
-    const nodes = CLUSTERS.map((c, ci) => c.nodes.map((_, ni) => q(`[data-node="${ci}-${ni}"]`)));
-    const grows = nodes.map((row) => row.map((el) => el?.querySelector<HTMLElement>('[data-grow]') ?? null));
-    const tiers = nodes.map((row) => row.map((el) => Array.from(el?.querySelectorAll<SVGPathElement>('[data-tier]') ?? [])));
-    const labels = nodes.map((row) => row.map((el) => el?.querySelector<HTMLElement>('[data-label]') ?? null));
-    const edges = CLUSTERS.map((c, ci) => c.edges.map((_, ei) => q(`[data-edge="${ci}-${ei}"]`)));
-    const bridges = CLUSTERS.map((_, ci) => q(`[data-bridge="${ci}"]`));
-    const motes = MOTES.map((_, i) => q(`[data-mote="${i}"]`));
+    const points = POINTS.map((_, i) => q(`[data-point="${i}"]`));
+    const grows = points.map((el) => el?.querySelector<HTMLElement>('[data-grow]') ?? null);
+    const links = Array.from({ length: LINK_MAX }, (_, i) => q(`[data-link="${i}"]`));
+    const bridge = q('[data-bridge]');
 
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
     const fine = window.matchMedia('(hover: hover) and (pointer: fine)');
@@ -137,26 +137,13 @@ export function useClosingMap(refs: ClosingRefs) {
     const lean = { x: 0, y: 0 };
     let pointer: Pt | null = null;
     let ripple: { x: number; y: number; at: number } | null = null;
-    const give = {
-      nodes: CLUSTERS.map((c) => c.nodes.map((): Give => ({ x: 0, y: 0, hot: 0 }))),
-      motes: MOTES.map((): Give => ({ x: 0, y: 0, hot: 0 })),
-    };
+    const give = POINTS.map((): Give => ({ x: 0, y: 0, hot: 0 }));
 
     const relayout = () => {
       const sr = section.getBoundingClientRect();
       const br = button.getBoundingClientRect();
-      const wide = window.innerWidth >= WIDE_FROM;
       const centre = { x: br.left - sr.left + br.width / 2 - lean.x, y: br.top - sr.top + br.height / 2 - lean.y, hw: br.width / 2, hh: br.height / 2 };
-      layout = layoutMap(section.clientWidth, section.clientHeight, centre, Math.max(0.042 * window.innerWidth, 22), wide, clearBoxes(section));
-      // Each label its gap from its node's rim (the side is the class's).
-      CLUSTERS.forEach((c, ci) => c.nodes.forEach((n, ni) => {
-        const el = labels[ci][ni];
-        if (!el || !layout) return;
-        const side = wide ? n.labelWide : n.labelNarrow;
-        const gap = layout.nodes[ci][ni].r + (n.hub ? 8 : 6);
-        el.style.left = `${side === 'left' ? -gap - 2 : side === 'right' ? gap + 2 : 0}px`;
-        el.style.top = `${side === 'above' ? -gap : side === 'below' ? gap : 0}px`;
-      }));
+      layout = layoutMap(section.clientWidth, section.clientHeight, centre, window.innerWidth >= WIDE_FROM, clearBoxes(section));
       layer.toggleAttribute('data-ready', true);
       kick();
     };
@@ -176,80 +163,60 @@ export function useClosingMap(refs: ClosingRefs) {
 
     /** Each point's give this frame: `local` is the mouse in the section's
      *  box, `rip` the ripple with its age. */
-    const yieldTo = (local: Pt | null, rip: { x: number; y: number; age: number } | null, t: number, dt: number) => {
-      const L = layout;
-      if (!L) return;
-      CLUSTERS.forEach((c, ci) => c.nodes.forEach((n, ni) => {
-        const base = L.nodes[ci][ni], d = DRIFT[ci][ni](t);
-        const at = { x: base.x + d.x, y: base.y + d.y };
-        const hot = local && Math.hypot(local.x - at.x, local.y - at.y) < base.r + 16 ? 1 : 0;
-        // The node under the mouse swells instead of running from it.
-        ease(give.nodes[ci][ni], hot ? { x: 0, y: 0 } : asked(at, local, rip), hot, dt);
-      }));
-      MOTES.forEach((_, i) => {
-        const m = L.motes[i];
-        if (m) ease(give.motes[i], asked(m, local, rip), 0, dt);
+    const yieldTo = (local: Pt | null, rip: Ripple, t: number, dt: number) => {
+      layout?.points.forEach((p, i) => {
+        if (!p) return;
+        const d = DRIFT[i](t);
+        const at = { x: p.x + d.x, y: p.y + d.y };
+        const hot = local && Math.hypot(local.x - at.x, local.y - at.y) < p.r + 14 ? 1 : 0;
+        // The point under the mouse swells instead of running from it.
+        ease(give[i], hot ? { x: 0, y: 0 } : asked(at, local, rip), hot, dt);
       });
     };
 
     const draw = (p: number, t: number) => {
       const L = layout;
       if (!L) return;
-      const arrive = ramp(ARRIVE[0], ARRIVE[1], p);
-      CLUSTERS.forEach((c, ci) => {
-        // From the edges: the sides, wide; above and below, narrow.
-        const off = 1 - arrive;
-        const ox = L.wide ? c.side * 56 * off : 0, oy = L.wide ? 0 : c.side * 28 * off;
-        const at = c.nodes.map((n, ni) => {
-          const base = L.nodes[ci][ni], d = DRIFT[ci][ni](t), g = give.nodes[ci][ni];
-          return { x: base.x + ox + d.x + g.x, y: base.y + oy + d.y + g.y };
-        });
-        c.nodes.forEach((n, ni) => {
-          const el = nodes[ci][ni];
-          if (!el) return;
-          el.style.transform = `translate3d(${at[ni].x.toFixed(1)}px, ${at[ni].y.toFixed(1)}px, 0)`;
-          el.style.opacity = arrive.toFixed(3);
-          const when = TIER_AT[ci][ni];
-          let reached = 0;
-          tiers[ci][ni].forEach((path, k) => {
-            const v = ramp(when[k], when[k] + TIER_SPAN, p);
-            reached += v;
-            path.style.opacity = v.toFixed(3);
-          });
-          // A concept grows with each colour it takes; a course node with
-          // its cluster's arrival.
-          const grow = (n.hub ? 0.78 + 0.22 * arrive : 0.56 + 0.44 * (reached / Math.max(1, when.length))) * (1 + SWELL * give.nodes[ci][ni].hot);
-          const g = grows[ci][ni];
-          if (g) g.style.transform = `scale(${((L.nodes[ci][ni].r / n.r) * grow).toFixed(3)})`;
-        });
-        c.edges.forEach(([a, b], ei) => drawLink(edges[ci][ei], at[a], at[b], ramp(EDGE_AT[ci][ei][0], EDGE_AT[ci][ei][1], p)));
-        const bridge = bridges[ci];
-        if (!bridge || c.bridge === undefined) return;
-        if (!L.wide) {
-          bridge.style.transform = 'scaleX(0)';
-          return;
-        }
-        // Into the button's side, wherever its lean has it (6 px under its
-        // edge, so a press, which shrinks it, never opens a gap).
-        const from = at[c.bridge];
-        const bx = L.button.x + lean.x, by = L.button.y + lean.y;
-        const dx = from.x - bx, dy = from.y - by;
-        const k = Math.min((L.button.hw - 6) / Math.max(1e-3, Math.abs(dx)), (L.button.hh - 6) / Math.max(1e-3, Math.abs(dy)));
-        drawLink(bridge, from, { x: bx + dx * k, y: by + dy * k }, ramp(BRIDGE[0], BRIDGE[1], p));
+      const at: (Pt | null)[] = L.points.map((pt, i) => {
+        if (!pt) return null;
+        const d = DRIFT[i](t), g = give[i];
+        return { x: pt.x + d.x + g.x, y: pt.y + d.y + g.y };
       });
-      MOTES.forEach((_, i) => {
-        const el = motes[i], m = L.motes[i];
+      POINTS.forEach((_, i) => {
+        const el = points[i], pos = at[i];
         if (!el) return;
-        if (!m) {
+        if (!pos) {
           el.style.opacity = '0';
           return;
         }
-        const d = MOTE_DRIFT[i](t), g = give.motes[i];
-        el.style.transform = `translate3d(${(m.x + d.x + g.x).toFixed(1)}px, ${(m.y + d.y + g.y).toFixed(1)}px, 0)`;
-        // In one after another as the map arrives, not all at once.
-        const lag = (i / MOTES.length) * 0.3;
-        el.style.opacity = (ramp(ARRIVE[0] + lag, ARRIVE[1] + lag, p) * 0.85).toFixed(3);
+        const grown = ramp(L.at[i], L.at[i] + POINT_SPAN, p);
+        el.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0)`;
+        el.style.opacity = Math.min(1, grown * 1.6).toFixed(3);
+        const g = grows[i];
+        if (g) g.style.transform = `scale(${((0.3 + 0.7 * grown) * (1 + SWELL * give[i].hot)).toFixed(3)})`;
       });
+      links.forEach((el, k) => {
+        const pair = L.links[k];
+        const a = pair && at[pair[0]], b = pair && at[pair[1]];
+        if (!el) return;
+        if (!a || !b) {
+          el.style.transform = 'scaleX(0)';
+          return;
+        }
+        const from = L.at[pair[0]] + POINT_SPAN * 0.6;
+        drawLink(el, a, b, ramp(from, from + LINK_SPAN, p));
+      });
+      // Into the button's side, wherever its lean has it (6 px under its
+      // edge, so a press, which shrinks it, never opens a gap).
+      const end = L.bridge !== null ? at[L.bridge] : null;
+      if (!end) {
+        if (bridge) bridge.style.transform = 'scaleX(0)';
+        return;
+      }
+      const bx = L.button.x + lean.x, by = L.button.y + lean.y;
+      const dx = end.x - bx, dy = end.y - by;
+      const k = Math.min((L.button.hw - 6) / Math.max(1e-3, Math.abs(dx)), (L.button.hh - 6) / Math.max(1e-3, Math.abs(dy)));
+      drawLink(bridge, { x: bx + dx * k, y: by + dy * k }, end, ramp(BRIDGE[0], BRIDGE[1], p));
     };
 
     /** The lean toward a fine pointer near the button, eased. */

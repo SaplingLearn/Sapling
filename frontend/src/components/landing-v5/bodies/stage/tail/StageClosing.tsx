@@ -5,23 +5,24 @@
  * line and its button, as the biggest type on the page, on the page's plain ground, and the page's
  * knowledge graph back one last time.
  *
- * The one motion (tail/closing): as the section comes up the window, the
- * old CTA's course clusters, PY 205 and HI 210, drift in from the edges;
- * their links draw outward from each course node; each concept grows and
- * takes its mastery colours as its link reaches it; HI 210's last link
- * reaches the button, the node the map grows toward. Scrubbed by the
- * scroll and eased, so it plays backwards going up, and a jump to the end
- * still plays it whole. On a fine pointer the button leans toward the
- * pointer and the link tied to it follows. Unlinked motes fill the room
- * the words leave, and every point gets out of the way of the mouse and
- * ripples away from a press or tap, then eases home.
+ * The one motion (tail/closing): as the section comes up the window, a
+ * map grows out of the button, the way the page's semester map draws one:
+ * unnamed points, mostly the greens of things known, a few bigger hubs,
+ * each linked to its nearest neighbours, round the words and never over
+ * them; the link into the button's side first, then every point and link
+ * in order of its distance from it. Scrubbed by the scroll and eased, so
+ * it plays backwards going up, and a jump to the end still plays it whole.
+ * Every point gets out of the way of the mouse (the one under it swells)
+ * and ripples away from a press or tap, then eases home; on a fine pointer
+ * the button leans toward the pointer and the link into it follows. The
+ * owner, 2026-12-09: the named course clusters that stood here were
+ * "irrelevant here"; keep nodes like the semester map's, mostly green.
  *
  *   ┌──────────────────────────────────────────────────────────────┐
- *   │                       Start growing          (the page's     │
- *   │                    Free during the beta       biggest type)  │
- *   │              🐿 ➜ [ Join the beta ]───────────●──● HI 210     │
- *   │   PY 205  ●───●                                     ●        │
- *   │         ●   ●                                                │
+ *   │  ·  ●──·        ·    Start growing       ·──●    ·      ·    │
+ *   │    ·     ·  ·      Free during the beta      ·   ·──·        │
+ *   │  ·──●          🐿 ➜ [ Join the beta ]───●──·        ·        │
+ *   │       ·  ·──·    ·        ·     ·──●       ·    ·──·    ·    │
  *   └──────────────────────────────────────────────────────────────┘
  *
  * Sapling's squirrel stands beside the button, on its left, pointing at
@@ -29,12 +30,12 @@
  * hovered or focused it cheers, hopping with its arms up (owner,
  * 2026-12-09: "the squirrel pointing at the button, to the side, probably
  * the left"; then "make it bigger"). The button's row sits further under
- * the line to give it room. PY 205 sits low on the left, below and outside
- * it, with no link into the button, which would run through the squirrel.
+ * the line to give it room. No point stands on it, and no link runs
+ * through it.
  *
- * Narrow (under 960 px): PY 205 in the band above the headline, HI 210 in
- * the band under the button, no links into the button; the squirrel and
- * the button side by side, centred as one. Reduced motion: the finished
+ * Narrow (under 960 px): fewer points, round the words, and no link into
+ * the button; the squirrel and the button side by side, centred as one.
+ * Reduced motion: the finished
  * map, still. The map and the squirrel are decorative (aria-hidden); the
  * section is the heading, the line and the button, in that order.
  */
@@ -97,7 +98,7 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
 
         <div data-keep-clear className={ROW}>
           <Squirrel pose={cheer ? 'cheer' : 'point'} poses={SQUIRREL} className={BESIDE} />
-          {/* The node the map grows toward: it leans, its link follows. */}
+          {/* The node the map grows out of: it leans, its link follows. */}
           <span ref={magnet} className="relative isolate inline-flex [will-change:transform]">
             <Button
               ref={button}
@@ -110,7 +111,7 @@ export function StageClosing({ onBeta, ctaLabel }: { onBeta: () => void; ctaLabe
               onBlur={off}
               data-testid="final-cta"
               className={cn(
-                'h-16 justify-center rounded-md px-10 text-xl shadow-none',
+                'h-[72px] justify-center rounded-md px-12 text-2xl shadow-none',
                 '[transition:transform_160ms_var(--ease-out),filter_160ms_var(--ease-out)] active:scale-[0.97] active:brightness-95 active:duration-[60ms]',
                 'focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-brand-forest',
                 'max-sm:h-14 max-sm:px-6 max-sm:text-lg',
