@@ -71,6 +71,14 @@ on:
       - 'backend/services/gradebook/**'
       - 'backend/services/quiz/**'
       - 'backend/services/study/**'
+      # Study's exam readiness (services/study/readiness.py, spec §13 A159)
+      # reads the exam-to-concept map and the outline it comes from
+      - 'backend/services/assessment_links.py'
+      - 'backend/services/topic_checklist_service.py'
+      - 'backend/services/checklist_budget.py'
+      - 'backend/services/checklist_budget_run.py'
+      - 'backend/services/checklist_receipt.py'
+      - 'backend/services/usage_receipts.py'
       - 'backend/services/study_guides/**'
       - 'backend/services/tutor/**'
       - 'backend/services/tutor_artifacts/**'
