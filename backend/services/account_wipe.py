@@ -135,11 +135,6 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     ("ai_tutor_daily_calls", "day"),
     ("graph_nodes", "id"),
     ("xp_events", "id"),
-    # Quiz v2 §3.6b: the mastery-XP ledger. Wiped with the rest of the study
-    # data — it is DERIVED from the learner state the wipe is about to remove,
-    # so leaving it would state an XP total for a student with no mastery. The
-    # users.mastery_xp cache is reset with the other counters below.
-    ("mastery_xp_events", "id"),
     ("user_achievements", "achievement_id"),
     # #116 staged uploads (the queued pipeline's transient rows). Wiped, never
     # copied: a staged upload is in-flight work, not account data — a finished
@@ -248,10 +243,6 @@ def wiped_tables() -> frozenset[str]:
 #: the rest of the day.
 _COUNTER_RESET = {
     "total_xp": 0,
-    # Quiz v2 §3.6b: the cache of the latest mastery_xp_events.total_after.
-    # The ledger is wiped above, so a non-zero cache here would state XP for a
-    # student with no mastery and no rows to explain it.
-    "mastery_xp": 0,
     "level": 1,
     "streak_count": 0,
     "longest_streak": 0,

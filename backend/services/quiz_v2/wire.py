@@ -1,15 +1,14 @@
 """Where quiz v2 meets the rest of the app (spec §7).
 
 The service modules beside this one take their collaborators as arguments —
-`commit_evidence`, `sync_xp`, `ground`, `write_batch` — so they can be
+`commit_evidence`, `ground`, `write_batch` — so they can be
 tested without a model, a database or the learning system. This module is
 where those arguments come from: it holds the real wiring, and nothing else.
 
-Keeping it in one file has a point beyond tidiness. "Who writes mastery",
-"who awards XP" and "what the grader is allowed to see" are each answerable
-by reading one function here, rather than by tracing an import graph —
-which is the difference between an invariant that is checked and one that
-is believed.
+Keeping it in one file has a point beyond tidiness. "Who writes mastery"
+and "what the grader is allowed to see" are each answerable by reading one
+function here, rather than by tracing an import graph — which is the
+difference between an invariant that is checked and one that is believed.
 
 Everything below runs the blocking PostgREST and model calls on a worker
 thread (`asyncio.to_thread`, #117): these are `async def` handlers, and a
@@ -104,25 +103,6 @@ def _commit_evidence(user_id: str, course_id: str | None):
         )
 
     return commit
-
-
-def _sync_xp(user_id: str, response_id: str) -> tuple[int, int] | None:
-    """Spec §9.4: XP is recorded after the evidence commits, keyed by the
-    response, so a retried POST moves it once.
-
-    None while `mastery_xp` is off. The sync itself answers (0, 0) then,
-    and passed on as numbers that became a "0 XP" star and a "+0 XP" line
-    on every counted answer of a student who has no mastery XP at all.
-    """
-    if not LEARNING_SYSTEM:
-        return None
-    from services import mastery_xp_service
-    from services.xp_source import mastery_xp_on
-
-    if not mastery_xp_on(user_id):
-        return None
-    change = mastery_xp_service.sync_for_answer(user_id, response_id)
-    return change.delta, change.total
 
 
 def _void_evidence(user_id: str, course_id: str | None):
@@ -328,7 +308,7 @@ async def ready_items(session_id: str, *, user_id: str) -> dict:
     """The questions that exist so far, for a screen following `events`.
 
     Smaller than the session view on purpose: it is asked for each time a
-    question lands, and the names and the XP it leaves out have not moved.
+    question lands, and the names it leaves out have not moved.
     """
     found = await asyncio.to_thread(
         session_service.ready_items, session_id, user_id=user_id)
@@ -1007,7 +987,7 @@ async def _twin_blueprints(user_id: str, set_id) -> list | None:
 
 
 async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
-    """One graded attempt, with the real writer, XP sync and feed."""
+    """One graded attempt, with the real writer and feed."""
     found = await asyncio.to_thread(store.get_item, item_id, user_id=user_id)
     if found is None:
         raise errors.item_not_found()
@@ -1023,8 +1003,6 @@ async def answer(item_id: str, *, user_id: str, body: dict) -> dict:
         item=found,
         grade_with_ai=_grade_with_ai(user_id, course_id),
         commit_evidence=_commit_evidence(user_id, course_id),
-        sync_xp=_sync_xp,
-        xp_now=_session_xp,
         feed_misconceptions=_feed_misconceptions(user_id),
     )
     # §19.3.1: the answer is already recorded, so adapting what comes NEXT
@@ -1358,7 +1336,6 @@ async def session_view(session_id: str, *, user_id: str) -> dict:
     except Exception:  # noqa: BLE001 - a nameless focus list, never a 500
         logger.warning("quiz_v2: concept names unavailable", exc_info=True)
         rendered["concepts"] = []
-    rendered["xp"] = await asyncio.to_thread(_session_xp, user_id)
     # The student's own settings ride with the session, so the Skip key
     # knows whether it is locked without a request of its own.
     rendered["prefs"] = await asyncio.to_thread(prefs.read, user_id)
@@ -1390,37 +1367,6 @@ def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int,
         last_position=last_position, anytime=prefs.skip_anytime(user_id),
     )
     return {**skipped, "version": _moved_on(found["session"], user_id=user_id)}
-
-
-def _session_xp(user_id: str) -> dict:
-    """What the header's star reads BEFORE the first answer (§6.3, §3.3).
-
-    The design shows a running total from question one; until now the
-    chip had nothing to show until an answer came back, so the star was
-    simply absent for the whole first question.
-
-    ``latest_total`` rather than ``current_total``: the cached ledger head
-    is one row, and it is the number the counter will tick away FROM when
-    the first answer lands, so reading the same source keeps the first
-    tick continuous instead of jumping to a freshly recomputed figure.
-
-    Never raises. A missing total costs the header a chip; it must not
-    cost the student the session they asked for.
-    """
-    from services import mastery_xp_service
-    from services.xp_source import mastery_xp_on
-
-    try:
-        if not mastery_xp_on(user_id):
-            return {"total": 0, "delta": 0, "enabled": False}
-        return {
-            "total": int(mastery_xp_service.latest_total(user_id)),
-            "delta": 0,
-            "enabled": True,
-        }
-    except Exception:  # noqa: BLE001 - a starless header, never a 500
-        logger.warning("quiz_v2: xp total unavailable", exc_info=True)
-        return {"total": 0, "delta": 0, "enabled": False}
 
 
 def _resume_details(user_id: str, session_id: str) -> dict:
@@ -1741,13 +1687,9 @@ async def complete(session_id: str, *, user_id: str) -> dict:
     """Spec §7: finalise and hand back the summary."""
     rendered = await asyncio.to_thread(
         session_service.render, session_id, user_id=user_id)
-    # The session's NET mastery XP, both rounds (handoff §6.8). It was
-    # stamped as 0 on every session: each answer records its own change and
-    # nothing added them up, so the summary's total had nothing to show.
     retried = await asyncio.to_thread(_retry_answers, session_id)
-    net = _net_xp(rendered["items"], retried)
     session = await asyncio.to_thread(
-        session_service.complete, session_id, user_id=user_id, xp_delta=net)
+        session_service.complete, session_id, user_id=user_id)
     answered = [i for i in rendered["items"] if i.get("responses")]
     correct = sum(
         1 for i in answered if i["responses"][-1].get("outcome") == "correct")
@@ -1876,14 +1818,6 @@ def _retry_answers(session_id: str) -> dict[str, list[dict]]:
         logger.warning("quiz_v2: retry answers unavailable for %s", session_id,
                        exc_info=True)
         return {}
-
-
-def _net_xp(items: list[dict], retried: dict[str, list[dict]]) -> int:
-    """What every answer of a session moved the student's XP by, summed
-    over both rounds."""
-    main = (r for item in items for r in item.get("responses") or [])
-    retry = (r for rows in retried.values() for r in rows)
-    return sum(int(r.get("xp_delta") or 0) for r in (*main, *retry))
 
 
 def _with_retry_answers(items: list[dict],

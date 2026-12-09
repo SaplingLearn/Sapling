@@ -435,7 +435,7 @@ def run_quiz_v2(args: argparse.Namespace) -> tuple[list[Finding], int]:
     conn = _db_conn()
     wanted = (
         "quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses",
-        "quiz_v2_item_events", "mastery_xp_events",
+        "quiz_v2_item_events",
     )
     present = {
         r["table_name"]
@@ -462,8 +462,6 @@ def run_quiz_v2(args: argparse.Namespace) -> tuple[list[Finding], int]:
         responses=rows("quiz_v2_item_responses",
                        "id, item_id, round, attempt, answer_json, feedback_json"),
         events=rows("quiz_v2_item_events", "id, meta"),
-        xp_events=rows("mastery_xp_events",
-                       "id, user_id, amount, total_after, created_at"),
     )
     return findings, 0
 

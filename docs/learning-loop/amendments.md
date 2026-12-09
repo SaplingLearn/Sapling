@@ -541,14 +541,15 @@ in §13:
   nudges a weak format UP), never by the grader. Approved by owner
   (2026-12-03).
 
-- **A165**: XP is the mastery number, read and never written.
-  `learning/shown_mastery.py` is the ONE function every surface calls for
-  "how much of this concept does the student have", so the graph's
-  percentage, the quiz meter and the XP total cannot disagree; a concept
-  moved only by a neighbour's propagation shows 0, not the BKT prior.
-  `learning/mastery_xp.py` is 1,000x the sum of it. No new writer: XP is
-  derived on every read, so it can go down, and it never feeds belief.
-  Approved by owner (2026-12-03).
+- **A165**: the mastery number a student sees is read and never written.
+  `learning/shown_mastery.py` is the ONE function the quiz's surfaces call
+  for "how much of this concept does the student have", so the launcher's
+  tiles, the session view and the readiness rollups cannot disagree; a
+  concept moved only by a neighbour's propagation shows 0, not the BKT
+  prior. No new writer: the number is derived on every read, so it can go
+  down, and it never feeds belief. Approved by owner (2026-12-03). As
+  approved it also derived an XP total from this number; that half was
+  withdrawn before release.
 
 - **A166**: staff may propose a quiz v2 item as a check-item SEED.
   `learning/quiz_item_seeds.py` decides eligibility (A131's bars: enough

@@ -297,18 +297,6 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # Quiz v2 has no flag: it is the quiz (owner, 2026-12-08). The
     # `feature_flags` row 20261206200000_quiz_v2_flag.sql seeded is left
     # behind by that decision and nothing reads it.
-    # docs/design/quiz-v2.md §9.4: XP becomes 1,000 x the sum of the mastery
-    # the knowledge graph shows, so it rises and FALLS with what the student
-    # actually knows. Turned on for EVERYONE at once, never by percentage: a
-    # leaderboard mixing two XP scales means nothing. Client-visible: the XP
-    # chip, the hero card and the daily-goal ring read the scale from it.
-    # Lossless both ways — award_xp keeps writing xp_events while it is on,
-    # those rows just are not counted. Kill switch: SAPLING_FLAG_MASTERY_XP=off.
-    FlagDef("mastery_xp", ("off", "on"),
-            "XP from mastery: a student's XP is 1,000 x the mastery shown on "
-            "their knowledge graph, updated after every graded answer, and it "
-            "can go down. Levels use XP/10 and the daily goal is x10. Off: the "
-            "activity-XP ledger, unchanged.", True),
     FlagDef("open_access", ("off", "on"),
             "Open access: lift the waitlist requirement, so anyone who signs in "
             "gets in. They are added to the waitlist unapproved and go back to "

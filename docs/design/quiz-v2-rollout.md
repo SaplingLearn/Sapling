@@ -4,14 +4,13 @@ How to take the new quiz from "merged, off" to "on for everyone", and how to
 stop if it goes wrong. Written for the person doing it, not as a summary of
 the design — for that, read `docs/design/quiz-v2.md`.
 
-Two flags gate everything:
+One flag gates everything:
 
 | flag | scope | default | what it does |
 |---|---|---|---|
 | `quiz_v2` | per user | off | the `/api/quiz/v2` router 404s while it is off, so the feature does not exist for that student |
-| `mastery_xp` | **global** | off | XP is read from mastery instead of the activity ledger (§9.4) |
 
-With both off the product behaves exactly as it does today. That is pinned,
+With it off the product behaves exactly as it does today. That is pinned,
 not hoped: `tests/test_quiz_learning_flags_off.py` holds the old quiz's
 request and route flow byte-identical.
 
@@ -21,7 +20,7 @@ request and route flow byte-identical.
 
 ### Apply the migrations
 
-Eight, all append-only and all applied against a local Postgres 15 during
+All append-only, and all applied against a local Postgres 15 during
 development:
 
 ```
@@ -29,7 +28,6 @@ development:
 20261206200100_quiz_v2_sessions.sql
 20261206200200_quiz_v2_items_responses.sql
 20261206200300_quiz_v2_sources.sql
-20261206200400_mastery_xp.sql
 20261206200500_mastery_events_quiz_surface.sql
 20261206200600_quiz_v2_events.sql
 20261206200700_chunk_profiles.sql
@@ -62,17 +60,6 @@ dotenv -f .env.staging run -- python scripts/backfill_chunk_profiles.py --course
 
 Safe to stop and re-run: it asks for the unprofiled chunks each pass, so a
 second run does what the first did not reach and re-does nothing.
-
-### Baseline the XP ledger
-
-Only when you are about to turn `mastery_xp` on. It writes one
-`cause='baseline'` row per student so nobody's first post-flag answer is
-credited with their entire history:
-
-```bash
-dotenv -f .env.staging run -- python scripts/backfill_mastery_xp.py --dry-run
-dotenv -f .env.staging run -- python scripts/backfill_mastery_xp.py
-```
 
 ---
 
@@ -127,7 +114,7 @@ about something — read the items before turning the flag on for anyone else.
 
 ---
 
-## 3. The staff check — 20 sessions
+## 3. The staff check — 18 sessions
 
 Run these yourself before any student sees it. One line each, and the point
 is the ones that are *supposed* to be refused.
@@ -145,7 +132,7 @@ is the ones that are *supposed* to be refused.
 
 **Answering (7)**
 
-7. A correct `mc` → mastery bar moves, XP rises, key revealed after.
+7. A correct `mc` → mastery bar moves, key revealed after.
 8. A wrong `mc` marked **Sure** → a misconception is recorded; check
    `misconceptions` for the row.
 9. Three hints then Skip → skip unlocks only at the third, item returns at
@@ -155,7 +142,7 @@ is the ones that are *supposed* to be refused.
     → refused.
 12. An `explain` answer pasted from the passage → graded, scored, and marked
     assisted (A164).
-13. Check twice very fast → one response row, one XP row.
+13. Check twice very fast → one response row, one evidence write.
 
 **Finishing (4)**
 
@@ -166,14 +153,10 @@ is the ones that are *supposed* to be refused.
 17. Leave mid-quiz, return within 7 days → resumes on the first unanswered
     item with the stopwatch restored.
 
-**The flags (3)**
+**The flag (1)**
 
 18. `quiz_v2` off for your user → every `/api/quiz/v2` path 404s, and the old
     quiz is unchanged.
-19. `mastery_xp` off → `/api/gamification/me` returns the ledger's numbers,
-    exactly as before.
-20. `mastery_xp` on, then off again → the old numbers come back. Nothing is
-    rewritten; the seam just reads the other source.
 
 ---
 
@@ -181,10 +164,6 @@ is the ones that are *supposed* to be refused.
 
 `quiz_v2` is per-user, so roll it the usual way: yourself, then staff, then
 a cohort, then everyone. Watch between each step.
-
-`mastery_xp` is **global and goes on for everyone at once** — never by
-percentage. Two students on different XP scales share one leaderboard, and
-that is a bug nobody can explain. Run the baseline backfill first.
 
 ### What to watch (§13)
 
@@ -199,18 +178,15 @@ that is a bug nobody can explain. Run the baseline backfill first.
 
 ### Stopping
 
-Both flags have env kill switches that beat every stored rule:
+The flag has an env kill switch that beats every stored rule:
 
 ```bash
 SAPLING_FLAG_QUIZ_V2=off
-SAPLING_FLAG_MASTERY_XP=off
 ```
 
 Turning `quiz_v2` off strands nothing: a session in progress becomes
 unreachable rather than lost, and resumes if you turn it back on inside the
-7-day window. Turning `mastery_xp` off restores the ledger's numbers
-immediately — `award_xp` never stopped writing `xp_events`, so the old
-total is still correct and nothing has to be rebuilt.
+7-day window.
 
 **What a rollback does not undo:** evidence. A quiz answer is graded
 evidence and moves mastery through the single writer, exactly as a Tutor

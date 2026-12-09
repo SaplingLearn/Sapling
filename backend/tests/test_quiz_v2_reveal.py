@@ -125,7 +125,6 @@ def stored(monkeypatch):
             "items": [dict(i) for i in box["items"]],
             "resume_position": None})
     monkeypatch.setattr(wire, "_named_concepts", lambda *a, **k: [])
-    monkeypatch.setattr(wire, "_session_xp", lambda user_id: {})
     monkeypatch.setattr(wire.prefs, "read", lambda user_id: {})
     return box
 

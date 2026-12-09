@@ -161,7 +161,7 @@ def test_every_payload_value_is_a_number_an_enum_or_an_id(logged):
         outcome="correct", credit=1.0, grader="deterministic", ms=1, hints=0,
         wager="sure", round_name="main", attempt=1, moved=True)
     telemetry.completed(user_id="u1", session_id="qs_1", answered=5,
-                        correct=4, elapsed_ms=1, xp_delta=118)
+                        correct=4, elapsed_ms=1)
     for row in logged:
         for key, value in row["payload"].items():
             if isinstance(value, dict):
@@ -173,6 +173,6 @@ def test_every_payload_value_is_a_number_an_enum_or_an_id(logged):
 def test_the_whole_payload_key_set_is_fixed_per_event(logged):
     """A dict the caller fills in eventually gets a prompt put in it."""
     telemetry.completed(user_id="u1", session_id="qs_1", answered=5,
-                        correct=4, elapsed_ms=90_000, xp_delta=118)
+                        correct=4, elapsed_ms=90_000)
     assert set(logged[0]["payload"]) == {
-        "session_id", "answered", "correct", "elapsed_ms", "xp_delta"}
+        "session_id", "answered", "correct", "elapsed_ms"}

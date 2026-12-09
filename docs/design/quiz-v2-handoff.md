@@ -1,5 +1,5 @@
 > **Still current, but as a LOOKUP only.** Start from `design-handoff/BUILD.md`;
-> come here for the data model, XP, mastery, evidence and flags.
+> come here for the data model, mastery, evidence and flags.
 
 # Quiz v2 — full handoff for Claude Code
 
@@ -25,9 +25,8 @@ generates questions from the student's own library material (labelled by source,
 general practice), judges whether each question is useful before serving it (spec §16), grades every
 type (deterministically or with the learning system's AI grader, with a "couldn't check" path), and
 sends every graded answer into the AI learning system (PR #866) as evidence, so mastery, review and
-misconceptions are the learning system's. XP becomes 1,000 × the sum of the mastery shown on the
-student's knowledge graph and is shown live after each answer (spec §9.4). Everything ships behind
-the `quiz_v2` and `mastery_xp` flags, and must pass the verification gate in spec §21.
+misconceptions are the learning system's. The quiz awards no XP: it shows the mastery change after
+each answer (spec §9.4). Everything must pass the verification gate in spec §21.
 
 ## 1. Decisions you must not reopen (spec §0, §15)
 
@@ -36,7 +35,7 @@ the `quiz_v2` and `mastery_xp` flags, and must pass the verification gate in spe
 | Scope of this PR | Phases 2 (backend) and 3 (frontend) in **one PR** on `feat/quiz-v2`. Phase 4 (deleting the old quiz) is a **separate later PR**; do not start it. |
 | Evidence channels | Existing channels only; mapping in spec §8.2. |
 | Mastery | The learning system's learner model; no new mastery math or columns. 100% = `bkt.is_mastered`. |
-| XP | `round(1000 × Σ shown_mastery)` over the student's graph; can drop; live per answer; behind global flag `mastery_xp`; activity XP not counted while on; levels on XP/10; daily goal ×10. Spec §9.4. |
+| XP | None. Quiz v2 awards and shows no XP; the mastery change is what a student sees per answer. The app's activity XP is untouched. Spec §9.4. |
 | Evidence timing | Committed **per graded answer** (receipt = response id), not at session complete. |
 | Models | Haiku 5.5 for every new quiz_v2 slot, every preset. No Sonnet. Learning-loop slots unchanged. |
 | Dictation | Browser Web Speech API only; mic hidden when unsupported. |
@@ -55,7 +54,7 @@ the `quiz_v2` and `mastery_xp` flags, and must pass the verification gate in spe
    squash, amend pushed commits, or force-push.
 3. **Commit messages follow the repo rule** (`CONTRIBUTING.md`): Conventional Commits,
    `type(scope): imperative summary` (≤ ~72 chars), blank line, a short body saying why. Types:
-   `feat`, `fix`, `test`, `refactor`, `docs`, `chore`. Scopes: `quiz-v2`, `learning`, `xp`, `db`,
+   `feat`, `fix`, `test`, `refactor`, `docs`, `chore`. Scopes: `quiz-v2`, `learning`, `db`,
    `frontend`. Examples: `feat(db): add quiz_v2 items and responses tables`,
    `feat(learning): derive part_of weight on Evidence (A-row Q1)`,
    `test(quiz-v2): grade every sort answer shape`.
@@ -67,8 +66,8 @@ the `quiz_v2` and `mastery_xp` flags, and must pass the verification gate in spe
    steers the grader, budget check before every model call, encrypt at the boundaries, no student text
    in events. Follow `docs/learning-loop/contributing.md` for every learning-system change, and test it
    in the same commit (spec §21.1–§21.2).
-6. **Flags:** all new behaviour behind `quiz_v2` (per user) and XP display behind `mastery_xp`
-   (global). With both off, the product behaves exactly as today. Do not change the old quiz.
+6. **Flags:** none. Quiz v2 is the quiz at `/quiz` (a clean swap, owner 2026-12-08), under the
+   `hide_quiz` nav gate. Do not change the old quiz engine the Tutor still runs on.
 7. **Migrations** are new, append-only files with a UTC prefix (`date -u +%Y%m%d%H%M%S`), committed
    before (or with) the code that uses them, with RLS and grants. Never edit an existing migration.
 8. **Hermetic tests:** every new agent has a function-mode handler; no test calls a live model.
@@ -135,7 +134,7 @@ Check each result before moving on. If a step fails, stop and tell the owner exa
 
 - Follow the plan **in order**: Phase 2 steps 0–22, checkpoint, Phase 3 steps 1–20, checkpoint.
 - For each step: re-read the spec sections it names → write tests first for logic (graders, evidence
-  mapping, XP, planner, fit, usefulness, copy check, hints, retry, diagrams) → implement → run checks →
+  mapping, planner, fit, usefulness, copy check, hints, retry, diagrams) → implement → run checks →
   commit (one or more) → push every 2–4 commits → tick the step in the PR body checklist
   (`gh pr view --json body -q .body > /tmp/body.md`, edit, `gh pr edit --body-file /tmp/body.md`).
 - **Reuse, don't duplicate.** Spec §19.1 lists the learning-system modules to reuse. If you are writing
@@ -162,7 +161,7 @@ ruff check .
 python scripts/lint_ratchet.py
 lint-imports
 python scripts/type_ratchet.py
-python -m pytest tests/ -q -k "quiz_v2 or wipe or bundle or purge or flags or learning or xp or gamification"
+python -m pytest tests/ -q -k "quiz_v2 or wipe or bundle or purge or flags or learning"
 ```
 Before **every** frontend commit (from `frontend/`):
 ```bash
@@ -201,8 +200,8 @@ before continuing.
 **Merging:** tell the owner to merge with a **merge commit** (not squash), so every commit stays in
 history (`CONTRIBUTING.md` allows both; squash would collapse them into one).
 
-**Rollout (owner, after merge):** `scripts/backfill_mastery_xp.py` → `mastery_xp` on for all →
-`quiz_v2` staff → 10% → 50% → 100% (spec §14). Phase 4 is a new PR afterwards.
+**Rollout (owner, after merge):** `docs/design/quiz-v2-rollout.md`. There is no XP backfill to run.
+Phase 4 is a new PR afterwards.
 
 ## 8. Continuing in a new session
 
@@ -232,8 +231,7 @@ history (`CONTRIBUTING.md` allows both; squash would collapse them into one).
   Conventional Commits.
 - Every plan step for Phases 2–3 ticked; every §6 lane green (or explicitly run by the owner); CI green.
 - All 26 types work end to end and match the reference; every graded answer reaches the learning system
-  exactly as spec §8.2 says; XP equals 1,000 × Σ shown mastery and updates per answer; with both flags
-  off, nothing changes for students.
+  exactly as spec §8.2 says; the mastery change is shown per answer and no XP is awarded.
 - Simulation report attached; the §21.4 staging/live steps handed to the owner with instructions.
 
 ---

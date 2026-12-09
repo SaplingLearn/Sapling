@@ -38,11 +38,7 @@ from db.connection import table
 from models.study_guide import GUIDE_FORMAT
 from services.academics import clear_academics_caches, current_term, resolve_offering
 from services.account_bundle import account_exists
-from services.account_seed.quiz_v2_rows import (
-    QuizV2Accumulator,
-    mastery_xp_rows,
-    quiz_v2_rows,
-)
+from services.account_seed.quiz_v2_rows import quiz_v2_rows
 from services.account_wipe import wipe_account_data
 from services.auth_guard import clear_account_state_cache
 from services.encryption import bind, encrypt_if_present, encrypt_json
@@ -91,7 +87,6 @@ INSERT_ORDER = (
     "sessions",
     "messages",
     "xp_events",
-    "mastery_xp_events",
 )
 
 
@@ -209,7 +204,6 @@ def _course_rows(
     today: date,
     rows: dict[str, list[dict]],
     activity: list[tuple[str, str, str, date]],
-    quiz_v2: QuizV2Accumulator,
 ) -> None:
     """Append one course's rows to ``rows``; record XP-earning activity as
     (rule_key, source_type, source_id, day) in ``activity``."""
@@ -338,7 +332,7 @@ def _course_rows(
     # Quiz v2 sessions, items, answers and the learner state behind "due".
     quiz_v2_rows(
         user_id, course, course_id=rc.course_id, node_ids=node_ids, doc_ids=doc_ids,
-        today=today, rows=rows, acc=quiz_v2,
+        today=today, rows=rows,
     )
 
     # Notes (+ concept links).
@@ -567,14 +561,11 @@ def build_rows(
     """Every row the seed inserts, per table — no I/O."""
     rows: dict[str, list[dict]] = {name: [] for name in INSERT_ORDER}
     activity: list[tuple[str, str, str, date]] = []
-    quiz_v2 = QuizV2Accumulator()
     for course, rc in zip(pack.courses, resolved, strict=True):
         _course_rows(
             user_id, course, rc,
             term_start=term_start, today=today, rows=rows, activity=activity,
-            quiz_v2=quiz_v2,
         )
-    rows["mastery_xp_events"], _ = mastery_xp_rows(user_id, quiz_v2)
     rows["xp_events"] = _xp_rows(
         user_id, activity,
         total_xp=pack.total_xp, streak_days=pack.streak_days, today=today,
@@ -630,15 +621,8 @@ def seed_account(user_id: str, major: str, *, today: date | None = None) -> dict
             created[name] = len(rows[name])
 
     total_xp = sum(r["amount"] for r in rows["xp_events"])
-    # Quiz v2's mastery XP cache = the ledger's head (spec §3.6b); a pack
-    # with no v2 state leaves the column the wipe reset (0).
-    mastery_cache = (
-        {"mastery_xp": rows["mastery_xp_events"][-1]["total_after"]}
-        if rows["mastery_xp_events"] else {}
-    )
     table("users").update(
         {
-            **mastery_cache,
             "onboarding_completed": True,
             "total_xp": total_xp,
             "level": level_for_xp(total_xp),

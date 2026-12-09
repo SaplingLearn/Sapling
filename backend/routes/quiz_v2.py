@@ -226,10 +226,11 @@ async def retry_round(session_id: str,
 @router.post("/sessions/{session_id}/complete")
 async def complete_session(session_id: str,
                            user_id: str = Depends(self_user)) -> dict:
-    """Finish: streak, achievements, summary. Claim-once (spec §7).
+    """Finish: stamp the session and return the summary. Claim-once
+    (spec §7).
 
-    Evidence and XP were written per answer, so a double-tapped Finish
-    stamps nothing twice.
+    Evidence was written per answer, so a double-tapped Finish stamps
+    nothing twice.
     """
     return await wire.complete(session_id, user_id=user_id)
 
@@ -362,7 +363,7 @@ async def self_assess_item(item_id: str, request: Request,
     """"I got it" / "I missed it" on an ungraded answer (spec §5.4).
 
     Stored for the score and for calibration. Never evidence: it moves
-    neither mastery nor XP, and the response says so.
+    no mastery, and the response says so.
     """
     body = await _body(request)
     return await run_in_threadpool(

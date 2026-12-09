@@ -26,12 +26,6 @@ actually IN the database after a real session ran through the real stack:
 (e) **A served item was never a dropped one.** Checking refuses an item
     before it is stored, so a stored item carrying a `dropped` gate verdict
     means something wrote past the pipeline.
-
-(f) **XP is derived, not invented.** Every `mastery_xp_events` row's
-    `total_after` must equal the running sum of its amounts for that
-    student: the ledger is append-only and each row states where the total
-    landed, so a mismatch means a writer outside
-    `services/mastery_xp_service.py`.
 """
 
 from __future__ import annotations
@@ -210,40 +204,12 @@ def gate_findings(items: list[dict]) -> list[Finding]:
     )]
 
 
-def xp_findings(xp_events: list[dict]) -> list[Finding]:
-    """(f) Every ledger row's `total_after` is the running sum."""
-    by_user: dict[str, list[dict]] = {}
-    for row in xp_events:
-        by_user.setdefault(str(row.get("user_id")), []).append(row)
-
-    broken: list[str] = []
-    for rows in by_user.values():
-        running = 0
-        for row in sorted(rows, key=lambda r: str(r.get("created_at") or "")):
-            running += int(row.get("amount") or 0)
-            if int(row.get("total_after") or 0) != running:
-                broken.append(str(row.get("id")))
-    if not broken:
-        return []
-    return [Finding(
-        oracle=_ORACLE,
-        summary=(
-            "mastery_xp_events.total_after is not the running sum: the "
-            "ledger is append-only and each row states where the total "
-            "landed (§3.6b), so a mismatch means a writer outside "
-            "services/mastery_xp_service.py or a row inserted out of order"
-        ),
-        evidence={"ids": _sample(broken)},
-    )]
-
-
 def quiz_v2_findings(
     *,
     sessions: list[dict],
     items: list[dict],
     responses: list[dict],
     events: list[dict],
-    xp_events: list[dict],
 ) -> list[Finding]:
     """Every quiz v2 judgement, over rows the gatherer already read."""
     rows_by_table = {
@@ -257,7 +223,6 @@ def quiz_v2_findings(
         *ownership_findings(items, responses, sessions),
         *attempt_findings(responses),
         *gate_findings(items),
-        *xp_findings(xp_events),
     ]
 
 
@@ -268,5 +233,4 @@ __all__ = [
     "ownership_findings",
     "quiz_v2_findings",
     "sealed_findings",
-    "xp_findings",
 ]

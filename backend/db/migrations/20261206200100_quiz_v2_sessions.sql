@@ -41,9 +41,6 @@ CREATE TABLE IF NOT EXISTS quiz_v2_sessions (
     elapsed_ms      INTEGER NOT NULL DEFAULT 0 CHECK (elapsed_ms >= 0),
     -- The sum of the served items' recommended times (services/quiz_v2/catalog.py).
     budget_ms       INTEGER NOT NULL DEFAULT 0 CHECK (budget_ms >= 0),
-    -- Written at completion. Signed: mastery XP can fall over a session
-    -- (spec §9.4), so this is not >= 0.
-    xp_delta        INTEGER,
     generation_json JSONB NOT NULL DEFAULT '{}'::jsonb,  -- plaintext: statuses, counts, ids
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     started_at      TIMESTAMPTZ,

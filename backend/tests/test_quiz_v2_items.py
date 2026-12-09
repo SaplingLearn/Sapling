@@ -1,10 +1,9 @@
 """Answering one question (step 18; spec §5, §7, §8, §9.2).
 
 The order inside `answer` is what these tests are mostly about. Grade, save,
-write evidence, then XP, then the misconception feed, then reveal — and
-every step after a failure must not happen, because a student whose answer
-was not counted has not demonstrated anything and must not be charged or
-credited for it.
+write evidence, then the misconception feed, then reveal — and every step
+after a failure must not happen, because a student whose answer was not
+counted has not demonstrated anything.
 
 The key reveal being LAST is the one to keep: a request that dies between
 grading and saving has shown the student nothing (invariant 6).
@@ -27,7 +26,6 @@ class FakeStore:
         self.status = status
         self.responses: list[dict] = []
         self.events: list[dict] = []
-        self.xp: list[tuple[str, int]] = []
         self.returning: list[tuple[str, int]] = []
         self.key_reads = 0
         self.item = {
@@ -83,9 +81,6 @@ class FakeStore:
         self.responses.append(row)
         return row
 
-    def set_response_xp(self, response_id, delta):
-        self.xp.append((response_id, delta))
-
     def log_item_event(self, *, session_id, event_type, item_id=None, meta=None):
         self.events.append({"type": event_type, "item_id": item_id,
                             "meta": meta or {}})
@@ -110,10 +105,6 @@ def refuse(_mapped):
     raise AssertionError("evidence must not be written here")
 
 
-def sync_xp(_user_id, _response_id):
-    return 118, 23410
-
-
 def body(correct=True, **kw):
     answer = {"selected": [0]} if correct else {"selected": [1]}
     base = {"round": store.MAIN, "attempt": 1, "answer": answer,
@@ -123,8 +114,7 @@ def body(correct=True, **kw):
 
 
 def answer(fake, **kw):
-    options = {"user_id": "u1", "body": body(), "commit_evidence": commit,
-               "sync_xp": sync_xp}
+    options = {"user_id": "u1", "body": body(), "commit_evidence": commit}
     options.update(kw)
     return items.answer("qi_1", **options)
 
@@ -145,12 +135,6 @@ def test_the_mastery_change_comes_back_with_the_answer(fake):
     assert out["mastery"]["concepts"][0]["after"] == 0.64
 
 
-def test_xp_follows_the_evidence(fake):
-    out = answer(fake)
-    assert out["xp"] == {"delta": 118, "total": 23410, "enabled": True}
-    assert fake.xp == [("qr_0", 118)]
-
-
 def test_the_feedback_never_carries_the_client_request_id_back(fake):
     """It is an idempotency token, not something the student's screen needs,
     and echoing internals is how they end up depended on."""
@@ -168,42 +152,6 @@ def test_an_excluded_answer_moves_nothing_and_says_why(fake):
     out = answer(fake, commit_evidence=refuse)
     assert out["mastery"]["moved"] is False
     assert out["mastery"]["unmoved_reason"]
-
-
-def test_an_answer_that_moved_nothing_earns_no_xp(fake):
-    """A student whose answer was not counted has not demonstrated
-    anything."""
-    fake.item["generation_meta"] = {"gate": "practice"}
-    out = answer(fake, commit_evidence=refuse)
-    assert out["xp"]["delta"] == 0
-    assert fake.xp == []
-
-
-def test_an_answer_that_moved_nothing_keeps_the_xp_the_header_shows(fake):
-    """With XP on, "nothing moved" is +0 on the same total. It used to be
-    `enabled: False`, the flag-off answer, and the header's star vanished
-    after any practice question."""
-    fake.item["generation_meta"] = {"gate": "practice"}
-    out = answer(fake, commit_evidence=refuse,
-                 xp_now=lambda _user: {"total": 23410, "delta": 0, "enabled": True})
-    assert out["xp"] == {"delta": 0, "total": 23410, "enabled": True}
-    assert fake.xp == []
-
-
-def test_an_answer_that_moved_nothing_shows_no_xp_while_xp_is_off(fake):
-    fake.item["generation_meta"] = {"gate": "practice"}
-    out = answer(fake, commit_evidence=refuse,
-                 xp_now=lambda _user: {"total": 0, "delta": 0, "enabled": False})
-    assert out["xp"] == {"delta": 0, "total": 0, "enabled": False}
-
-
-def test_a_counted_answer_shows_no_xp_while_xp_is_off(fake):
-    """The sync answers None when the flag is off. A (0, 0) passed through
-    as numbers read "0 XP" in the header of a student with no mastery XP."""
-    out = answer(fake, sync_xp=lambda _user, _response: None)
-    assert out["mastery"]["moved"] is True
-    assert out["xp"] == {"delta": 0, "total": 0, "enabled": False}
-    assert fake.xp == []
 
 
 def test_an_answer_that_moved_nothing_closes_no_misconception(fake):
@@ -240,6 +188,47 @@ def test_the_same_submission_twice_returns_the_stored_result(fake):
     assert len(fake.responses) == 1
 
 
+def test_a_replayed_answer_has_the_shape_of_a_first_answer(fake):
+    """The client reads `mastery` and `can_try_again` off every answer. A
+    replay used to come back without either, and the feedback card broke on
+    the retried request it was meant to rescue."""
+    first = answer(fake, body=body(client_request_id="abc"))
+    second = answer(fake, body=body(client_request_id="abc"))
+    assert set(second) == set(first)
+    assert second["key"] == first["key"]
+    assert second["feedback"] == first["feedback"]
+    assert second["can_try_again"] is False
+    # The first request wrote the evidence. This one wrote none and says so.
+    assert second["mastery"] == {
+        "moved": False, "unmoved_reason": items.REPLAYED, "concepts": []}
+
+
+def test_a_replayed_held_back_answer_has_the_same_shape_too(fake):
+    first = answer(fake, body=body(correct=False, client_request_id="abc"))
+    second = answer(fake, body=body(correct=False, client_request_id="abc"))
+    assert set(second) == set(first)
+    assert second["can_try_again"] is True
+    assert second["mastery"]["concepts"] == []
+
+
+def test_the_loser_of_a_double_tap_gets_the_same_shape(fake):
+    """Two taps of Check race: the second insert is a no-op and that request
+    is answered from the winner's row."""
+    first = answer(fake, body=body())
+    seen = fake.responses_for
+    calls = {"n": 0}
+
+    def nothing_stored_yet_then_the_winner(item_ids):
+        calls["n"] += 1
+        return {"qi_1": []} if calls["n"] == 1 else seen(item_ids)
+
+    fake.responses_for = nothing_stored_yet_then_the_winner
+    second = answer(fake, body=body(), commit_evidence=refuse)
+    assert set(second) == set(first)
+    assert second["mastery"]["moved"] is False
+    assert len(fake.responses) == 1
+
+
 def test_a_different_submission_to_an_answered_item_is_refused(fake):
     answer(fake, body=body(client_request_id="abc"))
     with pytest.raises(QuizV2Error) as caught:
@@ -249,9 +238,9 @@ def test_a_different_submission_to_an_answered_item_is_refused(fake):
 
 def test_a_second_grading_is_never_run_for_one_attempt(fake):
     answer(fake, body=body(client_request_id="abc"))
-    answer(fake, body=body(client_request_id="abc"))
+    # Evidence is written once: a replay that reached the writer would raise.
+    answer(fake, body=body(client_request_id="abc"), commit_evidence=refuse)
     assert len(fake.responses) == 1
-    assert len(fake.xp) == 1
 
 
 # ── Try again (§9.2) ────────────────────────────────────────────────────────
@@ -543,7 +532,7 @@ def test_a_self_assessment_is_never_evidence(fake):
     out = items.self_assess("qi_1", user_id="u1", got_it=True)
     assert out["mastery"]["moved"] is False
     assert out["mastery"]["unmoved_reason"] == "self_assessed"
-    assert out["xp"]["delta"] == 0
+    assert "xp" not in out
 
 
 def test_a_self_assessment_is_stored_under_its_own_grader(fake):

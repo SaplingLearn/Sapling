@@ -151,14 +151,13 @@ def reported(
 
 def completed(
     *, user_id: str, session_id: str, answered: int, correct: int,
-    elapsed_ms: int, xp_delta: int, request_id: str | None = None,
+    elapsed_ms: int, request_id: str | None = None,
 ) -> None:
     _log(COMPLETED, user_id=user_id, request_id=request_id, payload={
         "session_id": session_id,
         "answered": answered,
         "correct": correct,
         "elapsed_ms": int(elapsed_ms),
-        "xp_delta": int(xp_delta),
     })
 
 

@@ -1,12 +1,12 @@
-"""The mastery number a student SEES on one concept (quiz v2 §9.4).
+"""The mastery number a student SEES on one concept (quiz v2 §8.4).
 
-One function, called by everything that shows mastery: the knowledge graph's
-skill, the quiz summary's meters, and the mastery-XP total. They cannot
-disagree, because disagreeing is the failure this module exists to prevent —
-a graph that reads 100% beside an XP total computed from 0.9847 would make
+One function, called by everything in the quiz that shows mastery: the
+launcher's concept tiles, the session view and the readiness rollups. They
+cannot disagree, because disagreeing is the failure this module exists to
+prevent — a tile that reads 100% beside a meter drawn from 0.9847 would make
 both numbers untrustworthy, and a student cannot tell which one lied.
 
-The rule (spec §8.4, §9.4):
+The rule (spec §8.4):
 
 * **mastered → exactly 1.0.** `bkt.is_mastered` is the learner model's own
   definition: belief at or above `BKT_MASTERED` AND at least
@@ -14,10 +14,9 @@ The rule (spec §8.4, §9.4):
   never enough, which is why a long run of multiple choice cannot buy it.
 * **otherwise the decayed belief**, which is what `read_states` has already
   decayed to now — so a concept the student has not touched for a month reads
-  lower today than it did then, and the XP falls with it.
+  lower today than it did then.
 * **a concept with no graded answer of its own is 0.0** — "Not started", never
-  the prior. A new graph is worth no XP; otherwise a student would be handed
-  thousands of XP for adding a course.
+  the prior.
 
 Pure: arithmetic over learner state. No I/O, no model, no database, and in
 particular no WRITE — this derives a number from the learner model and never
@@ -28,8 +27,7 @@ from __future__ import annotations
 
 from learning import bkt
 
-#: Spec §9.4: a mastered concept is worth exactly this, so the graph's
-#: "100%" and the XP's 1,000 are the same statement.
+#: Spec §8.4: a mastered concept shows exactly this, on every surface.
 MASTERED_SHOWN = 1.0
 
 #: A concept with no graded answer of its own. Not the BKT prior: the prior
@@ -64,8 +62,8 @@ def shown_mastery(state, *, measured: bool | None = None) -> float:
 def is_mastered(state) -> bool:
     """The learner model's own definition, unchanged (spec §8.4).
 
-    Here rather than inline at each caller so the Mastered check, the 100%
-    and the 1,000 XP are one decision.
+    Here rather than inline at each caller so the Mastered check and the
+    100% are one decision.
     """
     if state is None:
         return False
@@ -76,7 +74,7 @@ def is_mastered(state) -> bool:
 
 def _clamp(value: float) -> float:
     """A stored belief outside 0..1 is a corrupt row, not a reason to crash a
-    page or hand out unbounded XP."""
+    page."""
     return min(1.0, max(0.0, value))
 
 

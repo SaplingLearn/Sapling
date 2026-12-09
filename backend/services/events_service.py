@@ -80,7 +80,7 @@ quiz_v2.item_answered         quiz      session_id, item_id, type, outcome, cred
 quiz_v2.ungraded              quiz      session_id, item_id, type, reason (§5.4: a failure
                                         of ours, watched separately from a wrong answer)
 quiz_v2.reported              quiz      session_id, item_id, type, reason (never the note)
-quiz_v2.completed             quiz      session_id, answered, correct, elapsed_ms, xp_delta
+quiz_v2.completed             quiz      session_id, answered, correct, elapsed_ms
 quiz_v2.abandoned             quiz      session_id, answered, total
 quiz_v2.generation_failed     quiz      session_id, code, step
 quiz.items_gated              system    questions, grounded, and a count per gate code

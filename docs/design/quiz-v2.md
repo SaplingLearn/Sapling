@@ -1,5 +1,5 @@
 > **Still current, but as a LOOKUP only.** Start from `design-handoff/BUILD.md`;
-> come here for the data model, XP, mastery, evidence and flags.
+> come here for the data model, mastery, evidence and flags.
 
 # Quiz v2 — design (Phase 1 of 3)
 
@@ -42,7 +42,7 @@ Phases 2 and 3 ship in **one PR** (`feat/quiz-v2`, many commits, flag off). Phas
 | Learning-system rule changes | The owner (Jack) approves the §19.4 amendments himself; they are recorded as A-rows and do not wait on another reviewer. |
 | Spec approval | The owner approved this spec (2026-12-03). The learning-system changes it makes must still be **checked and tested** before rollout (§21). |
 | Retry | At most 5 questions, chosen by value (§9.3); the rest are left to the learning system's review queue. |
-| XP | **XP = 1,000 × the sum of every concept's mastery shown on the student's knowledge graph** (a mastered concept is worth 1,000). It goes up and **down** with mastery (wrong answers, decay). It is shown live after every answer. Stated confidence, hints and attempts have no separate XP effect; they act only through mastery. Details §9.4. |
+| XP | **None.** Quiz v2 awards no XP and shows none. An answer moves mastery, and the mastery change is what the quiz shows after every answer. Stated confidence, hints and attempts act only through mastery. Details §9.4. |
 | Models | Haiku 5.5 for every quiz_v2 agent slot, including "Best for next exam" (no Sonnet escalation). Env-overridable like every slot. The learning loop's own slots (grader, `quiz_check`) keep their configured models. |
 | Dictation | Browser speech only (Web Speech API). Unsupported browser → the mic button is hidden; no server transcription. |
 | Label diagrams | Curated templates first; otherwise the Anthropic model generates a diagram **as typed data** (never raw SVG), drawn by our own renderer and verified before serving; unverifiable → the type is substituted. Details §4.16. |
@@ -111,7 +111,6 @@ Free text (prompts, options, answers, feedback, transcripts) is **encrypted** wi
 | stopwatch_on | bool | |
 | elapsed_ms | int | stopwatch total, client-reported, server-clamped (§9.5) |
 | budget_ms | int | Σ recommended time of the served items (§4 table) |
-| xp_delta | int | final, written at completion |
 | generation_json | jsonb | step statuses, counts, model ids, `request_id` (plaintext, no student text) |
 | created_at / started_at / completed_at / abandoned_at | timestamptz | |
 
@@ -159,7 +158,6 @@ Index `(user_id, status, created_at desc)` for resume and history.
 | grader | text | `deterministic` \| `ai` \| `self` |
 | grader_confidence | real null | AI grader only |
 | feedback_json | jsonb 🔒 | verdict text, per-part marks, misconception tag, rubric marks |
-| xp_delta | int | |
 | answered_at | timestamptz | |
 
 `UNIQUE (item_id, round, attempt)` = idempotency (a retried POST returns the stored row).
@@ -190,21 +188,12 @@ review, strong-observation counts), the append-only journal `node_mastery_events
 `node_mastery_events` through a learning-loop amendment (§19.4): `surface_type` (the quiz type key) and
 `part_index`. Staleness, decay and "mastered" are read from the learner model (§8.4–8.5).
 
-### 3.6b `mastery_xp_events` (XP from mastery, §9.4)
-
-Append-only, one row per change of a student's mastery XP: `id, user_id, amount int (signed),
-total_after int, cause text CHECK in ('quiz_answer','sync','baseline'), source_id uuid null (the
-`quiz_item_responses.id` for `quiz_answer`), idempotency_key text, created_at`. UNIQUE
-`(user_id, idempotency_key)`. Plaintext, no student text. Plus a cache column `users.mastery_xp int
-not null default 0` (= latest `total_after`). Per-user table: added to wipe, bundle (recomputed on import
-like `total_xp`) and purge. RLS: students SELECT own rows; writes are service-only (like `xp_events`).
-
 ### 3.7 Migrations
 
 One file per concern, UTC-prefixed, append-only (`db/migrations/README.md`):
 `…_quiz_v2_sessions.sql`, `…_quiz_v2_items_responses.sql`, `…_quiz_v2_events.sql`,
 `…_quiz_v2_sources.sql`, `…_chunk_profiles.sql`, `…_mastery_events_quiz_surface.sql` (the two journal columns, §19.4),
-`…_mastery_xp.sql` (§3.6b table + `users.mastery_xp`), `…_quiz_v2_flag.sql` (registers `quiz_v2` and `mastery_xp`). Each with RLS + grants per
+`…_quiz_v2_flag.sql` (seeds the `quiz_v2` flag row). Each with RLS + grants per
 `20261108094129_rls_policies.sql` conventions.
 
 ---
@@ -425,7 +414,7 @@ answered the returning copy.
 Attempt 2: after a wrong or partly right main-round answer the student may **Try again** once
 (design handoff §6.2; §15.16).
 Attempt-2 credit drives the score; for mastery it is the learning system's same-session recheck
-(§8.2), with no extra multiplier, and XP follows mastery (§9.4).
+(§8.2), with no extra multiplier.
 
 ### 5.2 Deterministic parsers
 
@@ -468,7 +457,7 @@ confidence, empty/garbage input the parser rejects (e.g. non-number in `calc` �
 ungraded, with feedback "That isn't a number").
 Behaviour: outcome `ungraded`, show the model answer and "We couldn't check this one. Compare with the
 model answer:" + **I got it** / **I missed it** buttons. Self-assessment stored with `grader='self'`
-for the score and calibration only. It is never evidence (§8.2), so it moves neither mastery nor XP. A background job re-grades ungraded responses once (job `quiz_v2.regrade`); a later
+for the score and calibration only. It is never evidence (§8.2), so it moves no mastery. A background job re-grades ungraded responses once (job `quiz_v2.regrade`); a later
 verdict updates the response and, if the session is still open, the summary.
 
 ### 5.5 Misconceptions (through the learning system)
@@ -630,7 +619,7 @@ exemptions like the other flagged routers). Errors use the #540 envelope
 | GET | `/sessions/{id}/items` | the questions written so far (payloads, no keys) |
 | GET | `/sessions/{id}` | full session for render/resume (payloads, no keys for unanswered items) |
 | POST | `/sessions/{id}/start` | marks `in_progress`, sets `started_at`, stopwatch on/off |
-| POST | `/items/{id}/answer` | grade one attempt → verdict, credit, feedback, key reveal; commits this answer's evidence and returns the mastery change and XP delta |
+| POST | `/items/{id}/answer` | grade one attempt → verdict, credit, feedback, key reveal; commits this answer's evidence and returns the mastery change |
 | POST | `/items/{id}/hint` | returns hint n (1..3); records event; idempotent per n |
 | POST | `/items/{id}/skip` | allowed after 3 hints (simulation rule); moves item to the end as `returning` |
 | POST | `/items/{id}/self-assess` | for `ungraded`: `{got_it: bool}` |
@@ -641,7 +630,7 @@ exemptions like the other flagged routers). Errors use the #540 envelope
 | PATCH | `/sessions/{id}/progress` | keeps the answer being written: `{item_id, draft, wager?, version?}`; read back as `session.draft` (§15.19) |
 | GET | `/sessions/{id}/hub-delta?tz_offset_min` | what a finished quiz changed on the Study hub (§15.18) |
 | POST | `/sessions/{id}/hub-delta/seen` | the hub has played that update |
-| POST | `/sessions/{id}/complete` | finalises: streak, completion achievements, summary payload (evidence and XP were already written per answer; claim-once) |
+| POST | `/sessions/{id}/complete` | finalises: stamps the session and returns the summary payload (evidence was already written per answer; claim-once) |
 | POST | `/sessions/{id}/abandon` | leave dialog "Leave" (progress kept, resumable 7 days) |
 | GET | `/resume?course_id` | the newest resumable session (Study hub "Resume quiz" card) |
 | GET | `/history` / `/history/{id}` | past sessions + per-item review |
@@ -659,13 +648,14 @@ POST /items/{id}/answer
         "key": { /* revealed */ },
         "mastery": {"moved": true, "unmoved_reason": null,
                     "concepts": [{"concept_id": "…", "name": "Photosynthesis", "before": 0.52, "after": 0.638}]},
-        "xp": {"delta": 118, "total": 23410, "enabled": true},
         "can_try_again": true }
 ```
 
 Status codes: 400 malformed answer for the type (client bug, not a wrong answer); 404 not your item;
 409 already answered this `(round, attempt)` → returns the stored result with 200 instead when the
-`client_request_id` matches; 410 session abandoned/expired; 422 wager missing in the main round
+`client_request_id` matches (the same shape as a first answer; its `mastery` is
+`{"moved": false, "unmoved_reason": "replayed", "concepts": []}`, because the first request wrote the
+evidence and this one wrote none); 410 session abandoned/expired; 422 wager missing in the main round
 (simulation requires a wager before Check); 429 grader rate limit → `ungraded`; 503 never for grading
 (degrades to `ungraded`).
 
@@ -681,7 +671,7 @@ Status codes: 400 malformed answer for the type (client bug, not a wrong answer)
   `Evidence` (`backend/learning/evidence.py`), in one evidence transaction **per graded answer**
   (`learning/evidence_transaction.py`, operation receipt keyed by the `quiz_item_responses.id`, so a
   retried answer POST never double-counts). Committing per answer is what lets the quiz show the
-  mastery change and XP live.
+  mastery change live.
 - **Belief changes only by the model's arithmetic** (invariant 3): BKT with the observation's channel
   guess/slip, weights derived in code from flags (assisted, recheck, low grader confidence,
   multi-part), one-hop asymmetric propagation along prerequisite edges, FSRS rating per observation.
@@ -713,7 +703,7 @@ Correctness and weight:
   observations: `mc` correct + `mc_reasoned` wrong.
 - **Near-correct structured answers** (`sequence`/`sort`/`connect`/`label`/`highlight`/`position`/`sketch`
   with credit ≥ 0.8 but < 1): `correct = true` with the `near` flag → half weight; below 0.8 →
-  `correct = false`. Partial credit still drives score, XP and feedback as in §5.
+  `correct = false`. Partial credit still drives score and feedback as in §5.
 - **Help:** quiz hints are ladder rungs (§19.3): hint 1 = H1, hint 2 = H2 (cited passage), hint 3 = H3.
   The grade carries the **help floor** (`learning/help_ledger.py::max_help`): correct after H1–H3 →
   assisted, half weight, FSRS Hard; a Study-guide open on the concept during the item counts as H2.
@@ -722,8 +712,7 @@ Correctness and weight:
 - **AI-graded items:** the grader's `confidence < GRADER_LOW_CONFIDENCE` halves the weight (existing
   rule); "couldn't check" + self-assessment is **never evidence** (only a graded answer is).
 - **Stated confidence** ("How sure?": Guessing / Fairly sure / Sure) is stored as
-  `student_confidence` for calibration (A127) and misconceptions (A146) — **never a weight**. It has
-  no XP effect either (§9.4).
+  `student_confidence` for calibration (A127) and misconceptions (A146) — **never a weight**.
 - **Exclusions:** an item the gates did not verify (A145), one carrying an evidence-excluding lint flag
   (A132), a reported item, or a farm-guard-blocked concept (A100, rolling 24 h) is scored and shown
   but not evidence; the summary states why (`mastery_unmoved` reasons, `services/quiz/unmoved.py`).
@@ -775,15 +764,15 @@ Back/× everywhere returns to where the student came from (`?from=hub|guide|tree
 |---|---|
 | Wager | required before Check in the main round (`unsure`/`fairly`/`certain`, keys 1–3). Not in retry. |
 | Check | enabled when the type's "answered" rule holds (§4). Enter = Check. |
-| Hint | up to 3, H key. They are ladder rungs H1–H3 (§19.3); a correct answer after any hint is assisted (half weight), so it earns less mastery and therefore less XP. |
+| Hint | up to 3, H key. They are ladder rungs H1–H3 (§19.3); a correct answer after any hint is assisted (half weight), so it earns less mastery. |
 | Skip | unlocked after 3 hints, or always with the student's "Skip anytime" setting (§15.16); item returns at the end once (`returning`). Not offered in the retry round or on the last question. |
 | Try again | once, after a wrong or partly right main-round answer (attempt 2, a same-session recheck). The first attempt's response carries the verdict only: the key, the explanation and the per-part marks come with the final attempt (§15.16). A quick review's questions get one attempt (design handoff §6.2). |
 | How to answer (?) | animated preview from `qtype-previews.js`. |
 | Study guide | opens the guide section for the concept in a side sheet (does not pause the stopwatch). |
-| Report a problem | from the feedback card; the item is excluded from mastery and XP. |
+| Report a problem | from the feedback card; the item is excluded from mastery. |
 | Leave (×) | dialog: Leave (session `abandoned`, resumable) / Keep going. |
 | Dictation | `explain`, `scenario`, `short`: Web Speech API in the browser only; unavailable → mic hidden. |
-| XP | top bar shows the student's XP total; after each Check the feedback card shows the change ("+118 XP · Photosynthesis 52% → 64%", or "−40 XP" in neutral grey, never red alarm styling). Hidden when the `mastery_xp` flag is off. |
+| Mastery | after each Check the feedback card shows the concept's change ("Photosynthesis 52% → 64%"). No XP is shown anywhere in the quiz. |
 
 ### 9.3 Retry round
 
@@ -797,54 +786,24 @@ Picks up to **5** of the main-round **wrong** items:
 
 Retry items are **isomorphs** of the missed items (same concept, type, difficulty; a surface the student has not met), so they are real evidence (§8.2). They are written one per miss, when the miss happens, and not with the main batch (§15.17). The rest are handed to the learning system's review queue, not a separate list (§19.2).
 
-### 9.4 XP = mastery (owner decision, replaces activity XP)
+### 9.4 The mastery a student sees (and no XP)
 
-**Definition.** `mastery_xp(user) = round(1000 × Σ shown_mastery(node))` over every concept node on
-the student's knowledge graph (subject roots excluded). `shown_mastery` is **the exact number the
-graph shows** for that node: 1.0 when `bkt.is_mastered` holds, otherwise the decayed belief the graph
-displays. It lives in one pure function, `learning/shown_mastery.py::shown_mastery`, which the graph
-read, the quiz summary meters and XP all call, so they cannot disagree (if the graph currently computes
-its number inline, switch it to this function in the same commit and keep its tests green). Pure
-function `learning/mastery_xp.py::mastery_xp(nodes, states, now)`; it reads learner state and never
-writes it (not a second writer).
+**Shown mastery.** `shown_mastery(node)` is the 0..1 number the quiz shows for a concept: 1.0 when
+`bkt.is_mastered` holds, otherwise the decayed belief, and 0 for a concept with no graded answer of
+its own ("Not started", never the BKT prior). It lives in one pure function,
+`learning/shown_mastery.py::shown_mastery`, which the launcher's concept tiles, the session view and
+the readiness rollups all call, so they cannot disagree. It reads learner state and never writes it
+(not a second writer).
 
-**Consequences.** A mastered concept is worth 1,000 XP. A correct strong answer that moves a concept
-from 52% to 64% earns +118 XP (one question earns a meaningful amount without a 5% mastery jump); a
-wrong answer that lowers mastery loses XP; decay between sessions lowers XP. XP can drop; it never goes
-below 0 (it is a sum of non-negative numbers).
+**No XP.** Quiz v2 has no XP of its own. There is no XP ledger, no XP column on a session or a
+response, no XP flag, and nothing in the quiz shows an XP number. Completing a quiz v2 session awards
+no activity XP, streak or achievement either: `POST /sessions/{id}/complete` stamps the session and
+returns the summary. The app's activity XP (`xp_events`, `award_xp`, levels, the leaderboard, the daily
+goal) is unchanged and is not part of this design.
 
-**Recording** (`services/mastery_xp_service.py`, the only writer of §3.6b):
-`sync(user_id, cause, source_id=None) -> (delta, total)` computes `mastery_xp` now, compares it with the
-latest `total_after`, and appends one row with the difference (none if 0). Called:
-- after each answer's evidence transaction commits, `cause='quiz_answer'`, `source_id` = response id,
-  idempotency key `quiz_answer:<response id>` (a retried POST writes nothing new);
-- at quiz session start, `cause='sync'`, so decay and other surfaces' changes since the last sync are not
-  credited to the first answer;
-- on `GET /api/gamification/me`, `cause='sync'`, at most once per hour per user (key
-  `sync:<user>:<UTC hour>`), so decay and tutor/loop changes show up;
-- once per user by `scripts/backfill_mastery_xp.py` (`cause='baseline'`) when the flag is turned on.
-
-**Where it is shown.** Behind a global flag `mastery_xp` (server + client visible, default off; turned on
-for all users at once, never by percentage, so the leaderboard stays on one scale). A seam
-`services/xp_source.py` answers "total XP, level, XP since T, best day" from `mastery_xp_events` when the
-flag is on and from the existing `xp_events` ledger when it is off. `gamification_service.read_me_inputs`,
-`me_payload`, the leaderboard, `/activity` and the achievement readers `level` and `xp_in_day` read only
-through the seam. Flag off → today's behaviour exactly; flag back off → old numbers return (nothing is
-rewritten).
-
-**Activity XP.** `award_xp` is unchanged and keeps writing `xp_events` (quiz completion, uploads, notes,
-achievement payouts), so turning the flag off is lossless, but while the flag is on those rows are not
-counted: XP is mastery only. Badges still unlock as before.
-
-**Scale.** With the flag on, levels use the existing `growth_stages` curve on `mastery_xp / 10`
-(constant `MASTERY_XP_LEVEL_DIVISOR = 10` in `services/xp_source.py`), and the daily goal shown is
-`users.daily_goal_xp × 10` (default 500 XP/day). "Today's XP" is the net sum of today's rows (can be
-negative; the goal ring shows 0 when negative). The level shown can drop; only a rise triggers the
-level-up toast.
-
-**Not XP.** Stated confidence (wager), hints, attempt number, retry round, self-assessment and reports
-have no XP rule of their own; they matter only through the evidence they produce. An excluded item
-(§8.2) moves neither mastery nor XP and the feedback says why.
+**Not a weight.** Stated confidence (wager), hints, attempt number, retry round, self-assessment and
+reports matter only through the evidence they produce. An excluded item (§8.2) moves no mastery and the
+feedback says why.
 
 ### 9.5 Stopwatch and time
 
@@ -926,7 +885,7 @@ thinned labels, What you learned), leave dialog.
 ## 12. Tests
 
 - **Unit:** each type's validator and grader (correct/partial/wrong/ungraded/garbage), number/unit
-  parser, Kendall credit, sketch key points, retry picker, XP, and the **response → Evidence mapping** for every type
+  parser, Kendall credit, sketch key points, retry picker, and the **response → Evidence mapping** for every type
   (channel, per-part `part_of`, `near`, help floor, recheck, exclusions, self-assessed = no evidence),
   asserted against `learning/bkt.py` outcomes (wrong lowers, strong-channel correct raises more, three
   strong unassisted observations reach mastered). The learning loop's own invariant suite
@@ -956,11 +915,10 @@ wager), `.ungraded`, `.reported`, `.completed`, `.abandoned`; LLM usage via `rec
 The goal is a **complete replacement**: when Phase 4 merges, no code path, route, table writer or test
 of the old quiz remains, and every screen that used to open the old quiz opens the new one.
 
-1. Merge the Phases 2–3 PR (dark: `quiz_v2` and `mastery_xp` off). 2. Pass the §21.4 gate. 3. Run
-`scripts/backfill_mastery_xp.py`, then turn `mastery_xp` on for everyone. 4. `quiz_v2` on for staff →
-10% → 50% → 100%, each step gated by the live eval (§12) and the error dashboards (§13). 5. Phase 4 (a separate PR) performs the §18
+1. Merge the Phases 2–3 PR (dark: `quiz_v2` off). 2. Pass the §21.4 gate. 3. `quiz_v2` on for staff →
+10% → 50% → 100%, each step gated by the live eval (§12) and the error dashboards (§13). 4. Phase 4 (a separate PR) performs the §18
 checklist, deletes the old code and the `quiz_v2` flag (the new quiz becomes unconditional), and archives
-the old tables. 6. A final migration drops the archived tables after 90 days.
+the old tables. 5. A final migration drops the archived tables after 90 days.
 
 ## 15. Owner decisions (all resolved, 2026-12-03)
 
@@ -969,7 +927,8 @@ the old tables. 6. A final migration drops the archived tables after 90 days.
 3. **Dictation:** browser speech only.
 4. **Models:** Haiku 5.5 for all quiz_v2 slots, including "Best for next exam".
 5. **Amendments:** the owner approves them; each §19.4 row is an A-row "approved by owner".
-6. **XP:** 1,000 × Σ shown mastery; can drop; live per answer (§9.4).
+6. **XP:** none. The quiz shows the mastery change per answer and awards no XP (§9.4; the
+   2026-12-03 "XP = mastery" decision was withdrawn by the owner).
 7. **Phase 4:** separate PR after 100% rollout.
 8. **PR #846 migration:** check before Phase 4 (§22).
 
@@ -1044,10 +1003,9 @@ New questions found during implementation are added here as they are answered by
       attempt as well, which contradicted invariant 6 for anyone who opened the network tab. The
       stored row keeps the whole feedback; the final attempt and the summary show it.
     - Evidence is unchanged: the first attempt is still evidence and the second is still a
-      same-session recheck (§8.2). What changed is the announcement. The first attempt's XP and
-      mastery movement are not shown; the final attempt shows one number for the whole question
-      and the concept's mastery from where it stood before the first attempt (handoff §6.1:
-      "attempt 1 wrong or partly right changes no XP").
+      same-session recheck (§8.2). What changed is the announcement. The first attempt's
+      mastery movement is not shown; the final attempt shows the concept's mastery from where
+      it stood before the first attempt (handoff §6.1).
     - "Skip anytime" is the student's own setting (`user_settings.quiz_skip_anytime`, default
       off; `GET`/`PATCH /api/quiz/v2/prefs`; Settings → Quiz → "Hints and skip"). A column on
       `user_settings` and not a flag, because it is a preference every student has, not a gate.
@@ -1077,8 +1035,6 @@ New questions found during implementation are added here as they are answered by
       prompt, type and why it was picked: `sure` for a Fairly sure or Certain wager, `weak` for a
       concept under 30% shown mastery) and `more_saved` (questions, where
       `saved_to_quick_review` counts concepts).
-    - A session's `xp_delta` is now the sum of its answers' changes over both rounds. It was
-      stamped 0 at completion.
 
 18. **The Study hub's progress update reads a snapshot** (2026-12-06; design handoff §8.6).
     Decided by Claude Code during the takeover, pending owner review.
@@ -1168,7 +1124,7 @@ New questions found during implementation are added here as they are answered by
       drops being a sort and a position question that had drifted off their concept.
     - **Open, for the owner:** an item is evidence only when the gates verify it (A145), and
       the blind solve can verify five types (six with `label`, which has its own solve).
-      Every other type is served as practice: answering it moves no mastery and earns no XP.
+      Every other type is served as practice: answering it moves no mastery.
       That is the rule as written in `gating.py` before this work ("anything else returns
       None rather than being guessed at"), but it had never run against a real checker, and
       it means a real session of mixed types moves mastery on a minority of its questions.
@@ -1390,7 +1346,7 @@ Every item shows a source chip, and a "Why this question?" popover on the feedba
 | Student skips everything | Returning copies at the end; never answered = skipped; small negative evidence. |
 | Student leaves mid-quiz, comes back days later | Resume card; decay not applied mid-session. |
 | Student retakes the same concept right away | Repetition guard gives new items; mastery gain smaller (η on low N, same E). |
-| Wrong answer key reported | Item excluded from mastery/XP, counted for analytics, regenerated from then on. |
+| Wrong answer key reported | Item excluded from mastery, counted for analytics, regenerated from then on. |
 | AI grader down | "Couldn't check" path; self-assess; background regrade. |
 | Provider fully down at generation | Error screen with retry; nothing charged. |
 | Two devices at once | Idempotent answers; one completion. |
@@ -1531,7 +1487,7 @@ UI and one-format generation are replaced; the learning modules it calls are reu
 | Q6 | Format profile read by the learner brief and `practice_formats` | `learning/learner_brief.py`, new `learning/format_profile.py` (pure) | structured data only; never steers the grader (invariant 8) |
 | Q7 | Staff "propose as check-item seed" from quiz items | admin review queue | quiz still serves no check item |
 | Q8 | Remove `exam_twin` (v2 is practice-only) | `learning/quiz_session_mode.py`, route, UI | farm guard semantics unchanged for practice |
-| Q10 | XP shown during the quiz (top bar total + per-answer change), overriding W7.D1's "no XP in the session top bar" for the quiz surface only. XP is derived from learner state (§9.4), read-only | `docs/learning-loop/w7-*.md` decision note; `learning/shown_mastery.py`, `learning/mastery_xp.py` (pure) | no new writer to `learner_state`; XP never feeds belief |
+| Q10 | One function for the mastery number the quiz shows (§9.4): 1.0 when mastered, else the decayed belief, 0 with no graded answer of its own. Derived from learner state, read-only. No XP is shown in the quiz, so W7.D1's "no XP in the session top bar" holds here too | `learning/shown_mastery.py` (pure) | no new writer to `learner_state`; the shown number never feeds belief |
 | Q9 | A `copied` written answer (§5.2) counts as assisted: `Evidence.assisted` derived from the copy check, never from the caller | `learning/evidence.py` derivation + `services/quiz_v2/grading/copy_check.py` (pure, over `stem_match`/`leak` primitives) | weight derived in code; no new threshold (reuses `LEAK_PROVENANCE_MIN_TOKENS`) |
 
 No new channels are added (owner decision): every v2 observation uses an existing channel, so
@@ -1594,7 +1550,7 @@ the quiz adds the checks below.
 | Q8 remove Exam Twin | no `session_mode` path left; farm-guard tests for practice unchanged |
 | Q9 copy check | homoglyph / zero-width / re-punctuated pastes of the stem, passage and hint text are all caught; paraphrases and a shared opening phrase are not; copied correct → assisted weight; text never shown → never `copied` |
 | §4.0 shared scenarios | each member graded alone; a later member states earlier results; group gated as a whole; retry isomorph gets a new scenario |
-| §9.4 mastery XP | `mastery_xp` equals 1000 × Σ `shown_mastery` for fixture graphs (mastered node = 1000; decayed node uses decayed value); graph read and XP use the same function; per-answer delta equals the before/after difference; a retried answer POST writes no second row; decay sync lowers XP; flag off → seam returns ledger values unchanged; wipe/bundle/purge cover the table; `mastery_xp` modules in the invariant suite's PURE_MODULES / no-writer scans |
+| §9.4 shown mastery | a mastered node shows exactly 1.0; belief alone is never mastered; an unmastered node shows its decayed belief; a node with no graded answer of its own shows 0; a corrupt belief is clamped; `shown_mastery.py` in the invariant suite's PURE_MODULES / no-writer scans |
 | §4.16 generated diagrams | schema rejects raw SVG/HTML/CSS strings; geometry checks reject out-of-box and overlapping slots; blind-solve failure → dropped + substituted; renderer test: no `dangerouslySetInnerHTML`, only allow-listed elements; unverified diagram is never evidence |
 | §8.2 mapping | one test per type: response → exact list of `Evidence` (channel, correct, part_of, near, help, recheck); excluded cases produce none and the right `mastery_unmoved` reason |
 

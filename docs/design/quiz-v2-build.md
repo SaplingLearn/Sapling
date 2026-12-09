@@ -234,7 +234,6 @@ nothing about.
 | Seam | Stubbed to |
 |---|---|
 | `_commit_evidence` | `[]` — nothing reaches `apply_graph_update` |
-| `_sync_xp` | `None` — no `mastery_xp` |
 | `_void_evidence` | `False` — nothing was written, so nothing to void |
 | `read_states` (4 sites, via `_read_states`) | `{}` |
 | `open_for` (misconceptions) | `set()` |
@@ -275,14 +274,8 @@ any account. `/api/quiz` and the old question engine remain only because the
 Tutor's in-chat quiz, its practice exam and the chat Practice pane run on
 them.
 
-One flag is left, in the admin UI at **`/admin` → Feature flags**
-(`frontend/src/components/screens/admin/FeatureFlags.tsx`):
-
-- **`mastery_xp`** — set the **global** variant to `on`, not a user target. It
-  resolves globally (`flag_on(FLAG, None)`), so a per-user target does nothing
-  and `/api/flags` reporting `on` is misleading. With the global off every XP
-  element renders dark. By API (admin session and a recent re-auth):
-  `PATCH /api/admin/flags/mastery_xp`.
+No flag is left for the quiz. Mastery XP and its `mastery_xp` flag were
+removed: the quiz shows the mastery change and no XP.
 
 **c. Then seed — this is how you see all 26 types with no API keys.**
 
@@ -535,17 +528,16 @@ missing.**
 1. **The Gemini embeddings key is out of credit (HTTP 402).** Blocks generation
    from a student's files and real source chips. Top up the project, or move
    provider and re-embed `course_chunks`. Anthropic has no embeddings API.
-2. **`mastery_xp` global flag is off** — all XP renders dark.
-3. **A first answer on a concept adds ~798 XP** and drops shown mastery 96%→80%.
-   Every existing student sees this once per concept. What is an unmeasured
-   concept with a prior worth?
-4. **Only 5 of 26 types can move mastery.** Widen the rule, or accept 20 types as
+2. **A first answer on a concept drops shown mastery 96%→80%.** Every existing
+   student sees this once per concept. What is an unmeasured concept with a
+   prior worth?
+3. **Only 5 of 26 types can move mastery.** Widen the rule, or accept 20 types as
    practice-only?
-5. **The 8 s written-grading limit** vs a measured median of 5.4 s, slowest 7.3 s
+4. **The 8 s written-grading limit** vs a measured median of 5.4 s, slowest 7.3 s
    — one correct dialogue answer already timed out.
-6. **Wager stakes copy** ("+10 if right, −5 if wrong") states the retired XP
+5. **Wager stakes copy** ("+10 if right, −5 if wrong") states the retired XP
    rules and is hidden. New copy, or drop the captions?
-7. The retry tag's gold-brown `#8a5a1c` has no token.
+6. The retry tag's gold-brown `#8a5a1c` has no token.
 
 Also never yours: merging #985, marking it ready, or rebasing the base branch.
 
@@ -560,7 +552,7 @@ Also never yours: merging #985, marking it ready, or rebasing the base branch.
 | `docs/design/quiz-v2-implementation-plan.md` | superseded |
 | `design-handoff/PLAN.md` | superseded (local-only, gitignored) |
 | `design-handoff/HANDOFF.txt` | superseded (local-only, gitignored) — the prose of the HTML container |
-| `docs/design/quiz-v2.md` | **keep**, but only as a lookup when this file sends you there: it is the owner-approved contract for the data model, XP, mastery, evidence and flags |
+| `docs/design/quiz-v2.md` | **keep**, but only as a lookup when this file sends you there: it is the owner-approved contract for the data model, mastery, evidence and flags |
 | `docs/design/quiz-v2-handoff.md` | **keep** as a lookup, same reason |
 | `docs/design/quiz-v2-rollout.md` | **keep** — it is for after the build, not during |
 

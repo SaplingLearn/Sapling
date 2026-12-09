@@ -94,8 +94,6 @@ CREATE TABLE IF NOT EXISTS quiz_v2_item_responses (
     grader             TEXT NOT NULL CHECK (grader IN ('deterministic', 'ai', 'self')),
     grader_confidence  REAL CHECK (grader_confidence >= 0.0 AND grader_confidence <= 1.0),
     feedback_json      TEXT,                             -- 🔒 verdict, per-part marks, misconception
-    -- Signed: a wrong answer lowers mastery, so it lowers XP (spec §9.4).
-    xp_delta           INTEGER NOT NULL DEFAULT 0,
     answered_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     -- The idempotency contract (spec §7): one row per (item, round, attempt).
     -- A retried POST with the same client_request_id returns this row instead

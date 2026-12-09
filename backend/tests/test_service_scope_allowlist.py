@@ -341,15 +341,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/social_cache_service.py", "save_summary", "runs_as_service"): "room_summaries cache",
     ("services/streak_service.py", "touch_streak", "runs_as_service"): "users streak columns",
     ("services/users_search.py", "paginate_users", "runs_as_service"): "admin directory of every user",
-    # Quiz v2 §9.4: the mastery-XP ledger and the users cache beside it.
-    ("services/mastery_xp_service.py", "current_total", "runs_as_service"):
-        "reads the whole graph and its learner_state to total the XP",
-    ("services/mastery_xp_service.py", "latest_total", "runs_as_service"):
-        "users.mastery_xp is a service-only cache column",
-    ("services/mastery_xp_service.py", "_already_written", "runs_as_service"):
-        "mastery_xp_events is INSERT-only for the backend, SELECT-own for students",
-    ("services/mastery_xp_service.py", "sync", "runs_as_service"):
-        "appends mastery_xp_events and refreshes users.mastery_xp",
     # Quiz v2 §3.5b: chunk_profiles is service-only (bucket E). A profile
     # describes a chunk, and who may read a chunk is decided by
     # chunk_visibility on the chunk itself, not by RLS on its description.
@@ -383,7 +374,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
             "mark_returning": "moves a skipped item to the end of its own session",
             "save_response": "writes the student's own answer",
             "responses_for": "answers to items of a session proved to be theirs",
-            "set_response_xp": "stamps the XP a graded answer earned",
             "log_item_event": "quiz_v2_item_events is INSERT-only for the backend",
             "item_counts": "counts a session's items without decrypting them",
             "item_keys": "every key of a finished session, in one read",
@@ -409,10 +399,6 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
             "read_documents": "reads documents _owned_documents already proved are theirs",
         }.items()
     },
-    ("services/xp_source.py", "totals", "runs_as_service"):
-        "reads whichever XP cache column is live off users",
-    ("services/xp_source.py", "events_since", "runs_as_service"):
-        "the leaderboard reads EVERY student's XP rows to rank them",
     ("services/xp_service.py", "award_xp", "runs_as_service"): "xp_events + users.total_xp",
     ("services/xp_service.py", "record_ledger_row", "runs_as_service"): "xp_events is SELECT-only for students",
     ("services/xp_service.py", "settle_ledger_writes", "runs_as_service"): "users.total_xp",

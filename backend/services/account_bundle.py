@@ -406,10 +406,6 @@ SPECS: tuple[_Spec, ...] = (
     _Spec("quiz_v2_items", key="session_id", parent="quiz_v2_sessions"),
     _Spec("quiz_v2_item_responses", key="item_id", parent="quiz_v2_items"),
     _Spec("quiz_v2_item_events", key="session_id", parent="quiz_v2_sessions"),
-    # §3.6b: the mastery-XP ledger. The rows travel; users.mastery_xp, the
-    # cache of the latest total_after, is recomputed on import like total_xp
-    # (_DERIVED_COUNTERS).
-    _Spec("mastery_xp_events"),
     _Spec("xp_events"),
     _Spec("user_achievements", order="achievement_id"),
     # The rest of the learning loop: post-tests, the help ledger, quiz
@@ -476,16 +472,13 @@ _GENERATED_ON_INSERT = {"misconception_attempts": ("id",)}
 
 USER_COUNTERS = (
     "total_xp", "level", "streak_count", "longest_streak", "onboarding_completed",
-    # Quiz v2 §3.6b: the mastery-XP cache, derived like total_xp.
-    "mastery_xp",
     # Not in the spec's list, but the streak is meaningless without it: the
     # next activity compares against the last active day to extend or reset.
     "last_active_date", "daily_goal_xp",
 )
 
-# Recomputed on import from the imported ledgers, never copied: total_xp and
-# level from xp_events, mastery_xp from mastery_xp_events (quiz v2 §3.6b).
-_DERIVED_COUNTERS = ("total_xp", "level", "mastery_xp")
+# Recomputed on import from the imported xp_events ledger, never copied.
+_DERIVED_COUNTERS = ("total_xp", "level")
 
 # Never copied off the profile row.
 _PROFILE_DROP = {"user_id", "avatar_url", "created_at", "updated_at"}
@@ -1096,17 +1089,6 @@ def _target_user_update(bundle: dict, prepared: dict[str, list[dict]]) -> dict:
     # is not still counted and the cache agrees with /activity on day one.
     total_xp = sum(int(r.get("amount") or 0) for r in prepared["xp_events"])
     user_update.update(total_xp=total_xp, level=level_for_xp(total_xp))
-    # users.mastery_xp is the same kind of cache over the mastery ledger
-    # (quiz v2 §3.6b): the LATEST total_after, not a sum, because each row
-    # already carries the running total. Clamped at 0 — the column is NOT
-    # NULL CHECK (>= 0), and an empty ledger means no XP yet.
-    mastery_rows = prepared.get("mastery_xp_events") or []
-    latest = max(
-        mastery_rows,
-        key=lambda r: (str(r.get("created_at") or ""), str(r.get("id") or "")),
-        default=None,
-    )
-    user_update["mastery_xp"] = max(0, int((latest or {}).get("total_after") or 0))
     return user_update
 
 

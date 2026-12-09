@@ -1176,22 +1176,18 @@ def abandon(session_id: str, *, user_id: str) -> dict:
     return {**session, **fields}
 
 
-def complete(session_id: str, *, user_id: str, xp_delta: int = 0) -> dict:
+def complete(session_id: str, *, user_id: str) -> dict:
     """Spec §7: finalise. Claim-once.
 
-    Evidence and XP were written per answer, so this writes no belief and
-    moves no mastery — it stamps the session and hands back the summary. A
-    second call returns the stored row: a double-tapped Finish must not
-    award a streak twice.
+    Evidence was written per answer, so this writes no belief and moves no
+    mastery — it stamps the session and hands back the summary. A second
+    call returns the stored row: a double-tapped Finish stamps nothing
+    twice.
     """
     session = _require(session_id, user_id)
     if session["status"] == store.COMPLETED:
         return session
-    fields = {
-        "status": store.COMPLETED,
-        "completed_at": _iso(_now()),
-        "xp_delta": int(xp_delta),
-    }
+    fields: dict = {"status": store.COMPLETED, "completed_at": _iso(_now())}
     store.update_session(session_id, user_id=user_id, **fields)
     return {**session, **fields}
 

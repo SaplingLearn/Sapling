@@ -170,8 +170,6 @@ class QuizV2Answer(BaseModel):
     grader: Literal["deterministic", "ai", "self"] = "deterministic"
     grader_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     feedback: dict[str, Any]
-    #: Signed mastery XP this answer moved (spec §9.4).
-    xp_delta: int = 0
 
     @model_validator(mode="after")
     def _consistent(self):

@@ -12,9 +12,9 @@ The order inside `answer` is the part that matters, and it is A75(a)'s:
 3. **Write evidence**, once, from the FINAL grade. A provisional grade
    raises rather than being mapped — recording a case's choice parts as the
    whole answer leaves nothing to take back.
-4. **Then** XP, and **then** the misconception feed. In that order because a
-   failed evidence write must close no misconception and credit no XP: a
-   student whose answer was not counted has not demonstrated anything.
+4. **Then** the misconception feed. In that order because a failed evidence
+   write must close no misconception: a student whose answer was not counted
+   has not demonstrated anything.
 5. **Reveal** the key.
 
 Step 5 is last on purpose. The key is read only after the answer is stored,
@@ -67,6 +67,11 @@ GRADER_SELF = "self"
 GRADER_DETERMINISTIC = "deterministic"
 GRADER_AI = "ai"
 
+#: The `unmoved_reason` of a replayed answer (the same `client_request_id`
+#: sent again, or the loser of a double tap). The first request is the one
+#: that wrote the evidence; this one wrote nothing.
+REPLAYED = "replayed"
+
 
 def _item(item_id: str, user_id: str, found: dict | None = None) -> dict:
     """The item, its session, and the ownership check.
@@ -100,8 +105,6 @@ def answer(
     body: dict,
     grade_with_ai=None,
     commit_evidence,
-    sync_xp=None,
-    xp_now=None,
     feed_misconceptions=None,
     item: dict | None = None,
 ) -> dict:
@@ -109,9 +112,9 @@ def answer(
 
     The three collaborators are injected: `grade_with_ai` finishes a
     provisional grade, `commit_evidence` is `apply_graph_update` (the single
-    writer — this module never touches learner state), and the last two are
-    the XP sync and the misconception feed. Injected so the order above can
-    be tested without a model, a database or the learning system.
+    writer — this module never touches learner state), and
+    `feed_misconceptions` is the misconception feed. Injected so the order
+    above can be tested without a model, a database or the learning system.
     """
     found = _item(item_id, user_id, item)
     round_name = str(body.get("round") or store.MAIN)
@@ -200,8 +203,6 @@ def answer(
                    attempt=attempt, hints_used=hints_used, wager=wager,
                    time_ms=int(body.get("time_ms") or 0), grader=grader,
                    mastery=mastery)
-    xp = (_award(user_id, response_id, sync_xp) if mastery.get("moved")
-          else _unchanged(user_id, xp_now))
     if mastery.get("moved") and feed_misconceptions is not None:
         _feed(found, graded, key, body, feed_misconceptions,
               hints_used=hints_used, attempt=attempt)
@@ -220,7 +221,6 @@ def answer(
     return {
         **(_held_back(shown) if again else shown),
         "mastery": mastery,
-        "xp": xp,
         "can_try_again": again,
     }
 
@@ -233,13 +233,24 @@ def _replayed(found: dict, stored: dict, existing: list[dict], round_name: str,
     still be tried again came back with the answer held back, and a retried
     request must not be the way around that. Once the second attempt
     exists the question is over and the whole answer is shown.
+
+    The same SHAPE as a first answer, `mastery` and `can_try_again`
+    included: the client reads both off every answer, and a retried request
+    that came back without them broke the feedback card. What the first
+    request moved is not stored on the response row, so `mastery` here says
+    only what is true of this request: it wrote no evidence
+    (`REPLAYED`), and it names no concept.
     """
     shown = _answer_payload(found, stored, key=key)
     taken = {int(r.get("attempt") or 0) for r in _answered(existing, round_name)}
     open_still = (_can_try_again(round_name, attempt, stored.get("outcome"),
                                  single=_one_attempt(found))
                   and (attempt + 1) not in taken)
-    return {**_held_back(shown), "can_try_again": True} if open_still else shown
+    return {
+        **(_held_back(shown) if open_still else shown),
+        "mastery": {"moved": False, "unmoved_reason": REPLAYED, "concepts": []},
+        "can_try_again": open_still,
+    }
 
 
 def _report_answer(found, graded, *, user_id, round_name, attempt,
@@ -467,43 +478,6 @@ def _commit(
     return {"moved": True, "unmoved_reason": None, "concepts": changes or []}
 
 
-def _award(user_id: str, response_id: str, sync_xp) -> dict:
-    """Spec §9.4: XP follows the evidence, never leads it.
-
-    `sync_xp` answers `(delta, total)`, or None when mastery XP is off. Off
-    has to arrive as `enabled: False` and not as a zero: the header draws
-    whatever total this carries, and "0 XP" after a counted answer tells a
-    student they have nothing rather than that the feature is not on.
-    """
-    change = sync_xp(user_id, response_id) if sync_xp is not None else None
-    if change is None:
-        return _no_xp()
-    delta, total = change
-    store.set_response_xp(response_id, int(delta))
-    return {"delta": int(delta), "total": int(total), "enabled": True}
-
-
-def _unchanged(user_id: str, xp_now) -> dict:
-    """The XP block of an answer that moved nothing (practice, ungraded,
-    excluded): no change, and the SAME total the header already shows.
-
-    It used to be `enabled: False`, which is what the flag being off looks
-    like, so with XP on the header's star vanished the moment a student
-    answered a practice question and the banner lost its XP line. `xp_now`
-    answers the session's own XP block (delta 0), or one that says off.
-    """
-    if xp_now is None:
-        return _no_xp()
-    now = xp_now(user_id) or {}
-    if not now.get("enabled"):
-        return _no_xp()
-    return {"delta": 0, "total": int(now.get("total") or 0), "enabled": True}
-
-
-def _no_xp() -> dict:
-    return {"delta": 0, "total": 0, "enabled": False}
-
-
 def _feed(found, graded, key, body, feed, *, hints_used: int, attempt: int) -> None:
     """Spec §5.5: record or close, after the evidence committed.
 
@@ -676,7 +650,7 @@ def self_assess(item_id: str, *, user_id: str, got_it: bool) -> dict:
     """Record what the student said about their own ungraded answer.
 
     For the score and for calibration. NEVER evidence — only a graded answer
-    is (invariant 2) — so this writes no evidence and no XP, and says so.
+    is (invariant 2) — so this writes no evidence, and says so.
     """
     found = _item(item_id, user_id)
     responses = store.responses_for([item_id]).get(item_id, [])
@@ -702,7 +676,6 @@ def self_assess(item_id: str, *, user_id: str, got_it: bool) -> dict:
         "got_it": bool(got_it),
         "mastery": {"moved": False, "unmoved_reason": "self_assessed",
                     "concepts": []},
-        "xp": _no_xp(),
         "session_id": found["session_id"],
     }
 

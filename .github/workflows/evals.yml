@@ -131,7 +131,6 @@ on:
       - 'backend/services/upload_validation.py'
       - 'backend/services/varied_practice.py'
       - 'backend/services/xp_service.py'
-      - 'backend/services/xp_source.py'
       # The harness's own inputs: the pinned pydantic-ai / pydantic-evals
       # versions (a provider adapter change moves what is sent) and this file.
       - 'backend/requirements.lock'

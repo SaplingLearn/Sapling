@@ -36,12 +36,6 @@ def healthy() -> dict:
         "items": [item()],
         "responses": [response()],
         "events": [{"id": "qe_1", "meta": {"rung": 1, "source": "passage"}}],
-        "xp_events": [
-            {"id": "x1", "user_id": "u1", "amount": 100, "total_after": 100,
-             "created_at": "2026-12-03T00:00:00Z"},
-            {"id": "x2", "user_id": "u1", "amount": -40, "total_after": 60,
-             "created_at": "2026-12-03T01:00:00Z"},
-        ],
     }
 
 
@@ -52,7 +46,7 @@ def test_a_healthy_database_produces_no_findings():
 
 def test_an_empty_database_produces_no_findings():
     assert quiz_v2.quiz_v2_findings(
-        sessions=[], items=[], responses=[], events=[], xp_events=[]) == []
+        sessions=[], items=[], responses=[], events=[]) == []
 
 
 # ── (a) nothing a student or a model wrote is readable ─────────────────────
@@ -189,39 +183,6 @@ def test_a_practice_item_is_allowed_to_be_stored():
     """It is served and simply never evidence — a real state, not a fault."""
     state = healthy()
     state["items"] = [item(generation_meta={"gate": "practice"})]
-    assert quiz_v2.quiz_v2_findings(**state) == []
-
-
-# ── (f) XP is derived, not invented ────────────────────────────────────────
-
-
-def test_a_total_that_is_not_the_running_sum_is_caught():
-    state = healthy()
-    state["xp_events"] = [
-        {"id": "x1", "user_id": "u1", "amount": 100, "total_after": 100,
-         "created_at": "2026-12-03T00:00:00Z"},
-        {"id": "x2", "user_id": "u1", "amount": 50, "total_after": 999,
-         "created_at": "2026-12-03T01:00:00Z"},
-    ]
-    found = quiz_v2.quiz_v2_findings(**state)
-    assert any("running sum" in f.summary for f in found)
-
-
-def test_xp_going_down_is_not_a_fault():
-    """§9.4: XP can drop — decay lowers it, a wrong answer lowers it."""
-    assert quiz_v2.quiz_v2_findings(**healthy()) == []
-
-
-def test_two_students_ledgers_are_summed_separately():
-    """One running total across users would make every multi-student stack
-    look broken."""
-    state = healthy()
-    state["xp_events"] = [
-        {"id": "a1", "user_id": "u1", "amount": 100, "total_after": 100,
-         "created_at": "2026-12-03T00:00:00Z"},
-        {"id": "b1", "user_id": "u2", "amount": 70, "total_after": 70,
-         "created_at": "2026-12-03T00:30:00Z"},
-    ]
     assert quiz_v2.quiz_v2_findings(**state) == []
 
 

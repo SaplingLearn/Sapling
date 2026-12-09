@@ -22,8 +22,7 @@ from db.connection import table
 from db.scope import service_route
 from services import academics
 from services.auth_guard import require_self
-from services import mastery_xp_service, xp_source
-from services.gamification_service import me_payload, read_me_inputs
+from services.gamification_service import events_since, me_payload, read_me_inputs
 from services.growth import stage_for_level
 from services.http_cache import (
     REVALIDATE_CACHE_CONTROL,
@@ -57,11 +56,6 @@ def get_me(user_id: str, request: Request):
     `services/gamification_service.py` — POST /api/quiz/submit returns the same
     snapshot inline (G8), and the two must never be able to disagree."""
     require_self(user_id, request)
-    # Quiz v2 §9.4: belief decays at READ, so without a periodic sync a
-    # student who has not quizzed for a month would see their XP fall only
-    # when they next answered something. At most once an hour per student,
-    # and a no-op while the flag is off.
-    mastery_xp_service.sync_periodic(user_id)
     inputs = read_me_inputs(user_id)
 
     # NOTE: daily_goal_xp is echoed in the payload the service builds but is
@@ -114,10 +108,7 @@ def get_leaderboard(user_id: str, request: Request, scope: str = "everyone"):
 
     now = datetime.now(timezone.utc)
     start = _week_start(now)
-    # Quiz v2 §9.4: whichever ledger is live. The flag is global and
-    # flipped for everyone at once precisely so a board can never mix
-    # one student's mastery XP with another's activity XP.
-    events = xp_source.events_since(None, start)
+    events = events_since(None, start)
 
     weekly: dict[str, int] = {}
     for e in events:
@@ -139,7 +130,7 @@ def get_leaderboard(user_id: str, request: Request, scope: str = "everyone"):
     # but must not keep a place (or a name) on anyone's board. The read the
     # rows need anyway decides it, BEFORE ranking, so ranks have no gaps.
     users = table("users").select(
-        "id,level,total_xp,mastery_xp,streak_count,last_active_date",
+        "id,level,total_xp,streak_count,last_active_date",
         filters={"id": f"in.({','.join(ids)})", **LIVE_USER_FILTER},
     ) if ids else []
     by_id = {u["id"]: u for u in users or []}
@@ -166,9 +157,6 @@ def get_leaderboard(user_id: str, request: Request, scope: str = "everyone"):
         return not_mod
 
     names = get_display_names(ids) if ids else {}
-    # One scale for the whole board (§9.4): the flag is global, so this is
-    # the same answer for every row on it.
-    on_mastery = xp_source.mastery_xp_on()
     rows, you = [], None
     for rank, uid in enumerate(ranked, start=1):
         u = by_id.get(uid, {})
@@ -179,10 +167,7 @@ def get_leaderboard(user_id: str, request: Request, scope: str = "everyone"):
             "name": names.get(uid, "Someone"),
             "level": level,
             "stage": stage_for_level(level).get("name"),
-            # The live ledger's cache (§9.4): the board is one scale.
-            "total_xp": int(
-                u.get("mastery_xp" if on_mastery else "total_xp") or 0
-            ),
+            "total_xp": int(u.get("total_xp") or 0),
             "week_xp": weekly.get(uid, 0),
             "streak": effective_streak(u),
             "is_you": uid == user_id,
@@ -204,7 +189,7 @@ def get_activity(user_id: str, request: Request):
     now = datetime.now(timezone.utc)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     since = today - timedelta(days=55)          # 8 weeks back
-    events = xp_source.events_since(user_id, since)
+    events = events_since(user_id, since)
 
     # NOTE: daily_goal_xp is echoed in this payload below but is not one of
     # the etag inputs. It's inert today — nothing writes users.daily_goal_xp
@@ -253,9 +238,7 @@ def get_activity(user_id: str, request: Request):
     return cached_json({
         "week": week,
         "trend": trend,
-        "daily_goal_xp": xp_source.daily_goal_xp(
-            int(u.get("daily_goal_xp") or 50), user_id=user_id
-        ),
+        "daily_goal_xp": int(u.get("daily_goal_xp") or 50),
         "tiles": {
             "week_total": week_total,
             "daily_avg": round(week_total / len(active)) if active else 0,

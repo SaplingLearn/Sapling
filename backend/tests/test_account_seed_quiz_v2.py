@@ -25,7 +25,7 @@ import pytest
 from learning import learner_state as learner_state_mod
 from learning.shown_mastery import shown_mastery
 from services import account_wipe
-from services.account_seed import quiz_v2_rows, seeder
+from services.account_seed import seeder
 from services.account_seed.packs import PACKS
 from services.account_seed.packs.biology_quiz_v2 import FRAMES, QUIZ_V2
 from services.encryption import bind, decrypt_json
@@ -128,7 +128,7 @@ def seeded(monkeypatch):
     # The real wipe, over the same fake: re-seeding must REPLACE.
     def wipe(user_id):
         removed = {}
-        for name in ("learner_state", "mastery_xp_events", "quiz_v2_sessions",
+        for name in ("learner_state", "quiz_v2_sessions",
                      "quiz_v2_items", "quiz_v2_item_responses", "graph_nodes",
                      "documents", "xp_events"):
             removed[name] = len(db.rows[name])
@@ -248,14 +248,12 @@ def _rows(db, table):
 def test_seeding_writes_every_v2_table_but_events(seeded):
     created = {t: len(seeded.rows[t]) for t in (
         "quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses",
-        "learner_state", "mastery_xp_events")}
+        "learner_state")}
     assert created["quiz_v2_sessions"] == 6
     assert created["quiz_v2_items"] == sum(len(s.items) for s in QUIZ_V2.sessions)
     assert created["quiz_v2_item_responses"] == sum(
         len(i.responses) for i in _all_items())
     assert created["learner_state"] == len(QUIZ_V2.reviews)
-    assert created["mastery_xp_events"] == 1 + sum(
-        1 for i in _all_items() for r in i.responses if r.xp_delta)
     assert "quiz_v2_item_events" not in seeded.rows
 
 
@@ -263,7 +261,6 @@ def test_ids_follow_the_writers_prefixes(seeded):
     assert all(r["id"].startswith("qs_") for r in _rows(seeded, "quiz_v2_sessions"))
     assert all(r["id"].startswith("qi_") for r in _rows(seeded, "quiz_v2_items"))
     assert all(r["id"].startswith("qr_") for r in _rows(seeded, "quiz_v2_item_responses"))
-    assert all(r["id"].startswith("mxp_") for r in _rows(seeded, "mastery_xp_events"))
 
 
 def test_sealed_columns_open_only_with_their_own_bind(seeded):
@@ -333,7 +330,6 @@ def test_finished_session_totals_equal_the_summary_services(seeded):
     every_response = [r for i in items for r in i["responses"]]
     retry = store.responses_for([str(i["id"]) for i in store.session_items(row["id"], spares=True)])
     all_rows = every_response + [r for rs in retry.values() for r in rs]
-    assert row["xp_delta"] == sum(int(r["xp_delta"]) for r in all_rows)
     assert row["elapsed_ms"] == sum(int(r["time_ms"]) for r in all_rows)
     assert row["budget_ms"] == catalog.session_budget_ms([i["type"] for i in items])
     # the skipped item is owed at the END of the main round, and is the one left
@@ -457,44 +453,12 @@ def test_the_belief_the_app_reads_is_the_one_the_graph_shows(seeded):
         assert abs(state.p_known - scores[node_id]) < 0.02, node_id
 
 
-def test_mastery_xp_ledger_agrees_with_its_cache_and_the_answers(seeded):
-    ledger = _rows(seeded, "mastery_xp_events")
-    user = _rows(seeded, "users")[0]
-    assert ledger[-1]["total_after"] == user["mastery_xp"]
-    answers = {r["id"]: r["xp_delta"] for r in _rows(seeded, "quiz_v2_item_responses")}
-    rows = [r for r in ledger if r["cause"] == "quiz_answer"]
-    assert {r["source_id"] for r in rows} == {rid for rid, xp in answers.items() if xp}
-    assert all(r["amount"] == answers[r["source_id"]] for r in rows)
-    assert all(r["idempotency_key"] == f"quiz_answer:{r['source_id']}" for r in rows)
-    assert len({r["idempotency_key"] for r in ledger}) == len(ledger)
-    running = ledger[0]["total_after"]
-    for r in ledger[1:]:
-        running += r["amount"]
-        assert r["total_after"] == running >= 0
-    seen = [r["created_at"] for r in ledger]
-    assert seen == sorted(seen)
-    # the ledger is the total AT SEED TIME; reading it back hours later decays a
-    # little further, which is what the next `sync` is for
-    assert abs(user["mastery_xp"] - quiz_v2_rows.seeded_mastery_xp(_acc(seeded))) <= 10
-
-
-def _acc(db):
-    acc = quiz_v2_rows.QuizV2Accumulator()
-    now = datetime.now(timezone.utc)
-    for r in _rows(db, "learner_state"):
-        state = learner_state_mod._from_row(r, now)  # noqa: SLF001
-        acc.states.append(quiz_v2_rows._StateView(  # noqa: SLF001
-            state.p_known, state.n_strong_unassisted, state.opps))
-    return acc
-
-
 def test_nothing_is_dated_in_the_future(seeded):
     now = datetime.now(timezone.utc).isoformat()
     for table, columns in (
         ("quiz_v2_sessions", ("created_at", "started_at", "completed_at")),
         ("quiz_v2_items", ("created_at",)),
         ("quiz_v2_item_responses", ("answered_at",)),
-        ("mastery_xp_events", ("created_at",)),
         ("learner_state", ("fsrs_last_review_at", "last_evidence_at")),
     ):
         for row in _rows(seeded, table):
@@ -508,7 +472,7 @@ def test_nothing_is_dated_in_the_future(seeded):
 def test_seeding_twice_replaces_instead_of_stacking(seeded):
     first = {t: len(seeded.rows[t]) for t in (
         "quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses",
-        "learner_state", "mastery_xp_events")}
+        "learner_state")}
     first_ids = {r["id"] for r in _rows(seeded, "quiz_v2_sessions")}
     seeder.seed_account(USER, "biology", today=TODAY)
     assert {t: len(seeded.rows[t]) for t in first} == first
@@ -522,14 +486,14 @@ def test_every_table_the_seed_writes_is_wiped_first():
 
 
 V2_TABLES = ("quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses",
-             "learner_state", "mastery_xp_events")
+             "learner_state")
 
 
 def test_a_pack_without_quiz_v2_state_writes_none():
     rows = seeder.build_rows(
         USER, BIO, [seeder.ResolvedCourse(f"c{i}", f"o{i}", c.name) for i, c in enumerate(BIO.courses)],
         term_start=TODAY - timedelta(days=40), today=TODAY)
-    assert rows["quiz_v2_sessions"] and rows["mastery_xp_events"]
+    assert rows["quiz_v2_sessions"] and rows["learner_state"]
     stripped = BIO.model_copy(update={"courses": [
         c.model_copy(update={"quiz_v2": None}) for c in BIO.courses]})
     none = seeder.build_rows(
@@ -537,8 +501,7 @@ def test_a_pack_without_quiz_v2_state_writes_none():
         [seeder.ResolvedCourse(f"c{i}", f"o{i}", c.name) for i, c in enumerate(BIO.courses)],
         term_start=TODAY - timedelta(days=40), today=TODAY)
     assert not any(none[t] for t in ("quiz_v2_sessions", "quiz_v2_items",
-                                     "quiz_v2_item_responses", "learner_state",
-                                     "mastery_xp_events"))
+                                     "quiz_v2_item_responses", "learner_state"))
 
 
 def test_only_the_biology_pack_declares_quiz_v2_state():

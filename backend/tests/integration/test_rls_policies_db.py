@@ -44,11 +44,6 @@ BUCKETS: dict[str, frozenset[str]] = {
         "document_folders",  # 20261125062932_library_folders.sql
         "tutor_artifacts",  # 20261130225430_tutor_artifacts.sql
         "course_concept_exclusions",  # 20261126060659_course_concept_exclusions.sql
-        # Quiz v2 §3.6b: the mastery-XP ledger, beside xp_events, which it
-        # replaces while the mastery_xp flag is on. A student may read
-        # their own XP history; only the backend writes, and only INSERT
-        # (the ledger is append-only).
-        "mastery_xp_events",  # 20261206200400_mastery_xp.sql
     }),
     "B_via_parent": frozenset({
         "messages", "node_mastery_events", "note_concepts", "quiz_responses",

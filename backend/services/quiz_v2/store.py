@@ -77,7 +77,7 @@ ITEM_PUBLIC_COLS = (
 )
 SESSION_COLS = (
     "id,user_id,course_id,entry,status,plan_json,length,preset,types,"
-    "stopwatch_on,elapsed_ms,budget_ms,xp_delta,generation_json,"
+    "stopwatch_on,elapsed_ms,budget_ms,generation_json,"
     "created_at,started_at,completed_at,abandoned_at,"
     "hub_delta_json,hub_seen_at,version"
 )
@@ -87,14 +87,14 @@ SESSION_COLS = (
 #: because a misspelt column should fail in a test, not as a 400 from the
 #: database on a student's answer.
 SESSION_PATCH_COLS = frozenset({
-    "status", "stopwatch_on", "elapsed_ms", "budget_ms", "xp_delta",
+    "status", "stopwatch_on", "elapsed_ms", "budget_ms",
     "generation_json", "started_at", "completed_at", "abandoned_at",
     "hub_delta_json", "hub_seen_at",
 })
 
 RESPONSE_COLS = (
     "id,item_id,round,attempt,answer_json,outcome,credit,wager,hints_used,"
-    "time_ms,grader,grader_confidence,feedback_json,xp_delta,answered_at"
+    "time_ms,grader,grader_confidence,feedback_json,answered_at"
 )
 
 
@@ -563,7 +563,6 @@ def save_response(
         "time_ms": int(time_ms),
         "grader": grader,
         "grader_confidence": grader_confidence,
-        "xp_delta": 0,
     }
     row["answer_json"] = encrypt_json(
         answer, bind=_bind(RESPONSES, "answer_json", row))
@@ -596,12 +595,6 @@ def responses_for(item_ids: list[str]) -> dict[str, list[dict]]:
         row.pop("feedback_json", None)
         out.setdefault(str(row["item_id"]), []).append(row)
     return out
-
-
-@runs_as_service
-def set_response_xp(response_id: str, delta: int) -> None:
-    """The XP a graded answer earned, written after the evidence commits."""
-    table(RESPONSES).update({"xp_delta": int(delta)}, {"id": f"eq.{response_id}"})
 
 
 # ── events (§3.4) ───────────────────────────────────────────────────────────
@@ -685,7 +678,6 @@ __all__ = [
     "responses_for",
     "save_response",
     "session_items",
-    "set_response_xp",
     "update_session",
 ]
 

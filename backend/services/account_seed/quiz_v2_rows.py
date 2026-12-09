@@ -21,13 +21,11 @@ declared two different ways by two migrations) and no evidence-journal rows
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from learning import bkt
 from learning.params import BKT_L0, BKT_MASTERED_MIN_STRONG, BKT_P_MAX
-from learning.shown_mastery import shown_mastery
 from services import encryption
 from services.encryption import encrypt_json
 from services.quiz_v2 import catalog, checking, store
@@ -43,24 +41,6 @@ _WHY_STILL_SHAKY = "This one is still shaky"
 _WHY_MATERIAL = "Built from your own materials"
 _WHY_GENERAL = "General practice — add notes for questions from your materials"
 _WHY_STALE = "It's been a while since you practised this"
-
-
-@dataclass
-class QuizV2Accumulator:
-    """What the account-level pieces (the mastery-XP ledger) need from every
-    course's quiz v2 state."""
-
-    #: (answered_at ISO, response id, signed xp) per answered row.
-    answers: list[tuple[str, str, int]] = field(default_factory=list)
-    #: A `LearnerState`-shaped view of every learner_state row written, at seed time.
-    states: list["_StateView"] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class _StateView:
-    p_known: float
-    n_strong_unassisted: int
-    opps: int
 
 
 def _retrievability(days: float, stability: float) -> float:
@@ -84,7 +64,7 @@ def _bind(table_name: str, column: str, row: dict):
 
 
 def learner_state_rows(user_id: str, course: Course, node_ids: dict[str, str], *,
-                       today: date, acc: QuizV2Accumulator) -> list[dict]:
+                       today: date) -> list[dict]:
     """One `learner_state` row per `QuizV2Review`, shaped as `learner_state.state_row`.
 
     The stored belief is chosen so the belief the app READS at seed time
@@ -123,16 +103,7 @@ def learner_state_rows(user_id: str, course: Course, node_ids: dict[str, str], *
             "last_evidence_at": last.isoformat(),
             "updated_at": last.isoformat(),
         })
-        acc.states.append(_StateView(
-            p_known=BKT_L0 + (round(stored, 6) - BKT_L0) * retrievability,
-            n_strong_unassisted=n_strong, opps=opps,
-        ))
     return rows
-
-
-def seeded_mastery_xp(acc: QuizV2Accumulator) -> int:
-    """`learning/mastery_xp.mastery_xp` over the seeded states (spec §9.4)."""
-    return round(1000 * sum(shown_mastery(s) for s in acc.states))
 
 
 # ── sessions, items, responses ──────────────────────────────────────────────
@@ -244,8 +215,8 @@ def _item_rows(
     return out
 
 
-def _response_rows(item_id: str, entry: QuizV2SeedItem, *, clock: datetime,
-                   acc: QuizV2Accumulator) -> tuple[list[dict], datetime]:
+def _response_rows(item_id: str, entry: QuizV2SeedItem, *,
+                   clock: datetime) -> tuple[list[dict], datetime]:
     """The answers to one item, `store.save_response`'s row, advancing the clock."""
     rows: list[dict] = []
     for r in entry.responses:
@@ -262,7 +233,6 @@ def _response_rows(item_id: str, entry: QuizV2SeedItem, *, clock: datetime,
             "time_ms": r.time_s * 1000,
             "grader": r.grader,
             "grader_confidence": r.grader_confidence,
-            "xp_delta": r.xp_delta,
             "answered_at": clock.isoformat(),
         }
         row["answer_json"] = encrypt_json(
@@ -270,8 +240,6 @@ def _response_rows(item_id: str, entry: QuizV2SeedItem, *, clock: datetime,
         row["feedback_json"] = encrypt_json(
             r.feedback, bind=_bind(store.RESPONSES, "feedback_json", row))
         rows.append(row)
-        if r.xp_delta:
-            acc.answers.append((row["answered_at"], row["id"], r.xp_delta))
     return rows, clock
 
 
@@ -284,18 +252,13 @@ def quiz_v2_rows(
     doc_ids: dict[str, str],
     today: date,
     rows: dict[str, list[dict]],
-    acc: QuizV2Accumulator,
 ) -> None:
-    """Append this course's quiz v2 rows to ``rows`` (and the XP inputs to ``acc``).
-
-    ``acc`` is ``None`` for an account that is not getting quiz v2 state
-    (`seeder.seed_account`): nothing is written, whatever the pack declares.
-    """
+    """Append this course's quiz v2 rows to ``rows``."""
     seed = course.quiz_v2
     if seed is None:
         return
     rows["learner_state"].extend(
-        learner_state_rows(user_id, course, node_ids, today=today, acc=acc))
+        learner_state_rows(user_id, course, node_ids, today=today))
     mastery = {c.name: c.mastery for c in course.concepts}
     due = {r.concept for r in seed.reviews if r.days_since_review > r.stability_days}
     for session in seed.sessions:
@@ -317,7 +280,7 @@ def quiz_v2_rows(
                 phase_entry = entry.model_copy(update={
                     "responses": [r for r in entry.responses if r.round == phase]})
                 made, clock = _response_rows(
-                    str(item_row["id"]), phase_entry, clock=clock, acc=acc)
+                    str(item_row["id"]), phase_entry, clock=clock)
                 response_rows.extend(made)
             clock += timedelta(seconds=30)
         answered = bool(response_rows)
@@ -335,7 +298,6 @@ def quiz_v2_rows(
             "stopwatch_on": session.stopwatch_on,
             "elapsed_ms": elapsed_ms,
             "budget_ms": sum(catalog.BY_KEY[e.item.type].recommended_ms for e in main),
-            "xp_delta": sum(int(r["xp_delta"]) for r in response_rows) if done else None,
             "generation_json": {
                 "served": len(main),
                 "wanted": catalog.LENGTH_BY_KEY[session.length].items,
@@ -355,53 +317,3 @@ def quiz_v2_rows(
         rows["quiz_v2_sessions"].append(row)
         rows["quiz_v2_items"].extend(r for r, _ in pairs)
         rows["quiz_v2_item_responses"].extend(response_rows)
-
-
-def mastery_xp_rows(user_id: str, acc: QuizV2Accumulator) -> tuple[list[dict], int]:
-    """`mastery_xp_events` for every answered row, and the total (spec §3.6b).
-
-    The ledger is the writer's: a `baseline` row (what the learner model was
-    worth before these answers, as `scripts/backfill_mastery_xp.py` writes
-    it), then one `quiz_answer` row per answer keyed on its response id, each
-    carrying the running total. The last `total_after` is
-    `learning.mastery_xp.mastery_xp` over the seeded learner state, so the
-    cache `users.mastery_xp` and the ledger agree.
-    """
-    total = seeded_mastery_xp(acc)
-    answers = sorted(acc.answers)
-    baseline = total - sum(delta for _, _, delta in answers)
-    if not answers:
-        return [], total
-    first = datetime.fromisoformat(answers[0][0]) - timedelta(days=1)
-    ledger = [{
-        "id": f"mxp_{_uuid()}",
-        "user_id": user_id,
-        "amount": baseline,
-        "total_after": baseline,
-        "cause": "baseline",
-        "source_id": None,
-        "idempotency_key": f"baseline:{user_id}",
-        "created_at": first.isoformat(),
-    }]
-    running = baseline
-    for answered_at, response_id, delta in answers:
-        running += delta
-        ledger.append({
-            "id": f"mxp_{_uuid()}",
-            "user_id": user_id,
-            "amount": delta,
-            "total_after": running,
-            "cause": "quiz_answer",
-            "source_id": response_id,
-            "idempotency_key": f"quiz_answer:{response_id}",
-            "created_at": answered_at,
-        })
-    if baseline < 0 or any(r["total_after"] < 0 for r in ledger):
-        raise ValueError("seeded mastery XP would go below zero")
-    return ledger, running
-
-
-def _uuid() -> str:
-    import uuid
-
-    return str(uuid.uuid4())

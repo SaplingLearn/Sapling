@@ -15,8 +15,8 @@ sits beside the quiz and needs no §19.4 amendment.
 
 **A quick review behaves exactly like any other quiz** (owner decision,
 2026-12-05). The reference frames say "No wager, no XP lost"; that is
-overridden. It asks for a wager like any question, XP moves both ways, and
-the done screen shows the real signed change. So there is no review
+overridden. It asks for a wager like any question, mastery moves both ways,
+and the done screen shows the real signed change. So there is no review
 *session mode* and nothing here touches grading: the session it starts is
 an ordinary one, entered as `quick_review`.
 """

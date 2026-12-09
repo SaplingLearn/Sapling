@@ -293,9 +293,9 @@ def test_retry_answers_are_found_by_the_spares_position(monkeypatch):
         {"id": "sp_2", "position": spares_mod.SPARE_POSITION_BASE + 5},
     ])
     monkeypatch.setattr(wire.store, "responses_for", lambda ids: {
-        "sp_1": [{"round": "retry", "outcome": "correct", "xp_delta": 4}]})
+        "sp_1": [{"round": "retry", "outcome": "correct"}]})
     assert wire._retry_answers("qs_1") == {
-        "3": [{"round": "retry", "outcome": "correct", "xp_delta": 4}]}
+        "3": [{"round": "retry", "outcome": "correct"}]}
 
 
 def test_a_failed_read_costs_the_retry_squares_not_the_summary(monkeypatch):
@@ -304,18 +304,6 @@ def test_a_failed_read_costs_the_retry_squares_not_the_summary(monkeypatch):
 
     monkeypatch.setattr(wire.store, "session_items", down)
     assert wire._retry_answers("qs_1") == {}
-
-
-def test_the_sessions_xp_is_every_answer_of_both_rounds():
-    """It was stamped as 0 on every session: each answer recorded its own
-    change and nothing added them up."""
-    items = [
-        {"responses": [{"xp_delta": -6}, {"xp_delta": 0}]},
-        {"responses": [{"xp_delta": 10}]},
-        {"responses": []},
-    ]
-    assert wire._net_xp(items, {"3": [{"xp_delta": 4}]}) == 8
-    assert wire._net_xp([], {}) == 0
 
 
 # ── which spare stands in for which miss ────────────────────────────────────

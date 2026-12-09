@@ -6,9 +6,8 @@ learning loop's (``backend/learning/**``). This package plans, writes, checks,
 serves and grades items, and hands each graded answer to the loop's single
 writer.
 
-Everything here is behind the per-user ``quiz_v2`` flag; the XP display is
-behind the global ``mastery_xp`` flag. With both off the product behaves
-exactly as it did before.
+There is no flag: this is the quiz a student takes at ``/quiz`` (a clean
+swap, owner 2026-12-08), under the ``hide_quiz`` nav gate.
 
 The public names resolve lazily, as ``services/quiz/__init__.py``'s do: the
 service modules import agents and models that import back, so an eager import
