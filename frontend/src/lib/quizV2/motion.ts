@@ -98,8 +98,6 @@ export const QUIZ_EASE = {
   settle: [0.3, 1, 0.4, 1],
   /** `cubic-bezier(.2,.8,.2,1)`: dropdowns. Quiz Launcher 7:104. */
   drop: [0.2, 0.8, 0.2, 1],
-  /** `cubic-bezier(.3,.6,.6,1)`: one piece of confetti falling. Sim:807. */
-  fall: [0.3, 0.6, 0.6, 1],
 } as const satisfies Record<string, Bezier>;
 
 /**
@@ -108,10 +106,6 @@ export const QUIZ_EASE = {
  * globals' `:root`.
  */
 export const QUIZ_GLOBAL_BACKED = {
-  /** qs-note, the toast: `.22s cubic-bezier(.2,.7,.2,1)` (Sim:827) is `--dur` with `--ease`. */
-  note: { durationToken: "--dur", durationMs: 220, easeToken: "--ease", ease: [0.2, 0.7, 0.2, 1] as Bezier },
-  /** The builder bar's curve, `cubic-bezier(.4,0,.2,1)` (Sim:156), is `--ease-in-out`. Its duration is `--quiz-dur-build`. */
-  buildEase: { easeToken: "--ease-in-out", ease: [0.4, 0, 0.2, 1] as Bezier },
   /** The screen-to-screen fade, `opacity .22s ease` (Sim:42), is `--dur`. Its curve is the CSS keyword. */
   screenFade: { durationToken: "--dur", durationMs: 220 },
 } as const;

@@ -143,6 +143,7 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
             tone="accent"
             fill="solid"
             size="lg"
+            className="h-10"
             onClick={submit}
             disabled={Boolean(blocked) || working}
             data-testid="quiz-v2-advanced-start"

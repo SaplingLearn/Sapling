@@ -86,6 +86,7 @@ export function StartCard(props: StartCardProps) {
           tone="accent"
           fill="solid"
           size="lg"
+          className="h-10"
           onClick={props.onStart}
           disabled={Boolean(props.blocked) || props.busy}
           data-testid="quiz-v2-start"

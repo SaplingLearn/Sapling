@@ -1,101 +1,82 @@
 /**
- * Quiz v2 at every supported screen size (docs/design/quiz-v2-takeover.md §7).
+ * The quiz session at every supported desktop size.
  *
- * The design is drawn at 1440×900. The rule for the other ten sizes is one
- * line: **a component never changes size; only the space around it does.**
- * `support/viewports.ts` checks that rule against the screen's own
- * measurements at the design size; this file says which screens, which of
- * their parts are layout rather than components, and what the space that
- * does change must measure.
+ * A session is a page of the app: it renders in the shell's `<main>`, under
+ * the house top bar, with the side nav beside it. What has to hold from
+ * 1280×720 to 2560×1440 is short to say:
  *
- * The session is the screen where it matters most: its header and footer
- * are fixed bands, the question scrolls between them, and Check has to be
- * on screen however short the window is. So the session is swept in every
- * state that changes what is in those bands: a fresh question, one ready to
- * check, one marked, the key card open, the leave dialog open.
+ *   - the question column is the same 800px, centred in the page beside
+ *     the side nav, and no component in it changes size;
+ *   - the action bar is stuck to the bottom of the page, the column's
+ *     width, so Check (then Continue) is on screen and in the same place
+ *     however short the window is;
+ *   - a marked answer's verdict stands directly over those buttons, on
+ *     screen with them.
+ *
+ * `support/viewports.ts` does the measuring: it compares every part with
+ * its own size at 1440×900. No band space is checked: the session uses the
+ * app's fixed steps, like every other page.
  *
  * Function mode: the items are the fixture items, not a model's.
  */
 import type { Page } from "@playwright/test";
 
-import { heightBand, widthBand } from "../src/lib/screenBands";
-
 import { expect, test } from "./support/fixtures";
-import { openQuizV2, pickTypes, startSession } from "./support/quizV2";
+import { leaveButton, openQuizV2, pickTypes, startSession } from "./support/quizV2";
 import { sweepViewports, type SweepOptions } from "./support/viewports";
 
-const SESSION = '[data-testid="quiz-v2-session"]';
-
-/** The footer key (`Raised size="lg"`): the bands are built around it. */
-const KEY = 40;
-/** The space above and below it at the design size: header, footer. */
-const HEADER_PAD = 10;
-const FOOTER_PAD = 18;
-/** Between the header's three cells at the design size (the footer's is `--column-gap`). */
-const HEADER_GAP = 28;
+const ROOT = '[data-testid="quiz-v2-root"]';
+/** The shell's scrolling `<main>`: what the column is centred in and the
+ *  action bar is stuck to the bottom of. */
+const MAIN = "main[data-scroll-container]";
+const COLUMN_WIDTH = 800;
 
 /**
- * What every session state shares.
+ * What every state of the question screen shares.
  *
- * Layout, not components: the session itself and its two bands are as wide
- * as the window, and the bands' height is a key plus band space (asserted
- * below, so "flexible" here does not mean unchecked). The progress bar is
- * the header's elastic middle cell. The column is as tall as the scrolling
- * middle it sits in; its WIDTH is the design's 1000, asserted below.
+ * Layout, not components: the column and the stacks in it are as tall as
+ * the page lets them be, and the action bar grows by a verdict's height.
+ * Their WIDTH is asserted below.
  */
-function session(screen: string, extra: Partial<SweepOptions> = {}): SweepOptions {
+function session(page: Page, screen: string, extra: Partial<SweepOptions> = {}): SweepOptions {
   return {
     screen,
-    root: SESSION,
+    root: ROOT,
+    // No band space is read (`space` is empty); the type asks for a surface.
     surface: "session",
-    flexible: [
-      "quiz-v2-session",
-      "quiz-v2-header",
-      "quiz-v2-footer",
-      "quiz-v2-progress",
-      "quiz-v2-column",
-      // A stack of the prompt and the answer, `--stack-gap` apart: its
-      // height carries band space, the two things in it do not.
-      "quiz-v2-question",
-      ...(extra.flexible ?? []),
+    frame: MAIN,
+    flexible: ["quiz-v2-column", "quiz-v2-session", "quiz-v2-body", ...(extra.flexible ?? [])],
+    centred: ['[data-testid="quiz-v2-column"]', '[data-testid="quiz-v2-action-bar"]', ...(extra.centred ?? [])],
+    onScreen: [
+      '[data-testid="quiz-v2-title"]',
+      '[data-testid="quiz-v2-leave"]',
+      '[data-testid="quiz-v2-progress"]',
+      '[data-testid="quiz-v2-footer"]',
+      ...(extra.onScreen ?? []),
     ],
-    centred: ['[data-testid="quiz-v2-column"]', '[data-testid="quiz-v2-meta"]', ...(extra.centred ?? [])],
-    onScreen: ['[data-testid="quiz-v2-header"]', '[data-testid="quiz-v2-footer"]', ...(extra.onScreen ?? [])],
-    space: [
-      { what: "the header's left inset", selector: '[data-testid="quiz-v2-header"]', property: "paddingLeft", want: (b) => b.pagePadX },
-      { what: "the header's right inset", selector: '[data-testid="quiz-v2-header"]', property: "paddingRight", want: (b) => b.pagePadX },
-      {
-        what: "the gap between the header's cells",
-        selector: '[data-testid="quiz-v2-header"]',
-        property: "columnGap",
-        want: (_band, at) => Math.round(HEADER_GAP * widthBand(at.width).scale),
-      },
-      { what: "the footer's left inset", selector: '[data-testid="quiz-v2-footer"]', property: "paddingLeft", want: (b) => b.pagePadX },
-      { what: "the footer's right inset", selector: '[data-testid="quiz-v2-footer"]', property: "paddingRight", want: (b) => b.pagePadX },
-      { what: "the gap between the footer's groups", selector: '[data-testid="quiz-v2-footer"]', property: "columnGap", want: (b) => b.columnGap },
-      { what: "the gap down the question column", selector: '[data-testid="quiz-v2-column"]', property: "rowGap", want: (b) => b.stackGap },
-      { what: "the space under the question column", selector: '[data-testid="quiz-v2-column"]', property: "paddingBottom", want: (b) => b.pagePadY },
-      ...(extra.space ?? []),
-    ],
-    also: async ({ height, measured }) => {
-      const y = heightBand(height).scale;
-      const header = measured.parts["quiz-v2-header"];
-      const footer = measured.parts["quiz-v2-footer"];
-      const column = measured.parts["quiz-v2-column"];
+    also: async ({ measured }) => {
       const problems: string[] = [];
-      const wantHeader = KEY + 2 * Math.round(HEADER_PAD * y);
-      const wantFooter = KEY + 2 * Math.round(FOOTER_PAD * y);
-      if (header.h !== wantHeader) problems.push(`the header is ${header.h}px tall; this band's is ${wantHeader}`);
-      if (footer.h !== wantFooter) problems.push(`the footer is ${footer.h}px tall; this band's is ${wantFooter}`);
-      if (header.y !== 0 || header.w !== measured.vw) problems.push("the header does not span the top of the window");
-      if (footer.y + footer.h !== measured.vh || footer.w !== measured.vw) {
-        problems.push("the footer does not span the bottom of the window");
+      const column = measured.parts["quiz-v2-column"];
+      const bar = measured.parts["quiz-v2-action-bar"];
+      if (column.w !== COLUMN_WIDTH) problems.push(`the column is ${column.w}px wide, not ${COLUMN_WIDTH}`);
+      if (bar.w !== COLUMN_WIDTH) problems.push(`the action bar is ${bar.w}px wide, not ${COLUMN_WIDTH}`);
+      if (Math.abs(bar.x - column.x) > 0.5) problems.push("the action bar and the column do not share an edge");
+      // Stuck to the bottom of the page: its foot is the scroller's foot.
+      const mainBottom = await pageBottom(page);
+      if (Math.abs(bar.y + bar.h - mainBottom) > 1) {
+        problems.push(`the action bar ends at ${bar.y + bar.h}; the page ends at ${mainBottom}`);
       }
-      if (column.w !== 1000) problems.push(`the question column is ${column.w}px wide, not 1000`);
       if (problems.length > 0) throw new Error(problems.join("; "));
     },
   };
 }
+
+const pageBottom = (page: Page): Promise<number> =>
+  page.evaluate((selector) => {
+    const main = document.querySelector(selector);
+    if (!main) throw new Error("no shell <main> on the page");
+    return main.getBoundingClientRect().bottom;
+  }, MAIN);
 
 async function mcSession(page: Page): Promise<void> {
   await openQuizV2(page);
@@ -104,43 +85,50 @@ async function mcSession(page: Page): Promise<void> {
 }
 
 test.describe("quiz v2: every supported screen size", () => {
-  test("the session keeps every component its size, and Check on screen", async ({ page }) => {
+  test("the session keeps every component its size, and the primary action on screen", async ({ page }) => {
     test.setTimeout(240_000);
     await mcSession(page);
 
+    // In the shell, not over it: the side nav is still there.
+    await expect(page.locator("[data-app-sidenav]")).toBeVisible();
+    await expect(page.getByTestId("quiz-v2-root")).toHaveAttribute("data-screen", "session");
+
     // A fresh question: nothing chosen, Check dark.
-    await sweepViewports(page, session("the session, a fresh question", {
-      onScreen: ['[data-testid="quiz-v2-check"]', '[data-testid="quiz-v2-hint"]', '[data-testid="quiz-v2-skip"]'],
+    await sweepViewports(page, session(page, "the session, a fresh question", {
+      onScreen: [
+        '[data-testid="quiz-v2-prompt"]',
+        '[data-testid="quiz-v2-check"]',
+        '[data-testid="quiz-v2-hint"]',
+        '[data-testid="quiz-v2-skip"]',
+        '[data-testid="quiz-v2-wager"]',
+      ],
     }));
 
-    // The key card, which hangs off the header.
+    // The key card, which hangs off the top bar.
     await page.getByTestId("quiz-v2-shortcuts-toggle").click();
     await expect(page.getByTestId("quiz-v2-shortcuts")).toBeVisible();
-    await sweepViewports(page, session("the session, the key card open", {
-      onScreen: ['[data-testid="quiz-v2-shortcuts"]'],
-    }));
+    await sweepViewports(page, session(page, "the session, the key card open"));
+    await expect(page.getByTestId("quiz-v2-shortcuts")).toBeInViewport();
     await page.getByTestId("quiz-v2-shortcuts-toggle").click();
     await expect(page.getByTestId("quiz-v2-shortcuts")).toBeHidden();
 
     // Ready to check: a wager and an answer.
     await page.getByTestId("quiz-v2-wager-certain").click();
     await page.getByTestId("quiz-v2-option-0").click();
-    await sweepViewports(page, session("the session, ready to check", {
+    await sweepViewports(page, session(page, "the session, ready to check", {
       onScreen: ['[data-testid="quiz-v2-check"]', '[data-testid="quiz-v2-wager"]'],
     }));
 
     // The leave dialog, over the question.
-    await page.getByTestId("quiz-v2-leave").click();
+    await leaveButton(page).click();
     await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeVisible();
     await sweepViewports(page, {
       screen: "the leave dialog",
       root: '[data-testid="quiz-v2-leave-dialog"]',
       surface: "session",
-      centred: ['[role="dialog"]:has([data-testid="quiz-v2-leave-dialog"])'],
       onScreen: ['[data-testid="quiz-v2-leave-stay"]', '[data-testid="quiz-v2-leave-confirm"]'],
-      // On screen is not on top. The dialog once opened UNDER the session
-      // (a layer above the shared dialog's default), where its box
-      // measured perfectly and nothing in it could be pressed.
+      // On screen is not on top: a dialog under another layer measures
+      // perfectly and cannot be pressed.
       also: async () => {
         for (const key of ["quiz-v2-leave-stay", "quiz-v2-leave-confirm"]) {
           const onTop = await page.getByTestId(key).evaluate((el) => {
@@ -155,25 +143,29 @@ test.describe("quiz v2: every supported screen size", () => {
     await page.getByTestId("quiz-v2-leave-stay").click();
     await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeHidden();
 
-    // Marked: the verdict in a row of its own above the footer, on screen
-    // however short the window is, and Continue where Check was.
+    // Marked: the verdict directly over the buttons, inside the same bar,
+    // on screen however short the window is, and Continue where Check was.
+    const check = await page.getByTestId("quiz-v2-check").boundingBox();
     await page.getByTestId("quiz-v2-check").click();
     await expect(page.getByTestId("quiz-v2-feedback")).toBeVisible();
+    const next = await page.getByTestId("quiz-v2-next").boundingBox();
+    expect(check && next && Math.abs(check.x + check.width - (next.x + next.width)), "Continue ends where Check ended").toBeLessThanOrEqual(1);
+    expect(check && next && Math.abs(check.y - next.y), "Continue is on Check's line").toBeLessThanOrEqual(1);
     const marked: Partial<SweepOptions> = {
-      // The row is as wide as the window; the banner in it is the column's 1000.
-      flexible: ["quiz-v2-banner-row"],
-      centred: ['[data-testid="quiz-v2-feedback"]'],
+      flexible: ["quiz-v2-action-bar"],
       onScreen: ['[data-testid="quiz-v2-feedback"]', '[data-testid="quiz-v2-next"]', '[data-testid="quiz-v2-why-open"]'],
-      space: [
-        { what: "the verdict row's left inset", selector: '[data-testid="quiz-v2-banner-row"]', property: "paddingLeft", want: (b) => b.pagePadX },
-        { what: "the verdict row's right inset", selector: '[data-testid="quiz-v2-banner-row"]', property: "paddingRight", want: (b) => b.pagePadX },
-      ],
     };
-    await sweepViewports(page, session("the session, an answer marked", marked));
+    await sweepViewports(page, session(page, "the session, an answer marked", marked));
 
-    // "Why?" open: the box is under the answer, in the scrolling column.
+    // "Why?" open: the panel is in the column under the question and
+    // scrolls with it; the verdict and Continue stay put.
     await page.getByTestId("quiz-v2-why-open").click();
     await expect(page.getByTestId("quiz-v2-why-panel")).toBeVisible();
-    await sweepViewports(page, session("the session, why open", marked));
+    for (const [width, height] of [[1280, 720], [1366, 768], [1920, 1080]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(page.getByTestId("quiz-v2-next"), `Continue at ${width}x${height}`).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId("quiz-v2-feedback"), `the verdict at ${width}x${height}`).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId("quiz-v2-why-panel"), `why at ${width}x${height}`).toBeInViewport();
+    }
   });
 });

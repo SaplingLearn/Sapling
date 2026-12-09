@@ -17,9 +17,11 @@ import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
+  CheckFailed,
   Feedback,
   FeedbackCta,
   FeedbackDetails,
+  NOTICE,
   percent,
   revealsKey,
   toneFor,
@@ -130,7 +132,7 @@ it("renders a concept whose meter stayed put without a misleading arrow", () => 
 
 // ── part marks ──────────────────────────────────────────────────────────────
 
-it("marks each part and shows the answer for the wrong ones", () => {
+it("marks each part, and leaves the answer to the question, which shows it in place", () => {
   render(
     <FeedbackDetails
       result={result({
@@ -146,7 +148,13 @@ it("marks each part and shows the answer for the wrong ones", () => {
       })}
     />,
   );
-  expect(screen.getByTestId("quiz-v2-parts")).toHaveTextContent("Answer: 9.8");
+  const parts = screen.getByTestId("quiz-v2-parts");
+  expect(parts).toHaveTextContent("Step 1");
+  expect(parts).toHaveTextContent("Step 2");
+  // The renderer reveals the right answer in place after the final verdict;
+  // printing it here as well said it twice.
+  expect(parts).not.toHaveTextContent("9.8");
+  expect(parts).not.toHaveTextContent("Answer:");
 });
 
 it("does not draw an undecided part as wrong", () => {
@@ -275,15 +283,49 @@ it("shows mastery as whole percents, like the graph", () => {
   expect(percent(0)).toBe("0%");
 });
 
-// ── the design handoff's banner (Quiz Shell.dc.html `FB`) ───────────────────
+// ── the verdict's look ──────────────────────────────────────────────────────
 
-it("tints the banner by outcome, through the repo's own tokens", () => {
-  // The handoff's hexes are already Sapling tokens: sap-100 is its #e1ecd7,
-  // warn-soft its #f7e6d8, err-soft its #f5d8d3. Reaching the design's
-  // palette through the repo's AA-checked pairs rather than new hex.
-  expect(toneFor("correct")).toContain("bg-sap-100");
-  expect(toneFor("partial")).toContain("bg-warn-soft");
-  expect(toneFor("wrong")).toContain("bg-err-soft");
+it("tints the verdict by outcome, in the house feedback colours", () => {
+  // Right is `positive`, wrong `state-struggle`, partly `warn`: a soft tint
+  // with a border, and never the colour alone (the badge and the words say
+  // it too).
+  expect(toneFor("correct")).toBe("border-positive/40 bg-positive/10");
+  expect(toneFor("wrong")).toBe("border-state-struggle/40 bg-state-struggle/10");
+  expect(toneFor("partial")).toBe("border-warn/40 bg-warn-soft");
+});
+
+it("says the verdict in an icon and words, at the app's type sizes", () => {
+  render(<Feedback result={result({ outcome: "wrong" })} />);
+  const banner = screen.getByTestId("quiz-v2-feedback");
+  expect(banner.querySelector("[role=img]")).toHaveAccessibleName("Incorrect");
+  const title = screen.getByTestId("quiz-v2-verdict");
+  expect(title).toHaveClass("font-serif", "text-lg");
+  expect(banner.innerHTML).not.toMatch(/text-\[\d+px\]/);
+});
+
+it("gives the verdict, the check-failed notice and the Why panel one inset", () => {
+  expect(NOTICE).toBe("rounded-md border px-4 py-3");
+  const { unmount } = render(<Feedback result={result()} />);
+  expect(screen.getByTestId("quiz-v2-feedback")).toHaveClass(...NOTICE.split(" "));
+  unmount();
+  render(
+    <>
+      <CheckFailed />
+      <FeedbackDetails result={result()} />
+    </>,
+  );
+  expect(screen.getByTestId("quiz-v2-check-failed")).toHaveClass(...NOTICE.split(" "));
+  expect(screen.getByTestId("quiz-v2-why-panel")).toHaveClass(...NOTICE.split(" "));
+});
+
+it("says a check did not arrive, and leaves the retry to Check itself", () => {
+  // Check stands directly under the notice in the same bar: a second
+  // "Try again" beside it was the same button twice.
+  render(<CheckFailed />);
+  const notice = screen.getByTestId("quiz-v2-check-failed");
+  expect(notice).toHaveAttribute("role", "alert");
+  expect(notice).toHaveTextContent("Your answer is saved");
+  expect(notice.querySelector("button")).toBeNull();
 });
 
 it("calls the button Continue, as the handoff does", () => {
@@ -361,17 +403,22 @@ it("says nothing when there is no misconception to name", () => {
 
 // ── the house button ────────────────────────────────────────────────────────
 
-it("draws the way forward with the app's button: primary when right, the verdict's colour when not", () => {
-  // Continue after a right answer is the one filled button the app has.
+it("draws the way forward as the app's one primary button, whatever the verdict", () => {
+  // The verdict is said by the banner directly above. The button is the
+  // action bar's primary on every question, the same height as Check.
   const { unmount } = render(<FeedbackCta result={result()} onNext={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-next")).toHaveClass("btn", "btn--primary", "btn--lg");
+  expect(screen.getByTestId("quiz-v2-next")).toHaveClass("btn", "btn--primary");
+  expect(screen.getByTestId("quiz-v2-next").className).not.toMatch(/btn--(sm|lg|xl)/);
   unmount();
-  // The house has no amber or coral button, and the colour is the verdict
-  // the student has just read, so those two stay the quiz's own.
   render(<FeedbackCta result={result({ outcome: "wrong" })} onNext={vi.fn()} />);
   const wrong = screen.getByTestId("quiz-v2-next");
-  expect(wrong).toHaveClass("btn", "bg-state-struggle");
-  expect(wrong).not.toHaveClass("btn--primary");
+  expect(wrong).toHaveClass("btn", "btn--primary");
+  expect(wrong.className).not.toMatch(/bg-state-struggle|bg-warn/);
+  cleanup();
+  render(
+    <FeedbackCta result={result({ outcome: "wrong", can_try_again: true })} onTryAgain={vi.fn()} onNext={vi.fn()} />,
+  );
+  expect(screen.getByTestId("quiz-v2-try-again")).toHaveClass("btn", "btn--primary");
 });
 
 it("reports a problem through the app's link button", () => {

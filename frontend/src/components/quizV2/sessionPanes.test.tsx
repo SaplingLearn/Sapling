@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The screens with no question on them, and what a quiz is called.
+ * The screens with no question on them.
  *
  * "Building your quiz" is also what a student sees for the moment a quiz
  * that was built earlier is being opened, and between the main round and
@@ -13,7 +13,7 @@ import { afterEach, expect, it } from "vitest";
 import { initialState } from "@/lib/quizV2/machine";
 import type { QuizV2State } from "@/lib/quizV2/machine";
 
-import { BuildingPane, quizTitle } from "./sessionPanes";
+import { BuildingPane, sessionHref } from "./sessionPanes";
 
 afterEach(cleanup);
 
@@ -31,20 +31,7 @@ const state = (over: Partial<QuizV2State>): QuizV2State => ({
 });
 
 const building = (over: Partial<QuizV2State>) =>
-  render(<BuildingPane screen="loading" state={state(over)} onLeave={() => undefined} />);
-
-it("titles the quiz by its concepts", () => {
-  expect(quizTitle(CONCEPTS)).toBe("Recursion · Control Flow");
-});
-
-it("counts the rest once the title would wrap", () => {
-  const many = [...CONCEPTS, { concept_id: "n3", name: "Pointers", mastery: 0.5 }];
-  expect(quizTitle(many)).toBe("Recursion · Control Flow +1 more");
-});
-
-it("still has a title when it has no names", () => {
-  expect(quizTitle([])).toBe("Your quiz");
-});
+  render(<BuildingPane screen="loading" state={state(over)} />);
 
 it("follows the writing while it is going on", () => {
   building({ generation: "running", step: "write", stepDetail: "1 of 5" });
@@ -66,14 +53,26 @@ it("says the same between the main round and the retry questions", () => {
   expect(screen.getByTestId("quiz-v2-loading")).toHaveAttribute("data-waiting", "next");
 });
 
-it("draws the opening line for a session's page that has not been read", () => {
-  render(<BuildingPane screen="opening" state={state({})} onLeave={() => undefined} />);
-  expect(screen.getByTestId("quiz-v2-opening")).toBeInTheDocument();
+it("draws the question screen's shape for a session's page that has not been read", () => {
+  // Not a blank screen, and not a second "Opening your quiz" line: a
+  // skeleton of what comes next, named for a screen reader.
+  render(<BuildingPane screen="opening" state={state({})} />);
+  const opening = screen.getByTestId("quiz-v2-opening");
+  expect(opening).toHaveAttribute("aria-busy", "true");
+  expect(opening).toHaveAccessibleName("Opening your quiz");
+  expect(opening).toHaveTextContent("");
+  expect(opening.querySelector(".card")).not.toBeNull();
 });
 
 it("draws nothing once there is a question", () => {
   const { container } = render(
-    <BuildingPane screen="session" state={state({ phase: "answering" })} onLeave={() => undefined} />,
+    <BuildingPane screen="session" state={state({ phase: "answering" })} />,
   );
   expect(container).toBeEmptyDOMElement();
+});
+
+it("keeps what says where the student came from in a session's address", () => {
+  const params = new URLSearchParams("from=hub&return=%2Fstudy&course=c1&junk=1");
+  expect(sessionHref("qs 1", params)).toBe("/quiz/session/qs%201?from=hub&return=%2Fstudy&course=c1");
+  expect(sessionHref("qs_1", null)).toBe("/quiz/session/qs_1");
 });

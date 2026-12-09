@@ -18,7 +18,7 @@
  * The screens themselves are stubbed to their testids: this is about which
  * one renders and what was called, not about what they look like.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -79,19 +79,27 @@ vi.mock("./QuizV2Session", () => ({
   // the screen owns what each DOES and the session only owns the button.
   QuizV2Session: ({
     state,
-    onLeave,
+    title,
+    exit,
     onCheck,
     onNext,
     onSkipToResults,
   }: {
     state: { round: string; items: { id: string }[]; index: number };
-    onLeave?: () => void;
+    title?: string;
+    exit?: { label: string; href: string; onLeave?: () => void } | null;
     onCheck?: () => void;
     onNext?: () => void;
     onSkipToResults?: () => void;
   }) => (
-    <div data-testid="quiz-v2-session" data-round={state.round} data-item={state.items[state.index]?.id}>
-      <button type="button" data-testid="quiz-v2-leave" onClick={onLeave}>
+    <div
+      data-testid="quiz-v2-session"
+      data-round={state.round}
+      data-item={state.items[state.index]?.id}
+      data-title={title}
+      data-exit={exit ? `${exit.label}|${exit.href}` : ""}
+    >
+      <button type="button" data-testid="quiz-v2-leave" onClick={exit?.onLeave}>
         Leave
       </button>
       <button type="button" data-testid="quiz-v2-check" onClick={onCheck}>
@@ -107,9 +115,8 @@ vi.mock("./QuizV2Session", () => ({
   ),
 }));
 vi.mock("./QuizV2Summary", () => ({
-  QuizV2Summary: ({ onHub, onRunAgain }: { onHub?: () => void; onRunAgain?: () => void }) => (
-    <div data-testid="quiz-v2-summary">
-      <button type="button" data-testid="quiz-v2-summary-hub" onClick={onHub}>Hub</button>
+  QuizV2Summary: ({ exit, onRunAgain }: { exit?: unknown; onRunAgain?: () => void }) => (
+    <div data-testid="quiz-v2-summary" data-own-exit={exit ? "true" : "false"}>
       <button type="button" data-testid="quiz-v2-summary-again" onClick={onRunAgain}>Again</button>
     </div>
   ),
@@ -469,9 +476,8 @@ it("sends the version it last saw, and stops when another tab has moved on", asy
   fireEvent.click(await screen.findByTestId("quiz-v2-check"));
   await waitFor(() => expect(api.answer).toHaveBeenCalledTimes(1));
   expect(api.answer.mock.calls[0][2]).toMatchObject({ version: 4 });
-  expect(await screen.findByTestId("quiz-v2-stale-dialog")).toHaveTextContent(
-    "This quiz is open in another tab",
-  );
+  expect(await screen.findByTestId("quiz-v2-stale-dialog")).toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toHaveAccessibleName("This quiz is open in another tab");
   expect(screen.getByTestId("quiz-v2-stale-reload")).toBeInTheDocument();
 });
 
@@ -572,7 +578,7 @@ it("ends a quick review on the summary, like every other quiz", async () => {
   expect(screen.queryByTestId("quiz-v2-review-done")).toBeNull();
 });
 
-it("goes back to the plain Study hub", async () => {
+it("goes back to the plain Study hub, by the one way out in the top bar", async () => {
   // No `?after=`: the hub plays nothing for a finished quiz. It shows in
   // Recent Activity as an ordinary row, from the quiz history.
   api.fetchSession.mockResolvedValue({
@@ -582,8 +588,82 @@ it("goes back to the plain Study hub", async () => {
     concepts: [],
   });
   view("session=qs_1&from=hub");
-  fireEvent.click(await screen.findByTestId("quiz-v2-summary-hub"));
-  expect(push).toHaveBeenCalledWith("/study");
+  const summary = await screen.findByTestId("quiz-v2-summary");
+  // Nothing left to keep: a plain link, with no dialog in the way.
+  const exit = screen.getByTestId("quiz-v2-leave");
+  expect(exit).toHaveAttribute("data-live", "false");
+  expect(within(exit).getByRole("link", { name: "Back to Study Hub" })).toHaveAttribute("href", "/study");
+  // One exit on the screen: the summary is given none of its own.
+  expect(summary).toHaveAttribute("data-own-exit", "false");
+});
+
+it("goes back to the quiz home when the quiz was opened from nowhere else", async () => {
+  api.fetchSession.mockResolvedValue({
+    session: { ...SESSION, status: "completed", course_id: "c1" },
+    items: [ITEM],
+    resume_position: null,
+    concepts: [],
+  });
+  view("session=qs_1&course=c1");
+  await screen.findByTestId("quiz-v2-summary");
+  expect(
+    within(screen.getByTestId("quiz-v2-leave")).getByRole("link", { name: "Back to Quiz" }),
+  ).toHaveAttribute("href", "/quiz?course=c1");
+});
+
+// ── one frame for every state ───────────────────────────────────────────────
+
+it("draws Opening, Building, the summary and the error in the same frame", async () => {
+  const CONCEPTS = [{ concept_id: "n1", name: "Recursion", mastery: 0.3 }];
+  // Opening: the session has not been read.
+  api.fetchSession.mockReturnValue(new Promise(() => undefined));
+  const opening = view("session=qs_1&from=hub");
+  expect(screen.getByTestId("quiz-v2-root")).toHaveAttribute("data-screen", "opening");
+  expect(screen.getByTestId("quiz-v2-opening")).toHaveAttribute("aria-busy", "true");
+  expect(screen.getByTestId("quiz-v2-column")).toContainElement(screen.getByTestId("quiz-v2-opening"));
+  expect(screen.getByRole("banner")).toContainElement(screen.getByTestId("quiz-v2-leave"));
+  opening.unmount();
+
+  // Building: live, so the way out asks first.
+  api.fetchSession.mockResolvedValue({
+    session: { ...SESSION, status: "generating" },
+    items: [],
+    resume_position: null,
+    concepts: CONCEPTS,
+  });
+  const building = view("session=qs_1&from=hub");
+  expect(await screen.findByTestId("quiz-v2-loading")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-root")).toHaveAttribute("data-screen", "loading");
+  expect(screen.getByTestId("quiz-v2-title")).toHaveTextContent("Recursion");
+  expect(screen.getByTestId("quiz-v2-column")).toContainElement(screen.getByTestId("quiz-v2-loading"));
+  expect(screen.getByTestId("quiz-v2-leave")).toHaveAttribute("data-live", "true");
+  fireEvent.click(within(screen.getByTestId("quiz-v2-leave")).getByRole("button"));
+  expect(await screen.findByTestId("quiz-v2-leave-dialog")).toBeInTheDocument();
+  building.unmount();
+
+  // The error: the same bar and column, and a plain link out.
+  api.fetchSession.mockRejectedValue(new Error("gone"));
+  view("session=qs_1&from=hub");
+  expect(await screen.findByTestId("quiz-v2-error")).toBeInTheDocument();
+  expect(screen.getByTestId("quiz-v2-root")).toHaveAttribute("data-screen", "error");
+  expect(screen.getByTestId("quiz-v2-column")).toContainElement(screen.getByTestId("quiz-v2-error"));
+  expect(screen.getByTestId("quiz-v2-leave")).toHaveAttribute("data-live", "false");
+  expect(screen.getAllByRole("banner")).toHaveLength(1);
+});
+
+it("hands the question screen the same title and way out", async () => {
+  api.fetchSession.mockResolvedValue({
+    session: { ...SESSION, status: "in_progress" },
+    items: [ITEM],
+    resume_position: 0,
+    concepts: [{ concept_id: "n1", name: "Recursion", mastery: 0.3 }],
+  });
+  view("session=qs_1&from=hub");
+  const session = await screen.findByTestId("quiz-v2-session");
+  expect(session).toHaveAttribute("data-title", "Recursion");
+  expect(session).toHaveAttribute("data-exit", "Study Hub|/study");
+  // The question screen draws the frame itself: not a second one around it.
+  expect(screen.queryByTestId("quiz-v2-root")).toBeNull();
 });
 
 it("runs the same quiz again as a new session", async () => {

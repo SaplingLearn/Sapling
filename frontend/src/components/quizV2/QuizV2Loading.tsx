@@ -1,34 +1,35 @@
 "use client";
 
 /**
- * Building your quiz (Phase 3 step 13; spec §6.1, §11).
+ * Building your quiz (spec §6.1, §11).
  *
- * Generation takes long enough to need a screen. The handoff's
- * (`Quiz Session.dc.html`, 13.3) has three jobs, and only the first is
- * decoration:
+ * Generation takes long enough to need a screen. It stands in the session
+ * frame's column like every other state, top-aligned, so nothing jumps when
+ * the first question arrives: the progress line and its bar are where the
+ * question's will be, and the step list is where its card will be.
  *
  * **Say what is happening, with a number.** Four steps arrive as SSE frames
  * and each carries its own detail ("9 concepts", "12 questions"). A
  * progress bar with no counts is a spinner wearing a costume; the counts are
  * what tell a student the thing is alive.
  *
- * **Teach something while they wait.** The tips card is a real study tip,
- * tagged by where it came from — not a loading message dressed up. A
- * student who reads one has not wasted the wait.
+ * **Teach something while they wait.** The tip is a real study tip, tagged
+ * by where it came from, not a loading message dressed up.
  *
  * **Never claim a step that has not happened.** The steps are driven by the
  * server's frames, not by a timer, so the screen cannot say "Checking
- * answers" while the writer is still running. A progress animation that
- * runs ahead of the work is how a stall becomes a lie.
+ * answers" while the writer is still running.
+ *
+ * The track is the study guide's (`studyGuide/reader/GenerationBanner`): a
+ * `status` over a 10px bar that fills in the brand green.
  */
 
 import { useReducedMotion } from "framer-motion";
 import React from "react";
 
 import { Icon } from "@/components/Icon";
-import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
-import { QuizArt, quizStyles as q } from "./kit";
+import { quizStyles as q } from "./kit";
 
 /** §6.1's four steps, in order, with the handoff's labels. */
 export const STEPS = [
@@ -85,11 +86,8 @@ export interface Tip {
 }
 
 /**
- * Generic tips for when the server sent none or after its own. The
- * prototype's list (`TIPS`, Quiz Simulation.dc.html:973) mixes five that
- * are about its demo course (BIO 201, meiosis) with seven that hold for
- * any course; only those seven are here, since a student in another course
- * must not be told about chromatids.
+ * Generic tips for when the server sent none or after its own: ones that
+ * hold for any course.
  */
 export const DEFAULT_TIPS: Tip[] = [
   {
@@ -122,14 +120,14 @@ export const DEFAULT_TIPS: Tip[] = [
   },
 ];
 
-/** How long a tip holds before it fades (Sim:1035, `later(rot, 3000)`). */
+/** How long a tip holds before it fades. */
 export const TIP_MS = 3000;
-/** The fade-out before the text swaps (Sim:1034). */
+/** The fade-out before the text swaps. */
 export const TIP_FADE_MS = 250;
 
 /**
  * The tip on show, and whether it is fading out. Hold, fade, swap, repeat:
- * the same chain the prototype runs, so the period is hold + fade.
+ * the period is hold + fade.
  */
 function useTipCycle(
   tips: Tip[],
@@ -159,10 +157,6 @@ function useTipCycle(
   return { tip: tips.length > 0 ? tips[index % tips.length] : null, fading };
 }
 
-export function useRotatingTip(tips: Tip[], enabled = true): Tip | null {
-  return useTipCycle(tips, enabled).tip;
-}
-
 /** What each row is: before the latest step done, the latest current. */
 export type StepState = "done" | "current" | "pending";
 
@@ -177,12 +171,6 @@ export function stepStates(step: string | null): StepState[] {
   );
 }
 
-/** "From Lectures 6 and 7" reads as "Reading Lectures 6 and 7" (Sim:1395). */
-function readLabel(source?: string): string {
-  const m = source ? /^From\s+(.+)$/.exec(source.trim()) : null;
-  return m ? `Reading ${m[1]}` : STEPS[0].label;
-}
-
 export interface QuizV2LoadingProps {
   /** The latest step key from the SSE stream, or null before the first. */
   step: string | null;
@@ -190,31 +178,19 @@ export interface QuizV2LoadingProps {
   detail?: string | null;
   /** Server tips; they go first, the generic ones follow. */
   tips?: Tip[];
-  /** "From Lecture 7 · Cell Division". */
-  source?: string;
-  courseLabel?: string;
-  title?: string;
-  onLeave?: () => void;
   /** Off in tests; also off under `prefers-reduced-motion`. */
   rotateTips?: boolean;
   /**
    * Why the screen is up: before the first question exists, or (rarely)
-   * mid-quiz when the next one is still being written. The prototype has no
-   * copy for the second, so both read the same.
+   * mid-quiz when the next one is still being written. Both read the same.
    */
   waiting?: "first" | "next";
 }
-
-const RULE = "border-border";
 
 export function QuizV2Loading({
   step,
   detail,
   tips = [],
-  source,
-  courseLabel,
-  title,
-  onLeave,
   rotateTips = true,
   waiting = "first",
 }: QuizV2LoadingProps) {
@@ -225,195 +201,135 @@ export function QuizV2Loading({
   const allTips = React.useMemo(() => [...tips, ...DEFAULT_TIPS], [tips]);
   const { tip, fading } = useTipCycle(allTips, rotateTips && !reduced);
   const pct = Math.round(progressOf(step, detail) * 100);
-  const current = states.indexOf("current");
-  const label = (i: number) => (i === 0 ? readLabel(source) : STEPS[i].label);
+  const current = Math.max(states.indexOf("current"), 0);
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col"
+      aria-busy="true"
+      className="flex flex-col gap-4"
       data-testid="quiz-v2-loading"
       data-waiting={waiting}
     >
-      <header
-        className={cn(
-          "flex h-15 shrink-0 items-center gap-3.5 border-b px-page-x",
-          RULE,
-        )}
-        data-testid="quiz-v2-loading-header"
-      >
-        {courseLabel && (
-          <span className="text-md text-text-muted">{courseLabel}</span>
-        )}
-        {title && (
-          <span className="text-md font-semibold text-text">{title}</span>
-        )}
-        {onLeave && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onLeave}
-            aria-label="Leave session"
-            className="ml-auto size-8 justify-center p-0"
-            data-testid="quiz-v2-loading-leave"
-          >
-            <Icon name="x" size={15} />
-          </Button>
-        )}
-      </header>
-
-      <div className="grid flex-1 place-items-center pb-16">
-        <div
-          // One live region for the whole thing, so a screen reader hears
-          // each step once rather than a new announcement per element.
-          aria-busy="true"
-          className={cn("flex w-140 flex-col gap-8", !reduced && q.up)}
-          data-testid="quiz-v2-loading-card"
-        >
-          <div className="flex flex-col gap-2">
-            <h1
-              // The app's page title (`.h-serif` at `--fs-6xl`), as Study's.
-              className="h-serif m-0 text-6xl text-text"
-              data-testid="quiz-v2-loading-title"
-            >
-              Building your quiz
-            </h1>
-            {source && (
-              <span
-                className="text-base text-text-muted"
-                data-testid="quiz-v2-loading-source"
-              >
-                {source}
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-2.5">
-            <div
-              className="h-3 overflow-hidden rounded-full bg-bg-soft"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={pct}
-              aria-label="Building your quiz"
-            >
-              <div
-                className={cn(
-                  "h-full rounded-full bg-accent",
-                  !reduced && "transition-[width] duration-700 ease-in-out",
-                )}
-                // Runtime: how far the server has actually got.
-                style={{ width: `${pct}%` }}
-                data-testid="quiz-v2-loading-bar"
-              />
-            </div>
-            <div className="flex justify-between text-md text-text-muted">
-              <span
-                role="status"
-                className="font-semibold text-text-dim"
-                data-testid="quiz-v2-loading-status"
-              >
-                {finished
-                  ? "Ready. Starting your quiz…"
-                  : `${label(Math.max(current, 0))}…`}
-              </span>
-              <span data-testid="quiz-v2-loading-pct">{pct}%</span>
-            </div>
-          </div>
-
-          <ol className={cn("flex flex-col border-t", RULE)}>
-            {STEPS.map((s, i) => {
-              const state = states[i];
-              const showDetail =
-                detail && i === Math.max(reached, 0) && state !== "pending";
-              return (
-                <li
-                  key={s.key}
-                  className={cn(
-                    "flex items-center gap-4 border-b py-4 transition-opacity duration-400",
-                    RULE,
-                    state === "pending" && "opacity-50",
-                  )}
-                  data-testid={`quiz-v2-step-${s.key}`}
-                  data-state={state}
-                  data-done={state === "done" ? true : undefined}
-                  aria-current={state === "current" ? "step" : undefined}
-                >
-                  <StepMark state={state} reduced={reduced} />
-                  <span
-                    className={cn(
-                      "flex-1 text-lg",
-                      state === "current" ? "font-semibold" : "font-normal",
-                    )}
-                  >
-                    {label(i)}
-                  </span>
-                  <span
-                    className="text-md text-text-muted"
-                    data-testid={`quiz-v2-step-detail-${s.key}`}
-                  >
-                    {showDetail ? detail : ""}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-
-          <div
-            role="note"
-            aria-live="polite"
-            className="flex min-h-19 items-start gap-2.5"
-            data-testid="quiz-v2-tip"
-          >
-            <QuizArt name="bulb" size={18} className="mt-px text-info" />
-            {tip && (
-              <div
-                className={cn(
-                  "flex min-w-0 flex-1 flex-col gap-1",
-                  !reduced && "transition-opacity duration-250",
-                  fading && "opacity-0",
-                )}
-                data-testid="quiz-v2-tip-body"
-              >
-                <span className="label-micro">
-                  {tip.tag === "Tip" ? "Tip" : `Tip · ${tip.tag}`}
-                </span>
-                <p
-                  className="m-0 text-base leading-normal text-text-dim"
-                  data-testid="quiz-v2-tip-text"
-                >
-                  {tip.text}
-                </p>
-              </div>
-            )}
-          </div>
+      <div className="flex flex-col gap-2" data-testid="quiz-v2-loading-card">
+        <div className="flex min-h-6 items-center justify-between gap-3 text-sm text-text-muted">
+          {/* One live region, so a screen reader hears each step once. The
+              step is named again in the list below for a reader who looks;
+              here it is the words the bar stands for. */}
+          <span role="status" className="font-semibold text-text" data-testid="quiz-v2-loading-title">
+            Building your quiz
+            <span className="sr-only" data-testid="quiz-v2-loading-status">
+              {finished ? ". Ready. Starting your quiz…" : `. ${STEPS[current].label}…`}
+            </span>
+          </span>
+          <span className="tabular-nums" data-testid="quiz-v2-loading-pct">
+            {pct}%
+          </span>
         </div>
+        <div
+          className="h-2.5 overflow-hidden rounded-full bg-sap-100"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+          aria-label="Building your quiz"
+        >
+          <div
+            className={cn(
+              "h-full rounded-full bg-brand-forest",
+              !reduced && "transition-[width] duration-(--dur-slower) ease-(--ease)",
+            )}
+            // Runtime: how far the server has actually got.
+            style={{ width: `${pct}%` }}
+            data-testid="quiz-v2-loading-bar"
+          />
+        </div>
+      </div>
+
+      <ol className="card m-0 flex list-none flex-col px-6 py-2 max-md:px-4">
+        {STEPS.map((s, i) => {
+          const state = states[i];
+          const showDetail = detail && i === Math.max(reached, 0) && state !== "pending";
+          return (
+            <li
+              key={s.key}
+              className="flex items-center gap-3 border-b border-border py-3 last:border-b-0"
+              data-testid={`quiz-v2-step-${s.key}`}
+              data-state={state}
+              data-done={state === "done" ? true : undefined}
+              aria-current={state === "current" ? "step" : undefined}
+            >
+              <StepMark state={state} reduced={reduced} />
+              <span
+                className={cn(
+                  "flex-1 text-base",
+                  state === "current" && "font-semibold text-text",
+                  state === "done" && "text-text",
+                  state === "pending" && "text-text-muted",
+                )}
+              >
+                {s.label}
+              </span>
+              <span
+                className="text-sm text-text-muted tabular-nums"
+                data-testid={`quiz-v2-step-detail-${s.key}`}
+              >
+                {showDetail ? detail : ""}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div
+        role="note"
+        aria-live="polite"
+        // The tallest tip's height, held: a shorter one must not move the
+        // page as they turn over.
+        className="flex min-h-16 items-start gap-2.5 px-1"
+        data-testid="quiz-v2-tip"
+      >
+        <span className="mt-0.5 shrink-0 text-info">
+          <Icon name="art-bulb" size={16} />
+        </span>
+        {tip && (
+          <div
+            className={cn(
+              "flex min-w-0 flex-1 flex-col gap-1",
+              !reduced && "transition-opacity duration-(--dur)",
+              fading && "opacity-0",
+            )}
+            data-testid="quiz-v2-tip-body"
+          >
+            <span className="label-micro">{tip.tag === "Tip" ? "Tip" : `Tip · ${tip.tag}`}</span>
+            <p className="m-0 text-base leading-normal text-text-dim" data-testid="quiz-v2-tip-text">
+              {tip.text}
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-/** The 28px slot the three marks share, so the labels line up (Sim:163-168). */
+/** The 24px slot the three marks share, so the labels line up. */
 function StepMark({ state, reduced }: { state: StepState; reduced: boolean }) {
   return (
-    <span
-      className="grid size-7 shrink-0 place-items-center"
-      aria-hidden="true"
-    >
+    <span className="grid size-6 shrink-0 place-items-center" aria-hidden="true">
       {state === "done" && (
         <span
           className={cn(
-            "grid size-7 place-items-center rounded-full bg-accent text-accent-fg",
+            "grid size-6 place-items-center rounded-full bg-brand-forest text-accent-fg",
             !reduced && q.sq,
           )}
           data-testid="quiz-v2-step-mark-done"
         >
-          <Icon name="art-check" size={14} />
+          <Icon name="art-check" size={12} />
         </span>
       )}
       {state === "current" && (
         <span
           className={cn(
-            "size-6 rounded-full border-2 border-accent-soft border-t-accent",
+            "size-5 rounded-full border-2 border-sap-100 border-t-brand-forest",
             !reduced && q.spin,
           )}
           data-testid="quiz-v2-step-mark-current"
@@ -421,7 +337,7 @@ function StepMark({ state, reduced }: { state: StepState; reduced: boolean }) {
       )}
       {state === "pending" && (
         <span
-          className="size-5.5 rounded-full border-2 border-border-strong"
+          className="size-4.5 rounded-full border-2 border-border-strong"
           data-testid="quiz-v2-step-mark-pending"
         />
       )}

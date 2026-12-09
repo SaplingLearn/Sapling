@@ -46,19 +46,20 @@ import type {
   QuizV2Config,
   QuizV2Item,
   QuizV2ItemSource,
-  QuizV2Summary as QuizV2SummaryPayload,
   QuizV2SummaryHandoff,
   QuizV2Wager,
 } from "@/lib/quizV2/types";
 
-import { BuildingPane, isOpening, sessionHref } from "./sessionPanes";
-import { readEntry } from "@/lib/quizV2/entry";
+import { BuildingPane, sessionHref } from "./sessionPanes";
+import { UNNAMED_BACK, readEntry } from "@/lib/quizV2/entry";
+import { historyTitle } from "@/lib/quizV2/history";
 import { codeOf, creationFailure, refusalFor } from "@/lib/quizV2/refusals";
 import type { Refusal } from "@/lib/quizV2/refusals";
 import { QuizV2Root, screenOf } from "./QuizV2Root";
 import type { QuizV2Screen } from "./QuizV2Root";
 import { QuizV2Session } from "./QuizV2Session";
 import { QuizV2LeaveDialog, QuizV2StaleDialog, START_FAILED } from "./QuizV2States";
+import type { QuizExit } from "./SessionLayout";
 import { FinishPane } from "./finishPanes";
 import { homeHref } from "./launcher/launcherModel";
 
@@ -81,9 +82,10 @@ function SessionPane({
   item,
   state,
   dispatch,
+  title,
+  exit,
   onCheck,
   onHint,
-  onLeave,
   typeName,
   checking = false,
   refusal = null,
@@ -94,9 +96,11 @@ function SessionPane({
   item: QuizV2Item;
   state: QuizV2State;
   dispatch: React.Dispatch<QuizV2Event>;
+  /** The session frame's top bar: the quiz's title and the way out. */
+  title: string;
+  exit: QuizExit;
   onCheck: () => void;
   onHint: () => void;
-  onLeave: () => void;
   typeName?: string;
   checking?: boolean;
   /** What the server refused, in its own words. */
@@ -113,12 +117,16 @@ function SessionPane({
   React.useEffect(() => {
     setSource(null);
     setSourceLoading(false);
-  }, [item.id]);
+    // What the server refused was about the LAST question.
+    onRefusal(null);
+  }, [item.id, onRefusal]);
 
   return (
     <QuizV2Session
       state={state}
       dispatch={dispatch}
+      title={title}
+      exit={exit}
       onCheck={onCheck}
       onHint={onHint}
       onSkip={() => {
@@ -140,7 +148,6 @@ function SessionPane({
         if (userId) void reportQuizV2Item(userId, item.id, { reason: "other" });
       }}
       onNext={() => dispatch({ type: "item/next" })}
-      onLeave={onLeave}
       // §9.3: the retry round is extra, and its way out is always there.
       // No request: the answers already given in it are recorded, and the
       // summary's completion call is what ends the session.
@@ -148,7 +155,6 @@ function SessionPane({
       typeName={typeName}
       checking={checking}
       refusal={refusal}
-      onRefusal={onRefusal}
       source={source}
       sourceLoading={sourceLoading}
       onAsk={(text, earlier) =>
@@ -181,7 +187,7 @@ function typeNameOf(config: QuizV2Config | null, key: string): string | undefine
 }
 
 /**
- * What the shell needs to know: the session's status, and whether this
+ * What the frame needs to know: which screen this is, and whether this
  * failure is one a student can do anything about.
  *
  * A retry is offered only when the SERVER said the failure was retryable —
@@ -195,10 +201,8 @@ function shellProps(
   screen: QuizV2Screen,
 ) {
   return {
-    status: state.phase,
     // The screen the machine actually reached, passed in rather than
-    // recomputed: `screenFor(status)` knows only the session's status, and
-    // `screenOf` needs `starting`, which only the screen has.
+    // recomputed: `screenFor(status)` knows only the session's status.
     screen,
     errorCode: state.error?.code ?? null,
     onRetry: state.error?.retryable ? onRetry : undefined,
@@ -377,13 +381,12 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
    * The evidence was already written one answer at a time — a quiz
    * abandoned at question eleven still taught the learning system eleven
    * things. What `complete` adds is the things that only exist for a
-   * FINISHED session: its own final score and the summary's "What next".
+   * FINISHED session: its final state and the summary's "What next".
    *
    * Claimed once. The server is idempotent about it (§7's claim-once), but
    * a screen that re-posts on every render would be asking it to prove that
    * on every render.
    */
-  const [score, setScore] = React.useState<QuizV2SummaryPayload["score"] | null>(null);
   // §19.3.6's "What next". The server decides which exits this result
   // earned — the concept that fell furthest, whether anything is due —
   // because every one of those is a learner-model question.
@@ -392,7 +395,6 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
     void (async () => {
       try {
         const finished = await completeQuizV2Session(userId!, id);
-        setScore(finished.score);
         setHandoffs(finished.handoffs ?? []);
         dispatch({ type: "session/finished", session: finished.session, items: finished.items });
       } catch {
@@ -514,9 +516,19 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
   // The MACHINE's phase, which the session load sets from the server's
   // status. Not a local flag: a student who reloads mid-generation must
   // land where the session actually is.
-  // A session's own page (or the hub's "Start quiz", which skips Setup)
-  // has nothing to show until the session has been read.
-  const screen = screenOf(state, isOpening(entry, starting));
+  // A session's own page has only its shape to show until the session has
+  // been read.
+  const screen = screenOf(state);
+  // The one way out, last in the top bar on every state: back to the page
+  // the quiz was opened from, or to the quiz home.
+  const out = back
+    ? { label: back.label === UNNAMED_BACK ? "Back" : back.label, href: back.href }
+    : { label: "Quiz", href: homeHref(params, courseId) };
+  // While there is work to keep it asks first; once the quiz is finished or
+  // failed it is a plain link.
+  const live = screen === "loading" || screen === "session";
+  const exit: QuizExit = { ...out, onLeave: live ? () => setLeaving(true) : undefined };
+  const title = historyTitle({ concepts: state.concepts });
   /**
    * §9.6: Leave keeps the session.
    *
@@ -531,7 +543,7 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
     if (userId && state.sessionId) {
       void abandonQuizV2Session(userId, state.sessionId).catch(() => undefined);
     }
-    router.push(back?.href ?? "/study");
+    router.push(out.href);
   };
   // "Change the mix": back to the quiz home, where a quiz is chosen.
   const reconfigure = () =>
@@ -549,36 +561,38 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
     // gone, #950), so it is always reachable.
     visibility: { study: studyVisible, tutor: tutorVisible, quiz: quizVisible, tree: true },
   });
+  // The question screen draws the session frame itself, with its own
+  // controls in the bar; the other four states share `QuizV2Root`'s.
+  const onQuestion = screen === "session" && item !== null && !state.error;
   return (
-    <QuizV2Root {...shellProps(state, () => void retry(), reconfigure, screen)}>
-      <BuildingPane screen={screen} state={state} onLeave={() => setLeaving(true)} />
-
-      {screen === "session" && item && (
+    <>
+      {onQuestion ? (
         <SessionPane
           userId={userId}
           item={item}
           state={state}
           dispatch={dispatch}
+          title={title}
+          exit={exit}
           onCheck={check}
           onHint={hint}
-          onLeave={() => setLeaving(true)}
           typeName={typeNameOf(config, item.type)}
           checking={checking}
           refusal={refusal}
           onRefusal={setRefusal}
           onRefused={refuse}
         />
-      )}
-
-      {screen === "summary" && state.session && (
-        <FinishPane
-          state={state}
-          types={config?.types}
-          score={score}
-          handoffs={summaryCtas}
-          onHub={() => router.push(studyVisible ? "/study" : "/dashboard")}
-          onRunAgain={retry}
-        />
+      ) : (
+        <QuizV2Root
+          {...shellProps(state, () => void retry(), reconfigure, screen)}
+          title={title}
+          exit={exit}
+        >
+          <BuildingPane screen={screen} state={state} />
+          {screen === "summary" && (
+            <FinishPane state={state} handoffs={summaryCtas} onRunAgain={retry} />
+          )}
+        </QuizV2Root>
       )}
 
       {state.stale && <QuizV2StaleDialog onReload={() => window.location.reload()} />}
@@ -593,6 +607,6 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
           onStay={() => setLeaving(false)}
         />
       )}
-    </QuizV2Root>
+    </>
   );
 }

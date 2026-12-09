@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * The summary's four drawn pieces (Phase 3b step 26).
+ * The summary's two drawn pieces (Phase 3b step 26).
  *
  * A student reaching this screen has one question — *did that work?* —
  * and these answer different halves of it. What is worth testing is the
  * places where a drawing could lie: an unanswered question coloured as a
  * wrong one, a gain that disappears into the bar it was added to, a
- * mastered concept whose meter still looks short, or a chart nobody using
+ * mastered concept whose meter still looks short, or a meter nobody using
  * a screen reader can read at all.
  */
 import { act, cleanup, render, screen } from "@testing-library/react";
@@ -20,13 +20,7 @@ vi.mock("@/lib/usePrefersReducedMotion", () => ({
   usePrefersReducedMotion: () => reduced.value,
 }));
 
-import {
-  AnswerSquares,
-  Confetti,
-  MasteryRow,
-  SummaryStats,
-  useSettled,
-} from "./summaryParts";
+import { AnswerSquares, MasteryRow, SETTLE_MS, useSettled } from "./summaryParts";
 
 beforeEach(() => {
   reduced.value = false;
@@ -45,6 +39,24 @@ it("labels every square, so the run is readable without colour", () => {
   expect(screen.getByTestId("quiz-v2-square-2")).toHaveAccessibleName("Question 2: partly right");
   expect(screen.getByTestId("quiz-v2-square-3")).toHaveAccessibleName("Question 3: wrong");
   expect(screen.getByTestId("quiz-v2-square-4")).toHaveAccessibleName("Question 4: not answered");
+  // The same words on hover, for a pointer.
+  expect(screen.getByTestId("quiz-v2-square-2")).toHaveAttribute("title", "Question 2: partly right");
+});
+
+it("gives each answered square a mark of its own, and an unanswered one none", () => {
+  // Right, partly and wrong must differ in shape, not only in colour.
+  render(<AnswerSquares marks={["correct", "partial", "wrong", "unanswered"]} />);
+  const drawing = (n: number) => screen.getByTestId(`quiz-v2-square-${n}`).innerHTML;
+  expect(new Set([1, 2, 3, 4].map(drawing)).size).toBe(4);
+  expect(drawing(4)).toBe("");
+});
+
+it("paints the squares in the app's verdict colours", () => {
+  render(<AnswerSquares marks={["correct", "partial", "wrong"]} retryMarks={["correct"]} />);
+  expect(screen.getByTestId("quiz-v2-square-1").className).toContain("bg-positive");
+  expect(screen.getByTestId("quiz-v2-square-2").className).toContain("bg-warn");
+  expect(screen.getByTestId("quiz-v2-square-3").className).toContain("bg-state-struggle");
+  expect(screen.getByTestId("quiz-v2-square-retry-1").className).toContain("bg-state-progress");
 });
 
 it("does not colour an unanswered question as a wrong one", () => {
@@ -64,44 +76,11 @@ it("keeps the retry round on its own side of a divider", () => {
   expect(screen.getByTestId("quiz-v2-squares").children).toHaveLength(4); // 2 + divider + 1
 });
 
-it("says nothing where there is no caption", () => {
-  render(<AnswerSquares marks={["correct"]} />);
-  expect(screen.queryByTestId("quiz-v2-squares-caption")).toBeNull();
-});
-
 it("draws a fix on retry in amber, apart from a first-time right answer", () => {
   render(<AnswerSquares marks={["correct"]} retryMarks={["correct"]} />);
   const first = twStyle(screen.getByTestId("quiz-v2-square-1")).backgroundColor;
   const fixed = twStyle(screen.getByTestId("quiz-v2-square-retry-1")).backgroundColor;
   expect(fixed).not.toBe(first);
-});
-
-it("lets the retry squares carry on the main round's landing order", () => {
-  render(<AnswerSquares marks={["wrong", "wrong"]} retryMarks={["correct"]} />);
-  expect(screen.getByTestId("quiz-v2-square-1").style.animationDelay).toBe("400ms");
-  expect(screen.getByTestId("quiz-v2-square-retry-1").style.animationDelay).toBe("560ms");
-});
-
-// ── the stats ───────────────────────────────────────────────────────────────
-
-it("draws each headline number with its own label", () => {
-  render(
-    <SummaryStats
-      stats={[
-        { icon: "art-check", value: "9 of 12", label: "right", testid: "s-score" },
-        { icon: "clock", value: "14:02", label: "spent", testid: "s-time" },
-      ]}
-    />,
-  );
-  expect(screen.getByTestId("s-score")).toHaveTextContent("9 of 12");
-  expect(screen.getByTestId("s-time")).toHaveTextContent("14:02");
-});
-
-it("draws a glyph the icon set does not have from its own path", () => {
-  const { container } = render(
-    <SummaryStats stats={[{ path: "M5 12h14", value: "1", label: "Skipped", testid: "s-skip" }]} />,
-  );
-  expect(container.querySelector("svg path")).toHaveAttribute("d", "M5 12h14");
 });
 
 // ── the settle delay ────────────────────────────────────────────────────────
@@ -110,12 +89,12 @@ function Settled() {
   return <output data-testid="settled">{String(useSettled())}</output>;
 }
 
-it("waits 350ms before the bars and numbers start", () => {
+it("waits out the screen's entrance before the meters grow", () => {
   vi.useFakeTimers();
   render(<Settled />);
   expect(screen.getByTestId("settled")).toHaveTextContent("false");
   act(() => {
-    vi.advanceTimersByTime(350);
+    vi.advanceTimersByTime(SETTLE_MS);
   });
   expect(screen.getByTestId("settled")).toHaveTextContent("true");
 });
@@ -132,7 +111,7 @@ it("draws the gain as its own segment", () => {
   // A single bar sliding from 55% to 60% shows a number changing; two
   // segments show what the session was worth.
   const { container } = render(<MasteryRow name="Mitosis" before={0.55} after={0.6} testid="m" />);
-  const [base, gain] = Array.from(container.querySelectorAll<HTMLElement>("[role=img] > span"));
+  const [base, gain] = Array.from(container.querySelectorAll<HTMLElement>("[role=progressbar] > span"));
   expect(parseFloat(base.style.width)).toBeCloseTo(55);
   expect(parseFloat(gain.style.left)).toBeCloseTo(55);
   expect(parseFloat(gain.style.width)).toBeCloseTo(5);
@@ -142,13 +121,30 @@ it("fills the meter completely at 100%", () => {
   // §9.5: a bar that never quite reaches the end tells a mastered student
   // they are not.
   const { container } = render(<MasteryRow name="Mitosis" before={0.9} after={1} testid="m" />);
-  const [base, gain] = Array.from(container.querySelectorAll<HTMLElement>("[role=img] > span"));
+  const [base, gain] = Array.from(container.querySelectorAll<HTMLElement>("[role=progressbar] > span"));
   expect(parseFloat(base.style.width) + parseFloat(gain.style.width)).toBeCloseTo(100);
 });
 
 it("says the whole movement to a screen reader", () => {
   render(<MasteryRow name="Mitosis" before={0.55} after={0.6} testid="m" />);
-  expect(screen.getByRole("img")).toHaveAccessibleName("Mitosis: 55% to 60%");
+  const bar = screen.getByRole("progressbar");
+  expect(bar).toHaveAccessibleName("Mitosis: 55% to 60%");
+  expect(bar).toHaveAttribute("aria-valuenow", "60");
+  expect(bar).toHaveAttribute("aria-valuemin", "0");
+  expect(bar).toHaveAttribute("aria-valuemax", "100");
+});
+
+it("draws the house bar: a 6px track", () => {
+  render(<MasteryRow name="Mitosis" before={0.55} after={0.6} testid="m" />);
+  expect(screen.getByRole("progressbar")).toHaveTwStyle({ height: "6px" });
+});
+
+it("names the tier the way the knowledge map does", () => {
+  // `tierFor`'s bands, `TIER_LABEL`'s words: 0.6 is Learning there too.
+  const { rerender } = render(<MasteryRow name="Mitosis" before={0.55} after={0.6} testid="m" />);
+  expect(screen.getByTestId("m")).toHaveTextContent("Learning · was 55%");
+  rerender(<MasteryRow name="Mitosis" before={0.9} after={0.96} testid="m" />);
+  expect(screen.getByTestId("m")).toHaveTextContent("Mastered · was 90%");
 });
 
 it("never alarms about mastery going down", () => {
@@ -176,7 +172,7 @@ it("draws the gain at nothing until the screen has settled", () => {
   const { container } = render(
     <MasteryRow name="Mitosis" before={0.5} after={0.6} settled={false} testid="m" />,
   );
-  const [, gain] = Array.from(container.querySelectorAll<HTMLElement>("[role=img] > span"));
+  const [, gain] = Array.from(container.querySelectorAll<HTMLElement>("[role=progressbar] > span"));
   expect(gain.style.width).toBe("0%");
 });
 
@@ -194,40 +190,4 @@ it("marks crossing into mastery, once", () => {
   expect(screen.getByTestId("quiz-v2-leveled")).toBeInTheDocument();
   rerender(<MasteryRow name="Mitosis" before={0.92} after={0.95} testid="m" />);
   expect(screen.queryByTestId("quiz-v2-leveled")).toBeNull();
-});
-
-// ── the confetti ────────────────────────────────────────────────────────────
-
-it("never stands between the student and the buttons", () => {
-  // It falls over a screen whose whole job is two decisions. A
-  // celebration that intercepts a click is a bug wearing a party hat.
-  const { container } = render(<Confetti pieces={5} />);
-  const layer = container.firstElementChild!;
-  expect(layer).toHaveAttribute("aria-hidden", "true");
-  expect(layer.className).toContain("pointer-events-none");
-});
-
-it("scatters the same way every render", () => {
-  // The React Compiler forbids `Math.random()` during render, and a
-  // deterministic scatter looks the same to anyone who is not counting.
-  const first = render(<Confetti pieces={8} />).container.innerHTML;
-  cleanup();
-  const second = render(<Confetti pieces={8} />).container.innerHTML;
-  expect(first).toBe(second);
-});
-
-it("spreads across the width rather than stacking in a column", () => {
-  const { container } = render(<Confetti pieces={12} />);
-  const lefts = Array.from(container.querySelectorAll<HTMLElement>("span")).map((el) =>
-    parseFloat(el.style.left),
-  );
-  expect(new Set(lefts).size).toBe(lefts.length);
-  expect(Math.max(...lefts) - Math.min(...lefts)).toBeGreaterThan(50);
-});
-
-
-it("is skipped under reduced motion", () => {
-  reduced.value = true;
-  const { container } = render(<Confetti pieces={5} />);
-  expect(container).toBeEmptyDOMElement();
 });

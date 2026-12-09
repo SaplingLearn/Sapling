@@ -134,11 +134,14 @@ test.describe("quiz v2", () => {
     await answerCorrectly(page);
     await page.getByTestId("quiz-v2-next").click();
 
-    // Leave: the dialog leads with the fact that stops a student worrying.
-    await page.getByTestId("quiz-v2-leave").click();
+    // Leave (the back link, last in the top bar): the dialog says the fact
+    // that stops a student worrying.
+    await page.getByTestId("quiz-v2-leave").getByRole("button").click();
     const dialog = page.getByTestId("quiz-v2-leave-dialog");
     await expect(dialog).toContainText("Your progress is saved");
     await page.getByTestId("quiz-v2-leave-confirm").click();
+    // Back where the quiz was opened from.
+    await page.waitForURL(/\/study(\?|$)/);
 
     const abandoned = await queryRaw(
       "select status from quiz_v2_sessions where user_id = $1 order by created_at desc limit 1",

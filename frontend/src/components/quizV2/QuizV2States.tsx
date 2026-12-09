@@ -13,19 +13,16 @@
  * offering "Try again" would spend their time on a failure we can already
  * predict — it sends them to Setup to widen the mix instead.
  *
- * **Leaving is safe, and says so.** The handoff's dialog leads with "Your
- * progress is saved", because the fear that stops a student leaving is
- * losing the eight questions they have already done.
+ * **Leaving is safe, and says so.** The dialog says "Your progress is
+ * saved", because the fear that stops a student leaving is losing the
+ * eight questions they have already done.
  */
 
 import React from "react";
 
 import Dialog from "@/components/Dialog";
 import { Button } from "@/components/ui/Button";
-import { InlineBanner } from "@/components/ui/InlineBanner";
 import { Z } from "@/lib/designTokens";
-
-import { Raised } from "./kit";
 
 /** The client's code for a built quiz whose start request failed. */
 export const START_FAILED = "QUIZ_V2_START_FAILED";
@@ -106,61 +103,49 @@ export function QuizV2Error({
   const canRetry = error.action === "retry" && retryable !== false && Boolean(onRetry);
 
   return (
-    // The house empty state's shape (`ui/EmptyState`, the `.empty-state`
-    // classes): a title, a sentence, and the way out. Drawn with its
-    // classes rather than the component, which cannot carry `role="alert"`,
-    // the error code, or a test id on the title and the body.
+    // The app's load-error pattern (the study guides home's): an alert with
+    // a serif title, a dim sentence, and the way out. Not `ui/EmptyState`:
+    // that is "nothing here yet", and cannot carry `role="alert"` or the
+    // error's code.
     <div
       role="alert"
-      className="empty-state empty-state--md"
+      className="flex flex-col items-start gap-1.5 py-8"
       data-testid="quiz-v2-error"
       data-code={code ?? undefined}
     >
-      <h2 className="empty-state__title h-serif" data-testid="quiz-v2-error-title">
+      <h2 className="h-serif m-0 text-2xl text-text" data-testid="quiz-v2-error-title">
         {error.title}
       </h2>
-      <p className="empty-state__body body-serif" data-testid="quiz-v2-error-body">
+      <p className="m-0 text-base text-text-dim" data-testid="quiz-v2-error-body">
         {error.body}
       </p>
-      <div className="empty-state__action">
-        {canRetry && (
-          <Button variant="primary" onClick={onRetry} data-testid="quiz-v2-error-retry">
-            Try again
-          </Button>
-        )}
-        {onSetup && (
-          <Button
-            // The one way out is the primary; beside Try again it steps back.
-            variant={canRetry ? "secondary" : "primary"}
-            onClick={onSetup}
-            data-testid="quiz-v2-error-setup"
-          >
-            Change the mix
-          </Button>
-        )}
-      </div>
+      {(canRetry || onSetup) && (
+        <div className="flex flex-wrap gap-2 pt-2.5">
+          {canRetry && (
+            <Button variant="primary" onClick={onRetry} data-testid="quiz-v2-error-retry">
+              Try again
+            </Button>
+          )}
+          {onSetup && (
+            <Button
+              // The one way out is the primary; beside Try again it steps back.
+              variant={canRetry ? "secondary" : "primary"}
+              onClick={onSetup}
+              data-testid="quiz-v2-error-setup"
+            >
+              Change the mix
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-/**
- * §9.6: leaving mid-session, in the handoff's words.
- *
- * The session is PAUSED, not lost, and the dialog leads with that — the
- * fear that stops a student leaving is losing the eight questions they
- * have already done, and a student who believes that will sit through
- * questions they do not want to answer.
- *
- * Focus opens on the SAFE choice: the × that got them here is usually a
- * mis-click, and a dialog that opens with the destructive button focused
- * turns a stray Enter into a lost session. The loud button keeps them
- * here and the quiet one leaves, for the same reason.
- */
-/** The shared `Dialog`'s own title (its `title` prop draws exactly this).
- *  Written here because the heading has to sit inside the dialog's test
- *  id, which the `title` prop would put it outside of. */
-const DIALOG_TITLE = "mt-0 mb-4 text-xl font-bold text-text";
-const DIALOG_BODY = "mb-5 text-base leading-relaxed text-text-dim";
+/** A dialog's sentence, and its foot: the app's own (ghost first, then the
+ *  primary, right-aligned). */
+const DIALOG_BODY = "m-0 text-base leading-relaxed text-text-dim";
+const DIALOG_FOOT = "flex justify-end gap-2 pt-5";
 
 /**
  * "This quiz is open in another tab" (handoff §3.6, §9.2).
@@ -175,36 +160,39 @@ export function QuizV2StaleDialog({ onReload }: { onReload: () => void }) {
     <Dialog
       open
       onClose={() => undefined}
-      labelledBy="quiz-v2-stale-title"
-      showCloseButton={false}
+      title="This quiz is open in another tab"
+      dismissible={false}
       initialFocusRef={reloadRef}
+      // A modal: over the page's popovers (the shortcut card, the how-to).
       zIndex={Z.modal}
       size="sm"
     >
       <div data-testid="quiz-v2-stale-dialog">
-        <h2 id="quiz-v2-stale-title" className={DIALOG_TITLE}>
-          This quiz is open in another tab
-        </h2>
         <p className={DIALOG_BODY}>
           Your answers are saved. Reload to carry on from where it is now.
         </p>
-        <div className="flex justify-end">
-          <Raised
-            ref={reloadRef}
-            size="lg"
-            tone="accent"
-            fill="solid"
-            onClick={onReload}
-            data-testid="quiz-v2-stale-reload"
-          >
+        <div className={DIALOG_FOOT}>
+          <Button ref={reloadRef} variant="primary" onClick={onReload} data-testid="quiz-v2-stale-reload">
             Reload
-          </Raised>
+          </Button>
         </div>
       </div>
     </Dialog>
   );
 }
 
+/**
+ * §9.6: leaving mid-session.
+ *
+ * The session is PAUSED, not lost, and the dialog says so: the fear that
+ * stops a student leaving is losing the eight questions they have already
+ * done. Nothing is destroyed, so Leave is the plain primary and not the
+ * danger button.
+ *
+ * Focus opens on the SAFE choice: the way out that got them here is often a
+ * mis-click, and a dialog that opens with Leave focused turns a stray Enter
+ * into a paused session.
+ */
 export function QuizV2LeaveDialog({
   answered = 0,
   total,
@@ -224,147 +212,27 @@ export function QuizV2LeaveDialog({
     <Dialog
       open
       onClose={onStay}
-      labelledBy="quiz-v2-leave-title"
+      title="Leave this quiz?"
       showCloseButton={false}
       initialFocusRef={stayRef}
-      // A modal, over a full-screen takeover (tokens.css, "Layering"). The
-      // shared dialog defaults to the menu layer, which is UNDER the
-      // session: without this it opens behind the question and the
-      // student is left with a dimmed screen and nothing to press.
+      // A modal: over the page's popovers (the shortcut card, the how-to).
       zIndex={Z.modal}
-      // The app's small dialog: its width, its padding, its card.
       size="sm"
     >
       <div data-testid="quiz-v2-leave-dialog">
-        <h2 id="quiz-v2-leave-title" className={DIALOG_TITLE}>
-          Leave session?
-        </h2>
-        {/* The simulation's sentence, word for word
-            (`leaveText`, Quiz Simulation.dc.html:1529). */}
         <p className={DIALOG_BODY}>
           {total ? `You've answered ${answered} of ${total}. ` : ""}
           Your progress is saved and you can pick up where you left off.
         </p>
-        <div className="flex justify-end gap-3">
-          <Raised size="lg" onClick={onLeave} data-testid="quiz-v2-leave-confirm">
-            Leave
-          </Raised>
-          <Raised
-            ref={stayRef}
-            size="lg"
-            tone="accent"
-            fill="solid"
-            onClick={onStay}
-            data-testid="quiz-v2-leave-stay"
-          >
+        <div className={DIALOG_FOOT}>
+          <Button ref={stayRef} variant="ghost" onClick={onStay} data-testid="quiz-v2-leave-stay">
             Keep going
-          </Raised>
+          </Button>
+          <Button variant="primary" onClick={onLeave} data-testid="quiz-v2-leave-confirm">
+            Leave
+          </Button>
         </div>
       </div>
     </Dialog>
-  );
-}
-
-/**
- * §9.6: the Study hub's resume card (`Study Hub v3.dc.html`, 11-hub-resume).
- *
- * A quiz left half-finished is the most valuable thing on the hub's rail:
- * the student already chose it, already waited for it to build, and already
- * answered part of it. The card's job is to make walking back in cost one
- * click and no thinking, which is why it says how far in they were and when
- * they stopped — "Question 5 of 12" is a different decision from "Question
- * 11 of 12", and a session paused three days ago is a different decision
- * from one paused at lunch.
- *
- * Discard is deliberately quiet and optional. A student who means to come
- * back and finds the card gone has lost real work; one who meant to drop it
- * loses a card that would have expired in seven days anyway.
- */
-export function QuizV2ResumeCard({
-  title,
-  done,
-  total,
-  pausedLabel,
-  onResume,
-  onDiscard,
-}: {
-  title: string;
-  done: number;
-  total: number;
-  /** "Paused 2 hours ago", already phrased by the caller — the card does no
-   *  clock arithmetic of its own. */
-  pausedLabel?: string;
-  onResume: () => void;
-  onDiscard?: () => void;
-}) {
-  // The question they are ON, not the count behind them: a student reading
-  // "4 of 12" after answering four has to do the sum themselves.
-  const at = Math.min(done + 1, total);
-  return (
-    <div className="card flex flex-col gap-3 p-4" data-testid="quiz-v2-resume-card">
-      <span className="label-micro">Pick up where you left off</span>
-      <div className="flex flex-col gap-0.5">
-        <span className="truncate text-base font-medium text-text">{title}</span>
-        <span className="text-xs text-text-muted" data-testid="quiz-v2-resume-progress">
-          Question {at} of {total}
-          {pausedLabel ? ` · ${pausedLabel}` : ""}
-        </span>
-      </div>
-      <span
-        role="progressbar"
-        aria-label={`${done} of ${total} answered`}
-        aria-valuenow={done}
-        aria-valuemin={0}
-        aria-valuemax={total}
-        className="h-1.5 overflow-hidden rounded-xs bg-bg-subtle"
-      >
-        <span
-          className="block h-full rounded-xs bg-accent"
-          // Runtime: how far in they actually got.
-          style={{ width: `${total > 0 ? Math.round((done / total) * 100) : 0}%` }}
-        />
-      </span>
-      <Button
-        variant="primary"
-        onClick={onResume}
-        className="justify-center"
-        data-testid="quiz-v2-resume"
-      >
-        Resume quiz
-      </Button>
-      {onDiscard && (
-        <Button
-          variant="link"
-          onClick={onDiscard}
-          className="self-start"
-          data-testid="quiz-v2-resume-discard"
-        >
-          Discard
-        </Button>
-      )}
-    </div>
-  );
-}
-
-/** §11: the connection went. Not an error — a state that will pass. */
-export function QuizV2Offline({ onRetry }: { onRetry?: () => void }) {
-  return (
-    // The house strip (`ui/InlineBanner`). It is a `status`, deliberately
-    // not an `alert`: a dropped connection mid-quiz is recoverable, and
-    // interrupting a student to say so is worse than letting them read it
-    // when they look up.
-    <InlineBanner
-      tone="neutral"
-      testid="quiz-v2-offline"
-      actions={
-        onRetry && (
-          <Button variant="link" onClick={onRetry} data-testid="quiz-v2-offline-retry">
-            Try now
-          </Button>
-        )
-      }
-    >
-      You&apos;re offline. Your answers are saved and will send when you&apos;re back.
-    </InlineBanner>
   );
 }

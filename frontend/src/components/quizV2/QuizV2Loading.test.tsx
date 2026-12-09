@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Building your quiz, and what a finished session adds up to
- * (Phase 3 steps 13 and 14; spec §6.1, §9.5).
+ * Building your quiz (Phase 3 step 13; spec §6.1). What a finished quiz
+ * adds up to is tested beside the summary, in `QuizV2Summary.test.tsx`.
  *
  * The loading screen's one hard rule is that it must never claim a step
  * that has not happened. Progress driven by a timer rather than by the
@@ -11,7 +11,6 @@
 import {
   act,
   cleanup,
-  fireEvent,
   render,
   screen,
 } from "@testing-library/react";
@@ -29,8 +28,6 @@ import {
   stepIndex,
   stepStates,
 } from "./QuizV2Loading";
-import { QuizV2Summary } from "./QuizV2Summary";
-import type { QuizV2Item, QuizV2Session } from "@/lib/quizV2/types";
 
 // prefers-reduced-motion, as framer-motion reports it.
 const reduced = vi.hoisted(() => ({ value: false }));
@@ -41,7 +38,7 @@ vi.mock("framer-motion", async (orig) => ({
 
 afterEach(() => cleanup());
 
-// ── the loading screen (§6.1; Quiz Simulation.dc.html:146-181) ──────────────
+// ── the loading screen (§6.1) ───────────────────────────────────────────────
 
 const STATES = (_step: string | null) =>
   STEPS.map((x) => {
@@ -137,7 +134,7 @@ it("names each kind of frame's rows as done, current or pending", () => {
   expect(stepStates("check")).toEqual(["done", "done", "done", "done"]);
 });
 
-it("draws those states on the rows, with the prototype's three marks", () => {
+it("draws those states on the rows, with a mark for each", () => {
   render(<QuizV2Loading step="write" detail="3 of 12" rotateTips={false} />);
   expect(STATES("write")).toEqual(["done", "done", "current", "pending"]);
   expect(screen.getByTestId("quiz-v2-step-write")).toHaveAttribute(
@@ -154,12 +151,14 @@ it("draws those states on the rows, with the prototype's three marks", () => {
   expect(screen.getAllByTestId("quiz-v2-step-mark-done")).toHaveLength(2);
   expect(screen.getAllByTestId("quiz-v2-step-mark-current")).toHaveLength(1);
   expect(screen.getAllByTestId("quiz-v2-step-mark-pending")).toHaveLength(1);
-  // The current row is heavier, a pending one is dimmed (Sim:1396).
-  expect(twStyle(screen.getByTestId("quiz-v2-step-write")).opacity).toBe("");
+  // The current row is heavier and a pending one is muted, in words'
+  // weight and colour, never by fading the whole row.
   expect(
     screen.getByTestId("quiz-v2-step-write").children[1].className,
   ).toContain("font-semibold");
-  expect(twStyle(screen.getByTestId("quiz-v2-step-check")).opacity).toBe("0.5");
+  expect(
+    screen.getByTestId("quiz-v2-step-check").children[1].className,
+  ).toContain("text-text-muted");
 });
 
 it("shows the running count while writing, then the total, then the verdict", () => {
@@ -198,25 +197,19 @@ it("shows the running count while writing, then the total, then the verdict", ()
   });
 });
 
-it("says the prototype's own words", () => {
-  const { rerender } = render(
-    <QuizV2Loading
-      step="concepts"
-      source="From Lectures 6 and 7"
-      rotateTips={false}
-    />,
-  );
+it("says what is happening, once", () => {
+  const { rerender } = render(<QuizV2Loading step="concepts" rotateTips={false} />);
+  // One title: the frame's top bar names the quiz, and this names the wait.
+  // It is the bar's own label, not a second page heading.
   expect(screen.getByTestId("quiz-v2-loading-title")).toHaveTextContent(
     "Building your quiz",
   );
-  expect(screen.getByTestId("quiz-v2-loading-source")).toHaveTextContent(
-    "From Lectures 6 and 7",
-  );
+  expect(screen.queryByRole("heading")).toBeNull();
   expect(screen.getByTestId("quiz-v2-loading-status")).toHaveTextContent(
     "Finding key concepts…",
   );
   expect(screen.getByTestId("quiz-v2-step-read")).toHaveTextContent(
-    "Reading Lectures 6 and 7",
+    "Reading slides and notes",
   );
   expect(screen.getByTestId("quiz-v2-step-write")).toHaveTextContent(
     "Writing questions",
@@ -227,10 +220,6 @@ it("says the prototype's own words", () => {
   rerender(<QuizV2Loading step="check" rotateTips={false} />);
   expect(screen.getByTestId("quiz-v2-loading-status")).toHaveTextContent(
     "Ready. Starting your quiz…",
-  );
-  // No source: the generic reading label.
-  expect(screen.getByTestId("quiz-v2-step-read")).toHaveTextContent(
-    "Reading slides and notes",
   );
 });
 
@@ -260,73 +249,40 @@ it("reads the same when the next question is the one being written", () => {
 
 it("tells assistive tech it is working and how far along", () => {
   render(<QuizV2Loading step="write" rotateTips={false} />);
-  expect(screen.getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "50",
-  );
+  expect(screen.getByTestId("quiz-v2-loading")).toHaveAttribute("aria-busy", "true");
+  const bar = screen.getByRole("progressbar");
+  expect(bar).toHaveAttribute("aria-valuenow", "50");
+  expect(bar).toHaveAccessibleName("Building your quiz");
   expect(screen.getByTestId("quiz-v2-loading-pct")).toHaveTextContent("50%");
-  expect(screen.getByRole("status")).toBeInTheDocument();
+  // One live region, which carries the step.
+  expect(screen.getByRole("status")).toHaveTextContent("Building your quiz. Writing questions…");
 });
 
-it("keeps the frame's layout at the app's own type sizes", () => {
-  // loading-step-1.json's layout: 560 wide, 12px bar, 28px marks, 76px tip;
-  // the header is the approved 60 (takeover §4). The type is the app's
-  // scale, not the frame's: the page title (`.h-serif` at 42), 16px step
-  // rows and 14px tip text.
-  render(
-    <QuizV2Loading
-      step="concepts"
-      courseLabel="BIO 201"
-      title="Meiosis"
-      source="From Lectures 6 and 7"
-      rotateTips={false}
-    />,
-  );
-  const card = twStyle(screen.getByTestId("quiz-v2-loading-card"));
-  expect(card.width).toBe("560px");
-  expect(card.gap).toBe("32px");
-  expect(twStyle(screen.getByTestId("quiz-v2-loading-header")).height).toBe(
-    "60px",
-  );
-  const title = twStyle(screen.getByTestId("quiz-v2-loading-title"));
-  expect(title.fontSize).toBe("42px");
-  expect(screen.getByTestId("quiz-v2-loading-title")).toHaveClass("h-serif");
-  expect(
-    twStyle(screen.getByTestId("quiz-v2-loading-bar").parentElement!).height,
-  ).toBe("12px");
-  const row = screen.getByTestId("quiz-v2-step-read");
-  expect(twStyle(row).gap).toBe("16px");
-  expect(twStyle(row).paddingTop).toBe("16px");
-  expect(twStyle(row.children[1]).fontSize).toBe("16px");
-  expect(
-    twStyle(screen.getByTestId("quiz-v2-step-mark-done").parentElement!).width,
-  ).toBe("28px");
-  expect(twStyle(screen.getByTestId("quiz-v2-step-mark-current")).width).toBe(
-    "24px",
-  );
-  expect(
-    twStyle(screen.getAllByTestId("quiz-v2-step-mark-pending")[0]).width,
-  ).toBe("22px");
-  expect(twStyle(screen.getByTestId("quiz-v2-tip")).minHeight).toBe("76px");
-  expect(twStyle(screen.getByTestId("quiz-v2-tip-text")).fontSize).toBe("14px");
+it("draws the track the way the study guide draws its own", () => {
+  // `studyGuide/reader/GenerationBanner`: a 10px pill in the pale green,
+  // filled in the brand green.
+  render(<QuizV2Loading step="concepts" rotateTips={false} />);
+  const fill = screen.getByTestId("quiz-v2-loading-bar");
+  const track = fill.parentElement!;
+  expect(twStyle(track).height).toBe("10px");
+  expect(track.className).toContain("rounded-full");
+  expect(track.className).toContain("bg-sap-100");
+  expect(fill.className).toContain("bg-brand-forest");
+  expect(fill.className).toContain("transition-[width]");
 });
 
-it("shows the header's course and title, and a way out", () => {
-  const onLeave = vi.fn();
-  render(
-    <QuizV2Loading
-      step="read"
-      courseLabel="BIO 201"
-      title="Meiosis"
-      onLeave={onLeave}
-      rotateTips={false}
-    />,
-  );
-  const header = screen.getByTestId("quiz-v2-loading-header");
-  expect(header).toHaveTextContent("BIO 201");
-  expect(header).toHaveTextContent("Meiosis");
-  fireEvent.click(screen.getByTestId("quiz-v2-loading-leave"));
-  expect(onLeave).toHaveBeenCalled();
+it("stands in the frame's column: no header, title or way out of its own", () => {
+  render(<QuizV2Loading step="read" rotateTips={false} />);
+  const root = screen.getByTestId("quiz-v2-loading");
+  expect(root.className).toContain("flex-col");
+  // Top-aligned like every other state: nothing centres it in the window.
+  expect(root.className).not.toMatch(/h-dvh|min-h-screen|justify-center|place-items-center/);
+  expect(screen.queryByTestId("quiz-v2-loading-header")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-loading-leave")).toBeNull();
+  expect(screen.queryByTestId("quiz-v2-loading-source")).toBeNull();
+  expect(screen.queryByRole("banner")).toBeNull();
+  // The step list is a house card.
+  expect(screen.getByTestId("quiz-v2-step-read").parentElement!.className).toContain("card");
 });
 
 // ── the tips ────────────────────────────────────────────────────────────────
@@ -426,9 +382,6 @@ it("holds still under prefers-reduced-motion: no rotation, no entrance, no spin"
     expect(screen.getByTestId("quiz-v2-tip-text")).toHaveTextContent(
       DEFAULT_TIPS[0].text,
     );
-    expect(screen.getByTestId("quiz-v2-loading-card").className).not.toMatch(
-      /up/i,
-    );
     expect(
       screen.getByTestId("quiz-v2-step-mark-current").className,
     ).not.toMatch(/spin/i);
@@ -439,162 +392,4 @@ it("holds still under prefers-reduced-motion: no rotation, no entrance, no spin"
     vi.useRealTimers();
     reduced.value = false;
   }
-});
-
-// ── the summary (§9.5) ──────────────────────────────────────────────────────
-
-const SESSION = {
-  id: "qs_1",
-  elapsed_ms: 2292000,
-  budget_ms: 2700000,
-} as unknown as QuizV2Session;
-
-function answered(id: string, outcome: string, credit: number): QuizV2Item {
-  return {
-    id,
-    responses: [
-      {
-        id: `r-${id}`,
-        item_id: id,
-        round: "main",
-        attempt: 1,
-        outcome,
-        credit,
-        hints_used: 1,
-        time_ms: 30000,
-        grader: "deterministic",
-        wager: "fairly",
-      },
-    ],
-  } as unknown as QuizV2Item;
-}
-
-const ITEMS = [
-  answered("i1", "correct", 1),
-  answered("i2", "partial", 0.5),
-  answered("i3", "wrong", 0),
-];
-
-it("leads with the share answered correctly", () => {
-  // The frame's headline is the percentage; it counts a partly right
-  // answer as the part of it that was right.
-  render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.getByTestId("quiz-v2-summary-score")).toHaveTextContent("50%");
-});
-
-it("shows partial marks honestly rather than rounding them away", () => {
-  // "2 of 3" when the truth is 1.5 is a number a student can disprove by
-  // adding up their own feedback cards.
-  render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.getByTestId("quiz-v2-summary-score")).not.toHaveTextContent(
-    "2 of 3",
-  );
-});
-
-it("draws a square per question, and says what each one means", () => {
-  // Reading twelve squares is faster than reading twelve rows, and the
-  // shape of the run is the thing a student wants — but a colour alone
-  // says nothing to a screen reader, so each one is labelled.
-  render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.getByTestId("quiz-v2-squares").children).toHaveLength(3);
-  expect(screen.getByTestId("quiz-v2-square-1")).toHaveAccessibleName(
-    /Question 1: \w/,
-  );
-});
-
-it("reports the hints used", () => {
-  render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  expect(screen.getByTestId("quiz-v2-summary-hints")).toHaveTextContent("3");
-});
-
-it("shows the mastery meters the caller supplies", () => {
-  // The learner model's numbers, never something the client computes.
-  render(
-    <QuizV2Summary
-      session={SESSION}
-      items={ITEMS}
-      mastery={[{ concept_id: "n1", name: "Meiosis", before: 0.5, after: 1 }]}
-    />,
-  );
-  const row = screen.getByTestId("quiz-v2-summary-mastery-n1");
-  expect(row).toHaveTextContent("Meiosis");
-  expect(row).toHaveTextContent("100%");
-});
-
-it("says what the student learned", () => {
-  render(
-    <QuizV2Summary
-      session={SESSION}
-      items={ITEMS}
-      learned={[
-        {
-          name: "Meiosis",
-          text: "You can now tell meiosis I from meiosis II.",
-        },
-      ]}
-    />,
-  );
-  expect(screen.getByTestId("quiz-v2-learned")).toHaveTextContent(
-    "meiosis I from meiosis II",
-  );
-});
-
-it("offers the ways onward the handoff lists", () => {
-  const onGraph = vi.fn();
-  const onHub = vi.fn();
-  render(
-    <QuizV2Summary
-      session={SESSION}
-      items={ITEMS}
-      onGraph={onGraph}
-      onStudyGuide={vi.fn()}
-      onHub={onHub}
-      onRetry={vi.fn()}
-    />,
-  );
-  expect(screen.getByTestId("quiz-v2-summary-retry")).toHaveTextContent(
-    "Retry what you missed",
-  );
-  fireEvent.click(screen.getByTestId("quiz-v2-summary-graph"));
-  expect(onGraph).toHaveBeenCalled();
-  fireEvent.click(screen.getByTestId("quiz-v2-summary-hub"));
-  expect(onHub).toHaveBeenCalled();
-});
-
-it("does not congratulate", () => {
-  // A summary that says "Great job!" after 34 of 50 is talking past the
-  // student. The numbers are the praise when they are good.
-  render(<QuizV2Summary session={SESSION} items={ITEMS} />);
-  const text = screen.getByTestId("quiz-v2-summary").textContent ?? "";
-  expect(text).not.toMatch(/great job|well done|awesome|amazing/i);
-});
-
-// ── the summary's next step (step 11b; §19.3.6) ─────────────────────────────
-
-it("offers the exits the backend decided this result earns", () => {
-  render(
-    <QuizV2Summary
-      session={SESSION}
-      items={ITEMS}
-      handoffs={[
-        {
-          key: "tutor",
-          label: "Learn Meiosis",
-          href: "/learn?concept=n1",
-          testId: "quiz-v2-summary-tutor-link",
-        },
-      ]}
-    />,
-  );
-  const link = screen.getByTestId("quiz-v2-summary-tutor-link");
-  expect(link).toHaveTextContent("Learn Meiosis");
-  expect(link).toHaveAttribute("href", "/learn?concept=n1");
-});
-
-it("offers no next step when nothing became evidence", () => {
-  // §19.3.6: sending a student to repair a concept the quiz did not
-  // measure would be acting on a number we do not have. The backend sends
-  // no exits, and the summary shows none rather than inventing one.
-  render(<QuizV2Summary session={SESSION} items={ITEMS} handoffs={[]} />);
-  expect(screen.queryByTestId("quiz-v2-summary-handoffs")).toBeNull();
 });

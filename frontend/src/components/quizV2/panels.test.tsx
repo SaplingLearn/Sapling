@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * The three surfaces that sit over a question (Phase 3b step 23).
+ * The surfaces that sit over a question.
  *
  * The rule they share is the one worth testing: **none of them may move
- * the question.** A student mid-answer who opens the study guide, is told
- * a hint rule, or mis-clicks the × has to find their work where they left
- * it. Nothing here asserts a pixel; what it asserts is that each one says
- * the thing that stops the student doing the wrong thing next.
+ * the question.** A student mid-answer who opens the study guide or the
+ * shortcuts has to find their work where they left it. Nothing here asserts
+ * a pixel; what it asserts is that each one says the thing that stops the
+ * student doing the wrong thing next.
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
@@ -14,14 +14,14 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { Popover, PopoverAnchor } from "@/components/ui/Popover";
 
-import { QUIZ_SHORTCUTS, QuizToast, ShortcutsPanel, StudyGuideDrawer } from "./panels";
+import { QUIZ_SHORTCUTS, ShortcutsPanel, StudyGuideDrawer, WhyThisQuestion } from "./panels";
 
 afterEach(() => cleanup());
 
 // ── the shortcut card ───────────────────────────────────────────────────────
 
 /** The card is a popover's content, so it is drawn inside one, hung from
- *  an anchor, as `SessionLayout` hangs it from the keyboard button. */
+ *  an anchor, as `ShortcutsButton` hangs it from the keyboard button. */
 function shortcutCard(onClose: () => void) {
   return render(
     <Popover open>
@@ -38,6 +38,17 @@ it("lists every shortcut the session actually binds", () => {
     expect(card).toHaveTextContent(row.what);
     expect(card).toHaveTextContent(row.key);
   }
+});
+
+it("draws every key as the one shared key cap", () => {
+  shortcutCard(vi.fn());
+  const caps = screen.getByTestId("quiz-v2-shortcuts").querySelectorAll("kbd");
+  expect(caps).toHaveLength(QUIZ_SHORTCUTS.length);
+  expect(new Set([...caps].map((cap) => cap.className)).size).toBe(1);
+});
+
+it("calls the confidence control what the bar calls it", () => {
+  expect(QUIZ_SHORTCUTS.map((row) => row.what)).toContain("How sure");
 });
 
 it("closes on Escape", () => {
@@ -99,20 +110,27 @@ it("says it is still looking while it looks", () => {
   expect(screen.queryByTestId("quiz-v2-guide-empty")).toBeNull();
 });
 
-// ── the toast ───────────────────────────────────────────────────────────────
+// ── why this question ───────────────────────────────────────────────────────
 
-it("waits its turn rather than interrupting", () => {
-  // A student is reading a question; the reason Skip was dark is not more
-  // urgent than that.
-  render(<QuizToast text="Use all 3 hints to unlock Skip." onClose={vi.fn()} />);
-  const toast = screen.getByTestId("quiz-v2-toast");
-  expect(toast).toHaveAttribute("role", "status");
-  expect(toast).toHaveAttribute("aria-live", "polite");
+it("gives the server's reasons, and names the source once", () => {
+  render(
+    <WhyThisQuestion
+      concept="Mitosis"
+      reasons={["It's on your next exam."]}
+      excerpt="Cohesin holds them together."
+      source="Lecture 7, slide 14"
+    />,
+  );
+  expect(screen.getByTestId("quiz-v2-why-this-reasons")).toHaveTextContent("It's on your next exam.");
+  expect(screen.getByTestId("quiz-v2-why-this-excerpt")).toHaveTextContent("Cohesin");
+  expect(screen.getAllByText("Lecture 7, slide 14")).toHaveLength(1);
+  expect(screen.getByTestId("quiz-v2-source").className).toContain("chip");
 });
 
-it("can be dismissed", () => {
-  const onClose = vi.fn();
-  render(<QuizToast text="Skipped. It comes back at the end." onClose={onClose} />);
-  fireEvent.click(screen.getByTestId("quiz-v2-toast-close"));
-  expect(onClose).toHaveBeenCalled();
+it("says the plain truth when the server gave no reason", () => {
+  render(<WhyThisQuestion concept="Mitosis" reasons={[]} />);
+  expect(screen.getByTestId("quiz-v2-why-this-plain")).toHaveTextContent(
+    "It was next in this session's plan for Mitosis.",
+  );
+  expect(screen.queryByTestId("quiz-v2-source")).toBeNull();
 });

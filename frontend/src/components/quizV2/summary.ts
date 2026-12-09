@@ -21,31 +21,21 @@
  */
 
 import { tierFor } from "@/lib/graph/nodeStyle";
-import type { QuizV2Item, QuizV2Outcome, QuizV2Response, QuizV2Wager } from "@/lib/quizV2/types";
+import type { QuizV2Item, QuizV2Outcome, QuizV2Response } from "@/lib/quizV2/types";
 
 export interface Tally {
-  /** Questions with a main-round answer. */
-  answered: number;
-  total: number;
   correct: number;
   partial: number;
   wrong: number;
   ungraded: number;
+  /** Questions with no main-round answer. */
   skipped: number;
   /** Questions the student skipped and were then asked again at the end. */
   returned: number;
   /** Of the main-round misses, how many came right in the retry round. */
   fixedOnRetry: number;
   hintsUsed: number;
-  /** Credit earned over credit available, 0..1. */
-  score: number;
-  marks: { earned: number; available: number };
-  timeMs: number;
-  /** Mean stated confidence, or null when they never said. */
-  confidence: QuizV2Wager | null;
 }
-
-const WAGER_ORDER: QuizV2Wager[] = ["unsure", "fairly", "certain"];
 
 /** The student's FIRST main-round answer: what the score is made of. */
 export function mainAnswer(item: QuizV2Item): QuizV2Response | null {
@@ -63,8 +53,6 @@ export function retryAnswer(item: QuizV2Item): QuizV2Response | null {
 
 export function tally(items: QuizV2Item[]): Tally {
   const out: Tally = {
-    answered: 0,
-    total: items.length,
     correct: 0,
     partial: 0,
     wrong: 0,
@@ -73,13 +61,8 @@ export function tally(items: QuizV2Item[]): Tally {
     returned: 0,
     fixedOnRetry: 0,
     hintsUsed: 0,
-    score: 0,
-    marks: { earned: 0, available: 0 },
-    timeMs: 0,
-    confidence: null,
   };
 
-  const wagers: number[] = [];
   for (const item of items) {
     if (item.is_returning) out.returned += 1;
     const main = mainAnswer(item);
@@ -87,13 +70,7 @@ export function tally(items: QuizV2Item[]): Tally {
       out.skipped += 1;
       continue;
     }
-    out.answered += 1;
     out.hintsUsed += main.hints_used ?? 0;
-    out.timeMs += main.time_ms ?? 0;
-    // Every ANSWERED question is a mark available. A skipped one is not:
-    // counting it would make skipping cost more than answering badly.
-    out.marks.available += 1;
-    out.marks.earned += main.credit ?? 0;
 
     const outcome: QuizV2Outcome = main.outcome;
     if (outcome === "correct") out.correct += 1;
@@ -106,15 +83,6 @@ export function tally(items: QuizV2Item[]): Tally {
       const retry = retryAnswer(item);
       if (retry?.outcome === "correct") out.fixedOnRetry += 1;
     }
-
-    const index = main.wager ? WAGER_ORDER.indexOf(main.wager) : -1;
-    if (index >= 0) wagers.push(index);
-  }
-
-  out.score = out.marks.available > 0 ? out.marks.earned / out.marks.available : 0;
-  if (wagers.length > 0) {
-    const mean = Math.round(wagers.reduce((a, b) => a + b, 0) / wagers.length);
-    out.confidence = WAGER_ORDER[Math.min(WAGER_ORDER.length - 1, Math.max(0, mean))];
   }
   return out;
 }
@@ -144,7 +112,9 @@ export function answersLine(t: Tally): string {
 export type AnswerMark = "correct" | "partial" | "wrong" | "unanswered";
 
 function markOfResponse(response: QuizV2Response | null): AnswerMark {
-  if (!response) return "unanswered";
+  // A skip the server recorded as a response is still a skip: the sentence
+  // counts it as skipped, so the square must not draw it as wrong.
+  if (!response || response.outcome === "skipped") return "unanswered";
   const credit = response.credit ?? 0;
   return credit >= 0.999 ? "correct" : credit > 0 ? "partial" : "wrong";
 }
@@ -169,10 +139,3 @@ const TIER_RANK = { unexplored: 0, struggling: 1, learning: 2, mastered: 3 } as 
 export function leveledUp(before: number, after: number): boolean {
   return TIER_RANK[tierFor(after)] > TIER_RANK[tierFor(before)];
 }
-
-
-export const WAGER_LABEL: Record<QuizV2Wager, string> = {
-  unsure: "Unsure",
-  fairly: "Fairly sure",
-  certain: "Certain",
-};

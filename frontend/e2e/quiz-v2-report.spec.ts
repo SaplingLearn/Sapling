@@ -1,19 +1,12 @@
 /**
- * The pictures a slice report needs (brief §8, "What to send Jack"). Not a
- * test: it asserts nothing about the design, and it is skipped unless it is
- * asked for.
+ * Pictures of every session state at three window sizes, for a person to
+ * look at. Not a test: it asserts nothing about the design, and it is
+ * skipped unless it is asked for.
  *
  *   QUIZ_V2_REPORT=1 npx playwright test e2e/quiz-v2-report.spec.ts
  *
- * It writes, under `e2e/design/out/` (git-ignored):
- *   - `sizes/<state>-<width>x<height>.png`: every session state at the three
- *     sizes the report shows (1366x768, 1536x864, 1920x1080);
- *   - a video of the motion sequence at 1440x900, which
- *     `node e2e/design/record-motion.mjs` then puts beside the prototype's
- *     recording of the same sequence (`motion/index.html`).
- *
- * The paired design/app screenshots are `quiz-v2-design.spec.ts` and
- * `node e2e/design/pair.mjs`.
+ * It writes `e2e/results/quiz-v2-report/<state>-<width>x<height>.png`
+ * (git-ignored) at 1366x768, 1536x864 and 1920x1080.
  *
  * Function mode: the questions are the fixture questions, not a model's.
  */
@@ -23,10 +16,10 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "./support/fixtures";
-import { openQuizV2, pickTypes, startSession } from "./support/quizV2";
+import { leaveButton, openQuizV2, pickTypes, startSession } from "./support/quizV2";
 import { settle } from "./support/viewports";
 
-const OUT = path.resolve(__dirname, "design/out");
+const OUT = path.resolve(__dirname, "results/quiz-v2-report");
 const SIZES = [
   { width: 1366, height: 768 },
   { width: 1536, height: 864 },
@@ -47,7 +40,7 @@ test.describe("quiz v2: report pictures", () => {
       test.setTimeout(180_000);
       await page.setViewportSize(size);
       await mcSession(page);
-      const dir = path.join(OUT, "sizes");
+      const dir = OUT;
       fs.mkdirSync(dir, { recursive: true });
       const shot = async (state: string) => {
         await page.mouse.move(4, size.height / 2);
@@ -64,7 +57,7 @@ test.describe("quiz v2: report pictures", () => {
       await expect(page.getByTestId("quiz-v2-shortcuts")).toBeVisible();
       await shot("03-key-card");
       await page.keyboard.press("Escape");
-      await page.getByTestId("quiz-v2-leave").click();
+      await leaveButton(page).click();
       await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeVisible();
       await shot("04-leave-dialog");
       await page.getByTestId("quiz-v2-leave-stay").click();
@@ -94,50 +87,4 @@ test.describe("quiz v2: report pictures", () => {
       await shot("09-wrong");
     });
   }
-
-  test.describe("motion", () => {
-    test.use({ viewport: { width: 1440, height: 900 }, video: { mode: "on", size: { width: 1440, height: 900 } } });
-
-    // The sequence `e2e/design/record-motion.mjs` plays in the prototype,
-    // with the same pauses, so the two recordings can be watched together.
-    test("motion: the sequence the prototype recording plays", async ({ page }) => {
-      test.setTimeout(180_000);
-      await mcSession(page);
-      const wait = (ms: number) => page.waitForTimeout(ms);
-
-      await wait(900);
-      await page.getByTestId("quiz-v2-option-0").click();
-      await wait(400);
-      await page.getByTestId("quiz-v2-wager-certain").click();
-      await wait(400);
-      await page.getByTestId("quiz-v2-check").click();
-      await expect(page.getByTestId("quiz-v2-feedback")).toBeVisible();
-      await wait(1500);
-      await page.getByTestId("quiz-v2-next").click();
-      await wait(1500);
-
-      await page.getByTestId("quiz-v2-option-1").click();
-      await wait(400);
-      await page.getByTestId("quiz-v2-wager-certain").click();
-      await wait(400);
-      await page.getByTestId("quiz-v2-check").click();
-      await expect(page.getByTestId("quiz-v2-try-again")).toBeVisible();
-      await wait(1500);
-      await page.getByTestId("quiz-v2-try-again").click();
-      await wait(1000);
-
-      await page.getByTestId("quiz-v2-leave").click();
-      await wait(900);
-      await page.keyboard.press("Escape");
-      await wait(500);
-      await page.getByTestId("quiz-v2-shortcuts-toggle").click();
-      await wait(900);
-      await page.keyboard.press("Escape");
-      await wait(500);
-      await page.getByTestId("quiz-v2-how-to").click();
-      await wait(900);
-      await page.keyboard.press("Escape");
-      await wait(500);
-    });
-  });
 });

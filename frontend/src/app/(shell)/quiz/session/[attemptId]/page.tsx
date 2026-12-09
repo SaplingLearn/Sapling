@@ -5,10 +5,8 @@ import { QuizSessionRoute } from "@/components/quizV2/QuizSessionRoute";
 /**
  * `/quiz/session/[attemptId]` — one quiz session at its own URL (§3.6).
  *
- * The session runs in focus mode, so the shell's SideNav hides itself while
- * it is on screen (`[data-quiz-session]`, `globals.css`). The route is still
- * under `(shell)` because everything else about the layout — fonts, flags,
- * the user context — is the shell's.
+ * A session is a page of the app like any other: it renders in the shell's
+ * `<main>`, under the house top bar, with the side nav beside it.
  */
 export default async function QuizSessionPage({
   params,

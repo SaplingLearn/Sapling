@@ -26,10 +26,10 @@ import { useRouter } from "next/navigation";
 
 import { useUser } from "@/context/UserContext";
 import { fetchQuizV2Resume } from "@/lib/quizV2/api";
+import { historyTitle } from "@/lib/quizV2/history";
 import type { QuizV2Resumable } from "@/lib/quizV2/types";
 
 import { HubResumeCard } from "../study/HubResumeCard";
-import { quizTitle } from "./sessionPanes";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -105,7 +105,7 @@ export function QuizV2ResumeRail({ courseId, now }: QuizV2ResumeRailProps) {
   const total = found?.progress?.total ?? 0;
   if (!session || total === 0) return null;
 
-  const scope = quizTitle(found?.concepts ?? []);
+  const scope = historyTitle({ concepts: found?.concepts ?? [] });
   return (
     <HubResumeCard
       // The frame names it "<scope> quiz"; with no named concept, "Your quiz".

@@ -85,7 +85,7 @@ export async function pickTypes(page: Page, keep: readonly QuizV2TypeKey[]): Pro
  *  nothing to confirm in between: a built quiz opens on question 1. */
 export async function startSession(
   page: Page,
-  length: "quick" | "standard" | "deep" | "exam" = "quick",
+  length: "quick" | "standard" | "deep" = "quick",
 ): Promise<void> {
   await page.getByTestId(`quiz-v2-length-${length}`).click();
   await page.getByTestId("quiz-v2-start").click();
@@ -98,6 +98,14 @@ export async function startSession(
   }
   await expect(page.getByTestId("quiz-v2-prompt")).toBeVisible();
 }
+
+/**
+ * The session's one way out: the back link, last in the top bar. While a
+ * session is live it is a button that opens the Leave dialog; once the
+ * quiz is finished or failed it is a plain link (`leaveLink`).
+ */
+export const leaveButton = (page: Page) => page.getByTestId("quiz-v2-leave").getByRole("button");
+export const leaveLink = (page: Page) => page.getByTestId("quiz-v2-leave").getByRole("link");
 
 /** Which type is on screen, by its own root (`quiz-v2-{key}`); "" if none. */
 export async function typeOnScreen(page: Page): Promise<QuizV2TypeKey | ""> {

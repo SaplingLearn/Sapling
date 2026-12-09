@@ -31,9 +31,11 @@ export function finishedAt(row: QuizV2HistoryRow): number {
 
 /**
  * What the quiz was about: its concepts' names, as the hub's own update row
- * titles the same session right after it ends (`hub_delta.title_of`).
+ * titles the same session right after it ends (`hub_delta.title_of`). Takes
+ * anything that carries the concepts, so a live session's top bar and its
+ * resume row are titled by the same rule as its history row.
  */
-export function historyTitle(row: QuizV2HistoryRow): string {
+export function historyTitle(row: { concepts: readonly { name: string }[] }): string {
   const names = row.concepts.map((c) => c.name.trim()).filter(Boolean);
   if (names.length === 0) return "Your quiz";
   if (names.length <= TITLE_NAMES) return names.join(" · ");

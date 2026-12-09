@@ -471,18 +471,22 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 `QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`,
 `SessionLayout.tsx`, `SessionChrome.tsx`, `SessionFooter.tsx`, `panels.tsx`,
 `kit.tsx`, `Feedback.tsx`) and `QuizV2Summary.tsx` (+ `summaryParts.tsx`), with
-`QuizV2States.tsx` for the error, leave, resume and offline states and
+`QuizV2States.tsx` for the error state and the leave and stale dialogs and
 `QuizV2ResumeRail.tsx` on the Study hub's rail.
 
 **The screens.**
 
 | testid | element |
 | --- | --- |
-| `quiz-v2-root` | route root, whichever screen is showing |
+| `quiz-v2-root` | the session frame's root, whichever of the five states is showing (`data-screen`: `opening`, `loading`, `session`, `summary`, `error`). A page in the app shell: no focus mode |
+| `quiz-v2-title` | the quiz's title, in the house `TopBar` under "Quiz" |
+| `quiz-v2-leave` | the one way out, last in the top bar on every state: a wrapper round the house `BackLink` (`back-link`). `data-live="true"` while a session is live, when it is a button that opens the Leave dialog; otherwise a plain link |
+| `quiz-v2-column` | the frame's one centred column (800px), shared by every state |
+| `quiz-v2-opening` / `quiz-v2-finishing` | the skeletons shown while a session is read and while it is finalised (`aria-busy`, labelled) |
 | `quiz-v2-builder` | the Builder: a course by unit (§9.1's first lane) |
 | `quiz-v2-setup` | Setup: the chosen concepts and the settings rail |
 | `quiz-v2-loading` | "Building your quiz", with §6.1's four steps; it opens on question 1 by itself, and also holds the moment before the retry questions |
-| `quiz-v2-session` | the question and its chrome |
+| `quiz-v2-session` | the question screen's content in the column: the progress line and the question under it |
 | `quiz-v2-summary` | the finished session |
 | `quiz-v2-error` | a failure, `role="alert"` |
 
@@ -540,44 +544,39 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 
 | testid | element |
 | --- | --- |
-| `quiz-v2-loading-title` / `-status` / `-bar` / `-source` / `-leave` | the generation screen |
-| `quiz-v2-step-{read/concepts/write/check}` | §6.1's four steps; `data-done` when reached |
-| `quiz-v2-tip` | the rotating study tip (a card, never a banner) |
+| `quiz-v2-loading-title` / `-status` / `-pct` / `-bar` | the generation screen's progress: its label (a `status`), the step said for a screen reader, the percent, and the track's fill |
+| `quiz-v2-step-{read/concepts/write/check}` (+ `quiz-v2-step-detail-{key}`, `quiz-v2-step-mark-{done/current/pending}`) | §6.1's four steps; `data-state`, and `data-done` when reached |
+| `quiz-v2-tip` / `quiz-v2-tip-body` / `quiz-v2-tip-text` | the rotating study tip |
 
-**The session** (`QuizV2Session.tsx`, `SessionChrome.tsx`, `Feedback.tsx`).
+**The session** (`QuizV2Session.tsx`, `SessionLayout.tsx`, `SessionChrome.tsx`, `SessionFooter.tsx`, `Feedback.tsx`, `panels.tsx`).
 
 | testid | element |
 | --- | --- |
-| `quiz-v2-progress` | the progress bar, `role="progressbar"` over the whole session |
-| `quiz-v2-stopwatch` / `-time` / `-pause` / `-hide` / `-show` | §9.5's clock. Hidden collapses to `-show`, so `-time` is absent rather than reading dashes |
-| `quiz-v2-header` | the fixed top band: leave, progress, the clock, the key card's button. Its height and inset follow the screen-size band |
-| `quiz-v2-meta` / `quiz-v2-concept` / `quiz-v2-source` | the 52px meta row and its first two chips |
-| `quiz-v2-column` | the 1000px question column inside the scrolling middle: the prompt, the answer and the hints stack in it |
-| `quiz-v2-returning` / `quiz-v2-retry-chip` | "Skipped earlier" (§9.2) and "Retry round" (§9.3) |
-| `quiz-v2-retry-skip` | "Skip to results", in the meta row through the retry round only: straight to the summary |
-| `quiz-v2-item-time` / `quiz-v2-wager-chip` | time on THIS question, and what they wagered |
-| `quiz-v2-shortcuts-toggle` / `quiz-v2-shortcuts` | the header's key card |
-| `quiz-v2-question` / `quiz-v2-prompt` | the question area and its stem |
-| `quiz-v2-warmup` | a prerequisite warm-up's label |
-| `quiz-v2-wager` / `quiz-v2-wager-{unsure\|fairly\|certain}` | §9.2's wager `radiogroup`, keys 1–3 |
-| `quiz-v2-footer` | the fixed 100px action band |
-| `quiz-v2-check` / `quiz-v2-hint` / `quiz-v2-skip` / `quiz-v2-leave` | the actions. All three use `aria-disabled`, never `disabled`: a dark one still takes the click and answers with a toast |
-| `quiz-v2-wager-caption` | the stake under the wager track, or why hints pinned it |
-| `quiz-v2-toast` / `quiz-v2-toast-close` | why a control refused |
-| `quiz-v2-guide-open` / `quiz-v2-guide` (+ `-close`, `-loading`, `-empty`, `-mark`) | §9.2's study-guide drawer, on `G` |
-| `quiz-v2-hints` | the hints served so far |
-| `quiz-v2-how-to` / `quiz-v2-how-to-popover` / `-close` | the "?" over the question, and the popover it opens |
-| `quiz-v2-banner-row` / `quiz-v2-feedback` / `quiz-v2-verdict` / `quiz-v2-explanation` | the verdict banner: a row of its own between the question and the footer, holding the label and the explanation |
-| `quiz-v2-check-failed` / `quiz-v2-check-retry` | in the same row when Check could not reach the server (`role="alert"`): the sentence, and "Try again", which sends the same answer again |
-| `quiz-v2-parts` / `quiz-v2-mark-{i}` | per-part marks (§5.1), inside `quiz-v2-why-panel` |
-| `quiz-v2-misconception` | the named mix-up, when there is one |
-| `quiz-v2-mastery` / `quiz-v2-mastery-{nodeId}` / `quiz-v2-unmoved` | §8.2's meters (inside `quiz-v2-why-panel`), and why one did not move (on the banner) |
-| `quiz-v2-try-again` / `quiz-v2-next` | the footer's one way forward: §9.2's one retry while it is on offer, otherwise Continue. Never both |
-| `quiz-v2-source-key` | the citation as a footer key, on a final verdict; opens the drawer |
-| `quiz-v2-self-assess` / `quiz-v2-got-it` / `quiz-v2-missed-it` | §5.4's ungraded card |
+| `quiz-v2-progress` / `quiz-v2-meta` / `quiz-v2-progress-label` / `quiz-v2-progress-fill` | the progress line: "Question N of M" (or "Retry N of M") over one `role="progressbar"` bar |
+| `quiz-v2-concept` | the concept chip at the line's right end |
+| `quiz-v2-body` | what slides between questions: the question card, the hints, and what "Why?" opens |
+| `quiz-v2-question` / `quiz-v2-prompt` | the question card and its stem (an `h2`) |
+| `quiz-v2-returning` / `quiz-v2-warmup` | on the card: "Skipped earlier" (§9.2), and a prerequisite warm-up's notice |
+| `quiz-v2-how-to` / `quiz-v2-how-to-popover` / `-close` | the "?" beside the prompt, and the popover it opens |
+| `quiz-v2-hints` | the hints served so far, one list under the card |
+| `quiz-v2-shortcuts-toggle` / `quiz-v2-shortcuts` | the top bar's key card |
+| `quiz-v2-guide-open` / `quiz-v2-guide` (+ `-loading`, `-empty`, `-mark`) | §9.2's study-guide drawer, from the top bar or on `G`: the one way into the material |
+| `quiz-v2-action-bar` | the bar stuck to the bottom of the page, the column's width: the verdict slot over the action row |
+| `quiz-v2-banner-row` | the slot directly above the buttons, inside the bar: the verdict, the check-failed notice, or the hinted-wager note |
+| `quiz-v2-footer` | the action row: "How sure?", then Hint, the ghost opt-out, and the primary last |
+| `quiz-v2-wager` / `quiz-v2-wager-{unsure\|fairly\|certain}` | §9.2's "How sure?" (`ui/SegmentedControl`, a `radiogroup`), keys 1–3. Absent once the answer is marked |
+| `quiz-v2-wager-caption` | "Hints used: wager set to Unsure.", present only once a hint has been taken |
+| `quiz-v2-check` / `quiz-v2-hint` / `quiz-v2-skip` | the actions. All three use `aria-disabled`, never `disabled`: a dark one still takes the click and answers in the app's toast |
+| `quiz-v2-retry-skip` | "Skip to results", the row's ghost opt-out through the retry round only: straight to the summary |
+| `quiz-v2-feedback` / `quiz-v2-verdict` / `quiz-v2-attempt` / `quiz-v2-explanation` | the verdict, in `quiz-v2-banner-row`: the label, which attempt it was, and the explanation |
+| `quiz-v2-check-failed` | in the same slot when Check could not reach the server (`role="alert"`). Check itself is the retry |
+| `quiz-v2-misconception` / `quiz-v2-unmoved` | on the verdict: the named mix-up, and why mastery did not move |
+| `quiz-v2-self-assess` / `quiz-v2-got-it` / `quiz-v2-missed-it` / `quiz-v2-ungraded` | §5.4's ungraded verdict |
+| `quiz-v2-try-again` / `quiz-v2-next` | the row's one way forward, where Check was: §9.2's one retry while it is on offer, otherwise Continue (Finish on the last). Never both |
+| `quiz-v2-why-open` / `quiz-v2-why-panel` / `quiz-v2-why-this` (+ `-reasons`, `-plain`, `-excerpt`) | the row's "Why?" / "Hide why" (final verdict only), the panel it opens under the question, and §16.5's "Why this question?" inside it. Not `quiz-v2-why`, which is the **why** question TYPE |
+| `quiz-v2-parts` / `quiz-v2-mastery` / `quiz-v2-mastery-{nodeId}` | inside `quiz-v2-why-panel`: per-part marks (§5.1) and §8.2's mastery changes |
+| `quiz-v2-source` | inside `quiz-v2-why-panel`: where the question came from, named once |
 | `quiz-v2-report` | report a problem (§7), inside `quiz-v2-why-panel` |
-| `quiz-v2-why-open` / `quiz-v2-why-panel` / `quiz-v2-why-this` (+ `-reasons`, `-plain`, `-excerpt`) | the footer's "Why?" / "Hide why" key (final verdict only), the box it opens under the question, and §16.5's "Why this question?" inside that box. Not `quiz-v2-why`, which is the **why** question TYPE |
-| `quiz-v2-ungraded` | the ungraded verdict |
 
 **The 26 types** each own a root testid equal to their catalog key, prefixed:
 `quiz-v2-mc`, `-tf`, `-fill`, `-short`, `-explain`, `-connect`, `-compare`,
@@ -599,18 +598,15 @@ every drag), `quiz-v2-cell-{r}-{c}`, `quiz-v2-bucket-{key}`,
 
 | testid | element |
 | --- | --- |
-| `quiz-v2-summary-score` / `-time` / `-hints` | the headline numbers |
+| `quiz-v2-summary-score` / `-hints` / `-skipped` | the result (with `quiz-v2-squares-caption`, its one sentence) and the two counts |
 | `quiz-v2-squares` / `quiz-v2-square-{n}` / `quiz-v2-square-retry-{n}` / `quiz-v2-squares-caption` | every question as one labelled square; the retry round past a divider |
-| `quiz-v2-time-chart` | where the time went, one labelled bar per question |
-| `quiz-v2-leveled` | a concept that crossed into mastery this session |
-| `quiz-v2-summary-mastery` / `quiz-v2-summary-mastery-{nodeId}` | §9.5's meters |
-| `quiz-v2-learned` | "What you learned" |
+| `quiz-v2-summary-mastery` / `quiz-v2-summary-mastery-{nodeId}` (+ `quiz-v2-leveled`, `quiz-v2-steady`) | §9.5's meters |
 | `quiz-v2-summary-handoffs` | §19.3.6's next steps, built by `learningHandoffs` |
-| `quiz-v2-summary-retry` / `-hub` / `-graph` / `-guide` | where the summary goes next |
-| `quiz-v2-error-title` / `-body` / `-retry` / `-setup` | the error card; no retry where retrying cannot work |
-| `quiz-v2-leave-dialog` / `-confirm` / `-stay` | §9.6's leave dialog |
-| `quiz-v2-resume-card` / `quiz-v2-resume` / `-progress` / `-discard` | the Study hub's resume card |
-| `quiz-v2-offline` / `quiz-v2-offline-retry` | §11, a `status` rather than an `alert` |
+| `quiz-v2-summary-run-again` / `quiz-v2-summary-hub` | "Run it again", and the summary's own exit link |
+| `quiz-v2-error-title` / `-body` / `-retry` / `-setup` | the error state (the app's load-error pattern); no retry where retrying cannot work |
+| `quiz-v2-leave-dialog` / `-confirm` / `-stay` | §9.6's leave dialog (the house `Dialog`, titled "Leave this quiz?") |
+| `quiz-v2-stale-dialog` / `quiz-v2-stale-reload` | "This quiz is open in another tab" (§3.6) |
+| `quiz-v2-resume-card` / `quiz-v2-resume` / `-progress` / `-title` | the Study hub's resume card (`study/HubResumeCard.tsx`) |
 
 ### `graph`
 

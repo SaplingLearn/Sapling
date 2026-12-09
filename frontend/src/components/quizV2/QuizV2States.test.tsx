@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Leaving, resuming and failing (Phase 3 step 15; spec §9.6, §11).
+ * Leaving and failing (spec §9.6, §11).
  *
  * These are the screens a student meets when something goes wrong, which is
  * where a product keeps them or loses them. Two rules do most of the work:
@@ -20,8 +20,6 @@ import {
   QuizV2Error,
   QuizV2LeaveDialog,
   QuizV2StaleDialog,
-  QuizV2Offline,
-  QuizV2ResumeCard,
   errorFor,
 } from "./QuizV2States";
 import { screenOf } from "./QuizV2Root";
@@ -86,6 +84,23 @@ it("is announced", () => {
   expect(screen.getByTestId("quiz-v2-error")).toHaveAttribute("role", "alert");
 });
 
+it("is the app's load-error pattern: a serif title, a dim sentence, one primary", () => {
+  render(<QuizV2Error code="QUIZ_V2_GENERATION_FAILED" onRetry={vi.fn()} onSetup={vi.fn()} />);
+  const title = screen.getByTestId("quiz-v2-error-title");
+  expect(title.tagName).toBe("H2");
+  expect(title).toHaveClass("h-serif", "text-2xl");
+  expect(screen.getByTestId("quiz-v2-error-body")).toHaveClass("text-text-dim");
+  expect(screen.getByTestId("quiz-v2-error-retry")).toHaveClass("btn--primary");
+  expect(screen.getByTestId("quiz-v2-error-setup")).not.toHaveClass("btn--primary");
+  // No hand-drawn empty state.
+  expect(screen.getByTestId("quiz-v2-error").className).not.toContain("empty-state");
+});
+
+it("makes the one way out the primary when a retry cannot work", () => {
+  render(<QuizV2Error code="QUIZ_V2_NOT_ENOUGH_ITEMS" onRetry={vi.fn()} onSetup={vi.fn()} />);
+  expect(screen.getByTestId("quiz-v2-error-setup")).toHaveClass("btn--primary");
+});
+
 it("retries and reconfigures", () => {
   const onRetry = vi.fn();
   const onSetup = vi.fn();
@@ -98,9 +113,9 @@ it("retries and reconfigures", () => {
 
 // ── leaving (§9.6) ──────────────────────────────────────────────────────────
 
-it("says the simulation's sentence: how far they are, and that it is saved", () => {
+it("says how far they are, and that it is saved", () => {
   // The fear that stops a student leaving is losing the eight questions
-  // they have already done. `leaveText`, Quiz Simulation.dc.html:1529.
+  // they have already done.
   render(<QuizV2LeaveDialog answered={8} total={12} onLeave={vi.fn()} onStay={vi.fn()} />);
   expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent(
     "You've answered 8 of 12. Your progress is saved and you can pick up where you left off.",
@@ -112,14 +127,17 @@ it("says the quiz is open in another tab, and offers only a reload", () => {
   // way to close it and go on answering.
   const onReload = vi.fn();
   render(<QuizV2StaleDialog onReload={onReload} />);
-  const dialog = screen.getByTestId("quiz-v2-stale-dialog");
-  expect(dialog).toHaveTextContent("This quiz is open in another tab");
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveAccessibleName("This quiz is open in another tab");
+  expect(screen.getByTestId("quiz-v2-stale-dialog")).toHaveTextContent("Your answers are saved");
+  // No close button, no Cancel: one button.
   expect(dialog.querySelectorAll("button")).toHaveLength(1);
+  expect(screen.getByTestId("quiz-v2-stale-reload")).toHaveClass("btn--primary");
   fireEvent.click(screen.getByTestId("quiz-v2-stale-reload"));
   expect(onReload).toHaveBeenCalledTimes(1);
 });
 
-it("counts from nought, as the simulation does on the first question", () => {
+it("counts from nought on the first question", () => {
   render(<QuizV2LeaveDialog total={12} onLeave={vi.fn()} onStay={vi.fn()} />);
   expect(screen.getByTestId("quiz-v2-leave-dialog")).toHaveTextContent("You've answered 0 of 12.");
 });
@@ -144,7 +162,18 @@ it("is a modal dialog with a name", () => {
   render(<QuizV2LeaveDialog onLeave={vi.fn()} onStay={vi.fn()} />);
   const dialog = screen.getByRole("dialog");
   expect(dialog).toHaveAttribute("aria-modal", "true");
-  expect(dialog).toHaveAccessibleName("Leave session?");
+  // The house dialog's own title, not a hand-styled heading in the body.
+  expect(dialog).toHaveAccessibleName("Leave this quiz?");
+  expect(screen.getByRole("heading", { name: "Leave this quiz?" })).toBeInTheDocument();
+});
+
+it("has the standard foot: ghost Cancel, then the primary, and no second close", () => {
+  render(<QuizV2LeaveDialog onLeave={vi.fn()} onStay={vi.fn()} />);
+  const buttons = [...screen.getByRole("dialog").querySelectorAll("button")];
+  expect(buttons.map((b) => b.textContent)).toEqual(["Keep going", "Leave"]);
+  expect(buttons[0]).toHaveClass("btn--ghost");
+  // Nothing is destroyed by leaving, so it is the plain primary.
+  expect(buttons[1]).toHaveClass("btn--primary");
 });
 
 it("closes on Escape without leaving", () => {
@@ -163,129 +192,46 @@ it("leaves when asked", () => {
   expect(onLeave).toHaveBeenCalled();
 });
 
-// ── resuming (§9.6) ─────────────────────────────────────────────────────────
+// ── which screen the state means ──────────────────────────────────
 
-it("says which question they are on, not how many are behind them", () => {
-  // A student reading "8 of 12 answered" has to do the sum before they know
-  // what they are walking back into.
-  render(
-    <QuizV2ResumeCard title="Cell Division" done={8} total={12} onResume={vi.fn()} />,
-  );
-  expect(screen.getByTestId("quiz-v2-resume-progress")).toHaveTextContent("Question 9 of 12");
-});
-
-it("does not run past the end on a session with every item answered", () => {
-  render(<QuizV2ResumeCard title="x" done={12} total={12} onResume={vi.fn()} />);
-  expect(screen.getByTestId("quiz-v2-resume-progress")).toHaveTextContent("Question 12 of 12");
-});
-
-it("says when they stopped, when the caller knows", () => {
-  // A quiz paused three days ago is a different decision from one paused at
-  // lunch, and the card is where that decision is made.
-  render(
-    <QuizV2ResumeCard
-      title="Cell Division"
-      done={4}
-      total={12}
-      pausedLabel="Paused 2 hours ago"
-      onResume={vi.fn()}
-    />,
-  );
-  expect(screen.getByTestId("quiz-v2-resume-progress")).toHaveTextContent("Paused 2 hours ago");
-});
-
-it("shows the progress as a bar a screen reader can read", () => {
-  render(<QuizV2ResumeCard title="x" done={4} total={12} onResume={vi.fn()} />);
-  const bar = screen.getByRole("progressbar");
-  expect(bar).toHaveAccessibleName("4 of 12 answered");
-  expect(bar).toHaveAttribute("aria-valuenow", "4");
-});
-
-it("resumes and discards", () => {
-  const onResume = vi.fn();
-  const onDiscard = vi.fn();
-  render(
-    <QuizV2ResumeCard
-      title="Cell Division"
-      done={8}
-      total={12}
-      onResume={onResume}
-      onDiscard={onDiscard}
-    />,
-  );
-  fireEvent.click(screen.getByTestId("quiz-v2-resume"));
-  fireEvent.click(screen.getByTestId("quiz-v2-resume-discard"));
-  expect(onResume).toHaveBeenCalled();
-  expect(onDiscard).toHaveBeenCalled();
-});
-
-it("offers no discard when there is nowhere to send it", () => {
-  render(<QuizV2ResumeCard title="x" done={1} total={2} onResume={vi.fn()} />);
-  expect(screen.queryByTestId("quiz-v2-resume-discard")).toBeNull();
-});
-
-// ── offline (§11) ───────────────────────────────────────────────────────────
-
-it("reassures rather than alarms when the connection drops", () => {
-  // Deliberately a status, not an alert: a dropped connection mid-quiz is
-  // recoverable, and interrupting a student to say so is worse than letting
-  // them read it when they look up.
-  render(<QuizV2Offline />);
-  const offline = screen.getByTestId("quiz-v2-offline");
-  expect(offline).toHaveAttribute("role", "status");
-  expect(offline).toHaveTextContent("answers are saved");
-});
-
-it("lets them try the connection again", () => {
-  const onRetry = vi.fn();
-  render(<QuizV2Offline onRetry={onRetry} />);
-  fireEvent.click(screen.getByTestId("quiz-v2-offline-retry"));
-  expect(onRetry).toHaveBeenCalled();
-});
-
-// ── which screen the state means (step 17) ──────────────────────────────────
-
-it("sends a student with no session to Setup, not a spinner", () => {
-  expect(screenOf({ error: null, phase: "loading", sessionId: null }, false)).toBe("setup");
-});
-
-it("draws nothing of Setup on a session's own page before it has been read", () => {
-  // The student did not come to this URL to choose anything.
-  expect(screenOf({ error: null, phase: "loading", sessionId: null }, true)).toBe("opening");
+it("draws a session's page as opening until the session has been read", () => {
+  // There is no Setup on this route: the student did not come to this URL
+  // to choose anything.
+  expect(screenOf({ error: null, phase: "loading" })).toBe("opening");
 });
 
 it("shows Building when the next question is still being written", () => {
   // Handoff §10.3: before the first question exists, or when the student
   // has caught up with the writer.
-  expect(screenOf({ error: null, phase: "building", sessionId: "qs_1" }, false)).toBe("loading");
+  expect(screenOf({ error: null, phase: "building" })).toBe("loading");
 });
 
 it("shows the error screen above everything else", () => {
   // A failure mid-session must not be hidden behind the question.
-  expect(screenOf({ error: { code: "x" }, phase: "answering", sessionId: "qs_1" }, false)).toBe(
+  expect(screenOf({ error: { code: "x" }, phase: "answering" })).toBe(
     "error",
   );
 });
 
 it("shows the summary when the session is done", () => {
-  expect(screenOf({ error: null, phase: "summary", sessionId: "qs_1" }, false)).toBe("summary");
+  expect(screenOf({ error: null, phase: "summary" })).toBe("summary");
 });
 
 it("treats every answering phase as the session", () => {
   for (const phase of ["answering", "feedback"]) {
-    expect(screenOf({ error: null, phase, sessionId: "qs_1" }, false)).toBe("session");
+    expect(screenOf({ error: null, phase })).toBe("session");
   }
 });
 
 it("holds Building between the rounds, while the retry questions are chosen", () => {
   // §9.3: no intro. The retry questions follow the main round, and the
   // only thing in between is the wait for the server to say which.
-  expect(screenOf({ error: null, phase: "retry-wait", sessionId: "qs_1" }, false)).toBe(
+  expect(screenOf({ error: null, phase: "retry-wait" })).toBe(
     "loading",
   );
 });
 
 it("holds a built quiz on Building until it has been started", () => {
   // No confirm screen: the quiz opens on question 1 once the start is in.
-  expect(screenOf({ error: null, phase: "building", sessionId: "qs_1" }, false)).toBe("loading");
+  expect(screenOf({ error: null, phase: "building" })).toBe("loading");
 });

@@ -1,24 +1,15 @@
 /*
- * Quiz v2's motion and its two raised surfaces (`Quiz Simulation.dc.html`).
+ * Quiz v2's motion, and the `Raised` key's seam.
  *
- * The simulation's look is carried by one idea the flat build missed
- * entirely: almost every interactive surface is RAISED — a solid offset
- * shadow underneath, no blur — and pressing it moves the surface down onto
- * its own shadow. That is what makes an option feel like a key rather than
- * a div, and it is why the first build read as a wireframe of the design
- * rather than the design.
+ * The quiz is drawn with the house components and tokens; what is left
+ * here is what a utility cannot say: the keyframes a verdict, a hint and a
+ * new question arrive on, and the one class every `Raised` key carries.
  *
- * Scoped as a module rather than added to globals: these are quiz v2's
- * surfaces, and a utility must still beat them (frontend/CLAUDE.md), which
- * is what `@layer components` below is for. It also puts these rules in
- * the same layer as the app's reduced-motion reset, so the fade at the end
- * of this file can outrank it by being a class.
- *
- * Every value here is a token (docs/frontend-design-tokens.md). The raise's
- * own offsets are declared once, below, rather than repeated down the
- * file: how deep a key sits is a measurement of this design, so changing
- * it should be one edit. The three lighting washes are `--surface-*` in
- * tokens.css, because a lit surface is not only this quiz's idea.
+ * Scoped as a module rather than added to globals: these are the quiz's
+ * own, and a utility must still beat them (frontend/CLAUDE.md), which is
+ * what `@layer components` below is for. It also puts these rules in the
+ * same layer as the app's reduced-motion reset, so the fade at the end of
+ * this file can outrank it by being a class.
  *
  * Every animation sits under the app-wide `prefers-reduced-motion` reset in
  * globals.css, so none of it needs its own media query.
@@ -26,23 +17,19 @@
 
 @layer components {
 :root,
-.raised,
-.raisedSm,
-.progressTrack {
+.raised {
   /* How far a key stands off the page, and how far it has left to fall
-     when pressed. `--sp-2` (4px) is the simulation's own offset. */
+     when pressed: the raised style's own offsets, for the PR that restores
+     it (see `.raised` below). */
   --quiz-lift: var(--sp-2);
   --quiz-lift-sm: var(--sp-2);
   --quiz-press: var(--sp-1);
-  /* The footer key's height (`Raised size="lg"`, kit.tsx): what the two
-     fixed bands are built around. */
-  --quiz-key-h: var(--sp-20);
 
-  /* The simulation's motion (`Quiz Simulation.dc.html`, handoff §5), named
-     once. `lib/quizV2/motion.ts` mirrors every one of these as a number and
-     `motion.test.ts` fails when either side drifts. A timing that equals a
-     global token (`--dur`, `--ease`, `--ease-in-out`) uses the token and has
-     no variable here. Durations (ms): */
+  /* The quiz's motion, named once. `lib/quizV2/motion.ts` mirrors every one
+     of these as a number and `motion.test.ts` fails when either side
+     drifts. A timing that equals a global token (`--dur`, `--ease`,
+     `--ease-in-out`) uses the token and has no variable here.
+     Durations (ms): */
   --quiz-dur-up: 400ms;
   --quiz-dur-up-fast: 220ms;
   --quiz-dur-pop: 400ms;
@@ -76,23 +63,22 @@
   --quiz-ease-overshoot: cubic-bezier(0.3, 1.3, 0.5, 1);
   --quiz-ease-settle: cubic-bezier(0.3, 1, 0.4, 1);
   --quiz-ease-drop: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --quiz-ease-fall: cubic-bezier(0.3, 0.6, 0.6, 1);
 }
 
-/* ── the raised surface, FLATTENED (build manual §1b, override 1) ─────
+/* ── the raised surface, FLAT ────────────────────────────────────────
  *
- * This PR ships quiz v2 on the house design system: flat surfaces, the
- * repo's own `ui/` components. The handoff's raised 3D style returns in
- * its own PR on top of this one, which is why these classes are emptied
- * of their lift rather than deleted, and why `--raise-*` stays in
- * tokens.css. Restoring the 3D is this block and nothing else.
+ * The quiz ships on the house design system: flat surfaces, the repo's own
+ * `ui/` components. The raised 3D style returns in its own PR on top of
+ * this one, which is why this class is kept with no lift in it, and why
+ * `--raise-*` stays in tokens.css. Restoring the 3D is this block and
+ * nothing else.
  *
  * Kept: the transitions. Tone and border still animate, so a verdict
- * still arrives rather than snapping — that is motion, not 3D.
+ * still arrives rather than snapping: that is motion, not 3D.
  *
  * `.raised` is on every `Raised` key (kit.tsx), and a `Raised` is the
- * house `.btn` now; `.raisedSm` sits on house buttons too. So neither sets
- * a colour of its own, pressed included: a rule here outranks
+ * house `.btn`. So
+ * it sets no colour of its own, pressed included: a rule here outranks
  * `.btn--primary` (same layer, higher specificity) and would turn a
  * pressed primary pale under white type.
  */
@@ -103,18 +89,7 @@
     border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
 }
 
-.raisedSm {
-  transition:
-    background var(--quiz-dur-tone) var(--quiz-ease-ease),
-    border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
-}
-
-/* The chosen state was a lift OFF the page. Flat, selection is carried by
- * the border and fill the tone already supplies, so this adds nothing. */
-.lifted {
-}
-
-/* ── motion (the simulation's `qs-*` keyframes) ──────────────────────── */
+/* ── motion ──────────────────────────────────────────────────────────── */
 
 @keyframes qsUp {
   from { transform: translateY(28px); opacity: 0; }
@@ -141,176 +116,29 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes qsDialog {
-  from { transform: translateY(14px) scale(0.96); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-@keyframes qsDrawer {
-  from { transform: translateX(100%); }
-  to { transform: none; }
-}
-/* Vertical only: the toast centres itself with Tailwind's `-translate-x-1/2`,
- * which v4 writes as the `translate` property, so a `translate(-50%, …)` here
- * would be applied on top of it and shift the toast a further half-width. */
-@keyframes qsNote {
-  from { opacity: 0; transform: translateY(-8px); }
-  to { opacity: 1; transform: none; }
-}
 @keyframes qsSpin {
   to { transform: rotate(360deg); }
 }
-@keyframes qsFall {
-  from { transform: translateY(-60px) rotate(0); }
-  to { transform: translateY(980px) rotate(720deg); }
-}
 
+/* Something new on the page (a verdict, a hint, what "Why?" opens) rises
+ * into place. */
 .up { animation: qsUp var(--quiz-dur-up) var(--quiz-ease-spring) both; }
-/* The same rise for something small that hangs off a control: the "How
- * to answer" popover is .22s on the plain curve, with no overshoot
- * (Quiz Simulation.dc.html:240). */
-.upFast { animation: qsUp var(--quiz-dur-up-fast) var(--quiz-ease-ease) both; }
+/* A correct answer pops, once. */
 .pop { animation: qsPop var(--quiz-dur-pop) var(--quiz-ease-ease) both; }
-/* A wrong answer shakes the question, once. */
+/* A wrong answer shakes the answer, once. */
 .shake { animation: qsShake var(--quiz-dur-shake) var(--quiz-ease-ease) both; }
 /* A verdict badge lands with a slight overshoot. */
 .sq { animation: qsSq var(--quiz-dur-sq) var(--quiz-ease-ease) both; }
+/* The verdict arrives in place: it stands directly over the buttons, so it
+ * fades in rather than rising through them. */
 .fade { animation: qsFade var(--quiz-dur-fade) var(--quiz-ease-ease) both; }
-.dialog { animation: qsDialog var(--quiz-dur-dialog) var(--quiz-ease-spring) both; }
-.drawer { animation: qsDrawer var(--quiz-dur-drawer) var(--quiz-ease-slide) both; }
-.note { animation: qsNote var(--dur) var(--ease) both; }
 .spin { animation: qsSpin var(--quiz-dur-spin) linear infinite; }
-/* One piece of confetti, falling and tumbling once. The duration is set
- * per piece at runtime, so this only names the curve. */
-.fall { animation: qsFall var(--quiz-ease-fall) both; }
 
-/* ── the progress bar ────────────────────────────────────────────────── */
-
-/* A pill with an inner highlight along the top of the fill and a darker
- * lip at its foot — the same solid-shadow language as the buttons, which
- * is what stops it reading as a loading bar. */
-.progressTrack {
-  height: var(--sp-8);
-  border-radius: var(--r-full);
-  background: var(--bg-soft);
-  overflow: hidden;
-  box-shadow: inset 0 var(--sp-1) 0 var(--surface-well);
-}
-.progressFill {
-  position: relative;
-  height: 100%;
-  min-width: var(--sp-8);
-  border-radius: var(--r-full);
-  box-shadow: inset 0 calc(-1 * var(--sp-2)) 0 var(--surface-shade);
-  transition:
-    width var(--quiz-dur-progress) var(--quiz-ease-overshoot),
-    background var(--quiz-dur-progress-tone) var(--quiz-ease-ease);
-}
-.progressFill::after {
-  content: "";
-  position: absolute;
-  left: var(--sp-4);
-  right: var(--sp-4);
-  top: var(--sp-2);
-  height: var(--sp-2);
-  border-radius: var(--r-full);
-  background: var(--surface-sheen);
-}
-
-/* ── the question, sliding between items ─────────────────────────────── */
-
-.slideIn {
-  animation:
-    qsSlide var(--quiz-dur-slide) var(--quiz-ease-slide) both,
-    qsSlideOpacity var(--quiz-dur-slide) var(--quiz-ease-decel) both;
-}
-/* The other half of the same movement: the question that was answered
- * leaves to the left, faster than the next one arrives, and only then is
- * swapped (`slideTo()`, Quiz Simulation.dc.html:1051). Declared after
- * `.slideIn` so that on an element carrying both, this one runs. */
-.slideOut {
-  animation: qsSlideOut var(--quiz-dur-slide-out) var(--quiz-ease-accel) both;
-}
-
-/* ── the focus column (handoff §3.3) ─────────────────────────────────────
+/* ── the question, sliding between items ─────────────────────────────────
  *
- * 1000px, centred, and never wider than the viewport less the page inset
- * on each side. §3.4 writes that as "Column shrinks (100vw - 80px)": 80 is
- * twice the session's 40px inset, so it is the same `--page-pad-x` the
- * header and footer stand on, and the column's edge and the bands' edge
- * are one line at every size. (It was a literal 64 for a while, 16px off
- * a stated value with no decision behind it.) Everything inside a focus
- * screen sits in it — the chips row, the prompt, the answer component, the
- * verdict banner, the summary's content — and the prototype's literal
- * `width:1000px` means exactly this.
- *
- * One definition because focus mode has no app shell to inherit padding
- * from: without it a screen renders flush to the viewport edge, which is
- * what `QuizV2Loading` did the moment the SideNav stopped being there.
- */
-.column {
-  width: min(1000px, 100vw - 2 * var(--page-pad-x));
-  margin-inline: auto;
-}
-
-/* ── the fixed bands ─────────────────────────────────────────────────────
- *
- * §3.3 draws a 76px header and a 100px footer inside a 900px-tall frame.
- * Those are gone with the rest of the prototype's absolute numbers (the
- * reasoning is in `kit.tsx`): a band is sized by the keys standing in it,
- * and the keys are 40px now rather than 56. 60 and 76 leave each band the
- * same breathing room around its contents that the prototype gave its own.
- *
- * They still step down on a short screen. Most real laptops are shorter
- * than 900 — 1920×1080 at 125% Windows scaling leaves about 820 — and
- * because the bands are fixed, every pixel they keep comes out of the
- * question.
- *
- * The bands give the pixels back rather than the question going on
- * scrolling: §3.4's rule is that nothing may clip the Check button, and a
- * student who has to scroll to see the fourth option is being asked to
- * hold the question in their head while they look for the answer.
- *
- * Steps, not a clamp, so the type inside each band stays on the design's
- * scale — the band gets shorter, the keys in it do not get smaller.
- *
- * The steps are the app's height bands (tokens.css, `--band-y`), not this
- * file's own breakpoints: a band is a 40px key with space above and below
- * it, the key is a component and never changes, and the space is vertical
- * space like any other. 10 and 18 are that space as drawn (60 and 76);
- * short screens take three quarters of it (56 and 68), tall ones a fifth
- * more (64 and 84).
- */
-.header,
-.footer {
-  --quiz-band-pad: calc(var(--quiz-band-pad-base) * var(--band-y));
-  height: calc(var(--quiz-key-h) + 2 * var(--quiz-band-pad));
-}
-@supports (width: round(1.5px, 1px)) {
-  .header,
-  .footer {
-    --quiz-band-pad: round(calc(var(--quiz-band-pad-base) * var(--band-y)), 1px);
-  }
-}
-.header { --quiz-band-pad-base: var(--sp-5); }
-.footer { --quiz-band-pad-base: var(--sp-9); }
-
-/* 28 between the leave key, the progress bar and the clock
- * (`Quiz Simulation.dc.html`:186); the footer's groups are 24 apart (:630),
- * which is the session's `--column-gap`. A gap across the window, so it
- * follows the width band like the inset beside it. */
-.header {
-  --quiz-header-gap: calc(var(--sp-14) * var(--band-x));
-  column-gap: var(--quiz-header-gap);
-}
-@supports (width: round(1.5px, 1px)) {
-  .header { --quiz-header-gap: round(calc(var(--sp-14) * var(--band-x)), 1px); }
-}
-
-/* The question's own slide, between questions (§5.1 `slideTo`).
- *
- * The design moves it SIDEWAYS — out to −48px, the next one in from +48px
- * — not up. Sideways reads as "next in a queue"; up reads as "this screen
- * reloaded", which is the wrong story for question 7 of 28.
+ * It moves SIDEWAYS, out to -48px and the next one in from +48px, not up.
+ * Sideways reads as "next in a queue"; up reads as "this screen reloaded",
+ * which is the wrong story for question 7 of 28.
  */
 @keyframes qsSlide {
   from { transform: translateX(48px); }
@@ -322,94 +150,57 @@
     opacity: 0;
   }
 }
-/* The simulation fades the incoming question on its own, shorter curve
- * (`opacity .32s ease-out` beside `transform .32s cubic-bezier(.2,1,.4,1)`). */
+/* The incoming question fades on its own, shorter curve. */
 @keyframes qsSlideOpacity {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
-/* Hint cards flip down from their top edge (§5.3). */
-@keyframes qsFlip {
-  from { transform: perspective(600px) rotateX(-80deg); opacity: 0; }
-  to { transform: none; opacity: 1; }
+.slideIn {
+  animation:
+    qsSlide var(--quiz-dur-slide) var(--quiz-ease-slide) both,
+    qsSlideOpacity var(--quiz-dur-slide) var(--quiz-ease-decel) both;
 }
-.flip { animation: qsFlip var(--quiz-dur-flip) var(--quiz-ease-ease) both; transform-origin: top; }
+/* The other half of the same movement: the question that was answered
+ * leaves to the left, faster than the next one arrives, and only then is
+ * swapped (`useSlideOut`). Declared after `.slideIn` so that on an element
+ * carrying both, this one runs. */
+.slideOut {
+  animation: qsSlideOut var(--quiz-dur-slide-out) var(--quiz-ease-accel) both;
+}
 
-/* A classmate typing, in the dialogue type (§5.3). */
+/* A classmate typing, in the dialogue type. */
 @keyframes qsDot {
   0%, 100% { opacity: 0.3; transform: scale(0.8); }
   50% { opacity: 1; transform: scale(1); }
 }
 .dot { animation: qsDot var(--quiz-dur-dot) var(--quiz-ease-ease) infinite; }
 
-/* The skeleton shimmer on "Building your quiz" (§5.1). */
-@keyframes qsSkel {
-  0% { background-position: -400px 0; }
-  100% { background-position: 400px 0; }
-}
-.skel { animation: qsSkel var(--quiz-dur-skel) linear infinite; }
-
-/* A dropdown or panel opening (§5.2). */
-@keyframes qsDrop {
-  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
-  to { opacity: 1; transform: none; }
-}
-.drop { animation: qsDrop var(--quiz-dur-drop) var(--quiz-ease-drop) both; }
-
-/* Bars that grow to a value (§5.1): the builder's progress, the summary's
- * mastery gain (width) and the per-question time bars (height). Their
- * delays are per element (`transition-delay`, set where the bar is drawn):
- * 0.5s for the gain, 0.5s + k × 0.03s for the time bars. */
-.buildBar { transition: width var(--quiz-dur-build) var(--ease-in-out); }
-.growX { transition: width var(--quiz-dur-grow) var(--quiz-ease-settle); }
-.growY { transition: height var(--quiz-dur-rise) var(--quiz-ease-settle); }
-
-/* ── reduced motion (handoff §5, first paragraph) ────────────────────────
+/* ── reduced motion ──────────────────────────────────────────────────────
  *
- * "Replace movement with a 120ms opacity fade, skip confetti, ... and keep
- * only state colour changes."
+ * Movement becomes a 120ms opacity fade; state colour changes stay.
  *
  * The app already has a reset for this (`styles/components.css`, the
  * `*, *::before, *::after` rule): every animation and transition runs for
- * 0.01ms, `!important`. That is the right floor, and it is why the shake,
- * the pop, the bars and the confetti need nothing more than what is here.
- * But it also flattens the handoff's 120ms fade to nothing, so the classes
- * that are meant to fade restate their duration `!important`: a class
- * outranks `*`, so this wins without touching the reset.
+ * 0.01ms, `!important`. That is the right floor, and it is why the shake
+ * and the pop need nothing more than what is here. But it also flattens
+ * the 120ms fade to nothing, so the classes that are meant to fade restate
+ * their duration `!important`: a class outranks `*`, so this wins without
+ * touching the reset.
  *
- * The spinners stop with everything else. The press on a key is the
- * student's own push and stays; it is a transform, not an animation.
+ * The spinners stop with everything else.
  */
 @media (prefers-reduced-motion: reduce) {
   .up,
-  .upFast,
   .sq,
-  .dialog,
-  .drawer,
-  .note,
-  .slideIn,
-  .flip,
-  .drop {
+  .slideIn {
     animation: qsFade var(--quiz-dur-reduced) var(--quiz-ease-ease) both;
     animation-duration: var(--quiz-dur-reduced) !important;
   }
   .pop,
   .shake,
-  .dot,
-  .skel {
+  .dot {
     animation: none;
-  }
-  .fall {
-    display: none;
-  }
-  .progressFill {
-    transition: background var(--quiz-dur-progress-tone) var(--quiz-ease-ease);
-  }
-  .buildBar,
-  .growX,
-  .growY {
-    transition: none;
   }
 }
 }

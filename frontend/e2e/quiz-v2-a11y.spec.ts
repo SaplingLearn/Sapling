@@ -1,6 +1,5 @@
 /**
- * The quiz v2 session for a student who uses no mouse, and under axe
- * (handoff §8; brief §5, "axe + keyboard + reduced-motion audit").
+ * The quiz v2 session for a student who uses no mouse, and under axe.
  *
  * Two tests. The first never touches the pointer: it reaches an option
  * with Tab, answers, wagers, checks and continues with the keys the key
@@ -20,7 +19,7 @@ import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "./support/a11y";
 import { expect, test } from "./support/fixtures";
-import { openQuizV2, pickTypes, startSession } from "./support/quizV2";
+import { leaveButton, openQuizV2, pickTypes, startSession } from "./support/quizV2";
 
 async function mcSession(page: Page): Promise<void> {
   await openQuizV2(page);
@@ -82,9 +81,10 @@ test.describe("quiz v2: the session without a mouse, and under axe", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("quiz-v2-how-to-popover")).toBeHidden();
 
-    // Leave: the dialog opens with focus on the safe key, holds it, and
-    // Escape gives focus back to the button that opened it.
-    await page.getByTestId("quiz-v2-leave").focus();
+    // Leave (the back link, last in the top bar): the dialog opens with
+    // focus on the safe key, holds it, and Escape gives focus back to the
+    // button that opened it.
+    await leaveButton(page).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeVisible();
     // (Polled: the dialog moves focus a frame after it is shown.)
@@ -97,7 +97,7 @@ test.describe("quiz v2: the session without a mouse, and under axe", () => {
     expect(held, "Tab stays inside the leave dialog").toBe(true);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeHidden();
-    await expect.poll(() => focused(page), { message: "focus returns to Leave" }).toBe("quiz-v2-leave");
+    await expect(leaveButton(page), "focus returns to the way out").toBeFocused();
 
     // Enter checks, from an option.
     await page.getByTestId("quiz-v2-option-0").focus();
@@ -112,7 +112,7 @@ test.describe("quiz v2: the session without a mouse, and under axe", () => {
     await expect(page.getByTestId("quiz-v2-feedback")).toBeHidden();
 
     // A miss: Enter is Try again, and focus goes back to the question so
-    // the next key press is an answer and not a footer button.
+    // the next key press is an answer and not a button in the bar.
     await tabTo(page, "quiz-v2-option-0");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("3");
@@ -141,7 +141,7 @@ test.describe("quiz v2: the session without a mouse, and under axe", () => {
     await expectAccessible(page, "quiz v2 session: the key card");
     await page.keyboard.press("Escape");
 
-    await page.getByTestId("quiz-v2-leave").click();
+    await leaveButton(page).click();
     await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeVisible();
     await expectAccessible(page, "quiz v2 session: the leave dialog");
     await page.getByTestId("quiz-v2-leave-stay").click();

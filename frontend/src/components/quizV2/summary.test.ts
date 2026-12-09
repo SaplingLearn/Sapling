@@ -11,7 +11,7 @@
  *   skipping is punished harder than answering badly, and we gave them the
  *   button.
  */
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
 import {
   answersLine,
@@ -52,7 +52,7 @@ it("scores the first main-round answer, not the best one", () => {
     response({ attempt: 2, outcome: "correct", credit: 1 }),
   ]);
   expect(mainAnswer(it1)?.attempt).toBe(1);
-  expect(tally([it1]).score).toBe(0);
+  expect(tally([it1])).toMatchObject({ correct: 0, wrong: 1 });
 });
 
 it("does not let the retry round change the score", () => {
@@ -61,7 +61,7 @@ it("does not let the retry round change the score", () => {
     response({ round: "retry", attempt: 1, outcome: "correct", credit: 1 }),
   ]);
   const t = tally([it1]);
-  expect(t.score).toBe(0);
+  expect(t.correct).toBe(0);
   expect(t.wrong).toBe(1);
 });
 
@@ -85,17 +85,23 @@ it("takes the best retry answer", () => {
 
 // ── a skip is not a wrong answer ────────────────────────────────────────────
 
-it("does not charge a mark for a question nobody answered", () => {
-  // Counting a skip as zero makes skipping cost more than answering badly,
+it("does not count a question nobody answered as a miss", () => {
+  // Counting a skip as wrong makes skipping cost more than answering badly,
   // and we gave them the button.
   const t = tally([
     item("i1", [response({ credit: 1 })]),
     item("i2", []),
   ]);
-  expect(t.marks).toEqual({ earned: 1, available: 1 });
-  expect(t.score).toBe(1);
   expect(t.skipped).toBe(1);
-  expect(t.total).toBe(2);
+  expect(t.wrong).toBe(0);
+});
+
+it("draws a recorded skip the way the sentence counts it", () => {
+  // The sentence says "1 skipped"; a red square beside it would say the
+  // student got that question wrong.
+  const skip = item("i1", [response({ outcome: "skipped", credit: 0 })]);
+  expect(answersLine(tally([skip]))).toBe("1 skipped");
+  expect(markOf(skip)).toBe("unanswered");
 });
 
 it("says how many were skipped", () => {
@@ -113,7 +119,6 @@ it("counts each outcome", () => {
     item("i4", [response({ outcome: "ungraded", credit: 0 })]),
   ]);
   expect([t.correct, t.partial, t.wrong, t.ungraded]).toEqual([1, 1, 1, 1]);
-  expect(t.score).toBe(0.375);
 });
 
 it("counts an ungraded answer as missed in the sentence", () => {
@@ -145,35 +150,21 @@ it("counts only the questions that came right on retry", () => {
 
 it("has something to say about an empty session", () => {
   expect(answersLine(tally([]))).toBe("Nothing answered yet");
-  expect(tally([]).score).toBe(0);
 });
 
-// ── hints, time and confidence ──────────────────────────────────────────────
+// ── hints ───────────────────────────────────────────────────────────────────
 
-it("adds up the hints and the time of the main round only", () => {
+it("adds up the hints of the main round only", () => {
   const t = tally([
     item("i1", [
-      response({ hints_used: 2, time_ms: 10000 }),
-      response({ round: "retry", hints_used: 3, time_ms: 99000 }),
+      response({ hints_used: 2 }),
+      response({ round: "retry", hints_used: 3 }),
     ]),
   ]);
   expect(t.hintsUsed).toBe(2);
-  expect(t.timeMs).toBe(10000);
 });
 
-it("averages the stated confidence", () => {
-  const t = tally([
-    item("i1", [response({ wager: "unsure" })]),
-    item("i2", [response({ wager: "certain" })]),
-  ]);
-  expect(t.confidence).toBe("fairly");
-});
-
-it("says nothing about confidence when they never stated one", () => {
-  expect(tally([item("i1", [response({ wager: null })])]).confidence).toBeNull();
-});
-
-// ── the squares, the level, the time note ───────────────────────────────────
+// ── the squares and the level ───────────────────────────────────────────────
 
 it("marks a question by its main-round credit, and a skipped one as unanswered", () => {
   expect(markOf(item("a", [response()]))).toBe("correct");

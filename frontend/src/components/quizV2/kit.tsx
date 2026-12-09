@@ -3,20 +3,15 @@
 /**
  * Quiz v2's shared surfaces.
  *
- * The quiz is built from four shapes, repeated everywhere: a button, a PILL
- * chip, an OPTION row, and a verdict BADGE. Building each screen's own
- * version of them is what made the first pass read as a wireframe: the same
- * control looked different on three screens.
- *
  * The button is the app's own (`components/ui/Button`, the `.btn` classes
- * in `styles/components.css`): `Raised` is a thin layer over it that keeps
- * this folder's props and adds the verdict colours the house has no
- * variant for. The pill, the badge and the progress bar are the quiz's own
- * and are drawn here.
+ * in `styles/components.css`), at the app's own sizes: `Raised` is a thin
+ * layer over it that keeps this folder's props and adds the verdict colours
+ * the house has no variant for. Chips are `ui/Chip`. The verdict badge, the
+ * drag handle and the key cap are the quiz's own and are drawn here.
  *
- * `quizV2.module.css` still carries the `raised` / `lifted` hooks. They are
- * empty in this PR; the handoff's 3D key is restored by refilling them in
- * the PR stacked on this one, so every `Raised` keeps passing them through.
+ * `Raised` is also the seam the PR stacked on this one restyles: it passes
+ * the `raised` hook of `quizV2.module.css` through, so the 3D key can be
+ * restored there without touching a call site.
  *
  * Icons come from the app's own set (`components/Icon`). The handoff ships
  * its artwork recoloured into twelve folders, but it is the same artwork
@@ -30,7 +25,6 @@ import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 
-import { ART, ART_STROKE, ART_VIEW_BOX, type ArtName } from "./artPaths";
 import s from "./quizV2.module.css";
 
 export type Tone = "neutral" | "accent" | "info" | "warn" | "err" | "ok";
@@ -53,7 +47,7 @@ const VERDICT_FILL: Partial<Record<Tone, string>> = {
 const MUTED =
   "disabled:border-border disabled:bg-bg-subtle disabled:text-ink-400 aria-disabled:border-border aria-disabled:bg-bg-subtle aria-disabled:text-ink-400";
 
-/** The tinted fills: every chip (`Pill`), and a `soft` key. */
+/** The tinted fills of a `soft` key. */
 const SOFT: Record<Tone, string> = {
   neutral: "bg-bg-panel text-text border-border",
   accent: "bg-sap-100 text-accent border-accent",
@@ -72,26 +66,12 @@ export interface RaisedProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
    *  the app has one filled button and it is the forest one; a solid
    *  `warn` or `err` keeps its verdict colour. */
   fill?: "solid" | "soft" | "plain";
-  /** The chosen state. It carries the `lifted` hook and nothing else here:
-   *  flat, selection is the border and fill the tone already supplies. */
+  /** The chosen state, for the raised style's PR to lift. Flat, it changes
+   *  nothing: selection is the border and fill the tone already supplies. */
   chosen?: boolean;
+  /** The house button's own sizes (`.btn--sm`, `.btn`, `.btn--lg`). */
   size?: "sm" | "md" | "lg";
 }
-
-/**
- * The key's height, pinned beside the house size it rides on.
- *
- * `.btn--sm`, `.btn` and `.btn--lg` set the padding and the type; their
- * heights fall out at 28, 36 and 39. The footer and header bands are built
- * around a 40px key (`--quiz-key-h`, `quizV2.module.css`) and the owner
- * approved 32 / 36 / 40 for the quiz on 2026-12-06 (`designContract.test`
- * pins them), so the height is stated and the rest is the house's.
- */
-const HEIGHT = {
-  sm: "h-8",
-  md: "h-9",
-  lg: "h-10",
-};
 
 /** The quiz's button: the house `Button`, with the quiz's tones.
  *
@@ -101,7 +81,8 @@ export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function 
   {
     tone = "neutral",
     fill = "plain",
-    chosen = false,
+    // Taken off the DOM props; see `RaisedProps.chosen`.
+    chosen: _chosen,
     size = "md",
     className,
     children,
@@ -119,11 +100,9 @@ export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function 
       className={cn(
         // `.btn` is left-aligned; a key with a minimum width centres its label.
         "justify-center whitespace-nowrap",
-        HEIGHT[size],
         verdict && cn(verdict, "border-transparent enabled:hover:brightness-105", MUTED),
         fill === "soft" && tone !== "neutral" && cn(SOFT[tone], MUTED),
         s.raised,
-        chosen && s.lifted,
         className,
       )}
       {...rest}
@@ -132,57 +111,6 @@ export const Raised = React.forwardRef<HTMLButtonElement, RaisedProps>(function 
     </Button>
   );
 });
-
-export interface PillProps {
-  tone?: Tone;
-  /** A coloured dot before the label — the concept chip's mastery colour. */
-  dot?: string;
-  icon?: string;
-  children: React.ReactNode;
-  className?: string;
-  testid?: string;
-  title?: string;
-}
-
-/**
- * The chip: a 28px pill with a 1.5px border. Used for the concept, the
- * source, "Skipped earlier", "Retry round" and the wager. It labels the
- * question rather than competing with it, so it sits a step under the
- * smallest key (the simulation draws it at 36; 28 is the brief's §4
- * deviation, and the only one the chip has).
- *
- * Everything else is the simulation's (`Quiz Simulation.dc.html`:218-225):
- * 14px either side, a 7px gap, 14px/600. The concept chip is the one that
- * differs, and `dot` is what makes a chip the concept chip: 15px/700, an
- * 8px gap, a 12px dot, and 11px on the left, because a round dot against a
- * round end reads further in than a letter does. A chip that leads with a
- * glyph of its own takes the same 11 through `className`.
- */
-export function Pill({ tone = "neutral", dot, icon, children, className, testid, title }: PillProps) {
-  return (
-    <span
-      title={title}
-      data-testid={testid}
-      className={cn(
-        "inline-flex h-7 items-center gap-1.75 rounded-full border-[1.5px] px-3.5 text-base font-semibold whitespace-nowrap",
-        dot && "gap-2 pl-2.75 text-[15px] font-bold",
-        SOFT[tone],
-        className,
-      )}
-    >
-      {dot && (
-        <span
-          aria-hidden="true"
-          className="size-3 shrink-0 rounded-full"
-          // Runtime: the concept's own mastery colour.
-          style={{ background: dot }}
-        />
-      )}
-      {icon && <Icon name={icon} size={14} />}
-      {children}
-    </span>
-  );
-}
 
 export type Verdict = "correct" | "wrong" | "partial";
 
@@ -211,10 +139,12 @@ export function VerdictBadge({
         viewBox="0 0 24 24"
         role="img"
         aria-label={label}
-        className={cn("shrink-0", s.sq, className)}
+        // It paints with the text colour: the amber unless the caller's
+        // class says otherwise (a later `text-*` wins the merge).
+        className={cn("shrink-0 text-warn", s.sq, className)}
       >
-        <circle cx="12" cy="12" r="10" fill="none" stroke="var(--warn)" strokeWidth="2" />
-        <path d="M12 2a10 10 0 0 0 0 20z" fill="var(--warn)" />
+        <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M12 2a10 10 0 0 0 0 20z" fill="currentColor" />
       </svg>
     );
   }
@@ -224,7 +154,7 @@ export function VerdictBadge({
       aria-label={label}
       className={cn(
         "grid shrink-0 place-items-center rounded-full text-bg",
-        verdict === "correct" ? "bg-state-mastery" : "bg-state-struggle",
+        verdict === "correct" ? "bg-positive" : "bg-state-struggle",
         s.sq,
         className,
       )}
@@ -257,74 +187,22 @@ export function DragHandle({ className }: { className?: string }) {
   );
 }
 
+/** The house key cap's look (`.answer-option__letter`): a heavier foot. */
+const KEYCAP =
+  "shrink-0 place-items-center rounded-sm border border-b-2 border-border-strong bg-bg font-sans font-medium text-text-dim";
+
 /** The numbered square before an ordered row. */
 export function Ordinal({ n }: { n: number }) {
+  return <span className={cn("grid size-7 text-md", KEYCAP)}>{n}</span>;
+}
+
+/** A key on the keyboard, named: the shortcut card's "Enter", "H", "Esc". */
+export function Keycap({ children }: { children: React.ReactNode }) {
   return (
-    // The house key cap (`.answer-option__letter`): 28px, a heavier foot.
-    <span className="grid size-7 shrink-0 place-items-center rounded-sm border border-b-2 border-border-strong bg-bg text-md font-medium text-text-dim">
-      {n}
-    </span>
+    <kbd className={cn("inline-grid h-6 min-w-7 px-1.5 text-xs whitespace-nowrap", KEYCAP)}>
+      {children}
+    </kbd>
   );
 }
 
 export { s as quizStyles };
-
-/**
- * One of the handoff's own icons (§4.4).
- *
- * It paints with `currentColor`, and the colour comes from a `text-*`
- * token the caller puts on the element, which is §4.4's instruction
- * verbatim. The design's tone folders are that same choice made by file
- * path: `info/bulb.svg` is #3e6f8a and `text-info` is #3a6984, the AA-safe
- * step under it (A135).
- *
- * Most of the set is solid artwork and is filled. Five icons (`clock`,
- * `lock`, `mic`, `stop`, `target`) are outlines in the source, so they are
- * stroked and left unfilled; filling them would turn a clock into a disc.
- * `artPaths.ts` records which is which.
- *
- * It is deliberately separate from `components/Icon`: that set is
- * single-stroke glyphs sized to sit beside body text, and these are the
- * design's own artwork. Painting one of those in `--warn` would not
- * produce this drawing, which is why the keys looked monochrome.
- *
- * `name` is the generated list of names, so a name the design does not
- * ship is a type error here instead of a blank space on the screen.
- */
-export function QuizArt({
-  name,
-  size = 16,
-  className,
-}: {
-  name: ArtName;
-  size?: number;
-  className?: string;
-}) {
-  const art = ART[name];
-  if (!art) return null;
-  const outline = art.paint === "stroke";
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={art.viewBox ?? ART_VIEW_BOX}
-      fill={outline ? "none" : "currentColor"}
-      stroke={outline ? "currentColor" : undefined}
-      strokeWidth={outline ? ART_STROKE.width : undefined}
-      strokeLinecap={outline ? ART_STROKE.linecap : undefined}
-      strokeLinejoin={outline ? ART_STROKE.linejoin : undefined}
-      aria-hidden="true"
-      className={cn("block shrink-0", className)}
-    >
-      {art.rects?.map((rect, i) => (
-        <rect key={`rect-${i}`} {...rect} />
-      ))}
-      {art.circles?.map((circle, i) => (
-        <circle key={`circle-${i}`} {...circle} />
-      ))}
-      {art.d.map((d, i) => (
-        <path key={i} d={d} />
-      ))}
-    </svg>
-  );
-}

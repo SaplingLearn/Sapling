@@ -1,29 +1,25 @@
 "use client";
 
 /**
- * The frame around every question (Phase 3 step 3; spec §9.2).
+ * What sits above every question (spec §9.2): where the student is in the
+ * quiz, and which concept this one is about.
  *
- * Progress and the wager bar. They live together because they share one
- * rule that is easy to break separately: **the frame must not move.** A
- * student answering a question should never have the layout shift under
- * them, so the progress bar animates its fill rather than its box.
+ * The Flashcards review's recipe (`flashcards/review`): a muted line that
+ * says which question, and one thin bar under it. The bar animates its fill
+ * rather than its box, so nothing below it moves.
  */
 
 import React from "react";
 
+import { Chip } from "@/components/ui/Chip";
 import { cn } from "@/lib/cn";
-
-import { Pill, quizStyles as s } from "./kit";
 import type { QuizV2Wager } from "@/lib/quizV2/types";
 
 /**
  * §9.2: the three wagers, in the order their keyboard shortcuts run.
  *
- * Labels are the design handoff's, verbatim. There is deliberately NO
- * stake text: the design prints "+10 / −5" and friends beside each
- * label, but a wager stakes nothing here. It is the student's confidence,
- * read as a signal. The caption under the track carries the only line
- * there is — "Set before you check".
+ * There is deliberately NO stake text: a wager stakes nothing here. It is
+ * the student's confidence, read as a signal.
  */
 export const WAGERS: { value: QuizV2Wager; label: string; key: string }[] = [
   { value: "unsure", label: "Unsure", key: "1" },
@@ -32,23 +28,19 @@ export const WAGERS: { value: QuizV2Wager; label: string; key: string }[] = [
 ];
 
 /**
- * How far through (`Quiz Simulation.dc.html`, the 76px header).
+ * How far through: "Question 3 of 12" over a 6px bar.
  *
- * A 16px pill, not a hairline: it is the one thing on the header that says
- * "you are getting somewhere", and the simulation gives it the same solid
- * language as the buttons — an inner highlight along the top of the fill
- * and a darker lip at its foot — so it reads as a filling vessel rather
- * than a page-load bar.
- *
- * It greens as it goes. The colour is the session's own progress, not a
- * verdict on the answers: a student who got half wrong still filled the
- * bar, and recolouring it by score would be the chrome marking their work.
+ * The bar is the session's own progress, not a verdict on the answers: a
+ * student who got half wrong still filled it. The retry round is said once,
+ * here: the line reads "Retry 1 of 3" and the bar takes the in-progress
+ * colour.
  */
 export function QuizProgress({
   position,
   done,
   total,
   retry = false,
+  chip,
   className,
 }: {
   /** The question the student is on, from 0. Defaults to `done`. */
@@ -56,17 +48,30 @@ export function QuizProgress({
   /** How many are behind them: what the bar has filled. */
   done: number;
   total: number;
-  /** The retry round counts its own questions, and says so (:1492). */
+  /** The retry round counts its own questions, and says so. */
   retry?: boolean;
+  /** The line's right end: the concept this question is about. */
+  chip?: React.ReactNode;
   className?: string;
 }) {
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
   const on = Math.min((position ?? done) + 1, total);
   const label = `${retry ? "Retry" : "Question"} ${on} of ${total}`;
   return (
-    <div className={cn("flex min-w-0 items-center gap-3.5", className)} data-testid="quiz-v2-progress">
+    <div className={cn("flex flex-col gap-2", className)} data-testid="quiz-v2-progress">
       <div
-        className={cn("flex-1", s.progressTrack)}
+        className="flex min-h-6 items-center justify-between gap-3 text-sm text-text-muted"
+        data-testid="quiz-v2-meta"
+      >
+        {/* "0 of 7" read as a score; "Question 1 of 7" says which question
+            you are ON, which is the thing a student is asking. */}
+        <span className="whitespace-nowrap tabular-nums" data-testid="quiz-v2-progress-label">
+          {label}
+        </span>
+        {chip}
+      </div>
+      <div
+        className="h-1.5 overflow-hidden rounded-full bg-bg-soft"
         role="progressbar"
         aria-valuenow={done}
         aria-valuemin={0}
@@ -76,96 +81,43 @@ export function QuizProgress({
         {/* The FILL is the runtime value, not the box: animating the
             container would move everything after it. */}
         <div
-          // One green all the way, and the retry round's own amber
-          // (`progColor`, :1492). It is the session's progress, not a
-          // verdict, so it does not change colour when it is full.
-          className={cn(s.progressFill, retry ? "bg-state-progress" : "bg-quiz-progress")}
+          className={cn(
+            "h-full rounded-full transition-[width,background-color] duration-(--dur) ease-(--ease-out) motion-reduce:transition-none",
+            retry ? "bg-state-progress" : "bg-brand-forest",
+          )}
           style={{ width: `${pct}%` }}
+          data-testid="quiz-v2-progress-fill"
         />
       </div>
-      {/* The same words the label speaks. "0 of 7" read as a score; the
-          design's "Question 1 of 28" says which question you are ON, which
-          is the thing a student is actually asking. */}
-      <span className="text-md font-semibold whitespace-nowrap text-text-dim">{label}</span>
     </div>
   );
 }
 
 /**
- * §9.2: how sure are you? Required before Check in the main round.
- *
- * Three raised keys (`Quiz Simulation.dc.html`). The chosen one LIFTS
- * rather than pressing down, so "picked" and "being clicked" never look
- * alike. The design prints a stake on each key; a wager stakes nothing
- * here, so the label stands alone.
- *
- * It is a `radiogroup` rather than three buttons so arrow keys move between
- * the options and a screen reader announces "2 of 3" — the keyboard
- * shortcuts (1/2/3) are a shortcut, not the only way in.
+ * The concept a question is about, with its mastery colour as the graph
+ * draws it. A dot AND the name: the colour is never the only signal.
  */
-export function QuizWagerBar({
-  value,
-  onChange,
-  disabled,
-  className,
-}: {
-  value: QuizV2Wager | null;
-  onChange: (wager: QuizV2Wager) => void;
-  disabled?: boolean;
-  className?: string;
-}) {
+export function ConceptChip({ name, color }: { name: string; color?: string | null }) {
   return (
-    <div
-      role="radiogroup"
-      aria-label="How sure are you?"
-      aria-required="true"
-      className={cn("flex flex-wrap items-center gap-2.5", className)}
-      data-testid="quiz-v2-wager"
+    <Chip
+      className="max-w-3/5 min-w-0"
+      title={name}
+      data-testid="quiz-v2-concept"
+      icon={
+        <span
+          aria-hidden="true"
+          className="size-2 shrink-0 rounded-full bg-state-neutral"
+          // Runtime: the concept's own mastery colour.
+          style={color ? { background: color } : undefined}
+        />
+      }
     >
-      {WAGERS.map((wager) => {
-        const selected = value === wager.value;
-        return (
-          <button
-            key={wager.value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            disabled={disabled}
-            onClick={() => onChange(wager.value)}
-            data-testid={`quiz-v2-wager-${wager.value}`}
-            className={cn(
-              "inline-flex h-12 items-center gap-2.5 rounded-md border-[1.5px] px-4 text-base",
-              s.raised,
-              selected
-                ? cn("border-accent bg-sap-100 text-accent [--raise:var(--raise-accent)]", s.lifted)
-                : "border-border bg-bg-panel text-text [--raise:var(--raise-neutral)] hover:border-border-strong",
-              // Muted ink on the subtle fill, never a fade.
-              disabled && "cursor-not-allowed",
-              disabled && !selected && "bg-bg-subtle text-ink-400 hover:border-border",
-            )}
-          >
-            <span className="font-bold">{wager.label}</span>
-            <kbd
-              className={cn(
-                "grid size-5 place-items-center rounded-xs border text-2xs font-semibold",
-                selected
-                  ? "border-accent/40 text-accent"
-                  : disabled
-                    ? "border-border text-ink-400"
-                    : "border-border text-text-dim",
-              )}
-            >
-              {wager.key}
-            </kbd>
-          </button>
-        );
-      })}
-    </div>
+      <span className="truncate">{name}</span>
+    </Chip>
   );
 }
 
-/** Where a question came from, in the words the chip and the footer's
- *  source key both use. */
+/** Where a question came from, in words. */
 export function sourceLabel(
   kind: "material" | "catalog" | "general",
   docTitle?: string | null,
@@ -173,26 +125,4 @@ export function sourceLabel(
 ): string {
   if (kind === "material") return [docTitle, locator].filter(Boolean).join(", ") || "Your material";
   return kind === "catalog" ? "Course syllabus" : "General practice";
-}
-
-/** §6.2 step 4: where this question came from. A `general` item says so
- *  plainly rather than showing an empty chip, which reads as a citation
- *  that failed to load. */
-export function QuizSourceChip({
-  kind,
-  docTitle,
-  locator,
-  className,
-}: {
-  kind: "material" | "catalog" | "general";
-  docTitle?: string | null;
-  locator?: string | null;
-  className?: string;
-}) {
-  const label = sourceLabel(kind, docTitle, locator);
-  return (
-    <Pill icon="art-doc" testid="quiz-v2-source" className={cn("text-ink-600", className)} title={label}>
-      <span className="max-w-70 truncate">{label}</span>
-    </Pill>
-  );
 }

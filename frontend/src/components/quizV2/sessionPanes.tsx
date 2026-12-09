@@ -2,7 +2,7 @@
 
 /**
  * The screens a session has before there is a question on it (handoff
- * §10.3), and the two small facts they are chosen by.
+ * §10.3).
  *
  * A session exists before its questions do, so there are moments with no
  * question to draw: its page being read, and "Building your quiz" until
@@ -14,78 +14,75 @@
 
 import React from "react";
 
+import { Skeleton } from "@/components/Skeleton";
 import type { QuizV2State } from "@/lib/quizV2/machine";
-import type { QuizV2SessionConcept } from "@/lib/quizV2/types";
 
 import { QuizV2Loading, STEPS } from "./QuizV2Loading";
 import type { QuizV2Screen } from "./QuizV2Root";
 
-/**
- * What to call this quiz.
- *
- * The concepts name it, because that is what the student chose and what the
- * questions are about. Two are listed; past that the count says the rest,
- * since a header that wraps to three lines has stopped being a header.
- */
-export function quizTitle(concepts: readonly QuizV2SessionConcept[]): string {
-  const named = concepts.map((c) => c.name).filter((n) => n.trim());
-  if (named.length === 0) return "Your quiz";
-  if (named.length <= 2) return named.join(" · ");
-  return `${named[0]} · ${named[1]} +${named.length - 2} more`;
-}
-
-/** A session's own page (or the hub's "Start quiz", which skips Setup) has
- *  nothing to show until the session has been read. */
-export function isOpening(entry: { sessionId: string | null; start: boolean }, starting: boolean) {
-  return Boolean(entry.sessionId) || (entry.start && starting);
-}
-
 /** The step a finished generation is on: the last of the four. */
 const LAST_STEP = STEPS[STEPS.length - 1].key;
 
+/** The question card's own inset (`QuizV2Session`), so a placeholder for it
+ *  has the card's edges. */
+export const CARD = "card flex flex-col p-6 max-md:p-4";
+
+/**
+ * A session's page while the session is being read: the question screen's
+ * shape (the progress line, its bar, the card), so nothing jumps when the
+ * question lands.
+ */
+function OpeningSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Opening your quiz"
+      className="flex flex-col gap-4"
+      data-testid="quiz-v2-opening"
+    >
+      <div className="flex flex-col gap-2">
+        <div className="flex min-h-6 items-center justify-between gap-3">
+          <Skeleton width={112} height={12} />
+          <Skeleton width={96} height={20} circle />
+        </div>
+        <Skeleton height={6} circle />
+      </div>
+      <div className={`${CARD} gap-4`}>
+        <div className="flex flex-col gap-2">
+          <Skeleton width="85%" height={20} />
+          <Skeleton width="50%" height={20} />
+        </div>
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} height={44} radius="var(--r-md)" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * The two screens with no question on them: a session being read, and
- * "Building your quiz" (handoff §10.3).
- *
- * Building is drawn full-height, with its own header, as the prototype's
- * frame is: it is not inside the session's chrome, because there is no
- * question for that chrome to belong to yet.
+ * "Building your quiz" (handoff §10.3). Both stand in the session frame's
+ * column, top-aligned like every other state.
  */
-export function BuildingPane({
-  screen,
-  state,
-  onLeave,
-}: {
-  screen: QuizV2Screen;
-  state: QuizV2State;
-  onLeave: () => void;
-}) {
-  if (screen === "opening") {
-    return (
-      <p role="status" className="px-page-x py-page-y text-md text-text-muted" data-testid="quiz-v2-opening">
-        Opening your quiz…
-      </p>
-    );
-  }
+export function BuildingPane({ screen, state }: { screen: QuizV2Screen; state: QuizV2State }) {
+  if (screen === "opening") return <OpeningSkeleton />;
   if (screen !== "loading") return null;
   return (
-    <div className="flex h-dvh min-h-0 flex-col">
-      <QuizV2Loading
-        // Once the writing is over the screen says so, whatever this page
-        // heard of it: a quiz built earlier and opened now (the Study hub's
-        // Resume card) was never followed here, and "Reading slides and
-        // notes" would be untrue of it. So would it between the main round
-        // and the retry questions.
-        step={state.generation === "done" ? LAST_STEP : state.step}
-        detail={state.stepDetail}
-        title={quizTitle(state.concepts)}
-        tips={state.tips.map((text) => ({ tag: "Tip", text }))}
-        // The student is either waiting for the first question or has
-        // caught up with the writer partway through.
-        waiting={state.begun ? "next" : "first"}
-        onLeave={onLeave}
-      />
-    </div>
+    <QuizV2Loading
+      // Once the writing is over the screen says so, whatever this page
+      // heard of it: a quiz built earlier and opened now (the Study hub's
+      // Resume card) was never followed here, and "Reading slides and
+      // notes" would be untrue of it. So would it between the main round
+      // and the retry questions.
+      step={state.generation === "done" ? LAST_STEP : state.step}
+      detail={state.stepDetail}
+      tips={state.tips.map((text) => ({ tag: "Tip", text }))}
+      // The student is either waiting for the first question or has
+      // caught up with the writer partway through.
+      waiting={state.begun ? "next" : "first"}
+    />
   );
 }
 

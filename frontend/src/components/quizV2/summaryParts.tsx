@@ -1,40 +1,42 @@
 "use client";
 
 /**
- * The summary's four drawn pieces (`Quiz Simulation.dc.html`'s `isSummary`).
+ * The summary's two drawn pieces: the answer squares and a concept's meter.
  *
  * Split out of `QuizV2Summary` because each is a small drawing with one
  * rule of its own, and the summary's own job is the order they go in.
  *
- * What they have in common is that none of them is decoration. A student
- * reaching this screen has one question — *did that work?* — and each of
- * these answers a different half of it: which questions went how, where
- * each concept moved, and where the time went.
+ * Neither is decoration. A student reaching this screen has one question,
+ * "did that work?", and each of these answers a different half of it: which
+ * questions went how, and where each concept moved.
  */
 
+import { motion, type Variants } from "framer-motion";
 import React from "react";
 
 import { ConceptNode } from "@/components/graph/ConceptNode";
 import { Icon } from "@/components/Icon";
 import { Chip } from "@/components/ui/Chip";
 import { cn } from "@/lib/cn";
-import { tierFor } from "@/lib/graph/nodeStyle";
+import { MOTION } from "@/lib/designTokens";
+import { TIER_LABEL, tierFor } from "@/lib/graph/nodeStyle";
+import { useMotionPresets } from "@/lib/motion";
 import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
 
-import { quizStyles as s } from "./kit";
+import { VerdictBadge } from "./kit";
 import type { AnswerMark } from "./summary";
 
 export type { AnswerMark } from "./summary";
 
-/** How long the screen has been in before the count-ups and bars start
- *  (the prototype's `sumReady`: 350ms after the swap). */
-const SETTLE_MS = 350;
+/** How long the meters wait before they grow: the screen's own entrance
+ *  (`--dur`), so a gain is seen arriving on a screen that is already there. */
+export const SETTLE_MS = MOTION.duration.base * 1000;
 
 /**
- * False for the first 350ms on the summary, true after: the numbers and bars
- * are drawn at their start value first so that their arrival is seen.
- * Under reduced motion there is nothing to wait for: it is true from the
- * first paint, so a bar is drawn at its final width and never transitions.
+ * False until the screen's entrance is over, true after: a meter's gain is
+ * drawn at nothing first so that its arrival is seen. Under reduced motion
+ * there is nothing to wait for: it is true from the first paint, so a bar is
+ * drawn at its final width and never transitions.
  */
 export function useSettled(): boolean {
   const reduced = usePrefersReducedMotion();
@@ -47,17 +49,19 @@ export function useSettled(): boolean {
   return reduced || late;
 }
 
-/** The bars' own curve (`cubic-bezier(.3,1,.4,1)`). */
-const BAR_EASE = "ease-[cubic-bezier(.3,1,.4,1)]";
-
+/** The app's verdict colours: green is right, amber is partly, red is wrong. */
 const SQUARE: Record<AnswerMark, string> = {
-  correct: "bg-state-mastery text-bg",
-  partial: "bg-warn text-bg",
-  wrong: "bg-state-struggle text-bg",
+  correct: "bg-positive text-text-on-fill",
+  partial: "bg-warn text-text-on-fill",
+  wrong: "bg-state-struggle text-text-on-fill",
   // An unanswered question is not a wrong one, and colouring it red would
   // tell a student they got something wrong that they never attempted.
-  unanswered: "bg-bg-soft text-text-muted",
+  unanswered: "border border-border bg-bg-soft text-text-muted",
 };
+
+/** A fix in the retry round is the in-progress amber, so it never reads as a
+ *  first-time right answer. */
+const RETRY_CORRECT = "bg-state-progress text-text-on-fill";
 
 const SQUARE_WORD: Record<AnswerMark, string> = {
   correct: "right",
@@ -69,165 +73,98 @@ const SQUARE_WORD: Record<AnswerMark, string> = {
 /**
  * Every question as one square, in the order they were asked.
  *
- * Reading twelve squares is faster than reading twelve rows, and the
- * SHAPE of the run is the thing a student actually wants — three wrong in
- * a row near the end is a different story from three scattered.
+ * Reading twelve squares is faster than reading twelve rows, and the SHAPE
+ * of the run is the thing a student actually wants: three wrong in a row
+ * near the end is a different story from three scattered.
  *
  * The retry round sits after a divider rather than mixed in: those are
  * second attempts at questions already counted, and blending them would
  * let the quiz mark its own homework.
+ *
+ * Colour is never the only signal: each square carries a mark (a check, a
+ * cross, a half-filled circle, or nothing for an unanswered one) and says
+ * what it is on hover and to a screen reader.
  */
 export function AnswerSquares({
   marks,
   retryMarks = [],
-  caption,
 }: {
   marks: AnswerMark[];
   retryMarks?: AnswerMark[];
-  caption?: string;
 }) {
+  // The house staggered list: the squares arrive in the order the questions
+  // were asked, and all at once under reduced motion.
+  const m = useMotionPresets();
   return (
-    <div className="flex flex-col gap-2.5">
-      <span className="label-micro">Your answers</span>
-      <div className="flex max-w-114 flex-wrap items-center gap-1.5" data-testid="quiz-v2-squares">
-        {marks.map((mark, i) => (
-          <Square key={i} mark={mark} n={i + 1} index={i} />
-        ))}
-        {retryMarks.length > 0 && (
-          <span aria-hidden="true" className="mx-1.5 w-px self-stretch bg-border-strong" />
-        )}
-        {retryMarks.map((mark, i) => (
-          <Square key={`r${i}`} mark={mark} n={i + 1} index={marks.length + i} retry />
-        ))}
-      </div>
-      {caption && (
-        <span className="text-md text-text" data-testid="quiz-v2-squares-caption">
-          {caption}
-        </span>
+    <motion.div
+      role="group"
+      aria-label="Your answers"
+      className="flex flex-wrap items-center gap-1"
+      data-testid="quiz-v2-squares"
+      variants={m.list.container}
+      initial="hidden"
+      animate="shown"
+    >
+      {marks.map((mark, i) => (
+        <Square key={i} mark={mark} n={i + 1} variants={m.list.item} />
+      ))}
+      {retryMarks.length > 0 && (
+        <span aria-hidden="true" className="mx-1 w-px self-stretch bg-border-strong" />
       )}
-    </div>
+      {retryMarks.map((mark, i) => (
+        <Square key={`r${i}`} mark={mark} n={i + 1} variants={m.list.item} retry />
+      ))}
+    </motion.div>
   );
 }
-
-/** A fix in the retry round is amber, the retry round's own colour (its
- *  progress bar is the same), so it never reads as a first-time right
- *  answer. */
-const RETRY_CORRECT = "bg-state-progress text-bg";
 
 function Square({
   mark,
   n,
-  index,
+  variants,
   retry = false,
 }: {
   mark: AnswerMark;
   n: number;
-  index: number;
+  variants: Variants;
   retry?: boolean;
 }) {
+  const label = `${retry ? "Retry " : "Question "}${n}: ${SQUARE_WORD[mark]}`;
   return (
-    <span
+    <motion.span
       role="img"
-      aria-label={`${retry ? "Retry " : "Question "}${n}: ${SQUARE_WORD[mark]}`}
+      aria-label={label}
+      title={label}
       data-testid={`quiz-v2-square-${retry ? "retry-" : ""}${n}`}
       className={cn(
-        "grid size-7.5 place-items-center rounded-md",
+        "grid size-6 place-items-center rounded-xs",
         retry && mark === "correct" ? RETRY_CORRECT : SQUARE[mark],
-        s.sq,
       )}
-      // Runtime: they land one after another, left to right, so the run
-      // reads as the session replaying rather than appearing at once. The
-      // retry squares carry on the same count.
-      style={{ animationDelay: `${400 + index * 80}ms` }}
+      variants={variants}
     >
       {mark === "correct" && <Icon name="art-check" size={14} />}
       {mark === "wrong" && <Icon name="x" size={12} />}
       {mark === "partial" && (
-        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2.5" />
-          <path d="M12 2a10 10 0 0 0 0 20z" fill="currentColor" />
-        </svg>
+        // The quiz's one half-filled circle, in the square's own ink.
+        <VerdictBadge verdict="partial" size={14} className="text-current" />
       )}
-    </span>
-  );
-}
-
-export interface SummaryStat {
-  /** A glyph from the icon set, or `path` for one the set does not have. */
-  icon?: string;
-  path?: string;
-  value: string;
-  label: string;
-  tone?: "accent" | "info" | "warn";
-  testid: string;
-}
-
-const STAT_TONE = {
-  accent: "bg-sap-100 text-accent",
-  info: "bg-info-soft text-info",
-  warn: "bg-warn-soft text-warn-ink",
-};
-
-/** The three headline numbers, each behind its own glyph. */
-export function SummaryStats({ stats }: { stats: SummaryStat[] }) {
-  return (
-    <div className="grid min-w-0 flex-1 grid-cols-3 gap-6">
-      {stats.map((stat, i) => (
-        <div
-          key={stat.testid}
-          className={cn("flex min-w-0 items-center gap-3.5", s.up)}
-          data-testid={stat.testid}
-          // Runtime: they arrive in order, after the squares have started.
-          style={{ animationDelay: `${500 + i * 120}ms` }}
-        >
-          <span
-            className={cn(
-              "grid size-12 shrink-0 place-items-center rounded-full",
-              STAT_TONE[stat.tone ?? "accent"],
-            )}
-          >
-            {stat.path ? (
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d={stat.path} />
-              </svg>
-            ) : (
-              <Icon name={stat.icon ?? "art-check"} size={22} />
-            )}
-          </span>
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="h-serif text-4xl leading-none font-semibold tabular-nums">
-              {stat.value}
-            </span>
-            <span className="text-sm leading-snug text-text-dim">{stat.label}</span>
-          </span>
-        </div>
-      ))}
-    </div>
+    </motion.span>
   );
 }
 
 /**
  * One concept's meter, before and after.
  *
- * The bar is drawn in two pieces — where the student WAS in solid accent,
- * what this session ADDED in a lighter green — so the gain is visible as
- * its own thing. A single bar sliding from 55% to 60% shows a number
- * changing; two segments show what the session was worth.
+ * The bar is the house one (a 6px track) drawn in two pieces: where the
+ * student WAS in the accent, what this quiz ADDED in a lighter green, so the
+ * gain is visible as its own thing. A single bar sliding from 55% to 60%
+ * shows a number changing; two segments show what the quiz was worth.
  *
  * 100% fills it completely (§9.5): a bar that never quite reaches the end
  * tells a mastered student they are not.
  *
- * `before` and `after` are the server's shown mastery, never computed here.
+ * `before` and `after` are the server's shown mastery, never computed here,
+ * and the tier's name is the knowledge map's own (`tierFor`, `TIER_LABEL`).
  */
 export function MasteryRow({
   name,
@@ -250,61 +187,48 @@ export function MasteryRow({
 }) {
   const base = Math.max(0, Math.min(before, after));
   const gain = Math.max(0, after - before);
+  const beforePct = Math.round(before * 100);
+  const afterPct = Math.round(after * 100);
   const delta = Math.round((after - before) * 100);
+  const tier = tierFor(after);
   return (
-    <div
-      className="grid grid-cols-[minmax(0,1fr)_--spacing(24)] items-center gap-x-6 border-b border-border py-4"
-      data-testid={testid}
-    >
-      <div className="flex min-w-0 flex-col gap-2.5">
-        <div className="flex items-center gap-2.5">
-          {conceptId && (
-            <ConceptNode
-              size={24}
-              mastery={after}
-              tier={tierFor(after)}
-              courseColor="var(--sap-500)"
-              nodeId={conceptId}
-            />
-          )}
-          <span className="truncate text-lg font-semibold">{name}</span>
-          <span className="text-base whitespace-nowrap text-text-muted">
-            was {Math.round(before * 100)}%
-          </span>
-          <span className="flex-1" />
-          {leveled && (
-            <Chip
-              variant="accent"
-              // It lands after the gain has grown into place.
-              className={cn("[animation-delay:1400ms]", s.sq)}
-              data-testid="quiz-v2-leveled"
-            >
-              Leveled up
-            </Chip>
-          )}
-        </div>
-        <div
-          role="img"
-          aria-label={`${name}: ${Math.round(before * 100)}% to ${Math.round(after * 100)}%`}
-          className="relative h-3.5 overflow-hidden rounded-full bg-bg-soft"
-        >
-          {/* Runtime: the two segments are the data. */}
-          <span
-            className="absolute inset-y-0 left-0 bg-accent"
-            style={{ width: `${base * 100}%` }}
+    <div className="flex flex-col gap-1.5 py-2" data-testid={testid}>
+      <div className="flex items-center gap-2">
+        {conceptId && (
+          <ConceptNode
+            size={20}
+            mastery={after}
+            tier={tier}
+            courseColor="var(--sap-500)"
+            nodeId={conceptId}
           />
-          <span
-            className={cn(
-              "absolute inset-y-0 bg-sap-300 transition-[width] delay-500 duration-1200",
-              BAR_EASE,
-            )}
-            style={{ left: `${base * 100}%`, width: settled ? `${gain * 100}%` : "0%" }}
-          />
-        </div>
+        )}
+        <span className="min-w-0 flex-1 truncate text-md font-semibold text-text">{name}</span>
+        {leveled && (
+          <Chip variant="accent" data-testid="quiz-v2-leveled">
+            Leveled up
+          </Chip>
+        )}
+        <span className="text-md font-semibold text-text tabular-nums">{afterPct}%</span>
       </div>
-      <div className="flex flex-col items-end gap-0.5">
-        <span className="h-serif text-5xl leading-none font-semibold tabular-nums">
-          {Math.round(after * 100)}%
+      <div
+        role="progressbar"
+        aria-label={`${name}: ${beforePct}% to ${afterPct}%`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={afterPct}
+        className="relative h-1.5 overflow-hidden rounded-full bg-bg-soft"
+      >
+        {/* Runtime: the two segments are the data. */}
+        <span className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${base * 100}%` }} />
+        <span
+          className="absolute inset-y-0 bg-sap-300 transition-[width] duration-(--dur-slower) ease-(--ease-out)"
+          style={{ left: `${base * 100}%`, width: settled ? `${gain * 100}%` : "0%" }}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-2 text-sm text-text-muted">
+        <span>
+          {TIER_LABEL[tier]} · was {beforePct}%
         </span>
         {delta === 0 ? (
           // Owner decision (takeover §10b): a concept that did not move says
@@ -314,67 +238,15 @@ export function MasteryRow({
           <span
             // Never red: mastery going down is decay or a wrong answer,
             // both ordinary, and alarm styling teaches avoidance.
-            className={cn("text-md font-bold", delta > 0 ? "text-positive" : "text-text-muted")}
+            className={cn(
+              "font-semibold tabular-nums",
+              delta > 0 ? "text-positive" : "text-text-muted",
+            )}
           >
-            {delta > 0 ? `+${delta} pts` : `\u2212${-delta} pts`}
+            {delta > 0 ? `+${delta} pts` : `−${-delta} pts`}
           </span>
         )}
       </div>
-    </div>
-  );
-}
-
-const CONFETTI_COLORS = [
-  "var(--sap-500)",
-  "var(--sap-300)",
-  "var(--state-progress)",
-  "var(--info)",
-  "var(--state-struggle)",
-  "var(--sap-100)",
-];
-
-/**
- * The confetti over a finished session.
- *
- * It falls once and is gone, whatever the score: the design celebrates the
- * effort of finishing, and the numbers underneath say how it went. It is a
- * thing that happens on arrival, not a state the screen stays in. It is `aria-hidden` and `pointer-events-none`: it says
- * nothing a screen reader needs and must never be between the student
- * and the two buttons underneath it.
- *
- * The positions are pseudo-random from the index rather than
- * `Math.random()`: the React Compiler's purity rule forbids randomness
- * during render, and a deterministic scatter looks the same to anyone who
- * is not counting.
- */
-export function Confetti({ pieces = 70 }: { pieces?: number }) {
-  // Skipped, not slowed, under reduced motion: a falling thing that does
-  // not fall is just clutter over the numbers.
-  const reduced = usePrefersReducedMotion();
-  if (reduced) return null;
-  return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      {Array.from({ length: pieces }, (_, i) => {
-        // A golden-ratio walk: even coverage across the width, no two
-        // neighbours in a column, and the same every time.
-        const left = ((i * 61.803) % 100).toFixed(1);
-        const spin = ((i * 37) % 17) / 17;
-        return (
-          <span
-            key={i}
-            className={cn("absolute top-0 rounded-[2px]", s.fall)}
-            // Runtime: each piece's own place, size, colour and pace.
-            style={{
-              left: `${left}%`,
-              width: `${6 + ((i * 7) % 6)}px`,
-              height: `${10 + ((i * 5) % 8)}px`,
-              background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-              animationDuration: `${(2.2 + spin * 1.6).toFixed(2)}s`,
-              animationDelay: `${(spin * 0.9).toFixed(2)}s`,
-            }}
-          />
-        );
-      })}
     </div>
   );
 }

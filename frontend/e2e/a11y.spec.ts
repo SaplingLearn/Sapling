@@ -384,15 +384,18 @@ test("quiz: the home, the Advanced panel, a question and a verdict", async ({ pa
   await expectAccessible(page, "quiz v2: the study guide drawer");
   await page.keyboard.press("Escape");
 
-  // A dark control still takes the click and answers. The toast is a live
-  // region over the header, so it is scanned where it actually appears.
-  await page.getByTestId("quiz-v2-skip").click();
-  await expect(page.getByTestId("quiz-v2-toast")).toBeVisible();
+  // A dark control still takes the click and answers, in the app's toast
+  // (a live region), which is scanned where it actually appears.
+  // (`force`: Playwright will not click an `aria-disabled` control.)
+  await page.getByTestId("quiz-v2-skip").click({ force: true });
+  const refused = page.getByRole("status").filter({ hasText: "Use all 3 hints to unlock Skip." });
+  await expect(refused).toBeVisible();
   await expectAccessible(page, "quiz v2: a refused control");
-  await page.getByTestId("quiz-v2-toast-close").click();
+  await refused.getByRole("button", { name: "Dismiss notification" }).click();
 
-  // The leave dialog is the one modal a student meets mid-session.
-  await page.getByTestId("quiz-v2-leave").click();
+  // The leave dialog is the one modal a student meets mid-session. Its
+  // button is the back link, last in the top bar.
+  await page.getByTestId("quiz-v2-leave").getByRole("button").click();
   await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeVisible();
   await expectAccessible(page, "quiz v2: leave dialog");
   await page.getByTestId("quiz-v2-leave-stay").click();

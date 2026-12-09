@@ -1,280 +1,242 @@
 "use client";
 
 /**
- * The shape of a quiz v2 question screen (`Quiz Simulation.dc.html`).
+ * The one frame every quiz session screen is drawn in, and the question
+ * screen's own layout inside it.
  *
- * Three fixed bands over a full-height column:
+ * A session is a page of the app like any other: it renders inside the
+ * shell's `<main>`, under the house `TopBar`, with the side nav where it
+ * always is. Opening, Building, the question, the summary and the error
+ * state all share this:
  *
- * - a **76px header** — leave, the progress pill, the shortcut card's
- *   button;
- * - a **52px meta row** — which concept, which source, and the three
- *   things about THIS question a student would otherwise have to
- *   remember: that they skipped it earlier, that this is the retry round,
- *   how long they have been on it;
- * - the **question**, in a 1000px column that scrolls inside itself.
+ *   TopBar        "Quiz" over the quiz's title; then any extra controls and,
+ *                 last, the one way out
+ *   column        800px, centred, `px-8 pt-6 pb-14`, one gap between parts
+ *   action bar    (the question screen only) the same width, stuck to the
+ *                 bottom of the scrolling `<main>`
  *
- * The bands are fixed-height and the question scrolls, rather than the
- * page scrolling as a whole, for one reason: the progress bar and the
- * clock must never leave the screen. A student who scrolls to read a long
- * passage should not lose the two things telling them where they are.
- *
- * The meta row and the body slide together between questions, so the
- * concept chip and the question read as one card moving — the chip
- * changing in place while the question slid would look like two unrelated
- * updates.
+ * So nothing jumps between states: the title, the way out and the column's
+ * edges are in the same place on all five.
  */
 
 import React from "react";
 
+import { BackLink } from "@/components/BackLink";
+import { TopBar } from "@/components/TopBar";
 import { Button } from "@/components/ui/Button";
 import { Popover, PopoverTrigger } from "@/components/ui/Popover";
 import { cn } from "@/lib/cn";
 
-import { Pill, quizStyles as s } from "./kit";
+import { quizStyles as s } from "./kit";
 
-export interface SessionLayoutProps {
-  /** The header's left slot — the leave ×. */
+/** The frame's column, shared by every state. The summary and the question
+ *  card drop into it and bring no page padding of their own. */
+export const COLUMN = "mx-auto w-full max-w-200 px-8 max-md:px-5";
+/** The column's own stack: its top and bottom inset and the one gap. */
+export const COLUMN_STACK = "flex min-w-0 flex-1 flex-col gap-4 pt-6 pb-14";
+
+/**
+ * The way out of a session, one control in one place on every state.
+ *
+ * While a session is live it asks first (`onLeave` opens the Leave dialog);
+ * once it is finished or failed there is nothing to keep, and it is a plain
+ * link to where the student came from.
+ */
+export interface QuizExit {
+  /** Where it goes, as the button says it ("Study", "Quiz"). */
+  label: string;
+  href: string;
+  /** A live session: ask before leaving, instead of following the link. */
   onLeave?: () => void;
-  /** §9.3: the retry round's way out, "Skip to results". Drawn in the meta
-   *  row beside the "Retry round" chip, and only in that round. */
-  onSkipToResults?: () => void;
-  /** Progress, already assembled by the caller. */
-  progress: React.ReactNode;
-  /** The shortcut card's button and the card itself. The card is the
-   *  CONTENT of a house `Popover` (`ShortcutsPanel`); this layout holds the
-   *  popover and its trigger, so the card hangs from the button. */
-  shortcutsOpen?: boolean;
-  onToggleShortcuts?: () => void;
-  shortcuts?: React.ReactNode;
-  meta: SessionMeta;
-  /** Bumped per question: the band and the body replay their slide. */
-  slideKey?: string | number;
-  /** The question on screen is on its way out (`useSlideOut`): it and its
-   *  chip row slide left and fade before the next one is mounted. */
-  leaving?: boolean;
-  children: React.ReactNode;
-  /** The fixed action band. It never moves, which is what lets a student
-   *  answer without looking for the button. */
+}
+
+export interface QuizFrameProps {
+  /** Which of the five states this is (`data-screen`). */
+  screen: string;
+  /** The quiz's title: what it is about. */
+  title: string;
+  exit: QuizExit | null;
+  /** Extra controls in the bar, before the way out. */
+  actions?: React.ReactNode;
+  /** The action bar, stuck to the bottom of the page. */
   footer?: React.ReactNode;
-  /** Drawers, dialogs and the toast — positioned against this column. */
-  overlays?: React.ReactNode;
-  /** The verdict on a marked answer: a row of its own between the
-   *  question and the footer, outside the scrolling column, so it is on
-   *  screen however long the question is (Quiz Simulation.dc.html:613). */
-  banner?: React.ReactNode;
+  children: React.ReactNode;
 }
 
-export interface SessionMeta {
-  concept?: string | null;
-  /** The concept's mastery colour, as the graph draws it. */
-  conceptColor?: string | null;
-  /** The source chip, already built (it knows §6.2's three kinds). */
-  source?: React.ReactNode;
-  /** §9.2: the student skipped this one and it has come back. */
-  returning?: boolean;
-  /** §9.3: this is the retry round. */
-  retry?: boolean;
-  /** §9.2: what they wagered, once they have. */
-  wager?: string | null;
-}
-
-export function SessionLayout({
-  onLeave,
-  onSkipToResults,
-  progress,
-  shortcutsOpen = false,
-  onToggleShortcuts,
-  shortcuts,
-  meta,
-  slideKey,
-  leaving = false,
-  children,
-  footer,
-  overlays,
-  banner,
-}: SessionLayoutProps) {
+export function QuizFrame({ screen, title, exit, actions, footer, children }: QuizFrameProps) {
   return (
-    <div className="absolute inset-0 flex flex-col" data-testid="quiz-v2-session">
-      <header
-        className={cn(
-          "relative grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center px-page-x",
-          s.header,
-        )}
-        data-testid="quiz-v2-header"
-      >
-        {onLeave ? (
-          <Button
-            variant="ghost"
-            onClick={onLeave}
-            aria-label="Leave session"
-            // The house's quiet icon button, in ink rather than dim.
-            className="size-8 justify-center p-0"
-            data-testid="quiz-v2-leave"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M5 5l14 14M19 5L5 19" />
-            </svg>
-          </Button>
-        ) : (
-          // An empty cell, not a missing one: the grid's three columns are
-          // what keep the progress bar centred whether or not × is there.
-          <span aria-hidden="true" className="size-8" />
-        )}
-        {progress}
-        <div className="relative flex items-center gap-4.5">
-          {onToggleShortcuts && (
-            // The trigger reports every press as "the other state", so one
-            // handler opens and shuts it. The card turns the popover's own
-            // dismissals off (`ShortcutsPanel`), so nothing else reaches it.
-            <Popover open={shortcutsOpen} onOpenChange={() => onToggleShortcuts()}>
-              <PopoverTrigger asChild>
-                <Button
-                  aria-label="Keyboard shortcuts"
-                  data-testid="quiz-v2-shortcuts-toggle"
-                  className={cn(
-                    "order-3 size-7.5 justify-center p-0 text-text-muted",
-                    // Open: the edge greens, the glyph does not.
-                    shortcutsOpen && "border-brand-forest-bright",
-                  )}
-                >
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <rect x="2" y="6" width="20" height="12" rx="2" />
-                    <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
-                  </svg>
-                </Button>
-              </PopoverTrigger>
-              {shortcutsOpen && shortcuts}
-            </Popover>
-          )}
+    <div
+      // `overflow-x-clip`: a question slides in from the side, and on a
+      // narrow screen that must not give the page a sideways scroll. Clip,
+      // not hidden, so the action bar still sticks to the shell's `<main>`.
+      className="flex min-h-full flex-col overflow-x-clip bg-bg text-md text-text"
+      data-testid="quiz-v2-root"
+      data-screen={screen}
+    >
+      <TopBar
+        breadcrumb="Quiz"
+        title={<span data-testid="quiz-v2-title">{title}</span>}
+        actions={
+          <>
+            {actions}
+            {exit && <ExitLink exit={exit} />}
+          </>
+        }
+      />
+      <div className={cn(COLUMN, COLUMN_STACK)} data-testid="quiz-v2-column">
+        {children}
+      </div>
+      {footer && (
+        // Stuck to the bottom of the shell's scrolling `<main>`, so the
+        // primary action is in the same place on every question however
+        // tall the question is. Solid, the page's own ground, with a
+        // hairline over it: the question scrolls under, never through.
+        <div className={cn(COLUMN, "sticky bottom-0 z-5 bg-bg")} data-testid="quiz-v2-action-bar">
+          <div className="flex flex-col gap-3 border-t border-border py-3">{footer}</div>
         </div>
-      </header>
-
-      <div className="flex h-11 shrink-0 items-center justify-center">
-        <MetaRow
-          key={`meta:${slideKey}`}
-          meta={meta}
-          leaving={leaving}
-          onSkipToResults={onSkipToResults}
-        />
-      </div>
-
-      <div className="flex min-h-0 flex-1 justify-center overflow-y-auto">
-        <div
-          key={`body:${slideKey}`}
-          className={cn(
-            "flex flex-col gap-stack pt-2.5 pb-page-y",
-            s.column,
-            s.slideIn,
-            leaving && s.slideOut,
-          )}
-          data-testid="quiz-v2-column"
-        >
-          {children}
-        </div>
-      </div>
-      {/* `empty:hidden`: the slot is always passed, and renders nothing
-          until there is a verdict; an empty row must not hold 14px. */}
-      <div className="flex shrink-0 justify-center px-page-x pb-3.5 empty:hidden" data-testid="quiz-v2-banner-row">
-        {banner}
-      </div>
-      {footer}
-      {overlays}
+      )}
     </div>
   );
+}
+
+/** The house back link (`components/BackLink`), last in the bar. The span
+ *  only carries the quiz's own test id; it adds no box of its own. */
+function ExitLink({ exit }: { exit: QuizExit }) {
+  return (
+    <span className="inline-flex shrink-0" data-testid="quiz-v2-leave" data-live={exit.onLeave ? "true" : "false"}>
+      {exit.onLeave ? (
+        // The link's own accessible name, so the control reads the same in
+        // every state.
+        <BackLink
+          label={exit.label}
+          ariaLabel={exit.label === "Back" ? "Back" : `Back to ${exit.label}`}
+          onClick={exit.onLeave}
+        />
+      ) : (
+        <BackLink label={exit.label} href={exit.href} />
+      )}
+    </span>
+  );
+}
+
+/** A top bar button's size: the back link's own (`BackLink`), so the row
+ *  of actions has one height. */
+export const BAR_BUTTON = "h-10 shrink-0 gap-1.5 px-3.5 py-0 text-md whitespace-nowrap";
+
+/**
+ * The shortcut card's button, and the card hung from it.
+ *
+ * The card is the CONTENT of a house `Popover` (`panels.ShortcutsPanel`);
+ * this holds the popover and its trigger. The trigger reports every press
+ * as "the other state", so one handler opens and shuts it; the card turns
+ * the popover's own dismissals off, so nothing else reaches it.
+ */
+export function ShortcutsButton({
+  open,
+  onToggle,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  /** The card (`ShortcutsPanel`). */
+  children: React.ReactNode;
+}) {
+  return (
+    <Popover open={open} onOpenChange={() => onToggle()}>
+      <PopoverTrigger asChild>
+        <Button
+          aria-label="Keyboard shortcuts"
+          data-testid="quiz-v2-shortcuts-toggle"
+          className={cn(BAR_BUTTON, "w-10 justify-center px-0 text-text-dim", open && "border-accent text-text")}
+        >
+          {/* The app's icon set has no keyboard. */}
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2" y="6" width="20" height="12" rx="2" />
+            <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
+          </svg>
+        </Button>
+      </PopoverTrigger>
+      {open && children}
+    </Popover>
+  );
+}
+
+export interface SessionLayoutProps extends Omit<QuizFrameProps, "screen" | "footer" | "children"> {
+  /** "Question N of M", its bar and the concept chip (`QuizProgress`). */
+  progress: React.ReactNode;
+  /** Bumped per question: the question replays its slide. */
+  slideKey?: string | number;
+  /** The question on screen is on its way out (`useSlideOut`): it slides
+   *  left and fades before the next one is mounted. */
+  leaving?: boolean;
+  /** The question card, the hints and what "Why?" opens. */
+  children: React.ReactNode;
+  /** The verdict on a marked answer (or the reason there is none). It
+   *  stands directly above the action row, inside the same sticky bar, so
+   *  it is on screen next to Continue however long the question is. */
+  banner?: React.ReactNode;
+  /** The action row (`SessionFooter`). */
+  footer: React.ReactNode;
+  /** The drawer, which floats over the page. */
+  overlays?: React.ReactNode;
 }
 
 /**
- * What a student would otherwise have to hold in their head.
+ * The question screen: progress, then the question, then the bar.
  *
- * Each chip answers a question they would ask: what is this about, where
- * did it come from, why am I seeing it again, and how long have I been
- * here. The time sits on the right with the wager, away from the three
- * that describe the question, because it describes the student.
+ * The progress line stays put between questions and only the question
+ * slides, so the count ticks over in place while the card changes.
  */
-function MetaRow({
-  meta,
-  leaving,
-  onSkipToResults,
-}: {
-  meta: SessionMeta;
-  leaving: boolean;
-  onSkipToResults?: () => void;
-}) {
+export function SessionLayout({
+  progress,
+  slideKey,
+  leaving = false,
+  children,
+  banner,
+  footer,
+  overlays,
+  ...frame
+}: SessionLayoutProps) {
   return (
-    <div
-      className={cn("flex items-center gap-2.5", s.column, s.slideIn, leaving && s.slideOut)}
-      data-testid="quiz-v2-meta"
-    >
-      {meta.concept && (
-        <Pill dot={meta.conceptColor ?? "var(--state-neutral)"} testid="quiz-v2-concept">
-          {meta.concept}
-        </Pill>
-      )}
-      {meta.source}
-      {meta.returning && (
-        <Pill tone="info" testid="quiz-v2-returning" className={cn("pl-2.75", s.fade)}>
-          <ClockGlyph />
-          Skipped earlier
-        </Pill>
-      )}
-      {meta.retry && (
-        <Pill tone="warn" testid="quiz-v2-retry-chip">
-          Retry round
-        </Pill>
-      )}
-      <span className="flex-1" />
-      {meta.retry && onSkipToResults && (
-        // The retry round is extra, and nothing introduces it any more: the
-        // way past it sits beside the chip that names it. A text button,
-        // so it reads as a way out and not as one of the question's keys.
-        <Button variant="link" onClick={onSkipToResults} data-testid="quiz-v2-retry-skip">
-          Skip to results
-        </Button>
-      )}
-      {meta.wager && (
-        <Pill tone="accent" testid="quiz-v2-wager-chip" className={cn("font-bold", s.sq)}>
-          {meta.wager}
-        </Pill>
-      )}
-    </div>
-  );
-}
-
-function ClockGlyph() {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
+    <>
+      <QuizFrame
+        screen="session"
+        {...frame}
+        footer={
+          <>
+            {/* Always passed, and renders nothing until there is a verdict:
+                `empty:hidden` so an empty slot holds no gap. A long
+                explanation scrolls inside its own slot rather than taking
+                the question's room on a short window. */}
+            <div className="max-h-60 overflow-y-auto empty:hidden" data-testid="quiz-v2-banner-row">
+              {banner}
+            </div>
+            {footer}
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4" data-testid="quiz-v2-session">
+          {progress}
+          <div
+            key={`body:${slideKey}`}
+            className={cn("flex flex-col gap-4", s.slideIn, leaving && s.slideOut)}
+            data-testid="quiz-v2-body"
+          >
+            {children}
+          </div>
+        </div>
+      </QuizFrame>
+      {overlays}
+    </>
   );
 }

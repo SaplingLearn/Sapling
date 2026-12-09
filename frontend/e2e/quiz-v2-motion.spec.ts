@@ -1,5 +1,5 @@
 /**
- * Quiz v2's motion, in a browser (handoff §5; `lib/quizV2/motion.ts`).
+ * The quiz session's motion, in a browser (`lib/quizV2/motion.ts`).
  *
  * `motion.test.ts` pins the constants to the stylesheet. That says the
  * numbers are written down consistently; it does not say any element on
@@ -12,22 +12,19 @@
  * with a clock, which is how motion tests become flaky; the computed
  * style is the browser's own statement of what it will run.
  *
- * And it checks the two things a number cannot: that the toast ends up
- * centred (its keyframe used to carry a second -50%), and that
- * `prefers-reduced-motion` turns movement into a short fade and removes
- * the shake. The app's own reset runs every animation for 0.01ms; the
- * handoff asks the quiz for a 120ms fade instead, so the fade has to be
- * seen surviving that reset.
+ * And it checks what a number cannot: that `prefers-reduced-motion` turns
+ * movement into a short fade and removes the shake. The app's own reset
+ * runs every animation for 0.01ms; the quiz asks for a 120ms fade instead,
+ * so the fade has to be seen surviving that reset.
  *
  * Function mode: the items are the fixture items, not a model's.
  */
 import type { Locator, Page } from "@playwright/test";
 
-import { QUIZ_DURATION_MS, QUIZ_EASE, QUIZ_GLOBAL_BACKED } from "../src/lib/quizV2/motion";
+import { QUIZ_DURATION_MS, QUIZ_EASE } from "../src/lib/quizV2/motion";
 
 import { expect, test } from "./support/fixtures";
 import { openQuizV2, pickTypes, startSession } from "./support/quizV2";
-import { settle } from "./support/viewports";
 
 /** `320` → `0.32s`, as computed style writes a duration. */
 const seconds = (ms: number): string => `${ms / 1000}s`;
@@ -81,51 +78,41 @@ async function mcSession(page: Page): Promise<void> {
   await startSession(page);
 }
 
+/** The app's own tokens the progress bar fills on (`--dur`, `--ease-out`). */
+const DUR = "0.22s";
+const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+/** The question between the progress line and the action bar: what slides. */
+const BODY = "quiz-v2-body";
+
 test.describe("quiz v2: motion", () => {
-  test("the session's elements run the simulation's timings", async ({ page }) => {
+  test("the session's elements run the quiz's timings", async ({ page }) => {
     test.setTimeout(180_000);
     await mcSession(page);
 
     // The question slides in: one curve for the travel, a plainer one for
-    // the fade (`Quiz Simulation.dc.html`:1457).
-    const column = await motionOf(page.getByTestId("quiz-v2-column"));
-    expect(column.animationName).toMatch(/qsSlide.*, .*qsSlideOpacity/);
-    expect(column.animationDuration).toBe(`${seconds(QUIZ_DURATION_MS.slide)}, ${seconds(QUIZ_DURATION_MS.slide)}`);
-    expect(column.animationTimingFunction).toBe(`${curve(QUIZ_EASE.slide)}, ${curve(QUIZ_EASE.decel)}`);
+    // the fade. The progress line above it stays still.
+    const body = await motionOf(page.getByTestId(BODY));
+    expect(body.animationName).toMatch(/qsSlide.*, .*qsSlideOpacity/);
+    expect(body.animationDuration).toBe(`${seconds(QUIZ_DURATION_MS.slide)}, ${seconds(QUIZ_DURATION_MS.slide)}`);
+    expect(body.animationTimingFunction).toBe(`${curve(QUIZ_EASE.slide)}, ${curve(QUIZ_EASE.decel)}`);
+    expect((await motionOf(page.getByTestId("quiz-v2-progress"))).animationName).toBe("none");
 
-    // A key goes down fast and changes colour slower (:139, :266).
+    // A key changes colour on the quiz's tone timing.
     const check = await motionOf(page.getByTestId("quiz-v2-check"));
-    expect(transitionFor(check, "transform")).toEqual({ duration: seconds(QUIZ_DURATION_MS.press), curve: "ease" });
-    expect(transitionFor(check, "box-shadow")).toEqual({ duration: seconds(QUIZ_DURATION_MS.press), curve: "ease" });
     expect(transitionFor(check, "background")).toEqual({ duration: seconds(QUIZ_DURATION_MS.tone), curve: "ease" });
 
-    // The progress bar overshoots a little as it fills (:189).
-    const fill = await motionOf(page.getByTestId("quiz-v2-progress").locator('[class*="progressFill"]'));
-    expect(transitionFor(fill, "width")).toEqual({
-      duration: seconds(QUIZ_DURATION_MS.progress),
-      curve: curve(QUIZ_EASE.overshoot),
-    });
+    // The progress bar fills on the app's own tokens, like the flashcards'.
+    const fill = await motionOf(page.getByTestId("quiz-v2-progress-fill"));
+    expect(transitionFor(fill, "width")).toEqual({ duration: DUR, curve: EASE_OUT });
 
-    // A dark Check still takes the click, and answers with a toast (:827).
+    // A dark Check still takes the click, and answers in the app's toast.
     // (`force`: Playwright will not click an `aria-disabled` control, and
     // that it still answers is the point.)
     await page.getByTestId("quiz-v2-check").click({ force: true });
-    const toast = page.getByTestId("quiz-v2-toast");
-    await expect(toast).toBeVisible();
-    const note = await motionOf(toast);
-    expect(note.animationName).toContain("qsNote");
-    expect(note.animationDuration).toBe(seconds(QUIZ_GLOBAL_BACKED.note.durationMs));
-    expect(note.animationTimingFunction).toBe(curve(QUIZ_GLOBAL_BACKED.note.ease));
-    // Centred once it has landed. The keyframe used to hold a second -50%
-    // on top of the element's own, parking it half its width to the left.
-    await settle(page);
-    const centre = await toast.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      return box.left + box.width / 2 - window.innerWidth / 2;
-    });
-    expect(Math.abs(centre), `the toast sits ${centre}px off centre`).toBeLessThanOrEqual(1);
+    await expect(page.getByRole("status").filter({ hasText: "Answer the question first." })).toBeVisible();
 
-    // A correct answer pops (:1503).
+    // A correct answer pops.
     await page.getByTestId("quiz-v2-wager-certain").click();
     await page.getByTestId("quiz-v2-option-0").click();
     await page.getByTestId("quiz-v2-check").click();
@@ -136,8 +123,8 @@ test.describe("quiz v2: motion", () => {
     expect(answer.animationTimingFunction).toBe("ease");
 
     // Continue: the answered question leaves to the left before the next
-    // one is mounted (`slideTo()`, :1051). The exit is 190ms, so it is
-    // caught by asking the page to remember any animation that starts.
+    // one is mounted (`useSlideOut`). The exit is 190ms, so it is caught by
+    // asking the page to remember any animation that starts.
     await page.evaluate(() => {
       const seen: string[] = [];
       (window as unknown as { __quizAnimations: string[] }).__quizAnimations = seen;
@@ -158,11 +145,11 @@ test.describe("quiz v2: motion", () => {
     const seen = await page.evaluate(
       () => (window as unknown as { __quizAnimations: string[] }).__quizAnimations,
     );
-    const exit = seen.find((line) => line.startsWith("quiz-v2-column|") && line.includes("qsSlideOut"));
+    const exit = seen.find((line) => line.startsWith(`${BODY}|`) && line.includes("qsSlideOut"));
     expect(exit, `no exit among: ${seen.join(" ; ")}`).toBeDefined();
     expect(exit).toContain(`|${seconds(QUIZ_DURATION_MS["slide-out"])}|${curve(QUIZ_EASE.accel)}`);
     // ...and the next one then slides in, after it and not instead of it.
-    const entered = seen.findIndex((line) => line.startsWith("quiz-v2-column|") && /qsSlide(?!Out)/.test(line));
+    const entered = seen.findIndex((line) => line.startsWith(`${BODY}|`) && /qsSlide(?!Out)/.test(line));
     expect(entered).toBeGreaterThan(seen.indexOf(exit!));
   });
 
@@ -171,13 +158,13 @@ test.describe("quiz v2: motion", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await mcSession(page);
 
-    const column = await motionOf(page.getByTestId("quiz-v2-column"));
-    expect(column.animationName).toContain("qsFade");
-    expect(column.animationName).not.toContain("qsSlide");
-    expect(column.animationDuration).toBe(seconds(QUIZ_DURATION_MS.reduced));
+    const body = await motionOf(page.getByTestId(BODY));
+    expect(body.animationName).toContain("qsFade");
+    expect(body.animationName).not.toContain("qsSlide");
+    expect(body.animationDuration).toBe(seconds(QUIZ_DURATION_MS.reduced));
 
     // The progress bar's fill jumps: no width transition is left to run.
-    const fill = await motionOf(page.getByTestId("quiz-v2-progress").locator('[class*="progressFill"]'));
+    const fill = await motionOf(page.getByTestId("quiz-v2-progress-fill"));
     expect(fill.transitionProperty).not.toContain("width");
 
     // Wrong: marked, and nothing moves.

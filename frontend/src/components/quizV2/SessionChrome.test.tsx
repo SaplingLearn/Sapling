@@ -1,20 +1,16 @@
 // @vitest-environment jsdom
 /**
- * The frame around every question (Phase 3 step 3; §9.2, §9.4, §9.5).
+ * What sits above every question (§9.2): where the student is, and which
+ * concept this one is about.
  *
- * One rule runs through all of these: the frame must not move. A layout that
+ * One rule runs through all of these: the line must not move. A layout that
  * shifts under a student mid-question pulls their eye off the question, so
  * the progress bar animates its fill and not its box.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  QuizProgress,
-  QuizSourceChip,
-  QuizWagerBar,
-  WAGERS,
-} from "./SessionChrome";
+import { ConceptChip, QuizProgress, WAGERS, sourceLabel } from "./SessionChrome";
 
 afterEach(cleanup);
 
@@ -23,15 +19,19 @@ describe("progress", () => {
     render(<QuizProgress done={3} total={12} />);
     const bar = screen.getByRole("progressbar");
     expect(bar).toHaveAttribute("aria-valuenow", "3");
+    expect(bar).toHaveAttribute("aria-valuemin", "0");
     expect(bar).toHaveAttribute("aria-valuemax", "12");
     expect(bar).toHaveAccessibleName("Question 4 of 12");
   });
 
+  it("says the same thing in words, for a reader who looks", () => {
+    render(<QuizProgress done={3} total={12} />);
+    expect(screen.getByTestId("quiz-v2-progress-label")).toHaveTextContent("Question 4 of 12");
+  });
+
   it("does not announce a question past the end", () => {
     render(<QuizProgress done={12} total={12} />);
-    expect(screen.getByRole("progressbar")).toHaveAccessibleName(
-      "Question 12 of 12",
-    );
+    expect(screen.getByRole("progressbar")).toHaveAccessibleName("Question 12 of 12");
   });
 
   it("says which question, and fills by how many are behind it", () => {
@@ -40,95 +40,73 @@ describe("progress", () => {
     const bar = screen.getByRole("progressbar");
     expect(bar).toHaveAccessibleName("Question 2 of 5");
     expect(bar).toHaveAttribute("aria-valuenow", "2");
+    expect(screen.getByTestId("quiz-v2-progress-fill").style.width).toBe("40%");
   });
 
-  it("counts the retry round as its own", () => {
-    render(<QuizProgress position={0} done={0} total={2} retry />);
+  it("says the retry round once: in the line, and in the bar's colour", () => {
+    const { rerender } = render(<QuizProgress position={0} done={0} total={2} retry />);
     expect(screen.getByRole("progressbar")).toHaveAccessibleName("Retry 1 of 2");
+    expect(screen.getByTestId("quiz-v2-progress-label")).toHaveTextContent("Retry 1 of 2");
+    expect(screen.getByTestId("quiz-v2-progress-fill").className).toContain("bg-state-progress");
+    // No second "Retry round" chip beside it.
+    expect(screen.getByTestId("quiz-v2-meta").textContent).toBe("Retry 1 of 2");
+    rerender(<QuizProgress position={0} done={0} total={2} />);
+    expect(screen.getByTestId("quiz-v2-progress-fill").className).toContain("bg-brand-forest");
   });
 
   it("survives a session with no items", () => {
     render(<QuizProgress done={0} total={0} />);
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-v2-progress-fill").style.width).toBe("0%");
+  });
+
+  it("carries at most the concept on its line", () => {
+    render(<QuizProgress done={0} total={3} chip={<ConceptChip name="Mitosis" />} />);
+    const meta = screen.getByTestId("quiz-v2-meta");
+    expect(meta.children).toHaveLength(2);
+    expect(screen.getByTestId("quiz-v2-concept")).toHaveTextContent("Mitosis");
   });
 });
 
-describe("the wager bar (§9.2)", () => {
-  it("is a radiogroup, so arrow keys work and the count is announced", () => {
-    render(<QuizWagerBar value={null} onChange={() => undefined} />);
-    expect(screen.getByRole("radiogroup")).toHaveAccessibleName("How sure are you?");
-    expect(screen.getAllByRole("radio")).toHaveLength(WAGERS.length);
-  });
-
-  it("says it is required", () => {
-    render(<QuizWagerBar value={null} onChange={() => undefined} />);
-    expect(screen.getByRole("radiogroup")).toHaveAttribute("aria-required", "true");
-  });
-
-  it("marks the chosen one", () => {
-    render(<QuizWagerBar value="fairly" onChange={() => undefined} />);
-    expect(screen.getByRole("radio", { name: /Fairly sure/ })).toBeChecked();
-  });
-
-  it("reports a choice", () => {
-    const onChange = vi.fn();
-    render(<QuizWagerBar value={null} onChange={onChange} />);
-    fireEvent.click(screen.getByRole("radio", { name: /Certain/ }));
-    expect(onChange).toHaveBeenCalledWith("certain");
-  });
-
-  it("shows the keyboard shortcut beside each", () => {
-    render(<QuizWagerBar value={null} onChange={() => undefined} />);
-    for (const wager of WAGERS) {
-      expect(screen.getByText(wager.key)).toBeInTheDocument();
-    }
-  });
-
-  it("cannot be changed while disabled", () => {
-    const onChange = vi.fn();
-    render(<QuizWagerBar value={null} onChange={onChange} disabled />);
-    fireEvent.click(screen.getByRole("radio", { name: /Certain/ }));
-    expect(onChange).not.toHaveBeenCalled();
+describe("the concept chip", () => {
+  it("is the house chip, with a dot AND the name", () => {
+    render(<ConceptChip name="Mitosis" color="var(--state-progress)" />);
+    const chip = screen.getByTestId("quiz-v2-concept");
+    expect(chip.className).toContain("chip");
+    expect(chip).toHaveTextContent("Mitosis");
+    expect(chip.querySelector("[aria-hidden=true]")).not.toBeNull();
   });
 });
 
-describe("the source chip (§6.2 step 4)", () => {
+describe("how sure (§9.2)", () => {
+  it("has three answers, in the order their keys run", () => {
+    expect(WAGERS.map((w) => w.value)).toEqual(["unsure", "fairly", "certain"]);
+    expect(WAGERS.map((w) => w.key)).toEqual(["1", "2", "3"]);
+  });
+});
+
+describe("where a question came from (§6.2 step 4)", () => {
   it("names the document and where in it", () => {
-    render(<QuizSourceChip kind="material" docTitle="Lecture 7" locator="slide 5" />);
-    expect(screen.getByText("Lecture 7, slide 5")).toBeInTheDocument();
+    expect(sourceLabel("material", "Lecture 7", "slide 5")).toBe("Lecture 7, slide 5");
   });
 
-  it("says General practice rather than showing an empty chip", () => {
-    // An empty chip reads as a citation that failed to load.
-    render(<QuizSourceChip kind="general" />);
-    expect(screen.getByText("General practice")).toBeInTheDocument();
+  it("says General practice rather than nothing", () => {
+    expect(sourceLabel("general")).toBe("General practice");
   });
 
   it("says Course syllabus for a catalog item", () => {
-    render(<QuizSourceChip kind="catalog" />);
-    expect(screen.getByText("Course syllabus")).toBeInTheDocument();
+    expect(sourceLabel("catalog")).toBe("Course syllabus");
   });
 
   it("falls back rather than rendering a bare comma", () => {
-    render(<QuizSourceChip kind="material" />);
-    expect(screen.getByText("Your material")).toBeInTheDocument();
+    expect(sourceLabel("material")).toBe("Your material");
   });
 });
 
 describe("anchors a journey can hold on to (docs/frontend-testids.md)", () => {
-  // The chrome had no testids at all, so an E2E journey could assert what
-  // a question said but never that the clock ran, the progress moved or a
-  // wager was offered — the four things §9.2 and §9.5 are actually about.
-  it("names the progress bar", () => {
+  it("names the progress line", () => {
     render(<QuizProgress done={3} total={12} />);
     expect(screen.getByTestId("quiz-v2-progress")).toBeInTheDocument();
-  });
-
-  it("names each wager, by the value the server stores", () => {
-    const onChange = vi.fn();
-    render(<QuizWagerBar value={null} onChange={onChange} />);
-    expect(screen.getByTestId("quiz-v2-wager")).toHaveAttribute("role", "radiogroup");
-    fireEvent.click(screen.getByTestId("quiz-v2-wager-certain"));
-    expect(onChange).toHaveBeenCalledWith("certain");
+    expect(screen.getByTestId("quiz-v2-meta")).toBeInTheDocument();
   });
 });

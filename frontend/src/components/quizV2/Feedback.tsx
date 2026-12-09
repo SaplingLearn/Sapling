@@ -1,39 +1,42 @@
 "use client";
 
 /**
- * Feedback on an answer (Phase 3 step 10; spec §5.1, §5.4, §9.2): the
- * verdict banner, the footer's way forward, and what "Why?" opens.
+ * Feedback on an answer (spec §5.1, §5.4, §9.2): the verdict, the way
+ * forward, and what "Why?" opens.
  *
  * What a student sees the moment after they answer, which is the moment they
- * are most likely to learn something — and the moment they are most likely
+ * are most likely to learn something, and the moment they are most likely
  * to decide the quiz is unfair and stop trusting it.
  *
  * Three decisions shape all of it:
  *
  * **"Didn't count" is a rule, not a failure.** When mastery did not move the
- * card says why (§8.2). An unexplained flat bar after a correct answer reads
- * as the app being broken or the student being cheated; "this one was
- * reported, so it doesn't count towards mastery" reads as a rule, and rules
- * can be trusted.
+ * verdict says why (§8.2). An unexplained flat bar after a correct answer
+ * reads as the app being broken; "this one was reported, so it doesn't count
+ * towards mastery" reads as a rule, and rules can be trusted.
  *
  * **"We couldn't check this" is honest and costs nothing** (§5.4). The
  * self-assessment is for the student's own score and calibration; it is
- * never evidence, so it moves no mastery — and the card says so,
- * because a student who thinks their honest "I missed it" lowered their
- * mastery will stop being honest.
+ * never evidence, so it moves no mastery, and the verdict says so.
  *
- * **The key is shown with the feedback and not before** — except when Try
+ * **The key is shown with the feedback and not before**, except when Try
  * again is still on offer, where showing it would make the second attempt a
- * copying exercise (§9.2).
+ * copying exercise (§9.2). The renderer reveals it in place, on the answer,
+ * so nothing here prints it a second time.
+ *
+ * The verdict, the check-failed notice and the "Why?" panel share one box
+ * (`NOTICE`), in the house feedback colours: a soft tint, a border, and an
+ * icon beside the words, never the colour alone.
  */
 
 import React from "react";
 
+import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { unmovedCopy } from "@/lib/quizV2/unmoved";
 
-import { QuizArt, Raised, VerdictBadge, quizStyles as s } from "./kit";
+import { Raised, VerdictBadge, quizStyles as s } from "./kit";
 import type {
   QuizV2AnswerResult,
   QuizV2MasteryChange,
@@ -41,17 +44,14 @@ import type {
   QuizV2PartMark,
 } from "@/lib/quizV2/types";
 
+/** The one box the verdict, the check-failed notice and "Why?" are drawn in. */
+export const NOTICE = "rounded-md border px-4 py-3";
+
 /**
- * §5.1's outcomes, in the design handoff's own words.
- *
- * "Nice work!" / "Almost there" / "Not quite" are the feedback banners from
- * `Quiz Shell.dc.html`, kept verbatim — the handoff's rule, and §0 gives the
- * simulation the last word on what a student reads. They are also simply
- * better than the labels they replaced: this card is read by someone who
- * has just got it wrong, and there is no information in a harsher word.
+ * §5.1's outcomes, in the words a student reads.
  *
  * These are the attempt-1 words (handoff §6.2 rows 1-3). Attempt 2 and the
- * retry round reuse the outcome but change the word — see `verdictLabel`.
+ * retry round reuse the outcome but change the word: see `verdictLabel`.
  */
 const VERDICT: Record<QuizV2Outcome, string> = {
   correct: "Nice work!",
@@ -64,8 +64,7 @@ const VERDICT: Record<QuizV2Outcome, string> = {
 /**
  * §6.2's full six-row table. The outcome alone only carries rows 1-3
  * (attempt 1); rows 4-6 need to know the attempt and the round too, so the
- * second argument is optional and defaults to "attempt 1, main round" —
- * exactly today's behaviour for a caller that does not pass it.
+ * second argument is optional and defaults to "attempt 1, main round".
  */
 export function verdictLabel(
   outcome: QuizV2Outcome,
@@ -78,7 +77,7 @@ export function verdictLabel(
     return VERDICT.correct; // Attempt 1 correct.
   }
   if (outcome === "partial" || outcome === "wrong") {
-    // Attempt 2 partly/wrong: the key is revealed, so the banner says so
+    // Attempt 2 partly/wrong: the key is revealed, so the verdict says so
     // rather than repeating "Almost there"/"Not quite", which promised
     // another try that is no longer on offer.
     if (attempt >= 2) return "Here's the right answer";
@@ -87,37 +86,24 @@ export function verdictLabel(
 }
 
 /**
- * The banner's tone, from the design handoff's `FB` table.
- *
- * Its hexes are already Sapling tokens — `sap-100` is the handoff's
- * #e1ecd7, `warn-soft` its #f7e6d8, `err-soft` its #f5d8d3 — so this is the
- * design's palette reached through the repo's own AA-checked pairs rather
- * than through new hex (`frontend/CLAUDE.md`).
+ * The verdict's tint and border, in the house feedback colours: right is
+ * `positive`, wrong `state-struggle`, partly `warn`. The two outcomes that
+ * are not a judgement on the answer take the app's info and neutral tones.
  */
 const TONE: Record<QuizV2Outcome, string> = {
-  correct: "bg-sap-100 text-accent-ink",
-  partial: "bg-warn-soft text-warn-ink",
-  wrong: "bg-err-soft text-err-ink",
-  ungraded: "bg-info-soft text-info",
-  skipped: "bg-bg-subtle text-text-muted",
+  correct: "border-positive/40 bg-positive/10",
+  partial: "border-warn/40 bg-warn-soft",
+  wrong: "border-state-struggle/40 bg-state-struggle/10",
+  ungraded: "border-info/40 bg-info-soft",
+  skipped: "border-border bg-bg-subtle",
 };
 
-/** The verdict badge that lands on the banner, or none for the two
- *  outcomes that are not a judgement on the answer. */
+/** The verdict badge beside the words, or none for the two outcomes that
+ *  are not a judgement on the answer. */
 const BADGE: Partial<Record<QuizV2Outcome, "correct" | "wrong" | "partial">> = {
   correct: "correct",
   partial: "partial",
   wrong: "wrong",
-};
-
-/** The CTA's fill: the colour the student has just read is the colour of
- *  the way forward (the handoff's "coloured Continue"). */
-const CTA_TONE: Record<QuizV2Outcome, "accent" | "warn" | "err"> = {
-  correct: "accent",
-  partial: "warn",
-  wrong: "err",
-  ungraded: "accent",
-  skipped: "accent",
 };
 
 export function toneFor(outcome: QuizV2Outcome): string {
@@ -135,7 +121,7 @@ function MasteryLine({ change }: { change: QuizV2MasteryChange }) {
   return (
     <li className="flex items-center gap-2 text-md" data-testid={`quiz-v2-mastery-${change.concept_id}`}>
       <span className="text-text">{change.name}</span>
-      <span className="text-text-muted">
+      <span className="text-text-muted tabular-nums">
         {percent(change.before)}
         {!same && (
           <>
@@ -148,43 +134,41 @@ function MasteryLine({ change }: { change: QuizV2MasteryChange }) {
   );
 }
 
+/** A part's mark, in a word a screen reader says and a glyph a reader sees. */
+const MARK = {
+  right: { glyph: "✓", word: "Correct: ", className: "text-positive" },
+  wrong: { glyph: "✕", word: "Incorrect: ", className: "text-state-struggle" },
+  // Tri-state: `null` is "the grader did not decide", which is not the same
+  // as "no" and must not be drawn as a cross.
+  open: { glyph: "–", word: "Not marked: ", className: "text-text-muted" },
+} as const;
+
+/**
+ * Which parts were right, and the grader's note on each.
+ *
+ * It does NOT print the expected answer: the renderer reveals the correct
+ * answer in place, on the part itself, and saying it again here was the
+ * same fact twice on one screen.
+ */
 function PartMarks({ parts }: { parts: QuizV2PartMark[] }) {
   if (parts.length === 0) return null;
   return (
-    <ul className="flex flex-col gap-1" data-testid="quiz-v2-parts">
-      {parts.map((part, i) => (
-        <li key={i} className="flex items-baseline gap-2 text-md">
-          <span
-            aria-hidden="true"
-            className={cn(
-              "w-3",
-              part.correct === true
-                ? "text-accent"
-                : part.correct === false
-                  ? "text-err"
-                  : "text-text-muted",
-            )}
-          >
-            {/* Tri-state: `null` is "the grader did not decide", which is
-                not the same as "no" and must not be drawn as a cross. */}
-            {part.correct === true ? "✓" : part.correct === false ? "✕" : "–"}
-          </span>
-          <span className="text-text">
-            <span className="sr-only">
-              {part.correct === true
-                ? "Correct: "
-                : part.correct === false
-                  ? "Incorrect: "
-                  : "Not marked: "}
+    <ul className="m-0 flex list-none flex-col gap-1 p-0" data-testid="quiz-v2-parts">
+      {parts.map((part, i) => {
+        const mark = part.correct === true ? MARK.right : part.correct === false ? MARK.wrong : MARK.open;
+        return (
+          <li key={i} className="flex items-baseline gap-2 text-md">
+            <span aria-hidden="true" className={cn("w-3", mark.className)}>
+              {mark.glyph}
             </span>
-            {part.label}
-          </span>
-          {part.expected && part.correct === false && (
-            <span className="text-text-muted">Answer: {part.expected}</span>
-          )}
-          {part.note && <span className="text-text-muted">{part.note}</span>}
-        </li>
-      ))}
+            <span className="text-text">
+              <span className="sr-only">{mark.word}</span>
+              {part.label}
+            </span>
+            {part.note && <span className="text-text-muted">{part.note}</span>}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -198,8 +182,8 @@ export interface FeedbackProps {
   /** "Attempt 1 of 2", while a retry is still on offer. */
   attemptLabel?: string;
   /** §6.2: 1 or 2. Defaults to 1, so a caller that does not pass it keeps
-   *  today's attempt-1 wording ("Nice work!"/"Almost there"/"Not quite")
-   *  rather than silently jumping to the attempt-2 words. */
+   *  the attempt-1 wording rather than silently jumping to the attempt-2
+   *  words. */
   attemptNumber?: number;
   /** §6.2: true in the retry round, where a correct answer reads "Fixed
    *  it" rather than "Nice work!". Defaults to false. */
@@ -207,20 +191,21 @@ export interface FeedbackProps {
   className?: string;
 }
 
+const LINE = "m-0 text-base leading-normal text-pretty text-text-dim";
+const QUIET = "m-0 text-md text-text-muted";
+
 /**
- * The verdict banner (`Quiz Simulation.dc.html`:613-627; handoff §6.1).
+ * The verdict: the word, the explanation, and nothing longer.
  *
- * The verdict label and the explanation and nothing else, in a row of its
- * own between the question and the footer. It used to be a card in the
- * question column that also carried Continue, Try again, the per-part
- * marks, the mastery list and the report link; the simulation puts the two
- * keys in the footer (`FeedbackCta`) and everything longer behind "Why?"
+ * It stands directly above Continue in the sticky bar, so it is on screen
+ * however long the question is. The two keys are in the row under it
+ * (`FeedbackCta`) and everything longer is behind "Why?"
  * (`FeedbackDetails`), so the verdict can be read in one look.
  *
- * Three lines the simulation does not draw stay here, because each is
- * something a student must not have to go looking for: why mastery did
- * not move (§8.2), the misconception (§5.5), and the self-assessment an
- * ungraded answer is waiting on (§5.4).
+ * Three short lines stay here, because each is something a student must
+ * not have to go looking for: why mastery did not move (§8.2), the
+ * misconception (§5.5), and the self-assessment an ungraded answer is
+ * waiting on (§5.4).
  */
 export function Feedback({
   result,
@@ -234,14 +219,18 @@ export function Feedback({
   const { outcome, feedback, mastery } = result;
   const ungraded = outcome === "ungraded";
   // §6.2's attempt-1 partly/wrong body is a fixed sentence, not the
-  // per-question explanation — showing the answer's own explanation here
+  // per-question explanation: showing the answer's own explanation here
   // would leak the key while Try again is still on offer (§9.2).
   const attempt1Retryable =
     result.can_try_again && (outcome === "partial" || outcome === "wrong");
+  const explanation = attempt1Retryable
+    ? "Not quite yet. Take another look, use a hint if you need one, and try once more."
+    : feedback.explanation;
+  const unmoved = mastery.moved ? null : unmovedCopy(mastery.unmoved_reason);
 
   return (
     <section
-      className={cn("flex items-start gap-4 rounded-lg px-6 py-5", toneFor(outcome), s.up, className)}
+      className={cn("flex items-start gap-3", NOTICE, toneFor(outcome), s.fade, className)}
       // The result is new content arriving after an action, so it is
       // announced. `polite` rather than `assertive`: a student reading the
       // question should not be cut off mid-sentence.
@@ -250,53 +239,49 @@ export function Feedback({
       data-testid="quiz-v2-feedback"
       data-outcome={outcome}
     >
-      {/* The badge lands with a slight overshoot, a beat after the banner
-          arrives — the verdict is the thing to read first. */}
-      {BADGE[outcome] && <VerdictBadge verdict={BADGE[outcome]!} size={34} />}
+      {/* An icon AND the word: the colour is never the only signal. */}
+      {BADGE[outcome] ? (
+        <VerdictBadge verdict={BADGE[outcome]!} size={20} className="mt-0.5" />
+      ) : (
+        ungraded && (
+          <span className="mt-0.5 shrink-0 text-info">
+            <Icon name="art-alert" size={18} />
+          </span>
+        )
+      )}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex flex-wrap items-baseline gap-3">
-          {/* 24px/600 (measured 1:1 off the prototype; the token scale's
-              text-2xl/22 undershoots and text-3xl/26 overshoots it). */}
-          <h2 className="font-serif text-[24px] font-semibold" data-testid="quiz-v2-verdict">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <h3 className="m-0 font-serif text-lg font-semibold text-text" data-testid="quiz-v2-verdict">
             {verdictLabel(outcome, { attempt: attemptNumber, retry: isRetry })}
-          </h2>
-          {/* "Attempt 1 of 2" (handoff). A student offered a retry should
-              know it is the only one before they spend it. */}
+          </h3>
+          {/* "Attempt 1 of 2". A student offered a retry should know it is
+              the only one before they spend it. */}
           {attemptLabel && (
-            <span className="text-[15px] font-bold tracking-[-0.02em]" data-testid="quiz-v2-attempt">
+            <span className="text-sm text-text-muted" data-testid="quiz-v2-attempt">
               {attemptLabel}
             </span>
           )}
         </div>
 
-        {/* 16px/1.5, rgb(63,59,49) (:624) — text-lg is the token scale's
-            16px, text-ink-600 its exact body colour. */}
         {ungraded && (
-          <p className="text-lg leading-normal text-ink-600" data-testid="quiz-v2-ungraded">
-            Compare your answer with the model answer below.
+          <p className={LINE} data-testid="quiz-v2-ungraded">
+            Compare your answer with the model answer.
           </p>
         )}
 
-        {attempt1Retryable ? (
-          // §6.2's fixed attempt-1 partly/wrong sentence — not the answer's
-          // own explanation, which would reveal the key before the retry.
-          <p className="text-lg leading-normal text-pretty text-ink-600" data-testid="quiz-v2-explanation">
-            Not quite yet. Take another look, use a hint if you need one, and try once more.
+        {explanation && (
+          <p className={LINE} data-testid="quiz-v2-explanation">
+            {explanation}
           </p>
-        ) : (
-          feedback.explanation && (
-            <p className="text-lg leading-normal text-pretty text-ink-600" data-testid="quiz-v2-explanation">
-              {feedback.explanation}
-            </p>
-          )
         )}
 
         {/* §5.4: I got it / I missed it. For the student's own score and
-            calibration — never evidence, which the card says plainly so an
-            honest "I missed it" never feels like a punishment. */}
+            calibration, never evidence, which the line under it says
+            plainly so an honest "I missed it" never feels like a
+            punishment. */}
         {ungraded && onSelfAssess && !selfAssessed && (
-          <div className="flex flex-col gap-1.5" data-testid="quiz-v2-self-assess">
-            <div className="flex gap-3">
+          <div className="flex flex-col gap-1.5 pt-1" data-testid="quiz-v2-self-assess">
+            <div className="flex gap-2">
               <Raised size="sm" onClick={() => onSelfAssess(true)} data-testid="quiz-v2-got-it">
                 I got it
               </Raised>
@@ -304,8 +289,8 @@ export function Feedback({
                 I missed it
               </Raised>
             </div>
-            <p className="text-xs opacity-70">
-              This is for your score only — it doesn&apos;t change what you&apos;ve mastered.
+            <p className="m-0 text-xs text-text-muted">
+              This is for your score only. It doesn&apos;t change what you&apos;ve mastered.
             </p>
           </div>
         )}
@@ -313,17 +298,17 @@ export function Feedback({
         {/* A concept that did not move says WHY (§8.2), here and not behind
             "Why?": an unexplained flat bar after a right answer reads as
             the app being broken. */}
-        {!mastery.moved && unmovedCopy(mastery.unmoved_reason) && (
-          <p className="text-md text-text-muted" data-testid="quiz-v2-unmoved">
-            {unmovedCopy(mastery.unmoved_reason)}
+        {unmoved && (
+          <p className={QUIET} data-testid="quiz-v2-unmoved">
+            {unmoved}
           </p>
         )}
 
-        {/* §5.5: the misconception, in the handoff's own shape ("Easy to mix
-            up: they line up before they split."). It is the line that teaches
-            — the verdict says what happened, this says why it is tempting. */}
+        {/* §5.5: the misconception ("Easy to mix up: they line up before
+            they split."). It is the line that teaches: the verdict says
+            what happened, this says why it is tempting. */}
         {feedback.misconception && (
-          <p className="text-md text-text-muted" data-testid="quiz-v2-misconception">
+          <p className={QUIET} data-testid="quiz-v2-misconception">
             {feedback.misconception}
           </p>
         )}
@@ -333,32 +318,29 @@ export function Feedback({
 }
 
 /**
- * "Couldn't check this answer" (`Quiz Simulation.dc.html`:603-609).
+ * "Couldn't check this answer."
  *
- * In the verdict's own row, because it stands in for one: the student
+ * In the verdict's own place, because it stands in for one: the student
  * pressed Check and is owed either a verdict or a reason there is none.
  * `alert`, not `status`: nothing else on the screen changed, and the next
- * thing they do depends on knowing it. The request carries its own
- * client_request_id, so a second try cannot count twice.
+ * thing they do depends on knowing it. Check is still there, directly under
+ * it, and is the way to try again, so this carries no second button; the
+ * request has its own client_request_id, so a second try cannot count
+ * twice.
  */
-export function CheckFailed({ onRetry, className }: { onRetry: () => void; className?: string }) {
+export function CheckFailed({ className }: { className?: string }) {
   return (
     <div
       role="alert"
-      className={cn(
-        "flex items-center gap-3 rounded-quiz bg-err-soft px-4.5 py-3.5",
-        s.up,
-        className,
-      )}
+      className={cn("flex items-center gap-3 border-err/30 bg-err-soft", NOTICE, s.fade, className)}
       data-testid="quiz-v2-check-failed"
     >
-      <QuizArt name="error" size={18} className="text-err" />
-      <span className="flex-1 text-[15px] font-semibold">
-        Couldn&apos;t check this answer. Your answer is saved.
+      <span className="shrink-0 text-err">
+        <Icon name="art-alert" size={18} />
       </span>
-      <Raised size="lg" onClick={onRetry} data-testid="quiz-v2-check-retry">
-        Try again
-      </Raised>
+      <span className="flex-1 text-base font-medium text-text">
+        Couldn&apos;t check this answer. Your answer is saved. Press Check to try again.
+      </span>
     </div>
   );
 }
@@ -368,18 +350,16 @@ export interface FeedbackCtaProps {
   /** §9.2: offered once, after a wrong main-round answer. */
   onTryAgain?: () => void;
   onNext?: () => void;
-  /** "Continue" by default, per the handoff's `FB.cta`. */
+  /** "Continue" by default. */
   nextLabel?: string;
 }
 
 /**
- * The way forward, in the footer where Check was (`Quiz
- * Simulation.dc.html`:664).
+ * The way forward, where Check was: last in the row.
  *
  * One key, never two: while a second attempt is on offer it is "Try
- * again", otherwise "Continue". It takes the banner's own tone, so the
- * colour the student has just read is the colour of the way forward (the
- * handoff's "Try again (orange)", "Try again (coral)", "Continue (green)").
+ * again", otherwise "Continue". Always the house primary: the verdict above
+ * it carries the colour, and the app has one filled button.
  */
 export function FeedbackCta({ result, onTryAgain, onNext, nextLabel = "Continue" }: FeedbackCtaProps) {
   const again = Boolean(result.can_try_again && onTryAgain);
@@ -387,14 +367,13 @@ export function FeedbackCta({ result, onTryAgain, onNext, nextLabel = "Continue"
   if (!act) return null;
   return (
     <Raised
-      size="lg"
-      tone={CTA_TONE[result.outcome]}
+      tone="accent"
       fill="solid"
       onClick={act}
-      // The Check key's own width: it stands exactly where Check stood, so
-      // the footer does not reflow under the student's cursor at the
-      // moment they are told how they did.
-      className={cn("min-w-28", s.sq)}
+      // Check's own width: it stands exactly where Check stood, so the row
+      // does not reflow under the student's cursor at the moment they are
+      // told how they did.
+      className="min-w-24"
       data-testid={again ? "quiz-v2-try-again" : "quiz-v2-next"}
     >
       {again ? "Try again" : nextLabel}
@@ -407,33 +386,31 @@ export interface FeedbackDetailsProps {
   /** §16.5: why the quiz asked this one. */
   why?: React.ReactNode;
   onReport?: () => void;
+  /** The panel's own element, so the screen can bring it into view. */
+  panelRef?: React.Ref<HTMLElement>;
 }
 
 /**
- * What "Why?" opens: the longer account, under the question (handoff
- * §6.1: "'Why?' / 'Hide why' toggles a longer explanation box under the
- * component"; `Quiz Simulation.dc.html`:595).
+ * What "Why?" opens: the longer account, under the question.
  *
- * The simulation only has an explanation to put here. The app has more
- * that is true and specific to this answer: which parts were right, what
- * each concept's mastery did, and why the quiz chose the question. All of
- * it is detail a student opens on purpose, which is why it is here and
- * not in the banner.
+ * Which parts were right and the grader's note on each, what each concept's
+ * mastery did, and why the quiz chose the question. All of it is detail a
+ * student opens on purpose, which is why it is here and not in the verdict.
  */
-export function FeedbackDetails({ result, why, onReport }: FeedbackDetailsProps) {
+export function FeedbackDetails({ result, why, onReport, panelRef }: FeedbackDetailsProps) {
   const { feedback, mastery } = result;
   return (
     <section
+      ref={panelRef}
       aria-label="Why"
-      // The app's card (`.card`: panel, hairline, --r-lg, --shadow-sm).
-      className={cn("card flex flex-col gap-3 p-5", s.up)}
+      className={cn("flex flex-col gap-3 border-border bg-bg-panel", NOTICE, s.up)}
       data-testid="quiz-v2-why-panel"
     >
       <PartMarks parts={feedback.parts} />
 
       {/* The meters, one line per concept the answer touched. */}
       {mastery.concepts.length > 0 && (
-        <ul className="flex flex-col gap-1" data-testid="quiz-v2-mastery">
+        <ul className="m-0 flex list-none flex-col gap-1 p-0" data-testid="quiz-v2-mastery">
           {mastery.concepts.map((change) => (
             <MasteryLine key={change.concept_id} change={change} />
           ))}
@@ -454,7 +431,7 @@ export function FeedbackDetails({ result, why, onReport }: FeedbackDetailsProps)
 /**
  * §9.2: may the key be shown on the question yet?
  *
- * Not while Try again is still on offer — showing the answer and then
+ * Not while Try again is still on offer: showing the answer and then
  * asking for a second attempt makes the attempt a copying exercise, and the
  * recheck it records would be meaningless.
  */

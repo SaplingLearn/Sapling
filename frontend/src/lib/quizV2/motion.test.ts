@@ -85,17 +85,7 @@ describe("motion.ts mirrors quizV2.module.css", () => {
 
 describe("timings that equal a global token", () => {
   it.each(Object.entries(QUIZ_GLOBAL_BACKED))("%s", (_name, entry) => {
-    if ("durationToken" in entry) {
-      expect(toMs(appProps.get(entry.durationToken)!), entry.durationToken).toBe(entry.durationMs);
-    }
-    if ("easeToken" in entry) {
-      expect([...entry.ease], entry.easeToken).toEqual(toBezier(appProps.get(entry.easeToken)!));
-    }
-  });
-
-  it("is what the module's own declarations use for those timings", () => {
-    expect(MODULE_CSS).toMatch(/\.note\s*\{\s*animation:\s*qsNote var\(--dur\) var\(--ease\)/);
-    expect(MODULE_CSS).toMatch(/\.buildBar\s*\{\s*transition:\s*width var\(--quiz-dur-build\) var\(--ease-in-out\)/);
+    expect(toMs(appProps.get(entry.durationToken)!), entry.durationToken).toBe(entry.durationMs);
   });
 });
 
