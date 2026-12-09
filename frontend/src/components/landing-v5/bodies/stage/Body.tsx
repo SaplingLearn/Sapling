@@ -106,7 +106,7 @@ import type { ActPort } from '../../kit/constellationParts';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
 import { PinnedLoop } from './PinnedLoop';
-import { PIN_PULL_UP } from './pinnedParts';
+import { GROUND_FADE, PIN_PULL_UP } from './pinnedParts';
 import { StackedLoop } from './StackedLoop';
 import { StageReel } from './reel/StageReel';
 import { StageClosing } from './tail/StageClosing';
@@ -151,7 +151,7 @@ export function Body({ onBeta, ctaLabel }: BodyProps) {
       )}
       {/* The dashboard reel, then the map turning into Exam 2's study guide,
           under one stable id: the stage's skip link lands here. */}
-      <div id={AFTER_LOOP}>
+      <div id={AFTER_LOOP} className={GROUND_FADE}>
         <StageReel />
         <ExamReady />
       </div>

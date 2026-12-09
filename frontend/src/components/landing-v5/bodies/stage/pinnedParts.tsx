@@ -142,4 +142,17 @@ export const OVER_ACT = 'relative z-1';
  *  from the page's paper and from the frames' panel paper on it. It starts
  *  a little below the section's top (motion only: under reduced motion the
  *  section's own top padding is the air above the heading). */
-export const GROUND = 'pointer-events-none absolute inset-x-0 bottom-0 top-[4svh] bg-moss-75 motion-reduce:top-0';
+export const GROUND = cn(
+  'pointer-events-none absolute inset-x-0 bottom-0 top-[4svh] bg-moss-75 motion-reduce:top-0',
+  // Its top edge eases in from the paper, never a ruled line (owner).
+  '[mask-image:linear-gradient(to_bottom,transparent,black_min(16svh,140px))]',
+);
+
+/** The moss at the band's foot, carried on under the section after it and
+ *  thinned to nothing: the band ends in a long, eased fade into the page's
+ *  paper, not a ruled line (owner, 2026-12-08: "it doesn't look good
+ *  between the lines"). Eased stops, so no edge shows where the fade
+ *  starts or ends. On the wrapper after the stage, under its content. */
+export const GROUND_FADE = cn(
+  '[background:linear-gradient(to_bottom,var(--color-moss-75),color-mix(in_srgb,var(--color-moss-75)_78%,transparent)_18%,color-mix(in_srgb,var(--color-moss-75)_45%,transparent)_45%,color-mix(in_srgb,var(--color-moss-75)_16%,transparent)_72%,transparent)_top/100%_min(56svh,520px)_no-repeat]',
+);
