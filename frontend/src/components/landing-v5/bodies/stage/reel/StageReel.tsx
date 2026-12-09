@@ -6,10 +6,12 @@
  * from the app, scripts in the PR) under one centred statement. One big
  * framed screen, the page's widest picture.
  *
- * The clip plays while it is on screen and stops when it leaves; a visible
- * Pause / Play sits in the frame's corner (WCAG 2.2.2: anything that moves
- * for more than five seconds can be paused). Under reduced motion it waits
- * on its poster until asked. The frame stands up from a slight lean as it
+ * The clip plays on a loop while it is on screen and stops when it leaves,
+ * with no visible control (owner, 2026-12-08: it runs continuously). WCAG
+ * 2.2.2 still wants a way to pause anything that moves for more than five
+ * seconds, so a Pause / Play is there for the keyboard: unseen until Tab
+ * reaches it, then shown in the frame's corner. Under reduced motion it
+ * waits on its poster until asked. The frame stands up from a slight lean as it
  * arrives (useReel), its one motion.
  */
 import { Pause, Play } from 'lucide-react';
@@ -69,6 +71,8 @@ export function StageReel() {
               aria-label={playing ? 'Pause the dashboard video' : 'Play the dashboard video'}
               className={cn(
                 'absolute right-3 bottom-3 grid size-10 place-items-center rounded-full border border-moss-200 bg-bg-panel/90 text-moss-900 shadow-sm backdrop-blur-sm',
+                // Keyboard only: unseen and unclickable until Tab reaches it.
+                'pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100',
                 '[transition:background-color_var(--dur)_var(--ease-out),scale_var(--dur)_var(--ease-out)] hover:bg-bg-panel active:scale-95',
                 'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-forest focus-visible:[outline-style:solid]',
               )}

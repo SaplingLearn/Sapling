@@ -4,9 +4,9 @@
  * The dashboard reel's playback and its one motion (StageReel).
  *
  * Playback: the clip plays while a third of its frame is on screen and
- * pauses when it leaves, so it never runs unseen. The visitor's Pause holds
- * for the rest of the visit; their Play lets it run again whenever it is on
- * screen. Under reduced motion it waits on its poster until they press Play.
+ * pauses when it leaves, so it never runs unseen. A keyboard visitor's
+ * Pause (the only control: StageReel) holds for the rest of the visit;
+ * their Play lets it run again whenever it is on screen. Under reduced motion it waits on its poster until they press Play.
  *
  * Motion: as the frame comes up the window it stands up from a slight
  * backward lean and grows to full size (rotateX 10° to 0, scale 0.9 to 1),
