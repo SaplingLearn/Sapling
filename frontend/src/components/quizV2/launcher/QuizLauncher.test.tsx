@@ -25,7 +25,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => params.value,
 }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1" }) }));
-vi.mock("@/context/FlagsContext", () => ({ useFlag: () => "off" }));
+vi.mock("@/context/FlagsContext", () => ({ useFlag: () => "off", useFlagMap: () => ({ flags: {}, ready: true }) }));
 
 const term = vi.hoisted(() => ({
   value: { courses: [] as unknown[], enrolled: [] as unknown[], ready: true, failed: false },
@@ -73,7 +73,10 @@ vi.mock("@/lib/quizV2/api", () => ({
   createQuizV2SourceSet: vi.fn(),
   updateQuizV2SourceSet: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({ getDocuments: vi.fn(() => Promise.resolve({ documents: [] })) }));
+vi.mock("@/lib/api", () => ({
+  getDocuments: vi.fn(() => Promise.resolve({ documents: [] })),
+  getGraph: vi.fn(() => Promise.resolve({ nodes: [], edges: [] })),
+}));
 
 import { ApiError } from "@/lib/apiError";
 
@@ -114,9 +117,12 @@ it("opens on the student's first course, with the whole course chosen", async ()
   view();
   expect(await screen.findByTestId("quiz-v2-start-card")).toBeInTheDocument();
   expect(api.setup).toHaveBeenCalledWith("u1", { courseId: "c1" });
-  expect(screen.getByTestId("quiz-v2-start-summary")).toHaveTextContent("Quiz on: Whole course");
+  expect(screen.getByTestId("quiz-v2-subject")).toHaveTextContent("Whole course");
   expect(screen.getByTestId("quiz-v2-length-standard")).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByTestId("quiz-v2-length-quick")).toHaveTextContent("Quick 5");
+  expect(screen.getByTestId("quiz-v2-length-quick")).toHaveTextContent("5");
+  // The whole course on a Standard 12 is the twelve neediest, here all four.
+  expect(screen.getByTestId("quiz-v2-start-summary")).toHaveTextContent("4 concepts · about");
+  expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent("Whole course · 4 of 4");
   expect(api.create).not.toHaveBeenCalled();
 });
 
@@ -162,7 +168,7 @@ it("starts a quiz for one exam on that exam's concepts", async () => {
   view();
   await screen.findByTestId("quiz-v2-start-card");
   choose("exam:Midterm 1");
-  expect(screen.getByTestId("quiz-v2-start-summary")).toHaveTextContent("Quiz on: Midterm 1");
+  expect(screen.getByTestId("quiz-v2-subject")).toHaveTextContent("Midterm 1");
   fireEvent.click(screen.getByTestId("quiz-v2-start"));
   await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(sent()).toMatchObject({ concepts: ["n1", "n2"], preset: "ai_next_exam", length: "standard" });
@@ -200,7 +206,7 @@ it("says why it cannot start a course with no concepts", async () => {
 it("says what is due and starts a quick review of it", async () => {
   api.reviews.mockResolvedValue(DUE);
   view();
-  expect(await screen.findByTestId("quiz-v2-due-meta")).toHaveTextContent("4 questions · about 3 minutes");
+  expect(await screen.findByTestId("quiz-v2-due-meta")).toHaveTextContent("4 questions");
   expect(screen.getByTestId("quiz-v2-due-backlog")).toHaveTextContent("2 of 6 concepts due");
   expect(api.reviews).toHaveBeenCalledWith("u1", { courseId: "c1" });
   fireEvent.click(screen.getByTestId("quiz-v2-due-start"));
@@ -228,6 +234,52 @@ it("keeps the page working when the due read fails", async () => {
   expect(await screen.findByTestId("quiz-v2-due-none")).toBeInTheDocument();
   expect(screen.getByTestId("quiz-v2-start")).toBeEnabled();
   expect(screen.queryByTestId("quiz-v2-error")).toBeNull();
+});
+
+// ── the concept map and the mastery card ────────────────────────────────────
+
+const litIds = () =>
+  Array.from(screen.getByTestId("quiz-v2-concept-map").querySelectorAll("[data-lit]"))
+    .map((g) => g.getAttribute("data-testid")!.replace("quiz-v2-map-node-", ""))
+    .sort();
+
+it("lights the concepts the Start card would quiz, and the mastery card follows", async () => {
+  view();
+  await screen.findByTestId("quiz-v2-start-card");
+  choose("exam:Midterm 1");
+  // Midterm 1 is Recursion (20%) and Loops (50%).
+  expect(litIds()).toEqual(["n1", "n2"]);
+  expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent("Midterm 1 · 2 of 4");
+  expect(screen.getByTestId("quiz-v2-mastery-card")).toHaveTextContent("Your mastery of Midterm 1");
+  expect(screen.getByTestId("quiz-v2-mastery-percent")).toHaveTextContent("35%");
+});
+
+it("lights a past quiz's concepts while the student points at its row, then lets go", async () => {
+  api.history.mockResolvedValue({
+    sessions: [
+      {
+        id: "qs_7",
+        course_id: "c1",
+        completed_at: "2026-11-24T15:00:00Z",
+        questions: 12,
+        answered: 12,
+        correct: 9,
+        concepts: [{ concept_id: "n3", name: "Graphs" }],
+      },
+    ],
+  });
+  view();
+  const row = await screen.findByTestId("quiz-v2-history-row-qs_7");
+  fireEvent.mouseEnter(row);
+  expect(litIds()).toEqual(["n3"]);
+  expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent("Nov 24 quiz · 1 of 4");
+  expect(screen.getByTestId("quiz-v2-mastery-card")).toHaveTextContent("Your mastery of this concept");
+  expect(screen.getByTestId("quiz-v2-mastery-percent")).toHaveTextContent("80%");
+  fireEvent.mouseLeave(row);
+  expect(litIds()).toEqual(["n1", "n2", "n3", "n4"]);
+  // Keyboard focus points at a row the same way.
+  fireEvent.focus(row);
+  expect(litIds()).toEqual(["n3"]);
 });
 
 // ── history ─────────────────────────────────────────────────────────────────
@@ -259,12 +311,13 @@ it("lists the unfinished quiz first, then the finished ones", async () => {
   const resume = await screen.findByTestId("quiz-v2-history-resume");
   expect(resume).toHaveTextContent("Recursion");
   expect(resume).toHaveTextContent("Unfinished · 3 of 12 answered");
-  expect(resume).toHaveTextContent("Resume");
+  expect(resume).toHaveTextContent("Continue");
   expect(resume).toHaveAttribute("href", "/quiz/session/qs_9?from=builder&return=%2Fquiz%3Fcourse%3Dc1");
 
   const finished = screen.getByTestId("quiz-v2-history-row-qs_7");
   expect(finished).toHaveTextContent("Recursion · Loops");
-  expect(finished).toHaveTextContent("Nov 24 · 12 questions");
+  expect(finished).toHaveTextContent("Nov 24");
+  expect(finished).toHaveTextContent("12 questions");
   expect(finished).toHaveAttribute("href", "/quiz/session/qs_7?from=builder&return=%2Fquiz%3Fcourse%3Dc1");
   expect(screen.getByTestId("quiz-v2-history-score-qs_7")).toHaveTextContent("75%");
   // A session that kept no score shows none, rather than 0%.
@@ -294,7 +347,7 @@ it("keeps the page working when the history read fails", async () => {
 it("opens on the concept a link named, and starts on it", async () => {
   // A concept link carries no course: the concepts say which one.
   view("concept=n1&from=tree");
-  expect(await screen.findByTestId("quiz-v2-start-summary")).toHaveTextContent("Quiz on: Recursion");
+  expect(await screen.findByTestId("quiz-v2-subject")).toHaveTextContent("Recursion");
   expect(api.setup).toHaveBeenCalledWith("u1", { courseId: null });
   expect(api.create).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId("quiz-v2-start"));
@@ -304,7 +357,7 @@ it("opens on the concept a link named, and starts on it", async () => {
 
 it("names several linked concepts, in the link's order", async () => {
   view("concepts=n2,n1");
-  expect(await screen.findByTestId("quiz-v2-start-summary")).toHaveTextContent("Quiz on: Loops, Recursion");
+  expect(await screen.findByTestId("quiz-v2-subject")).toHaveTextContent("Loops, Recursion");
   fireEvent.click(screen.getByTestId("quiz-v2-start"));
   await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(sent().concepts).toEqual(["n2", "n1"]);
@@ -394,10 +447,11 @@ it("says Back for a return path it has no name for", async () => {
   expect(screen.getByTestId("back-link")).toHaveTextContent(/^Back$/);
 });
 
-it("has no back link when nothing says where the student came from", async () => {
+it("goes back to Study, as the other Study tools do, when nothing else says where", async () => {
   view();
   await screen.findByTestId("quiz-v2-start-card");
-  expect(screen.queryByTestId("back-link")).toBeNull();
+  expect(screen.getByTestId("back-link")).toHaveAttribute("href", "/study?course=c1");
+  expect(screen.getByTestId("back-link")).toHaveTextContent("Study");
 });
 
 it("lands on the due card for ?reviews=1, and starts nothing", async () => {
@@ -440,7 +494,7 @@ it("does not offer a retry on the day's budget, and keeps what was chosen", asyn
   // The way out is back to the home, as the student left it.
   fireEvent.click(screen.getByTestId("quiz-v2-error-setup"));
   expect(screen.queryByTestId("quiz-v2-error")).toBeNull();
-  expect(screen.getByTestId("quiz-v2-start-summary")).toHaveTextContent("Quiz on: Final");
+  expect(screen.getByTestId("quiz-v2-subject")).toHaveTextContent("Final");
   expect(screen.getByTestId("quiz-v2-start")).toBeEnabled();
 });
 

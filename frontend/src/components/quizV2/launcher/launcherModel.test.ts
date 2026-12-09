@@ -9,6 +9,9 @@ import {
   filesOf,
   homeHref,
   kindOf,
+  lengthChips,
+  masterySummary,
+  minutesFor,
   namesLine,
   newSessionHref,
   offeredPresets,
@@ -122,4 +125,23 @@ it("builds the home's address and the session's from it", () => {
   expect(pastSessionHref("qs_1", "/quiz?course=c1")).toBe(
     "/quiz/session/qs_1?from=builder&return=%2Fquiz%3Fcourse%3Dc1",
   );
+});
+
+it("estimates a quiz's minutes from its mix's recommended times", () => {
+  // Best for next exam: 45 s and 90 s, so 67.5 s a question; 12 of them.
+  expect(minutesFor(CONFIG, "ai_next_exam", "standard")).toBe(14);
+  expect(minutesFor(CONFIG, "exam_style", "quick")).toBe(4);
+  expect(lengthChips(CONFIG).map((l) => l.label)).toEqual(["5", "12", "20"]);
+});
+
+it("sums up mastery: the average, then what needs attention", () => {
+  const weak = TILES.map((t) => (t.concept_id === "n1" ? { ...t, misconception: true } : t));
+  const all = new Set(TILES.map((t) => t.concept_id));
+  expect(masterySummary(weak, all, new Set(["n2"]))).toEqual({ percent: 38, line: "1 weak point · 1 due" });
+  // Nothing flagged: name the concept furthest behind.
+  expect(masterySummary(TILES, new Set(["n2", "n3"]), new Set())).toEqual({
+    percent: 65,
+    line: "Loops is furthest behind",
+  });
+  expect(masterySummary(TILES, new Set(), new Set())).toBeNull();
 });

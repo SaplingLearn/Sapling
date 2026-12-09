@@ -124,7 +124,7 @@ test.describe("quiz v2", () => {
     await page.goto(
       `${FRONTEND_URL}/quiz?course=${COURSE_ID}&concept=rich-node-cs-recursion&from=hub`,
     );
-    await expect(page.getByTestId("quiz-v2-start-summary")).toContainText("Recursion");
+    await expect(page.getByTestId("quiz-v2-subject")).toContainText("Recursion");
     await page.getByTestId("quiz-v2-length-quick").click();
     await pickMultipleChoiceOnly(page);
     await page.getByTestId("quiz-v2-start").click();

@@ -243,6 +243,31 @@ export function questionsIn(config: QuizV2Config, length: string): number {
   return config.lengths.find((l) => l.key === length)?.items ?? 0;
 }
 
+/** The Start card's lengths: the question count alone, "5", "12", "20".
+ *  The names are the Advanced panel's, where there is room for them. */
+export function lengthChips(config: QuizV2Config): { value: string; label: string }[] {
+  return config.lengths.map((l) => ({ value: l.key, label: String(l.items) }));
+}
+
+/** A minute a question when the config names no time for a type. */
+const FALLBACK_ITEM_MS = 60_000;
+
+/**
+ * About how long a quiz takes, in whole minutes: its questions times the
+ * average time the config recommends for the mix's question types.
+ */
+export function minutesFor(config: QuizV2Config, preset: string, length: string): number {
+  const types = presetTypes(config, preset);
+  const times = config.types.filter((t) => types.includes(t.key)).map((t) => t.recommended_ms);
+  const each = times.length > 0 ? times.reduce((a, b) => a + b, 0) / times.length : FALLBACK_ITEM_MS;
+  return Math.max(1, Math.round((questionsIn(config, length) * each) / 60_000));
+}
+
+/** "9 concepts · about 16 min". */
+export function startSummary(concepts: number, minutes: number): string {
+  return `${conceptCount(concepts)} · about ${minutes} min`;
+}
+
 /** "Quick 5", "Standard 12", "Deep 20". */
 export function lengthOptions(config: QuizV2Config): { value: string; label: string }[] {
   return config.lengths.map((l) => ({ value: l.key, label: `${l.name} ${l.items}` }));
@@ -343,6 +368,11 @@ export function twinRequest(
 }
 
 // ── the due card ────────────────────────────────────────────────────────────
+
+/** "8 questions". */
+export function questionCount(n: number): string {
+  return `${n} ${n === 1 ? "question" : "questions"}`;
+}
 
 /** "5 questions · about 6 minutes". */
 export function dueLine(plan: QuizV2ReviewPlan): string {
@@ -457,7 +487,11 @@ export function whenLabel(iso: string | null | undefined, now: Date): string {
 export interface HistoryLine {
   id: string;
   title: string;
-  /** "Nov 24 · 12 questions". */
+  /** "Today", "Nov 24"; "" when the time cannot be read. */
+  when: string;
+  /** The concepts it covered, in the order it asked about them. */
+  conceptIds: string[];
+  /** "12 questions": the date has its own column. */
   meta: string;
   /** "83%", or "" when the session kept no score. */
   score: string;
@@ -472,7 +506,9 @@ export function historyLine(row: QuizV2HistoryRow, now: Date): HistoryLine {
   return {
     id: row.id,
     title: historyTitle(row),
-    meta: [whenLabel(row.completed_at, now), questions].filter(Boolean).join(" · "),
+    when: whenLabel(row.completed_at, now),
+    conceptIds: row.concepts.map((c) => c.concept_id),
+    meta: questions,
     score: percent === null ? "" : `${percent}%`,
   };
 }
@@ -480,6 +516,9 @@ export function historyLine(row: QuizV2HistoryRow, now: Date): HistoryLine {
 export interface ResumeLine {
   id: string;
   title: string;
+  conceptIds: string[];
+  /** "4 of 12". */
+  progress: string;
   /** "3 of 12 answered". */
   meta: string;
 }
@@ -490,11 +529,46 @@ export function resumeLine(found: QuizV2Resumable | null): ResumeLine | null {
   const total = found?.progress?.total ?? 0;
   if (!session || total === 0) return null;
   const names = (found?.concepts ?? []).map((c) => c.name);
+  const answered = found?.progress?.answered ?? 0;
   return {
     id: session.id,
     title: namesLine(names) || "Your quiz",
-    meta: `${found?.progress?.answered ?? 0} of ${total} answered`,
+    conceptIds: (found?.concepts ?? []).map((c) => c.concept_id),
+    progress: `${answered} of ${total}`,
+    meta: `${answered} of ${total} answered`,
   };
+}
+
+// ── the mastery card ────────────────────────────────────────────────────────
+
+export interface MasterySummary {
+  /** Whole percent, the average shown mastery of the concepts. */
+  percent: number;
+  /** "2 weak points · 1 due", or the concept furthest behind. */
+  line: string;
+}
+
+/**
+ * How the student stands on a set of concepts: the average of their shown
+ * mastery, then what in it needs attention. Null for no concepts.
+ */
+export function masterySummary(
+  tiles: readonly QuizV2ConceptTile[],
+  ids: ReadonlySet<string>,
+  dueIds: ReadonlySet<string>,
+): MasterySummary | null {
+  const chosen = tiles.filter((t) => ids.has(t.concept_id));
+  if (chosen.length === 0) return null;
+  const percent = Math.round((chosen.reduce((sum, t) => sum + t.mastery, 0) / chosen.length) * 100);
+  const weak = chosen.filter((t) => t.misconception).length;
+  const due = chosen.filter((t) => dueIds.has(t.concept_id)).length;
+  const parts = [
+    weak > 0 ? `${weak} weak ${weak === 1 ? "point" : "points"}` : "",
+    due > 0 ? `${due} due` : "",
+  ].filter(Boolean);
+  if (parts.length > 0) return { percent, line: parts.join(" · ") };
+  const lowest = chosen.reduce((a, b) => (b.mastery < a.mastery ? b : a));
+  return { percent, line: chosen.length > 1 ? `${lowest.name} is furthest behind` : lowest.name };
 }
 
 // ── where a session opens ───────────────────────────────────────────────────

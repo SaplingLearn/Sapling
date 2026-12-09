@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * History: the quiz left unfinished first, then the finished ones.
+ * History: the quiz left unfinished first, then the finished ones. Pointing
+ * at a row lights the concepts it covered on the concept map.
  *
  * Every row is a link to the session's own page, which resumes an
  * unfinished quiz at its question and opens a finished one on its results.
@@ -19,8 +20,19 @@ import type { HistoryLine, ResumeLine } from "./launcherModel";
 /** How many finished quizzes show before "Show more". */
 export const HISTORY_FOLD = 6;
 
+/** Title and concepts · date · score · action. The date drops out first. */
 const ROW =
-  "flex items-center gap-4 px-5 py-3.5 text-text no-underline transition-colors duration-(--dur-fast) hover:bg-bg-subtle";
+  "grid grid-cols-[minmax(0,1fr)_4.5rem_5rem] items-center gap-4 px-4 py-3 text-text no-underline transition-colors duration-(--dur-fast) hover:bg-bg-subtle focus-visible:bg-bg-subtle sm:grid-cols-[minmax(0,1fr)_7rem_4.5rem_5rem]";
+const WHEN = "hidden text-md text-text-muted sm:block";
+const SCORE = "text-right text-base font-semibold tabular-nums";
+const ACTION = "justify-self-end text-md font-semibold text-brand-forest";
+
+/** What a row stands for while the student points at it: its concepts, and
+ *  how the map and the mastery card name them. */
+export interface HistoryPreview {
+  ids: string[];
+  label: string;
+}
 
 export interface HistoryListProps {
   loading: boolean;
@@ -28,9 +40,11 @@ export interface HistoryListProps {
   rows: HistoryLine[];
   /** Where a session opens, keeping the way back to this page. */
   hrefFor: (sessionId: string) => string;
+  /** The row pointed at (hover or keyboard focus), or null on leaving it. */
+  onPreview?: (preview: HistoryPreview | null) => void;
 }
 
-export function HistoryList({ loading, resume, rows, hrefFor }: HistoryListProps) {
+export function HistoryList({ loading, resume, rows, hrefFor, onPreview }: HistoryListProps) {
   const headingId = React.useId();
   const [all, setAll] = React.useState(false);
   const shown = all ? rows : rows.slice(0, HISTORY_FOLD);
@@ -56,27 +70,47 @@ export function HistoryList({ loading, resume, rows, hrefFor }: HistoryListProps
         <ul className="card m-0 flex list-none flex-col divide-y divide-border overflow-hidden p-0">
           {resume && (
             <li>
-              <Link href={hrefFor(resume.id)} className={ROW} data-testid="quiz-v2-history-resume">
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-base font-semibold">{resume.title}</span>
-                  <span className="text-sm text-text-muted">Unfinished · {resume.meta}</span>
+              <Link
+                href={hrefFor(resume.id)}
+                className={ROW}
+                data-testid="quiz-v2-history-resume"
+                {...previewProps(onPreview, { ids: resume.conceptIds, label: "Unfinished quiz" })}
+              >
+                <span className="flex min-w-0 flex-col">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-base font-semibold">{resume.title}</span>
+                    <span className="shrink-0 rounded-full bg-tool-quiz-soft px-2 py-0.5 text-xs font-semibold text-tool-quiz">
+                      In progress
+                    </span>
+                  </span>
+                  <span className="truncate text-sm text-text-muted">Unfinished · {resume.meta}</span>
                 </span>
-                <span className="btn btn--sm btn--primary shrink-0">Resume</span>
+                <span className={WHEN} />
+                <span className={SCORE}>{resume.progress}</span>
+                <span className={ACTION}>Continue</span>
               </Link>
             </li>
           )}
           {shown.map((row) => (
             <li key={row.id}>
-              <Link href={hrefFor(row.id)} className={ROW} data-testid={`quiz-v2-history-row-${row.id}`}>
-                <span className="flex min-w-0 flex-1 flex-col">
+              <Link
+                href={hrefFor(row.id)}
+                className={ROW}
+                data-testid={`quiz-v2-history-row-${row.id}`}
+                {...previewProps(onPreview, {
+                  ids: row.conceptIds,
+                  label: row.when ? `${row.when} quiz` : "Past quiz",
+                })}
+              >
+                <span className="flex min-w-0 flex-col">
                   <span className="truncate text-base font-semibold">{row.title}</span>
-                  {row.meta && <span className="text-sm text-text-muted">{row.meta}</span>}
+                  {row.meta && <span className="truncate text-sm text-text-muted">{row.meta}</span>}
                 </span>
-                {row.score && (
-                  <span className="shrink-0 text-base font-semibold tabular-nums" data-testid={`quiz-v2-history-score-${row.id}`}>
-                    {row.score}
-                  </span>
-                )}
+                <span className={WHEN}>{row.when}</span>
+                <span className={SCORE} data-testid={row.score ? `quiz-v2-history-score-${row.id}` : undefined}>
+                  {row.score || "–"}
+                </span>
+                <span className={ACTION}>Open</span>
               </Link>
             </li>
           ))}
@@ -89,4 +123,15 @@ export function HistoryList({ loading, resume, rows, hrefFor }: HistoryListProps
       )}
     </section>
   );
+}
+
+/** Hover and keyboard focus both point at a row; leaving it lets go. */
+function previewProps(
+  onPreview: HistoryListProps["onPreview"],
+  preview: HistoryPreview,
+): Pick<React.HTMLAttributes<HTMLElement>, "onMouseEnter" | "onMouseLeave" | "onFocus" | "onBlur"> {
+  if (!onPreview || preview.ids.length === 0) return {};
+  const enter = () => onPreview(preview);
+  const leave = () => onPreview(null);
+  return { onMouseEnter: enter, onMouseLeave: leave, onFocus: enter, onBlur: leave };
 }

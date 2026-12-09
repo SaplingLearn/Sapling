@@ -11,7 +11,7 @@
 
 import React from "react";
 
-import { getDocuments } from "@/lib/api";
+import { getDocuments, getGraph } from "@/lib/api";
 import {
   fetchQuizV2Config,
   fetchQuizV2History,
@@ -26,7 +26,7 @@ import type {
   QuizV2Resumable,
   QuizV2ReviewPlan,
 } from "@/lib/quizV2/types";
-import type { Document } from "@/lib/types";
+import type { Document, GraphEdge } from "@/lib/types";
 
 /** How many finished quizzes the home asks for. */
 export const HISTORY_ROWS = 20;
@@ -183,4 +183,29 @@ export function useLibraryFiles(userId: string, wanted: boolean): LibraryFiles {
       .catch(() => setState({ status: "failed", documents: [] }));
   }, [userId, wanted]);
   return state;
+}
+
+const NO_EDGES: GraphEdge[] = [];
+
+/**
+ * The links between the student's concepts, for the concept map's lines.
+ *
+ * One read of the graph, whatever the course: the map keeps only the links
+ * among the concepts it draws. A failed read draws the map without lines.
+ */
+export function useConceptLinks(userId: string, enabled: boolean): GraphEdge[] {
+  const [edges, setEdges] = React.useState<GraphEdge[]>(NO_EDGES);
+  React.useEffect(() => {
+    if (!userId || !enabled) return;
+    let live = true;
+    void getGraph(userId)
+      .then((graph) => {
+        if (live) setEdges((graph.edges ?? []) as GraphEdge[]);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [userId, enabled]);
+  return edges;
 }

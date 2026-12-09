@@ -20,7 +20,10 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1" }) }));
 
 const flags = vi.hoisted(() => ({ value: {} as Record<string, string> }));
-vi.mock("@/context/FlagsContext", () => ({ useFlag: (key: string) => flags.value[key] ?? "off" }));
+vi.mock("@/context/FlagsContext", () => ({
+  useFlag: (key: string) => flags.value[key] ?? "off",
+  useFlagMap: () => ({ flags: {}, ready: true }),
+}));
 vi.mock("../../studyGuide/home/useTermCourses", () => ({
   useTermCourses: () => ({
     courses: [{ course_id: "c1", course_code: "CS 111", course_name: "Intro to CS" }],
@@ -48,7 +51,10 @@ vi.mock("@/lib/quizV2/api", () => ({
   createQuizV2SourceSet: (...a: unknown[]) => api.readSet(...a),
   updateQuizV2SourceSet: (...a: unknown[]) => api.saveSet(...a),
 }));
-vi.mock("@/lib/api", () => ({ getDocuments: (...a: unknown[]) => api.documents(...a) }));
+vi.mock("@/lib/api", () => ({
+  getDocuments: (...a: unknown[]) => api.documents(...a),
+  getGraph: () => Promise.resolve({ nodes: [], edges: [] }),
+}));
 
 import { CONFIG, DOCUMENTS, PLAIN_TILES, SETUP } from "./fixtures";
 import { QuizLauncher } from "./QuizLauncher";

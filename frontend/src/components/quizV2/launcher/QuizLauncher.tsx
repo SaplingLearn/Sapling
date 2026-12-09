@@ -26,11 +26,14 @@ import React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { BackLink } from "@/components/BackLink";
+import { ReturnBackLink } from "@/components/ReturnBackLink";
 import { TopBar } from "@/components/TopBar";
 import { useUser } from "@/context/UserContext";
 import { createQuizV2Session } from "@/lib/quizV2/api";
 import { UNNAMED_BACK, readEntry, type QuizV2Entry } from "@/lib/quizV2/entry";
 import { creationFailure } from "@/lib/quizV2/refusals";
+import { studyHref } from "@/lib/toolHrefs";
+import { useIsNavHidden } from "@/lib/useNavHidden";
 import type { QuizV2GenerateRequest } from "@/lib/quizV2/types";
 
 import { ALL_COURSES, CoursePicker } from "../../study/CoursePicker";
@@ -198,6 +201,7 @@ export function QuizLauncher() {
   const home = homeHref(params, courseId);
   const back = entry.back;
   const ready = setup.status === "ready" && setup.config !== null;
+  const studyHidden = useIsNavHidden()("/study");
 
   return (
     <div className="flex min-h-full flex-col bg-bg text-md text-text" data-testid="quiz-v2-home">
@@ -213,7 +217,13 @@ export function QuizLauncher() {
                 allLabel={courseId ? undefined : "All courses"}
               />
             )}
-            {back && <BackLink href={back.href} label={back.label === UNNAMED_BACK ? "Back" : back.label} />}
+            {/* Where the link came from wins; otherwise Quiz is a Study tool,
+                and goes back to Study like the others (when Study is shown). */}
+            {back ? (
+              <BackLink href={back.href} label={back.label === UNNAMED_BACK ? "Back" : back.label} />
+            ) : studyHidden ? null : (
+              <ReturnBackLink href={studyHref(courseId)} label="Study" />
+            )}
           </>
         }
       />

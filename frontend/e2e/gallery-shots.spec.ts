@@ -117,7 +117,7 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
     await page.goto(
       `/quiz?course=${COURSE_CS}&concept=${NODE_RECURSION}&from=dashboard&return=%2Fdashboard`,
     );
-    await expect(page.getByTestId("quiz-v2-start-summary")).toContainText("Recursion", {
+    await expect(page.getByTestId("quiz-v2-subject")).toContainText("Recursion", {
       timeout: 30_000,
     });
     await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
