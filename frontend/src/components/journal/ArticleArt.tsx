@@ -1,3 +1,10 @@
+'use client';
+
+// A client component because the shared pieces read the drawing's look from
+// React context (LookContext in styles.ts), which server components cannot
+// use. It still renders to HTML on the server; the /news/[slug] page passes
+// it a plain `art` object across the boundary.
+
 /**
  * A journal post's artwork, at any size.
  *
