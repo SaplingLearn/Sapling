@@ -530,6 +530,12 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/admin/email/suppressions/remove"): {"email": "matrix-probe@example.com"},
     ("POST", "/api/admin/email/broadcasts/test"): {"subject": "matrix", "body": "matrix"},
     ("PUT", "/api/admin/flags/{key}/targets"): {"target_type": "user", "variant": "off"},
+    # The synthesized date and photo src fail the article contract (422).
+    ("PUT", "/api/admin/journal/{slug}"): {
+        "tag": "Matrix", "cat": "product", "publishedAt": "2026-12-09",
+        "art": {"kind": "motif", "motif": "graph"}, "title": "Matrix probe", "deck": "Matrix probe",
+        "body": [{"t": "p", "text": "matrix"}],
+    },
 }
 
 #: Query values a handler needs beyond the declared-required ones.

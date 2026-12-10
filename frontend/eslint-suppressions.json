@@ -1,10 +1,10 @@
 {
-  "src/app/(public)/news/[slug]/page.tsx": {
+  "src/app/(public)/LandingPage.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "src/app/(public)/page.tsx": {
+  "src/app/(public)/news/[slug]/page.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }

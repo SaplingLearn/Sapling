@@ -54,7 +54,7 @@ vi.mock('@/components/landing-v5/BetaModal', () => ({
 }));
 vi.mock('@/components/landing-v5/IntroOverlay', () => ({ IntroOverlay: Stub }));
 
-import LandingPage from './page';
+import { LandingPage } from './LandingPage';
 
 describe('the landing beta CTAs and open access', () => {
   beforeEach(() => {
@@ -67,7 +67,7 @@ describe('the landing beta CTAs and open access', () => {
     ['hero-cta', 'Join the beta'],
     ['final-cta', 'Join the beta'],
   ])('waitlist required: %s offers the waitlist dialog', async (id, label) => {
-    render(<LandingPage />);
+    render(<LandingPage posts={[]} />);
     const cta = screen.getByTestId(id);
     expect(cta.textContent).toBe(label);
     fireEvent.click(cta);
@@ -77,7 +77,7 @@ describe('the landing beta CTAs and open access', () => {
 
   it.each(['hero-cta', 'final-cta'])('open access: %s says Sign up and opens sign-in', async (id) => {
     openAccess = true;
-    render(<LandingPage />);
+    render(<LandingPage posts={[]} />);
     const cta = screen.getByTestId(id);
     expect(cta.textContent).toBe('Sign up');
     fireEvent.click(cta);

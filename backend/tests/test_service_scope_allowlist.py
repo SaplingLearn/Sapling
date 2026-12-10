@@ -49,6 +49,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("main.py", "/api/internal/account-sync internal_account_sync_router", "service_route"):
         "server-to-server bearer account copy",
     ("main.py", "/api/newsletter newsletter_router", "service_route"): "public; newsletter_emails is service-only",
+    ("main.py", "/api/journal journal_router", "service_route"):
+        "public /news reads (published rows only); journal_articles is service-only",
+    ("main.py", "/api/admin/journal admin_journal_router", "admin_service_route"):
+        "Sapling Journal admin (drafts, upsert, delete); journal_articles is service-only",
     ("main.py", "/api/social social.router", "service_route"):
         "until step 2e: room_messages has no policies; invite join/owner transfer/teardown/"
         "friendships are cross-user (plan §6.3: social last)",
