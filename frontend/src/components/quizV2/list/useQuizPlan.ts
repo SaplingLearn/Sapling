@@ -79,10 +79,13 @@ export function useQuizPlan(opts: {
   tiles: QuizV2ConceptTile[];
   /** The Advanced panel has been opened: read the Library from now on. */
   filesWanted: boolean;
+  /** The subject the plan opens on (a `SubjectOption` key); unset or unknown:
+   *  the first option, as `/quiz` opens. */
+  subject?: string | null;
   onOpen: (kind: StartKind, body: QuizV2GenerateRequest) => void;
 }): QuizPlan {
   const { userId, courseId, entry, config, tiles, onOpen } = opts;
-  const [subject, setSubject] = React.useState<string | null>(null);
+  const [subject, setSubject] = React.useState<string | null>(opts.subject ?? null);
   const [length, setLength] = React.useState<string | null>(null);
   const [style, setStyle] = React.useState<string | null>(null);
 

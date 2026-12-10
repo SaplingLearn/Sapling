@@ -42,7 +42,7 @@ export type GuideTileModel = Omit<GuideTileProps, "onNavigate">;
 export interface TileLinks {
   /** A quiz started on these concepts (ids); null: on the whole course. */
   quizStart: (conceptIds: string[] | null) => string;
-  /** The quiz's own home for the course: its settings and past quizzes. */
+  /** The quiz's own home for the course: its past quizzes. */
   quizHome: string;
   /** Flashcards started on these concepts' decks (names). */
   cardsStart: (conceptNames: string[]) => string;
@@ -192,6 +192,8 @@ export function quizTile(input: {
   sessions: QuizV2HistoryRow[];
   today: Date;
   links: Pick<TileLinks, "quizStart" | "quizHome">;
+  /** Adjust: the quiz's setup, opened over the hub (the Quizzes page's own). */
+  onAdjust: () => void;
 }): ModeTileModel {
   const { scope, links } = input;
   const concepts = conceptsInScope(input.topics, scope);
@@ -202,7 +204,7 @@ export function quizTile(input: {
     tag: { label: "Moves mastery", tone: "accent" },
     row: quizRow(lastQuiz(input)),
     primary: { label: "Start quiz", href: links.quizStart(scope ? concepts.map(t => t.id) : null) },
-    secondary: { label: "Adjust", href: links.quizHome },
+    secondary: { label: "Adjust", onClick: input.onAdjust, testId: "study-quiz-adjust" },
     all: { label: "All quizzes", href: links.quizHome },
   };
 }

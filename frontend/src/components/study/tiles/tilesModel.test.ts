@@ -106,7 +106,8 @@ describe("conceptsInScope", () => {
 });
 
 describe("quizTile", () => {
-  const base = { topics: TOPICS, scope: null, courseId: "c1", attempts: [], sessions: [], today: TODAY, links: LINKS };
+  const onAdjust = () => {};
+  const base = { topics: TOPICS, scope: null, courseId: "c1", attempts: [], sessions: [], today: TODAY, links: LINKS, onAdjust };
 
   it("is a practice quiz on the whole course by default", () => {
     expect(quizTile(base)).toEqual({
@@ -116,7 +117,8 @@ describe("quizTile", () => {
       tag: { label: "Moves mastery", tone: "accent" },
       row: null,
       primary: { label: "Start quiz", href: "quiz-start:course" },
-      secondary: { label: "Adjust", href: "quiz-home" },
+      // Adjust opens the quiz's setup over the hub: a button, not a link.
+      secondary: { label: "Adjust", onClick: onAdjust, testId: "study-quiz-adjust" },
       all: { label: "All quizzes", href: "quiz-home" },
     });
   });
@@ -186,7 +188,7 @@ describe("lastQuiz", () => {
   it("keeps not recorded as not recorded: no score, no change", () => {
     const quiet = session("s1", day(7), [["a", 0.4, 0.4], ["b", null, null]], { answered: null, correct: null });
     expect(lastQuiz({ ...base, sessions: [quiet] })).toMatchObject({ score: null, delta: null });
-    expect(quizTile({ ...base, sessions: [quiet], links: LINKS }).row?.trailing).toBeUndefined();
+    expect(quizTile({ ...base, sessions: [quiet], links: LINKS, onAdjust: () => {} }).row?.trailing).toBeUndefined();
     const flat = attempt("q1", "a", day(7), { p_delta: null });
     expect(lastQuiz({ ...base, attempts: [flat] })).toMatchObject({ score: 50, delta: null });
     expect(lastQuiz({ ...base, attempts: [{ ...flat, p_delta: 0.001 }] })).toMatchObject({ delta: null });

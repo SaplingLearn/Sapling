@@ -118,6 +118,20 @@ describe("ModeTile", () => {
     expect(start.parentElement!).toHaveTwStyle({ marginTop: "auto" });
   });
 
+  it("draws an action that opens something over the page as a button, which never navigates", () => {
+    const onClick = vi.fn();
+    const onNavigate = vi.fn();
+    renderTile({ secondary: { label: "Adjust", onClick, testId: "study-quiz-adjust" }, onNavigate });
+    expect(screen.queryByRole("link", { name: "Adjust" })).toBeNull();
+    const adjust = screen.getByRole("button", { name: "Adjust" });
+    expect(adjust).toBe(screen.getByTestId("study-quiz-adjust"));
+    expect(adjust.className).toContain("btn");
+    expect(adjust.className).not.toContain("btn--primary");
+    fireEvent.click(adjust);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
   it("hands a plain click on any link to onNavigate; a modified click stays the browser's", () => {
     const onNavigate = vi.fn();
     renderTile({ onNavigate });

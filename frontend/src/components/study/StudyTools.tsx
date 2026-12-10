@@ -8,6 +8,13 @@
  * Quiz is left out while `hide_quiz` hides it (#620), and Flashcards then
  * takes the row.
  *
+ * The Quiz box's Adjust stays on the hub: it opens the Quizzes page's own
+ * setup in a dialog (quizV2/list/QuizSetupModal.tsx), on the selected exam
+ * when the course's concepts name it. The dialog reads what it needs itself,
+ * from the first Adjust on a course on, so the hub pays nothing for it until
+ * then; a quiz started from it goes to the session through the hub's fade and
+ * comes back here.
+ *
  * Props:
  *   nav          the hub's tool nav (useToolNav): where each tool lives, and
  *                the fade the hub plays on its way there.
@@ -23,8 +30,11 @@
  *   today        the hub's "now".
  */
 import React from "react";
+import { useUser } from "@/context/UserContext";
 import { cn } from "@/lib/cn";
 import type { StudyNext } from "@/lib/studyApi";
+import { studyHref } from "@/lib/toolHrefs";
+import { QuizSetupModal } from "../quizV2/list/QuizSetupModal";
 import type { Assessment, Concept, ExamScope } from "./studyModel";
 import { GuideTile, ModeTile, cardsTile, guideTile, quizTile, tileLinks } from "./tiles";
 import type { StudyRecords } from "./useStudyData";
@@ -47,8 +57,9 @@ export interface StudyToolsProps {
 export function StudyTools(props: StudyToolsProps) {
   const { nav, quizShown, courseId, courseLabel, topics, scope, exam, records, cardCount, learnerNext, today } = props;
   const links = React.useMemo(() => tileLinks(nav, courseId), [nav, courseId]);
+  const adjust = useQuizAdjust(courseId);
   const quiz = quizShown
-    ? quizTile({ topics, scope, courseId, attempts: records.attempts, sessions: records.quizSessions, today, links })
+    ? quizTile({ topics, scope, courseId, attempts: records.attempts, sessions: records.quizSessions, today, links, onAdjust: adjust.open })
     : null;
   const cards = cardsTile({ topics, scope, courseLabel, cardCount, learnerNext, links });
   const guide = guideTile({ guides: records.guides, courseId, exam, now: today, links });
@@ -65,6 +76,35 @@ export function StudyTools(props: StudyToolsProps) {
         <ModeTile {...cards} onNavigate={nav.leaveTo} />
       </div>
       <GuideTile {...guide} onNavigate={nav.leaveTo} />
+      {quiz && adjust.mounted && (
+        <QuizSetupModal userId={adjust.userId} courseId={courseId} examTitle={exam?.title ?? null} open={adjust.isOpen}
+          returnTo={studyHref(courseId, { exam: exam?.id })} onNavigate={nav.leaveTo} onClose={adjust.close} />
+      )}
     </section>
   );
+}
+
+/**
+ * The Quiz box's Adjust dialog: open or not, and whether it is mounted. It is
+ * mounted from the first Adjust on a course, and kept while the hub stays on
+ * that course, so a second Adjust reads nothing again. Another course drops
+ * it: coming back reads nothing until that course's next Adjust.
+ */
+function useQuizAdjust(courseId: string) {
+  const { userId } = useUser();
+  const [opened, setOpened] = React.useState(false);
+  const [isOpen, setIsOpen] = React.useState(false);
+  const [course, setCourse] = React.useState(courseId);
+  if (course !== courseId) {
+    setCourse(courseId);
+    setOpened(false);
+    setIsOpen(false);
+  }
+  const open = React.useCallback(() => {
+    setOpened(true);
+    setIsOpen(true);
+  }, []);
+  const close = React.useCallback(() => setIsOpen(false), []);
+  const mounted = Boolean(userId) && opened;
+  return { userId, mounted, isOpen: mounted && isOpen, open, close };
 }

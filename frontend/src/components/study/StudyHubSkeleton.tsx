@@ -4,6 +4,7 @@ import React from "react";
 import { cn } from "@/lib/cn";
 import { SkeletonBlock as B } from "../SkeletonBlock";
 import { StudyShellSkeleton } from "./shell/StudyShellSkeleton";
+import s from "./StudyHub.module.css";
 
 /**
  * The Study hub while its courses and concepts load: the hub's own frame
@@ -29,33 +30,46 @@ export function StudyHubSkeleton() {
   );
 }
 
-/** The green hero: the olive block it always is, its contents faint. */
+/** The green hero: the olive block it always is, its contents faint. Sized
+ *  by the band's own scale and laid out with the Up Next block's classes
+ *  (StudyHub.module.css), so the outline is the band's height at every width. */
 function Hero() {
   // The shimmer is a gradient image: off, so the wash shows.
   const faint = "bg-none bg-sidenav-wash animate-none";
   return (
-    <div className="grid gap-y-4.5 rounded-lg bg-sidenav-bg px-5 py-4.5 @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-      <div className="flex flex-col justify-center gap-3.5 @3xl/main:pr-6">
-        <div className="flex items-center gap-3.5">
-          <B className={cn(faint, "h-14 w-24 rounded-md")} />
+    <div className={cn(s.band, "grid gap-y-(--band-pad-y) rounded-lg bg-sidenav-bg px-(--band-pad-x) py-(--band-pad-y) @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]")}>
+      <div className="flex flex-col justify-center gap-(--band-gap) @3xl/main:pr-(--band-gutter)">
+        <div className="flex items-center gap-(--band-gap)">
+          <B className={cn(faint, "h-(--band-pct-fs) w-[calc(var(--band-pct-fs)*1.6)] rounded-md")} />
           <div className="flex flex-1 flex-col gap-2">
-            <B className={cn(faint, "h-5 w-4/5 rounded-xs")} />
-            <B className={cn(faint, "h-3 w-1/2 rounded-xs")} />
+            <B className={cn(faint, "h-(--band-title-fs) w-4/5 rounded-xs")} />
+            <B className={cn(faint, "h-(--band-sub-fs) w-1/2 rounded-xs")} />
           </div>
         </div>
-        <B className={cn(faint, "h-3.5 w-3/5 rounded-xs")} />
+        {/* The squares, then the legend under them (where they wrap to at most widths). */}
+        <div className="flex flex-col gap-(--band-gap-sm)">
+          <B className={cn(faint, "h-(--band-square) w-4/5 rounded-xs")} />
+          <B className={cn(faint, "h-(--band-chip-h) w-1/4 rounded-full")} />
+        </div>
       </div>
-      <div className="flex flex-col justify-center gap-2.5 border-t border-sidenav-fg/20 pt-4.5 @3xl/main:border-t-0 @3xl/main:border-l @3xl/main:pt-0 @3xl/main:pl-6">
-        <B className={cn(faint, "h-3 w-14 rounded-xs")} />
-        <div className="flex items-center gap-3">
-          <B className={cn(faint, "size-11 rounded-full")} />
-          <div className="flex flex-1 flex-col gap-2">
-            <B className={cn(faint, "h-4.5 w-3/5 rounded-xs")} />
-            <B className={cn(faint, "h-3 w-2/5 rounded-xs")} />
+      <div className="flex min-w-0 flex-col justify-center border-t border-sidenav-fg/20 pt-(--band-pad-y) @3xl/main:border-t-0 @3xl/main:border-l @3xl/main:pt-0 @3xl/main:pl-(--band-gutter)">
+        <div className={s.focus}>
+          <div className={s.focusBody}>
+            <div className={s.focusMain}>
+              {/* The kicker's line box (FocusCard.module.css .micro: 1.35). */}
+              <B className={cn(faint, "h-[calc(var(--band-small-fs)*1.35)] w-14 rounded-xs")} />
+              <div className={s.focusConcept}>
+                <B className={cn(faint, "size-(--band-ring) shrink-0 rounded-full")} />
+                <div className="flex flex-1 flex-col gap-2">
+                  <B className={cn(faint, "h-(--band-title-fs) w-3/5 rounded-xs")} />
+                  <B className={cn(faint, "h-(--band-sub-fs) w-2/5 rounded-xs")} />
+                </div>
+              </div>
+            </div>
+            <div className={s.focusActions}>
+              {Array.from({ length: 3 }, (_, i) => <B key={i} className={cn(faint, "h-(--band-btn-h) w-[calc(var(--band-btn-h)*4)] rounded-sm")} />)}
+            </div>
           </div>
-        </div>
-        <div className="flex gap-2">
-          {Array.from({ length: 3 }, (_, i) => <B key={i} className={cn(faint, "h-8.5 w-28 rounded-sm")} />)}
         </div>
       </div>
     </div>

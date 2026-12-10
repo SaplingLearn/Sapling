@@ -20,7 +20,10 @@
  * between it and its two halves.
  *
  * Every word on it is --sidenav-fg on --sidenav-bg (4.85:1; spec §13 A135):
- * hierarchy is size and weight, never a paler tint.
+ * hierarchy is size and weight, never a paler tint. Every size on it is one of
+ * the band's (StudyHub.module.css `.band`), which scale together with the
+ * main column: the reference's at a 1440 window, smaller on a laptop, up to
+ * 1.25x on a wide desktop.
  */
 import React from "react";
 import { cn } from "@/lib/cn";
@@ -35,7 +38,7 @@ const FADE = { "data-flip-how": "fade" } as const;
 function Trend({ points }: { points: number }) {
   if (points === 0) return null;
   return (
-    <span key={points} data-flip={`trend:${points}`} {...FADE} className="inline-flex h-5 shrink-0 items-center rounded-full bg-sidenav-wash px-2 text-xs font-semibold whitespace-nowrap">
+    <span key={points} data-flip={`trend:${points}`} {...FADE} className="inline-flex h-(--band-chip-h) shrink-0 items-center rounded-full bg-sidenav-wash px-(--band-gap-sm) text-(length:--band-chip-fs) font-semibold whitespace-nowrap">
       {points > 0 ? "+" : "−"}{Math.abs(points)}% this week
     </span>
   );
@@ -71,15 +74,15 @@ function Figure({ label, meta, note, concepts, ready, selectedId, level, onSelec
   return (
     // Centred against the Up Next half. Nothing here changes height with the
     // selected concept, so centring never makes the figure jump.
-    <div data-flip="band" className="relative flex min-w-0 flex-col justify-center gap-3.5 @3xl/main:pr-6">
-      <div className="flex items-center gap-3.5">
-        <span data-testid="readiness-pct" data-flip="pct" className="font-sans text-[length:--spacing(12)] leading-none font-semibold tracking-[-0.03em] tabular-nums">
+    <div data-flip="band" className="relative flex min-w-0 flex-col justify-center gap-(--band-gap) @3xl/main:pr-(--band-gutter)">
+      <div className="flex items-center gap-(--band-gap)">
+        <span data-testid="readiness-pct" data-flip="pct" className="font-sans text-(length:--band-pct-fs) leading-none font-semibold tracking-[-0.03em] tabular-nums">
           {measured ? `${pct}%` : "–"}
         </span>
-        <div className="flex min-w-0 flex-col items-start gap-0.5">
-          <h2 key={label} data-flip={`label:${label}`} {...FADE} className="m-0 font-sans text-xl leading-[1.2] font-semibold tracking-[-0.01em] text-sidenav-fg">{label}</h2>
-          {meta && <span key={meta} data-testid="readiness-meta" data-flip={`meta:${meta}`} {...FADE} className="text-sm">{meta}</span>}
-          {measured && note && <span key={note} data-testid="readiness-unlinked-note" data-flip={`note:${note}`} {...FADE} className="text-sm leading-[1.3]">{note}</span>}
+        <div className="flex min-w-0 flex-col items-start gap-(--band-square-gap)">
+          <h2 key={label} data-flip={`label:${label}`} {...FADE} className="m-0 font-sans text-(length:--band-title-fs) leading-[1.2] font-semibold tracking-[-0.01em] text-sidenav-fg">{label}</h2>
+          {meta && <span key={meta} data-testid="readiness-meta" data-flip={`meta:${meta}`} {...FADE} className="text-(length:--band-sub-fs) leading-[1.3]">{meta}</span>}
+          {measured && note && <span key={note} data-testid="readiness-unlinked-note" data-flip={`note:${note}`} {...FADE} className="text-(length:--band-sub-fs) leading-[1.3]">{note}</span>}
           <Trend points={ready.trend} />
         </div>
       </div>
@@ -93,11 +96,11 @@ export function ReadinessHero({ scopeKey, children, ...figure }: ReadinessHeroPr
   useFlip(root, scopeKey);
   return (
     <section ref={root} aria-label="Readiness and what is next"
-      className={cn(s.paneEnter, "relative grid content-start gap-y-4.5 rounded-lg bg-sidenav-bg px-5 py-4.5 text-sidenav-fg",
-        "@3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]")}>
+      className={cn(s.band, s.paneEnter, "relative grid content-start gap-y-(--band-pad-y) rounded-lg bg-sidenav-bg px-(--band-pad-x) py-(--band-pad-y) text-sidenav-fg",
+        "@3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]")}>
       <Figure {...figure} />
       {/* Not positioned: the Up Next block inside is placed against the section (useFlip). */}
-      <div className="flex min-w-0 flex-col justify-center border-t border-sidenav-fg/20 pt-4.5 @3xl/main:border-t-0 @3xl/main:border-l @3xl/main:pt-0 @3xl/main:pl-6">
+      <div className="flex min-w-0 flex-col justify-center border-t border-sidenav-fg/20 pt-(--band-pad-y) @3xl/main:border-t-0 @3xl/main:border-l @3xl/main:pt-0 @3xl/main:pl-(--band-gutter)">
         {children}
       </div>
     </section>

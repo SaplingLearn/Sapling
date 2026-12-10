@@ -108,7 +108,7 @@ describe("the concept's name beside the actions", () => {
     const rule = wide.slice(0, wide.indexOf("\n}") + 2);
     expect(rule).toMatch(/\.focusBody \{[^}]*flex-wrap: wrap/);
     expect(rule).toMatch(/\.focusMain \{[^}]*flex: 1 1 var\(--focus-text-min\)/);
-    expect(css).toMatch(/--focus-text-min: calc\(var\(--sp-\d+\)/);
+    expect(css).toMatch(/--focus-text-min: calc\(\d+ \* var\(--band-px\)\)/);
     expect(css).toMatch(/\.focusName \{[^}]*overflow-wrap: anywhere/);
   });
 });

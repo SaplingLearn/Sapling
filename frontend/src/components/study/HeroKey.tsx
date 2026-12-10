@@ -40,7 +40,7 @@ function Square({ concept, selected, onToggle }: { concept: KeyConcept; selected
   return (
     <button type="button" title={label} aria-label={label} aria-pressed={selected} data-level={concept.st} onClick={onToggle}
       data-flip={`square:${concept.id}`} data-flip-how="fade"
-      className={cn(levelMark(concept.st), "size-3.5 cursor-pointer p-0 transition-transform duration-(--dur-fast) hover:scale-115", ON_GREEN_FOCUS,
+      className={cn(levelMark(concept.st), "size-(--band-square) cursor-pointer p-0 transition-transform duration-(--dur-fast) hover:scale-115", ON_GREEN_FOCUS,
         selected && "outline-2 outline-offset-1 outline-sidenav-fg")} />
   );
 }
@@ -50,9 +50,9 @@ function LegendChip({ status, count, on, ladder, onToggle }: { status: Status; c
   return (
     // Positioned: its count is placed (and crossfaded) inside it.
     <button type="button" aria-pressed={on} title="Highlight these in the concept list" data-flip={`legend:${status}`} onClick={onToggle}
-      className={cn("relative inline-flex h-5.5 cursor-pointer items-center gap-1.5 rounded-full border-0 px-2 font-sans text-xs text-sidenav-fg transition-colors duration-(--dur-fast)",
+      className={cn("relative inline-flex h-(--band-chip-h) cursor-pointer items-center gap-1.5 rounded-full border-0 px-2 font-sans text-(length:--band-legend-fs) text-sidenav-fg transition-colors duration-(--dur-fast)",
         ON_GREEN_FOCUS, on ? "bg-sidenav-wash-strong" : "bg-transparent hover:bg-sidenav-wash")}>
-      <span aria-hidden="true" className={cn(levelMark(status), "size-2.5")} />
+      <span aria-hidden="true" className={cn(levelMark(status), "size-(--band-legend-mark)")} />
       <span><span key={count} data-flip={`count:${status}:${count}`} data-flip-how="fade">{count}</span> {stLabel(status, ladder).toLowerCase()}</span>
     </button>
   );
@@ -70,11 +70,11 @@ export function HeroKey({ concepts, selectedId, level, onSelect, onLevel }: {
   const ladder = concepts.some(t => t.ladder);
   const counts = STATUS_ORDER.map(k => ({ k, n: concepts.filter(t => t.st === k).length }));
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+    <div className="flex flex-wrap items-center gap-x-(--band-gap) gap-y-(--band-gap-sm)">
       {/* A group of buttons, not an image: an image's content is one picture
           to assistive tech, so the squares inside it could not be reached
           (axe nested-interactive). The percentage is the figure above, in text. */}
-      <div role="group" aria-label="Concepts" className="flex flex-wrap gap-1">
+      <div role="group" aria-label="Concepts" className="flex flex-wrap gap-(--band-square-gap)">
         {squaresOrder(concepts).map(t => (
           <Square key={t.id} concept={t} selected={t.id === selectedId} onToggle={() => onSelect(t.id === selectedId ? null : t.id)} />
         ))}

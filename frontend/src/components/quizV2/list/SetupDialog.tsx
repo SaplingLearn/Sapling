@@ -23,6 +23,12 @@ import type { Loaded } from "../launcher/useLauncherData";
 import type { QuizPlan } from "./useQuizPlan";
 import type { QuizStart } from "./useQuizStart";
 
+/** The setup's title and width, shared by what stands in for it while it is
+ *  read or after a start fails (./QuizSetupModal.tsx), so the dialog keeps
+ *  its place. */
+export const SETUP_TITLE = "Adjust your quiz";
+export const SETUP_WIDTH = "min(880px, calc(100vw - 32px))";
+
 export function SetupDialog({ plan, config, courseId, reviews, start, focusDue, onAdvanced, onClose }: {
   plan: QuizPlan;
   config: QuizV2Config;
@@ -38,7 +44,7 @@ export function SetupDialog({ plan, config, courseId, reviews, start, focusDue, 
   const busy = start.starting !== null;
   const due = reviews.value;
   return (
-    <Dialog open onClose={onClose} title="Adjust your quiz" width="min(880px, calc(100vw - 32px))">
+    <Dialog open onClose={onClose} title={SETUP_TITLE} width={SETUP_WIDTH}>
       <div className="flex flex-col gap-6 text-md text-text" data-testid="quiz-v2-setup">
         <StartCard
           options={plan.options}

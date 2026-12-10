@@ -121,39 +121,80 @@
 }
 .pop { animation: studyPop var(--dur-fast) var(--ease) both; transform-origin: top; }
 
+/* ── the band (the green hero) ────────────────────────────────────────────────
+   Every size on the band (ReadinessHero.tsx, HeroKey.tsx, FocusCard.tsx and
+   the skeleton's outline) is a number of --band-px, so the whole band scales
+   as one with the main column it sits in, not the viewport: the reference
+   design is drawn for a 1440px window (a ~1052px column), where --band-px is
+   1px. A 1280 laptop is a little smaller (~0.92), a 1920 desktop ~1.25 and
+   capped there, so a wider screen never makes it cartoonish; a phone gets the
+   0.9 floor. Registered (the @property under this layer), so the cqi resolves
+   against the MAIN column here and descendants inherit a plain length: the
+   Up Next block is a container of its own and would otherwise re-resolve it
+   against itself. The role sizes below are the only place a size is set. */
+.band {
+  --band-px: clamp(0.9px, 0.0521cqi + 0.452px, 1.25px);
+  --band-pad-y: calc(18 * var(--band-px));
+  --band-pad-x: calc(24 * var(--band-px));
+  /* Either side of the hairline between the two halves. */
+  --band-gutter: calc(24 * var(--band-px));
+  --band-gap: calc(14 * var(--band-px));
+  --band-gap-sm: calc(8 * var(--band-px));
+  /* Type: the figure; the label and the Up Next name; the lines under them
+     and the buttons; the legend; the kicker, the ring's figure, the chips. */
+  --band-pct-fs: calc(60 * var(--band-px));
+  --band-title-fs: calc(24 * var(--band-px));
+  --band-sub-fs: calc(15 * var(--band-px));
+  --band-legend-fs: calc(14 * var(--band-px));
+  --band-small-fs: calc(13 * var(--band-px));
+  --band-chip-fs: calc(12 * var(--band-px));
+  /* Marks: a concept's square and its gap, a legend mark, a chip, the ring. */
+  --band-square: calc(18 * var(--band-px));
+  --band-square-gap: calc(4 * var(--band-px));
+  --band-legend-mark: calc(12 * var(--band-px));
+  --band-chip-h: calc(22 * var(--band-px));
+  --band-ring: calc(46 * var(--band-px));
+  /* The Up Next buttons. */
+  --band-btn-h: calc(34 * var(--band-px));
+  --band-btn-pad: calc(14 * var(--band-px));
+  --band-icon: calc(16 * var(--band-px));
+}
+
 /* ── the Up Next block ───────────────────────────────────────────────────────
-   The hero's right half (FocusCard.tsx), sized from its OWN width, not the
+   The band's right half (FocusCard.tsx), laid out from its OWN width, not the
    page's. Wide: one row, the concept on the left and its actions on the
    right. Narrow: one column. */
 .focus {
   container-type: inline-size; container-name: focus;
   /* The least room the concept (its ring, name and prerequisite line) is
-     given beside the actions: the 44px ring, its gap, and the ~230px the
-     prerequisite line is measured for (hubModel CHIP_LINE). With less, the
-     actions wrap under the concept instead of squeezing its name. */
-  --focus-text-min: calc(var(--sp-32) * 5);
+     given beside the actions: the ring, its gap, and the ~230px the
+     prerequisite line is measured for (hubModel CHIP_LINE), on the band's
+     scale. With less, the actions wrap under the concept instead of
+     squeezing its name. */
+  --focus-text-min: calc(320 * var(--band-px));
+  /* How many lines the name may take (one once the block is wide enough). */
+  --focus-name-lines: 2;
 }
 .focusBody {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-7);
+  gap: calc(12 * var(--band-px));
 }
 /* The block is the SAME height whichever concept is in it. Its one variable
-   part is the name, which runs to one or two lines: the concept row is always
-   as tall as a two-line name over its line of prerequisites (2 x 22.5 + 4 +
-   22), and a third line is clamped. The prerequisites never wrap and the
-   actions never wrap. A block that grew and shrank moved everything under it
-   each time you picked a different concept. */
-.focusMain { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
-.focusConcept { display: flex; align-items: center; gap: var(--sp-6); min-height: 71px; }
-/* The clamp box is the LINE box, and the display face's glyphs are taller than
-   the 1.2 line it is set on, so `overflow: hidden` was shaving the bottom off
-   every descender ("Algorithms" lost the tail of its g). Measured overflow was
-   ~1.3px, so 0.1em (2.2px) clears it with headroom; the negative margin gives
-   that room back to the layout, so the concept row is still the 71px it
-   reserves. Deliberately not more: every px of padding here is a px off the
-   4px gap to the prerequisite line below, which is the only place to take it
-   from without making the block taller. */
+   part is the name: the concept row is always as tall as --focus-name-lines
+   of it over its line of prerequisites, and a longer name is clamped (its
+   title carries the whole). The prerequisites never wrap and the actions
+   wrap only by the block's width. A block that grew and shrank moved
+   everything under it each time you picked a different concept. */
+.focusMain { display: flex; flex-direction: column; gap: var(--band-gap-sm); min-width: 0; }
+.focusConcept {
+  display: flex; align-items: center; gap: calc(12 * var(--band-px));
+  min-height: calc(var(--band-title-fs) * 1.2 * var(--focus-name-lines) + var(--band-square-gap) + var(--band-chip-h));
+}
+/* The clamp box is the LINE box, and the glyphs overshoot the 1.2 line they
+   are set on, so `overflow: hidden` shaved the bottom off descenders
+   ("Algorithms" lost the tail of its g). 0.1em clears it; the negative margin
+   gives that room back, so the concept row keeps the height it reserves. */
 .focusName {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
   overflow: hidden; text-wrap: balance;
@@ -162,10 +203,20 @@
   padding-bottom: 0.1em;
   margin-bottom: -0.1em;
 }
-.focusActions { display: flex; flex-wrap: nowrap; gap: var(--sp-4); min-width: 0; }
+/* Wide enough for a name on one line (~400px of block: a 1280 window has
+   ~430): the name takes one, as the reference has it, and the block is a line
+   shorter. Set by the block's width, never by the concept. */
+@container focus (min-width: 400px) {
+  .focusMain { --focus-name-lines: 1; }
+  .focusName { -webkit-line-clamp: 1; line-clamp: 1; }
+}
+.focusActions { display: flex; flex-wrap: nowrap; gap: var(--band-gap-sm); min-width: 0; }
 /* With no concept to show (a course with none yet, or all mastered) the block
-   keeps the height it has with one: label line + gap + concept row. */
-.focusEmpty { box-sizing: border-box; min-height: calc(17.5px + 10px + 71px); }
+   keeps the height it has with one: label line + gap + a one-line concept row. */
+.focusEmpty {
+  box-sizing: border-box;
+  min-height: calc(var(--band-small-fs) * 1.35 + var(--band-gap-sm) + var(--band-title-fs) * 1.2 + var(--band-square-gap) + var(--band-chip-h));
+}
 /* Wide: the concept and its actions share a row while the concept keeps
    --focus-text-min; past that the actions wrap onto a row of their own. (A
    grid row of `1fr auto` gave the actions their whole width first, so at
@@ -173,12 +224,12 @@
    block's width, never by the concept, so picking a different concept still
    never changes the block's height. */
 @container focus (min-width: 480px) {
-  .focusBody { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-9); row-gap: var(--sp-7); }
+  .focusBody { display: flex; flex-wrap: wrap; align-items: center; column-gap: calc(18 * var(--band-px)); row-gap: calc(12 * var(--band-px)); }
   .focusMain { flex: 1 1 var(--focus-text-min); }
   .focusActions { flex: 0 0 auto; }
 }
 /* Stacked: the actions sit on a row of their own under the concept, each as
-   wide as its label, as the reference has them (~410px of block at a 1280px
+   wide as its label, as the reference has them (~430px of block at a 1280px
    window holds all three). They wrap only when the row cannot hold them; a
    label still too long ends in "…" (FocusCard's span). */
 @container focus (max-width: 479.98px) {
@@ -199,10 +250,10 @@
    wash (6.11:1, hover 7.05:1). A wash of white lightened the olive under the
    white label to 3.77:1 (globals.css --sidenav-wash, spec §13 A135). */
 .focusAct {
-  display: inline-flex; align-items: center; gap: var(--sp-4);
-  height: 34px; padding: 0 var(--sp-6); border-radius: var(--r-sm);
+  display: inline-flex; align-items: center; gap: var(--band-gap-sm);
+  height: var(--band-btn-h); padding: 0 var(--band-btn-pad); border-radius: var(--r-sm);
   background: var(--sidenav-wash); color: var(--sidenav-fg);
-  font-size: var(--fs-md); font-weight: 600; text-decoration: none; white-space: nowrap;
+  font-size: var(--band-sub-fs); font-weight: 600; text-decoration: none; white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease), transform var(--dur-instant) var(--ease);
   /* How far a press sinks the button. */
   --press-scale: 0.97;
@@ -243,3 +294,7 @@
 .emptyLead { font-size: var(--fs-base); color: var(--text-dim); }
 
 }
+
+/* The band's unit (.band), registered so it computes to a length where it is
+   set: see .band. Outside @layer: @property is global. */
+@property --band-px { syntax: "<length>"; inherits: true; initial-value: 1px; }

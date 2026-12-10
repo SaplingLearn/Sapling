@@ -57,10 +57,18 @@ export function useQuizStart(opts: {
   courseId: string | null;
   entry: QuizV2Entry;
   setup: LauncherSetup;
+  /** Where the session's way back (`?from=`/`?return=`) is read from: the
+   *  page's own query unless a surface outside `/quiz` names its own (the
+   *  Study page's Adjust dialog). */
+  back?: URLSearchParams;
+  /** How the page leaves for the session: `/quiz` replaces itself; the Study
+   *  page pushes, through its fade. */
+  navigate?: (href: string) => void;
 }): QuizStart {
-  const { userId, courseId, entry, setup } = opts;
+  const { userId, courseId, entry, setup, navigate } = opts;
   const router = useRouter();
-  const params = useSearchParams();
+  const pageParams = useSearchParams();
+  const params = opts.back ?? pageParams;
   const [starting, setStarting] = React.useState<StartKind | null>(null);
   const [failure, setFailure] = React.useState<Failure | null>(null);
   // `?start=1`: nothing of the page is drawn until the quiz has been asked
@@ -81,7 +89,9 @@ export function useQuizStart(opts: {
         const created = await createQuizV2Session(userId, body);
         // Still in flight: this page is on its way out, and a button that
         // woke up again for a moment would build a second quiz.
-        router.replace(newSessionHref(created.session_id, params, courseId));
+        const href = newSessionHref(created.session_id, params, courseId);
+        if (navigate) navigate(href);
+        else router.replace(href);
       } catch (err) {
         inFlight.current = false;
         setFailure({ ...creationFailure(err), kind, body });
@@ -89,7 +99,7 @@ export function useQuizStart(opts: {
         setArrived(true);
       }
     },
-    [userId, router, params, courseId],
+    [userId, router, params, courseId, navigate],
   );
 
   // `?start=1` is acted on once, however often the page re-renders.

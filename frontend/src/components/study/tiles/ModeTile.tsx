@@ -14,7 +14,7 @@ import React from "react";
 import { Chip } from "@/components/ui/Chip";
 import { HandoffLink } from "@/components/ui/HandoffLink";
 import { TOOL } from "../hubUi";
-import { TileAction, TileBox, TileHeader, TileLink } from "./tileParts";
+import { TileAction, TileBox, TileHeader, TileLink, type TileActionSpec } from "./tileParts";
 
 export type ModeTileProps = {
   /** Glyph and tint from study/hubUi TOOL. */
@@ -26,7 +26,8 @@ export type ModeTileProps = {
   tag?: { label: string; tone: "accent" | "info" } | null;
   row?: { label: string; name: string; trailing?: React.ReactNode; href?: string } | null;
   primary: { label: string; href: string };
-  secondary?: { label: string; href: string } | null;
+  /** A link, or a button for what opens over the page (the Quiz box's Adjust). */
+  secondary?: TileActionSpec | null;
   /** "All quizzes" */
   all: { label: string; href: string };
   /** The hub passes nav.leaveTo. */

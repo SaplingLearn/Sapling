@@ -9,6 +9,7 @@
  * the hub answers with its fade (`useToolNav.leaveTo`).
  */
 import React from "react";
+import { Button } from "@/components/ui/Button";
 import { HandoffLink } from "@/components/ui/HandoffLink";
 import { cn } from "@/lib/cn";
 import { Glyph, TOOL } from "../hubUi";
@@ -17,6 +18,10 @@ import type { ToolKey } from "../useToolNav";
 
 /** A link of a box: where it goes and what it says. */
 export type TileLinkSpec = { label: string; href: string };
+/** An action of a box that opens something over the page (the Quiz box's
+ *  Adjust): a button, not a link. */
+export type TileButtonSpec = { label: string; onClick: () => void; testId?: string };
+export type TileActionSpec = TileLinkSpec | TileButtonSpec;
 export type Navigate = (href: string) => void;
 
 /** The box: panel, hairline border, large radius, the full height of its grid cell. */
@@ -65,8 +70,16 @@ export function TileLink({ link, onNavigate }: { link: TileLinkSpec; onNavigate:
   );
 }
 
-/** A box's action, shaped like a button: the primary one filled. */
-export function TileAction({ link, primary = false, onNavigate }: { link: TileLinkSpec; primary?: boolean; onNavigate: Navigate }) {
+/** A box's action, shaped like a button: the primary one filled. A link,
+ *  unless it opens something over the page. */
+export function TileAction({ link, primary = false, onNavigate }: { link: TileActionSpec; primary?: boolean; onNavigate: Navigate }) {
+  if (!("href" in link)) {
+    return (
+      <Button variant={primary ? "primary" : "secondary"} onClick={link.onClick} data-testid={link.testId} className="whitespace-nowrap">
+        {link.label}
+      </Button>
+    );
+  }
   return (
     <HandoffLink variant={primary ? "primary" : "secondary"} href={link.href} onNavigate={onNavigate} className="whitespace-nowrap no-underline">
       {link.label}

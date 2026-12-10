@@ -36,9 +36,7 @@ import { UNNAMED_BACK, readEntry, type BackTarget, type QuizV2Entry } from "@/li
 import type { QuizV2ConceptTile, QuizV2Config, QuizV2ReviewPlan } from "@/lib/quizV2/types";
 
 import { QuizV2Error } from "../QuizV2States";
-import { AdvancedPanel } from "../launcher/AdvancedPanel";
-import { homeHref, lengthTiles, pastSessionHref } from "../launcher/launcherModel";
-import type { AdvancedMode } from "../launcher/useAdvancedForm";
+import { homeHref, pastSessionHref } from "../launcher/launcherModel";
 import {
   HISTORY_ROWS,
   useDueReviews,
@@ -50,9 +48,10 @@ import {
 import { PastQuizzes, ResumeQuiz, ScoresTile } from "./PastQuizzes";
 import { planSentence, planTitle, takenMeta } from "./quizListModel";
 import { QuizzesLoading } from "./QuizzesLoading";
-import { SetupDialog } from "./SetupDialog";
+import { QuizSetupFlow } from "./QuizSetupFlow";
 import { useQuizCourse } from "./useQuizCourse";
-import { useQuizPlan, type QuizPlan } from "./useQuizPlan";
+import type { QuizPlan } from "./useQuizPlan";
+import { useQuizSetupFlow } from "./useQuizSetupFlow";
 import { useQuizStart, type QuizStart } from "./useQuizStart";
 
 /** A Back link in the header when the link that opened the page named a way
@@ -153,32 +152,21 @@ interface BodyProps {
 function QuizzesBody(props: BodyProps) {
   const { config, tiles, start, past } = props;
   // `?reviews=1` opens on the setup dialog, with Due for review in focus.
-  const [dialog, setDialog] = React.useState<"setup" | "advanced" | null>(props.entry.reviews ? "setup" : null);
-  const [dueFocus, setDueFocus] = React.useState(props.entry.reviews);
-  // The Advanced panel's Cancel goes back to where it was opened from.
-  const [fromSetup, setFromSetup] = React.useState(false);
-  const plan = useQuizPlan({
+  const flow = useQuizSetupFlow({
     userId: props.userId,
     courseId: props.courseId,
     entry: props.entry,
     config,
     tiles,
-    filesWanted: dialog === "advanced",
-    onOpen: start.open,
+    start,
+    initial: props.entry.reviews ? "setup" : null,
+    focusDue: props.entry.reviews,
   });
-  const openAdvanced = (mode: AdvancedMode, fromDialog: boolean) => {
-    plan.form.setMode(mode);
-    setFromSetup(fromDialog);
-    setDialog("advanced");
-  };
-  // A failure is shown in place of the page: no dialog over it.
-  const covered = Boolean(start.failure);
-  const busy = start.starting !== null;
 
   return (
     <>
       <NextRow>
-        <PlanBlock plan={plan} label={props.label} start={start} onAdjust={() => setDialog("setup")} />
+        <PlanBlock plan={flow.plan} label={props.label} start={start} onAdjust={flow.openSetup} />
         <ScoresTile history={past.value.history} readAt={past.value.readAt} loading={!past.ready} />
       </NextRow>
       <ResumeQuiz found={past.value.resume} readAt={past.value.readAt} hrefFor={props.hrefFor} />
@@ -187,38 +175,9 @@ function QuizzesBody(props: BodyProps) {
         readAt={past.value.readAt}
         loading={!past.ready}
         hrefFor={props.hrefFor}
-        onBuild={() => openAdvanced("pick", false)}
+        onBuild={() => flow.openAdvanced("pick", false)}
       />
-      {!covered && dialog === "setup" && (
-        <SetupDialog
-          plan={plan}
-          config={config}
-          courseId={props.courseId}
-          reviews={props.reviews}
-          start={start}
-          focusDue={dueFocus}
-          onAdvanced={(mode) => openAdvanced(mode, true)}
-          onClose={() => {
-            setDueFocus(false);
-            setDialog(null);
-          }}
-        />
-      )}
-      {!covered && dialog === "advanced" && (
-        <AdvancedPanel
-          form={plan.form}
-          tiles={tiles}
-          lengths={lengthTiles(config)}
-          presets={plan.presets}
-          library={plan.library.status}
-          files={plan.files}
-          libraryHref={plan.libraryHref}
-          twin={plan.twin}
-          busy={busy}
-          onStart={() => start.open("advanced", plan.advancedRequest())}
-          onClose={() => setDialog(fromSetup ? "setup" : null)}
-        />
-      )}
+      <QuizSetupFlow flow={flow} config={config} tiles={tiles} courseId={props.courseId} reviews={props.reviews} start={start} />
     </>
   );
 }

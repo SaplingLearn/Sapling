@@ -5,6 +5,7 @@ import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
 import { TILES } from "../launcher/fixtures";
 import {
   changeLabel,
+  examSubjectKey,
   masteryChange,
   pastRow,
   planSentence,
@@ -87,4 +88,13 @@ it("counts the quizzes taken in the header, and says when the read was capped", 
   expect(takenMeta("CS 111", 20, 20)).toBe("CS 111 · 20+ taken");
   expect(takenMeta("CS 111", null, 20)).toBe("CS 111");
   expect(takenMeta("", 2, 20)).toBe("2 taken");
+});
+
+it("opens the setup on an exam another page selected, by its title, spaces and case aside", () => {
+  expect(examSubjectKey(TILES, "Final")).toBe("exam:Final");
+  expect(examSubjectKey(TILES, "  midterm   1 ")).toBe("exam:Midterm 1");
+  // No such exam on the course's concepts, or none selected: the default.
+  expect(examSubjectKey(TILES, "Quiz 7")).toBeNull();
+  expect(examSubjectKey(TILES, "")).toBeNull();
+  expect(examSubjectKey(TILES, null)).toBeNull();
 });

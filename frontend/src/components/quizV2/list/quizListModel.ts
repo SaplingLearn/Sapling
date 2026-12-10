@@ -12,7 +12,23 @@ import { plural } from "@/lib/plural";
 import { finishedAt, historyTitle, masteryPoints, scorePercent } from "@/lib/quizV2/history";
 import type { QuizV2ConceptTile, QuizV2HistoryRow } from "@/lib/quizV2/types";
 
-import { conceptsTitle, whenLabel, type Subject } from "../launcher/launcherModel";
+import { conceptsTitle, examsIn, subjectKey, whenLabel, type Subject } from "../launcher/launcherModel";
+
+// ── what the setup opens on ─────────────────────────────────────────────────
+
+const titleKey = (title: string) => title.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * The setup's "Studying for" option for an exam another page has selected
+ * (the Study page's sidebar), or null when the course's concepts name no exam
+ * by that title. The setup payload names exams by title only, so the match is
+ * on the title, spaces and case aside.
+ */
+export function examSubjectKey(tiles: QuizV2ConceptTile[], title: string | null | undefined): string | null {
+  if (!title?.trim()) return null;
+  const exam = examsIn(tiles).find((e) => titleKey(e) === titleKey(title));
+  return exam ? subjectKey({ kind: "exam", exam }) : null;
+}
 
 // ── the green block ─────────────────────────────────────────────────────────
 

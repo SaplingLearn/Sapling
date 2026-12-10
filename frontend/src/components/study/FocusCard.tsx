@@ -37,7 +37,8 @@ const PREREQ_GAP = 6;
 const GAP_MARK_W = GAP_MARK_ICON + GAP_MARK_PAD * 2 + PREREQ_GAP;
 /** The same two numbers, handed to the stylesheet (FocusCard.module.css). */
 const LINE_VARS = { "--prereq-gap": `${PREREQ_GAP}px`, "--gap-mark-pad": `${GAP_MARK_PAD}px` } as React.CSSProperties;
-/** The mastery ring's geometry (SVG user units: its 44px box). */
+/** The mastery ring's geometry, in SVG user units: drawn in a 44-unit box
+ *  and shown at the band's --band-ring (FocusCard.module.css). */
 const RING = { box: 44, r: 19.5, stroke: 4 } as const;
 
 function MasteryRing({ concept }: { concept: Concept }) {
@@ -196,8 +197,8 @@ export function FocusCard({ concept, upNext, masteredExam, prereqs, cardCount, q
               onNavigate={nav.leaveTo}>
               <span aria-hidden="true" className={f.actIcon}>
                 {ac.icon === "clover"
-                  ? <Icon name="clover" size={14} />
-                  : <Glyph name={ac.icon} size={14} />}
+                  ? <Icon name="clover" size={16} />
+                  : <Glyph name={ac.icon} size={16} />}
               </span>
               {/* its own box, so a label too long for a stacked card ends in "…" (a flex row cannot) */}
               <span className={s.ellipsis}>{ac.label}</span>
