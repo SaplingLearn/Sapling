@@ -117,7 +117,9 @@ export function QuizFrame({ screen, title, exit, actions, footer, children }: Qu
         // primary action is in the same place on every question however
         // tall the question is. Solid, the page's own ground, with a
         // hairline over it: the question scrolls under, never through.
-        <div className={cn(COLUMN, "sticky bottom-0 z-5 bg-bg")} data-testid="quiz-v2-action-bar">
+        // `data-overlay-floor`: a select opened above it opens upward rather
+        // than underneath it (CustomSelect's clipBox).
+        <div className={cn(COLUMN, "sticky bottom-0 z-5 bg-bg")} data-overlay-floor="" data-testid="quiz-v2-action-bar">
           <div className="flex flex-col gap-3 border-t border-border py-3">{footer}</div>
         </div>
       )}

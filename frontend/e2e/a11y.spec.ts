@@ -350,7 +350,11 @@ test("quiz: the home, the Advanced panel, a question and a verdict", async ({ pa
   // length and the question mix, in a dialog.
   await expect(page.getByTestId(`quiz-v2-advanced-concept-${QUIZ_NODE}`)).toBeVisible();
   await expectAccessible(page, "quiz v2: advanced");
-  await page.getByTestId("quiz-v2-advanced-mode-twin").click();
+  await page.getByTestId("quiz-v2-advanced-cancel").click();
+  await expect(page.getByTestId("quiz-v2-advanced")).toBeHidden();
+  // "Copy an exam's format" is its own button on the Start card now, not a
+  // switch inside the panel (2026-12-10).
+  await page.getByTestId("quiz-v2-twin-open").click();
   await expect(
     page.getByTestId("quiz-v2-twin-files").or(page.getByTestId("quiz-v2-files-empty")),
   ).toBeVisible();

@@ -106,9 +106,9 @@ test.describe("quiz v2: the session without a mouse, and under axe", () => {
     await expect(page.getByTestId("quiz-v2-verdict")).toBeVisible();
 
     // Enter again is Continue.
-    await expect(page.getByTestId("quiz-v2-progress")).toContainText("Question 1 of");
+    await expect(page.getByTestId("quiz-v2-progress").getByRole("progressbar")).toHaveAttribute("aria-label", /^Question 1 of/);
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("quiz-v2-progress")).toContainText("Question 2 of");
+    await expect(page.getByTestId("quiz-v2-progress").getByRole("progressbar")).toHaveAttribute("aria-label", /^Question 2 of/);
     await expect(page.getByTestId("quiz-v2-feedback")).toBeHidden();
 
     // The second question is "select all that apply": the arrows only

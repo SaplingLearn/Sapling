@@ -80,7 +80,6 @@ async function mcSession(page: Page): Promise<void> {
 
 /** The app's own tokens the progress bar fills on (`--dur`, `--ease-out`). */
 const DUR = "0.22s";
-const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 /** The question between the progress line and the action bar: what slides. */
 const BODY = "quiz-v2-body";
@@ -102,9 +101,9 @@ test.describe("quiz v2: motion", () => {
     const check = await motionOf(page.getByTestId("quiz-v2-check"));
     expect(transitionFor(check, "background")).toEqual({ duration: seconds(QUIZ_DURATION_MS.tone), curve: "ease" });
 
-    // The progress bar fills on the app's own tokens, like the flashcards'.
-    const fill = await motionOf(page.getByTestId("quiz-v2-progress-fill"));
-    expect(transitionFor(fill, "width")).toEqual({ duration: DUR, curve: EASE_OUT });
+    // A progress step changes colour on the app's own duration.
+    const step = await motionOf(page.getByTestId("quiz-v2-progress-steps").locator("span").first());
+    expect(transitionFor(step, "background-color").duration).toBe(DUR);
 
     // A dark Check still takes the click, and answers in the app's toast.
     // (`force`: Playwright will not click an `aria-disabled` control, and
@@ -138,9 +137,9 @@ test.describe("quiz v2: motion", () => {
     });
     // (The fixture asks the same thing five times, so the label is what
     // says the question changed.)
-    await expect(page.getByTestId("quiz-v2-progress")).toContainText("Question 1 of");
+    await expect(page.getByTestId("quiz-v2-progress").getByRole("progressbar")).toHaveAttribute("aria-label", /^Question 1 of/);
     await page.getByTestId("quiz-v2-next").click();
-    await expect(page.getByTestId("quiz-v2-progress")).toContainText("Question 2 of");
+    await expect(page.getByTestId("quiz-v2-progress").getByRole("progressbar")).toHaveAttribute("aria-label", /^Question 2 of/);
     await expect(page.getByTestId("quiz-v2-feedback")).toBeHidden();
     const seen = await page.evaluate(
       () => (window as unknown as { __quizAnimations: string[] }).__quizAnimations,
@@ -163,9 +162,9 @@ test.describe("quiz v2: motion", () => {
     expect(body.animationName).not.toContain("qsSlide");
     expect(body.animationDuration).toBe(seconds(QUIZ_DURATION_MS.reduced));
 
-    // The progress bar's fill jumps: no width transition is left to run.
-    const fill = await motionOf(page.getByTestId("quiz-v2-progress-fill"));
-    expect(fill.transitionProperty).not.toContain("width");
+    // The progress steps jump: no colour transition is left to run.
+    const step = await motionOf(page.getByTestId("quiz-v2-progress-steps").locator("span").first());
+    expect(step.transitionProperty).not.toContain("color");
 
     // Wrong: marked, and nothing moves.
     await page.getByTestId("quiz-v2-wager-certain").click();

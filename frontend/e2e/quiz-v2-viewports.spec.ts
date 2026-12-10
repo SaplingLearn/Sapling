@@ -29,7 +29,9 @@ const ROOT = '[data-testid="quiz-v2-root"]';
 /** The shell's scrolling `<main>`: what the column is centred in and the
  *  action bar is stuck to the bottom of. */
 const MAIN = "main[data-scroll-container]";
-const COLUMN_WIDTH = 800;
+/** SessionLayout's COLUMN (`max-w-280`): the question column was widened
+ *  from 800 on 2026-12-10 so a question is not squeezed into the middle. */
+const COLUMN_WIDTH = 1120;
 
 /**
  * What every state of the question screen shares.
