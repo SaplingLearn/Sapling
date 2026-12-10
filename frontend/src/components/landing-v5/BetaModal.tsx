@@ -210,7 +210,7 @@ function BetaForm({
             onChange={(e) => onEmail(e.target.value)}
             className={cn(
               'ld-betainput box-border h-12 w-full rounded-lg border bg-white px-4 font-sans text-base text-moss-900 shadow-sm outline-none',
-              'placeholder:text-moss-400 transition-[border-color,box-shadow] duration-200 disabled:opacity-70',
+              'placeholder:text-moss-400 transition-[border-color,box-shadow] duration-200 disabled:bg-moss-50 disabled:text-moss-700',
               error
                 ? 'border-err focus:border-err focus:shadow-[0_0_0_4px_var(--color-err-soft)]'
                 : 'border-moss-200 focus:border-leaf-500 focus:shadow-[0_0_0_4px_var(--color-leaf-100)]',

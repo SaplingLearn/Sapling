@@ -79,7 +79,7 @@ export function Spinner({ className }: { className?: string }) {
 export const PRIMARY_BUTTON = cn(
   'inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg border-0 bg-brand-forest px-6',
   'font-sans text-base font-semibold text-white shadow-md transition-colors duration-200',
-  'cursor-pointer hover:bg-brand-forest-hover disabled:cursor-default disabled:opacity-75',
+  'cursor-pointer hover:bg-brand-forest-hover disabled:cursor-default disabled:bg-moss-500',
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-500',
 );
 
