@@ -47,10 +47,12 @@ export function useShellHeadings(): ShellHeadings {
 /** The sidebar for a placement: beside the main column, or in a phone's drawer. */
 export type RenderSide = (placement: "inline" | "drawer", layout: StudyLayout) => React.ReactNode;
 
-/** The main column's padding and type; `cleared`: room on the left for the corner reopen. */
-function mainClass(cleared: boolean, leaving: boolean): string {
+/** The main column's padding and type; `cleared`: room on the left for the
+ *  corner reopen; `fit`: on a computer the column is exactly the frame's
+ *  height, so the page scrolls inside its own regions, never as a whole. */
+function mainClass(cleared: boolean, leaving: boolean, fit: boolean): string {
   return cn(s.hubType, "flex min-h-full flex-col pt-2 pb-4 @3xl/hub:pt-4.5 @3xl/hub:pb-6",
-    cleared ? "pr-5 pl-14 @3xl/hub:pr-8" : "px-5 @3xl/hub:px-8", leaving && s.leaving);
+    cleared ? "pr-5 pl-14 @3xl/hub:pr-8" : "px-5 @3xl/hub:px-8", fit && "@3xl/hub:h-full", leaving && s.leaving);
 }
 
 /** A phone's page bar: the reopen, and "Study" (the page's h1 when it has no title of its own). */
@@ -64,7 +66,7 @@ function PhoneBar({ onShow, heading }: { onShow: () => void; heading: boolean })
   );
 }
 
-export function StudyFrame({ renderSide, studyHeading, leaving = false, children }: {
+export function StudyFrame({ renderSide, studyHeading, leaving = false, fit = false, children }: {
   /** Null: no sidebar (a list page while `hide_study` hides Study, the landing
    *  page's recording); the page title is the h1, and there is no reopen. */
   renderSide: RenderSide | null;
@@ -72,6 +74,8 @@ export function StudyFrame({ renderSide, studyHeading, leaving = false, children
   studyHeading: boolean;
   /** The main column fades out on its way to a tool (the hub's `useToolNav`). */
   leaving?: boolean;
+  /** The page fits the window on a computer and scrolls its own regions (the hub). */
+  fit?: boolean;
   children: React.ReactNode;
 }) {
   const rootRef = React.useRef<HTMLDivElement>(null);
@@ -94,7 +98,7 @@ export function StudyFrame({ renderSide, studyHeading, leaving = false, children
           {corner && <SidebarReopen testId={SHOW_ID} onClick={layout.show} />}
           <div className="@container/hub min-h-0 flex-1 overflow-y-auto">
             {corner && studyHeading && <h1 className="sr-only">Study</h1>}
-            <div className={mainClass(corner, leaving)}>{children}</div>
+            <div className={mainClass(corner, leaving, fit)}>{children}</div>
           </div>
         </div>
       </div>

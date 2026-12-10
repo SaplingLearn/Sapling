@@ -172,7 +172,7 @@ function HubPage(props: {
   return (
     // The shared Study frame (./shell/StudyShell.tsx): the sidebar beside the
     // main column while the frame has room for both, whichever state the side nav is in.
-    <StudyShell leaving={nav.leaving} sidebar={{
+    <StudyShell leaving={nav.leaving} fit sidebar={{
       courses: props.courses, courseId: cid, onPickCourse: props.onPickCourse, courseNote,
       groups: view.sidebar, selectedId: view.exam?.id ?? null, onSelect: selectExam,
       onAdd: () => editor.open(true), onManage: () => editor.open(false),
@@ -198,7 +198,10 @@ function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: Return
   return (
     // Its own container: the hero splits in two, and the list sits beside the
     // tools, once THIS column is wide enough.
-    <div className="@container/main flex min-w-0 flex-1 flex-col gap-3">
+    // On a computer the column is the window's height (StudyShell `fit`): the
+    // concept list and the tools scroll inside their own columns, so a long
+    // course never pushes the rest of the page out of view.
+    <div className="@container/main flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       {/* Re-keyed on the course only: a course change turns the page (the
           entrance), a change of exam is tweened in place (useFlip). */}
       <ReadinessHero key={cid} scopeKey={view.exam?.id ?? ""} label={view.band.label} meta={meta} note={view.band.note}
@@ -209,15 +212,17 @@ function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: Return
               cardCount={cardsFor(view.cardCount, focus.name)} quizShown={quizShown} tutorShown={tutorShown} nav={nav} />
           : <FocusEmpty hasConcepts={view.topics.length > 0} pending={view.scopePending} />}
       </ReadinessHero>
-      <div className="grid gap-6 pt-3 @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <div className="flex min-w-0 flex-col gap-6">
+      <div className="grid gap-6 pt-3 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @3xl/main:grid-rows-[minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-4 @3xl/main:min-h-0">
           {/* No groups until the outline is the SELECTED course's. The graph is
               loaded per semester and survives a course switch, so the list
               had concepts but no categories for a moment and drew every one
               of them under the layer fallback before the real categories
               replaced it. */}
-          <ConceptList key={`concepts:${cid}`} groups={props.outlineReady ? view.columns : []} pending={!props.outlineReady} scopeId={view.scope?.id ?? null}
-            cards={view.cardCount} tileMenu={st.tileMenu} openCols={st.openCols} quizShown={quizShown} nav={nav} set={set} closeTileMenu={props.closeTileMenu} />
+          <div className="min-w-0 @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:flex-1 @3xl/main:overflow-y-auto @3xl/main:pr-2" data-testid="concept-list-scroll">
+            <ConceptList key={`concepts:${cid}`} groups={props.outlineReady ? view.columns : []} pending={!props.outlineReady} scopeId={view.scope?.id ?? null}
+              cards={view.cardCount} tileMenu={st.tileMenu} openCols={st.openCols} quizShown={quizShown} nav={nav} set={set} closeTileMenu={props.closeTileMenu} />
+          </div>
           {/* §9.6: a quiz left half-finished, offered back. Renders nothing
               unless the student has one. */}
           {quizShown && <QuizV2ResumeRail courseId={cid} />}
@@ -228,8 +233,10 @@ function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: Return
               reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
           )}
         </div>
-        <StudyTools nav={nav} quizShown={quizShown} courseId={cid} courseLabel={view.label} topics={view.topics} scope={view.scope}
-          exam={view.exam} records={props.records} cardCount={view.cardCount} learnerNext={props.learnerNext} today={today} />
+        <div className="min-w-0 @3xl/main:-mr-2 @3xl/main:min-h-0 @3xl/main:overflow-y-auto @3xl/main:pr-2">
+          <StudyTools nav={nav} quizShown={quizShown} courseId={cid} courseLabel={view.label} topics={view.topics} scope={view.scope}
+            exam={view.exam} records={props.records} cardCount={view.cardCount} learnerNext={props.learnerNext} today={today} />
+        </div>
       </div>
     </div>
   );

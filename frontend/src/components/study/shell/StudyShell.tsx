@@ -20,6 +20,8 @@
  *             sidebar's is not shown.
  *   leaving   true while the page fades out on its way to a tool (the hub's
  *             `useToolNav`); off by default.
+ *   fit       the main column fits the window on a computer and scrolls its
+ *             own regions (the hub); off by default.
  *   children  the main column, then anything the page mounts beside it (a modal).
  *
  * Headings: read the levels with `useShellHeadings()` rather than hard-coding
@@ -36,6 +38,7 @@ export interface StudyShellProps {
   sidebar: StudySidebarProps | null;
   ownTitle?: boolean;
   leaving?: boolean;
+  fit?: boolean;
   children: React.ReactNode;
 }
 
@@ -44,7 +47,7 @@ function after<A extends unknown[]>(first: (() => void) | null, fn: (...args: A)
   return first ? (...args: A) => { first(); fn(...args); } : fn;
 }
 
-export function StudyShell({ sidebar, ownTitle = false, leaving, children }: StudyShellProps) {
+export function StudyShell({ sidebar, ownTitle = false, leaving, fit, children }: StudyShellProps) {
   const [goalOpen, setGoalOpen] = React.useState(false);
   const renderSide: RenderSide | null = sidebar && ((placement, layout) => {
     const close = placement === "drawer" ? layout.closeDrawer : null;
@@ -56,7 +59,7 @@ export function StudyShell({ sidebar, ownTitle = false, leaving, children }: Stu
     );
   });
   return (
-    <StudyFrame renderSide={renderSide} studyHeading={!ownTitle} leaving={leaving}>
+    <StudyFrame renderSide={renderSide} studyHeading={!ownTitle} leaving={leaving} fit={fit}>
       {children}
       {sidebar && <GoalDialog open={goalOpen} onClose={() => setGoalOpen(false)} daily={sidebar.daily} onSave={sidebar.onSaveGoal} />}
     </StudyFrame>

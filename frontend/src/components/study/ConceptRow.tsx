@@ -91,9 +91,13 @@ function RowMenu({ concept, cardCount, quizShown, nav, onClose }: {
     e.preventDefault();
     nav.leaveTo(href);
   };
+  // The list scrolls inside its own column on a computer: a menu opened on a
+  // row near its bottom is scrolled into view rather than left cut off.
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => { ref.current?.scrollIntoView?.({ block: "nearest" }); }, []);
   return (
     // A press on an item follows the link; it must not also reach the row's select.
-    <div role="menu" aria-label={`${concept.name} actions`} className={`${s.pop} ${s.popover} ${rm.menu}`} onClick={e => e.stopPropagation()}>
+    <div ref={ref} role="menu" aria-label={`${concept.name} actions`} className={`${s.pop} ${s.popover} ${rm.menu}`} onClick={e => e.stopPropagation()}>
       {shownTools(actions, quizShown).map(ac => (
         <Link key={ac.label} role="menuitem" href={ac.href} className={`${rm.menuItem} ${s.hoverOption}`} onClick={follow(ac.href)}>
           <span className={rm.menuGlyph} style={{ background: TOOL[ac.key].bg, color: TOOL[ac.key].fg }}><Glyph name={TOOL[ac.key].icon} size={12} /></span>
