@@ -249,7 +249,8 @@ export function cardsTile(input: {
       label: "Set",
       name: scope?.title || (input.courseLabel ? `All of ${input.courseLabel}` : "All concepts"),
       trailing: plural(total, "card"),
-      href: links.cardsHome,
+      // An exam's set opens Flashcards with its concepts picked; the course's, its home.
+      href: scope ? links.cardsPick(concepts.map(t => t.name)) : links.cardsHome,
     },
     primary,
     secondary: primary === make ? null : make,

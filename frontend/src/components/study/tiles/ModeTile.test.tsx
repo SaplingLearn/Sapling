@@ -70,7 +70,7 @@ describe("ModeTile", () => {
   it("is the panel box: 18px padding, large radius, hairline border, full height", () => {
     const box = renderTile();
     expect(box).toHaveTwStyle({ padding: "18px", borderRadius: "16px", height: "100%", backgroundColor: "var(--bg-panel)", borderColor: "var(--border)" });
-    expect(screen.getByText("Practice quiz")).toHaveTwStyle({ fontSize: "20px" });
+    expect(screen.getByText("Practice quiz")).toHaveTwStyle({ fontSize: "22px" });
   });
 
   it("tags in the accent or the info chip", () => {

@@ -57,7 +57,8 @@ export function ModeTile({ tool, title, meta, tag, row, primary, secondary, all,
       <TileHeader tool={tool} title={TOOL[tool].title} headingId={headingId}>
         <TileLink link={all} onNavigate={onNavigate} />
       </TileHeader>
-      <p className="h-serif m-0 mt-1 text-[length:--spacing(5)] text-text">{title}</p>
+      {/* The mock's 20px sits between two steps of the type scale; the larger keeps it a title. */}
+      <p className="h-serif m-0 mt-1 text-2xl text-text">{title}</p>
       <p className="m-0 text-sm text-text-muted">{meta}</p>
       {tag && <div><Chip variant={tag.tone}>{tag.label}</Chip></div>}
       {row && <TileRow row={row} onNavigate={onNavigate} />}

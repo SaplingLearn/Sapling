@@ -222,7 +222,7 @@ describe("cardsTile", () => {
   it("follows the selected exam: its cards, its concepts, its name", () => {
     const tile = cardsTile({ ...base, scope: SCOPE });
     expect(tile.meta).toBe("5 cards · 1 concept needs cards");
-    expect(tile.row).toMatchObject({ name: "Midterm 1", trailing: "5 cards" });
+    expect(tile.row).toMatchObject({ name: "Midterm 1", trailing: "5 cards", href: "cards-pick:A,C" });
     expect(tile.primary.href).toBe("cards-start:A");
   });
 

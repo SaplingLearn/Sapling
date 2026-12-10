@@ -81,11 +81,12 @@ function Figures({ counts }: { counts: Guide["counts"] }) {
   );
 }
 
+/** The two sides share the width 5 to 7 (the mock's 1 to 1.4), each wrapping under the other when narrow. */
 function GuideBody({ guide, openHref, onNavigate }: { guide: Guide; openHref: string | null; onNavigate: Navigate }) {
   return (
     <div className="flex flex-1 flex-wrap gap-x-6 gap-y-4.5">
-      <div className="flex min-w-0 shrink grow basis-57.5 flex-col gap-2.5">
-        <h3 className="h-serif m-0 text-4xl text-text [overflow-wrap:anywhere]">{guide.title}</h3>
+      <div className="flex min-w-0 shrink grow-5 basis-57.5 flex-col gap-2.5">
+        <h3 className="h-serif m-0 text-4xl text-text wrap-anywhere">{guide.title}</h3>
         <p data-testid="guide-tile-made" className="m-0 text-sm text-text-muted">{madeLine(guide)}</p>
         {guide.tags.length > 0 && (
           <ul aria-label="Guide tags" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
@@ -98,13 +99,13 @@ function GuideBody({ guide, openHref, onNavigate }: { guide: Guide; openHref: st
           </div>
         )}
       </div>
-      <div data-testid="guide-tile-panel" className="flex min-w-0 shrink grow-[1.4] basis-75 flex-col justify-between gap-3.5 rounded-md bg-bg-subtle p-4">
+      <div data-testid="guide-tile-panel" className="flex min-w-0 shrink grow-7 basis-75 flex-col justify-between gap-3.5 rounded-md bg-bg-subtle p-4">
         {/* Kept even when blank, so the counts stay at the foot of the panel. */}
         <div>
           {guide.mostRoom && (
             <>
               <div className="text-xs text-text-muted">Most room</div>
-              <div className="text-lg leading-[1.3] font-semibold text-text">{guide.mostRoom}</div>
+              <div className="text-lg leading-snug font-semibold text-text">{guide.mostRoom}</div>
             </>
           )}
         </div>
