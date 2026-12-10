@@ -4,7 +4,7 @@
  * at all (the backend 404s it), and so is not a failed read either. Which
  * flag hides which kind is the registry's (lib/artifactKinds.ts).
  */
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const shown = vi.hoisted(() => ({ flags: {} as Record<string, string> }));
@@ -15,12 +15,13 @@ const reads = vi.hoisted(() => ({
   listAttempts: vi.fn(async () => ({ attempts: [] })),
   listArtifacts: vi.fn(async () => ({ artifacts: [] })),
   listMistakes: vi.fn(async () => ({ mistakes: [] })),
+  deleteArtifact: vi.fn(async () => ({ deleted: true })),
 }));
 vi.mock("@/context/FlagsContext", () => ({ useFlagMap: () => ({ flags: shown.flags, ready: true }) }));
 vi.mock("@/lib/api", () => ({ getFlashcards: reads.getFlashcards, listNotes: reads.listNotes }));
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: reads.listGuides }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: reads.listAttempts }));
-vi.mock("./api", () => ({ listArtifacts: reads.listArtifacts, listMistakes: reads.listMistakes }));
+vi.mock("./api", () => ({ listArtifacts: reads.listArtifacts, listMistakes: reads.listMistakes, deleteArtifact: reads.deleteArtifact }));
 
 import { useCourseArtifacts } from "./useCourseArtifacts";
 
@@ -58,5 +59,33 @@ describe("useCourseArtifacts", () => {
     expect(reads.listArtifacts).toHaveBeenCalled(); // the Tutor's own lessons still are
     expect([...(result.current.data?.hidden ?? [])].sort()).toEqual(["mistakes", "practice"]);
     expect(result.current.data?.failed).toEqual([]);
+  });
+
+  describe("remove", () => {
+    const ROWS = [
+      { id: "a1", course_id: "cs", session_id: null, kind: "sheet", title: "Recursion", topic: "Recursion", content: {}, created_at: null },
+      { id: "a2", course_id: "cs", session_id: null, kind: "example", title: "Sums", topic: "Sums", content: {}, created_at: null },
+    ];
+
+    it("takes the row off the list at once and deletes it", async () => {
+      reads.listArtifacts.mockResolvedValue({ artifacts: ROWS } as never);
+      const { result } = renderHook(() => useCourseArtifacts("u1", "cs"));
+      await waitFor(() => expect(result.current.data?.made).toHaveLength(2));
+      await act(() => result.current.remove("a1"));
+      expect(reads.deleteArtifact).toHaveBeenCalledWith("u1", "a1");
+      expect(result.current.data?.made.map((r) => r.id)).toEqual(["a2"]);
+      expect(result.current.removed.has("a1")).toBe(true);
+    });
+
+    it("puts it back when the delete fails, and says so to its caller", async () => {
+      reads.listArtifacts.mockResolvedValue({ artifacts: ROWS } as never);
+      reads.deleteArtifact.mockRejectedValueOnce(new Error("500"));
+      const { result } = renderHook(() => useCourseArtifacts("u1", "cs"));
+      await waitFor(() => expect(result.current.data?.made).toHaveLength(2));
+      let failed = false;
+      await act(() => result.current.remove("a1").catch(() => { failed = true; }));
+      expect(failed).toBe(true);
+      expect(result.current.data?.made.map((r) => r.id)).toEqual(["a1", "a2"]);
+    });
   });
 });

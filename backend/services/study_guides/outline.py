@@ -1,9 +1,14 @@
 """A guide's outline as its content: how many sections it may have, which
 written ones an update keeps, and each section's id, tier and share.
 
-The outline agent plans titles and main ideas from the source text. The
-server decides everything else: a section's id, the mastery tier of the
-concept it teaches, and its share of the guide.
+A guide made from the New study guide modal carries the outline the modal
+showed (`GuideContent.plan`, planned by the server: `plan.aplanned`). It is
+written as exactly those sections, in that order, with those tiers and
+shares: the outline agent only titles each one and states its main idea,
+and names the guide (`planned_content_sections`). A guide with no plan (made
+before the plan was kept, or from materials that name no concept) is
+outlined by the agent, which picks its sections from the source text; the
+server still decides each section's id, tier and share (`planned_sections`).
 """
 from __future__ import annotations
 
@@ -16,12 +21,14 @@ from models.study_guide import (
     QUIZ_HISTORY_SOURCE,
     Depth,
     GuideContent,
+    PlanSection,
     Section,
     Source,
 )
 from services.study_guides import plan, verify, writer
 from services.study_guides.inputs import Inputs
 from services.study_guides.prompts import Brief
+from services.study_guides.signals import concept_key
 from services.study_guides.store import GuideRow
 
 _SECTION_NUMBER = re.compile(r"s(\d+)")
@@ -51,8 +58,13 @@ def _keepable(guide: GuideRow, updating: bool) -> list[Section]:
     return written(guide.content) if updating else []
 
 
-def plan_range(guide: GuideRow, *, updating: bool, new_labels: list[str]) -> tuple[int, int]:
-    """The section range the guide's next outline is asked for."""
+def plan_range(
+    guide: GuideRow, *, updating: bool, new_labels: list[str], planned: list[PlanSection] | None = None,
+) -> tuple[int, int]:
+    """The section range the guide's next outline is asked for: exactly the
+    planned sections when there are some."""
+    if planned:
+        return len(planned), len(planned)
     keepable = _keepable(guide, updating)
     room_for = len(keepable) + len(new_labels) if keepable else 0
     return section_range(guide.depth, room_for=room_for)
@@ -114,6 +126,65 @@ def planned_sections(
     ]
 
 
+# ── A planned outline as sections ─────────────────────────────────────────────
+
+#: `Section.title`'s strict length.
+_TITLE_MAX = 120
+
+
+def taught(content: GuideContent) -> list[str]:
+    """The concept each section of `content` teaches: its plan's, when the
+    plan is the one its sections were written from (one plan entry per
+    section), else the section's own concept, else its title."""
+    sections = content.sections
+    if content.plan and len(content.plan) == len(sections):
+        return [entry.title for entry in content.plan]
+    return [section.concept or section.title for section in sections]
+
+
+def planned_content_sections(
+    outline: list[OutlineSection],
+    planned: list[PlanSection],
+    current: GuideContent,
+    brief: Brief,
+    *,
+    updating: bool,
+    used: int = 0,
+) -> list[Section]:
+    """The guide's sections for a planned outline: one per `planned` section,
+    in its order, with its tier and share. The outline agent's `n`th section
+    gives the `n`th planned one its title and main idea (a planned section it
+    left out keeps the concept's name as its title); its own concept, and any
+    section past the plan, are ignored. A planned concept the student's tree
+    does not have teaches no tree concept (`concept` None) but is still
+    written. On an update, a planned section keeps the written section of
+    `current` its `keep_id` names, only when that one teaches the same
+    concept (`taught`); every other section is new and numbered as
+    `planned_sections` numbers them."""
+    keepable = {
+        section.id: (section, concept_key(name))
+        for section, name in zip(current.sections, taught(current), strict=True)
+        if updating and section.status == "written"
+    }
+    numbers = count(max(used, _highest_number(current.sections)) + 1)
+    sections: list[Section] = []
+    for index, entry in enumerate(planned):
+        written_as = outline[index] if index < len(outline) else None
+        kept = keepable.get(written_as.keep_id) if written_as and written_as.keep_id else None
+        if kept is not None and kept[1] == concept_key(entry.title):
+            keepable.pop(kept[0].id)
+            section = kept[0]
+        else:
+            section = Section(
+                id=f"s{next(numbers)}",
+                title=(written_as.title if written_as else entry.title.strip())[:_TITLE_MAX],
+                concept=verify.tree_name(entry.title, brief.concepts),
+                one_line=written_as.one_line if written_as else "",
+            )
+        sections.append(section.model_copy(update={"tier": entry.tier, "weight": entry.weight}))
+    return sections
+
+
 def guide_sources(brief: Brief, listed: list[Source]) -> list[Source]:
     """What the guide lists as its sources: what the run read, the quiz
     history when there are mistakes to cite, and whatever the guide `listed`
@@ -126,35 +197,51 @@ def guide_sources(brief: Brief, listed: list[Source]) -> list[Source]:
     return [*sources, *(source for source in listed if source.id not in read)]
 
 
+def _as_taught(guide: GuideRow, updating: bool) -> list[Section]:
+    """The sections an update may keep, each naming the concept it teaches
+    (`taught`), as the planned outline's CURRENT OUTLINE shows them."""
+    names = dict(zip((s.id for s in guide.content.sections), taught(guide.content), strict=True))
+    return [section.model_copy(update={"concept": names[section.id]}) for section in _keepable(guide, updating)]
+
+
 async def anew_content(
     guide: GuideRow, inputs: Inputs, *, updating: bool, new_labels: list[str],
-    materials_read_at: str | None,
+    materials_read_at: str | None, planned: list[PlanSection] | None = None,
 ) -> GuideContent:
-    """The guide's content as the outline agent plans it now: every section
-    present, `queued` unless an update keeps it. `materials_read_at` is when
-    the materials it is planned from were chosen or read. Nothing is saved
+    """The guide's content as it is planned now: every section present,
+    `queued` unless an update keeps it. With `planned` sections (the plan the
+    student was shown, or an Update's or Regenerate's new one), exactly
+    those; without, the outline agent's own. `materials_read_at` is when the
+    materials it is planned from were chosen or read. Nothing is saved
     here."""
     brief, current = inputs.brief, guide.content
-    fewest, most = plan_range(guide, updating=updating, new_labels=new_labels)
-    planned = await writer.awrite_outline(
+    fewest, most = plan_range(guide, updating=updating, new_labels=new_labels, planned=planned)
+    written_as = await writer.awrite_outline(
         brief, low=fewest, high=most, deps=inputs.deps,
-        current=_keepable(guide, updating), new_labels=new_labels,
+        current=_as_taught(guide, updating) if planned else _keepable(guide, updating),
+        new_labels=new_labels, planned=planned,
     )
     used = last_number(current)
-    sections = planned_sections(
-        planned.sections[:most], current.sections, brief,
-        updating=updating, use_history=guide.use_history, used=used,
-    )
+    if planned:
+        sections = planned_content_sections(
+            written_as.sections, planned, current, brief, updating=updating, used=used,
+        )
+    else:
+        sections = planned_sections(
+            written_as.sections[:most], current.sections, brief,
+            updating=updating, use_history=guide.use_history, used=used,
+        )
     return GuideContent(
         # An update keeps the name the student knows the guide by.
-        title=current.title if updating else planned.title,
-        deck=planned.deck,
-        takeaways=planned.takeaways,
+        title=current.title if updating else written_as.title,
+        deck=written_as.deck,
+        takeaways=written_as.takeaways,
         sections=sections,
         sources=guide_sources(brief, current.sources if updating else []),
         scope_label=current.scope_label,
         last_section_number=max(used, _highest_number(sections)),
         materials_read_at=materials_read_at,
+        plan=planned or None,
     )
 
 

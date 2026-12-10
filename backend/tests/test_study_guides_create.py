@@ -10,7 +10,7 @@ import pytest
 
 from models.study_guide import GuideRequest, MaterialOption
 from services import request_limits
-from services.study_guides import create, limits, options
+from services.study_guides import create, limits, options, plan
 from services.study_guides.errors import GuideInvalid, GuideNotFound, GuideRateLimited
 from services.study_guides.scopes import WHOLE_COURSE, Scope
 
@@ -92,6 +92,24 @@ def world(monkeypatch):
     monkeypatch.setattr(request_limits, "_astateless", per_process_limiter)
     monkeypatch.setattr(request_limits, "_rate_state", {})
     monkeypatch.setattr(create.store, "ainsert_guide", ainsert_guide)
+
+    # The planned outline's reads: each document's concepts, and the skills.
+    state["concepts"] = {"doc-syllabus": ["Grading"], "doc-1": ["Loops", "Recursion"], "doc-2": ["Pointers"]}
+    state["skills"] = {"Loops": 0.9, "Recursion": 0.1}
+
+    async def aload_concepts(user_id, offering_id, material_ids):
+        assert (user_id, offering_id) == (ME, OFFERING)
+        seen.setdefault("planned_from", []).append(list(material_ids))
+        return [name for doc_id in ("doc-syllabus", "doc-1", "doc-2", "someone-elses")
+                if doc_id in material_ids for name in state["concepts"].get(doc_id, ["Someone else's"])]
+
+    async def askills(user_id, course_id):
+        assert (user_id, course_id) == (ME, COURSE)
+        return dict(state["skills"])
+
+    monkeypatch.setattr(plan, "aload_concepts", aload_concepts)
+    monkeypatch.setattr(plan, "askills", askills)
+    monkeypatch.setattr(plan, "aresolve_offering", aresolve_offering)
     return seen, state
 
 
@@ -112,6 +130,41 @@ def test_create_inserts_the_row_for_the_resolved_scope(world):
         "material_ids": ["doc-1", "doc-2"],
     }
     assert (content.title, content.scope_label, content.sections) == ("Midterm 1", "Midterm 1", [])
+
+
+def test_the_guide_is_stored_with_the_outline_the_modal_planned(world):
+    """The plan is recomputed here from the request, from the class's own
+    materials only, with the depth and the history switch the student chose:
+    exactly what `POST plan` showed for the same choices."""
+    seen, _ = world
+    request = _request(material_ids=["doc-2", "someone-elses", "doc-1"], depth="cram", use_history=True)
+    asyncio.run(create.acreate_guide(ME, request))
+    (row,) = seen["inserted"]
+    assert seen["planned_from"] == [["doc-1", "doc-2"]]  # never someone else's document
+    assert [(s.title, s.tier, s.weight) for s in row["content"].plan] == [
+        ("Loops", "mastered", 11), ("Recursion", "struggling", 56), ("Pointers", "unexplored", 33)]
+    # The modal's own call, for the class's materials, answers the same.
+    shown = asyncio.run(plan.aplan(ME, request.model_copy(update={"material_ids": ["doc-1", "doc-2"]})))
+    assert shown.sections == row["content"].plan and shown.minutes == 6
+
+
+def test_without_history_the_stored_plan_is_the_first_concepts_in_equal_shares(world):
+    seen, _ = world
+    asyncio.run(create.acreate_guide(ME, _request(depth="cram", use_history=False,
+                                                  material_ids=["doc-syllabus", "doc-1", "doc-2"])))
+    assert [(s.title, s.tier, s.weight) for s in seen["inserted"][0]["content"].plan] == [
+        ("Grading", "unexplored", 34), ("Loops", "unexplored", 33), ("Recursion", "unexplored", 33)]
+
+
+def test_a_guide_whose_outline_cannot_be_planned_is_still_made_without_one(world, monkeypatch):
+    seen, _ = world
+
+    async def down(*args, **kwargs):
+        raise RuntimeError("skills unreadable")
+
+    monkeypatch.setattr(plan, "askills", down)
+    asyncio.run(create.acreate_guide(ME, _request(use_history=True)))
+    assert seen["inserted"][0]["content"].plan is None
 
 
 def test_the_stored_kind_is_the_one_the_row_reads_as(world):

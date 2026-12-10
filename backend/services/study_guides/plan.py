@@ -85,14 +85,30 @@ def plan_sections(
     ]
 
 
+async def aplanned(
+    user_id: str, course_id: str | None, offering_id: str, material_ids: list[str],
+    *, depth: Depth, use_history: bool,
+) -> list[PlanSection]:
+    """The planned sections for these materials of the class: what the modal
+    shows (`aplan`), what `create` stores with the guide and what an Update
+    or a Regenerate plans again. `course_id` keys the student's skills (the
+    graph is on the abstract course); None reads none."""
+    concepts = await aload_concepts(user_id, offering_id, material_ids)
+    scores = await askills(user_id, course_id) if use_history and concepts and course_id else {}
+    return plan_sections(concepts, scores, depth=depth, use_history=use_history)
+
+
+def minutes(sections: list[PlanSection], depth: Depth) -> int:
+    """About how long the planned guide reads."""
+    return len(sections) * MINUTES_PER_SECTION[depth]
+
+
 async def aplan(user_id: str, request: GuideRequest) -> GuidePlan:
     """The planned outline for the modal's choices. No materials chosen gives
     an empty plan; a class the student is not in is ``GuideNotFound``."""
     offering_id = await aresolve_offering(user_id, request.course_id, request.semester)
-    concepts = await aload_concepts(user_id, offering_id, request.material_ids)
-    use_history = request.use_history
-    scores = await askills(user_id, request.course_id) if use_history and concepts else {}
-    sections = plan_sections(concepts, scores, depth=request.depth, use_history=use_history)
-    return GuidePlan(
-        sections=sections, minutes=len(sections) * MINUTES_PER_SECTION[request.depth],
+    sections = await aplanned(
+        user_id, request.course_id, offering_id, request.material_ids,
+        depth=request.depth, use_history=request.use_history,
     )
+    return GuidePlan(sections=sections, minutes=minutes(sections, request.depth))

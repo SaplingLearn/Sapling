@@ -2,7 +2,8 @@
 
 The agents' system prompts (`agents/study_guide.py`) name the labelled parts a
 message carries: this file writes them. The outline message has SCOPE, GOAL,
-DEPTH, SECTIONS, CONCEPTS, SOURCES and, on an update, CURRENT OUTLINE. The
+DEPTH, SECTIONS (or, for a guide whose outline is planned, PLANNED SECTIONS),
+CONCEPTS, SOURCES and, on an update, CURRENT OUTLINE. The
 section and block messages have GUIDE, SECTION, CONCEPTS, SOURCES and, when
 there is one to cite, QUIZ HISTORY. Only the block message ends with
 `BLOCK_REWRITE_MARKER` and the block.
@@ -21,7 +22,7 @@ import json
 from dataclasses import dataclass
 
 from agents.study_guide import BLOCK_REWRITE_MARKER
-from models.study_guide import Block, Depth, Goal, GuideContent, ScopeKind, Section, Tier
+from models.study_guide import Block, Depth, Goal, GuideContent, PlanSection, ScopeKind, Section, Tier
 from services.prompt_safety import neutralize_delimiters, wrap_untrusted
 from services.study_guides.materials import SourceText
 from services.study_guides.signals import QuizMistake, concept_key
@@ -142,6 +143,19 @@ def _current_outline(current: list[Section], new_labels: list[str]) -> str:
     ])
 
 
+def _planned(brief: Brief, planned: list[PlanSection]) -> str:
+    """The sections the guide is written as, decided by the server
+    (`services.study_guides.plan`): the concept each teaches, how well the
+    student knows it when the guide uses their history, and its share."""
+    lines = [
+        f"{number}. concept: {_line(section.title)}"
+        + (f" | how well the student knows it: {section.tier}" if brief.tiers else "")
+        + f" | share: {section.weight}%"
+        for number, section in enumerate(planned, start=1)
+    ]
+    return "\n".join([f"PLANNED SECTIONS: exactly {len(planned)}, in this order", *lines])
+
+
 def _guide(brief: Brief, content: GuideContent) -> str:
     outline = [
         f"{number}. {_line(section.title)}: {_line(section.one_line)}"
@@ -191,15 +205,18 @@ def outline_message(
     high: int,
     current: list[Section] | None = None,
     new_labels: list[str] | None = None,
+    planned: list[PlanSection] | None = None,
 ) -> str:
     """The outline agent's message. `low` to `high` is the number of sections
-    to plan. On an update `current` is the sections that can be kept as
-    written and `new_labels` the sources added since."""
-    scope = "\n".join([
-        f"SCOPE: {_scope(brief)}",
-        *_goal_and_depth(brief),
-        f"SECTIONS: {low} to {high}" if low < high else f"SECTIONS: {high}",
-    ])
+    to plan, unless `planned` decides them: then it titles and sums up those
+    (PLANNED SECTIONS), one each, in order. On an update `current` is the
+    sections that can be kept as written and `new_labels` the sources added
+    since."""
+    if planned:
+        sections = _planned(brief, planned)
+    else:
+        sections = f"SECTIONS: {low} to {high}" if low < high else f"SECTIONS: {high}"
+    scope = "\n".join([f"SCOPE: {_scope(brief)}", *_goal_and_depth(brief), sections])
     update = _current_outline(current, new_labels or []) if current else ""
     return _joined([scope, _concepts(brief), _sources(brief), update])
 

@@ -193,4 +193,4 @@ def test_documents_concept_notes_uses_json_encryption(db_conn):
     assert raw is not None, "documents.concept_notes is NULL — seed did not populate it"
     decoded = decrypt_json(raw, bind=_b(raw))
     assert isinstance(decoded, list) and decoded
-    assert any(c.get("name") == "Variables" for c in decoded)
+    assert any(c.get("name") == "Variables and Types" for c in decoded)
