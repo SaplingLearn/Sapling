@@ -6,9 +6,9 @@
  * shell page opens on its own frame, never a generic one or a blank main).
  *
  * Each is the page's own chrome over the loading state the screen itself
- * shows next, so nothing moves when the screen mounts: the home's TopBar
- * over `HomeLoading`'s tiles, and the session's "Quiz" breadcrumb over the
- * column's opening skeleton.
+ * shows next, so nothing moves when the screen mounts: the Study frame and
+ * the Quizzes header over `QuizzesLoading`, and the session's "Quiz"
+ * breadcrumb over the column's opening skeleton.
  */
 
 import React from "react";
@@ -16,20 +16,13 @@ import React from "react";
 import { Skeleton } from "@/components/Skeleton";
 import { TopBar } from "@/components/TopBar";
 
-import { HomeLoading } from "./launcher/HomeLoading";
+import { QuizzesPageSkeleton } from "./list/QuizzesLoading";
 import { COLUMN, COLUMN_STACK } from "./SessionLayout";
 import { OpeningSkeleton } from "./sessionPanes";
 
-/** `/quiz`: `QuizLauncher`'s TopBar and body, with the home's tiles in outline. */
+/** `/quiz`: the Quizzes page's frame, its sections in outline. */
 export function QuizHomePageSkeleton() {
-  return (
-    <div className="flex min-h-full flex-col bg-bg text-md text-text" data-testid="quiz-v2-home-skeleton">
-      <TopBar title="Quiz" />
-      <div className="mx-auto flex w-full max-w-320 min-w-0 flex-col gap-6 px-4 pt-4 pb-10 md:px-6 md:pt-6 md:pb-14">
-        <HomeLoading />
-      </div>
-    </div>
-  );
+  return <QuizzesPageSkeleton />;
 }
 
 /** `/quiz/session/[id]`: `QuizFrame`'s TopBar (the title in outline) over the

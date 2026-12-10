@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * `/quiz`: the quiz home, and the `?session=` forward (§3.6).
+ * `/quiz`: the Quizzes page, and the `?session=` forward (§3.6).
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
@@ -14,8 +14,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 const homeRendered = vi.fn();
-vi.mock("./launcher/QuizLauncher", () => ({
-  QuizLauncher: () => {
+vi.mock("./list/QuizzesPage", () => ({
+  QuizzesPage: () => {
     homeRendered();
     return <div data-testid="quiz-v2-home" />;
   },
@@ -30,7 +30,7 @@ afterEach(() => {
   query.value = new URLSearchParams();
 });
 
-it("renders the quiz home", () => {
+it("renders the Quizzes page", () => {
   render(<QuizRoute />);
   expect(screen.getByTestId("quiz-v2-home")).toBeInTheDocument();
   expect(replace).not.toHaveBeenCalled();
