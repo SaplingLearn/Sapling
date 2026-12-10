@@ -56,7 +56,8 @@ export interface TourOverlayProps {
   total: number;
   /** The tour's later steps, in order: one already on screen is jumped to. */
   ahead: readonly TourStep[];
-  onNext: () => void;
+  /** On to the next step. `acted`: the student used an `act` step's control. */
+  onNext: (acted?: boolean) => void;
   /** The student is already at `ahead[offset]`. */
   onJump: (offset: number) => void;
   /** The step this one goes back to when the student backs out (`TourStep.backTo`). */
@@ -111,6 +112,11 @@ function readyAhead(ahead: readonly TourStep[]): number {
   });
 }
 
+/** What the step's target comes out of (`TourStep.pending`) has left the page. */
+function nothingPending(step: TourStep): boolean {
+  return !!step.pending && !document.querySelector(step.pending);
+}
+
 /** Positions written before this are a first placement: no glide from the corner. */
 function settle(el: HTMLElement | null) {
   if (!el || el.dataset.placed !== undefined) return;
@@ -152,6 +158,8 @@ export function TourOverlay(props: TourOverlayProps) {
     let agree = 0;
     let backedOut = 0;
     let disabled = 0;
+    // A step with something pending is not timed: it ends when that leaves the page.
+    const wait = step.pending ? Infinity : WAIT_MS[step.wait ?? "page"];
     return watchPage(() => {
       const el = findTarget(step.target);
       // The control is there and nothing covers it, but it can't be used.
@@ -168,6 +176,11 @@ export function TourOverlay(props: TourOverlayProps) {
         const k = readyAhead(latest.current.ahead);
         if (k >= 0) {
           latest.current.onJump(k);
+          return "found";
+        }
+        // What the target comes out of has gone without it: nothing to wait for.
+        if (!el && nothingPending(step)) {
+          latest.current.onMissing();
           return "found";
         }
         // Backed out: the earlier step is ready again and stays so.
@@ -193,7 +206,7 @@ export function TourOverlay(props: TourOverlayProps) {
       }
       setFound({ step, index, total, el, kind: step.kind, body: bodyFor(step, el) });
       return "found";
-    }, WAIT_MS[step.wait ?? "page"], () => latest.current.onMissing());
+    }, wait, () => latest.current.onMissing());
   }, [step, index, total, target]);
 
   // Follow: keep the spotlight, the focal point, the blockers and the card on
@@ -359,7 +372,7 @@ export function TourOverlay(props: TourOverlayProps) {
     const use = (e: Event) => {
       if (used || !(e.target instanceof Node) || !control.contains(e.target)) return;
       used = true;
-      timer = window.setTimeout(() => latest.current.onNext(), 0);
+      timer = window.setTimeout(() => latest.current.onNext(true), 0);
     };
     document.addEventListener("click", use, true);
     document.addEventListener("input", use, true);

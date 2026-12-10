@@ -7,7 +7,8 @@ let flag = "on";
 let path = "/library";
 vi.mock("@/context/FlagsContext", () => ({ useFlag: () => flag }));
 vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1" }) }));
-vi.mock("next/navigation", () => ({ usePathname: () => path }));
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ usePathname: () => path, useRouter: () => ({ push }) }));
 
 import { TourHost } from "./TourHost";
 import { tourKey, parseTourMemory, PENDING_TTL_MS, queueTour, queueWelcome } from "./tourStore";
@@ -38,6 +39,7 @@ function Library() {
 beforeEach(() => {
   flag = "on";
   path = "/library";
+  push.mockReset();
   window.localStorage.clear();
   layOut();
 });

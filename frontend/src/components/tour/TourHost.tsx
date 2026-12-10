@@ -8,7 +8,7 @@
  * ends it when they leave.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useFlag } from "@/context/FlagsContext";
 import { useUser } from "@/context/UserContext";
 import { TourOverlay } from "./TourOverlay";
@@ -84,6 +84,7 @@ function TourRun({ tour, queuedAt, onEnd, onShown }: {
   onShown?: () => void;
 }) {
   const variant = useVariant(tour);
+  const router = useRouter();
   const [index, setIndex] = useState(0);
   const end = useRef(onEnd);
   useEffect(() => {
@@ -101,7 +102,13 @@ function TourRun({ tour, queuedAt, onEnd, onShown }: {
   const steps = tour.variants[variant].steps;
   const backTo = steps[index].backTo;
   const back = backTo ? steps.findIndex(s => s.id === backTo) : -1;
-  const next = () => (index + 1 < steps.length ? setIndex(index + 1) : onEnd());
+  const next = (acted = false) => {
+    // Where using this step's control leads (`TourStep.thenGo`): never for a step passed over.
+    const then = acted ? steps[index].thenGo : undefined;
+    if (index + 1 < steps.length) setIndex(index + 1);
+    else onEnd();
+    if (then) router.push(then);
+  };
   return (
     <TourOverlay
       step={steps[index]}
@@ -112,7 +119,7 @@ function TourRun({ tour, queuedAt, onEnd, onShown }: {
       onJump={offset => setIndex(index + 1 + offset)}
       back={back >= 0 ? steps[back] : null}
       onBack={() => back >= 0 && setIndex(back)}
-      onMissing={next}
+      onMissing={() => next()}
       onSkip={onEnd}
       onShown={onShown}
     />

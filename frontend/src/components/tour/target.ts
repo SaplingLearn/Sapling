@@ -95,10 +95,26 @@ export function isTextEntry(el: HTMLElement): boolean {
   return el.matches('textarea, [contenteditable="true"], input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"])');
 }
 
+/** Kept clear above a target brought to the top of the screen. */
+const TOP_GAP = 12;
+
 /**
- * Bring a target to the middle of the screen, up or down only: never
- * sideways, which on a page wider than a phone would slide the whole page
- * out of place (and an `overflow-x: hidden` page could not slide it back).
+ * How far down to scroll for a target in a screen of `height` starting at
+ * `top`: its middle to the screen's middle. A target taller than the screen
+ * (a long list) is shown from its start instead, since its middle would show
+ * neither end: left where it is when it already starts in the screen's upper
+ * half, else brought to the top.
+ */
+export function scrollFor(box: { top: number; height: number }, top: number, height: number): number {
+  if (box.height <= height) return box.top + box.height / 2 - (top + height / 2);
+  const from = box.top - top;
+  return from >= 0 && from <= height / 2 ? 0 : from - TOP_GAP;
+}
+
+/**
+ * Bring a target to the middle of the screen (scrollFor), up or down only:
+ * never sideways, which on a page wider than a phone would slide the whole
+ * page out of place (and an `overflow-x: hidden` page could not slide it back).
  */
 export function scrollToMiddle(el: HTMLElement, smooth: boolean) {
   const behavior: ScrollBehavior = smooth ? "smooth" : "auto";
@@ -107,10 +123,10 @@ export function scrollToMiddle(el: HTMLElement, smooth: boolean) {
     const { overflowY } = getComputedStyle(p);
     if (!/(auto|scroll)/.test(overflowY) || p.scrollHeight <= p.clientHeight) continue;
     const port = p.getBoundingClientRect();
-    p.scrollBy({ top: box.top + box.height / 2 - (port.top + port.height / 2), behavior });
+    p.scrollBy({ top: scrollFor(box, port.top, port.height), behavior });
     return;
   }
-  window.scrollBy({ top: box.top + box.height / 2 - window.innerHeight / 2, behavior });
+  window.scrollBy({ top: scrollFor(box, 0, window.innerHeight), behavior });
 }
 
 /** `check`'s answer: found (stop), not yet, or measure again next frame (settling). */

@@ -48,6 +48,15 @@ export interface TourStep {
    *  step reached after something outside the page (the system's file
    *  picker) or a notice the student must answer first. */
   wait?: "page" | "long";
+  /** What the target comes out of (an upload dialog, while it reads the
+   *  file): as long as this is on the page the step waits for its target
+   *  with no time limit, and once it has gone without the target showing,
+   *  the step is passed over at once. */
+  pending?: string;
+  /** For an `act` step: the page the app opens once the student has used the
+   *  control. The control's own handler has run by then, and the tour has
+   *  moved on (or ended). */
+  thenGo?: string;
   /** The side the card prefers. Default: below, then above, right, left. */
   side?: "bottom" | "top" | "right" | "left";
   /** The card keeps to `side`: with no room there it is pinned to the
