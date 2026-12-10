@@ -227,7 +227,8 @@ function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: Return
               reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
           )}
         </div>
-        <StudyTools nav={nav} quizShown={quizShown} courseLabel={view.label} />
+        <StudyTools nav={nav} quizShown={quizShown} courseId={cid} courseLabel={view.label} topics={view.topics} scope={view.scope}
+          exam={view.exam} records={props.records} cardCount={view.cardCount} learnerNext={props.learnerNext} today={today} />
       </div>
     </div>
   );

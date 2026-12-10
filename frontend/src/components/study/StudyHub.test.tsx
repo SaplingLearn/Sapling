@@ -229,19 +229,17 @@ describe("StudyHub", () => {
   it("offers Quiz in the Study tools unless hide_quiz hides it (#620)", async () => {
     renderHub();
     await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"));
-    const tools = screen.getByRole("navigation", { name: "Study tools" });
-    expect(within(tools).getAllByRole("link").map(l => l.textContent!.trim())).toEqual([
-      "QuizPractice quizzes on CS101", "FlashcardsReview and make cards for CS101", "Study GuideYour study guides for every class",
-    ]);
+    const tools = screen.getByRole("region", { name: "Study tools" });
+    expect(within(tools).getAllByRole("heading", { level: 2 }).map(h => h.textContent!.trim())).toEqual(["Quiz", "Flashcards", "Study guide"]);
     cleanup();
 
     flagState.hideQuiz = true;
     try {
       renderHub();
       await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"));
-      const hidden = screen.getByRole("navigation", { name: "Study tools" });
-      expect(within(hidden).queryByRole("link", { name: /^Quiz/ })).toBeNull();
-      expect(within(hidden).getByRole("link", { name: /^Flashcards/ })).toBeTruthy();
+      const hidden = screen.getByRole("region", { name: "Study tools" });
+      expect(within(hidden).getAllByRole("heading", { level: 2 }).map(h => h.textContent!.trim())).toEqual(["Flashcards", "Study guide"]);
+      expect(within(hidden).queryByRole("link", { name: "All quizzes" })).toBeNull();
     } finally {
       flagState.hideQuiz = false;
     }
@@ -300,34 +298,34 @@ describe("StudyHub", () => {
     expect(within(screen.getByTestId("focus-card")).queryByText(/study guide/i)).toBeNull();
   });
 
-  /** A study tool's box: one link to the tool's home. */
-  const tool = (name: RegExp) => within(screen.getByRole("navigation", { name: "Study tools" })).getByRole("link", { name });
+  /** A link in the Study tools boxes. */
+  const tool = (name: string) => within(screen.getByRole("region", { name: "Study tools" })).getByRole("link", { name });
 
-  it("the Study guide box opens the Study Guides home, whatever exam is selected", async () => {
+  it("the Study guide box's All guides opens the Study Guides home, whatever exam is selected", async () => {
     renderHub();
     await hubLoaded();
-    expect(tool(/^Study Guide/).getAttribute("href")).toBe("/study/guide");
-    fireEvent.click(tool(/^Study Guide/));
+    expect(tool("All guides").getAttribute("href")).toBe("/study/guide");
+    fireEvent.click(tool("All guides"));
     expect(push).toHaveBeenLastCalledWith("/study/guide");
     push.mockClear();
     fireEvent.click(scope(/Quiz 3/));
-    fireEvent.click(tool(/^Study Guide/));
+    fireEvent.click(tool("All guides"));
     expect(push).toHaveBeenLastCalledWith("/study/guide");
   });
 
-  it("the Quiz box opens the quiz page on this course without starting one", async () => {
+  it("the Quiz box's All quizzes opens the quiz page on this course without starting one", async () => {
     renderHub();
     await hubLoaded();
-    fireEvent.click(tool(/^Quiz/));
+    fireEvent.click(tool("All quizzes"));
     expect(screen.queryByRole("dialog")).toBeNull();
     // No start=1: the quiz home offers this course; the student starts it.
     expect(push).toHaveBeenLastCalledWith("/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1");
   });
 
-  it("the Flashcards box opens its page on this course", async () => {
+  it("the Flashcards box's All sets opens its page on this course", async () => {
     renderHub();
     await hubLoaded();
-    fireEvent.click(tool(/^Flashcards/));
+    fireEvent.click(tool("All sets"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(push).toHaveBeenLastCalledWith("/flashcards?course=c1");
   });
