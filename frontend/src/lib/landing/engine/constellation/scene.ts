@@ -23,10 +23,10 @@ import { IS_TEST_MODE } from '@/lib/testMode';
 import { ACT_TURN, type SceneHandOff, type Seats } from './handOff';
 import type { ConstellationPalette } from './palette';
 import { trackPointer } from './pointer';
-import { CONSTELLATION_LABELS, LINKS, STARS, isFillerLink, meshes, writeSeats, type Star } from './points';
+import { CONSTELLATION_LABELS, LINKS, STARS, arrange, isFillerLink, meshes, reach, writeSeats, type Star } from './points';
 import { lineLayer } from './sceneLinks';
 import { pageSide } from './scenePage';
-import { CAMERA_Z, FOV, clamp01, createRenderer, fitView, renderIn, smooth } from './sceneView';
+import { CAMERA_Z, FOV, clamp01, createRenderer, fitView, isTall, renderIn, smooth } from './sceneView';
 
 export { CONSTELLATION_LABELS };
 
@@ -79,8 +79,9 @@ export function mountConstellation(
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 60);
   camera.position.set(0, 0, CAMERA_Z);
-  // `rig` fits the picture to the window (a tall window stands the three
-  // courses one above another); `turn` is the slow motion inside it.
+  // `rig` fits the picture to the window (on a tall window the points take
+  // their tall arrangement, ./points `arrange`); `turn` is the slow motion
+  // inside it.
   const rig = new THREE.Group();
   const turn = new THREE.Group();
   rig.add(turn);
@@ -111,8 +112,6 @@ export function mountConstellation(
   /** Still easing toward the scroll (which also runs on into a hand-off,
    *  so entering it fast never jumps the turn). */
   const easing = () => Math.abs(wantEnter - enter) > 1e-4 || Math.abs(wantThrough - through) > 1e-4;
-  /** Runs on its own clock: the act's own motion, or easing to the scroll. */
-  const looping = () => !still() && visible && !hidden() && (ambient() > 0 || easing());
 
   /** The picture's turn: the scroll's, the hand-off's run-on (`extra`),
    *  and `amount` of its own motion. */
@@ -136,8 +135,11 @@ export function mountConstellation(
   // The names and the named lines: the page's side of each frame.
   const page = pageSide({
     labels, palette, namesAt, toScreen,
-    now: () => ({ hand, seats, through, lines, pixelsPerUnit, bob: ambient() }),
+    now: () => ({ hand, seats, through, lines, pixelsPerUnit, bob: ambient(), still: still() }),
   });
+  /** Runs on its own clock: the act's own motion, easing to the scroll, or
+   *  a name still sliding to its side (./sceneNames `settling`). */
+  const looping = () => !still() && visible && !hidden() && (ambient() > 0 || easing() || page.settling());
 
   const draw = () => {
     const amount = ambient();
@@ -158,7 +160,8 @@ export function mountConstellation(
   const fit = () => {
     width = container.clientWidth || 1;
     height = container.clientHeight || 1;
-    pixelsPerUnit = fitView(renderer, camera, rig, width, height, centred);
+    arrange(starGeom, linkGeom, ends, isTall(width, height));
+    pixelsPerUnit = fitView(renderer, camera, rig, width, height, reach(), centred);
     lines?.resize(width, height, renderer.getPixelRatio());
     starMat.uniforms.uPixels.value = pixelsPerUnit * renderer.getPixelRatio();
     starMat.uniforms.uDpr.value = renderer.getPixelRatio();

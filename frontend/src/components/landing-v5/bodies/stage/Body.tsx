@@ -107,6 +107,8 @@ import type { ActPort } from '../../kit/constellationParts';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
 import type { Post } from '@/lib/landing/content';
 import { cn } from '@/lib/cn';
+import { PhoneSemester } from './phone/PhoneSemester';
+import { PhoneSteps } from './phone/PhoneSteps';
 import { PinnedLoop } from './PinnedLoop';
 import { GROUND_FADE, PIN_PULL_UP } from './pinnedParts';
 import { StackedLoop } from './StackedLoop';
@@ -117,7 +119,7 @@ import { StageJournal } from './tail/StageJournal';
 import bands from './bands.module.css';
 import { HALF_SEAMS } from './seams';
 import { TRACK_HEIGHT } from './steps';
-import { HIDE_IF_PINS, SHOW_IF_PINS, usePinnedLoop } from './usePinnedLoop';
+import { HIDE_IF_PINS, SHOW_IF_PINS, usePhoneLanding, usePinnedLoop } from './usePinnedLoop';
 import { useStageCheck } from './useStageQuiz';
 
 /** The ending, calling back to the week the stage told. */
@@ -142,6 +144,7 @@ type StageBodyProps = BodyProps & { posts?: Post[] };
 
 export function Body({ onBeta, ctaLabel, footer, posts = [] }: StageBodyProps) {
   const pinned = usePinnedLoop();
+  const phone = usePhoneLanding();
   // One quiz for the page (and one recording of it, until the visitor
   // takes theirs): the pinned stage and the stacked page are the same
   // stage at two window sizes, so crossing the pin keeps the answers.
@@ -150,12 +153,21 @@ export function Body({ onBeta, ctaLabel, footer, posts = [] }: StageBodyProps) {
   const act = useRef<ActPort | null>(null);
   return (
     <>
-      <Constellation skipTo="loop" runway="short" handoff="frame" port={act} />
-      {pinned ? (
+      {/* A phone draws its own two sections (phone/): each course, then
+          each step, as cards swiped sideways, with nothing pinned. Until
+          hydration says which window this is, CSS shows one build. */}
+      {!phone && (
+        <div className="contents max-sm:hidden">
+          <Constellation skipTo="loop" runway="short" handoff="frame" port={act} />
+        </div>
+      )}
+      <PhoneSemester className="sm:hidden" />
+      <PhoneSteps className="sm:hidden" />
+      {phone ? null : pinned ? (
         <PinnedLoop next={AFTER_LOOP} check={check} act={act} />
       ) : (
         <>
-          <StackedLoop check={check} className={HIDE_IF_PINS} />
+          <StackedLoop check={check} className={cn(HIDE_IF_PINS, 'max-sm:hidden')} />
           {/* Until the pinned stage replaces it: the pinned section's height
               and pull, on a window that will pin, so the page never changes
               height. */}

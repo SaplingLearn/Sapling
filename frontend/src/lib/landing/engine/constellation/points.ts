@@ -20,6 +20,14 @@ const LINK = '#8F9488';
 
 /** Where each course gathers, world units, left to right. */
 const CENTRES: [number, number, number][] = [[-3.7, 0.45, 0.2], [0.1, -0.55, 0.9], [3.75, 0.6, -0.5]];
+/** On a tall window (a phone held upright), top to bottom, in the order the
+ *  phone's own semester map stands them (StageGraph), staggered left and
+ *  right as the wide row is up and down. Each course keeps its own shape
+ *  and depth: only where it gathers moves. (The picture used to be turned a
+ *  quarter round instead, which turned every course on its side and its
+ *  scroll-driven turn into a tumble; owner, 2026-12-10: "looks like it was
+ *  just flipped".) */
+const TALL_CENTRES: [number, number, number][] = [[-1.25, 3.05, 0.2], [1.2, 0, 0.9], [-1.0, -3.1, -0.5]];
 /** Unnamed concepts round each course: with the named ones, about a hundred. */
 const EXTRAS_PER_COURSE = 26;
 /** Concepts that carry their name once the colours are in. */
@@ -107,6 +115,41 @@ function build() {
 
 export const { stars: STARS, links: LINKS } = build();
 
+/** Each point's place in the wide row, as built. */
+const WIDE = STARS.map((s) => ({ home: s.home.clone(), from: s.from.clone() }));
+
+/** The arrangement the points are in (see `arrange`). */
+let tallNow = false;
+
+/** A point's place for the window's shape: the wide row as built, or on a
+ *  tall window its course moved to TALL_CENTRES (its offset from its
+ *  course's centre kept), and the scatter it gathers from turned to stand
+ *  up the window as it lies across the wide one. */
+function placeFor(i: number, tall: boolean) {
+  const { home, from } = WIDE[i];
+  if (!tall) return { home: home.clone(), from: from.clone() };
+  const c = STARS[i].course % CENTRES.length;
+  const [wx, wy, wz] = CENTRES[c];
+  const [tx, ty, tz] = TALL_CENTRES[c];
+  return {
+    home: new THREE.Vector3(home.x - wx + tx, home.y - wy + ty, home.z - wz + tz),
+    from: new THREE.Vector3(from.y, from.x, from.z),
+  };
+}
+
+/** How far the points reach from the picture's middle, world units, in
+ *  the arrangement they are in: for fitting the picture to the window. */
+export function reach() {
+  return STARS.reduce((r, p) => ({ x: Math.max(r.x, Math.abs(p.home.x)), y: Math.max(r.y, Math.abs(p.home.y)) }), { x: 0, y: 0 });
+}
+
+/** The colour wave's sweep (0..1): left to right across the wide row, top
+ *  to bottom down the tall one. */
+function waveOf(s: Star, tall: boolean) {
+  const spread = STARS.reduce((m, p) => Math.max(m, Math.abs(tall ? p.home.y : p.home.x)), 1);
+  return tall ? (1 - s.home.y / spread) / 2 : (s.home.x / spread + 1) / 2;
+}
+
 /** How far a point's outline leaves its circle (lib/graph/blobShape
  *  wobbleFor): a hub, drawn large, less. */
 const WOBBLE = { hub: 0.08, point: 0.12 };
@@ -150,8 +193,7 @@ export function linkInks(palette: ConstellationPalette): [number[], number[]][] 
 
 function geometries(palette: ConstellationPalette) {
   const count = STARS.length;
-  const spread = STARS.reduce((m, s) => Math.max(m, Math.abs(s.home.x)), 1);
-  const wave = (s: Star) => (s.home.x / spread + 1) / 2;
+  const wave = (s: Star) => waveOf(s, tallNow);
   const fill = (width: number, read: (s: Star, i: number) => number[]) => {
     const out = new Float32Array(count * width);
     STARS.forEach((s, i) => out.set(read(s, i), i * width));
@@ -253,6 +295,41 @@ export function writeSeats(stars: THREE.BufferGeometry, links: THREE.BufferGeome
 
 /** The points and the lines, their materials (one set of shared uniforms:
  *  shaders.ts), added to `turn`. */
+/**
+ * Puts the points in the arrangement for the window's shape (`tall`: a
+ * window taller than wide) and rewrites what the geometries hold of it:
+ * each point's place, the scatter it gathers from, its hub's place and its
+ * colour wave, for the points and for each line's ends. Nothing is written
+ * when the arrangement is already that one.
+ */
+export function arrange(starGeom: THREE.BufferGeometry, linkGeom: THREE.BufferGeometry, ends: readonly Star[], tall: boolean) {
+  if (tall === tallNow) return;
+  tallNow = tall;
+  STARS.forEach((s, i) => {
+    const { home, from } = placeFor(i, tall);
+    s.home.copy(home);
+    s.from.copy(from);
+  });
+  const hubOf = (s: Star) => (HUBS[s.course] ?? s).home;
+  const write = (geom: THREE.BufferGeometry, name: string, list: readonly Star[], read: (s: Star) => number[]) => {
+    const attr = geom.getAttribute(name) as THREE.BufferAttribute;
+    list.forEach((s, i) => attr.array.set(read(s), i * attr.itemSize));
+    attr.needsUpdate = true;
+  };
+  write(starGeom, 'position', STARS, (s) => s.home.toArray());
+  write(starGeom, 'aFrom', STARS, (s) => s.from.toArray());
+  write(starGeom, 'aHub', STARS, (s) => hubOf(s).toArray());
+  const packed = starGeom.getAttribute('aStar') as THREE.BufferAttribute;
+  STARS.forEach((s, i) => packed.setZ(i, waveOf(s, tall)));
+  packed.needsUpdate = true;
+  write(linkGeom, 'position', ends, (s) => s.home.toArray());
+  write(linkGeom, 'aFrom', ends, (s) => s.from.toArray());
+  write(linkGeom, 'aHub', ends, (s) => hubOf(s).toArray());
+  write(linkGeom, 'aWave', ends, (s) => [waveOf(s, tall)]);
+  starGeom.computeBoundingSphere();
+  linkGeom.computeBoundingSphere();
+}
+
 export function meshes(palette: ConstellationPalette, turn: THREE.Group) {
   const { stars: starGeom, links: linkGeom, ends } = geometries(palette);
   const shared = {
