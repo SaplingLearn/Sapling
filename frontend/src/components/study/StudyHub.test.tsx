@@ -186,7 +186,10 @@ describe("StudyHub", () => {
     expect(unlinkedNote()).toBeNull();
     // The sidebar: All concepts, then the exams, then quizzes and homework.
     const nav = screen.getByRole("navigation", SCOPES);
-    expect(within(nav).getAllByRole("button").map(b => b.textContent)).toEqual(["All concepts4 concepts47%", "Exam 2Wed, Nov 18", "Quiz 3Fri, Nov 20"]);
+    const rows = within(nav).getAllByRole("button").filter(b => b.dataset.testid?.startsWith("study-scope-"));
+    expect(rows.map(b => b.textContent)).toEqual(["All concepts4 concepts47%", "Exam 2Wed, Nov 18", "Quiz 3Fri, Nov 20"]);
+    // Edit dates sits on the first dated list's head.
+    expect(within(nav).getByRole("button", { name: "Edit dates" }).closest("div")!.textContent).toBe("ExamsEdit dates");
     expect(within(nav).getByRole("list", { name: "Exams" }).textContent).toBe("Exam 2Wed, Nov 18");
     // Homework is listed with its date (and how soon), but does not scope the page.
     const other = within(nav).getByRole("list", { name: "Quizzes and homework" });
@@ -218,6 +221,29 @@ describe("StudyHub", () => {
     expect(screen.getByTestId("daily-goal-compact").textContent).toBe("Daily goal25 of 40 min");
     expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
     expect(screen.queryByText("Recursion Quiz")).toBeNull();
+  });
+
+  it("hides the sidebar like the Tutor's, and Study stays the page's one h1", async () => {
+    try {
+      renderHub();
+      await hubLoaded();
+      expect(screen.getAllByRole("heading", { level: 1 }).map(h => h.textContent)).toEqual(["Study"]);
+      expect(screen.getByRole("navigation", { name: "Study" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Hide study sidebar" }));
+      await waitFor(() => expect(screen.queryByTestId("study-sidebar")).toBeNull());
+      const show = screen.getByTestId("study-sidebar-show");
+      expect(document.activeElement).toBe(show);
+      // The hub has no title of its own: "Study" is still its h1, for a screen reader.
+      const h1s = screen.getAllByRole("heading", { level: 1 });
+      expect(h1s.map(h => [h.textContent, h.className])).toEqual([["Study", "sr-only"]]);
+      // The page is still there, and the reopen brings the sidebar back.
+      expect(screen.getByText(COURSE_READINESS)).toBeTruthy();
+      fireEvent.click(show);
+      expect(await screen.findByTestId("study-sidebar")).toBeTruthy();
+      expect(screen.queryByTestId("study-sidebar-show")).toBeNull();
+    } finally {
+      window.sessionStorage.clear();
+    }
   });
 
   it("keeps the reviews for a student with no course this term", async () => {

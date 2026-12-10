@@ -51,11 +51,11 @@ describe("GuideTile with a guide", () => {
     expect(box).toHaveTwStyle({ padding: "18px", borderRadius: "16px", minHeight: "290px" });
   });
 
-  it("shows the guide's title as the next heading down, big, in the display face", () => {
+  it("shows the guide's title as the next heading down, in the sans", () => {
     renderTile();
     const title = screen.getByRole("heading", { level: 3, name: "Midterm exam 1" });
-    expect(title.className).toContain("h-serif");
-    expect(title).toHaveTwStyle({ fontSize: "30px" });
+    expect(title.className).toContain("h-sans");
+    expect(title).toHaveTwStyle({ fontSize: "22px" });
   });
 
   it("says when it was made, where it stands and whether it is in the Library", () => {
@@ -121,12 +121,12 @@ describe("GuideTile with a guide", () => {
     expect(screen.queryByText("Most room")).toBeNull();
   });
 
-  it("shows the four counts in the display face, each worded for its number", () => {
+  it("shows the four counts in the sans, each worded for its number", () => {
     renderTile();
     expect(["sections", "blocks", "practice", "minutes"].map(figure)).toEqual(["3 Sections", "4 Blocks", "2 Practice", "1 Minute"]);
     const number = screen.getByTestId("guide-tile-minutes").querySelector("dd")!;
-    expect(number.className).toContain("h-serif");
-    expect(number).toHaveTwStyle({ fontSize: "26px" });
+    expect(number.className).toContain("h-sans");
+    expect(number).toHaveTwStyle({ fontSize: "22px" });
     cleanup();
     renderTile({ counts: { sections: 1, blocks: 1, practice: 1, minutes: 12 } });
     expect(["sections", "blocks", "practice", "minutes"].map(figure)).toEqual(["1 Section", "1 Block", "1 Practice", "12 Minutes"]);

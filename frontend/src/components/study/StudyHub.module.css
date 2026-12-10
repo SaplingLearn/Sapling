@@ -177,14 +177,20 @@
   .focusMain { flex: 1 1 var(--focus-text-min); }
   .focusActions { flex: 0 0 auto; }
 }
-/* Stacked: three equal thirds cut every label ("Start q…", "Review …"), so
-   the lead action takes a full row and the others share the row under it,
-   each as wide as its label:
-   whole labels, and the height set by how many actions there are, never by
-   a label's length. A label still too long ends in "…" (FocusCard's span). */
+/* Stacked: the actions sit on a row of their own under the concept, each as
+   wide as its label, as the reference has them (~410px of block at a 1280px
+   window holds all three). They wrap only when the row cannot hold them; a
+   label still too long ends in "…" (FocusCard's span). */
 @container focus (max-width: 479.98px) {
   .focusActions { flex-wrap: wrap; }
-  .focusAct { flex: 1 1 auto; min-width: 0; justify-content: center; overflow: hidden; }
+  .focusAct { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+}
+/* Phone-narrow: three equal thirds cut every label ("Start q…", "Review …"),
+   so the lead action takes a full row and the others share the row under it:
+   whole labels, and the height set by how many actions there are, never by a
+   label's length. Only here, where the three cannot share one row. */
+@container focus (max-width: 359.98px) {
+  .focusAct { flex: 1 1 auto; justify-content: center; }
   .focusAct:first-child { flex-basis: 100%; }
 }
 /* The hero is the side nav's olive (--sidenav-bg), so the two green surfaces

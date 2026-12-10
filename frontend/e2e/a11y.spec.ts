@@ -225,7 +225,8 @@ async function scanStudyHub(page: Page) {
   // picking a dated exam or quiz moves it there and scopes the page.
   const scopes = page.getByRole("navigation", { name: "What you are studying for" });
   await expect(scopes.getByRole("button", { name: /^All concepts/ })).toHaveAttribute("aria-current", "true");
-  const rows = scopes.getByRole("button");
+  // The scope rows only: "Edit dates" sits on a list's head in the same nav.
+  const rows = scopes.locator('[data-testid^="study-scope-"]');
   if ((await rows.count()) > 1) {
     await rows.nth(1).click();
     await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");

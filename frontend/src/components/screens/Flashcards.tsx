@@ -323,7 +323,7 @@ function LoadFailed({ onRetry }: { onRetry: () => void }) {
   return (
     <div className={rv.stage}>
       <motion.div className={rv.message} role="alert" variants={m.list.item} initial="hidden" animate="shown">
-        <div className={`h-serif ${fc.messageTitle}`}>Couldn&apos;t load your flashcards</div>
+        <div className={`h-sans ${fc.messageTitle} text-xl`}>Couldn&apos;t load your flashcards</div>
         <div className={fc.messageBody}>Check your connection and try again.</div>
         <button type="button" className={`btn btn--primary ${fc.messageAction}`} onClick={onRetry}>Try again</button>
       </motion.div>

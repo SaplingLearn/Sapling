@@ -2,7 +2,7 @@
 import React from "react";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { RoadmapRing } from "./RoadmapParts";
+import { RoadmapFold, RoadmapRing } from "./RoadmapParts";
 import { TC } from "./studyModel";
 
 const circles = (st: "new" | "progress" | "mastered", dim = false) => {
@@ -63,5 +63,27 @@ describe("RoadmapRing small", () => {
     expect(svg.getAttribute("width")).toBe("18");
     expect(svg.getAttribute("viewBox")).toBe("0 0 28 28");
     expect(box.firstElementChild!.className).toContain("size-4.5");
+  });
+});
+
+// The concept list's fold names what it hides: "mastered" only when every
+// folded concept is.
+describe("RoadmapFold's label", () => {
+  const label = (sts: ("new" | "review" | "mastered")[], open = false) => {
+    const hidden = sts.map((st, i) => ({ id: `c${i}`, st }));
+    const box = render(<RoadmapFold column={{ key: "k" }} hidden={hidden} open={open} onToggle={() => {}} />).container;
+    return box.querySelector("button")!.textContent!.trim(); // the chevron icon adds whitespace
+  };
+
+  it("says \"N more mastered\" when every folded concept is mastered", () => {
+    expect(label(["mastered", "mastered"])).toBe("2 more mastered");
+  });
+
+  it("says \"N more\" when any folded concept is not", () => {
+    expect(label(["mastered", "new", "review"])).toBe("3 more");
+  });
+
+  it("says \"Show Less\" while open", () => {
+    expect(label(["new"], true)).toBe("Show Less");
   });
 });

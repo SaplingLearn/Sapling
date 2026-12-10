@@ -40,8 +40,8 @@ export function StudyListShell({ shell, title, meta, actions, testId, className,
   const isMobile = useIsMobile();
   const { course, editor } = shell;
   return (
-    <StudyShell sidebar={shell.sidebar}>
-      <div data-testid={testId} className={cn("@container/main flex min-w-0 flex-1 flex-col gap-5 @4xl/hub:pt-1.5", className)}>
+    <StudyShell sidebar={shell.sidebar} ownTitle>
+      <div data-testid={testId} className={cn("@container/main flex min-w-0 flex-1 flex-col gap-5", className)}>
         <ListHeader title={title} meta={meta} backHref={shell.sidebar ? studyHref(course?.course_id) : null} actions={actions} />
         {children}
       </div>

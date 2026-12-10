@@ -7,7 +7,7 @@
  */
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 const push = vi.fn();
 const replace = vi.fn();
@@ -120,6 +120,24 @@ describe("StudyListShell", () => {
     fireEvent.click(screen.getByRole("button", { name: /MA225/ }));
     fireEvent.click(await screen.findByRole("option", { name: /CS101/ }));
     expect(replace).toHaveBeenCalledWith("/quiz?course=c1&concept=n1", { scroll: false });
+  });
+
+  it("with the sidebar hidden, the title becomes the h1", async () => {
+    try {
+      renderPage();
+      await (await scopes()).findByRole("button", { name: /All concepts/ });
+      fireEvent.click(screen.getByRole("button", { name: "Hide study sidebar" }));
+      await waitFor(() => expect(screen.queryByTestId("study-sidebar")).toBeNull());
+      expect(screen.getAllByRole("heading", { level: 1 }).map(h => h.textContent)).toEqual(["Quizzes"]);
+      // The page stays on its course, its back chevron still there.
+      expect(screen.getByTestId("course").textContent).toBe("c2");
+      expect(screen.getByRole("link", { name: "Back to Study" })).toBeTruthy();
+      fireEvent.click(screen.getByTestId("study-sidebar-show"));
+      expect(await screen.findByTestId("study-sidebar")).toBeTruthy();
+      expect(screen.getByRole("heading", { level: 2, name: "Quizzes" })).toBeTruthy();
+    } finally {
+      window.sessionStorage.clear();
+    }
   });
 
   it("hide_study leaves the sidebar out, and the title becomes the h1", async () => {

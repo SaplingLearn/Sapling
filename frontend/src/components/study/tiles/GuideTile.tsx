@@ -66,7 +66,7 @@ function Progress({ done, total }: { done: number; total: number }) {
   );
 }
 
-/** Four numbers in the display face over their labels, a hairline between each. */
+/** Four numbers over their labels, a hairline between each. */
 function Figures({ counts }: { counts: Guide["counts"] }) {
   return (
     <dl className="m-0 flex gap-3 border-t border-border pt-3.5">
@@ -74,19 +74,25 @@ function Figures({ counts }: { counts: Guide["counts"] }) {
         // The label is the term, so it comes first for a reader; it is drawn under its number.
         <div key={figure.key} data-testid={`guide-tile-${figure.key}`} className={cn("flex min-w-0 flex-1 flex-col-reverse", i > 0 && "border-l border-border pl-3")}>
           <dt className="text-xs text-text-muted">{counts[figure.key] === 1 ? figure.one : figure.many}</dt>
-          <dd className="h-serif m-0 text-3xl text-text">{counts[figure.key]}</dd>
+          <dd className="h-sans m-0 text-2xl text-text tabular-nums">{counts[figure.key]}</dd>
         </div>
       ))}
     </dl>
   );
 }
 
-/** The two sides share the width 5 to 7 (the mock's 1 to 1.4), each wrapping under the other when narrow. */
+/**
+ * The two sides share the width 1 to 1.25 (near the mock's 1 to 1.4), the
+ * panel under the guide when narrow. Side by side once the Study tools column
+ * (StudyTools' `@container/tools`, the box's enclosing container) is 32rem:
+ * the box cannot query its own width, and a flex-wrap with fixed bases
+ * stacked it at a 1280px window, where the column is ~560px.
+ */
 function GuideBody({ guide, openHref, onNavigate }: { guide: Guide; openHref: string | null; onNavigate: Navigate }) {
   return (
-    <div className="flex flex-1 flex-wrap gap-x-6 gap-y-4.5">
-      <div className="flex min-w-0 shrink grow-5 basis-57.5 flex-col gap-2.5">
-        <h3 className="h-serif m-0 text-4xl text-text wrap-anywhere">{guide.title}</h3>
+    <div className="grid flex-1 gap-x-6 gap-y-4.5 @lg/tools:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+      <div className="flex min-w-0 flex-col gap-2.5">
+        <h3 className="h-sans m-0 text-2xl tracking-[-0.01em] text-text wrap-anywhere">{guide.title}</h3>
         <p data-testid="guide-tile-made" className="m-0 text-sm text-text-muted">{madeLine(guide)}</p>
         {guide.tags.length > 0 && (
           <ul aria-label="Guide tags" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
@@ -99,7 +105,7 @@ function GuideBody({ guide, openHref, onNavigate }: { guide: Guide; openHref: st
           </div>
         )}
       </div>
-      <div data-testid="guide-tile-panel" className="flex min-w-0 shrink grow-7 basis-75 flex-col justify-between gap-3.5 rounded-md bg-bg-subtle p-4">
+      <div data-testid="guide-tile-panel" className="flex min-w-0 flex-col justify-between gap-3.5 rounded-md bg-bg-subtle p-4">
         {/* Kept even when blank, so the counts stay at the foot of the panel. */}
         <div>
           {guide.mostRoom && (
@@ -120,7 +126,7 @@ function GuideBody({ guide, openHref, onNavigate }: { guide: Guide; openHref: st
 function GuideEmpty({ newHref, onNavigate }: { newHref: string; onNavigate: Navigate }) {
   return (
     <div data-testid="guide-tile-empty" className="flex flex-1 flex-col items-start justify-center gap-2 rounded-md bg-bg-subtle p-4">
-      <h3 className="h-serif m-0 text-2xl text-text">No study guide yet</h3>
+      <h3 className="h-sans m-0 text-xl text-text">No study guide yet</h3>
       <p className="m-0 mb-1.5 text-md text-text-dim">Make one from your course material, for an exam, an assignment or the whole course.</p>
       <TileAction link={{ label: "New study guide", href: newHref }} primary onNavigate={onNavigate} />
     </div>

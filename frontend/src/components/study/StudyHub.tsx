@@ -20,8 +20,9 @@
  *
  * Layout (2026-12, "2b"): the Study sidebar (title, course, what the page is
  * about, the daily goal) beside the main column: the green hero (readiness
- * and Up Next), then the concept list beside the study tools. On a narrow
- * container the sidebar stacks above the rest. The study tools leave for
+ * and Up Next), then the concept list beside the study tools. The sidebar is
+ * the Tutor's kind (./shell/StudyFrame.tsx): it hides, and collapses on its
+ * own when the frame is too narrow for both. The study tools leave for
  * pages of their own (@/lib/toolHrefs): Study Guide -> /study/guide,
  * Flashcards -> /flashcards, Quiz -> /quiz.
  */
@@ -170,7 +171,7 @@ function HubPage(props: {
 
   return (
     // The shared Study frame (./shell/StudyShell.tsx): the sidebar beside the
-    // main column once the hub is wide enough, whichever state the side nav is in.
+    // main column while the frame has room for both, whichever state the side nav is in.
     <StudyShell leaving={nav.leaving} sidebar={{
       courses: props.courses, courseId: cid, onPickCourse: props.onPickCourse, courseNote,
       groups: view.sidebar, selectedId: view.exam?.id ?? null, onSelect: selectExam,
@@ -197,7 +198,7 @@ function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: Return
   return (
     // Its own container: the hero splits in two, and the list sits beside the
     // tools, once THIS column is wide enough.
-    <div className="@container/main flex min-w-0 flex-1 flex-col gap-3 @4xl/hub:pt-1.5">
+    <div className="@container/main flex min-w-0 flex-1 flex-col gap-3">
       {/* Re-keyed on the course only: a course change turns the page (the
           entrance), a change of exam is tweened in place (useFlip). */}
       <ReadinessHero key={cid} scopeKey={view.exam?.id ?? ""} label={view.band.label} meta={meta} note={view.band.note}

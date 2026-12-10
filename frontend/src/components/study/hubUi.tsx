@@ -3,8 +3,9 @@
  * the pop-up surface, and the small glyphs the repo's Icon set doesn't carry.
  *
  * Type and colour come from the app tokens (globals.css), the ones the
- * Dashboard is built on. Titles and figures use the display face, as its
- * `.h-serif` does; micro labels are `.label-micro`; buttons are `.btn`.
+ * Dashboard is built on. The display face (`.h-serif`) is for the page's one
+ * title only; card titles, headings and figures use the sans (`.h-sans`);
+ * micro labels are `.label-micro`; buttons are `.btn`.
  */
 import React from "react";
 import { Icon } from "../Icon";

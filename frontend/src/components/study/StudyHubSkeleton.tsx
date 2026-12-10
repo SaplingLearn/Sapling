@@ -3,63 +3,28 @@
 import React from "react";
 import { cn } from "@/lib/cn";
 import { SkeletonBlock as B } from "../SkeletonBlock";
-import hub from "./StudyHub.module.css";
+import { StudyShellSkeleton } from "./shell/StudyShellSkeleton";
 
 /**
  * The Study hub while its courses and concepts load: the hub's own frame
- * (StudyHub.tsx: the sidebar beside the main column on a wide container,
- * above it on a narrow one), each part a few blocks the size of what will
- * land there, so nothing jumps when the data arrives and the "Add a course"
- * empty state is never flashed at a student who simply has not finished
- * loading. Width comes from the container, as the hub's does.
+ * (StudyHub.tsx: the Study frame with the sidebar's outline, shown or hidden
+ * as the hub will show it), each part of the main column a few blocks the
+ * size of what will land there, so nothing jumps when the data arrives and
+ * the "Add a course" empty state is never flashed at a student who simply has
+ * not finished loading. Width comes from the container, as the hub's does.
  */
 export function StudyHubSkeleton() {
   return (
-    <div role="status" aria-busy="true" aria-label="Loading your study hub" data-testid="study-skeleton"
-      className={cn(hub.page, "@container/hub min-h-full")}>
-      <div className={cn(hub.hubType, "flex flex-col gap-6 px-5 pt-2 pb-4 @3xl/hub:px-8 @3xl/hub:pt-4.5 @3xl/hub:pb-6 @4xl/hub:flex-row @4xl/hub:gap-8")}>
-        <Sidebar />
-        <div className="@container/main flex min-w-0 flex-1 flex-col gap-3 @4xl/hub:pt-1.5">
+    <div role="status" aria-busy="true" aria-label="Loading your study hub" data-testid="study-skeleton" className="h-full">
+      <StudyShellSkeleton>
+        <div className="@container/main flex min-w-0 flex-1 flex-col gap-3">
           <Hero />
           <div className="grid gap-6 pt-3 @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <Concepts />
             <Tools />
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-/** A row of the sidebar: a title over a date, and a figure. */
-function SideRow() {
-  return (
-    <div className="flex items-center gap-2.5 px-2.5 py-1.5">
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <B className="h-3 w-3/5 rounded-xs" />
-        <B className="h-2.5 w-2/5 rounded-xs" />
-      </div>
-      <B className="h-3 w-6 rounded-xs" />
-    </div>
-  );
-}
-
-/** The title (drawn, not faked: it never changes), the course picker, the
- *  rows, "Add an exam or quiz" and the daily goal (StudySidebar). */
-function Sidebar() {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5 @4xl/hub:w-62 @4xl/hub:shrink-0 @4xl/hub:border-r @4xl/hub:border-border @4xl/hub:pt-1.5 @4xl/hub:pr-6">
-      <div aria-hidden className="h-serif m-0 mb-3 text-5xl tracking-[-0.02em] text-text @4xl/hub:text-6xl">Study</div>
-      <B className="mb-3.5 h-9 w-full rounded-sm" />
-      <SideRow />
-      <B className="mx-2.5 mt-3.5 mb-1 h-3 w-12 rounded-xs" />
-      <SideRow />
-      <SideRow />
-      <B className="mt-3 h-8 w-full rounded-md" />
-      <div className="mt-3.5 border-t border-border px-2.5 pt-3.5 @4xl/hub:mt-auto">
-        <B className="h-3 w-full rounded-xs" />
-        <B className="mt-2 h-1.5 w-full rounded-full" />
-      </div>
+      </StudyShellSkeleton>
     </div>
   );
 }

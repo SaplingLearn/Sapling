@@ -17,8 +17,8 @@
 .home {
   /* Sizes with no step on the type / radius scales, named so they are not
      anonymous: the hero's title and figures. */
-  --fc-hero-title-size: 24px;
-  --fc-stat-size: 28px;
+  --fc-hero-title-size: 22px;
+  --fc-stat-size: 24px;
   /* A hairline on the olive hero. */
   --fc-hero-rule: color-mix(in srgb, var(--sidenav-fg) 22%, transparent);
   container-type: inline-size;
@@ -295,7 +295,7 @@
   display: flex; flex-direction: column;
   padding-left: var(--sp-12); border-left: 1px solid var(--border);
 }
-.tray .trayCount { margin-top: var(--sp-3); font-size: var(--fs-xl); line-height: 1.3; color: var(--text); }
+.tray .trayCount { margin-top: var(--sp-3); font-size: var(--fs-lg); line-height: 1.3; color: var(--text); }
 /* The selection as a bar of the columns' colours, each as wide as its share. */
 .trayMix { display: flex; gap: var(--sp-1); height: 6px; margin-top: var(--sp-4); overflow: hidden; border-radius: var(--r-full); background: var(--bg-subtle); }
 .trayMixSeg { display: block; flex: 1 0 0; height: 100%; background: var(--deck); transition: flex-grow var(--dur) var(--ease); }

@@ -5,59 +5,60 @@
  * Flashcards, Study guides, through ./StudyListShell.tsx) all render it, so
  * the sidebar is one thing in one place on all four.
  *
- * The sidebar sits beside the main column once the FRAME is wide enough
- * (`@container/hub`, whichever state the side nav is in), above it on a narrow
- * one. The main column is the caller's: the hub's hero and lists, or a list
- * page's header and sections.
+ * The layout is ./StudyFrame.tsx's (the Tutor's: the sidebar full height at
+ * the left, collapsing on its own when the frame is too narrow, a hide button
+ * and a reopen, a drawer on a phone). This file fills it with the sidebar and
+ * keeps what the sidebar opens that must outlive a phone's drawer: the daily
+ * goal's dialog. A pick in the drawer closes it.
  *
  * Props:
- *   sidebar   the StudySidebar's props (./../StudySidebar.tsx), or null for no
+ *   sidebar   the StudySidebar's props (../StudySidebar.tsx), or null for no
  *             sidebar (a list page while `hide_study` hides Study: its rows
  *             would lead into a page the student cannot open).
+ *   ownTitle  the main column has a title of its own (a list page's header);
+ *             without one (the hub) "Study" stands as the page's h1 while the
+ *             sidebar's is not shown.
  *   leaving   true while the page fades out on its way to a tool (the hub's
  *             `useToolNav`); off by default.
  *   children  the main column, then anything the page mounts beside it (a modal).
  *
- * Headings: the sidebar's "Study" is the page's h1, so a list page's title is
- * an h2 and its sections h3. Without the sidebar the title is the h1. Read the
- * levels with `useShellHeadings()` rather than hard-coding them.
+ * Headings: read the levels with `useShellHeadings()` rather than hard-coding
+ * them (./StudyFrame.tsx says how they follow the sidebar).
  */
 import React from "react";
-import { cn } from "@/lib/cn";
-import s from "../StudyHub.module.css";
 import { StudySidebar, type StudySidebarProps } from "../StudySidebar";
+import { GoalDialog } from "../SidebarGoal";
+import { StudyFrame, type RenderSide } from "./StudyFrame";
+
+export { useShellHeadings, type ShellHeadings } from "./StudyFrame";
 
 export interface StudyShellProps {
   sidebar: StudySidebarProps | null;
+  ownTitle?: boolean;
   leaving?: boolean;
   children: React.ReactNode;
 }
 
-/** The heading levels under the shell: the page title's, and its sections'. */
-export interface ShellHeadings {
-  title: "h1" | "h2";
-  section: "h2" | "h3";
+/** `fn`, after `first` (closing a phone's drawer) when there is one. */
+function after<A extends unknown[]>(first: (() => void) | null, fn: (...args: A) => void): (...args: A) => void {
+  return first ? (...args: A) => { first(); fn(...args); } : fn;
 }
 
-const WITH_SIDEBAR: ShellHeadings = { title: "h2", section: "h3" };
-const ALONE: ShellHeadings = { title: "h1", section: "h2" };
-const HeadingsContext = React.createContext<ShellHeadings>(WITH_SIDEBAR);
-
-/** The heading levels for a page title and its sections inside the shell. */
-export function useShellHeadings(): ShellHeadings {
-  return React.useContext(HeadingsContext);
-}
-
-export function StudyShell({ sidebar, leaving = false, children }: StudyShellProps) {
+export function StudyShell({ sidebar, ownTitle = false, leaving, children }: StudyShellProps) {
+  const [goalOpen, setGoalOpen] = React.useState(false);
+  const renderSide: RenderSide | null = sidebar && ((placement, layout) => {
+    const close = placement === "drawer" ? layout.closeDrawer : null;
+    return (
+      <StudySidebar {...sidebar}
+        onSelect={after(close, sidebar.onSelect)} onPickCourse={after(close, sidebar.onPickCourse)}
+        onAdd={sidebar.onAdd && after(close, sidebar.onAdd)} onManage={sidebar.onManage && after(close, sidebar.onManage)}
+        chrome={{ placement, onHide: layout.hide, onOpenGoal: after(close, () => setGoalOpen(true)) }} />
+    );
+  });
   return (
-    <HeadingsContext.Provider value={sidebar ? WITH_SIDEBAR : ALONE}>
-      <div className={cn(s.page, "@container/hub")}>
-        <div className={cn(s.hubType, "flex flex-col gap-6 px-5 pt-2 pb-4 @3xl/hub:px-8 @3xl/hub:pt-4.5 @3xl/hub:pb-6 @4xl/hub:flex-row @4xl/hub:gap-8",
-          leaving && s.leaving)}>
-          {sidebar && <StudySidebar {...sidebar} />}
-          {children}
-        </div>
-      </div>
-    </HeadingsContext.Provider>
+    <StudyFrame renderSide={renderSide} studyHeading={!ownTitle} leaving={leaving}>
+      {children}
+      {sidebar && <GoalDialog open={goalOpen} onClose={() => setGoalOpen(false)} daily={sidebar.daily} onSave={sidebar.onSaveGoal} />}
+    </StudyFrame>
   );
 }

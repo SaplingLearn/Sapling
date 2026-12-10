@@ -53,9 +53,13 @@ export function StudyTools(props: StudyToolsProps) {
   const cards = cardsTile({ topics, scope, courseLabel, cardCount, learnerNext, links });
   const guide = guideTile({ guides: records.guides, courseId, exam, now: today, links });
   return (
-    // Its own container: the two boxes sit side by side once IT is wide enough.
+    // Its own container: the two boxes sit side by side once IT is wide enough,
+    // and so do the Study guide box's two halves (GuideTile).
+    // `self-start`: as tall as the three boxes, not stretched to the concept
+    // list beside it (the guide box would take up the stretch, its panel a tall
+    // empty box with "Open guide" and the counts pushed below the fold).
     // data-testid: the Study tour points at it (components/tour/tours.ts).
-    <section aria-label="Study tools" data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-3">
+    <section aria-label="Study tools" data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-3 self-start">
       <div className={cn("grid gap-3", quiz && "@lg/tools:grid-cols-2")}>
         {quiz && <ModeTile {...quiz} onNavigate={nav.leaveTo} />}
         <ModeTile {...cards} onNavigate={nav.leaveTo} />

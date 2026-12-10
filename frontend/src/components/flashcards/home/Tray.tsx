@@ -67,7 +67,7 @@ export function Tray(props: TrayProps) {
           Clear
         </button>
       </div>
-      <div className={`h-serif ${h.trayCount}`} data-testid="flashcards-selection">
+      <div className={`h-sans ${h.trayCount}`} data-testid="flashcards-selection">
         {summary.concepts ? `${plural(summary.concepts, "concept")} · ${plural(summary.cards, "card")}` : "Nothing ticked yet"}
       </div>
       {/* The selection in the columns' colours. Always there (an empty track

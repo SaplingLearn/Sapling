@@ -3,9 +3,10 @@
  * The concept list: the course's concepts as open groups (its own categories,
  * or prerequisite layers when it has none: hubModel's `roadmapColumns`), each
  * a head (name, mastered count, a bar per concept) over one row per concept
- * (./ConceptRow.tsx). A long group folds its mastered rows into "N more
- * mastered". It took the place of the roadmap grid, with the same groups,
- * ring and menu.
+ * (./ConceptRow.tsx). A long group shows four rows (more only for the
+ * selected concept, Up Next and the selection's links), unmastered first, and
+ * folds the rest into "N more" ("N more mastered" when all are). It took the
+ * place of the roadmap grid, with the same groups, ring and menu.
  *
  * It follows the selected exam: `groups` then holds only the concepts that
  * exam covers, the label says "On this exam", and a change of exam is

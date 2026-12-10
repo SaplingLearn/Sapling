@@ -224,7 +224,8 @@ export interface RoadmapColumn {
   key: string;
   open: boolean;
   shown: RoadmapTile[];
-  /** The mastered tiles the closed column folds into "N more mastered". */
+  /** The tiles the closed column folds into "N more" ("N more mastered" when
+   *  all of them are): everything past COLUMN_LIMIT that is not pinned. */
   hidden: RoadmapTile[];
   /** "mastered/total" */
   frac: string;
@@ -246,7 +247,7 @@ export interface RoadmapMarks {
   covered?: Set<string> | null;
 }
 
-/** Tiles a column shows before it folds its mastered ones away. */
+/** Tiles a closed column shows (pinned ones may go past it). */
 const COLUMN_LIMIT = 4;
 
 function tileMaker(marks: RoadmapMarks): (t: Concept) => RoadmapTile {
@@ -274,16 +275,20 @@ function tileMaker(marks: RoadmapMarks): (t: Concept) => RoadmapTile {
 }
 
 /**
- * Which tiles of a long column stay when it is closed: everything unmastered
- * or pinned, topped up with mastered ones to COLUMN_LIMIT. `hidden` is the
- * rest whether or not the column is open (it is the "Show Less" count too).
+ * Which tiles of a long column stay when it is closed: at most COLUMN_LIMIT.
+ * Pinned tiles always stay, even past the limit; then unmastered ones, then
+ * mastered, each in column order, and the kept tiles keep the column's order.
+ * `hidden` is the rest whether or not the column is open (it is the "Show
+ * Less" count too).
  */
 function foldColumn(tiles: RoadmapTile[], open: boolean): { shown: RoadmapTile[]; hidden: RoadmapTile[] } {
   if (tiles.length <= COLUMN_LIMIT) return { shown: tiles, hidden: [] };
-  const keep = tiles.map(x => x.t.st !== "mastered" || x.pin);
+  const keep = tiles.map(x => x.pin);
   let kept = keep.filter(Boolean).length;
-  for (let i = 0; i < tiles.length && kept < COLUMN_LIMIT; i++) {
-    if (!keep[i]) { keep[i] = true; kept++; }
+  for (const wanted of [(x: RoadmapTile) => x.t.st !== "mastered", () => true]) {
+    for (let i = 0; i < tiles.length && kept < COLUMN_LIMIT; i++) {
+      if (!keep[i] && wanted(tiles[i])) { keep[i] = true; kept++; }
+    }
   }
   const hidden = tiles.filter((_, i) => !keep[i]);
   return { shown: open ? tiles : tiles.filter((_, i) => keep[i]), hidden };

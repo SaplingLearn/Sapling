@@ -94,7 +94,7 @@ export function GuidesNoneSaved({ onShowAll }: { onShowAll: () => void }) {
 export function GuidesLoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <div className={s.loadError} role="alert" data-testid="guides-load-error">
-      <div className={`h-serif ${s.loadErrorTitle}`}>Couldn&apos;t load your study guides</div>
+      <div className={`h-sans ${s.loadErrorTitle}`}>Couldn&apos;t load your study guides</div>
       <p>Your guides are safe. Check your connection and try again.</p>
       <Button variant="primary" data-testid="guides-load-retry" onClick={onRetry}>Try again</Button>
     </div>

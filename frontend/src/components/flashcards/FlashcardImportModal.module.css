@@ -47,8 +47,8 @@
   margin: 0;
   min-width: 0;
   color: var(--text);
-  font-size: var(--fs-2xl);
-  font-weight: 500;
+  font-size: var(--fs-xl);
+  font-weight: 600;
 }
 
 .lede {

@@ -5,7 +5,7 @@
  *
  *   ListHeader ....... back chevron, title, muted meta line, actions on the right
  *   NextAction ....... the green next-action block (the Study hero's look): the
- *                      tool's glyph, a kicker, a serif title, one sentence,
+ *                      tool's glyph, a kicker, a sans title, one sentence,
  *                      concept chips and two buttons. `aside` splits it in two
  *                      (the Study guides page's "It would start with").
  *   BarChartTile ..... a panel with a label, a small bar chart and a footnote
@@ -123,14 +123,15 @@ export function NextAction({ tool, kicker, title, body, chips, primary, secondar
       className={cn("grid min-w-0 content-start gap-4.5 rounded-lg bg-sidenav-bg px-5 py-5 text-sidenav-fg",
         aside && "@4xl/main:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @4xl/main:gap-x-6", className)}>
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex items-center gap-2.5">
-          {/* The tool's own tint (hubUi TOOL): a value read at runtime, so a style. */}
+        <div className="flex items-center gap-3">
+          {/* The tool's own tint (hubUi TOOL): a value read at runtime, so a style.
+              36px with a 20px glyph, the size the Study hub's tool boxes head with. */}
           <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-sm" style={{ background: look.bg, color: look.fg }}>
-            <Glyph name={look.icon} size={16} />
+            <Glyph name={look.icon} size={20} />
           </span>
-          <span className="text-sm">{kicker}</span>
+          <span className="text-md">{kicker}</span>
         </div>
-        <H className="m-0 font-display text-3xl leading-[1.15] font-semibold tracking-[-0.01em] text-sidenav-fg">{title}</H>
+        <H className="m-0 font-sans text-2xl leading-tight font-semibold tracking-[-0.01em] text-sidenav-fg">{title}</H>
         {body && <p className="m-0 text-md leading-normal">{body}</p>}
         {chips}
         {(primary || secondary) && (

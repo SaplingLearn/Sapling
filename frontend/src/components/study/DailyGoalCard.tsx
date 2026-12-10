@@ -155,7 +155,7 @@ function CustomRow({ edit, rowRef, inputRef }: { edit: GoalEdit; rowRef: RowRef;
 function Figure({ stats, onEdit, targetRef }: { stats: GoalStats; onEdit: () => void; targetRef: React.RefObject<HTMLButtonElement | null> }) {
   return (
     <div className={s.figure}>
-      <span className="font-display text-2xl font-semibold leading-none text-text">{stats.done}</span>
+      <span className="font-sans text-xl font-semibold leading-none text-text tabular-nums">{stats.done}</span>
       <span className={s.of}>of</span>
       <button ref={targetRef} type="button" className={s.target} onClick={onEdit}
         aria-label={`Daily goal: ${stats.goal} minutes. Change daily goal`} title="Change daily goal">

@@ -93,7 +93,7 @@ export function Hero({ courseId, columns, canSort, examples, figures, onSorted }
   return (
     <section className={h.hero} aria-labelledby="flashcards-hero-title">
       <div className={h.heroMain}>
-        <h2 id="flashcards-hero-title" className={`h-serif ${h.heroTitle}`}>What do you want to practice?</h2>
+        <h2 id="flashcards-hero-title" className={`h-sans ${h.heroTitle}`}>What do you want to practice?</h2>
         <p className={h.heroLede} data-testid="flashcards-practice-note">{HERO_PRACTICE_NOTE}</p>
         <form className={h.prompt} onSubmit={submit}>
           <input
@@ -125,7 +125,7 @@ export function Hero({ courseId, columns, canSort, examples, figures, onSorted }
           <div key={kind} className={h.stat} data-testid={`flashcards-figure-${kind}`}>
             {/* Label first for a reader; the stylesheet puts the figure on top. */}
             <dt className={h.statLabel}>{kind}</dt>
-            <dd className={`h-serif ${h.statFigure}`}>{figures ? figures[kind] : "–"}</dd>
+            <dd className={`h-sans ${h.statFigure}`}>{figures ? figures[kind] : "–"}</dd>
           </div>
         ))}
       </dl>

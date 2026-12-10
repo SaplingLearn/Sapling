@@ -73,11 +73,11 @@ function Figure({ label, meta, note, concepts, ready, selectedId, level, onSelec
     // selected concept, so centring never makes the figure jump.
     <div data-flip="band" className="relative flex min-w-0 flex-col justify-center gap-3.5 @3xl/main:pr-6">
       <div className="flex items-center gap-3.5">
-        <span data-testid="readiness-pct" data-flip="pct" className="font-display text-[length:--spacing(14)] leading-none font-semibold tracking-[-0.02em]">
+        <span data-testid="readiness-pct" data-flip="pct" className="font-sans text-[length:--spacing(12)] leading-none font-semibold tracking-[-0.03em] tabular-nums">
           {measured ? `${pct}%` : "–"}
         </span>
         <div className="flex min-w-0 flex-col items-start gap-0.5">
-          <h2 key={label} data-flip={`label:${label}`} {...FADE} className="m-0 font-display text-2xl leading-[1.2] font-semibold tracking-[-0.01em] text-sidenav-fg">{label}</h2>
+          <h2 key={label} data-flip={`label:${label}`} {...FADE} className="m-0 font-sans text-xl leading-[1.2] font-semibold tracking-[-0.01em] text-sidenav-fg">{label}</h2>
           {meta && <span key={meta} data-testid="readiness-meta" data-flip={`meta:${meta}`} {...FADE} className="text-sm">{meta}</span>}
           {measured && note && <span key={note} data-testid="readiness-unlinked-note" data-flip={`note:${note}`} {...FADE} className="text-sm leading-[1.3]">{note}</span>}
           <Trend points={ready.trend} />

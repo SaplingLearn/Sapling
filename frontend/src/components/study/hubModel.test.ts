@@ -278,11 +278,35 @@ describe("roadmapColumns", () => {
       expect(col.hidden).toEqual([]);
     });
 
-    it("folds mastered tiles away past four, keeping every unmastered one", () => {
+    it("keeps unmastered tiles first, topping up to four with mastered ones", () => {
       const col = column([...mastered, concept("u1", "review"), concept("u2", "new")]);
       // Both unmastered stay; mastered ones top the column up to four.
       expect(col.shown.map(x => x.t.id)).toEqual(["m1", "m2", "u1", "u2"]);
       expect(col.hidden.map(x => x.t.id)).toEqual(["m3", "m4", "m5"]);
+    });
+
+    it("shows four of a column of more than four unmastered, folding the rest", () => {
+      const unmastered = ["u1", "u2", "u3", "u4", "u5", "u6"].map(id => concept(id, "new"));
+      const col = column([mastered[0], ...unmastered]);
+      expect(col.shown.map(x => x.t.id)).toEqual(["u1", "u2", "u3", "u4"]);
+      expect(col.hidden.map(x => x.t.id)).toEqual(["m1", "u5", "u6"]);
+    });
+
+    it("keeps every pinned tile even past four", () => {
+      const sel = concept("u6", "new", { pre: ["u1", "u2", "u3"], post: ["u4"] });
+      const list = [...["u1", "u2", "u3", "u4", "u5"].map(id => concept(id, "new")), sel, concept("u7", "new")];
+      const col = column(list, { ...none, sel, rec: list[4] });
+      // The selection, its four links and Up Next: six pinned, all kept; u7 folds.
+      expect(col.shown.map(x => x.t.id)).toEqual(["u1", "u2", "u3", "u4", "u5", "u6"]);
+      expect(col.hidden.map(x => x.t.id)).toEqual(["u7"]);
+    });
+
+    it("keeps the column's order among the kept tiles", () => {
+      const list = [concept("u1", "new"), mastered[0], concept("u2", "review"), mastered[1], concept("u3", "progress"), mastered[2]];
+      const col = column(list, { ...none, rec: mastered[1] });
+      // Up Next (m2) is pinned, then u1..u3; they stay where the column had them.
+      expect(col.shown.map(x => x.t.id)).toEqual(["u1", "u2", "m2", "u3"]);
+      expect(col.hidden.map(x => x.t.id)).toEqual(["m1", "m3"]);
     });
 
     it("never folds away the selected concept, Up Next, or the selection's links", () => {

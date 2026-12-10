@@ -87,9 +87,15 @@ export function RoadmapColumnHead({ column }: { column: ColumnShape }) {
   );
 }
 
-/** The fold under a column: a dot per folded concept, "N more mastered" (or
- *  the caller's words), and "Show Less" while it is open. */
-export function RoadmapFold({ column, hidden, open, onToggle, more = (n) => `${n} more mastered` }: {
+/** "N more mastered" when every folded concept is mastered, else "N more". */
+function foldLabel(hidden: readonly Pick<Concept, "st">[]): string {
+  const n = hidden.length;
+  return hidden.every(t => t.st === "mastered") ? `${n} more mastered` : `${n} more`;
+}
+
+/** The fold under a column: a dot per folded concept, `foldLabel` (or the
+ *  caller's words), and "Show Less" while it is open. */
+export function RoadmapFold({ column, hidden, open, onToggle, more }: {
   column: Pick<ColumnShape, "key">;
   hidden: readonly Pick<Concept, "id" | "st">[];
   open: boolean;
@@ -99,7 +105,7 @@ export function RoadmapFold({ column, hidden, open, onToggle, more = (n) => `${n
   return (
     <button className={`${rm.fold} ${s.hoverMore}`} onClick={onToggle} data-flip={`fold:${column.key}`}>
       <span className={rm.foldDots}>{hidden.map(t => <span key={t.id} className={rm.foldDot} style={{ background: TC[t.st] }} />)}</span>
-      <span className={rm.foldLabel}>{open ? "Show Less" : more(hidden.length)}</span>
+      <span className={rm.foldLabel}>{open ? "Show Less" : more ? more(hidden.length) : foldLabel(hidden)}</span>
       <span className={open ? `${rm.foldChevron} ${rm.foldChevronOpen}` : rm.foldChevron}><Icon name="chevron-down" size={10} /></span>
     </button>
   );
