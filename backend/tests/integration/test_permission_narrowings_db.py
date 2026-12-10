@@ -268,7 +268,7 @@ def test_retrieval_believes_the_backend_and_drops_a_deleted_documents_chunks(wor
 
 
 def test_the_quiz_coverage_count_runs_as_the_service_role(world):
-    # services/quiz/grounding.py::_course_chunk_coverage filters on uploader_id.
+    # services/grounding/passages.py::course_chunk_coverage filters on uploader_id.
     where = f"course_id = 'pnar-course' AND (visibility = 'shared' OR uploader_id = '{B}')"
     _as(world, _api(B))
     _, err = _try(world, f"SELECT count(*) AS n FROM course_chunks WHERE {where}")

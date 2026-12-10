@@ -616,57 +616,55 @@ def _retrieve_sync(user_id: str, course_id, concept) -> grounding.Source:
     Returned as a `general` source carrying its chunks, which is what they
     are until the rerank has spoken.
 
-    The quiz's own composition of the shared retrieval, where it used to
-    borrow the old quiz's `_course_material`: that one returns each passage's
-    text and drops its similarity, and similarity is the `relevance` part of
-    an item's usefulness (§16.3). A material question would have scored 0
-    there and been dropped. It also retrieves five, where §6.2 asks for
-    eight because the rerank then throws some away.
+    Read through the grounding base (`grounding.profiles.quiz_passages`,
+    k = §6.2's eight, because the rerank then throws some away), not the old
+    quiz's `_course_material`: that one returns each passage's text and
+    drops its similarity, and similarity is the `relevance` part of an
+    item's usefulness (§16.3). A material question would have scored 0 there
+    and been dropped.
     """
+    from services import grounding as base
     from services.quiz.grounding import _resolve_bu_code
     from services.quiz_v2 import profiles
-    from services.rag_service import retrieve_chunks_detailed
-    from services.tutor import _get_catalog_chunk
 
     try:
         lookup = _resolve_bu_code(course_id)
         if not lookup.code:
             return grounding.Source(kind=grounding.GENERAL,
                                     retrieval_failed=lookup.failed)
-        try:
-            catalog = (_get_catalog_chunk(lookup.code) or "").strip()
-        except Exception:  # noqa: BLE001 - no catalog text is not a failure
-            catalog = ""
-        retrieval = retrieve_chunks_detailed(
-            grounding.query_for(concept.name,
-                                section=(concept.sections or (None,))[0]),
-            course_id=lookup.code, k=grounding.TOP_K, user_id=user_id,
+        found = base.read_passages(
+            user_id,
+            base.profiles.quiz_passages(
+                grounding.query_for(concept.name,
+                                    section=(concept.sections or (None,))[0]),
+                k=grounding.TOP_K, coverage=False,
+            ),
+            course_code=lookup.code, feature=base.profiles.QUIZ_V2,
         )
         chunks = grounding.cap_per_document([
             grounding.Chunk(
-                chunk_id=str(row["id"]),
-                text=str(row.get("chunk_text") or ""),
-                doc_id=str(row.get("doc_id") or "") or None,
-                similarity=float(row.get("similarity") or 0.0),
+                chunk_id=p.id,
+                text=p.text,
+                doc_id=p.doc_id,
+                similarity=float(p.similarity or 0.0),
             )
-            for row in retrieval.chunks
-            # A catalog row can rank into the results; it is the course's
+            # A catalog row can rank into the results (the base drops one
+            # that repeats the catalog block); it is the course's
             # description, not the student's material.
-            if isinstance(row, dict) and row.get("id")
-            and row.get("category") != "catalog"
-            and str(row.get("chunk_text") or "").strip() != catalog
+            for p in found.passages
+            if p.id and p.category != "catalog"
         ])
         # The profiles decide what the material SUPPORTS; the rerank decides
         # what is on topic.
-        found = profiles.profiles_for([c.chunk_id for c in chunks])
-        affordances = profiles.affordances_for_concept(found, concept.node_id)
+        stored = profiles.profiles_for([c.chunk_id for c in chunks])
+        affordances = profiles.affordances_for_concept(stored, concept.node_id)
     except Exception:  # noqa: BLE001 - general practice beats no practice
         logger.warning("quiz_v2: grounding failed for %s", concept.node_id,
                        exc_info=True)
         return grounding.Source(kind=grounding.GENERAL, retrieval_failed=True)
     return grounding.Source(
-        kind=grounding.GENERAL, chunks=tuple(chunks), has_catalog=bool(catalog),
-        affordances=affordances, retrieval_failed=retrieval.failed,
+        kind=grounding.GENERAL, chunks=tuple(chunks), has_catalog=bool(found.catalog),
+        affordances=affordances, retrieval_failed=found.failed,
     )
 
 
