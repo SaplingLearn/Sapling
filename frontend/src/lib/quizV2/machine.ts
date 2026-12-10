@@ -693,7 +693,9 @@ export const canWagerNow = (state: QuizV2State): boolean =>
  * being mid-feedback already.
  */
 export const canCheck = (state: QuizV2State, answered: boolean): boolean =>
-  state.phase === "answering" && answered && !needsWager(state);
+  // The wager is optional (owner decision 2026-12-09): it is asked for in
+  // the main round, never required.
+  state.phase === "answering" && answered;
 
 export const hintsTaken = (state: QuizV2State): number => state.hints.length;
 

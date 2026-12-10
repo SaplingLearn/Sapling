@@ -52,6 +52,7 @@ import {
   quizRequest,
   subjectConcepts,
   subjectOptions,
+  subjectPurpose,
 } from "./launcherModel";
 import { useDueReviews, useLauncherSetup, usePastQuizzes } from "./useLauncherData";
 
@@ -176,7 +177,8 @@ export function QuizLauncher() {
     autoStarted.current = true;
     const config = setup.config;
     const length = defaultLength(config);
-    const subject = defaultSubject(subjectOptions(setup.tiles, entry.concepts, Boolean(courseId)));
+    const offered = subjectOptions(setup.tiles, entry.concepts, Boolean(courseId));
+    const subject = defaultSubject(offered);
     const concepts = subjectConcepts(subject, setup.tiles, entry.concepts, questionsIn(config, length));
     if (concepts.length === 0) {
       // Nothing to build a quiz on: the home says so, with its ways out.
@@ -191,6 +193,7 @@ export function QuizLauncher() {
         concepts,
         length,
         preset: defaultPreset(config, setup.tiles),
+        purpose: subjectPurpose(subject, offered[0]?.label ?? ""),
       }),
     );
   }, [entry, setup.status, setup.config, setup.tiles, courseId, open]);
@@ -229,7 +232,7 @@ export function QuizLauncher() {
           Centred at the bento's own width: its tiles keep their size on a
           wide screen and the space around them grows.
           `tool-enter`: the Study tools' arrival fade (globals.css). */}
-      <div className="tool-enter mx-auto flex w-full max-w-280 min-w-0 flex-col gap-6 px-5 pt-4 pb-10 md:px-8 md:pt-6 md:pb-14">
+      <div className="tool-enter mx-auto flex w-full max-w-320 min-w-0 flex-col gap-6 px-4 pt-4 pb-10 md:px-6 md:pt-6 md:pb-14">
         <LauncherStatus
           failure={failure}
           onRetry={() => failure && void open(failure.kind, failure.body)}

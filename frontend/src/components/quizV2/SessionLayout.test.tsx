@@ -48,18 +48,18 @@ it("is a page of the app: in flow, the page's own ground, no takeover", () => {
   expect(root).toHaveAttribute("data-screen", "loading");
 });
 
-it("names the quiz in the house top bar, under 'Quiz'", () => {
+it("names the quiz in the house top bar, with no breadcrumb over it", () => {
   frame();
   const bar = screen.getByRole("banner");
   expect(within(bar).getByRole("heading", { level: 1 })).toHaveTextContent("Recursion");
-  expect(within(bar).getByText("Quiz", { selector: ".label-micro" })).toBeInTheDocument();
+  expect(bar.querySelector(".label-micro")).toBeNull();
   expect(screen.getByTestId("quiz-v2-title")).toHaveTextContent("Recursion");
 });
 
 it("puts every state in one column", () => {
   frame();
   const column = screen.getByTestId("quiz-v2-column");
-  expect(COLUMN).toBe("mx-auto w-full max-w-200 px-8 max-md:px-5");
+  expect(COLUMN).toBe("mx-auto w-full max-w-280 px-8 max-md:px-5");
   for (const cls of [...COLUMN.split(" "), ...COLUMN_STACK.split(" ")]) {
     expect(column.className.split(" ")).toContain(cls);
   }

@@ -176,6 +176,11 @@ export interface QuizV2AnswerResult {
 /** §3.1. */
 export interface QuizV2Session {
   id: string;
+  /** A few words on what the quiz is for ("Midterm 2: recursion and
+   *  Big-O"), written by a model alongside the questions. `null` until it
+   *  is written, and for good when it could not be: the screen then names
+   *  the quiz by its concepts. */
+  title?: string | null;
   course_id?: string | null;
   entry: string;
   status: QuizV2SessionStatus;
@@ -430,6 +435,9 @@ export interface QuizV2GenerateRequest {
   concepts?: string[];
   stopwatch_on?: boolean;
   prereq_warmups?: boolean;
+  /** What the student said they are studying for, in words ("Midterm 2",
+   *  "Whole course"). Only the title reads it. */
+  purpose?: string;
   /** §6.8: build twins of this set's blueprint questions. Present means
    *  the student's own paper chose the concepts and the types, so
    *  `concepts`, `preset` and `types` are not consulted. */
@@ -498,6 +506,8 @@ export interface QuizV2HistoryConcept {
  */
 export interface QuizV2HistoryRow {
   id: string;
+  /** The session's own title (`QuizV2Session.title`), when it has one. */
+  title?: string | null;
   course_id: string | null;
   completed_at: string | null;
   /** Questions in the session; answered and correct in its main round. */

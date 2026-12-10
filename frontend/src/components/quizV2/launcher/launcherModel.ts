@@ -19,6 +19,7 @@
  * the paper chooses the concepts and the question types.
  */
 
+import { levelFor, skillPercentOf, type SkillLevel } from "@/lib/levels";
 import { plural } from "@/lib/plural";
 import type { Document } from "@/lib/types";
 import { historyTitle, scorePercent } from "@/lib/quizV2/history";
@@ -167,7 +168,7 @@ export function subjectOptions(
     key: "course",
     subject: { kind: "course" },
     label: hasCourse ? "Whole course" : "All my courses",
-    sub: "The concepts that need the most work",
+    sub: "Weakest concepts first",
   });
   for (const exam of examsIn(tiles)) {
     out.push({
@@ -249,6 +250,11 @@ export function lengthChips(config: QuizV2Config): { value: string; label: strin
   return config.lengths.map((l) => ({ value: l.key, label: String(l.items) }));
 }
 
+/** The lengths as tiles: the question count, over the length's name. */
+export function lengthTiles(config: QuizV2Config): { key: string; label: string; sub: string }[] {
+  return config.lengths.map((l) => ({ key: l.key, label: String(l.items), sub: l.name }));
+}
+
 /** A minute a question when the config names no time for a type. */
 const FALLBACK_ITEM_MS = 60_000;
 
@@ -312,6 +318,8 @@ export function quizRequest(
     concepts: string[];
     length: string;
     preset: string;
+    /** What the student is studying for, in words: the title reads it. */
+    purpose?: string;
   },
 ): QuizV2GenerateRequest {
   return {
@@ -321,7 +329,18 @@ export function quizRequest(
     preset: pick.preset,
     types: presetTypes(config, pick.preset),
     concepts: pick.concepts,
+    ...(pick.purpose ? { purpose: pick.purpose } : {}),
   };
+}
+
+/**
+ * What a subject tells the title. An exam and the course say what the quiz
+ * is for; concepts a link named say nothing the concepts do not.
+ */
+export function subjectPurpose(subject: Subject, label: string): string | undefined {
+  if (subject.kind === "exam") return subject.exam;
+  if (subject.kind === "course") return label;
+  return undefined;
 }
 
 /** The length a quick review is (§16): short, whatever the home is set to. */
@@ -344,6 +363,7 @@ export function reviewRequest(
     concepts: plan.due.map((c) => c.concept_id),
     length: REVIEW_LENGTH,
     preset,
+    purpose: "Review of concepts due",
   });
 }
 
@@ -524,8 +544,12 @@ export function resumeLine(found: QuizV2Resumable | null): ResumeLine | null {
 // ── the mastery card ────────────────────────────────────────────────────────
 
 export interface MasterySummary {
-  /** Whole percent, the average shown mastery of the concepts. */
+  /** Whole percent, the average shown mastery of the concepts: 0–99, never
+   *  100, as every screen shows a skill (`skillPercentOf`). */
   percent: number;
+  /** How many of the concepts sit on each rung of the ladder (spec §13
+   *  A160): the same four levels the dashboard's course bars split by. */
+  levels: Record<SkillLevel, number>;
   /** "2 weak points · 1 due", or the concept furthest behind. */
   line: string;
 }
@@ -541,16 +565,19 @@ export function masterySummary(
 ): MasterySummary | null {
   const chosen = tiles.filter((t) => ids.has(t.concept_id));
   if (chosen.length === 0) return null;
-  const percent = Math.round((chosen.reduce((sum, t) => sum + t.mastery, 0) / chosen.length) * 100);
+  const percent = skillPercentOf(chosen.reduce((sum, t) => sum + t.mastery, 0) / chosen.length);
+  const levels: Record<SkillLevel, number> = { profic: 0, develop: 0, novice: 0, not_started: 0 };
+  // A concept with no measure yet is shown as 0: it is Not started.
+  for (const t of chosen) levels[levelFor(t.mastery > 0 ? t.mastery : null)] += 1;
   const weak = chosen.filter((t) => t.misconception).length;
   const due = chosen.filter((t) => dueIds.has(t.concept_id)).length;
   const parts = [
     weak > 0 ? plural(weak, "weak point") : "",
     due > 0 ? `${due} due` : "",
   ].filter(Boolean);
-  if (parts.length > 0) return { percent, line: parts.join(" · ") };
+  if (parts.length > 0) return { percent, levels, line: parts.join(" · ") };
   const lowest = chosen.reduce((a, b) => (b.mastery < a.mastery ? b : a));
-  return { percent, line: chosen.length > 1 ? `${lowest.name} is furthest behind` : lowest.name };
+  return { percent, levels, line: chosen.length > 1 ? `${lowest.name} is furthest behind` : lowest.name };
 }
 
 // ── where a session opens ───────────────────────────────────────────────────

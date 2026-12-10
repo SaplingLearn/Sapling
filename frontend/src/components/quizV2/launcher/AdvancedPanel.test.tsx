@@ -6,7 +6,7 @@
  * Drawn through the page rather than alone, because what matters is the
  * request each of its two buttons ends in.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -60,10 +60,11 @@ import { CONFIG, DOCUMENTS, PLAIN_TILES, SETUP } from "./fixtures";
 import { QuizLauncher } from "./QuizLauncher";
 
 /** The home, with the Advanced panel open. */
-const openPanel = async (query = "") => {
+/** Open the panel from the Start card's button for one of its two jobs. */
+const openPanel = async (query = "", mode: "pick" | "twin" = "pick") => {
   params.value = new URLSearchParams(query);
   render(<QuizLauncher />);
-  fireEvent.click(await screen.findByTestId("quiz-v2-advanced-open"));
+  fireEvent.click(await screen.findByTestId(mode === "pick" ? "quiz-v2-advanced-open" : "quiz-v2-twin-open"));
   return screen.findByTestId("quiz-v2-advanced");
 };
 
@@ -244,43 +245,31 @@ it("ends in the house footer: the note, Cancel, then the one primary, at one hei
 
 it("puts a file that could not be read in the footer's note, in place of the reason", async () => {
   api.readSet.mockRejectedValue(new Error("down"));
-  await openPanel();
-  fireEvent.click(screen.getByTestId("quiz-v2-advanced-mode-twin"));
+  await openPanel("", "twin");
   fireEvent.click(await screen.findByTestId("quiz-v2-twin-file-d1"));
   fireEvent.click(screen.getByTestId("quiz-v2-advanced-start"));
   const error = await screen.findByTestId("quiz-v2-twin-error");
   expect(error.parentElement?.tagName).toBe("FOOTER");
   expect(error).toHaveAttribute("role", "alert");
-  // It is the twin's: the other tab's footer does not carry it.
-  fireEvent.click(screen.getByTestId("quiz-v2-advanced-mode-pick"));
-  expect(screen.queryByTestId("quiz-v2-twin-error")).toBeNull();
 });
 
-// ── the switches, on one line ───────────────────────────────────────────────
+// ── one job per button ──────────────────────────────────────────────────────
 
-it("splits the panel's width between its two modes, each with a short name for a phone", async () => {
-  await openPanel();
-  // `Toggle` wraps what it cannot fit onto a second line inside its pill:
-  // the two names in full do not fit a 390px phone side by side.
-  const row = screen.getByTestId("quiz-v2-advanced-mode").parentElement!;
-  for (const cls of ["@container", "[&>div]:flex-nowrap", "[&>div>button]:flex-1"]) {
-    expect(row.className).toContain(cls);
-  }
-  const names = (id: string) =>
-    Array.from(screen.getByTestId(id).querySelectorAll("span > span > span")).map((el) => el.textContent);
-  expect(names("quiz-v2-advanced-mode-pick")).toEqual(["Choose what to cover", "What to cover"]);
-  expect(names("quiz-v2-advanced-mode-twin")).toEqual(["Copy an exam's format", "Copy an exam"]);
+it("opens on the job its button named, says which in its title, and has no switch", async () => {
+  const pick = await openPanel();
+  expect(screen.getByRole("dialog")).toHaveAccessibleName("Pick concepts");
+  expect(within(pick).queryByTestId("quiz-v2-advanced-mode")).toBeNull();
+  expect(within(pick).getByTestId("quiz-v2-advanced-concepts")).toBeInTheDocument();
+  cleanup();
+  await openPanel("", "twin");
+  expect(screen.getByRole("dialog")).toHaveAccessibleName("Copy an exam's format");
+  expect(await screen.findByTestId("quiz-v2-twin-file-d1")).toBeInTheDocument();
 });
 
-it("names a length by its count alone where the three names do not fit", async () => {
+it("shows each length as its count over its name, on the panel and the Start card", async () => {
   await openPanel();
-  const names = Array.from(screen.getByTestId("quiz-v2-advanced-length-standard").querySelectorAll("span > span > span"));
-  expect(names.map((el) => el.textContent)).toEqual(["Standard 12", "12"]);
-  // One of the two is shown, by the field's own width.
-  expect(names[0].className).toContain("@max-2xs:hidden");
-  expect(names[1].className).toContain("@2xs:hidden");
-  // The Start card's are the counts already.
-  expect(screen.getByTestId("quiz-v2-length-standard")).toHaveTextContent(/^12$/);
+  expect(screen.getByTestId("quiz-v2-advanced-length-standard")).toHaveTextContent(/^12Standard$/);
+  expect(screen.getByTestId("quiz-v2-length-standard")).toHaveTextContent(/^12Standard$/);
 });
 
 // ── style and length ────────────────────────────────────────────────────────
@@ -289,8 +278,8 @@ it("calls the style and the length what the Start card calls them", async () => 
   const panel = await openPanel();
   const labels = (root: HTMLElement) =>
     Array.from(root.querySelectorAll(".label-micro")).map((el) => el.textContent);
-  expect(labels(screen.getByTestId("quiz-v2-start-card"))).toEqual(["Studying for", "Style", "Length"]);
-  expect(labels(panel)).toEqual(["Concepts", "Unit 2", "Unit 1", "Files", "Style", "Length"]);
+  expect(labels(screen.getByTestId("quiz-v2-start-card"))).toEqual(["Studying for", "Length", "Style"]);
+  expect(labels(panel)).toEqual(["Concepts", "Unit 2", "Unit 1", "Files", "Length", "Style"]);
 });
 
 it("draws the files while they load as rows in outline", async () => {
@@ -314,8 +303,9 @@ it("sends the length and the question mix the student picked", async () => {
 
 it("offers the config's mixes, without Custom mix", async () => {
   await openPanel();
-  fireEvent.click(screen.getByTestId("quiz-v2-advanced-mix"));
-  const offered = screen.getAllByRole("option").map((o) => o.getAttribute("data-testid"));
+  const offered = within(screen.getByTestId("quiz-v2-advanced-mix"))
+    .getAllByRole("radio")
+    .map((o) => o.getAttribute("data-testid"));
   // The course has an exam, so "Best for next exam" stands for the exam mix.
   expect(offered).toEqual([
     "quiz-v2-advanced-mix-option-ai_next_exam",
@@ -326,8 +316,9 @@ it("offers the config's mixes, without Custom mix", async () => {
 it("offers the generic exam mix to a course with no exam", async () => {
   api.setup.mockResolvedValue({ ...SETUP, concepts: PLAIN_TILES });
   await openPanel();
-  fireEvent.click(screen.getByTestId("quiz-v2-advanced-mix"));
-  const offered = screen.getAllByRole("option").map((o) => o.getAttribute("data-testid"));
+  const offered = within(screen.getByTestId("quiz-v2-advanced-mix"))
+    .getAllByRole("radio")
+    .map((o) => o.getAttribute("data-testid"));
   expect(offered).toEqual([
     "quiz-v2-advanced-mix-option-exam_style",
     "quiz-v2-advanced-mix-option-learn",
@@ -339,17 +330,16 @@ it("starts from the home's length, and leaves the home's alone", async () => {
   render(<QuizLauncher />);
   fireEvent.click(await screen.findByTestId("quiz-v2-length-quick"));
   fireEvent.click(screen.getByTestId("quiz-v2-advanced-open"));
-  expect(screen.getByTestId("quiz-v2-advanced-length-quick")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByTestId("quiz-v2-advanced-length-quick")).toHaveAttribute("aria-checked", "true");
   fireEvent.click(screen.getByTestId("quiz-v2-advanced-length-deep"));
   fireEvent.click(screen.getByTestId("quiz-v2-advanced-cancel"));
-  expect(screen.getByTestId("quiz-v2-length-quick")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByTestId("quiz-v2-length-quick")).toHaveAttribute("aria-checked", "true");
 });
 
 // ── copy an exam's format ───────────────────────────────────────────────────
 
 const toTwin = async () => {
-  await openPanel();
-  fireEvent.click(screen.getByTestId("quiz-v2-advanced-mode-twin"));
+  await openPanel("", "twin");
   await screen.findByTestId("quiz-v2-twin-files");
 };
 
@@ -437,8 +427,7 @@ it("says so when the file cannot be read", async () => {
 
 it("has no upload: a student with no files is sent to Library", async () => {
   api.documents.mockResolvedValue({ documents: [] });
-  await openPanel();
-  fireEvent.click(screen.getByTestId("quiz-v2-advanced-mode-twin"));
+  await openPanel("", "twin");
   expect(await screen.findByTestId("quiz-v2-files-library")).toHaveAttribute("href", "/library");
   expect(document.querySelector('input[type="file"]')).toBeNull();
   expect(screen.getByTestId("quiz-v2-advanced-start")).toBeDisabled();

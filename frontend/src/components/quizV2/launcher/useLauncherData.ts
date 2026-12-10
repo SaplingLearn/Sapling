@@ -11,7 +11,7 @@
 
 import React from "react";
 
-import { getDocuments, getGraph } from "@/lib/api";
+import { getDocuments } from "@/lib/api";
 import {
   fetchQuizV2Config,
   fetchQuizV2History,
@@ -26,7 +26,10 @@ import type {
   QuizV2Resumable,
   QuizV2ReviewPlan,
 } from "@/lib/quizV2/types";
-import type { Document, GraphEdge } from "@/lib/types";
+import { apiToGraphNode, type GraphNode } from "@/lib/data";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
+import type { GraphNode as ApiNode, Document, GraphEdge } from "@/lib/types";
 
 /** How many finished quizzes the home asks for. */
 export const HISTORY_ROWS = 20;
@@ -185,27 +188,24 @@ export function useLibraryFiles(userId: string, wanted: boolean): LibraryFiles {
   return state;
 }
 
-const NO_EDGES: GraphEdge[] = [];
+export interface ConceptGraphData {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+const NO_GRAPH: ConceptGraphData = { nodes: [], edges: [] };
 
 /**
- * The links between the student's concepts, for the concept map's lines.
- *
- * One read of the graph, whatever the course: the map keeps only the links
- * among the concepts it draws. A failed read draws the map without lines.
+ * The student's graph, for the concept map: the same nodes, links and
+ * course colours the dashboard draws, through the same shared reads. The
+ * map keeps only the concepts on the home. A failed read draws no map.
  */
-export function useConceptLinks(userId: string, enabled: boolean): GraphEdge[] {
-  const [edges, setEdges] = React.useState<GraphEdge[]>(NO_EDGES);
-  React.useEffect(() => {
-    if (!userId || !enabled) return;
-    let live = true;
-    void getGraph(userId)
-      .then((graph) => {
-        if (live) setEdges((graph.edges ?? []) as GraphEdge[]);
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [userId, enabled]);
-  return edges;
+export function useConceptGraph(userId: string): ConceptGraphData {
+  const graph = useRead(userId ? reads.graph(userId, "") : null);
+  const courseList = useRead(userId ? reads.courses(userId) : null);
+  return React.useMemo(() => {
+    const courses = courseList.data?.courses ?? [];
+    const nodes = ((graph.data?.nodes ?? []) as ApiNode[]).map((n) => apiToGraphNode(n, courses));
+    return nodes.length === 0 ? NO_GRAPH : { nodes, edges: (graph.data?.edges ?? []) as GraphEdge[] };
+  }, [graph.data, courseList.data]);
 }

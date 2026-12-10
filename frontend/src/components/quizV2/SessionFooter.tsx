@@ -19,6 +19,7 @@ import { Icon } from "@/components/Icon";
 import { Button } from "@/components/ui/Button";
 import { ProgressDots } from "@/components/ui/ProgressDots";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 import type { QuizV2Wager } from "@/lib/quizV2/types";
 
@@ -26,37 +27,44 @@ import { Raised, quizStyles as s } from "./kit";
 import { WAGERS } from "./SessionChrome";
 
 export interface SessionFooterProps {
-  /** The row's left end: "How sure?". */
+  /** The row's left end: the keyboard shortcuts button. */
+  start?: React.ReactNode;
+  /** The row's centre: how sure. */
   leading?: React.ReactNode;
-  /** After the spacer, in order: help, the opt-out, the primary last. */
+  /** The row's right end, in order: the opt-out, the primary last. */
   children?: React.ReactNode;
 }
 
-export function SessionFooter({ leading, children }: SessionFooterProps) {
+/**
+ * The bottom bar: shortcuts on the left, how sure in the centre, the
+ * buttons on the right. Three columns from a tablet up, so the centre is
+ * the bar's own centre whatever the two ends hold; on a phone one row
+ * that wraps, the buttons kept together at its end.
+ */
+export function SessionFooter({ start, leading, children }: SessionFooterProps) {
   return (
-    <div className="flex min-h-9 flex-wrap items-center gap-2" data-testid="quiz-v2-footer">
-      {leading}
-      {/* One group, pushed to the row's end. The buttons used to be loose
-          beside a spacer, so on a phone the row broke between them: the
-          retry round left Check alone at the start of a second line, and
-          the answering row sat left where the verdict's row sits right. */}
+    <div
+      className="flex min-h-9 flex-wrap items-center gap-2 md:grid md:grid-cols-[1fr_auto_1fr] md:gap-4"
+      data-testid="quiz-v2-footer"
+    >
+      <div className="flex items-center max-md:hidden">{start}</div>
+      {leading ? <div className="flex justify-center">{leading}</div> : <span aria-hidden="true" />}
       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">{children}</div>
     </div>
   );
 }
 
-/** What the row says once a hint has fixed the wager. */
-export const HINTED_NOTE = "Hints used: wager set to Unsure.";
-
 /**
- * How sure are you? (§9.2): required before Check in the main round.
+ * How sure are you? (§9.2): asked for in the main round, never required
+ * (owner decision 2026-12-09). The three choices say what they ask on their
+ * own, so the label is for a screen reader only.
  *
  * The house `SegmentedControl` (the look of the Tutor's own "How sure?"),
  * under a visible label. A radiogroup, so arrow keys move between the
  * options; the 1/2/3 shortcuts are a shortcut, not the only way in.
  *
- * Hints force Unsure (`HINTED_NOTE`): a student who needed help cannot
- * still claim Certain, so the other two stop being choices.
+ * Hints force Unsure: a student who needed help cannot still claim
+ * Certain, so the other two stop being choices, and say why.
  */
 export function HowSure({
   value,
@@ -72,8 +80,8 @@ export function HowSure({
 }) {
   const labelId = React.useId();
   return (
-    <div className="flex items-center gap-3">
-      <span id={labelId} className="text-sm whitespace-nowrap text-text-muted">
+    <div className="flex items-center">
+      <span id={labelId} className="sr-only">
         How sure?
       </span>
       <SegmentedControl<QuizV2Wager | "">
@@ -190,12 +198,15 @@ export function CheckButton({
 
 /** Skip, the ghost opt-out, with a lock until §5.3 has opened it. */
 export function SkipButton({ open, onSkip }: { open: boolean; onSkip: () => void }) {
-  return (
+  const button = (
     <Button
       variant="ghost"
-      // Locked is the house's unavailable button (muted ink, no fade), and
-      // still takes the press: the press is what asks why.
+      // Locked is the house's unavailable button (muted ink, no fade). Its
+      // tooltip says what unlocks it; nothing pops up over the question.
       aria-disabled={!open}
+      // The tooltip is for the pointer; the reason is in the name for a
+      // screen reader (Radix's trigger owns aria-describedby).
+      aria-label={open ? undefined : `Skip, locked. ${SKIP_LOCKED}.`}
       onClick={onSkip}
       data-testid="quiz-v2-skip"
     >
@@ -203,4 +214,7 @@ export function SkipButton({ open, onSkip }: { open: boolean; onSkip: () => void
       Skip
     </Button>
   );
+  return open ? button : <Tooltip content={SKIP_LOCKED}>{button}</Tooltip>;
 }
+
+const SKIP_LOCKED = "Use all 3 hints to unlock Skip";

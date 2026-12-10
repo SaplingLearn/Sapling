@@ -33,7 +33,7 @@ import { quizStyles as s } from "./kit";
 
 /** The frame's column, shared by every state. The summary and the question
  *  card drop into it and bring no page padding of their own. */
-export const COLUMN = "mx-auto w-full max-w-200 px-8 max-md:px-5";
+export const COLUMN = "mx-auto w-full max-w-280 px-8 max-md:px-5";
 /** The column's own stack: its top and bottom inset and the one gap. */
 export const COLUMN_STACK = "flex min-w-0 flex-1 flex-col gap-4 pt-6 pb-14";
 
@@ -76,17 +76,20 @@ export function QuizFrame({ screen, title, exit, actions, footer, children }: Qu
       data-screen={screen}
     >
       <TopBar
-        breadcrumb="Quiz"
+        // More air above the title: the quiz's bar is the only thing at the
+        // top of a focused screen, and at the house inset it sat squeezed
+        // against the window's edge.
+        className="pt-9 pb-5 max-md:pt-6"
         title={
           <span
             data-testid="quiz-v2-title"
             title={title}
             // `TopBar` wraps its actions under a title they do not fit
-            // beside, and its title cannot shrink. On a phone the question
-            // screen's bar holds two controls after the title, so the title
-            // is held to what is left of a 390px row (136px) and cut with an
-            // ellipsis past it.
-            className={cn(Boolean(actions) && "max-sm:block max-sm:max-w-34 max-sm:truncate")}
+            // beside, and its title cannot shrink. On a phone the bar holds
+            // a control after the title (the way out, and on some screens
+            // more), so the title is held to what is left of a 390px row
+            // and cut with an ellipsis past it.
+            className={cn("max-sm:block max-sm:truncate", actions ? "max-sm:max-w-34" : "max-sm:max-w-56")}
           >
             {title}
           </span>
@@ -166,13 +169,11 @@ export function ShortcutsButton({
 }) {
   return (
     <Popover open={open} onOpenChange={() => onToggle()}>
-      {/* The card hangs from this, which is the button's own box. On a
-          phone the button is gone, and a narrow window with a keyboard can
-          still ask for the card with `?`: there the anchor is the bar's
-          lower right corner, out of the row, so the card has somewhere to
-          hang from and the row holds no gap for it. */}
+      {/* The card hangs from this, which is the button's own box, at the
+          start of the bottom bar. On a phone the button is gone (there is
+          no keyboard), and the anchor keeps no width in the row. */}
       <PopoverAnchor asChild>
-        <span className="inline-flex shrink-0 max-md:absolute max-md:right-8 max-md:bottom-0">
+        <span className="inline-flex shrink-0">
           <PopoverTrigger asChild>
             <Button
               aria-label="Keyboard shortcuts"
@@ -270,7 +271,10 @@ export function SessionLayout({
           </>
         }
       >
-        <div className="flex flex-col gap-4" data-testid="quiz-v2-session">
+        {/* `my-auto`: centred in the space between the two bars, so a short
+            question does not sit at the top with a hole under it. A tall one
+            is taller than the space and starts at the top as before. */}
+        <div className="my-auto flex flex-col gap-4" data-testid="quiz-v2-session">
           {progress}
           <div
             key={`body:${slideKey}`}

@@ -554,13 +554,14 @@ describe("mastery across the session (§9.5)", () => {
 });
 
 describe("the wager (§9.2)", () => {
-  it("is required before Check in the main round", () => {
+  it("is asked for in the main round, but never blocks Check", () => {
+    // Owner decision 2026-12-09: optional.
     const state = answering();
     expect(needsWager(state)).toBe(true);
-    expect(canCheck(state, true)).toBe(false);
+    expect(canCheck(state, true)).toBe(true);
   });
 
-  it("unblocks Check once given", () => {
+  it("keeps Check open once given", () => {
     const state = run([{ type: "answer/wager", wager: "certain" }], answering());
     expect(canCheck(state, true)).toBe(true);
   });

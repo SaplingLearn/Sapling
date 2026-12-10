@@ -51,15 +51,17 @@ export function DueCard({ plan, loading, busy, starting, onStart, focused = fals
       tabIndex={-1}
       title="Due for review"
       aria-busy={loading || undefined}
-      className={cn("outline-none focus-visible:border-accent", className)}
+      className={cn("outline-none", className)}
+      bodyClassName="group-focus-visible/tile:border-accent"
       testid="quiz-v2-due-card"
     >
       {loading ? (
         <DueLoading />
       ) : !plan || due.length === 0 ? (
-        <p className={FIGURE} data-testid="quiz-v2-due-none">
-          All caught up
-        </p>
+        <div className="flex flex-col gap-1" data-testid="quiz-v2-due-none">
+          <p className={FIGURE}>All caught up</p>
+          <p className={NOTE}>Concepts you practise come back here when it is time to review them.</p>
+        </div>
       ) : (
         <>
           <div className="flex flex-col gap-1">

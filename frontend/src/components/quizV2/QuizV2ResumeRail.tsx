@@ -106,10 +106,12 @@ export function QuizV2ResumeRail({ courseId, now }: QuizV2ResumeRailProps) {
   if (!session || total === 0) return null;
 
   const scope = historyTitle({ concepts: found?.concepts ?? [] });
+  const own = session.title?.trim();
   return (
     <HubResumeCard
-      // The frame names it "<scope> quiz"; with no named concept, "Your quiz".
-      title={scope === "Your quiz" ? scope : `${scope} quiz`}
+      // The quiz's own title as it is; else the frame names it "<scope>
+      // quiz", and with no named concept, "Your quiz".
+      title={own || (scope === "Your quiz" ? scope : `${scope} quiz`)}
       done={found?.progress?.answered ?? 0}
       total={total}
       pausedLabel={pausedLabel(pausedAt(session), now ?? readAt ?? 0) ?? undefined}

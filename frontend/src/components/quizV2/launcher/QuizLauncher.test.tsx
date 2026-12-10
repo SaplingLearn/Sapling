@@ -118,7 +118,7 @@ it("opens on the student's first course, with the whole course chosen", async ()
   expect(await screen.findByTestId("quiz-v2-start-card")).toBeInTheDocument();
   expect(api.setup).toHaveBeenCalledWith("u1", { courseId: "c1" });
   expect(screen.getByTestId("quiz-v2-subject")).toHaveTextContent("Whole course");
-  expect(screen.getByTestId("quiz-v2-length-standard")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByTestId("quiz-v2-length-standard")).toHaveAttribute("aria-checked", "true");
   expect(screen.getByTestId("quiz-v2-length-quick")).toHaveTextContent("5");
   // The whole course on a Standard 12 is the twelve neediest, here all four.
   expect(screen.getByTestId("quiz-v2-start-summary")).toHaveTextContent("4 concepts · about");
@@ -129,17 +129,15 @@ it("says what the quiz is on, and how many concepts that is, once", async () => 
   view();
   await screen.findByTestId("quiz-v2-start-card");
   choose("exam:Midterm 1");
-  const home = screen.getByTestId("quiz-v2-home");
-  // The Start card's own choice names it; no other card repeats the name.
-  expect(home.textContent!.split("Midterm 1")).toHaveLength(2);
-  expect(screen.getByTestId("quiz-v2-subject")).toHaveTextContent("Midterm 1");
-  // Its summary counts the concepts; the map's caption is only its key.
-  expect(home.textContent!.split("2 concepts")).toHaveLength(2);
+  // The chosen tile names it; the summary counts the concepts; the map's
+  // caption is only its key.
+  expect(screen.getByTestId("quiz-v2-subject-option-exam:Midterm 1")).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByTestId("quiz-v2-start-summary")).toHaveTextContent(/^2 concepts/);
   expect(screen.getByTestId("quiz-v2-concept-map-caption")).toHaveTextContent(/^This quiz$/);
   expect(screen.getByTestId("quiz-v2-mastery-card")).toHaveTextContent(/^Your mastery35%/);
 });
 
-it("draws every tile as one card, with one title style and one gap", async () => {
+it("titles every tile above its box, and keeps one gap", async () => {
   api.history.mockResolvedValue({
     sessions: [
       { id: "qs_7", course_id: "c1", completed_at: null, questions: 5, answered: 5, correct: 4, concepts: [] },
@@ -151,8 +149,15 @@ it("draws every tile as one card, with one title style and one gap", async () =>
     screen.getByTestId(`quiz-v2-${id}`),
   );
   for (const tile of tiles) {
-    expect(tile).toHaveClass("card");
-    expect(tile).toHaveTwStyle({ padding: "20px" });
+    // The title sits above the box, never inside it.
+    expect(tile).not.toHaveClass("card");
+    const box = tile.querySelector(":scope > .card");
+    expect(box).not.toBeNull();
+    expect(box!.querySelector("h2")).toBeNull();
+    // The map's graph and History's rows run to their boxes' edges; every
+    // other box has the inset.
+    const edgeToEdge = ["quiz-v2-concept-map", "quiz-v2-history"].includes(tile.dataset.testid!);
+    expect(box).toHaveTwStyle({ padding: edgeToEdge ? "0px" : "20px" });
     // All five sit in the one grid, so the gap between any two is the grid's.
     expect(tile.parentElement).toBe(tiles[0].parentElement);
   }
@@ -165,7 +170,7 @@ it("draws every tile as one card, with one title style and one gap", async () =>
     "History",
   ]);
   expect(new Set(titles.map((h) => h.className)).size).toBe(1);
-  expect(tiles[0].parentElement).toHaveTwStyle({ gap: "16px" });
+  expect(tiles[0].parentElement).toHaveTwStyle({ gap: "24px" });
 });
 
 it("keeps the buttons that sit side by side at one height, the primary last", async () => {
@@ -190,6 +195,8 @@ it("starts a whole-course quiz on the concepts that need the most work", async (
     preset: "ai_next_exam",
     types: ["mc", "short"],
     concepts: ["n4", "n1", "n2", "n3"],
+    // The title reads what the quiz is for.
+    purpose: "Whole course",
   });
   // Its own page, which comes back to the quiz home.
   await waitFor(() =>
@@ -227,8 +234,9 @@ it("starts a quiz for one exam on that exam's concepts", async () => {
 
 it("offers one choice per exam, after the whole course", async () => {
   view();
-  fireEvent.click(await screen.findByTestId("quiz-v2-subject"));
-  const options = screen.getAllByRole("option").map((o) => o.getAttribute("data-testid"));
+  const options = within(await screen.findByTestId("quiz-v2-subject"))
+    .getAllByRole("radio")
+    .map((o) => o.getAttribute("data-testid"));
   expect(options).toEqual([
     "quiz-v2-subject-option-course",
     "quiz-v2-subject-option-exam:Midterm 1",
@@ -274,13 +282,14 @@ it("says what is due and starts a quick review of it", async () => {
     preset: "ai_next_exam",
     types: ["mc", "short"],
     concepts: ["n2", "n1"],
+    purpose: "Review of concepts due",
   });
 });
 
 it("says so once when nothing is due", async () => {
   view();
   await screen.findByTestId("quiz-v2-due-none");
-  expect(screen.getByTestId("quiz-v2-due-card")).toHaveTextContent(/^Due for reviewAll caught up$/);
+  expect(screen.getByTestId("quiz-v2-due-card")).toHaveTextContent(/^Due for reviewAll caught upConcepts you practise come back here/);
   expect(screen.queryByTestId("quiz-v2-due-start")).toBeNull();
 });
 
@@ -314,9 +323,7 @@ it("keeps the page working when the due read fails", async () => {
 // ── the concept map and the mastery card ────────────────────────────────────
 
 const litIds = () =>
-  Array.from(screen.getByTestId("quiz-v2-concept-map").querySelectorAll("[data-lit]"))
-    .map((g) => g.getAttribute("data-testid")!.replace("quiz-v2-map-node-", ""))
-    .sort();
+  (screen.getByTestId("quiz-v2-concept-graph").getAttribute("data-lit") ?? "").split(" ").filter(Boolean).sort();
 
 it("lights the concepts the Start card would quiz, and the mastery card follows", async () => {
   view();

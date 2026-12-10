@@ -2,7 +2,6 @@
 
 import React from "react";
 
-import { CustomSelect } from "@/components/CustomSelect";
 import { Toggle } from "@/components/ui/Toggle";
 import { cn } from "@/lib/cn";
 import type { QuizV2Preset } from "@/lib/quizV2/types";
@@ -117,6 +116,8 @@ export interface StyleAndLengthProps {
   styleTestId: string;
   /** The toggle's testid; each option is `<lengthTestId>-<key>`. */
   lengthTestId: string;
+  /** The two fields' wrapper. `contents` puts them in the caller's grid. */
+  className?: string;
 }
 
 /**
@@ -124,38 +125,34 @@ export interface StyleAndLengthProps {
  * two fields, under the same two names, on the Start card and in the
  * Advanced panel.
  */
-export function StyleAndLength(props: StyleAndLengthProps) {
+/** Length: the quiz's sizes as one switch. */
+export function LengthField({
+  lengths,
+  length,
+  onLength,
+  testid,
+}: {
+  lengths: StyleAndLengthProps["lengths"];
+  length: string;
+  onLength: (key: string) => void;
+  /** The toggle's testid; each option is `<testid>-<key>`. */
+  testid: string;
+}) {
   const lengthId = React.useId();
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Style">
-        <CustomSelect
-          value={props.preset}
-          options={props.presets.map((p) => ({
-            value: p.key,
-            label: p.name,
-            description: p.blurb || undefined,
+    <Field label="Length" labelId={lengthId}>
+      <div className={TOGGLE_ROW}>
+        <Toggle
+          options={lengths.map((l) => ({
+            value: l.value,
+            label: <FitLabel short={l.short}>{l.label}</FitLabel>,
           }))}
-          onChange={props.onPreset}
-          ariaLabel="Style"
-          className="w-full"
-          testId={props.styleTestId}
+          value={length}
+          onChange={onLength}
+          testid={testid}
+          labelledBy={lengthId}
         />
-      </Field>
-      <Field label="Length" labelId={lengthId}>
-        <div className={TOGGLE_ROW}>
-          <Toggle
-            options={props.lengths.map((l) => ({
-              value: l.value,
-              label: <FitLabel short={l.short}>{l.label}</FitLabel>,
-            }))}
-            value={props.length}
-            onChange={props.onLength}
-            testid={props.lengthTestId}
-            labelledBy={lengthId}
-          />
-        </div>
-      </Field>
-    </div>
+      </div>
+    </Field>
   );
 }

@@ -16,10 +16,9 @@ import Link from "next/link";
 import { Skeleton } from "@/components/Skeleton";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { cn } from "@/lib/cn";
 
-import { HomeCard } from "./homeKit";
+import { HomeCard, NOTE } from "./homeKit";
 import type { HistoryLine, ResumeLine } from "./launcherModel";
 
 /** How many finished quizzes show before "Show all". */
@@ -28,9 +27,9 @@ export const HISTORY_FOLD = 6;
 /** The rows run to the card's edges, so a row's hover does too; their text
  *  keeps the card's inset. The list is the card's last part unless "Show
  *  all" follows it, and then a rule closes it. */
-const LIST = "-mx-5 my-0 flex list-none flex-col divide-y divide-border border-t border-border p-0";
-const LIST_LAST = "-mb-5";
-const LIST_FOLDED = "border-b";
+const LIST = "m-0 flex list-none flex-col divide-y divide-border p-0";
+const LIST_LAST = "";
+const LIST_FOLDED = "border-b border-border";
 const ROW =
   "flex items-center gap-4 px-5 py-3 text-text no-underline transition-colors duration-(--dur-fast) hover:bg-bg-subtle focus-visible:bg-bg-subtle";
 const TITLE = "truncate text-md font-semibold";
@@ -62,16 +61,13 @@ export function HistoryList({ loading, resume, rows, hrefFor, onPreview, classNa
 
   if (!loading && !resume && rows.length === 0) {
     return (
-      // The empty state is the tile, on the cards' paper as the Study guides
-      // home's is: it brings its own space above and below, and its title
-      // is the tile's.
-      <section aria-label="History" className={cn("card min-w-0 px-5", className)} data-testid="quiz-v2-history">
-        <EmptyState
-          title="No quizzes yet"
-          body="A quiz you start shows here, with its score once you finish it."
-          testid="quiz-v2-history-empty"
-        />
-      </section>
+      // Titled like every other tile; the empty line is plain text, not a
+      // second, serif title.
+      <HomeCard title="History" className={className} testid="quiz-v2-history">
+        <p className={NOTE} data-testid="quiz-v2-history-empty">
+          No quizzes yet. A quiz you start shows here, with its score once you finish it.
+        </p>
+      </HomeCard>
     );
   }
 
@@ -79,8 +75,11 @@ export function HistoryList({ loading, resume, rows, hrefFor, onPreview, classNa
     <HomeCard
       title="History"
       aria-busy={loading || undefined}
-      // Clipped, so the last row's hover follows the card's corners.
-      className={cn("overflow-hidden", className)}
+      className={className}
+      // The rows run to the box's edges (the title is above the box, so
+      // there is no inset to keep), clipped so the last row's hover
+      // follows its corners.
+      bodyClassName="gap-0 overflow-hidden p-0"
       testid="quiz-v2-history"
     >
       {loading ? (
@@ -132,7 +131,7 @@ export function HistoryList({ loading, resume, rows, hrefFor, onPreview, classNa
         </ul>
       )}
       {folds && (
-        <Button variant="link" className="self-start" onClick={() => setAll((v) => !v)} data-testid="quiz-v2-history-more">
+        <Button variant="link" className="mx-5 my-3 self-start" onClick={() => setAll((v) => !v)} data-testid="quiz-v2-history-more">
           {all ? "Show fewer" : `Show all ${rows.length}`}
         </Button>
       )}

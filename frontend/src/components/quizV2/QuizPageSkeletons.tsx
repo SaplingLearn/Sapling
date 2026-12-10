@@ -25,7 +25,7 @@ export function QuizHomePageSkeleton() {
   return (
     <div className="flex min-h-full flex-col bg-bg text-md text-text" data-testid="quiz-v2-home-skeleton">
       <TopBar title="Quiz" />
-      <div className="mx-auto flex w-full max-w-280 min-w-0 flex-col gap-6 px-5 pt-4 pb-10 md:px-8 md:pt-6 md:pb-14">
+      <div className="mx-auto flex w-full max-w-320 min-w-0 flex-col gap-6 px-4 pt-4 pb-10 md:px-6 md:pt-6 md:pb-14">
         <HomeLoading />
       </div>
     </div>

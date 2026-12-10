@@ -3,63 +3,42 @@
 /**
  * The Advanced panel: everything about a quiz the home's card does not ask.
  *
- * Two ways to use it, and one button for each:
+ * It opens on one of two jobs, each from its own button on the Start card,
+ * and its title says which:
  *
- * - **Choose what to cover**: hand-picked concepts (and files, which tick
- *   the concepts they cover), a style and a length. "Start quiz".
+ * - **Pick concepts**: hand-picked concepts (and files, which tick the
+ *   concepts they cover), a length and a style. "Start quiz".
  * - **Copy an exam's format**: one file from Library, and a new question
  *   like each one in it. "Make practice".
  *
- * The switch between them is one line at every width, each name half the
- * panel wide: on a phone, where the two in full do not fit side by side,
- * they are "What to cover" and "Copy an exam".
- *
  * A dialog, not a page: the student is still on the quiz home, and Cancel
- * puts them back where they were. It is laid out as the New study guide
- * dialog is: labelled fields at one spacing, then a footer with whatever
- * there is to say on the left, Cancel, and the one primary button last.
+ * puts them back where they were. Picking concepts is wide rather than
+ * tall: the concepts, the files, and a narrow column with the length and
+ * the style sit side by side. Then a footer with whatever there is to say
+ * on the left, Cancel, and the one primary button last.
  */
 
 import React from "react";
 
 import Dialog from "@/components/Dialog";
-import { Toggle } from "@/components/ui/Toggle";
 import { cn } from "@/lib/cn";
 import type { QuizV2ConceptTile, QuizV2Preset } from "@/lib/quizV2/types";
 
 import { Raised } from "../kit";
 import { ConceptPicker } from "./ConceptPicker";
-import { FitLabel, StyleAndLength, TOGGLE_ROW_FILL } from "./Field";
+import { Field } from "./Field";
 import { FilePicker, TwinPicker } from "./FilePickers";
 import { HomeButton, NOTE_PLACE } from "./homeKit";
 import type { LauncherFile } from "./launcherModel";
+import { ChoiceTiles, styleTiles, type ChoiceTile } from "./ChoiceTiles";
 import type { AdvancedForm, AdvancedMode } from "./useAdvancedForm";
 import type { LibraryFiles } from "./useLauncherData";
 import type { Twin } from "./useTwin";
 
-const MODES: { value: AdvancedMode; label: React.ReactNode }[] = [
-  {
-    value: "pick",
-    label: (
-      <FitLabel short="What to cover" swapBelow="sm" tight>
-        Choose what to cover
-      </FitLabel>
-    ),
-  },
-  {
-    value: "twin",
-    label: (
-      <FitLabel short="Copy an exam" swapBelow="sm" tight>
-        Copy an exam&apos;s format
-      </FitLabel>
-    ),
-  },
-];
-
 export interface AdvancedPanelProps {
   form: AdvancedForm;
   tiles: QuizV2ConceptTile[];
-  lengths: { value: string; label: string }[];
+  lengths: ChoiceTile[];
   presets: QuizV2Preset[];
   library: LibraryFiles["status"];
   files: LauncherFile[];
@@ -86,6 +65,8 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
   const twinKind = form.twinKind ?? twinFile?.kind ?? "exam";
   const working = props.busy || twin.reading;
   const blocked = blockedReason({ ...form, twinFileId: twinFile?.id ?? null }, picked);
+  const styleId = React.useId();
+  const lengthId = React.useId();
 
   const submit = () => {
     if (form.mode === "pick") props.onStart();
@@ -96,19 +77,17 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
     <Dialog
       open
       onClose={props.onClose}
-      title="Advanced quiz"
-      width="min(720px, calc(100vw - 32px))"
+      title={form.mode === "pick" ? "Pick concepts" : "Copy an exam's format"}
+      width={form.mode === "pick" ? "min(1040px, calc(100vw - 32px))" : "min(640px, calc(100vw - 32px))"}
       // A file being read ends in a quiz opening: not something to close on.
       dismissible={!twin.reading}
     >
       <div className="flex flex-col gap-5 text-md text-text" data-testid="quiz-v2-advanced">
         <div className="flex flex-col gap-4.5">
-          {/* The panel's two halves, as two halves of its width. */}
-          <div className={TOGGLE_ROW_FILL}>
-            <Toggle options={MODES} value={form.mode} onChange={form.setMode} testid="quiz-v2-advanced-mode" />
-          </div>
           {form.mode === "pick" ? (
-            <>
+            // Three columns: what to cover (the concepts, and the files that
+            // tick them), then how: the length, and the style as a list.
+            <div className="grid items-start gap-x-6 gap-y-4.5 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_--spacing(60)]">
               <ConceptPicker
                 tiles={props.tiles}
                 selected={form.concepts}
@@ -123,17 +102,30 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
                 onToggle={(file) => form.toggleFile(file, files)}
                 libraryHref={props.libraryHref}
               />
-              <StyleAndLength
-                presets={props.presets}
-                preset={form.preset}
-                onPreset={form.setPreset}
-                lengths={props.lengths}
-                length={form.length}
-                onLength={form.setLength}
-                styleTestId="quiz-v2-advanced-mix"
-                lengthTestId="quiz-v2-advanced-length"
-              />
-            </>
+              <div className="flex min-w-0 flex-col gap-4.5 md:col-span-2 lg:col-span-1">
+                <Field label="Length" labelId={lengthId}>
+                  <ChoiceTiles
+                    options={props.lengths}
+                    value={form.length}
+                    onChange={form.setLength}
+                    labelledBy={lengthId}
+                    testid="quiz-v2-advanced-length"
+                    optionTestid={(key) => `quiz-v2-advanced-length-${key}`}
+                    layout="compact"
+                  />
+                </Field>
+                <Field label="Style" labelId={styleId}>
+                  <ChoiceTiles
+                    options={styleTiles(props.presets)}
+                    value={form.preset}
+                    onChange={form.setPreset}
+                    labelledBy={styleId}
+                    testid="quiz-v2-advanced-mix"
+                    layout="row"
+                  />
+                </Field>
+              </div>
+            </div>
           ) : (
             <TwinPicker
               status={props.library}

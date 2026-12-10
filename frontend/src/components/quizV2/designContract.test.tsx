@@ -22,7 +22,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { Feedback, FeedbackCta } from "./Feedback";
 import { Keycap, Raised } from "./kit";
-import { CheckButton, HINTED_NOTE, HintButton, HowSure, SessionFooter, SkipButton } from "./SessionFooter";
+import { CheckButton, HintButton, HowSure, SessionFooter, SkipButton } from "./SessionFooter";
 import { ConceptChip, QuizProgress, WAGERS } from "./SessionChrome";
 import { COLUMN, COLUMN_STACK, QuizFrame } from "./SessionLayout";
 import { CARD } from "./sessionPanes";
@@ -79,7 +79,7 @@ describe("the frame", () => {
     );
     expect(screen.getByTestId("quiz-v2-root")).toHaveClass("flex", "min-h-full", "flex-col", "bg-bg");
     expect(`${COLUMN} ${COLUMN_STACK}`).toBe(
-      "mx-auto w-full max-w-200 px-8 max-md:px-5 flex min-w-0 flex-1 flex-col gap-4 pt-6 pb-14",
+      "mx-auto w-full max-w-280 px-8 max-md:px-5 flex min-w-0 flex-1 flex-col gap-4 pt-6 pb-14",
     );
     expect(screen.getByTestId("quiz-v2-column")).toHaveClass(...COLUMN.split(" "), ...COLUMN_STACK.split(" "));
   });
@@ -193,7 +193,6 @@ describe("how sure (§6.4)", () => {
     expect(screen.getByTestId("quiz-v2-wager-unsure")).not.toHaveAttribute("aria-disabled");
     expect(screen.getByTestId("quiz-v2-wager-fairly")).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByTestId("quiz-v2-wager-certain")).toHaveAttribute("aria-disabled", "true");
-    expect(HINTED_NOTE).toBe("Hints used: wager set to Unsure.");
   });
 
   it("carries no stake text at all, on any option", () => {
@@ -229,25 +228,27 @@ describe("chips and key caps", () => {
   });
 });
 
-describe("the progress line (the Flashcards review's)", () => {
+describe("the progress line (main's pager)", () => {
   it("says which question you are ON, one-indexed, not a score", () => {
     render(<QuizProgress done={0} total={28} />);
-    expect(screen.getByText("Question 1 of 28")).toHaveClass("tabular-nums");
-    expect(screen.getByTestId("quiz-v2-meta")).toHaveClass("text-sm", "text-text-muted");
+    expect(screen.getByTestId("quiz-v2-progress-label")).toHaveTextContent("1/28");
+    expect(screen.getByTestId("quiz-v2-progress-label")).toHaveClass("tabular-nums", "text-sm", "text-text-muted");
   });
 
-  it("is one 6px rounded bar on the soft ground, filled in the brand green", () => {
+  it("is a short bar per question, that shrinks rather than wraps", () => {
     render(<QuizProgress done={7} total={28} />);
-    const bar = screen.getByRole("progressbar");
-    expect(bar).toHaveClass("h-1.5", "rounded-full", "bg-bg-soft");
-    expect(screen.getByTestId("quiz-v2-progress-fill")).toHaveClass("bg-brand-forest");
+    const steps = screen.getByTestId("quiz-v2-progress-steps");
+    expect(steps.children).toHaveLength(28);
+    expect(steps).toHaveClass("max-w-72", "gap-1");
+    expect(steps.children[27]).toHaveClass("shrink", "bg-border");
   });
 
   it("never runs past the total on the last question", () => {
     render(<QuizProgress done={28} total={28} />);
-    expect(screen.getByText("Question 28 of 28")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAccessibleName("Question 28 of 28");
   });
 });
+
 
 describe("the verdict", () => {
   it.each([

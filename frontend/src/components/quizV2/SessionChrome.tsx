@@ -40,54 +40,76 @@ export function QuizProgress({
   done,
   total,
   retry = false,
+  kind,
   chip,
   className,
 }: {
   /** The question the student is on, from 0. Defaults to `done`. */
   position?: number;
-  /** How many are behind them: what the bar has filled. */
+  /** How many are behind them: the dots already filled. */
   done: number;
   total: number;
   /** The retry round counts its own questions, and says so. */
   retry?: boolean;
-  /** The line's right end: the concept this question is about. */
+  /** The line's left end: what kind of question this is ("Data & graphs"). */
+  kind?: React.ReactNode;
+  /** Beside the kind: the concept this question is about. */
   chip?: React.ReactNode;
   className?: string;
 }) {
-  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
   const on = Math.min((position ?? done) + 1, total);
   const label = `${retry ? "Retry" : "Question"} ${on} of ${total}`;
   return (
-    <div className={cn("flex flex-col gap-2", className)} data-testid="quiz-v2-progress">
-      <div
-        className="flex min-h-6 items-center justify-between gap-3 text-sm text-text-muted"
-        data-testid="quiz-v2-meta"
-      >
-        {/* "0 of 7" read as a score; "Question 1 of 7" says which question
-            you are ON, which is the thing a student is asking. */}
-        <span className="whitespace-nowrap tabular-nums" data-testid="quiz-v2-progress-label">
-          {label}
-        </span>
+    <div
+      className={cn("flex min-h-7 items-center justify-between gap-4", className)}
+      data-testid="quiz-v2-progress"
+    >
+      <div className="flex min-w-0 items-center gap-2.5" data-testid="quiz-v2-meta">
+        {kind && (
+          <span className="truncate text-md font-semibold text-text" data-testid="quiz-v2-type-name">
+            {kind}
+          </span>
+        )}
         {chip}
       </div>
+      {/* A short bar per question, at the line's right end instead of one
+          bar across the column. They shrink, never wrap, on a long quiz.
+          The count beside them is the same thing in words. */}
       <div
-        className="h-1.5 overflow-hidden rounded-full bg-bg-soft"
+        className="flex shrink-0 items-center gap-2.5"
+        // One progressbar for a screen reader ("Question 2 of 5"); the dots
+        // and the count inside it are its picture and are not read twice.
         role="progressbar"
         aria-valuenow={done}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-label={label}
       >
-        {/* The FILL is the runtime value, not the box: animating the
-            container would move everything after it. */}
-        <div
-          className={cn(
-            "h-full rounded-full transition-[width,background-color] duration-(--dur) ease-(--ease-out) motion-reduce:transition-none",
-            retry ? "bg-state-progress" : "bg-brand-forest",
-          )}
-          style={{ width: `${pct}%` }}
-          data-testid="quiz-v2-progress-fill"
-        />
+        <span className="flex max-w-72 items-center gap-1" data-testid="quiz-v2-progress-steps">
+          {Array.from({ length: Math.max(0, total) }, (_, i) => (
+            <span
+              key={i}
+              data-state={i < done ? "done" : i === on - 1 ? "current" : "todo"}
+              className={cn(
+                "h-1.5 w-6 min-w-1 shrink rounded-full transition-colors duration-(--dur) motion-reduce:transition-none",
+                i < done
+                  ? retry
+                    ? "bg-state-progress"
+                    : "bg-accent"
+                  : i === on - 1
+                    ? "bg-accent/35"
+                    : "bg-border",
+              )}
+            />
+          ))}
+        </span>
+        <span
+          className="text-sm whitespace-nowrap text-text-muted tabular-nums"
+          data-testid="quiz-v2-progress-label"
+        >
+          {retry ? "Retry " : ""}
+          {on}/{total}
+        </span>
       </div>
     </div>
   );

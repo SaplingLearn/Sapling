@@ -26,9 +26,10 @@ import React from "react";
 
 import { Icon } from "@/components/Icon";
 import { useToast, type ToastVariant } from "@/components/ToastProvider";
+import { ProgressDots } from "@/components/ui/ProgressDots";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/Popover";
+import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { cn } from "@/lib/cn";
 
@@ -51,14 +52,11 @@ import { useSlideOut } from "@/lib/quizV2/useSlideOut";
 import type { QuizV2AnswerResult, QuizV2Item, QuizV2ItemSource } from "@/lib/quizV2/types";
 
 import { CheckFailed, Feedback, FeedbackCta, FeedbackDetails, NOTICE, revealsKey } from "./Feedback";
-import { BAR_BUTTON, SessionLayout, ShortcutsButton, type QuizExit } from "./SessionLayout";
-import { CONCEPT_DOT, tierOf } from "./setup/ConceptCard";
-import { ConceptChip, QuizProgress, sourceLabel } from "./SessionChrome";
+import { SessionLayout, ShortcutsButton, type QuizExit } from "./SessionLayout";
+import { QuizProgress, sourceLabel } from "./SessionChrome";
 import { ShortcutsPanel, StudyGuideDrawer, WhyThisQuestion, type ToastTone } from "./panels";
 import {
   CheckButton,
-  HINTED_NOTE,
-  HintButton,
   HowSure,
   SessionFooter,
   SkipButton,
@@ -110,28 +108,162 @@ export interface QuizV2SessionProps {
 }
 
 /**
- * §5.3's ladder, as one quiet list under the question.
+ * §5.3's ladder, under the question's prompt, where the student is reading.
  *
  * Every hint the student has taken stays on screen. Collapsing the
  * earlier ones would make the third hint read as the only help there was,
  * and the ladder is the point: each rung says less than the one after it.
+ * A rule and a bulb mark it as help, not as part of the question; a new
+ * rung fades in, it does not bounce.
  */
 function HintStack({ hints }: { hints: { text: string }[] }) {
   if (hints.length === 0) return null;
   return (
     <ol
-      className={cn("m-0 flex list-none flex-col gap-2 border-border bg-bg-subtle", NOTICE)}
+      className="m-0 flex list-none flex-col gap-3 p-0"
+      aria-label="Hints"
       data-testid="quiz-v2-hints"
     >
       {hints.map((hint, i) => (
-        <li key={i} className={cn("flex items-baseline gap-3 text-base", s.up)}>
-          <span className="shrink-0 text-sm font-semibold whitespace-nowrap text-text-muted">
-            Hint {i + 1}
+        <li key={i} className={cn("flex items-start gap-2.5 text-base", s.fade)}>
+          <span
+            className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-warn-soft text-xs font-semibold text-warn-ink tabular-nums"
+            aria-hidden="true"
+          >
+            {i + 1}
           </span>
-          <span className="min-w-0 flex-1 leading-normal text-text">{hint.text}</span>
+          <span className="min-w-0 flex-1 leading-normal text-text">
+            <span className="sr-only">Hint {i + 1}: </span>
+            {hint.text}
+          </span>
         </li>
       ))}
     </ol>
+  );
+}
+
+/**
+ * Hint, in the question's corner beside "?". The hints open in a card under
+ * it that floats over the question rather than pushing the answers down,
+ * and stays open while the student answers (a press outside does not close
+ * it; × or Escape does). The first press asks for the first hint; once one
+ * is taken the button opens the card, and the card asks for the next. After
+ * a first miss a hint also starts the second attempt (handoff §6.2); on a
+ * final verdict it is gone, and "Why?" takes over.
+ */
+function HintChip({
+  state,
+  dispatch,
+  canHint,
+  result,
+  onHint,
+  onTryAgain,
+}: {
+  state: QuizV2State;
+  dispatch: (event: QuizV2Event) => void;
+  canHint: boolean;
+  result: QuizV2AnswerResult | null | undefined;
+  onHint: () => void;
+  onTryAgain: () => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const again = Boolean(result?.can_try_again);
+  const taken = state.hints.length;
+  const usable = again ? taken < HINTS_PER_ITEM : canHint;
+  const final = Boolean(result && !again);
+  React.useEffect(() => {
+    if (final) setOpen(false);
+  }, [final]);
+  if (final) return null;
+
+  const ask = () => {
+    if (!usable) return;
+    if (again) onTryAgain();
+    // A student who needed a hint cannot still claim Certain, and the
+    // alternative would poison the calibration signal A127 is built on.
+    dispatch({ type: "answer/wager", wager: "unsure" });
+    onHint();
+  };
+  const left = HINTS_PER_ITEM - taken;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          size="sm"
+          aria-disabled={!usable && taken === 0}
+          aria-expanded={open}
+          className={cn(
+            "-mt-px h-7 shrink-0 gap-1.5 px-2.5 max-md:-mt-1 max-md:h-8",
+            !usable && taken === 0 && "text-text-muted",
+            open && "border-warn bg-warn-soft",
+          )}
+          onClick={(e) => {
+            if (taken === 0) {
+              // Nothing to show yet: this press is the ask.
+              if (!usable) {
+                e.preventDefault();
+                return;
+              }
+              ask();
+            }
+          }}
+          data-testid="quiz-v2-hint"
+        >
+          <Icon name="art-bulb" size={13} />
+          Hint
+          <ProgressDots
+            orientation="row"
+            total={HINTS_PER_ITEM}
+            current={-1}
+            answered={taken}
+            ariaLabel={`${taken} of ${HINTS_PER_ITEM} hints used`}
+          />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        label="Hints"
+        align="end"
+        width="w-88 max-w-[calc(100vw-2rem)]"
+        // It stays while the student answers: a press on the question is
+        // using the hint, not dismissing it.
+        onInteractOutside={(e) => e.preventDefault()}
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        data-testid="quiz-v2-hint-card"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 text-sm font-semibold text-text">
+            <span className="text-warn-ink" aria-hidden="true">
+              <Icon name="art-bulb" size={14} />
+            </span>
+            Hints
+          </span>
+          <PopoverClose asChild>
+            <Button size="sm" aria-label="Close hints" className="size-7 justify-center p-0 text-text-muted">
+              <Icon name="x" size={14} />
+            </Button>
+          </PopoverClose>
+        </div>
+        {taken === 0 ? (
+          <p className="m-0 text-sm text-text-muted" role="status">
+            Getting a hint…
+          </p>
+        ) : (
+          <HintStack hints={state.hints} />
+        )}
+        {taken > 0 && left > 0 && (
+          <Button
+            size="sm"
+            aria-disabled={!usable}
+            className={cn("self-start", !usable && "text-text-muted")}
+            onClick={ask}
+            data-testid="quiz-v2-hint-next"
+          >
+            Another hint ({left} left)
+          </Button>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -177,13 +309,9 @@ function Verdict({
   }
   if (state.phase !== "answering") return null;
   if (failed) return <CheckFailed />;
-  if (state.round === "main" && state.hints.length > 0) {
-    return (
-      <p role="status" className="m-0 text-sm text-text-muted" data-testid="quiz-v2-wager-caption">
-        {HINTED_NOTE}
-      </p>
-    );
-  }
+  // Nothing while answering: a line here would push the bar up as hints
+  // are taken. The wager control already shows Unsure, and its other two
+  // choices say why they are off.
   return null;
 }
 
@@ -337,25 +465,6 @@ export function QuizV2Session({
     <SessionLayout
       title={title}
       exit={exit}
-      actions={
-        <>
-          {/* The one way into the material, in every phase (key: G). On a
-              phone it is its icon alone, under the same name, so the bar
-              stays one row. */}
-          <Button
-            aria-label="Study guide"
-            className={cn(BAR_BUTTON, "max-md:w-10 max-md:justify-center max-md:px-0")}
-            onClick={() => setPanel("guide")}
-            data-testid="quiz-v2-guide-open"
-          >
-            <Icon name="art-doc" size={14} />
-            <span className="max-md:hidden">Study guide</span>
-          </Button>
-          <ShortcutsButton open={showKeys} onToggle={() => toggle("keys")}>
-            <ShortcutsPanel onClose={() => setPanel(null)} />
-          </ShortcutsButton>
-        </>
-      }
       slideKey={item.id}
       leaving={slide.leaving}
       progress={
@@ -364,9 +473,7 @@ export function QuizV2Session({
           done={done}
           total={total}
           retry={state.round === "retry"}
-          chip={
-            concept && <ConceptChip name={concept.name} color={CONCEPT_DOT[tierOf(concept.mastery)]} />
-          }
+          kind={typeName}
         />
       }
       banner={
@@ -382,13 +489,17 @@ export function QuizV2Session({
       }
       footer={
         <Controls
+          keys={
+            // The keyboard's card, at the bottom bar's left end. The
+            // material is still one key away (G).
+            <ShortcutsButton open={showKeys} onToggle={() => toggle("keys")}>
+              <ShortcutsPanel onClose={() => setPanel(null)} />
+            </ShortcutsButton>
+          }
           state={state}
           dispatch={dispatch}
-          answered={answered}
           canCheck={canCheck}
-          canHint={canHint}
           onCheck={onCheck}
-          onHint={onHint}
           onSkip={onSkip}
           onSkipToResults={onSkipToResults}
           say={say}
@@ -426,9 +537,17 @@ export function QuizV2Session({
         onHowChange={setShowHow}
         showing={Boolean(showing)}
         onAsk={onAsk}
+        hint={
+          <HintChip
+            state={state}
+            dispatch={dispatch}
+            canHint={canHint}
+            result={result}
+            onHint={onHint}
+            onTryAgain={onTryAgain}
+          />
+        }
       />
-
-      <HintStack hints={state.hints} />
 
       {/* Never while a second attempt is on offer: the marks are the key. */}
       {showWhy && result && revealsKey(result) && (
@@ -483,13 +602,11 @@ function sectionOf(source: QuizV2ItemSource | null | undefined) {
  * only moment the student is asking what is wrong.
  */
 function Controls({
+  keys,
   state,
   dispatch,
-  answered,
   canCheck,
-  canHint,
   onCheck,
-  onHint,
   onSkip,
   onSkipToResults,
   say,
@@ -501,13 +618,12 @@ function Controls({
   onNext,
   last,
 }: {
+  /** The bar's left end: the keyboard shortcuts button. */
+  keys: React.ReactNode;
   state: QuizV2State;
   dispatch: (event: QuizV2Event) => void;
-  answered: boolean;
   canCheck: boolean;
-  canHint: boolean;
   onCheck: () => void;
-  onHint: () => void;
   onSkip: () => void;
   onSkipToResults?: () => void;
   say: (tone: ToastTone, text: string) => void;
@@ -527,13 +643,6 @@ function Controls({
   const again = Boolean(result?.can_try_again);
   const final = Boolean(result) && !again;
   const canSkip = canSkipNow(state);
-  const spent = state.hints.length >= HINTS_PER_ITEM;
-  const takeHint = () => {
-    // A student who needed a hint cannot still claim Certain, and the
-    // alternative would poison the calibration signal A127 is built on.
-    dispatch({ type: "answer/wager", wager: "unsure" });
-    onHint();
-  };
   // §9.3: the retry round is extra, and its way past is always there: the
   // row's ghost opt-out, where Skip is in the main round. Not on the last
   // one's verdict, where the primary already says Finish.
@@ -545,22 +654,7 @@ function Controls({
 
   if (result) {
     return (
-      <SessionFooter>
-        {again && (
-          <HintButton
-            taken={state.hints.length}
-            disabled={spent}
-            dim
-            data-testid="quiz-v2-hint"
-            // Handoff §6.2: "Using a hint while the Try-again banner is
-            // showing starts attempt 2 immediately."
-            onUse={() => {
-              if (spent) return;
-              onTryAgain();
-              takeHint();
-            }}
-          />
-        )}
+      <SessionFooter start={keys}>
         {final && (
           <Raised onClick={onToggleWhy} aria-expanded={showWhy} data-testid="quiz-v2-why-open">
             {showWhy ? "Hide why" : "Why?"}
@@ -581,6 +675,7 @@ function Controls({
 
   return (
     <SessionFooter
+      start={keys}
       leading={
         (needsWager(state) || state.wager) && (
           <HowSure
@@ -592,15 +687,6 @@ function Controls({
         )
       }
     >
-      <HintButton
-        taken={state.hints.length}
-        // Spent, it steps back; the dots already say all three are used.
-        disabled={!canHint}
-        data-testid="quiz-v2-hint"
-        onUse={() => {
-          if (canHint) takeHint();
-        }}
-      />
       {skipToResults}
       {/* §6.5: no Skip in the retry round, on a question that has already
           come back, or on the last one. */}
@@ -608,7 +694,9 @@ function Controls({
         <SkipButton
           open={canSkip}
           onSkip={() => {
-            if (!canSkip) return say("warn", "Use all 3 hints to unlock Skip.");
+            // Locked: its tooltip says what unlocks it, and a press does
+            // nothing rather than raise a message over the question.
+            if (!canSkip) return;
             onSkip();
             return say("info", "Skipped. It comes back at the end.");
           }}
@@ -619,10 +707,9 @@ function Controls({
         checking={checking}
         onCheck={() => {
           if (canCheck) return onCheck();
-          // In the order the student will do them: answer, then say how
-          // sure. Naming the wager while the question is still blank sends
-          // them to the wrong control.
-          return say("info", !answered ? "Answer the question first." : "Set how sure you are first.");
+          // The answer is the one thing Check waits for: how sure is
+          // optional.
+          return say("info", "Answer the question first.");
         }}
       />
     </SessionFooter>
@@ -660,12 +747,15 @@ function PromptRow({
   typeName,
   open,
   onOpenChange,
+  aside,
   children,
 }: {
   item: QuizV2Item;
   typeName?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Beside "?", before it: the Hint button. */
+  aside?: React.ReactNode;
   /** The prompt. */
   children: React.ReactNode;
 }) {
@@ -675,6 +765,7 @@ function PromptRow({
       <PopoverAnchor asChild>
         <div className="flex items-start gap-3">
           {children}
+          {aside}
           <Tooltip content="How to answer">
             <PopoverTrigger asChild>
               <Button
@@ -767,8 +858,10 @@ const QuestionBlock = React.forwardRef<HTMLElement, {
   onHowChange: (open: boolean) => void;
   showing: boolean;
   onAsk?: TypeProps["onAsk"];
+  /** The Hint button, beside "?" (`HintChip`). */
+  hint?: React.ReactNode;
 }>(function QuestionBlock(
-  { item, state, dispatch, done, total, typeName, showHow, onHowChange, showing, onAsk },
+  { item, state, dispatch, done, total, typeName, showHow, onHowChange, showing, onAsk, hint },
   ref,
 ) {
   const { Component, ownStem } = rendererFor(item.type);
@@ -783,7 +876,7 @@ const QuestionBlock = React.forwardRef<HTMLElement, {
       // The region a screen reader lands on after Continue. Without it the
       // student is told only that something changed.
       aria-label={`Question ${done + 1} of ${total}`}
-      className={cn(CARD, "gap-4 outline-none")}
+      className={cn(CARD, "gap-5 p-6 outline-none max-md:p-4")}
       data-testid="quiz-v2-question"
     >
       {item.is_returning === true && (
@@ -812,7 +905,7 @@ const QuestionBlock = React.forwardRef<HTMLElement, {
           A warm-up first: this one builds on something earlier.
         </div>
       )}
-      <PromptRow item={item} typeName={typeName} open={showHow} onOpenChange={onHowChange}>
+      <PromptRow item={item} typeName={typeName} open={showHow} onOpenChange={onHowChange} aside={hint}>
         <h2
           // The Tutor's question (`learn/question/QuestionCard`): the serif
           // at 18px/600, line-height 1.4.

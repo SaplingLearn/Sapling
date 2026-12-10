@@ -125,16 +125,16 @@ it("keeps Check dark until the question is answered, and says so when pressed", 
   expect(toasts()).toEqual(["Answer the question first."]);
 });
 
-it("names the wager only once the question is answered", () => {
-  // The commonest confusion: the student HAS answered, and Check is still
-  // dark. Some decide the quiz is broken. Naming the wager while the
-  // question is still blank would send them to the wrong control.
-  renderSession({ draft: { selected: [1] } });
+it("checks an answer with no wager: how sure is optional", () => {
+  // Owner decision 2026-12-09: the wager never holds Check back.
+  const props = renderSession({ draft: { selected: [1] } });
+  expect(screen.getByTestId("quiz-v2-check")).toHaveAttribute("aria-disabled", "false");
   fireEvent.click(screen.getByTestId("quiz-v2-check"));
-  expect(toasts()).toEqual(["Set how sure you are first."]);
+  expect(props.onCheck).toHaveBeenCalled();
+  expect(toasts()).toEqual([]);
 });
 
-it("lights Check once both are in", () => {
+it("lights Check once the answer and a wager are in", () => {
   renderSession({ draft: { selected: [1] }, wager: "fairly" });
   expect(screen.getByTestId("quiz-v2-check")).toHaveAttribute("aria-disabled", "false");
 });
@@ -154,7 +154,8 @@ it("checks on Enter", () => {
 });
 
 it("does not check on Enter when Check is dark", () => {
-  const props = renderSession({ draft: { selected: [1] } });
+  // Dark means unanswered: the wager is optional.
+  const props = renderSession();
   fireEvent.keyDown(window, { key: "Enter" });
   expect(props.onCheck).not.toHaveBeenCalled();
 });
@@ -290,7 +291,7 @@ it("draws an unready Check and a locked Skip as the app's unavailable button, ne
   // `.btn[aria-disabled]` is muted ink on the subtle fill. An opacity
   // fade took the label under AA, so no key may carry one.
   renderSession({ items: TWO });
-  for (const id of ["quiz-v2-check", "quiz-v2-skip", "quiz-v2-hint", "quiz-v2-guide-open"]) {
+  for (const id of ["quiz-v2-check", "quiz-v2-skip", "quiz-v2-hint", "quiz-v2-shortcuts-toggle"]) {
     const key = screen.getByTestId(id);
     expect(key).toHaveClass("btn");
     expect(key.className).not.toMatch(/opacity/);
@@ -314,29 +315,45 @@ it("counts the hints taken", () => {
   // these and you have spent one" at a glance from across the bar.
   expect(screen.getByTestId("quiz-v2-hint")).toHaveTextContent("Hint");
   expect(screen.getByLabelText("1 of 3 hints used")).toBeInTheDocument();
+  // Taken hints wait in the card under the button; they never push the
+  // question down.
+  expect(screen.queryByTestId("quiz-v2-hints")).toBeNull();
+  fireEvent.click(screen.getByTestId("quiz-v2-hint"));
   expect(screen.getByTestId("quiz-v2-hints")).toHaveTextContent("respiration");
+  expect(screen.getByTestId("quiz-v2-hint-next")).toHaveTextContent("Another hint (2 left)");
 });
 
-it("lists the hints once, in flow under the question, and says nothing more when they run out", () => {
+it("lists the hints in a card over the question, and says nothing more when they run out", () => {
   const hints = [
     { rung: 1, text: "Think about respiration." },
     { rung: 2, text: "It has its own DNA." },
     { rung: 3, text: "The powerhouse." },
   ];
   renderSession({ items: TWO, hints: hints as never });
+  fireEvent.click(screen.getByTestId("quiz-v2-hint"));
   const list = screen.getByTestId("quiz-v2-hints");
   expect(list.tagName).toBe("OL");
-  expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "Hint 1Think about respiration.",
-    "Hint 2It has its own DNA.",
-    "Hint 3The powerhouse.",
+  // Each hint's words, after its number badge.
+  expect(within(list).getAllByRole("listitem").map((li) => li.lastElementChild?.textContent)).toEqual([
+    "Hint 1: Think about respiration.",
+    "Hint 2: It has its own DNA.",
+    "Hint 3: The powerhouse.",
   ]);
-  // Under the card, in the column: not inside the question, not in the bar.
-  expect(screen.getByTestId("quiz-v2-question")).not.toContainElement(list);
-  expect(screen.getByTestId("quiz-v2-body")).toContainElement(list);
-  // The dots and the list already say all three are used.
-  fireEvent.click(screen.getByTestId("quiz-v2-hint"));
+  // A card that floats over the question, not a block inside it; the Hint
+  // button is in the question's corner, not in the bar.
+  const card = screen.getByTestId("quiz-v2-question");
+  expect(card).not.toContainElement(list);
+  expect(screen.getByTestId("quiz-v2-hint-card")).toContainElement(list);
+  expect(card).toContainElement(screen.getByTestId("quiz-v2-hint"));
+  expect(screen.getByTestId("quiz-v2-action-bar")).not.toContainElement(screen.getByTestId("quiz-v2-hint"));
+  // All three used: the card offers no more and nothing is said.
+  expect(screen.queryByTestId("quiz-v2-hint-next")).toBeNull();
   expect(toasts()).toEqual([]);
+  // A press on the question does not close it; × does.
+  fireEvent.pointerDown(card);
+  expect(screen.getByTestId("quiz-v2-hint-card")).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("Close hints"));
+  expect(screen.queryByTestId("quiz-v2-hint-card")).toBeNull();
 });
 
 it("holds Skip until three hints, and says what unlocks it", () => {
@@ -348,8 +365,10 @@ it("holds Skip until three hints, and says what unlocks it", () => {
   );
   const skip = screen.getByTestId("quiz-v2-skip");
   expect(skip).toHaveAttribute("aria-disabled", "true");
+  expect(skip).toHaveAccessibleName("Skip, locked. Use all 3 hints to unlock Skip.");
+  // A press says nothing over the question: the tooltip already did.
   fireEvent.click(skip);
-  expect(toasts()).toEqual(["Use all 3 hints to unlock Skip."]);
+  expect(toasts()).toEqual([]);
   unmount();
 
   renderSession({ items: TWO, hints: [{ rung: 1 }, { rung: 2 }, { rung: 3 }] as never });
@@ -435,7 +454,7 @@ it("says the retry round once and offers the way past it, there and nowhere else
   renderSession({ items: TWO, round: "retry" }, { onSkipToResults });
   // Once: the progress line. No "Retry round" chip beside it.
   expect(screen.getByRole("progressbar")).toHaveAccessibleName("Retry 1 of 2");
-  expect(screen.getByTestId("quiz-v2-progress-label")).toHaveTextContent("Retry 1 of 2");
+  expect(screen.getByTestId("quiz-v2-progress-label")).toHaveTextContent("Retry 1/2");
   expect(screen.queryByText("Retry round")).toBeNull();
   // The way past is the row's ghost opt-out, before the primary.
   const skip = screen.getByTestId("quiz-v2-retry-skip");
@@ -477,17 +496,14 @@ it("draws the session frame: the quiz's title, then its controls, then the one w
   const order = [...bar.querySelectorAll("[data-testid]")]
     .map((el) => el.getAttribute("data-testid"))
     .filter((id) => id !== "quiz-v2-title" && id !== "back-link");
-  expect(order).toEqual(["quiz-v2-guide-open", "quiz-v2-shortcuts-toggle", "quiz-v2-leave"]);
-  // One row on a phone: the study guide is its icon under the same name,
-  // the key card (no keyboard there) is gone, and a long title is cut.
-  const guide = screen.getByRole("button", { name: "Study guide" });
-  expect(guide).toBe(screen.getByTestId("quiz-v2-guide-open"));
-  expect(within(guide).getByText("Study guide").className).toContain("max-md:hidden");
+  // The top bar holds only the way out: no study guide button, and the
+  // keyboard's card is opened from the bottom bar.
+  expect(order).toEqual(["quiz-v2-leave"]);
+  expect(screen.queryByRole("button", { name: "Study guide" })).toBeNull();
   const keys = screen.getByTestId("quiz-v2-shortcuts-toggle");
+  expect(screen.getByTestId("quiz-v2-action-bar")).toContainElement(keys);
+  // No keyboard on a phone: the button is gone there.
   expect(keys.className).toContain("max-md:hidden");
-  // Its card still has somewhere to hang from there (`?` on a narrow
-  // window): the button's box, taken out of the row.
-  expect(keys.parentElement!.className).toContain("max-md:absolute");
   expect(screen.getByTestId("quiz-v2-title").className).toContain("max-sm:truncate");
   expect(screen.getByTestId("quiz-v2-title")).toHaveAttribute("title", "Cell respiration");
   fireEvent.click(within(screen.getByTestId("quiz-v2-leave")).getByRole("button"));
@@ -509,7 +525,7 @@ it("says a question came back from a skip, on the question itself", () => {
   expect(screen.queryByTestId("quiz-v2-returning")).toBeNull();
 });
 
-it("keeps the progress line to the question's number and its concept", () => {
+it("keeps the progress line to the question's kind and the steps, with no concept chip", () => {
   renderSession({
     items: [{ ...ITEM, concept_node_id: "n1" }],
     concepts: [{ concept_id: "n1", name: "Respiration", mastery: 0.4 }],
@@ -517,8 +533,9 @@ it("keeps the progress line to the question's number and its concept", () => {
     draft: { selected: [1] },
   });
   const meta = screen.getByTestId("quiz-v2-meta");
-  expect(meta.children).toHaveLength(2);
-  expect(screen.getByTestId("quiz-v2-concept")).toHaveTextContent("Respiration");
+  // No kind without a config to name it, and no concept chip anywhere.
+  expect(meta.children).toHaveLength(0);
+  expect(screen.queryByTestId("quiz-v2-concept")).toBeNull();
   // The wager is said once: by the control in the bar, not a chip up here.
   expect(meta).not.toHaveTextContent("Fairly sure");
   expect(screen.getByTestId("quiz-v2-wager-fairly")).toBeChecked();
@@ -527,12 +544,13 @@ it("keeps the progress line to the question's number and its concept", () => {
 it("puts the question in the house card, with the prompt as its heading", () => {
   renderSession();
   const card = screen.getByTestId("quiz-v2-question");
-  expect(card).toHaveClass("card", "p-6", "max-md:p-4", "gap-4");
+  expect(card).toHaveClass("card", "p-6", "max-md:p-4", "gap-5");
   const prompt = screen.getByTestId("quiz-v2-prompt");
   expect(prompt.tagName).toBe("H2");
   expect(prompt).toHaveClass("font-serif", "text-xl", "font-semibold");
-  // The help button is beside the prompt, on its first line.
+  // Beside the prompt, on its first line: Hint, then the help.
   expect(prompt.parentElement).toContainElement(screen.getByTestId("quiz-v2-how-to"));
+  expect(prompt.parentElement).toContainElement(screen.getByTestId("quiz-v2-hint"));
   expect(prompt.parentElement).toHaveClass("items-start");
 });
 
@@ -586,20 +604,15 @@ it("renders nothing when there is no item", () => {
 
 // ── the wager and the hints ─────────────────────────────────────────────────
 
-it("says why the wager is fixed once a hint has been taken, above the buttons", () => {
+it("adds no line above the bar when a hint is taken, so the bar stays put", () => {
   renderSession({
     draft: { selected: [1] },
     wager: "unsure",
     hints: [{ rung: 1, text: "a" }] as never,
   });
-  const note = screen.getByTestId("quiz-v2-wager-caption");
-  expect(note).toHaveTextContent("Hints used: wager set to Unsure.");
-  expect(screen.getByTestId("quiz-v2-banner-row")).toContainElement(note);
+  // The banner row is empty while answering; the wager control says it.
+  expect(screen.getByTestId("quiz-v2-banner-row")).toBeEmptyDOMElement();
   expect(screen.getByTestId("quiz-v2-wager-certain")).toHaveAttribute("aria-disabled", "true");
-  cleanup();
-  // With no hint taken there is nothing to explain.
-  renderSession({ draft: { selected: [1] } });
-  expect(screen.queryByTestId("quiz-v2-wager-caption")).toBeNull();
 });
 
 it("sets the wager to Unsure when a hint is taken", () => {
@@ -686,7 +699,7 @@ it("says there is nothing behind a question with no material", () => {
       }}
     />,
   );
-  fireEvent.click(screen.getByTestId("quiz-v2-guide-open"));
+  fireEvent.keyDown(window, { key: "g" });
   expect(screen.getByTestId("quiz-v2-guide-empty")).toBeInTheDocument();
 });
 
@@ -754,11 +767,10 @@ it("turns help into review once the verdict is final", () => {
   expect(screen.getByTestId("quiz-v2-column")).not.toContainElement(screen.getByTestId("quiz-v2-feedback"));
 });
 
-it("has one way into the material, and names the source once", () => {
+it("has no study guide button, and names the source once", () => {
   renderSession({ phase: "feedback", result: result(), draft: { selected: 0 }, items: [SOURCED] });
-  // One opener for the drawer, in the top bar, in every phase and by one name.
-  expect(screen.getByTestId("quiz-v2-guide-open")).toHaveTextContent("Study guide");
-  expect(screen.getAllByRole("button", { name: /study guide/i })).toHaveLength(1);
+  // The drawer is a key away (G), with no button for it on the screen.
+  expect(screen.queryAllByRole("button", { name: /study guide/i })).toHaveLength(0);
   // The citation is not on the screen until "Why?" is asked, and then once.
   expect(screen.queryByText("Lecture 4, p. 12")).toBeNull();
   fireEvent.click(screen.getByTestId("quiz-v2-why-open"));

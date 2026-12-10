@@ -40,8 +40,7 @@ import {
   defaultPreset,
   filesOf,
   historyLine,
-  lengthChips,
-  lengthOptions,
+  lengthTiles,
   linkedTiles,
   masterySummary,
   minutesFor,
@@ -53,12 +52,13 @@ import {
   startSummary,
   subjectConcepts,
   subjectOptions,
+  subjectPurpose,
   twinRequest,
 } from "./launcherModel";
 import { MasteryCard } from "./MasteryCard";
 import { StartCard } from "./StartCard";
-import { useAdvancedForm } from "./useAdvancedForm";
-import { useConceptLinks, useLibraryFiles, type LauncherPast, type Loaded } from "./useLauncherData";
+import { useAdvancedForm, type AdvancedMode } from "./useAdvancedForm";
+import { useConceptGraph, useLibraryFiles, type LauncherPast, type Loaded } from "./useLauncherData";
 import { useTwin } from "./useTwin";
 
 /** Which of the home's buttons a quiz is being opened from. */
@@ -109,11 +109,16 @@ export function LauncherHome(props: LauncherHomeProps) {
   });
   const library = useLibraryFiles(userId, advanced);
   const files = filesOf(library.documents, courseId, tiles);
+  /** Open the Advanced panel on the half the student asked for. */
+  const openPanel = (mode: AdvancedMode) => {
+    form.setMode(mode);
+    setAdvanced(true);
+  };
   const twin = useTwin(userId, courseId, (setId) =>
     onOpen("twin", twinRequest(config, setId, courseId)),
   );
   const libraryShown = useFlag("hide_library") !== "on";
-  const edges = useConceptLinks(userId, true);
+  const graph = useConceptGraph(userId);
 
   const base = { courseId, entry: entry.entry };
   const busy = starting !== null;
@@ -133,7 +138,7 @@ export function LauncherHome(props: LauncherHomeProps) {
           presets={presets}
           preset={simplePreset}
           onPreset={setStyle}
-          lengths={lengthChips(config)}
+          lengths={lengthTiles(config)}
           length={simpleLength}
           onLength={setLength}
           summary={startSummary(simpleConcepts.length, minutesFor(config, simplePreset, simpleLength))}
@@ -152,10 +157,12 @@ export function LauncherHome(props: LauncherHomeProps) {
                 concepts: simpleConcepts,
                 length: simpleLength,
                 preset: simplePreset,
+                purpose: subjectPurpose(chosen.subject, chosen.label),
               }),
             )
           }
-          onAdvanced={() => setAdvanced(true)}
+          onPick={() => openPanel("pick")}
+          onCopy={() => openPanel("twin")}
         />
         <DueCard
           className={TILE.due}
@@ -172,7 +179,7 @@ export function LauncherHome(props: LauncherHomeProps) {
         <ConceptMap
           className={TILE.map}
           tiles={tiles}
-          edges={edges}
+          graph={graph}
           lit={lit}
           tone={preview ? "history" : "start"}
           caption={preview ? preview.label : "This quiz"}
@@ -190,7 +197,7 @@ export function LauncherHome(props: LauncherHomeProps) {
         <AdvancedPanel
           form={form}
           tiles={tiles}
-          lengths={lengthOptions(config)}
+          lengths={lengthTiles(config)}
           presets={presets}
           library={library.status}
           files={files}

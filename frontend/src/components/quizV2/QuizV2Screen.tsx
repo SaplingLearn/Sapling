@@ -431,6 +431,25 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
     };
   }, [userId, entry.sessionId, state.sessionId]);
 
+  // The title is written by a model beside the questions, so a new quiz
+  // has none when its screen opens. Read the session once its questions are
+  // all written (the title, a few words, is done long before them); until
+  // then, and for good if it failed, the top bar names the concepts.
+  const [written, setWritten] = React.useState<string | null>(null);
+  const titled = Boolean(state.session?.title || written);
+  React.useEffect(() => {
+    if (!userId || !state.sessionId || titled || state.generation !== "done") return;
+    let live = true;
+    void fetchQuizV2Session(userId, state.sessionId)
+      .then((view) => {
+        if (live && view.session.title) setWritten(view.session.title);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [userId, state.sessionId, state.generation, titled]);
+
   const begin = React.useCallback(async () => {
     if (!userId || !state.sessionId) return;
     try {
@@ -528,7 +547,10 @@ function SessionScreen({ sessionId }: { sessionId?: string }) {
   // failed it is a plain link.
   const live = screen === "loading" || screen === "session";
   const exit: QuizExit = { ...out, onLeave: live ? () => setLeaving(true) : undefined };
-  const title = historyTitle({ concepts: state.concepts });
+  const title = historyTitle({
+    title: state.session?.title ?? written,
+    concepts: state.concepts,
+  });
   /**
    * §9.6: Leave keeps the session.
    *

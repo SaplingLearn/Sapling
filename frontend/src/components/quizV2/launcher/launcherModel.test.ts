@@ -174,10 +174,15 @@ it("estimates a quiz's minutes from its mix's recommended times", () => {
 it("sums up mastery: the average, then what needs attention", () => {
   const weak = TILES.map((t) => (t.concept_id === "n1" ? { ...t, misconception: true } : t));
   const all = new Set(TILES.map((t) => t.concept_id));
-  expect(masterySummary(weak, all, new Set(["n2"]))).toEqual({ percent: 38, line: "1 weak point · 1 due" });
+  expect(masterySummary(weak, all, new Set(["n2"]))).toEqual({
+    percent: 38,
+    levels: { profic: 1, develop: 1, novice: 1, not_started: 1 },
+    line: "1 weak point · 1 due",
+  });
   // Nothing flagged: name the concept furthest behind.
   expect(masterySummary(TILES, new Set(["n2", "n3"]), new Set())).toEqual({
     percent: 65,
+    levels: { profic: 1, develop: 1, novice: 0, not_started: 0 },
     line: "Loops is furthest behind",
   });
   expect(masterySummary(TILES, new Set(), new Set())).toBeNull();

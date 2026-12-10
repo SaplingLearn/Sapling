@@ -92,3 +92,16 @@ describe("a finished quiz v2 session", () => {
     expect(isOfCourse(row({ course_id: null, concepts: [] }), "", new Set())).toBe(false);
   });
 });
+
+describe("historyTitle with the session's own title", () => {
+  it("uses the title the model wrote, over the concepts", () => {
+    expect(
+      historyTitle({ title: "Midterm 2: recursion", concepts: [{ name: "Recursion" }] }),
+    ).toBe("Midterm 2: recursion");
+  });
+
+  it("names the concepts when the title is missing or blank", () => {
+    expect(historyTitle({ title: null, concepts: [{ name: "Recursion" }] })).toBe("Recursion");
+    expect(historyTitle({ title: "  ", concepts: [{ name: "Recursion" }] })).toBe("Recursion");
+  });
+});

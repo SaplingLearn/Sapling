@@ -36,7 +36,6 @@ import {
   AnswerSelect,
   ChoiceGroup,
   EDGE_BOX,
-  EdgeBox,
   Instruction,
   Note,
   Ordinal,
@@ -340,13 +339,26 @@ export function stepsAnswered(draft: Draft, payload: Record<string, unknown>): b
 
 /** A stop's name under the slider. The first sits at the left edge and the
  *  last at the right, as the slider's own ends do. */
+/** The stop names' columns: a half at each end, a whole per middle stop. */
+export function stopColumns(count: number): string {
+  if (count <= 1) return "1fr";
+  return ["1fr", ...Array.from({ length: count - 2 }, () => "2fr"), "1fr"].join(" ");
+}
+
 function stopAlign(index: number, count: number): string {
   if (index === 0) return "text-left";
   return index === count - 1 ? "text-right" : "text-center";
 }
 
 /** The stops' names under the slider, the chosen one in ink. Decorative: the
- *  line above says the setting, and the reveal names the right one. */
+ *  line above says the setting, and the reveal names the right one.
+ *
+ *  Each name stands under its stop. The slider's handle stops at i/(n-1) of
+ *  its track, so equal columns put every middle name off its stop. Instead
+ *  the row is cut into 2(n-1) halves: the ends get one half each, every
+ *  middle stop two, so each middle column is centred on its stop. The row
+ *  is inset by half the native handle (8px a side), the part of the track
+ *  the handle's centre never reaches. */
 function ManipStops({
   stops,
   chosen,
@@ -357,14 +369,20 @@ function ManipStops({
   verdictOf: (index: number) => Verdict | null;
 }) {
   return (
-    <div className="flex gap-2 text-sm text-text-muted" aria-hidden="true">
+    <div
+      className="grid gap-x-1 px-2 text-sm text-text-muted"
+      // Runtime: the column split depends on how many stops there are.
+      style={{ gridTemplateColumns: stopColumns(stops.length) }}
+      aria-hidden="true"
+      data-testid="quiz-v2-manip-stops"
+    >
       {stops.map((label, i) => {
         const verdict = verdictOf(i);
         return (
           <span
             key={i}
             className={cn(
-              "min-w-0 flex-1 break-words",
+              "min-w-0 break-words",
               stopAlign(i, stops.length),
               i === chosen && "font-semibold text-text",
             )}
@@ -390,6 +408,120 @@ function manipKey(result: TypeProps["result"], chosen: number) {
   };
 }
 
+/** How long the handle takes to settle on its stop after a drag, in ms. */
+const SETTLE_MS = 160;
+
+/**
+ * The Manipulate slider. It drags freely, so the handle follows the pointer
+ * rather than jumping stop to stop, and the stop it is nearest is the
+ * answer the whole way (the label above follows it). On release the handle
+ * glides onto that stop. Keys move one whole stop, as a stepped slider's
+ * would.
+ */
+function ManipSlider({
+  id,
+  count,
+  chosen,
+  locked,
+  valueText,
+  onStop,
+}: {
+  id: string;
+  count: number;
+  chosen: number;
+  locked: boolean;
+  valueText: string | undefined;
+  onStop: (stop: number) => void;
+}) {
+  const max = Math.max(0, count - 1);
+  // Where the handle is drawn: the stop, or anywhere between two while it
+  // is held or settling.
+  const [pos, setPos] = React.useState<number | null>(null);
+  const frame = React.useRef<number | null>(null);
+  React.useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
+  const shown = pos ?? Math.max(0, chosen);
+
+  const pick = (value: number) => {
+    const stop = Math.min(max, Math.max(0, Math.round(value)));
+    if (stop !== chosen) onStop(stop);
+    return stop;
+  };
+  const settle = () => {
+    if (pos === null) return;
+    const from = pos;
+    const to = pick(from);
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduce || from === to) {
+      setPos(null);
+      return;
+    }
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / SETTLE_MS);
+      const eased = 1 - (1 - t) ** 3;
+      if (t >= 1) {
+        frame.current = null;
+        setPos(null);
+        return;
+      }
+      setPos(from + (to - from) * eased);
+      frame.current = requestAnimationFrame(step);
+    };
+    frame.current = requestAnimationFrame(step);
+  };
+
+  return (
+    <input
+      id={id}
+      type="range"
+      min={0}
+      max={max}
+      step="any"
+      value={shown}
+      onChange={(e) => {
+        if (locked) return;
+        if (frame.current !== null) {
+          cancelAnimationFrame(frame.current);
+          frame.current = null;
+        }
+        const value = Number(e.target.value);
+        setPos(value);
+        pick(value);
+      }}
+      onPointerUp={settle}
+      onPointerCancel={settle}
+      onBlur={settle}
+      onKeyDown={(e) => {
+        if (locked) return;
+        const base = Math.max(0, chosen);
+        const next =
+          e.key === "ArrowRight" || e.key === "ArrowUp"
+            ? base + 1
+            : e.key === "ArrowLeft" || e.key === "ArrowDown"
+              ? base - 1
+              : e.key === "Home"
+                ? 0
+                : e.key === "End"
+                  ? max
+                  : null;
+        if (next === null) return;
+        e.preventDefault();
+        setPos(null);
+        pick(next);
+      }}
+      disabled={locked}
+      aria-valuetext={valueText}
+      className="h-8 w-full cursor-grab accent-accent active:cursor-grabbing disabled:cursor-default"
+      data-testid="quiz-v2-manip-slider"
+    />
+  );
+}
+
 export function ManipQuestion({ payload, draft, onDraft, locked, result }: TypeProps) {
   const control = asRecord(payload.control);
   const controlLabel = hasText(control.label) ? String(control.label) : "Setting";
@@ -408,7 +540,7 @@ export function ManipQuestion({ payload, draft, onDraft, locked, result }: TypeP
 
   return (
     <TypeRoot testid="quiz-v2-manip" locked={locked} final={final}>
-      <EdgeBox className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <PartLabel htmlFor={sliderId}>{controlLabel}</PartLabel>
           {/* What the slider is set to, in words: the stop names under it
@@ -420,21 +552,16 @@ export function ManipQuestion({ payload, draft, onDraft, locked, result }: TypeP
             <MarkSlot verdict={chosen < 0 ? null : stopVerdict(chosen)} />
           </span>
         </div>
-        <input
+        <ManipSlider
           id={sliderId}
-          type="range"
-          min={0}
-          max={Math.max(0, stops.length - 1)}
-          step={1}
-          value={Math.max(0, chosen)}
-          onChange={(e) => !locked && onDraft({ stop: Number(e.target.value) })}
-          disabled={locked}
-          aria-valuetext={stops[Math.max(0, chosen)]}
-          className="h-8 w-full accent-accent"
-          data-testid="quiz-v2-manip-slider"
+          count={stops.length}
+          chosen={chosen}
+          locked={Boolean(locked)}
+          valueText={stops[Math.max(0, chosen)]}
+          onStop={(stop) => onDraft({ stop })}
         />
         <ManipStops stops={stops} chosen={chosen} verdictOf={stopVerdict} />
-      </EdgeBox>
+      </div>
       {/* §4.24: the simulated result is hidden until feedback. A student who
           can see the outcome before answering is reading it off, not working
           it out. The payload carries no drawing, so the outcome is the key's

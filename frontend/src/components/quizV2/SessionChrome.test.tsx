@@ -24,9 +24,22 @@ describe("progress", () => {
     expect(bar).toHaveAccessibleName("Question 4 of 12");
   });
 
-  it("says the same thing in words, for a reader who looks", () => {
-    render(<QuizProgress done={3} total={12} />);
-    expect(screen.getByTestId("quiz-v2-progress-label")).toHaveTextContent("Question 4 of 12");
+  it("draws a short bar per question at the line's right end, with the count beside them", () => {
+    render(<QuizProgress done={3} total={12} kind="Data & graphs" />);
+    const bar = screen.getByRole("progressbar");
+    const steps = screen.getByTestId("quiz-v2-progress-steps");
+    expect(bar).toContainElement(steps);
+    expect(steps.children).toHaveLength(12);
+    // Three behind, on the fourth.
+    expect([...steps.children].map((s) => s.getAttribute("data-state")).slice(2, 5)).toEqual([
+      "done",
+      "current",
+      "todo",
+    ]);
+    expect(steps.children[0]).toHaveClass("h-1.5", "w-6", "rounded-full", "bg-accent");
+    expect(screen.getByTestId("quiz-v2-progress-label")).toHaveTextContent(/^4\/12$/);
+    // The line: the kind and the concept on the left, the dots last.
+    expect(screen.getByTestId("quiz-v2-progress").lastElementChild).toBe(bar);
   });
 
   it("does not announce a question past the end", () => {
@@ -34,39 +47,36 @@ describe("progress", () => {
     expect(screen.getByRole("progressbar")).toHaveAccessibleName("Question 12 of 12");
   });
 
-  it("says which question, and fills by how many are behind it", () => {
-    // On question 2 with its verdict in: still "Question 2", two filled.
+  it("says which question, and counts how many are behind it", () => {
+    // On question 2 with its verdict in: still "Question 2", two done.
     render(<QuizProgress position={1} done={2} total={5} />);
     const bar = screen.getByRole("progressbar");
     expect(bar).toHaveAccessibleName("Question 2 of 5");
     expect(bar).toHaveAttribute("aria-valuenow", "2");
-    expect(screen.getByTestId("quiz-v2-progress-fill").style.width).toBe("40%");
   });
 
-  it("says the retry round once: in the line, and in the bar's colour", () => {
-    const { rerender } = render(<QuizProgress position={0} done={0} total={2} retry />);
+  it("says the retry round once, in the count", () => {
+    render(<QuizProgress position={0} done={0} total={2} retry />);
     expect(screen.getByRole("progressbar")).toHaveAccessibleName("Retry 1 of 2");
-    expect(screen.getByTestId("quiz-v2-progress-label")).toHaveTextContent("Retry 1 of 2");
-    expect(screen.getByTestId("quiz-v2-progress-fill").className).toContain("bg-state-progress");
-    // No second "Retry round" chip beside it.
-    expect(screen.getByTestId("quiz-v2-meta").textContent).toBe("Retry 1 of 2");
-    rerender(<QuizProgress position={0} done={0} total={2} />);
-    expect(screen.getByTestId("quiz-v2-progress-fill").className).toContain("bg-brand-forest");
+    expect(screen.getByTestId("quiz-v2-progress-label")).toHaveTextContent("Retry 1/2");
+    // No second "Retry round" chip on the left.
+    expect(screen.getByTestId("quiz-v2-meta").textContent).toBe("");
   });
 
   it("survives a session with no items", () => {
     render(<QuizProgress done={0} total={0} />);
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
-    expect(screen.getByTestId("quiz-v2-progress-fill").style.width).toBe("0%");
   });
 
-  it("carries at most the concept on its line", () => {
-    render(<QuizProgress done={0} total={3} chip={<ConceptChip name="Mitosis" />} />);
+  it("carries the question's kind and its concept, and nothing else, on the left", () => {
+    render(<QuizProgress done={0} total={3} kind="Sort" chip={<ConceptChip name="Mitosis" />} />);
     const meta = screen.getByTestId("quiz-v2-meta");
     expect(meta.children).toHaveLength(2);
+    expect(screen.getByTestId("quiz-v2-type-name")).toHaveTextContent("Sort");
     expect(screen.getByTestId("quiz-v2-concept")).toHaveTextContent("Mitosis");
   });
 });
+
 
 describe("the concept chip", () => {
   it("is the house chip, with a dot AND the name", () => {
