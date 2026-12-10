@@ -3,8 +3,9 @@
 /**
  * Beta waitlist dialog.
  *
- * A two-column card: an inset panel with the waitlist drawing and what
- * being on the list gets you on the left, the signup on the right. The
+ * A two-column card: an inset panel with the landing page's constellation
+ * gathering into the knowledge graph on the left (only that and the
+ * wordmark; a perks list there read as too busy), the signup on the right. The
  * address lands in `newsletter_emails`, which is the beta waitlist (admins
  * grant access from it via /api/admin/allowlist/approve), so the dialog
  * leads with the waitlist and the newsletter is the footnote. It shares its
@@ -25,14 +26,14 @@
  * `BetaSuccess` (what happens next, and a button that takes focus). It used
  * to collapse to a one-line card.
  *
- * On a phone the left panel is hidden and the drawing sits small above the
+ * On a phone the left panel is hidden and the graph sits small above the
  * heading instead, so the form still fits a 664px-tall screen unscrolled.
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { SaplingWordmark } from '@/components/SaplingWordmark';
-import { WaitlistArt } from '@/components/journal/WaitlistArt';
-import { Eyebrow, PRIMARY_BUTTON, Spinner, WaitlistPerks } from '@/components/waitlist/WaitlistParts';
+import { WaitlistConstellation } from '@/components/waitlist/WaitlistConstellation';
+import { Eyebrow, PRIMARY_BUTTON, Spinner } from '@/components/waitlist/WaitlistParts';
 import { useScrollLock } from '@/lib/useScrollLock';
 import { cn } from "@/lib/cn";
 
@@ -122,20 +123,10 @@ export function BetaModal({
           </svg>
         </button>
 
-        {/* ── left: the drawing and what the list gets you (tablet and up) ── */}
-        <aside className="ld-beta-left hidden flex-col gap-6 rounded-lg bg-leaf-50 p-7 sm:flex">
-          <SaplingWordmark width={84} />
-          <WaitlistArt className="rounded-md border border-white shadow-sm" />
-          <div className="flex flex-col gap-3.5">
-            <Eyebrow>On the list you get</Eyebrow>
-            <WaitlistPerks className="gap-3" />
-            <p className="m-0 flex flex-wrap items-center gap-2 border-t border-moss-100 pt-3.5 text-md text-moss-700">
-              <span className="rounded-full border border-[rgba(201,162,39,0.55)] bg-[rgba(212,175,55,0.1)] px-2.5 py-0.5 text-sm font-semibold text-moss-900">
-                Beta Tester
-              </span>
-              A badge on your profile, for good
-            </p>
-          </div>
+        {/* ── left: the knowledge graph, and nothing else (tablet and up) ── */}
+        <aside className="ld-beta-left hidden min-h-96 flex-col overflow-hidden rounded-lg bg-leaf-50 pt-7 sm:flex">
+          <SaplingWordmark width={84} className="mx-7" />
+          <WaitlistConstellation className="flex-1" />
         </aside>
 
         {/* ── right: the waitlist form, or once on the list what happens next ── */}
@@ -181,7 +172,7 @@ function BetaForm({
   const errorId = useId();
   return (
     <div className="flex flex-col gap-5">
-      <WaitlistArt className="aspect-[2/1] rounded-md border border-white shadow-sm sm:hidden" />
+      <WaitlistConstellation className="aspect-[2/1] rounded-md bg-leaf-50 sm:hidden" />
       <Eyebrow>Sapling beta</Eyebrow>
       <div className="flex flex-col gap-3">
         <h1 id={labelId} className="ld-beta-title m-0 font-display text-5xl font-semibold leading-tight tracking-tight text-moss-900 sm:text-6xl">

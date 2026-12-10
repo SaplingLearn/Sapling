@@ -8,24 +8,28 @@
  * components/waitlist). The button takes focus when the panel appears and
  * is described by the message, so a screen reader hears both. On a short
  * phone the drawing is left out so the button is on screen when it takes
- * focus.
+ * focus. It rises into the form's place on the design system's `fadeUp`,
+ * and its steps follow one after another.
  */
 
+import { motion } from 'framer-motion';
 import { forwardRef, useId } from 'react';
 
-import { WaitlistArt } from '@/components/journal/WaitlistArt';
 import { PRIMARY_BUTTON, StatusPill, WaitlistSteps } from '@/components/waitlist/WaitlistParts';
+import { WaitlistConstellation } from '@/components/waitlist/WaitlistConstellation';
+import { useMotionPresets } from '@/lib/motion';
 
 export const BetaSuccess = forwardRef<HTMLButtonElement, { labelId: string; email: string; onClose: () => void }>(
   function BetaSuccess({ labelId, email, onClose }, closeRef) {
     const messageId = useId();
     const stepsId = useId();
     const address = email.trim();
+    const { fadeUp } = useMotionPresets();
     return (
-      <div data-testid="beta-success" className="fade-in flex flex-1 flex-col gap-5">
+      <motion.div data-testid="beta-success" {...fadeUp} className="flex flex-1 flex-col gap-5">
         {/* on a phone the drawing sits above the heading, unless the screen is too
             short for it and the steps (then the button would start out of view) */}
-        <WaitlistArt className="aspect-[2/1] rounded-md border border-white shadow-sm sm:hidden [@media(max-height:720px)]:hidden" />
+        <WaitlistConstellation className="aspect-[2/1] rounded-md bg-leaf-50 sm:hidden [@media(max-height:720px)]:hidden" />
         <StatusPill icon="check">Added just now</StatusPill>
         <div className="flex flex-col gap-3">
           <h1 id={labelId} className="ld-beta-title m-0 font-display text-5xl font-semibold leading-tight tracking-tight text-moss-900 sm:text-6xl">
@@ -54,7 +58,7 @@ export const BetaSuccess = forwardRef<HTMLButtonElement, { labelId: string; emai
             Back to Sapling
           </button>
         </div>
-      </div>
+      </motion.div>
     );
   },
 );

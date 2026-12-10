@@ -8,8 +8,11 @@
  * the same product. The words come from lib/landing/waitlist.ts.
  */
 
+import { motion } from 'framer-motion';
+
 import { cn } from '@/lib/cn';
-import { WAITLIST_PERKS, WAITLIST_STEPS } from '@/lib/landing/waitlist';
+import { WAITLIST_STEPS } from '@/lib/landing/waitlist';
+import { useMotionPresets } from '@/lib/motion';
 
 /** A small-caps label above a heading or a list. */
 export function Eyebrow({ children, className }: { children: React.ReactNode; className?: string }) {
@@ -89,39 +92,24 @@ export const QUIET_BUTTON = cn(
   'cursor-pointer text-moss-500 underline-offset-4 transition-colors duration-200 hover:text-moss-900 hover:underline',
 );
 
-/** The perks of being on the list: a dot, a title and one line each. */
-export function WaitlistPerks({ className }: { className?: string }) {
-  return (
-    <ul className={cn('m-0 flex list-none flex-col gap-4 p-0', className)}>
-      {WAITLIST_PERKS.map(({ dot, title, body }) => (
-        <li key={title} className="flex items-start gap-3">
-          <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: dot }} />
-          <span className="flex flex-col gap-0.5">
-            <span className="text-base font-semibold text-moss-900">{title}</span>
-            <span className="text-md leading-normal text-moss-700">{body}</span>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /**
  * What happens next, as three steps: the first done (they are on the list),
- * the other two still to come.
+ * the other two still to come. They step in one after another on the design
+ * system's staggered list (`useMotionPresets().list`).
  */
 export function WaitlistSteps({ className, titleId }: { className?: string; titleId: string }) {
+  const { list } = useMotionPresets();
   return (
     <section aria-labelledby={titleId} className={cn('flex flex-col gap-3', className)}>
       <Eyebrow className="text-moss-500">
         <span id={titleId}>What happens next</span>
       </Eyebrow>
-      <ol className="m-0 flex list-none flex-col p-0">
+      <motion.ol variants={list.container} initial="hidden" animate="shown" className="m-0 flex list-none flex-col p-0">
         {WAITLIST_STEPS.map(({ title, body }, i) => {
           const done = i === 0;
           const last = i === WAITLIST_STEPS.length - 1;
           return (
-            <li key={title} className="relative flex gap-3.5 pb-4 last:pb-0">
+            <motion.li key={title} variants={list.item} className="relative flex gap-3.5 pb-4 last:pb-0">
               {!last && <span aria-hidden="true" className="absolute top-7 bottom-1 left-3 w-px bg-moss-100" />}
               <span
                 aria-hidden="true"
@@ -139,10 +127,10 @@ export function WaitlistSteps({ className, titleId }: { className?: string; titl
                 </span>
                 <span className="text-md leading-normal text-moss-700">{body}</span>
               </span>
-            </li>
+            </motion.li>
           );
         })}
-      </ol>
+      </motion.ol>
     </section>
   );
 }

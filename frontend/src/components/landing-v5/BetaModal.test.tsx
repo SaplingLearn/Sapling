@@ -3,7 +3,6 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-import { WAITLIST_PERKS } from '@/lib/landing/waitlist';
 
 import { BetaModal } from './BetaModal';
 
@@ -19,13 +18,13 @@ function renderModal(props: Partial<React.ComponentProps<typeof BetaModal>> = {}
 }
 
 describe('BetaModal', () => {
-  it('opens on the form, with the perks and the drawing, and no made-up user', () => {
+  it('opens on the form beside the knowledge graph, with no perks list and no made-up user', () => {
     renderModal();
     const dialog = screen.getByRole('dialog');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Join the waitlist');
     expect(dialog.getAttribute('aria-labelledby')).toBe(screen.getByRole('heading', { level: 1 }).id);
     expect(screen.getByLabelText('Email address')).toBeTruthy();
-    for (const { title } of WAITLIST_PERKS) expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.queryByText('New features first')).toBeNull();
     expect(screen.getAllByTestId('waitlist-art').length).toBeGreaterThan(0);
     expect(dialog.textContent).not.toContain('Alex Kim');
   });

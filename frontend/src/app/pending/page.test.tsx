@@ -26,6 +26,7 @@ vi.mock('@/context/UserContext', () => ({ useUser: () => ({ signOut }) }));
 import PendingPage from './page';
 import { PENDING_TOKEN_KEY } from '@/lib/pendingToken';
 import { readAppCss } from "@/test-utils/appCss";
+import { motionPresets } from '@/lib/motion';
 import { twStyle } from "@/test-utils/twStyle";
 
 type Answer = { status: number; body?: unknown } | 'network';
@@ -106,18 +107,16 @@ describe('#290 approval gate', () => {
   });
 
   it('plays the confirmation beat exactly once', () => {
-    const css = readAppCss();
-    const rules = css.match(/\.pending-[\w-]+[^{]*\{[^}]*\}/g) ?? [];
-    expect(rules.length, 'the beat should be defined in globals.css').toBeGreaterThan(0);
-    for (const rule of rules) {
-      expect(rule, `a confirmation beat must be finite:\n${rule}`).not.toMatch(/infinite/);
+    // The beat is the design system's presets (lib/motion.ts): one-shot, with
+    // no repeat, ending on identity so nothing is left mid-way.
+    for (const reduced of [false, true]) {
+      const { fadeUp, list } = motionPresets(reduced);
+      expect(fadeUp.transition).not.toHaveProperty('repeat');
+      expect(fadeUp.animate).toMatchObject({ opacity: 1 });
+      expect(JSON.stringify(list)).not.toMatch(/repeat/);
     }
-    // Finite also means it ENDS in the resting state: every staggered step
-    // needs a fill mode, or it flashes at its pre-animation value first.
-    const stepped = rules.filter((r) => /animation-delay|animation:[^;]*\dms\s+\S+\s+\d/.test(r));
-    for (const rule of stepped) {
-      expect(rule, `a delayed step needs a fill mode:\n${rule}`).toMatch(/both|backwards/);
-    }
+    // ...and no leftover CSS beat runs beside them.
+    expect(readAppCss()).not.toMatch(/\.pending-(card|art|step)\b/);
   });
 });
 
@@ -170,9 +169,8 @@ describe('#741 waitlist standing from the pending token', () => {
     const state = await screen.findByTestId('pending-on-waitlist');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("You're on the waitlist");
     expect(state.textContent).toContain("We'll email nina@bu.edu when your spot opens.");
-    // what happens next: the steps, and the perks the beta dialog lists
+    // what happens next: the steps
     expect(screen.getByRole('region', { name: 'What happens next' }).textContent).toContain('We email you when your spot opens');
-    expect(screen.getAllByText('New features first').length).toBeGreaterThan(0);
     expect(screen.queryByTestId('pending-join')).toBeNull();
     // Arrived already on the list: no "just joined" confirmation.
     expect(screen.queryByTestId('pending-joined')).toBeNull();
@@ -277,10 +275,11 @@ describe('#757 an approval that lands while the student waits', () => {
 });
 
 describe('the waitlist page looks like the rest of the public site', () => {
-  it('draws the waitlist illustration without a plate label, and links the wordmark home', () => {
+  it('keeps a box for the knowledge graph, with no plate label, and links the wordmark home', () => {
     render(<PendingPage />);
+    // The landing constellation needs WebGL (jsdom has none): its box is there, decorative.
     const art = screen.getByTestId('waitlist-art');
-    expect(art.querySelector('svg[viewBox="0 0 243 158"]')).toBeTruthy();
+    expect(art.getAttribute('aria-hidden')).toBe('true');
     expect(art.querySelector('span')).toBeNull();
     expect(screen.getByRole('link', { name: 'Sapling home' }).getAttribute('href')).toBe('/');
   });
@@ -303,13 +302,11 @@ describe('the waitlist page looks like the rest of the public site', () => {
     expect(assign).toHaveBeenCalledWith('/auth/start');
   });
 
-  it('lists the same perks as the beta dialog once their standing is known', async () => {
+  it('keeps the panel beside the standing to the knowledge graph: no perks list', async () => {
     sessionStorage.setItem(PENDING_TOKEN_KEY, 'tok');
     stubPending({ status: notOnList });
     render(<PendingPage />);
     await screen.findByTestId('pending-not-on-waitlist');
-    for (const title of ['New features first', 'A say in what we build', 'Notes from the team']) {
-      expect(screen.getAllByText(title).length).toBeGreaterThan(0);
-    }
+    expect(screen.queryByText('New features first')).toBeNull();
   });
 });

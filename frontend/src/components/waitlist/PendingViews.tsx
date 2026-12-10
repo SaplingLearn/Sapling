@@ -12,8 +12,8 @@
  *   waiting   "You're on the waitlist", the address, what happens next
  *   approved  "You're approved": a check medallion and a Sign in button
  *
- * The content is keyed by standing, so a change fades the new one in
- * (`.pending-step`, one-shot; the reduced-motion reset collapses it).
+ * The page keys the content by standing, so a change rises the new one into
+ * the old one's place (the design system's `fadeUp`, in app/pending/page.tsx).
  */
 
 import { cn } from '@/lib/cn';

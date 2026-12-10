@@ -1,5 +1,6 @@
 'use client';
 
+import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUser } from '@/context/UserContext';
@@ -9,10 +10,11 @@ import { statusOf } from '@/lib/errorMessage';
 import { clearPendingToken, readPendingToken, stashPendingToken } from '@/lib/pendingToken';
 import Link from 'next/link';
 import { SaplingWordmark } from '@/components/SaplingWordmark';
-import { WaitlistArt } from '@/components/journal/WaitlistArt';
 import { PendingContent, type PendingView, viewKey } from '@/components/waitlist/PendingViews';
-import { Eyebrow, QUIET_BUTTON, WaitlistPerks } from '@/components/waitlist/WaitlistParts';
+import { QUIET_BUTTON } from '@/components/waitlist/WaitlistParts';
+import { WaitlistConstellation } from '@/components/waitlist/WaitlistConstellation';
 import { cn } from '@/lib/cn';
+import { useMotionPresets } from '@/lib/motion';
 
 /**
  * The approval gate — where a Google sign-in lands when the account isn't
@@ -35,18 +37,18 @@ import { cn } from '@/lib/cn';
  * token, an expired one, a network failure) keeps "Your account isn't
  * approved yet". Each standing's content lives in
  * components/waitlist/PendingViews.tsx and is announced by the live region
- * around it. Once on the list it says what happens next, beside the perks
- * the beta dialog lists (both from `lib/landing/waitlist.ts`).
+ * around it. Once on the list it says what happens next
+ * (`lib/landing/waitlist.ts`, shared with the beta dialog).
  *
  * It is a public page in look (`.public-surface`, the moss and leaf tokens,
  * the wordmark home and a footer), like the beta dialog it pairs with.
  *
- * The waitlist drawing (the journal's `waitlist` motif, components/journal)
- * rises in once and the message steps in behind it (`.pending-*` in
- * components.css), settling in ~560ms. One-shot CSS animation on purpose:
- * the global prefers-reduced-motion reset collapses CSS animation
- * automatically, where a JS-driven entrance would have to re-implement that
- * guard itself.
+ * Motion is the design system's (`useMotionPresets`, lib/motion.ts): the
+ * card rises in (`fadeUp`), the landing page's constellation gathers into
+ * the knowledge graph and lets go on a loop beside it
+ * (components/waitlist/WaitlistConstellation), and each new standing rises into the
+ * last one's place as it leaves, with its steps following one by one. The
+ * presets already resolve reduced motion to a short fade.
  */
 type View = PendingView;
 
@@ -137,6 +139,7 @@ export default function PendingPage() {
   }
 
   const status = view.kind === 'status' || view.kind === 'approved';
+  const { fadeUp } = useMotionPresets();
   return (
     <div
       data-testid="pending-gate"
@@ -149,42 +152,32 @@ export default function PendingPage() {
       </header>
 
       <main className="flex flex-1 items-center justify-center px-3 py-6 md:px-6 md:py-10">
-        <div className={cn('card pending-card grid w-full max-w-4xl gap-2 overflow-hidden rounded-xl border-white bg-white p-2 shadow-lg md:grid-cols-2', view.kind === 'approved' && 'ring-4 ring-leaf-100')}>
-          {/* the drawing, and once their standing is known the perks, in an inset panel */}
-          <aside className="flex flex-col justify-center gap-6 rounded-lg bg-leaf-50 p-4 md:p-8">
-            <WaitlistArt className="pending-art aspect-[2/1] rounded-md border border-white shadow-sm md:aspect-video" />
-            {view.kind === 'status' && (
-              <div className="pending-step hidden flex-col gap-4 md:flex">
-                <Eyebrow>On the list you get</Eyebrow>
-                <WaitlistPerks />
-              </div>
-            )}
+        <motion.div {...fadeUp} className={cn('card grid w-full max-w-4xl gap-2 overflow-hidden rounded-xl border-white bg-white p-2 shadow-lg md:grid-cols-2', view.kind === 'approved' && 'ring-4 ring-leaf-100')}>
+          {/* the knowledge graph, alone, in an inset panel */}
+          <aside className="relative h-48 overflow-hidden rounded-lg bg-leaf-50 md:h-auto md:min-h-96">
+            <WaitlistConstellation className="absolute inset-0" />
           </aside>
 
           <section className="flex flex-col justify-center gap-8 px-4 pt-4 pb-3 md:px-8 md:py-8">
             <div aria-live="polite" aria-busy={view.kind === 'loading'}>
-              <div key={viewKey(view)} className="pending-step">
-                <PendingContent
-                  view={view}
-                  joining={joining}
-                  joinFailed={joinFailed}
-                  onJoin={handleJoin}
-                  onHome={() => router.replace('/')}
-                  onSignInAgain={handleSignInAgain}
-                />
-              </div>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div key={viewKey(view)} {...fadeUp}>
+                  <PendingContent
+                    view={view}
+                    joining={joining}
+                    joinFailed={joinFailed}
+                    onJoin={handleJoin}
+                    onHome={() => router.replace('/')}
+                    onSignInAgain={handleSignInAgain}
+                  />
+                </motion.div>
+              </AnimatePresence>
             </div>
-            {view.kind === 'status' && (
-              <div className="flex flex-col gap-4 rounded-lg bg-moss-25 p-5 md:hidden">
-                <Eyebrow>On the list you get</Eyebrow>
-                <WaitlistPerks />
-              </div>
-            )}
-            <button data-testid="pending-signout" className={cn(QUIET_BUTTON, 'pending-step anim-d3 self-center')} onClick={handleSignOut}>
+            <button data-testid="pending-signout" className={cn(QUIET_BUTTON, 'self-center')} onClick={handleSignOut}>
               {status ? 'Use a different account' : 'Sign out'}
             </button>
           </section>
-        </div>
+        </motion.div>
       </main>
 
       <footer className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-5 pb-6 text-sm text-moss-500 md:px-8">
