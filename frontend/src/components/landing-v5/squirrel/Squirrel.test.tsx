@@ -18,6 +18,16 @@ describe('Squirrel', () => {
     expect(screen.getByTestId('squirrel')).toHaveAttribute('aria-hidden', 'true');
   });
 
+  it('takes the pointer, or — without `reacts` — none at all', () => {
+    const { rerender } = render(<Squirrel pose="stand" poses={{ stand: STAND }} />);
+    const svg = screen.getByTestId('squirrel');
+    expect(svg).toHaveClass('cursor-pointer');
+    expect(svg).not.toHaveClass('pointer-events-none');
+    rerender(<Squirrel pose="stand" poses={{ stand: STAND }} reacts={false} />);
+    expect(svg).toHaveClass('pointer-events-none');
+    expect(svg).not.toHaveClass('cursor-pointer');
+  });
+
   it('draws every pose it may show and shows one', () => {
     const { rerender } = render(<Squirrel pose="wave" poses={BOTH} />);
     const svg = screen.getByTestId('squirrel');
