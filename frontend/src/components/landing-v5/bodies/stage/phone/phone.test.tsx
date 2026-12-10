@@ -18,6 +18,7 @@ import { PhoneSteps } from './PhoneSteps';
 import { afterAnswer } from './StepCards';
 import { cardAt } from './useSwipeDeck';
 import { PHONE_QUERY } from '../usePinnedLoop';
+import { HERO_PHONE, HeroSection } from '../../../hero/parts';
 
 const scrollTo = vi.fn();
 
@@ -111,5 +112,12 @@ describe('the phone steps', () => {
 describe('the phone switch', () => {
   it('is Tailwind’s sm edge, the one the CSS builds use', () => {
     expect(PHONE_QUERY).toBe('(max-width: 639px)');
+  });
+
+  it('drops the hero’s pinned runway on a phone, where no 3D map takes its points', () => {
+    render(<HeroSection>hero</HeroSection>);
+    const section = screen.getByText('hero').closest('section')!;
+    expect(HERO_PHONE).toBe('max-sm:motion-safe:h-svh');
+    expect(section.className).toContain(HERO_PHONE);
   });
 });

@@ -49,7 +49,7 @@ export function MapCard() {
 
 export function AskCard() {
   return (
-    <div className="flex flex-1 flex-col justify-center gap-3.5">
+    <div className="flex flex-col gap-3.5">
       <p className="m-0 max-w-[80%] self-end rounded-[16px_16px_4px_16px] bg-brand-forest px-3.5 py-2.5 text-base leading-[1.4] text-paper-100">
         How do I find them?
       </p>

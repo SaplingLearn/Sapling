@@ -61,6 +61,7 @@ export function HeroSection({ className, children, ref }: { className?: string; 
       className={cn(
         'landing-page antialiased relative [font-family:var(--font-inter),_sans-serif] [color:var(--text,_#1a1a1a)] [background:transparent]',
         HERO_RUNWAY,
+        HERO_PHONE,
       )}
     >
       <div className={cn('sticky top-0 min-h-svh motion-safe:h-svh overflow-clip', className)}>
@@ -73,6 +74,12 @@ export function HeroSection({ className, children, ref }: { className?: string; 
     </section>
   );
 }
+
+/** On a phone the hero is one screen that scrolls away: its runway hands
+ *  the tree's points to the 3D constellation, which a phone doesn't show
+ *  (bodies/stage/phone), so pinning there would hold the page on an empty
+ *  screen. useDeparture measures the runway, so none means no departure. */
+export const HERO_PHONE = 'max-sm:motion-safe:h-svh';
 
 /** One screen pinned plus departure.ts's PIN_SCREENS (1.8) of scroll; a
  *  literal for the class scanner, held to PIN_SCREENS by a test. */
