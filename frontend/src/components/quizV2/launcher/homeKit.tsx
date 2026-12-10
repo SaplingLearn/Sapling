@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * What the quiz home's tiles share, so the five of them are one page: where
- * each sits in the bento, the one card they are all drawn as, the type of a
- * card's figure and its note, and the house button at the quiz key's height.
+ * What the quiz setup's cards share (the Start card and Due for review, in
+ * the Quizzes page's setup dialog, and the Advanced panel's footer): the one
+ * card they are drawn as, the type of a card's figure and its note, and the
+ * house button at the quiz key's height.
  */
 
 import React from "react";
@@ -11,28 +12,9 @@ import React from "react";
 import { Button, type ButtonProps } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 
-/**
- * The bento: one column on a phone, two from `sm`. From `xl`, three: the
- * Start card across the top (it is the page's one job), then the concept
- * map two columns wide beside Due for review over Your mastery, and History
- * across the foot. One gap, between every tile.
- */
-export const BENTO = "grid gap-6 sm:grid-cols-2 xl:grid-cols-3";
-
-/** Where each tile sits. The map spans the two rows beside it, so its top
- *  and bottom are the due card's top and the mastery card's bottom. */
-export const TILE = {
-  start: "sm:col-span-2 xl:col-span-3",
-  due: "xl:col-start-3 xl:row-start-2",
-  mastery: "xl:col-start-3 xl:row-start-3",
-  map: "h-104 sm:col-span-2 xl:col-start-1 xl:row-span-2 xl:row-start-2 xl:h-auto xl:min-h-96",
-  history: "sm:col-span-2 xl:col-span-3",
-} as const;
-
 /** A tile's box: the house card, one inset, one gap between its parts. */
 export const CARD = "card flex min-w-0 flex-col gap-4 p-5";
-/** Every tile's title, above its box. The page title ("Quiz") is the one
- *  serif on the page; the tiles' titles are the body face. */
+/** Every card's title, above its box, in the body face. */
 export const CARD_TITLE = "m-0 text-xl font-semibold tracking-tight text-text";
 /** A small card's one figure ("8 questions", "62%"). */
 export const FIGURE = "m-0 text-3xl font-semibold leading-tight tracking-tight text-text tabular-nums";

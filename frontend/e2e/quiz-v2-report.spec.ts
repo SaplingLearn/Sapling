@@ -44,6 +44,7 @@ import {
   holdBuilding,
   leaveButton,
   openQuizV2,
+  openSetup,
   pickTypes,
   startSession,
   typeOnScreen,
@@ -299,10 +300,14 @@ test.describe("quiz v2: report pictures", () => {
     await expect(id(page, "quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
     await expect(id(page, "quiz-v2-history")).toBeVisible();
     await expect(id(page, "quiz-v2-history-loading")).toBeHidden();
-    await expect(id(page, "quiz-v2-due-loading")).toBeHidden();
     await shot("home-loaded-new-student");
     // 002 is the home with a history and a quiz in progress: the session
     // journey takes it, once it has made both.
+
+    // The setup dialog (Adjust), with Due for review read.
+    await openSetup(page);
+    await expect(id(page, "quiz-v2-due-loading")).toBeHidden();
+    await shooter(page, 9, WITH_NARROW)("home-setup");
 
     // The Advanced panel, in each of its two modes.
     await id(page, "quiz-v2-advanced-open").click();
@@ -312,7 +317,9 @@ test.describe("quiz v2: report pictures", () => {
     await id(page, "quiz-v2-advanced-concept-rich-node-cs-recursion").click();
     await id(page, "quiz-v2-advanced-length-quick").click();
     await advanced("home-advanced-pick-chosen");
-    await id(page, "quiz-v2-advanced-mode-twin").click();
+    // Cancel goes back to the setup, where Copy an exam opens the other mode.
+    await id(page, "quiz-v2-advanced-cancel").click();
+    await id(page, "quiz-v2-twin-open").click();
     await expect(id(page, "quiz-v2-twin-files").or(id(page, "quiz-v2-files-empty"))).toBeVisible();
     await advanced("home-advanced-twin");
     const firstFile = page.locator('[data-testid^="quiz-v2-twin-file-"]').first();
@@ -333,6 +340,7 @@ test.describe("quiz v2: report pictures", () => {
     await expect(id(page, "quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
     await expect(id(page, "quiz-v2-history-loading")).toBeHidden();
     await shooter(page, 7, WITH_NARROW)("home-empty-no-concepts");
+    await openSetup(page);
     await id(page, "quiz-v2-advanced-open").click();
     await expect(id(page, "quiz-v2-advanced")).toBeVisible();
     await shooter(page, 8, WITH_NARROW)("home-advanced-no-concepts");
@@ -356,8 +364,9 @@ test.describe("quiz v2: report pictures", () => {
       await viewGate;
       await route.fallback();
     });
+    await openSetup(page);
     await id(page, "quiz-v2-length-quick").click();
-    await id(page, "quiz-v2-start").click();
+    await id(page, "quiz-v2-setup-start").click();
     await expect(page.locator('[data-testid="quiz-v2-root"][data-screen="opening"]')).toBeVisible({ timeout: 30_000 });
     await shot("session-opening");
     openView();
@@ -477,7 +486,7 @@ test.describe("quiz v2: report pictures", () => {
     await page.waitForURL(/\/study(\?|$)/);
     await page.goto(`${FRONTEND_URL}/quiz?course=${COURSE_ID}&from=hub`);
     await expect(id(page, "quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
-    await expect(id(page, "quiz-v2-history-resume")).toBeVisible();
+    await expect(id(page, "quiz-v2-resume-card")).toBeVisible();
     await shooter(page, 2)("home-loaded-history-and-resume");
   });
 
@@ -501,8 +510,9 @@ test.describe("quiz v2: report pictures", () => {
         body: 'data: {"event":"error","code":"QUIZ_V2_GENERATION_FAILED","retryable":true}\n\n',
       }),
     );
+    await openSetup(page);
     await id(page, "quiz-v2-length-quick").click();
-    await id(page, "quiz-v2-start").click();
+    await id(page, "quiz-v2-setup-start").click();
     await expect(id(page, "quiz-v2-error")).toBeVisible({ timeout: 30_000 });
     await shot("session-error-could-not-build");
     await page.unroute(/\/api\/quiz\/v2\/sessions\/[^/]+\/events/);

@@ -2,6 +2,8 @@
 
 /**
  * Start a quiz: what it is on, its style, how long it is, and one button.
+ * It is the Quizzes page's setup dialog (`list/SetupDialog.tsx`, opened by
+ * the green block's Adjust), and edits the plan that block proposes.
  *
  * Every choice is on the card as tiles, never behind a dropdown or a
  * switch: what it is on and its length share the top line, the style runs
@@ -54,7 +56,7 @@ export function StartCard(props: StartCardProps) {
   const lengthId = React.useId();
   const subjects = props.options.map((o) => ({ key: o.key, label: o.label, sub: o.sub, icon: subjectIcon(o.key) }));
   return (
-    <HomeCard title="Start a quiz" className={props.className} bodyClassName="gap-5" testid="quiz-v2-start-card">
+    <HomeCard title="Start a quiz" className={props.className} bodyClassName="gap-5" testid="quiz-v2-setup-card">
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_--spacing(64)]">
         <Field label="Studying for" labelId={subjectId}>
           <ChoiceTiles
@@ -93,11 +95,11 @@ export function StartCard(props: StartCardProps) {
       <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
         {props.blocked ? (
           // A disabled button with no reason reads as a broken page.
-          <span className={cn(NOTE_PLACE, "text-sm text-text-muted")} data-testid="quiz-v2-start-why">
+          <span className={cn(NOTE_PLACE, "text-sm text-text-muted")} data-testid="quiz-v2-setup-why">
             {props.blocked}
           </span>
         ) : (
-          <span className={cn(NOTE_PLACE, "text-md text-text-dim")} data-testid="quiz-v2-start-summary">
+          <span className={cn(NOTE_PLACE, "text-md text-text-dim")} data-testid="quiz-v2-setup-summary">
             {props.summary}
           </span>
         )}
@@ -114,7 +116,7 @@ export function StartCard(props: StartCardProps) {
           className="h-10"
           onClick={props.onStart}
           disabled={Boolean(props.blocked) || props.busy}
-          data-testid="quiz-v2-start"
+          data-testid="quiz-v2-setup-start"
         >
           {props.starting ? "Starting…" : "Start quiz"}
         </Raised>

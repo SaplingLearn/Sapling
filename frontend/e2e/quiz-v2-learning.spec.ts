@@ -22,7 +22,7 @@ import type { Page } from "@playwright/test";
 import { expectAccessible } from "./support/a11y";
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
-import { pickTypes } from "./support/quizV2";
+import { openSetup, pickTypes } from "./support/quizV2";
 import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
 
 /** `agents/function_handlers_e2e.py::E2E_QUIZ_V2_MARKER`. */
@@ -64,11 +64,16 @@ test.describe("quiz v2", () => {
   test("a student picks a concept, builds, answers, and the answer is stored and graded", async ({ page }) => {
     await signedIn(page);
 
-    // ── the quiz home: one page, in the app shell ───────────────────────
+    // ── the Quizzes page: a Study list page, in the app shell ──────────
     await expect(page.getByTestId("quiz-v2-start-card")).toBeVisible();
-    await expect(page.getByTestId("quiz-v2-due-card")).toBeVisible();
+    await expect(page.getByTestId("quiz-v2-scores")).toBeVisible();
     await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
     await expectAccessible(page, "quiz v2 home");
+
+    // ── Adjust: the setup, with what is due for review ──────────────────
+    await openSetup(page);
+    await expect(page.getByTestId("quiz-v2-due-card")).toBeVisible();
+    await expectAccessible(page, "quiz v2 setup");
 
     // ── Advanced: the course's concepts, and how the quiz will run ──────
     await page.getByTestId("quiz-v2-advanced-open").click();
@@ -136,10 +141,12 @@ test.describe("quiz v2", () => {
     await page.goto(
       `${FRONTEND_URL}/quiz?course=${COURSE_ID}&concept=rich-node-cs-recursion&from=hub`,
     );
+    await expect(page.getByTestId("quiz-v2-start-card")).toContainText("Recursion");
+    await openSetup(page);
     await expect(page.getByTestId("quiz-v2-subject")).toContainText("Recursion");
     await page.getByTestId("quiz-v2-length-quick").click();
     await pickMultipleChoiceOnly(page);
-    await page.getByTestId("quiz-v2-start").click();
+    await page.getByTestId("quiz-v2-setup-start").click();
     await expect(page.getByTestId("quiz-v2-session")).toBeVisible({
       timeout: GENERATE_TIMEOUT,
     });
