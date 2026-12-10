@@ -346,7 +346,8 @@ hosted deploy and a rolling restart behave, or that students learn. The
 readiness record lists what still needs owner infrastructure. The loop's
 flags were retired on 2026-11-30, so there is no flag-off or kill-switch lane:
 every lane runs the loop with every former sub-flag's behaviour on. The quiz
-journeys are in `frontend/e2e/quiz-learning.spec.ts`.
+journeys are in `frontend/e2e/quiz-v2-learning.spec.ts` (the old quiz screen and its
+`quiz-learning.spec.ts` were deleted in PR #985).
 
 ### Hermetic guards
 

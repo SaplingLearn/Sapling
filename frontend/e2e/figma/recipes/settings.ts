@@ -1816,13 +1816,6 @@ const CHROME: RecipeBook = {
       await text(page, "Describe what happened first.");
     },
   },
-  "toast/info": {
-    run: async (page) => {
-      await pinTimers(page, [5000]);
-      await page.goto("/quiz?concept=fx-no-such-concept");
-      await text(page, "That concept isn't in your current semester");
-    },
-  },
   "toast/achievement-unlock": {
     run: async (page) => {
       await pinTimers(page, [5000, 6000]);

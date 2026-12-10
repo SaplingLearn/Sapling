@@ -34,6 +34,12 @@ export const FRONTEND_URL = process.env.E2E_FRONTEND_URL?.trim() || manifest.fro
 
 export const BACKEND_URL = process.env.E2E_BACKEND_URL?.trim() || manifest.backendUrl || "";
 
+/** Which shard this run is ("2" of E2E_SHARD=2/3), or "" for an ordinary run.
+ * `make e2e SHARDS=N` (scripts/e2e-shards.sh) runs N of these at once from this
+ * one directory, each against its own slot, so a file a run writes for itself
+ * is named for its shard. */
+export const SHARD = (process.env.E2E_SHARD ?? "").split("/")[0].trim();
+
 /** The primary seeded user (db/seed_local_rich.py); mirrors the #397 pytest
  * integration fixtures' USER_ACTIVE. */
 export const USER_ACTIVE = "rich-user-active";

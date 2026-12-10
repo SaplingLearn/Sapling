@@ -36,6 +36,7 @@ vi.mock("@/lib/api", () => ({
   addGraphNode: vi.fn(), deleteGraphNode: vi.fn(), getSessions: vi.fn(async () => ({ sessions: [] })),
 }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
+vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(async () => ({ sessions: [] })) }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
@@ -173,7 +174,7 @@ describe("DashboardStage", () => {
   });
 
   it("a recording of the stage has no frosted glass (its leaning frame would draw each blur as a box)", () => {
-    renderStage([], { history: { attempts: [], sessions: [], ensure: () => {} }, cardContainer: null });
+    renderStage([], { history: { attempts: [], quizSessions: [], sessions: [], ensure: () => {} }, cardContainer: null });
     expect(screen.getByTestId("dashboard-stage-hero")).toHaveTextContent("Good morning, Rich");
     expect(document.querySelectorAll("[data-frost]")).toHaveLength(0);
   });

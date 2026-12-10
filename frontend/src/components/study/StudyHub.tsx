@@ -34,6 +34,7 @@ import { FocusCard, FocusEmpty } from "./FocusCard";
 import { HubHeader } from "./HubHeader";
 import { assessmentsForCourse, cardsFor, upcomingOf, type FlashcardRow } from "./hubModel";
 import { READINESS_ID } from "./hubUi";
+import { QuizV2ResumeRail } from "../quizV2/QuizV2ResumeRail";
 import { QuickReviews } from "./QuickReviews";
 import { ReadinessBand } from "./ReadinessBand";
 import { RecentActivity, RecentActivityModal } from "./RecentActivity";
@@ -109,7 +110,7 @@ function NoCourses({ reviews }: { reviews?: React.ReactNode }) {
     <div className={s.empty}>
       {reviews && <div className={s.emptyReviews}>{reviews}</div>}
       <div className={s.emptyBody}>
-        <div className={s.emptyCopy}>
+        <div className={s.emptyCopy} data-testid="study-empty">
           <h1 className={`h-serif ${s.emptyTitle}`}>Study</h1>
           <p className={s.emptyLead}>Add a course to get a study roadmap, readiness for each exam, and quick reviews.</p>
         </div>
@@ -218,6 +219,9 @@ function HubPage(props: {
             the narrow layout can drop it) gives the Quick Reviews pop-up's drop
             shadow room to fade out; it sits in the 56px column gap. */}
         <aside aria-label="Activity" className={`${s.areaRail} ${s.rail}`}>
+          {/* §9.6: a quiz left half-finished, offered back. Renders nothing
+              unless the student has one. */}
+          {quizShown && <QuizV2ResumeRail courseId={course.course_id} />}
           <section aria-label="Daily goal" className={s.dailyGoal}>
             <DailyGoalCard daily={records.daily} onSave={records.saveGoal} />
             {/* One review row (owner, 2026-12-01): the learning loop's Review,

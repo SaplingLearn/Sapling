@@ -19,6 +19,7 @@ vi.mock("../graph/KnowledgeGraph", () => ({
 }));
 vi.mock("@/lib/api", () => ({ addGraphNode: vi.fn(), deleteGraphNode: vi.fn(), getSessions: vi.fn(async () => ({ sessions: [] })) }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
+vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(async () => ({ sessions: [] })) }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));

@@ -129,6 +129,18 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "chips and a note, asked two minutes into a page (paced and cooled "
             "down by lib/feedbackPacing.ts). Off: it never opens on its own; the "
             "end-of-session prompt is unaffected.", True),
+    # The guided onboarding. Setup (frontend/src/components/onboarding: flow.ts,
+    # useGuidedFlow.ts) leaves out its two explainer screens; then, on the
+    # dashboard, a new student's "Getting started" card
+    # (components/dashboard/GettingStarted.tsx) takes today's plan's place
+    # until closed, and each of its steps opens its page with a short tour
+    # (components/tour). Settings > Preferences can bring the card back.
+    # Frontend only; no API reads it. Off: all of it as before.
+    FlagDef("guided_onboarding", ("off", "on"),
+            "The guided onboarding: setup without its two explainer screens, "
+            "then a Getting started card on a new student's dashboard whose "
+            "steps open their pages with a short tour. "
+            "Off: the classic flow and today's plan.", True),
     # docs/safety/crisis-support.md: the crisis-support path. On: a student
     # message that states suicidal ideation, self-harm or acute danger gets
     # the fixed resources card INSTEAD of a model turn, on every surface
@@ -318,6 +330,9 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # sign-in, so per-user rules and rollouts do not apply. Client-visible:
     # the landing page offers "Sign up" instead of "Join the waitlist" while
     # it is on. Kill switch: SAPLING_FLAG_OPEN_ACCESS=off.
+    # Quiz v2 has no flag: it is the quiz (owner, 2026-12-08). The
+    # `feature_flags` row 20261206200000_quiz_v2_flag.sql seeded is left
+    # behind by that decision and nothing reads it.
     FlagDef("open_access", ("off", "on"),
             "Open access: lift the waitlist requirement, so anyone who signs in "
             "gets in. They are added to the waitlist unapproved and go back to "
@@ -1086,6 +1101,16 @@ NAV_FEATURE_API: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
     "hide_quiz": {
         # Tree and the Study hub show the student's recent attempts.
         "/api/quiz": (("GET", r"/attempts"),),
+        # Quiz v2's own router (docs/design/quiz-v2.md §7). Mounted
+        # separately from /api/quiz so Phase 4 can move it to that prefix
+        # without changing what hide_quiz covers.
+        "/api/quiz/v2": (
+            # The Study hub's "Resume quiz" card. It lives on a surface Quiz
+            # does not own, and a student who hid Quiz still has a half-done
+            # session they should be able to finish — hiding the nav row is
+            # not the same as discarding their work.
+            ("GET", r"/resume"),
+        ),
     },
     # /api/study is the Study hub's own (daily goal + minutes).
     "hide_study": {"/api/flashcards": (), "/api/study-guide": (), "/api/study": ()},

@@ -8,7 +8,7 @@
  *   concepts/edges ..... getGraph(userId, semester)          useConceptGraph
  *   flashcards ......... getFlashcards(userId, -, semester)  useConceptGraph
  *   exams/deadlines .... getAllAssignments                   useStudyRecords
- *   quiz history ....... listAttempts                        useStudyRecords
+ *   quiz history ....... listAttempts + fetchQuizV2History   useStudyRecords
  *   study guides ....... listGuides                          useStudyRecords
  *   daily minutes/goal . getStudyDaily / setStudyDailyGoal   useStudyRecords
  *   learner-next ....... getStudyNext (W8.3)                 useStudyNext
@@ -18,6 +18,7 @@ import React from "react";
 import type { Assignment } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
 import type { AttemptSummary } from "@/lib/quiz/types";
+import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
 import { setCached, useRead } from "@/lib/readCache";
 import { reads, STUDY_ATTEMPTS } from "@/lib/screenReads";
 import { setStudyDailyGoal, type StudyDaily, type StudyNext } from "@/lib/studyApi";
@@ -64,7 +65,10 @@ export interface StudyRecords {
   assignments: Assignment[];
   /** Re-reads the dated work (after the Exams and Deadlines editor writes). */
   reloadAssignments: () => Promise<void>;
+  /** The older quiz's attempts (the Tutor's quizzes still make them). */
   attempts: AttemptSummary[];
+  /** Finished quiz v2 sessions: the quizzes taken from the Quiz page. */
+  quizSessions: QuizV2HistoryRow[];
   guides: GuideCard[];
   /** null until it loads (or when it failed). */
   daily: StudyDaily | null;
@@ -72,18 +76,25 @@ export interface StudyRecords {
   saveGoal: (minutes: number) => Promise<boolean>;
 }
 
-/** What the student has on record across terms: dated work, quiz attempts,
- *  study guides and daily minutes. None of it is semester-scoped. */
+/** What the student has on record across terms: dated work, quizzes (both
+ *  kinds), study guides and daily minutes. None of it is semester-scoped.
+ *  Each read fails on its own: one that does leaves its list empty and the
+ *  others as they are. */
 export function useStudyRecords(userId: string): StudyRecords {
   const toast = useToast();
   const u = userId || null;
   const assignmentsRead = useRead(u ? reads.allAssignments(u) : null);
   const attemptsRead = useRead(u ? reads.quizAttempts(u, STUDY_ATTEMPTS) : null);
+  const quizSessionsRead = useRead(u ? reads.quizV2History(u) : null);
   const guidesRead = useRead(u ? reads.guides(u) : null);
   const dailySpec = u ? reads.studyDaily(u) : null;
   const dailyRead = useRead(dailySpec);
   const assignments = React.useMemo(() => assignmentsRead.data?.assignments ?? [], [assignmentsRead.data]);
   const attempts = React.useMemo(() => attemptsRead.data?.attempts ?? [], [attemptsRead.data]);
+  const quizSessions = React.useMemo<QuizV2HistoryRow[]>(
+    () => quizSessionsRead.data?.sessions ?? [],
+    [quizSessionsRead.data],
+  );
   const guides = React.useMemo(() => guidesRead.data?.guides ?? [], [guidesRead.data]);
   const dailyKey = dailySpec?.key ?? null;
 
@@ -109,7 +120,7 @@ export function useStudyRecords(userId: string): StudyRecords {
   }, [userId, dailyKey, toast]);
 
   return {
-    assignments, reloadAssignments: assignmentsRead.reload, attempts, guides,
+    assignments, reloadAssignments: assignmentsRead.reload, attempts, quizSessions, guides,
     daily: dailyRead.data ?? null, saveGoal,
   };
 }

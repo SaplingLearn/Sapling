@@ -259,7 +259,7 @@ interface PageProps {
 function TreePage({ demo, landed, pan, still: isStill, fit, pageRef, pointerRef, ringRef }: PageProps) {
   const state = landed ? demo.after : demo.before;
   const concepts = useStageConcepts({ nodes: state.nodes, edges: demo.edges, focusNodeId: null });
-  const history = useMemo<ConceptHistory>(() => ({ attempts: state.attempts, sessions: demo.sessions, ensure: still }), [state, demo]);
+  const history = useMemo<ConceptHistory>(() => ({ attempts: state.attempts, quizSessions: [], sessions: demo.sessions, ensure: still }), [state, demo]);
   const [laneRef, size] = useGraphSize<HTMLDivElement>({ w: 560, h: 380 });
   const [cards, setCards] = useState<HTMLDivElement | null>(null);
   const [zoomSlot, setZoomSlot] = useState<HTMLDivElement | null>(null);

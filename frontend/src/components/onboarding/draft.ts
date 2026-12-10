@@ -5,7 +5,7 @@
  */
 import type { OnboardingCourse } from "@/lib/api";
 import { readOnboardingDraft } from "@/lib/onboardingDraft";
-import { LAST, SCREENS, screenIndex, type ConnChoices, type ScreenId } from "./flow";
+import { LAST, SCREENS, screenIndex, stepFrom, type ConnChoices, type ScreenId } from "./flow";
 
 export interface Draft {
   /** The first name to call the student by. */
@@ -121,9 +121,10 @@ function withChapter(done: number[], ch: number): number[] {
   return done.includes(ch) ? done : [...done, ch];
 }
 
-/** The next screen; leaving a chapter marks it finished. */
-export function advance(d: Draft): Draft {
-  const ni = Math.min(d.screen + 1, LAST);
+/** The flow's next screen (flow.ts stepFrom: the guided flow passes over the
+ * explainer screens); leaving a chapter marks it finished. */
+export function advance(d: Draft, guided = false): Draft {
+  const ni = stepFrom(d.screen, 1, guided);
   const ch = SCREENS[d.screen].ch;
   return { ...d, screen: ni, done: SCREENS[ni].ch !== ch ? withChapter(d.done, ch) : d.done };
 }

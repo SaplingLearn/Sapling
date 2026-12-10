@@ -13,11 +13,11 @@
  *    editor, a concept's actions menu, the daily goal editor; the Study Guides
  *    home, the New study guide dialog with its class list open and with a
  *    class chosen, a guide open; flashcards), notes, settings (every tab),
- *    another student's profile, quiz (the AI
- *    notice, home, the adjust dialog, a multiple-choice question, its checked
- *    answer, the ask panel, a written answer, results; the learning system's
- *    home with the plan's reason and results with the learning block, spec
- *    §13 A143–A147), the admin check-item queue and key audit;
+ *    another student's profile, quiz (the Builder empty and
+ *    with a selection, Setup, the 26-type picker, generating, a question,
+ *    its three panels, a refused control and the leave dialog —
+ *    docs/design/quiz-v2.md §10.3),
+ *    the admin check-item queue and key audit;
  *  - the learning loop (on for every student): the Tutor home (ChatHome), a
  *    plan session (its plan sidebar), the
  *    check-in question, an answered one kept in the conversation, the plan, a
@@ -48,7 +48,7 @@ import { queryRaw, seedTeachPromptItems } from "./support/db";
 import { expect, test } from "./support/fixtures";
 import { learningParams } from "./support/params";
 import { showsAnotherItem } from "./support/probe";
-import { expectAskReply, STREAM_TIMEOUT } from "./support/quiz";
+import { holdBuilding } from "./support/quizV2";
 import { mintStorageState } from "./support/session";
 import { USER_CAPPED, USER_LOOP } from "./support/stack";
 import { liveCheck, liveCheckCard, liveProbe, passQuickGuess, sendInComposer, startTopicSession, startTyped } from "./support/tutor";
@@ -57,6 +57,8 @@ const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
 const USER_SECOND = "rich-user-second";
 /** The seeded struggling concept (db/seed_local_rich.py), as the quiz journeys use it. */
 const QUIZ_NODE = "rich-node-cs-recursion";
+/** The course the rich seed hangs that concept off (quiz v2 scopes by it). */
+const QUIZ_COURSE = "rich-course-cs101";
 /** The active student's first course, CS101, and the one term whose CS101
  *  offering has documents (db/seed_local_rich.py; study-guide.spec.ts). */
 const COURSE_CS = "rich-course-cs101";
@@ -335,112 +337,82 @@ test("settings and a profile", async ({ page }) => {
   await expectAccessible(page, "profile: another student");
 });
 
-test("quiz: notice, home, a multiple-choice question, its verdict, the ask panel and results", async ({ browser }) => {
+test("quiz: the home, the Advanced panel, a question and a verdict", async ({ page }) => {
   test.setTimeout(QUIZ_TIMEOUT_MS);
-  // A browser that has never seen the AI notice: no acknowledgement here.
-  const context = await browser.newContext({
-    storageState: "e2e/.auth/storageState.json",
-    reducedMotion: "reduce",
+  await page.goto(`/quiz?course=${QUIZ_COURSE}&concept=${QUIZ_NODE}&from=hub`);
+
+  await expect(page.getByTestId("quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
+  await expectAccessible(page, "quiz v2: home");
+
+  await page.getByTestId("quiz-v2-advanced-open").click();
+  // The link's concept arrives ticked: a checklist by unit, the files, the
+  // length and the question mix, in a dialog.
+  await expect(page.getByTestId(`quiz-v2-advanced-concept-${QUIZ_NODE}`)).toBeVisible();
+  await expectAccessible(page, "quiz v2: advanced");
+  await page.getByTestId("quiz-v2-advanced-cancel").click();
+  await expect(page.getByTestId("quiz-v2-advanced")).toBeHidden();
+  // "Copy an exam's format" is its own button on the Start card now, not a
+  // switch inside the panel (2026-12-10).
+  await page.getByTestId("quiz-v2-twin-open").click();
+  await expect(
+    page.getByTestId("quiz-v2-twin-files").or(page.getByTestId("quiz-v2-files-empty")),
+  ).toBeVisible();
+  await expectAccessible(page, "quiz v2: advanced, copy an exam's format");
+  await page.getByTestId("quiz-v2-advanced-cancel").click();
+  await expect(page.getByTestId("quiz-v2-advanced")).toBeHidden();
+
+  // Function mode builds a quiz faster than the building screen can be
+  // scanned, so it is held there until it has been.
+  const building = await holdBuilding(page);
+  await page.getByTestId("quiz-v2-length-quick").click();
+  await page.getByTestId("quiz-v2-start").click();
+  await expect(page.getByTestId("quiz-v2-loading")).toBeVisible();
+  await expectAccessible(page, "quiz v2: generating");
+  building.release();
+
+  // Building opens on question 1 by itself: there is no screen between.
+  await expect(page.getByTestId("quiz-v2-session")).toBeVisible({
+    timeout: GENERATE_TIMEOUT,
   });
-  await context.addInitScript(() => {
-    window.localStorage.setItem(
-      "sapling_quiz_prefs",
-      JSON.stringify({ count: 3, difficulty: "medium", feedback: "as-you-go" }),
-    );
-  });
-  const page = await context.newPage();
-  try {
-    await page.goto(`/quiz?concept=${QUIZ_NODE}`);
-    const notice = page.getByRole("dialog", { name: "Sapling uses AI" });
-    await expect(notice).toBeVisible();
-    await expectAccessible(page, "quiz: AI notice");
-    await notice.getByRole("button", { name: "Got it" }).click();
-    await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: 30_000 });
-    await expectAccessible(page, "quiz: home");
-    await page.getByTestId("quiz-adjust").click();
-    await expect(page.getByTestId("quiz-adjust-dialog")).toBeVisible();
-    await expectAccessible(page, "quiz: adjust dialog");
-    await page.getByTestId("quiz-adjust-done").click();
-    await expect(page.getByTestId("quiz-adjust-dialog")).toHaveCount(0);
+  await expectAccessible(page, "quiz v2: a question");
 
-    await page.getByTestId("quiz-start").click();
-    await expect(page.getByTestId("quiz-answer-options")).toBeVisible({ timeout: GENERATE_TIMEOUT });
-    await page.getByTestId("quiz-answer-option-A").click();
-    await expectAccessible(page, "quiz: multiple-choice question");
-    await page.getByTestId("quiz-submit-answer").click();
-    await expect(page.getByTestId("quiz-review-verdict")).toBeVisible({ timeout: 30_000 });
-    await expectAccessible(page, "quiz: answer checked");
+  // The three panels that open OVER a question. Each one is a surface a
+  // student can land in with the keyboard and has to be able to leave the
+  // same way, and each was added after the session's own scan existed.
+  await page.getByTestId("quiz-v2-shortcuts-toggle").click();
+  await expect(page.getByTestId("quiz-v2-shortcuts")).toBeVisible();
+  await expectAccessible(page, "quiz v2: the shortcut card");
+  await page.getByTestId("quiz-v2-shortcuts-toggle").click();
 
-    await page.getByTestId("quiz-ask").click();
-    const sheet = page.getByTestId("quiz-ask-panel");
-    await expect(sheet).toBeVisible();
-    await expectAskReply(sheet, STREAM_TIMEOUT);
-    await expectAccessible(page, "quiz: ask panel");
-    await page.getByTestId("quiz-ask-panel-close").click();
-    await expect(sheet).toHaveCount(0);
+  await page.getByTestId("quiz-v2-how-to").click();
+  await expect(page.getByTestId("quiz-v2-how-to-popover")).toBeVisible();
+  await expectAccessible(page, "quiz v2: how to answer");
+  await page.getByTestId("quiz-v2-how-to-close").click();
 
-    for (let n = 2; n <= 3; n += 1) {
-      await page.getByTestId("quiz-next").click();
-      await expect(page.getByTestId("quiz-panel")).toContainText(`E2E planned question ${n} [e2e-function-model]`, { timeout: 30_000 });
-      await page.getByTestId("quiz-answer-option-A").click();
-      await page.getByTestId("quiz-submit-answer").click();
-      await expect(page.getByTestId("quiz-review-verdict")).toBeVisible({ timeout: 30_000 });
-    }
-    await page.getByTestId("quiz-next").click();
-    await expect(page.getByTestId("quiz-results")).toBeVisible({ timeout: 30_000 });
-    await expectAccessible(page, "quiz: results");
-  } finally {
-    await context.close();
-  }
-});
+  // The guide has no button on the question screen (2026-12-10): G opens it.
+  await page.keyboard.press("g");
+  await expect(page.getByTestId("quiz-v2-guide")).toBeVisible();
+  await expectAccessible(page, "quiz v2: the study guide drawer");
+  await page.keyboard.press("Escape");
 
-test("quiz: a written answer", async ({ page }) => {
-  test.setTimeout(QUIZ_TIMEOUT_MS);
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      "sapling_quiz_prefs",
-      JSON.stringify({ count: 3, difficulty: "medium", feedback: "at-end", questionFormat: "mixed" }),
-    );
-  });
-  await page.goto(`/quiz?concept=${QUIZ_NODE}`);
-  await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("quiz-start").click();
-  const written = page.getByTestId("quiz-written-answer");
-  await expect(written).toBeVisible({ timeout: GENERATE_TIMEOUT });
-  await written.fill("termination condition");
-  await expectAccessible(page, "quiz: written answer");
-  await page.getByTestId("quiz-submit-answer").click();
-  await expect(page.getByTestId("quiz-panel")).toContainText("E2E written question 2", { timeout: 30_000 });
-  await written.fill("50%");
-  await expect(page.getByTestId("quiz-written-readback")).toContainText("Reads as 0.5");
-  await expectAccessible(page, "quiz: numeric answer read back");
-});
+  // A dark control still takes the click and answers, in the app's toast
+  // (a live region), which is scanned where it actually appears.
+  // (`force`: Playwright will not click an `aria-disabled` control.)
+  // (A locked Skip stays silent since 2026-12-10, its tooltip says why; an
+  // unready Check is the control that still answers in a toast.)
+  await page.getByTestId("quiz-v2-check").click({ force: true });
+  const refused = page.getByRole("status").filter({ hasText: "Answer the question first." });
+  await expect(refused).toBeVisible();
+  await expectAccessible(page, "quiz v2: a refused control");
+  await refused.getByRole("button", { name: "Dismiss notification" }).click();
 
-test("quiz, learning system: home with the plan's reason, results with the learning block", async ({ page }) => {
-  test.setTimeout(QUIZ_TIMEOUT_MS);
-  await page.addInitScript(() => {
-    window.localStorage.setItem(
-      "sapling_quiz_prefs",
-      JSON.stringify({ count: 3, difficulty: "adaptive", feedback: "at-end" }),
-    );
-  });
-  await page.goto("/quiz");
-  await expect(page.getByTestId("quiz-plan-reason")).toBeVisible({ timeout: 30_000 });
-  await expectAccessible(page, "quiz: home with the plan's reason");
-
-  await page.goto(`/quiz?concept=${QUIZ_NODE}`);
-  await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("quiz-start").click();
-  // The planned questions (function_handlers_e2e.py::_e2e_planned), keyed B, C, A.
-  for (const [i, label] of ["B", "C", "A"].entries()) {
-    await expect(page.getByTestId("quiz-panel")).toContainText(`E2E planned question ${i + 1} `, {
-      timeout: GENERATE_TIMEOUT,
-    });
-    await page.getByTestId(`quiz-answer-option-${label}`).click();
-    await page.getByTestId("quiz-submit-answer").click();
-  }
-  await expect(page.getByTestId("quiz-results-learning")).toBeVisible({ timeout: 30_000 });
-  await expectAccessible(page, "quiz: results with the learning block");
+  // The leave dialog is the one modal a student meets mid-session. Its
+  // button is the back link, last in the top bar.
+  await page.getByTestId("quiz-v2-leave").getByRole("button").click();
+  await expect(page.getByTestId("quiz-v2-leave-dialog")).toBeVisible();
+  await expectAccessible(page, "quiz v2: leave dialog");
+  await page.getByTestId("quiz-v2-leave-stay").click();
 });
 
 test("admin: check-item review queue and key audit", async ({ browser }) => {

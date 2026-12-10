@@ -105,6 +105,9 @@ export function StageReel() {
                   pose="peek"
                   poses={SQUIRREL}
                   shadow={false}
+                  // Peeking over the recording: a hover or a click would
+                  // bounce it, so here it takes no pointer at all.
+                  reacts={false}
                   testId="squirrel-dashboard"
                   // On the edge: nothing of it shows below the frame's top.
                   className={cn('absolute bottom-full right-[9%] h-[clamp(56px,_7.6vw,_116px)] w-auto [clip-path:inset(-80%_-80%_0_-80%)]', HOLD.squirrel)}

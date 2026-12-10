@@ -202,7 +202,7 @@ export function BranchStage({ on, ready, instant, toId, nodes, scope, children }
   );
 }
 
-const EMPTY_HISTORY: ConceptHistory = { attempts: [], sessions: [], ensure: still };
+const EMPTY_HISTORY: ConceptHistory = { attempts: [], quizSessions: [], sessions: [], ensure: still };
 
 /** The app's concept card for the next concept, as a picture. */
 function BranchCard({ node, scope, open, gap }: { node: GraphNode; scope: string; open: boolean; gap: number }) {

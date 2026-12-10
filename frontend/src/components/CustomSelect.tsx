@@ -63,7 +63,10 @@ const LIST_FLIP_BELOW = 200;
 
 /** The box the open list must fit inside: the viewport, narrowed by every
  *  ancestor that clips or scrolls vertically (a list that runs past a
- *  scrolling panel's edge makes the panel scroll instead of showing it). */
+ *  scrolling panel's edge makes the panel scroll instead of showing it), and
+ *  ended at the top of any `data-overlay-floor` below the trigger: a bar
+ *  pinned over the bottom of the page (the quiz's action bar) covers what
+ *  opens under it, and the page cannot scroll a list out from under it. */
 export function clipBox(el: HTMLElement): { top: number; bottom: number } {
   let top = 0;
   let bottom = window.innerHeight;
@@ -72,6 +75,11 @@ export function clipBox(el: HTMLElement): { top: number; bottom: number } {
     const r = p.getBoundingClientRect();
     top = Math.max(top, r.top);
     bottom = Math.min(bottom, r.bottom);
+  }
+  const below = el.getBoundingClientRect().bottom;
+  for (const floor of document.querySelectorAll<HTMLElement>("[data-overlay-floor]")) {
+    const r = floor.getBoundingClientRect();
+    if (r.height > 0 && r.top >= below) bottom = Math.min(bottom, r.top);
   }
   return { top, bottom };
 }

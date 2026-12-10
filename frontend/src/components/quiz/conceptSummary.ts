@@ -1,8 +1,8 @@
 /**
  * The concept a quiz screen is about, as the question and results screens draw
  * it, and its graph neighbours for the results' "what's around it". Built from
- * the student's loaded graph; shared by the quiz route (QuizScreen) and the
- * Tutor's embedded practice run, so both name and colour a concept the same way.
+ * the student's loaded graph; shared by the Tutor's in-chat quiz and its
+ * practice run, so both name and colour a concept the same way.
  */
 import type { EnrolledCourse } from "@/lib/api";
 import { apiToGraphNode } from "@/lib/data";

@@ -131,6 +131,24 @@ describe("Agenda (the default)", () => {
     expect(screen.getByTestId("calendar-google-connect").textContent).toBe(CALENDAR_COPY.connectGoogle);
   });
 
+  it("says on the list whether a date on show came from a syllabus (the deadlines tour's words follow it)", () => {
+    renderCalendar();
+    expect(screen.getByTestId("calendar-agenda").hasAttribute("data-syllabus")).toBe(false);
+    cleanup();
+
+    // One upcoming date from a syllabus is enough.
+    const from = (source: string, x: Assignment) => ({ ...x, source }) as Assignment;
+    renderCalendar({ assignments: ASSIGNMENTS.map((x) => (x.id === "q4" ? from("syllabus", x) : x)) });
+    expect(screen.getByTestId("calendar-agenda").hasAttribute("data-syllabus")).toBe(true);
+    cleanup();
+
+    // A past one is folded away: it counts only once the student shows it.
+    renderCalendar({ assignments: ASSIGNMENTS.map((x) => from(x.id === "mid1" ? "syllabus" : "manual", x)) });
+    expect(screen.getByTestId("calendar-agenda").hasAttribute("data-syllabus")).toBe(false);
+    fireEvent.click(screen.getByTestId("calendar-earlier"));
+    expect(screen.getByTestId("calendar-agenda").hasAttribute("data-syllabus")).toBe(true);
+  });
+
   it("an exam shows its readiness and Prepare opens its milestone in the Tutor", async () => {
     renderCalendar();
     const row = screen.getByTestId("calendar-item-mid2");

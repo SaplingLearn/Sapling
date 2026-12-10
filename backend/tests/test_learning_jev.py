@@ -433,62 +433,22 @@ def test_the_deadline_is_jev_timeout_ms_in_total(jev, monkeypatch):
     assert exc.value.code == "timeout" and len(calls) == 2
 
 
-@pytest.mark.parametrize(
-    "app_env,recorded,allowed",
-    [
-        ("production", None, False),
-        ("staging", None, False),
-        ("production", "false", False),
-        ("production", "true", True),
-        ("staging", " TRUE ", True),
-        ("local", None, True),
-        ("test", None, True),
-        ("development", None, True),
-        ("dev", None, True),
-        (" Local ", None, True),
-        # M1 (A104): an ALLOWLIST — anything config.py does not call local is gated.
-        ("prod", None, False),
-        ("preview", None, False),
-        ("beta", None, False),
-        ("qa-7f3e", None, False),
-        ("", None, False),
-        (None, None, False),
-        ("prod", "true", True),
-        ("preview", "yes", False),
-    ],
-)
-def test_the_privacy_gate_interlock(jev, monkeypatch, app_env, recorded, allowed):
-    """Minor 3 (spec §13 A24) + M1 (A104): outside the local/development/dev/test
-    allowlist (config.IS_LOCAL) — production, staging, prod, preview, any unknown value,
-    unset — no Jev call goes out, serve or shadow, until JEV_PRIVACY_GATE_RECORDED=true."""
-    wire = _install(monkeypatch, _Wire((200, _answer())))
-    if app_env is None:
-        monkeypatch.delenv("APP_ENV", raising=False)
-    else:
-        monkeypatch.setenv("APP_ENV", app_env)
-    if recorded is None:
-        monkeypatch.delenv("JEV_PRIVACY_GATE_RECORDED", raising=False)
-    else:
-        monkeypatch.setenv("JEV_PRIVACY_GATE_RECORDED", recorded)
-    if allowed:
-        assert _ask().answers["q1"].choice == "yes"
-    else:
-        with pytest.raises(_jev.JevUnavailable) as exc:
-            _ask()
-        assert exc.value.code == "privacy_gate" and wire.requests == []
-
-
-def test_an_unset_app_env_is_production_for_the_gate(jev, monkeypatch):
+def test_there_is_no_privacy_gate(jev, monkeypatch):
+    """Owner decision 2026-12-10: Jev answers in every APP_ENV, production
+    and an unset one included, with nothing to record first."""
     _install(monkeypatch, _Wire((200, _answer())))
-    monkeypatch.delenv("APP_ENV", raising=False)
-    monkeypatch.delenv("JEV_PRIVACY_GATE_RECORDED", raising=False)
-    with pytest.raises(_jev.JevUnavailable) as exc:
-        _ask()
-    assert exc.value.code == "privacy_gate"  # config.py: unset APP_ENV means production
+    for app_env in ("production", "staging", None):
+        if app_env is None:
+            monkeypatch.delenv("APP_ENV", raising=False)
+        else:
+            monkeypatch.setenv("APP_ENV", app_env)
+        monkeypatch.delenv("JEV_PRIVACY_GATE_RECORDED", raising=False)
+        assert _ask().answers["q1"].choice == "yes"
+    assert not hasattr(_jev, "privacy_gate_open")
 
 
 def test_importing_jev_does_not_import_the_sdk():
-    """Minor 2: app start with JEV_ENABLED=false never depends on the SDK importing."""
+    """Minor 2: app start never depends on the SDK importing: it loads at the first call."""
     import subprocess
     import sys
 

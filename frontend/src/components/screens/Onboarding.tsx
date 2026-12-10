@@ -13,6 +13,11 @@
  * here. Kept from before: the per-account draft (#757, now expiring), the
  * local-seed hold redirect (#715), the real catalog search and profile save.
  *
+ * With flag `guided_onboarding` on, the two-page tour is left out (the app
+ * shows the student around instead, from the dashboard's Getting started
+ * card): six chapters over eight screens, chosen once per visit
+ * (components/onboarding/useGuidedFlow.ts). Off, the flow is as it was.
+ *
  * This file is the account's side of it: the draft, the age rules, the save
  * and its failures. What is drawn is components/onboarding/Frame.tsx (shared
  * with the dev preview); the screens, the draft, the save (profile.ts) and the
@@ -24,11 +29,12 @@ import { useUser } from "@/context/UserContext";
 import { useToast } from "@/components/ToastProvider";
 import { onboardingRedirect } from "@/lib/localSeed";
 import { ageOn, isMinor, isUnder13, rememberUnder13, under13Remembered } from "@/components/onboarding/age";
-import { LAST, SCREENS, screenIndex } from "@/components/onboarding/flow";
+import { LAST, SCREENS, screenIndex, stepFrom } from "@/components/onboarding/flow";
 import { EMPTY_DRAFT, advance, canAdvance, finished } from "@/components/onboarding/draft";
 import { useOnboardingDraft } from "@/components/onboarding/useOnboardingDraft";
 import { useStage } from "@/components/onboarding/useStage";
 import { useHiddenConnections, visibleChoices } from "@/components/onboarding/useHiddenConnections";
+import { useGuidedFlow } from "@/components/onboarding/useGuidedFlow";
 import { classifySaveError, handoffFor, saveProfile, type Handoff, type SaveFailure } from "@/components/onboarding/profile";
 import type { Dob } from "@/components/onboarding/screens";
 import { OnboardingFrame, type NoticeKind } from "@/components/onboarding/Frame";
@@ -64,7 +70,8 @@ export function Onboarding() {
   const [notice, setNotice] = useState<NoticeKind | null>(null);
   const [settingUp, setSettingUp] = useState(false);
   // Accounts whose feature is switched off for this student aren't offered.
-  const { hidden, current: hiddenNow } = useHiddenConnections(userId);
+  const { flags, hidden, current: hiddenNow } = useHiddenConnections(userId);
+  const guided = useGuidedFlow(flags, userId, draft.screen);
   const leaving = useRef(false);
 
   useLocalSeedRedirect(router.replace);
@@ -171,14 +178,14 @@ export function Onboarding() {
       return;
     }
     setNotice(null);
-    setDraft(advance);
-  }, [canNext, draft.screen, finish, setDraft]);
+    setDraft(d => advance(d, guided));
+  }, [canNext, draft.screen, finish, setDraft, guided]);
 
   const back = useCallback(() => {
     if (!active || draft.screen === 0) return;
     setNotice(null);
-    patch({ screen: draft.screen - 1 });
-  }, [active, draft.screen, patch]);
+    patch({ screen: stepFrom(draft.screen, -1, guided) });
+  }, [active, draft.screen, patch, guided]);
 
   const leave = useCallback(() => {
     leaving.current = true;
@@ -230,6 +237,7 @@ export function Onboarding() {
       onDob={onDob}
       onConfirmUnder13={confirmUnder13}
       onChangeBirthday={changeBirthday}
+      guided={guided}
     />
   );
 }

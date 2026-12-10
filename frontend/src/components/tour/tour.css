@@ -1,0 +1,400 @@
+/*
+ * The guided tour's spotlight (components/tour/TourOverlay.tsx).
+ *
+ * The dim is the spotlight's own shadow: one element at the target, whose
+ * spread shadow covers the rest of the screen, so the hole is exactly the
+ * element's rounded box and moving it moves the whole dim. Clicks outside the
+ * hole land on four clear blockers; the hole lets them through to the target.
+ *
+ * Positions are written by the overlay, in pixels, on each element's own
+ * transform (never through a variable on a parent). Between two steps the
+ * spotlight and the card glide to their new places (--dur-slow, --ease-out:
+ * settling into place); a first placement jumps there, so nothing slides in
+ * from the corner. Reduced motion keeps the fades and drops every movement.
+ */
+
+.tour {
+  /* The dim: neutral, so the green card and the lit target are the colour on screen. */
+  --tour-dim: color-mix(in srgb, var(--ink-900) 50%, transparent);
+  /* The card: the app's bright brand green (its buttons' family), not a dark panel.
+     Cream text on it is 4.9:1, so every word stays at full strength. */
+  --tour-card: var(--brand-forest-bright);
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-tour);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity var(--dur) var(--ease-out);
+}
+
+/* Between two steps, while the next target is found: the old spotlight stays
+   a moment (most next targets appear within it), then fades, and the page
+   is usable again. */
+.tour[data-phase="seeking"] {
+  opacity: 0;
+  transition-delay: var(--dur);
+}
+
+.tour[data-phase="seeking"] .tour-block,
+.tour[data-phase="seeking"] .tour-card {
+  pointer-events: none;
+}
+
+/* A menu or dialog the student opened is over the page: the tour steps
+   aside at once, and comes back when it closes. */
+.tour[data-paused] {
+  opacity: 0;
+  transition-delay: 0s;
+}
+
+.tour[data-paused] .tour-block,
+.tour[data-paused] .tour-card {
+  pointer-events: none;
+}
+
+/* The control the tour points at: the spotlight's ring is its focus ring, so
+   its own would draw a second line inside the first. Doubled attribute: it
+   must outrank every component's own :focus-visible rule. */
+[data-tour-focus][data-tour-focus]:focus-visible {
+  outline: none;
+}
+
+/* The card takes focus only to be read out (a phone, where focusing a text
+   field would open the keyboard); it is not a control, so no ring. */
+.tour-card:focus-visible {
+  outline: none;
+}
+
+.tour-block {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+}
+
+.tour-spot {
+  position: fixed;
+  left: 0;
+  top: 0;
+  border-radius: var(--r-md);
+  /* A thin lit edge, a soft halo, then the dim over everything else. Three
+     shadows in every state, so a change between them can glide. */
+  box-shadow:
+    0 0 0 var(--sp-1) var(--ink-0),
+    0 0 0 var(--sp-4) color-mix(in srgb, var(--ink-0) 16%, transparent),
+    0 0 0 100vmax var(--tour-dim);
+  pointer-events: none;
+}
+
+/* A welcome: the whole page dimmed a little deeper (the one moment the tour
+   asks for full attention), no hole and no edge. */
+.tour[data-center] {
+  --tour-dim: color-mix(in srgb, var(--ink-900) 60%, transparent);
+}
+
+.tour[data-center] .tour-spot {
+  box-shadow:
+    0 0 0 0 transparent,
+    0 0 0 0 transparent,
+    0 0 0 100vmax var(--tour-dim);
+}
+
+.tour-spot[data-placed],
+.tour-beacon[data-placed] {
+  transition:
+    transform var(--dur-slow) var(--ease-out),
+    width var(--dur-slow) var(--ease-out),
+    height var(--dur-slow) var(--ease-out),
+    border-radius var(--dur-slow) var(--ease-out),
+    box-shadow var(--dur-slow) var(--ease-out);
+}
+
+/* The focal point on a control to press: two rings that start on its frame
+   and grow out past it, fading, half a beat apart. --tour-from (written by
+   the overlay) is the control's frame as a scale of the rings' full size, so
+   they grow by the same reach on every side whatever the control's shape. */
+.tour-beacon {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.tour-beacon > span {
+  position: absolute;
+  inset: 0;
+  border: var(--sp-1) solid var(--ink-0);
+  border-radius: inherit;
+  opacity: 0;
+  animation: tour-ripple calc(var(--dur-slower) * 4) var(--ease-out) infinite;
+}
+
+/* A control inside the spotlight (a button in a framed row): its rings grow
+   over the lit page, so they take the app's green, not the dim's light. */
+.tour-beacon[data-inside] > span {
+  border-color: var(--accent);
+}
+
+.tour-beacon > span + span {
+  animation-delay: calc(var(--dur-slower) * 2);
+}
+
+@keyframes tour-ripple {
+  from { opacity: 0.9; scale: var(--tour-from, 0.9); }
+  to { opacity: 0; scale: 1; }
+}
+
+/* The coach card: brand green, so it reads as the guide and not as one more
+   panel of the page under it. */
+.tour-card {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: min(21rem, calc(100vw - 2 * var(--sp-6)));
+  pointer-events: auto;
+  outline: none;
+}
+
+.tour[data-center] .tour-card {
+  width: min(25rem, calc(100vw - 2 * var(--sp-6)));
+}
+
+.tour-card[data-placed] {
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+
+.tour-card-inner {
+  position: relative;
+  padding: var(--sp-9) var(--sp-10);
+  border-radius: var(--r-lg);
+  background: var(--tour-card);
+  color: var(--ink-0);
+  box-shadow: var(--shadow-lg);
+  transform-origin: var(--tour-origin, 50% 0);
+  animation: tour-card-in var(--dur) var(--ease-out) both;
+}
+
+.tour[data-center] .tour-card-inner {
+  padding: var(--sp-14) var(--sp-12) var(--sp-12);
+  text-align: center;
+}
+
+/* `scale`, not `transform`: a nudge (TourOverlay) animates the same
+   property for a moment and hands it back without replaying this. */
+@keyframes tour-card-in {
+  from { opacity: 0; scale: 0.96; }
+}
+
+/* Each step's words arrive with a short fade while the card glides. On a
+   screen too short for the card (a zoomed page, a phone on its side) the
+   words scroll inside it, so its buttons are never out of reach. */
+.tour-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  max-height: calc(100dvh - 6rem);
+  overflow-y: auto;
+  animation: fade-in var(--dur) var(--ease-out) both;
+}
+
+.tour-mark {
+  align-self: center;
+  margin-bottom: var(--sp-4);
+  filter: brightness(0) invert(1);
+}
+
+.tour-progress {
+  display: flex;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+
+.tour-progress > span[aria-hidden] {
+  flex: 1;
+  height: var(--sp-2);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--ink-0) 32%, transparent);
+  transition: background-color var(--dur) var(--ease-out);
+}
+
+.tour-progress > span[data-on] {
+  background: var(--ink-0);
+}
+
+.tour-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink-0);
+  text-wrap: balance;
+}
+
+.tour[data-center] .tour-title {
+  font-size: var(--text-3xl);
+}
+
+.tour-body {
+  margin: 0;
+  font-size: var(--text-base);
+  line-height: 1.55;
+  color: var(--ink-0);
+  text-wrap: pretty;
+}
+
+.tour-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  margin-top: var(--sp-2);
+}
+
+.tour[data-center] .tour-foot {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-4);
+  margin-top: var(--sp-8);
+}
+
+.tour-skip,
+.tour-next {
+  font: inherit;
+  font-size: var(--text-base);
+  cursor: pointer;
+  border: 0;
+}
+
+.tour-skip {
+  padding: var(--sp-3) 0;
+  background: none;
+  color: var(--ink-0);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ink-0) 45%, transparent);
+  text-underline-offset: 0.2em;
+  transition: text-decoration-color var(--dur-fast) var(--ease-out);
+}
+
+.tour-next {
+  margin-left: auto;
+  padding: var(--sp-4) var(--sp-9);
+  border-radius: var(--r-full);
+  background: var(--ink-0);
+  color: var(--brand-forest);
+  font-weight: 600;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    scale var(--dur-fast) var(--ease-out);
+}
+
+.tour[data-center] .tour-next {
+  margin-left: 0;
+  padding: var(--sp-6) var(--sp-9);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tour-skip:hover { text-decoration-color: var(--ink-0); }
+  .tour-next:hover { background: var(--sap-100); }
+}
+
+.tour-next:active { scale: 0.97; }
+
+/* Keyboard focus on the dark card: one light ring. */
+.tour-skip:focus-visible,
+.tour-next:focus-visible {
+  outline: var(--sp-1) solid var(--ink-0);
+  outline-offset: var(--sp-1);
+}
+
+.tour-arrow {
+  position: absolute;
+  width: var(--sp-6);
+  height: var(--sp-6);
+  background: var(--tour-card);
+  transform: rotate(45deg);
+}
+
+.tour-card[data-side="bottom"] .tour-arrow {
+  top: calc(var(--sp-6) / -2);
+  left: calc(var(--tour-arrow, 50%) - var(--sp-6) / 2);
+}
+
+.tour-card[data-side="top"] .tour-arrow {
+  bottom: calc(var(--sp-6) / -2);
+  left: calc(var(--tour-arrow, 50%) - var(--sp-6) / 2);
+}
+
+.tour-card[data-side="right"] .tour-arrow {
+  left: calc(var(--sp-6) / -2);
+  top: calc(var(--tour-arrow, 50%) - var(--sp-6) / 2);
+}
+
+.tour-card[data-side="left"] .tour-arrow {
+  right: calc(var(--sp-6) / -2);
+  top: calc(var(--tour-arrow, 50%) - var(--sp-6) / 2);
+}
+
+.tour-card[data-side="none"] .tour-arrow {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-spot[data-placed],
+  .tour-beacon[data-placed],
+  .tour-card[data-placed] {
+    transition: none;
+  }
+
+  .tour-card-inner,
+  .tour-content {
+    animation: tour-fade var(--dur) var(--ease-out) both;
+  }
+
+  /* The focal point stays, still: one soft ring just outside the control. */
+  .tour-beacon > span {
+    animation: none;
+    opacity: 0.5;
+  }
+
+  .tour-beacon > span + span {
+    display: none;
+  }
+}
+
+@keyframes tour-fade {
+  from { opacity: 0; }
+}
+
+/* Windows high contrast drops every shadow, so the dim and the spotlight's
+   edge go: the spotlight is outlined instead, and the card bordered. */
+@media (forced-colors: active) {
+  .tour-spot {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .tour[data-center] .tour-spot {
+    outline: none;
+  }
+
+  .tour-card-inner {
+    border: 2px solid CanvasText;
+  }
+
+  .tour-arrow {
+    display: none;
+  }
+
+  .tour-beacon > span {
+    border-color: Highlight;
+  }
+
+  .tour-progress > span[aria-hidden] {
+    border: 1px solid CanvasText;
+  }
+
+  .tour-progress > span[data-on] {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}

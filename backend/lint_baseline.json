@@ -89,7 +89,7 @@
   "services/quiz/distractors.py::BLE001": 1,
   "services/quiz/grounding.py::BLE001": 3,
   "services/quiz/practice.py::BLE001": 1,
-  "services/quiz/repetition.py::BLE001": 2,
+  "services/quiz_v2/shared/repetition.py::BLE001": 2,
   "services/quiz/reserve.py::BLE001": 1,
   "services/quiz/signals.py::BLE001": 6,
   "services/rag_service.py::BLE001": 3,

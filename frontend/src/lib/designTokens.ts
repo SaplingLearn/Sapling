@@ -99,6 +99,7 @@ export const Z = {
   popover: 100,
   overlay: 150,
   modal: 200,
+  tour: 900,
   toast: 1000,
 } as const;
 

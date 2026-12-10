@@ -97,6 +97,13 @@ def _tool_signal_probes() -> Iterator[CallSite]:
                     select=tool_signals._PROBE_SELECT.get(expect, "id"))
 
 
+def _quiz_v2_session_patch() -> Iterator[CallSite]:
+    from services.quiz_v2 import store
+
+    yield _site("services/quiz_v2/store.py", "SESSION_PATCH_COLS", store.SESSIONS,
+                columns=sorted(store.SESSION_PATCH_COLS), filters=("id", "user_id", "status"))
+
+
 #: name -> a function yielding the call sites that registry stands for.
 REGISTRIES: dict[str, Callable[[], Iterator[CallSite]]] = {
     "services.account_bundle.SPECS": _account_bundle,
@@ -106,6 +113,7 @@ REGISTRIES: dict[str, Callable[[], Iterator[CallSite]]] = {
     "db.scope._OWNER_COLUMNS": _owner_columns,
     "services.staged_jobs.Spec (document_jobs.SPEC, gradescope.jobs.SPEC)": _staged_jobs,
     "services.tool_signals._PROBES": _tool_signal_probes,
+    "services.quiz_v2.store.SESSION_PATCH_COLS": _quiz_v2_session_patch,
 }
 
 
