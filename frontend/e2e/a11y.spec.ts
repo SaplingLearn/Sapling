@@ -341,9 +341,16 @@ test("quiz: the home, the Advanced panel, a question and a verdict", async ({ pa
   test.setTimeout(QUIZ_TIMEOUT_MS);
   await page.goto(`/quiz?course=${QUIZ_COURSE}&concept=${QUIZ_NODE}&from=hub`);
 
+  // The Quizzes page (in the Study shell): the green block's proposal, the
+  // scores tile and the past quizzes.
   await expect(page.getByTestId("quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
   await expectAccessible(page, "quiz v2: home");
+
+  // Adjust opens the full setup (the Start card) in a dialog.
+  await page.getByTestId("quiz-v2-adjust").click();
+  await expect(page.getByTestId("quiz-v2-setup-card")).toBeVisible();
+  await expectAccessible(page, "quiz v2: adjust");
 
   await page.getByTestId("quiz-v2-advanced-open").click();
   // The link's concept arrives ticked: a checklist by unit, the files, the
@@ -365,8 +372,9 @@ test("quiz: the home, the Advanced panel, a question and a verdict", async ({ pa
   // Function mode builds a quiz faster than the building screen can be
   // scanned, so it is held there until it has been.
   const building = await holdBuilding(page);
+  // Cancel returned to the setup dialog: start from there.
   await page.getByTestId("quiz-v2-length-quick").click();
-  await page.getByTestId("quiz-v2-start").click();
+  await page.getByTestId("quiz-v2-setup-start").click();
   await expect(page.getByTestId("quiz-v2-loading")).toBeVisible();
   await expectAccessible(page, "quiz v2: generating");
   building.release();

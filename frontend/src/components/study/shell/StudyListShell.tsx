@@ -42,7 +42,7 @@ export function StudyListShell({ shell, title, meta, actions, testId, className,
   return (
     <StudyShell sidebar={shell.sidebar}>
       <div data-testid={testId} className={cn("@container/main flex min-w-0 flex-1 flex-col gap-5 @4xl/hub:pt-1.5", className)}>
-        <ListHeader title={title} meta={meta} backHref={studyHref(course?.course_id)} actions={actions} />
+        <ListHeader title={title} meta={meta} backHref={shell.sidebar ? studyHref(course?.course_id) : null} actions={actions} />
         {children}
       </div>
       {editor.drafts && course && <DatesEditorModal editor={editor} drafts={editor.drafts} course={course} isMobile={isMobile} />}

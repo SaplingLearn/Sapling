@@ -128,5 +128,7 @@ describe("StudyListShell", () => {
     await screen.findByTestId("course");
     expect(screen.queryByTestId("study-sidebar")).toBeNull();
     expect(screen.getByRole("heading", { level: 1, name: "Quizzes" })).toBeTruthy();
+    // Its back chevron would lead to the hidden Study page.
+    expect(screen.queryByRole("link", { name: "Back to Study" })).toBeNull();
   });
 });

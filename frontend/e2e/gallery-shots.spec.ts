@@ -117,7 +117,7 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
     await page.goto(
       `/quiz?course=${COURSE_CS}&concept=${NODE_RECURSION}&from=dashboard&return=%2Fdashboard`,
     );
-    await expect(page.getByTestId("quiz-v2-subject")).toContainText("Recursion", {
+    await expect(page.getByTestId("quiz-v2-start-card")).toContainText("Recursion", {
       timeout: 30_000,
     });
     await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
@@ -143,7 +143,7 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
 
   "shot-guide": async (page) => {
     await page.goto("/study/guide");
-    await expect(page.getByRole("heading", { name: "Study Guides", exact: true })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Study guides", exact: true })).toBeVisible({
       timeout: 30_000,
     });
     // The seeded guide's card: the shot is of the home with something on it.
