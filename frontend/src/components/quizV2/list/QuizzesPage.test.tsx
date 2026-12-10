@@ -124,8 +124,9 @@ it("is the Quizzes list page: its title, the course and how many were taken", as
   const home = await screen.findByTestId("quiz-v2-home");
   expect(within(home).getByRole("heading", { level: 1 })).toHaveTextContent("Quizzes");
   expect(await screen.findByTestId("study-list-meta")).toHaveTextContent(/^CS 111 · 2 taken$/);
-  // The chevron goes back to the Study page for the same course.
-  expect(screen.getByTestId("study-list-back")).toHaveAttribute("href", "/study?course=c1");
+  // The fake shell has no sidebar (as under hide_study), so no chevron to
+  // Study; the chevron's target is the shell's own test (StudyListShell.test).
+  expect(screen.queryByTestId("study-list-back")).toBeNull();
 });
 
 // ── the green block ─────────────────────────────────────────────────────────

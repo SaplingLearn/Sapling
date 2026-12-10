@@ -84,7 +84,7 @@ export function ConceptChips({ names, max = 3, label = "Concepts" }: { names: st
  *  button, or a link when given an href. */
 export type GreenAction = { label: string; onClick?: () => void; href?: string; testId?: string; disabled?: boolean };
 
-const GREEN_BTN = "inline-flex h-8.5 cursor-pointer items-center justify-center rounded-md border-0 px-3 text-md font-semibold whitespace-nowrap no-underline transition-colors duration-(--dur-fast) disabled:cursor-default disabled:opacity-60";
+const GREEN_BTN = "inline-flex h-8.5 cursor-pointer items-center justify-center rounded-md border-0 px-3 text-md font-semibold whitespace-nowrap no-underline transition-colors duration-(--dur-fast) disabled:cursor-default disabled:bg-bg-subtle disabled:text-ink-400";
 const GREEN_PRIMARY = "bg-white text-brand-forest hover:bg-sap-50";
 const GREEN_SECONDARY = "bg-sidenav-wash-strong text-sidenav-fg hover:bg-sidenav-wash";
 
