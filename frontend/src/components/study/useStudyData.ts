@@ -76,26 +76,20 @@ export interface StudyRecords {
   saveGoal: (minutes: number) => Promise<boolean>;
 }
 
-/** What the student has on record across terms: dated work, quizzes (both
- *  kinds), study guides and daily minutes. None of it is semester-scoped.
- *  Each read fails on its own: one that does leaves its list empty and the
- *  others as they are. */
-export function useStudyRecords(userId: string): StudyRecords {
+/** The student's dated work (exams, quizzes, homework) across terms, and a
+ *  re-read for after the dates editor writes. Used by the hub and by the
+ *  Study list pages' sidebar (./shell). */
+export function useStudyDates(userId: string): Pick<StudyRecords, "assignments" | "reloadAssignments"> {
+  const read = useRead(userId ? reads.allAssignments(userId) : null);
+  const assignments = React.useMemo(() => read.data?.assignments ?? [], [read.data]);
+  return { assignments, reloadAssignments: read.reload };
+}
+
+/** The daily minutes and goal, and the save for a new goal. */
+export function useDailyGoal(userId: string): Pick<StudyRecords, "daily" | "saveGoal"> {
   const toast = useToast();
-  const u = userId || null;
-  const assignmentsRead = useRead(u ? reads.allAssignments(u) : null);
-  const attemptsRead = useRead(u ? reads.quizAttempts(u, STUDY_ATTEMPTS) : null);
-  const quizSessionsRead = useRead(u ? reads.quizV2History(u) : null);
-  const guidesRead = useRead(u ? reads.guides(u) : null);
-  const dailySpec = u ? reads.studyDaily(u) : null;
+  const dailySpec = userId ? reads.studyDaily(userId) : null;
   const dailyRead = useRead(dailySpec);
-  const assignments = React.useMemo(() => assignmentsRead.data?.assignments ?? [], [assignmentsRead.data]);
-  const attempts = React.useMemo(() => attemptsRead.data?.attempts ?? [], [attemptsRead.data]);
-  const quizSessions = React.useMemo<QuizV2HistoryRow[]>(
-    () => quizSessionsRead.data?.sessions ?? [],
-    [quizSessionsRead.data],
-  );
-  const guides = React.useMemo(() => guidesRead.data?.guides ?? [], [guidesRead.data]);
   const dailyKey = dailySpec?.key ?? null;
 
   const saveGoal = React.useCallback(async (minutes: number): Promise<boolean> => {
@@ -119,10 +113,27 @@ export function useStudyRecords(userId: string): StudyRecords {
     }
   }, [userId, dailyKey, toast]);
 
-  return {
-    assignments, reloadAssignments: assignmentsRead.reload, attempts, quizSessions, guides,
-    daily: dailyRead.data ?? null, saveGoal,
-  };
+  return { daily: dailyRead.data ?? null, saveGoal };
+}
+
+/** What the student has on record across terms: dated work, quizzes (both
+ *  kinds), study guides and daily minutes. None of it is semester-scoped.
+ *  Each read fails on its own: one that does leaves its list empty and the
+ *  others as they are. */
+export function useStudyRecords(userId: string): StudyRecords {
+  const u = userId || null;
+  const dates = useStudyDates(userId);
+  const goal = useDailyGoal(userId);
+  const attemptsRead = useRead(u ? reads.quizAttempts(u, STUDY_ATTEMPTS) : null);
+  const quizSessionsRead = useRead(u ? reads.quizV2History(u) : null);
+  const guidesRead = useRead(u ? reads.guides(u) : null);
+  const attempts = React.useMemo(() => attemptsRead.data?.attempts ?? [], [attemptsRead.data]);
+  const quizSessions = React.useMemo<QuizV2HistoryRow[]>(
+    () => quizSessionsRead.data?.sessions ?? [],
+    [quizSessionsRead.data],
+  );
+  const guides = React.useMemo(() => guidesRead.data?.guides ?? [], [guidesRead.data]);
+  return { ...dates, attempts, quizSessions, guides, ...goal };
 }
 
 /**

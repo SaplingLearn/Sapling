@@ -69,7 +69,8 @@ function Group({ label, rows, selectedId, onSelect }: { label: string; rows: Sid
   );
 }
 
-function PlusIcon() {
+/** The 11px plus of the sidebar's dashed button (and the list pages' dashed rows). */
+export function PlusIcon() {
   return (
     <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
       <path d="M6 1.5v9M1.5 6h9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" fill="none" />
@@ -88,15 +89,19 @@ export interface StudySidebarProps {
   selectedId: string | null;
   /** A row's id, or `ALL_TAB` for "All concepts". */
   onSelect: (id: string) => void;
-  /** Opens the dates editor on a new row. */
-  onAdd: () => void;
+  /** Opens the dates editor on a new row; without it there is no add button
+   *  (a list page on every course has no one course to add a date to). */
+  onAdd?: () => void;
   /** Opens the dates editor on the course's dates as they are. */
-  onManage: () => void;
+  onManage?: () => void;
+  /** The course picker's "every course" row (value `ALL_COURSES`), for a
+   *  list page that can show every course at once (the quiz home). */
+  allLabel?: string;
   daily: StudyDaily | null;
   onSaveGoal: (minutes: number) => Promise<boolean>;
 }
 
-export function StudySidebar({ courses, courseId, onPickCourse, courseNote, groups, selectedId, onSelect, onAdd, onManage, daily, onSaveGoal }: StudySidebarProps) {
+export function StudySidebar({ courses, courseId, onPickCourse, courseNote, groups, selectedId, onSelect, onAdd, onManage, allLabel, daily, onSaveGoal }: StudySidebarProps) {
   const on = selectedId ?? ALL_TAB;
   const { count, pct } = groups.all;
   const dated = groups.exams.length + groups.other.length > 0;
@@ -106,7 +111,7 @@ export function StudySidebar({ courses, courseId, onPickCourse, courseNote, grou
     <div data-testid="study-sidebar" className="flex min-w-0 flex-col gap-0.5 @4xl/hub:w-62 @4xl/hub:shrink-0 @4xl/hub:border-r @4xl/hub:border-border @4xl/hub:pt-1.5 @4xl/hub:pr-6">
       <h1 className="h-serif m-0 mb-3 text-5xl tracking-[-0.02em] text-text @4xl/hub:text-6xl">Study</h1>
       <div className="mb-3.5">
-        <CoursePicker courses={courses} value={courseId} onChange={onPickCourse} meta={courseNote} fullWidth />
+        <CoursePicker courses={courses} value={courseId} onChange={onPickCourse} meta={courseNote} allLabel={allLabel} fullWidth />
       </div>
       {/* Re-keyed on the course, so a course change turns the list over with the page. */}
       <nav key={courseId} aria-label="What you are studying for" className={cn(s.paneEnter, "flex flex-col gap-0.5")}>
@@ -118,12 +123,14 @@ export function StudySidebar({ courses, courseId, onPickCourse, courseNote, grou
         <Group label="Exams" rows={groups.exams} selectedId={on} onSelect={onSelect} />
         <Group label="Quizzes and homework" rows={groups.other} selectedId={on} onSelect={onSelect} />
       </nav>
-      <button type="button" onClick={onAdd}
-        className="mt-3 flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-border-strong bg-transparent text-sm font-semibold text-text-dim transition-colors duration-(--dur-fast) hover:border-brand-forest hover:bg-sap-50 hover:text-brand-forest">
-        <PlusIcon />
-        Add an exam or quiz
-      </button>
-      {dated && (
+      {onAdd && (
+        <button type="button" onClick={onAdd}
+          className="mt-3 flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-border-strong bg-transparent text-sm font-semibold text-text-dim transition-colors duration-(--dur-fast) hover:border-brand-forest hover:bg-sap-50 hover:text-brand-forest">
+          <PlusIcon />
+          Add an exam or quiz
+        </button>
+      )}
+      {dated && onManage && (
         <button type="button" onClick={onManage}
           className="mt-1 h-7 cursor-pointer self-center rounded-sm border-0 bg-transparent px-2 text-sm font-semibold text-text-muted transition-colors duration-(--dur-fast) hover:bg-bg-subtle hover:text-text">
           Edit dates

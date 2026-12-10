@@ -31,7 +31,6 @@ import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
 import type { StudyNext } from "@/lib/studyApi";
 import type { AssessmentConcepts, ChecklistTopic } from "@/lib/topicChecklistApi";
-import { cn } from "@/lib/cn";
 import { ConceptList } from "./ConceptList";
 import { DatesEditorModal } from "./DatesEditorModal";
 import { FocusCard, FocusEmpty } from "./FocusCard";
@@ -41,7 +40,7 @@ import { QuickReviews } from "./QuickReviews";
 import { ReadinessHero } from "./ReadinessHero";
 import s from "./StudyHub.module.css";
 import { StudyHubSkeleton } from "./StudyHubSkeleton";
-import { StudySidebar } from "./StudySidebar";
+import { StudyShell } from "./shell/StudyShell";
 import { StudyTools } from "./StudyTools";
 import { useDatesEditor, useSelectAddedExam } from "./useDatesEditor";
 import { COURSE_PICKED, examPicked, useHubState, type HubState, type SetHub } from "./useHubState";
@@ -58,6 +57,8 @@ export interface StudyHubProps {
   semester: string;
   semesterReady: boolean;
   initialCourseId?: string | null;
+  /** The exam or quiz the hub opens on (`/study?exam=`); the course's own only. */
+  initialExamId?: string | null;
   isMobile: boolean;
   /** Test seam: a fixed "now". */
   today?: Date;
@@ -66,7 +67,7 @@ export interface StudyHubProps {
   railReviews?: React.ReactNode;
 }
 
-export function StudyHub({ courses, coursesReady = true, semester, semesterReady, initialCourseId, isMobile, today: todayProp, railReviews }: StudyHubProps) {
+export function StudyHub({ courses, coursesReady = true, semester, semesterReady, initialCourseId, initialExamId, isMobile, today: todayProp, railReviews }: StudyHubProps) {
   // hide_quiz (#620) hides Quiz everywhere it is offered:
   // shown only once the flags are in and it is not hidden.
   const { flags, ready: flagsReady } = useFlagMap();
@@ -80,7 +81,7 @@ export function StudyHub({ courses, coursesReady = true, semester, semesterReady
 
   const [courseId, setCourseId] = React.useState<string>(initialCourseId || "");
   const course = courses.find(c => c.course_id === courseId) || courses[0] || null;
-  const { st, set, closeTileMenu } = useHubState();
+  const { st, set, closeTileMenu } = useHubState(initialExamId ?? null);
   const pickCourse = (id: string) => {
     setCourseId(id);
     set(COURSE_PICKED);
@@ -168,18 +169,17 @@ function HubPage(props: {
   };
 
   return (
-    // The hub's own container: the sidebar sits beside the main column once
-    // the HUB is wide enough, whichever state the side nav is in.
-    <div className={cn(s.page, "@container/hub")}>
-      <div className={cn(s.hubType, "flex flex-col gap-6 px-5 pt-2 pb-4 @3xl/hub:px-8 @3xl/hub:pt-4.5 @3xl/hub:pb-6 @4xl/hub:flex-row @4xl/hub:gap-8",
-        nav.leaving && s.leaving)}>
-        <StudySidebar courses={props.courses} courseId={cid} onPickCourse={props.onPickCourse} courseNote={courseNote}
-          groups={view.sidebar} selectedId={view.exam?.id ?? null} onSelect={selectExam} onAdd={() => editor.open(true)} onManage={() => editor.open(false)}
-          daily={records.daily} onSaveGoal={records.saveGoal} />
-        <MainColumn {...props} view={view} nav={nav} />
-        {editor.drafts && <DatesEditorModal editor={editor} drafts={editor.drafts} course={course} isMobile={isMobile} />}
-      </div>
-    </div>
+    // The shared Study frame (./shell/StudyShell.tsx): the sidebar beside the
+    // main column once the hub is wide enough, whichever state the side nav is in.
+    <StudyShell leaving={nav.leaving} sidebar={{
+      courses: props.courses, courseId: cid, onPickCourse: props.onPickCourse, courseNote,
+      groups: view.sidebar, selectedId: view.exam?.id ?? null, onSelect: selectExam,
+      onAdd: () => editor.open(true), onManage: () => editor.open(false),
+      daily: records.daily, onSaveGoal: records.saveGoal,
+    }}>
+      <MainColumn {...props} view={view} nav={nav} />
+      {editor.drafts && <DatesEditorModal editor={editor} drafts={editor.drafts} course={course} isMobile={isMobile} />}
+    </StudyShell>
   );
 }
 

@@ -37,8 +37,10 @@ export const COURSE_PICKED: Partial<HubState> = {
   exam: null, topic: null, hover: null, lvl: null, tileMenu: null,
 };
 
-export function useHubState(): { st: HubState; set: SetHub; closeTileMenu: (id: string) => void } {
-  const [st, setSt] = React.useState<HubState>(INITIAL);
+/** `initialExam`: the exam or quiz the page opens on (`/study?exam=`, from a
+ *  Study list page's sidebar); one the course does not have selects nothing. */
+export function useHubState(initialExam: string | null = null): { st: HubState; set: SetHub; closeTileMenu: (id: string) => void } {
+  const [st, setSt] = React.useState<HubState>(() => ({ ...INITIAL, exam: initialExam || null }));
   const set = React.useCallback<SetHub>(patch => setSt(prev => ({ ...prev, ...patch })), []);
   /** Closes the tile menu only if it is still `id`'s: a press on another tile
    *  has already handed it over by the time this runs. */

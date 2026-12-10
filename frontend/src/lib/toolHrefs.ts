@@ -10,9 +10,13 @@
 
 /** The Study hub, optionally opened on one course. The tools' back buttons use
  *  this, so leaving a tool returns to the course it was opened from rather
- *  than to whichever course the hub lists first. */
-export function studyHref(courseId?: string | null): string {
-  return courseId ? `/study?course=${encodeURIComponent(courseId)}` : "/study";
+ *  than to whichever course the hub lists first. `exam` opens the hub with
+ *  that exam or quiz selected in its sidebar (a Study list page's sidebar
+ *  links there); it needs the course it belongs to. */
+export function studyHref(courseId?: string | null, opts?: { exam?: string | null }): string {
+  if (!courseId) return "/study";
+  const exam = opts?.exam ? `&exam=${encodeURIComponent(opts.exam)}` : "";
+  return `/study?course=${encodeURIComponent(courseId)}${exam}`;
 }
 
 /**

@@ -107,6 +107,8 @@ export function Study() {
       semester={activeSemester}
       semesterReady={semesterHydrated}
       initialCourseId={searchParams.get("course")}
+      // A Study list page's sidebar opens the hub on an exam (`studyHref`'s `exam`).
+      initialExamId={searchParams.get("exam")}
       isMobile={isMobile}
       // The reviews sit in the rail under Quick Reviews and open in a modal.
       railReviews={<RailReviews courses={retentionCourses} retentionCourse={retentionCourse ?? ""} />}
