@@ -14,7 +14,7 @@ from typing import NamedTuple
 from db.connection import pg_quote_value, table
 from db.scope import runs_as_service
 from services import events_service
-from services.quiz.repetition import RecentQuestion
+from services.quiz_v2 import RecentQuestion
 from services.rag_service import retrieve_chunks_detailed, format_rag_context
 # The catalog read is the tutor's (services/tutor/course.py), reached through
 # the tutor package's __init__ like any cross-domain import (#118).

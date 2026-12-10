@@ -9,8 +9,8 @@
  * seen done. Closed, or with every step done and closed, it gives the place
  * back to today's plan; Settings can bring it back (showGettingStartedAgain).
  *
- * The reads it adds (documents, quiz attempts) run only while the card can
- * show, and share the read cache with the pages that own them.
+ * The reads it adds (documents, quiz attempts in both quizzes) run only
+ * while the card can show, and share the read cache with the pages that own them.
  */
 import React, { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui";
@@ -82,6 +82,20 @@ export function showGettingStartedAgain(userId: string) {
   forgetTours(userId);
 }
 
+/**
+ * Finished quizzes, old and v2 (null until known). The v2 list holds only
+ * finished sessions. A failed v2 read counts as none, so it never holds the
+ * card back on its own.
+ */
+function finishedQuizzes(
+  attempts: { attempts: { status: string }[] } | undefined,
+  v2: { sessions: unknown[] } | undefined,
+  v2Error: unknown,
+): number | null {
+  if (!attempts || (!v2 && !v2Error)) return null;
+  return attempts.attempts.filter(a => a.status === "completed").length + (v2 ? v2.sessions.length : 0);
+}
+
 function useCardMemory(userId: string | null | undefined): CardMemory | null {
   const raw = useSyncExternalStore(
     subscribe,
@@ -119,6 +133,9 @@ export function useGettingStarted({ courses, sessions }: {
   const quizHidden = isHidden("/quiz");
   const docs = useRead(u && !libraryHidden ? reads.documents(u) : null);
   const attempts = useRead(u && !quizHidden ? reads.quizAttempts(u, QUIZ_PAGE) : null);
+  // The quiz at /quiz is quiz v2, which keeps its own finished sessions: a
+  // student who has only taken it has no attempt in the old quiz's list.
+  const v2 = useRead(u && !quizHidden ? reads.quizV2History(u) : null);
   const calendarSeen = memory?.calendarSeen ?? false;
 
   const facts = useMemo<StepFacts>(() => ({
@@ -126,9 +143,9 @@ export function useGettingStarted({ courses, sessions }: {
     documents: docs.data ? docs.data.documents.length : null,
     sessions,
     // With Quiz hidden there is no quiz to have taken: it doesn't hold the card back.
-    quizzes: quizHidden ? 0 : attempts.data ? attempts.data.attempts.filter(a => a.status === "completed").length : null,
+    quizzes: quizHidden ? 0 : finishedQuizzes(attempts.data, v2.data, v2.error),
     calendarSeen,
-  }), [courses, docs.data, sessions, quizHidden, attempts.data, calendarSeen]);
+  }), [courses, docs.data, sessions, quizHidden, attempts.data, v2.data, v2.error, calendarSeen]);
   const steps = useMemo(() => gettingStartedSteps(facts, isHidden), [facts, isHidden]);
 
   // Starts once for a new student, then stays until it is closed.

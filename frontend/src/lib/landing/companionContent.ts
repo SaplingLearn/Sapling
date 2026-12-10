@@ -6,10 +6,10 @@
  */
 
 import {
-  JOURNAL_ARTICLES,
   articleText,
   dateLabel,
   readTime,
+  type JournalArticle,
 } from './journalArticles';
 
 export const ABOUT_DIFFERENTIATORS = [
@@ -105,22 +105,27 @@ export const GALLERY_FILTERS = [
 /**
  * The /news index cards.
  *
- * Derived from the article table (#601): these used to be six hand-typed
+ * Derived from the article list (#601): these used to be six hand-typed
  * literals carrying their own tag, `6/12/2026`-style date, read time and an
- * `assets/...` image path that /news had to remap. `body` rides along so the
- * search box can match the prose, not just the excerpt.
+ * `assets/...` image path that /news had to remap. `text` (the body as
+ * prose) rides along so the search box can match the prose, not just the
+ * excerpt.
  */
-export const NEWS_POSTS = JOURNAL_ARTICLES.map((article) => ({
-  cat: article.cat,
-  tag: article.tag,
-  date: dateLabel(article.publishedAt),
-  time: readTime(article.body),
-  art: article.art,
-  slug: article.slug,
-  title: article.title,
-  excerpt: article.deck,
-  text: articleText(article.body),
-}));
+export function toNewsPosts(articles: readonly JournalArticle[]) {
+  return articles.map((article) => ({
+    cat: article.cat,
+    tag: article.tag,
+    date: dateLabel(article.publishedAt),
+    time: readTime(article.body),
+    art: article.art,
+    slug: article.slug,
+    title: article.title,
+    excerpt: article.deck,
+    text: articleText(article.body),
+  }));
+}
+
+export type NewsPost = ReturnType<typeof toNewsPosts>[number];
 
 export const NEWS_FILTERS = [
   { key:'all', label:'All' },

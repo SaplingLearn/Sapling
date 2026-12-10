@@ -50,6 +50,10 @@ CHECKS: dict[str, Callable[[argparse.Namespace], tuple[list[Finding], int]]] = {
     "orphans": lambda args: gather.run_orphans(args),
     "ragstore": lambda args: gather.run_ragstore(args),
     "learn_loop": lambda args: gather.run_learn_loop(args),
+    # docs/design/quiz-v2.md §21.3. A stack without the quiz v2 migrations
+    # passes cleanly: the feature ships behind a flag that is off, so an
+    # absent table is the expected state rather than a broken one.
+    "quiz_v2": lambda args: gather.run_quiz_v2(args),
     "flags": lambda args: gather.run_flags(args),
 }
 

@@ -7,6 +7,7 @@ the signalling half of Cell Biology (BI 203).
 """
 from __future__ import annotations
 
+from services.account_seed.packs.biology_quiz_v2 import QUIZ_V2 as QUIZ_V2_BI108
 from services.account_seed.schema import (
     Assignment,
     Category,
@@ -704,6 +705,9 @@ BI108 = Course(
                 "cv-v interval and tell me what you get.")),
         ],
     ),
+    # Quiz v2 frames (docs/design/quiz-v2-takeover.md §5e): six sessions, all 26
+    # question types and the learner state that makes four concepts due.
+    quiz_v2=QUIZ_V2_BI108,
 )
 
 # ---------------------------------------------------------------------------

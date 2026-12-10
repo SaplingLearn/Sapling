@@ -7,12 +7,11 @@
  * Learn query params — no second planner. Callers pass hide_* visibility and
  * omit a null / filtered CTA (NavFeatureGate would only bounce to /dashboard).
  *
- * W3.3b/c: "Practice what's due" is the Quiz cue-stream entry (`scope=due` +
- * learner_next due[] queue when known, else course+start) — never a second
- * Learn teach path.
+ * W3.3b/c: "Practice what's due" opens the quiz's Quick Reviews for the
+ * course — never a second Learn teach path.
  */
 
-import { buildQuizHref, practiceDueQueue } from "@/lib/quiz/source";
+import { buildQuizHref } from "@/lib/quiz/source";
 import { LEARNING_COPY } from "@/lib/learningCopy";
 import { studyHref } from "@/lib/toolHrefs";
 
@@ -65,7 +64,7 @@ export function handoffQuizConceptHref(
   );
 }
 
-/** Course Quiz home; `start` arms a course queue when the home supports it. */
+/** The quiz for a course; `start` skips Setup. */
 export function handoffQuizCourseHref(
   courseId: string,
   opts: { returnTo?: string; start?: boolean } = {},
@@ -78,24 +77,17 @@ export function handoffQuizCourseHref(
 }
 
 /**
- * W3.3c Practice entry: `scope=due` + learner_next `due[]` as the session
- * queue (`queueStartRequest`) + `start=1`, else course queue + `start=1`.
- * Same shape as Hub `dueReviewsQuizHref`, with the empty-due fallback wrap-up
- * needs when it has no due ids yet.
+ * W3.3c Practice entry: the quiz's Quick Reviews for the course. The quiz reads
+ * what is due itself (the same `learner_next` rule the hub's Due Reviews list
+ * uses), so the link names the course and no concepts. No `start`: Quick
+ * Reviews says how many questions and how long before anything is built.
  */
-export function handoffPracticeDueHref(
-  courseId: string,
-  dueConceptIds: readonly string[] = [],
-): string {
-  const queue = practiceDueQueue(dueConceptIds);
-  if (queue.length > 0) {
-    return buildQuizHref(
-      { scope: "due", queue },
-      { kind: "link", returnTo: studyHref(courseId) },
-      { start: true },
-    );
-  }
-  return handoffQuizCourseHref(courseId, { start: true });
+export function handoffPracticeDueHref(courseId: string): string {
+  return buildQuizHref(
+    { course: courseId },
+    { kind: "link", returnTo: studyHref(courseId) },
+    { reviews: true },
+  );
 }
 
 export function handoffTreeHref(opts: {
@@ -161,6 +153,68 @@ export function practiceUnavailableHandoffCtas(input: {
       href: handoffQuizConceptHref(conceptId, { courseId: input.courseId }),
       testId: "loop-practice-quiz-link",
     });
+  }
+  return out;
+}
+
+/**
+ * The quiz summary's next step (spec §19.3.6, §9.5).
+ *
+ * The backend decides WHICH exits a result earns (`services/quiz_v2/
+ * handoffs.py::for_summary`) and sends ids and a concept name — never copy.
+ * The label is built here, so "Continue in Tutor" is spelled one way across
+ * the app and a change to it reaches every surface at once.
+ *
+ * **No exits is a real answer.** When nothing the student answered became
+ * evidence, `for_summary` returns none: sending them to the Tutor to repair
+ * a concept the quiz did not measure would be acting on a number we do not
+ * have. This returns an empty list rather than inventing a fallback, and
+ * the summary says why instead.
+ */
+export type QuizSummaryHandoff = {
+  key: string;
+  concept_id?: string | null;
+  concept_name?: string | null;
+  course_id?: string | null;
+};
+
+export function quizSummaryCtas(input: {
+  handoffs: readonly QuizSummaryHandoff[];
+  visibility: HandoffVisibility;
+}): HandoffCta[] {
+  const out: HandoffCta[] = [];
+  for (const handoff of input.handoffs) {
+    const courseId = handoff.course_id ?? null;
+    if (handoff.key === "tutor" && input.visibility.tutor) {
+      out.push({
+        key: "tutor",
+        // Names the concept: this CTA sits under a list of concepts, and
+        // a bare "Learn" would not say which one it repairs.
+        label: handoff.concept_name
+          ? LEARNING_COPY.learnConcept(handoff.concept_name)
+          : LEARNING_COPY.openTutor,
+        href: handoffLearnHref({
+          conceptId: handoff.concept_id,
+          conceptName: handoff.concept_name,
+          courseId,
+        }),
+        testId: "quiz-v2-summary-tutor-link",
+      });
+    } else if (handoff.key === "study" && input.visibility.study) {
+      out.push({
+        key: "study",
+        label: LEARNING_COPY.practiceDue,
+        href: handoffStudyHref(courseId),
+        testId: "quiz-v2-summary-study-link",
+      });
+    } else if (handoff.key === "tree" && input.visibility.tree) {
+      out.push({
+        key: "tree",
+        label: LEARNING_COPY.seeOnMap,
+        href: handoffTreeHref({ nodeId: handoff.concept_id, courseId }),
+        testId: "quiz-v2-summary-tree-link",
+      });
+    }
   }
   return out;
 }

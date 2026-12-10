@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { resolveSiteUrl } from '@/lib/deployGuard';
 import { JOBS } from './(public)/careers/jobs';
-import { JOURNAL_ARTICLES } from '@/lib/landing/journalArticles';
+import { getJournalArticles } from '@/lib/journal/server';
 
 // Only the public marketing/legal surface belongs here — the app shell is
 // auth-gated and disallowed in robots.ts.
@@ -10,9 +10,13 @@ import { JOURNAL_ARTICLES } from '@/lib/landing/journalArticles';
 // are generated from the data that feeds their `generateStaticParams`, so a
 // new job or article is in the sitemap the moment it is published. seo.test.ts
 // checks this list against the route tree rather than a second hand-kept copy
-// (#616).
-export default function sitemap(): MetadataRoute.Sitemap {
+// (#616). Articles come from the backend (lib/journal/server.ts); when it
+// cannot answer the sitemap still lists every static route, just no articles.
+export const revalidate = 300;
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = resolveSiteUrl(process.env);
+  const articles = await getJournalArticles();
   return [
     { url: `${base}/`, changeFrequency: 'weekly', priority: 1 },
     { url: `${base}/about`, changeFrequency: 'monthly', priority: 0.7 },
@@ -28,7 +32,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'weekly' as const,
       priority: 0.5,
     })),
-    ...JOURNAL_ARTICLES.map(article => ({
+    ...articles.map(article => ({
       url: `${base}/news/${article.slug}`,
       changeFrequency: 'monthly' as const,
       priority: 0.4,

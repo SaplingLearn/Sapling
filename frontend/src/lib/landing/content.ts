@@ -8,10 +8,10 @@
  */
 
 import {
-  JOURNAL_ARTICLES,
   dateLabel,
   readTime,
   type ArticleArt,
+  type JournalArticle,
 } from './journalArticles';
 
 /** Character set the hero text scrambles through before it settles. */
@@ -183,10 +183,10 @@ export const FAQS: Faq[] = [
 
 /**
  * Float delays for the three landing journal cards, paired positionally with
- * POSTS. Negative delays desynchronise the cards' float loops.
+ * the landing posts. Negative delays desynchronise the cards' float loops.
  *
  * Everything else the cards render — tag, date, read time, artwork — comes
- * from the article table via POSTS. The old PostMeta carried an image path,
+ * from the article list via toLandingPosts. The old PostMeta carried an image path,
  * a photo/graph flag and hardcoded comment and like counts (12/84, 31/126,
  * 8/57) with nothing behind them; #601 removed the counts and moved artwork
  * onto the post.
@@ -211,17 +211,19 @@ export interface Post {
  *
  * Derived rather than transcribed: the landing used to hold its own copy of
  * this metadata and had drifted (it tagged the graph post `Under the hood`
- * while every other surface said `Product`). Pulling the article table in
- * here also ships the article prose in the landing bundle — a few KiB of
- * text next to the landing's scroll rig, and the price of one source of
- * truth for read time, which cannot be computed without the body.
+ * while every other surface said `Product`). The articles come from the
+ * server (`lib/journal/server.ts`, newest first) and only these card fields
+ * reach the landing's client bundle; read time is worked out here, on the
+ * server, where the body is.
  */
-export const POSTS: Post[] = JOURNAL_ARTICLES.slice(0, 3).map((article) => ({
-  tag: article.tag,
-  date: dateLabel(article.publishedAt),
-  title: article.title,
-  time: readTime(article.body),
-  excerpt: article.deck,
-  art: article.art,
-  slug: article.slug,
-}));
+export function toLandingPosts(articles: readonly JournalArticle[]): Post[] {
+  return articles.slice(0, 3).map((article) => ({
+    tag: article.tag,
+    date: dateLabel(article.publishedAt),
+    title: article.title,
+    time: readTime(article.body),
+    excerpt: article.deck,
+    art: article.art,
+    slug: article.slug,
+  }));
+}

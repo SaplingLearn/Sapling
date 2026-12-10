@@ -1113,6 +1113,39 @@ async def _pre_run_outcome(
     return None
 
 
+@dataclass(frozen=True)
+class PreGrade:
+    """What `grade` settles about an answer before any grading run, for a caller
+    that may answer the rubric from another backend (quiz v2's Jev path,
+    services/quiz_v2/jev.py; owner decision 2026-12-09). `result` is grade()'s own
+    early answer — the grader cap, an item with no rubric, a `too_long` or screen
+    refusal (A33, its event already logged) — and is final: no backend may grade
+    that answer. `guarded`: the screen let a directive or role marker through as
+    the item's own vocabulary, or the answer carries a suspicion signal; grade()
+    answers those with a second opinion and its runs' `addresses_grader` report,
+    which a backend without them cannot supply, so only grade() may decide it."""
+
+    result: GradeResult | None = None
+    guarded: bool = False
+
+
+async def pre_grade(item, *, format: str, student_answer: str, deps: SaplingDeps) -> PreGrade:
+    """`grade`'s checks up to and including the A33 screen, and nothing after:
+    no model run, no billing."""
+    early = await _pre_run_outcome(item, format=format, student_answer=student_answer, deps=deps)
+    if early is not None:
+        return PreGrade(result=early)
+    terms = answer_guard.item_terms(item)
+    screen = answer_guard.screen(student_answer, **terms)
+    if screen.refusal is not None:  # A33: never sent anywhere, never credited
+        return PreGrade(result=_refuse(
+            item, reason=screen.refusal, format=format, student_answer=student_answer,
+            screen=screen, deps=deps,
+        ))
+    guarded = bool(screen.exempted) or bool(answer_guard.suspicion(student_answer, **terms))
+    return PreGrade(guarded=guarded)
+
+
 def _standing_verdict(
     item, runs, first, labels, *, confirming: bool, invalid_primary, second_opinion: bool
 ) -> tuple[dict, float] | None:

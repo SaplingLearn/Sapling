@@ -140,7 +140,12 @@ const eslintConfig = [
   {
     // The primitives themselves, and tests, are where those shapes belong.
     name: "design-system/exempt",
-    files: ["src/components/ui/**", "src/components/Dialog.tsx", "**/*.test.tsx", "**/__fixtures__/**"],
+    files: [
+      "src/components/ui/**",
+      "src/components/Dialog.tsx",
+      "**/*.test.tsx",
+      "**/__fixtures__/**",
+    ],
     rules: { "no-restricted-syntax": "off" },
   },
   {
@@ -217,16 +222,11 @@ const eslintConfig = [
       "src/components/chat/ChatPanel.tsx",
       // The crisis-support card (docs/safety/crisis-support.md). New file, no backlog.
       "src/components/safety/CrisisSupportCard.tsx",
-      // Quiz redesign (#537). The three screens carry every answer/submit/exit
-      // control the Playwright journeys drive; the three `ui/` primitives are
-      // listed because those controls render INSIDE them, so a testid-less
-      // <button> there would silently un-anchor the whole surface.
-      "src/components/quiz/QuizScreen.tsx",
-      "src/components/quiz/home/QuizHome.tsx",
-      "src/components/quiz/home/TopicsColumn.tsx",
-      "src/components/quiz/home/AdjustDialog.tsx",
-      "src/components/quiz/home/TopicList.tsx",
-      "src/components/quiz/home/QuizSettings.tsx",
+      // The quiz the Tutor embeds (#537). Its screens carry every
+      // answer/submit/exit control the Playwright journeys drive; the three
+      // `ui/` primitives are listed because those controls render INSIDE
+      // them, so a testid-less <button> there would silently un-anchor the
+      // whole surface.
       "src/components/quiz/question/QuizQuestion.tsx",
       // QuizQuestion's chrome (session top, pager, action bar) and its answer
       // field, moved out of it. No backlog.

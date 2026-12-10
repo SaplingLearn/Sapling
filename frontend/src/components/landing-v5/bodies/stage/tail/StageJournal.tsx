@@ -7,11 +7,13 @@
  * One lead story large, its picture drifting slowly in its frame as the page
  * scrolls; the other two as a rail beside it (under it on a phone), each a
  * small picture and its title. The same articles, words and art as the
- * classic landing's Journal (POSTS, ArticleArt), rescaled.
+ * classic landing's Journal (the landing posts, ArticleArt), rescaled.
  *
  * The lead is the founding story whenever it is among the three: its photo
  * is the four of us, under a heading that says "From the team".
- * The rail keeps POSTS's order (newest first). No sign-up here: the closing
+ * The rail keeps the posts' order (newest first). The posts come in as a
+ * prop, read from the backend by the server page (app/(public)/page.tsx);
+ * with none the section is left out. No sign-up here: the closing
  * call to action after the answers is the page's one; a quiet link to every
  * story stands at the header's right (at the end, on a phone).
  */
@@ -21,7 +23,7 @@ import { ENTER, useEntrance } from '@/components/landing-v5/kit/Entrance';
 import { D3, SENTENCE, WRAP } from '@/components/landing-v5/kit/typography';
 import { fitOneLine } from '@/components/landing-v5/kit/oneLine';
 import { cn } from '@/lib/cn';
-import { POSTS } from '@/lib/landing/content';
+import type { Post } from '@/lib/landing/content';
 import { HALF_SEAMS } from '../seams';
 import { LeadStory, SideStory } from './journal/Stories';
 
@@ -47,11 +49,11 @@ function AllStories({ className }: { className?: string }) {
   );
 }
 
-export function StageJournal() {
+export function StageJournal({ posts }: { posts: Post[] }) {
   const copy = useRef<HTMLDivElement>(null);
   useEntrance(copy);
-  const lead = POSTS.find((p) => p.slug === LEAD_SLUG) ?? POSTS[0];
-  const rail = POSTS.filter((p) => p !== lead);
+  const lead = posts.find((p) => p.slug === LEAD_SLUG) ?? posts[0];
+  const rail = posts.filter((p) => p !== lead);
   if (!lead) return null;
   return (
     <section id="journal" aria-labelledby="journal-title" className={cn('relative z-1', HALF_SEAMS)}>

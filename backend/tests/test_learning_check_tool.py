@@ -1472,6 +1472,18 @@ SANCTIONED_GRADING_CALLERS = frozenset(
         # replaying the grader eval's cassettes through grade(); it grades no
         # student, makes no model call and refuses any mode but replay
         "scripts/project_loop_cost.py",
+        # quiz v2 §5.3: the rubric adapter. The quiz grades its written types
+        # through the LOOP's grader rather than a second one, so it gets the
+        # second opinion, the span check, the injection guard and the budget
+        # check instead of growing its own worse copies. It builds a shim
+        # item, never a stored check item (A145), and the server recomputes
+        # the credit from the criteria the grader met.
+        "services/quiz_v2/grading/ai.py",
+        # quiz v2 on Jev (owner decision 2026-12-09): it
+        # runs the grader's own A33 screen (`pre_grade`, no model run) before
+        # asking Jev, so an answer addressed to the grader is refused there
+        # exactly as grade() would refuse it, and never reaches Jev.
+        "services/quiz_v2/jev.py",
     }
 )
 

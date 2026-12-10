@@ -29,6 +29,16 @@ describe("cn", () => {
     expect(cn("font-display font-medium")).toBe("font-display font-medium");
   });
 
+  it("treats the band-scaled layout space as spacing", () => {
+    // tokens.css "Screen-size bands": px-page-x and friends are paddings and
+    // gaps like any other, so a later one replaces an earlier one.
+    expect(cn("px-8", "px-page-x")).toBe("px-page-x");
+    expect(cn("px-page-x", "px-4")).toBe("px-4");
+    expect(cn("gap-6", "gap-x-column")).toBe("gap-6 gap-x-column");
+    expect(cn("gap-stack", "gap-5")).toBe("gap-5");
+    expect(cn("px-page-x py-page-y")).toBe("px-page-x py-page-y");
+  });
+
   it("drops falsy values", () => {
     expect(cn("p-2", false, null, undefined, 0 && "x", "m-1")).toBe("p-2 m-1");
   });

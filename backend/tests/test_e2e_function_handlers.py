@@ -894,6 +894,39 @@ def test_e2e_alignment_handler_answers_none_for_an_unmarked_item(e2e_seam):
     assert dict(verdicts(out)["1"].asked) == {"c1": True, "c2": True}
 
 
+def test_e2e_alignment_handler_names_the_concept_of_a_drawn_label_question(e2e_seam):
+    """A drawn quiz `label` question carries no marker: its prompt is composed
+    in code from the concept's name (services/quiz_v2/drawing.py). The handler
+    names that concept when the course lists it, so the gate does not drop the
+    question as misaligned (it did, and no scripted session served a label
+    question); a diagram of a concept the course does not list is still none."""
+    from agents.check_items_verify import (
+        VerifyItem,
+        build_verify_prompt,
+        check_items_verify_agent,
+    )
+    from services.quiz_v2 import drawing, gating
+
+    def question(name: str) -> str:
+        spec = type("Spec", (), {"concept_name": name})()
+        payload = drawing.generated_payload(
+            spec, {"slots": [{"id": "s1", "x": 1.0, "y": 2.0}]}, ["Cholesterol"])
+        return gating.reads(payload)
+
+    items = [
+        VerifyItem("1", "free", question("Cell Membrane"), None, (), ()),
+        VerifyItem("2", "free", question("Nephron"), None, (), ()),
+    ]
+    with check_items_verify_agent.override(model=model_for("check_items_verify")):
+        out = check_items_verify_agent.run_sync(
+            build_verify_prompt(["Meiosis", "Cell Membrane"], items), deps=_deps()
+        ).output
+    # Read the way the quiz reads it (services/quiz_v2/wire.py::_align_all):
+    # a quiz item has no criteria, so `verdicts` would hold no row for it.
+    assert {c.item: c.concept for c in out.concepts} == {
+        "1": "Cell Membrane", "2": "none"}
+
+
 def test_env_module_key_check_verifies_every_e2e_item(e2e_seam):
     """Spec §13 A124: in function mode the key check runs on the upload's
     request path after the alignment check, and an unavailable check stores
@@ -1405,47 +1438,6 @@ def test_loop_turn_body_and_question_survive_the_served_path_at_the_journeys_run
         for rung in (Rung.H0, Rung.H1):
             served = served_render(turn, phase=phase, rung=rung, verdict=verdict)
             assert body in served and question in served
-
-
-# ── PKG-14b (spec §11.4): the lane-aware support constants ──────────────────
-#
-# The quiz "Ask about this" sheet asserts E2E_LOOP_TUTOR_REPLY, through frontend/e2e/support/
-# quiz.ts (re-exported by support/quizStack.ts). inv_13a's sync scan reads the
-# support modules too since Z48; these pins also hold quizStack.ts's copy.
-
-_SUPPORT_CONST_RX = r'export const (TUTOR_REPLY|LOOP_TUTOR_REPLY) =\s*((?:"(?:[^"\\]|\\.)*"\s*\+?\s*)+);'
-
-
-def _ts_consts(rel: str) -> dict:
-    import json
-    import pathlib
-    import re
-
-    src = (pathlib.Path(__file__).resolve().parents[2] / rel).read_text()
-    return {
-        name: "".join(json.loads(piece) for piece in re.findall(r'"(?:[^"\\]|\\.)*"', expr))
-        for name, expr in re.findall(_SUPPORT_CONST_RX, src)
-    }
-
-
-def test_support_ask_panel_constants_match_the_handlers():
-    import sys
-
-    import agents._providers as providers
-
-    providers.clear_function_handlers()
-    sys.modules.pop("agents.function_handlers_e2e", None)
-    try:
-        import agents.function_handlers_e2e as handlers
-
-        quiz = _ts_consts("frontend/e2e/support/quiz.ts")
-        assert quiz["LOOP_TUTOR_REPLY"] == handlers.E2E_LOOP_TUTOR_REPLY
-        stack = _ts_consts("frontend/e2e/support/quizStack.ts")
-        if "LOOP_TUTOR_REPLY" in stack:
-            assert stack["LOOP_TUTOR_REPLY"] == handlers.E2E_LOOP_TUTOR_REPLY
-    finally:
-        providers.clear_function_handlers()
-        sys.modules.pop("agents.function_handlers_e2e", None)
 
 
 # ── Typed decision seam / tutor router (#640, ADR 0027) ───────────────────

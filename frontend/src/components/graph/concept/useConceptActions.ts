@@ -7,6 +7,9 @@ import { learnHrefForNode, type GraphNode } from "@/lib/data";
 import { buildQuizHref } from "@/lib/quiz/source";
 import { listAttempts } from "@/lib/quiz/api";
 import type { AttemptSummary, SourceKind } from "@/lib/quiz/types";
+import { fetchQuizV2History } from "@/lib/quizV2/api";
+import { QUIZ_V2_HISTORY_LIMIT } from "@/lib/quizV2/history";
+import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
 import { useConfirm } from "@/lib/useConfirm";
 import { useToast } from "../../ToastProvider";
 import { ATTEMPT_HISTORY_LIMIT, SESSION_HISTORY_LIMIT, recentQuizzesFor } from "./conceptModel";
@@ -15,11 +18,17 @@ import { ATTEMPT_HISTORY_LIMIT, SESSION_HISTORY_LIMIT, recentQuizzesFor } from "
  *  that shows them (not by a card, which remounts per concept): fetched
  *  LAZILY the first time a card opens (a student who only pans the graph
  *  never pays for it), once per user, and the quiz history refreshed when a
- *  quiz submit announces itself. */
+ *  quiz submit announces itself.
+ *
+ *  The quiz history is two reads, one per quiz: the older quiz's attempts
+ *  (the Tutor's quizzes still make them) and quiz v2's finished sessions (the
+ *  Quiz page's). Each settles on its own, so one failing leaves the other's
+ *  rows on the card. */
 export function useConceptHistory(userId: string | null | undefined) {
   // `null` = not fetched yet (the block says "Loading…", never the lie "No
   // quizzes yet"); the ref records which user the cached page belongs to.
   const [attempts, setAttempts] = React.useState<AttemptSummary[] | null>(null);
+  const [quizSessions, setQuizSessions] = React.useState<QuizV2HistoryRow[] | null>(null);
   const [sessions, setSessions] = React.useState<Session[]>([]);
   const fetchedFor = React.useRef<string | null>(null);
 
@@ -37,28 +46,44 @@ export function useConceptHistory(userId: string | null | undefined) {
     }
   }, [userId]);
 
+  const loadQuizSessions = React.useCallback(async () => {
+    if (!userId) return;
+    try {
+      const page = await fetchQuizV2History(userId, { limit: QUIZ_V2_HISTORY_LIMIT });
+      setQuizSessions(page.sessions || []);
+    } catch (err) {
+      // As above: keep what we hold, and stop saying "Loading…".
+      console.error("concept quiz v2 history load failed", err);
+      setQuizSessions((prev) => prev ?? []);
+    }
+  }, [userId]);
+
   const ensure = React.useCallback(() => {
     if (!userId || fetchedFor.current === userId) return;
     fetchedFor.current = userId;
     setAttempts(null);
+    setQuizSessions(null);
     loadAttempts();
+    loadQuizSessions();
     getSessions(userId, SESSION_HISTORY_LIMIT)
       .then((res) => setSessions(res.sessions || []))
       .catch(() => setSessions([]));
-  }, [userId, loadAttempts]);
+  }, [userId, loadAttempts, loadQuizSessions]);
 
   // A quiz submit announces itself (`lib/quiz/useQuizSession.ts`), the one
   // moment the history goes stale on screen. Only refresh a page already
   // held; `ensure` owns the first fetch.
   React.useEffect(() => {
     const onGraphChanged = () => {
-      if (fetchedFor.current) loadAttempts();
+      if (!fetchedFor.current) return;
+      loadAttempts();
+      loadQuizSessions();
     };
     window.addEventListener("sapling:graph-changed", onGraphChanged);
     return () => window.removeEventListener("sapling:graph-changed", onGraphChanged);
-  }, [loadAttempts]);
+  }, [loadAttempts, loadQuizSessions]);
 
-  return { attempts, sessions, ensure };
+  return { attempts, quizSessions, sessions, ensure };
 }
 
 export type ConceptHistory = ReturnType<typeof useConceptHistory>;
@@ -89,7 +114,7 @@ export function useConceptActions({
   const router = useRouter();
   const go = navigate ?? ((href: string) => router.push(href));
   const toast = useToast();
-  const { attempts, sessions: allSessions, ensure } = history;
+  const { attempts, quizSessions, sessions: allSessions, ensure } = history;
 
   React.useEffect(() => {
     if (selected) ensure();
@@ -100,7 +125,12 @@ export function useConceptActions({
     const name = selected.name.toLowerCase();
     return allSessions.filter((s) => (s.topic || "").toLowerCase() === name);
   }, [selected, allSessions]);
-  const recentQuizzes = React.useMemo(() => recentQuizzesFor(attempts, selected), [attempts, selected]);
+  // `null` until BOTH quiz reads have settled: a card that listed one quiz's
+  // rows and then grew the other's would reorder under the student.
+  const recentQuizzes = React.useMemo(
+    () => (attempts === null || quizSessions === null ? null : recentQuizzesFor(attempts, quizSessions, selected)),
+    [attempts, quizSessions, selected],
+  );
 
   const onLearn = (n: GraphNode) => go(learnHrefForNode(n));
 
@@ -133,7 +163,7 @@ export function useConceptActions({
     }
   });
 
-  return { attempts, recentQuizzes, sessionsForSelected, onLearn, onQuiz, onOpenSession, go, del };
+  return { recentQuizzes, sessionsForSelected, onLearn, onQuiz, onOpenSession, go, del };
 }
 
 /**

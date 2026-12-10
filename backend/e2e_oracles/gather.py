@@ -420,6 +420,52 @@ def run_ragstore(args: argparse.Namespace) -> tuple[list[Finding], int]:
     return findings, 0
 
 
+def run_quiz_v2(args: argparse.Namespace) -> tuple[list[Finding], int]:
+    """`quiz_v2` (docs/design/quiz-v2.md §21.3): the new quiz's write
+    invariants, table-wide.
+
+    `args.user` is ignored for the same reason `run_learn_loop` ignores it:
+    the invariants hold for everyone, and a journey may run as any seeded
+    student. Missing tables are a clean PASS rather than an error — quiz v2
+    ships behind a flag that is off, so a stack without its migrations is
+    the expected state, not a broken one.
+    """
+    from e2e_oracles import quiz_v2
+
+    conn = _db_conn()
+    wanted = (
+        "quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses",
+        "quiz_v2_item_events",
+    )
+    present = {
+        r["table_name"]
+        for r in conn.execute(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema = 'public' AND table_name = ANY(%s)",
+            (list(wanted),),
+        ).fetchall()
+    }
+    if "quiz_v2_sessions" not in present:
+        return [], 0
+
+    def rows(table: str, columns: str) -> list[dict]:
+        if table not in present:
+            return []
+        return [dict(r) for r in conn.execute(
+            f"SELECT {columns} FROM {table}").fetchall()]
+
+    findings = quiz_v2.quiz_v2_findings(
+        sessions=rows("quiz_v2_sessions", "id, user_id, plan_json"),
+        items=rows("quiz_v2_items",
+                   "id, session_id, payload_json, key_json, hints_json, "
+                   "generation_meta"),
+        responses=rows("quiz_v2_item_responses",
+                       "id, item_id, round, attempt, answer_json, feedback_json"),
+        events=rows("quiz_v2_item_events", "id, meta"),
+    )
+    return findings, 0
+
+
 def run_learn_loop(args: argparse.Namespace) -> tuple[list[Finding], int]:
     """`learn_loop` (PKG-13): the learning loop's write invariants, table-wide.
 

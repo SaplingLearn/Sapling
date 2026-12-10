@@ -40,6 +40,12 @@ PURE_MODULES = (
     "stem_match.py",  # A125: does a text quote a posed item's stem (texts in, hashes out)
     "item_stats.py",  # A131: classical item analysis of the journal (rows in, statistics out)
     "quiz_evidence.py",  # A132: the quiz's stated confidence and lint gate (values in, decisions out)
+    # A169 (quiz v2 §8.4): the mastery number the quiz shows (learner
+    # state in, a number out).
+    "shown_mastery.py",
+    # A170 (quiz v2 §19.4 Q7): which quiz items staff may propose as
+    # check-item seeds, and what a seed is (statistics in, a decision out).
+    "quiz_item_seeds.py",
     "help_abuse.py",  # A133: help abuse over the ledger, attempt and step events (rows in, report out)
     "cost_per_gain.py",  # A137: the loop's spend against its learning-gain pairs (admin KPI report)
     "prequestion.py",  # A138: the segment prequestion (loop state + items in, decisions out)
@@ -2467,6 +2473,13 @@ MISCONCEPTIONS_IMPORTERS_ALLOWED = {
     # (`resolve_after_grade`) — imported inside those functions only, never the
     # rollup.
     "services/quiz_learning.py",
+    # Quiz v2 §5.5, A146/A127 — the same two calls, from the new quiz. The
+    # split is deliberate: `services/quiz_v2/misconceptions.py` imports only
+    # `is_key`, so the pure rules can refuse a malformed key where the store
+    # would refuse it SILENTLY; `wire.py` makes the two writes. Neither
+    # touches the rollup.
+    "services/quiz_v2/misconceptions.py",
+    "services/quiz_v2/wire.py",
 }
 
 
@@ -2629,8 +2642,6 @@ def _e2e_sources():
 #: holes are the handler format string's `{x}` fields.
 _STRUCTURED_COPIES = (
     ("learn-varied-practice.spec.ts", "E2E_CHECK_ITEM_SURFACES", "E2E_SURFACES", "array"),
-    ("quiz-learning.spec.ts", "E2E_PLANNED_STEM", "plannedStem", "template"),
-    ("support/quizStack.ts", "E2E_QUIZ_CORRECT_LABELS", "CORRECT_LABELS", "array"),
 )
 
 

@@ -1,14 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  DISMISSED_KEY,
-  QUEUE_COUNT,
   QUEUE_MAX,
   STORAGE_KEY,
-  clearDismissed,
   clearSession,
-  dismissAttempt,
-  isDismissed,
   loadSession,
   persistSession,
   saveSession,
@@ -42,7 +37,6 @@ afterEach(() => {
 describe("constants", () => {
   it("caps a queued session at get_recommendations' own limit", () => {
     expect(QUEUE_MAX).toBe(5);
-    expect(QUEUE_COUNT).toBe(3);
   });
 });
 
@@ -167,34 +161,6 @@ describe("persistSession", () => {
     // …and what a fresh START that never got an attempt id produces.
     persistSession({ ...session("generating"), attemptId: null, items: [] });
     expect(loadSession()).toEqual(paused);
-  });
-});
-
-describe("dismissed attempts", () => {
-  it("remembers a discard and forgets it on clear", () => {
-    expect(isDismissed("a-1")).toBe(false);
-    dismissAttempt("a-1");
-    expect(isDismissed("a-1")).toBe(true);
-    clearDismissed();
-    expect(isDismissed("a-1")).toBe(false);
-  });
-
-  it("de-duplicates and caps the list", () => {
-    dismissAttempt("a-1");
-    dismissAttempt("a-1");
-    expect(JSON.parse(window.localStorage.getItem(DISMISSED_KEY) as string)).toEqual(["a-1"]);
-
-    for (let i = 0; i < 60; i += 1) dismissAttempt(`x-${i}`);
-    const stored = JSON.parse(window.localStorage.getItem(DISMISSED_KEY) as string) as string[];
-    expect(stored.length).toBe(50);
-    expect(stored[0]).toBe("x-59");
-  });
-
-  it("ignores an empty id and a corrupted list", () => {
-    dismissAttempt("");
-    expect(window.localStorage.getItem(DISMISSED_KEY)).toBeNull();
-    window.localStorage.setItem(DISMISSED_KEY, '"nope"');
-    expect(isDismissed("a-1")).toBe(false);
   });
 });
 

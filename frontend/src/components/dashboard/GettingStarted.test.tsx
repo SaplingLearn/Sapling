@@ -26,6 +26,7 @@ import { GettingStartedCard, showGettingStartedAgain, useGettingStarted } from "
 
 const DOCS = "/api/documents/user/u1";
 const QUIZZES = "/api/quiz/attempts?user_id=u1&limit=20";
+const QUIZ_V2 = "/api/quiz/v2/history?user_id=u1&limit=50";
 const KEY = "sapling.getting-started.v1:u1";
 
 const navigate = vi.fn();
@@ -49,6 +50,7 @@ beforeEach(() => {
   answers = {
     [DOCS]: { documents: [{ id: "d1" }] },
     [QUIZZES]: { total: 0, limit: 20, offset: 0, attempts: [] },
+    [QUIZ_V2]: { sessions: [] },
   };
   asked.length = 0;
   window.localStorage.clear();
@@ -291,6 +293,7 @@ describe("Getting started (flag guided_onboarding)", () => {
     await screen.findByTestId("dashboard-getting-started");
     expect(screen.queryByTestId("dashboard-getting-started-step-study")).toBeNull();
     expect(asked).not.toContain(QUIZZES);
+    expect(asked).not.toContain(QUIZ_V2);
   });
 
   it("waits for its reads instead of guessing", () => {
@@ -298,6 +301,20 @@ describe("Getting started (flag guided_onboarding)", () => {
     render(<Harness />);
     expect(screen.getByTestId("no-card")).toBeTruthy();
     expect(stored()).toBeNull();
+  });
+
+  it("a finished quiz v2 session ticks the Study step too", async () => {
+    window.localStorage.setItem(KEY, JSON.stringify({ started: true, closed: false, celebrated: ["file"] }));
+    answers[QUIZ_V2] = { sessions: [{ id: "s1", completed_at: "2026-12-09T20:00:00Z" }] };
+    render(<Harness sessions={1} />);
+    await screen.findByTestId("dashboard-getting-started");
+    expect(step("study").getAttribute("data-state")).toBe("done");
+  });
+
+  it("waits for the quiz v2 read too", () => {
+    delete answers[QUIZ_V2];
+    render(<Harness />);
+    expect(screen.getByTestId("no-card")).toBeTruthy();
   });
 
   it("a finished quiz doesn't count an abandoned one", async () => {

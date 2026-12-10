@@ -105,6 +105,7 @@ import { useRef } from 'react';
 import { Answers, Constellation, type BodyProps } from '../../kit';
 import type { ActPort } from '../../kit/constellationParts';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
+import type { Post } from '@/lib/landing/content';
 import { cn } from '@/lib/cn';
 import { PinnedLoop } from './PinnedLoop';
 import { GROUND_FADE, PIN_PULL_UP } from './pinnedParts';
@@ -135,7 +136,11 @@ const ANSWERS_FULL = '[&>div>div:nth-child(2)]:max-w-none';
  *  section's air inside its band. */
 const BAND_AIR = 'py-[clamp(20px,_3.5vh,_44px)]';
 
-export function Body({ onBeta, ctaLabel, footer }: BodyProps) {
+/** The journal's stories (the server's latest three, newest first); none
+ *  leaves the journal section out. */
+type StageBodyProps = BodyProps & { posts?: Post[] };
+
+export function Body({ onBeta, ctaLabel, footer, posts = [] }: StageBodyProps) {
   const pinned = usePinnedLoop();
   // One quiz for the page (and one recording of it, until the visitor
   // takes theirs): the pinned stage and the stacked page are the same
@@ -175,7 +180,7 @@ export function Body({ onBeta, ctaLabel, footer }: BodyProps) {
           call to action they lead into, under the kit's own statement (the
           guardrail). */}
       <div data-band="dark" className={cn(bands.deep, BAND_AIR, 'mt-[clamp(20px,_4vh,_56px)]')}>
-        <StageJournal />
+        <StageJournal posts={posts} />
         <Answers squirrel className={cn(ANSWERS_FULL, HALF_SEAMS)} />
       </div>
       {/* The ending and the footer, on a white ground. */}

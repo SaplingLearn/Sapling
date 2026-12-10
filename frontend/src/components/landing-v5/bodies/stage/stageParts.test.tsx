@@ -34,6 +34,8 @@ vi.mock('../../kit', async (importOriginal) => {
 });
 
 import { masteryAfterSubmit } from '@/lib/landing/bodies/stage/bkt';
+import { toLandingPosts } from '@/lib/landing/content';
+import { JOURNAL_FIXTURES } from '@/test-utils/journalFixtures';
 import { Body } from './Body';
 import { Layer } from './pinnedParts';
 import { StageQuiz, type QuizFit } from './StageQuiz';
@@ -53,8 +55,19 @@ afterEach(() => {
 });
 
 describe('the stage body, stacked', () => {
+  it('leads the journal with the founding story and rails the others; with no posts it leaves the section out', () => {
+    const { unmount } = render(<Body onBeta={() => {}} posts={toLandingPosts(JOURNAL_FIXTURES)} />);
+    const journal = document.getElementById('journal')!;
+    const links = [...journal.querySelectorAll('a[href^="/news/"]')].map((a) => a.getAttribute('href'));
+    expect(links).toEqual(['/news/why-we-built-sapling', '/news/the-map-we-keep-for-ourselves', '/news/how-the-knowledge-graph-works']);
+    unmount();
+    render(<Body onBeta={() => {}} posts={[]} />);
+    expect(document.getElementById('journal')).toBeNull();
+    expect(document.getElementById('answers')).not.toBeNull();
+  });
+
   it('runs act, loop, the app’s reel, the features, journal, answers, ending; the act hands off on its short runway', () => {
-    render(<Body onBeta={() => {}} />);
+    render(<Body onBeta={() => {}} posts={toLandingPosts(JOURNAL_FIXTURES)} />);
     expect([...document.querySelectorAll('section')].map((s) => s.id)).toEqual(['constellation', 'loop', 'dashboard', 'features', 'journal', 'answers', 'cta']);
     expect([...document.getElementById('after-loop')!.querySelectorAll('section')].map((s) => s.id)).toEqual(['dashboard']);
     const act = document.getElementById('constellation')!;

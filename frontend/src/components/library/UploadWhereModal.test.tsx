@@ -1,74 +1,132 @@
 // @vitest-environment jsdom
 /**
- * Where an upload stands, as the dialog says it on itself (`data-upload`):
- * the Library tour's last step shows only once a file is in
- * (components/tour/tours.ts).
+ * The upload dialog's second phase: the bars and the growing tree. And where
+ * an upload stands, as the dialog says it on itself (`data-upload`): the
+ * Library tour's last step shows only once a file is in (components/tour/tours.ts).
  */
-import React from "react";
-import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+
 import type { EnrolledCourse } from "@/lib/api";
+
 import { TOURS } from "../tour/tours";
 import { UploadWhereModal, type UploadWhereModalProps } from "./UploadWhereModal";
-import type { UploadRow, UploadStatus } from "./useUploadQueue";
+import { rowsFor, type UploadRow } from "./useUploadQueue";
 
-const COURSES = [{ course_id: "cs", course_code: "CS 112", course_name: "Data Structures" }] as EnrolledCourse[];
-const row = (id: string, status: UploadStatus): UploadRow => ({
-  id, file: new File(["x"], `${id}.pdf`), fmt: "PDF", name: id, size: "1 KB", status,
-});
+const COURSE = {
+  enrollment_id: "e1", course_id: "c1", course_code: "CS 131", course_name: "Combinatoric Structures",
+  color: "#4E7A8C", nickname: null,
+} as EnrolledCourse;
 
-function renderDialog(rows: UploadRow[], started: boolean) {
-  const noop = () => {};
-  const props: UploadWhereModalProps = {
-    rows, courses: COURSES, folders: [], courseId: "cs", onCourseId: noop, folderId: null, onFolderId: noop,
-    suggested: null, started,
-    busy: rows.some(r => r.status === "uploading"),
-    finished: rows.length > 0 && rows.every(r => r.status === "done" || r.status === "error"),
-    onConfirm: noop, onRetry: noop, onCancelRow: noop, onClose: noop, closing: false,
-  };
-  render(<UploadWhereModal {...props} />);
-  return screen.getByTestId("library-upload-where");
+function rows(...patches: Partial<UploadRow>[]): UploadRow[] {
+  const base = rowsFor(patches.map((_, i) => new File(["x"], `file-${i + 1}.pdf`)));
+  return base.map((r, i) => ({ ...r, ...patches[i] }));
 }
 
-const DONE_STEP = TOURS.file.variants[0].steps.find(s => s.id === "done")!;
+function modal(props: Partial<UploadWhereModalProps>) {
+  const noop = () => {};
+  return render(
+    <UploadWhereModal
+      rows={[]} courses={[COURSE]} folders={[]} courseId="c1" onCourseId={noop}
+      folderId={null} onFolderId={noop} suggested={null} started busy={false} finished={false}
+      onConfirm={noop} onRetry={noop} onCancelRow={noop} onClose={noop} closing={false}
+      {...props}
+    />,
+  );
+}
 
 afterEach(cleanup);
 
+describe("UploadWhereModal, once the upload has started", () => {
+  it("shows no tree and no bar while the student is still picking a course", () => {
+    modal({ started: false, rows: rows({}) });
+    expect(screen.queryByTestId("library-upload-sprout")).toBeNull();
+    expect(screen.queryByTestId("library-upload-bar")).toBeNull();
+  });
+
+  it("gives a running file a bar and says what it is doing", () => {
+    modal({ busy: true, rows: rows({ status: "uploading", step: "extract", progress: "Extracting summary, concepts in parallel..." }) });
+    expect(screen.getByTestId("library-upload-bar").getAttribute("data-stage")).toBe("concepts");
+    expect(screen.getByText("Summarizing and finding concepts…")).toBeTruthy();
+    expect(screen.queryByText(/in parallel/)).toBeNull();
+  });
+
+  it("falls back to the server's message for a row with no known step", () => {
+    modal({ busy: true, rows: rows({ status: "uploading", progress: "Document received." }) });
+    expect(screen.getByText("Document received.")).toBeTruthy();
+  });
+
+  it("grows a finished file's concepts onto the course's tree and counts them on its row", () => {
+    modal({
+      busy: true,
+      rows: rows(
+        { status: "done", concepts: ["Graphs", "Trees"], finishedSeq: 0 },
+        { status: "uploading", step: "classify" },
+      ),
+    });
+    const sprout = screen.getByTestId("library-upload-sprout");
+    expect(sprout.getAttribute("data-active")).toBe("1");
+    expect(within(sprout).getAllByTestId("library-upload-sprout-concept")).toHaveLength(2);
+    expect(within(sprout).getByTestId("library-upload-sprout-caption").textContent)
+      .toBe("2 concepts linked to your CS 131 tree");
+    expect(screen.getByText("Added to your library · 2 concepts")).toBeTruthy();
+    expect(screen.getAllByTestId("library-upload-bar")).toHaveLength(2);
+  });
+
+  it("keeps a failed file's bar where it stopped, and none for a file that was never sent", () => {
+    modal({
+      finished: true,
+      rows: rows(
+        { status: "error", step: "extract", error: "Document processing failed. Please try again." },
+        { status: "error", error: "Pick a course first." },
+      ),
+    });
+    const bars = screen.getAllByTestId("library-upload-bar");
+    expect(bars).toHaveLength(1);
+    expect(bars[0].getAttribute("data-status")).toBe("error");
+    expect(screen.getByTestId("library-upload-sprout").getAttribute("data-active")).toBe("0");
+  });
+});
+
+const DONE_STEP = TOURS.file.variants[0].steps.find(s => s.id === "done")!;
+const dialog = () => screen.getByTestId("library-upload-where");
+const doneButton = () => screen.getByTestId("library-upload-done") as HTMLButtonElement;
+
 describe("the upload dialog's data-upload", () => {
   it("is pick until the upload starts", () => {
-    expect(renderDialog([row("a", "pending")], false).getAttribute("data-upload")).toBe("pick");
+    modal({ started: false, rows: rows({}) });
+    expect(dialog().getAttribute("data-upload")).toBe("pick");
     expect(screen.getByTestId("library-upload-confirm")).toBeTruthy();
     expect(document.querySelector(DONE_STEP.target)).toBeNull();
   });
 
   it("is reading while any file is in flight: Done is disabled and says Working…", () => {
-    const dialog = renderDialog([row("a", "done"), row("b", "uploading")], true);
-    expect(dialog.getAttribute("data-upload")).toBe("reading");
-    const done = screen.getByTestId("library-upload-done") as HTMLButtonElement;
-    expect(done.disabled).toBe(true);
-    expect(done.textContent).toBe("Working…");
+    modal({ busy: true, rows: rows({ status: "done" }, { status: "uploading" }) });
+    expect(dialog().getAttribute("data-upload")).toBe("reading");
+    expect(doneButton().disabled).toBe(true);
+    expect(doneButton().textContent).toBe("Working…");
     // Nothing for the tour to point at yet, and the dialog is what it waits on.
     expect(document.querySelector(DONE_STEP.target)).toBeNull();
-    expect(document.querySelector(DONE_STEP.pending!)).toBe(dialog);
+    expect(document.querySelector(DONE_STEP.pending!)).toBe(dialog());
   });
 
   it("is done once every file has settled and at least one is in: the tour's step points at Done", () => {
-    const dialog = renderDialog([row("a", "done"), row("b", "error")], true);
-    expect(dialog.getAttribute("data-upload")).toBe("done");
-    const done = screen.getByTestId("library-upload-done") as HTMLButtonElement;
-    expect(done.disabled).toBe(false);
-    expect(done.textContent).toBe("Done");
-    expect(document.querySelector(DONE_STEP.target)).toBe(done);
+    modal({ finished: true, rows: rows({ status: "done" }, { status: "error", error: "Upload failed. Try again." }) });
+    expect(dialog().getAttribute("data-upload")).toBe("done");
+    expect(doneButton().disabled).toBe(false);
+    expect(doneButton().textContent).toBe("Done");
+    expect(document.querySelector(DONE_STEP.target)).toBe(doneButton());
   });
 
   it("is failed when every file failed: Done closes the dialog, and the tour has no step for it", () => {
-    const dialog = renderDialog([row("a", "error"), row("b", "error")], true);
-    expect(dialog.getAttribute("data-upload")).toBe("failed");
-    expect((screen.getByTestId("library-upload-done") as HTMLButtonElement).disabled).toBe(false);
+    modal({ finished: true, rows: rows({ status: "error", error: "Upload failed. Try again." }, { status: "error", error: "Upload failed. Try again." }) });
+    expect(dialog().getAttribute("data-upload")).toBe("failed");
+    expect(doneButton().disabled).toBe(false);
     expect(document.querySelector(DONE_STEP.target)).toBeNull();
   });
 
   it("is reading again while a failed file is retried", () => {
-    expect(renderDialog([row("a", "uploading")], true).getAttribute("data-upload")).toBe("reading");
+    modal({ busy: true, rows: rows({ status: "uploading" }) });
+    expect(dialog().getAttribute("data-upload")).toBe("reading");
   });
 });

@@ -16,13 +16,14 @@ import * as libraryApi from "@/lib/libraryApi";
 import * as loopExam from "@/lib/loopExam";
 import * as plansApi from "@/lib/plans/api";
 import * as quizApi from "@/lib/quiz/api";
+import * as quizV2Api from "@/lib/quizV2/api";
 import * as studyApi from "@/lib/studyApi";
 import * as studyGuideApi from "@/lib/studyGuide/api";
 import * as topicChecklistApi from "@/lib/topicChecklistApi";
 import { ruleFor, WRITE_RULES } from "./readCacheRules";
 
 const CLIENTS: Record<string, Record<string, unknown>> = {
-  api, artifactsApi, flashcardSetsApi, libraryApi, loopExam, plansApi, quizApi, studyApi, studyGuideApi,
+  api, artifactsApi, flashcardSetsApi, libraryApi, loopExam, plansApi, quizApi, quizV2Api, studyApi, studyGuideApi,
   topicChecklistApi,
 };
 
@@ -37,6 +38,9 @@ const UNPROBED: Record<string, string> = {
   "api.isGradescopeSyncPending": "reads a sync answer; no request",
   "api.loopPauseOf": "reads an ApiError; no request",
   "api.newTurnId": "mints an id; no request",
+  "quizV2Api.followQuizV2Generation": "a GET event stream (raw fetch); writes nothing",
+  "quizV2Api.newClientRequestId": "mints an id; no request",
+  "quizV2Api.parseFrame": "parses an SSE frame; no request",
 };
 
 // One argument that is every shape at once: a string to a template, an

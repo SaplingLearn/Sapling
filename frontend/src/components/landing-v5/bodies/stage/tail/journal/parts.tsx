@@ -1,7 +1,7 @@
 /**
  * What every story on the journal front shares (tail/StageJournal): the
  * link's focus ring, the meta line (tag, then date), the title's hover
- * underline and the read time. Words exactly as POSTS gives them; only the
+ * underline and the read time. Words exactly as the landing posts give them; only the
  * read time's case follows the page (sentence case, no tracked capitals).
  */
 import { cn } from '@/lib/cn';

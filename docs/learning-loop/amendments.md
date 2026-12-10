@@ -19,7 +19,7 @@ without a validated cut-point" (a candidate for an A/B test, not a research
 finding); "reopen" means the row changed a package that was already built;
 "owner decision" means the product owner decided it, not a reviewer.
 
-**Numbering.** Rows run from A1 to A160. **A56–A59 and A64–A69 were never
+**Numbering.** Rows run from A1 to A171. **A56–A59 and A64–A69 were never
 assigned** (packages built in parallel reserved number ranges; nothing in the
 repository cites those numbers; since A142 the spec's table says so where
 they would be). There are 147 rows, all indexed below. A143–A147 are one
@@ -570,3 +570,63 @@ it Not started; one perfect quiz read 99.7% and Mastered). Four rows:
   `services/topic_checklist_service.py::_shown_skills`,
   `services/study_guides/signals.py::askills`; frontend
   `lib/levels.ts::skillPercentOf`.
+
+### Quiz v2 (PR #985; approved by owner 2026-12-03)
+
+Numbered A157–A167 while the PR was open; renumbered A161–A171 when main's
+honest-mastery rows took A157–A160. A166 and A167 are not assigned.
+
+- **A161**: a structured answer at or above 0.8 credit and short of full
+  marks (`params.NEAR_CREDIT_MIN`) is a CORRECT observation at half weight
+  (`params.WEIGHT_NEAR`), not an incorrect one — one adjacent swap is not
+  the wrong order. Refused on a wrong answer and on any channel but
+  `mc_reasoned`. Approved by owner (2026-12-03).
+- **A162**: `node_mastery_events.surface_type` and `.part_index` — which of
+  the 26 quiz v2 question types an observation came from, and which part of
+  it. Plaintext enums and a small integer, NULL on every row the loop
+  writes, so the per-type item statistics and the format profile keep
+  working after the item's own row is gone. Approved by owner (2026-12-03).
+- **A168**: a quiz v2 written answer quoting a run of what the student was
+  SHOWN is `copied`, and `Evidence.copied` makes a correct one assisted
+  (half weight) with "Try putting it in your own words." The run length
+  and the matching are the loop's own, so no new threshold; text the
+  student could not see is never in the haystack. Approved by owner
+  (2026-12-03).
+- **A163**: quiz v2 serves ladder rungs H1-H3 as its hints, over
+  `learning/ladder.py`, leak-checked before each is emitted and capped at
+  `RUNG_ASSISTED_MAX` — H4 and above show a solution, and a quiz item is a
+  measurement. A withheld hint charges no help. Approved by owner
+  (2026-12-03).
+- **A164**: the quiz's retry round serves ISOMORPHS generated with the main
+  batch — same concept, type and difficulty, a different hash, the least
+  familiar surface — and only gate-verified ones; a miss with no spare goes
+  to the review queue. A group member's isomorph gets a new scenario.
+  Approved by owner (2026-12-03).
+- **A165**: `learning/format_profile.py` — which quiz formats a student is
+  good at, from the journal's `surface_type`, over first unassisted
+  attempts only. Read by the learner brief and the quiz planner (which
+  nudges a weak format UP), never by the grader. Approved by owner
+  (2026-12-03).
+
+- **A169**: the mastery number a student sees is read and never written.
+  `learning/shown_mastery.py` is the ONE function the quiz's surfaces call
+  for "how much of this concept does the student have", so the launcher's
+  tiles, the session view and the readiness rollups cannot disagree; a
+  concept moved only by a neighbour's propagation shows 0, not the BKT
+  prior. No new writer: the number is derived on every read, so it can go
+  down, and it never feeds belief. Approved by owner (2026-12-03). As
+  approved it also derived an XP total from this number; that half was
+  withdrawn before release.
+
+- **A170**: staff may propose a quiz v2 item as a check-item SEED.
+  `learning/quiz_item_seeds.py` decides eligibility (A131's bars: enough
+  attempts, real discrimination, no reports, gate-verified) and builds the
+  seed. The quiz still serves no check item — a seed passes A119, A124 and
+  A132 like any draft, because staff attention says "worth checking", not
+  "correct". Approved by owner (2026-12-03).
+- **A171**: one part of a multi-part quiz v2 item is an observation at
+  `1/part_of` weight, floored at 0.25 (`params.WEIGHT_PART_MIN`), so a
+  five-part case moves belief about as much as one full observation rather
+  than five. Derived in code from `Evidence.part_of`; absent from the dump
+  when unset, so older rows and sealed checkpoints are unchanged.
+  Approved by owner (2026-12-03).
