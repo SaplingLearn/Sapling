@@ -48,13 +48,13 @@ function DrawnNode({ id }: { id: string }) {
   );
 }
 
-function renderCard(n: GraphNode, state: ConceptCardState, opts: { onClose?: () => void; reload?: () => void } = {}) {
+function renderCard(n: GraphNode, state: ConceptCardState, opts: { onClose?: () => void; reload?: () => void; navigate?: (href: string) => void } = {}) {
   const onClose = opts.onClose ?? vi.fn();
   const reload = opts.reload ?? vi.fn();
   const utils = render(
     <>
       <DrawnNode id={n.id} />
-      <Card node={n} state={state} mastery={0.5} userId="u1" reload={reload} onClose={onClose} />
+      <Card node={n} state={state} mastery={0.5} userId="u1" reload={reload} onClose={onClose} navigate={opts.navigate} />
     </>,
   );
   return { ...utils, onClose, reload };
@@ -125,6 +125,16 @@ describe("ConceptCard", () => {
     expect(href.searchParams.get("return")).toBe(dashboardConceptHref("m1"));
     fireEvent.click(screen.getByRole("button", { name: /^Learn/ }));
     expect(push.mock.calls[1][0]).toMatch(/^\/learn/);
+  });
+
+  it("a recording's card tells the recording where a study action goes, and never routes", () => {
+    const navigate = vi.fn();
+    renderCard(MATRICES, "open", { navigate });
+    fireEvent.click(screen.getByRole("button", { name: /^Learn/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Quiz/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Cards/ }));
+    expect(navigate.mock.calls.map(([href]) => href.split("?")[0])).toEqual(["/learn", "/quiz", "/flashcards"]);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("closes with its close button and with Escape", () => {

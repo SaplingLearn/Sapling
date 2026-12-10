@@ -38,6 +38,8 @@ import {
   type DashboardStats,
 } from "../dashboard/dashboardModel";
 import { StreakMark } from "../dashboard/StreakMark";
+import { renderHeroBlock } from "../dashboard/DashboardHero";
+import { CourseProgressRow } from "../dashboard/CourseProgressRow";
 import { RetentionDueCard } from "../dashboard/RetentionDueCard";
 import { cn } from "@/lib/cn";
 
@@ -61,73 +63,6 @@ function apiToGraphEdge(e: ApiEdge): GraphEdge {
     strength: e.strength,
     relationship_type: e.relationship_type,
   };
-}
-
-// Pre-revamp typing animation (main@929658f:app/dashboard/page.tsx:257-284):
-//  - Types one char every 55ms.
-//  - Thin forest-green vertical bar '|' cursor, weight 200, blinks 530ms.
-//  - When the text finishes typing, wait 300ms then hide the cursor
-//    entirely (no perpetual blinking).
-//  - Exposes an onDone callback so the parent can fade the quote in once
-//    the greeting settles.
-function Typewriter({
-  text,
-  speed = 55,
-  onDone,
-}: {
-  text: string;
-  speed?: number;
-  onDone?: () => void;
-}) {
-  const [shown, setShown] = React.useState("");
-  const [done, setDone] = React.useState(false);
-  const [cursorOn, setCursorOn] = React.useState(true);
-
-  // Keep onDone in a ref so the typing effect only restarts when text
-  // or speed changes — not on every parent re-render.
-  const onDoneRef = React.useRef(onDone);
-  React.useEffect(() => { onDoneRef.current = onDone; }, [onDone]);
-
-  React.useEffect(() => {
-    setShown("");
-    setDone(false);
-    setCursorOn(true);
-    let i = 0;
-    let settleTimer: ReturnType<typeof setTimeout> | null = null;
-    const iv = setInterval(() => {
-      i += 1;
-      setShown(text.slice(0, i));
-      if (i >= text.length) {
-        clearInterval(iv);
-        settleTimer = setTimeout(() => {
-          setDone(true);
-          onDoneRef.current?.();
-        }, 300);
-      }
-    }, speed);
-    return () => {
-      clearInterval(iv);
-      if (settleTimer) clearTimeout(settleTimer);
-    };
-  }, [text, speed]);
-
-  React.useEffect(() => {
-    if (done) { setCursorOn(false); return; }
-    const blink = setInterval(() => setCursorOn((v) => !v), 530);
-    return () => clearInterval(blink);
-  }, [done]);
-
-  return (
-    <span>
-      {shown}
-      <span
-        aria-hidden
-        className="ml-px text-accent font-extralight [transition:opacity_0.1s]" style={{ opacity: done ? 0 : cursorOn ? 1 : 0 }}
-      >
-        |
-      </span>
-    </span>
-  );
 }
 
 type Navigate = (href: string) => void;
@@ -632,38 +567,6 @@ function renderGraphLayers({
   );
 }
 
-function renderHeroBlock({
-  centered, isMobile, greetingText, greetingDone, onGreetingDone, quote,
-}: {
-  /** Legacy (top-nav) desktop centres the hero. */
-  centered: boolean;
-  isMobile: boolean;
-  greetingText: string;
-  greetingDone: boolean;
-  onGreetingDone: () => void;
-  quote: string;
-}) {
-  return (
-    <div
-      className={cn(centered ? "text-center" : "text-left", isMobile ? "py-3.5 px-1" : "pt-1.5 px-0 pb-4.5")}
-    >
-      <h1
-        className={cn("h-serif", "m-0 font-semibold text-text tracking-[-0.02em] leading-[1.15]", isMobile ? "text-[34px]" : "text-[42px]")}
-      >
-        <Typewriter text={greetingText} onDone={onGreetingDone} />
-      </h1>
-      {quote && (
-        <p
-          aria-hidden={!greetingDone}
-          className={cn("body-serif", "max-w-160 text-base italic text-text-dim leading-[1.55] [transition:opacity_0.55s_var(--ease)_0.15s,_transform_0.55s_var(--ease)_0.15s]", centered ? "mt-2 mx-auto mb-0" : "mt-2 mx-0 mb-0", greetingDone ? "opacity-100" : "opacity-0", greetingDone ? "[transform:translateY(0)]" : "[transform:translateY(-6px)]")}
-        >
-          "{quote}"
-        </p>
-      )}
-    </div>
-  );
-}
-
 function renderMobileMetaRow({ isMobile, navigate }: { isMobile: boolean; navigate: Navigate }) {
   if (!isMobile) return null;
   return (
@@ -950,58 +853,3 @@ function FullscreenGraph({
     </div>
   );
 }
-
-// One "My courses" line: colour dot, course code, mastery percentage and the
-// four-segment mastery bar.
-function CourseProgressRow({
-  entry,
-  spacing = 12,
-}: {
-  entry: CourseProgressEntry;
-  /** Space below the row. 0 when the parent spaces its rows itself. */
-  spacing?: number;
-}) {
-  const { course, mastered, learning, struggling, unexplored, total, progress, skill } = entry;
-  const pct = Math.round(progress * 100);
-  const baseColor = course.color || "var(--accent)";
-  const segments = [
-    { key: "mastered",   count: mastered,   color: baseColor, opacity: 1,    label: tierWord("mastered", skill) },
-    { key: "learning",   count: learning,   color: baseColor, opacity: 0.78, label: tierWord("learning", skill) },
-    { key: "struggling", count: struggling, color: baseColor, opacity: 0.55, label: tierWord("struggling", skill) },
-    { key: "unexplored", count: unexplored, color: "var(--bg-soft)", opacity: 1, label: tierWord("unexplored", skill) },
-  ];
-
-  const body = (
-    <>
-      <div className="flex justify-between items-center text-sm mb-1">
-        <span className="inline-flex items-center gap-2 min-w-0">
-          <span className="w-2.5 h-2.5 rounded-[50%] shrink-0" style={{ background: baseColor }} />
-          <strong className="overflow-hidden text-ellipsis whitespace-nowrap">
-            {course.course_code || course.course_name}
-          </strong>
-        </span>
-        <span className="mono text-text-dim text-xs shrink-0 ml-2">
-          {pct}%
-        </span>
-      </div>
-      {total > 0 ? (
-        <div
-          className="flex h-2 bg-bg-soft rounded-[var(--r-full)] overflow-hidden"
-          title={segments.filter(s => s.count > 0).map(s => `${s.label}: ${s.count}`).join(" · ")}
-        >
-          {segments.map((s) => s.count > 0 && (
-            <div
-              key={s.key}
-              className="[transition:width_var(--dur)_var(--ease)]" style={{ width: `${(s.count / total) * 100}%`, background: s.color, opacity: s.opacity }}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="h-2 bg-bg-soft rounded-[var(--r-full)]" />
-      )}
-    </>
-  );
-
-  return <div style={{ marginBottom: spacing }}>{body}</div>;
-}
-

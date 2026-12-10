@@ -2,8 +2,9 @@
 /**
  * The landing's beta CTAs follow the waitlist gate
  * (docs/design/open-access-gate.md): with `open_access` on they say "Sign up"
- * and open the sign-in box ("Get started."); otherwise they say "Sign up for
- * Beta Testing" and open the waitlist dialog.
+ * and open the sign-in box ("Get started."); otherwise they open the waitlist
+ * dialog (the hero's says "Join the beta", the ending's "Join the
+ * beta").
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,30 +36,25 @@ vi.mock('@/components/landing/useLanding', () => ({
   }),
 }));
 
-type Cta = { onBeta?: () => void; onGetStarted?: () => void; ctaLabel?: string };
+type Cta = { onBeta?: () => void; ctaLabel?: string };
 const Stub = vi.hoisted(() => () => null);
 vi.mock('@/components/landing-v5/Hero', () => ({
   Hero: ({ onBeta, ctaLabel }: Cta) => <button data-testid="hero-cta" onClick={onBeta}>{ctaLabel}</button>,
 }));
-vi.mock('@/components/landing-v5/Closing', () => ({
-  FinalCta: ({ onGetStarted, ctaLabel }: Cta) => (
-    <button data-testid="final-cta" onClick={onGetStarted}>{ctaLabel}</button>
+vi.mock('@/components/landing-v5/Closing', () => ({ SiteFooter: Stub }));
+// The page's last CTA: the stage body's ending. Without a label of the
+// page's it says its own sentence-case "Join the beta".
+vi.mock('@/components/landing-v5/bodies/stage/Body', () => ({
+  Body: ({ onBeta, ctaLabel }: Cta) => (
+    <button data-testid="final-cta" onClick={onBeta}>{ctaLabel ?? 'Join the beta'}</button>
   ),
-  SiteFooter: Stub,
 }));
 vi.mock('@/components/landing-v5/BetaModal', () => ({
   BetaModal: ({ open }: { open: boolean }) => (open ? <div data-testid="beta-modal" /> : null),
 }));
-vi.mock('@/components/landing-v5/ActGraph', () => ({ ActGraph: Stub, RiseBand: Stub }));
-vi.mock('@/components/landing-v5/ActIngest', () => ({ ActIngest: Stub }));
-vi.mock('@/components/landing-v5/ActTutor', () => ({ ActTutor: Stub }));
-vi.mock('@/components/landing-v5/Faq', () => ({ Faq: Stub }));
-vi.mock('@/components/landing-v5/FeatureLab', () => ({ FeatureLab: Stub }));
-vi.mock('@/components/landing-v5/Journal', () => ({ Journal: Stub }));
-vi.mock('@/components/landing-v5/Gallery', () => ({ Gallery: Stub }));
 vi.mock('@/components/landing-v5/IntroOverlay', () => ({ IntroOverlay: Stub }));
 
-import LandingPage from './page';
+import { LandingPage } from './LandingPage';
 
 describe('the landing beta CTAs and open access', () => {
   beforeEach(() => {
@@ -67,10 +63,13 @@ describe('the landing beta CTAs and open access', () => {
   });
   afterEach(cleanup);
 
-  it.each(['hero-cta', 'final-cta'])('waitlist required: %s offers the waitlist dialog', async (id) => {
-    render(<LandingPage />);
+  it.each([
+    ['hero-cta', 'Join the beta'],
+    ['final-cta', 'Join the beta'],
+  ])('waitlist required: %s offers the waitlist dialog', async (id, label) => {
+    render(<LandingPage posts={[]} />);
     const cta = screen.getByTestId(id);
-    expect(cta.textContent).toBe('Sign up for Beta Testing');
+    expect(cta.textContent).toBe(label);
     fireEvent.click(cta);
     expect(await screen.findByTestId('beta-modal')).toBeTruthy();
     expect(screen.queryByTestId('signin-modal')).toBeNull();
@@ -78,7 +77,7 @@ describe('the landing beta CTAs and open access', () => {
 
   it.each(['hero-cta', 'final-cta'])('open access: %s says Sign up and opens sign-in', async (id) => {
     openAccess = true;
-    render(<LandingPage />);
+    render(<LandingPage posts={[]} />);
     const cta = screen.getByTestId(id);
     expect(cta.textContent).toBe('Sign up');
     fireEvent.click(cta);

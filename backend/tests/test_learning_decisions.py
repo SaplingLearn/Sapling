@@ -245,9 +245,21 @@ def test_jev_disabled_serves_gemini_whatever_the_env(seam, monkeypatch, value):
     assert seam.select_backend("match_wrong_reason").served == "function"
 
 
-def test_jev_is_always_on(seam):
-    """Owner decision 2026-12-10: no env var reads it."""
-    assert seam.JEV_ENABLED is True and not hasattr(seam, "parse_jev_enabled")
+def test_jev_is_always_on(seam, monkeypatch):
+    """Owner decision 2026-12-10: Jev is on with no env var to read. Checked in a
+    fresh interpreter, since conftest switches it off for every test here, and
+    with JEV_ENABLED=false in the environment, which must change nothing."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    monkeypatch.setenv("JEV_ENABLED", "false")
+    out = subprocess.run(
+        [sys.executable, "-c", "import services.learning_decisions as m; print(m.JEV_ENABLED)"],
+        capture_output=True, text=True, check=True, cwd=str(Path(__file__).resolve().parents[1]),
+    )
+    assert out.stdout.strip() == "True"
+    assert not hasattr(seam, "parse_jev_enabled")
 
 
 def test_grading_is_never_served_from_jev_and_its_shadow_runs_beside_gemini(

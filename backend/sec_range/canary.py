@@ -365,6 +365,8 @@ NOT_WALKED: dict[str, str] = {
     # Follow-up: seed a canary quiz v2 session + item in db/seed_sec_personas
     # and map `item_id`, so this read is walked like the rest.
     "/api/quiz/v2/items/{item_id}/source": "no persona has a quiz v2 item to name (not seeded yet)",
+    "/api/journal/{slug}": "public /news article: published non-user content (journal_articles); "
+                           "the list GET /api/journal is walked",
 }
 
 # Query/body field names that make a route search for something: the walk

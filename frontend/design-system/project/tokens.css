@@ -61,9 +61,9 @@
   --info-soft: #dfe9ef;
   --positive: #3a7d4e;
   --state-mastery: var(--positive);
-  --state-progress: #c89b5e;
+  --state-progress: var(--c-amber-deep);
   --state-struggle: #b25855;
-  --state-neutral: #9a9a9a;
+  --state-neutral: var(--ink-400);
   --fallback-muted: #9a9a9a;
   --alert-warn: #e87734;
   --alert-err: #e94b5c;
@@ -73,6 +73,7 @@
   --c-crimson: #c03535;
   --c-rust: #c06020;
   --c-amber: #a88020;
+  --c-amber-deep: #9c771e;
   --c-brown: #7a4220;
   --c-sage: #3e8030;
   --c-teal: #207878;

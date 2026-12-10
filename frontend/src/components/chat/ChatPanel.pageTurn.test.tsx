@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The turns: a tutor turn is plain text on the page, with no avatar and no
- * box (owner, 2026-12-05); the student's own message is an accent bubble on
- * the right. The key idea keeps its labelled block.
+ * The turns: a tutor turn is plain text on the page with no box (owner,
+ * 2026-12-05), beside the tutor's clover (owner, 2026-12-08); the student's
+ * own message is an accent bubble on the right. The key idea keeps its
+ * labelled block.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
@@ -22,12 +23,17 @@ const MESSAGES: ChatMsg[] = [
 ];
 
 describe("ChatPanel: the design's turns", () => {
-  it("draws a tutor turn as plain text: no avatar, no box", () => {
+  it("draws a tutor turn as plain text, no box, beside the tutor's clover", () => {
     render(<ChatPanel messages={MESSAGES} onSend={() => {}} />);
     const [first, second] = screen.getAllByTestId("tutor-turn");
     for (const turn of [first, second]) {
-      expect(turn.querySelector("svg")).toBeNull();
-      const classes = turn.firstElementChild!.className.split(/\s+/);
+      const mark = within(turn).getByTestId("tutor-mark");
+      expect(mark.getAttribute("aria-hidden")).toBe("true");
+      expect(mark.querySelector("svg")).not.toBeNull();
+      expect(mark).toHaveTwStyle({ position: "absolute" });
+      expect(turn).toHaveTwStyle({ position: "relative", paddingLeft: "44px" });
+      const text = mark.nextElementSibling!;
+      const classes = text.className.split(/\s+/);
       expect(classes.filter((c) => c === "border" || c.startsWith("bg-") || c.startsWith("rounded"))).toEqual([]);
     }
     expect(within(first).getByTestId("tutor-key-idea").textContent).toBe("Key idea: Every recursive call needs a base case.");

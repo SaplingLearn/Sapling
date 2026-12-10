@@ -24,6 +24,7 @@ export function ConversationSkeleton() {
         <div key={i} className="flex flex-col gap-4">
           <Skeleton width={x.said} height={BUBBLE} radius="var(--r-lg)" className="self-end" />
           <div className={cn(TUTOR_ROW, "w-full")}>
+            <Skeleton circle width={32} height={32} className="absolute -top-1 left-0" />
             {x.lines.map((w, j) => <Skeleton key={j} width={w} height={LINE} />)}
           </div>
         </div>

@@ -46,12 +46,14 @@ from routes.admin_documents import router as admin_documents_router
 from routes.admin_check_items import router as admin_check_items_router
 from routes.admin_jobs import router as admin_jobs_router
 from routes.admin_llm import router as admin_llm_router
+from routes.admin_journal import router as admin_journal_router
 from routes.admin_email import router as admin_email_router
 from routes.admin_accounts import router as admin_accounts_router
 from routes.admin_account_sync import router as admin_account_sync_router
 from routes.internal_account_sync import router as internal_account_sync_router
 from routes.email import router as email_router
 from routes.newsletter import router as newsletter_router
+from routes.journal import router as journal_router
 from routes.internal_metrics import router as internal_metrics_router
 from routes.topic_checklist import router as topic_checklist_router
 from routes.study import router as study_router
@@ -653,6 +655,8 @@ app.include_router(admin_account_sync_router, prefix="/api/admin/accounts", depe
 app.include_router(admin_jobs_router,  prefix="/api/admin/jobs", dependencies=_ADMIN_SVC)
 # #119: per-user LLM budgets + the outage-drill state. Before admin_router.
 app.include_router(admin_llm_router,   prefix="/api/admin/llm", dependencies=_ADMIN_SVC)
+# The Sapling Journal's admin (articles incl. drafts, upsert, delete). Before admin_router.
+app.include_router(admin_journal_router, prefix="/api/admin/journal", dependencies=_ADMIN_SVC)
 app.include_router(admin_router,       prefix="/api/admin", dependencies=_ADMIN_SVC)
 app.include_router(admin_analytics_router, prefix="/api/admin/analytics", dependencies=_ADMIN_SVC)
 app.include_router(admin_documents_router, prefix="/api/admin/documents", dependencies=_ADMIN_SVC)
@@ -660,6 +664,7 @@ app.include_router(admin_documents_router, prefix="/api/admin/documents", depend
 app.include_router(admin_check_items_router, prefix="/api/admin/check-items", dependencies=_ADMIN_SVC)
 app.include_router(admin_email_router, prefix="/api/admin/email", dependencies=_ADMIN_SVC)
 app.include_router(newsletter_router,  prefix="/api/newsletter", dependencies=_SVC)  # public; newsletter_emails is service-only
+app.include_router(journal_router,     prefix="/api/journal", dependencies=_SVC)  # public /news; journal_articles is service-only
 # Public, no session: the unsubscribe page linked from every email (and the
 # RFC 8058 one-click POST). Token-authenticated; see routes/email.py.
 app.include_router(email_router,       prefix="/api/email", dependencies=_SVC)

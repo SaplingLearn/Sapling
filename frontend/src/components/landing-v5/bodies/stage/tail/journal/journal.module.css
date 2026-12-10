@@ -1,0 +1,26 @@
+/* The journal's one live thing (tail/StageJournal): the lead story's picture
+   drifts inside its fixed frame as the page scrolls past, 8 % of its own
+   height from entering the window to leaving it. Scroll-driven CSS only:
+   no script, the compositor runs it. The picture is 12 % taller than its
+   frame (6 % above and below), so the drift never shows an edge. Off
+   under reduced motion, and where the browser has no view timeline (the
+   picture then sits centred). The shorthand comes first: it resets the
+   timeline. */
+
+@keyframes drift {
+  from {
+    transform: translate3d(0, -4%, 0);
+  }
+  to {
+    transform: translate3d(0, 4%, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .drift {
+      animation: drift linear both;
+      animation-timeline: view();
+    }
+  }
+}

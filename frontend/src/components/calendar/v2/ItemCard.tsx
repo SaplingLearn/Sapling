@@ -239,12 +239,15 @@ function CardEdit({ draft, set, courses, error, saving, onSave, onCancel, delete
  *  date came from, notes), what it covers, and the one way on to study. In
  *  the Agenda (`inline`) the row above already shows the date and kind, and
  *  Edit and Google sit at the bottom instead of beside a title. */
-function CardView({ item, today, userId, onGoogle, inline, actions, prepareHref }: {
+function CardView({ item, today, userId, onGoogle, inline, actions, prepareHref, recorded }: {
   item: CalItem; today: Date; userId: string; onGoogle: boolean; inline: boolean; actions: React.ReactNode;
   /** An upcoming exam's milestone; the Agenda's row carries its own. */
   prepareHref: string | null;
+  /** What it covers, handed in (a recording): then nothing is read. */
+  recorded?: CoveredConcept[];
 }) {
-  const coverage = useCoverage(userId, item);
+  const live = useCoverage(recorded ? "" : userId, item);
+  const coverage = recorded ?? live;
   const studyShown = useFlag("hide_study") !== "on";
   const studyLink = studyLinkFor(item, coverage, studyShown);
   const courseName = item.raw.course_name;
@@ -343,7 +346,7 @@ function GoogleButton({ onGoogle, onSend }: { onGoogle: boolean; onSend: () => v
   );
 }
 
-export function ItemCard({ item, userId, courses, today, googleConnected, onChanged, inline = false, control, prepareHref = null }: {
+export function ItemCard({ item, userId, courses, today, googleConnected, onChanged, inline = false, control, prepareHref = null, coverage }: {
   item: CalItem;
   userId: string;
   courses: readonly EnrolledCourse[];
@@ -356,6 +359,9 @@ export function ItemCard({ item, userId, courses, today, googleConnected, onChan
   control?: React.Ref<CardControl>;
   /** Where an upcoming exam's Prepare goes. */
   prepareHref?: string | null;
+  /** What it covers, handed in (a recording: the landing page's): nothing
+   *  is read. Unset in the app. */
+  coverage?: CoveredConcept[];
 }) {
   const reduced = useReducedMotion();
   const { ref: body, height } = useMeasuredHeight();
@@ -427,7 +433,7 @@ export function ItemCard({ item, userId, courses, today, googleConnected, onChan
                 deleteArmed={del.armed} onDelete={del.trigger} delError={del.error} />
             ) : (
               <CardView item={item} today={today} userId={userId} onGoogle={onGoogle} inline={inline}
-                actions={<>{edit}{google}</>} prepareHref={inline ? null : prepareHref} />
+                actions={<>{edit}{google}</>} prepareHref={inline ? null : prepareHref} recorded={coverage} />
             )}
           </motion.div>
         </AnimatePresence>

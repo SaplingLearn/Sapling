@@ -161,6 +161,6 @@ describe("turnFoot", () => {
     const [first, second] = screen.getAllByTestId("tutor-turn");
     expect(first.contains(screen.getByTestId("foot"))).toBe(true);
     expect(first.lastElementChild).toBe(screen.getByTestId("foot"));
-    expect(second.textContent).toBe("Next.");
+    expect(second.textContent?.trim()).toBe("Next."); // the mark's icon adds blank text
   });
 });

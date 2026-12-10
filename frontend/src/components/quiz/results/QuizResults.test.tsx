@@ -283,7 +283,7 @@ describe("QuizResults", () => {
       result: { ...PERFECT.result!, mastery_before: 0.4, mastery_after: 0.4, mastery_unmoved: ["not_verified", "already_counted"] },
     });
     expect(screen.getByTestId("quiz-results-graph")).toHaveAttribute("aria-label", "Recursion node stayed at 40% mastery");
-    expect(screen.getByTestId("quiz-results-perfect")).toHaveTextContent(/^Nothing to review — every answer was right\.$/);
+    expect(screen.getByTestId("quiz-results-perfect")).toHaveTextContent(/^Nothing to review: every answer was right\.$/);
     expect(screen.getByTestId("quiz-results-unchanged")).toHaveTextContent(
       "Your mastery didn't change this time: a question that didn't pass its checks doesn't count; a question counts toward it once a day.",
     );
@@ -471,7 +471,7 @@ describe("QuizResults", () => {
   it("replaces the review section with the perfect-run line", () => {
     renderResults(PERFECT);
     expect(screen.getByTestId("quiz-results-perfect")).toHaveTextContent(
-      "Nothing to review — every answer was right. Recursion keeps growing on your tree.",
+      "Nothing to review: every answer was right. Recursion keeps growing on your tree.",
     );
     expect(screen.queryByTestId("quiz-missed-list")).toBeNull();
     expect(screen.getByTestId("quiz-again")).toBeInTheDocument();

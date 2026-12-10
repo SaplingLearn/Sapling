@@ -56,11 +56,17 @@ export interface AnswerFieldProps {
   primary: Primary;
   /** The Tutor's embedded run: the Tutor's compact answer rows. */
   compact?: boolean;
+  /** The keyboard hint a screen reader hears (default: this screen's own
+   *  keys). A host that binds other keys says which (the landing page). */
+  hint?: string;
 }
+
+const KEYBOARD_HINT =
+  "Keyboard: press A to F, or 1 to 6, to choose an answer. Enter submits your answer and moves to the next question. Escape leaves the quiz.";
 
 /** Multiple choice (and any type this client doesn't know): a radiogroup of
  *  answer rows, chosen by click, A–F / 1–6 on the screen, or the arrows. */
-function ChoiceAnswer({ view, shown, selectable, actions, compact = false }: AnswerFieldProps) {
+export function ChoiceAnswer({ view, shown, selectable, actions, compact = false, hint = KEYBOARD_HINT }: AnswerFieldProps) {
   const optionsRef = useRef<HTMLDivElement>(null);
   const { options, selectedIndex } = view;
 
@@ -78,8 +84,7 @@ function ChoiceAnswer({ view, shown, selectable, actions, compact = false }: Ans
   return (
     <>
       <p className="quiz-question__hint" id="quiz-keyboard-hint" data-testid="quiz-keyboard-hint">
-        Keyboard: press A to F, or 1 to 6, to choose an answer. Enter submits your answer and
-        moves to the next question. Escape leaves the quiz.
+        {hint}
       </p>
       <div
         ref={optionsRef}

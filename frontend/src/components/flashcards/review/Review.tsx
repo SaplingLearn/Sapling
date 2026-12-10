@@ -78,6 +78,12 @@ export interface ReviewProps {
    * page's.
    */
   embedded?: { href: string | null; inChat?: boolean };
+  /**
+   * The review played in a recording (the landing page's Flashcards card):
+   * a rating is saved through `rate` instead of the server, and no key is
+   * listened for (the page around it owns the keyboard). Unset, nothing changes.
+   */
+  recording?: { rate: (cardId: string, rating: number) => Promise<void> };
 }
 
 const FROM_THE_TOP: ReviewProgress = { idx: 0, ratings: {}, round: null, done: false };
@@ -163,7 +169,7 @@ export function Review(props: ReviewProps) {
   );
 }
 
-function ReviewBody({ deck, accent, fromHome, onRated, onDeleted, onAllSets, initial = FROM_THE_TOP, onProgress, studyHref = null, embedded, root }: ReviewProps & { root: React.RefObject<HTMLDivElement | null> }) {
+function ReviewBody({ deck, accent, fromHome, onRated, onDeleted, onAllSets, initial = FROM_THE_TOP, onProgress, studyHref = null, embedded, recording, root }: ReviewProps & { root: React.RefObject<HTMLDivElement | null> }) {
   const toast = useToast();
   const { userId } = useUser();
   /** The cards of a "review the ones you missed" round; null: the whole deck. */
@@ -201,7 +207,7 @@ function ReviewBody({ deck, accent, fromHome, onRated, onDeleted, onAllSets, ini
     ratingRef.current = true;
     setRating(true);
     try {
-      await rateFlashcard(userId, card.id, r);
+      await (recording ? recording.rate(card.id, r) : rateFlashcard(userId, card.id, r));
     } catch (err) {
       // On failure the card does NOT advance (#769): it stays up and
       // flipped, so pressing the rating again retries it. Advancing would
@@ -218,7 +224,7 @@ function ReviewBody({ deck, accent, fromHome, onRated, onDeleted, onAllSets, ini
     setFlipped(false);
     if (idx >= active.length - 1) setDone(true);
     else setIdx(idx + 1);
-  }, [card, userId, idx, active.length, toast, onRated]);
+  }, [card, userId, idx, active.length, toast, onRated, recording]);
 
   /** A new pass: the whole deck, or only the given cards. */
   const begin = (only: string[] | null) => {
@@ -280,7 +286,7 @@ function ReviewBody({ deck, accent, fromHome, onRated, onDeleted, onAllSets, ini
     else step(intent.by);
   }, [canRate, rate, step]);
   const inChat = !!embedded?.inChat;
-  useReviewKeys(root, !!embedded, onKey, inChat);
+  useReviewKeys(root, !!embedded, onKey, inChat || !!recording);
   useKeepFocus(root, !!embedded, [idx, done, round, rating, deck.length]);
 
   const stage = { "--fc-accent": accent } as React.CSSProperties;
