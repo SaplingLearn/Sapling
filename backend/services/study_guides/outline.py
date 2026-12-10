@@ -142,6 +142,31 @@ def taught(content: GuideContent) -> list[str]:
     return [section.concept or section.title for section in sections]
 
 
+def _paired(outline: list[OutlineSection], planned: list[PlanSection]) -> list[OutlineSection | None]:
+    """The outline section that titles each planned one. Matched by concept
+    first: an outline section naming a planned concept titles that one (the
+    first time it is named). A planned section left unmatched then takes the
+    next unused outline section that names no planned concept, in order. A
+    planned section with neither is None."""
+    planned_keys = [concept_key(entry.title) for entry in planned]
+    paired: list[OutlineSection | None] = [None] * len(planned)
+    used: set[int] = set()
+    for at, section in enumerate(outline):
+        key = concept_key(section.concept) if section.concept else None
+        if key is None or key not in planned_keys:
+            continue
+        index = next((i for i, k in enumerate(planned_keys) if k == key and paired[i] is None), None)
+        if index is not None:
+            paired[index] = section
+            used.add(at)
+    named = set(planned_keys)
+    spare = iter([
+        section for at, section in enumerate(outline)
+        if at not in used and not (section.concept and concept_key(section.concept) in named)
+    ])
+    return [section if section is not None else next(spare, None) for section in paired]
+
+
 def planned_content_sections(
     outline: list[OutlineSection],
     planned: list[PlanSection],
@@ -152,10 +177,10 @@ def planned_content_sections(
     used: int = 0,
 ) -> list[Section]:
     """The guide's sections for a planned outline: one per `planned` section,
-    in its order, with its tier and share. The outline agent's `n`th section
-    gives the `n`th planned one its title and main idea (a planned section it
-    left out keeps the concept's name as its title); its own concept, and any
-    section past the plan, are ignored. A planned concept the student's tree
+    in its order, with its tier and share. The outline section naming a
+    planned concept gives it its title and main idea; the rest are matched in
+    order (`_paired`). A planned section it left out keeps the concept's name
+    as its title; any outline section past the plan is ignored. A planned concept the student's tree
     does not have teaches no tree concept (`concept` None) but is still
     written. On an update, a planned section keeps the written section of
     `current` its `keep_id` names, only when that one teaches the same
@@ -168,8 +193,7 @@ def planned_content_sections(
     }
     numbers = count(max(used, _highest_number(current.sections)) + 1)
     sections: list[Section] = []
-    for index, entry in enumerate(planned):
-        written_as = outline[index] if index < len(outline) else None
+    for entry, written_as in zip(planned, _paired(outline, planned), strict=True):
         kept = keepable.get(written_as.keep_id) if written_as and written_as.keep_id else None
         if kept is not None and kept[1] == concept_key(entry.title):
             keepable.pop(kept[0].id)

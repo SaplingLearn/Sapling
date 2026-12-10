@@ -87,5 +87,37 @@ describe("useCourseArtifacts", () => {
       expect(failed).toBe(true);
       expect(result.current.data?.made.map((r) => r.id)).toEqual(["a1", "a2"]);
     });
+
+    it("removes every reference to a deck asked for more than once", async () => {
+      const deck = (id: string, created_at: string) => ({
+        id, course_id: "cs", session_id: id, kind: "flashcards", title: "Recursion flashcards", topic: "Recursion",
+        content: { topic: "Recursion" }, created_at,
+      });
+      reads.listArtifacts.mockResolvedValue({ artifacts: [deck("f2", "2026-12-02"), deck("f1", "2026-12-01"), ROWS[0]] } as never);
+      const { result } = renderHook(() => useCourseArtifacts("u1", "cs"));
+      await waitFor(() => expect(result.current.data?.made).toHaveLength(3));
+      await act(() => result.current.remove("f2"));
+      expect(reads.deleteArtifact.mock.calls.map((c) => (c as unknown[])[1]).sort()).toEqual(["f1", "f2"]);
+      expect(result.current.data?.made.map((r) => r.id)).toEqual(["a1"]);
+    });
+
+    it("puts back only the references whose delete failed", async () => {
+      const deck = (id: string) => ({
+        id, course_id: "cs", session_id: null, kind: "flashcards", title: "", topic: "Recursion",
+        content: { topic: "Recursion" }, created_at: null,
+      });
+      reads.listArtifacts.mockResolvedValue({ artifacts: [deck("f2"), deck("f1")] } as never);
+      reads.deleteArtifact.mockImplementation((async (_u: string, id: string) => {
+        if (id === "f1") throw new Error("500");
+        return { deleted: true };
+      }) as never);
+      const { result } = renderHook(() => useCourseArtifacts("u1", "cs"));
+      await waitFor(() => expect(result.current.data?.made).toHaveLength(2));
+      let failed = false;
+      await act(() => result.current.remove("f2").catch(() => { failed = true; }));
+      expect(failed).toBe(true);
+      expect(result.current.data?.made.map((r) => r.id)).toEqual(["f1"]);
+      reads.deleteArtifact.mockImplementation((async () => ({ deleted: true })) as never);
+    });
   });
 });

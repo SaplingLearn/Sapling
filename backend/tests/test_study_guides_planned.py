@@ -10,7 +10,7 @@ scripted (or, once, the function-mode seam the E2E lanes use).
 """
 from __future__ import annotations
 
-from models.study_guide import GuideContent, PlanSection
+from models.study_guide import GuideContent, PlanSection, Section
 from services.encryption import encrypt_json
 from services.study_guides import plan, prompts
 from services.study_guides.signals import QuizMistake
@@ -21,6 +21,8 @@ from tests.test_study_guides_generation import (  # noqa: F401  (fixtures)
     _follow,
     _outline,
     _planned,
+    _check,
+    _prose,
     _written_guide,
     function_mode,
     run,
@@ -74,15 +76,16 @@ def test_a_resume_writes_exactly_the_planned_sections_in_order(world, monkeypatc
 
     assert events[-1].type == "done"
     content = world.content()
-    # The plan's concepts, order, tiers and shares; the agent's titles by position.
+    # The plan's concepts, order, tiers and shares; the agent's titles by the
+    # concept each names, and its section naming none for the one left over.
     assert _rows(content) == [
-        ("Types and values", "Recursion", "struggling", 56),
-        ("Recursion, step by step", "Control Flow", "learning", 33),
-        ("Loops", "Variables and Types", "mastered", 11),
+        ("Recursion, step by step", "Recursion", "struggling", 56),
+        ("Loops", "Control Flow", "learning", 33),
+        ("Types and values", "Variables and Types", "mastered", 11),
     ]
     assert [s.id for s in content.sections] == ["s1", "s2", "s3"]
     assert content.plan == PLAN
-    assert script.written == ["Types and values", "Recursion, step by step", "Loops"]
+    assert script.written == ["Recursion, step by step", "Loops", "Types and values"]
     (call,) = script.outline_calls
     assert call["planned"] == PLAN and (call["low"], call["high"]) == (3, 3)
 
@@ -201,6 +204,79 @@ def test_an_update_keeps_a_section_only_for_the_concept_it_teaches(world, monkey
     assert [(s.tier, s.weight) for s in content.sections] == [(p.tier, p.weight) for p in content.plan]
     assert script.written == ["Control flow", "Pointers"]
     assert world.stored()["read_sections"] == ["s1"]
+
+
+def test_an_update_past_the_depth_keeps_every_written_section(world, monkeypatch):  # noqa: F811
+    """A cram guide (three sections) gains a lecture with a fourth concept:
+    the plan makes room for it AND the three written sections, so none of
+    them (or its read mark and answers) is dropped for the new one."""
+    sections = [
+        Section(id=f"s{n}", title=entry.title, concept=entry.title, tier=entry.tier,
+                weight=entry.weight, one_line=f"{entry.title} in one line.", status="written",
+                items=[_prose(f"s{n}", f"About {entry.title}."), _check(f"s{n}", entry.title)])
+        for n, entry in enumerate(PLAN, 1)
+    ]
+    old = GuideContent(title="Cram", deck="Three.", takeaways=["One.", "Two.", "Three."],
+                       sections=sections, scope_label="Midterm 1")
+    stored = {**old.model_dump(mode="json"), "plan": [s.model_dump() for s in PLAN]}
+    world.guide(status="ready", generated_at=MADE_AT, depth="cram", content=encrypt_json(stored),
+                read_sections=["s1", "s2", "s3"])
+    _with_new_lecture(world)
+    script = Script(monkeypatch, outline=_outline(
+        _planned("Recursion", keep_id="s1"), _planned("Control Flow", keep_id="s2"),
+        _planned("Variables and Types", keep_id="s3"), _planned("Pointers")))
+
+    run(_follow(world, "update"))
+
+    (call,) = script.outline_calls
+    assert [s.title for s in call["planned"]] == [
+        "Recursion", "Control Flow", "Variables and Types", "Pointers"]
+    content = world.content()
+    assert [s.id for s in content.sections] == ["s1", "s2", "s3", "s4"]
+    assert [s.items for s in content.sections[:3]] == [s.items for s in old.sections]
+    assert script.written == ["Pointers"]
+    assert world.stored()["read_sections"] == ["s1", "s2", "s3"]
+
+
+def test_the_outline_titles_a_planned_section_by_its_concept_first(world, monkeypatch):  # noqa: F811
+    """The agent dropped Control Flow and moved Variables up: each title
+    still lands on its own concept, and the dropped one keeps the concept's
+    name rather than borrowing its neighbour's."""
+    _planned_guide(world)
+    Script(monkeypatch, outline=_outline(
+        _planned("Recursion, step by step", "Recursion"),
+        _planned("Types and values", "Variables and Types")))
+
+    run(_follow(world))
+
+    assert [(s.title, s.concept, s.one_line) for s in world.content().sections] == [
+        ("Recursion, step by step", "Recursion", "Recursion, step by step in one line."),
+        ("Control Flow", "Control Flow", ""),
+        ("Types and values", "Variables and Types", "Types and values in one line."),
+    ]
+
+
+def test_an_update_keeps_a_section_the_agent_moved(world, monkeypatch):  # noqa: F811
+    """Matched by concept, a keep_id at a shifted position still keeps its
+    written section instead of rewriting it."""
+    old = _written_guide()  # s1 Recursion, s2 Control Flow, both written
+    stored = {**old.model_dump(mode="json"), "plan": [
+        {"title": "Recursion", "tier": "learning", "weight": 50},
+        {"title": "Control Flow", "tier": "learning", "weight": 50}]}
+    world.guide(status="ready", generated_at=MADE_AT, content=encrypt_json(stored), read_sections=["s1", "s2"])
+    world.documents["doc-1"] = ("recursion.pdf", "A recursive function calls itself.", ["Recursion", "Control Flow"])
+    _with_new_lecture(world)
+    script = Script(monkeypatch, outline=_outline(
+        _planned("Control flow", "Control Flow", keep_id="s2"),   # out of order
+        _planned("Recursion", "Recursion", keep_id="s1"),
+        _planned("Pointers", "Pointers"),
+    ))
+
+    run(_follow(world, "update"))
+
+    assert [s.id for s in world.content().sections] == ["s1", "s2", "s3"]
+    assert script.written == ["Pointers"]
+    assert world.stored()["read_sections"] == ["s1", "s2"]
 
 
 def test_an_update_whose_plan_cannot_be_read_is_outlined_by_the_agent(world, monkeypatch):  # noqa: F811

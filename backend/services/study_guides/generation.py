@@ -194,15 +194,24 @@ def _refuse(guide: GuideRow, mode: str) -> None:
         raise GuideInvalid(ALREADY_WRITTEN_DETAIL)
 
 
-async def _areplan(guide: GuideRow, inputs: Inputs, material_ids: list[str]) -> list[PlanSection] | None:
+async def _areplan(
+    guide: GuideRow, inputs: Inputs, material_ids: list[str], *, mode: str, new_count: int,
+) -> list[PlanSection] | None:
     """An Update's or a Regenerate's plan: the one the modal would show now
     for the guide's choices (its depth and history switch) and its materials,
-    the new lectures among them. None when it names no section, or cannot be
+    the new lectures among them. An Update also keeps every concept a written
+    section teaches, with room for the new lectures, so it never drops a
+    section the student has read. None when it names no section, or cannot be
     read: the agent then outlines the guide, as it did before plans."""
+    content = guide.content
+    keep = [
+        name for section, name in zip(content.sections, outline.taught(content), strict=True)
+        if section.status == "written"
+    ] if mode == "update" else []
     try:
         sections = await plan.aplanned(
             guide.user_id, inputs.deps.course_id, guide.offering_id, material_ids,
-            depth=guide.depth, use_history=guide.use_history,
+            depth=guide.depth, use_history=guide.use_history, keep=keep, new_count=new_count,
         )
     except Exception:  # noqa: BLE001 — the guide is still written, from the agent's outline
         logger.warning("study guide %s: the outline could not be planned again", guide.id, exc_info=True)
@@ -237,7 +246,9 @@ async def aprepare_generation(user_id: str, guide_id: str, mode: str) -> Generat
     # A new lecture that could not be read is not recorded as a material.
     material_ids = [*own, *(source.source.id.removeprefix("document:") for source in read)]
     # A resume writes the plan the guide was made with; the others plan again.
-    planned = (guide.content.plan or None) if mode == "resume" else await _areplan(guide, inputs, material_ids)
+    planned = (guide.content.plan or None) if mode == "resume" else await _areplan(
+        guide, inputs, material_ids, mode=mode, new_count=len(read),
+    )
     return Generation(
         guide=guide,
         mode=mode,

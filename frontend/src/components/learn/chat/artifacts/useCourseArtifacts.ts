@@ -210,17 +210,21 @@ export function useCourseArtifacts(userId: string | null | undefined, courseId: 
   }, [userId, courseId, base, nonce, hidden]);
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
   // Rows deleted here: gone from the lists at once, put back if the delete fails.
+  // Removing a row removes every row the pane shows as the same artifact: a
+  // deck (or a guide) asked for in several chats has a reference row per ask.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(NO_IDS);
+  const made = state?.made;
   const remove = useCallback(async (rowId: string) => {
     if (!userId) return;
-    setRemoved((s) => new Set(s).add(rowId));
-    try {
-      await deleteArtifact(userId, rowId);
-    } catch (err) {
-      setRemoved((s) => { const next = new Set(s); next.delete(rowId); return next; });
-      throw err;
-    }
-  }, [userId]);
+    const row = made?.find((r) => r.id === rowId);
+    const ids = row ? made!.filter((r) => artifactIdOf(r) === artifactIdOf(row)).map((r) => r.id) : [rowId];
+    setRemoved((s) => { const next = new Set(s); ids.forEach((id) => next.add(id)); return next; });
+    const results = await Promise.allSettled(ids.map((id) => deleteArtifact(userId, id)));
+    const failed = ids.filter((_, i) => results[i].status === "rejected");
+    if (failed.length === 0) return;
+    setRemoved((s) => { const next = new Set(s); failed.forEach((id) => next.delete(id)); return next; });
+    throw (results.find((r) => r.status === "rejected") as PromiseRejectedResult).reason;
+  }, [userId, made]);
   // a refresh keeps what is on screen until the new read lands
   const now = state && state.base === base ? state : null;
   const data = useMemo(() => (now && removed.size > 0 ? { ...now, made: now.made.filter((r) => !removed.has(r.id)) } : now), [now, removed]);

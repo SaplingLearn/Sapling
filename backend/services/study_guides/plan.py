@@ -4,6 +4,7 @@ no model call, so the modal can redraw it on every change.
 """
 from __future__ import annotations
 
+from agents.study_guide import MAX_OUTLINE_SECTIONS
 from learning.mastery import ladder_tier
 from models.study_guide import Depth, GuidePlan, GuideRequest, PlanSection, Tier
 from services.study_guides.materials import aload_concepts
@@ -63,8 +64,22 @@ def _tier(skill: float | None) -> Tier:
     return ladder_tier(skill)
 
 
+def _chosen(
+    names: list[str], known: dict[str, float | None], limit: int, keep: list[str],
+) -> list[str]:
+    """``names`` cut to ``limit``, in their order: every one ``keep`` names
+    first (the weakest of them, should they overflow), then the weakest of
+    the rest in the room left."""
+    kept_keys = {concept_key(name) for name in keep}
+    must = _weakest([n for n in names if concept_key(n) in kept_keys], known, limit)
+    rest = _weakest([n for n in names if concept_key(n) not in kept_keys], known, limit - len(must))
+    chosen = {concept_key(name) for name in (*must, *rest)}
+    return [name for name in names if concept_key(name) in chosen]
+
+
 def plan_sections(
     concepts: list[str], scores: dict[str, float | None], *, depth: Depth, use_history: bool,
+    keep: list[str] | None = None, new_count: int = 0,
 ) -> list[PlanSection]:
     """One planned section per concept of the chosen materials.
 
@@ -74,9 +89,22 @@ def plan_sections(
     are kept with history on and the first ones with it off. A concept the
     tree does not have, one never graded, and every concept with history off,
     is ``unexplored``.
+
+    An Update passes ``keep``, the concepts its written sections teach, and
+    ``new_count``, its new lectures: each kept concept stays in the plan
+    (appended when the materials no longer name it), and the plan grows past
+    the depth's count by one section per new lecture, so a new lecture never
+    pushes out a section the student has already read. Materials that name
+    no concept plan no section, whatever ``keep`` holds: the agent then
+    outlines the guide.
     """
+    if not _distinct(concepts):
+        return []
+    keep = keep or []
     known = {concept_key(name): score for name, score in scores.items()} if use_history else {}
-    names = _weakest(_distinct(concepts), known, SECTION_COUNT[depth])
+    room = len(keep) + new_count if keep else 0
+    limit = min(max(SECTION_COUNT[depth], room), MAX_OUTLINE_SECTIONS)
+    names = _chosen(_distinct([*concepts, *keep]), known, limit, keep)
     section_tiers = [_tier(known.get(concept_key(name))) for name in names]
     shares = weights(section_tiers, use_history=use_history)
     return [
@@ -87,15 +115,18 @@ def plan_sections(
 
 async def aplanned(
     user_id: str, course_id: str | None, offering_id: str, material_ids: list[str],
-    *, depth: Depth, use_history: bool,
+    *, depth: Depth, use_history: bool, keep: list[str] | None = None, new_count: int = 0,
 ) -> list[PlanSection]:
     """The planned sections for these materials of the class: what the modal
     shows (`aplan`), what `create` stores with the guide and what an Update
-    or a Regenerate plans again. `course_id` keys the student's skills (the
+    or a Regenerate plans again (an Update with its written sections' concepts
+    `keep`, see `plan_sections`). `course_id` keys the student's skills (the
     graph is on the abstract course); None reads none."""
     concepts = await aload_concepts(user_id, offering_id, material_ids)
     scores = await askills(user_id, course_id) if use_history and concepts and course_id else {}
-    return plan_sections(concepts, scores, depth=depth, use_history=use_history)
+    return plan_sections(
+        concepts, scores, depth=depth, use_history=use_history, keep=keep, new_count=new_count,
+    )
 
 
 def minutes(sections: list[PlanSection], depth: Depth) -> int:
