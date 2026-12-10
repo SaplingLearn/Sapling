@@ -6,11 +6,14 @@ import { CHAT_MESSAGE_MAX } from "@/lib/inputLimits";
 import { CrisisSupportCard } from "../safety/CrisisSupportCard";
 import type { CrisisSupport } from "@/lib/crisisSupport";
 import { cn } from "@/lib/cn";
+import { Icon } from "@/components/Icon";
 import type { MarkdownProfile } from "./inertMarkdown";
 import { MATERIALS_GROUNDED_HINT, MATERIALS_GROUNDED_LABEL } from "@/lib/loopTrustChrome";
 import styles from "./ChatPanel.module.css";
 import { COMPOSER_FIELD, ComposerCard, ROUND_QUIET, RoundSend, RoundStop, useAutoGrow, type ComposerAnswer } from "./ComposerFrames";
 import { ActivityTrail, ThinkingRow, type OpenableActivityItem } from "./ActivityTrail";
+import { useFollowBottom } from "./followBottom";
+import { useStreamKeys } from "./streamKeys";
 import { AttachButton, AttachedChips, SentFiles, useAttached, type AttachedFile, type AttachSource } from "./AttachPicker";
 import type { TutorActivityRow } from "@/lib/tutorActivity";
 
@@ -143,6 +146,9 @@ interface ChatPanelProps {
   /** A conversation that can only be read (a finished session): this bar
    *  stands where the composer would. */
   footer?: React.ReactNode;
+  /** Which conversation this is (the session on screen): a change jumps to its
+   *  end and starts its streams' keys afresh. Omitted: the mount is the conversation. */
+  sessionKey?: string;
 }
 
 export function ChatPanel({
@@ -170,43 +176,48 @@ export function ChatPanel({
   markdown = "rich",
   answer,
   footer,
+  sessionKey = "",
 }: ChatPanelProps) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
   const isStreaming = streamingText !== null && streamingText !== undefined;
-  const hasTail = !!tail;
   const voice = useVoiceTurns(useFlagMap().flags.voice_tutor === "on", messages, isStreaming, onSend);
 
-  // Whether the student is reading the latest turn: then the log stays pinned
-  // to it when its box resizes (a card appearing or growing at its end); scrolled
-  // up to read history, it is left alone.
-  const pinned = useRef(true);
-  const lastTop = useRef(0);
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-    pinned.current = true;
-  }, [messages, streamingText]);
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      if (pinned.current) el.scrollTop = el.scrollHeight;
-    });
-    ro.observe(el);
-    for (const child of Array.from(el.children)) ro.observe(child);
-    return () => ro.disconnect();
-    // Observed again when the log gains a row: a child that arrives after the
-    // first render (the action row under a resumed session's last turn) was
-    // never watched, so what grew inside it (a note, a card) stayed below the fold.
-  }, [messages.length, isStreaming, hasTail]);
+  const { scroll: logRef, content: contentRef, cushion: cushionRef, onScroll, ease, jump, hold } = useFollowBottom();
 
-  const rows = messages.map((msg) => (
-    <React.Fragment key={msg.id}>
-      <Message m={msg} onRetry={onRetry} markdown={markdown} onOpenActivity={onOpenActivity} foot={msg.role === "assistant" ? turnFoot?.(msg) : undefined} />
-      {afterMessage?.(msg)}
+  // A session opening, or its history landing in an empty log, jumps to its end;
+  // the conversation growing eases there (followBottom.ts). Sending a message
+  // holds onto the end again.
+  const count = messages.length;
+  const last = messages[count - 1];
+  const lastId = last?.id;
+  const sentLast = last?.role === "user";
+  const seen = useRef<{ session: string; count: number; lastId?: string } | null>(null);
+  useLayoutEffect(() => {
+    const was = seen.current;
+    seen.current = { session: sessionKey, count, lastId };
+    if (!was || was.session !== sessionKey || (was.count === 0 && count > 0)) {
+      jump();
+      return;
+    }
+    if (lastId !== was.lastId && sentLast) hold();
+    ease();
+  }, [sessionKey, count, lastId, sentLast, streamingText, jump, hold, ease]);
+
+  // One list: the streaming row is the last of the rows, wrapped as they are,
+  // so the saved turn that replaces it keeps its node (streamKeys.ts).
+  const { streamKey, keyOf } = useStreamKeys(messages, isStreaming, sessionKey);
+  const row = (key: string, msg: ChatMsg, extra?: { foot?: React.ReactNode; after?: React.ReactNode }) => (
+    <React.Fragment key={key}>
+      <Message m={msg} onRetry={onRetry} markdown={markdown} onOpenActivity={onOpenActivity} foot={extra?.foot} />
+      {extra?.after}
     </React.Fragment>
-  ));
+  );
+  const rows = messages.map((msg) => row(keyOf(msg), msg, { foot: msg.role === "assistant" ? turnFoot?.(msg) : undefined, after: afterMessage?.(msg) }));
+  // Message exactly as a settled turn, so a streaming reply never styles
+  // differently from a finished one. The log already declares role="log"
+  // aria-live="polite": its appearance is announced without a nested live region.
+  if (streamKey !== null) {
+    rows.push(row(streamKey, { id: "streaming", role: "assistant", content: streamingText ?? "", loading: streamingText === "", activity: streamingActivity }));
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -214,17 +225,8 @@ export function ChatPanel({
           region must be reachable from the keyboard (WCAG 2.1.1) — the arrow
           keys then scroll the history. */}
       <div
-        ref={scrollRef}
-        onScroll={(e) => {
-          // Only scrolling UP lets go of the latest turn. A scroll that moves
-          // down but stops short of the end (focus moving to a row the log
-          // just grew) is not the student reading history: the log stays
-          // pinned and the resize that follows brings the end into view.
-          const el = e.currentTarget;
-          if (el.scrollHeight - el.scrollTop - el.clientHeight < 8) pinned.current = true;
-          else if (el.scrollTop < lastTop.current) pinned.current = false;
-          lastTop.current = el.scrollTop;
-        }}
+        ref={logRef}
+        onScroll={onScroll}
         role="log"
         aria-live="polite"
         aria-relevant="additions"
@@ -232,23 +234,15 @@ export function ChatPanel({
         aria-label="Conversation"
         data-testid="tutor-messages"
         tabIndex={0}
-        className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-8 outline-none", CHAT_COLUMN)}
+        className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto outline-none", CHAT_COLUMN)}
       >
+        <div ref={contentRef} className="flex flex-col gap-4 py-8">
         {head}
         {rows}
-        {isStreaming && (
-          // Reuse Message exactly as settled assistant messages do, so a
-          // streaming reply never styles differently from a finished one. The
-          // log already declares role="log" aria-live="polite", so this
-          // bubble's appearance is announced without a nested live region.
-          <Message
-            key="streaming"
-            markdown={markdown}
-            onOpenActivity={onOpenActivity}
-            m={{ id: "streaming", role: "assistant", content: streamingText, loading: streamingText === "", activity: streamingActivity }}
-          />
-        )}
         {tail && <div data-testid="chat-footer" className="flex flex-col gap-4">{tail}</div>}
+        </div>
+        {/* Takes the height the content just lost and glides it away (followBottom.ts). */}
+        <div ref={cushionRef} aria-hidden="true" className="shrink-0" />
       </div>
       {footer ? (
         <div data-testid="tutor-readonly-footer" className={cn("flex shrink-0 flex-wrap items-center gap-3 border-t border-t-border bg-bg-panel py-3.5", CHAT_COLUMN)}>{footer}</div>
@@ -274,9 +268,10 @@ export function ChatPanel({
   );
 }
 
-/** A card or an action row under a tutor turn, lined up with its text. */
+/** A card or an action row under a tutor turn, lined up with its text
+ *  (past the tutor's mark: TUTOR_ROW's inset). */
 export function ChatIndent({ children }: { children: React.ReactNode }) {
-  return <div className="box-border max-w-[85%]">{children}</div>;
+  return <div className="box-border max-w-[85%] pl-11">{children}</div>;
 }
 
 interface ChatInputBarProps {
@@ -473,9 +468,9 @@ function AssistantBody({ content, profile }: { content: string; profile: Markdow
  *  The log still scrolls at the window's edge. */
 export const CHAT_COLUMN = "px-[max(var(--tutor-gutter,var(--sp-16)),calc((100%_-_--spacing(184))/3))]";
 
-/** A tutor turn's text: plain on the page, no box and no avatar (owner,
- *  2026-12-05), as modern AI chats draw the assistant. The student's own
- *  message keeps its accent bubble on the right. */
+/** A tutor turn's text: plain on the page, no box (owner, 2026-12-05), with
+ *  the tutor's clover beside it (TutorMark; owner, 2026-12-08). The
+ *  student's own message keeps its accent bubble on the right. */
 export const BUBBLE = "box-border max-w-full self-start font-sans text-base leading-[1.6] text-text [overflow-wrap:anywhere]";
 
 /**
@@ -485,12 +480,26 @@ export const BUBBLE = "box-border max-w-full self-start font-sans text-base lead
 /** The student's message: on the right, at most 70% of the column (a chat quiz's typed answer wears it too). */
 export const USER_BUBBLE = "box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]";
 
-/** A tutor turn's place in the log: on the left, at most 85% of the column. */
-export const TUTOR_ROW = "fade-in flex min-w-0 max-w-[85%] flex-col gap-2 self-start";
+/** A tutor turn's place in the log: on the left, at most 85% of the column,
+ *  its content set in past the tutor's mark (TutorMark stands in the inset). */
+const TUTOR_ROW_BASE = "fade-in box-border flex min-w-0 max-w-[85%] flex-col gap-2 self-start pl-11";
+export const TUTOR_ROW = cn(TUTOR_ROW_BASE, "relative");
+
+/** The tutor's mark beside a turn: the Tutor's clover (its nav icon) on the
+ *  accent's soft ground, level with the turn's first line. Needs a
+ *  `relative` row (TUTOR_ROW). */
+export function TutorMark() {
+  return (
+    <span aria-hidden data-testid="tutor-mark" className="absolute -top-1 left-0 grid size-8 place-items-center rounded-full bg-accent-soft text-accent">
+      <Icon name="clover" size={16} />
+    </span>
+  );
+}
 
 export function TutorRow({ children, testId, hidden = false }: { children: React.ReactNode; testId?: string; hidden?: boolean }) {
   return (
-    <div className={cn(TUTOR_ROW, hidden && "sr-only")} data-testid={testId} data-visually-hidden={hidden ? "true" : undefined}>
+    <div className={hidden ? cn(TUTOR_ROW_BASE, "sr-only") : TUTOR_ROW} data-testid={testId} data-visually-hidden={hidden ? "true" : undefined}>
+      <TutorMark />
       {children}
     </div>
   );

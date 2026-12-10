@@ -55,21 +55,52 @@ export function weakestConcept(nodes: GraphNode[]): { id: string; name: string }
 }
 
 /** The title of the view on screen: a page's, a read-only session's topic, else
- *  the session's row's name ("Chat" or "Session" until it has one). */
+ *  the session's row's name ("Chat" or "Session" until it has one). While a
+ *  switch brings another session (`arriving`), the transcript it leaves names
+ *  nothing: its row (the one picked) does, from the click. */
 export function tutorTopTitle(
   view: string,
   course: EnrolledCourse | null,
   readOnly: { topic: string } | null,
   sessionRow: TutorSessionRow | null,
+  arriving: Arriving | null = null,
 ): string {
   if (view === "home") return "New chat";
   if (view === "course") return course ? `${course.course_code ? `${course.course_code} · ` : ""}${course.course_name}` : "Course";
-  if (readOnly) return readOnly.topic || "Earlier session";
+  if (readOnly && !arriving) return readOnly.topic || "Earlier session";
   return sessionRow ? sessionTitle(sessionRow, course ?? undefined) : "Tutor";
 }
 
+/** A switch under way (lib/learn/useLoopSession.ts's `arriving`). */
+type Arriving = { id: string; live: boolean; row: TutorSessionRow | null };
+
 /** The session on screen: the open one, else the transcript shown read-only. */
 export const shownSessionId = (sessionId: string | null, readOnly: { id: string } | null): string | null => sessionId ?? readOnly?.id ?? null;
+
+/** The session the screen is on or going to: a switch's from its click on. */
+export const onScreenId = (sessionId: string | null, readOnly: { id: string } | null, arriving: Arriving | null): string | null =>
+  arriving?.id ?? shownSessionId(sessionId, readOnly);
+
+/** The live session: the open one, or the one a switch is resuming (none while a transcript is coming). */
+export function liveSessionId(sessionId: string | null, arriving: Arriving | null): string | null {
+  if (!arriving) return sessionId;
+  return arriving.live ? arriving.id : null;
+}
+
+/** The listed row of `id`, else the row a switch to it was picked from. */
+export function rowOf(rows: TutorSessionRow[], id: string | null, arriving: Arriving | null): TutorSessionRow | null {
+  return findRow(rows, id) ?? (arriving && arriving.id === id ? arriving.row : null);
+}
+
+/** What the conversation shows while a switch is under way: the live
+ *  session's skeleton (its composer stays, waiting), or a transcript's (no
+ *  composer: it has none); null when no switch is. A plan sidebar's switch
+ *  (`planSwitch`) counts until the session it asked for is arriving. */
+export function switchLoading(arriving: Arriving | null, planSwitch: { live: boolean } | null): "live" | "transcript" | null {
+  const live = arriving?.live ?? planSwitch?.live;
+  if (live === undefined) return null;
+  return live ? "live" : "transcript";
+}
 
 /** The log on screen, as its artifact cards are placed: the read-only
  *  transcript's session and messages, else the open session's. */

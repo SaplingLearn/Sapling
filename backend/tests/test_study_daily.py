@@ -39,11 +39,14 @@ def _msgs(session_id, *times):
     return [{"session_id": session_id, "created_at": t} for t in times]
 
 
-def _handles(quiz=(), cards=(), messages=(), settings=({"daily_goal_minutes": 40},)):
+def _handles(quiz=(), cards=(), messages=(), settings=({"daily_goal_minutes": 40},),
+             quiz_v2=()):
     h = {name: MagicMock() for name in
-         ("quiz_attempts", "flashcards", "sessions", "messages", "user_settings")}
+         ("quiz_attempts", "flashcards", "sessions", "messages", "user_settings",
+          "quiz_v2_sessions")}
     for name, rows in zip(PAGED, (quiz, cards, messages), strict=True):
         h[name].select_with_count.return_value = (list(rows), len(rows))
+    h["quiz_v2_sessions"].select_with_count.return_value = (list(quiz_v2), len(quiz_v2))
     h["user_settings"].select.return_value = list(settings)
     return h
 
@@ -88,6 +91,35 @@ def test_sums_quiz_cards_and_tutor_with_caps():
     assert today["flashcards"] == 5 and today["cards"] == 10
     assert today["minutes"] == 47
     assert yesterday["tutor"] == 20 and yesterday["sessions"] == 1
+
+
+def test_a_quiz_v2_session_counts_as_quiz_time_by_its_own_stopwatch():
+    h = _handles(quiz_v2=[
+        # The stopwatch ran: 14 minutes of it, whatever the wall clock says.
+        {"started_at": "2026-11-08T10:00:00Z", "completed_at": "2026-11-08T11:00:00Z",
+         "elapsed_ms": 14 * 60_000},
+        # No stopwatch: start to finish.
+        {"started_at": "2026-11-08T12:00:00Z", "completed_at": "2026-11-08T12:06:00Z",
+         "elapsed_ms": 0},
+        # Left open all afternoon: capped like any quiz.
+        {"started_at": "2026-11-08T13:00:00Z", "completed_at": "2026-11-08T17:00:00Z",
+         "elapsed_ms": 4 * 3_600_000},
+    ])
+    today = _run(h)["days"][-1]
+    assert today["quiz"] == 14 + 6 + 30 and today["quizzes"] == 3
+    assert today["minutes"] == 50
+    args, kwargs = h["quiz_v2_sessions"].select_with_count.call_args
+    assert kwargs["filters"]["user_id"] == "eq.u1"
+    assert kwargs["filters"]["status"] == "eq.completed"
+
+
+def test_quiz_v2_sessions_that_cannot_be_read_are_not_counted():
+    """The table is newer than the panel. The older sources still answer."""
+    h = _handles(quiz=[
+        {"created_at": "2026-11-08T10:00:00Z", "completed_at": "2026-11-08T10:12:00Z"}])
+    h["quiz_v2_sessions"].select_with_count.side_effect = _postgrest_error(404)
+    today = _run(h)["days"][-1]
+    assert today["quiz"] == 12 and today["quizzes"] == 1
 
 
 def test_session_runs_from_its_first_to_its_last_message_of_the_day():

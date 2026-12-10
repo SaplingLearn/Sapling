@@ -268,10 +268,8 @@ def _sweep_abandoned(user_id: str, *, active_attempt_ids: set[str] | None = None
 #: `session_mode` (an Exam Twin start, learning/quiz_session_mode.py) is granted
 #: by the learning system's hardening unit
 #: (20261206174653_learning_system.sql, unit 20261206180000_learning_system_hardening).
-#: `concept_node_ids` (a quiz over several concepts, services/quiz/multi.py) by
-#: 20261207062112_quiz_attempts_concept_node_ids_insert_grant.sql.
 ATTEMPT_INSERT_COLUMNS = frozenset({
-    "id", "user_id", "concept_node_id", "concept_node_ids", "difficulty", "questions_json",
+    "id", "user_id", "concept_node_id", "difficulty", "questions_json",
     "exam_days_away", "session_mode", "created_at",
 })
 

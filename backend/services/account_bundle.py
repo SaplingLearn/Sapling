@@ -140,6 +140,8 @@ _ENCRYPTED_TABLES = (
     "concept_bridges",
     "misconceptions", "learning_prequestions", "learning_self_explanations",
     "tutor_artifacts", "plans",
+    # Quiz v2 (docs/design/quiz-v2.md §3).
+    "quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses", "quiz_v2_blueprints",
 )
 
 ENCRYPTED: dict[str, dict[str, str]] = {
@@ -404,6 +406,17 @@ SPECS: tuple[_Spec, ...] = (
     _Spec("quiz_attempts"),
     _Spec("quiz_responses", key="attempt_id", parent="quiz_attempts"),
     _Spec("quiz_context"),
+    # Quiz v2 (docs/design/quiz-v2.md §3): a student's quizzes are study data
+    # and travel with the account. Parents first — a session's items, their
+    # responses and their events hang off it, and a blueprint off its source
+    # set. Row ids are preserved, so quiz_v2_items.blueprint_id and the
+    # document ids inside a source set travel unchanged.
+    _Spec("quiz_v2_source_sets"),
+    _Spec("quiz_v2_blueprints", key="set_id", parent="quiz_v2_source_sets"),
+    _Spec("quiz_v2_sessions"),
+    _Spec("quiz_v2_items", key="session_id", parent="quiz_v2_sessions"),
+    _Spec("quiz_v2_item_responses", key="item_id", parent="quiz_v2_items"),
+    _Spec("quiz_v2_item_events", key="session_id", parent="quiz_v2_sessions"),
     _Spec("xp_events"),
     _Spec("user_achievements", order="achievement_id"),
     # The rest of the learning loop: post-tests, the help ledger, quiz
@@ -442,6 +455,7 @@ _OFFERING_TABLES = ("documents", "enrollments", "notes", "flashcards", "sessions
 
 # Tables whose rows carry an abstract `course_id` to remap (by course_code).
 _COURSE_TABLES = (
+    "quiz_v2_sessions", "quiz_v2_source_sets",
     "graph_nodes", "flashcard_sets", "document_folders", "learning_evidence_voids", "misconception_attempts",
     "posttest_poses", "posttest_skips", "learning_prequestions",
     "learning_self_explanations", "document_folders",

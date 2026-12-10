@@ -21,6 +21,9 @@ Deleted (directly, or through the FK cascades noted):
 * sessions → messages (feedback.session_id is SET NULL; feedback is kept)
 * study_guides
 * quiz_attempts → quiz_responses
+* quiz_v2_sessions → quiz_v2_items → quiz_v2_item_responses, and
+  quiz_v2_sessions → quiz_v2_item_events
+* quiz_v2_source_sets → quiz_v2_blueprints
 * quiz_context
 * study_plan_items (Graph Mode's stored plan, open and done items)
 * concept_bridges (Graph Mode's stored bridges between courses)
@@ -108,6 +111,12 @@ _USER_TABLES: tuple[tuple[str, str], ...] = (
     ("study_guides", "id"),
     ("quiz_attempts", "id"),
     ("quiz_context", "id"),
+    # Quiz v2 (docs/design/quiz-v2.md §3). A session cascades its items, their
+    # responses and their events; a source set cascades its blueprints. Both
+    # parents are listed, and both go before graph_nodes, which
+    # quiz_v2_items.concept_node_id references.
+    ("quiz_v2_sessions", "id"),
+    ("quiz_v2_source_sets", "id"),
     # Graph Mode's stored plan ("Plan these"). Its node_id cascades from
     # graph_nodes; it goes first, deleted directly, like the quiz rows.
     ("study_plan_items", "id"),
@@ -174,6 +183,11 @@ WIPED_BY_CASCADE: dict[str, str] = {
     "messages": "sessions",
     "plan_sessions": "plans",
     "quiz_responses": "quiz_attempts",
+    # Quiz v2 (§3.2-§3.5): everything below a session or a source set.
+    "quiz_v2_items": "quiz_v2_sessions",
+    "quiz_v2_item_responses": "quiz_v2_items",
+    "quiz_v2_item_events": "quiz_v2_sessions",
+    "quiz_v2_blueprints": "quiz_v2_source_sets",
     "misconception_attempts": "misconceptions",
     # Append-only (service_role: SELECT + INSERT); "a delete happens only by
     # cascade, when its journal row goes with the student's node or account".
@@ -190,6 +204,11 @@ KEPT_PER_USER: dict[str, str] = {
     "user_profiles": "the account's identity, not study data",
     "user_settings": "the account's preferences and consent choices",
     "user_roles": "access control, managed by admins",
+    "user_ai_plans": (
+        "the account's AI plan (tier and limit override), set by admins: account "
+        "configuration like user_roles, not study data; never bundled (an "
+        "environment's admin decision)"
+    ),
     "oauth_tokens": "sign-in credentials",
     "legal_acceptances": (
         "the Terms / Privacy versions the account accepted at onboarding: a "

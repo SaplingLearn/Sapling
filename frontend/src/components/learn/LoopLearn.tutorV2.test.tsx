@@ -37,7 +37,7 @@ vi.mock("next/link", () => ({
 }));
 
 const api = vi.hoisted(() => ({
-  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(),
+  getCourses: vi.fn(), listLoopSessionsFor: vi.fn(), resumeSession: vi.fn(), getLoopSessionStatus: vi.fn(), getLoopCheckable: vi.fn(),
   startLoopSession: vi.fn(), setLoopGoal: vi.fn(), nextLoopProbe: vi.fn(), answerLoopProbe: vi.fn(),
   getLoopPlan: vi.fn(), approveLoopPlan: vi.fn(), streamLoopChat: vi.fn(), streamLoopCheckAnswer: vi.fn(),
   postLoopAttempt: vi.fn(), requestLoopHint: vi.fn(), requestLoopHintTurn: vi.fn(), closeLoopSession: vi.fn(),
@@ -135,6 +135,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   api.getCourses.mockResolvedValue({ courses: [course] });
+  api.getLoopCheckable.mockResolvedValue([]); // a chat's Check me concepts (none unless a test says)
   api.getLoopSessionStatus.mockImplementation(async (id: string) => status({ session_id: id }));
   api.getGraph.mockResolvedValue({ nodes: [], edges: [], stats: {} });
   api.getSessions.mockResolvedValue({ sessions: [] });
@@ -711,10 +712,14 @@ describe("Tutor redesign phase 4 — the session panel is the artifacts pane", (
 
 describe("Tutor hierarchy — a chat (board 11)", () => {
   const stacks = { id: "n1", concept_name: "Stacks", mastery_tier: "learning", mastery_score: 0.4, is_subject_root: false, subject: "Intro CS", course_id: "c1" };
-  const posed = { outcome: "posed", phase: "check", check: pose, node_id: "n1", concept_name: "Stacks" };
-  /** An open chat whose latest turn talks about `said`. */
-  async function resumedChat(said = "Stacks are last in, first out.", over: object = { kind: "chat" }) {
+  const posed = { outcome: "posed", phase: "check", check: pose, node_id: "n1", concept_name: "Stacks", checks_left: true };
+  /** An open chat whose latest turn talks about `said`; GET /checkable says Stacks can be checked. */
+  async function resumedChat(
+    said = "Stacks are last in, first out.", over: object = { kind: "chat" },
+    checkable: string[] | (() => Promise<string[]>) = ["n1"],
+  ) {
     api.getGraph.mockResolvedValue({ nodes: [stacks], edges: [], stats: {} });
+    api.getLoopCheckable.mockImplementation(typeof checkable === "function" ? checkable : async () => checkable);
     api.getLoopSessionStatus.mockResolvedValue(status({ focus_node_id: null, ...over }));
     api.resumeSession.mockResolvedValue({ session: { id: "s2" }, messages: [{ id: "m1", role: "assistant", content: said, created_at: "" }] });
     api.listLoopSessionsFor.mockResolvedValue(listed([{ ...open("s2", "teach", "Stacks question"), ...over }]));
@@ -774,7 +779,7 @@ describe("Tutor hierarchy — a chat (board 11)", () => {
     const counts = await screen.findByTestId("tutor-quick-check-counts");
     expect(counts).toHaveTextContent("Counts toward Stacks.");
     expect(api.streamLoopCheckAnswer).toHaveBeenCalledTimes(1);
-    const feedback = screen.getAllByTestId("tutor-turn").find((t) => t.textContent?.startsWith("Right."))!;
+    const feedback = screen.getAllByTestId("tutor-turn").find((t) => t.textContent?.trim().startsWith("Right."))!;
     expect(feedback).toContainElement(screen.getByTestId("loop-verdict"));
     expect(feedback).toContainElement(counts);
     expect(screen.getAllByText("push and pop at one end").some((el) => el.closest('[data-role="user"]'))).toBe(true);
@@ -794,12 +799,54 @@ describe("Tutor hierarchy — a chat (board 11)", () => {
     expect(screen.getByTestId("loop-check-me")).toBeTruthy();
   });
 
-  it("a concept with no check says so", async () => {
+  it("after the concept's last check, Check me is gone", async () => {
+    api.checkLoopChatConcept.mockResolvedValue({ ...posed, checks_left: false });
+    api.skipLoopChatCheck.mockResolvedValue({ outcome: "skipped", phase: "teach" });
+    await resumedChat();
+    fireEvent.click(await screen.findByTestId("loop-check-me"));
+    await screen.findByTestId("loop-check-prompt");
+    fireEvent.click(screen.getByTestId("loop-check-skip"));
+    await waitFor(() => expect(screen.queryByTestId("loop-answer-box")).toBeNull());
+    expect(screen.queryByTestId("loop-check-me")).toBeNull();
+  });
+
+  it("a concept GET /checkable lists no check for offers no Check me", async () => {
+    await resumedChat(undefined, { kind: "chat" }, []);
+    const actions = await screen.findByTestId("loop-turn-actions");
+    expect(within(actions).queryByTestId("loop-check-me")).toBeNull();
+    expect(within(actions).getByTestId("loop-explain-again")).toBeTruthy();
+  });
+
+  it("Check me waits for its own /checkable read, after the chat's status; the composer does not", async () => {
+    const checkable = deferred<string[]>();
+    await resumedChat(undefined, undefined, () => checkable.promise);
+    await waitFor(() => expect(api.getLoopCheckable).toHaveBeenCalledWith("s2", "u1"));
+    const statusRead = api.getLoopSessionStatus.mock.invocationCallOrder.at(-1)!;
+    expect(api.getLoopCheckable.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(statusRead);
+    await waitFor(() => expect((screen.getByTestId("tutor-input") as HTMLTextAreaElement).disabled).toBe(false));
+    expect(within(await screen.findByTestId("loop-turn-actions")).queryByTestId("loop-check-me")).toBeNull();
+    await act(async () => { checkable.resolve(["n1"]); });
+    expect((await screen.findByTestId("loop-check-me")).textContent).toBe("Check me on stacks");
+  });
+
+  it("a /checkable read that fails leaves only Check me hidden: no error, no retry", async () => {
+    await resumedChat(undefined, undefined, async () => { throw new ApiError("Practice availability unavailable; retry", 503); });
+    await waitFor(() => expect(api.getLoopCheckable).toHaveBeenCalledTimes(1));
+    const actions = await screen.findByTestId("loop-turn-actions");
+    expect(within(actions).queryByTestId("loop-check-me")).toBeNull();
+    expect(within(actions).getByTestId("loop-explain-again")).toBeTruthy();
+    expect((screen.getByTestId("tutor-input") as HTMLTextAreaElement).disabled).toBe(false);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(api.getLoopCheckable).toHaveBeenCalledTimes(1);
+  });
+
+  it("a race that left the concept no check says so once, and Check me goes", async () => {
     api.checkLoopChatConcept.mockResolvedValue({ outcome: "no_check", phase: "teach", check: null, node_id: "n1", concept_name: "Stacks" });
     await resumedChat();
     fireEvent.click(await screen.findByTestId("loop-check-me"));
     await waitFor(() => expect(screen.getByTestId("loop-turn-actions").parentElement?.textContent).toContain("Stacks"));
     expect(liveCheck()).toBeNull();
+    expect(screen.queryByTestId("loop-check-me")).toBeNull();
   });
 
   it("a chat that names no course concept offers no Check me; an older just-ask session is a chat too", async () => {
@@ -1378,7 +1425,7 @@ describe("Tutor redesign phase 4 — the rebuilt verdict", () => {
     expect(card.querySelector(".chip")).toBeNull(); // quiet words, no chip
     expect(within(card).getByTestId("loop-verdict-title").textContent).toBe("Partly right");
     // under the feedback, inside its turn
-    expect(screen.getAllByTestId("tutor-turn").find((t) => t.textContent?.startsWith("Feedback."))).toContainElement(card);
+    expect(screen.getAllByTestId("tutor-turn").find((t) => t.textContent?.trim().startsWith("Feedback."))).toContainElement(card);
     expect(screen.getByTestId("loop-verdict-credit").textContent).toBe(
       "You used a hint, so this counts half toward Recursion. Try the next one on your own.",
     );
@@ -1669,5 +1716,108 @@ describe("K31 — the Tutor sidebar renames and deletes sessions (owner, 2026-12
     expect(screen.getByTestId("loop-phase").getAttribute("data-session-id")).toBe("");
     expect(screen.getByTestId("loop-phase").getAttribute("data-view")).toBe("home");
     expect(toast.success).toHaveBeenCalledWith("Session deleted.");
+  });
+});
+
+describe("switching chats (owner, 2026-12-07: the bar said Tutor, then the title; the chat went blank; it was slow)", () => {
+  const today = new Date().toISOString();
+  const course2 = { course_id: "c2", course_name: "Data Structures", course_code: "CS 201" };
+  const recent = (id: string, topic: string, courseId: string, loopOpen: boolean) => (
+    { id, topic, mode: "socratic", course_id: courseId, started_at: today, ended_at: null, message_count: 2, is_active: true, loop_open: loopOpen, kind: "chat" }
+  );
+  const chatOpen = (id: string, topic: string) => ({ ...open(id, "teach", topic), kind: "chat" });
+  const title = () => screen.getByTestId("tutor-session-title").textContent;
+  const composer = () => screen.queryByTestId("tutor-input") as HTMLTextAreaElement | null;
+
+  /** s2 resumed in CS 101; the sidebar lists s3 (CS 101), s5 (CS 201) and a wrapped-up chat. */
+  async function onChat() {
+    api.getCourses.mockResolvedValue({ courses: [course, course2] });
+    api.getSessions.mockResolvedValue({ sessions: [
+      recent("s2", "Recursion basics", "c1", true), recent("s3", "Graphs intro", "c1", true),
+      recent("s5", "Trees", "c2", true), recent("old", "Big-O practice", "c1", false),
+    ] });
+    const first = listed([chatOpen("s2", "Recursion basics"), chatOpen("s3", "Graphs intro")]);
+    api.listLoopSessionsFor.mockImplementation(async (_u: string, cid: string) => (cid === "c1" ? first : { sessions: [], resume: null }));
+    render(<LoopLearn />);
+    await screen.findByText("welcome back");
+    await screen.findByTestId("tutor-side-chat-s3");
+    await waitFor(() => expect(title()).toBe("Recursion basics"));
+  }
+
+  it("a chat in the same course: its title at once, its skeleton under it, its messages and status read together", async () => {
+    await onChat();
+    const reads = { sessions: api.getSessions.mock.calls.length, plans: plansApi.listPlans.mock.calls.length };
+    const messages = deferred<object>();
+    api.resumeSession.mockReturnValueOnce(messages.promise);
+    fireEvent.click(screen.getByTestId("tutor-side-chat-s3"));
+    expect(title()).toBe("Graphs intro");
+    expect(screen.getByTestId("tutor-conversation-loading")).toBeTruthy();
+    expect(screen.queryByText("welcome back")).toBeNull();
+    // the composer stays, waiting
+    expect(composer()?.disabled).toBe(true);
+    // its status is asked for before its messages answer: one round trip, not two
+    await waitFor(() => expect(api.getLoopSessionStatus).toHaveBeenCalledWith("s3", "u1"));
+    expect(api.resumeSession).toHaveBeenLastCalledWith("s3");
+    await act(async () => messages.resolve({ session: { id: "s3" }, messages: [{ id: "m9", role: "assistant", content: "graphs, then", created_at: "" }] }));
+    expect(await screen.findByText("graphs, then")).toBeTruthy();
+    expect(screen.queryByTestId("tutor-conversation-loading")).toBeNull();
+    expect(title()).toBe("Graphs intro");
+    await waitFor(() => expect(composer()?.disabled).toBe(false));
+    // a switch to a listed chat lists nothing again
+    expect(api.getSessions.mock.calls.length).toBe(reads.sessions);
+    expect(plansApi.listPlans.mock.calls.length).toBe(reads.plans);
+    expect(api.resumeSession.mock.calls.filter(([id]) => id === "s3")).toHaveLength(1);
+  });
+
+  it("a chat in another course: its title and course at once, never Tutor, and its messages read while that course's sessions list", async () => {
+    await onChat();
+    const list = deferred<object>();
+    api.listLoopSessionsFor.mockImplementation((_u: string, cid: string) => (cid === "c2" ? list.promise : Promise.resolve({ sessions: [], resume: null })));
+    api.resumeSession.mockResolvedValue({ session: { id: "s5" }, messages: [{ id: "m5", role: "assistant", content: "trees grow down", created_at: "" }] });
+    fireEvent.click(screen.getByTestId("tutor-side-chat-s5"));
+    expect(title()).toBe("Trees");
+    expect(screen.getByTestId("tutor-session-kind").dataset.kind).toBe("chat");
+    await waitFor(() => expect(screen.getByTestId("tutor-crumb-course").textContent).toBe("CS 201"));
+    expect(title()).toBe("Trees");
+    expect(screen.getByTestId("tutor-conversation-loading")).toBeTruthy();
+    // read ahead, not after the list
+    expect(api.resumeSession).toHaveBeenLastCalledWith("s5");
+    await act(async () => list.resolve({ sessions: [chatOpen("s5", "Trees")], resume: { ...chatOpen("s5", "Trees"), course_id: "c2" }, complete: true }));
+    expect(await screen.findByText("trees grow down")).toBeTruthy();
+    expect(title()).toBe("Trees");
+    expect(api.resumeSession.mock.calls.filter(([id]) => id === "s5")).toHaveLength(1);
+  });
+
+  it("a deep link to an open session no list or recents name (plan phase): its plan and Set goal, not a chat", async () => {
+    // learn-loop.spec.ts' synthetic preflight session: plan-phase, plan-less, unlisted
+    const id = "e2e-practice-preflight";
+    search.params = new URLSearchParams(`course=c1&resume=${id}`);
+    const entry = { session_id: id, topic: "Synthetic fixture", started_at: today, phase: "plan", kind: "session", plan_id: null };
+    api.listLoopSessionsFor.mockResolvedValue({ sessions: [entry], resume: { ...entry, course_id: "c1" }, complete: true });
+    api.getLoopSessionStatus.mockResolvedValue(status({ session_id: id, kind: "session", plan_id: null, loop_phase: "plan", phase: "teach" }));
+    api.resumeSession.mockResolvedValue({ session: { id }, messages: [] });
+    api.getLoopPlan.mockResolvedValue({ concepts: [{ node_id: "n1", concept_name: "Recursion", kind: "new", p_known: 0.3 }], order: [] });
+    render(<LoopLearn />);
+    expect(await screen.findByTestId("loop-set-goal")).toBeTruthy();
+    expect(screen.getByTestId("loop-phase").dataset.phase).toBe("plan");
+    expect(screen.getByTestId("loop-phase").dataset.sessionId).toBe(id);
+    expect(screen.getByTestId("tutor-topbar").dataset.kind).toBe("session");
+    expect(screen.queryByTestId("tutor-conversation-loading")).toBeNull();
+    expect(api.getLoopPlan).toHaveBeenCalledWith(id, "u1");
+  });
+
+  it("a wrapped-up chat: its title at once and a transcript's skeleton (no composer), then its transcript", async () => {
+    await onChat();
+    const transcript = deferred<object>();
+    api.resumeSession.mockReturnValueOnce(transcript.promise);
+    fireEvent.click(screen.getByTestId("tutor-side-chat-old"));
+    expect(title()).toBe("Big-O practice");
+    expect(screen.getByTestId("tutor-conversation-loading")).toBeTruthy();
+    await waitFor(() => expect(composer()).toBeNull());
+    await act(async () => transcript.resolve({ session: { id: "old", topic: "Big-O practice" }, messages: [{ id: "m3", role: "assistant", content: "n log n", created_at: "" }] }));
+    const log = await screen.findByTestId("loop-readonly-transcript");
+    expect(within(log).getByText("n log n")).toBeTruthy();
+    expect(screen.queryByTestId("tutor-conversation-loading")).toBeNull();
+    expect(title()).toBe("Big-O practice");
   });
 });

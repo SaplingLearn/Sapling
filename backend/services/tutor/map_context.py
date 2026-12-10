@@ -15,13 +15,17 @@ graph row and placed inside the untrusted envelope with the rest of the block
 (concept names are generated from uploaded documents).
 
 An id that is not a concept on the student's own map is refused with a 404,
-on every turn, before anything is run or written.
+on every turn, before anything is run or written. So is any context while the
+``graph_mode`` flag is off for the student (or its kill switch is set): the
+same 404 the /api/graph-mode router gives, before the map is read.
 """
 from __future__ import annotations
 
+import asyncio
+
 from agents.tools.graph_read import map_course_labels, map_name
 from models import GraphContext
-from services import graph_mode
+from services import feature_flags, graph_mode
 from services.prompt_safety import wrap_untrusted
 from services.tutor.errors import HTTPException
 
@@ -41,8 +45,23 @@ _HEADER = (
     "estimates):"
 )
 
+#: The flag the whole of Graph Mode is behind (routes/graph_mode.py).
+GRAPH_MODE_FLAG = "graph_mode"
+#: What the /api/graph-mode router answers while the flag is off
+#: (feature_flags.require_flag).
+FLAG_OFF_DETAIL = "Not found"
+
+
 def _not_found() -> HTTPException:
     return HTTPException(status_code=404, detail=CONCEPT_NOT_FOUND)
+
+
+async def _require_graph_mode(user_id: str) -> None:
+    """404 while ``graph_mode`` is off for the student, as the router does.
+
+    The flag read can reach the database, so it runs off the event loop."""
+    if not await asyncio.to_thread(feature_flags.flag_on, GRAPH_MODE_FLAG, user_id):
+        raise HTTPException(status_code=404, detail=FLAG_OFF_DETAIL)
 
 
 def _ids(ctx: GraphContext) -> list[str]:
@@ -253,8 +272,11 @@ async def map_block(user_id: str, ctx: GraphContext) -> str:
     """The block a Graph Mode turn is told: what the map is showing, by the
     ids the turn carries. Records the question (`graph_mode.clov_asked`).
 
-    Raises a 404 when any id is not a concept on the student's own map.
+    Raises a 404 when any id is not a concept on the student's own map, and
+    when ``graph_mode`` is off for the student; that check comes first, so a
+    turn with the flag off reads, writes and records nothing.
     """
+    await _require_graph_mode(user_id)
     m = _Map(await graph_mode.get_map(user_id))
     ids = _ids(ctx)
     m.require(ids)

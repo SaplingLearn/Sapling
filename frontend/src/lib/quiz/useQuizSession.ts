@@ -22,7 +22,6 @@ import { returnToSource } from "./exits";
 import {
   canExit,
   canSubmitAnswer,
-  conceptIdsOf,
   defaultConfigFor,
   errorReturnPhase,
   initialSession,
@@ -381,14 +380,10 @@ export function useQuizSession(userId: string, entry: EntryRequest, options: Qui
       const request = begin("generate", GENERATE_TIMEOUT_MS);
       // Snapshot XP now so the results screen has a "before" to subtract from.
       void gamification.snapshotBefore();
-      // One quiz over several concepts (a `concepts=` link). Named only then:
-      // every other start is requested exactly as before.
-      const conceptNodeIds = conceptIdsOf(from.scope);
       try {
         const result = await generateQuiz({
           userId,
           conceptNodeId: from.conceptId,
-          ...(conceptNodeIds ? { conceptNodeIds } : {}),
           numQuestions: from.config.count,
           difficulty: from.config.difficulty,
           questionFormat: from.config.questionFormat,
@@ -531,7 +526,7 @@ export function useQuizSession(userId: string, entry: EntryRequest, options: Qui
     }
   }, [apply, begin, end, isLive, runSubmit]);
 
-  // A `?attempt=<id>` entry (the resume strip, or a leave-and-return link) picks
+  // An entry that names an attempt (the Tutor's in-chat quiz, reopened) picks
   // the quiz back up without a stop on home.
   useEffect(() => {
     if (autoResumedRef.current || !entry.attempt || !userId) return;
@@ -608,8 +603,8 @@ export function useQuizSession(userId: string, entry: EntryRequest, options: Qui
       confirmLeave: () => {
         const next = apply({ type: "CONFIRM_LEAVE" });
         if (next.phase !== "paused") return;
-        // Embedded, the attempt stays unfinished on the server (Quiz offers
-        // it to resume) and the session goes back to its start.
+        // Embedded, the attempt stays unfinished on the server and the
+        // session goes back to its start.
         if (embedded) {
           apply({ type: "EXIT" });
           return;

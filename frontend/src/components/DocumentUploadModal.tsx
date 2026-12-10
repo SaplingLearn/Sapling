@@ -16,17 +16,19 @@ import {
   type EnrolledCourse,
   type OnboardingCourse,
   type UploadEvent,
-  type UploadResultData,
 } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
 import { cn } from "@/lib/cn";
 import { libraryNext } from "@/lib/libraryNext";
 import { useIsNavHidden } from "@/lib/useNavHidden";
 import { LibraryNextCtas } from "@/components/library/LibraryNextCtas";
+import { UPLOAD_ACCEPT, UPLOAD_ALLOWED, UPLOAD_MAX_BYTES } from "@/lib/uploadLimits";
+import { UploadStageBar } from "@/components/upload/UploadStageBar";
+import { conceptNamesOf, doingFor, isUploadStep } from "@/lib/upload/stages";
 
 const MAX_FILES = 5;
-const MAX_SIZE = 100 * 1024 * 1024;
-const ALLOWED = /\.(pdf|docx|pptx)$/i;
+const MAX_SIZE = UPLOAD_MAX_BYTES;
+const ALLOWED = UPLOAD_ALLOWED;
 /** The inline "+ Add a course" search shows while the student has fewer courses than this. */
 const INLINE_ADD_COURSE_BELOW = 10;
 /** How many of a processed file's concepts its row previews. */
@@ -70,6 +72,8 @@ interface UploadItem {
   abort?: AbortController;
   /** Latest progress message from the SSE stream (visible while uploading). */
   progress?: string;
+  /** The server's latest step the progress bar can place (`lib/upload/stages`). */
+  step?: string;
   /**
    * X-Request-ID of the current upload attempt, surfaced on a failed row as
    * "Reference: …" for support. Retry of the SAME file to the SAME course
@@ -190,7 +194,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
       .slice(0, MAX_FILES - items.length)
       .filter(f => {
         if (!ALLOWED.test(f.name)) {
-          toast.error(`${f.name}: only PDF / DOCX / PPTX are accepted.`);
+          toast.error(`${f.name}: only PDF / DOCX / PPTX / XLSX are accepted.`);
           return false;
         }
         if (f.size > MAX_SIZE) {
@@ -225,7 +229,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     // previous run's docId/summary/concepts on screen (#759).
     setItems(prev => prev.map(i => i.id === item.id ? {
       ...i,
-      status: "uploading", abort: ac, progress: "Starting upload…",
+      status: "uploading", abort: ac, progress: "Starting upload…", step: "starting",
       requestId, requestCourseId: item.courseId,
       error: undefined, docId: undefined, category: undefined,
       summary: undefined, conceptNames: undefined,
@@ -245,6 +249,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
         setItems(prev => prev.map(i => i.id === item.id ? {
           ...i,
           progress: ev.message,
+          ...(isUploadStep(ev.step) ? { step: ev.step } : {}),
           ...(typeof evRid === "string" && evRid.length > 0 ? { requestId: evRid } : {}),
         } : i));
       }, ac.signal, requestId);
@@ -255,7 +260,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
           docId: outcome.documentId,
           category: resp.classification?.category || "other",
           summary: resp.summary?.abstract || undefined,
-          conceptNames: extractConceptNames(resp),
+          conceptNames: conceptNamesOf(resp),
         });
       } else {
         // The server's error is the row's error, shown once (#759) — also
@@ -386,7 +391,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
               {dragging ? "Drop to add files" : "Drag & drop up to 5 files"}
             </div>
             <div className="text-sm text-text-muted mb-3">
-              PDF, DOCX, PPTX · max 100 MB each
+              PDF, DOCX, PPTX, XLSX · max 100 MB each
             </div>
             <label data-testid="upload-modal-browse" className="btn btn--primary btn--sm">
               <Icon name="upload" size={12} /> Browse
@@ -394,7 +399,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                 data-testid="upload-modal-file-input"
                 type="file"
                 multiple
-                accept=".pdf,.docx,.pptx"
+                accept={UPLOAD_ACCEPT}
                 hidden
                 onChange={e => {
                   if (e.target.files) addFiles(Array.from(e.target.files));
@@ -500,12 +505,16 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                     </button>
                   )}
                 </div>
-                {item.status === "uploading" && item.progress && (
-                  <div
-                    aria-live="polite"
-                    className="text-sm text-text-muted italic leading-[1.4]"
-                  >
-                    {item.progress}
+                {item.status === "uploading" && (
+                  <div className="flex flex-col gap-1.5">
+                    <UploadStageBar
+                      status="uploading"
+                      step={item.step}
+                      testid={`upload-modal-file-bar-${idx}`}
+                    />
+                    <div aria-live="polite" className="text-sm text-text-muted leading-[1.4]">
+                      {item.step ? doingFor(item.step) : item.progress}
+                    </div>
                   </div>
                 )}
                 {item.summary && (
@@ -585,19 +594,6 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     </div>,
     document.body,
   );
-}
-
-/**
- * Concept names off a stream `result` ({ concepts: { concepts: [{ name }] } }).
- * One shape since #759: the backend normalises an idempotent replay to the
- * fresh DocumentProcessingResult keys instead of sending the DB row.
- */
-function extractConceptNames(resp: UploadResultData): string[] {
-  const concepts = resp.concepts?.concepts;
-  if (!Array.isArray(concepts)) return [];
-  return concepts
-    .map(c => c?.name)
-    .filter((n): n is string => typeof n === "string" && n.length > 0);
 }
 
 function StatusBadge({ status }: { status: UploadStatus }) {

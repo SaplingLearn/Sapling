@@ -23,13 +23,14 @@ const PROMPTS: { label: string; message: (concept: string) => string }[] = [
   { label: "Give me another example", message: concept => `Give me another example of ${concept}.` },
 ];
 
-/** Guide concept-map → Quiz Practice with `start=1`. Concept maps carry names,
- *  so the href uses `topic` (fuzzy resolve); return lands back on this guide. */
-export function guideConceptQuizHref(guideId: string, conceptName: string): string {
+/** Guide concept-map → Quiz. A concept map carries concept NAMES and the quiz
+ *  takes concept ids, so the link opens the quiz for the guide's course, where
+ *  the student picks the concept; return lands back on this guide. No `start`:
+ *  that would build a quiz on concepts the student did not choose. */
+export function guideConceptQuizHref(guideId: string, courseId: string): string {
   return buildQuizHref(
-    { topic: conceptName },
+    { course: courseId },
     { kind: "link", returnTo: studyGuideReaderHref(guideId) },
-    { start: true },
   );
 }
 
@@ -105,7 +106,7 @@ export function ConceptMapBlockView({ block }: { block: ConceptMapBlock }) {
   // The dashboard's graph; `?suggest=` opens the concept's card on it.
   const graphHref = selected ? `/dashboard?suggest=${encodeURIComponent(selected.concept)}` : "/dashboard";
   const quizHref =
-    selected && quizShown ? guideConceptQuizHref(guide.id, selected.concept) : null;
+    selected && quizShown ? guideConceptQuizHref(guide.id, guide.course_id) : null;
 
   return (
     <BlockFrame

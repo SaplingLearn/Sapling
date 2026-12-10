@@ -44,7 +44,7 @@ vi.mock("../Icon", () => ({ Icon: () => null }));
 vi.mock("../Avatar", () => ({ Avatar: () => null }));
 vi.mock("../CustomSelect", () => ({ CustomSelect: () => null }));
 vi.mock("../ProfileView", () => ({ ProfileView: () => null }));
-vi.mock("../Skeleton", () => ({ SettingsFormSkeleton: () => null }));
+vi.mock("./SettingsSkeleton", () => ({ SettingsSkeleton: () => null }));
 vi.mock("next/link", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
 
 vi.mock("@/lib/api", () => ({

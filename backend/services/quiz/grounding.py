@@ -14,7 +14,7 @@ from typing import NamedTuple
 from db.connection import pg_quote_value, table
 from db.scope import runs_as_service
 from services import events_service
-from services.quiz.repetition import RecentQuestion
+from services.quiz_v2 import RecentQuestion
 from services.rag_service import retrieve_chunks_detailed, format_rag_context
 # The catalog read is the tutor's (services/tutor/course.py), reached through
 # the tutor package's __init__ like any cross-domain import (#118).
@@ -185,26 +185,6 @@ _UNKNOWN_MATERIAL = CourseMaterial(resolution_failed=True)
 _RAG_K = 5
 
 
-class QuizPrompt(NamedTuple):
-    """One generation's user message, and what went into it.
-
-    Built by `generation._single_concept_prompt`, or by
-    `multi.multi_concept_prompt` for a quiz over several concepts.
-    """
-
-    user_message: str
-    #: What grounded the quiz as a whole.
-    material: CourseMaterial
-    #: Resolved once, for the prompt line and the stored column alike.
-    exam_days_away: int | None = None
-    #: Multi-concept only: each concept's own material by concept node id, so
-    #: a question's provenance names the sources retrieved for ITS concept.
-    material_by_concept: dict[str, CourseMaterial] | None = None
-    #: The recently-asked items named in the prompt (a planned top-up names
-    #: them again); a multi-concept prompt carries its own list in the message.
-    recent: tuple = ()
-
-
 @runs_as_service  # a COUNT filtered on uploader_id, which a student's token cannot read (audit L2); never text
 def _course_chunk_coverage(bu_code: str, user_id: str | None) -> int | None:
     """How many chunks are indexed for this course, or None if unknown.
@@ -270,8 +250,6 @@ def _course_material(
     *,
     course: CourseRow | None = None,
     user_id: str | None = None,
-    k: int = _RAG_K,
-    include_catalog: bool = True,
 ) -> CourseMaterial:
     """Best-effort catalog + document-chunk context for a concept.
 
@@ -286,13 +264,6 @@ def _course_material(
     `user_id` is the READER (#629). Shared course rows plus this student's own
     uploads; omitting it asks for shared rows only, which is fail-closed but
     would cut an opted-out student off from their own material.
-
-    `k` and `include_catalog` are for a quiz over several concepts
-    (services/quiz/multi.py), which calls this once per concept: each gets a
-    share of the chunk budget, and the catalog block goes in once per course
-    (`include_catalog=False` leaves it out of this block and reports
-    `has_catalog=False`; the catalog is still read, to drop a retrieved chunk
-    that repeats it).
     """
     lookup = _resolve_bu_code(course_id, course=course)
     bu_code = lookup.code
@@ -303,13 +274,13 @@ def _course_material(
         catalog = _get_catalog_chunk(bu_code)
     except Exception:
         catalog = ""
-    if catalog and include_catalog:
+    if catalog:
         blocks.append("COURSE CATALOG (official BU course data):\n\n" + catalog)
     # `_detailed` because [] alone cannot say whether retrieval ran: it is
     # both "nothing matched" and "the index was unreachable". E8 reports on
     # that difference, so it has to be carried rather than inferred.
     retrieval = retrieve_chunks_detailed(
-        concept_name, course_id=bu_code, k=k, user_id=user_id
+        concept_name, course_id=bu_code, k=_RAG_K, user_id=user_id
     )
     chunks = retrieval.chunks
     # Drop any retrieved chunk that merely repeats the catalog block already
@@ -332,7 +303,7 @@ def _course_material(
         block="\n\n".join(blocks),
         chunk_ids=chunk_ids,
         k_chunks=len(chunks),
-        has_catalog=bool(catalog) and include_catalog,
+        has_catalog=bool(catalog),
         course_chunks=None if chunks else _course_chunk_coverage(bu_code, user_id),
         bu_code=bu_code,
         retrieval_failed=retrieval.failed,

@@ -22,7 +22,9 @@ from agents.topic_checklist import (
     topic_checklist_agent,
 )
 from db.connection import page_all, table
-from learning.bkt import in_mastered_tier, is_weak, stored_score
+from learning.bkt import is_weak, stored_score
+from learning.learner_state import read_states
+from learning.params import BAND_DEVELOP_MAX
 from services import assessment_links
 from services.academics import (
     current_term,
@@ -122,6 +124,8 @@ def resolve_scope(user_id: str, course_id: str, semester: str | None) -> dict:
     return {
         "course": courses[0], "enrollment_id": enrollment_id,
         "offering_id": chosen, "semester": terms[chosen].get("label", ""),
+        # whose skills `present` reads (spec §13 A160)
+        "user_id": user_id,
     }
 
 
@@ -353,10 +357,42 @@ def assessment_concepts(user_id: str, course_id: str, enrollment_id: str) -> dic
         outline, _tracked_nodes(user_id, course_id), _enrollment_items(enrollment_id))
 
 
+def _shown_skills(user_id: str | None, nodes: list[dict]) -> dict[str, float | None] | None:
+    """Spec §13 A160: each tracked node's skill as every other screen shows it
+    (`graph_service._attach_skill`'s rule): the decayed belief once the
+    concept has a graded answer of its own, else None (Not started). None for
+    the whole map when it cannot be read; the checklist then falls back to the
+    stored scores, as it read them before."""
+    if not user_id:
+        return None
+    try:
+        states = read_states(user_id, [n["id"] for n in nodes])
+    except Exception as exc:  # noqa: BLE001 — an unread skill never fails the page
+        logger.warning("topic_checklist: skills unreadable (%s)", type(exc).__name__)
+        return None
+    return {
+        n["id"]: round(st.p_known, 4) if (st := states.get(n["id"])) is not None and st.opps > 0 else None
+        for n in nodes
+    }
+
+
+def _shown_score(node: dict, skills: dict[str, float | None] | None) -> float | None:
+    """A tracked node's score as shown: its skill (None = Not started), or the
+    stored score when the skills could not be read."""
+    return skills.get(node["id"]) if skills is not None else stored_score(node["mastery_score"])
+
+
 def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> dict:
     """The checklist as served. Freshness (``needs_refresh``/``warnings``) is
     reported only for a full evidence snapshot; a live snapshot (a checkmark)
-    leaves those to the client's last GET/refresh."""
+    leaves those to the client's last GET/refresh.
+
+    A topic's ``mastery_score`` is its concept's skill as every screen shows
+    it (spec §13 A160; None = Not started), and ``status`` is the one ladder's:
+    ``proficient`` from BAND_DEVELOP_MAX, ``needs_review`` when weak (below
+    BAND_NOVICE_MAX) or stale. "Mastered" is the earned badge (A158), which no
+    checklist status claims."""
+    skills = _shown_skills(scope.get("user_id"), snapshot["nodes"])
     outline = TopicOutline.model_validate(_outline_json(cache)) if cache and snapshot["payload"]["sources"] else None
     progress = list(page_all(table("topic_checklist_progress"), "topic_key,reviewed_at", filters={
         "enrollment_id": f"eq.{scope['enrollment_id']}",
@@ -375,16 +411,17 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
     for topic in outline.topics if outline else []:
         key = topic_key(topic.name)
         node = nodes.get(normalized_name(topic.name))
-        score = stored_score(node["mastery_score"]) if node else None
+        score = _shown_score(node, skills) if node else None
         studied = key in reviewed or bool(node and node["times_studied"] > 0)
         timestamps = [_parse_timestamp(reviewed.get(key)), _parse_timestamp(node.get("last_studied_at")) if node else None]
         last = max((t for t in timestamps if t), default=None)
         weak = studied and score is not None and is_weak(score)
         stale = studied and (last is None or now - last >= timedelta(days=REVIEW_AFTER_DAYS))
-        # Match the graph's presentation tier, not strict learning mastery
-        # (which also requires strong unassisted evidence). Checkmarks only
+        # The one ladder's level (lib/levels.ts): Proficient from 80%; the
+        # Mastered badge (A158) is never a checklist status. Checkmarks only
         # record study/review dates and never supply mastery evidence.
-        status = "not_started" if not studied else "needs_review" if weak or stale else "mastered" if score is not None and in_mastered_tier(score) else "in_progress"
+        proficient = score is not None and score >= BAND_DEVELOP_MAX
+        status = "not_started" if not studied else "needs_review" if weak or stale else "proficient" if proficient else "in_progress"
         linked = [assessments[a] for a in topic.assessment_ids if a in assessments]
         linked.sort(key=lambda a: (a["due_date"], a["id"]))
         urgent = bool(linked and date.fromisoformat(linked[0]["due_date"]) <= now.date() + timedelta(days=7))
@@ -393,7 +430,7 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
         # unknown, not a gap.
         prereq_gaps = [p for p in topic.prerequisites if (
             topic_key(p) not in reviewed and normalized_name(p) in nodes
-            and is_weak(stored_score(nodes[normalized_name(p)]["mastery_score"]))
+            and is_weak(_shown_score(nodes[normalized_name(p)], skills) or 0.0)
         )]
         topics.append({
             **topic.model_dump(exclude={"source_ids", "assessment_ids", "concept_ids", "parent", "prerequisites"}),
@@ -402,7 +439,7 @@ def present(scope: dict, snapshot: dict, cache: dict | None, now: datetime) -> d
             "prerequisite_gaps": prereq_gaps, "status": status, "checked": key in reviewed,
             "mastery_score": score, "last_studied_at": last.isoformat() if last else None,
             "review_reasons": (["Weak mastery"] if weak else []) + (["Review overdue"] if stale else []),
-            "priority": "high" if urgent and status != "mastered" or weak or prereq_gaps else "normal",
+            "priority": "high" if urgent and status != "proficient" or weak or prereq_gaps else "normal",
             "assessments": linked,
             "sources": [{"id": s, "label": source_labels[s]} for s in topic.source_ids if s in source_labels],
             "node_id": node["id"] if node else None,

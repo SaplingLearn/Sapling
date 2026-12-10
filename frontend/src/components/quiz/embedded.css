@@ -1,8 +1,8 @@
 @layer components {
 /* The quiz inside another surface (the Tutor's artifacts pane, PracticeRun).
 
-   The wrapper also carries `.quiz-root`, so the screens get the same tokens
-   as on /quiz; only the page paddings go (the pane has its own).
+   The wrapper also carries `.quiz-root`, so the screens get its tokens; the
+   pane supplies the padding.
 
    The pane is resizable from a 360px column to most of the room, so here the
    screens lay out by the PANE's width: each viewport query the quiz's own
@@ -10,15 +10,12 @@
    below as a query on this container, and the pane's narrowest widths get a
    step of their own. Keep the two in step.
 
-   Every rule is scoped under `.quiz-embedded`, so nothing here can reach the
-   /quiz page (this sheet stays loaded once the pane has mounted it), and so
-   it outranks the equally specific rules of the quiz's own sheets whatever
-   order the bundler puts them in. */
+   Every rule is scoped under `.quiz-embedded`, so it outranks the equally
+   specific rules of the quiz's own sheets whatever order the bundler puts
+   them in. */
 
 .quiz-embedded {
   container: quiz-embed / inline-size;
-  --quiz-pad-question: 0;
-  --quiz-pad-results: 0;
 }
 
 /* ── The question screen ─────────────────────────────────────────────── */

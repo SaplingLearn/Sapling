@@ -25,7 +25,9 @@ import { firstNextIn } from "@/lib/learnerNext";
 import type { Assignment, Session } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import { cn } from "@/lib/cn";
+import { graphUsesSkill, tierWord } from "@/lib/levels";
 import type { StudyNext } from "@/lib/studyApi";
+import { GettingStartedCard, useGettingStarted } from "./GettingStarted";
 
 type DatedAssignment = Assignment & { due_date: string };
 
@@ -293,15 +295,50 @@ export function DashboardActions({ navigate }: { navigate: (href: string) => voi
         data-testid="dashboard-action-start"
         onClick={() => navigate("/learn")}
       >
-        <Icon name="sparkle" size={14} /> Start learning
+        <Icon name="clover" size={14} /> Start learning
       </button>
     </div>
   );
 }
 
+/** The column's cards in order. A new student's Getting started card comes
+ *  first and takes the plan's place; otherwise the stage shows streak, plan,
+ *  courses and the column streak, courses, plan. */
+function columnCards(
+  stage: boolean,
+  gettingStarted: React.ReactNode,
+  streak: React.ReactNode,
+  plan: React.ReactNode,
+  courses: React.ReactNode,
+): React.ReactNode {
+  if (gettingStarted) return <>{gettingStarted}{streak}{courses}</>;
+  return stage ? <>{streak}{plan}{courses}</> : <>{streak}{courses}{plan}</>;
+}
+
 /** Whether Quiz is shown to this student (hide_quiz off): the plan's quiz item and the dashboard's suggest card need it. */
 export function useQuizShown(): boolean {
   return !useIsNavHidden()("/quiz");
+}
+
+type TodayStats = { streak: number; mastered: number; total: number; learning: number; struggling: number; unexplored: number };
+
+type LegendTier = "mastered" | "learning" | "struggling" | "unexplored";
+
+/** A count's word. On a skill graph the counts are the one ladder's levels
+ *  (lib/levels.ts): the top one is Proficient, never "mastered" (that is the
+ *  earned badge, spec §13 A158). */
+function legendWord(tier: LegendTier, onLadder: boolean): string {
+  if (tier === "unexplored" && !onLadder) return "new";
+  return tierWord(tier, onLadder).toLowerCase();
+}
+
+function masteryLegend(stats: TodayStats, onLadder: boolean) {
+  return ([
+    [legendWord("mastered", onLadder), stats.mastered, "var(--state-mastery)"],
+    [legendWord("learning", onLadder), stats.learning, "var(--state-progress)"],
+    [legendWord("struggling", onLadder), stats.struggling, "var(--state-struggle)"],
+    [legendWord("unexplored", onLadder), stats.unexplored, "var(--state-neutral)"],
+  ] as const).filter(([, n]) => n > 0);
 }
 
 export function TodayColumn(props: {
@@ -311,7 +348,7 @@ export function TodayColumn(props: {
   learnerNext?: StudyNext | null;
   assignments: DatedAssignment[];
   hasCourses: boolean;
-  stats: { streak: number; mastered: number; total: number; learning: number; struggling: number; unexplored: number };
+  stats: TodayStats;
   /** users.longest_streak, when /api/gamification/me loaded. */
   bestStreak?: number | null;
   /** YYYY-MM-DD days with XP this week (/api/gamification/activity). */
@@ -336,6 +373,8 @@ export function TodayColumn(props: {
   const stage = props.variant === "stage";
 
   const quizShown = useQuizShown();
+  // A new student's "Getting started" card takes the plan's place until it is closed.
+  const gettingStarted = useGettingStarted({ courses: Number(hasCourses), sessions: sessions.length });
   const plan = React.useMemo(
     () => buildTodayPlan({ sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown }),
     [sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown],
@@ -369,12 +408,9 @@ export function TodayColumn(props: {
     else if (item.href) navigate(item.href);
   };
 
-  const legend = ([
-    ["mastered", stats.mastered, "var(--state-mastery)"],
-    ["learning", stats.learning, "var(--state-progress)"],
-    ["struggling", stats.struggling, "var(--state-struggle)"],
-    ["new", stats.unexplored, "var(--state-neutral)"],
-  ] as const).filter(([, n]) => n > 0);
+  const onLadder = graphUsesSkill(nodes);
+  const word = (tier: LegendTier) => legendWord(tier, onLadder);
+  const legend = masteryLegend(stats, onLadder);
 
   const streakCard = (
     <>
@@ -493,7 +529,7 @@ export function TodayColumn(props: {
           {stats.total > 0 ? (
             <div className="flex items-baseline gap-1.5">
               <span className="h-serif text-3xl font-semibold leading-none">{stats.mastered}</span>
-              <span className="text-md text-text-muted">of {stats.total} concepts mastered</span>
+              <span className="text-md text-text-muted">of {stats.total} concepts {word("mastered")}</span>
             </div>
           ) : (
             <div className="text-sm text-text-muted pt-[3px]">
@@ -554,11 +590,12 @@ export function TodayColumn(props: {
     </>
   );
 
+  const welcome = gettingStarted && (
+    <GettingStartedCard state={gettingStarted} stage={stage} navigate={navigate} openCourses={openCourses} />
+  );
   return (
     <div data-testid="dashboard-today-column" data-variant={stage ? "stage" : "column"} className="flex flex-col gap-4 min-w-0 min-h-0">
-      {streakCard}
-      {stage ? planCard : coursesCard}
-      {stage ? coursesCard : planCard}
+      {columnCards(stage, welcome || null, streakCard, planCard, coursesCard)}
     </div>
   );
 }

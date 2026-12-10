@@ -1366,7 +1366,7 @@ const ANALYTICS_BOOK: RecipeBook = {
     run: async (page) => {
       await mockAnalytics(page, { hold: ["summary", "users", "cost", "errors"] });
       await openAnalytics(page);
-      await text(page, "Loading…");
+      await expect(page.getByTestId("admin-analytics-users").locator('[aria-busy="true"]')).toBeVisible();
     },
   },
   "admin-analytics/populated": {
@@ -1814,13 +1814,6 @@ const CHROME: RecipeBook = {
       await openReport(page);
       await page.getByRole("button", { name: "Submit", exact: true }).click();
       await text(page, "Describe what happened first.");
-    },
-  },
-  "toast/info": {
-    run: async (page) => {
-      await pinTimers(page, [5000]);
-      await page.goto("/quiz?concept=fx-no-such-concept");
-      await text(page, "That concept isn't in your current semester");
     },
   },
   "toast/achievement-unlock": {

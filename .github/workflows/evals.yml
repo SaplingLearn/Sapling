@@ -35,6 +35,9 @@ on:
       - 'backend/services/typesafe_client.py'
       - 'backend/services/chat_stream.py'
       - 'backend/services/ai_budget.py'
+      # ai_budget reads the student's plan limit (its daily and monthly $ caps)
+      - 'backend/services/ai_plans/**'
+      - 'backend/services/admin_audit.py'
       - 'backend/services/events_service.py'
       - 'backend/services/llm_pricing.py'
       # INJECTION_GUARD_PROMPT is part of the loop tutor's system prompt
@@ -67,7 +70,19 @@ on:
       - 'backend/services/flashcards/**'
       - 'backend/services/gradebook/**'
       - 'backend/services/quiz/**'
+      # The old quiz's helpers are quiz v2's shared ones now (algebra,
+      # identity, numbers, repetition, text live in services/quiz_v2/shared
+      # and the old paths import them), so the harness imports this package.
+      - 'backend/services/quiz_v2/**'
       - 'backend/services/study/**'
+      # Study's exam readiness (services/study/readiness.py, spec §13 A159)
+      # reads the exam-to-concept map and the outline it comes from
+      - 'backend/services/assessment_links.py'
+      - 'backend/services/topic_checklist_service.py'
+      - 'backend/services/checklist_budget.py'
+      - 'backend/services/checklist_budget_run.py'
+      - 'backend/services/checklist_receipt.py'
+      - 'backend/services/usage_receipts.py'
       - 'backend/services/study_guides/**'
       - 'backend/services/tutor/**'
       # Graph Mode's map block rides a loop turn's prompt (services/tutor/map_context.py)
@@ -150,7 +165,7 @@ jobs:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: backend/requirements.lock
-      # The hash-pinned lock, like ci.yml and e2e.yml (#694). It pins
+      # The hash-pinned lock, like ci.yml (#694). It pins
       # pydantic-evals too, so no separate install is needed.
       - name: Install backend deps from lockfile
         run: |

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
 
-export const SETTINGS_TABS = ["profile", "cosmetics", "preferences", "notifications", "data"] as const;
+export const SETTINGS_TABS = ["profile", "cosmetics", "preferences", "notifications", "plan", "data"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 export function isSettingsTab(value: string | null | undefined): value is SettingsTab {
@@ -16,6 +16,7 @@ const LABELS: Record<SettingsTab, string> = {
   cosmetics: "Cosmetics",
   preferences: "Preferences",
   notifications: "Notifications",
+  plan: "AI plan",
   data: "Data",
 };
 
@@ -28,7 +29,7 @@ const item = (on: boolean) => cn(ITEM, on ? "bg-bg-soft text-text font-semibold"
  * on a phone). Connected accounts is one of them: it lives at its own route,
  * and both routes draw this list so they read as one page.
  *
- * On `/settings` the five sections are in-page tabs (`onSelect`); on
+ * On `/settings` the six sections are in-page tabs (`onSelect`); on
  * `/settings/connections` they are links back to `/settings?tab=…`. Sign out
  * sits at the foot of the list on a wide screen; on a phone the Profile
  * section shows it instead, where a scrolling row would hide it.

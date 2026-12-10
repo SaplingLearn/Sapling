@@ -104,9 +104,35 @@ def _graph() -> dict:
     }
 
 
+from services.feature_flags import flag_on as _real_flag_on  # noqa: E402  (before any patch)
+
+
 @pytest.fixture
-def the_map(monkeypatch):
-    """The student's map, behind the real ``get_map``."""
+def graph_mode_flag(monkeypatch):
+    """`graph_mode` on for the student (every other flag as it was); set
+    `.on = False` to turn it off."""
+    from services import feature_flags
+
+    class _Flag:
+        on = True
+        reads: list = []
+
+    state = _Flag()
+    real = feature_flags.flag_on
+
+    def flag_on(key, user_id=None, *args, **kwargs):
+        if key == "graph_mode":
+            state.reads.append(user_id)
+            return state.on
+        return real(key, user_id, *args, **kwargs)
+
+    monkeypatch.setattr(feature_flags, "flag_on", flag_on)
+    return state
+
+
+@pytest.fixture
+def the_map(monkeypatch, graph_mode_flag):
+    """The student's map, behind the real ``get_map`` (``graph_mode`` on)."""
     courses = [
         {"course_id": CS, "course_code": "CS 131", "course_name": "Combinatoric Structures"},
         {"course_id": MATH, "course_code": "MA 123", "course_name": "Calculus"},
@@ -411,6 +437,65 @@ def test_a_follow_up_with_an_id_that_is_not_theirs_is_refused(
     seams.save_msg.assert_not_called()
     seams.consume_async.assert_not_called()  # refused before the session is touched
     clov_asked.assert_not_called()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_follow_up_with_a_context_is_404_while_graph_mode_is_off(
+    stream, the_map, graph_mode_flag, clov_asked, gate_on, seams,
+):
+    """Flag off for the student (or SAPLING_FLAG_GRAPH_MODE=off): the router's
+    404, before the map is read (no bridge decrypt, no plan write, no event)
+    and before the session is touched."""
+    graph_mode_flag.on = False
+    seams.store["doc"] = {"phase": "teach", "origin": "just_ask"}
+    with patch_loop("stream_structured_turn", MagicMock(side_effect=AssertionError("nothing runs"))):
+        r = _chat({"kind": "concept", "target_id": "c"}, stream=stream)
+    assert r.status_code == 404, r.text
+    assert r.json()["detail"] == map_context.FLAG_OFF_DETAIL
+    assert graph_mode_flag.reads == [UID]
+    map_mod.aget_graph.assert_not_awaited()
+    seams.save_msg.assert_not_called()
+    seams.consume_async.assert_not_called()
+    clov_asked.assert_not_called()
+
+
+def test_a_first_message_with_a_context_is_404_while_graph_mode_is_off(
+    the_map, graph_mode_flag, clov_asked, gate_on, seams,
+):
+    graph_mode_flag.on = False
+    with patch_loop("stream_structured_turn", MagicMock(side_effect=AssertionError("nothing runs"))):
+        r, seen, _ = _start({"kind": "concept", "target_id": "c"}, seams)
+    assert r.status_code == 404, r.text
+    assert seen == {}
+    map_mod.aget_graph.assert_not_awaited()
+    clov_asked.assert_not_called()
+
+
+def test_the_kill_switch_turns_the_block_off(monkeypatch, the_map, clov_asked):
+    """The real flag read: SAPLING_FLAG_GRAPH_MODE=off wins over everything."""
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from services import feature_flags
+
+    monkeypatch.setattr(feature_flags, "flag_on", _real_flag_on)
+    monkeypatch.setenv("SAPLING_FLAG_GRAPH_MODE", "off")
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(map_context.map_block(UID, GraphContext(kind="concept", target_id="c")))
+    assert refused.value.status_code == 404
+    map_mod.aget_graph.assert_not_awaited()
+    clov_asked.assert_not_called()
+
+
+def test_a_turn_without_a_context_never_reads_the_flag(graph_mode_flag):
+    import asyncio
+
+    from services.loop import teach
+
+    body = ChatBody(user_id=UID, session_id="s1", message="hi")
+    assert asyncio.run(teach._map_blocks(body)) == ()
+    assert graph_mode_flag.reads == []
 
 
 # ── The chat's first message ─────────────────────────────────────────────────

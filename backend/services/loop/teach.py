@@ -93,7 +93,9 @@ async def _map_blocks(body: ChatBody | StartSessionBody) -> tuple[str, ...]:
     one server-built block, rebuilt from the ids alone
     (services/tutor/map_context.py). An id that is not a concept on the
     student's own map is a 404, raised here before the turn opens, runs or
-    writes anything. Empty for every other turn."""
+    writes anything; so is any context while `graph_mode` is off for the
+    student (map_block checks the flag first, the router's 404). Empty for
+    every other turn."""
     ctx = body.graph_context
     return (await map_block(body.user_id, ctx),) if ctx is not None else ()
 

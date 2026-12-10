@@ -17,7 +17,7 @@ import s from "@/components/study/StudyHub.module.css";
 import type { Concept } from "@/components/study/studyModel";
 import { cn } from "@/lib/cn";
 import { LoadFailed } from "../../tutor/TutorPages";
-import { COURSE_PAGE_COPY } from "./coursePlan";
+import { COURSE_PAGE_COPY } from "./coursePlanCopy";
 import { Icon } from "@/components/Icon";
 import { CourseSection } from "./Section";
 import { SectionAction } from "../../tutor/SectionAction";

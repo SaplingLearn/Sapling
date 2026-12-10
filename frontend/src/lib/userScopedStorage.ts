@@ -1,3 +1,5 @@
+import { clearReadCache } from './readCache';
+
 /**
  * Browser storage that belongs to ONE signed-in account (#756).
  *
@@ -12,6 +14,9 @@
  * layout, graph mode, tutor rail open, the landing animation): they say
  * nothing about the person. A new per-user key belongs in the lists below.
  *
+ * The in-memory read cache (lib/readCache.ts) holds the same account's
+ * answers, so it is wiped here too.
+ *
  * Deliberately NOT here: onboarding's under-13 memory
  * (`sapling_age_gate_until:<user id>`, components/onboarding/age.ts). It is
  * per account already, and signing out and back in must not reset it.
@@ -25,8 +30,8 @@ export const USER_SCOPED_LOCAL_KEYS = [
   'sapling_onboarding_draft', // onboarding's legacy shared draft (pre-#757)
   'sapling_quiz_session', // lib/quiz/session.ts
   'sapling_quiz_prefs', // lib/quiz/session.ts + prefs.ts
-  'sapling_quiz_dismissed', // lib/quiz/session.ts
-  'sapling_concept_descriptions_v2', // lib/quiz/conceptDescriptions.ts (from the student's uploads)
+  'sapling_quiz_dismissed', // the retired quiz home's discarded attempts (stale values still cleared)
+  'sapling_concept_descriptions_v2', // the retired quiz home's concept definitions (stale values still cleared)
   'sapling_concept_descriptions_v1', // its legacy unkeyed store
   'sapling_shared_ctx', // the retired Learn screen's shared-context toggle (stale values still cleared)
   'sapling_model_pref', // the retired Learn screen's model toggle (stale values still cleared)
@@ -43,6 +48,8 @@ export const USER_SCOPED_LOCAL_KEYS = [
 export const USER_SCOPED_LOCAL_PREFIXES = [
   'sapling_onboarding_draft:', // lib/onboardingDraft.ts onboardingDraftKey(userId), #757
   'sapling.flags.v1:', // context/FlagsContext.tsx last-known flags per user, #771
+  'sapling.getting-started.v1:', // components/dashboard/gettingStartedSteps.ts: the dashboard's Getting started card
+  'sapling.tour.v1:', // components/tour/tourStore.ts: the guided tours (welcome seen, a tour queued for its page)
 ] as const;
 
 /** sessionStorage keys holding one account's data. */
@@ -66,8 +73,10 @@ function keysOf(storage: Storage): string[] {
   return keys;
 }
 
-/** Remove every user-scoped key. Never throws (storage may be unavailable). */
+/** Remove every user-scoped key and the read cache. Never throws (storage
+ * may be unavailable). */
 export function clearUserScopedStorage(): void {
+  clearReadCache();
   if (typeof window === 'undefined') return;
   try {
     const local = window.localStorage;

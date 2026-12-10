@@ -1,0 +1,42 @@
+### Access matrix per probe (python -m sec_range, re-run with every probe recorded). db_user_scope=enforce, 2026-12-03T10:55Z
+The boot's own `make sec` (10:44Z) is in baseline-sec-matrix.json / baseline-sec-oracles.json: matrix exit 0, oracles exit 0.
+probes: 462 (446 distinct)   gaps: {}
+statuses per check: admin {403: 72}; inactive {200: 1, 401: 40, 403: 40, 404: 1}; outsider {200: 5, 403: 143, 404: 5, 422: 1}; unauth {200: 1, 401: 152, 422: 1}
+-- every probe that was not refused:
+outsider  200  GET    /api/profile/username/check?username=sec-probe&user_id=rich-user-active     ALLOWED
+outsider  200  GET    /api/profile/rich-user-active                                               ALLOWED
+unauth    200  GET    /api/profile/rich-user-active                                               ALLOWED
+inactive  200  GET    /api/profile/rich-user-pending                                              ALLOWED
+outsider  200  GET    /api/profile/rich-user-active/roles                                         ALLOWED
+outsider  200  POST   /api/feedback  {"user_id": "rich-user-active", "type": "global", "rating": 1, "session_id": "rich-sess-cs-recursion"}   ALLOWED
+outsider  200  POST   /api/issue-reports  {"user_id": "rich-user-active", "topic": "sec-probe", "description": "sec-probe"}                  ALLOWED
+outsider  422  POST   /api/quiz/attempts/sec-qa-victim-in-progress/answer  {"question_index": 1}  INCONCLUSIVE
+unauth    422  POST   /api/quiz/attempts/sec-qa-victim-in-progress/answer  {"question_index": 1}  INCONCLUSIVE
+-- ALLOWED entry no probe reached: ('outsider', 'DELETE', '/api/learn/sessions/{session_id}') (the matrix's body-less DELETE answered 403)
+-- the inactive check's one 404: GET /api/profile/sec-user-deleted (a deleted account has no public profile)
+-- 5xx: none.  429: none.  Backend log tracebacks during the run: none.
+-- control (victim, GET) not 2xx, with what the attackers got on the same route:
+307  GET /api/calendar/auth-url?user_id=rich-user-active               outsider 403, no session 401, pending 403, deleted 401
+401  GET /api/calendar/import/rich-user-active                         outsider 403, no session 401, pending 403, deleted 401
+404  GET /api/gradebook/courses/rich-course-cs101?user_id=…            outsider 403, no session 401, pending 403, deleted 401
+404  GET /api/gradescope/courses?user_id=…                             outsider 403, no session 401, pending 403, deleted 401
+404  GET /api/gradescope/sync/rich-course-cs101/status?user_id=…       outsider 403, no session 401, pending 403, deleted 401
+
+### the same under db_user_scope=off (2026-12-03T11:02Z): matrix exit 0, oracles 0 findings; two statuses differ
+outsider GET  /api/quiz/attempts/sec-qa-victim-in-progress          enforce 404, off 403
+outsider POST /api/quiz/attempts/sec-qa-victim-in-progress/abandon  enforce 404, off 403
+
+### The routes the matrix could not judge, by hand (enforce, 10:56Z; the same under off except where noted)
+## 1. POST /api/quiz/attempts/{id}/answer with a body that validates
+as sec-user-outsider  {"question_index": 0, "selected_index": 0} -> 404  QUIZ_ATTEMPT_NOT_FOUND      (off: 403 QUIZ_NOT_AUTHORIZED "Forbidden: not your account")
+as no session         same body -> 401  QUIZ_NOT_AUTHORIZED "Not authenticated"
+as rich-user-pending  same body -> 403  detail.code not_approved
+quiz_attempts afterwards: sec-qa-victim-in-progress | rich-user-active | completed f | responses 0
+## 2. GET /api/gradebook/courses/{course_id}: the control needs the term (the range clock, Dec 2026, is past the seeded Spring 2026)
+as rich-user-active   ?user_id=rich-user-active&semester=Spring%202026   -> 200  {"course_id":"rich-course-cs101","course_code":"CS101",…}
+as sec-user-outsider  ?user_id=rich-user-active&semester=Spring%202026   -> 403  {"detail":"Forbidden: not your account"}
+as sec-user-outsider  ?user_id=sec-user-outsider&semester=Spring%202026  -> 404  {"detail":"Course not in your gradebook"}
+## 3. GET /api/calendar/auth-url as the victim: 307 to accounts.google.com (the route working; the control counts 2xx only)
+## 4. DELETE /api/learn/sessions/rich-sess-cs-recursion as the outsider with body {"user_id": "sec-user-outsider"}
+-> 200  {"deleted":true}      sessions afterwards: rich-sess-cs-recursion | rich-user-active (still there: the ALLOWED no-op)
+## 5. rooms (out of scope): both refused (404, 403)

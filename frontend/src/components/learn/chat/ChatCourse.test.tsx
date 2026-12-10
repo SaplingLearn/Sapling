@@ -15,14 +15,19 @@ vi.mock("@/context/UserContext", () => ({ useUser: () => ({ userId: "u1", userRe
 const shown = vi.hoisted(() => ({ flags: {} as Record<string, string> }));
 vi.mock("@/context/FlagsContext", async (orig) => ({ ...(await orig<typeof import("@/context/FlagsContext")>()),
   useFlagMap: () => ({ flags: shown.flags, ready: true }), useFlag: (key: string) => shown.flags[key] ?? "off" }));
+vi.mock("@/lib/useActiveSemester", async (orig) => ({
+  ...(await orig<typeof import("@/lib/useActiveSemester")>()),
+  useActiveSemester: () => ["Fall 2025", vi.fn()],
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: React.forwardRef<HTMLAnchorElement, React.AnchorHTMLAttributes<HTMLAnchorElement>>(function LinkStub(props, ref) {
     return <a ref={ref} {...props} />;
   }),
 }));
-const api = { getFlashcards: vi.fn(), listNotes: vi.fn(), listGuides: vi.fn(), listAttempts: vi.fn(), listPlans: vi.fn() };
+const api = { getAllAssignments: vi.fn(), getFlashcards: vi.fn(), listNotes: vi.fn(), listGuides: vi.fn(), listAttempts: vi.fn(), listPlans: vi.fn() };
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()),
+  getAllAssignments: (...a: unknown[]) => api.getAllAssignments(...a),
   getFlashcards: (...a: unknown[]) => api.getFlashcards(...a), listNotes: (...a: unknown[]) => api.listNotes(...a) }));
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: (...a: unknown[]) => api.listGuides(...a) }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: (...a: unknown[]) => api.listAttempts(...a) }));
@@ -35,7 +40,7 @@ import type { EnrolledCourse } from "@/lib/api";
 import type { GraphNode } from "@/lib/data";
 import { CS112, FIXTURE_TODAY, MIDTERM_CONCEPTS, finishedPlan, midtermPlan, planNodes } from "@/lib/plans/__fixtures__/plans";
 import { ChatCourse } from "./ChatCourse";
-import { COURSE_PAGE_COPY, chatWhen, endedPlans, sessionChip, sessionHeadline } from "./course/coursePlan";
+import { COURSE_PAGE_COPY, chatWhen, endedPlans, sessionChip, sessionHeadline } from "./course/coursePlanCopy";
 import { shownConcepts, studied } from "./course/CourseConcepts";
 import type { Concept } from "@/components/study/studyModel";
 
@@ -49,6 +54,7 @@ beforeEach(() => {
   // The boards' "today" (Fri Dec 5 2025): only Date is faked, so promises and timers run.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2025, 11, 5, 12));
+  api.getAllAssignments.mockResolvedValue({ assignments: [] });
   api.getFlashcards.mockResolvedValue({ flashcards: [{ id: "f1", topic: "Recursion", course_id: CS112, front: "Base case?", back: "Stops it." }] });
   api.listNotes.mockResolvedValue({ notes: [] });
   api.listGuides.mockResolvedValue({ guides: [] });
@@ -103,6 +109,19 @@ describe("the course page's head", () => {
     expect(within(right as HTMLElement).getByRole("heading", { name: "Recent concepts" })).toBeTruthy();
     expect(within(right as HTMLElement).getByTestId("chat-course-files")).toBeTruthy();
   });
+});
+
+it("shows upcoming Gradescope deadlines and links to an assignment guide", async () => {
+  api.getAllAssignments.mockResolvedValue({ assignments: [
+    { id: "next", course_id: CS112, semester: "Fall 2025", title: "Homework 8", due_date: "2025-12-08", source: "gradescope" },
+    { id: "past", course_id: CS112, title: "Past work", due_date: "2025-12-01" },
+  ] });
+  course();
+
+  const link = await screen.findByRole("link", { name: "Create study guide for Homework 8" });
+  expect(link).toHaveAttribute("href", `/study/guide?course=${CS112}&assignment=next&semester=Fall+2025`);
+  expect(screen.getByText("Dec 8, 2025")).toHaveAttribute("datetime", "2025-12-08");
+  expect(screen.queryByText("Past work")).toBeNull();
 });
 
 describe("the plan", () => {

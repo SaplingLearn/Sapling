@@ -88,9 +88,13 @@ def test_get_graph_week_delta(wire, monkeypatch, async_mode, history_rows):  # n
     monkeypatch.setenv("SAPLING_FLAG_ASYNC_DB_CLIENT", async_mode)
     _seed(wire)
     now = datetime.now(timezone.utc)
-    old = {"node_id": "n1", "delta": 0.5, "created_at": (now - timedelta(days=30)).isoformat()}
-    recent = {"node_id": "n1", "delta": 0.04, "created_at": (now - timedelta(days=1)).isoformat()}
-    wire.rows[("GET", "node_mastery_events")] = [old] * (history_rows - 3) + [recent] * 3
+    old = {"node_id": "n1", "delta": 0.5, "created_at": (now - timedelta(days=30)).isoformat(),
+           "event_type": "evidence", "p_before": 0.0, "p_after": 0.5}
+    recent = {"node_id": "n1", "delta": 0.04, "created_at": (now - timedelta(days=1)).isoformat(),
+              "event_type": "evidence", "p_before": 0.5, "p_after": 0.54}
+    # At least one old answer: the week's three are then not n1's first, so
+    # each moves it by its own change (a first answer counts from 0, A160).
+    wire.rows[("GET", "node_mastery_events")] = [old] * max(1, history_rows - 3) + [recent] * 3
     r = client.get("/api/graph/user_andres")
     assert r.status_code == 200, r.text
     nodes = {n["id"]: n for n in r.json()["nodes"]}

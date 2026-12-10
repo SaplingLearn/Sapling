@@ -31,10 +31,15 @@ export function GuideMenu({
   saved,
   busy,
   canExport = true,
+  quizHref,
   onSave,
   onRegenerate,
 }: {
   saved: boolean;
+  /** Quiz this guide's class (`Study Guide v2.dc.html`). Omitted where
+   *  Quiz is hidden for this student, so the menu never offers a
+   *  destination the nav gate will bounce them off. */
+  quizHref?: string | null;
   /** Export PDF prints the page: only where the page is the guide. */
   canExport?: boolean;
   /** The guide or one of its blocks is being written: it cannot be regenerated on top of that. */
@@ -82,6 +87,17 @@ export function GuideMenu({
             <MenuItem data-testid="guide-menu-save" onSelect={(e) => { e.preventDefault(); onSave(); }}>
               <Icon name="library" size={16} />
               Save to Library
+            </MenuItem>
+          )}
+          {quizHref && (
+            // Reading a guide and then having to go find the quiz is the
+            // break in attention the guide exists to avoid. The link
+            // carries `from`, so the quiz's × comes back here.
+            <MenuItem asChild>
+              <Link href={quizHref} data-testid="guide-menu-quiz">
+                <Icon name="art-check" size={16} />
+                Quiz me on this
+              </Link>
             </MenuItem>
           )}
           {canExport && (

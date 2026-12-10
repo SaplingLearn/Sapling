@@ -46,9 +46,6 @@ _PUBLIC = {
     "quiz_plan": "plan",
     "quiz_config_payload": "config",
     "submit_quiz": "submission",
-    # One stored question's identity, for the other reader of quiz attempts by
-    # question: Graph Mode's Mix-up signal (services/graph_mode/map.py).
-    "wire_question_hash": "identity",
 }
 
 __all__ = sorted(_PUBLIC)

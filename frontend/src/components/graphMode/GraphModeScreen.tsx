@@ -26,9 +26,8 @@ import type { HandOff } from "@/lib/graph/lastGraph";
 import { dashboardLayer, enteredGraphMode, freshHandOff, handBack, leftGraphMode, moveDrawing } from "@/lib/graphMode/handoff";
 import { fadeMs } from "@/lib/graphMode/transition";
 import { reportEvent, type GraphContext } from "@/lib/graphMode/api";
-import { graphModeHref } from "@/lib/graphMode/href";
+import { graphModeHref, graphModeQuizHref } from "@/lib/graphMode/href";
 import type { Action, Chip } from "@/lib/graphMode/messages";
-import { buildQuizHref } from "@/lib/quiz/source";
 import type { MapTool } from "@/lib/graphMode/types";
 import { useActiveSemester } from "@/lib/useActiveSemester";
 import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
@@ -282,11 +281,11 @@ export function GraphModeMap({ data, semester = "", reload = () => {}, pending =
     gm.selectConcept(id);
   }, [gm]);
 
-  // One quiz over the circled concepts (7.8). It comes back here, so its
-  // back button reads "Graph Mode"; the source kind is the cards' own.
+  // One quiz v2 over the circled concepts (7.8), started on arrival. It
+  // comes back here, so its back link reads "Graph Mode".
   const onQuiz = React.useCallback((ids: string[]) => {
     reportEvent(userId, { event: "lasso", count: ids.length });
-    router.push(buildQuizHref({ concepts: ids }, { kind: "dashboard", returnTo: graphModeHref({}) }));
+    router.push(graphModeQuizHref(ids));
   }, [router, userId]);
 
   const onChip = React.useCallback((chip: Chip) => {
@@ -422,6 +421,14 @@ function GraphModeBody() {
   const load = useGraphModeData(userId, semester, semesterReady);
   const marker = React.useRef<HTMLSpanElement | null>(null);
   useInertShell(marker);
+  // The shell just went inert under the map, taking focus from the link that
+  // opened it: the screen's heading holds it until the student moves on,
+  // unless something on the map already took it (a handed-over search).
+  const heading = React.useRef<HTMLHeadingElement | null>(null);
+  React.useEffect(() => {
+    const el = heading.current;
+    if (el && !el.parentElement?.contains(document.activeElement)) el.focus({ preventScroll: true });
+  }, []);
   // Read once: the hand-off of the click that brought the student here.
   const [handed] = React.useState(freshHandOff);
   const [bindDrawing, getDrawingHost] = useDashboardDrawing(handed);
@@ -449,7 +456,7 @@ function GraphModeBody() {
         <div data-testid={SCOPE} className="fixed left-0 top-0 z-50 h-dvh w-dvw overflow-clip text-text">
           <div aria-hidden="true" data-on={grounded} className={GROUND} />
           <div ref={bindDrawing} data-testid="graph-mode-morph" className={cn("pointer-events-none absolute left-0 top-0 size-full transition-opacity duration-250", (load.status === "error" || (!!data && !mapped)) && "opacity-0")} />
-          <h1 className="sr-only">Graph Mode</h1>
+          <h1 ref={heading} tabIndex={-1} data-testid="graph-mode-heading" className="sr-only outline-none">Graph Mode</h1>
           {load.status === "loading" && !preview && !handed && <p className={cn(centred, "text-md text-text-muted")}>Drawing your map…</p>}
           {load.status === "error" && (
             <div className={centred}>

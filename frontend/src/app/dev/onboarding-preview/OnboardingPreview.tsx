@@ -6,7 +6,7 @@ import { Button, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Toggle
 import { OnboardingFrame, type NoticeKind } from "@/components/onboarding/Frame";
 import { ageOn, isMinor, isUnder13 } from "@/components/onboarding/age";
 import { EMPTY_DRAFT, canAdvance, type Draft } from "@/components/onboarding/draft";
-import { LAST, SCREENS, screenIndex, type ConnKey, type ScreenId } from "@/components/onboarding/flow";
+import { LAST, SCREENS, inFlow, screenIndex, stepFrom, type ConnKey, type ScreenId } from "@/components/onboarding/flow";
 import type { Dob } from "@/components/onboarding/screens";
 import { useStage } from "@/components/onboarding/useStage";
 
@@ -67,6 +67,8 @@ export default function OnboardingPreview() {
   // Off: Next is always available, so any screen is one press from the next.
   const [gated, setGated] = useState(false);
   const [open, setOpen] = useState(true);
+  // The guided flow (flag guided_onboarding): no explainer screens.
+  const [guided, setGuided] = useState(false);
 
   // Straight to the screens; "Replay intro" plays the way in.
   useEffect(() => { enter(true); }, [enter]);
@@ -94,10 +96,15 @@ export default function OnboardingPreview() {
   const next = () => {
     if (!canNext) return;
     if (draft.screen === LAST) finish();
-    else goTo(draft.screen + 1);
+    else goTo(stepFrom(draft.screen, 1, guided));
   };
   const back = () => {
-    if (active && draft.screen > 0) goTo(draft.screen - 1);
+    if (active && draft.screen > 0) goTo(stepFrom(draft.screen, -1, guided));
+  };
+  const toggleGuided = () => {
+    // A screen the guided flow leaves out gives way to the one after it.
+    if (!guided && !inFlow(draft.screen, true)) goTo(stepFrom(draft.screen, 1, true));
+    setGuided(g => !g);
   };
 
   const onDob = (dob: Dob) => {
@@ -137,6 +144,7 @@ export default function OnboardingPreview() {
       onChangeBirthday={() => { setAge13("ok"); patch({ dobY: "" }); }}
       searchCourses={searchCatalog}
       courseTerm={sampleTerm}
+      guided={guided}
     >
       {/* Bottom-left, under the action row and clear of the key hints in the
           other corner (and of Next's dev badge in this one): one row at every
@@ -155,7 +163,7 @@ export default function OnboardingPreview() {
                 <Toggle
                   size="sm"
                   testid="onboarding-preview-screen"
-                  options={SCREEN_OPTIONS}
+                  options={SCREEN_OPTIONS.filter((_, i) => inFlow(i, guided))}
                   value={String(draft.screen)}
                   onChange={v => goTo(Number(v))}
                 />
@@ -166,6 +174,10 @@ export default function OnboardingPreview() {
                 <Button size="sm" className="shrink-0">States ▾</Button>
               </MenuTrigger>
               <MenuContent label="Preview states" align="end" width="w-64">
+                <MenuItem onSelect={toggleGuided}>
+                  {guided ? "Classic flow" : "Guided flow (no explainer screens)"}
+                </MenuItem>
+                <MenuSeparator />
                 <MenuItem onSelect={() => enter(false)}>Replay the intro</MenuItem>
                 <MenuItem onSelect={finish}>Play the outro</MenuItem>
                 <MenuSeparator />

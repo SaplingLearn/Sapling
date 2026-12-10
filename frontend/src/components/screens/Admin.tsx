@@ -6,11 +6,11 @@ import { Icon } from "../Icon";
 import { Avatar } from "../Avatar";
 import { RoleBadge } from "../RoleBadge";
 import { CustomSelect } from "../CustomSelect";
-import { AdminTableSkeleton } from "../Skeleton";
-import Dialog from "../Dialog";
 import { useToast } from "../ToastProvider";
 import { useConfirm } from "@/lib/useConfirm";
 import { useUser } from "@/context/UserContext";
+import { useAdminGate } from "./admin/useAdminGate";
+import { AdminConsoleSkeleton, AnalyticsTabSkeleton, AuditTabSkeleton, FeedbackTabSkeleton, UsersTabSkeleton } from "./admin/AdminSkeletons";
 import { humanizeError } from "@/lib/errorMessage";
 import {
   adminFetchUsers, adminRemoveUserAccess,
@@ -34,8 +34,12 @@ import { AnimatedNumber } from "./AnimatedNumber";
 import s from "./Admin.module.css";
 import { SearchField } from "@/components/ui/SearchField";
 import { UsersEmptyRow } from "./admin/UsersEmptyRow";
+import { RemoveAccessDialog } from "./admin/RemoveAccessDialog";
+import { AiPlansTab } from "./admin/AiPlansTab";
+import { AiUsageDialog } from "./admin/AiUsageDialog";
+import { TierChip } from "./admin/TierChip";
 
-type Tab = "users" | "allowlist" | "email" | "roles" | "flags" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
+type Tab = "users" | "allowlist" | "email" | "roles" | "plans" | "flags" | "achievements" | "cosmetics" | "analytics" | "audit" | "feedback";
 
 const RARITIES: RarityTier[] = ["common", "uncommon", "rare", "epic", "legendary"];
 const COSMETIC_TYPES: CosmeticType[] = ["avatar_frame", "banner", "name_color", "title"];
@@ -80,24 +84,23 @@ function Pager({ page, totalPages, onPage, children }: {
 }
 
 export function Admin() {
-  const { isAdmin } = useUser();
+  const gate = useAdminGate();
   const [tab, setTab] = React.useState<Tab>("users");
   // The first tab paints still; only a switch fades the new one in.
   const [switched, setSwitched] = React.useState(false);
   const m = useMotionPresets();
 
-  if (!isAdmin) {
+  if (gate === "pending") return <AdminConsoleSkeleton />;
+  if (gate === "denied") {
     return (
       <div className={s.root}>
         <TopBar breadcrumb="Admin" title="Admin Console" subtitle="Staff only" />
-        <div className={s.denied}>
-          You don&apos;t have admin access.
-        </div>
+        <div className={s.denied}>You don&apos;t have admin access.</div>
       </div>
     );
   }
 
-  const tabs: Tab[] = ["users", "allowlist", "email", "roles", "flags", "achievements", "cosmetics", "analytics", "audit", "feedback"];
+  const tabs: Tab[] = ["users", "allowlist", "email", "roles", "plans", "flags", "achievements", "cosmetics", "analytics", "audit", "feedback"];
 
   return (
     <div className={s.root}>
@@ -130,6 +133,7 @@ export function Admin() {
         {tab === "allowlist" && <AllowlistTab />}
         {tab === "email" && <EmailBroadcastsTab />}
         {tab === "roles" && <RolesTab />}
+        {tab === "plans" && <AiPlansTab />}
         {tab === "flags" && <FeatureFlagsTab />}
         {tab === "achievements" && <AchievementWiki />}
         {tab === "cosmetics" && <CosmeticsTab />}
@@ -162,6 +166,7 @@ function UsersTab() {
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [removeFor, setRemoveFor] = React.useState<AdminUser | null>(null);
   const [toolsFor, setToolsFor] = React.useState<AdminUser | null>(null);
+  const [aiFor, setAiFor] = React.useState<AdminUser | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -227,7 +232,7 @@ function UsersTab() {
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  if (!loadedOnce) return <AdminTableSkeleton />;
+  if (!loadedOnce) return <UsersTabSkeleton />;
 
   return (
     <>
@@ -245,7 +250,7 @@ function UsersTab() {
         </div>
         <div className={s.scrollX}>
           <table className={s.table}>
-            <HeadRow cols={["User", "Email", "Roles", "Last seen", "Joined", ""]} />
+            <HeadRow cols={["User", "Email", "Roles", "AI plan", "Last seen", "Joined", ""]} />
             {/* Re-keyed per page and search, so each new page of rows staggers in. */}
             <motion.tbody key={`${committedQuery}|${page}`} variants={m.list.container} initial="hidden" animate="shown">
               {users.length === 0 && !loading && <UsersEmptyRow failed={loadFailed} query={committedQuery} onRetry={() => void load()} />}
@@ -320,6 +325,9 @@ function UsersTab() {
                       )}
                     </div>
                   </td>
+                  <td className={s.td} data-testid={`admin-user-ai-tier-${u.id}`}>
+                    {u.ai_tier ? <TierChip tier={u.ai_tier} name={u.ai_tier_name} /> : "—"}
+                  </td>
                   <td className={`${s.td} ${s.muted}`}>
                     {u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleDateString() : "—"}
                   </td>
@@ -327,6 +335,9 @@ function UsersTab() {
                     {u.created_at ? new Date(u.created_at).toLocaleDateString() : "—"}
                   </td>
                   <td className={`${s.td} ${s.actionsCell}`}>
+                    <button className="btn btn--sm btn--ghost" data-testid={`admin-user-ai-usage-${u.id}`} onClick={() => setAiFor(u)}>
+                      AI usage
+                    </button>
                     <button
                       className="btn btn--sm btn--ghost"
                       data-testid={`admin-user-account-tools-${u.id}`}
@@ -357,51 +368,8 @@ function UsersTab() {
         onConfirm={removeAccess}
       />
       <AccountToolsDialog user={toolsFor} onClose={() => setToolsFor(null)} />
+      <AiUsageDialog target={aiFor} onClose={() => setAiFor(null)} onSaved={() => void load()} />
     </>
-  );
-}
-
-/** In-page confirm for "Remove access" (never window.confirm). The middleware
- *  re-checks approval via /api/auth/me on every app page request, so the copy
- *  says they lose access on their next page load: the session itself isn't
- *  revoked, so "signed out" would overstate it. */
-function RemoveAccessDialog({ user, onCancel, onConfirm }: {
-  user: AdminUser | null;
-  onCancel: () => void;
-  onConfirm: (u: AdminUser) => Promise<void>;
-}) {
-  const [saving, setSaving] = React.useState(false);
-  if (!user) return null;
-  const who = user.name || user.email;
-
-  const confirm = async () => {
-    setSaving(true);
-    try { await onConfirm(user); }
-    finally { setSaving(false); }
-  };
-
-  return (
-    <Dialog open onClose={onCancel} size="sm" title={`Remove ${who}'s access?`}>
-      <p data-testid="admin-user-remove-body" className={s.dialogBody}>
-        They&apos;ll lose access to Sapling the next time they load a page, and move to the Allowlist as a
-        signup. Their account and data are kept, and approving them on the Allowlist lets them back in when
-        they next sign in.
-      </p>
-      <div className={s.dialogActions}>
-        <button type="button" className="btn" data-testid="admin-user-remove-cancel" onClick={onCancel}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="btn btn--primary"
-          data-testid="admin-user-remove-confirm"
-          disabled={saving}
-          onClick={() => void confirm()}
-        >
-          {saving ? "Removing…" : "Remove access"}
-        </button>
-      </div>
-    </Dialog>
   );
 }
 
@@ -839,7 +807,7 @@ function AnalyticsTab() {
     return () => { alive = false; };
   }, [toast]);
 
-  if (loading) return <AdminTableSkeleton />;
+  if (loading) return <AnalyticsTabSkeleton />;
   if (!data) return null;
 
   const { totals, signups_by_day, approvals_by_day, role_counts } = data;
@@ -1059,7 +1027,7 @@ function AuditTab() {
   React.useEffect(() => { load(); }, [load]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  if (loading && entries.length === 0) return <AdminTableSkeleton />;
+  if (loading && entries.length === 0) return <AuditTabSkeleton />;
 
   return (
     <>
@@ -1136,7 +1104,7 @@ function FeedbackTab() {
 
   React.useEffect(() => { load(); }, [load]);
 
-  if (loading) return <AdminTableSkeleton />;
+  if (loading) return <FeedbackTabSkeleton />;
 
   const when = (iso: string) => new Date(iso).toLocaleDateString();
 

@@ -41,7 +41,7 @@ export const VIEWS_COPY = {
 
 const PILLS_SHOWN = 3;
 
-const KIND_CLASS: Record<CalItem["kind"], string> = { Exam: styles.kExam, Quiz: styles.kQuiz, Homework: styles.kHomework };
+const KIND_CLASS: Record<CalItem["kind"], string> = { Exam: styles.kExam, Quiz: styles.kQuiz, Homework: styles.kHomework, Project: styles.kHomework };
 
 /** An item's kind as its mark: a diamond, a ring or a dot (beside its words). */
 export function KindMark({ kind }: { kind: CalItem["kind"] }) {
@@ -50,7 +50,7 @@ export function KindMark({ kind }: { kind: CalItem["kind"] }) {
 
 /** The kind as words, on the app's Chip (ui/Chip), its variant by meaning:
  *  an exam needs attention (warn), a quiz is news (info), homework neutral. */
-const KIND_CHIP = { Exam: "warn", Quiz: "info", Homework: "neutral" } as const;
+const KIND_CHIP = { Exam: "warn", Quiz: "info", Homework: "neutral", Project: "neutral" } as const;
 
 export function KindLabel({ kind }: { kind: CalItem["kind"] }) {
   return <Chip variant={KIND_CHIP[kind]} icon={<KindMark kind={kind} />} className="py-0.5 px-2 font-semibold">{kind}</Chip>;
@@ -194,10 +194,15 @@ function UndatedSection({ items, onOpen }: { items: CalItem[]; onOpen: ItemProps
   );
 }
 
+/** A date that came out of an uploaded syllabus (ItemCard's "From your syllabus"). */
+const fromSyllabus = (item: CalItem) => item.raw.source === "syllabus";
+
 export function AgendaView({ earlier, groups, undated = [], ...rest }: ItemProps & { earlier: CalItem[]; groups: AgendaGroup[]; undated?: CalItem[] }) {
   const [showEarlier, setShowEarlier] = React.useState(false);
+  // Whether a dated item on show is from a syllabus: the deadlines tour's words follow it.
+  const syllabus = groups.some((g) => g.items.some(fromSyllabus)) || (showEarlier && earlier.some(fromSyllabus));
   return (
-    <div className={styles.agenda} data-testid="calendar-agenda">
+    <div className={styles.agenda} data-testid="calendar-agenda" data-syllabus={syllabus || undefined}>
       {groups.length === 0 ? <p className={styles.nothing}>{VIEWS_COPY.nothingAhead}</p> : groups.map((g) => (
         <AgendaSection key={g.key} id={`calendar-${g.key}-h`} name={g.name} range={g.range} items={g.items} {...rest} />
       ))}

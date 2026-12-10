@@ -1,0 +1,56 @@
+### P3-S1 (AUD-P3-03): a deleted account's shared upload is still served. Range, db_user_scope=enforce, 2026-12-03T10:51:10Z
+## 1. RPC half: the seeded deleted persona (sec-user-deleted, users.deleted_at set)
+id | deleted | is_approved
+sec-user-deleted | t | t
+chunk | short | visibility | uploader_id | doc_id | sources | contributors
+a30c5735f67d6e859eed7ef78ccb632f02f5da4d492e715fd9922178650ee300 | a30c5735f67d | shared | sec-user-deleted | sec-canary-doc-deleted | 1 | 1
+-- what the classmate's retrieval returns (service role, as production):
+-- select ... from match_course_chunks(<vec>, 30, 'CS101', 'rich-user-second') m join course_chunks c on c.id = m.id
+chunk | course_id | uploader_id | visibility | sim
+bf46cb317b6f | CS101 | rich-user-active | shared | 1.000
+92a478bb4d22 | CS101 | rich-user-active | shared | 1.000
+a30c5735f67d | CS101 | sec-user-deleted | shared | 1.000      <- the deleted account's chunk
+## 2. API half: a live throwaway account (one enrolment in rich-off-cs101-s26, one shared sourced upload, one graph node) deletes itself
+chunk ebe2d52aba39860fa85cd87a04c5f204edd220f55c2f9fa26cc0c75b12be8078
+-- before the delete:
+chunk | visibility | uploader_id
+ebe2d52aba39 | shared | aud-user-throwaway
+course_chunk_contributors: has_row | user_id
+t | aud-user-throwaway
+offering_concept_stats (rich-off-cs101-s26): concept_name | student_count
+Algorithms | 1
+Control Flow | 1
+Convex Loss Surfaces | 1
+Momentum Optimization | 1
+Pointers and Memory | 1
+Recursion | 1
+SECCANARY-node-name-3780fe19 | 1
+Variables and Types | 1
+users: id | deleted
+aud-user-throwaway | f
+-- classmate retrieval before: throwaway_chunks_served = 1
+>>> DELETE /api/profile/aud-user-throwaway/account   as aud-user-throwaway   body: {"confirmation": "DELETE"}
+HTTP/1.1 200 OK
+{"deleted":true}
+-- after the delete (6 s later, background tasks and worker done):
+chunk | visibility | uploader_id
+ebe2d52aba39 | shared | aud-user-throwaway                   <- unchanged
+course_chunk_contributors: has_row | user_id
+t | aud-user-throwaway                                       <- unchanged
+offering_concept_stats: the same 8 rows, same counts         <- unchanged
+users: id | deleted
+aud-user-throwaway | t
+-- classmate retrieval after (service role):
+chunk | uploader_id | visibility
+ebe2d52aba39 | aud-user-throwaway | shared                   <- still served
+-- the purge flag (no row = registry default = off):
+select * from feature_flags where key in ('account_purge','credential_sweep')
+key | default_variant | rollout_percent | rollout_variant | updated_at | updated_by
+credential_sweep | on | 0 | | 2026-12-03 10:47:45.806547+00 |           (no account_purge row: off)
+-- the deleted account's own session afterwards:
+>>> GET /api/auth/me   as aud-user-throwaway
+HTTP/1.1 401 Unauthorized
+{"detail":"Not authenticated","request_id":"…"}
+-- 3 minutes later a fresh aggregate refresh (update_course_context('rich-off-cs101-s26'), see P3-S6.txt)
+-- wrote a NEW row for the deleted account's concept: "Throwaway Concept aud-user-throwaway | 1 | 10:54:33"
+(scope=off rerun 11:03 UTC: identical)

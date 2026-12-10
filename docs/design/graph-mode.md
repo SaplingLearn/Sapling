@@ -109,7 +109,7 @@ it. The browser keeps layout, motion and copy.
 | **Map and Key.** The minimap moves the view; the Key lights one status | `MapPanel.tsx` | `constants.key_order` |
 | **Route here**, **What's under this?**, **What if I master this?** on the concept card and the toolbar's wand; the route and what-if bars | `useMapTools.ts`, `GraphModeToolbar.tsx`, `lines.ts` | `POST /route`, `/trace`, `/what-if` |
 | **Plan these** stores what is pretended; Ready now then tags it "In your plan" | `useGraphMode.ts::planThese` | `POST /plan` → `study_plan_items` |
-| **Circle to quiz** (lasso, 2 to 6 concepts, behind `quiz_multi_concept`): one quiz over the circled concepts | `GraphModeOverlay.tsx`, the lasso bar | `buildQuizHref({ concepts })`, `concept_node_ids` on the quiz |
+| **Circle to quiz** (lasso, 2 to 6 concepts, behind `quiz_multi_concept`): opens quiz v2 on the circled concepts, back to Graph Mode | `GraphModeOverlay.tsx`, the lasso bar, `lib/graphMode/href.ts::graphModeQuizHref` | `/quiz?concepts=…&start=1` (quiz v2's `POST /api/quiz/v2/sessions`) |
 | **Clov** is the tutor: a fixed line per action (dots, then typed), chips, "Another tip", and a question box whose answer streams in. A typed question opens a "just ask" chat on the loop tutor (`origin: "just_ask"`), and every turn carries `graph_context`: the server checks the ids are the student's and adds the map as one context block (`services/tutor/map_context.py::map_block`). Read-only: the loop tutor's two read tools, no tool of Clov's own (owner, 2026-12-07), no artifact step, and a just-ask chat grades nothing. Voice controls under `voice_tutor`; no question box under `hide_tutor` | `ClovPanel.tsx`, `useClovChat.ts`, `messages.ts` | `/api/learn/loop/start-session/stream`, `/api/learn/loop/chat/stream` |
 | Search with `/`, zoom, fit, hide panels, compress all, the Course / Mastery colour switch (shared with the dashboard), Exit | `GraphModeToolbar.tsx` | — |
 | **The transition.** The dashboard's own drawing is carried over and morphs into the map: every concept travels from where the dashboard drew it, the two looks cross-fade, the cards and side nav fade. Exit plays it backwards. A direct link, a resized window or reduced motion fades instead | `lib/graphMode/transition.ts` (pure maths), `handoff.ts`, `useMorph.ts`, `DashboardStage.tsx` (`GraphModeLink`, `arriveOnDashboard`) | `lib/graph/lastGraph.ts` |
@@ -252,7 +252,7 @@ worker running.
 
 - **Backend:** `tests/test_graph_mode_*.py` (model, status, paths, forecast,
   exams, lenses, signals, plan, bridges and their job, map, routes, tools),
-  `test_quiz_multi_concept.py`, `test_tutor_graph_mode.py`,
+  `test_tutor_graph_mode.py`,
   `test_concept_bridges_agent.py`.
 - **Frontend unit:** `lib/graphMode/*.test.ts` (camera, drawing, shape,
   transition, href, the dashboard card's statuses),

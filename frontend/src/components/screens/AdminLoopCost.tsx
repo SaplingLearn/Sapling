@@ -12,6 +12,7 @@
  */
 
 import type { LoopCostBlock, LoopCostPerGain, LoopCostWindow } from "@/lib/types";
+import { fmtUsd } from "@/lib/money";
 import { AnimatedNumber } from "./AnimatedNumber";
 import { StaggerBody, StaggerRow } from "./admin/adminMotion";
 import t from "./admin/adminTable.module.css";
@@ -21,15 +22,6 @@ const th = t.th;
 const thNum = `${t.th} ${t.num}`;
 const td = t.td;
 const tdNum = `${t.td} ${t.num}`;
-
-/** Dollars: cents from $1 up, three significant digits below (sub-cent costs
- *  stay readable), and a floor below $0.0001. */
-export function fmtUsd(v: number | null | undefined): string {
-  if (v == null) return "—";
-  if (v === 0) return "$0";
-  if (Math.abs(v) < 0.0001) return v > 0 ? "<$0.0001" : ">-$0.0001";
-  return `$${Math.abs(v) >= 1 ? v.toFixed(2) : String(Number(v.toPrecision(3)))}`;
-}
 
 function fmtCi(ci: [number | null, number | null] | null): string | null {
   if (!ci) return null;

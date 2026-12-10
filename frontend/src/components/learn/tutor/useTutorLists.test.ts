@@ -32,6 +32,24 @@ describe("useTutorLists", () => {
     expect(api.getDocuments).not.toHaveBeenCalled();
   });
 
+  it("reads the recents again for a session they do not list (a start) and a close, never for a switch to a listed one (owner, 2026-12-07)", async () => {
+    api.getSessions.mockResolvedValue({ sessions: [{ id: "s1", topic: "Recursion" }, { id: "s2", topic: "Graphs" }] });
+    api.getDocuments.mockResolvedValue({ documents: [] });
+    type P = { sessionId: string | null; sessionClosed: boolean };
+    const { result, rerender } = renderHook((p: P) => useTutorLists({ userId: "u1", ...p }), { initialProps: { sessionId: "s1", sessionClosed: false } as P });
+    await waitFor(() => expect(result.current.recent).toHaveLength(2));
+    rerender({ sessionId: null, sessionClosed: false }); // let go (a switch to another course)
+    rerender({ sessionId: "s2", sessionClosed: false }); // a listed one
+    await Promise.resolve();
+    expect(api.getSessions).toHaveBeenCalledTimes(1);
+    api.getSessions.mockResolvedValue({ sessions: [{ id: "s9", topic: "New" }, { id: "s1", topic: "Recursion" }, { id: "s2", topic: "Graphs" }] });
+    rerender({ sessionId: "s9", sessionClosed: false }); // a start
+    await waitFor(() => expect(result.current.recent).toHaveLength(3));
+    expect(api.getSessions).toHaveBeenCalledTimes(2); // once: listed now, it is not read for again
+    rerender({ sessionId: "s9", sessionClosed: true });
+    await waitFor(() => expect(api.getSessions).toHaveBeenCalledTimes(3));
+  });
+
   it("a failed read says so, with a retry", async () => {
     api.getSessions.mockRejectedValue(new Error("500"));
     api.getDocuments.mockRejectedValue(new Error("500"));

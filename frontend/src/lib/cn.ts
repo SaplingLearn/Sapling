@@ -9,6 +9,10 @@ const FONT_SIZES = ["2xs", "xs", "sm", "md", "base", "lg", "xl", "2xl", "3xl", "
 const RADII = ["xs", "sm", "md", "lg", "xl"];
 const SHADOWS = ["sm", "md", "lg", "inset"];
 const FONTS = ["sans", "serif", "display", "code"];
+// The band-scaled layout space (theme.css `--spacing-*`). Without these,
+// `px-page-x` is not a padding to tailwind-merge and a later `px-4` would
+// not replace it.
+const LAYOUT_SPACE = ["page-x", "page-y", "section", "column", "grid", "stack"];
 
 const merge = extendTailwindMerge({
   override: {
@@ -20,6 +24,11 @@ const merge = extendTailwindMerge({
       radius: RADII,
       shadow: SHADOWS,
       font: FONTS,
+    },
+  },
+  extend: {
+    theme: {
+      spacing: LAYOUT_SPACE,
     },
   },
 });

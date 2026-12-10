@@ -140,7 +140,7 @@ describe("conceptsForCourse", () => {
   it("warns when an unmastered concept rests on an unmastered prerequisite", () => {
     const cs = conceptsForCourse(nodes, edges, "c1", NOW);
     expect(cs[1].gap).toBe("");
-    expect(cs[2].gap).toBe("Based on B, which isn't mastered yet. You can still start, but expect to revisit it.");
+    expect(cs[2].gap).toBe("Based on B, which isn't proficient yet. You can still start, but expect to revisit it.");
   });
 
   it("survives a prerequisite cycle", () => {
@@ -219,16 +219,10 @@ describe("readiness and queue", () => {
     expect(due.map(x => x.t.id)).toEqual(["c", "b"]);
   });
 
-  it("dueReviewsQuizHref deep-links the due[] queue (W8.3b / W3.3c)", () => {
+  it("dueReviewsQuizHref opens the course's Quick Reviews when something is due (W8.3b / W3.3c)", () => {
     expect(dueReviewsQuizHref("c1", [])).toBeNull();
     expect(dueReviewsQuizHref("c1", ["arr", "loop"])).toBe(
-      "/quiz?scope=due&queue=arr%2Cloop&from=link&return=%2Fstudy%3Fcourse%3Dc1&start=1",
-    );
-  });
-
-  it("dueReviewsQuizHref falls back to course+start when wrap-up has no due ids (W3.3b)", () => {
-    expect(dueReviewsQuizHref("c1", [], { courseStartIfEmpty: true })).toBe(
-      "/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1&start=1",
+      "/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1&reviews=1",
     );
   });
 });

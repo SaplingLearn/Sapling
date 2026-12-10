@@ -288,7 +288,7 @@ function handleRootKey(e: React.KeyboardEvent, ctx: RootKeyContext) {
 
 // ── The question ───────────────────────────────────────────────────────
 
-function QuestionPrompt({ item, format }: { item: QuizItem | undefined; format: QuestionType }) {
+export function QuestionPrompt({ item, format }: { item: QuizItem | undefined; format: QuestionType }) {
   const stem = item?.question.question ?? "";
   const kind = item?.question.material_context;
   const context = kind ? MATERIAL_CONTEXT[kind] : null;
@@ -313,7 +313,7 @@ function VerdictLine({ verdict, format, correctLabel }: { verdict: Verdict; form
   return (
     <p className="quiz-question__verdict-line h-sans">
       {verdict.correctAnswer && format === "symbolic"
-        ? <>Not quite — the expected answer is{" "}
+        ? <>Not quite. The expected answer is{" "}
             <span className="quiz-question__verdict-expr">{renderParts(expressionParts(verdict.correctAnswer.trim().replace(/[.]$/, "")))}</span>.</>
         : missLine(verdict.correctAnswer, correctLabel)}
     </p>
@@ -342,7 +342,7 @@ function VerdictReading({ verdict, format, correctLabel }: { verdict: Verdict; f
   );
 }
 
-function VerdictFeedback({
+export function VerdictFeedback({
   feedbackRef,
   shown,
   format,

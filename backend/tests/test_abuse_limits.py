@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from main import app
 from services import abuse_limits, request_limits
 from tests.split_patches import patch_documents, patch_social
-from tests.upload_fixtures import PDF_BYTES, PNG_BYTES, docx_bytes
+from tests.upload_fixtures import PDF_BYTES, PNG_BYTES, docx_bytes, xlsx_bytes
 
 client = TestClient(app)
 
@@ -433,6 +433,8 @@ def _upload_sync(filename, content, content_type="application/pdf"):
     ("notes.docx", PDF_BYTES, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
     ("slides.pptx", docx_bytes(), "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
     ("notes.docx", b"PK\x03\x04 not really a zip", "application/octet-stream"),
+    ("grades.xlsx", docx_bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ("notes.docx", xlsx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
 ])
 def test_document_upload_needs_extension_and_signature(filename, content, content_type):
     r, ocr = _upload_sync(filename, content, content_type)

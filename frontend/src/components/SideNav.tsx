@@ -9,6 +9,7 @@ import { Icon } from "./Icon";
 import { ReportIssueFlow } from "./ReportIssueFlow";
 import { SaplingWordmark } from "./SaplingWordmark";
 import { useUser } from "@/context/UserContext";
+import { useScreenPrefetch } from "@/lib/useScreenPrefetch";
 import { useRetentionDue } from "@/context/RetentionDueContext";
 import type { NavItem } from "@/lib/navFeatures";
 import { useVisibleNavSections } from "@/lib/useNavSections";
@@ -206,14 +207,57 @@ function useRail(pathname: string, ref: React.RefObject<HTMLElement | null>) {
   };
 }
 
-export function SideNav() {
-  const pathname = usePathname() || "/";
-  const { userName, avatarUrl, isAdmin, isAuthenticated } = useUser();
+/**
+ * The rail as the landing page's recording of the app plays it (landing-v5
+ * reel/DashboardRecording), on a sample student: it stands on the page the
+ * recording says, under that student's name, and a destination tells the
+ * recording instead of the router. Nothing is prefetched or read for it,
+ * and it shows at every width (a phone's picture of the desktop app).
+ */
+export type NavRecording = {
+  pathname: string;
+  userName: string;
+  onNavigate: (href: string) => void;
+};
+
+/** A link's props in a recording: no prefetch, and a press goes to the
+ *  recording (the link itself never navigates). */
+function recorded(recording: NavRecording | undefined, href: string) {
+  if (!recording) return {};
+  return {
+    prefetch: false,
+    onClick: (e: React.MouseEvent) => {
+      e.preventDefault();
+      recording.onNavigate(href);
+    },
+  };
+}
+
+/** Who the rail is for and where it stands: the signed-in student on the
+ *  route, or a recording's sample student on the recording's page (no
+ *  avatar, never an admin, nothing due). */
+function useNavSubject(recording: NavRecording | undefined) {
+  const here = usePathname() || "/";
+  const user = useUser();
+  const { due } = useRetentionDue();
+  if (recording) {
+    return {
+      pathname: recording.pathname, userName: recording.userName, avatarUrl: null,
+      isAdmin: false, isAuthenticated: true, retentionDue: false, recorded: "" as const,
+    };
+  }
+  return {
+    pathname: here, userName: user.userName, avatarUrl: user.avatarUrl,
+    isAdmin: user.isAdmin, isAuthenticated: user.isAuthenticated, retentionDue: due, recorded: undefined,
+  };
+}
+
+export function SideNav({ recording }: { recording?: NavRecording } = {}) {
+  const { pathname, userName, avatarUrl, isAdmin, isAuthenticated, retentionDue, recorded: isRecorded } = useNavSubject(recording);
   const railRef = React.useRef<HTMLElement | null>(null);
   const rail = useRail(pathname, railRef);
   const { collapsed, setCollapsed } = rail;
   const sections = useVisibleNavSections();
-  const { due: retentionDue } = useRetentionDue();
   const settingsActive = isActive(pathname, "/settings");
   const [reportOpen, setReportOpen] = React.useState(false);
 
@@ -226,6 +270,7 @@ export function SideNav() {
       aria-label="Primary"
       // Hook for the pre-hydration mobile guard in globals.css (#110).
       data-app-sidenav=""
+      data-recorded={isRecorded}
       {...rail.attrs}
       className={rail.className} style={{ width, minWidth: width, paddingTop: RAIL_PAD_Y, paddingBottom: RAIL_PAD_Y, paddingLeft: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide, paddingRight: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide }}
     >
@@ -236,6 +281,7 @@ export function SideNav() {
         href="/dashboard"
         aria-label="Sapling — home"
         data-sidenav-logo=""
+        {...recorded(recording, "/dashboard")}
         className="relative block pb-3.5 box-content overflow-hidden border-b border-b-border mb-2 no-underline" style={{ height: LOGO_SLOT_HEIGHT }}
       >
         <SaplingWordmark
@@ -299,6 +345,7 @@ export function SideNav() {
               active={isActive(pathname, item.href)}
               collapsed={collapsed}
               retentionDue={retentionDue && item.href === RETENTION_NAV_HREF}
+              recording={recording}
             />
           ))}
         </React.Fragment>
@@ -370,6 +417,7 @@ export function SideNav() {
               aria-label="Settings"
               aria-current={settingsActive ? "page" : undefined}
               title={collapsed ? "Settings" : undefined}
+              {...recorded(recording, "/settings")}
               className={cn("flex items-center gap-2.5 flex-1 min-w-0 rounded-sm text-left overflow-hidden no-underline [transition:background_var(--dur-fast)_var(--ease),_color_var(--dur-fast)_var(--ease),_margin_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_height_var(--dur)_var(--ease)]", settingsActive ? "text-text" : "text-text-dim", settingsActive ? "bg-bg-soft" : "bg-transparent")} style={{ paddingTop: ROW_PAD_Y, paddingBottom: ROW_PAD_Y, paddingLeft: collapsed ? (RAIL_INNER_NARROW - AVATAR_SIZE) / 2 : ROW.wide.padX, paddingRight: collapsed ? (RAIL_INNER_NARROW - AVATAR_SIZE) / 2 : ROW.wide.padX }}
               onMouseEnter={(e) => {
                 if (settingsActive) return;
@@ -405,7 +453,7 @@ export function SideNav() {
   // The rail keeps a fixed 64px slot in the row, so opening it never moves
   // the page. Above the page's own sticky chrome, below popovers.
   return (
-    <div data-sidenav-slot="" className="relative shrink-0 h-full z-40 w-16">
+    <div data-sidenav-slot="" data-recorded={isRecorded} className="relative shrink-0 h-full z-40 w-16">
       {nav}
       {reportOpen && createPortal(<ReportIssueFlow open onClose={() => setReportOpen(false)} />, document.body)}
     </div>
@@ -431,18 +479,25 @@ function footerButton(collapsed: boolean): React.ButtonHTMLAttributes<HTMLButton
   };
 }
 
-function NavLink({ entry, active, collapsed, retentionDue = false }: {
-  entry: Entry; active: boolean; collapsed: boolean; retentionDue?: boolean;
+function NavLink({ entry, active, collapsed, retentionDue = false, recording }: {
+  entry: Entry; active: boolean; collapsed: boolean; retentionDue?: boolean; recording?: NavRecording;
 }) {
   const label = retentionDue ? `${entry.label}, retention check due` : entry.label;
+  // Hover or focus warms the screen's first reads (lib/useScreenPrefetch.ts).
+  // A recording warms nothing: its screens are the recording's own.
+  const warm = useScreenPrefetch();
+  const prefetch = recording ? () => {} : warm;
   return (
     <Link
       href={entry.href}
+      {...recorded(recording, entry.href)}
+      onFocus={() => prefetch(entry.href)}
       data-testid={`nav-link-${entry.href.slice(1)}`}
       title={collapsed ? label : undefined}
       aria-label={collapsed || retentionDue ? label : undefined}
       className="flex items-center gap-2.5 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", background: active ? NAV_ACTIVE_BG : "transparent", color: active ? "var(--text)" : "var(--text-dim)", fontWeight: active ? 600 : 400, transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`, textDecoration: "none" }}
       onMouseEnter={(e) => {
+        prefetch(entry.href);
         if (active) return;
         e.currentTarget.style.background = NAV_HOVER_BG;
         e.currentTarget.style.color = "var(--text)";

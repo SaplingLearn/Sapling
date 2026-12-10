@@ -24,7 +24,6 @@ import type { Browser, Locator, Page } from "@playwright/test";
 
 import { queryRaw } from "./support/db";
 import { expect, test } from "./support/fixtures";
-import { LOOP_TUTOR_REPLY } from "./support/quiz";
 import { mintStorageState } from "./support/session";
 import { FRONTEND_URL, USER_ACTIVE } from "./support/stack";
 
@@ -33,6 +32,12 @@ const USER_ADMIN = "rich-user-admin"; // seeded with the admin role
 const COLOR_KEY = "sapling.kg.colors";
 /** `lib/graph/nodeStyle.ts::MASTERY_PALETTE`, concepts only. */
 const MASTERY_FILLS = ["#A3B06D", "#FCC98A", "#EF908F", "#DECDC1"];
+/** Must match backend/agents/function_handlers_e2e.py::E2E_LOOP_TUTOR_REPLY
+ *  (learn-loop.spec.ts holds the same constant). */
+const LOOP_TUTOR_REPLY =
+  "Key idea: [e2e-function-model] A recursive function needs a base case it is guaranteed to reach.\n\n" +
+  "Try writing the base case for factorial before anything else.\n\n" +
+  "Which input should stop the recursion?";
 /** Clov is a chat on the loop tutor: its fixed reply's first paragraph. */
 const TUTOR_REPLY = LOOP_TUTOR_REPLY.split("\n\n")[0];
 

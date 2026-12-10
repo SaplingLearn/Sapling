@@ -8,8 +8,10 @@ same-named function in ``services/graph_mode/`` answers. The package raises
 ``GraphModeError``; this file is the only place that turns one into a status.
 
 The whole router is behind ``require_flag("graph_mode")`` — off, every path
-404s, exactly as if the feature were not deployed. The kill switch stays
-``SAPLING_FLAG_GRAPH_MODE``.
+404s for the caller's own id (or no session), exactly as if the feature were
+not deployed. The kill switch stays ``SAPLING_FLAG_GRAPH_MODE``. A session
+naming ANOTHER student's id is refused first (``_refuse_a_swap``), with the
+same 403 every self route gives a user-id swap, whatever the flag says.
 
 Every route charges one per-student budget, ``abuse_limits.GRAPH_MODE_READ``
 (spec 8.3): the tools are computed answers over the map's own read, and the
@@ -28,6 +30,7 @@ The client is ``frontend/src/lib/graphMode/api.ts`` and the hooks under
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -36,7 +39,7 @@ from starlette.concurrency import run_in_threadpool
 
 import services.graph_mode as graph_mode
 from services import abuse_limits
-from services.auth_guard import require_self
+from services.auth_guard import get_session_user_id, require_self
 from services.feature_flags import require_flag
 from services.http_cache import (
     REVALIDATE_CACHE_CONTROL,
@@ -46,7 +49,30 @@ from services.http_cache import (
 )
 from services.request_limits import aenforce_abuse_limit
 
-router = APIRouter(dependencies=[Depends(require_flag("graph_mode"))])
+def _refuse_a_swap(user_id: str, request: Request) -> None:
+    """A signed-in caller naming another student's id: 403, before the flag.
+
+    Every self route answers a user-id swap with require_self's 403; behind a
+    router-level flag 404 this router would answer it 404 while the flag is
+    off for the caller. Only the swap is decided here: no session, or the
+    caller's own id, falls through to the flag (404 while off) and then to
+    each handler's own ``require_self``. Sync, so FastAPI runs it (and the
+    guard's account read) off the event loop.
+    """
+    try:
+        session_user = get_session_user_id(request)
+    except HTTPException:
+        return  # no usable session: the flag 404s, or the handler's guard answers
+    if session_user != user_id:
+        require_self(user_id, request)
+
+
+# Order matters: FastAPI runs router dependencies in this order, so a swap is
+# refused before the flag is read.
+router = APIRouter(dependencies=[
+    Depends(_refuse_a_swap),
+    Depends(require_flag("graph_mode")),
+])
 
 
 def _answer(err: graph_mode.GraphModeError) -> HTTPException:
@@ -61,8 +87,12 @@ async def get_map(user_id: str, request: Request, semester: str | None = None):
     await aenforce_abuse_limit(abuse_limits.GRAPH_MODE_READ, user_id)
     payload = await graph_mode.get_map(user_id, semester)
     # Cheap change keys, not the built payload: a 304 skips the JSON
-    # serialization and the transfer (the read is already done).
-    etag = make_etag(user_id, semester or "", *graph_mode.change_keys(payload))
+    # serialization and the transfer (the read is already done). Today's UTC
+    # date is one: the map says day-relative things ("Not studied in 25
+    # days", an exam's days left) that move at midnight with nothing stored
+    # changing, and a 304 would keep yesterday's.
+    today = datetime.now(timezone.utc).date().isoformat()
+    etag = make_etag(user_id, semester or "", today, *graph_mode.change_keys(payload))
     # Revalidated on every read: the map is re-read straight after the
     # student's own change (Plan these, a concept added or deleted from a
     # card), and a browser answering from its 30s-fresh copy would show the
@@ -111,7 +141,9 @@ async def get_trace(
 
 
 class WhatIfBody(BaseModel):
-    pretend_ids: list[str] = Field(default_factory=list)
+    # Bounded at parse time too, so an oversized list is refused before it is
+    # read; the package's TooMany is the same cap.
+    pretend_ids: list[str] = Field(default_factory=list, max_length=graph_mode.MAX_PRETEND_IDS)
 
 
 @router.post("/{user_id}/what-if")
@@ -158,8 +190,9 @@ async def get_plan(user_id: str, request: Request):
 
 
 class PlanAddBody(BaseModel):
-    # The cap (limits.MAX_PLAN_IDS) is the package's, so its sentence answers.
-    node_ids: list[str] = Field(min_length=1)
+    # The cap is the package's (limits.MAX_PLAN_IDS, its TooMany); held at
+    # parse time too, so an oversized list is refused before it is read.
+    node_ids: list[str] = Field(min_length=1, max_length=graph_mode.MAX_PLAN_IDS)
     source: graph_mode.PlanSource
 
 
@@ -177,7 +210,7 @@ async def add_to_plan(user_id: str, body: PlanAddBody, request: Request):
 
 
 class PlanRemoveBody(BaseModel):
-    node_ids: list[str] = Field(min_length=1)
+    node_ids: list[str] = Field(min_length=1, max_length=graph_mode.MAX_PLAN_IDS)
 
 
 @router.delete("/{user_id}/plan")

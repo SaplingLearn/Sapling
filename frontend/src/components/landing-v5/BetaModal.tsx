@@ -34,9 +34,9 @@ import { cn } from "@/lib/cn";
  *  Waitlist perks first, the newsletter's last — phones show only the
  *  first two. */
 const PERKS = [
-  { dot: '#445D22', title: 'New features, first.', body: 'Every study mode, knowledge tool, and capability before anyone else sees it.' },
-  { dot: '#8A63D2', title: 'Your input shapes what we build.', body: 'Early polls, roadmap previews, and a direct line to the people building it.' },
-  { dot: '#D97706', title: 'Real notes from the team.', body: "What we're figuring out as we build. Honest, occasional, and worth opening." },
+  { dot: '#445D22', title: 'New features first', body: 'You try each new study tool before it reaches everyone else' },
+  { dot: '#8A63D2', title: 'A say in what we build', body: 'We send you polls and early plans, and you can write to the four of us directly' },
+  { dot: '#D97706', title: 'Notes from the team', body: 'An occasional email about what we’re working on and what we got wrong' },
 ];
 
 export function BetaModal({
@@ -111,10 +111,10 @@ export function BetaModal({
           aria-labelledby={labelId}
         >
           <h2 id={labelId} className="m-0 font-serif text-5xl leading-[1.1] font-semibold tracking-[-0.02em] text-[#1a1a1a]">
-            You&apos;re on the <span className="italic text-brand-forest">waitlist.</span>
+            You&apos;re on the waitlist
           </h2>
           <p className="mt-2.5 mx-0 mb-0 text-[17px] text-[#4b5563] italic">
-            We&apos;ll be in touch when your spot opens - The Team
+            We&apos;ll email you when your spot opens
           </p>
         </HeroCard>
       </div>
@@ -152,16 +152,13 @@ export function BetaModal({
           <SaplingWordmark width={88} />
 
           <div>
-            <div className="font-sans text-[12.5px] text-[#6b7280] mb-3.5 font-semibold">
-              Early access
-            </div>
             <h2 className="m-0 font-serif text-[44px] leading-[1.05] font-bold text-[#1a1a1a] tracking-[-0.02em]">
-              Learn early.<br />
-              <span className="italic font-extrabold text-brand-forest font-serif">Grow</span> with us.
+              Get in before<br />
+              everyone else
             </h2>
             <p className="mt-3.5 mx-0 mb-0 text-[13.5px] leading-[1.55] text-[#4b5563] max-w-90">
-              Sapling is being built alongside the students who&apos;ll use it most. Join early and
-              help shape what it becomes.
+              We&apos;re building Sapling with the students who use it, and beta testers tell us
+              what to fix and what to build next
             </p>
           </div>
 
@@ -169,7 +166,7 @@ export function BetaModal({
 
           <div>
             <h3 className="mt-0 mx-0 mb-3 font-serif text-2xl font-bold text-[#1a1a1a] tracking-[-0.02em]">
-              Beta Tester Role
+              Beta tester badge
             </h3>
             <div className="rounded-[12px] px-4 py-3 flex items-center gap-3 bg-ink-100 border border-[#D6D1C6]">
               <div className="w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 bg-[#374151] text-md font-bold text-accent-fg font-sans tracking-[0.02em]">
@@ -188,7 +185,7 @@ export function BetaModal({
               </div>
             </div>
             <p className="mt-2.5 mx-0.5 mb-0 text-[12.5px] text-[#6b7280] leading-[1.5] italic">
-              The first mark on your profile. A permanent record of showing up early.
+              It stays on your profile for good and shows you were here early
             </p>
           </div>
         </div>
@@ -198,11 +195,10 @@ export function BetaModal({
         {/* ── right: newsletter ── */}
         <div className="hero-surface ld-beta-right pt-11 px-10.5 pb-9 flex flex-col">
           <h1 id={labelId} className="ld-beta-title m-0 font-serif text-[48px] leading-[1.05] font-semibold tracking-[-0.025em] text-[#1a1a1a]">
-            Join the{' '}
-            <span className="italic font-extrabold text-brand-forest font-serif">Waitlist</span>
+            Join the waitlist
           </h1>
           <p className="mt-3.5 mx-0 mb-0 text-[15px] text-[#4b5563] leading-[1.5]">
-            Leave your email and we&apos;ll let you in when your spot opens.
+            Leave your email and we&apos;ll let you in when your spot opens
           </p>
 
           <div className="ld-beta-perks mt-7 flex flex-col gap-4">
@@ -240,10 +236,10 @@ export function BetaModal({
               disabled={subscribing}
               className={cn("ld-betasubmit", "w-full py-3.5 px-4 rounded-md text-accent-fg text-base font-semibold tracking-[0.02em] [box-shadow:0_8px_24px_rgba(68,93,34,0.3)] border-0 [transition:all_0.18s] flex items-center justify-center gap-2 font-sans", subscribing ? "[background:#4b5563]" : "[background:var(--brand-forest)]", subscribing ? "cursor-default" : "cursor-pointer")}
             >
-              {subscribing ? 'Planting your node…' : <>Join the Waitlist <span className="opacity-70">→</span></>}
+              {subscribing ? 'Joining…' : 'Join the waitlist'}
             </button>
             <p className="mt-3 mx-0 mb-0 text-[11.5px] text-[#6b7280] text-center leading-[1.5]">
-              You&apos;ll also get our occasional newsletter while you wait.
+              You&apos;ll also get our occasional newsletter while you wait
             </p>
           </form>
         </div>

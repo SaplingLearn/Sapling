@@ -10,8 +10,9 @@ export type LoopCredit = 'full' | 'partial' | 'none';
  *  order the weight multiplies them. `hint` = help H1-H3; `recheck` = a
  *  same-session re-check (the concept's answer was shown, or this question was
  *  already checked, this session); `low_confidence` = the grader's low
- *  confidence; `multi_concept` = a multi-concept item's apex. */
-export type LoopCreditReason = 'hint' | 'recheck' | 'low_confidence' | 'multi_concept';
+ *  confidence; `multi_concept` = a multi-concept item's apex; `same_sitting`
+ *  = a later answer on the concept in the same sitting (spec §13 A157). */
+export type LoopCreditReason = 'hint' | 'recheck' | 'low_confidence' | 'multi_concept' | 'same_sitting';
 
 /** The check-answer response fields (present on a correct verdict only;
  *  `credit_reasons` only on a partial one). */

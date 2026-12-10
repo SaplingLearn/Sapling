@@ -227,7 +227,10 @@ def test_with_the_loop_on_no_flush_calls_the_model_not_even_on_a_tier_change(loo
     # than its 4-decimal rounding — the trajectory this test was written on
     db.one("graph_nodes", id="n1")["mastery_score"] = BKT_L0
     run = _agent()
-    with _world(db, run) as atomic:
+    # This test pins the class aggregates' refresh, not the same-sitting rule
+    # (spec §13 A157): its back-to-back flushes stand for answers on separate
+    # days, so each counts in full, as the trajectory below was written on.
+    with _world(db, run) as atomic, patch("services.graph_service.in_same_sitting", return_value=False):
         for off in OFFERINGS:
             ccs.update_course_context(off)
         p = db.one("graph_nodes", id="n1")["mastery_score"]

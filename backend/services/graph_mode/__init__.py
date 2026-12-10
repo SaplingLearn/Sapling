@@ -56,6 +56,8 @@ from .paths import Route, WhatIf, route_to, stop_minutes, trace_chain, what_if
 from .limits import (
     LASSO_MAX,
     LASSO_MIN,
+    MAX_PLAN_IDS,
+    MAX_PRETEND_IDS,
     MAX_REPORTED_CONCEPTS,
     MAX_REPORTED_COURSES,
 )
@@ -124,6 +126,8 @@ __all__ = [
     "LASSO_MAX",
     "LASSO_MIN",
     "LensKey",
+    "MAX_PLAN_IDS",
+    "MAX_PRETEND_IDS",
     "MAX_REPORTED_CONCEPTS",
     "MAX_REPORTED_COURSES",
     "record_action",

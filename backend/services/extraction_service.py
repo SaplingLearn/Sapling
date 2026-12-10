@@ -551,6 +551,10 @@ def extract_text_from_pptx(file_bytes: bytes) -> str:
     return tesseract_backend.extract_text_from_pptx_impl(file_bytes)
 
 
+def extract_text_from_xlsx(file_bytes: bytes) -> str:
+    return tesseract_backend.extract_text_from_xlsx_impl(file_bytes)
+
+
 # Cached extractions can live a long time: the same file bytes produce the same
 # text for a given engine config.
 #
@@ -597,7 +601,7 @@ def _ocr_cache_key(file_bytes: bytes) -> str:
 
 
 def extract_text_from_file(file_bytes: bytes, filename: str, content_type: str) -> str:
-    """Extract raw text from a PDF, DOCX, PPTX, plain-text, or image file.
+    """Extract raw text from a PDF, DOCX, PPTX, XLSX, plain-text, or image file.
 
     Content-addressed cache (#97): re-extracting the same bytes (re-uploads,
     retries, resubmissions) is a Redis hit instead of a full OCR run. Keyed on
@@ -623,7 +627,7 @@ def extract_text_from_file(file_bytes: bytes, filename: str, content_type: str) 
 
 
 def _extract_text_from_file_uncached(file_bytes: bytes, filename: str, content_type: str) -> str:
-    """Extract raw text from a PDF, DOCX, PPTX, plain-text, or image file."""
+    """Extract raw text from a PDF, DOCX, PPTX, XLSX, plain-text, or image file."""
     lower = filename.lower()
     if content_type == "text/plain" or lower.endswith(".txt"):
         return _clean_text(file_bytes.decode("utf-8", errors="replace"))
@@ -644,5 +648,9 @@ def _extract_text_from_file_uncached(file_bytes: bytes, filename: str, content_t
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ):
         return extract_text_from_pptx(file_bytes)
+    if lower.endswith(".xlsx") or content_type in (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ):
+        return extract_text_from_xlsx(file_bytes)
     else:
         return extract_text_from_image_bytes(file_bytes)

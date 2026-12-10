@@ -1121,7 +1121,7 @@ describe("Onboarding: Connect", () => {
     expect(chosen.textContent?.trim()).toBe("Will connect after setup");
     expect(screen.queryByText(/Connected ✓/)).toBeNull();
     fireEvent.click(continueBtn());
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/gradebook"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/settings/connections"));
   });
 
   it("a chosen account can be un-chosen", async () => {
@@ -1134,7 +1134,7 @@ describe("Onboarding: Connect", () => {
     expect(screen.getByTestId("onboarding-connect-gradescope").textContent).toBe("Connect");
   });
 
-  it("Google Calendar is a full page load to its consent flow, back to the gradebook when Gradescope was chosen too", async () => {
+  it("Google Calendar is a full page load to its consent flow, back to Connected accounts when Gradescope was chosen too", async () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign, reload: vi.fn() });
     seedDraft("user_a", { ...AT_CONNECT, conn: { gradescope: true } });
@@ -1145,7 +1145,7 @@ describe("Onboarding: Connect", () => {
     expect(screen.getByTestId("onboarding-consent").textContent).toContain("Google will ask for your permission");
     fireEvent.click(screen.getByTestId("onboarding-consent-continue"));
     fireEvent.click(continueBtn());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("/api/calendar/auth-url?user_id=user_a&next=%2Fgradebook"));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/api/calendar/auth-url?user_id=user_a&next=%2Fsettings%2Fconnections"));
     expect(replace).not.toHaveBeenCalled();
   });
 
@@ -1366,5 +1366,149 @@ describe("Onboarding: the studies screen (year, major, minor)", () => {
     render(<Onboarding />);
     await screen.findByRole("heading", { level: 1, name: "Where do you study?" });
     await waitFor(() => expect(storedDraft()).toMatchObject({ flow: DRAFT_FLOW, screen: 2, done: [0] }));
+  });
+});
+
+describe("Onboarding: guided (flag guided_onboarding)", () => {
+  beforeEach(() => {
+    resetAll();
+    fetchFlags.mockImplementation(async () => ({ guided_onboarding: "on" }));
+  });
+  afterEach(cleanup);
+
+  const AT_COURSES = { ...AT_CONNECT, screen: COURSES_SCREEN, done: [0, 1, 2], termsEnd: false, termsOk: false, privEnd: false, privOk: false };
+  const step = () => screen.getByTestId("onboarding-step").textContent;
+  /** The stepper's pills: one a chapter. */
+  const pills = () => screen.getByTestId("onboarding-step").nextElementSibling!.children.length;
+  /** Flags that arrive when the test says so. */
+  function lateFlags() {
+    let arrive: (flags: Record<string, string>) => void = () => {};
+    fetchFlags.mockImplementation(() => new Promise(resolve => { arrive = resolve; }));
+    return (flags: Record<string, string>) => act(async () => { arrive(flags); });
+  }
+
+  /** From the courses to the Terms, as the guided flow goes. */
+  async function reachTerms() {
+    seedDraft("user_a", AT_COURSES);
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-course-search");
+    await waitFor(() => expect(step()).toBe("Step 4 of 6: Your courses"));
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "Terms of Service" });
+  }
+
+  it("counts six chapters from the first screen", async () => {
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-name");
+    await waitFor(() => expect(step()).toBe("Step 1 of 6: About you"));
+    expect(pills()).toBe(6);
+  });
+
+  it("goes from the courses straight to the terms: no explainer, goal or plan screen", async () => {
+    await reachTerms();
+    expect(step()).toBe("Step 5 of 6: Terms");
+    expect(storedDraft()).toMatchObject({ screen: 7, done: [0, 1, 2, 3] });
+    // Back passes over the same screens.
+    fireEvent.click(screen.getByTestId("onboarding-back"));
+    await screen.findByTestId("onboarding-course-search");
+    expect(step()).toBe("Step 4 of 6: Your courses");
+  });
+
+  it("Finish is the classic one: the save, then the dashboard, with no step in between", async () => {
+    submitOnboardingProfile.mockResolvedValueOnce({ ok: true, courses_linked: 1 });
+    await reachTerms();
+    await agreeToLegal();
+    // The Connect screen is the last one: nothing about a goal, a plan or a first map.
+    expect(step()).toBe("Step 6 of 6: Connect your accounts");
+    expect(heading().textContent).toBe("Connect your accounts");
+    fireEvent.click(await screen.findByText("Finish"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
+    // The save is the classic flow's, key for key.
+    expect(Object.keys(submitOnboardingProfile.mock.calls[0][0]).sort()).toEqual([
+      "accepted_privacy_version", "accepted_terms_version", "course_ids", "first_name", "last_name",
+      "majors", "minors", "under_18", "user_id", "year",
+    ]);
+    expect(markOnboarded.mock.invocationCallOrder[0]).toBeLessThan(replace.mock.invocationCallOrder[0]);
+    expect(storedDraft()).toBeNull();
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("a failed save comes back to the Connect screen, as the classic one does", async () => {
+    submitOnboardingProfile.mockRejectedValueOnce(new Error("boom"));
+    await reachTerms();
+    await agreeToLegal();
+    fireEvent.click(await screen.findByText("Finish"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await waitFor(() => expect(continueBtn().disabled).toBe(false));
+    expect(continueBtn().textContent).toBe("Finish");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("flags that arrive on a shared screen only change the count", async () => {
+    const arrive = lateFlags();
+    seedDraft("user_a", AT_COURSES);
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-course-search");
+    expect(step()).toBe("Step 4 of 7: Your courses");
+    await arrive({ guided_onboarding: "on" });
+    expect(step()).toBe("Step 4 of 6: Your courses");
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "Terms of Service" });
+  });
+
+  it("flags that arrive after the courses leave the visit classic: nothing changes under the student", async () => {
+    const arrive = lateFlags();
+    seedDraft("user_a", AT_COURSES);
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-course-search");
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "Your notes become a map." });
+    await arrive({ guided_onboarding: "on" });
+    expect(heading().textContent).toBe("Your notes become a map.");
+    expect(step()).toBe("Step 5 of 7: Get to know Sapling");
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "More than a map." });
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "Terms of Service" });
+    expect(step()).toBe("Step 6 of 7: Terms");
+    // Back is the classic one too.
+    fireEvent.click(screen.getByTestId("onboarding-back"));
+    await screen.findByRole("heading", { level: 1, name: "More than a map." });
+  });
+
+  it("a draft resumed past the courses before the flags are in stays classic", async () => {
+    const arrive = lateFlags();
+    seedDraft("user_a", { ...AT_COURSES, screen: 7, done: [0, 1, 2, 3, 4] });
+    render(<Onboarding />);
+    await screen.findByRole("heading", { level: 1, name: "Terms of Service" });
+    expect(step()).toBe("Step 6 of 7: Terms");
+    await arrive({ guided_onboarding: "on" });
+    expect(step()).toBe("Step 6 of 7: Terms");
+    expect(pills()).toBe(7);
+  });
+
+  it("a draft resumed on an explainer screen keeps it, and the classic count", async () => {
+    seedDraft("user_a", { ...AT_COURSES, screen: 5, done: [0, 1, 2, 3] });
+    render(<Onboarding />);
+    await screen.findByRole("heading", { level: 1, name: "Your notes become a map." });
+    await act(async () => {});
+    expect(heading().textContent).toBe("Your notes become a map.");
+    expect(step()).toBe("Step 5 of 7: Get to know Sapling");
+  });
+
+  it("off, the flow is the classic one", async () => {
+    fetchFlags.mockImplementation(async () => ({}));
+    seedDraft("user_a", AT_COURSES);
+    render(<Onboarding />);
+    await screen.findByTestId("onboarding-course-search");
+    await act(async () => {});
+    expect(step()).toBe("Step 4 of 7: Your courses");
+    expect(pills()).toBe(7);
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "Your notes become a map." });
+    expect(step()).toBe("Step 5 of 7: Get to know Sapling");
+    fireEvent.click(continueBtn());
+    await screen.findByRole("heading", { level: 1, name: "More than a map." });
+    expect(continueBtn().textContent).toBe("Read the terms");
   });
 });

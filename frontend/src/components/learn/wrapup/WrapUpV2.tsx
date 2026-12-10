@@ -9,7 +9,7 @@
 import React from "react";
 import type { LoopCloseConcept, LoopCloseResponse } from "@/lib/api";
 import { LEVEL_WORDS, levelFor, type SkillLevel } from "@/lib/levels";
-import { BUBBLE, TUTOR_ROW } from "../../chat/ChatPanel";
+import { BUBBLE, TUTOR_ROW, TutorMark } from "../../chat/ChatPanel";
 import { WrapUpRating } from "../WrapUpRating";
 
 export const WRAPUP_COPY = {
@@ -57,6 +57,7 @@ export function WrapUpV2({ close, names, rating, headingRef, summary, goalLine }
   const ifThen = rec.if_then.trim();
   return (
     <div className={TUTOR_ROW} data-testid="loop-wrapup-v2">
+      <TutorMark />
       <div ref={headingRef} tabIndex={-1} className={`${BUBBLE} outline-none`} data-testid="loop-close-headline">
         <p className="m-0" data-testid="loop-close-summary">{wrapLead(rec.concepts, names, !!summary)}</p>
       </div>

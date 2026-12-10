@@ -95,7 +95,7 @@ personalisation. It is not a privacy inventory.
 
 | Table | Personal columns | Purpose | Encrypted | Readers | Retention | Third parties | Verified |
 |---|---|---|---|---|---|---|---|
-| `quiz_attempts` | `questions_json`, `answers_json`, `score`, `total`, `difficulty`, `mastery_before/after`, `exam_days_away`, `abandoned_at`, `concept_node_ids` (plaintext node ids of a multi-concept quiz) | Quiz history | Partial: `questions_json`, `answers_json`. The score columns are plaintext. | Owner (`/api/quiz/*`) | No student delete found. Wiped. | ANT (quiz generation and grading context) | M: `0025`, `20260813013547`, `20260822090747`, `20261207033203` |
+| `quiz_attempts` | `questions_json`, `answers_json`, `score`, `total`, `difficulty`, `mastery_before/after`, `exam_days_away`, `abandoned_at` | Quiz history | Partial: `questions_json`, `answers_json`. The score columns are plaintext. | Owner (`/api/quiz/*`) | No student delete found. Wiped. | ANT (quiz generation and grading context) | M: `0025`, `20260813013547`, `20260822090747` |
 | `quiz_responses` | `answer_text`, `selected_index`, `is_correct`, `time_ms`, `confidence` | Per-question answers | Partial: `answer_text`. Timing and confidence are plaintext. | Owner | Cascades from attempts | ANT (written answers are graded) | M: `20260812214402`, `20261018010000` |
 | `quiz_context` | `context_json` | Model-written learner profile per concept | Yes | Owner; Service | Wiped | ANT (the prompt includes the student's **display name**) | M: `0025`; C: `services/quiz/submission.py:451`, `prompts/quiz_context_update.txt` |
 

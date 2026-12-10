@@ -153,16 +153,24 @@ def test_a_graph_context_with_a_postgrest_shaped_id_is_refused(db_conn, node_id)
 
 def test_a_graph_context_of_the_callers_own_node_is_told_from_their_rows(db_conn):
     from models import GraphContext
+    from services import graph_mode
     from services.graph_mode import pct
     from services.tutor import map_context
 
     before, events = _victim_graph(db_conn), _victim_events(db_conn)
     node_id = "rich-node-cs-pointers"
-    name, score = before[node_id]
+    name, _stored = before[node_id]
+    # The block states the concept's mastery as the map draws it: on the
+    # learner model's skill (services/graph_mode/skill.py), which is not the
+    # stored graph_nodes.mastery_score once the concept has graded evidence.
+    # So the expected percent comes from the student's own map read.
+    shown = next(
+        n for n in _run(graph_mode.get_map(USER_ACTIVE))["nodes"] if n.get("id") == node_id
+    )
     ctx = GraphContext(kind="concept", target_id=node_id)
     block = _run(map_context.map_block(USER_ACTIVE, ctx))
     assert f"Concept: {name}" in block
-    assert f"Mastery: {pct(score)}%" in block
+    assert f"Mastery: {pct(shown['mastery_score'])}%" in block
     # Being told about the map writes nothing.
     assert _victim_graph(db_conn) == before
     assert _victim_events(db_conn) == events

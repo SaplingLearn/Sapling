@@ -404,6 +404,11 @@ SERVICE_ROLE_NARROWED: dict[str, frozenset[str]] = {
     "misconception_attempts": frozenset({"SELECT", "INSERT"}),
     "learning_prequestions": frozenset({"SELECT", "INSERT"}),
     "learning_self_explanations": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    # Quiz v2 §3.4: an action a student took is a fact about the past, and
+    # nothing in the product edits one. chunk_profiles is deliberately NOT
+    # here: a re-indexed document re-profiles its chunks, so that table needs
+    # its UPDATE.
+    "quiz_v2_item_events": frozenset({"SELECT", "INSERT"}),
 }
 
 
@@ -463,6 +468,7 @@ def test_postgrest_refuses_every_table_to_the_anon_key(db_conn):
 # Every function the backend calls through PostgREST (`db.connection.rpc`), as
 # service_role.
 BACKEND_RPCS = frozenset({
+    "ai_plan_resolve",               # services/ai_plans/limits.py (ai_budget caps, 20261207205241)
     "apply_mastery_delta",           # services/graph_service.py
     "canopy_metrics",                # routes/internal_metrics.py (METRICS_RPC)
     "chunk_term_affinity",           # services/rag_service.py (rag_term_preference, 20261203094242)
@@ -483,7 +489,10 @@ BACKEND_RPCS = frozenset({
     "fail_job",                      # services/jobs.py (#116)
     "heartbeat_job",                 # services/jobs.py (#116, 20261108213623)
     "jobs_overview",                 # routes/admin_jobs.py (#116, 20261109023347)
-    "llm_budget_status",             # services/llm_budget.py (#119, 20261108213311)
+    "llm_budget_status",             # pre-AI-plans gate read (#119, 20261108213311); kept for a deploy
+    "llm_spend_status",              # services/llm_budget.py (AI plans, 20261207205241)
+    "llm_top_spenders",              # services/ai_plans/spend.py (20261207205241)
+    "llm_user_spend",                # services/ai_plans/spend.py (20261207205241)
     "llm_cost_per_active_user_weekly",  # routes/admin_analytics.py (#119, 20261108213311)
     "match_course_chunks",           # services/rag_service.py
     "materialize_tutor_session",     # services/tutor_sessions.py (#117, stateless_tutor_sessions)

@@ -244,6 +244,15 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
                note="upserted on (user_id, concept_node_id); its id is never sent"),
     ColumnSpec("quiz_responses", "answer_text", JSON, key=("attempt_id", "question_index"),
                note="one row per (attempt, question): the natural key"),
+    # Quiz v2 (docs/design/quiz-v2.md §3). Every id is minted in Python before
+    # the row is sealed, so the primary key is the row key everywhere here.
+    # payload_json and key_json are SEPARATE columns on purpose: a read that
+    # serves an unanswered item must not be able to carry the key with it
+    # (learning-loop invariant 6).
+    *_cols("quiz_v2_sessions", {"plan_json": JSON, "draft_json": JSON, "title": TEXT}),
+    *_cols("quiz_v2_items", {"payload_json": JSON, "key_json": JSON, "hints_json": JSON}),
+    *_cols("quiz_v2_item_responses", {"answer_json": JSON, "feedback_json": JSON}),
+    *_cols("quiz_v2_blueprints", {"stem_summary": TEXT}),
     # Study.
     *_cols("flashcards", {"front": TEXT, "back": TEXT}),
     # The Tutor's lesson artifacts (services/tutor_artifacts/store.py mints the id first).

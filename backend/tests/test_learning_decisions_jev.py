@@ -569,30 +569,6 @@ def test_a_raw_wrong_key_is_normalised_to_its_shown_alias(seam, monkeypatch, eve
     assert (shadow["primary_value"], shadow["shadow_value"], shadow["agreement"]) == ("k2", "k2", True)
 
 
-def test_a_closed_privacy_gate_skips_shadows_and_falls_back_served(seam, monkeypatch, events):
-    """Minor 3: in production/staging without JEV_PRIVACY_GATE_RECORDED=true, a shadow is
-    not scheduled at all and a served jev decision falls back with reason privacy_gate."""
-    monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.delenv("JEV_PRIVACY_GATE_RECORDED", raising=False)
-    seen = []
-
-    def handler(request):
-        seen.append(request)
-        return httpx2.Response(500)
-
-    monkeypatch.setattr(_jev, "_transport_override", httpx2.MockTransport(handler))
-    _jev.reset_for_tests()
-    cm, _ = _gemini("no", 0.8)
-    with cm:
-        monkeypatch.setenv("DECISION_BACKEND_JUDGE_LEAK", "shadow_jev")
-        _run(lambda: seam.judge_leak(_leak(seam), deps=_deps()))
-        assert _payloads(events, "decision.shadow") == []
-        monkeypatch.setenv("DECISION_BACKEND_JUDGE_LEAK", "jev")
-        v = _run(lambda: seam.judge_leak(_leak(seam), deps=_deps()))
-    assert (v.backend, v.fallback) == ("claude", True) and seen == []
-    assert [p["reason"] for p in _payloads(events, "decision.fallback")] == ["privacy_gate"]
-
-
 # ── review fix round: shutdown (minor 7) ────────────────────────────────────
 
 

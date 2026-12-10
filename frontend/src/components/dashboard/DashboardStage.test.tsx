@@ -36,6 +36,7 @@ vi.mock("@/lib/api", () => ({
   addGraphNode: vi.fn(), deleteGraphNode: vi.fn(), getSessions: vi.fn(async () => ({ sessions: [] })),
 }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
+vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(async () => ({ sessions: [] })) }));
 vi.mock("../Icon", () => ({ Icon: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 let flags: Record<string, string> = {};
@@ -45,12 +46,12 @@ vi.mock("@/context/FlagsContext", async (importOriginal) => ({
 }));
 vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 
-import type { GraphNode } from "@/lib/data";
+import type { GraphEdge, GraphNode } from "@/lib/data";
 import { DashboardStage, PANELS_EXIT_MS, PANELS_STORAGE_KEY, STAGE_BLEED } from "./DashboardStage";
 import { PEEK_DELAY_MS } from "./useStageConcepts";
 import { GRAPH_COLOR_STORAGE_KEY } from "../graph/KnowledgeGraph";
 import { ACTIVE_SEMESTER_STORAGE_KEY } from "@/lib/useActiveSemester";
-import { readDashboardOrigin } from "@/lib/graphMode/href";
+import { markExitToDashboard, readDashboardOrigin } from "@/lib/graphMode/href";
 
 const graphModeLink = () => screen.getByTestId("dashboard-graph-mode");
 const graphColorMode = () => screen.getByTestId("graph-stub").getAttribute("data-color-mode");
@@ -61,7 +62,11 @@ const focus = {
   zoomRequest: null, zoomedCourse: null, zoomToCourse: vi.fn(),
 };
 
-function renderStage(nodes: GraphNode[] = []) {
+function renderStage(
+  nodes: GraphNode[] = [],
+  recording?: React.ComponentProps<typeof DashboardStage>["recording"],
+  edges: GraphEdge[] = [],
+) {
   render(
     <DashboardStage
       hero={<h1>Good morning, Rich</h1>}
@@ -69,7 +74,7 @@ function renderStage(nodes: GraphNode[] = []) {
       suggest={null}
       panels={<div data-testid="today-column">streak, plan, courses</div>}
       nodes={nodes}
-      edges={[]}
+      edges={edges}
       highlightId={undefined}
       focus={focus}
       conceptCount={13}
@@ -77,6 +82,7 @@ function renderStage(nodes: GraphNode[] = []) {
       userId="u1"
       reload={vi.fn()}
       focusNodeId={null}
+      recording={recording}
     />,
   );
 }
@@ -182,6 +188,12 @@ describe("DashboardStage", () => {
     }
   });
 
+  it("a recording of the stage has no frosted glass (its leaning frame would draw each blur as a box)", () => {
+    renderStage([], { history: { attempts: [], quizSessions: [], sessions: [], ensure: () => {} }, cardContainer: null });
+    expect(screen.getByTestId("dashboard-stage-hero")).toHaveTextContent("Good morning, Rich");
+    expect(document.querySelectorAll("[data-frost]")).toHaveLength(0);
+  });
+
   it("remembers hidden panels on this device", () => {
     window.localStorage.setItem(PANELS_STORAGE_KEY, "hidden");
     renderStage();
@@ -278,6 +290,50 @@ describe("DashboardStage", () => {
     expect(card).toHaveAttribute("data-card-state", "open");
     fireEvent.click(within(card).getByRole("button", { name: "Close" }));
     expect(screen.queryByTestId("stage-concept-card")).toBeNull();
+  });
+
+  describe("the concept card at rest (Graph Mode's facts only with graph_mode on)", () => {
+    const base: GraphNode = {
+      id: "a", name: "Loops", subject: "CS101", color: "#4f6bed", mastery_tier: "learning", mastery_score: 0.4, course_id: "c1",
+    };
+    const next: GraphNode = { ...base, id: "b", name: "Recursion" };
+    const needs: GraphEdge[] = [{ source: "a", target: "b", relationship_type: "prerequisite" } as GraphEdge];
+    const openRecursion = () => {
+      fireEvent.click(screen.getAllByTestId("graph-node").find((g) => g.getAttribute("data-node-id") === "b")!);
+      return screen.getByTestId("stage-concept-card");
+    };
+
+    it("with the flag off draws the server's tier line, no status tile and no Needed first row", () => {
+      renderStage([base, next], undefined, needs);
+      const card = openRecursion();
+      const status = within(card).getByTestId("stage-concept-card-status");
+      expect(status.textContent).toMatch(/^Learning · /);
+      expect(status.className).toBe("mt-1.5 text-xs text-text-dim");
+      expect(within(card).queryByTestId("stage-concept-card-links")).toBeNull();
+    });
+
+    it("with the flag on reads the concept as Graph Mode does", () => {
+      flags = { graph_mode: "on" };
+      renderStage([base, next], undefined, needs);
+      const card = openRecursion();
+      expect(within(card).getByTestId("stage-concept-card-links").textContent).toBe("Needed first 1");
+    });
+  });
+
+  it("back from Graph Mode's Exit, focus returns to the Graph Mode link; any other arrival leaves it", () => {
+    flags = { graph_mode: "on" };
+    renderStage();
+    expect(document.activeElement).not.toBe(graphModeLink());
+    cleanup();
+    markExitToDashboard();
+    renderStage();
+    expect(document.activeElement).toBe(graphModeLink());
+  });
+
+  it("a recording shows no Graph Mode link even with the flag on", () => {
+    flags = { graph_mode: "on" };
+    renderStage([], { history: { attempts: [], sessions: [] } as never, cardContainer: null });
+    expect(screen.queryByTestId("dashboard-graph-mode")).toBeNull();
   });
 
   it("search sits first in the bar", () => {

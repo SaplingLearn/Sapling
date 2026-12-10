@@ -44,7 +44,8 @@ import { Icon } from "../Icon";
 import { CoursePicker } from "../study/CoursePicker";
 import fc from "./Flashcards.module.css";
 import { useMotionPresets } from "@/lib/motion";
-import { FlashcardsSkeleton } from "../Skeleton";
+import { SkeletonBlock } from "../SkeletonBlock";
+import loadingStyles from "../flashcards/FlashcardsLoading.module.css";
 import { useUser } from "@/context/UserContext";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useLatestRequest } from "@/lib/useLatestRequest";
@@ -57,6 +58,7 @@ import { useFlashcardsPage, useTermCourses, type FlashcardsPageState } from "../
 import type { StartProgress } from "../flashcards/home/useStart";
 import { Review } from "../flashcards/review/Review";
 import rv from "../flashcards/review/review.module.css";
+import { ReviewSkeleton } from "../flashcards/review/ReviewSkeleton";
 import { studyHref } from "@/lib/toolHrefs";
 import { useIsNavHidden } from "@/lib/useNavHidden";
 
@@ -79,6 +81,7 @@ export function Flashcards({
       <PageHeader
         isMobile={isMobile}
         courses={term.courses}
+        coursesLoading={!term.coursesReady && !term.coursesFailed}
         courseId={page.courseId}
         onCourse={page.pick}
         place={page.place}
@@ -173,11 +176,13 @@ function PageBody({ page }: { page: FlashcardsPageState }) {
  * field gives way to what is being reviewed or built, and Import to the way
  * back.
  */
-function PageHeader({
-  isMobile, courses, courseId, onCourse, place, onBack, importTopic, onImported,
+export function PageHeader({
+  isMobile, courses, coursesLoading, courseId, onCourse, place, onBack, importTopic, onImported,
 }: {
   isMobile: boolean;
   courses: EnrolledCourse[];
+  /** The course list is still on its way: hold the field's place. */
+  coursesLoading: boolean;
   courseId: string;
   onCourse: (id: string) => void;
   /** null on the home. */
@@ -197,6 +202,9 @@ function PageHeader({
         {place && <span className={fc.deckName} data-testid="flashcards-deck-name">{place.label}</span>}
         {!place && courses.length > 0 && (
           <CoursePicker courses={courses} value={courseId} onChange={onCourse} fullWidth={isMobile} />
+        )}
+        {!place && courses.length === 0 && coursesLoading && (
+          <SkeletonBlock className={loadingStyles.picker} />
         )}
         <div className={fc.actions}>
           <AIDisclaimerChip />
@@ -266,7 +274,7 @@ const NO_DOCUMENTS: LibraryDocument[] = [];
 /** Arrived with `start=1`: the deck is loading, or its cards are being made. */
 function Arriving({ progress }: { progress: StartProgress | null }) {
   const m = useMotionPresets();
-  if (!progress) return <div className={rv.stage}><FlashcardsSkeleton /></div>;
+  if (!progress) return <ReviewSkeleton />;
   return (
     <div className={rv.stage}>
       {/* Replaces the skeleton once the deck is known to be in the making. */}

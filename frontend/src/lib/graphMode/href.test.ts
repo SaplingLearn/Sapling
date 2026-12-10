@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   dashboardHref,
   forgetDashboardOrigin,
   graphModeHref,
+  graphModeQuizHref,
+  markExitToDashboard,
   readDashboardOrigin,
   rememberDashboardOrigin,
+  takeExitFocus,
+  EXIT_FOCUS_MS,
 } from "./href";
+import { readEntry } from "@/lib/quizV2/entry";
 
 describe("graphModeHref", () => {
   it("is the bare route when the student was looking at nothing in particular", () => {
@@ -39,6 +44,21 @@ describe("graphModeHref", () => {
     expect(url.searchParams.get("node")).toBe("a b&c");
     expect(url.searchParams.get("semester")).toBe("Fall 2025");
     expect(url.searchParams.get("q")).toBe("a+b");
+  });
+});
+
+describe("graphModeQuizHref", () => {
+  it("starts one quiz v2 over the circled concepts and comes back to Graph Mode", () => {
+    expect(graphModeQuizHref(["a", "b"]))
+      .toBe("/quiz?concepts=a%2Cb&from=dashboard&return=%2Fdashboard%2Fgraph&start=1");
+  });
+
+  it("is read back by quiz v2's entry as asked: the concepts in order, started, Back to Graph Mode", () => {
+    const entry = readEntry(new URL(graphModeQuizHref(["b", "a", "b", " "]), "https://x.test").searchParams);
+    expect(entry.concepts).toEqual(["b", "a"]);
+    expect(entry.start).toBe(true);
+    expect(entry.back).toEqual({ label: "Graph Mode", href: "/dashboard/graph" });
+    expect(entry.entry).toBe("dashboard");
   });
 });
 
@@ -75,5 +95,23 @@ describe("the remembered dashboard origin", () => {
     // The student picked a different concept on the map: Exit must push the
     // new URL rather than go back to the old one.
     expect(readDashboardOrigin()).not.toBe(dashboardHref("b"));
+  });
+});
+
+describe("focus back from Exit", () => {
+  it("is taken once, and only right after Exit", () => {
+    expect(takeExitFocus()).toBe(false);
+    markExitToDashboard();
+    expect(takeExitFocus()).toBe(true);
+    expect(takeExitFocus()).toBe(false);
+  });
+
+  it("goes stale, so a later arrival on the dashboard keeps its own focus", () => {
+    const now = Date.now();
+    const spy = vi.spyOn(Date, "now").mockReturnValue(now);
+    markExitToDashboard();
+    spy.mockReturnValue(now + EXIT_FOCUS_MS + 1);
+    expect(takeExitFocus()).toBe(false);
+    spy.mockRestore();
   });
 });

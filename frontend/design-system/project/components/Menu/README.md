@@ -8,6 +8,12 @@ import { Menu } from "@/components/ui";
 
 ## Props
 
+### CheckBox
+
+| Prop | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `checked` | `boolean` |  |  |
+
 ### MenuSeparator
 
 | Prop | Type | Default | Notes |

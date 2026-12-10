@@ -151,7 +151,6 @@ def test_a_decision_shadow_keeps_the_course(monkeypatch):
     async def run_shadow(decision, state, sdeps, value, confidence):
         captured.append(sdeps)
 
-    monkeypatch.setattr(ld._jev, "privacy_gate_open", lambda: True)
     monkeypatch.setattr(ld, "_run_shadow", run_shadow)
     deps = SimpleNamespace(user_id="u", request_id="r", session_id="s1", feature="loop", course_id="course-1")
 

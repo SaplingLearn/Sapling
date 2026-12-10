@@ -11,7 +11,7 @@ underscores included) are unchanged, and routes/quiz.py re-exports them.
 import asyncio
 import logging
 import uuid
-from typing import Any, NamedTuple, Sequence
+from typing import NamedTuple
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -19,7 +19,7 @@ from starlette.requests import Request
 from pydantic_ai.exceptions import UsageLimitExceeded, UnexpectedModelBehavior
 
 from agents import ORCHESTRATOR_LIMITS, TOPUP_LIMITS
-from agents.quiz import quiz_agent, MultiConceptQuiz, Quiz, PROMPT_VERSION
+from agents.quiz import quiz_agent, Quiz, PROMPT_VERSION
 from agents.quiz_planned import (
     PROMPT_VERSION as PLANNED_PROMPT_VERSION,
     build_message as build_planned_message,
@@ -57,14 +57,13 @@ from services.exam_proximity import days_until_next_exam, exam_prompt_line
 from services.quiz.signals import CourseScope, QuizSignals, gather_signals
 from services.quiz.signals import prompt_block as signal_block
 from services.quiz.identity import question_hash, normalize_text, wire_question_hash
-from services.quiz.repetition import recent_question_identities
+from services.quiz_v2 import recent_question_identities
 from services import prompt_dimensions
 from services.request_context import current_request_id
 from services.quiz.attempts import _insert_attempt
 from services.quiz.grounding import (
     CourseMaterial,
     CourseRow,
-    QuizPrompt,
     _UNKNOWN_MATERIAL,
     _course_material,
     _course_row,
@@ -72,14 +71,6 @@ from services.quiz.grounding import (
     _log_rag_uncovered,
 )
 from services.quiz.limits import _daily_spend_exceeded, _refund_generate_slot
-from services.quiz.multi import (
-    QuizConcept,
-    multi_concept_prompt,
-    requested_concepts,
-    resolve_concept,
-    shared_course_id,
-    stamp_concept,
-)
 from services.quiz.practice import _renumber, _reserved_misses
 from services.quiz.wire import (
     _agent_question_to_wire,
@@ -262,17 +253,15 @@ def _quiz_user_message(
 
 def _topup_message(*, user_message: str, plan, missing: int, question_format: str,
                    concept_name: str, filled_slots: set[int], material, recent,
-                   already: str, several: bool = False) -> str:
+                   already: str) -> str:
     """#543 E2's top-up request: more questions of the requested format — or,
     under a plan (A144), the plan slots still open — naming the stems already
-    in the quiz so a deterministic model does not re-emit them. `several`: one
-    quiz over several concepts (spec 8.7), so "the same concepts"."""
+    in the quiz so a deterministic model does not re-emit them."""
     if plan is None:
         topup_msg = (
             f"{user_message}\n\n[TOP-UP] Some questions were rejected for "
             f"format errors. Generate {missing} MORE questions on the same "
-            f"{'concepts' if several else 'concept'}. Remember: "
-            f"{_topup_format_rule(question_format)}"
+            f"concept. Remember: {_topup_format_rule(question_format)}"
         )
     else:
         topup_msg = build_planned_message(
@@ -564,16 +553,11 @@ def _record_prompt_composition(
     )
 
 
-def _agent_runner(agent, deps: SaplingDeps, model_override, output_type=None):
-    """One bounded, billed agent run: `run(message, limits) -> (Quiz, model)`.
-    `output_type` (a quiz over several concepts asks for the tagged
-    `MultiConceptQuiz`) is set per run, so every other run's schema is the one
-    it has always been."""
+def _agent_runner(agent, deps: SaplingDeps, model_override):
+    """One bounded, billed agent run: `run(message, limits) -> (Quiz, model)`."""
     run_kwargs: dict = {"deps": deps}
     if model_override is not None:
         run_kwargs["model"] = model_override
-    if output_type is not None:
-        run_kwargs["output_type"] = output_type
 
     async def _run(message: str, limits) -> tuple[Quiz, str]:
         # #544 F2: bound EACH agent run rather than the whole function.
@@ -614,20 +598,11 @@ class _QuestionCollector:
     on under-delivery therefore fired a second full generation on perfectly
     good responses."""
 
-    def __init__(
-        self, *, plan, concept_name: str, question_format: str, material,
-        concepts: Sequence[QuizConcept] | None = None,
-        material_by_concept: dict[str, CourseMaterial] | None = None,
-    ) -> None:
+    def __init__(self, *, plan, concept_name: str, question_format: str, material) -> None:
         self.plan = plan
         self.concept_name = concept_name
         self.question_format = question_format
         self.material = material
-        # Spec 8.7 (services/quiz/multi.py): one quiz over several concepts.
-        # Each question's tag is validated against these, and its provenance
-        # names the sources retrieved for ITS concept.
-        self.concepts = concepts
-        self.material_by_concept = material_by_concept or {}
         self.wire_questions: list[dict] = []
         self.seen_stems: set[str] = set()
         self.seen_hashes: set[str] = set()
@@ -640,18 +615,15 @@ class _QuestionCollector:
         # were in the prompt when the question was written, which is the honest
         # claim — the model never tells us which chunk it drew any single
         # question from.
-        self.provenance_base = self._provenance(material)
-
-    def _provenance(self, source) -> dict:
-        return {
-            "prompt_version": PROMPT_VERSION if self.plan is None else PLANNED_PROMPT_VERSION,
-            "chunk_ids": list(source.chunk_ids),
+        self.provenance_base = {
+            "prompt_version": PROMPT_VERSION if plan is None else PLANNED_PROMPT_VERSION,
+            "chunk_ids": list(material.chunk_ids),
             # Two separate facts, not one fuzzy one: whether retrieved document
             # chunks grounded the question, and whether the official catalog
             # block was present. Collapsing them into a single `grounded` made
             # a catalog-only course record every question as ungrounded.
-            "rag_grounded": source.rag_grounded,
-            "catalog": source.has_catalog,
+            "rag_grounded": material.rag_grounded,
+            "catalog": material.has_catalog,
         }
 
     def absorb(self, quiz: Quiz, model: str) -> None:
@@ -671,12 +643,6 @@ class _QuestionCollector:
                 return False
             q, spec, tags, kit = planned
         if self.question_format != _MIXED and q.type != self.question_format:
-            return False
-        # Spec 8.7: the tag is validated against the request. One that cannot
-        # be resolved is dropped like any other broken item, so it counts
-        # toward the same bounded top-up.
-        concept = resolve_concept(q, self.concepts) if self.concepts else None
-        if self.concepts and concept is None:
             return False
         # E5: identity is the dedupe key now. The stem check is kept
         # alongside it and is the COARSER of the two — a hash covers the
@@ -699,16 +665,8 @@ class _QuestionCollector:
         if kit is not None:
             from services.quiz.interaction import attach_interaction
             attach_interaction(mapped, kit)
-        stamp_concept(mapped, concept)
-        if concept is None:
-            source, provenance = self.material, self.provenance_base
-        else:
-            # A quiz over several concepts narrows the claim per question: the
-            # sources retrieved for THAT concept, not the whole quiz's.
-            source = self.material_by_concept.get(concept.id, self.material)
-            provenance = self._provenance(source)
-        mapped["provenance"] = {**provenance, "model": model}
-        mapped["material_context"] = _material_context(source)
+        mapped["provenance"] = {**self.provenance_base, "model": model}
+        mapped["material_context"] = _material_context(self.material)
         if spec is not None:
             _record_plan(mapped, spec, tags, self.plan)
             self.filled_slots.add(spec.slot)
@@ -756,7 +714,7 @@ async def _top_up(
             user_message=user_message, plan=plan, missing=missing,
             question_format=question_format, concept_name=concept_name,
             filled_slots=collector.filled_slots, material=material, recent=recent,
-            already=already, several=bool(collector.concepts),
+            already=already,
         )
         try:
             start, began = len(wire_questions), _clock()
@@ -782,73 +740,6 @@ async def _top_up(
             break
 
 
-async def _single_concept_prompt(
-    *,
-    user_id: str,
-    course_id: str | None,
-    concept_node_id: str,
-    concept_name: str,
-    difficulty: str,
-    difficulty_clause: str,
-    use_shared_context: bool,
-    request_id: str,
-    question_format: str,
-    times_studied: int | None,
-    has_graph: bool | None,
-    plan: GenerationPlan | None,
-) -> QuizPrompt:
-    """The user message for a single-concept quiz, and what grounded it.
-
-    The body is `_quiz_via_agent`'s context gathering, unchanged: it was split
-    out when a quiz over several concepts (services/quiz/multi.py) needed its
-    own version of exactly this step.
-    """
-    course_row, offering_ids = await _course_resolution(course_id)
-    course_scope = CourseScope(
-        offering_ids=offering_ids,
-        course_name=course_row.name,
-        name_failed=course_row.failed,
-    )
-    material, recent, exam_days_away, signals = await _generation_context(
-        user_id=user_id,
-        course_id=course_id,
-        concept_node_id=concept_node_id,
-        concept_name=concept_name,
-        course_row=course_row,
-        offering_ids=offering_ids,
-        course_scope=course_scope,
-        times_studied=times_studied,
-        has_graph=has_graph,
-    )
-    routing_msg = _routing_message(
-        difficulty_clause,
-        concept_name=concept_name,
-        concept_node_id=concept_node_id,
-        use_shared_context=use_shared_context,
-        exam_days_away=exam_days_away,
-        signals=signals,
-        material=material,
-        recent=recent,
-        user_id=user_id,
-        request_id=request_id,
-        question_format=question_format,
-    )
-    user_message = _quiz_user_message(
-        concept_name=concept_name, material=material, routing_msg=routing_msg,
-        plan=plan, question_format=question_format, recent=recent,
-    )
-    _record_prompt_composition(
-        material, recent, use_shared_context=use_shared_context,
-        routing_msg=routing_msg, difficulty=difficulty,
-    )
-    return QuizPrompt(
-        user_message=user_message,
-        material=material,
-        exam_days_away=exam_days_away,
-        recent=tuple(recent),
-    )
-
-
 async def _quiz_via_agent(
     *,
     user_id: str,
@@ -865,17 +756,8 @@ async def _quiz_via_agent(
     has_graph: bool | None = None,
     plan: GenerationPlan | None = None,
     gate=None,
-    concepts: Sequence[QuizConcept] | None = None,
 ) -> GeneratedQuiz:
     """Run quiz_agent and return questions in the legacy wire shape.
-
-    `concepts` makes this ONE quiz over several concepts (spec 8.7,
-    services/quiz/multi.py): the prompt is assembled per concept, the agent
-    tags each question with its concept, and a question whose tag is not one
-    of these is repaired or dropped. `concept_node_id`/`concept_name` are then
-    the first concept's, `course_id` the course they all share (or None), and
-    there is no `plan` (a plan is one concept's). Omitted, this is the
-    single-concept quiz it has always been.
 
     Learning-loop spec §13 A144/A145, both None while their flags are off
     (and then nothing below changes): `plan` runs the planned agent
@@ -919,44 +801,51 @@ async def _quiz_via_agent(
     # live in the system prompt. We just hand the agent the inputs it
     # needs and trust the prompt to drive tool calls.
     difficulty_clause = _difficulty_clause(difficulty, num_questions)
-    if concepts:
-        prompt = await multi_concept_prompt(
-            user_id=user_id,
-            concepts=concepts,
-            difficulty=difficulty,
-            difficulty_clause=difficulty_clause,
-            use_shared_context=use_shared_context,
-            request_id=request_id,
-            question_format=question_format,
-            has_graph=has_graph,
-        )
-    else:
-        prompt = await _single_concept_prompt(
-            user_id=user_id,
-            course_id=course_id,
-            concept_node_id=concept_node_id,
-            concept_name=concept_name,
-            difficulty=difficulty,
-            difficulty_clause=difficulty_clause,
-            use_shared_context=use_shared_context,
-            request_id=request_id,
-            question_format=question_format,
-            times_studied=times_studied,
-            has_graph=has_graph,
-            plan=plan,
-        )
-    user_message, material, recent = prompt.user_message, prompt.material, list(prompt.recent)
-    exam_days_away = prompt.exam_days_away
+    course_row, offering_ids = await _course_resolution(course_id)
+    course_scope = CourseScope(
+        offering_ids=offering_ids,
+        course_name=course_row.name,
+        name_failed=course_row.failed,
+    )
+    material, recent, exam_days_away, signals = await _generation_context(
+        user_id=user_id,
+        course_id=course_id,
+        concept_node_id=concept_node_id,
+        concept_name=concept_name,
+        course_row=course_row,
+        offering_ids=offering_ids,
+        course_scope=course_scope,
+        times_studied=times_studied,
+        has_graph=has_graph,
+    )
+    routing_msg = _routing_message(
+        difficulty_clause,
+        concept_name=concept_name,
+        concept_node_id=concept_node_id,
+        use_shared_context=use_shared_context,
+        exam_days_away=exam_days_away,
+        signals=signals,
+        material=material,
+        recent=recent,
+        user_id=user_id,
+        request_id=request_id,
+        question_format=question_format,
+    )
+    user_message = _quiz_user_message(
+        concept_name=concept_name, material=material, routing_msg=routing_msg,
+        plan=plan, question_format=question_format, recent=recent,
+    )
+    _record_prompt_composition(
+        material, recent, use_shared_context=use_shared_context,
+        routing_msg=routing_msg, difficulty=difficulty,
+    )
     quiz_learning.record_generation_dimensions(plan, gate)
 
     run = _agent_runner(
-        quiz_agent if plan is None else quiz_planned_agent, deps, _resolve_model_pref(model_pref),
-        # Per run, so the single-concept schema is the one it has always been.
-        output_type=MultiConceptQuiz if concepts else None,
+        quiz_agent if plan is None else quiz_planned_agent, deps, _resolve_model_pref(model_pref)
     )
     collector = _QuestionCollector(
         plan=plan, concept_name=concept_name, question_format=question_format, material=material,
-        concepts=concepts, material_by_concept=prompt.material_by_concept,
     )
     began = _clock()
     collector.absorb(*await run(user_message, ORCHESTRATOR_LIMITS))
@@ -1013,8 +902,7 @@ def _lint_questions(questions: list[dict]) -> list[dict]:
 
 
 def _item_gate(
-    user_id: str, course_id: str | None, concept_name: str, request_id: str, writer_model: str,
-    concepts: Sequence[QuizConcept] | None = None,
+    user_id: str, course_id: str | None, concept_name: str, request_id: str, writer_model: str
 ):
     """Learning-loop spec §13 A145: the gate hook `_quiz_via_agent` runs on
     each generation run's new questions — the A119 concept check and the
@@ -1026,22 +914,14 @@ def _item_gate(
     `within_s` is what the run left of its QUIZ_GENERATION_TIMEOUT_SEC
     (#866 Z13): the checks finish inside it or are cut there, and a pass with
     no time left never starts. Either way its questions are practice, like an
-    outage (A145 (f)).
-
-    `concepts` (one quiz over several, spec 8.7): each question is checked
-    against the concept it is tagged with (its stamped `concept_tested`),
-    among the concepts of every course the quiz spans, in the same one pass."""
-    course_ids = list(dict.fromkeys(c.course_id for c in concepts)) if concepts else [course_id]
-
-    def _names() -> list[str]:
-        return [n for cid in course_ids for n in quiz_learning.course_concept_names(user_id, cid)]
+    outage (A145 (f))."""
 
     async def gate(questions: list[dict], material: CourseMaterial, within_s: float):
         try:
             if within_s <= 0:
                 raise TimeoutError("the generation's time bound is spent")
             async with asyncio.timeout(within_s):
-                names = await asyncio.to_thread(_names)
+                names = await asyncio.to_thread(quiz_learning.course_concept_names, user_id, course_id)
                 return await quiz_learning.gate_questions(
                     questions,
                     user_id=user_id,
@@ -1051,9 +931,6 @@ def _item_gate(
                     passages=list(material.passages),
                     request_id=request_id,
                     writer_model=writer_model,
-                    **({"concept_name_by_item": [
-                        str(q.get("concept_tested") or concept_name) for q in questions
-                    ]} if concepts else {}),
                 )
         except Exception as exc:  # noqa: BLE001 - A145 degrades: unavailable gates serve the questions as practice
             logger.warning("quiz: item gates unavailable (%s); serving as practice", type(exc).__name__)
@@ -1076,7 +953,6 @@ async def _generate_or_502(
     plan: GenerationPlan | None = None,
     gate=None,
     concept_node_id: str | None = None,
-    concepts: Sequence[QuizConcept] | None = None,
 ) -> GeneratedQuiz:
     """Run generation, or raise the error the client contract calls for.
 
@@ -1085,17 +961,9 @@ async def _generate_or_502(
     rate-limit slot this request claimed, refunded on every failure exit.
     `plan` and `gate` are the learning-loop spec §13 A144/A145 hooks (None
     while their flags are off). `concept_node_id` is the posed concept (W7.6
-    may prefer a weak prerequisite over `body.concept_node_id`). `concepts`
-    is set for a quiz over several concepts (spec 8.7) and only then handed
-    on, so a single-concept run is called exactly as before.
+    may prefer a weak prerequisite over `body.concept_node_id`).
     """
     posed = concept_node_id or body.concept_node_id
-    # Only what is set is handed on (a plain run is called exactly as before).
-    optional: dict[str, Any] = {
-        key: value
-        for key, value in (("plan", plan), ("gate", gate), ("concepts", concepts or None))
-        if value is not None
-    }
     try:
         # Each agent run inside is individually bounded by
         # QUIZ_GENERATION_TIMEOUT_SEC (see _run) — cancelling the whole
@@ -1118,7 +986,8 @@ async def _generate_or_502(
             # off that very row. It spares the F5 reporter a probe that could
             # only tell it what we just saw — once per generation, forever.
             has_graph=True,
-            **optional,
+            **({"plan": plan} if plan is not None else {}),
+            **({"gate": gate} if gate is not None else {}),
         )
     except LLMBudgetExceeded as e:
         # #119: the per-user LLM budget refused the run before it spent
@@ -1310,14 +1179,11 @@ async def _generate_remainder(
     concept_name: str,
     request_id: str,
     slot,
-    concepts: Sequence[QuizConcept] | None = None,
 ) -> tuple[list[dict], int | None]:
     """Generate the `missing` questions G5 did not re-serve: (the quiz's
     questions, exam days away). A failed generation re-raises, unless there
-    is a recovered quiz to serve short. A quiz over several concepts
-    (`concepts`, spec 8.7) has no plan: the learner model plans one concept's
-    questions, and here the student chose the concepts."""
-    plan = None if concepts else await run_in_threadpool(
+    is a recovered quiz to serve short."""
+    plan = await run_in_threadpool(
         quiz_learning.generation_plan,
         body.user_id,
         concept_node_id,
@@ -1343,10 +1209,8 @@ async def _generate_remainder(
                 concept_name,
                 request_id,
                 _writer_model_name(body.model_pref),
-                concepts,
             ),
             concept_node_id=concept_node_id,
-            **({"concepts": concepts} if concepts else {}),
         )
     except QuizAPIError:
         if not recovered:
@@ -1400,7 +1264,6 @@ def _attempt_row(
     session_mode: str,
     practice_mode: str,
     exam_days_away: int | None,
-    concepts: Sequence[QuizConcept] | None = None,
 ) -> dict:
     """The quiz_attempts row for this generation."""
     attempt_row: dict = {
@@ -1410,11 +1273,6 @@ def _attempt_row(
         "difficulty": body.difficulty,
         "questions_json": encrypt_json(
             questions, bind=bind("quiz_attempts", "questions_json", quiz_id)),
-        # Spec 8.7: every concept of a multi-concept quiz, in request order
-        # (plaintext ids; `concept_node_id` above keeps the first). This
-        # column is what makes /submit grade per question's concept. Omitted
-        # for a single-concept quiz, whose row is written exactly as before.
-        **({"concept_node_ids": [c.id for c in concepts]} if concepts else {}),
     }
     # W7.8: only stamp Exam Twin on the row. Practice is the column DEFAULT
     # (and parse(None)), so omitting it keeps flags-off generate digests
@@ -1558,16 +1416,8 @@ def _generate_response(
 
 async def generate_quiz(body: GenerateQuizBody, request: Request):
     await _check_generate_request(body, request)
-    # Spec 8.7: a request for several concepts (`concept_node_ids`) resolves
-    # them all here: 404 with `quiz_multi_concept` off for this student, and
-    # the single-concept 404 when any id is not a concept they own.
-    # `body.concept_node_id` is then the FIRST of them, which is what the
-    # attempt row and the events below key on.
-    concepts = await requested_concepts(body)
     node = await _owned_node(body)
-    # The course every concept shares, or None when the circle spans courses:
-    # there is then no one course for the agent's tools to read.
-    course_id = shared_course_id(concepts) if concepts else node.get("course_id") or None
+    course_id = node.get("course_id") or None
     concept_name = node.get("concept_name") or ""
     # The attempt is written under the posed concept; W7.6 may rewrite this
     # to a weak prerequisite.
@@ -1620,7 +1470,7 @@ async def generate_quiz(body: GenerateQuizBody, request: Request):
     # Learning-loop spec §13 A143/A144/A145 + W7.6: the learner model plans
     # the quiz (a weak prerequisite first), plans each question, and every
     # generated question passes the item gates before it is served.
-    if reserved is None and not body.explicit_concept and not concepts:
+    if reserved is None and not body.explicit_concept:
         # Practise-missed keeps the source concept (those items belong there),
         # and so does practice the student asked for on this concept by name.
         node, concept_node_id, course_id, concept_name, prereq_banner = await _prereq_pose(
@@ -1637,7 +1487,6 @@ async def generate_quiz(body: GenerateQuizBody, request: Request):
             concept_name=concept_name,
             request_id=request_id,
             slot=slot,
-            concepts=concepts,
         )
     regenerated_count = len(questions) - len(recovered)
     # A145: a re-served question stored before the gates is practice.
@@ -1663,7 +1512,6 @@ async def generate_quiz(body: GenerateQuizBody, request: Request):
             session_mode=session_mode,
             practice_mode=quiz_session_mode.PRACTICE,
             exam_days_away=exam_days_away,
-            concepts=concepts,
         ),
         body,
         slot,

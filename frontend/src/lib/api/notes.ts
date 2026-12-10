@@ -7,7 +7,11 @@ import type { LinkedConcept, Note } from '@/lib/types';
 
 export const listNotes = (userId: string, courseId?: string) => {
   const qs = courseId ? `?course_id=${encodeURIComponent(courseId)}` : '';
-  return fetchJSON<{ notes: Note[] }>(`/api/notes/user/${userId}${qs}`);
+  // `no-cache`: the route answers `max-age=30`, and a re-read right after a
+  // write (lib/readCache.ts refreshes on every visit) must not be served the
+  // browser's copy from before it. The ETag still makes an unchanged list a
+  // cheap 304.
+  return fetchJSON<{ notes: Note[] }>(`/api/notes/user/${userId}${qs}`, { cache: 'no-cache' });
 };
 
 export const createNote = (

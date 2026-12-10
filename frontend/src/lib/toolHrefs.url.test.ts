@@ -11,7 +11,7 @@
  * what can be pinned here is the argument.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { consumeStartParam, editUrlInPlace, startStillRequested } from "./toolHrefs";
+import { consumeStartParam, editUrlInPlace } from "./toolHrefs";
 
 /** A real App Router entry's state. Without `__NA` on the entry, "null" and
  *  "the state that was there" could not be told apart below. */
@@ -45,11 +45,9 @@ afterEach(() => {
 
 describe("consumeStartParam", () => {
   it("drops `start`, keeps the rest of the link, and tells the router", () => {
-    expect(startStillRequested()).toBe(true);
     consumeStartParam();
 
     expect(window.location.pathname + window.location.search).toBe("/flashcards?course=c1&concepts=Recursion");
-    expect(startStillRequested()).toBe(false);
     // Rewritten in place (no new entry), with a null state: the entry's own
     // state (`__NA`) would make Next skip the sync and keep `start=1`.
     expect(calls).toEqual([{ via: "replace", state: null }]);

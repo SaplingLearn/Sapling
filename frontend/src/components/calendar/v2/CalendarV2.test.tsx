@@ -131,6 +131,24 @@ describe("Agenda (the default)", () => {
     expect(screen.getByTestId("calendar-google-connect").textContent).toBe(CALENDAR_COPY.connectGoogle);
   });
 
+  it("says on the list whether a date on show came from a syllabus (the deadlines tour's words follow it)", () => {
+    renderCalendar();
+    expect(screen.getByTestId("calendar-agenda").hasAttribute("data-syllabus")).toBe(false);
+    cleanup();
+
+    // One upcoming date from a syllabus is enough.
+    const from = (source: string, x: Assignment) => ({ ...x, source }) as Assignment;
+    renderCalendar({ assignments: ASSIGNMENTS.map((x) => (x.id === "q4" ? from("syllabus", x) : x)) });
+    expect(screen.getByTestId("calendar-agenda").hasAttribute("data-syllabus")).toBe(true);
+    cleanup();
+
+    // A past one is folded away: it counts only once the student shows it.
+    renderCalendar({ assignments: ASSIGNMENTS.map((x) => from(x.id === "mid1" ? "syllabus" : "manual", x)) });
+    expect(screen.getByTestId("calendar-agenda").hasAttribute("data-syllabus")).toBe(false);
+    fireEvent.click(screen.getByTestId("calendar-earlier"));
+    expect(screen.getByTestId("calendar-agenda").hasAttribute("data-syllabus")).toBe(true);
+  });
+
   it("an exam shows its readiness and Prepare opens its milestone in the Tutor", async () => {
     renderCalendar();
     const row = screen.getByTestId("calendar-item-mid2");
@@ -575,6 +593,20 @@ describe("an item's card and the form", () => {
     const google = within(card).getByTestId("calendar-card-google") as HTMLButtonElement;
     expect(google.disabled).toBe(true);
     expect(google.getAttribute("aria-label")).toBe(CARD_COPY.onGoogle);
+  });
+
+  it("shows a Gradescope deadline and opens a guide scoped to its assignment", async () => {
+    const assignment = {
+      ...a("hw1", "Homework 1", "2026-03-20", "cs", "homework"),
+      source: "gradescope", semester: "Spring 2026",
+    };
+    renderCalendar({ assignments: [assignment] });
+    openCard("hw1");
+    const card = await screen.findByTestId("calendar-popover");
+    expect(within(card).getByTestId("calendar-card-provenance")).toHaveTextContent("From Gradescope");
+    expect(within(card).getByTestId("calendar-card-study")).toHaveAttribute(
+      "href", "/study/guide?course=cs&assignment=hw1&semester=Spring+2026",
+    );
   });
 
   it("what an exam covers: a count, its concepts weakest first with their mastery, and Study these", async () => {

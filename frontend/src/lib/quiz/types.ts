@@ -303,10 +303,6 @@ export interface WireQuestion {
   options: WireOption[];
   concept_tested?: string;
   difficulty: string;
-  /** Only on a quiz over several concepts (`concept_node_ids`): the one this
-   *  question tests, and the one its answer moves. `concept_tested` is then
-   *  that concept's name. */
-  concept_node_id?: string;
   /** W7.2 kit stub — ignored unless `kind` is recognised client-side. */
   interaction?: QuestionInteraction;
 }
@@ -420,20 +416,6 @@ export type SubmitGamification =
   | (SubmitAward & GamificationMe)
   | (SubmitAward & { [K in keyof GamificationMe]?: undefined });
 
-/** One concept's share of a quiz over several: scored on its own questions,
- *  and moved by them alone. */
-export interface ConceptResult {
-  concept_node_id: string;
-  concept_name: string;
-  score: number;
-  total: number;
-  mastery_before: number;
-  mastery_after: number;
-  /** False when this concept's course could not be written (the score still
-   *  stands, and `mastery_after` is then `mastery_before`). */
-  mastery_written?: boolean;
-}
-
 /** Learning-loop spec §13 A143: why the learner model
  *  proposes a concept — an FSRS review is due, the student holds an open
  *  misconception on it, or everything it builds on is proficient. */
@@ -449,15 +431,16 @@ export interface PlannedConcept {
   concept_name: string;
   course_id: string | null;
   reason: PlanReason;
-  /** Decayed BKT p_known, 0–1: the skill meter. */
-  p_known: number;
-  band: SkillBand;
+  /** Decayed BKT p_known, 0–1: the skill meter. Null while the concept has
+   *  no graded answer of its own (`measured` false): Not started, never the
+   *  model's 35% starting value (`services/quiz_learning.py::skill_wire`). */
+  p_known: number | null;
+  band: SkillBand | null;
+  /** The concept has a graded answer of its own (absent from a backend that
+   *  predates it; `p_known` null is what the screens go by). */
+  measured?: boolean;
   due_at: string | null;
   open_misconceptions: number;
-}
-
-export interface QuizPlan {
-  concepts: PlannedConcept[];
 }
 
 /** Learning-loop spec §13 A147: what the quiz did to the learner model, in
@@ -468,9 +451,10 @@ export interface QuizLearning {
   changes: {
     concept_id: string;
     concept_name: string;
-    before: number;
+    /** Null: the concept was Not started before this quiz (spec §13 A160). */
+    before: number | null;
     after: number;
-    band_before: SkillBand;
+    band_before: SkillBand | null;
     band_after: SkillBand;
   }[];
   review: {
@@ -499,10 +483,6 @@ export interface SubmitResult {
   total: number;
   mastery_before: number;
   mastery_after: number;
-  /** Only for a quiz over several concepts, in request order (the four
-   *  numbers above then describe the FIRST one). A concept the quiz ended up
-   *  with no question on is absent: it did not move. */
-  concept_results?: ConceptResult[];
   /** PKG-14b: `mastery_after − mastery_before` of the evidence the submit applied. */
   p_delta?: number;
   /** Spec §13 A147: what the quiz did to the learner model. */
@@ -534,13 +514,8 @@ export type AttemptStatus = "completed" | "abandoned" | "in_progress";
 export interface AttemptSummary {
   quiz_id: string;
   status: AttemptStatus;
-  /** The first concept of a quiz over several. */
   concept_node_id: string;
   concept_name: string;
-  /** Only for a quiz over several concepts: every one, in request order, and
-   *  their names (`null` for one since deleted). */
-  concept_node_ids?: string[];
-  concept_names?: (string | null)[];
   course_id: string | null;
   score: number | null;
   total: number | null;
@@ -566,8 +541,6 @@ export interface AttemptDetail {
   resumable: boolean;
   difficulty: string;
   concept_node_id: string;
-  /** Only for a quiz over several concepts: every one, in request order. */
-  concept_node_ids?: string[];
   /** Always keyless; `[]` once the attempt is no longer resumable. */
   questions: WireQuestion[];
   responses: {
@@ -585,23 +558,6 @@ export interface AttemptDetail {
   created_at: string;
 }
 
-/**
- * `POST /api/quiz/attempts/{id}/abandon` (G4). Idempotent: a second call
- * answers with the stamp already on the row rather than re-writing it.
- *
- * `status` is DERIVED server-side from the timestamps, exactly as the read
- * paths derive it, and `abandoned_at` is nullable for the same reason: the
- * route reports the state it actually observed. It never substitutes its own
- * clock for a write it did not make, so a claim it lost to a concurrent
- * writer that then left the row open reads back `in_progress` / `null`
- * instead of a fabricated success. Read `status`, not the timestamp.
- */
-export interface AbandonResult {
-  quiz_id: string;
-  status: AttemptStatus;
-  abandoned_at: string | null;
-}
-
 export type SourceKind = "tree" | "dashboard" | "notes" | "nav" | "link" | "quiz";
 
 export interface QuizSource {
@@ -613,17 +569,13 @@ export interface QuizSource {
 
 export type QuizIntent = "practice" | "review";
 
-/** `course` and `due` run as a queue of single-concept attempts (R-4): one
- *  `/generate` per `concept_node_id`. `concepts` is the other thing — ONE
- *  attempt over 2 to 6 concepts (`concept_node_ids`, Graph Mode's Circle to
- *  quiz), each question tagged with the concept it tests. `missed` carries
- *  `conceptIds` when the quiz it practises was one of those. */
+/** Multi-concept scopes run as a queue of single-concept attempts (R-4):
+ *  `/generate` is per `concept_node_id`, so a course/due session is a queue. */
 export type QuizScope =
   | { kind: "concept"; conceptId: string }
-  | { kind: "concepts"; conceptIds: string[] }
   | { kind: "course"; courseId: string; queue: string[] }
   | { kind: "due"; queue: string[] }
-  | { kind: "missed"; conceptId: string; missedCount: number; conceptIds?: string[] };
+  | { kind: "missed"; conceptId: string; missedCount: number };
 
 export interface QuizItem {
   answerText?: string;
@@ -666,7 +618,6 @@ export interface QuizSession {
     /** W7.8: Practice when omitted (pre-W7.8 sessions / fixtures). */
     sessionMode?: QuizSessionMode;
   };
-  /** The concept being quizzed; the first one of a `concepts` scope. */
   conceptId: string;
   courseId: string | null;
   attemptId: string | null;

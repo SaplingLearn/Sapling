@@ -20,11 +20,13 @@ from datetime import datetime, timedelta, timezone
 
 from starlette.concurrency import run_in_threadpool
 
+from db.async_connection import apage_all
 from db.connection import table
+from learning.void_store import voided_event_ids
 from services.academics import offering_course_id, user_enrollment_ids
 from services.encryption import bind, decrypt_json_column
 from services.graph_service import aget_courses, aget_graph
-from services.quiz import wire_question_hash
+from services.quiz_v2 import wire_question_hash
 from services.timestamps import parse_ts
 from services.tool_signals import Expect, report_empty_result_async
 from services.topic_checklist_service import REVIEW_AFTER_DAYS, get_checklist
@@ -77,15 +79,32 @@ async def _course_by_enrollment(rows: list[dict]) -> dict[str, str]:
     return out
 
 
+#: Offset paging needs a total order: `id` breaks the timestamp ties
+#: (graph_service._NODE_EVENTS_ORDER does the same for its event read).
+_ATTEMPTS_ORDER = "completed_at.asc,id.asc"
+_EVENTS_ORDER = "created_at.asc,id.asc"
+_RESPONSES_ORDER = "answered_at.asc,id.asc"
+
+
+async def _all(name: str, columns: str, filters: dict, order: str) -> list[dict]:
+    """Every row of one read, paged past PostgREST's max_rows cap (a plain
+    select would stop at the cap and say nothing)."""
+    return [row async for row in apage_all(table(name), columns, filters=filters, order=order)]
+
+
 async def _activity(
-    node_ids: list[str], now: datetime
+    user_id: str, node_ids: list[str], now: datetime
 ) -> dict[str, signals_mod.Activity]:
     """Each concept's recent history, per the build spec's signal rules (7.4).
 
-    Two bounded reads: the student's completed attempts over the 30-day
-    window with their answers, and the mastery events over the 14 days
-    Resting looks at (it counts the ANSWERS of those 14 days, and how far
-    mastery moved over them).
+    Three paged reads: the student's completed attempts over the 30-day
+    window, their answers, and the mastery events over the 14 days Resting
+    looks at (it counts the ANSWERS of those 14 days, and how far mastery
+    moved over them). Each is read whole (``apage_all``, a total order), so an
+    active student's history is not cut at PostgREST's row cap. A VOIDED
+    event (spec §13 A123: graded against an item staff retired) moved no
+    mastery that stands, so it is left out of ``net_14d``, as ``aget_graph``
+    leaves it out of the week (learning/void_store.py).
 
     Mix-up needs each answer's QUESTION identity, which lives in the
     attempt's encrypted ``questions_json``. One unreadable blob costs that
@@ -98,36 +117,43 @@ async def _activity(
     resting_from = now - timedelta(days=signals_mod.RESTING_WINDOW_DAYS)
     resting_since = resting_from.isoformat()
     attempts, events = await asyncio.gather(
-        table("quiz_attempts").aselect(
-            "id,concept_node_id,questions_json,completed_at",
-            filters={
+        _all(
+            "quiz_attempts", "id,concept_node_id,questions_json,completed_at",
+            {
                 "concept_node_id": f"in.({','.join(node_ids)})",
                 "completed_at": f"gte.{since}",
             },
-            order="completed_at.asc",
+            _ATTEMPTS_ORDER,
         ),
-        table("node_mastery_events").aselect(
-            "node_id,delta,created_at",
-            filters={
+        _all(
+            "node_mastery_events", "id,node_id,delta,created_at",
+            {
                 "node_id": f"in.({','.join(node_ids)})",
                 "created_at": f"gte.{resting_since}",
             },
+            _EVENTS_ORDER,
         ),
     )
-    attempts = attempts or []
+    # The void read is sync (learning/void_store.py): off the event loop.
+    voided = (
+        await run_in_threadpool(voided_event_ids, user_id=user_id) if events else set()
+    )
     out: dict[str, signals_mod.Activity] = {}
 
-    for ev in events or []:
+    for ev in events:
+        if ev.get("id") in voided:
+            continue
         act = out.setdefault(ev["node_id"], signals_mod.Activity())
         act.net_14d += ev.get("delta") or 0.0
 
     if attempts:
         by_attempt = {a["id"]: a for a in attempts}
-        rows = await table("quiz_responses").aselect(
-            "attempt_id,question_index,selected_index,is_correct,answered_at",
-            filters={"attempt_id": f"in.({','.join(by_attempt)})"},
-            order="answered_at.asc",
-        ) or []
+        rows = await _all(
+            "quiz_responses",
+            "id,attempt_id,question_index,selected_index,is_correct,answered_at",
+            {"attempt_id": f"in.({','.join(by_attempt)})"},
+            _RESPONSES_ORDER,
+        )
         hashes = {a["id"]: _question_hashes(a) for a in attempts}
         for row in rows:
             attempt = by_attempt.get(row.get("attempt_id"))
@@ -349,7 +375,7 @@ async def get_map(user_id: str, semester: str | None = None) -> dict:
     exams = exams_from(assignments, courses, model, coverage)
 
     activity, bridges = await asyncio.gather(
-        _activity(list(model.concepts), datetime.now(timezone.utc)),
+        _activity(user_id, list(model.concepts), datetime.now(timezone.utc)),
         _bridges(user_id, model),
     )
     # A concept studied inside the Resting window has a mastery event inside

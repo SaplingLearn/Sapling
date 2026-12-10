@@ -1,10 +1,13 @@
+import { SERIES_COLORS } from "@/lib/chartSeries";
 import type { ChartBlock, ChartMarker } from "@/lib/studyGuide/types";
 
 import s from "./blocks.module.css";
 import { CHART, chartScale, linePath, shownIn, tickLabels, ticks, type ChartScale, type ChartView } from "./chartModel";
 
-/** One colour per series, in order. */
-export const SERIES_COLORS = ["var(--brand-forest)", "var(--info)", "var(--warn)", "var(--c-plum)"];
+/** One colour per series, in order. Defined in `lib/chartSeries` now, and
+ *  re-exported here so this file's existing importers are unchanged: the
+ *  quiz's data questions draw series too, and two lists would drift. */
+export { SERIES_COLORS };
 
 const { left, right, top, bottom } = CHART;
 

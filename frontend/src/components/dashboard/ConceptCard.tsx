@@ -27,12 +27,12 @@ import type { ConceptFacts } from "@/lib/graphMode/facts";
 import type { GraphNode } from "@/lib/data";
 import { cn } from "@/lib/cn";
 import { relativeStudied } from "@/lib/quiz/relativeTime";
-import { formatMasteryDelta, TIER_META } from "../graph/concept/conceptModel";
+import { TIER_META } from "../graph/concept/conceptModel";
 import { useAddConcept, useConceptActions, type ConceptHistory } from "../graph/concept/useConceptActions";
-import { useRouter } from "next/navigation";
 import { useFlag } from "@/context/FlagsContext";
 import { graphUsesSkill, tierWord } from "@/lib/levels";
 import { treeNodeActions, type TreeNodeAction } from "@/lib/treeNodeActions";
+import { skillPercentOf } from "@/lib/levels";
 
 export type ConceptCardState = "peek" | "open";
 
@@ -64,7 +64,7 @@ function useNodeElement(scope: string, nodeId: string): Element | null {
 }
 
 export function ConceptCard({
-  node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage",
+  node, state, mastery, userId, reload, onClose, history, scope = "dashboard-stage", container, navigate, sideOffset = 14,
   facts = null, returnPath = dashboardConceptHref, tools, keepClear,
 }: {
   node: GraphNode;
@@ -78,6 +78,13 @@ export function ConceptCard({
   history: ConceptHistory;
   /** The testid of the graph the node is drawn in. */
   scope?: string;
+  /** Where the card is drawn (ui/Popover): the page's body by default. */
+  container?: HTMLElement | null;
+  /** Where a study action goes instead of the router (`useConceptActions`). */
+  navigate?: (href: string) => void;
+  /** The gap from the node's dot to the card (a host whose names run wider
+   *  than the dot keeps the card clear of them). */
+  sideOffset?: number;
   /** Status, Needed first and Unlocks (`factsReader`); null for a course. */
   facts?: ConceptFacts | null;
   /** Where a quiz from the card comes back to, on this concept. */
@@ -101,7 +108,7 @@ export function ConceptCard({
   );
   const actions = useConceptActions({
     userId, selected: open ? node : null, setSelected: (n) => { if (!n) onClose(); }, reload,
-    source: "dashboard", returnPath, history,
+    source: "dashboard", returnPath, history, navigate,
   });
   const courseId = node.course_id || (node.is_subject_root ? node.id.replace(/^subject_root__/, "") : null);
   const add = useAddConcept({ userId, courseId, selected: node.is_subject_root ? null : node, reload });
@@ -125,10 +132,11 @@ export function ConceptCard({
         label={node.name}
         side="right"
         align="start"
-        sideOffset={14}
+        sideOffset={sideOffset}
         alignOffset={-12}
         updatePositionStrategy="always"
         collisionPadding={keepClear}
+        container={container}
         width="w-72"
         data-testid="stage-concept-card"
         data-card-state={state}
@@ -203,7 +211,6 @@ function CardActions({ node, actions }: {
   node: GraphNode;
   actions: ReturnType<typeof useConceptActions>;
 }) {
-  const router = useRouter();
   const quizShown = useFlag("hide_quiz") !== "on";
   const studyShown = useFlag("hide_study") !== "on";
   const tutorShown = useFlag("hide_tutor") !== "on";
@@ -211,7 +218,7 @@ function CardActions({ node, actions }: {
   const run = (a: TreeNodeAction) => {
     if (a.key === "teach") actions.onLearn(node);
     else if (a.key === "quiz") actions.onQuiz(node);
-    else router.push(a.href);
+    else actions.go(a.href);
   };
   return (
     <nav
@@ -245,7 +252,7 @@ function CardHead({ node, mastery, facts, open, onClose }: {
   onClose: () => void;
 }) {
   const root = !!node.is_subject_root;
-  const pct = Math.round(mastery * 100);
+  const pct = skillPercentOf(mastery);
   const stage = !root && facts ? STAGES[facts.stage] : null;
   // On a skill graph (the learning loop on) the tier reads as the ladder's level.
   const tier = root
@@ -280,12 +287,19 @@ function CardHead({ node, mastery, facts, open, onClose }: {
         </div>
         <span className="mono text-sm tabular-nums">{pct}%</span>
       </div>
-      <div className="mt-2 flex items-center gap-1.5 text-xs text-text-dim" data-testid="stage-concept-card-status">
-        {stage && facts && <StatusTile stage={facts.stage} size={16} className="shrink-0" />}
-        <span className="min-w-0 truncate" title={stage?.why(true)}>
-          <span className={cn(stage && "font-medium text-text")}>{tier}</span> · {studied}
-        </span>
-      </div>
+      {stage && facts ? (
+        <div className="mt-2 flex items-center gap-1.5 text-xs text-text-dim" data-testid="stage-concept-card-status">
+          <StatusTile stage={facts.stage} size={16} className="shrink-0" />
+          <span className="min-w-0 truncate" title={stage.why(true)}>
+            <span className="font-medium text-text">{tier}</span> · {studied}
+          </span>
+        </div>
+      ) : (
+        // No facts (graph_mode off, or a course): the line as it always was.
+        <div className="mt-1.5 text-xs text-text-dim" data-testid="stage-concept-card-status">
+          {tier} · {studied}
+        </div>
+      )}
       {!root && facts && (facts.needs > 0 || facts.unlocks > 0) && (
         <div className="mt-1 flex gap-3 text-xs" data-testid="stage-concept-card-links">
           {facts.needs > 0 && <span className="text-warn">Needed first {facts.needs}</span>}
@@ -306,17 +320,17 @@ function CardHistory({ actions, root }: { actions: Actions; root: boolean }) {
       {!root && (
         <section aria-label="Recent quizzes" data-testid="stage-concept-card-quizzes">
           <h4 className="m-0 mb-1.5 label-micro">Recent quizzes</h4>
-          {actions.attempts === null ? (
+          {actions.recentQuizzes === null ? (
             <p className="m-0 text-sm text-text-muted">Loading…</p>
           ) : actions.recentQuizzes.length === 0 ? (
             <p className="m-0 text-sm text-text-muted">None yet</p>
           ) : (
             <ul className="m-0 p-0 list-none flex flex-col">
-              {actions.recentQuizzes.map((a) => (
-                <li key={a.quiz_id} data-testid={`stage-concept-card-quiz-${a.quiz_id}`} className="flex justify-between gap-2 py-1 text-sm border-b border-border last:border-b-0">
-                  <span>{relativeStudied(a.completed_at || a.created_at)}</span>
+              {actions.recentQuizzes.map((q) => (
+                <li key={q.id} data-testid={`stage-concept-card-quiz-${q.id}`} className="flex justify-between gap-2 py-1 text-sm border-b border-border last:border-b-0">
+                  <span>{relativeStudied(q.when)}</span>
                   <span className="mono text-xs text-text-muted">
-                    {a.score ?? "—"}/{a.total ?? "—"} · {formatMasteryDelta(a.p_delta)}
+                    {q.score ?? "—"}/{q.total ?? "—"} · {q.delta}
                   </span>
                 </li>
               ))}

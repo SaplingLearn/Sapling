@@ -15,9 +15,11 @@ vi.mock("@/lib/api", () => ({
   getSessions: vi.fn(async () => ({ sessions: [] })),
 }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
+vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(async () => ({ sessions: [] })) }));
 
 import { addGraphNode, deleteGraphNode, getSessions } from "@/lib/api";
 import { listAttempts } from "@/lib/quiz/api";
+import { fetchQuizV2History } from "@/lib/quizV2/api";
 import { ConceptCard, dashboardConceptHref, type ConceptCardState } from "./ConceptCard";
 import { useConceptHistory } from "../graph/concept/useConceptActions";
 
@@ -46,13 +48,13 @@ function DrawnNode({ id }: { id: string }) {
   );
 }
 
-function renderCard(n: GraphNode, state: ConceptCardState, opts: { onClose?: () => void; reload?: () => void } = {}) {
+function renderCard(n: GraphNode, state: ConceptCardState, opts: { onClose?: () => void; reload?: () => void; navigate?: (href: string) => void } = {}) {
   const onClose = opts.onClose ?? vi.fn();
   const reload = opts.reload ?? vi.fn();
   const utils = render(
     <>
       <DrawnNode id={n.id} />
-      <Card node={n} state={state} mastery={0.5} userId="u1" reload={reload} onClose={onClose} />
+      <Card node={n} state={state} mastery={0.5} userId="u1" reload={reload} onClose={onClose} navigate={opts.navigate} />
     </>,
   );
   return { ...utils, onClose, reload };
@@ -101,6 +103,7 @@ describe("ConceptCard", () => {
     expect(screen.getByTestId("stage-concept-card-more").className).toContain("grid-rows-[0fr]");
     expect(screen.getByTestId("stage-concept-card-more").firstElementChild).toHaveAttribute("inert");
     expect(listAttempts).not.toHaveBeenCalled();
+    expect(fetchQuizV2History).not.toHaveBeenCalled();
   });
 
   it("opens in place: the same card grows its actions and history, and loads them", async () => {
@@ -145,6 +148,16 @@ describe("ConceptCard", () => {
     expect(push.mock.calls[1][0]).toMatch(/^\/learn/);
   });
 
+  it("a recording's card tells the recording where a study action goes, and never routes", () => {
+    const navigate = vi.fn();
+    renderCard(MATRICES, "open", { navigate });
+    fireEvent.click(screen.getByRole("button", { name: /^Learn/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Quiz/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Cards/ }));
+    expect(navigate.mock.calls.map(([href]) => href.split("?")[0])).toEqual(["/learn", "/quiz", "/flashcards"]);
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("closes with its close button and with Escape", () => {
     const { onClose } = renderCard(MATRICES, "open");
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -175,7 +188,83 @@ describe("ConceptCard", () => {
     rerender(<Page n={MATRICES} />);
     await screen.findByText("None yet");
     expect(listAttempts).toHaveBeenCalledTimes(1);
+    expect(fetchQuizV2History).toHaveBeenCalledTimes(1);
     expect(getSessions).toHaveBeenCalledTimes(1);
+  });
+
+  describe("recent quizzes", () => {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    /** The Tutor's quiz on Matrices: 6 of 10, mastery up 5 points. */
+    const attempts = () => ({
+      total: 1, limit: 100, offset: 0,
+      attempts: [{
+        quiz_id: "a1", status: "completed", concept_node_id: "m1", concept_name: "Matrices", course_id: "c2",
+        score: 6, total: 10, difficulty: "medium", mastery_before: 0.4, mastery_after: 0.45, p_delta: 0.05,
+        created_at: ago(3), completed_at: ago(3),
+      }],
+    });
+    /** A quiz from the Quiz page on two concepts; 2 of 3 on Matrices. */
+    const sessions = () => ({ sessions: [{
+      id: "qs_1", course_id: "c2", completed_at: ago(1), questions: 5, answered: 4, correct: 3,
+      concepts: [
+        { concept_id: "m1", name: "Matrices", before: 0.42, after: 0.56, answered: 3, correct: 2 },
+        { concept_id: "v1", name: "Vectors", before: 0.5, after: 0.5, answered: 1, correct: 1 },
+      ],
+    }] });
+    const rows = () => screen.getAllByTestId(/^stage-concept-card-quiz-/).map((li) => [li.getAttribute("data-testid"), li.textContent]);
+
+    it("lists both quizzes' on this concept, newest first, each with its own score and mastery move", async () => {
+      vi.mocked(listAttempts).mockResolvedValueOnce(attempts() as never);
+      vi.mocked(fetchQuizV2History).mockResolvedValueOnce(sessions());
+      renderCard(MATRICES, "open");
+      await screen.findByTestId("stage-concept-card-quiz-qs_1");
+      expect(fetchQuizV2History).toHaveBeenCalledWith("u1", { limit: 50 });
+      expect(rows()).toEqual([
+        // The session's answers ON Matrices, not its whole score.
+        ["stage-concept-card-quiz-qs_1", "yesterday2/3 · +14%"],
+        ["stage-concept-card-quiz-a1", "3 days ago6/10 · +5%"],
+      ]);
+      // A row is not a link: the card lists them, as it always has.
+      expect(screen.getByTestId("stage-concept-card-quizzes").querySelector("a")).toBeNull();
+    });
+
+    it("a session that recorded no move or no answers says so with a dash", async () => {
+      vi.mocked(fetchQuizV2History).mockResolvedValueOnce({ sessions: [{
+        id: "qs_old", course_id: "c2", completed_at: ago(1), questions: null, answered: null, correct: null,
+        concepts: [{ concept_id: "m1", name: "Matrices", before: 0, after: 0, answered: null, correct: null }],
+      }] });
+      renderCard(MATRICES, "open");
+      expect(await screen.findByTestId("stage-concept-card-quiz-qs_old")).toHaveTextContent("yesterday—/— · —");
+    });
+
+    it("says Loading until both reads settle, and one that fails leaves the other's rows", async () => {
+      let settle: (page: never) => void = () => {};
+      vi.mocked(listAttempts).mockReturnValueOnce(new Promise((res) => { settle = res; }));
+      vi.mocked(fetchQuizV2History).mockRejectedValueOnce(new Error("history down"));
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        renderCard(MATRICES, "open");
+        await waitFor(() => expect(error).toHaveBeenCalledWith("concept quiz v2 history load failed", expect.anything()));
+        expect(screen.getByTestId("stage-concept-card-quizzes")).toHaveTextContent("Loading…");
+        await act(async () => settle(attempts() as never));
+        expect(rows()).toEqual([["stage-concept-card-quiz-a1", "3 days ago6/10 · +5%"]]);
+      } finally {
+        error.mockRestore();
+      }
+    });
+
+    it("the older quiz's history failing leaves the Quiz page's rows", async () => {
+      vi.mocked(listAttempts).mockRejectedValueOnce(new Error("attempts down"));
+      vi.mocked(fetchQuizV2History).mockResolvedValueOnce(sessions());
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        renderCard(MATRICES, "open");
+        await screen.findByTestId("stage-concept-card-quiz-qs_1");
+        expect(rows()).toEqual([["stage-concept-card-quiz-qs_1", "yesterday2/3 · +14%"]]);
+      } finally {
+        error.mockRestore();
+      }
+    });
   });
 
   it("a peek ignores Escape (only the pointer leaving ends it)", () => {

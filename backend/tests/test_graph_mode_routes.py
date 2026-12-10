@@ -109,6 +109,44 @@ def test_every_route_404s_with_the_flag_off(flag, budget, answers, method, path,
         fn.assert_not_awaited()
 
 
+#: Every route, /events included, as (method, path, body).
+_ALL = [(m, p, b) for m, p, b, _ in ROUTES] + [
+    ("post", f"/api/graph-mode/{UID}/events", {"event": "lens", "lens": "exam"}),
+]
+
+
+@pytest.mark.parametrize("on", [False, True])
+@pytest.mark.parametrize("method,path,body", _ALL)
+def test_a_user_id_swap_is_403_whatever_the_flag(flag, budget, answers, monkeypatch, on, method, path, body):
+    """Another student's id answers require_self's 403 like every self route
+    (tests/cross_user_matrix.py), not the flag's 404, and nothing is read."""
+    flag.on = on
+    monkeypatch.setattr(route, "get_session_user_id", lambda request, **_k: "user_someone_else")
+    refused = []
+
+    def require_self(user_id, request, **_kwargs):
+        # require_self's answer to that session (conftest stubs the real one).
+        refused.append(user_id)
+        raise HTTPException(status_code=403, detail="Forbidden: not your account")
+
+    monkeypatch.setattr(route, "require_self", require_self)
+    res = _call(method, path, body)
+    assert res.status_code == 403
+    assert refused == [UID]  # by the router's swap check, before the flag
+    budget.assert_not_awaited()
+    for fn in answers.values():
+        fn.assert_not_awaited()
+
+
+@pytest.mark.parametrize("method,path,body", _ALL)
+def test_the_callers_own_id_still_404s_with_the_flag_off(flag, budget, answers, monkeypatch, method, path, body):
+    flag.on = False
+    monkeypatch.setattr(route, "get_session_user_id", lambda request, **_k: UID)
+    res = _call(method, path, body)
+    assert res.status_code == 404
+    budget.assert_not_awaited()
+
+
 @pytest.mark.parametrize("method,path,body,fn", ROUTES)
 def test_every_route_answers_with_the_flag_on(flag, budget, answers, method, path, body, fn):
     res = _call(method, path, body)
@@ -193,6 +231,46 @@ def test_the_map_etag_changes_when_the_plan_does(flag, budget, answers):
     assert res.status_code == 200
     assert res.headers["etag"] != first
     assert res.json()["plan"] == [item]
+
+
+def test_the_map_etag_changes_at_utc_midnight(flag, budget, answers, monkeypatch):
+    """Day-relative text ("Not studied in 25 days") moves with the date alone,
+    so yesterday's ETag must not earn a 304 today."""
+    from datetime import datetime as real_datetime, timezone
+
+    class _Clock(real_datetime):
+        day = 9
+
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime(2026, 12, cls.day, 23, 59, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(route, "datetime", _Clock)
+    first = client.get(f"/api/graph-mode/{UID}/map").headers["etag"]
+    assert client.get(f"/api/graph-mode/{UID}/map", headers={"If-None-Match": first}).status_code == 304
+    _Clock.day = 10
+    res = client.get(f"/api/graph-mode/{UID}/map", headers={"If-None-Match": first})
+    assert res.status_code == 200
+    assert res.headers["etag"] != first
+
+
+@pytest.mark.parametrize("method,path,field,cap", [
+    ("post", f"/api/graph-mode/{UID}/what-if", "pretend_ids", graph_mode.MAX_PRETEND_IDS),
+    ("post", PLAN, "node_ids", graph_mode.MAX_PLAN_IDS),
+    ("delete", PLAN, "node_ids", graph_mode.MAX_PLAN_IDS),
+])
+def test_an_oversized_id_list_is_refused_at_parse_time(flag, budget, answers, method, path, field, cap):
+    """The package's TooMany cap, held by the request model too: one id over
+    it is a 422 before the package (or the budget) is reached."""
+    body = {field: [f"n{i}" for i in range(cap + 1)]}
+    if path == PLAN and method == "post":
+        body["source"] = "what_if"
+    res = _call(method, path, body)
+    assert res.status_code == 422, res.text
+    for fn in answers.values():
+        fn.assert_not_awaited()
+    at_cap = dict(body, **{field: body[field][:cap]})
+    assert _call(method, path, at_cap).status_code == 200
 
 
 def test_the_term_is_handed_to_the_package(flag, budget, answers):

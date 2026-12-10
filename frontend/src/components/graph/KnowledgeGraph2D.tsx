@@ -36,7 +36,7 @@ import {
   ARROW_REF_X,
   ARROW_SIZE,
   captionBox,
-  conceptLabelOpacity,
+  conceptLabelFill, conceptLabelOpacity,
   conceptLabelSize,
   conceptLabelWeight,
   courseLabelSize,
@@ -165,8 +165,12 @@ type Props = {
   /** The built-in hover tooltip (default on). */
   tooltip?: boolean;
   /** Legible: zoom to a course (null = back out to the whole graph); a new
-   *  `seq` asks again for the same course. */
-  zoomRequest?: { courseId: string | null; seq: number } | null;
+   *  `seq` asks again for the same course; `instant` goes there at once. */
+  zoomRequest?: { courseId: string | null; seq: number; instant?: boolean } | null;
+  /** A new value re-reads the nodes' data (mastery, tier, colour) where they stand. */
+  refreshKey?: string | number;
+  /** `lead`: the highlighted concept's label is larger, heavier, in text colour; `minPx`: no concept label smaller. */
+  conceptLabels?: { lead?: boolean; minPx?: number };
 };
 
 // The pure node-style layer (shade, radius, tier opacity, edge width, label
@@ -378,7 +382,7 @@ function KnowledgeGraph2DImpl({
   onHoverCourse,
   onNodeHover,
   tooltip = true,
-  zoomRequest = null,
+  zoomRequest = null, refreshKey, conceptLabels: { lead: labelLead, minPx: labelMinPx } = {},
 }: Props) {
   const mastery = colorMode === "mastery";
   // `organism` (the default) is the hand-drawn graph: each node an imperfect
@@ -854,7 +858,7 @@ function KnowledgeGraph2DImpl({
     return () => {
       // Simulation is kept across renders; only stop on full unmount below.
     };
-  }, [dataKey, width, height, openZoom]);
+  }, [dataKey, width, height, openZoom, refreshKey]);
 
   // Stop the simulation on unmount.
   React.useEffect(() => {
@@ -887,7 +891,7 @@ function KnowledgeGraph2DImpl({
     if (!zoomCourse) {
       // Zoom back out to the whole graph, as the reset button does.
       viewTouchedRef.current = false;
-      easeView(fittedViewRef.current ?? initialView());
+      easeView(fittedViewRef.current ?? initialView(), zoomRequest?.instant);
       return;
     }
     const rootId = planned.rootOfCourse.get(zoomCourse);
@@ -906,7 +910,7 @@ function KnowledgeGraph2DImpl({
     const mx = c.x + (box.minX + box.maxX) / 2;
     const my = c.y + (box.minY + box.maxY) / 2;
     viewTouchedRef.current = true;
-    easeView({ tx: width / 2 - mx * scale, ty: height / 2 - my * scale, scale });
+    easeView({ tx: width / 2 - mx * scale, ty: height / 2 - my * scale, scale }, zoomRequest?.instant);
     // Only a new request zooms; layout changes alone don't re-zoom.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoomSeq, zoomCourse]);
@@ -1076,10 +1080,8 @@ function KnowledgeGraph2DImpl({
   // over a few frames instead of jumping — in every mode (the plain mode used
   // to jump, so quiz home's preview felt nothing like the tree). Test mode
   // and reduced motion still jump.
-  const easeView = (target: { tx: number; ty: number; scale: number }) => {
-    const instant =
-      IS_TEST_MODE ||
-      typeof requestAnimationFrame === "undefined" ||
+  const easeView = (target: { tx: number; ty: number; scale: number }, now?: boolean) => {
+    const instant = now || IS_TEST_MODE || typeof requestAnimationFrame === "undefined" ||
       (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
     if (instant) {
       viewTargetRef.current = null;
@@ -1615,9 +1617,9 @@ function KnowledgeGraph2DImpl({
             y={r + 13}
             textAnchor="middle"
             fontFamily="var(--font-sans)"
-            fontSize={conceptLabelSize(legible, focusSet.has(n.id), view.scale)}
-            fontWeight={conceptLabelWeight(legible, focusId === n.id)}
-            fill="var(--text-dim)"
+            fontSize={conceptLabelSize(legible, focusSet.has(n.id), view.scale, isHl && labelLead, labelMinPx)}
+            fontWeight={conceptLabelWeight(legible, focusId === n.id, isHl && labelLead)}
+            fill={conceptLabelFill(isHl && labelLead)}
             opacity={conceptLabelOpacity(legible, focusId, focusSet.has(n.id), zoomLabels)}
             pointerEvents="none"
           >

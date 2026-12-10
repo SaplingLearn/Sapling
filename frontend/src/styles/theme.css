@@ -11,6 +11,8 @@
  *   shadow   shadow-sm  shadow-md  shadow-lg  shadow-inset
  *   fonts    font-sans (SUSE, UI)  font-serif / font-display (Aleo/Gummi)  font-code
  *   spacing  Tailwind's 4px step: p-3 = 12px, gap-1.5 = 6px
+ *   layout   px-page-x  py-page-y  gap-section  gap-column  gap-grid  gap-stack
+ *            (band-scaled: they follow the viewport, components do not)
  */
 
 @theme {
@@ -133,6 +135,18 @@
   --color-warn-soft: var(--warn-soft);
   --color-err: var(--err);
   --color-err-soft: var(--err-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-warn-ink: var(--warn-ink);
+  --color-err-ink: var(--err-ink);
+  --color-surface-sheen: var(--surface-sheen);
+  --color-surface-shade: var(--surface-shade);
+  --color-surface-well: var(--surface-well);
+  --color-raise-neutral: var(--raise-neutral);
+  --color-raise-accent: var(--raise-accent);
+  --color-raise-ok: var(--raise-ok);
+  --color-raise-info: var(--raise-info);
+  --color-raise-warn: var(--raise-warn);
+  --color-raise-err: var(--raise-err);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
   --color-positive: var(--positive);
@@ -201,6 +215,24 @@
   --radius-xs: var(--r-xs);
   --radius-sm: var(--r-sm);
   --radius-md: var(--r-md);
+  --color-quiz-wait: var(--quiz-wait);
+  --color-quiz-progress: var(--quiz-progress);
+  --color-quiz-right: var(--quiz-right);
+  --color-quiz-wrong: var(--quiz-wrong);
+  --color-quiz-part: var(--quiz-part);
+  --radius-quiz: var(--r-quiz);
+  --radius-quiz-key: var(--r-quiz-key);
   --radius-lg: var(--r-lg);
   --radius-xl: var(--r-xl);
+
+  /* The band-scaled layout space (tokens.css, "Screen-size bands"):
+     px-page-x  py-page-y  gap-y-section  gap-x-column  gap-x-grid
+     gap-y-stack. Named for the axis each one scales on, so a class that
+     puts a width token on a height reads wrong at a glance. */
+  --spacing-page-x: var(--page-pad-x);
+  --spacing-page-y: var(--page-pad-y);
+  --spacing-section: var(--section-gap);
+  --spacing-column: var(--column-gap);
+  --spacing-grid: var(--grid-gap);
+  --spacing-stack: var(--stack-gap);
 }

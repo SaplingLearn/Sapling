@@ -92,6 +92,16 @@ ignore_imports =
     # The security range's personas (docs/security/sec-range.md) layer on the
     # rich seed and encrypt their account columns the same way.
     db.seed_sec_personas -> services.encryption
+    # Its canary chunks (sec_range/canary.py) must be shaped like the rows a
+    # real upload leaves, or the retrieval check proves nothing: the chunk id
+    # comes from rag_service.chunk_id (the private-namespace hash) and the
+    # contributor / source ledgers are written by chunk_visibility's own
+    # writers. A second copy of those rules would drift.
+    db.seed_sec_personas -> services.chunk_visibility
+    db.seed_sec_personas -> services.rag_service
+    # Its canary study guide is stamped with the guide contract's own format
+    # version, like the rich seed's (`seed_local_rich` no longer re-exports it).
+    db.seed_sec_personas -> models.study_guide
     # sec2 M14/M13: every encrypting ops script checks the key canary before
     # it writes (services/encryption_canary.py); the AAD backfill also seals
     # through services.encryption like the app does.
@@ -123,12 +133,14 @@ type = forbidden
 # module is that module's business, not a domain reaching into another.
 source_modules =
     services.admin
+    services.ai_plans
     services.auth
     services.documents
     services.flashcards
     services.gradebook
     services.graph_mode
     services.gradescope
+    services.journal
     services.loop
     services.profile
     services.quiz
@@ -139,12 +151,14 @@ source_modules =
     services.tutor_artifacts
 forbidden_modules =
     services.admin.*
+    services.ai_plans.*
     services.auth.*
     services.documents.*
     services.flashcards.*
     services.gradebook.*
     services.graph_mode.*
     services.gradescope.*
+    services.journal.*
     services.loop.*
     services.profile.*
     services.quiz.*

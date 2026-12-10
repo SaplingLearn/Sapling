@@ -44,7 +44,7 @@ export function ArtifactView({ a, links, map, word, onStartMaterial, sessionPlan
     case "flashcards": return <FlashcardsView key={`${a.id}:${a.cards.length}`} a={a} href={links.flashcards} />;
     case "notes": return <NotesView a={a} href={links.notes?.(a.noteId) ?? null} />;
     case "guide": return <GuideView key={a.id} a={a} href={links.guide(a.guideId)} onAsk={onAsk} />;
-    case "practice": return <PracticeView key={a.id} a={a} quizHref={links.quiz} back={links.back ?? null} />;
+    case "practice": return <PracticeView key={a.id} a={a} quizHref={links.quiz} />;
     case "mistakes": return <MistakesView a={a} />;
     case "example": return <ExampleView key={a.id} a={a} />;
     case "trace": return <TraceView key={a.id} a={a} />;

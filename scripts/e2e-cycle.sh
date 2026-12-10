@@ -23,7 +23,8 @@
 # one (SIGKILL, OOM), it tears down the stack the hold left behind.
 #
 # Slots and their ports: scripts/lib/e2e-slot.sh. The dev app's :3000/:5000
-# are never used. LOCAL ONLY — CI runs the classic slot 0 through e2e.yml.
+# are never used. LOCAL ONLY — no CI job runs the browser lane; a cycle before
+# merge is the gate.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,7 +34,11 @@ source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
 # scripts/lib/locks.sh via e2e-slot.sh, since `flock` does not exist there
 # (#532 blocker 6).
 source "$REPO_ROOT/scripts/lib/local-common.sh"
-E2E_DIR="$REPO_ROOT/.e2e"
+# Where this cycle keeps its PIDs, logs, manifest and lock. Always .e2e/ —
+# except for a shard of `make e2e SHARDS=N`: scripts/e2e-shards.sh holds this
+# checkout's .e2e/cycle.lock itself and gives each of its cycles a directory of
+# its own (.e2e/shards/shard-<i>), so several run here at once.
+E2E_DIR="${E2E_STATE_DIR:-$REPO_ROOT/.e2e}"
 mkdir -p "$E2E_LOCK_DIR" "$E2E_DIR"
 CHECKOUT_LOCK="$E2E_DIR/cycle.lock"
 # This script by absolute path: the cd above would break a relative $0.
@@ -51,13 +56,17 @@ while [ $# -gt 0 ]; do
     --stop) MODE=stop; shift ;;
     --hold) MODE=hold; shift ;;   # internal: what --background runs detached
     --) shift; break ;;
-    -h|--help) sed -n '2,26p' "$SELF"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$SELF"; exit 0 ;;
     *) break ;;
   esac
 done
 case "$WANT_SLOT" in
   *[!0-9]*) echo "✗ --slot / E2E_SLOT must be a slot number (1..$E2E_SLOTS_MAX), got '$WANT_SLOT'"; exit 2 ;;
 esac
+if [ -n "$WANT_SLOT" ] && { [ "$WANT_SLOT" -lt 1 ] || [ "$WANT_SLOT" -gt "$E2E_SLOTS_MAX" ]; }; then
+  echo "✗ --slot / E2E_SLOT must be 1..$E2E_SLOTS_MAX (the dev app owns the classic ports), got '$WANT_SLOT'"
+  exit 2
+fi
 
 # Detach children into their own session (and process group) where setsid
 # exists, so one group signal reaches a whole step. A background child of a
@@ -67,6 +76,10 @@ DETACH=()
 command -v setsid >/dev/null 2>&1 && DETACH=(setsid)
 
 checkout_busy() { ! e2e_lock_free "$CHECKOUT_LOCK"; }
+
+# Stacks a sharded run left behind when it was killed outright: its own
+# script stops them (the same recovery its next run starts with).
+shard_orphans() { compgen -G "$E2E_DIR/shards/shard-*/booted" >/dev/null; }
 
 held_pid() { e2e_held_cycle_pid "$REPO_ROOT"; }
 
@@ -116,6 +129,7 @@ if [ "$MODE" = "stop" ]; then
   fi
   rm -f "$E2E_DIR/cycle.pid" "$E2E_DIR/cycle.profile" "$E2E_DIR/ready"
   if [ ! -f "$E2E_DIR/booted" ]; then
+    shard_orphans && exec "$REPO_ROOT/scripts/e2e-shards.sh" --recover
     echo "✓ no held E2E stack in this checkout — nothing to stop."
     exit 0
   fi
@@ -125,6 +139,10 @@ if [ "$MODE" = "stop" ]; then
   recover_orphan
   rc=$?
   e2e_lock_drop 8 "$CHECKOUT_LOCK"
+  exec 8>&-
+  if shard_orphans; then
+    "$REPO_ROOT/scripts/e2e-shards.sh" --recover || rc=1
+  fi
   exit $rc
 fi
 
@@ -214,7 +232,7 @@ if [ "$MODE" = "run" ] && [ $# -eq 0 ]; then
 fi
 
 # The deterministic lane by default: function-mode agents replaying the E2E_*
-# handler constants (what e2e.yml and explore.sh run). A caller that exports
+# handler constants (what explore.sh runs too). A caller that exports
 # SAPLING_MODEL_MODE (e.g. =real, to look at a branch with live models) keeps it.
 export SAPLING_MODEL_MODE="${SAPLING_MODEL_MODE:-function}"
 if [ "$SAPLING_MODEL_MODE" = "function" ]; then
@@ -240,6 +258,12 @@ fi
 # A stack a dead cycle left here would be clobbered by this one's boot (same
 # .e2e/ PID files and markers) and then never torn down: stop it first.
 if [ -f "$E2E_DIR/booted" ]; then
+  if [ "${E2E_SLOT_LOCK_INHERITED:-0}" = "1" ]; then
+    # recover_orphan takes the slot's lock on fd 9, which is this shard's
+    # inherited one. scripts/e2e-shards.sh recovers its own leftovers first.
+    echo "✗ $E2E_DIR/booted: a stack an earlier shard left behind — stop it with \`make e2e-down\`"
+    exit 3
+  fi
   recover_orphan || exit 3
 fi
 
@@ -297,6 +321,18 @@ trap teardown EXIT
 trap 'exit 130' INT TERM
 
 CLAIMED=""
+# A shard of `make e2e SHARDS=N`: scripts/e2e-shards.sh claimed every slot
+# before it knew how many shards to run, and hands this cycle its slot's lock
+# already taken, on fd 9. From here the lock is this cycle's like any other:
+# held for its whole life, given back by teardown.
+if [ "${E2E_SLOT_LOCK_INHERITED:-0}" = "1" ]; then
+  if [ -z "$WANT_SLOT" ] || ! { : >&9; } 2>/dev/null; then
+    echo "✗ E2E_SLOT_LOCK_INHERITED is for scripts/e2e-shards.sh: it needs --slot and the slot's lock on fd 9"
+    exit 2
+  fi
+  CLAIMED="$WANT_SLOT"
+  SLOT_LOCK="$(e2e_slot_lock_file "$WANT_SLOT")"
+fi
 deadline=$(( $(date +%s) + WAIT_S ))
 announced=0
 while [ -z "$CLAIMED" ]; do

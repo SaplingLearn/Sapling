@@ -8,9 +8,9 @@ import { useStageConcepts } from "./useStageConcepts";
 import { BAR_BUTTON, StageSearch } from "./StageSearch";
 import { ConceptCard } from "./ConceptCard";
 import { cardMastery } from "../graph/concept/conceptModel";
-import { useConceptHistory } from "../graph/concept/useConceptActions";
-import { factsReader } from "@/lib/graphMode/facts";
-import { graphModeHref, rememberDashboardOrigin } from "@/lib/graphMode/href";
+import { useConceptHistory, type ConceptHistory } from "../graph/concept/useConceptActions";
+import { useCardFacts } from "./useCardFacts";
+import { graphModeHref, rememberDashboardOrigin, takeExitFocus } from "@/lib/graphMode/href";
 import { arriveOnDashboard, startCrossing } from "@/lib/graphMode/handoff";
 import { rememberGraph } from "@/lib/graph/lastGraph";
 import { useActiveSemester } from "@/lib/useActiveSemester";
@@ -33,12 +33,13 @@ function readShown(): boolean {
 }
 
 /**
- * Shown by default. The stage mounts only once the dashboard's data is in
+ * Shown by default (and always at first, `alwaysAtFirst`, for the landing
+ * page's recording: StageRecording). The stage mounts only once the dashboard's data is in
  * (a skeleton comes first, also on the server), so the stored choice can be
  * read as the state starts, with no first frame in the wrong place.
  */
-function usePanelsShown(): [boolean, (shown: boolean) => void] {
-  const [shown, setShown] = React.useState(readShown);
+function usePanelsShown(alwaysAtFirst: boolean): [boolean, (shown: boolean) => void] {
+  const [shown, setShown] = React.useState(() => alwaysAtFirst || readShown());
   const set = (next: boolean) => {
     setShown(next);
     try {
@@ -68,8 +69,8 @@ function prefersReducedMotion(): boolean {
  * out. `animateIn` is set only by a click, so a page that opens with the
  * cards showing does not play their entrance.
  */
-function usePanels() {
-  const [shown, setShown] = usePanelsShown();
+function usePanels(alwaysAtFirst: boolean) {
+  const [shown, setShown] = usePanelsShown(alwaysAtFirst);
   const [mounted, setMounted] = React.useState(shown);
   const [animateIn, setAnimateIn] = React.useState(false);
   const exitTimer = React.useRef<number | undefined>(undefined);
@@ -110,6 +111,31 @@ const TIERS: MasteryTier[] = ["mastered", "learning", "struggling", "unexplored"
  * moves it 204px right (translate-x-51). The stage clips what is past it.
  */
 export const STAGE_BLEED = { top: 104, right: 408, bottom: 80, left: 204 };
+
+/**
+ * The stage as the landing page's recording plays it (landing-v5
+ * reel/DashboardRecording), on a sample student: the cards' history is the
+ * sample's own (nothing is fetched), each card is drawn inside the
+ * recording's frame (`cardContainer`, so it scales with the picture and
+ * stays out of reach), a card's study action goes where the recording says
+ * (`navigate`), the words sit on the stage with no frosted glass behind
+ * them, and this device's stored choices (the cards hidden,
+ * the mastery colours) are not read, so every visitor sees the same page.
+ */
+export type StageRecording = {
+  history: ConceptHistory;
+  cardContainer: HTMLElement | null;
+  /** Where a card's study action goes: the recording's own next screen,
+   *  never the router. */
+  navigate?: (href: string) => void;
+};
+
+/** The cards' quiz history and sessions: a recording's own sample, else the
+ *  student's, fetched. */
+function useStageHistory(userId: string | null | undefined, recording: StageRecording | undefined): ConceptHistory {
+  const fetched = useConceptHistory(userId);
+  return recording?.history ?? fetched;
+}
 
 /**
  * Frosted glass behind the text that sits on the graph: an oval of blur
@@ -179,6 +205,7 @@ export function DashboardStage({
   userId,
   reload,
   focusNodeId,
+  recording,
 }: {
   hero: React.ReactNode;
   actions: React.ReactNode;
@@ -196,8 +223,9 @@ export function DashboardStage({
   reload: () => Promise<unknown> | void;
   /** `?node=<id>`: open that concept's card. */
   focusNodeId: string | null;
+  recording?: StageRecording;
 }) {
-  const { shown, mounted, animateIn, toggle } = usePanels();
+  const { shown, mounted, animateIn, toggle } = usePanels(!!recording);
   const [laneRef, size] = useGraphSize<HTMLDivElement>({ w: 720, h: 420 });
   // Where the graph renders its zoom controls (GraphZoomControls).
   const [zoomSlot, setZoomSlot] = React.useState<HTMLDivElement | null>(null);
@@ -207,11 +235,18 @@ export function DashboardStage({
   // Hovering a node peeks its card beside it; a click opens that card (not
   // straight to /learn: Learn this is one press away there).
   const concepts = useStageConcepts({ nodes, edges, focusNodeId });
-  const history = useConceptHistory(userId);
-  // Status, Needed first and Unlocks on the card, as Graph Mode reads them.
-  const factsFor = React.useMemo(() => factsReader(nodes, edges), [nodes, edges]);
+  const history = useStageHistory(userId, recording);
+  // Status, Needed first and Unlocks on the card, as Graph Mode reads them
+  // (graph_mode on only: off, the card is as it was).
+  const factsFor = useCardFacts(nodes, edges);
   const toggleLabel = shown ? "Hide panels" : "Show panels";
-  const [colorMode, setColorMode] = useGraphColorMode();
+  const [storedMode, setColorMode] = useGraphColorMode();
+  const colorMode = recording ? "course" : storedMode;
+  // A recording has no frosted glass: its frame leans in 3D as it arrives,
+  // and there Chrome draws a masked backdrop blur as a hard-edged box that
+  // also picks up the sidebar's green. The sample's graph never runs under
+  // the words, so nothing is lost.
+  const frost = !recording;
   const mastery = colorMode === "mastery";
   // Back from Graph Mode's Exit, the cards return as they left (build spec
   // "The transition"). Any other arrival: nothing happens here.
@@ -263,8 +298,8 @@ export function DashboardStage({
       {/* The lines' places come from renderHeroBlock: the greeting 6–54px,
           the quote 62–84px. */}
       <div data-testid="dashboard-stage-hero" className="absolute left-10 top-8.5 max-w-150 isolate">
-        <FrostOval className="-top-9.5 h-34" />
-        <FrostOval className="top-4.5 h-27.5" />
+        {frost && <FrostOval className="-top-9.5 h-34" />}
+        {frost && <FrostOval className="top-4.5 h-27.5" />}
         {hero}
       </div>
 
@@ -280,6 +315,8 @@ export function DashboardStage({
           reload={reload}
           onClose={() => concepts.setSelected(null)}
           history={history}
+          container={recording?.cardContainer}
+          navigate={recording?.navigate}
         />
       )}
 
@@ -289,8 +326,8 @@ export function DashboardStage({
           becomes a pill, so it reads as something to press. */}
       <section aria-label="Your knowledge graph" className="absolute left-10 bottom-7 isolate flex flex-col gap-2.5 pointer-events-none">
         {/* The size line is 0–24px, the key 34–62px. */}
-        <FrostOval className="-top-11 h-28" />
-        <FrostOval className="-top-2.5 h-29" />
+        {frost && <FrostOval className="-top-11 h-28" />}
+        {frost && <FrostOval className="-top-2.5 h-29" />}
         <p className="m-0 h-serif text-[20px] leading-[1.2]">
           {`${conceptCount} ${conceptCount === 1 ? "concept" : "concepts"} across ${courseCount} ${courseCount === 1 ? "course" : "courses"}`}
         </p>
@@ -366,7 +403,9 @@ export function DashboardStage({
             <path d="M15 4v16" />
           </svg>
         </button>
-        <GraphModeLink node={concepts.selected?.id ?? null} q={concepts.query} nodes={nodes} edges={edges} colorMode={colorMode} />
+        {/* The landing page's recording plays a sample student: no crossing
+            over, and its graph is not remembered for Graph Mode. */}
+        <GraphModeLink node={concepts.selected?.id ?? null} q={concepts.query} nodes={nodes} edges={edges} colorMode={colorMode} off={!!recording} />
         <span aria-hidden="true" className="w-px h-4 mx-0.5 bg-border" />
         <div ref={setZoomSlot} />
       </div>
@@ -382,22 +421,30 @@ export function DashboardStage({
  * (docs/design/graph-mode-spec.html, "The transition"). The colour mode needs no param:
  * both graphs read it from `GRAPH_COLOR_STORAGE_KEY`.
  */
-function GraphModeLink({ node, q, nodes, edges, colorMode }: {
+function GraphModeLink({ node, q, nodes, edges, colorMode, off }: {
   node: string | null;
   q: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
   colorMode: string;
+  /** The landing page's recording: no link, and nothing remembered. */
+  off: boolean;
 }) {
   const [semester] = useActiveSemester();
   const router = useRouter();
   // Graph Mode draws this graph while its own load is in flight, so crossing
   // over never shows an empty map. Kept beside the link that crosses over.
   React.useEffect(() => {
-    rememberGraph({ nodes, edges, semester });
-  }, [nodes, edges, semester]);
+    if (!off) rememberGraph({ nodes, edges, semester });
+  }, [nodes, edges, semester, off]);
   const href = graphModeHref({ node, semester, q });
   const on = useFlag("graph_mode") === "on";
+  // Back from Graph Mode's Exit, focus returns to this link: going in, the
+  // shell turned inert under the map and the link lost it.
+  const linkRef = React.useRef<HTMLAnchorElement | null>(null);
+  React.useEffect(() => {
+    if (on && !off && takeExitFocus()) linkRef.current?.focus({ preventScroll: true });
+  }, [on, off]);
   /** The cards leave and the graph stays (build spec "The transition"); the
    *  page changes once they are gone. A new-tab click is the browser's. */
   const cross = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -407,9 +454,10 @@ function GraphModeLink({ node, q, nodes, edges, colorMode }: {
     const wait = startCrossing(e.currentTarget, { semester, node, q, colorMode });
     window.setTimeout(() => router.push(href), wait);
   };
-  if (!on) return null;
+  if (!on || off) return null;
   return (
     <Link
+      ref={linkRef}
       href={href}
       // Fetched ahead, so the page changes mid-transition with no loading screen.
       prefetch

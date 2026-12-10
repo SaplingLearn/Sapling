@@ -74,15 +74,43 @@ const SYLLABUS_DOC = "rich-doc-cs-syllabus";
 // ── The scripted guide (backend/agents/function_handlers_e2e.py) ────────────
 
 /** `E2E_STUDY_GUIDE_OUTLINE`. The server sets each section's id, tier and
- *  share: the concepts are struggling, learning and mastered for the seeded
- *  student, which weigh 5, 3 and 1 (services/study_guides/plan.py). */
+ *  share from the skill every screen shows (spec §13 A160): with the three
+ *  concepts graded at the seed's scores (`gradeSeededConcepts`) they are
+ *  Getting started, Developing and Proficient, which weigh 5, 3 and 1
+ *  (services/study_guides/plan.py). The reader uses the ladder's words. */
 const GUIDE_TITLE = "Recursion and what it builds on";
 const TAKEAWAY = "Every recursive function needs a base case so it can stop calling itself.";
 const SECTIONS = [
-  { id: "s1", title: "Recursion", tier: "Struggling", share: 56 },
-  { id: "s2", title: "Control flow", tier: "Learning", share: 33 },
-  { id: "s3", title: "Variables and types", tier: "Mastered", share: 11 },
+  { id: "s1", title: "Recursion", tier: "Getting started", share: 56 },
+  { id: "s2", title: "Control flow", tier: "Developing", share: 33 },
+  { id: "s3", title: "Variables and types", tier: "Proficient", share: 11 },
 ] as const;
+
+/** The seed's three CS concepts and their stored scores (db/seed_local_rich.py). */
+const SEEDED_CONCEPTS = [
+  ["rich-node-cs-variables", 0.96],
+  ["rich-node-cs-controlflow", 0.6],
+  ["rich-node-cs-recursion", 0.25],
+] as const;
+
+/** The rich seed stores scores but no graded answers, so every concept reads
+ *  Not started (spec §13 A160). Give each one graded answer's state at its
+ *  seeded score (no evidence date, so no decay): the student this journey
+ *  was written around, who knows Variables, is partway on Control flow and
+ *  is just starting Recursion. */
+async function gradeSeededConcepts(): Promise<void> {
+  for (const [nodeId, p] of SEEDED_CONCEPTS) {
+    await queryRaw(
+      `INSERT INTO learner_state (user_id, node_id, p_known, opps) VALUES ($1, $2, $3, 1)
+       ON CONFLICT (user_id, node_id) DO UPDATE SET p_known = EXCLUDED.p_known, opps = 1`,
+      [USER_ACTIVE, nodeId, p],
+    );
+  }
+}
+
+test.beforeEach(async () => {
+  await gradeSeededConcepts();
+});
 
 /**
  * `E2E_STUDY_GUIDE_SECTION_TEXT`, the body of every section. Item ids are
@@ -790,7 +818,7 @@ test("the seeded guide opens whole, with nothing generated", async ({ page }) =>
   // The mastered section is one line, and opens.
   const expand = page.getByTestId("guide-section-expand-s1");
   await expect(expand).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("guide-outline-s1")).toContainText("Mastered, one line");
+  await expect(page.getByTestId("guide-outline-s1")).toContainText("Proficient, one line");
   await expect(page.getByTestId("guide-block-s1-i2")).toBeHidden();
   await expect(page.getByTestId("guide-prose-s1-i1")).toBeHidden();
   await expand.click();
@@ -819,11 +847,16 @@ test("the seeded guide opens whole, with nothing generated", async ({ page }) =>
   await expect(example).toContainText("0 of 2 steps");
   await expect(stepOne).toBeHidden();
 
-  // The concept map joins mastery as it is now.
+  // The concept map joins the skill every screen shows (spec §13 A160),
+  // in the ladder's words.
   await expect(page.getByTestId("guide-concept-s3-i2-0")).toContainText("Variables and Types");
-  await expect(page.getByTestId("guide-concept-s3-i2-0")).toContainText("Mastered");
+  await expect(page.getByTestId("guide-concept-s3-i2-0")).toContainText("Proficient");
   await expect(page.getByTestId("guide-concept-s3-i2-2")).toContainText("Recursion");
-  await expect(page.getByTestId("guide-concept-s3-i2-2")).toContainText("Struggling");
+  await expect(page.getByTestId("guide-concept-s3-i2-2")).toContainText("Getting started");
+  // A concept with no graded answer reads Not started, whatever it is stored at.
+  await queryRaw(`DELETE FROM learner_state WHERE user_id = $1 AND node_id = $2`, [USER_ACTIVE, NODE_ID]);
+  await page.reload();
+  await expect(page.getByTestId("guide-concept-s3-i2-2")).toContainText("Not started", { timeout: LOAD_TIMEOUT });
 
   // The questions are open and unanswered.
   for (const check of ["s2-i4", "s3-i3"]) {

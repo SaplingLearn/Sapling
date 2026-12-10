@@ -1,0 +1,48 @@
+@layer components {
+/* The Tutor's loading skeleton (TutorShellSkeleton.tsx). Its blocks are drawn
+   in TutorSidebar's and ChatHome's own Tailwind classes; this sheet holds only
+   what Tailwind cannot say: which side columns show at the shell's width, and
+   the shimmer on the sidebar's surface. */
+
+/* The shell is the container: LoopLearn decides its columns on the shell's
+   own width (useTutorLayout), not the viewport's. */
+.shell {
+  container: sk-tutor / inline-size;
+}
+
+/* The sidebar's wrapper: no box of its own while the sidebar shows. */
+.side {
+  display: contents;
+}
+
+/* The sidebar's surface is --bg-subtle, the shimmer's own middle stop: there
+   it runs to the strong border's shade instead, so its blocks still read. */
+.side :global(.skeleton) {
+  background-image: linear-gradient(90deg, var(--bg-soft), var(--border-strong), var(--bg-soft));
+}
+
+/* The main column's Show sidebar corner: only while the sidebar is hidden. */
+.reopen {
+  display: none;
+}
+
+/* Under 812px (MIN_CHAT_W + SIDEBAR_W) the sidebar gives way to the corner. */
+@container sk-tutor (max-width: 811.98px) {
+  .side {
+    display: none;
+  }
+
+  .reopen {
+    display: grid;
+  }
+}
+
+/* A phone: the sidebar is a closed drawer, and Show sidebar leads the page bar. */
+@media (max-width: 767.98px) {
+  .side,
+  .reopen {
+    display: none;
+  }
+}
+
+}

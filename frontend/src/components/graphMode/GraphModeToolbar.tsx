@@ -11,7 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { cn } from "@/lib/cn";
-import { dashboardHref, forgetDashboardOrigin, readDashboardOrigin } from "@/lib/graphMode/href";
+import { dashboardHref, forgetDashboardOrigin, markExitToDashboard, readDashboardOrigin } from "@/lib/graphMode/href";
 import type { MapConcept } from "@/lib/graphMode/mapModel";
 import { minutesLabel, pct } from "@/lib/graphMode/model";
 import { Corner, FOG, Pane, PathIcon, SMALL_BUTTON } from "./Cockpit";
@@ -70,6 +70,8 @@ function ExitLink({ gm, onExit }: { gm: GraphModeState; onExit: (go: () => void)
     const origin = readDashboardOrigin();
     // Spent either way: it describes the entry behind *this* visit.
     forgetDashboardOrigin();
+    // The dashboard gives focus back to its Graph Mode link (href.ts).
+    markExitToDashboard();
     e.preventDefault();
     // The map plays its way back first; the page changes when it says so.
     onExit(() => (origin === href ? router.back() : router.push(href)));

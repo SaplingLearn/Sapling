@@ -23,16 +23,19 @@
 
 # A whole cycle in a free slot: up → Playwright suite + oracles → down.
 # A subset: scripts/e2e-cycle.sh -- bash -c 'cd frontend && npx playwright test e2e/quiz*.spec.ts'
+# SHARDS=N (opt-in, up to 5): the suite split across N slots at once, each its
+# own cycle, with one merged report (scripts/e2e-shards.sh). It says what the
+# run takes (about 2 GB of memory a slot) and asks first; YES=1 skips the
+# question. Without SHARDS, one cycle as ever.
 e2e:
-	scripts/e2e-cycle.sh
+	$(if $(SHARDS),scripts/e2e-shards.sh $(SHARDS) $(if $(YES),--yes),scripts/e2e-cycle.sh)
 
-# Locally: hold a stack in a free slot (a background cycle owns it) / stop it.
-# CI (slot 0, CI=true) boots and tears down directly.
+# Hold a stack in a free slot (a background cycle owns it) / stop it.
 e2e-up:
-	@if [ "$$CI" = "true" ]; then scripts/e2e-up.sh; else scripts/e2e-cycle.sh --background; fi
+	@scripts/e2e-cycle.sh --background
 
 e2e-down:
-	@if [ "$$CI" = "true" ]; then scripts/e2e-down.sh; else scripts/e2e-cycle.sh --stop; fi
+	@scripts/e2e-cycle.sh --stop
 
 # Security range (docs/security/sec-range.md): the same stack in its `sec`
 # profile (hardened flags, production rate limits, the worker, trust-boundary

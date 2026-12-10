@@ -123,7 +123,7 @@ export function headerFor(
 ): { line: string | null; grew: boolean } {
   if (result.learning) {
     const own = ownChange(result.learning, conceptId);
-    return { line: own ? `Skill ${skillMove(own)}` : null, grew: !!own && own.after > own.before };
+    return { line: own ? `Skill ${skillMove(own)}` : null, grew: !!own && own.after > (own.before ?? 0) };
   }
   const { mastery_before: before, mastery_after: after } = result;
   return { line: masteryLine(before, after, tiers, false), grew: masteryMove(before, after) === "up" };
@@ -299,7 +299,7 @@ export function QuizResults({
 
       {isPerfect ? (
         <p className="quiz-results__perfect" data-testid="quiz-results-perfect">
-          Nothing to review — every answer was right.{grew ? ` ${concept.name} keeps growing on your tree.` : ""}
+          Nothing to review: every answer was right.{grew ? ` ${concept.name} keeps growing on your tree.` : ""}
         </p>
       ) : (
         <MissedList

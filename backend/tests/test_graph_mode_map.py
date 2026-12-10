@@ -124,6 +124,26 @@ async def test_the_change_keys_move_with_what_the_student_sees(reads):
         assert map_mod.change_keys(closer) != keys
 
 
+def _paged_reads(monkeypatch, rows_by_table, voided=()):
+    """``apage_all`` over canned rows (recording each read's order), and the
+    student's void journal."""
+    reads: dict[str, dict] = {}
+
+    async def apage_all(handle, columns="*", *, filters=None, order, **_kw):
+        reads[handle] = {"columns": columns, "filters": filters, "order": order}
+        for row in rows_by_table.get(handle, []):
+            yield row
+
+    voids = []
+    monkeypatch.setattr(map_mod, "table", lambda name: name)
+    monkeypatch.setattr(map_mod, "apage_all", apage_all)
+    monkeypatch.setattr(
+        map_mod, "voided_event_ids",
+        lambda *, user_id: voids.append(user_id) or set(voided),
+    )
+    return reads, voids
+
+
 @pytest.mark.anyio
 async def test_activity_counts_only_the_answers_of_the_last_fourteen_days(monkeypatch):
     """Resting (spec 7.4) is ten ANSWERS in 14 days, so the read counts each
@@ -131,31 +151,71 @@ async def test_activity_counts_only_the_answers_of_the_last_fourteen_days(monkey
     Mix-up over the 30-day window."""
     from datetime import datetime, timezone
 
-    from tests.db_fakes import fake_table
-
     now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
     ago = lambda days: (now - timedelta(days=days)).isoformat()  # noqa: E731
-    handles = {name: fake_table() for name in ("quiz_attempts", "node_mastery_events", "quiz_responses")}
-    handles["quiz_attempts"].select.return_value = [
-        {"id": "a1", "concept_node_id": "n1", "questions_json": None, "completed_at": ago(20)},
-        {"id": "a2", "concept_node_id": "n1", "questions_json": None, "completed_at": ago(2)},
-    ]
-    handles["node_mastery_events"].select.return_value = [
-        {"node_id": "n1", "delta": 0.02, "created_at": ago(2)},
-        {"node_id": "n1", "delta": -0.01, "created_at": ago(1)},
-    ]
     old = [{"attempt_id": "a1", "question_index": i, "selected_index": 0, "is_correct": False, "answered_at": ago(20)} for i in range(3)]
     new = [{"attempt_id": "a2", "question_index": i, "selected_index": 1, "is_correct": True, "answered_at": ago(2)} for i in range(4)]
     # A row with no readable time is an answer, but not one of the 14 days'.
     odd = [{"attempt_id": "a2", "question_index": 4, "selected_index": 1, "is_correct": True, "answered_at": None}]
-    handles["quiz_responses"].select.return_value = old + new + odd
-    monkeypatch.setattr(map_mod, "table", lambda name: handles[name])
+    _paged_reads(monkeypatch, {
+        "quiz_attempts": [
+            {"id": "a1", "concept_node_id": "n1", "questions_json": None, "completed_at": ago(20)},
+            {"id": "a2", "concept_node_id": "n1", "questions_json": None, "completed_at": ago(2)},
+        ],
+        "node_mastery_events": [
+            {"id": "e1", "node_id": "n1", "delta": 0.02, "created_at": ago(2)},
+            {"id": "e2", "node_id": "n1", "delta": -0.01, "created_at": ago(1)},
+        ],
+        "quiz_responses": old + new + odd,
+    })
 
-    act = (await map_mod._activity(["n1"], now))["n1"]
+    act = (await map_mod._activity(UID, ["n1"], now))["n1"]
     assert len(act.responses) == 8
     assert act.responses_14d == 4
     assert act.net_14d == pytest.approx(0.01)
     assert act.attempts == 2
+
+
+@pytest.mark.anyio
+async def test_activity_reads_every_row_in_a_total_order(monkeypatch):
+    """Each read is paged past PostgREST's row cap (``apage_all``), and offset
+    paging is only sound over a total order: the timestamp, then ``id``."""
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    reads, _ = _paged_reads(monkeypatch, {
+        "quiz_attempts": [{"id": "a1", "concept_node_id": "n1", "questions_json": None,
+                           "completed_at": now.isoformat()}],
+        "node_mastery_events": [{"id": "e1", "node_id": "n1", "delta": 0.1,
+                                 "created_at": now.isoformat()}],
+    })
+    await map_mod._activity(UID, ["n1"], now)
+    assert {name: r["order"] for name, r in reads.items()} == {
+        "quiz_attempts": "completed_at.asc,id.asc",
+        "node_mastery_events": "created_at.asc,id.asc",
+        "quiz_responses": "answered_at.asc,id.asc",
+    }
+    assert reads["node_mastery_events"]["columns"].split(",")[0] == "id"
+
+
+@pytest.mark.anyio
+async def test_activity_leaves_voided_evidence_out_of_the_net_move(monkeypatch):
+    """Spec §13 A123: an event graded against a staff-retired item moved no
+    mastery that stands (as aget_graph leaves it out of the week)."""
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    _, voids = _paged_reads(monkeypatch, {
+        "node_mastery_events": [
+            {"id": "e1", "node_id": "n1", "delta": 0.05, "created_at": now.isoformat()},
+            {"id": "e2", "node_id": "n1", "delta": 0.30, "created_at": now.isoformat()},
+            {"id": "e3", "node_id": "n2", "delta": 0.20, "created_at": now.isoformat()},
+        ],
+    }, voided={"e2", "e3"})
+    out = await map_mod._activity(UID, ["n1", "n2"], now)
+    assert voids == [UID]
+    assert out["n1"].net_14d == pytest.approx(0.05)
+    assert "n2" not in out  # its only event was void: no history at all
 
 
 # ── Which concepts an exam covers ────────────────────────────────────────────

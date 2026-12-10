@@ -11,13 +11,13 @@
 # (`npm run build:test && npm run start:test`, #380) →
 # health-check all four services (Postgres, PostgREST, backend, frontend).
 #
-# The stack boots in an E2E SLOT (scripts/lib/e2e-slot.sh): E2E_SLOT=N (1..3,
+# The stack boots in an E2E SLOT (scripts/lib/e2e-slot.sh): E2E_SLOT=N (1..5,
 # chosen by the cycle that runs this) gets frontend :310N,
 # backend :510N and its own Supabase project on ports shifted by +100·N, with a
 # throwaway database. Slots never touch :3000/:5000/:54321 — those are the dev
-# app's (Google sign-in can only land on :5000). Slot 0 is that classic stack,
-# for CI only. Locally this runs only inside scripts/e2e-cycle.sh, which
-# claims the slot and this checkout for the stack's whole life.
+# app's (Google sign-in can only land on :5000). This runs only inside
+# scripts/e2e-cycle.sh, which claims the slot and this checkout for the
+# stack's whole life.
 #
 # Idempotent — re-running restarts the app servers and re-applies the
 # skip-if-done migrations/seeds. LOCAL ONLY — never touches staging/prod.
@@ -39,14 +39,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 
 # The slot decides every port, the Supabase project, DB_CONTAINER and
-# LOCAL_DB_URL (scripts/lib/e2e-slot.sh). On slot 0 (CI) SUPABASE_DB_PORT /
-# SUPABASE_API_PORT stay overridable to match a shifted config.toml: Windows
-# reserves whole bands of the ephemeral range for WinNAT/Hyper-V — on this
-# project's dev box TCP 54288-54788 is excluded, which swallows the classic
-# API (54321), DB (54322) and Studio (54323) ports. The slot's defaults are now
-# READ from supabase/config.toml rather than written down again (#594), and an
-# override that does NOT match the config the stack boots from is refused
-# instead of silently connecting to another port.
+# LOCAL_DB_URL (scripts/lib/e2e-slot.sh). The slot's Supabase ports are READ
+# from supabase/config.toml rather than written down again (#594), and a
+# generated slot config that disagrees with them is refused instead of booting
+# a stack nothing can reach. Windows reserves whole bands of the ephemeral
+# range for WinNAT/Hyper-V (on this project's dev box TCP 54288-54788);
+# E2E_SUPABASE_PORT_SHIFT moves every slot's Supabase ports past such a band.
 source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
 resolve_e2e_slot "$REPO_ROOT" || exit 1
 mapfile -t SUPABASE_ARGS < <(e2e_supabase_args)
@@ -61,7 +59,7 @@ source "$REPO_ROOT/scripts/lib/local-common.sh"
 # inline form exported the Linux socket path on any machine with the podman
 # binary — including Windows, where podman lives in a VM, the socket path does
 # not exist, and every supabase command then failed with "Cannot connect to the
-# Docker daemon". A pre-set DOCKER_HOST still always wins (e2e.yml relies on it).
+# Docker daemon". A pre-set DOCKER_HOST still always wins.
 set_docker_host_for_podman
 
 # setsid makes each server its own process-group leader, so e2e-down.sh can
@@ -84,7 +82,10 @@ fi
 set_npm_script_shell
 export_e2e_seed_python
 
-E2E_DIR="$REPO_ROOT/.e2e"
+# .e2e/, or a shard's own directory (scripts/e2e-shards.sh; see e2e-cycle.sh).
+# $E2E_DIR_SHOWN is the same directory as the messages below name it.
+E2E_DIR="${E2E_STATE_DIR:-$REPO_ROOT/.e2e}"
+E2E_DIR_SHOWN="${E2E_DIR#"$REPO_ROOT"/}"
 
 # Poll a URL until it returns HTTP 200 (same curl style as local-common.sh),
 # failing the boot if it never comes up — with a log tail when the caller has
@@ -190,9 +191,8 @@ command -v supabase >/dev/null 2>&1 \
   || { echo "✗ frontend/node_modules not found. Install first: cd frontend && npm ci"; exit 1; }
 # A step of scripts/e2e-cycle.sh, which claims the slot and this checkout
 # for the stack's whole life and passes E2E_SLOT_LOCKED=1. Booting outside a
-# cycle would leave a stack nothing owns. `make e2e-up` starts a held cycle;
-# CI (slot 0) calls this directly.
-if [ "${E2E_SLOT_LOCKED:-0}" != "1" ] && [ "${CI:-}" != "true" ]; then
+# cycle would leave a stack nothing owns. `make e2e-up` starts a held cycle.
+if [ "${E2E_SLOT_LOCKED:-0}" != "1" ]; then
   echo "✗ e2e-up.sh is a step of an E2E cycle. Hold a stack with \`make e2e-up\`"
   echo "  (scripts/e2e-cycle.sh --background), or run one with \`make e2e\` / scripts/e2e-cycle.sh -- <command>."
   exit 1
@@ -232,12 +232,6 @@ if [ -z "${SUPABASE_JWT_SIGNING_KEY:-}" ] && ! grep -qE '^SUPABASE_JWT_SIGNING_K
   fi
   export SUPABASE_JWT_SIGNING_KEY="$DEMO_JWT_SIGNING_KEY"
   echo "  ℹ SUPABASE_JWT_SIGNING_KEY unset in backend/.env — using the local demo key from backend/.env.local.example (RLS step 2e live chat)"
-fi
-# e2e-up deliberately does NOT set the LLM-seam envs — a live-model stack is
-# legitimate. But the deterministic lanes need them, so leave a pointer when
-# they're absent instead of letting journeys silently hit live Gemini.
-if [ -z "${SAPLING_MODEL_MODE:-}" ] && ! grep -qE '^SAPLING_MODEL_MODE=' backend/.env; then
-  echo "  ℹ SAPLING_MODEL_MODE is unset — agents will call the LIVE model; for deterministic E2E export SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e (what e2e.yml does)"
 fi
 # The deterministic lane exercises the typed decision seam (#640, ADR 0027).
 # The tutor router runs whatever the `decision_router` feature flag says
@@ -311,7 +305,7 @@ fi
 # ── Backend (uvicorn) ────────────────────────────────────────────────────────
 # Same app entry as `python main.py` but without --reload: a file-watcher
 # restarting mid-test would make E2E runs nondeterministic.
-echo "▶ Starting backend (uvicorn on :$BACKEND_PORT, log: .e2e/backend.log)…"
+echo "▶ Starting backend (uvicorn on :$BACKEND_PORT, log: $E2E_DIR_SHOWN/backend.log)…"
 # #537: raise the quiz-generation rate limit for the lane. The guard
 # (services/quiz_config.py::QUIZ_GENERATE_RATE_LIMIT, 8 per 300s) keeps its
 # sliding window in a module-level dict, so it is neither per-test nor
@@ -411,7 +405,7 @@ wait_for_http "backend (uvicorn :$BACKEND_PORT)" \
 # mode at boot like the API lifespan), for exploring the flag-on paths. Same
 # setsid-simple-command shape as the backend; e2e-down stops it.
 if [ "${E2E_WORKER:-0}" = "1" ]; then
-  echo "▶ Starting job worker (python -m worker, log: .e2e/worker.log)…"
+  echo "▶ Starting job worker (python -m worker, log: $E2E_DIR_SHOWN/worker.log)…"
   (
     cd backend || exit 1
     $DETACH "$VENV_PY" -m worker --poll-interval 1 >"$E2E_DIR/worker.log" 2>&1 8>&- 9>&- &
@@ -426,7 +420,7 @@ if [ "${E2E_FRONTEND:-test}" = "dev" ]; then
   # For a HUMAN looking at a branch in a slot: `next dev` (hot reload, real
   # motion — the test-profile build sets NEXT_PUBLIC_TEST_MODE, which turns
   # animations off), proxying to this slot's backend. Not for test runs.
-  echo "▶ Starting frontend (next dev on :$FRONTEND_PORT, E2E_FRONTEND=dev, log: .e2e/frontend.log)…"
+  echo "▶ Starting frontend (next dev on :$FRONTEND_PORT, E2E_FRONTEND=dev, log: $E2E_DIR_SHOWN/frontend.log)…"
   (
     cd frontend || exit 1
     # Same environment as start:test where it matters: same-origin API, no
@@ -437,12 +431,36 @@ if [ "${E2E_FRONTEND:-test}" = "dev" ]; then
       $DETACH npx next dev -p "$FRONTEND_PORT" >"$E2E_DIR/frontend.log" 2>&1 8>&- 9>&- &
     echo $! >"$E2E_DIR/frontend.pid"
   ) || { echo "✗ could not start frontend"; exit 1; }
+elif [ -n "${E2E_SHARD:-}" ]; then
+# A shard of `make e2e SHARDS=N` does not build. The build bakes in this slot's
+# backend and Supabase origins, and every build writes frontend/.next, so
+# scripts/e2e-shards.sh builds ONCE, with placeholder origins, while the slots
+# boot. Here that build is copied and this slot's origins written into the
+# copy, which `next start` serves through E2E_NEXT_DIST_DIR (next.config.ts).
+echo "▶ Waiting for the sharded run's frontend build (log: ${E2E_SHARDS_DIR#"$REPO_ROOT"/}/frontend-build.log)…"
+for _ in $(seq 1 900); do
+  [ -f "$E2E_SHARDS_DIR/build.status" ] && break
+  sleep 1
+done
+if [ "$(cat "$E2E_SHARDS_DIR/build.status" 2>/dev/null)" != "0" ]; then
+  echo "✗ the sharded run's frontend build failed or never finished"
+  tail -n 20 "$E2E_SHARDS_DIR/frontend-build.log" 2>/dev/null | sed 's/^/    /'
+  exit 1
+fi
+e2e_template_origins || exit 1
+export E2E_NEXT_DIST_DIR=".next-e2e-$E2E_SLOT"
+node "$REPO_ROOT/scripts/lib/e2e-relocate-build.mjs" frontend/.next "frontend/$E2E_NEXT_DIST_DIR" \
+  "${E2E_TEMPLATE_BACKEND_URL#http://}=${E2E_BACKEND_URL#http://}" \
+  "${E2E_TEMPLATE_SUPABASE_URL#http://}=${SUPABASE_URL#http://}" \
+  || exit 1
 else
-echo "▶ Building test-profile frontend (npm run build:test, log: .e2e/frontend-build.log)…"
+echo "▶ Building test-profile frontend (npm run build:test, log: $E2E_DIR_SHOWN/frontend-build.log)…"
 ( cd frontend && npm run build:test ) >"$E2E_DIR/frontend-build.log" 2>&1 \
   || { echo "✗ frontend build failed"; tail -n 20 "$E2E_DIR/frontend-build.log" | sed 's/^/    /'; exit 1; }
+fi
 
-echo "▶ Starting frontend (next start on :$FRONTEND_PORT, log: .e2e/frontend.log)…"
+if [ "${E2E_FRONTEND:-test}" != "dev" ]; then
+echo "▶ Starting frontend (next start on :$FRONTEND_PORT, log: $E2E_DIR_SHOWN/frontend.log)…"
 # Same setsid-simple-command shape as the backend launch above.
 (
   cd frontend || exit 1
@@ -491,7 +509,7 @@ cat <<DONE
      frontend  http://localhost:$FRONTEND_PORT   (test-profile production build)
      backend   http://localhost:$BACKEND_PORT   (health: /api/health)
      Supabase  http://127.0.0.1:$SUPABASE_API_PORT  (project $SUPABASE_PROJECT_ID)
-   PIDs + logs: .e2e/          Torn down by its cycle (a held stack: make e2e-down)
-   Harnesses read .e2e/stack.json; a shell can \`source .e2e/env.sh\`.
+   PIDs + logs: $E2E_DIR_SHOWN/          Torn down by its cycle (a held stack: make e2e-down)
+   Harnesses read $E2E_DIR_SHOWN/stack.json; a shell can \`source $E2E_DIR_SHOWN/env.sh\`.
    Harness sign-in: POST /api/auth/test-login with a seeded rich-* user (#381).
 DONE

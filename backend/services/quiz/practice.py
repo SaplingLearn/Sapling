@@ -15,7 +15,6 @@ from db.connection import table
 from models import GenerateQuizBody
 from services.quiz.errors import QuizAPIError, QuizErrorCode
 from services.encryption import bind, decrypt_json_column
-from services.quiz.multi import reservable
 from services.quiz.reserve import (
     MissedQuestions,
     missed_question_hashes,
@@ -194,14 +193,9 @@ async def _reserved_misses(body: GenerateQuizBody) -> ReservedMisses | None:
     # projection, /answer and /submit all read that shape, and an unrecognised
     # stored row has no safe keyless projection at all (the same rule the
     # resume path applies in get_attempt).
-    #
-    # `reservable` (spec 8.7): a question from a multi-concept quiz carries the
-    # concept its answer moves, so it is re-served only into a quiz that asked
-    # for that concept. The same-concept check above compares only the two
-    # attempts' FIRST concepts.
     recovered = [
         q for q in recover_questions(stored, hashes)
-        if _is_wire_question(q) and _validate_wire_question(q) and reservable(q, body)
+        if _is_wire_question(q) and _validate_wire_question(q)
     ][:body.num_questions]
     for question in recovered:
         # Make the stored row self-describing: this item was re-served, not

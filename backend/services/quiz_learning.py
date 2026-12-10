@@ -148,6 +148,23 @@ def _open_misconceptions(user_id: str) -> list[dict]:
     return [r for r in rows if quiz_plan.is_key(r.get("wrong_key")) and r.get("node_id")]
 
 
+def _measured(state) -> bool:
+    """A concept with a graded answer of its own: the rule the graph's `skill`
+    uses (`graph_service._attach_skill`), so every surface agrees on Not started."""
+    return state is not None and (state.opps or 0) > 0
+
+
+def skill_wire(p_known: float, band: str, measured: bool) -> dict:
+    """The skill fields of one concept on the wire: the decayed belief and its
+    band once the concept is measured, else None for both — the prior is a
+    ranking input, never a skill a student is shown (Not started)."""
+    return {
+        "p_known": round(p_known, P_KNOWN_WIRE_DIGITS) if measured else None,
+        "band": band if measured else None,
+        "measured": measured,
+    }
+
+
 def _concept_states(user_id: str, nodes: Sequence[_Node], now: datetime) -> list[quiz_plan.ConceptState]:
     states = read_states(user_id, [n.id for n in nodes], now=now)
     counts: dict[str, int] = {}
@@ -166,6 +183,7 @@ def _concept_states(user_id: str, nodes: Sequence[_Node], now: datetime) -> list
                 fsrs_due_at=st.fsrs_due_at if st else None,
                 open_misconceptions=counts.get(node.id, 0),
                 course_id=node.course_id,  # the plan's cap is per course
+                measured=_measured(st),
             )
         )
     return out
@@ -200,8 +218,7 @@ def concept_plan(user_id: str, course_id: str | None = None, now: datetime | Non
             "concept_name": by_id[c.node_id].name,
             "course_id": by_id[c.node_id].course_id,
             "reason": c.reason,
-            "p_known": round(c.p_known, P_KNOWN_WIRE_DIGITS),
-            "band": c.band,
+            **skill_wire(c.p_known, c.band, c.measured),
             "due_at": _iso(c.due_at),
             "open_misconceptions": c.open_misconceptions,
         }
@@ -420,7 +437,7 @@ def _solve_item(position: int, question: Mapping):
 
 def _grades(question: Mapping, answer: str) -> tuple[bool, bool]:
     """(the quiz grader accepts `answer`, a numeric or symbolic answer parses)."""
-    from services.quiz.algebra import equivalent_algebra
+    from services.quiz_v2 import equivalent_algebra
     from services.quiz.grading import grade_written, numeric_value
 
     accepted = grade_written(dict(question), answer)
@@ -454,7 +471,6 @@ async def gate_questions(
     passages: Sequence[dict],
     request_id: str | None,
     writer_model: str | None = None,
-    concept_name_by_item: Sequence[str] | None = None,
 ) -> GateRun:
     """A145: run the concept check and the blind solve over `questions` (one
     call each, concurrently; then one key match for the written pairs code
@@ -462,10 +478,7 @@ async def gate_questions(
     left out of `kept`; every kept one carries its stored "gate". Never
     raises: a check that is unavailable leaves its half unverified, so its
     questions are practice-only. `writer_model` is the model that wrote them
-    (`checks_independent`). `concept_name_by_item` (one quiz over several
-    concepts, services/quiz/multi.py) is the concept each question must be
-    about, in `questions` order; omitted, every question is checked against
-    `concept_name`."""
+    (`checks_independent`)."""
     from agents.check_items import CheckItemsUnavailable
     from agents.check_items_key_match import MatchItem, build_match_prompt, check_items_key_match_agent
     from agents.check_items_solve import build_solve_prompt, check_items_solve_agent, solutions
@@ -478,8 +491,7 @@ async def gate_questions(
     deps = SaplingDeps(
         user_id=user_id, course_id=course_id, supabase=None, request_id=request_id, feature="quiz"
     )
-    targets = list(concept_name_by_item or [concept_name] * len(questions))
-    names = list(dict.fromkeys([concept_name, *targets, *[n for n in concept_names if n]]))
+    names = list(dict.fromkeys([concept_name, *[n for n in concept_names if n]]))
     ids = [quiz_gates.item_id(i) for i in range(1, len(questions) + 1)]
     independent = checks_independent(writer_model)
     verify_call = _run_check(
@@ -532,8 +544,8 @@ async def gate_questions(
             same = item_keys.collect_matches((m.item, m.same) for m in matched.matches)
 
     grounded = bool(passages)
-    for qid, question, target in zip(ids, questions, targets, strict=True):
-        alignment = quiz_gates.alignment_of(concepts.get(qid), target)
+    for qid, question in zip(ids, questions, strict=True):
+        alignment = quiz_gates.alignment_of(concepts.get(qid), concept_name)
         if not independent:
             key = quiz_gates.KEY_NOT_INDEPENDENT
         elif solved is None or qid not in outcomes:
@@ -830,6 +842,9 @@ def _neighbours(user_id: str, node_id: str) -> list[str]:
 class SkillSnapshot:
     order: tuple[str, ...]  # the quizzed node first, then its neighbours
     p_known: dict[str, float]
+    # Spec §13 A160: the nodes with a graded answer of their own at the read.
+    # Any other is Not started on every screen, whatever belief it starts from.
+    measured: frozenset[str] = frozenset()
 
 
 def _unmeasured_starts(user_id: str, node_ids: Sequence[str]) -> dict[str, float]:
@@ -858,7 +873,11 @@ def skill_snapshot(user_id: str, node_id: str, order: Sequence[str] | None = Non
     except Exception as exc:  # noqa: BLE001 - A143 is advisory: no snapshot means no results routing
         logger.warning("quiz: skill snapshot unreadable: %s", type(exc).__name__)
         return None
-    return SkillSnapshot(tuple(nodes), {n: (states[n].p_known if n in states else starts[n]) for n in nodes})
+    return SkillSnapshot(
+        tuple(nodes),
+        {n: (states[n].p_known if n in states else starts[n]) for n in nodes},
+        frozenset(n for n in nodes if _measured(states.get(n))),
+    )
 
 
 def _pause_novice(user_id: str) -> bool:
@@ -957,7 +976,12 @@ def results_block(
         return None
     if after is None:
         return None
-    changes = quiz_plan.skill_changes(before.p_known, after.p_known, before.order)
+    # Spec §13 A160: a meter reads as the screens did — a node that was Not
+    # started moves from 0 (sent as None), and one still not measured after
+    # (moved only by a neighbour's propagation) is no meter at all.
+    shown_before = {n: (p if n in before.measured else 0.0) for n, p in before.p_known.items()}
+    shown_after = {n: p for n, p in after.p_known.items() if n in after.measured}
+    changes = quiz_plan.skill_changes(shown_before, shown_after, before.order)
     step = _servable_step(quiz_plan.next_step(states, edges, now), user_id, course_id, now, tz_offset_min)
     own = next((s for s in states if s.node_id == node_id), None)
     learn = (
@@ -975,9 +999,9 @@ def results_block(
                 "concept_id": c.node_id,
                 "concept_name": names.get(c.node_id, ""),
                 # quiz_plan.shown_percent reads a change as the screen will
-                "before": round(c.before, quiz_plan.RESULTS_DECIMALS),
+                "before": round(c.before, quiz_plan.RESULTS_DECIMALS) if c.node_id in before.measured else None,
                 "after": round(c.after, quiz_plan.RESULTS_DECIMALS),
-                "band_before": c.band_before,
+                "band_before": c.band_before if c.node_id in before.measured else None,
                 "band_after": c.band_after,
             }
             for c in changes

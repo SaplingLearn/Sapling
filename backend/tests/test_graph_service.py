@@ -401,8 +401,15 @@ def _days_ago_iso(days: float) -> str:
 
 
 def _event(node_id: str, delta: float, days_ago: float) -> dict:
+    """A graded answer (an evidence row) that moved the belief by `delta`."""
     return {"node_id": node_id, "delta": delta, "reason": "r",
-            "created_at": _days_ago_iso(days_ago)}
+            "created_at": _days_ago_iso(days_ago), "event_type": "evidence",
+            "p_before": 0.5, "p_after": 0.5 + delta}
+
+
+#: The keys a node's `mastery_events` carry on the wire (graph_service._WIRE_EVENT_KEYS).
+def _wire_events(rows: list) -> list:
+    return [{k: r.get(k) for k in ("node_id", "delta", "reason", "created_at")} for r in rows]
 
 
 class TestWeekDelta:
@@ -458,7 +465,8 @@ class TestWeekDelta:
         assert self._node(graph, "n1")["week_delta"] == pytest.approx(0.1)
 
     def test_is_the_net_change_and_never_negative_zero(self):
-        graph = self._graph([_event("n1", 0.2, 3), _event("n1", -0.05, 2),
+        graph = self._graph([_event("n1", 0.0, 30), _event("n2", 0.0, 30),
+                             _event("n1", 0.2, 3), _event("n1", -0.05, 2),
                              _event("n2", 0.1, 2), _event("n2", -0.1, 1)])
         assert self._node(graph, "n1")["week_delta"] == pytest.approx(0.15)
         assert str(self._node(graph, "n2")["week_delta"]) == "0.0"
@@ -466,13 +474,21 @@ class TestWeekDelta:
     def test_reads_naive_and_z_suffixed_timestamps_as_utc(self):
         now = datetime.now(timezone.utc)
         graph = self._graph([
-            {"node_id": "n1", "delta": 0.1,
-             "created_at": now.replace(tzinfo=None).isoformat()},
-            {"node_id": "n1", "delta": 0.2,
-             "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")},
-            {"node_id": "n1", "delta": 9.0, "created_at": "not a timestamp"},
+            _event("n1", 0.0, 30),
+            {**_event("n1", 0.1, 0), "created_at": now.replace(tzinfo=None).isoformat()},
+            {**_event("n1", 0.2, 0), "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ")},
+            {**_event("n1", 9.0, 0), "created_at": "not a timestamp"},
         ])
         assert self._node(graph, "n1")["week_delta"] == pytest.approx(0.3)
+
+    def test_a_first_answer_moves_from_not_started_and_only_answers_count(self):
+        """Spec §13 A160: the change is what the screens showed move — a first
+        graded answer from 0, never from the prior — and a row that is not a
+        graded answer (legacy, seeded) moves nothing."""
+        seeded = {**_event("n2", 0.3, 1), "event_type": "legacy"}
+        graph = self._graph([seeded, _event("n2", 0.12, 0.5)])
+        assert self._node(graph, "n2")["week_delta"] == pytest.approx(0.62)  # 0 -> 0.62
+        assert self._node(self._graph([seeded]), "n2")["week_delta"] == 0.0
 
     def test_a_subject_root_carries_no_week_delta(self):
         root = self._node(self._graph([_event("n1", 0.2, 1)]), "subject_root__c1")
@@ -516,10 +532,12 @@ class TestWeekDelta:
         assert events_tbl.select_with_count.call_args.kwargs["offset"] == MAX_ROWS
         n1, n2 = self._node(graph, "n1"), self._node(graph, "n2")
         assert n1["week_delta"] == pytest.approx(0.09)
-        assert n2["week_delta"] == pytest.approx(0.03)
+        # n2's one answer is its first: it moved from Not started (0), not from
+        # its p_before (spec §13 A160)
+        assert n2["week_delta"] == pytest.approx(0.53)
         # The kept tail is the NEWEST five, not five 400-day-old rows.
-        assert n1["mastery_events"][-2:] == recent[:2]
-        assert n2["mastery_events"] == recent[2:]
+        assert n1["mastery_events"][-2:] == _wire_events(recent[:2])
+        assert n2["mastery_events"] == _wire_events(recent[2:])
         assert n1["learning_velocity"] > 0 and n2["learning_velocity"] > 0
 
     def test_a_failed_history_read_sends_no_week_delta_rather_than_zero(self):

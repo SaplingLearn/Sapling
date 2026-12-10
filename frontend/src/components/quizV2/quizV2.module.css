@@ -1,0 +1,206 @@
+/*
+ * Quiz v2's motion, and the `Raised` key's seam.
+ *
+ * The quiz is drawn with the house components and tokens; what is left
+ * here is what a utility cannot say: the keyframes a verdict, a hint and a
+ * new question arrive on, and the one class every `Raised` key carries.
+ *
+ * Scoped as a module rather than added to globals: these are the quiz's
+ * own, and a utility must still beat them (frontend/CLAUDE.md), which is
+ * what `@layer components` below is for. It also puts these rules in the
+ * same layer as the app's reduced-motion reset, so the fade at the end of
+ * this file can outrank it by being a class.
+ *
+ * Every animation sits under the app-wide `prefers-reduced-motion` reset in
+ * globals.css, so none of it needs its own media query.
+ */
+
+@layer components {
+:root,
+.raised {
+  /* How far a key stands off the page, and how far it has left to fall
+     when pressed: the raised style's own offsets, for the PR that restores
+     it (see `.raised` below). */
+  --quiz-lift: var(--sp-2);
+  --quiz-lift-sm: var(--sp-2);
+  --quiz-press: var(--sp-1);
+
+  /* The quiz's motion, named once. `lib/quizV2/motion.ts` mirrors every one
+     of these as a number and `motion.test.ts` fails when either side
+     drifts. A timing that equals a global token (`--dur`, `--ease`,
+     `--ease-in-out`) uses the token and has no variable here.
+     Durations (ms): */
+  --quiz-dur-up: 400ms;
+  --quiz-dur-up-fast: 220ms;
+  --quiz-dur-pop: 400ms;
+  --quiz-dur-shake: 450ms;
+  --quiz-dur-sq: 350ms;
+  --quiz-dur-fade: 300ms;
+  --quiz-dur-dialog: 280ms;
+  --quiz-dur-drawer: 320ms;
+  --quiz-dur-slide: 320ms;
+  --quiz-dur-slide-out: 190ms;
+  --quiz-dur-flip: 450ms;
+  --quiz-dur-dot: 1000ms;
+  --quiz-dur-skel: 1600ms;
+  --quiz-dur-spin: 900ms;
+  --quiz-dur-drop: 180ms;
+  --quiz-dur-press: 80ms;
+  --quiz-dur-tone: 200ms;
+  --quiz-dur-progress: 600ms;
+  --quiz-dur-progress-tone: 300ms;
+  --quiz-dur-build: 700ms;
+  --quiz-dur-grow: 1200ms;
+  --quiz-dur-rise: 900ms;
+  --quiz-dur-reduced: 120ms;
+  /* Easings. `ease` and `ease-out` are the CSS keywords the simulation
+     writes (or leaves implied); they are not the app's `--ease`. */
+  --quiz-ease-ease: ease;
+  --quiz-ease-decel: ease-out;
+  --quiz-ease-accel: ease-in;
+  --quiz-ease-spring: cubic-bezier(0.2, 1.2, 0.4, 1);
+  --quiz-ease-slide: cubic-bezier(0.2, 1, 0.4, 1);
+  --quiz-ease-overshoot: cubic-bezier(0.3, 1.3, 0.5, 1);
+  --quiz-ease-settle: cubic-bezier(0.3, 1, 0.4, 1);
+  --quiz-ease-drop: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ── the raised surface, FLAT ────────────────────────────────────────
+ *
+ * The quiz ships on the house design system: flat surfaces, the repo's own
+ * `ui/` components. The raised 3D style returns in its own PR on top of
+ * this one, which is why this class is kept with no lift in it, and why
+ * `--raise-*` stays in tokens.css. Restoring the 3D is this block and
+ * nothing else.
+ *
+ * Kept: the transitions. Tone and border still animate, so a verdict
+ * still arrives rather than snapping: that is motion, not 3D.
+ *
+ * `.raised` is on every `Raised` key (kit.tsx), and a `Raised` is the
+ * house `.btn`. So
+ * it sets no colour of its own, pressed included: a rule here outranks
+ * `.btn--primary` (same layer, higher specificity) and would turn a
+ * pressed primary pale under white type.
+ */
+
+.raised {
+  transition:
+    background var(--quiz-dur-tone) var(--quiz-ease-ease),
+    border-color var(--quiz-dur-tone) var(--quiz-ease-ease);
+}
+
+/* ── motion ──────────────────────────────────────────────────────────── */
+
+@keyframes qsUp {
+  from { transform: translateY(28px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes qsPop {
+  0% { transform: scale(0.97); }
+  50% { transform: scale(1.015); }
+  100% { transform: none; }
+}
+@keyframes qsShake {
+  0%, 100% { transform: none; }
+  20% { transform: translateX(-10px); }
+  40% { transform: translateX(9px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(4px); }
+}
+@keyframes qsSq {
+  0% { transform: scale(0); opacity: 0; }
+  70% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes qsFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes qsSpin {
+  to { transform: rotate(360deg); }
+}
+
+/* Something new on the page (a verdict, a hint, what "Why?" opens) rises
+ * into place. */
+.up { animation: qsUp var(--quiz-dur-up) var(--quiz-ease-spring) both; }
+/* A correct answer pops, once. */
+.pop { animation: qsPop var(--quiz-dur-pop) var(--quiz-ease-ease) both; }
+/* A wrong answer shakes the answer, once. */
+.shake { animation: qsShake var(--quiz-dur-shake) var(--quiz-ease-ease) both; }
+/* A verdict badge lands with a slight overshoot. */
+.sq { animation: qsSq var(--quiz-dur-sq) var(--quiz-ease-ease) both; }
+/* The verdict arrives in place: it stands directly over the buttons, so it
+ * fades in rather than rising through them. */
+.fade { animation: qsFade var(--quiz-dur-fade) var(--quiz-ease-ease) both; }
+.spin { animation: qsSpin var(--quiz-dur-spin) linear infinite; }
+
+/* ── the question, sliding between items ─────────────────────────────────
+ *
+ * It moves SIDEWAYS, out to -48px and the next one in from +48px, not up.
+ * Sideways reads as "next in a queue"; up reads as "this screen reloaded",
+ * which is the wrong story for question 7 of 28.
+ */
+@keyframes qsSlide {
+  from { transform: translateX(48px); }
+  to { transform: none; }
+}
+@keyframes qsSlideOut {
+  to {
+    transform: translateX(-48px);
+    opacity: 0;
+  }
+}
+/* The incoming question fades on its own, shorter curve. */
+@keyframes qsSlideOpacity {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.slideIn {
+  animation:
+    qsSlide var(--quiz-dur-slide) var(--quiz-ease-slide) both,
+    qsSlideOpacity var(--quiz-dur-slide) var(--quiz-ease-decel) both;
+}
+/* The other half of the same movement: the question that was answered
+ * leaves to the left, faster than the next one arrives, and only then is
+ * swapped (`useSlideOut`). Declared after `.slideIn` so that on an element
+ * carrying both, this one runs. */
+.slideOut {
+  animation: qsSlideOut var(--quiz-dur-slide-out) var(--quiz-ease-accel) both;
+}
+
+/* A classmate typing, in the dialogue type. */
+@keyframes qsDot {
+  0%, 100% { opacity: 0.3; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+.dot { animation: qsDot var(--quiz-dur-dot) var(--quiz-ease-ease) infinite; }
+
+/* ── reduced motion ──────────────────────────────────────────────────────
+ *
+ * Movement becomes a 120ms opacity fade; state colour changes stay.
+ *
+ * The app already has a reset for this (`styles/components.css`, the
+ * `*, *::before, *::after` rule): every animation and transition runs for
+ * 0.01ms, `!important`. That is the right floor, and it is why the shake
+ * and the pop need nothing more than what is here. But it also flattens
+ * the 120ms fade to nothing, so the classes that are meant to fade restate
+ * their duration `!important`: a class outranks `*`, so this wins without
+ * touching the reset.
+ *
+ * The spinners stop with everything else.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .up,
+  .sq,
+  .slideIn {
+    animation: qsFade var(--quiz-dur-reduced) var(--quiz-ease-ease) both;
+    animation-duration: var(--quiz-dur-reduced) !important;
+  }
+  .pop,
+  .shake,
+  .dot {
+    animation: none;
+  }
+}
+}

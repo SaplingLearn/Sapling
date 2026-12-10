@@ -4,8 +4,8 @@
 #
 #   scripts/preflight-ports.sh
 #
-# Called from .github/workflows/integration.yml and .github/workflows/e2e.yml
-# immediately before the step that boots Supabase. CI ONLY — see "Not local"
+# Called from .github/workflows/integration.yml before the step that boots
+# Supabase. CI ONLY — see "Not local"
 # at the bottom of this header.
 #
 # ── The failure this guards ──────────────────────────────────────────────────

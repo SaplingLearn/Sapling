@@ -29,6 +29,7 @@ export {
 
 export * from './api/academics';
 export * from './api/admin';
+export * from './api/aiPlans';
 export * from './api/adminAnalytics';
 export * from './api/auth';
 export * from './api/calendar';

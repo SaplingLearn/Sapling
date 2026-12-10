@@ -16,7 +16,7 @@ import { getCourses, getGraph, type EnrolledCourse } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/plural";
 import { nextConceptInQueue } from "@/lib/quiz/proposals";
-import { buildQuizHref, type EntryRequest } from "@/lib/quiz/source";
+import type { EntryRequest } from "@/lib/quiz/source";
 import type { AttemptSummary, Phase, QuizSession } from "@/lib/quiz/types";
 import type { GraphEdge, GraphNode } from "@/lib/types";
 import { useQuizSession, type QuizSessionHandle } from "@/lib/quiz/useQuizSession";
@@ -48,7 +48,6 @@ export const PRACTICE_COPY = {
   score: (right: number, asked: number) => `${right} of ${asked} right`,
   last: (right: number, asked: number) => `last ${right}/${asked}`,
   unfinished: "Not finished",
-  finish: "Finish in Quiz",
   open: "Open in Quiz",
   average: (pct: number, n: number) => `${pct}% right across ${plural(n, "finished quiz", "finished quizzes")}.`,
   trendUp: (now: number, before: number) => ` Your latest ones average ${now}%, up from ${before}%.`,
@@ -60,7 +59,7 @@ export const PRACTICE_COPY = {
   chart: "Each quiz, oldest to newest",
 };
 
-/** The phases the question screen owns (QuizScreen's QUESTION_PHASES). */
+/** The phases the question screen owns. */
 const QUESTION_PHASES = new Set(["generating", "active", "answered", "confirm-leave", "submitting"]);
 
 type Graph = { nodes: GraphNode[]; edges: GraphEdge[]; courses: EnrolledCourse[] };
@@ -159,15 +158,11 @@ function ScoreRing({ t }: { t: AttemptSummary }) {
 const ARROW = { up: "↑ ", down: "↓ ", same: "= " } as const;
 const TREND_INK = { up: "text-brand-forest", down: "text-err", same: "text-text-dim" } as const;
 
-/** `finish`: an unfinished attempt's link into Quiz (null while Quiz is hidden). */
-type Finish = ((quizId: string) => string) | null;
-
-function AttemptRow({ attempts, k, finish }: { attempts: AttemptSummary[]; k: number; finish: Finish }) {
+function AttemptRow({ attempts, k }: { attempts: AttemptSummary[]; k: number }) {
   const t = attempts[k];
   const trend = trendOf(attempts, k);
   const r = ratioOf(t);
   const when = t.quiz_id.startsWith("just:") ? PRACTICE_COPY.justNow : dayOf(t.created_at);
-  const resumable = r === null && finish !== null && t.status === "in_progress";
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-1 border-b border-border py-3.5 last:border-b-0 @md:grid-cols-[auto_minmax(0,1fr)_auto]"
       data-testid="artifact-practice-attempt">
@@ -180,13 +175,9 @@ function AttemptRow({ attempts, k, finish }: { attempts: AttemptSummary[]; k: nu
           {t.difficulty && <span className="text-text-muted"> · {t.difficulty}</span>}
         </span>
       </div>
-      {(trend || resumable) && (
+      {trend && (
         <div className="col-start-2 text-sm @md:col-start-3 @md:text-right">
-          {trend && <span className={cn("font-medium", TREND_INK[trend.dir])}><span aria-hidden="true">{ARROW[trend.dir]}</span>{trend.text}</span>}
-          {resumable && (
-            <a className="font-medium text-brand-forest underline underline-offset-2 hover:text-brand-forest-hover" data-testid="artifact-practice-finish"
-              href={finish?.(t.quiz_id)}>{PRACTICE_COPY.finish}</a>
-          )}
+          <span className={cn("font-medium", TREND_INK[trend.dir])}><span aria-hidden="true">{ARROW[trend.dir]}</span>{trend.text}</span>
         </div>
       )}
     </li>
@@ -215,7 +206,7 @@ function ScoreBars({ scored }: { scored: AttemptSummary[] }) {
 }
 
 /** The attempts already made on these concepts, newest first. */
-function EarlierAttempts({ attempts, finish }: { attempts: AttemptSummary[]; finish: Finish }) {
+function EarlierAttempts({ attempts }: { attempts: AttemptSummary[] }) {
   const line = summaryLine(attempts);
   const scored = attempts.filter((t) => ratioOf(t) !== null);
   return (
@@ -227,7 +218,7 @@ function EarlierAttempts({ attempts, finish }: { attempts: AttemptSummary[]; fin
       <div className="flex flex-col gap-4 @2xl:grid @2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @2xl:items-start @2xl:gap-8">
         {scored.length >= 3 && <ScoreBars scored={scored} />}
         <ol className="m-0 flex list-none flex-col p-0">
-          {attempts.map((t, k) => <AttemptRow key={t.quiz_id} attempts={attempts} k={k} finish={finish} />)}
+          {attempts.map((t, k) => <AttemptRow key={t.quiz_id} attempts={attempts} k={k} />)}
         </ol>
       </div>
     </section>
@@ -338,9 +329,8 @@ function PracticeRun({ conceptIds, attempts, onPhase, onFinished }: {
  *  plan's: it is taken in the chat (tutor/inChat), so the pane shows its record. */
 export const byRequestOf = (a: Of<"practice">): boolean => a.id.startsWith("made:");
 
-/** `back`: where Quiz comes back to (this session, the course page, the Tutor home). */
-export function PracticeView({ a, quizHref, back = null }: { a: Of<"practice">; quizHref: string | null; back?: string | null }) {
-  const finish: Finish = quizHref === null ? null : (quizId) => buildQuizHref({ attempt: quizId }, { kind: "link", returnTo: back ?? "/learn" });
+/** `quizHref`: the one link out to Quiz (null while Quiz is hidden). */
+export function PracticeView({ a, quizHref }: { a: Of<"practice">; quizHref: string | null }) {
   const byRequest = byRequestOf(a);
   // a set asked for in a chat is taken there (tutor/inChat): here, its record only
   const canRun = quizHref !== null && a.conceptIds.length > 0 && !byRequest;
@@ -362,7 +352,7 @@ export function PracticeView({ a, quizHref, back = null }: { a: Of<"practice">; 
         </header>
       )}
       {canRun && <PracticeRun conceptIds={a.conceptIds} attempts={attempts} onPhase={setPhase} onFinished={onFinished} />}
-      {resting && attempts.length > 0 && <EarlierAttempts attempts={attempts} finish={finish} />}
+      {resting && attempts.length > 0 && <EarlierAttempts attempts={attempts} />}
     </div>
   );
 }

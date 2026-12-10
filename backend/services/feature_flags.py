@@ -129,6 +129,18 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "chips and a note, asked two minutes into a page (paced and cooled "
             "down by lib/feedbackPacing.ts). Off: it never opens on its own; the "
             "end-of-session prompt is unaffected.", True),
+    # The guided onboarding. Setup (frontend/src/components/onboarding: flow.ts,
+    # useGuidedFlow.ts) leaves out its two explainer screens; then, on the
+    # dashboard, a new student's "Getting started" card
+    # (components/dashboard/GettingStarted.tsx) takes today's plan's place
+    # until closed, and each of its steps opens its page with a short tour
+    # (components/tour). Settings > Preferences can bring the card back.
+    # Frontend only; no API reads it. Off: all of it as before.
+    FlagDef("guided_onboarding", ("off", "on"),
+            "The guided onboarding: setup without its two explainer screens, "
+            "then a Getting started card on a new student's dashboard whose "
+            "steps open their pages with a short tour. "
+            "Off: the classic flow and today's plan.", True),
     # docs/safety/crisis-support.md: the crisis-support path. On: a student
     # message that states suicidal ideation, self-harm or acute danger gets
     # the fixed resources card INSTEAD of a model turn, on every surface
@@ -151,13 +163,15 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "When an agent's LLM provider is down (retries exhausted or its "
             "circuit breaker open), retry the call on the other provider's "
             "model. Global: per-user rules and rollouts do not apply.", False),
-    # #119: per-user daily LLM token budget (services/llm_budget.py), checked
-    # at the model chokepoint before an agent run starts. Per user, so role
-    # rules and rollouts apply. Budgets live in `llm_budgets` (/api/admin/llm).
-    # Server-only. Kill switch: SAPLING_FLAG_LLM_BUDGET=off.
+    # #119: per-user daily AI spend budget in USD (services/llm_budget.py),
+    # checked at the model chokepoint before an agent run starts. Per user, so
+    # role rules and rollouts apply. Limits come from the student's AI plan
+    # (ai_tiers + user_ai_plans, edited at /api/admin/llm). Server-only.
+    # Kill switch: SAPLING_FLAG_LLM_BUDGET=off.
     FlagDef("llm_budget", ("off", "on"),
-            "Refuse new AI runs (429) for a student who has used today's LLM "
-            "token budget (llm_budgets: default, role and user overrides).", False),
+            "Refuse new AI runs (429) for a student who has spent today's AI "
+            "limit in USD (their AI plan: Free / Plus / Pro tier, or a per-user "
+            "override).", False),
     # #119: the forced provider-outage drill (agents/_resilience.py,
     # docs/ops/llm-outage-drill.md): every request to the named provider(s)
     # fails with a retryable 503 before it is sent. Resolved GLOBALLY
@@ -316,6 +330,9 @@ REGISTRY: dict[str, FlagDef] = _registry(
     # sign-in, so per-user rules and rollouts do not apply. Client-visible:
     # the landing page offers "Sign up" instead of "Join the waitlist" while
     # it is on. Kill switch: SAPLING_FLAG_OPEN_ACCESS=off.
+    # Quiz v2 has no flag: it is the quiz (owner, 2026-12-08). The
+    # `feature_flags` row 20261206200000_quiz_v2_flag.sql seeded is left
+    # behind by that decision and nothing reads it.
     FlagDef("open_access", ("off", "on"),
             "Open access: lift the waitlist requirement, so anyone who signs in "
             "gets in. They are added to the waitlist unapproved and go back to "
@@ -350,16 +367,14 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "Graph Mode: the full-screen knowledge map with lenses, status "
             "icons, routes, what-if and Clov, opened from the dashboard graph.",
             True),
-    # Spec 8.7 / 7.8: one quiz over 2 to 6 concepts, each question tagged with
-    # its concept and graded into that concept's mastery (Graph Mode's "Circle
-    # to quiz"). Client-visible: the frontend hides the lasso unless it is on.
-    # Enforced on the API too: POST /api/quiz/generate answers 404 to a request
-    # carrying `concept_node_ids` while this is off for the student
-    # (services/quiz/multi.py); a single-concept request never reads it.
+    # Spec 7.8: Graph Mode's lasso ("Circle to quiz"). Client-visible and
+    # frontend-only: the frontend shows the lasso only while it is on, and a
+    # lasso of 2 to 6 concepts opens quiz v2 on them (`/quiz?concepts=`, which
+    # quiz v2's setup already takes). No API reads it: quiz v2 has no flag.
     # Kill switch: SAPLING_FLAG_QUIZ_MULTI_CONCEPT.
     FlagDef("quiz_multi_concept", ("off", "on"),
-            "Multi-concept quiz: one quiz over 2 to 6 circled concepts, with "
-            "mastery moved per question's concept (Graph Mode's Circle to quiz).",
+            "Graph Mode's lasso (Circle to quiz): circle 2 to 6 concepts on the "
+            "map and open quiz v2 on them.",
             True),
     # Frontend-only: the mic uses the browser's speech recognition and the
     # reply goes through the tutor's existing chat stream (its Claude agent),
@@ -1114,6 +1129,16 @@ NAV_FEATURE_API: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
     "hide_quiz": {
         # Tree and the Study hub show the student's recent attempts.
         "/api/quiz": (("GET", r"/attempts"),),
+        # Quiz v2's own router (docs/design/quiz-v2.md §7). Mounted
+        # separately from /api/quiz so Phase 4 can move it to that prefix
+        # without changing what hide_quiz covers.
+        "/api/quiz/v2": (
+            # The Study hub's "Resume quiz" card. It lives on a surface Quiz
+            # does not own, and a student who hid Quiz still has a half-done
+            # session they should be able to finish — hiding the nav row is
+            # not the same as discarding their work.
+            ("GET", r"/resume"),
+        ),
     },
     # /api/study is the Study hub's own (daily goal + minutes).
     "hide_study": {"/api/flashcards": (), "/api/study-guide": (), "/api/study": ()},

@@ -186,3 +186,11 @@ describe("the block's words", () => {
     expect(conceptTreeHref("n1")).toBe("/dashboard?node=n1");
   });
 });
+
+describe("a concept graded for the first time (spec §13 A160)", () => {
+  it("starts at its skill rather than rising from a value no screen showed", () => {
+    expect(
+      changeLine({ concept_id: "x", concept_name: "Trees", before: null, after: 0.62, band_before: null, band_after: "develop" }),
+    ).toBe("Trees: started at 62% (developing)");
+  });
+});

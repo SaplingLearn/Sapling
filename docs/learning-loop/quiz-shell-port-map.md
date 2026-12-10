@@ -5,6 +5,11 @@
 **Design source:** `~/Downloads/Design system audit and implementation (1)/` — `HANDOFF.md`, `notes/repo-findings.md`  
 **Plan:** `docs/learning-loop/alvar-trilogy-implementation-plan.md` § W7  
 
+> **Note (2026-12-09).** PR #985 deleted the old `/quiz` screen this map describes
+> (`QuizScreen.tsx`, with its full-screen focus session and `data-quiz-session`). Quiz v2 is
+> the quiz at `/quiz` and renders inside the app shell (`docs/design/quiz-v2.md` §10). The
+> old question engine under `components/quiz/question/` remains for the Tutor's in-chat quiz.
+
 Goal: map handoff artifacts → production files, name the **first slice (W7.1–W7.3)**, and pin the existing `GET /api/quiz/plan` client so launcher work reuses it instead of inventing a second plan path.
 
 ---

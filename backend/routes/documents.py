@@ -43,7 +43,7 @@ from services.agent_events import SSE_CACHE_CONTROL
 from services.request_context import current_request_id
 from services import abuse_limits
 from services.request_limits import aenforce_abuse_limit, enforce_abuse_limit, read_within_limit
-from services.upload_validation import DOCX, PDF, PPTX, extension_of, matching_type, too_large_detail
+from services.upload_validation import DOCX, PDF, PPTX, XLSX, extension_of, matching_type, too_large_detail
 from models import ScanConceptsBody, UpdateDocumentBody
 from services.durable import workflow_id
 from services import document_jobs
@@ -115,10 +115,10 @@ router = APIRouter()
 
 MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
 
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".pptx"}
-ALLOWED_CONTENT_TYPES = {PDF, DOCX, PPTX}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".xlsx"}
+ALLOWED_CONTENT_TYPES = {PDF, DOCX, PPTX, XLSX}
 MISMATCHED_FILE_DETAIL = (
-    "This file doesn't look like the PDF, DOCX or PPTX its name says it is. "
+    "This file doesn't look like the PDF, DOCX, PPTX or XLSX its name says it is. "
     "Please upload a different file."
 )
 
@@ -241,7 +241,7 @@ async def _read_upload(file: UploadFile) -> tuple[str, bytes, str]:
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported file type '{ext or file.content_type}'. Only PDF, DOCX, and PPTX are accepted.",
+            detail=f"Unsupported file type '{ext or file.content_type}'. Only PDF, DOCX, PPTX, and XLSX are accepted.",
         )
     file_bytes = await read_within_limit(
         file, MAX_FILE_SIZE, status_code=400, detail=too_large_detail(MAX_FILE_SIZE),

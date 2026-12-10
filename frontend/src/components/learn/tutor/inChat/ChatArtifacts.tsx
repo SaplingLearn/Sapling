@@ -11,7 +11,7 @@ import type { ChatArtifactRow } from "@/lib/api";
 import { getAttempt } from "@/lib/quiz/api";
 import type { AttemptDetail } from "@/lib/quiz/types";
 import { buildQuizHref } from "@/lib/quiz/source";
-import { BUBBLE, ChatIndent, TUTOR_ROW } from "@/components/chat/ChatPanel";
+import { BUBBLE, ChatIndent, TUTOR_ROW, TutorMark } from "@/components/chat/ChatPanel";
 import { cn } from "@/lib/cn";
 import { Icon } from "@/components/Icon";
 import { ARTIFACT_KINDS } from "@/lib/artifactKinds";
@@ -86,6 +86,7 @@ export function ChatPractice({ row, userId, live, answerable, back }: {
       case "offer":
         return (
           <div className={TUTOR_ROW} data-testid="chat-quiz-offer">
+            <TutorMark />
             <p className={cn(BUBBLE, "m-0")}>{CHAT_QUIZ_COPY.ready(CHAT_QUIZ_MAX, name)}</p>
             <QuestionActions submit={{ label: CHAT_QUIZ_COPY.start, disabled: false, onClick: () => setStage({ kind: "run", resume: null }), testId: "chat-quiz-start" }} />
           </div>

@@ -157,11 +157,7 @@ def test_the_attempt_insert_grant_is_the_list_the_code_checks():
 
     hardening = unit_sql("20261206180000_learning_system_hardening.sql")
     assert "GRANT INSERT (session_mode) ON public.quiz_attempts TO authenticated" in hardening
-    # Graph Mode's lasso quiz (spec 8.7) stores its concepts on the attempt;
-    # its own migration grants that column, after the column exists.
-    lasso = unit_sql("20261207062112_quiz_attempts_concept_node_ids_insert_grant.sql")
-    assert "GRANT INSERT (concept_node_ids) ON public.quiz_attempts TO authenticated" in lasso
-    assert granted | {"session_mode", "concept_node_ids"} == set(ATTEMPT_INSERT_COLUMNS)
+    assert granted | {"session_mode"} == set(ATTEMPT_INSERT_COLUMNS)
 
 
 def test_column_grants_are_built_from_the_catalog():

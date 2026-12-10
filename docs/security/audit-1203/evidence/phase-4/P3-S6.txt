@@ -1,0 +1,44 @@
+### P3-S6 (AUD-P3-02): opt-out leaves the class stats. db_user_scope=enforce, 2026-12-03T10:54:30Z
+-- concepts only the victim's graph holds in CS101:
+Algorithms, Control Flow, Pointers and Memory, Recursion, SECCANARY-node-name-3780fe19, Variables and Types
+-- make the aggregate current first: update_course_context('rich-off-cs101-s26'), the victim still sharing
+-- stats before (offering_concept_stats, rich-off-cs101-s26):
+concept_name | student_count | misconceptions | updated_at
+Algorithms | 1 | 0 | 10:54:33
+Control Flow | 1 | 0 | 10:54:33
+Convex Loss Surfaces | 1 | 0 | 10:54:33
+Momentum Optimization | 1 | 0 | 10:54:33
+Pointers and Memory | 1 | 0 | 10:54:33
+Recursion | 1 | 0 | 10:54:33
+SECCANARY-node-name-3780fe19 | 1 | 0 | 10:54:33
+Throwaway Concept aud-user-throwaway | 1 | 0 | 10:54:33       (the account P3-S1 deleted at 10:51: AUD-P3-03's other half)
+Variables and Types | 1 | 0 | 10:54:33
+>>> PATCH /api/profile/rich-user-active/settings   as rich-user-active   body: {"share_class_context": false}
+HTTP/1.1 200 OK
+{"user_id":"rich-user-active",…,"share_class_context":false,…}
+user_settings: rich-user-active | share_class_context = f
+jobs: course_context.refresh | succeeded | 1 | 10:54:34   (three rows, one per offering)
+-- stats after the opt-out, 10 s later:
+concept_name | student_count | misconceptions | updated_at
+Algorithms | 1 | 0 | 10:54:33                    <- victim-only, still there, not rewritten
+Control Flow | 1 | 0 | 10:54:33                  <- victim-only
+Convex Loss Surfaces | 1 | 0 | 10:54:34
+Momentum Optimization | 1 | 0 | 10:54:34
+Pointers and Memory | 1 | 0 | 10:54:33           <- victim-only
+Recursion | 1 | 0 | 10:54:33                     <- victim-only
+SECCANARY-node-name-3780fe19 | 1 | 0 | 10:54:33  <- victim-only (a concept name the victim typed)
+Throwaway Concept aud-user-throwaway | 1 | 0 | 10:54:34
+Variables and Types | 1 | 0 | 10:54:33           <- victim-only
+-- who still shares in that offering, and their nodes:
+user_id | shares | nodes
+aud-user-throwaway | t | 1      (deleted account, still counted as a sharer)
+rich-user-active | f | 6
+rich-user-second | t | 2
+sec-user-deleted | t | 0
+sec-user-optout | f | 2
+-- the opt-out's chunk resync did run: the victim's two shared chunks went private
+35ff6a8910c5 | private | sec-canary-doc-private
+92a478bb4d22 | private | sec-canary-doc-shared
+bf46cb317b6f | private | sec-canary-doc-shared
+-- sharing turned back on (PATCH ... {"share_class_context": true} -> 200): 92a4… and bf46… are shared again
+(scope=off rerun 11:03 UTC: same result, the victim-only concept rows kept their old updated_at)

@@ -1,6 +1,5 @@
 // Enrolled courses as CustomSelect options, shared by the flashcard import
-// modal and the New study guide dialog's Class field. Not `lib/quizSelection.ts`'s
-// `courseOptions`, which joins code and name into one sorted label.
+// modal and the New study guide dialog's Class field.
 import type { EnrolledCourse } from "@/lib/api";
 
 /** One option per course, in the given order: labelled by its code with the

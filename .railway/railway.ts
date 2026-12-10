@@ -173,6 +173,8 @@ const FLAG_KILL_SWITCHES = [
   // reconciliation (#685). No job reads it; shared so the switch reads the
   // same on every service.
   "posthog_erasure_sweep",
+  // the guided onboarding (frontend only; shared so the switch reads the same everywhere)
+  "guided_onboarding",
   // docs/safety/crisis-support.md: the crisis-support screen on student AI
   // routes. No job reads it; shared so the switch reads the same everywhere.
   "crisis_support",
@@ -180,14 +182,18 @@ const FLAG_KILL_SWITCHES = [
   // in the auth guard. No job reads it; shared so the switch reads the same
   // everywhere.
   "open_access",
-  // docs/design/graph-mode.md: the full-screen knowledge map. Frontend-only;
-  // no job reads it. Shared so the switch reads the same everywhere.
+  // docs/design/graph-mode.md: the full-screen knowledge map. NOT
+  // frontend-only: the API gates /api/graph-mode and Clov's map block on it,
+  // and the worker reads it too (a document.process run's post-roll calls
+  // services/graph_mode/jobs.py::schedule_bridges_refresh, which queues
+  // graph.bridges.refresh only while it is on). Shared so the switch reads
+  // the same on every service.
   "graph_mode",
-  // Tutor voice (dictation + read aloud). Frontend-only, like graph_mode.
+  // Tutor voice (dictation + read aloud). Frontend-only.
   "voice_tutor",
-  // One quiz over 2 to 6 concepts (Graph Mode's Circle to quiz): the API
-  // refuses `concept_node_ids` while it is off. No job reads it; shared so
-  // the switch reads the same everywhere.
+  // Graph Mode's lasso (Circle to quiz), which opens quiz v2 on the circled
+  // concepts. Frontend-only (no API or job reads it); shared so the switch
+  // reads the same everywhere.
   "quiz_multi_concept",
   // services/rag_service.py: own-term-first ordering of retrieved chunks. No
   // job reads it today; shared so the switch reads the same everywhere.

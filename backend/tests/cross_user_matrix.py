@@ -221,6 +221,7 @@ ID_SOURCES: dict[str, IdSource] = {
     "pretend_ids": _owned(_NODE, many=True),  # /api/graph-mode/{user_id}/what-if
     "assignment_id": _owned(_ASSIGNMENT),
     "assignment_ids": _owned(_ASSIGNMENT, many=True),
+    "assessment_id": _owned(_ASSIGNMENT),   # /api/study/{id}/readiness: an exam or assignment row
     "exam_id": _owned(_ASSIGNMENT),         # flashcard sets name an exam assignment
     "guide_id": _owned("SELECT id::text FROM study_guides WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "scope_id": _owned(_ASSIGNMENT),        # the exam or assignment a study guide is for
@@ -290,12 +291,6 @@ EXCLUDED_PARAMS: dict[str, str] = {
                     "crisis match, through get_note scoped to the caller's user_id; a foreign or "
                     "unknown id is never an error, the topic just blocks as typed "
                     "(services/tutor/note_topic.py, test_crisis_support_routes)",
-    "concept_node_ids": "the several-concepts form of concept_node_id on POST /api/quiz/generate: the "
-                        "body takes exactly one of the two, so one request cannot carry both and the "
-                        "matrix probes concept_node_id. These ids DO name the caller's graph nodes: "
-                        "all of them are read in one owner-scoped query and a missing row is the "
-                        "same 404 (services/quiz/multi.py::requested_concepts, "
-                        "test_quiz_multi_concept.py::TestGenerateRefusals)",
 }
 
 #: Route-level coverage outside the per-param matrix. Admin and server routes
@@ -409,6 +404,10 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
     ("GET", "/api/learn/loop/status"):
         ((200,), "a fresh loop: _session_scope's 404 for a session that is not B's reads as "
                  "'no session yet', the same answer as an unknown id; A's state is never loaded"),
+    ("GET", "/api/learn/loop/checkable"):
+        ((200,), "{'checkable_node_ids': []}: the session is read as /status reads it "
+                 "(sessions._session_doc), so A's session is a fresh loop with no course, "
+                 "the same answer as an unknown id; A's state and bank are never read"),
     ("POST", "/api/learn/loop/posttest/shown"):
         ((200,), "{'served': false}: the stamp looks for B's own open pose (user_id = B) and "
                  "B has none on A's node, the same answer as an unknown node id"),
@@ -434,23 +433,15 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
                      "whole router 404s"),
 }
 
-#: Swap cases whose correct answer is not 403.
-_GRAPH_MODE_OFF = ("403 from require_self with `graph_mode` on; 404 while the lane runs with it "
-                   "off, because the whole router 404s before the guard (no id is read either way)")
-
+#: Swap cases whose correct answer is not 403. Graph Mode's routes are not
+#: here: routes/graph_mode.py::_refuse_a_swap answers a swap 403 before the
+#: router's flag 404, so they are judged like every other self route.
 SWAP_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
     ("POST", "/api/feedback"): ((200,), "body.user_id is ignored; the row is attributed to the session"),
     ("POST", "/api/issue-reports"): ((200,), "body.user_id is ignored; the row is attributed to the session"),
     ("GET", "/api/profile/username/check"): ((200,), "availability for the SESSION; the user_id "
                                                      "param is accepted but ignored (it used to "
                                                      "confirm the user_id -> username mapping)"),
-    **{
-        (method, "/api/graph-mode/{user_id}/" + leaf): ((403, 404), _GRAPH_MODE_OFF)
-        for method, leaf in (
-            ("GET", "map"), ("POST", "route"), ("POST", "trace"), ("POST", "what-if"),
-            ("GET", "exams/{assignment_id}/slips"), ("GET", "plan"), ("POST", "plan"), ("DELETE", "plan"),
-        )
-    },
 }
 
 #: Routes with a self param that are intentionally cross-user; covered by the
@@ -561,6 +552,12 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/admin/email/suppressions/remove"): {"email": "matrix-probe@example.com"},
     ("POST", "/api/admin/email/broadcasts/test"): {"subject": "matrix", "body": "matrix"},
     ("PUT", "/api/admin/flags/{key}/targets"): {"target_type": "user", "variant": "off"},
+    # The synthesized date and photo src fail the article contract (422).
+    ("PUT", "/api/admin/journal/{slug}"): {
+        "tag": "Matrix", "cat": "product", "publishedAt": "2026-12-09",
+        "art": {"kind": "motif", "motif": "graph"}, "title": "Matrix probe", "deck": "Matrix probe",
+        "body": [{"t": "p", "text": "matrix"}],
+    },
 }
 
 #: Query values a handler needs beyond the declared-required ones.

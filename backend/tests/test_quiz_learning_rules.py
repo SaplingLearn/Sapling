@@ -210,8 +210,9 @@ def test_a_change_that_reads_as_no_change_in_whole_percent_is_not_listed():
         assert quiz_plan.shown_percent(c.before) != quiz_plan.shown_percent(c.after)
     # Math.round(value * 100) on the 4-decimal value the client parses: .5 rounds
     # up (0.44499 goes out as 0.445, so it reads 45%), below it down
-    assert [quiz_plan.shown_percent(p) for p in (0.445, 0.44499, 0.44494, 0.0, 1.0, 0.99996)] == [
-        45, 45, 44, 0, 100, 100,
+    # ... and never past 99% (spec §13 A158: full marks is the badge's to say)
+    assert [quiz_plan.shown_percent(p) for p in (0.445, 0.44499, 0.44494, 0.0, 1.0, 0.99996, 0.994)] == [
+        45, 45, 44, 0, 99, 99, 99,
     ]
 
 

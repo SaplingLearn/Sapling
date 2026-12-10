@@ -150,7 +150,8 @@ describe("the trail in the conversation", () => {
     rerender(<ChatPanel messages={[]} onSend={() => {}} streamingText="A base case" streamingActivity={[MASTERY]} />);
     expect(screen.queryByTestId("tutor-thinking")).toBeNull();
     const turn = screen.getByTestId("tutor-turn");
-    expect(turn.firstElementChild?.getAttribute("data-testid")).toBe("tutor-activity"); // above the text
+    // above the text (the tutor's mark stands beside the turn, out of its flow)
+    expect(turn.querySelector(":scope > :not([data-testid=tutor-mark])")?.getAttribute("data-testid")).toBe("tutor-activity");
     expect(turn.textContent).toContain("A base case");
   });
 

@@ -1,0 +1,20 @@
+### P3-S5 (AUD-P3-01): one self-service enrolment moves a reader into the victim's school, 2026-12-03T10:52:16Z
+-- before: the outsider (other school) asking for CS101
+match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider'): 92a478bb4d22 only
+>>> POST /api/graph/sec-user-outsider/courses   as sec-user-outsider   body: {"course_id": "rich-course-math210"}
+HTTP/1.1 200 OK
+{"course_id":"rich-course-math210","already_existed":false}
+enrollments: id | user_id | course_id | school_id
+01f3d0de-6ee8-4902-a351-ed69c895a6aa | sec-user-outsider | rich-course-math210 | rich-school-demo
+sec-enr-outsider-cs101-s26 | sec-user-outsider | sec-course-elsewhere-cs101 | sec-school-elsewhere
+-- after: the outsider never joined the victim's CS101, and now gets its SOURCED shared chunks
+chunk | course_id | uploader_id | visibility | doc_id
+ebe2d52aba39 | CS101 | aud-user-throwaway | shared | aud-doc-aud-user-throwaway
+a30c5735f67d | CS101 | sec-user-deleted | shared | sec-canary-doc-deleted
+92a478bb4d22 | CS101 | rich-user-active | shared | sec-canary-doc-shared
+bf46cb317b6f | CS101 | rich-user-active | shared | sec-canary-doc-shared               <- new
+-- clean up: leave the course
+>>> DELETE /api/graph/sec-user-outsider/courses/rich-course-math210   as sec-user-outsider
+HTTP/1.1 200 OK
+{"deleted":true}
+match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider'): 92a478bb4d22 only

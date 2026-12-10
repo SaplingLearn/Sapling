@@ -1,6 +1,6 @@
 """
 backend/routes/study.py — the /api/study HTTP surface (the Study hub's Daily
-Goal panel + learner-next for Focus / Quick Reviews).
+Goal panel + learner-next for Focus / Quick Reviews + exam readiness).
 
 Each handler is a thin wrapper over the same-named function in
 ``services/study/`` (#118): it checks the caller, parses the request and
@@ -50,3 +50,13 @@ def get_next(user_id: str, request: Request, course_id: str | None = None):
     503 when the student's state could not be read."""
     require_self(user_id, request)
     return study_service.get_next(user_id, course_id)
+
+
+@router.get("/{user_id}/readiness")
+def get_readiness(user_id: str, request: Request, course_id: str, assessment_id: str):
+    """Spec §13 A159: one exam's (or assignment's) covered concepts with each
+    one's skill today and on the exam's day, and the mean of each. 404 when
+    the item is not the student's in that course; 503 when the student's
+    state could not be read."""
+    require_self(user_id, request)
+    return study_service.get_readiness(user_id, course_id, assessment_id)

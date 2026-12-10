@@ -37,7 +37,7 @@ from models.study_guide import (
 from services import academics, events_service, request_limits
 from services.encryption import bind, decrypt_json, encrypt_json
 from services.llm_budget import LLMBudgetExceeded
-from services.study_guides import cards, generation, limits, materials, signals, store, writer
+from services.study_guides import cards, generation, limits, materials, scopes, signals, store, writer
 from services.study_guides.errors import (
     GuideBusy,
     GuideGenerationFailed,
@@ -120,7 +120,7 @@ class World:
             for doc_id, (name, _, _) in self.documents.items()
         ]
 
-    async def amastery(self, user_id, course_id):
+    async def askills(self, user_id, course_id):
         assert course_id == COURSE
         return dict(self.scores)
 
@@ -155,11 +155,17 @@ def world(monkeypatch):
     monkeypatch.setattr(materials, "aload_sources", world.aload_sources)
     monkeypatch.setattr(materials, "alist_lecture_docs", world.alist_lecture_docs)
     monkeypatch.setattr(materials, "alist_materials", world.alist_materials)
-    monkeypatch.setattr(signals, "amastery", world.amastery)
+    monkeypatch.setattr(signals, "askills", world.askills)
     monkeypatch.setattr(signals, "amistakes", world.amistakes)
     # The real lookup (cached per process), reading one offering row.
     offerings = SimpleNamespace(select=lambda *args, **kwargs: [{"course_id": COURSE}])
     monkeypatch.setattr(academics, "table", lambda name: {"course_offerings": offerings}[name])
+
+    async def guide_scope(user_id, offering_id, kind, assignment_id):
+        return scopes.Scope(kind=kind, id=assignment_id, title="Midterm 1", due_date=world.due_date)
+
+    world.due_date = None
+    monkeypatch.setattr(scopes, "ascope_of", guide_scope)
 
     async def abuild_detail(guide):
         # The real one is the serving side's; the run only forwards its dump.

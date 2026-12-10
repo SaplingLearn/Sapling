@@ -33,7 +33,7 @@ function MasteredSection({ section }: { section: Section }) {
           <Icon name="leaf" size={16} />
         </span>
         <div className={s.masteredText}>
-          <strong>You have mastered this, so it gets one line.</strong>
+          <strong>You were already strong on this when the guide was written, so it gets one line.</strong>
           <span className={s.oneLine}>{section.one_line}</span>
         </div>
         <button

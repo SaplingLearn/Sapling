@@ -49,17 +49,6 @@ from services.quiz.attempts import (
     _refuse_if_abandoned,
     _refuse_if_completed,
 )
-from services.quiz.multi import (
-    ConceptWrite,
-    all_written,
-    attempt_concept_ids,
-    concept_results as multi_concept_results,
-    load_attempt_concepts,
-    question_indexes_by_concept,
-    tag_evidence,
-    tagged_only,
-    write_concept_evidence,
-)
 from services.quiz.wire import _written_response_text
 
 # Log records keep the name they had in routes/quiz.py before the #118 split:
@@ -504,131 +493,6 @@ def _release_submit_claim(quiz_id: str, claim_stamp: str, user_id: str) -> None:
         )
 
 
-def _digest_prompt(
-    user_id: str,
-    concept_node_id: str,
-    *,
-    concept_name: str,
-    student_name: str,
-    score: int,
-    total: int,
-    results: list[dict],
-    questions: list[dict],
-) -> str:
-    """The quiz-context update prompt for one concept's graded answers
-    (`submit_quiz`'s prompt assembly, unchanged)."""
-    existing_ctx = get_quiz_context(user_id, concept_node_id)
-    # M8: the student's own answers (written answers are free text, and the
-    # chosen distractors' wording rides along) and the previous notes the
-    # model wrote from earlier answers are UNTRUSTED: each block goes in the
-    # envelope, and the short scalars get delimiter neutralization. These
-    # notes feed `common_mistakes`, which (aggregated across at least three
-    # students) reaches classmates' quiz agents.
-    return (
-        _load_prompt("quiz_context_update.txt")
-        .replace("{concept_name}", neutralize_delimiters(concept_name))
-        .replace("{student_name}", neutralize_delimiters(student_name))
-        .replace(
-            "{existing_quiz_context_json}",
-            wrap_untrusted(json.dumps(existing_ctx), source="previous learning notes")
-            if existing_ctx else "{}",
-        )
-        .replace("{score}", str(score))
-        .replace("{total}", str(total))
-        .replace(
-            "{quiz_results_json}",
-            wrap_untrusted(json.dumps(results, indent=2), source="the student's quiz answers"),
-        )
-        # H2/#554: the wrong answers in WORDS. `results` carries labels only
-        # ("picked B, answer was C"), which is not something a model can turn
-        # into a misconception — it can only guess one. The option text lives
-        # in questions_json, one join away, and has been sitting unread since
-        # answers_json existed.
-        .replace(
-            "{distractor_profile_json}",
-            wrap_untrusted(
-                json.dumps(build_distractor_profile(questions, results), indent=2),
-                source="the student's wrong answers",
-            ),
-        )
-    )
-
-
-def _digest_prompts(
-    user_id: str,
-    concept_node_id: str,
-    *,
-    concept_name: str,
-    score: int,
-    total: int,
-    results: list[dict],
-    questions: list[dict],
-    concept_results: list[dict] | None,
-) -> list[tuple[str, str]]:
-    """(concept_node_id, prompt) for each quiz-context update this submit
-    schedules: the attempt's one concept, or — for a quiz over several
-    (spec 8.7) — each concept it asked about, on that concept's own questions
-    and results, so one concept's mistakes are not written into another's
-    notes."""
-    # Display name lives on user_profiles (0024); resolve + decrypt via helper.
-    student_name = get_display_name(user_id) or "Student"
-    if concept_results is None:
-        return [(concept_node_id, _digest_prompt(
-            user_id, concept_node_id, concept_name=concept_name, student_name=student_name,
-            score=score, total=total, results=results, questions=questions,
-        ))]
-    indexes = question_indexes_by_concept(
-        questions, [r["concept_node_id"] for r in concept_results],
-    )
-    prompts: list[tuple[str, str]] = []
-    for outcome in concept_results:
-        own = indexes.get(outcome["concept_node_id"], [])
-        prompts.append((outcome["concept_node_id"], _digest_prompt(
-            user_id, outcome["concept_node_id"],
-            concept_name=outcome.get("concept_name") or "Unknown", student_name=student_name,
-            score=outcome["score"], total=outcome["total"],
-            results=[results[i] for i in own], questions=[questions[i] for i in own],
-        )))
-    return prompts
-
-
-def _schedule_digests(background_tasks: BackgroundTasks, update, digests, user_id, quiz_id, request_id) -> None:
-    """One post-response quiz-context update per concept the quiz asked about."""
-    for node_id, prompt in digests:
-        background_tasks.add_task(update, prompt, user_id, node_id, quiz_id, request_id)
-
-
-def _write_evidence(
-    user_id: str,
-    quiz_id: str,
-    evidence: list[dict],
-    node: dict,
-    concept_node_id: str,
-    concept_nodes: dict[str, dict] | None,
-    background_tasks: BackgroundTasks,
-) -> tuple[list, ConceptWrite | None]:
-    """The submit's one evidence write: (the graph's changes for the attempt's
-    concept, the multi-concept write or None).
-
-    A single-concept attempt writes exactly as it always has and may raise
-    (the caller's #760 handling). A quiz over several concepts (spec 8.7,
-    `concept_nodes`) writes each evidence to its own concept, per course; the
-    changes returned are then the FIRST concept's, which is what the attempt's
-    `mastery_before`/`mastery_after` and the response's scalars describe.
-    """
-    if not evidence:
-        return [], None
-    if concept_nodes is None:
-        return apply_graph_update(
-            user_id, {"evidence": evidence}, course_id=node.get("course_id"),
-            defer=background_tasks.add_task,
-        ), None
-    write = write_concept_evidence(
-        user_id, quiz_id, evidence, nodes=concept_nodes, defer=background_tasks.add_task,
-    )
-    return write.changes.get(concept_node_id, []), write
-
-
 def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request: Request):
     attempt = _load_owned_attempt(body.quiz_id, request)
     user_id = attempt["user_id"]
@@ -649,10 +513,6 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     _refuse_if_abandoned(attempt)
 
     concept_node_id = attempt["concept_node_id"]
-    # Spec 8.7: a quiz over several concepts stores them all (the first is
-    # `concept_node_id`), and mastery then moves per question's concept. None
-    # for a single-concept attempt, which takes every step below as before.
-    concept_ids = attempt_concept_ids(attempt)
 
     # Owner-scoped read: the attempt's concept node must belong to the
     # attempt's owner. A missing/foreign node means we'd otherwise write
@@ -674,9 +534,6 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
             message="We couldn't find that concept in your knowledge graph.",
         )
     node = node_rows[0]
-    # The same precondition for every other concept of a multi-concept
-    # attempt: all of them must still be this student's, or nothing is written.
-    concept_nodes = load_attempt_concepts(user_id, concept_ids)
 
     # The read above is only the fast path — two CONCURRENT submits (a
     # double-click on the final submit) would both pass it. The atomic claim
@@ -769,12 +626,7 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     # evidence write is read here: the skill meters the results compare
     # against, and what the journal said about the attempt's questions and
     # the concept (A127's first attempt, A76).
-    # A quiz over several concepts records and resolves none: its questions
-    # are unplanned (no tagged distractors), and one concept's right answers
-    # must not close another's misconception.
-    misconceptions_on = (
-        not exam_twin and not concept_ids and quiz_session_mode.allows_misconceptions(session_mode)
-    )
+    misconceptions_on = not exam_twin and quiz_session_mode.allows_misconceptions(session_mode)
     skills_before = quiz_learning.skill_snapshot(user_id, concept_node_id)
     exposure = (
         quiz_learning.exposure_before(
@@ -810,29 +662,21 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
     counted: list[dict] = []
     claim_ok = True
     applied: list = []
-    concept_write: ConceptWrite | None = None
     if exam_twin:
         # W7.8: dress rehearsal — score stands; graph and farm untouched.
         mastery_written = True
         mastery_score_after = mastery_before
     else:
         try:
-            # Spec 8.7: on a quiz over several concepts each question's
-            # evidence names ITS concept (`tag_evidence`; a no-op otherwise).
-            graded = tag_evidence(
-                _quiz_evidence(concept_node_id, questions, results, stated), questions, concept_ids,
-            )
-            checked = tagged_only(
-                _lint_gate(user_id, body.quiz_id, concept_node_id, questions, results, graded)
-            )
+            graded = _quiz_evidence(concept_node_id, questions, results, stated)
+            checked = _lint_gate(user_id, body.quiz_id, concept_node_id, questions, results, graded)
             counted, claim_ok = _farm_guard_outcome(user_id, body.quiz_id, checked)
             evidence = _help_floor(user_id, counted, answered_at)
             # #849: the class-aggregate refresh this write triggers can make an LLM
             # call; it runs after the response, never inside the submit.
-            applied, concept_write = _write_evidence(
-                user_id, body.quiz_id, evidence, node, concept_node_id, concept_nodes,
-                background_tasks,
-            )
+            applied = apply_graph_update(
+                user_id, {"evidence": evidence}, course_id=node.get("course_id"), defer=background_tasks.add_task,
+            ) if evidence else []
         except Exception:
             logger.exception(
                 "quiz: mastery update failed after scoring quiz_id=%s concept=%s",
@@ -849,15 +693,9 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
             # Mastery did not move: report it as unchanged.
             mastery_score_after = mastery_before
         else:
-            # A multi-concept write is best-effort per course and never raises
-            # (`write_concept_evidence`): a failed one is reported the same way.
-            mastery_written = all_written(concept_write)
+            mastery_written = True
             mastery_before, mastery_score_after = _mastery_span(applied, mastery_before)
     p_delta = mastery_score_after - mastery_before
-    # Spec 8.7: each concept's own score and move (None for one concept).
-    concept_results = multi_concept_results(
-        concept_ids, concept_nodes, questions, results, concept_write, stored=mastery_written,
-    )
     unmoved = mastery_unmoved(
         graded=len(graded), checked=len(checked), counted=len(counted), written=evidence,
         stored=mastery_written and claim_ok,
@@ -903,9 +741,43 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
         filters={"id": f"eq.{concept_node_id}", "user_id": f"eq.{user_id}"},
     )
     concept_name = node2_rows[0]["concept_name"] if node2_rows else "Unknown"
-    digests = _digest_prompts(
-        user_id, concept_node_id, concept_name=concept_name, score=score, total=total,
-        results=results, questions=questions, concept_results=concept_results,
+    # Display name lives on user_profiles (0024); resolve + decrypt via helper.
+    student_name = get_display_name(user_id) or "Student"
+
+    existing_ctx = get_quiz_context(user_id, concept_node_id)
+    # M8: the student's own answers (written answers are free text, and the
+    # chosen distractors' wording rides along) and the previous notes the
+    # model wrote from earlier answers are UNTRUSTED: each block goes in the
+    # envelope, and the short scalars get delimiter neutralization. These
+    # notes feed `common_mistakes`, which (aggregated across at least three
+    # students) reaches classmates' quiz agents.
+    ctx_prompt = (
+        _load_prompt("quiz_context_update.txt")
+        .replace("{concept_name}", neutralize_delimiters(concept_name))
+        .replace("{student_name}", neutralize_delimiters(student_name))
+        .replace(
+            "{existing_quiz_context_json}",
+            wrap_untrusted(json.dumps(existing_ctx), source="previous learning notes")
+            if existing_ctx else "{}",
+        )
+        .replace("{score}", str(score))
+        .replace("{total}", str(total))
+        .replace(
+            "{quiz_results_json}",
+            wrap_untrusted(json.dumps(results, indent=2), source="the student's quiz answers"),
+        )
+        # H2/#554: the wrong answers in WORDS. `results` carries labels only
+        # ("picked B, answer was C"), which is not something a model can turn
+        # into a misconception — it can only guess one. The option text lives
+        # in questions_json, one join away, and has been sitting unread since
+        # answers_json existed.
+        .replace(
+            "{distractor_profile_json}",
+            wrap_untrusted(
+                json.dumps(build_distractor_profile(questions, results), indent=2),
+                source="the student's wrong answers",
+            ),
+        )
     )
 
     # Correlate the background write with this request's trace.
@@ -951,7 +823,10 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
             if config.IS_LOCAL:
                 raise
 
-    _schedule_digests(background_tasks, _update_context, digests, user_id, body.quiz_id, ctx_request_id)
+    background_tasks.add_task(
+        _update_context, ctx_prompt, user_id, concept_node_id,
+        body.quiz_id, ctx_request_id,
+    )
 
     # XP + achievements: after the attempt row (score/total/answers_json) is
     # persisted above (the atomic completed_at claim + the update at :486-494
@@ -1005,8 +880,6 @@ def submit_quiz(body: SubmitQuizBody, background_tasks: BackgroundTasks, request
         # PKG-14b: p_after − p_before of the evidence this submit applied.
         "p_delta": p_delta,
         "results": results,
-        # Spec 8.7, additive: only for a quiz over several concepts.
-        **({"concept_results": concept_results} if concept_results is not None else {}),
         # G8, additive: what the award paid (`xp_awarded`, `leveled_up`,
         # `duplicate`) plus the /api/gamification/me snapshot as of right now.
         # Always present. If the snapshot read failed it carries the award

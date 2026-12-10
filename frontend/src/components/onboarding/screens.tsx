@@ -70,7 +70,6 @@ export function NameScreen({ name, lastName, onName, onLastName }: {
             />
           </label>
         </div>
-        <p className={NOTE}>From your Google account. Change either if you go by something else.</p>
       </ScreenBody>
     </Screen>
   );

@@ -327,11 +327,10 @@ do_up() {
   # lane does not depend on it.
   export POSTHOG_PROJECT_TOKEN=
   export POSTHOG_PERSONAL_API_KEY=   # erasure is not gated by capture
-  # Unconditional (matches CI's unconditional dummy, #439): the below-seam RAG
-  # path can still bill a real key even in function mode, and an ambient real
-  # key routinely stays exported in dev shells. This only exports into this
-  # process tree (the stack we're about to boot) — it never mutates the
-  # operator's actual shell.
+  # Unconditional (#439): the below-seam RAG path can still bill a real key
+  # even in function mode, and an ambient real key routinely stays exported in
+  # dev shells. This only exports into this process tree (the stack we're
+  # about to boot) — it never mutates the operator's actual shell.
   export GEMINI_API_KEY=e2e-dummy-key-no-billing
   # Same for the agents' provider (ADR 0030): function mode never dials Claude;
   # the dummy makes sure a slip in this local-only harness can't bill either.

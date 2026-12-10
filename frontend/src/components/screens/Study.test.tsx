@@ -32,6 +32,7 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: vi.fn(async () => ({ guides: [] })) }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn(async () => ({ attempts: [] })) }));
+vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(async () => ({ sessions: [] })) }));
 vi.mock("@/lib/studyApi", () => ({
   getStudyDaily: vi.fn(async () => ({ goal_minutes: 30, days: [] })),
   setStudyDailyGoal: vi.fn(),

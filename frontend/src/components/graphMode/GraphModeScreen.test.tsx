@@ -104,7 +104,7 @@ import { addToPlan, askClov, getGraphMap, getRoute, getWhatIf, reportEvent, star
 import { MASTERY_PALETTE } from "@/lib/graph/nodeStyle";
 import { GRAPH_COLOR_STORAGE_KEY } from "@/lib/graph/colorMode";
 import { clearLastGraph, rememberGraph } from "@/lib/graph/lastGraph";
-import { readDashboardOrigin, rememberDashboardOrigin } from "@/lib/graphMode/href";
+import { readDashboardOrigin, rememberDashboardOrigin, takeExitFocus } from "@/lib/graphMode/href";
 
 const clov = () => screen.getByTestId("graph-mode-clov-text");
 const card = () => screen.getByTestId("stage-concept-card");
@@ -282,6 +282,14 @@ describe("GraphModeScreen", () => {
     expect(back).not.toHaveBeenCalled();
     await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
     expect(readDashboardOrigin()).toBeNull();
+    // The dashboard then gives focus back to its Graph Mode link.
+    expect(takeExitFocus()).toBe(true);
+  });
+
+  it("takes focus on arrival, since the shell under it went inert", async () => {
+    render(<GraphModeScreen />);
+    await opened();
+    expect(document.activeElement).toBe(screen.getByTestId("graph-mode-heading"));
   });
 
   it("finds a concept, pre-filled from the dashboard's search", async () => {
