@@ -83,7 +83,7 @@ renders the element.
 | Upload modal | `upload-modal` | `frontend/src/components/DocumentUploadModal.tsx` |
 | Tutor | `tutor` | `frontend/src/components/chat/ChatPanel.tsx` (rendered by `screens/Learn.tsx`; + the session-resume rows in `src/components/screens/Learn.tsx` itself) |
 | Quiz | `quiz` | `frontend/src/components/quiz/**` — `QuizScreen.tsx` (route root + error card) switching on phase between `home/QuizHome.tsx` (+ `AdjustDialog`/`TopicList`/`LiveNeighbourhood`/`QuizSettings`), `question/QuizQuestion.tsx` (+ `AskPanel`/`LeaveDialog`) and `results/QuizResults.tsx` (+ `MissedList`); the ids on the shared `ui/` primitives and `graph/ConceptNeighbourhood.tsx` are passed in from those files as a `testid` prop (#537) |
-| Quiz v2 | `quiz-v2` | `frontend/src/components/quizV2/**` — `QuizV2Screen.tsx` inside `QuizV2Root.tsx`, switching between `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/TypePicker.tsx`, `ConceptCard.tsx`, `SettingsRail.tsx`), `QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`, `SessionChrome.tsx`, `Feedback.tsx`), `QuizV2Summary.tsx` and `QuizV2States.tsx`; `QuizV2ResumeRail.tsx` renders on the Study hub's rail. Behind the `quiz_v2` flag, chosen by `components/quiz/QuizRoute.tsx`; it shares no id with `quiz` |
+| Quiz v2 | `quiz-v2` | `frontend/src/components/quizV2/**` — the `/quiz` home is `list/QuizzesPage.tsx`; the session is `QuizV2Screen.tsx` inside `QuizV2Root.tsx`, switching between `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/TypePicker.tsx`, `ConceptCard.tsx`, `SettingsRail.tsx`), `QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`, `SessionChrome.tsx`, `Feedback.tsx`), `QuizV2Summary.tsx` and `QuizV2States.tsx`; `QuizV2ResumeRail.tsx` renders on the Study hub's rail. Behind the `quiz_v2` flag, chosen by `components/quiz/QuizRoute.tsx`; it shares no id with `quiz` |
 | Knowledge graph | `graph` | `frontend/src/components/graph/KnowledgeGraph.tsx` (wrapper: container root + mode toggle) plus `KnowledgeGraph2D.tsx`/`KnowledgeGraph3D.tsx` (the render/data-layer seam — hidden a11y node list, SVG node/edge marks, zoom controls — added with the #395 graph-integrity journey) |
 | Topic Checklist | `topic-checklist` | `frontend/src/components/TopicChecklistPanel.tsx` (course-scoped outline and study checkmarks) |
 | App shell | `app` | `frontend/src/components/ShellFrame.tsx` (the authed layout frame every `(shell)` route renders inside) |
@@ -491,27 +491,33 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-summary` | the finished session |
 | `quiz-v2-error` | a failure, `role="alert"` |
 
-**The quiz home** (`/quiz`: `QuizRoute.tsx` → `launcher/QuizLauncher.tsx`, `LauncherHome.tsx`, `StartCard.tsx`, `DueCard.tsx`, `MasteryCard.tsx`, `ConceptMap.tsx`, `HistoryList.tsx`). It replaced the Builder, Setup and the type picker; their `quiz-v2-builder*`, `quiz-v2-setup*`, `quiz-v2-type-picker*` and `quiz-v2-preset-*` ids no longer exist.
+**The quiz home** (`/quiz`: `QuizRoute.tsx` → `list/QuizzesPage.tsx`, the Quizzes list page inside the Study list shell, with `list/PastQuizzes.tsx`, `list/SetupDialog.tsx` → `launcher/StartCard.tsx` + `launcher/DueCard.tsx`). It replaced the quiz home's bento (the Start card, Due for review, Your mastery, the concept map and History on one page); `quiz-v2-mastery-*`, `quiz-v2-concept-map*`, `quiz-v2-map-node-*` and `quiz-v2-history-more` no longer exist. The older Builder's and Setup's `quiz-v2-builder*`, `quiz-v2-type-picker*` and `quiz-v2-preset-*` ids are gone too; `quiz-v2-setup*` now names the setup dialog below. The header (back chevron `study-list-back`, `study-list-meta` "CS 111 · 3 taken") is the shell's.
 
 | testid | element |
 | --- | --- |
-| `quiz-v2-home` / `quiz-v2-home-loading` | the page's root, and its skeleton while the course is read |
-| `quiz-v2-opening` | "Opening your quiz…" (`role="status"`), shown in place of the home while a link that asked to start a quiz directly (`?start=1`) is being followed |
-| `quiz-v2-start-card` | the "Start a quiz" card |
-| `quiz-v2-subject` (+ `-option-{key}`) | what the quiz is about (`CustomSelect`) |
-| `quiz-v2-style` (+ `-option-{preset}`) | "Style", the question mix (`CustomSelect`) |
-| `quiz-v2-length` / `quiz-v2-length-{key}` | Quick / Standard / Deep (`ui/SegmentedControl`) |
-| `quiz-v2-start-summary` / `quiz-v2-start-why` | "N concepts · about M min", or why Start is refused |
-| `quiz-v2-advanced-open` | "More options": opens the Advanced panel |
-| `quiz-v2-start` | Start |
-| `quiz-v2-due-card` (+ `-due-loading`, `-due-none`, `-due-meta`, `-due-backlog`) | "Due for review": its skeleton, "All caught up", the review's question count, and how much stays due after it |
+| `quiz-v2-home` / `quiz-v2-home-loading` / `quiz-v2-home-skeleton` | the page's main column, its sections in outline while the plan is read, and the route's skeleton (Study frame included) |
+| `quiz-v2-opening` | "Opening your quiz…" (`role="status"`), shown in place of the sections while a link that asked to start a quiz directly (`?start=1`) is being followed |
+| `quiz-v2-start-card` | the green block: the quiz the page proposes ("Practice CS 111") |
+| `quiz-v2-start-summary` / `quiz-v2-start-why` | its sentence ("4 concepts that need the most work, 12 questions, …"), or why Start is refused |
+| `quiz-v2-start` | the green block's Start quiz |
+| `quiz-v2-adjust` | the green block's Adjust: opens the setup dialog |
+| `quiz-v2-setup` | the setup dialog's body (a house `Dialog`, "Adjust your quiz") |
+| `quiz-v2-setup-card` | the Start card in it |
+| `quiz-v2-subject` (+ `-option-{key}`) | what the quiz is about |
+| `quiz-v2-style` (+ `-option-{preset}`) | "Style", the question mix |
+| `quiz-v2-length` / `quiz-v2-length-{key}` | Quick / Standard / Deep |
+| `quiz-v2-setup-summary` / `quiz-v2-setup-why` | "N concepts · about M min", or why Start is refused |
+| `quiz-v2-advanced-open` / `quiz-v2-twin-open` | Pick concepts / Copy an exam: the Advanced panel on that job (its Cancel comes back to the setup) |
+| `quiz-v2-setup-start` | the setup's Start |
+| `quiz-v2-due-card` (+ `-due-loading`, `-due-none`, `-due-meta`, `-due-backlog`) | "Due for review", in the setup dialog (`?reviews=1` opens the dialog on it): its skeleton, "All caught up", the review's question count, and how much stays due after it |
 | `quiz-v2-due-start` | start the review |
-| `quiz-v2-mastery-card` / `quiz-v2-mastery-percent` / `quiz-v2-mastery-line` | the course's mastery: the figure and its one sentence |
-| `quiz-v2-concept-map` / `quiz-v2-concept-map-caption` / `quiz-v2-map-node-{conceptId}` | the concept map; a node is `data-lit` when the quiz about to start covers it |
-| `quiz-v2-history` (+ `-history-loading`, `-history-empty`) | past quizzes |
-| `quiz-v2-history-resume` | the unfinished quiz, first in the list: a link back into it |
-| `quiz-v2-history-row-{id}` / `quiz-v2-history-score-{id}` | one past quiz and its score; no score is drawn when none was kept |
-| `quiz-v2-history-more` | "Show all N" / "Show fewer" |
+| `quiz-v2-scores` (+ `-scores-empty`) | "Your scores": the last three finished quizzes' scores, or none yet |
+| `quiz-v2-history-resume` | wraps the unfinished quiz's resume card (`quiz-v2-resume-card`, `-resume-title`, `-resume-progress`, `-resume`, as on the Study hub) |
+| `quiz-v2-history` (+ `-history-loading`, `-history-empty`) | "Past quizzes" |
+| `quiz-v2-history-sort` / `quiz-v2-history-sort-{recent,oldest,best,worst}` | the list's sort menu and its choices |
+| `quiz-v2-history-row-{id}` / `quiz-v2-history-score-{id}` | one past quiz and its score ring; no score is drawn when none was kept |
+| `quiz-v2-history-review-{id}` | "Review answers": the session's summary |
+| `quiz-v2-build` | "Build a quiz from chosen concepts": the Advanced panel on its concept picker |
 
 **The Advanced panel** (`launcher/AdvancedPanel.tsx`, `ConceptPicker.tsx`, `FilePickers.tsx`), a house `Dialog` titled "Advanced quiz".
 
