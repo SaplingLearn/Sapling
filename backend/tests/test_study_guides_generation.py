@@ -25,6 +25,9 @@ from agents.study_guide import (
 )
 from models.study_guide import (
     QUIZ_HISTORY_SOURCE,
+    ChartBlock,
+    ChartPoint,
+    ChartSeries,
     CheckBlock,
     CheckOption,
     GuideContent,
@@ -49,6 +52,7 @@ from services.study_guides.legacy import content_from_topics
 from services.study_guides.materials import SourceText
 from services.study_guides.signals import QuizMistake
 from tests.db_fakes import TWINS
+from services.grounding import documents as grounding_documents
 from tests.test_study_guides_materials import _Documents
 from tests.test_study_guides_store import ME, OFFERING, FakeGuides
 
@@ -526,6 +530,8 @@ class Script:
         self.written: list[str] = []
         #: The source ids each section's writer was offered.
         self.offered: list[list[str]] = []
+        #: The passages each section's writer was offered.
+        self.passages: list[list] = []
         monkeypatch.setattr(writer, "awrite_outline", self.awrite_outline)
         monkeypatch.setattr(writer, "awrite_section", self.awrite_section)
 
@@ -535,9 +541,10 @@ class Script:
             raise self.outline
         return self.outline
 
-    async def awrite_section(self, brief, content, section, *, deps, beat):
+    async def awrite_section(self, brief, content, section, *, deps, beat, passages=()):
         self.written.append(section.title)
         self.offered.append([source.source.id for source in brief.sources])
+        self.passages.append(list(passages))
         result = self.sections.get(section.title, "prose")
         if isinstance(result, BaseException):
             raise result
@@ -549,6 +556,56 @@ class Script:
 def _budget_refusal() -> LLMBudgetExceeded:
     return LLMBudgetExceeded(limit=10, used=11,
                              reset_at=datetime.now(timezone.utc) + timedelta(hours=3))
+
+
+# ── Passages for each section ─────────────────────────────────────────────────
+
+
+def _plotted(section) -> list:
+    """A chart citing S1 whose numbers only a passage holds."""
+    chart = ChartBlock(
+        id=f"{section.id}-i2", title="Calls", x_label="n", y_label="Calls", alt="Calls grow.",
+        series=[ChartSeries(label="Calls", points=[ChartPoint(x=4, y=17), ChartPoint(x=5, y=31)])],
+        source_id="document:doc-1",
+    )
+    return [_prose(section.id), chart]
+
+
+def test_each_section_is_written_with_passages_of_its_sources_for_its_concept(world, monkeypatch):
+    """The later parts of a long lecture reach the section that needs them,
+    and a chart may plot numbers that only a passage of its source holds."""
+    world.guide()
+    asked: list[tuple] = []
+
+    async def aload_passages(user_id, sources, query):
+        asked.append((user_id, [s.source.id for s in sources], query))
+        return [materials.SourcePassage(label="S1", source_id="document:doc-1",
+                                        text="fib(4) makes 17 calls and fib(5) makes 31.")]
+
+    monkeypatch.setattr(materials, "aload_passages", aload_passages)
+    script = Script(monkeypatch, outline=_outline(_planned("One", "Recursion")),
+                    sections={"One": _plotted})
+
+    run(_follow(world))
+
+    assert asked == [(ME, ["document:doc-1"], "Recursion: One in one line.")]
+    assert [[p.text for p in got] for got in script.passages] == [
+        ["fib(4) makes 17 calls and fib(5) makes 31."]]
+    chart = world.content().sections[0].items[1]
+    assert chart.type == "chart" and chart.illustrative is False
+
+
+def test_a_section_without_passages_is_written_from_its_sources_alone(world, monkeypatch):
+    """Retrieval off (function mode, tests) or failed: no passages, and a
+    chart whose numbers the sources do not hold stays illustrative."""
+    world.guide()
+    script = Script(monkeypatch, outline=_outline(_planned("One", "Recursion")),
+                    sections={"One": _plotted})
+
+    run(_follow(world))
+
+    assert script.passages == [[]]
+    assert world.content().sections[0].items[1].illustrative is True
 
 
 # ── Failures ──────────────────────────────────────────────────────────────────
@@ -1188,7 +1245,7 @@ def test_an_update_that_keeps_everything_writes_nothing(world, monkeypatch):
 
 def test_an_update_gives_its_new_lectures_last_so_the_budget_never_cuts_them(world, monkeypatch):
     """Past the source budget the last ids given are read
-    (`materials._arows`): the guide's own, oldest first, then the new."""
+    (`grounding.aread_documents`): the guide's own, oldest first, then the new."""
     _updatable(world, material_ids=["doc-1", "doc-0"])
     asked: list[list[str]] = []
     loaded = world.aload_sources
@@ -1216,7 +1273,7 @@ def test_an_update_reads_a_new_lecture_on_a_guide_already_at_the_source_budget(w
                       created_at=f"2026-09-{n:02d}T09:00:00+00:00")
     documents.add("doc-new", user_id=ME, offering_id=OFFERING, text="New.",
                   created_at="2026-11-05T00:00:00+00:00")
-    monkeypatch.setattr(materials, "table", lambda name: {"documents": documents}[name])
+    monkeypatch.setattr(grounding_documents, "table", lambda name: {"documents": documents}[name])
     monkeypatch.setattr(materials, "aload_sources", LOAD_SOURCES)
     world.lectures = [{"id": "doc-new", "offering_id": OFFERING,
                        "created_at": "2026-11-05T00:00:00+00:00"}]
@@ -1729,7 +1786,7 @@ def test_the_claim_is_released_when_the_request_is_cancelled_mid_section(world, 
     world.guide()
     script = Script(monkeypatch, outline=_outline(_planned("One"), _planned("Two")))
 
-    async def never_returns(brief, content, section, *, deps, beat):
+    async def never_returns(brief, content, section, *, deps, beat, passages=()):
         script.written.append(section.title)
         await anyio.sleep_forever()
 
@@ -1821,7 +1878,7 @@ def test_an_overtaken_run_stops_without_writing_or_releasing(world, monkeypatch)
     script = Script(monkeypatch, outline=_outline(_planned("One"), _planned("Two")))
     taken_over = "2026-11-12T12:00:00+00:00"
 
-    async def overtaken_while_writing(brief, content, section, *, deps, beat):
+    async def overtaken_while_writing(brief, content, section, *, deps, beat, passages=()):
         script.written.append(section.title)
         if section.title == "Two":
             world.stored()["generating_at"] = taken_over
@@ -1847,7 +1904,7 @@ def test_the_claim_is_kept_fresh_before_each_block_rescue(world, monkeypatch):
     Script(monkeypatch, outline=_outline(_planned("One")))
     tokens: list[str] = []
 
-    async def rescuing(brief, content, section, *, deps, beat):
+    async def rescuing(brief, content, section, *, deps, beat, passages=()):
         for _ in range(2):
             tokens.append(world.stored()["generating_at"])
             await beat()
@@ -1913,7 +1970,7 @@ def test_a_run_overtaken_between_rescues_stops_there(world, monkeypatch):
     Script(monkeypatch, outline=_outline(_planned("One")))
     paid: list[str] = []
 
-    async def overtaken_mid_section(brief, content, section, *, deps, beat):
+    async def overtaken_mid_section(brief, content, section, *, deps, beat, passages=()):
         world.stored()["generating_at"] = "2026-11-12T12:00:00+00:00"
         await beat()
         paid.append(section.title)

@@ -9,7 +9,6 @@ same session. PKG-14b (spec §11.2): the ONE tier function is now
 These tests pin the agreement rather than the numbers, so the thresholds stay
 movable in ONE place.
 """
-from unittest.mock import patch
 
 import pytest
 
@@ -51,20 +50,33 @@ def test_no_module_redefines_the_thresholds_locally():
         assert not hasattr(config, gone), gone
 
 
+def _skill(name: str, skill: float | None):
+    from learning.mastery import ladder_tier
+    from services.grounding import ConceptSkill
+
+    return ConceptSkill(node_id=name, name=name, skill=skill, tier=ladder_tier(skill))
+
+
+@pytest.mark.parametrize("score", SCORES)
+def test_the_grounding_bases_weak_tiers_are_is_weak(score):
+    """Flashcards' weak concepts are the grounding base's (`weakest`, the
+    A160 skill on the one ladder): the same answer `is_weak` gives."""
+    from services import grounding
+
+    assert bool(grounding.weakest([_skill("c", score)], 1)) == is_weak(score)
+
+
 def test_flashcards_weak_concepts_use_the_shared_floor():
     """Flashcards drilled `< 0.4`, so concepts struggling on the Tree were
-    never offered for practice. PKG-14b: the floor is BAND_NOVICE_MAX (0.30)."""
-    from services.flashcards import context as flashcards
+    never offered for practice. PKG-14b: the floor is BAND_NOVICE_MAX (0.30);
+    A160: on the skill, where Not started (None) counts as weak."""
+    from learning.params import BAND_NOVICE_MAX
+    from services import grounding
 
-    rows = [
-        {"concept_name": "just-below-learning", "mastery_score": 0.29},
-        {"concept_name": "learning", "mastery_score": 0.3},
-    ]
-    with patch.object(flashcards, "table") as t:
-        t.return_value.select.return_value = rows
-        weak = flashcards._get_weak_concepts("u1", "CS101")
-
-    assert weak == ["just-below-learning"]
+    limit = grounding.profiles.flashcards("CS101").learner.weak_limit
+    skills = [_skill("just-below-learning", BAND_NOVICE_MAX - 0.01), _skill("learning", BAND_NOVICE_MAX),
+              _skill("not-started", None)]
+    assert grounding.weakest(skills, limit) == ("not-started", "just-below-learning")
 
 
 _REPO = __import__("pathlib").Path(__file__).resolve().parents[2]
@@ -117,22 +129,18 @@ def test_the_frontend_mirror_matches_the_backend_thresholds(rel, fn):
 
 
 def test_weak_concepts_are_capped_weakest_first():
-    """`_get_weak_concepts` caps at 15. An unsorted cap lets the least-weak
-    concepts displace 0.0-0.1 ones on arbitrary PostgREST row order — the
+    """Flashcards cap their weak concepts at 15. An unsorted cap lets the
+    least-weak concepts displace 0.0-0.1 ones on arbitrary row order — the
     surface whose job is drilling the WEAKEST concepts drilling the
-    least-weak of the weak instead. (PKG-14b: rows sit under the 0.30 floor.)"""
-    from unittest.mock import patch as _patch
-
-    from services.flashcards import context as flashcards
+    least-weak of the weak instead. (PKG-14b: skills sit under the 0.30 floor.)"""
+    from services import grounding
 
     # Deliberately arrives least-weak first, which is what row order can do.
-    rows = [{"concept_name": f"c{i}", "mastery_score": 0.29 - i * 0.01} for i in range(20)]
-    with _patch.object(flashcards, "table") as t:
-        t.return_value.select.return_value = rows
-        weak = flashcards._get_weak_concepts("u1", "CS101")
+    skills = [_skill(f"c{i}", 0.29 - i * 0.01) for i in range(20)]
+    weak = grounding.weakest(skills, grounding.profiles.flashcards("CS101").learner.weak_limit)
 
     assert len(weak) == 15
-    scores = {r["concept_name"]: r["mastery_score"] for r in rows}
+    scores = {c.name: c.skill for c in skills}
     assert max(scores[c] for c in weak) < min(
-        scores[r["concept_name"]] for r in rows if r["concept_name"] not in weak
+        scores[c.name] for c in skills if c.name not in weak
     ), "the 15 returned must be the 15 weakest, not the first 15 rows"

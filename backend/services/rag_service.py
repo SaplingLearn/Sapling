@@ -80,6 +80,15 @@ def _get_client() -> genai.Client:
     return _client
 
 
+def query_embedding_enabled() -> bool:
+    """Whether a retrieval now could embed its query at all: real model mode
+    and a key set. False is the #439 mode, not a fault: a caller can skip the
+    reads it would make before embedding (`retrieve_*` report it as
+    `skipped`). The breaker is not consulted: an open one is an outage, which
+    the retrieval itself reports as `failed`."""
+    return model_mode() == "real" and bool((os.getenv("GEMINI_API_KEY") or "").strip())
+
+
 class _EmbeddingDisabled(RuntimeError):
     """Raised by the `_embed_*` helpers when `SAPLING_MODEL_MODE != 'real'`.
 
@@ -622,6 +631,7 @@ def retrieve_chunks_detailed(
     user_id: str | None = None,
     *,
     feature: str | None = None,
+    own_only: bool = False,
 ) -> Retrieval:
     """`retrieve_chunks`, plus whether the empty result is a fault or a fact.
 
@@ -630,20 +640,36 @@ def retrieve_chunks_detailed(
     only `course_id` and `error_type`, so a spike in it could not be
     attributed to a surface — and the tutor and the quiz retrieve on
     completely different cadences.
+
+    ``own_only`` keeps only the reader's OWN rows: ones `user_id` uploaded or
+    is a recorded contributor to, never a classmate's shared row (a study
+    guide reads nothing but the student's own material). It fails closed: no
+    `user_id` returns nothing, and an ownership read that fails is a failed
+    retrieval with no rows, never an unfiltered one.
     """
+    owner: str | None = None
+    if own_only:
+        if not user_id:
+            return Retrieval(chunks=[])
+        owner = user_id
     try:
         embedding = _embed_query(query)
         params: dict = {
             "query_embedding": embedding,
             # Over-fetch so the per-uploader cap below can still fill k from
             # other students' rows (M6): with exactly k, one student's five
-            # near-duplicate uploads would leave nothing to fill with.
-            "match_count": _overfetch(k),
+            # near-duplicate uploads would leave nothing to fill with. Own
+            # rows only: as many as the bound allows, since the RPC ranks the
+            # class's rows among them.
+            "match_count": _OVERFETCH_MAX if own_only else _overfetch(k),
             "filter_course_id": course_id,
             "filter_user_id": user_id,
         }
         rows = rpc("match_course_chunks", params)
         kept = [r for r in rows if r.get("similarity", 0) >= min_similarity]
+        if owner is not None:
+            mine = _own_chunk_ids([r["id"] for r in kept if r.get("id")], owner)
+            kept = [r for r in kept if r.get("id") in mine]
         # Own term first (flag `rag_term_preference`), BEFORE the cap and the
         # top-k cut, so another term's rows only fill the slots the reader's
         # own term leaves. Off: no call, same order.
@@ -692,6 +718,32 @@ def retrieve_chunks_detailed(
             },
         )
         return Retrieval(chunks=[], failed=True)
+
+
+@runs_as_service  # ownership of rows the reader was already served: ids only, never text
+def _own_chunk_ids(chunk_ids: list[str], user_id: str) -> set[str]:
+    """The ids among ``chunk_ids`` that ``user_id`` uploaded or contributed
+    to. Raises on a failed read: the caller fails closed."""
+    ids = [c for c in dict.fromkeys(chunk_ids) if c]
+    if not ids:
+        return set()
+    in_ids = f"in.({','.join(pg_quote_value(c) for c in ids)})"
+    uploaded = {
+        r["id"]
+        for r in table(_CHUNKS_TABLE).select("id,uploader_id", filters={"id": in_ids}) or []
+        if r.get("uploader_id") == user_id
+    }
+    rest = [c for c in ids if c not in uploaded]
+    if not rest:
+        return uploaded
+    in_rest = f"in.({','.join(pg_quote_value(c) for c in rest)})"
+    contributed = {
+        r["chunk_id"]
+        for r in table("course_chunk_contributors").select(
+            "chunk_id", filters={"chunk_id": in_rest, "user_id": f"eq.{user_id}"}
+        ) or []
+    }
+    return uploaded | contributed
 
 
 def chunks_for_ids(chunk_ids: list[str], *, user_id: str) -> list[dict]:
@@ -749,14 +801,35 @@ _DOCUMENT_SCAN_MAX = 400
 _ID_READ_BATCH = 100
 
 
-def _document_chunk_ids(document_ids: list[str]) -> dict[str, str]:
-    """{chunk id: document id} for the chunks the documents produced (the #758
-    `course_chunk_sources` ledger), at most `_DOCUMENT_SCAN_MAX`."""
+def _ledger_rows(document_ids: list[str], limit: int, *, order: str | None = None) -> dict[str, str]:
     in_docs = f"in.({','.join(pg_quote_value(d) for d in document_ids)})"
     rows = table("course_chunk_sources").select(
-        "chunk_id,doc_id", filters={"doc_id": in_docs}, limit=_DOCUMENT_SCAN_MAX,
+        "chunk_id,doc_id", filters={"doc_id": in_docs}, order=order, limit=limit,
     ) or []
     return {r["chunk_id"]: r["doc_id"] for r in rows if r.get("chunk_id") and r.get("doc_id")}
+
+
+def _document_chunk_ids(document_ids: list[str]) -> dict[str, str]:
+    """{chunk id: document id} for the chunks the documents produced (the #758
+    `course_chunk_sources` ledger), at most `_DOCUMENT_SCAN_MAX`, every
+    document its share.
+
+    One read when the documents produced no more than the bound. Past it, one
+    read per document of an equal share of the bound: a single capped read is
+    unordered, so it would return whichever rows come first (usually the
+    oldest documents') and leave whole documents out of the ranking. Within a
+    document the share is taken in chunk-id order, and chunk ids are content
+    hashes, so it is a stable spread over the document rather than its first
+    part.
+    """
+    first = _ledger_rows(document_ids, _DOCUMENT_SCAN_MAX + 1)
+    if len(first) <= _DOCUMENT_SCAN_MAX:
+        return first
+    share = max(1, _DOCUMENT_SCAN_MAX // len(document_ids))
+    out: dict[str, str] = {}
+    for doc in document_ids:
+        out.update(_ledger_rows([doc], share, order="chunk_id"))
+    return out
 
 
 def _chunk_embeddings(chunk_ids: list[str]) -> dict[str, list[float]]:
@@ -772,6 +845,7 @@ def _chunk_embeddings(chunk_ids: list[str]) -> dict[str, list[float]]:
 
 def retrieve_document_chunks(
     query: str, document_ids: list[str], *, user_id: str, k_per_document: int = 3,
+    own_only: bool = False,
 ) -> Retrieval:
     """The passages of the named documents most relevant to `query`: up to
     `k_per_document` of each, best first, each row carrying its `doc_id`
@@ -784,6 +858,11 @@ def retrieve_document_chunks(
     best passages come back even for a loose question ("summarise this").
     A document with no indexed chunks simply has none here; the caller falls
     back to its text. `skipped` / `failed` as `retrieve_chunks_detailed`'s.
+
+    ``own_only`` keeps only rows `user_id` uploaded or is a recorded
+    contributor to (`retrieve_chunks_detailed`'s rule), checked on the
+    passages picked: a picked row that fails it is dropped, not replaced. An
+    ownership read that fails is a failed retrieval with no rows.
     """
     ids = [d for d in dict.fromkeys(document_ids) if d]
     if not ids:
@@ -802,6 +881,9 @@ def retrieve_document_chunks(
             if taken.get(doc, 0) < k_per_document:
                 taken[doc] = taken.get(doc, 0) + 1
                 picked.append(cid)
+        if own_only:
+            mine = _own_chunk_ids(picked, user_id)
+            picked = [cid for cid in picked if cid in mine]
         rows = chunks_for_ids(picked, user_id=user_id)
         scores = {cid: _cosine_similarity(wanted, vectors[cid]) for cid in picked}
         return Retrieval(chunks=[

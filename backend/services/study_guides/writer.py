@@ -12,7 +12,7 @@ validate gets one rewrite by the block agent and is dropped if that fails too.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 
 from pydantic_ai.usage import UsageLimits
 
@@ -29,6 +29,7 @@ from services.llm_budget import reraise_budget_refusal
 from services.study_guides import markup, prompts
 from services.study_guides.errors import GuideGenerationFailed
 from services.study_guides.markup import RejectedBlock
+from services.study_guides.materials import SourcePassage
 from services.study_guides.prompts import Brief
 
 logger = logging.getLogger(__name__)
@@ -86,10 +87,14 @@ async def arewrite_block(
     block_text: str,
     why: str,
     deps: SaplingDeps,
+    passages: Sequence[SourcePassage] = (),
 ) -> Block | None:
-    """One block of `section` written again, under the same id. None when the
+    """One block of `section` written again, under the same id, from what
+    the section was written from (``passages`` included). None when the
     reply is not a valid block of the same type."""
-    message = prompts.block_message(brief, content, section, block_text=block_text, why=why)
+    message = prompts.block_message(
+        brief, content, section, block_text=block_text, why=why, passages=passages,
+    )
     reply = await _arun(study_guide_block_agent, message, deps)
     block = markup.parse_block(reply, block_id=block_id, sources=brief.labels())
     if block is None or block.type != block_type:
@@ -100,14 +105,14 @@ async def arewrite_block(
 
 async def _arescued(
     brief: Brief, content: GuideContent, section: Section, rejected: RejectedBlock,
-    deps: SaplingDeps,
+    deps: SaplingDeps, passages: Sequence[SourcePassage],
 ) -> Block | None:
     """A rejected block after its one rewrite, or None to drop it."""
     try:
         return await arewrite_block(
             brief, content, section,
             block_id=rejected.id, block_type=rejected.type, block_text=rejected.text,
-            why=prompts.REWRITE_REJECTED, deps=deps,
+            why=prompts.REWRITE_REJECTED, deps=deps, passages=passages,
         )
     except GuideGenerationFailed:
         return None
@@ -120,15 +125,17 @@ async def awrite_section(
     *,
     deps: SaplingDeps,
     beat: Callable[[], Awaitable[None]],
+    passages: Sequence[SourcePassage] = (),
 ) -> list[Item]:
     """One section of `content` as items, not yet checked by `verify`.
-    `GuideGenerationFailed` when nothing usable came back.
+    `GuideGenerationFailed` when nothing usable came back. ``passages`` is
+    more of the sources for this section (`materials.aload_passages`).
 
     `beat` is awaited before each rewrite of a rejected block: every rewrite
     is another slow model call, and the caller has a claim to keep fresh.
     What it raises ends the section."""
     reply = await _arun(
-        study_guide_section_agent, prompts.section_message(brief, content, section), deps,
+        study_guide_section_agent, prompts.section_message(brief, content, section, passages), deps,
     )
     parsed = markup.parse_section(reply, section_id=section.id, sources=brief.labels())
     items = parsed.items
@@ -138,7 +145,7 @@ async def awrite_section(
         if rejected.type not in BLOCK_TYPES:
             continue
         await beat()
-        block = await _arescued(brief, content, section, rejected, deps)
+        block = await _arescued(brief, content, section, rejected, deps, passages)
         if block is not None:
             items = markup.put_back(items, block)
     if not items:

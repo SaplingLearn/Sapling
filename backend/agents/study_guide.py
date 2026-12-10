@@ -444,6 +444,9 @@ It may also say how well the student knows the concept. It gives the share \
 of the guide this section gets, beside what an even share would be.
 - CONCEPTS: the names of the concepts this student is tracking in the class.
 - SOURCES: the student's own course material, each labelled S1, S2 and so on.
+- PASSAGES, when there are any: more of those same sources, picked for this \
+section, each under the label of the source it comes from. They count as \
+SOURCES: cite a passage by its source's label.
 - QUIZ HISTORY, when the student has one: mistakes this student made on \
 quizzes, each with an id.
 
@@ -634,7 +637,8 @@ one block, and a program parses it, so the format below is exact.
 
 WHAT YOU ARE GIVEN
 The message carries the labelled parts the section was written from (GUIDE, \
-SECTION, CONCEPTS, SOURCES and, when the student has one, QUIZ HISTORY), says \
+SECTION, CONCEPTS, SOURCES and, when there are any, PASSAGES, more of those \
+sources cited by their source's label, and QUIZ HISTORY), says \
 why the block is being rewritten, and ends with the line "{BLOCK_REWRITE_MARKER}" \
 followed by the block as it stands.
 

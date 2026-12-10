@@ -225,15 +225,33 @@ QUIZ_MODULES = (
 )
 
 
+#: Names the quiz's course-material read now looks up inside the grounding
+#: base (`services/grounding/passages.py`), not in a quiz module: a quiz test
+#: that patches one of them is patched where the base reads it too. The base
+#: calls ``rag_service.retrieve_chunks_detailed`` through the module, imports
+#: ``services.tutor._get_catalog_chunk`` at call time, and counts coverage
+#: with its own ``table``.
+QUIZ_GROUNDING_MODULES = {
+    "retrieve_chunks_detailed": ("services.rag_service",),
+    "_get_catalog_chunk": ("services.tutor",),
+    "table": ("services.grounding.passages",),
+}
+
+
+def _quiz_modules(name):
+    return QUIZ_MODULES + QUIZ_GROUNDING_MODULES.get(name, ())
+
+
 def patch_quiz(name, new=DEFAULT, **kwargs):
-    """``patch("routes.quiz.<name>", ...)`` across routes/quiz.py and the
-    modules split out of it."""
-    return patch_in(QUIZ_MODULES, name, new, **kwargs)
+    """``patch("routes.quiz.<name>", ...)`` across routes/quiz.py, the
+    modules split out of it and, for the names its grounding read moved into
+    the grounding base, where the base looks them up."""
+    return patch_in(_quiz_modules(name), name, new, **kwargs)
 
 
 def setattr_quiz(monkeypatch, name, value):
     """``monkeypatch.setattr(routes.quiz, name, value)`` across the split."""
-    setattr_in(monkeypatch, QUIZ_MODULES, name, value)
+    setattr_in(monkeypatch, _quiz_modules(name), name, value)
 
 
 # ── tutor (learn) ─────────────────────────────────────────────────────────────

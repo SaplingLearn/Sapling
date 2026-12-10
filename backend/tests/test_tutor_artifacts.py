@@ -25,7 +25,8 @@ from agents.function_handlers_e2e import E2E_TUTOR_ARTIFACTS
 from agents.tutor_artifact import tutor_artifact_agent
 from main import app
 from models.tutor_artifact import KINDS, json_object, parse_artifact
-from services import encryption
+from services import encryption, rag_service
+from services.grounding import passages as grounding_passages
 from services.tutor_artifacts import TutorArtifactError, generation, mistakes, shelf, store
 
 client = TestClient(app, raise_server_exceptions=False)
@@ -152,8 +153,17 @@ def db(monkeypatch):
                         lambda uid, ids: {r["id"] for r in fake.rows["study_guides"] if r["user_id"] == uid} & set(ids))
     monkeypatch.setattr(generation, "enrolled_offering_for_course", lambda uid, cid: "off-cs" if cid == "course-cs" else None)
     monkeypatch.setattr(generation, "session_owned_by", lambda sid, uid, **_: sid == "ses-mine" and uid == ME)
-    monkeypatch.setattr(generation.rag_service, "retrieve_chunks_detailed",
-                        lambda *a, **k: generation.rag_service.Retrieval(chunks=[{"chunk_text": "Recursion needs a base case."}]))
+    # the passages come through the grounding base, which reads the course's
+    # BU code (its index partition) off `courses`
+    fake.rows["courses"] = [{"id": "course-cs", "course_code": "CAS CS 111"}]
+    monkeypatch.setattr(grounding_passages, "table", fake.table)
+    fake.retrievals = []
+
+    def retrieve(query, course_id=None, k=5, *args, **kwargs):
+        fake.retrievals.append({"query": query, "course_id": course_id, "k": k, **kwargs})
+        return rag_service.Retrieval(chunks=[{"id": "c1", "chunk_text": "Recursion needs a base case."}])
+
+    monkeypatch.setattr(rag_service, "retrieve_chunks_detailed", retrieve)
     monkeypatch.setattr(generation, "record_agent_usage", lambda result, **_: result)
     # spec §13 A156: the checks open on the course, and the help rows a make writes on them
     fake.open_checks, fake.help = [], []
@@ -225,6 +235,25 @@ def test_making_an_artifact_seals_it_to_its_row_and_lists_it_back(db, guard, wri
     assert [(a["id"], a["kind"]) for a in listed] == [(art["id"], "example")]
     # the writer read the course's passage, inside the envelope, and the kind's shape outside it
     assert "TASK: make A WORKED EXAMPLE" in writer.prompts[0] and "Recursion needs a base case." in writer.prompts[0]
+
+
+def test_the_passages_come_through_the_grounding_base_for_the_named_reader(db, guard, writer):
+    """The `tutor_artifact` profile: k=6 over the course's index partition
+    (its BU code, never the abstract course id, which matched nothing), the
+    student named as the reader, the class pool included."""
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    assert _make(topic="recursion").status_code == 200
+    [asked] = db.retrievals
+    assert (asked["query"], asked["course_id"], asked["k"]) == ("recursion", "CAS CS 111", 6)
+    assert asked["user_id"] == ME and asked["own_only"] is False and asked["feature"] == "tutor_artifact"
+
+
+def test_a_failed_retrieval_writes_without_passages(db, guard, writer, monkeypatch):
+    monkeypatch.setattr(rag_service, "retrieve_chunks_detailed",
+                        lambda *a, **k: rag_service.Retrieval(chunks=[], failed=True))
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    assert _make().status_code == 200
+    assert "COURSE PASSAGES" not in writer.prompts[0]
 
 
 def test_an_answer_that_does_not_fit_goes_back_once_with_the_problem(db, guard, writer):

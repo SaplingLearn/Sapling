@@ -55,6 +55,7 @@ from services.study_guides.inputs import (
     aload_inputs,
     amaterial_ids,
     anew_lectures,
+    asection_passages,
     facts_for,
 )
 from services.study_guides.limits import Charge
@@ -361,14 +362,17 @@ async def _awrite(run: _Run, section: Section) -> Section:
     await run.atouch()
     run.attempted += 1
     run.generation.charge.keep()
+    # More of the sources for this section; none when retrieval is off.
+    passages = await asection_passages(inputs.brief, inputs.deps, section)
     try:
         items = await writer.awrite_section(
             inputs.brief, run.content, section, deps=inputs.deps, beat=run.atouch,
+            passages=passages,
         )
     except GuideGenerationFailed:
         items = []
     checked = verify.check_section(
-        section.model_copy(update={"items": items}), facts_for(inputs.brief, section),
+        section.model_copy(update={"items": items}), facts_for(inputs.brief, section, passages),
     )
     written = checked.model_copy(update={"status": "written" if checked.items else "failed"})
     run.content = _with_section(run.content, written)

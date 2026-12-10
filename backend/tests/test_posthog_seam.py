@@ -366,8 +366,10 @@ class TestFlashcardEvents:
     def test_generate_emits_flashcard_generated(self, sink):
         from main import app
 
-        with patch_flashcards("_get_course_documents", return_value=[{"x": 1}]), \
-             patch_flashcards("_get_weak_concepts", return_value=["a", "b"]), \
+        from services.flashcards.context import FlashcardGrounding
+
+        material = FlashcardGrounding(documents=[{"x": 1}], weak_concepts=["a", "b"])
+        with patch_flashcards("_course_grounding", return_value=material), \
              patch_flashcards("generate_flashcards", return_value=[{"front": SECRET, "back": "b"}]), \
              patch_flashcards("table") as t, \
              patch_flashcards("check_achievements"):

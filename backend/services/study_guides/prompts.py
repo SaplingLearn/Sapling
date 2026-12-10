@@ -5,8 +5,9 @@ message carries: this file writes them. The outline message has SCOPE, GOAL,
 DEPTH, SECTIONS (or, for a guide whose outline is planned, PLANNED SECTIONS),
 CONCEPTS, SOURCES and, on an update, CURRENT OUTLINE. The
 section and block messages have GUIDE, SECTION, CONCEPTS, SOURCES and, when
-there is one to cite, QUIZ HISTORY. Only the block message ends with
-`BLOCK_REWRITE_MARKER` and the block.
+there are any, PASSAGES (more of those sources, retrieved for the section's
+concept, each under its source's label) and QUIZ HISTORY. Only the block
+message ends with `BLOCK_REWRITE_MARKER` and the block.
 
 Everything that came from a document, from the student or from a model is
 untrusted here (`services/prompt_safety.py`): source text with its file name,
@@ -19,12 +20,13 @@ Pure functions, no I/O.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from agents.study_guide import BLOCK_REWRITE_MARKER
 from models.study_guide import Block, Depth, Goal, GuideContent, PlanSection, ScopeKind, Section, Tier
 from services.prompt_safety import neutralize_delimiters, wrap_untrusted
-from services.study_guides.materials import SourceText
+from services.study_guides.materials import SourcePassage, SourceText
 from services.study_guides.signals import QuizMistake, concept_key
 
 #: Why a block is rewritten, as the block agent's system prompt tells the two
@@ -121,6 +123,17 @@ def _concepts(brief: Brief) -> str:
 
 def _sources(brief: Brief) -> str:
     return "\n".join(["SOURCES:", *(_source(source) for source in brief.sources)])
+
+
+def _passages(passages: Sequence[SourcePassage]) -> str:
+    """More of the sources, for this section. Each envelope's label is the
+    server's own (``S2``), so a passage is cited as its source."""
+    if not passages:
+        return ""
+    return "\n".join([
+        "PASSAGES (more of the sources above, for this section; cite each by its label):",
+        *(wrap_untrusted(passage.text, source=passage.label) for passage in passages),
+    ])
 
 
 def _quiz_history(mistakes: list[QuizMistake]) -> str:
@@ -221,19 +234,25 @@ def outline_message(
     return _joined([scope, _concepts(brief), _sources(brief), update])
 
 
-def section_message(brief: Brief, content: GuideContent, section: Section) -> str:
-    """The section writer's message for one section of `content`."""
+def section_message(
+    brief: Brief, content: GuideContent, section: Section,
+    passages: Sequence[SourcePassage] = (),
+) -> str:
+    """The section writer's message for one section of `content`, with the
+    passages retrieved for it (`materials.aload_passages`)."""
     return _joined([
         _guide(brief, content),
         _section(brief, content, section),
         _concepts(brief),
         _sources(brief),
+        _passages(passages),
         _quiz_history(brief.mistakes_for(section)),
     ])
 
 
 def block_message(
     brief: Brief, content: GuideContent, section: Section, *, block_text: str, why: str,
+    passages: Sequence[SourcePassage] = (),
 ) -> str:
     """The block agent's message: what the section was written from, why the
     block is rewritten (`REWRITE_REJECTED` or `REWRITE_ASKED`), then the
@@ -241,7 +260,7 @@ def block_message(
     one is raw model output); the marker stays a line of its own above it."""
     block = wrap_untrusted(_quoted(block_text), source="the block as it stands")
     return "\n\n".join([
-        section_message(brief, content, section),
+        section_message(brief, content, section, passages),
         f"WHY: {why}",
         f"{BLOCK_REWRITE_MARKER}\n{block}",
     ])

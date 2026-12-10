@@ -11,6 +11,7 @@ import pytest
 
 from models.study_guide import MaterialOption
 from services.encryption import encrypt, encrypt_json
+from services.grounding import documents as grounding_documents
 from services.study_guides import materials
 from services.study_guides.scopes import WHOLE_COURSE, Scope
 
@@ -74,7 +75,10 @@ def docs(monkeypatch):
         assert name == "documents"
         return documents
 
+    # The list reads are the guide's own; the source reads are the grounding
+    # base's documents reader (the `study_guide` profile).
     monkeypatch.setattr(materials, "table", table)
+    monkeypatch.setattr(grounding_documents, "table", table)
     return documents
 
 
@@ -240,10 +244,10 @@ def test_a_row_that_does_not_decrypt_is_skipped_with_a_warning(docs, caplog):
     docs.add("d2", created_at="2026-09-02T09:00:00+00:00", summary="Second.")
     docs.add("d3", created_at="2026-09-03T09:00:00+00:00", summary="Third.")
     docs.rows[1]["summary"] = "bm90IGNpcGhlcnRleHQgYXQgYWxsLCBqdXN0IGJhc2U2NCB0ZXh0"
-    with caplog.at_level(logging.WARNING, logger=materials.logger.name):
+    with caplog.at_level(logging.WARNING, logger=grounding_documents.logger.name):
         sources = run(materials.aload_sources(ME, OFFERING, ["d1", "d2", "d3"]))
     assert [(s.label, s.source.id) for s in sources] == [("S1", "document:d1"), ("S2", "document:d3")]
-    warnings = [r for r in caplog.records if r.name == materials.logger.name]
+    warnings = [r for r in caplog.records if r.name == grounding_documents.logger.name]
     assert len(warnings) == 1 and "d2" in warnings[0].getMessage()
     assert warnings[0].exc_info is None  # no traceback
     assert "bm90" not in sources[0].text + sources[1].text
@@ -253,11 +257,11 @@ def test_a_column_that_does_not_decrypt_costs_the_document_only_that_column(docs
     docs.add("d1", created_at="2026-09-01T09:00:00+00:00", summary="Damaged.",
              concepts=_notes("Recursion"), text="Recursion calls itself.")
     docs.rows[0]["summary"] = "bm90IGNpcGhlcnRleHQgYXQgYWxsLCBqdXN0IGJhc2U2NCB0ZXh0"
-    with caplog.at_level(logging.WARNING, logger=materials.logger.name):
+    with caplog.at_level(logging.WARNING, logger=grounding_documents.logger.name):
         (source,) = run(materials.aload_sources(ME, OFFERING, ["d1"]))
     assert source.text == "Key concepts:\n- Recursion: About Recursion.\n\nRecursion calls itself."
     assert source.concepts == ["Recursion"]
-    (warning,) = [r for r in caplog.records if r.name == materials.logger.name]
+    (warning,) = [r for r in caplog.records if r.name == grounding_documents.logger.name]
     assert "d1" in warning.getMessage() and "summary" in warning.getMessage()
 
 
@@ -421,3 +425,48 @@ def test_a_guide_that_was_never_made_has_no_new_materials():
     assert materials.new_material_ids(
         LECTURES, offering_id=OFFERING, material_ids=[], since=None,
     ) == []
+
+
+# ── A section's passages ──────────────────────────────────────────────────────
+
+
+def _found(*passages):
+    from services.grounding import Passages
+
+    async def aread_passages(user_id, read, *, feature, **_):
+        _found.asked = (user_id, read, feature)
+        return Passages(passages=tuple(passages))
+
+    return aread_passages
+
+
+def test_a_sections_passages_are_cited_as_their_source_and_add_only_what_it_lacks(docs, monkeypatch):
+    from services.grounding import Passage
+
+    docs.add("d1", created_at="2026-09-01T09:00:00+00:00", text="Recursion calls itself.")
+    docs.add("d2", created_at="2026-09-02T09:00:00+00:00", text="Loops repeat.")
+    sources = run(materials.aload_sources(ME, OFFERING, ["d1", "d2"]))
+    monkeypatch.setattr(materials.grounding, "aread_passages", _found(
+        Passage(id="c1", text="Week 9: a base case\nstops the calls.", doc_id="d2"),
+        Passage(id="c2", text="Recursion   calls itself.", doc_id="d1"),  # already in S1
+        Passage(id="c3", text="A classmate's text.", doc_id="d-not-chosen"),
+    ))
+
+    got = run(materials.aload_passages(ME, sources, "Recursion"))
+
+    assert got == [materials.SourcePassage(label="S2", source_id="document:d2",
+                                           text="Week 9: a base case\nstops the calls.")]
+    user_id, read, feature = _found.asked
+    assert (user_id, feature, read.query, read.document_ids) == (ME, "study_guide", "Recursion", ("d1", "d2"))
+    assert (read.scope, read.include_shared) == ("documents", False)
+
+
+def test_with_retrieval_off_a_section_has_no_passages(docs, monkeypatch):
+    from services import rag_service
+
+    docs.add("d1", created_at="2026-09-01T09:00:00+00:00", text="Recursion calls itself.")
+    sources = run(materials.aload_sources(ME, OFFERING, ["d1"]))
+    reads = len(docs.selects)
+    monkeypatch.setattr(rag_service, "query_embedding_enabled", lambda: False)
+    assert run(materials.aload_passages(ME, sources, "Recursion")) == []
+    assert len(docs.selects) == reads

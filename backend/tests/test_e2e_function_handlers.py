@@ -605,13 +605,13 @@ def test_generate_route_stores_the_scripted_cards_in_function_mode(e2e_seam):
     from agents.flashcard import flashcard_agent
     from agents.function_handlers_e2e import E2E_FLASHCARDS
     from main import app
+    from services.flashcards.context import FlashcardGrounding
     from tests.split_patches import patch_flashcards
 
     sys.modules.pop("agents.function_handlers_e2e", None)  # the import above registered early
     clear_function_handlers()
     with flashcard_agent.override(model=model_for("flashcard")), \
-         patch_flashcards("_get_course_documents", return_value=[]), \
-         patch_flashcards("_get_weak_concepts", return_value=[]), \
+         patch_flashcards("_course_grounding", return_value=FlashcardGrounding()), \
          patch_flashcards("table") as table, \
          patch_flashcards("check_achievements"):
         r = TestClient(app).post("/api/flashcards/generate", json={
