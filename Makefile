@@ -23,10 +23,12 @@
 
 # A whole cycle in a free slot: up → Playwright suite + oracles → down.
 # A subset: scripts/e2e-cycle.sh -- bash -c 'cd frontend && npx playwright test e2e/quiz*.spec.ts'
-# SHARDS=N (opt-in): the suite split across N slots at once, each its own cycle,
-# with one merged report (scripts/e2e-shards.sh). Without it, one cycle as ever.
+# SHARDS=N (opt-in, up to 5): the suite split across N slots at once, each its
+# own cycle, with one merged report (scripts/e2e-shards.sh). It says what the
+# run takes (about 2 GB of memory a slot) and asks first; YES=1 skips the
+# question. Without SHARDS, one cycle as ever.
 e2e:
-	$(if $(SHARDS),scripts/e2e-shards.sh $(SHARDS),scripts/e2e-cycle.sh)
+	$(if $(SHARDS),scripts/e2e-shards.sh $(SHARDS) $(if $(YES),--yes),scripts/e2e-cycle.sh)
 
 # Hold a stack in a free slot (a background cycle owns it) / stop it.
 e2e-up:

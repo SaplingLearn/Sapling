@@ -11,7 +11,7 @@
 # (`npm run build:test && npm run start:test`, #380) →
 # health-check all four services (Postgres, PostgREST, backend, frontend).
 #
-# The stack boots in an E2E SLOT (scripts/lib/e2e-slot.sh): E2E_SLOT=N (1..3,
+# The stack boots in an E2E SLOT (scripts/lib/e2e-slot.sh): E2E_SLOT=N (1..5,
 # chosen by the cycle that runs this) gets frontend :310N,
 # backend :510N and its own Supabase project on ports shifted by +100·N, with a
 # throwaway database. Slots never touch :3000/:5000/:54321 — those are the dev

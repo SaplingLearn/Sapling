@@ -10,7 +10,11 @@ repo's scripts, with the parts that need a stack replaced by stand-ins:
 * scripts/e2e-up.sh / e2e-down.sh write the `booted` marker and one line each
   to an events file, where the real ones start and stop a stack;
 * `npm`, `npx` and the venv's `python` record how they were called (and with
-  which slot's environment) instead of building, testing and judging.
+  which slot's environment) instead of building, testing and judging. `npx
+  playwright test --list` answers with a made-up suite of four spec files.
+
+A run here says `--yes`, as an agent or a script must: nobody is at a terminal
+to be asked. The question itself is tested at a pseudo-terminal.
 
 The slot locks live in a directory of the test's own (E2E_LOCK_DIR), so a run
 here never meets a real cycle's. Both lock implementations are held to the
@@ -22,6 +26,7 @@ that the copied build serves, and that N stacks fit on one machine.
 """
 import json
 import os
+import pty
 import shutil
 import signal
 import subprocess
@@ -32,7 +37,6 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 RELOCATE = REPO / "scripts" / "lib" / "e2e-relocate-build.mjs"
-SUMMARY = REPO / "scripts" / "lib" / "e2e-shard-summary.mjs"
 
 NODE = shutil.which("node")
 BASH = shutil.which("bash")
@@ -71,16 +75,25 @@ exit "${FAKE_BUILD_RC:-0}"
 """
 
 NPX_STUB = """#!/usr/bin/env bash
-# `npx playwright test …` and `npx playwright merge-reports …`.
+# `npx playwright test --list …`, `npx playwright test …` and
+# `npx playwright merge-reports …`.
 case "$2" in
   test)
+    case " $* " in
+      *" --list "*)
+        echo "list args=$*" >>"$EVENTS"
+        cat "$FAKE_LIST"
+        exit "${FAKE_LIST_RC:-0}"
+        ;;
+    esac
     shard="${E2E_SHARD%%/*}"
     source "$FAKE_REPO/scripts/lib/locks.sh"
     lock=free
     e2e_lock_free "$E2E_LOCK_DIR/sapling-e2e-slot-$E2E_SLOT.lock" || lock=held
-    echo "playwright slot=$E2E_SLOT lock=$lock frontend=$E2E_FRONTEND_URL args=$*" >>"$EVENTS"
+    files="$(tr '\\n' ',' <"$E2E_STATE_DIR/tests.txt")"
+    echo "playwright slot=$E2E_SLOT lock=$lock frontend=$E2E_FRONTEND_URL files=$files args=$*" >>"$EVENTS"
     mkdir -p "$PLAYWRIGHT_BLOB_OUTPUT_DIR"
-    echo blob >"$PLAYWRIGHT_BLOB_OUTPUT_DIR/report-$shard.zip"
+    echo blob >"$PLAYWRIGHT_BLOB_OUTPUT_DIR/$PLAYWRIGHT_BLOB_OUTPUT_NAME"
     [ -n "${FAKE_PLAYWRIGHT_SLEEP:-}" ] && sleep "$FAKE_PLAYWRIGHT_SLEEP"
     [ "$shard" = "${FAKE_FAILING_SHARD:-}" ] && exit 1
     exit 0
@@ -97,6 +110,31 @@ PYTHON_STUB = """#!/usr/bin/env bash
 echo "oracles slot=$E2E_SLOT db=$SUPABASE_DB_URL log=$4" >>"$EVENTS"
 exit "${FAKE_ORACLE_RC:-0}"
 """
+
+# What `playwright test --list --reporter=json` answers: files as Playwright
+# names them (relative to its test directory), tests nested under describes.
+def _listing(files: dict[str, int]) -> dict:
+    return {
+        "suites": [
+            {
+                "title": name,
+                "file": name,
+                "specs": [{"title": "first", "file": name, "tests": [{}]}],
+                "suites": [
+                    {"title": "group", "file": name,
+                     "specs": [{"title": f"t{n}", "file": name, "tests": [{}]} for n in range(tests - 1)]},
+                ],
+            }
+            for name, tests in files.items()
+        ],
+    }
+
+
+# Four spec files; `new.spec.ts` has no recorded time and is weighed by its
+# two tests (8 s each).
+SUITE = {"long.spec.ts": 4, "mid.spec.ts": 1, "new.spec.ts": 2, "short.spec.ts": 1}
+TIMINGS = {"long.spec.ts": 100, "mid.spec.ts": 60, "short.spec.ts": 50, "gone.spec.ts": 30}
+MEMINFO = "MemTotal:       32000000 kB\nMemAvailable:   {kb} kB\n"
 
 REPORT = {
     "suites": [
@@ -146,6 +184,13 @@ class FakeRepo:
         (self.root / "supabase").mkdir()
         shutil.copy(REPO / "supabase" / "config.toml", self.root / "supabase" / "config.toml")
         (self.root / "frontend" / "node_modules").mkdir(parents=True)
+        (self.root / "frontend" / "e2e").mkdir()
+        self.timings = self.root / "frontend" / "e2e" / "shard-timings.json"
+        self.timings.write_text(json.dumps(TIMINGS))
+        self.listing = root / "list.json"
+        self.listing.write_text(json.dumps(_listing(SUITE)))
+        self.meminfo = root / "meminfo"
+        self.memory(24)
         _executable(self.root / "scripts" / "e2e-up.sh", UP_STUB)
         _executable(self.root / "scripts" / "e2e-down.sh", DOWN_STUB)
         _executable(self.root / "backend" / "venv" / "bin" / "python", PYTHON_STUB)
@@ -159,6 +204,10 @@ class FakeRepo:
         self.bin = root / "bin"
         self.events.write_text("")
 
+    def memory(self, gb: int) -> None:
+        """How much memory the machine says is available."""
+        self.meminfo.write_text(MEMINFO.format(kb=gb * 1048576))
+
     def env(self, **extra: str) -> dict:
         return {
             "PATH": f"{self.bin}:{Path(NODE).parent}:/usr/bin:/bin:/usr/local/bin",
@@ -169,21 +218,55 @@ class FakeRepo:
             "EVENTS": str(self.events),
             "FAKE_REPO": str(self.root),
             "FAKE_REPORT": str(self.report),
+            "FAKE_LIST": str(self.listing),
+            "E2E_MEMINFO": str(self.meminfo),
             **extra,
         }
 
-    def run(self, *args: str, script: str = "e2e-shards.sh", **extra: str):
+    @staticmethod
+    def _confirmed(args: tuple[str, ...]) -> list[str]:
+        """`3` → `3 --yes`: nobody is at a terminal here to be asked."""
+        if args and args[0].isdigit():
+            return [args[0], "--yes", *args[1:]]
+        return list(args)
+
+    def run(self, *args: str, script: str = "e2e-shards.sh", confirm: bool = True, **extra: str):
+        argv = self._confirmed(args) if confirm and script == "e2e-shards.sh" else list(args)
         return subprocess.run(
-            [BASH, str(self.root / "scripts" / script), *args],
+            [BASH, str(self.root / "scripts" / script), *argv],
             capture_output=True, text=True, cwd=self.root, env=self.env(**extra), timeout=120,
+            stdin=subprocess.DEVNULL,
         )
 
     def start(self, *args: str, **extra: str) -> subprocess.Popen:
         return subprocess.Popen(
-            [BASH, str(self.root / "scripts" / "e2e-shards.sh"), *args],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            [BASH, str(self.root / "scripts" / "e2e-shards.sh"), *self._confirmed(args)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL,
             cwd=self.root, env=self.env(**extra), start_new_session=True,
         )
+
+    def ask(self, *args: str, answer: str, **extra: str) -> tuple[int, str]:
+        """Run at a terminal, type `answer` at the question."""
+        master, slave = pty.openpty()
+        run = subprocess.Popen(
+            [BASH, str(self.root / "scripts" / "e2e-shards.sh"), *args],
+            stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            cwd=self.root, env=self.env(**extra), start_new_session=True,
+        )
+        os.close(slave)
+        try:
+            os.write(master, answer.encode())
+            output, _ = run.communicate(timeout=120)
+        finally:
+            if run.poll() is None:
+                os.killpg(run.pid, signal.SIGKILL)
+            os.close(master)
+        return run.returncode, output
+
+    def shard_files(self) -> list[str]:
+        """Each shard's files, in shard order, as its Playwright was given them."""
+        lines = sorted(self.lines("playwright "), key=lambda line: line.split("slot=")[1])
+        return [line.split("files=")[1].split(" ")[0] for line in lines]
 
     def lines(self, prefix: str) -> list[str]:
         return [line for line in self.events.read_text().splitlines() if line.startswith(prefix)]
@@ -231,8 +314,8 @@ class TestASharedRun:
         ups = sorted(repo.lines("up "))
         assert ups == ["up slot=1 shard=1/2 dir=shard-1", "up slot=2 shard=2/2 dir=shard-2"]
         tests = sorted(repo.lines("playwright "))
-        assert "frontend=http://localhost:3101" in tests[0] and "--shard=1/2" in tests[0]
-        assert "frontend=http://localhost:3102" in tests[1] and "--shard=2/2" in tests[1]
+        assert "frontend=http://localhost:3101" in tests[0] and "shard-1/tests.txt" in tests[0]
+        assert "frontend=http://localhost:3102" in tests[1] and "shard-2/tests.txt" in tests[1]
         # The oracles judge each slot's own database and read its own log.
         oracles = sorted(repo.lines("oracles "))
         assert ":54422/" in oracles[0] and oracles[0].endswith("shard-1/backend.log")
@@ -256,7 +339,7 @@ class TestASharedRun:
     def test_the_shards_reports_are_merged_and_summarised(self, repo):
         result = repo.run("2")
 
-        assert repo.lines("merge ") == ["merge blobs=report-1.zip report-2.zip "]
+        assert repo.lines("merge ") == ["merge blobs=report-shard-1.zip report-shard-2.zip "]
         assert "Playwright: 1 passed, 1 failed, 0 flaky, 1 skipped" in result.stdout
         assert "✗ e2e/quiz.spec.ts:40 › review › shows the answer" in result.stdout
         assert "Wall clock:" in result.stdout
@@ -264,8 +347,118 @@ class TestASharedRun:
     def test_playwright_arguments_reach_every_shard(self, repo):
         repo.run("2", "--", "e2e/quiz.spec.ts")
 
+        # The filter decides what is listed, and still applies in every shard.
+        assert repo.lines("list ")[0].endswith("e2e/quiz.spec.ts")
         assert all(line.endswith("e2e/quiz.spec.ts") for line in repo.lines("playwright "))
         assert len(repo.lines("playwright ")) == 2
+
+
+class TestTheSplit:
+    def test_files_are_dealt_out_by_recorded_time_not_by_count(self, repo):
+        result = repo.run("2")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        # 100 + 16 against 60 + 50: by count it would have been two files each
+        # in name order, 160 s against 66.
+        assert repo.shard_files() == ["long.spec.ts,new.spec.ts,", "mid.spec.ts,short.spec.ts,"]
+        assert "shard 1/2  slot 1 (frontend :3101, backend :5101)  2 files, 6 tests, about 1m56s" in result.stdout
+        assert "shard 2/2  slot 2 (frontend :3102, backend :5102)  2 files, 2 tests, about 1m50s" in result.stdout
+
+    def test_every_listed_file_runs_in_exactly_one_shard(self, repo):
+        repo.run("3")
+
+        ran = sorted(name for files in repo.shard_files() for name in files.split(",") if name)
+        assert ran == sorted(SUITE)
+
+    def test_no_more_shards_than_spec_files(self, repo):
+        repo.listing.write_text(json.dumps(_listing({"long.spec.ts": 4, "mid.spec.ts": 1})))
+
+        result = repo.run("3")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "2 spec file(s) to run — 2 shard(s), not 3" in result.stdout
+        assert len(repo.lines("up ")) == 2
+        assert repo.every_lock_is_free()
+
+    def test_nothing_to_run_starts_nothing(self, repo):
+        repo.listing.write_text(json.dumps({"suites": []}))
+
+        result = repo.run("2")
+
+        assert result.returncode == 1
+        assert "nothing to run" in result.stdout
+        assert repo.lines("up ") == []
+        assert repo.every_lock_is_free()
+
+    def test_recording_takes_the_last_runs_times_and_forgets_deleted_files(self, repo):
+        for name in ("long.spec.ts", "mid.spec.ts", "short.spec.ts"):
+            (repo.root / "frontend" / "e2e" / name).write_text("")
+        shards = repo.root / ".e2e" / "shards"
+        shards.mkdir(parents=True)
+        (shards / "report.json").write_text(json.dumps({"suites": [{
+            "title": "long.spec.ts", "file": "long.spec.ts",
+            "specs": [{"file": "long.spec.ts", "tests": [{"results": [{"duration": 41000}, {"duration": 1540}]}]}],
+            "suites": [{"specs": [{"file": "long.spec.ts", "tests": [{"results": [{"duration": 500}]}]}]}],
+        }]}))
+
+        result = repo.run("--record-timings")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        # Retries count, a file the report does not mention keeps its time, and
+        # gone.spec.ts is no longer a file.
+        assert json.loads(repo.timings.read_text()) == {
+            "long.spec.ts": 43, "mid.spec.ts": 60, "short.spec.ts": 50,
+        }
+
+
+class TestAskingFirst:
+    def test_it_says_what_the_run_takes(self, repo):
+        result = repo.run("3")
+
+        assert "memory  about 6 GB at the peak (2 GB a slot); 24 GB available now" in result.stdout
+        assert "time    about 2m40s" in result.stdout
+
+    def test_without_a_terminal_it_does_not_start_unless_told_yes(self, repo):
+        result = repo.run("2", confirm=False)
+
+        assert result.returncode == 2
+        assert "about 4 GB at the peak" in result.stdout
+        assert "YES=1" in result.stdout
+        assert repo.lines("up ") == [] and repo.lines("build ") == []
+        assert repo.every_lock_is_free()
+
+    def test_yes_is_refused_when_the_machine_has_not_the_memory(self, repo):
+        repo.memory(5)
+
+        result = repo.run("3")
+
+        assert result.returncode == 2
+        assert "3 shards need about 6 GB and 5 GB is available" in result.stdout
+        assert repo.lines("up ") == []
+        assert repo.every_lock_is_free()
+
+    def test_a_person_who_says_yes_gets_the_run(self, repo):
+        code, output = repo.ask("2", answer="y\n")
+
+        assert code == 0, output
+        assert "Start it? [y/N]" in output
+        assert len(repo.lines("playwright ")) == 2
+
+    def test_a_person_who_does_not_say_yes_gets_nothing_started(self, repo):
+        code, output = repo.ask("2", answer="\n")
+
+        assert code == 2, output
+        assert "not started" in output
+        assert repo.lines("up ") == []
+        assert repo.every_lock_is_free()
+
+    def test_a_person_may_start_a_run_the_machine_is_short_for(self, repo):
+        repo.memory(3)
+
+        code, output = repo.ask("2", answer="y\n")
+
+        assert code == 0, output
+        assert "more memory than is available" in output
 
 
 class TestFailures:

@@ -36,7 +36,9 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/supabase-ports.sh"
 # shellcheck source=scripts/lib/locks.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/locks.sh"
 
-E2E_SLOTS_MAX="${E2E_SLOTS_MAX:-3}"
+# Five: what `make e2e SHARDS=N` can use. Past five shards the suite's slowest
+# spec file sets the time, and each booted slot costs about 2 GB of memory.
+E2E_SLOTS_MAX="${E2E_SLOTS_MAX:-5}"
 # One directory for the whole machine: it is what makes a slot one run's at a
 # time across checkouts. Overridable only so the lane's own tests
 # (backend/tests/test_e2e_shards.py) never contend with a real run's locks.

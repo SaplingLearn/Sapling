@@ -15,8 +15,8 @@ Sapling has two E2E chapters, and they answer different questions.
 | Runs when | Before merging a substantive change | On demand, local-only (`make explore` / `/explore`) |
 | Judge | Fixed assertions + `support/db.ts` raw SQL | The e2e oracles (`backend/e2e_oracles`) or a reproducible captured failure |
 
-Chapter 1's suite runs one test at a time in a slot. `make e2e SHARDS=3`
-splits it across three slots at once, with one merged report; how, and where
+Chapter 1's suite runs one test at a time in a slot. `make e2e SHARDS=5`
+splits it across up to five slots at once, with one merged report; how, and where
 its logs go, is in `docs/local-supabase.md` ("Sharded runs").
 
 Chapter 1 runs the learning loop in its one lane, `make e2e`. The
@@ -310,7 +310,7 @@ never the dev app's :3000. `down` stops that cycle, which tears the stack down.
 Rules that follow from that:
 
 - **Explorations and Playwright cycles can run side by side**, up to the
-  number of slots (3). When every slot is busy, `up` waits for one to free
+  number of slots (5). When every slot is busy, `up` waits for one to free
   up; it touches nothing of another session's.
 - **One stack per checkout** — `.explore/` and `.e2e/` are per checkout, so
   `up` refuses while the checkout holds a stack (`make e2e-up`, another
