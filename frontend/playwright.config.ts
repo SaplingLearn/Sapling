@@ -22,15 +22,17 @@
  */
 import { defineConfig, devices } from "@playwright/test";
 
+import { STORAGE_STATE } from "./e2e/global-setup";
 import { FRONTEND_URL } from "./e2e/support/stack";
 
 export default defineConfig({
   testDir: "./e2e",
   testMatch: /.*\.spec\.ts/,
 
-  // Serial to start (#385): parallelism is a later optimization, and the
-  // per-test TRUNCATE + re-seed isolation (support/db.ts) assumes a single
-  // writer against the one local database.
+  // Serial within a stack (#385): the per-test TRUNCATE + re-seed isolation
+  // (support/db.ts) assumes a single writer against the one local database.
+  // Parallelism comes from whole stacks instead: `make e2e SHARDS=N` runs
+  // `--shard=i/N` of this config in N slots at once (scripts/e2e-shards.sh).
   fullyParallel: false,
   workers: 1,
 
@@ -55,7 +57,7 @@ export default defineConfig({
     // The authed session minted by global-setup via POST /api/auth/test-login
     // (#381). Specs import the fixture-extended `test` from
     // e2e/support/fixtures.ts, which layers per-test DB isolation on top.
-    storageState: "e2e/.auth/storageState.json",
+    storageState: STORAGE_STATE,
     // Debuggability on failure only — keeps green runs fast and artifact-free.
     trace: "retain-on-failure",
     video: "retain-on-failure",

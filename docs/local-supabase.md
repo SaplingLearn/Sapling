@@ -520,6 +520,7 @@ Everything above in one command. From the repo root:
 
 ```bash
 make e2e         # a whole cycle in a FREE slot: up → Playwright + oracles → down
+make e2e SHARDS=5  # opt-in: the suite split across up to 5 slots at once (see "Sharded runs")
 scripts/e2e-cycle.sh -- bash -c 'cd frontend && npx playwright test e2e/quiz*.spec.ts'
 make e2e-up      # hold a stack: a background cycle in a free slot (E2E_SLOT picks
                  # one) runs supabase start → migrate → buckets → NOTIFY pgrst →
@@ -540,6 +541,8 @@ numbered **slot** (`scripts/lib/e2e-slot.sh`):
 | 1 | :3101 | :5101 | `sapling-e2e-1` | :54421 / :54422 |
 | 2 | :3102 | :5102 | `sapling-e2e-2` | :54521 / :54522 |
 | 3 | :3103 | :5103 | `sapling-e2e-3` | :54621 / :54622 |
+| 4 | :3104 | :5104 | `sapling-e2e-4` | :54721 / :54722 |
+| 5 | :3105 | :5105 | `sapling-e2e-5` | :54821 / :54822 |
 
 - A slot is its own Supabase project (a generated copy of `supabase/config.toml`
   under `.e2e/supabase-slot-N/`, every port shifted by +100·N) with its own
@@ -549,7 +552,7 @@ numbered **slot** (`scripts/lib/e2e-slot.sh`):
   functions, pooler; override with `E2E_SUPABASE_EXCLUDE`).
 - `scripts/e2e-cycle.sh` claims the first free slot's lock
   (`/tmp/claude-<uid>/sapling-e2e-slot-N.lock`) for the whole cycle, so up to
-  three runs go side by side; when all are busy it waits. `--slot N` (or
+  five runs go side by side; when all are busy it waits. `--slot N` (or
   `E2E_SLOT=N`) asks for one.
 - **A cycle owns every stack.** `make e2e-up` is a cycle held in the
   background (`scripts/e2e-cycle.sh --background`; log `.e2e/cycle.log`), and
@@ -570,6 +573,7 @@ numbered **slot** (`scripts/lib/e2e-slot.sh`):
 - **One cycle per checkout.** `.e2e/` (PIDs, logs, manifest) and
   `frontend/.next` belong to the checkout, so a second cycle in the same one is
   refused (`.e2e/cycle.lock`). Parallel runs come from separate worktrees.
+  The exception is a sharded run, below.
 - **Looking at a branch by hand:** `E2E_FRONTEND=dev E2E_SLOT=3 make e2e-up`
   boots it with `next dev` (animations on — the test-profile build turns them
   off) on :3103; sign in through `POST /api/auth/test-login` (see above) with a
@@ -578,6 +582,88 @@ numbered **slot** (`scripts/lib/e2e-slot.sh`):
   slot's `sapling_session` on `localhost` overwrites your dev app's sign-in on
   `localhost:3000` (and the other way round). `127.0.0.1` is a separate host,
   so the two sessions never touch.
+
+### Sharded runs (`make e2e SHARDS=N`)
+
+The suite runs one test at a time inside a slot, because every test truncates
+and reseeds that slot's one database. `make e2e SHARDS=N` (N up to 5, the
+number of slots) gets its speed from whole stacks instead: N slots boot at
+once, each runs its share of the spec files, then the oracles against its own
+database.
+
+```bash
+make e2e SHARDS=5                               # the whole suite in five slots; asks first
+make e2e SHARDS=5 YES=1                         # no question: for an agent or a script
+scripts/e2e-shards.sh 2 -- e2e/quiz*.spec.ts    # a subset, in two
+scripts/e2e-shards.sh --record-timings          # refresh the split's timings from the last run
+```
+
+It is opt-in. `make e2e` without `SHARDS` is the single cycle it always was.
+
+- **It asks first.** Before it starts anything the run prints each shard's
+  slot, ports, files, tests and planned time, the memory it will need (about
+  2 GB a slot at the peak) beside what is available, and the wall-clock time
+  to expect, then asks `Start it? [y/N]`. With no terminal to ask at (an
+  agent, a script) it starts only with `YES=1` / `--yes`, and then refuses a
+  run that needs more memory than is available; a person at the prompt may
+  still say yes to one.
+- **The split.** Spec files are dealt out by how long each took last time
+  (`frontend/e2e/shard-timings.json`, `scripts/lib/e2e-shard-plan.mjs`):
+  longest first, each to the shard with the least so far. Playwright's own
+  `--shard` counts tests, and with the suite's uneven files left one shard of
+  three running half as long again as the others. A file is never split (its
+  tests may share a `describe.serial` or a `beforeAll`), so the slowest file,
+  `learn-loop.spec.ts` at about 4m40s, is the floor of any plan. A new spec
+  file needs no entry: one without a recorded time is weighed at 8 s a test.
+  When a shard runs far longer than planned the summary says to refresh the
+  timings; `--record-timings` rewrites the file from the last run's merged
+  report, and the change is committed like any other.
+- **Results.** A summary at the end lists each shard (slot, verdict, time
+  spent booting, testing against the plan, and in the oracles), the merged
+  Playwright counts with every failed test, and the wall-clock time. The
+  merged HTML report is `frontend/playwright-report`
+  (`cd frontend && npx playwright show-report`). The exit code is 0 only when
+  every shard's suite and oracles passed (1 when any failed, 2 when it did not
+  start, 3 when a stack never came up, 130 when interrupted).
+- **Where things are.** Each shard is an ordinary cycle with a directory of
+  its own, `.e2e/shards/shard-<i>/`: `tests.txt` (its files), `run.log` (its
+  boot, Playwright's `list` output, its oracles, its teardown), `backend.log`,
+  `frontend.log`, `test-results/`. The one frontend build's log is
+  `.e2e/shards/frontend-build.log`.
+- **One frontend build, not N.** The test-profile build bakes a slot's backend
+  and Supabase origins in and always writes `frontend/.next`, and building into
+  any other directory makes `next build` rewrite the tracked `tsconfig.json`.
+  So the run builds once, with placeholder origins no slot uses, while the
+  slots boot; each shard then serves a copy (`frontend/.next-e2e-<slot>`, removed
+  at teardown) with its own origins written in
+  (`scripts/lib/e2e-relocate-build.mjs`). That step fails loudly if a
+  placeholder is missing or survives in a spelling it does not swap.
+- **Slots.** The run claims its slots before it starts anything. With fewer
+  free slots than asked for it runs fewer shards and says so; it waits only
+  when none is free. It never runs more shards than there are spec files. It
+  holds the checkout like any cycle, so nothing else runs in the same checkout
+  meanwhile.
+- **Stopping.** Ctrl-C stops every shard and waits for each cycle's teardown,
+  which takes about a minute; no slot stays booted. A run that is killed
+  outright (SIGKILL, OOM) cannot do that: its cycles finish and tear down on
+  their own, and whatever a killed cycle leaves behind is stopped by
+  `make e2e-down` or by the next sharded run.
+- **How many shards.** Five is the fastest, where the machine has the memory
+  for it. The whole suite on 2026-12-10, on a 15 GB WSL2 machine:
+
+  | `SHARDS` | Wall clock | Memory added at the peak | Lowest available |
+  |---|---|---|---|
+  | 3 | 9m33s | 5.9 GB | 8.2 GB |
+  | 4 | 7m32s | 7.3 GB | 6.8 GB |
+  | 5 | 6m33s | 9.0 GB | 5.1 GB |
+
+  Past five the slowest file, `learn-loop.spec.ts`, sets the time. The shards
+  run a little slower side by side than alone (about 15% at five), so the
+  timings file is recorded from a five-shard run.
+- **Memory.** Each slot is a Supabase stack, a backend, a frontend and a
+  browser: about 2 GB at its peak (per slot: Supabase's containers 1.1 GB,
+  the browser and Playwright about 0.6 GB, the backend and the frontend about
+  0.2 GB each). Short of memory, tests that pass alone start timing out.
 
 `e2e-up` health-checks all four services (Postgres, PostgREST, backend
 `/api/health`, frontend `/`) and fails loudly if one doesn't come up — with a
