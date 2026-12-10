@@ -579,7 +579,8 @@ to act on) runs by itself, once per device; the whole welcome (`welcome`:
 hello, the steps, then that same step) runs only from "Show me around". Each
 Getting started step that opens a page queues that page's tour (`file`,
 `tutor`, `study`, `deadlines`). The steps point at the pages' own testids
-(`components/tour/tours.ts`).
+(`components/tour/tours.ts`). Settings > Preferences has
+`settings-getting-started-show` to bring the card and the pointer back.
 
 | testid | element |
 | --- | --- |
@@ -1489,6 +1490,7 @@ no analytics).
 | `settings-sign-out` | "Sign out" at the foot of the section list (hidden on a phone, where the Profile section shows its own) |
 | `settings-save-status` | the one status line in the top bar: "Changes save automatically", or "Saving…" while any field's save is in flight |
 | `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`) |
+| `settings-getting-started-show` | Preferences' last row, "Getting started" (flag `guided_onboarding`; absent with it off): "Show again" clears what this device remembers for this student about the dashboard's Getting started card and the tours (closed, celebrated, Calendar seen, pointer shown), then goes to `/dashboard` |
 | `settings-quiz-prefs` | Preferences → Quiz block (Length / Difficulty / Answers / Format ↔ `lib/quiz/prefs.ts`; absent under `hide_quiz`) |
 | `settings-quiz-length` / `settings-quiz-difficulty` / `settings-quiz-answers` / `settings-quiz-format` | CustomSelect triggers for those rows (`-option-<value>` on each open option) |
 | `cosmetics-yours` / `cosmetics-locked` | the Cosmetics section's two lists: what the student owns (each with Equip / Unequip), then what is still to unlock (no buttons; each says how to unlock it) |
