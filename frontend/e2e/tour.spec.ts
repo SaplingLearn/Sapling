@@ -1,14 +1,15 @@
 /**
  * The guided tours (flag `guided_onboarding`; components/tour/): each page's
  * tour walked step by step against the real pages, as a Getting started step
- * queues it. The welcome tour on the dashboard is walked in
+ * queues it. The dashboard's pointer and its welcome, and the Library tour's
+ * last step (it needs a finished upload), are walked in
  * onboarding-guided.spec.ts, straight after onboarding.
  *
  * Every step is checked the same way: the spotlight frames the step's target,
  * the card is fully on screen and doesn't cover the target, and a step to act
  * on carries the focal point. The tours run for real students' pages, so the
- * variant a page shows is the seed's: USER_ACTIVE has a quiz picked and
- * deadlines, USER_SECOND has neither.
+ * variant a page shows is the seed's: USER_ACTIVE has dates on the calendar,
+ * USER_SECOND has none.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -205,6 +206,11 @@ test("the tutor tour points at the course, then waits for a question", async ({ 
 
     const box = page.getByTestId("chat-home-box");
     await expectStep(page, box, "Ask about any concept", "act");
+    // It asks for a question and doesn't say to send it: the first key ends the tour.
+    await expect(page.getByTestId("tour-card")).toContainText(
+      "Type what you want to learn, like a topic from this week's lecture. The tutor teaches it one question at a time.",
+    );
+    await expect(page.getByTestId("tour-card")).not.toContainText("send it");
     const input = page.getByTestId("chat-home-box-input");
     await expect(input).toBeFocused();
     // Typing is using it: the last step done, the tour ends and the words stay.
@@ -217,62 +223,110 @@ test("the tutor tour points at the course, then waits for a question", async ({ 
   }
 });
 
-test("the quiz tour shows a student the quiz picked for them, then Start", async ({ browser }) => {
-  const context = await open(browser, USER_ACTIVE, { viewport: { width: 1440, height: 900 } });
-  const page = await context.newPage();
-  try {
-    await startTour(page, USER_ACTIVE, "quiz", "/quiz");
-    await expectStep(page, page.getByTestId("quiz-proposal"), "A quiz picked for you", "explain");
-    await page.getByTestId("tour-next").click();
-    const start = page.getByTestId("quiz-start");
-    await expectStep(page, start, "Start when you're ready", "act");
-    await expect(start).toBeFocused();
-    // Escape ends it, and the page is the student's again.
-    await page.keyboard.press("Escape");
-    await expectNoTour(page);
-    await expect(start).toBeEnabled();
-  } finally {
-    await context.close();
-  }
-});
-
-test("the quiz tour tells a student with no map yet where quizzes come from", async ({ browser }) => {
-  const context = await open(browser, USER_SECOND, { viewport: { width: 1440, height: 900 } });
-  const page = await context.newPage();
-  try {
-    await startTour(page, USER_SECOND, "quiz", "/quiz");
-    await expectStep(page, page.getByTestId("quiz-empty-state"), "Quizzes come from your map", "explain");
-    // One step that explains: one way out.
-    await expect(page.getByTestId("tour-progress")).toHaveCount(0);
-    await expect(page.getByTestId("tour-skip")).toHaveCount(0);
-    await expect(page.getByTestId("tour-next")).toHaveText("Got it");
-    await page.getByTestId("tour-next").click();
-    await expectNoTour(page);
-  } finally {
-    await context.close();
-  }
-});
-
-test("the deadlines tour points at importing a syllabus, on an empty calendar and a full one", async ({ browser }) => {
-  // An empty calendar frames its whole empty state (the card stays below it,
-  // off the page's own steps) and waits for its import button.
-  for (const [userId, frame, press] of [
-    [USER_SECOND, "calendar-empty", "calendar-empty-import"],
-    [USER_ACTIVE, "calendar-import-syllabus", "calendar-import-syllabus"],
-  ] as const) {
+test("the Study tour points at the study tools, and opening one is the step done", async ({ browser }) => {
+  // With concepts on the map or with none yet: a student with a course gets the tools either way.
+  for (const userId of [USER_ACTIVE, USER_SECOND]) {
     const context = await open(browser, userId, { viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     try {
-      await startTour(page, userId, "deadlines", "/calendar");
-      await expectStep(page, page.getByTestId(frame), "Import your syllabus", "act");
+      await startTour(page, userId, "study", "/study");
+      const tools = page.getByTestId("study-tools");
+      await expectStep(page, tools, "Pick a course and practice", "act");
+      await expect(page.getByTestId("tour-card")).toContainText("Choose a course, then open a study tool such as Flashcards.");
+      // One step: one way out besides doing it, and nothing to count.
       await expect(page.getByTestId("tour-skip")).toHaveText("Not now");
-      const target = page.getByTestId(press);
-      await expect(target).toBeFocused();
-      await target.click();
+      await expect(page.getByTestId("tour-progress")).toHaveCount(0);
+      // The keyboard is on the first tool; any of them moves on.
+      await expect(tools.getByRole("button").first()).toBeFocused();
+      await tools.getByRole("button", { name: "Flashcards" }).click();
       await expectNoTour(page);
+      await expect(page).toHaveURL(/\/flashcards/, { timeout: 30_000 });
     } finally {
       await context.close();
     }
+  }
+});
+
+test("the deadlines tour on an empty calendar points at importing a syllabus", async ({ browser }) => {
+  // An empty calendar frames its whole empty state (the card stays below it,
+  // off the page's own steps) and waits for its import button.
+  const context = await open(browser, USER_SECOND, { viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  try {
+    await startTour(page, USER_SECOND, "deadlines", "/calendar");
+    await expectStep(page, page.getByTestId("calendar-empty"), "Import your syllabus", "act");
+    await expect(page.getByTestId("tour-skip")).toHaveText("Not now");
+    const target = page.getByTestId("calendar-empty-import");
+    await expect(target).toBeFocused();
+    await target.click();
+    await expectNoTour(page);
+  } finally {
+    await context.close();
+  }
+});
+
+test("the deadlines tour on a calendar with dates is a quick look: the dates, then Google Calendar", async ({ browser }) => {
+  const context = await open(browser, USER_ACTIVE, { viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  try {
+    await startTour(page, USER_ACTIVE, "deadlines", "/calendar");
+    const tour = page.getByTestId("tour");
+    const card = page.getByTestId("tour-card");
+    const agenda = page.getByTestId("calendar-agenda");
+    // Which words the first step uses is the page's own answer: whether a
+    // date on show came from a syllabus.
+    await expect(agenda).toBeVisible({ timeout: 30_000 });
+    const syllabus = (await agenda.getAttribute("data-syllabus")) !== null;
+    await expect(card.getByRole("heading")).toHaveText(
+      syllabus ? "Your syllabus dates are in" : "Your deadlines are here",
+      { timeout: 30_000 },
+    );
+    await expect(card).toContainText(
+      syllabus
+        ? "Sapling found these in your syllabus. Fix any date that looks off."
+        : "Every due date shows up on this page. Fix any date that looks off.",
+    );
+    await expect(tour).toHaveAttribute("data-tour-step", "dates");
+    await expect(tour).toHaveAttribute("data-phase", "shown");
+    // A step that explains: no focal point, and the card has the keyboard.
+    await expect(page.getByTestId("tour-beacon")).toHaveCount(0);
+    await expect(card).toBeFocused();
+    // The list can be longer than the screen: it is shown from its start
+    // (never scrolled to its middle), and the card stays on screen.
+    const viewport = page.viewportSize()!;
+    await expect.poll(async () => {
+      const [list, box] = await Promise.all([agenda.boundingBox(), card.boundingBox()]);
+      if (!list || !box) return "not drawn";
+      if (list.y < 0 || list.y > viewport.height / 2) return "the list's start is off screen";
+      if (!contains({ x: 0, y: 0, width: viewport.width, height: viewport.height }, box)) return "card off screen";
+      return "framed";
+    }, { timeout: 10_000 }).toBe("framed");
+    // The old header step is gone.
+    await expect(card).not.toContainText("Import your syllabus");
+
+    // The tour's length was decided up front, by what the page says about Google Calendar.
+    const google = await page.getByTestId("calendar-screen").getAttribute("data-google");
+    expect(["off", "connected"]).toContain(google);
+    if (google === "off") {
+      await expect(page.getByTestId("tour-next")).toHaveText("Next");
+      await expect(page.getByTestId("tour-skip")).toHaveText("Skip tour");
+      await page.getByTestId("tour-next").click();
+      await expectStep(page, page.getByTestId("calendar-google-connect"), "Sync with Google Calendar", "explain");
+      await expect(card).toContainText("Connect it to see your events beside these dates, and to send your deadlines to Google.");
+    } else {
+      // Connected already: the dates are the whole tour.
+      await expect(page.getByTestId("calendar-google-status")).toBeVisible();
+      await expect(page.getByTestId("tour-progress")).toHaveCount(0);
+      await expect(page.getByTestId("tour-skip")).toHaveCount(0);
+    }
+    await expect(page.getByTestId("tour-next")).toHaveText("Got it");
+    await page.getByTestId("tour-next").click();
+    // Over at once: no step is waited for after the last one.
+    await expect(tour).toHaveCount(0, { timeout: 2_000 });
+    // Nothing was connected or imported by looking.
+    await expect(page).toHaveURL(/\/calendar/);
+  } finally {
+    await context.close();
   }
 });
 
