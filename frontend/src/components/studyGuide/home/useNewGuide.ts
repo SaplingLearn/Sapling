@@ -56,7 +56,18 @@ export interface NewGuideInput {
   courses: EnrolledCourse[];
   /** The active term's label, "" when no term is picked. */
   semester: string;
-  initialTarget?: { courseId: string; assignmentId: string };
+  /**
+   * What the dialog opens on: a class, and in it an exam or assignment (its
+   * id), the whole course (`null`), or the class's first scope (left out).
+   */
+  initialTarget?: { courseId: string; assignmentId?: string | null };
+}
+
+/** The scope a target asks for among the class's scopes; null when it is not there. */
+function targetScope(scopes: ScopeOption[], assignmentId: string | null | undefined): ScopeOption | null {
+  if (assignmentId === undefined) return scopes[0] ?? null;
+  if (assignmentId === null) return scopes.find(scope => scope.kind === "course") ?? null;
+  return scopes.find(scope => scope.id === assignmentId) ?? null;
 }
 
 /** The New study guide dialog's choices, and the class options behind them. */
@@ -85,7 +96,7 @@ export function useNewGuide({ userId, courses, semester, initialTarget }: NewGui
       .then(options => {
         if (!run.isCurrent()) return;
         const first = target?.courseId === courseId
-          ? options.scopes.find(scope => scope.id === target.assignmentId) ?? null
+          ? targetScope(options.scopes, target.assignmentId)
           : options.scopes[0] ?? null;
         setLoaded({ key, options });
         setScopeId(first ? scopeKey(first) : "");
