@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * One card of the Study Guides home: every row of the card, top to bottom,
+ * One card of the Study guides page: every row of the card, top to bottom,
  * and the states a guide can be in.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -41,9 +41,14 @@ describe("GuideCard", () => {
     const card = renderCard();
     expect(card.tagName).toBe("A");
     expect(card).toHaveAttribute("href", "/study/guide/g1");
-    const title = within(card).getByRole("heading", { level: 2, name: "Loops and recursion" });
+    const title = within(card).getByRole("heading", { level: 4, name: "Loops and recursion" });
     // The title is cut at two lines: the whole of it is the tooltip.
     expect(title).toHaveAttribute("title", "Loops and recursion");
+  });
+
+  it("titles at the level it is given (h3 where the page has no sidebar)", () => {
+    render(<ul><GuideCard guide={guide()} now={NOW} color={BLUE} heading="h3" /></ul>);
+    expect(screen.getByRole("heading", { level: 3, name: "Loops and recursion" })).toBeTruthy();
   });
 
   it("has its rows in the design's order: title, date, bar, numbers, labels", () => {
