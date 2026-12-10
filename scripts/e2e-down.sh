@@ -29,7 +29,8 @@ set_docker_host_for_podman
 # so this never has to guess whose stack it is stopping. To end a stack you
 # hold: `make e2e-down` (= scripts/e2e-cycle.sh --stop).
 source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
-E2E_DIR="$REPO_ROOT/.e2e"
+# .e2e/, or a shard's own directory (scripts/e2e-shards.sh; see e2e-cycle.sh).
+E2E_DIR="${E2E_STATE_DIR:-$REPO_ROOT/.e2e}"
 if [ "${E2E_SLOT_LOCKED:-0}" != "1" ]; then
   echo "✗ e2e-down.sh is a step of an E2E cycle. Stop this checkout's held stack with"
   echo "  \`make e2e-down\` (scripts/e2e-cycle.sh --stop); a foreground cycle tears down when it ends."
@@ -90,6 +91,9 @@ supabase stop "${SUPABASE_ARGS[@]}" --no-backup || { echo "✗ supabase stop fai
 # `make e2e-down` (or this checkout's next cycle) find the stack and retry.
 rm -f "$E2E_DIR/stack.json" "$E2E_DIR/env.sh"
 [ "$rc" = "0" ] && rm -f "$E2E_DIR/booted"
+# A shard served its own copy of the frontend build (e2e-up.sh); nothing reads
+# it once its server is stopped.
+[ -n "${E2E_STATE_DIR:-}" ] && rm -rf "$REPO_ROOT/frontend/.next-e2e-$E2E_SLOT"
 
 [ "$rc" = "0" ] && echo "✅ E2E stack (slot $E2E_SLOT) is down. Logs from the last run are kept in .e2e/."
 exit "$rc"

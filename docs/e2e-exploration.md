@@ -15,6 +15,10 @@ Sapling has two E2E chapters, and they answer different questions.
 | Runs when | Before merging a substantive change | On demand, local-only (`make explore` / `/explore`) |
 | Judge | Fixed assertions + `support/db.ts` raw SQL | The e2e oracles (`backend/e2e_oracles`) or a reproducible captured failure |
 
+Chapter 1's suite runs one test at a time in a slot. `make e2e SHARDS=3`
+splits it across three slots at once, with one merged report; how, and where
+its logs go, is in `docs/local-supabase.md` ("Sharded runs").
+
 Chapter 1 runs the learning loop in its one lane, `make e2e`. The
 kill-switch and flag-off lanes (PKG-14b) were removed when the loop's flag
 and the `LEARNING_LOOP_ENABLED` kill switch were retired on 2026-11-30: the
@@ -312,6 +316,9 @@ Rules that follow from that:
   `up` refuses while the checkout holds a stack (`make e2e-up`, another
   explore). Explore from another worktree, or `make e2e-down` first.
   `down` only ever stops the cycle its own `up` started.
+- **A sharded run takes several slots.** `make e2e SHARDS=N` claims up to N
+  of them for its whole run, so an exploration started meanwhile gets what is
+  left, or waits.
 - **Always end a session via `down`.** For `make explore` this happens
   automatically. For `/explore` or a manual `scripts/explore.sh up`, that
   means `make explore-down` (or `scripts/explore.sh down`) — every time,

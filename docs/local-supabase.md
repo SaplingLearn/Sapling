@@ -520,6 +520,7 @@ Everything above in one command. From the repo root:
 
 ```bash
 make e2e         # a whole cycle in a FREE slot: up → Playwright + oracles → down
+make e2e SHARDS=3  # opt-in: the suite split across 3 slots at once (see "Sharded runs")
 scripts/e2e-cycle.sh -- bash -c 'cd frontend && npx playwright test e2e/quiz*.spec.ts'
 make e2e-up      # hold a stack: a background cycle in a free slot (E2E_SLOT picks
                  # one) runs supabase start → migrate → buckets → NOTIFY pgrst →
@@ -570,6 +571,7 @@ numbered **slot** (`scripts/lib/e2e-slot.sh`):
 - **One cycle per checkout.** `.e2e/` (PIDs, logs, manifest) and
   `frontend/.next` belong to the checkout, so a second cycle in the same one is
   refused (`.e2e/cycle.lock`). Parallel runs come from separate worktrees.
+  The exception is a sharded run, below.
 - **Looking at a branch by hand:** `E2E_FRONTEND=dev E2E_SLOT=3 make e2e-up`
   boots it with `next dev` (animations on — the test-profile build turns them
   off) on :3103; sign in through `POST /api/auth/test-login` (see above) with a
@@ -578,6 +580,54 @@ numbered **slot** (`scripts/lib/e2e-slot.sh`):
   slot's `sapling_session` on `localhost` overwrites your dev app's sign-in on
   `localhost:3000` (and the other way round). `127.0.0.1` is a separate host,
   so the two sessions never touch.
+
+### Sharded runs (`make e2e SHARDS=N`)
+
+The suite runs one test at a time inside a slot, because every test truncates
+and reseeds that slot's one database. `make e2e SHARDS=N` (N up to 3, the
+number of slots) gets its speed from whole stacks instead: N slots boot at
+once and each runs its share of the spec files (`playwright test
+--shard=i/N`), then the oracles against its own database.
+
+```bash
+make e2e SHARDS=3                               # the whole suite in three slots
+scripts/e2e-shards.sh 2 -- e2e/quiz*.spec.ts    # a subset, in two
+```
+
+It is opt-in. `make e2e` without `SHARDS` is the single cycle it always was.
+
+- **Results.** A summary at the end lists each shard (slot, verdict, time
+  spent booting, testing and in the oracles), the merged Playwright counts with
+  every failed test, and the wall-clock time. The merged HTML report is
+  `frontend/playwright-report` (`cd frontend && npx playwright show-report`).
+  The exit code is 0 only when every shard's suite and oracles passed (1 when
+  any failed, 3 when a stack never came up, 130 when interrupted).
+- **Where things are.** Each shard is an ordinary cycle with a directory of
+  its own, `.e2e/shards/shard-<i>/`: `run.log` (its boot, Playwright's `list`
+  output, its oracles, its teardown), `backend.log`, `frontend.log`,
+  `test-results/`. The one frontend build's log is
+  `.e2e/shards/frontend-build.log`.
+- **One frontend build, not N.** The test-profile build bakes a slot's backend
+  and Supabase origins in and always writes `frontend/.next`, and building into
+  any other directory makes `next build` rewrite the tracked `tsconfig.json`.
+  So the run builds once, with placeholder origins no slot uses, while the
+  slots boot; each shard then serves a copy (`frontend/.next-e2e-<slot>`, removed
+  at teardown) with its own origins written in
+  (`scripts/lib/e2e-relocate-build.mjs`). That step fails loudly if a
+  placeholder is missing or survives in a spelling it does not swap.
+- **Slots.** The run claims its slots before it starts anything. With fewer
+  free slots than asked for it runs fewer shards and says so; it waits only
+  when none is free. It holds the checkout like any cycle, so nothing else runs
+  in the same checkout meanwhile.
+- **Stopping.** Ctrl-C stops every shard and waits for each cycle's teardown,
+  which takes about a minute; no slot stays booted. A run that is killed
+  outright (SIGKILL, OOM) cannot do that: its cycles finish and tear down on
+  their own, and whatever a killed cycle leaves behind is stopped by
+  `make e2e-down` or by the next sharded run.
+- **Memory.** Each slot is a Supabase stack, a backend, a frontend and a
+  browser: about 3 GB. Short of memory, tests that pass alone start timing out,
+  so the run warns when the machine has less than that per slot; use a lower
+  `SHARDS` then.
 
 `e2e-up` health-checks all four services (Postgres, PostgREST, backend
 `/api/health`, frontend `/`) and fails loudly if one doesn't come up — with a

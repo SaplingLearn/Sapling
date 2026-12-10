@@ -23,8 +23,10 @@
 
 # A whole cycle in a free slot: up → Playwright suite + oracles → down.
 # A subset: scripts/e2e-cycle.sh -- bash -c 'cd frontend && npx playwright test e2e/quiz*.spec.ts'
+# SHARDS=N (opt-in): the suite split across N slots at once, each its own cycle,
+# with one merged report (scripts/e2e-shards.sh). Without it, one cycle as ever.
 e2e:
-	scripts/e2e-cycle.sh
+	$(if $(SHARDS),scripts/e2e-shards.sh $(SHARDS),scripts/e2e-cycle.sh)
 
 # Hold a stack in a free slot (a background cycle owns it) / stop it.
 e2e-up:

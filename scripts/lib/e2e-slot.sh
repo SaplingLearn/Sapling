@@ -37,7 +37,10 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/supabase-ports.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/locks.sh"
 
 E2E_SLOTS_MAX="${E2E_SLOTS_MAX:-3}"
-E2E_LOCK_DIR="/tmp/claude-$(id -u)"
+# One directory for the whole machine: it is what makes a slot one run's at a
+# time across checkouts. Overridable only so the lane's own tests
+# (backend/tests/test_e2e_shards.py) never contend with a real run's locks.
+E2E_LOCK_DIR="${E2E_LOCK_DIR:-/tmp/claude-$(id -u)}"
 
 # Containers a slot never needs: the dashboard, mail catcher, log pipeline,
 # edge functions and the connection pooler (disabled in config.toml anyway).
@@ -137,6 +140,19 @@ write_e2e_slot_supabase_config() { # repo_root
   supabase_assert_port "slot $E2E_SLOT Supabase DB port" \
     "$SUPABASE_DB_PORT" "$(supabase_port db "" "$slot_config")" \
     "offset $E2E_SLOT_PORT_OFFSET, generated config $slot_config" || return 1
+}
+
+# The origins the ONE frontend build of a sharded run (scripts/e2e-shards.sh)
+# bakes in, in place of a slot's: "slot 99", which no slot can be. Each shard
+# then serves a copy of that build with its own slot's ports written over them
+# (scripts/lib/e2e-relocate-build.mjs), a same-length swap — so both ports have
+# as many digits as a real slot's. Nothing listens on either: an origin the
+# swap missed fails its request instead of reaching another stack.
+e2e_template_origins() {
+  local api_base
+  api_base="$(supabase_port api)" || return 1
+  E2E_TEMPLATE_BACKEND_URL="http://localhost:5199"
+  E2E_TEMPLATE_SUPABASE_URL="http://127.0.0.1:$((api_base + 9900))"
 }
 
 # The held cycle (make e2e-up's background hold) a checkout runs, if any —

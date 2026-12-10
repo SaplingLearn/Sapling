@@ -82,7 +82,10 @@ fi
 set_npm_script_shell
 export_e2e_seed_python
 
-E2E_DIR="$REPO_ROOT/.e2e"
+# .e2e/, or a shard's own directory (scripts/e2e-shards.sh; see e2e-cycle.sh).
+# $E2E_DIR_SHOWN is the same directory as the messages below name it.
+E2E_DIR="${E2E_STATE_DIR:-$REPO_ROOT/.e2e}"
+E2E_DIR_SHOWN="${E2E_DIR#"$REPO_ROOT"/}"
 
 # Poll a URL until it returns HTTP 200 (same curl style as local-common.sh),
 # failing the boot if it never comes up — with a log tail when the caller has
@@ -302,7 +305,7 @@ fi
 # ── Backend (uvicorn) ────────────────────────────────────────────────────────
 # Same app entry as `python main.py` but without --reload: a file-watcher
 # restarting mid-test would make E2E runs nondeterministic.
-echo "▶ Starting backend (uvicorn on :$BACKEND_PORT, log: .e2e/backend.log)…"
+echo "▶ Starting backend (uvicorn on :$BACKEND_PORT, log: $E2E_DIR_SHOWN/backend.log)…"
 # #537: raise the quiz-generation rate limit for the lane. The guard
 # (services/quiz_config.py::QUIZ_GENERATE_RATE_LIMIT, 8 per 300s) keeps its
 # sliding window in a module-level dict, so it is neither per-test nor
@@ -402,7 +405,7 @@ wait_for_http "backend (uvicorn :$BACKEND_PORT)" \
 # mode at boot like the API lifespan), for exploring the flag-on paths. Same
 # setsid-simple-command shape as the backend; e2e-down stops it.
 if [ "${E2E_WORKER:-0}" = "1" ]; then
-  echo "▶ Starting job worker (python -m worker, log: .e2e/worker.log)…"
+  echo "▶ Starting job worker (python -m worker, log: $E2E_DIR_SHOWN/worker.log)…"
   (
     cd backend || exit 1
     $DETACH "$VENV_PY" -m worker --poll-interval 1 >"$E2E_DIR/worker.log" 2>&1 8>&- 9>&- &
@@ -417,7 +420,7 @@ if [ "${E2E_FRONTEND:-test}" = "dev" ]; then
   # For a HUMAN looking at a branch in a slot: `next dev` (hot reload, real
   # motion — the test-profile build sets NEXT_PUBLIC_TEST_MODE, which turns
   # animations off), proxying to this slot's backend. Not for test runs.
-  echo "▶ Starting frontend (next dev on :$FRONTEND_PORT, E2E_FRONTEND=dev, log: .e2e/frontend.log)…"
+  echo "▶ Starting frontend (next dev on :$FRONTEND_PORT, E2E_FRONTEND=dev, log: $E2E_DIR_SHOWN/frontend.log)…"
   (
     cd frontend || exit 1
     # Same environment as start:test where it matters: same-origin API, no
@@ -428,12 +431,36 @@ if [ "${E2E_FRONTEND:-test}" = "dev" ]; then
       $DETACH npx next dev -p "$FRONTEND_PORT" >"$E2E_DIR/frontend.log" 2>&1 8>&- 9>&- &
     echo $! >"$E2E_DIR/frontend.pid"
   ) || { echo "✗ could not start frontend"; exit 1; }
+elif [ -n "${E2E_SHARD:-}" ]; then
+# A shard of `make e2e SHARDS=N` does not build. The build bakes in this slot's
+# backend and Supabase origins, and every build writes frontend/.next, so
+# scripts/e2e-shards.sh builds ONCE, with placeholder origins, while the slots
+# boot. Here that build is copied and this slot's origins written into the
+# copy, which `next start` serves through E2E_NEXT_DIST_DIR (next.config.ts).
+echo "▶ Waiting for the sharded run's frontend build (log: ${E2E_SHARDS_DIR#"$REPO_ROOT"/}/frontend-build.log)…"
+for _ in $(seq 1 900); do
+  [ -f "$E2E_SHARDS_DIR/build.status" ] && break
+  sleep 1
+done
+if [ "$(cat "$E2E_SHARDS_DIR/build.status" 2>/dev/null)" != "0" ]; then
+  echo "✗ the sharded run's frontend build failed or never finished"
+  tail -n 20 "$E2E_SHARDS_DIR/frontend-build.log" 2>/dev/null | sed 's/^/    /'
+  exit 1
+fi
+e2e_template_origins || exit 1
+export E2E_NEXT_DIST_DIR=".next-e2e-$E2E_SLOT"
+node "$REPO_ROOT/scripts/lib/e2e-relocate-build.mjs" frontend/.next "frontend/$E2E_NEXT_DIST_DIR" \
+  "${E2E_TEMPLATE_BACKEND_URL#http://}=${E2E_BACKEND_URL#http://}" \
+  "${E2E_TEMPLATE_SUPABASE_URL#http://}=${SUPABASE_URL#http://}" \
+  || exit 1
 else
-echo "▶ Building test-profile frontend (npm run build:test, log: .e2e/frontend-build.log)…"
+echo "▶ Building test-profile frontend (npm run build:test, log: $E2E_DIR_SHOWN/frontend-build.log)…"
 ( cd frontend && npm run build:test ) >"$E2E_DIR/frontend-build.log" 2>&1 \
   || { echo "✗ frontend build failed"; tail -n 20 "$E2E_DIR/frontend-build.log" | sed 's/^/    /'; exit 1; }
+fi
 
-echo "▶ Starting frontend (next start on :$FRONTEND_PORT, log: .e2e/frontend.log)…"
+if [ "${E2E_FRONTEND:-test}" != "dev" ]; then
+echo "▶ Starting frontend (next start on :$FRONTEND_PORT, log: $E2E_DIR_SHOWN/frontend.log)…"
 # Same setsid-simple-command shape as the backend launch above.
 (
   cd frontend || exit 1
@@ -482,7 +509,7 @@ cat <<DONE
      frontend  http://localhost:$FRONTEND_PORT   (test-profile production build)
      backend   http://localhost:$BACKEND_PORT   (health: /api/health)
      Supabase  http://127.0.0.1:$SUPABASE_API_PORT  (project $SUPABASE_PROJECT_ID)
-   PIDs + logs: .e2e/          Torn down by its cycle (a held stack: make e2e-down)
-   Harnesses read .e2e/stack.json; a shell can \`source .e2e/env.sh\`.
+   PIDs + logs: $E2E_DIR_SHOWN/          Torn down by its cycle (a held stack: make e2e-down)
+   Harnesses read $E2E_DIR_SHOWN/stack.json; a shell can \`source $E2E_DIR_SHOWN/env.sh\`.
    Harness sign-in: POST /api/auth/test-login with a seeded rich-* user (#381).
 DONE

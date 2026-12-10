@@ -16,9 +16,15 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { FRONTEND_URL, USER_ACTIVE, requireStackUp } from "./support/stack";
+import { FRONTEND_URL, SHARD, USER_ACTIVE, requireStackUp } from "./support/stack";
 
-export const STORAGE_STATE = path.join(__dirname, ".auth", "storageState.json");
+// One file per shard: the state names its own slot's origin (the localStorage
+// entry below), and concurrent shards would otherwise overwrite each other's.
+export const STORAGE_STATE = path.join(
+  __dirname,
+  ".auth",
+  SHARD ? `storageState-shard-${SHARD}.json` : "storageState.json",
+);
 
 export default async function globalSetup(): Promise<void> {
   await requireStackUp();

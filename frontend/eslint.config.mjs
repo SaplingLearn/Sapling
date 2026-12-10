@@ -84,6 +84,8 @@ const eslintConfig = [
     ignores: [
       "node_modules/**",
       ".next/**",
+      // A sharded E2E run's per-slot copies of the build (scripts/e2e-shards.sh).
+      ".next-e2e-*/**",
       ".open-next/**",
       "out/**",
       "dist/**",
