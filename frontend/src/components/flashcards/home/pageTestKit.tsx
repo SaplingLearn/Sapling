@@ -1,14 +1,17 @@
 /**
- * Shared by the Flashcards page suites (FlashcardsHome.test.tsx and
+ * Shared by the Flashcards page suites (FlashcardsList.test.tsx and
  * SetBuilder.test.tsx): the course fixture, the mocks' defaults and the
  * helpers that drive the page. Test-only: nothing in the app imports it.
  *
  * Each suite declares its own `vi.mock(...)` blocks (they are hoisted per
- * file); this module then sees the same mocked modules the page does.
+ * file); this module then sees the same mocked modules the page does. The
+ * list sits in the Study shell, so a suite mocks `next/navigation` with
+ * `@/test-utils/mockNavigation` (the sidebar's course picker writes the URL)
+ * and `@/lib/studyApi` (its daily goal).
  */
 import React from "react";
 import { vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   getCourses,
@@ -28,6 +31,7 @@ import {
   type FlashcardSet,
   type FlashcardSetSuggestion,
 } from "@/lib/flashcardSetsApi";
+import { getStudyDaily } from "@/lib/studyApi";
 import { getTopicChecklist, type TopicChecklist } from "@/lib/topicChecklistApi";
 import { Flashcards } from "../../screens/Flashcards";
 import { ToastProvider } from "../../ToastProvider";
@@ -73,7 +77,7 @@ export const NODES = [
 ];
 export const EDGES = [{ source: "n1", target: "n2", relationship_type: "prerequisite" }];
 
-export type TestCard = { id: string; topic: string; front: string; back: string; course_id: string | null; due_at?: string | null };
+export type TestCard = { id: string; topic: string; front: string; back: string; course_id: string | null; due_at?: string | null; last_reviewed_at?: string | null };
 export const card = (id: string, topic: string, extra: Partial<TestCard> = {}): TestCard =>
   ({ id, topic, front: `Q-${id}`, back: `A-${id}`, course_id: "c1", ...extra });
 
@@ -144,6 +148,7 @@ export function resetMocks() {
   mocks.checklist.mockResolvedValue({ topics: OUTLINE } as unknown as TopicChecklist);
   mocks.sets.mockResolvedValue({ sets: [] });
   vi.mocked(getDocuments).mockResolvedValue({ documents: [] });
+  vi.mocked(getStudyDaily).mockResolvedValue({ goal_minutes: 30, today: "2026-11-12", days: [] });
 }
 
 export function renderPage() {
@@ -154,18 +159,49 @@ export function renderPage() {
   );
 }
 
-// ── the home ──────────────────────────────────────────────────────────────
+// ── the list ──────────────────────────────────────────────────────────────
 
+/** A row of "Your sets" (the "All of" deck is `auto:all`). */
 export const deck = (id: string) => screen.getByTestId(`flashcards-deck-${id}`);
-export const figure = (kind: "cards" | "concepts" | "sets") =>
-  screen.getByTestId(`flashcards-figure-${kind}`).querySelector("dd")?.textContent;
 export const homeStatus = () => screen.getByTestId("flashcards-home-status").textContent;
+/** The header's line after the title: "CS101 · 5 cards". */
+export const listMeta = () => screen.getByTestId("study-list-meta").textContent;
+/** The green block. */
+export const dueBlock = () => screen.getByTestId("flashcards-due");
 
-/** The home is up: every read it waits on has answered. */
+/** Opens a row's "..." menu (Radix opens on pointer down). A menu that just
+ *  closed hands focus back to its button a moment later; that would close
+ *  this one as a focus outside it, so that moment passes first. */
+export async function openDeckMenu(id: string) {
+  await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+  fireEvent.pointerDown(screen.getByTestId(`flashcards-deck-menu-${id}`), { button: 0, ctrlKey: false });
+  return screen.findByRole("menu");
+}
+
+/** Opens a saved set in the builder: "Edit set" in its row's menu. */
+export async function editSet(name: string) {
+  await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+  fireEvent.pointerDown(await screen.findByRole("button", { name: `More for ${name}` }), { button: 0, ctrlKey: false });
+  fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Edit set" }));
+}
+
+/** Ticks (or unticks) a deck for the mix bar, from its menu. */
+export async function tickDeck(id: string) {
+  const menu = await openDeckMenu(id);
+  fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Study with other sets" }));
+}
+
+/** The list is up: every read it waits on has answered. */
 export async function home() {
   renderPage();
   await screen.findByTestId("flashcards-home-status");
   return userEvent.setup();
+}
+
+/** Opens "Make cards": the "What do you want to practice?" prompt. */
+export async function makeCards(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Make cards" }));
+  return screen.findByRole("dialog", { name: "Make cards" });
 }
 
 // ── the builder ───────────────────────────────────────────────────────────
@@ -184,7 +220,7 @@ export const ticked = () =>
 /** The builder, opened from the home with nothing ticked. */
 export async function builder() {
   const user = await home();
-  await user.click(screen.getByRole("button", { name: /Build one by hand/ }));
+  await user.click(screen.getByRole("button", { name: "Build a set by hand" }));
   await findTile("Variables");
   return user;
 }

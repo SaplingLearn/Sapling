@@ -32,7 +32,6 @@ import type { Assignment } from "@/lib/api";
 import { SET_CONCEPTS_MAX, type FlashcardSet } from "@/lib/flashcardSetsApi";
 import {
   classifyAssessment,
-  daysTo,
   roadmapGroups,
   type Concept,
   type Status,
@@ -47,6 +46,8 @@ export interface Card {
   back: string;
   /** When the card is next due for review (ISO). Absent: not scheduled. */
   due_at?: string | null;
+  /** When the card was last rated (ISO). Only the latest review is kept. */
+  last_reviewed_at?: string | null;
 }
 
 /** How names are compared everywhere: trimmed, case-insensitive. */
@@ -378,19 +379,6 @@ export function describeNote(matched: number, considered: number): string {
   return `Sorted ${matched} of ${plural(total, "concept")} into this set. Tick or untick to adjust, then save.`;
 }
 
-/** "6 concepts · 24 cards · 9 due" */
-export function setMeta(set: Pick<FlashcardSet, "concepts">, index: CardIndex): string {
-  const names = uniqueNames(set.concepts);
-  let cards = 0;
-  let due = 0;
-  for (const name of names) {
-    const n = countsFor(index, name);
-    cards += n.cards;
-    due += n.due;
-  }
-  return [plural(names.length, "concept"), plural(cards, "card"), due ? `${due} due` : ""].filter(Boolean).join(" · ");
-}
-
 export const setOptions = (set: Pick<FlashcardSet, "options">) => ({
   onlyDue: set.options?.only_due ?? false,
   shuffle: set.options?.shuffle ?? true,
@@ -583,87 +571,6 @@ export const draftPayload = (draft: Draft) => ({
   options: { only_due: draft.onlyDue, shuffle: draft.shuffle },
   exam_id: draft.examId,
 });
-
-// ── what a deck on the home says about itself ────────────────────────────────
-
-/** At most this many concept chips on a deck, in this many characters. */
-export const PEEK_CHIPS = 3;
-export const PEEK_CHARS = 36;
-
-/**
- * A peek at what is in a deck: its first few concept names, and how many more
- * there are. The chips sit on one line that never wraps, so a name is only
- * shown when it fits whole within the line's budget of characters: long names
- * mean two chips, or one. (The first is always shown; the stylesheet shortens
- * it with an ellipsis if it alone is too long.)
- */
-export function peekNames(names: string[], maxChips = PEEK_CHIPS, maxChars = PEEK_CHARS): { shown: string[]; more: number } {
-  const all = uniqueNames(names);
-  const shown: string[] = [];
-  let used = 0;
-  for (const name of all) {
-    if (shown.length >= maxChips) break;
-    if (shown.length > 0 && used + name.length > maxChars) break;
-    shown.push(name);
-    used += name.length;
-  }
-  return { shown, more: all.length - shown.length };
-}
-
-/** How many of a deck's concepts are mastered, being learned, struggled with.
- *  The rest of `total` is not started, or not a course concept. */
-export interface MasteryCounts {
-  mastered: number;
-  learning: number;
-  struggling: number;
-  total: number;
-}
-
-export function masteryCounts(names: string[], concepts: Pick<Concept, "name" | "st">[]): MasteryCounts {
-  const wanted = uniqueNames(names);
-  const status = new Map(concepts.map(c => [normName(c.name), c.st]));
-  const out: MasteryCounts = { mastered: 0, learning: 0, struggling: 0, total: wanted.length };
-  for (const name of wanted) {
-    const st = status.get(normName(name));
-    if (st === "mastered") out.mastered += 1;
-    else if (st === "progress") out.learning += 1;
-    else if (st === "review") out.struggling += 1;
-  }
-  return out;
-}
-
-/** The legend under the bar: only the groups that have anything in them. */
-export function masteryLegend(counts: MasteryCounts): { kind: "mastered" | "learning" | "struggling"; count: number }[] {
-  return (["mastered", "learning", "struggling"] as const)
-    .map(kind => ({ kind, count: counts[kind] }))
-    .filter(part => part.count > 0);
-}
-
-/** A set's exam is this close: its countdown is shown as a warning. */
-export const EXAM_SOON_DAYS = 7;
-
-/**
- * The one fact at the foot of a deck, from what is really known: a linked
- * exam still ahead ("Exam in 9 days"), else concepts in it that have no cards
- * yet ("2 concepts need cards"), else nothing.
- */
-export function deckFact(input: {
-  /** The exam the set is for, when it has one. */
-  exam: ExamRef | null;
-  today: Date;
-  /** How many of its concepts have no cards. */
-  missing: number;
-}): { text: string; urgent: boolean } | null {
-  const days = input.exam ? daysTo(input.exam.iso, input.today) : -1;
-  if (days >= 0) {
-    const when = days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
-    return { text: `Exam ${when}`, urgent: days <= EXAM_SOON_DAYS };
-  }
-  if (input.missing > 0) {
-    return { text: `${plural(input.missing, "concept")} ${input.missing === 1 ? "needs" : "need"} cards`, urgent: false };
-  }
-  return null;
-}
 
 // ── everything the home shows, in one pass ───────────────────────────────────
 

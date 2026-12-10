@@ -117,7 +117,7 @@ renders the element.
 | Profile | `profile` | `frontend/src/components/ProfileView.tsx` (the add-friend action rendered on another user's profile — `Settings.tsx` and `app/(shell)/profile/[userId]/page.tsx` both mount `ProfileView`, but the interactive control lives in this one file) — added with the gamification/friends work (Task 16/17) |
 | Settings | `settings` | `frontend/src/components/screens/Settings.tsx` (the `/settings` screen — tab rail + the Data tab's product-analytics opt-out) — added with the PostHog frontend integration |
 | Study hub | none shared (see its inventory note) | `frontend/src/components/study/*.tsx` (the `/study` hub since #870: `ReadinessBand.tsx`, `RoadmapTile.tsx`, `DailyGoalCard.tsx`, `FocusCard.tsx`, `RecentActivity.tsx`, `StudyModal.tsx`), rendered by `screens/Study.tsx` through `study/StudyHub.tsx` |
-| Flashcards | `flashcards` (+ the shared `back-link`) | `frontend/src/components/screens/Flashcards.tsx` (the `/flashcards` page frame and header), `frontend/src/components/flashcards/home/*.tsx` (the home: hero figures, deck grid, mix bar; and the set builder: concept map, tray) and `frontend/src/components/flashcards/review/Review.tsx` (the flip-card review). The header's way back is `frontend/src/components/BackLink.tsx`, shared with the Quiz and Study Guide headers — added with #870 |
+| Flashcards | `flashcards` (+ the shared `back-link`) | `frontend/src/components/screens/Flashcards.tsx` (the `/flashcards` page frame and header), `frontend/src/components/flashcards/home/*.tsx` (the list: due block, chart, set rows, mix bar, Make cards; and the set builder: concept map, tray) and `frontend/src/components/flashcards/review/Review.tsx` (the flip-card review). The header's way back is `frontend/src/components/BackLink.tsx`, shared with the Quiz and Study Guide headers — added with #870 |
 | Achievements | `achievements` (see note below) | `frontend/src/components/screens/Achievements.tsx` (tab bar, showcase) + `frontend/src/components/screens/achievements/HeroCard.tsx` (level/XP hero) + `LeaderboardTab.tsx` + `ActivityTab.tsx` — the `/achievements` screen added across Tasks 13–14, testids added with the Task 17 E2E journey |
 | Crisis support | `crisis-support` | `frontend/src/components/safety/CrisisSupportCard.tsx` (the card shown instead of an AI result when the crisis screen fired, inline in a conversation or in its dialog — docs/safety/crisis-support.md) |
 
@@ -1135,27 +1135,35 @@ old `/study?mode=cards` pane redirects to it). Driven by
 `study-semester.spec.ts` (the semester selector scopes the card read, #141)
 and `study-hub.spec.ts` (the hub's "Make Flashcards" arrives with `start=1`).
 
-The page has three states — home, set builder, review — and one header. Only
-the ids a browser journey uses are listed; the files carry more for their
-unit suites (`flashcards-home-status`, `flashcards-mix`, `flashcards-tally-*`,
-`flashcards-segment`, `flashcards-summary`, …). The decks' controls have no
-testid of their own: a journey scopes to the deck by its testid and takes the
-control by role and name (`Review {deck name}` plays it, `Open {deck name}`
-opens a saved set in the builder, the `Select {deck name}` checkbox ticks it
-for the mix bar).
+The page has three states: the list, the set builder and a review. The list
+is a Study list page (`components/study/shell/`: the Study sidebar, the
+`study-list-meta` line "{course} · {n} cards" under the title, Import in the
+header); the builder and a review keep the tool's own header. Only the ids a
+browser journey uses are listed; the files carry more for their unit suites
+(`flashcards-home-status`, `flashcards-mix`, `flashcards-tally-*`,
+`flashcards-segment`, `flashcards-summary`, …). A row's controls are taken by
+role and name inside the row's testid: `Practice {set name}` plays it; its
+"More for {set name}" menu holds "Edit set" (opens it in the builder),
+"Rename", "Delete" and the "Study with other sets" checkbox item that ticks it
+for the mix bar.
 
 | testid | element |
 | --- | --- |
-| `flashcards-figure-{kind}` | one of the home hero's three figures (`home/Hero.tsx`), `kind` = `cards` / `concepts` / `sets`; a `<dt>` label and a `<dd>` number (`–` while loading). `cards` counts the chosen course's cards under the active term |
-| `flashcards-deck-{deckId}` | one deck on the home (`home/Decks.tsx`), suffixed with the saved set's id, or `auto:all` ("All of {course}": every concept of the course, never generates) / `auto:due` ("Due today") for the two decks that are not stored |
-| `flashcards-deck-name` | in the page header (`screens/Flashcards.tsx`), what is being reviewed or built: the deck's title in a review, "New set" / the set's name in the builder. Absent on the home, where the course field stands in its place |
+| `flashcards-due` | the list's green block (`home/FlashcardsList.tsx`): "{n} cards to review" or "Nothing due", the due concepts, and its buttons `flashcards-review-due` ("Review cards", the due cards in the server's order) / `flashcards-practice-all` ("Practice cards", when nothing is due) and `flashcards-make-cards` ("Make cards": the "What do you want to practice?" prompt, `home/Hero.tsx`, in a dialog) |
+| `flashcards-figure-{kind}` | one of the Make cards prompt's three figures (`home/Hero.tsx`), `kind` = `cards` / `concepts` / `sets`; a `<dt>` label and a `<dd>` number |
+| `flashcards-reviewed` | the list's "Cards reviewed" chart: the course's cards by the local day of their latest review, the last seven days |
+| `flashcards-sets` / `flashcards-sets-sort` | the "Your sets" list and its sort menu button (Most recent / Name / Most due) |
+| `flashcards-deck-{deckId}` | one row of "Your sets" (`home/SetRow.tsx`), suffixed with the saved set's id, or `auto:all` ("All of {course}": every concept of the course, never generates); its parts `flashcards-practice-{deckId}` and `flashcards-deck-menu-{deckId}` |
+| `flashcards-build-by-hand` | the list's last row, "Build a set by hand": the builder with nothing ticked |
+| `flashcards-import` | the list header's Import button (the import dialog) |
+| `flashcards-deck-name` | in the builder's and a review's header (`screens/Flashcards.tsx`), what is being reviewed or built: the deck's title in a review, "New set" / the set's name in the builder. Absent on the list |
 | `flashcards-card` | the review's flip card (`review/Review.tsx`); `data-flipped` says which face is up. Holds both faces' text |
 | `flashcards-topic` | the card's topic, on its front face (absent for a card with none) |
 | `flashcards-review-embedded` | the review embedded in the Tutor's artifacts pane (`Review`'s `embedded`): its root, which holds the focus its keys need (Space / arrows / 1-2-3 are heard only inside it). The card, ratings, tally and summary inside keep the ids above |
 | `flashcards-review-open` | the embedded review's one link out, "Open in Flashcards", in its top bar (absent while `hide_study`) |
 | `flashcards-review-back` / `flashcards-review-next` | the embedded review's Back / Next buttons under the ratings (the ← → keys' twins; move without rating, disabled at either end of the deck). Embedded only: the Flashcards page keeps its shortcut line there |
 | `flashcards-selection` | the builder tray's headline (`home/Tray.tsx`): "{n} concepts · {m} cards" for what is ticked |
-| `back-link` | the header's one way back, last in its actions (`BackLink.tsx`, shared by the Quiz, Flashcards and Study Guide headers): a link to Study on a tool's home, a button ("All sets" / "Back") inside a review or the builder |
+| `back-link` | the header's one way back, last in its actions (`BackLink.tsx`, shared by the Quiz, Flashcards and Study Guide headers): a link to Study on a tool's home, a button ("All sets" / "Back") inside a review or the builder. The Flashcards list's own way back is the Study shell's `study-list-back` (plus a "Back to …" link when opened with `return=`) |
 
 ### `library`
 
