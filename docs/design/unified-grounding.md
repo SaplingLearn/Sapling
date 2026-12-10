@@ -77,7 +77,11 @@ keeps working. A gather never raises.
 Documents come from `offering_id` alone when given, else STRICTLY the
 course's offering for `semester`, else every offering of the course
 (flashcards' rules, `offerings.py`). A course named only by name is matched
-against the student's enrolled courses (`enrolled_course_by_name`).
+against the student's enrolled courses (`enrolled_course_by_name`). The
+course's index has no term (chunks are keyed on the BU code), so when
+`offering_id` or `semester` narrows the documents, a course-wide passages
+read is skipped rather than serving another term's passages; a
+documents-scope read follows the narrowed documents and is kept.
 
 The readers are public for a feature that reads in stages or must refuse on
 a failed read (the study guide does both): `aread_documents`/
@@ -101,6 +105,10 @@ uploaded or is a recorded contributor to (`_own_chunk_ids`, ids only; a
 failed ownership read is a failed retrieval with no rows), and
 `query_embedding_enabled()` lets a documents read skip its database reads in
 function mode.
+`retrieve_document_chunks`' ledger scan (at most 400 chunks) gives every
+document its share once the documents produced more than that: one read per
+document of an equal share, in chunk-id order, so a guide over many
+lectures never ranks only the oldest ones.
 
 Each feature keeps a named profile in `services/grounding/profiles.py`
 (`study_guide(...)` with its parts `study_guide_documents`/
@@ -148,7 +156,7 @@ over `profiles.flashcards(topic, weak_concepts=...)`: the student's own
 documents of the course's offerings (strictly the `semester`'s when one is
 picked), 50 newest, summary + concept notes, no budget; 4 passages for the
 topic over the course's index (class pool + own rows, 2,000 characters
-each); and the A160 skill's 15 weakest concepts (Not started as 0, weakest
+each; none when a `semester` is picked, the index has no term); and the A160 skill's 15 weakest concepts (Not started as 0, weakest
 first, then the cap). The feature keeps two rules of its own: a topic that is
 itself one of the course's concepts gets no other weak concepts, and an
 on-topic deck (the Tutor's) makes no learner read. No course means no

@@ -297,6 +297,24 @@ def test_own_rows_only_fails_closed(index, monkeypatch):
     assert got.passages == () and got.failed
 
 
+def test_a_term_scoped_gather_reads_no_course_passages(index, monkeypatch):
+    """The course's index spans every term (course_chunks are keyed on the BU
+    code, with no term), so a deck the student scoped to Fall 2025 must not
+    be handed Spring 2026 passages: the course-wide read is skipped."""
+    monkeypatch.setattr(offerings, "offering_ids_for", lambda course, **kw: [OLD_OFFERING])
+    spec = grounding.profiles.flashcards("loops", weak_concepts=False)
+
+    scoped = gathering.gather(ME, COURSE, spec, semester="Fall 2025")
+    assert scoped.passages == () and index.sent == []
+    assert not scoped.diagnostics.passages_failed and not scoped.diagnostics.passages_skipped
+    one_offering = run(grounding.agather(ME, COURSE, spec, offering_id=OLD_OFFERING))
+    assert one_offering.passages == () and index.sent == []
+
+    # Unscoped, the deck reads the course's passages as before.
+    whole = gathering.gather(ME, COURSE, spec)
+    assert [p.id for p in whole.passages] == ["c-theirs", "c-mine", "c-both"]
+
+
 def test_document_passages_read_only_the_readers_own_documents_and_rows(db, monkeypatch):
     _doc(db, "d1", created_at="2026-09-01", summary="Mine.")
     _doc(db, "d-theirs", created_at="2026-09-02", user_id=CLASSMATE, summary="Theirs.")
@@ -324,6 +342,34 @@ def test_document_passages_read_only_the_readers_own_documents_and_rows(db, monk
     # contributed to: include_shared=False drops it.
     assert [(p.id, p.doc_id) for p in got.passages] == [("a1", "d1"), ("a3", "d1")]
     assert {len(p.text) for p in got.passages} == {2_000}
+
+
+def test_a_many_document_scan_gives_every_document_its_share(db):
+    """A guide's section reads the chosen documents' chunk ledger. One
+    unordered read capped at the scan bound returns whichever rows come first
+    (the oldest documents'), so the newest lectures were never ranked."""
+    docs = [f"lecture-{n:02d}" for n in range(30)]
+    for doc in docs:  # oldest first, the order the store would hand rows back
+        for n in range(50):
+            db.add("course_chunk_sources", chunk_id=f"{doc}-c{n:02d}", doc_id=doc)
+
+    sources = rag_service._document_chunk_ids(docs)
+
+    assert len(sources) <= rag_service._DOCUMENT_SCAN_MAX
+    per_doc = {doc: sum(1 for d in sources.values() if d == doc) for doc in docs}
+    share = rag_service._DOCUMENT_SCAN_MAX // len(docs)
+    assert all(count == share for count in per_doc.values()), per_doc
+
+
+def test_a_scan_under_the_bound_is_one_read(db):
+    for doc in ("d1", "d2"):
+        for n in range(5):
+            db.add("course_chunk_sources", chunk_id=f"{doc}-c{n}", doc_id=doc)
+
+    sources = rag_service._document_chunk_ids(["d1", "d2"])
+
+    assert len(sources) == 10
+    assert [name for name, _ in db.reads] == ["course_chunk_sources"]
 
 
 def test_document_passages_with_embeddings_off_are_skipped_without_a_read(db, monkeypatch):

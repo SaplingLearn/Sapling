@@ -801,14 +801,35 @@ _DOCUMENT_SCAN_MAX = 400
 _ID_READ_BATCH = 100
 
 
-def _document_chunk_ids(document_ids: list[str]) -> dict[str, str]:
-    """{chunk id: document id} for the chunks the documents produced (the #758
-    `course_chunk_sources` ledger), at most `_DOCUMENT_SCAN_MAX`."""
+def _ledger_rows(document_ids: list[str], limit: int, *, order: str | None = None) -> dict[str, str]:
     in_docs = f"in.({','.join(pg_quote_value(d) for d in document_ids)})"
     rows = table("course_chunk_sources").select(
-        "chunk_id,doc_id", filters={"doc_id": in_docs}, limit=_DOCUMENT_SCAN_MAX,
+        "chunk_id,doc_id", filters={"doc_id": in_docs}, order=order, limit=limit,
     ) or []
     return {r["chunk_id"]: r["doc_id"] for r in rows if r.get("chunk_id") and r.get("doc_id")}
+
+
+def _document_chunk_ids(document_ids: list[str]) -> dict[str, str]:
+    """{chunk id: document id} for the chunks the documents produced (the #758
+    `course_chunk_sources` ledger), at most `_DOCUMENT_SCAN_MAX`, every
+    document its share.
+
+    One read when the documents produced no more than the bound. Past it, one
+    read per document of an equal share of the bound: a single capped read is
+    unordered, so it would return whichever rows come first (usually the
+    oldest documents') and leave whole documents out of the ranking. Within a
+    document the share is taken in chunk-id order, and chunk ids are content
+    hashes, so it is a stable spread over the document rather than its first
+    part.
+    """
+    first = _ledger_rows(document_ids, _DOCUMENT_SCAN_MAX + 1)
+    if len(first) <= _DOCUMENT_SCAN_MAX:
+        return first
+    share = max(1, _DOCUMENT_SCAN_MAX // len(document_ids))
+    out: dict[str, str] = {}
+    for doc in document_ids:
+        out.update(_ledger_rows([doc], share, order="chunk_id"))
+    return out
 
 
 def _chunk_embeddings(chunk_ids: list[str]) -> dict[str, list[float]]:

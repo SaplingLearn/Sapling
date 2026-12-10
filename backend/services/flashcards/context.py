@@ -22,6 +22,10 @@ always the student's own live rows, at most 50, newest first:
   the CURRENT term's offering at upload time, so a single-offering read loses
   last term's notes at rollover.
 
+Passages are retrieved over the course's whole index, which has no term, so
+a deck with a ``semester`` gets none (the base skips the read) rather than
+another term's.
+
 No course (a free-text topic, or a name the student is not enrolled in) means
 NO documents, NO passages and NO weak concepts, with or without a semester.
 Documents used to fall back to every document the student owns, and weak

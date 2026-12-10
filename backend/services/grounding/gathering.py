@@ -14,7 +14,7 @@ from services.grounding import learner as learner_reader
 from services.grounding import offerings
 from services.grounding import passages as passages_reader
 from services.grounding.bundle import Diagnostics, Grounding, Learner, Passages, SourceDoc
-from services.grounding.spec import GroundingSpec
+from services.grounding.spec import GroundingSpec, PassageRead
 from services.tool_signals import Expect, report_empty_result, report_empty_result_async
 
 logger = logging.getLogger(__name__)
@@ -64,6 +64,18 @@ def _failed(feature: str, part: str) -> None:
                    exc_info=True)
 
 
+def _passages_read(spec: GroundingSpec, *, narrowed: bool) -> PassageRead | None:
+    """``spec.passages``, or None when it is not to be read. A course-wide read is skipped when
+    the documents were narrowed to one offering or one term: the course's
+    index is keyed on the BU code with no term, so it would hand a deck
+    scoped to Fall 2025 another term's passages. A documents-scope read
+    follows the narrowed documents and is kept."""
+    read = spec.passages
+    if read is None or (narrowed and read.scope == "course"):
+        return None
+    return read
+
+
 async def agather(
     user_id: str,
     course_id: str | None,
@@ -77,7 +89,8 @@ async def agather(
     ``course_id`` is the abstract course (None: the offering's course).
     Documents come from ``offering_id`` alone when given, else the course's
     offering for ``semester`` (strictly), else every offering of the course
-    (`offerings.offering_ids_for`)."""
+    (`offerings.offering_ids_for`). With ``offering_id`` or ``semester`` a
+    course-wide passages read is skipped (`_passages_read`)."""
     feature, failed = spec.feature, {}
     if not course_id and offering_id:
         try:
@@ -97,9 +110,10 @@ async def agather(
             _failed(feature, "documents")
             failed["documents"] = True
     found = Passages()
-    if spec.passages is not None:
+    read = _passages_read(spec, narrowed=bool(offering_id or semester))
+    if read is not None:
         found = await passages_reader.aread_passages(
-            user_id, spec.passages, course_id=course_id,
+            user_id, read, course_id=course_id,
             document_ids=[s.id for s in sources], feature=feature,
         )
     learned = Learner()
@@ -140,9 +154,10 @@ def gather(
             _failed(feature, "documents")
             failed["documents"] = True
     found = Passages()
-    if spec.passages is not None:
+    read = _passages_read(spec, narrowed=bool(offering_id or semester))
+    if read is not None:
         found = passages_reader.read_passages(
-            user_id, spec.passages, course_id=course_id,
+            user_id, read, course_id=course_id,
             document_ids=[s.id for s in sources], feature=feature,
         )
     learned = Learner()
