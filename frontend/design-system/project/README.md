@@ -83,6 +83,7 @@ Do not use: gradient text, purple-to-blue gradients, neon or cyan accents, "AI-p
 - `--z-popover`: not a token this format holds
 - `--z-overlay`: not a token this format holds
 - `--z-modal`: not a token this format holds
+- `--z-tour`: not a token this format holds
 - `--z-toast`: not a token this format holds
 - `--ease`: motion
 - `--dur-fast`: motion
