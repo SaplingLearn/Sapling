@@ -18,8 +18,12 @@
  *                        course has no current outline (routes/topic_checklist.py)
  *   exam coverage ...... the same checklist (`assessment_concepts`)
  *
- * Its three tool buttons leave for pages of their own (@/lib/toolHrefs):
- * Study Guide -> /study/guide, Flashcards -> /flashcards, Quiz -> /quiz.
+ * Layout (2026-12, "2b"): the Study sidebar (title, course, what the page is
+ * about, the daily goal) beside the main column: the green hero (readiness
+ * and Up Next), then the concept list beside the study tools. On a narrow
+ * container the sidebar stacks above the rest. The study tools leave for
+ * pages of their own (@/lib/toolHrefs): Study Guide -> /study/guide,
+ * Flashcards -> /flashcards, Quiz -> /quiz.
  */
 import React from "react";
 import { useFlagMap } from "@/context/FlagsContext";
@@ -27,27 +31,23 @@ import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
 import type { StudyNext } from "@/lib/studyApi";
 import type { AssessmentConcepts, ChecklistTopic } from "@/lib/topicChecklistApi";
-import { DailyGoalCard } from "./DailyGoalCard";
+import { cn } from "@/lib/cn";
+import { ConceptList } from "./ConceptList";
 import { DatesEditorModal } from "./DatesEditorModal";
-import { ExamTabs } from "./ExamTabs";
 import { FocusCard, FocusEmpty } from "./FocusCard";
-import { HubHeader } from "./HubHeader";
-import { assessmentsForCourse, cardsFor, upcomingOf, type FlashcardRow } from "./hubModel";
-import { READINESS_ID } from "./hubUi";
+import { assessmentsForCourse, cardsFor, readinessMeta, upcomingOf, type FlashcardRow } from "./hubModel";
 import { QuizV2ResumeRail } from "../quizV2/QuizV2ResumeRail";
 import { QuickReviews } from "./QuickReviews";
-import { ReadinessBand } from "./ReadinessBand";
-import { RecentActivity, RecentActivityModal } from "./RecentActivity";
-import { Roadmap } from "./Roadmap";
+import { ReadinessHero } from "./ReadinessHero";
 import s from "./StudyHub.module.css";
 import { StudyHubSkeleton } from "./StudyHubSkeleton";
-import type { Assessment } from "./studyModel";
+import { StudySidebar } from "./StudySidebar";
+import { StudyTools } from "./StudyTools";
 import { useDatesEditor, useSelectAddedExam } from "./useDatesEditor";
-import { useFlip } from "./useFlip";
 import { COURSE_PICKED, examPicked, useHubState, type HubState, type SetHub } from "./useHubState";
 import { useHubView } from "./useHubView";
 import { useConceptGraph, useCourseOutline, useStudyNext, useStudyRecords, type StudyGraph, type StudyRecords } from "./useStudyData";
-import { useToolNav } from "./useToolNav";
+import { useToolNav, type ToolNav } from "./useToolNav";
 
 export interface StudyHubProps {
   courses: EnrolledCourse[];
@@ -61,8 +61,8 @@ export interface StudyHubProps {
   isMobile: boolean;
   /** Test seam: a fixed "now". */
   today?: Date;
-  /** The learning loop's reviews as compact rows in the rail, under Quick
-   *  Reviews (each opens in a modal), so the hub keeps its layout. */
+  /** The learning loop's reviews as compact rows under the concept list, in
+   *  Quick Reviews' place (each opens in a modal), so the hub keeps its layout. */
   railReviews?: React.ReactNode;
 }
 
@@ -146,7 +146,7 @@ function HubPage(props: {
   closeTileMenu: (conceptId: string) => void;
   railReviews?: React.ReactNode;
 }) {
-  const { course, userId, today, isMobile, quizShown, tutorShown, records, st, set } = props;
+  const { course, userId, today, isMobile, records, st, set } = props;
   const cid = course.course_id;
   const view = useHubView({
     course, graph: props.graph, cards: props.cards, records,
@@ -161,84 +161,73 @@ function HubPage(props: {
   const selectExam = React.useCallback((id: string) => set(examPicked(id)), [set]);
   useSelectAddedExam(editor, view.exams, selectExam);
 
-  /** Dated work still ahead for a course: the count on its picker row. */
-  const upcomingIn = (id: string) => upcomingOf(assessmentsForCourse(records.assignments, id), today).length;
-  const openDates = (withNewRow: boolean) => {
-    editor.open(withNewRow);
-    set({ menu: null });
+  /** Dated work still ahead for a course: the note on its picker row. */
+  const courseNote = (c: EnrolledCourse) => {
+    const n = upcomingOf(assessmentsForCourse(records.assignments, c.course_id), today).length;
+    return n > 0 ? `${n} upcoming` : null;
   };
-  /** A deadline in the bell: an exam or quiz selects its tab, homework has none. */
-  const pickDeadline = (item: Assessment) =>
-    set(item.type === "Homework" ? { menu: null } : { menu: null, exam: item.id, topic: null, lvl: null });
-  /** A concept named on a Recent Activity row: select it, if it is still on the roadmap. */
-  const pickConcept = (id: string) => {
-    if (view.byId.has(id)) set({ topic: id, recentOpen: false });
-  };
+
+  return (
+    // The hub's own container: the sidebar sits beside the main column once
+    // the HUB is wide enough, whichever state the side nav is in.
+    <div className={cn(s.page, "@container/hub")}>
+      <div className={cn(s.hubType, "flex flex-col gap-6 px-5 pt-2 pb-4 @3xl/hub:px-8 @3xl/hub:pt-4.5 @3xl/hub:pb-6 @4xl/hub:flex-row @4xl/hub:gap-8",
+        nav.leaving && s.leaving)}>
+        <StudySidebar courses={props.courses} courseId={cid} onPickCourse={props.onPickCourse} courseNote={courseNote}
+          groups={view.sidebar} selectedId={view.exam?.id ?? null} onSelect={selectExam} onAdd={() => editor.open(true)}
+          daily={records.daily} onSaveGoal={records.saveGoal} />
+        <MainColumn {...props} view={view} nav={nav} />
+        {editor.drafts && <DatesEditorModal editor={editor} drafts={editor.drafts} course={course} isMobile={isMobile} />}
+      </div>
+    </div>
+  );
+}
+
+/** The hero, then the concept list beside the study tools. */
+function MainColumn(props: React.ComponentProps<typeof HubPage> & { view: ReturnType<typeof useHubView>; nav: ToolNav }) {
+  const { course, today, quizShown, tutorShown, st, set, view, nav } = props;
+  const cid = course.course_id;
+  const { focus } = view;
   const reviewsHref = nav.cardsHref(view.reviews.map(x => x.t.name));
   // W8.3b: Due Reviews offer Quiz beside Flashcards when learner-next has a due
   // bucket and quiz is shown; else the single Flashcards CTA.
   const dueQuizHref = view.reviewsQuizHref && quizShown ? view.reviewsQuizHref : null;
-  const { focus } = view;
-  // A change of exam moves the band and the Up Next block to their new state
-  // (the roadmap below does the same, on the same clock: ./hubMotion.ts).
-  const readiness = React.useRef<HTMLElement | null>(null);
-  useFlip(readiness, view.exam?.id ?? "");
-
+  // The count is the exam's own only once the outline says what it covers.
+  const meta = readinessMeta(view.exam, view.band.concepts.length, !!view.scope && !view.scopePending, today);
   return (
-    <div className={`${s.shell} ${s.page}`}>
-      <div className={nav.leaving ? `${s.hub} ${s.hubType} ${s.leaving}` : `${s.hub} ${s.hubType}`}>
-        <HubHeader courses={props.courses} courseId={cid} onPickCourse={props.onPickCourse} upcomingIn={upcomingIn}
-          isMobile={isMobile} quizShown={quizShown} onTool={tool => nav.leaveTo(nav.toolHome(tool))} />
-
-        <ExamTabs courseId={cid} courseLabel={view.label} exams={view.exams} exam={view.exam} upcoming={view.upcoming} soon={view.soon} today={today}
-          bellOpen={st.menu === "bell"} onBell={open => set({ menu: open ? "bell" : null })}
-          onSelectExam={selectExam} conceptCount={view.topics.length} onPickDeadline={pickDeadline} onAdd={() => openDates(true)} onManage={() => openDates(false)} />
-
-        {/* Re-keyed on the course only: a course change turns the page (the
-            entrance), a change of exam is tweened in place by useFlip. Positioned
-            and packed to the top because useFlip measures against this box and
-            tweens its height. */}
-        <section ref={readiness} id={READINESS_ID} aria-label="Readiness" key={cid} className={`${s.areaReady} ${s.readyGrid} ${s.paneEnter} ${s.readySection}`}>
-          <ReadinessBand label={view.band.label} note={view.band.note} concepts={view.band.concepts} ready={view.ready}
-            selectedId={view.sel?.id ?? null} level={st.lvl} onSelect={id => set({ topic: id })} onLevel={lvl => set({ lvl })} />
-          {focus
-            ? <FocusCard concept={focus} upNext={focus.id === view.rec?.id} masteredExam={view.masteredExam} prereqs={view.focusPrereqs}
-                cardCount={cardsFor(view.cardCount, focus.name)} quizShown={quizShown} tutorShown={tutorShown} nav={nav} />
-            : <FocusEmpty hasConcepts={view.topics.length > 0} pending={view.scopePending} />}
-        </section>
-
-        {/* No columns until the outline is the SELECTED course's. The graph is
-            loaded per semester and survives a course switch, so the roadmap
-            had concepts but no categories for a moment and drew every one of
-            them under the layer fallback — all stacked in "Foundations" with a
-            generic "Core Methods" — before the real categories replaced it. */}
-        <Roadmap key={`roadmap:${cid}`} columns={props.outlineReady ? view.columns : []} pending={!props.outlineReady} scope={view.scope} cards={view.cardCount} tileMenu={st.tileMenu} openCols={st.openCols}
-          quizShown={quizShown} nav={nav} set={set} closeTileMenu={props.closeTileMenu} />
-
-        {/* The 40px side bleed (padding + negative margin, in the stylesheet so
-            the narrow layout can drop it) gives the Quick Reviews pop-up's drop
-            shadow room to fade out; it sits in the 56px column gap. */}
-        <aside aria-label="Activity" className={`${s.areaRail} ${s.rail}`}>
+    // Its own container: the hero splits in two, and the list sits beside the
+    // tools, once THIS column is wide enough.
+    <div className="@container/main flex min-w-0 flex-1 flex-col gap-3 @4xl/hub:pt-1.5">
+      {/* Re-keyed on the course only: a course change turns the page (the
+          entrance), a change of exam is tweened in place (useFlip). */}
+      <ReadinessHero key={cid} scopeKey={view.exam?.id ?? ""} label={view.band.label} meta={meta} note={view.band.note}
+        concepts={view.band.concepts} ready={view.ready} selectedId={view.sel?.id ?? null} level={st.lvl}
+        onSelect={id => set({ topic: id })} onLevel={lvl => set({ lvl })}>
+        {focus
+          ? <FocusCard concept={focus} upNext={focus.id === view.rec?.id} masteredExam={view.masteredExam} prereqs={view.focusPrereqs}
+              cardCount={cardsFor(view.cardCount, focus.name)} quizShown={quizShown} tutorShown={tutorShown} nav={nav} />
+          : <FocusEmpty hasConcepts={view.topics.length > 0} pending={view.scopePending} />}
+      </ReadinessHero>
+      <div className="grid gap-6 pt-3 @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          {/* No groups until the outline is the SELECTED course's. The graph is
+              loaded per semester and survives a course switch, so the list
+              had concepts but no categories for a moment and drew every one
+              of them under the layer fallback before the real categories
+              replaced it. */}
+          <ConceptList key={`concepts:${cid}`} groups={props.outlineReady ? view.columns : []} pending={!props.outlineReady} scopeId={view.scope?.id ?? null}
+            cards={view.cardCount} tileMenu={st.tileMenu} openCols={st.openCols} quizShown={quizShown} nav={nav} set={set} closeTileMenu={props.closeTileMenu} />
           {/* §9.6: a quiz left half-finished, offered back. Renders nothing
               unless the student has one. */}
-          {quizShown && <QuizV2ResumeRail courseId={course.course_id} />}
-          <section aria-label="Daily goal" className={s.dailyGoal}>
-            <DailyGoalCard daily={records.daily} onSave={records.saveGoal} />
-            {/* One review row (owner, 2026-12-01): the learning loop's Review,
-                when the page passes it, takes Quick Reviews' place. */}
-            {props.railReviews ?? (
-              <QuickReviews reviews={view.reviews} courseLabel={view.label} fsrsDue={view.reviewsFsrsDue}
-                reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
-            )}
-          </section>
-          <RecentActivity rows={view.recent} onPickConcept={pickConcept} onShowAll={() => set({ recentOpen: true })} />
-        </aside>
-
-        {st.recentOpen && (
-          <RecentActivityModal rows={view.recent} courseLabel={view.label} isMobile={isMobile}
-            onPickConcept={pickConcept} onClose={() => set({ recentOpen: false })} />
-        )}
-        {editor.drafts && <DatesEditorModal editor={editor} drafts={editor.drafts} course={course} isMobile={isMobile} />}
+          {quizShown && <QuizV2ResumeRail courseId={cid} />}
+          {/* One review row (owner, 2026-12-01): the learning loop's Review,
+              when the page passes it, takes Quick Reviews' place. */}
+          {props.railReviews ?? (
+            <QuickReviews reviews={view.reviews} courseLabel={view.label} fsrsDue={view.reviewsFsrsDue}
+              reviewHref={reviewsHref} quizHref={dueQuizHref} onNavigate={nav.leaveTo} />
+          )}
+        </div>
+        <StudyTools nav={nav} quizShown={quizShown} courseLabel={view.label} />
       </div>
     </div>
   );

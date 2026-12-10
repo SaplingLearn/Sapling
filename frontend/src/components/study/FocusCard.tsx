@@ -1,13 +1,14 @@
 "use client";
 /**
- * The Up Next block beside the readiness figure: the concept to work on (the
+ * The Up Next half of the hub's green hero (./ReadinessHero.tsx, which gives
+ * it its fill): the concept to work on (the
  * clicked one, else the head of the selected exam's study queue), what it
  * rests on, and the ways straight into it. With nothing to work on it says
  * why instead.
  *
  * It follows the CLICKED concept, never the hovered one: it is in flow above
- * the roadmap and changes height with the concept, so previewing the hovered
- * tile here pushed the whole roadmap up or down under the pointer.
+ * the concept list and changes height with the concept, so previewing the
+ * hovered row here pushed the whole list up or down under the pointer.
  *
  * On a change of exam the block stays where it is and its content is
  * crossfaded by the hub's useFlip (the `data-flip` parts; the body's key
@@ -36,8 +37,8 @@ const PREREQ_GAP = 6;
 const GAP_MARK_W = GAP_MARK_ICON + GAP_MARK_PAD * 2 + PREREQ_GAP;
 /** The same two numbers, handed to the stylesheet (FocusCard.module.css). */
 const LINE_VARS = { "--prereq-gap": `${PREREQ_GAP}px`, "--gap-mark-pad": `${GAP_MARK_PAD}px` } as React.CSSProperties;
-/** The mastery ring's geometry (SVG user units: its 72px box). */
-const RING = { box: 72, r: 31, stroke: 6.5 } as const;
+/** The mastery ring's geometry (SVG user units: its 44px box). */
+const RING = { box: 44, r: 19.5, stroke: 4 } as const;
 
 function MasteryRing({ concept }: { concept: Concept }) {
   return (
@@ -186,8 +187,8 @@ export function FocusCard({ concept, upNext, masteredExam, prereqs, cardCount, q
             </div>
           </div>
         </div>
-        {/* Straight into this concept. The header's tool buttons open the
-            tools themselves; these start the quiz / deck / tutor on what is up next. */}
+        {/* Straight into this concept. The study tools below open the tools
+            themselves; these start the quiz / deck / tutor on what is up next. */}
         <nav aria-label={`Study ${concept.name}`} className={s.focusActions}>
           {visible.map((ac, i) => (
             <HandoffLink key={ac.key} variant="plain" href={ac.href} testId={ac.testId}

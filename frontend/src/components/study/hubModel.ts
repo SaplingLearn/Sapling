@@ -1,9 +1,10 @@
 /**
  * Pure derivations for the Study hub's own panels, on top of ./studyModel.ts
- * (which turns the graph into concepts): the course's dated work and exam
- * tabs, the roadmap's columns, the Up Next block, Recent Activity and the
- * Exams and Deadlines editor. Nothing here renders or fetches, so every rule
- * the hub applies is testable on its own.
+ * (which turns the graph into concepts): the course's dated work and which
+ * of it can be selected, the concept list's groups, the Up Next block, the
+ * course's recent activity and the Exams and Deadlines editor. Nothing here
+ * renders or fetches, so every rule the hub applies is testable on its own.
+ * (The sidebar's own rows are ./sidebarModel.ts.)
  */
 import type { Assignment, EnrolledCourse } from "@/lib/api";
 import type { AttemptSummary } from "@/lib/quiz/types";
@@ -14,6 +15,7 @@ import { studyGuideReaderHref } from "@/lib/toolHrefs";
 import {
   classifyAssessment,
   daysTo,
+  fmtDow,
   fmtWhen,
   roadmapGroups,
   scoreColor,
@@ -61,20 +63,17 @@ export function assessmentsForCourse(assignments: Assignment[], courseId: string
 export const upcomingOf = (list: Assessment[], today: Date): Assessment[] =>
   list.filter(e => daysTo(e.iso, today) >= 0);
 
-/** How many of those are due within the week: the bell's badge. */
-export const dueThisWeek = (upcoming: Assessment[], today: Date): number =>
-  upcoming.filter(e => daysTo(e.iso, today) <= 7).length;
-
-/** The "All concepts" tab's id: the whole course, the hub's default view. */
+/** The "All concepts" row's id: the whole course, the hub's default view. */
 export const ALL_TAB = "__all__";
 
 /**
- * The exam tabs and the one that is selected.
+ * What the page can be scoped to, and the one that is selected.
  *
- * Every exam and quiz configured for the course gets a tab, past or not (a
- * date in Exams and Deadlines is enough); homework stays in the bell only.
- * Before them sits "All concepts" (`ALL_TAB`), the whole course: it is the
- * default (owner, 2026-12-05), so `exam` is null until an exam is picked.
+ * Every exam and quiz configured for the course can be selected, past or not
+ * (a date in Exams and Deadlines is enough); homework is listed in the
+ * sidebar but does not scope the page. Before them sits "All concepts"
+ * (`ALL_TAB`), the whole course: it is the default (owner, 2026-12-05), so
+ * `exam` is null until an exam is picked.
  */
 export function examTabs(
   list: Assessment[],
@@ -82,6 +81,24 @@ export function examTabs(
 ): { exams: Assessment[]; exam: Assessment | null } {
   const exams = list.filter(e => e.type !== "Homework");
   return { exams, exam: exams.find(e => e.id === selectedId) || null };
+}
+
+/**
+ * The line under the readiness label: the selected exam's date, and how many
+ * concepts the figure is over. The count is left off while the figure is not
+ * the exam's own (nothing linked to it, or its links not read yet): a number
+ * beside the exam's date would read as what is on that exam.
+ */
+export function readinessMeta(
+  exam: Pick<Assessment, "iso"> | null,
+  measured: number,
+  ownFigure: boolean,
+  today: Date,
+): string | null {
+  const count = measured > 0 ? `${measured} ${measured === 1 ? "concept" : "concepts"}` : null;
+  if (!exam) return count;
+  const date = fmtDow(exam.iso, today);
+  return ownFigure && count ? `${date} · ${count}` : date;
 }
 
 // ── which concept the panels are about ───────────────────────────────────────
@@ -313,8 +330,7 @@ export const quickReviewEstimate = (concepts: number) => `~ ${concepts * QUICK_R
 
 // ── recent activity ──────────────────────────────────────────────────────────
 
-/** Recent Activity: rows shown in the rail, and the most "Show all" reveals. */
-export const RECENT_SHOWN = 4;
+/** The most rows `recentActivity` returns. */
 export const RECENT_MAX = 30;
 
 export type RecentKind = "quiz" | "cards" | "guide";
@@ -412,7 +428,10 @@ function guideRows(guides: GuideCard[], courseId: string, today: Date): RecentRo
 }
 
 /**
- * The course's Recent Activity, newest first, at most RECENT_MAX rows: its
+ * The course's recent activity, newest first, at most RECENT_MAX rows. The
+ * hub no longer lists it (the Recent Activity panel left the page with the
+ * 2026-12 layout); it is kept for the study tools' "last quiz / last set"
+ * rows, which read the same history. Its
  * finished quizzes (the older quiz's attempts and quiz v2's sessions, in one
  * order), its flashcard reviews (decks named for one of its concepts or for
  * the course itself, less the cards made for another course) and its study
@@ -476,7 +495,7 @@ export interface DatesPlan {
   update: { id: string; patch: AssignmentPatch }[];
   /** New rows, as the calendar's save takes them (less the course). */
   add: { title: string; due_date: string; assignment_type: string }[];
-  /** The last exam or quiz among the new rows: the tab to open once saved. */
+  /** The last exam or quiz among the new rows: the one to select once saved. */
   addedExam: { title: string; iso: string } | null;
 }
 

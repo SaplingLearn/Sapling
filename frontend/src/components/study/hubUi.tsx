@@ -16,15 +16,10 @@ export const DISPLAY = "var(--font-display)";
 export const SANS = "var(--font-sans)";
 export const LABEL = "var(--font-sans)";
 
-/** The two parts of the page an exam tab re-scopes, by id: the readiness band
- *  with Up Next, and the roadmap (each tab's `aria-controls`). */
-export const READINESS_ID = "study-hub-readiness";
-export const ROADMAP_ID = "study-hub-roadmap";
-
 /** One line, cut with an ellipsis. */
 export const ELLIPSIS: React.CSSProperties = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
 
-/** The surface of the hub's pop-ups (deadlines, tile menu, Quick Reviews). */
+/** The surface of the hub's pop-ups (a concept's menu, Quick Reviews). */
 export const POPOVER: React.CSSProperties = {
   background: "var(--bg-panel)",
   border: "1px solid var(--border)",
@@ -39,8 +34,6 @@ export const TOOL: Record<ToolKey, { title: string; icon: GlyphName; bg: string;
   // No Study Guide tint token: a cream built from the amber, under --warn.
   guide: { title: "Study Guide", icon: "file", bg: "color-mix(in srgb, var(--c-amber) 20%, var(--bg-panel))", fg: "var(--warn)" },
 };
-/** The order the tools are offered in. */
-export const TOOL_ORDER: ToolKey[] = ["quiz", "cards", "guide"];
 
 /** The tools on offer: hide_quiz (#620) hides Quiz everywhere it appears. */
 /** Filter hub actions; `key` may be a ToolKey or an extra action (e.g. learn). */

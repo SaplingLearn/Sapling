@@ -2,7 +2,8 @@
 
 /**
  * The Study hub's Daily Goal card: today's minutes toward the goal, the last
- * seven days, and today's split across quiz / flashcards / tutor.
+ * seven days, and today's split across quiz / flashcards / tutor. The hub
+ * opens it from the sidebar's compact goal (./SidebarGoal.tsx).
  *
  * The goal is edited in place: the target ("30 min") is itself the button,
  * and it turns its line into a row of presets. One tap on a preset saves it;
@@ -218,20 +219,24 @@ function ActivityRows({ today, goal }: { today: StudyDay | undefined; goal: numb
 export function DailyGoalCard({
   daily,
   onSave,
+  bare = false,
 }: {
   daily: StudyDaily | null;
   /** Persist a new goal; resolves true when it saved. */
   onSave: (minutes: number) => Promise<boolean>;
+  /** Inside a surface that already frames and titles it (the Study sidebar's
+   *  dialog): no card of its own, and no "Daily goal" label under the title. */
+  bare?: boolean;
 }) {
   const stats = goalStats(daily);
   const { goal, done } = stats;
   const { edit, targetRef, rowRef, inputRef } = useGoalEdit(goal, onSave);
 
   return (
-    <div className={`card ${s.card}`} data-testid="daily-goal">
+    <div className={bare ? cn(s.card, "p-0") : `card ${s.card}`} data-testid="daily-goal">
       {/* ── today ── */}
       <div className={s.head}>
-        <span className="label-micro">Daily goal</span>
+        {!bare && <span className="label-micro">Daily goal</span>}
         <HeadNote editing={!!edit.editing} stats={stats} />
       </div>
       {/* The goal line: the figure, or one of the editor's two forms in its place. */}

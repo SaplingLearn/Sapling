@@ -1,50 +1,53 @@
 "use client";
 /**
- * One concept on the roadmap. The tile selects the concept (the Up Next block
- * follows it); going INTO a tool for it is the "..." button's menu.
+ * One concept in the hub's concept list: a 34px row with its mastery ring,
+ * its name, the "Next" tag, the prerequisite mark and the "..." button. The
+ * row selects the concept (the Up Next half of the hero follows it); going
+ * INTO a tool for it is the "..." button's menu.
  *
- * The tile is not itself a control: it holds two, the select button (its ring
+ * The row is not itself a control: it holds two, the select button (its ring
  * and name) and the "..." button, side by side. A press anywhere else on it
  * still selects, as the select button's own press does, by bubbling up to it.
+ * The status ("Learning · 52%") is in the select button's name and title; the
+ * row has no room for it as a line of its own.
  */
 import React from "react";
 import Link from "next/link";
+import { cn } from "@/lib/cn";
 import { tileActionsHint, tileCardsLabel, type RoadmapTile as Tile, type TileRelation } from "./hubModel";
 import { Glyph, TOOL, WarnIcon, shownTools } from "./hubUi";
 import rm from "./Roadmap.module.css";
 import s from "./StudyHub.module.css";
-import { NEXT_TAG, RoadmapTileFace } from "./RoadmapParts";
+import { RoadmapRing, roadmapStatusLine } from "./RoadmapParts";
 import type { Concept } from "./studyModel";
 import type { SetHub } from "./useHubState";
 import type { ToolKey, ToolNav } from "./useToolNav";
 
-/* The small tags that ride a tile's top edge (Roadmap.module.css `.tag`). */
+/** A small tag inside the row, after the name. */
+const TAG = "inline-flex h-4 shrink-0 items-center rounded-full px-1.5 font-sans text-xs font-semibold";
 const RELATION_TAG: Record<Exclude<TileRelation, "">, string> = {
-  "Needed First": `${rm.tag} ${rm.tagNeeded}`,
-  Unlocks: `${rm.tag} ${rm.tagUnlocks}`,
+  "Needed First": cn(TAG, "bg-warn-soft text-warn"),
+  Unlocks: cn(TAG, "bg-info-soft text-info"),
 };
 
 /**
- * The open tile menu closes on Esc (focus returns to its "..." button) or on a
- * press anywhere outside its tile. A press on ANOTHER tile closes this one and
- * that tile's click opens its own, so at most one menu is ever open. (This
- * replaced a full-screen click-catcher inside the tile, which lived in the
- * tile's stacking context and so sat under the later tiles it was meant to
- * cover.)
+ * The open menu closes on Esc (focus returns to its "..." button) or on a
+ * press anywhere outside its row. A press on ANOTHER row closes this one and
+ * that row's click opens its own, so at most one menu is ever open.
  */
 function useMenuDismiss(open: boolean, owner: React.RefObject<HTMLDivElement | null>, close: () => void) {
   React.useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      const tile = owner.current;
+      const row = owner.current;
       close();
       // Back to the "..." that opened it.
-      (tile?.querySelector<HTMLElement>("[data-tile-actions]") ?? tile)?.focus();
+      (row?.querySelector<HTMLElement>("[data-tile-actions]") ?? row)?.focus();
     };
     const onDown = (e: Event) => {
-      const tile = owner.current;
-      if (tile && e.target instanceof Node && tile.contains(e.target)) return;
+      const row = owner.current;
+      if (row && e.target instanceof Node && row.contains(e.target)) return;
       close();
     };
     document.addEventListener("keydown", onKey);
@@ -56,20 +59,20 @@ function useMenuDismiss(open: boolean, owner: React.RefObject<HTMLDivElement | n
   }, [open, owner, close]);
 }
 
-/** What rides the tile besides its name: "Next", how it relates to the hot
+/** What rides the row after its name: "Next", how it relates to the hot
  *  concept, and the mark for a prerequisite that is not mastered yet. */
-function TileMarks({ tile }: { tile: Tile }) {
+function RowMarks({ tile }: { tile: Tile }) {
   const { t, isSel, isNext, rel, dim } = tile;
   return (
     <>
-      {isNext && !isSel && <span className={NEXT_TAG}>Next</span>}
+      {isNext && !isSel && <span className={cn(TAG, "bg-brand-forest text-text-on-fill")}>Next</span>}
       {rel && <span className={RELATION_TAG[rel]}>{rel}</span>}
       {!!t.gap && !rel && <span title={t.gap} className={rm.gapMark}><WarnIcon size={14} muted={dim} /></span>}
     </>
   );
 }
 
-function TileMenu({ concept, cardCount, quizShown, nav, onClose }: {
+function RowMenu({ concept, cardCount, quizShown, nav, onClose }: {
   concept: Concept;
   cardCount: number;
   quizShown: boolean;
@@ -89,7 +92,7 @@ function TileMenu({ concept, cardCount, quizShown, nav, onClose }: {
     nav.leaveTo(href);
   };
   return (
-    // A press on an item follows the link; it must not also reach the tile's select.
+    // A press on an item follows the link; it must not also reach the row's select.
     <div role="menu" aria-label={`${concept.name} actions`} className={`${s.pop} ${s.popover} ${rm.menu}`} onClick={e => e.stopPropagation()}>
       {shownTools(actions, quizShown).map(ac => (
         <Link key={ac.label} role="menuitem" href={ac.href} className={`${rm.menuItem} ${s.hoverOption}`} onClick={follow(ac.href)}>
@@ -101,13 +104,14 @@ function TileMenu({ concept, cardCount, quizShown, nav, onClose }: {
   );
 }
 
-const tileClass = (isSel: boolean, isNext: boolean, dim: boolean) => {
-  const dimmed = dim ? ` ${s.tileDim}` : "";
-  if (isSel) return `${s.tile} ${s.tileSel}${dimmed}`;
-  return isNext ? `${s.tile} ${s.tileNext}${dimmed}` : `${s.tile}${dimmed}`;
-};
+const rowFill = (isSel: boolean, isNext: boolean, dim: boolean) =>
+  cn(s.tile, isSel ? s.tileSel : isNext && s.tileNext, dim && s.tileDim);
 
-export function RoadmapTile({ tile, menuOpen, cardCount, quizShown, nav, set, closeTileMenu }: {
+function MoreIcon() {
+  return <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="currentColor"><circle cx="2.5" cy="7" r="1.3" /><circle cx="7" cy="7" r="1.3" /><circle cx="11.5" cy="7" r="1.3" /></svg>;
+}
+
+export function ConceptRow({ tile, menuOpen, cardCount, quizShown, nav, set, closeTileMenu }: {
   tile: Tile;
   menuOpen: boolean;
   /** Flashcards the student already has on this concept. */
@@ -122,25 +126,28 @@ export function RoadmapTile({ tile, menuOpen, cardCount, quizShown, nav, set, cl
   const closeMenu = React.useCallback(() => closeTileMenu(t.id), [closeTileMenu, t.id]);
   useMenuDismiss(menuOpen, owner, closeMenu);
   const toggle = () => set({ topic: isSel ? null : t.id, tileMenu: null });
+  const status = roadmapStatusLine(t);
   return (
-    // Every press on the tile that a control inside it does not keep (the
-    // "..." and its menu stop theirs) selects: the select button's click,
-    // Enter or Space on it (its own click), or a click on the padding or marks.
-    // The tile that owns the open menu is lifted above its siblings, or the next tile paints over the menu.
-    <div ref={owner} data-testid={`tile-${t.id}`} data-flip={`tile:${t.id}`} data-dim={dim || undefined} className={`${tileClass(isSel, isNext, dim)} ${rm.tileBox}${menuOpen ? ` ${s.lifted}` : ""}`}
+    // Every press on the row that a control inside it does not keep (the
+    // "..." and its menu stop theirs) selects. The row that owns the open
+    // menu is lifted above its siblings, or the next row paints over the menu.
+    <div ref={owner} data-testid={`tile-${t.id}`} data-flip={`tile:${t.id}`} data-dim={dim || undefined}
+      className={cn(rowFill(isSel, isNext, dim), "relative flex h-8.5 cursor-pointer items-center gap-2.5 rounded-md px-2.5", menuOpen && s.lifted)}
       onClick={toggle}
       onMouseEnter={() => set({ hover: t.id })} onMouseLeave={() => set({ hover: null })}>
-      {/* No handler of its own: its click bubbles to the tile's. */}
-      <button type="button" aria-pressed={isSel} className={s.tileSelect} data-testid={`study-tile-select-${t.id}`}>
-        <RoadmapTileFace concept={t} dim={dim} />
+      {/* No handler of its own: its click bubbles to the row's. */}
+      <button type="button" aria-pressed={isSel} title={`${t.name} · ${status}`} className={s.tileSelect} data-testid={`study-tile-select-${t.id}`}>
+        <RoadmapRing concept={t} dim={dim} small />
+        <span className={cn("min-w-0 flex-1 truncate font-semibold", dim && "text-text-muted")}>{t.name}</span>
+        <span className="sr-only">, {status}</span>
       </button>
-      <TileMarks tile={tile} />
+      <RowMarks tile={tile} />
       <button type="button" className={s.tileMore} data-testid={`tile-actions-${t.id}`} data-tile-actions=""
         aria-label={`Actions for ${t.name}`} title={tileActionsHint(quizShown)} aria-haspopup="menu" aria-expanded={menuOpen}
         onClick={e => { e.stopPropagation(); set({ topic: t.id, tileMenu: menuOpen ? null : t.id }); }}>
-        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="currentColor"><circle cx="2.5" cy="7" r="1.3" /><circle cx="7" cy="7" r="1.3" /><circle cx="11.5" cy="7" r="1.3" /></svg>
+        <MoreIcon />
       </button>
-      {menuOpen && <TileMenu concept={t} cardCount={cardCount} quizShown={quizShown} nav={nav} onClose={() => set({ tileMenu: null })} />}
+      {menuOpen && <RowMenu concept={t} cardCount={cardCount} quizShown={quizShown} nav={nav} onClose={() => set({ tileMenu: null })} />}
     </div>
   );
 }

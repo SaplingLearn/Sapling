@@ -14,14 +14,12 @@ import {
   cardsOfCourse,
   conceptMarks,
   courseLabel,
-  dueThisWeek,
   examTabs,
   prerequisitesOf,
-  recentActivity,
   roadmapColumns,
-  upcomingOf,
   type FlashcardRow,
 } from "./hubModel";
+import { sidebarGroups } from "./sidebarModel";
 import type { StudyNext } from "@/lib/studyApi";
 import {
   categoriesFromChecklist,
@@ -57,13 +55,12 @@ export function useHubView(input: {
   learnerNext?: StudyNext | null;
 }) {
   const { course, graph, cards, records, outline, links, outlineReady, st, today, learnerNext = null } = input;
-  const { assignments, attempts, quizSessions, guides } = records;
+  const { assignments } = records;
   const cid = course.course_id;
   const label = courseLabel(course);
 
-  // Dated work: the bell lists what is ahead, the tabs are the exams and quizzes.
+  // Dated work: the sidebar lists it, and an exam or quiz can be selected there.
   const list = React.useMemo(() => assessmentsForCourse(assignments, cid), [assignments, cid]);
-  const upcoming = React.useMemo(() => upcomingOf(list, today), [list, today]);
   const { exams, exam } = React.useMemo(() => examTabs(list, st.exam), [list, st.exam]);
 
   // Concepts, in the outline's categories when it has some.
@@ -73,8 +70,8 @@ export function useHubView(input: {
   );
   const byId = React.useMemo(() => new Map(topics.map(t => [t.id, t])), [topics]);
 
-  // What the selected exam covers. The readiness band, the roadmap and Up
-  // Next all follow it; with nothing linked they are the whole course's.
+  // What the selected exam covers. The readiness figure, the concept list and
+  // Up Next all follow it; with nothing linked they are the whole course's.
   // Until the outline is the selected course's, what the exam covers is not
   // known: the band names the exam over no figure yet, and Up Next waits,
   // rather than showing the whole course's figure with "No topics are linked
@@ -112,14 +109,15 @@ export function useHubView(input: {
     if (!learnerNext) return null;
     return dueReviewsQuizHref(cid, reviews.map(x => x.t.id));
   }, [learnerNext, cid, reviews]);
-  const recent = React.useMemo(
-    () => recentActivity({ attempts, sessions: quizSessions, cards, guides, topics, course, today }),
-    [attempts, quizSessions, cards, guides, topics, course, today],
+  // The sidebar's rows: each exam's own readiness, once the outline says what it covers.
+  const sidebar = React.useMemo(
+    () => sidebarGroups({ list, topics, links, linksReady: outlineReady, today }),
+    [list, topics, links, outlineReady, today],
   );
   const cardCount = React.useMemo(() => cardCounts(cardsOfCourse(cards, cid)), [cards, cid]);
 
   return {
-    label, list, upcoming, soon: dueThisWeek(upcoming, today), exams, exam,
+    label, list, exams, exam, sidebar,
     topics, byId, ...marks, scope, scopePending,
     // The exam Up Next has run out of: its queue is the rest of the course's.
     masteredExam: upNext.fallback && scope ? scope.title : null,
@@ -132,6 +130,5 @@ export function useHubView(input: {
     reviewsFsrsDue: learnerNext != null,
     /** W8.3b: Quiz deep link for Due Reviews; null while unread / empty. */
     reviewsQuizHref,
-    recent,
   };
 }

@@ -201,7 +201,7 @@
       "count": 1
     }
   },
-  "src/components/study/RoadmapTile.tsx": {
+  "src/components/study/ConceptRow.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }

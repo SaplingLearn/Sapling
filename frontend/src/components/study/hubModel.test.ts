@@ -12,7 +12,6 @@ import {
   conceptMarks,
   courseLabel,
   draftsOf,
-  dueThisWeek,
   ALL_TAB, examTabs,
   focusCardsLabel,
   newDraft,
@@ -72,11 +71,9 @@ describe("a course's dated work", () => {
     expect(list[2].rawType).toBe("final"); // the stored type rides along
   });
 
-  it("upcoming counts today, and the bell's badge is what is due within the week", () => {
+  it("upcoming counts today", () => {
     const list = [assessment("past", "Exam", 7), assessment("today", "Quiz", 8), assessment("week", "Homework", 15), assessment("far", "Exam", 16)];
-    const upcoming = upcomingOf(list, TODAY);
-    expect(upcoming.map(e => e.id)).toEqual(["today", "week", "far"]);
-    expect(dueThisWeek(upcoming, TODAY)).toBe(2);
+    expect(upcomingOf(list, TODAY).map(e => e.id)).toEqual(["today", "week", "far"]);
   });
 });
 
