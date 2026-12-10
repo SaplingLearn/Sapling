@@ -52,6 +52,13 @@
   --raise-neutral: #e3ddd0;
   --quiz-wait: #d8d1c2;
   --quiz-wait-raise: #c4bcab;
+  --quiz-progress: #688443;
+  --quiz-right: #ebf1ea;
+  --quiz-right-raise: #a9c9b1;
+  --quiz-wrong: #f8f1ee;
+  --quiz-wrong-raise: #e2b3ae;
+  --quiz-part: #fbf3ea;
+  --quiz-part-raise: #e8c3a6;
   --raise-accent: #2f4016;
   --raise-ok: #2b5c3a;
   --raise-info: #2f5870;
