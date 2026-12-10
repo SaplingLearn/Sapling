@@ -3,9 +3,9 @@ decision 2026-12-09; services/quiz_v2/jev.py).
 
 Two judgements: the rubric grade of a written answer
 (`grading/ai.py::grade_rubric`) and the pre-serve item gates
-(`wire._gate`: the A119 concept check and the A124 blind solve). With the
-`quiz_v2_jev` flag off, nothing changes. With it on, Jev answers first and
-Claude answers whatever Jev did not settle confidently.
+(`wire._gate`: the A119 concept check and the A124 blind solve). Where Jev
+cannot be built, nothing changes. Where it can, Jev answers first and Claude
+answers whatever Jev did not settle confidently. There is no flag.
 
 Hermetic: `agents._jev.ask` is replaced by a scripted fake, so no test
 reaches TypeSafe (the conftest transport guard refuses anyway).
@@ -95,10 +95,9 @@ def events(monkeypatch):
 
 @pytest.fixture
 def jev_on(monkeypatch, events):
-    """Real mode, Jev buildable, the flag on for everyone, a budget with room."""
+    """Real mode, Jev buildable, a budget with room."""
     monkeypatch.delenv("SAPLING_MODEL_MODE", raising=False)
     monkeypatch.setattr(decisions, "JEV_ENABLED", True)
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2_JEV", "on")
     monkeypatch.setattr(ai_budget, "check", lambda *a, **k: SimpleNamespace(level="ok"))
     return events
 
@@ -129,18 +128,17 @@ def grade(req=None, d=None):
     return asyncio.run(ai.grade_rubric(req or request(), d or deps()))
 
 
-# ── the flag ────────────────────────────────────────────────────────────────
+# ── when Jev is asked ───────────────────────────────────────────────────────
 
 
-def test_the_flag_is_declared_off_first_and_server_only():
+def test_there_is_no_flag():
     from services import feature_flags as ff
 
-    fd = ff.REGISTRY["quiz_v2_jev"]
-    assert fd.variants == ("off", "on") and fd.client_visible is False
+    assert "quiz_v2_jev" not in ff.REGISTRY
 
 
-def test_flag_off_is_the_claude_path_untouched(monkeypatch, jev_on):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2_JEV", "off")
+def test_jev_off_is_the_claude_path_untouched(monkeypatch, jev_on):
+    monkeypatch.setattr(decisions, "JEV_ENABLED", False)
     fake = script(monkeypatch, all_criteria({}))
     claude = AsyncMock(return_value=grader_result())
     with patch("agents.grader.grade", claude):
@@ -150,16 +148,15 @@ def test_flag_off_is_the_claude_path_untouched(monkeypatch, jev_on):
     assert fallbacks(jev_on) == []
 
 
-def test_jev_that_cannot_be_built_never_reads_the_flag(monkeypatch, events):
-    """Function mode (the E2E lanes) and JEV_ENABLED off: the build guard
-    answers before any flag read, so nothing new happens on those lanes."""
+def test_function_mode_never_reaches_jev(monkeypatch, events):
+    """The E2E lanes: the build guard says no, whatever JEV_ENABLED says."""
     monkeypatch.setenv("SAPLING_MODEL_MODE", "function")
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2_JEV", "on")
     monkeypatch.setattr(decisions, "JEV_ENABLED", True)
-    read = []
-    monkeypatch.setattr("services.feature_flags.explain_off_loop",
-                        AsyncMock(side_effect=lambda *a: read.append(a)))
-    assert asyncio.run(jev.serving("user_42")) is False and read == []
+    assert asyncio.run(jev.serving("user_42")) is False
+
+
+def test_real_mode_with_jev_enabled_serves_it(monkeypatch, jev_on):
+    assert asyncio.run(jev.serving("user_42")) is True
 
 
 # ── grading ─────────────────────────────────────────────────────────────────
@@ -325,8 +322,8 @@ def run_gate(monkeypatch, candidates):
     return out, align, solve
 
 
-def test_gate_flag_off_asks_claude_for_everything(monkeypatch, jev_on):
-    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2_JEV", "off")
+def test_gate_without_jev_asks_claude_for_everything(monkeypatch, jev_on):
+    monkeypatch.setattr(decisions, "JEV_ENABLED", False)
     fake = script(monkeypatch, gate_reply())
     items = [candidate(0), candidate(1, "tf")]
     _out, align, solve = run_gate(monkeypatch, items)

@@ -183,10 +183,6 @@ const FLAG_KILL_SWITCHES = [
   // services/rag_service.py: own-term-first ordering of retrieved chunks. No
   // job reads it today; shared so the switch reads the same everywhere.
   "rag_term_preference",
-  // services/quiz_v2/jev.py: quiz v2's rubric grades and item gates asked of
-  // Jev first (owner decision 2026-12-09). The session build reads it, and
-  // the build can run off the request, so the switch must read the same.
-  "quiz_v2_jev",
   // services/tutor/context_policy.py: skip the tutor's catalog, RAG and
   // graph context on an acknowledgement turn (#639). No job reads it today;
   // shared so the switch reads the same everywhere.

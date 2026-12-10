@@ -716,7 +716,7 @@ def _gate(user_id: str, course_id, concepts: list):
     rather than calling per item. Per item would be two model calls times
     twelve, which is the cost that made the old quiz's verifier unusable.
 
-    With `quiz_v2_jev` on for the student (owner decision 2026-12-09), Jev is
+    Wherever Jev can be built (owner decision 2026-12-09), Jev is
     asked both closed questions first, one small call per item
     (`services/quiz_v2/jev.py::gate_all`); the two Claude batches then run
     only over the checks Jev did not settle, and not at all when it settled
@@ -755,8 +755,8 @@ def _gate(user_id: str, course_id, concepts: list):
 
 async def _jev_gates(candidates, names, *, user_id, course_id) -> tuple[dict, dict]:
     """The gate answers Jev settled, as (slot -> node id, slot -> letter);
-    two empty maps when the flag is off for this student or Jev cannot be
-    built (function mode, `JEV_ENABLED` off). Never raises."""
+    two empty maps when Jev cannot be built (function mode, `JEV_ENABLED`
+    off). Never raises."""
     from services.quiz_v2 import jev
 
     if not candidates or not await jev.serving(user_id):

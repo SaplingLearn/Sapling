@@ -26,8 +26,7 @@ and an answer the screen flags or finds suspicious is graded by Claude alone.
 outside a local APP_ENV until `JEV_PRIVACY_GATE_RECORDED=true`, and every such
 refusal falls back to Claude like any other.
 
-Claude is the fallback for every judgement Jev does not settle: the flag
-`quiz_v2_jev` off (per student; off = exactly the old behaviour), the build
+Claude is the fallback for every judgement Jev does not settle: the build
 guard (`_jev.enabled()`: real model mode AND `JEV_ENABLED`, so function mode
 and the E2E lanes never reach Jev), any `JevUnavailable` (privacy_gate,
 jev_absent, oversize, circuit_open, timeout, transport, http_*, bad_answer) or
@@ -56,7 +55,6 @@ from services.prompt_safety import wrap_untrusted
 logger = logging.getLogger(__name__)
 
 #: services/feature_flags.py REGISTRY; per student.
-FLAG = "quiz_v2_jev"
 
 #: A Jev answer below this falls back to Claude. Never lower than TypeSafe's
 #: own floor (`JEV_MIN_CONFIDENCE`) nor the confidence Claude's own verdict
@@ -93,19 +91,13 @@ _DATA_RULE = (
 _NONE = "none"
 
 
-async def serving(user_id: str | None) -> bool:
-    """Whether Jev is asked first for this student: the build guard (no I/O)
-    and then the flag, read without blocking the loop. Any failure is off."""
-    if not _jev.enabled():
-        return False
-    try:
-        from services import feature_flags
-
-        resolution = await feature_flags.explain_off_loop(FLAG, user_id)
-    except Exception:  # noqa: BLE001 - an unreadable flag is the old behaviour
-        logger.warning("quiz_v2: %s unreadable; serving Claude", FLAG, exc_info=True)
-        return False
-    return resolution.variant == "on"
+async def serving(user_id: str | None = None) -> bool:
+    """Whether Jev is asked first: the build guard alone (real model mode
+    AND `JEV_ENABLED`), no I/O. There is no flag (owner, 2026-12-10): where
+    Jev can be built it is used, and A24's gate and every failure still fall
+    back to Claude. Async, and taking the student, so a per-student switch
+    can come back without touching its callers."""
+    return _jev.enabled()
 
 
 def _flat(text: object) -> str:
@@ -375,7 +367,6 @@ def _decisions(questions: dict) -> list[str]:
 
 
 __all__ = [
-    "FLAG",
     "GATE_CONCURRENCY",
     "MIN_CONFIDENCE",
     "GateAnswers",

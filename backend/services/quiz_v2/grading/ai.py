@@ -26,12 +26,13 @@ and self-assesses, and NOTHING is recorded as evidence — for a right answer
 and a wrong one alike (learning-loop invariant 28). Guessing in either
 direction would bias the belief in a way nobody could see.
 
-**Jev first, behind a flag** (owner decision 2026-12-09, overriding spec §13
-A98 for quiz v2 only). With `quiz_v2_jev` on for the student, the rubric is
-asked of TypeSafe's Jev first — one yes/no Choice per criterion, credit still
+**Jev first** (owner decision 2026-12-09, overriding spec §13 A98 for quiz
+v2 only; no flag since 2026-12-10). Wherever Jev can be built (real model
+mode and `JEV_ENABLED`), the rubric is asked of TypeSafe's Jev first — one yes/no Choice per criterion, credit still
 computed here — after grade()'s own A33 screen; anything Jev does not settle
 confidently, and every answer the screen flags, goes to the loop's grader as
-before (`services/quiz_v2/jev.py`). Flag off is exactly the old path.
+before (`services/quiz_v2/jev.py`). Where Jev cannot be built, this is
+exactly the old path.
 """
 
 from __future__ import annotations
@@ -153,7 +154,7 @@ def undecided(result) -> RubricVerdict:
 
 
 async def _from_jev(request: RubricRequest, deps) -> RubricVerdict | None:
-    """Jev's grade when the `quiz_v2_jev` flag serves it (owner decision
+    """Jev's grade where Jev can be built (owner decision
     2026-12-09, overriding A98 for quiz v2: `services/quiz_v2/jev.py`), or
     None for the loop's grader below. A refusal it reaches is final."""
     from services.quiz_v2 import jev
@@ -164,7 +165,8 @@ async def _from_jev(request: RubricRequest, deps) -> RubricVerdict | None:
 
 
 async def grade_rubric(request: RubricRequest, deps) -> RubricVerdict:
-    """Ask Jev (flag on) and then the loop's grader about one pending part.
+    """Ask Jev (where it can be built) and then the loop's grader about one
+    pending part.
 
     Never raises: every failure is spec §5.4's "couldn't check", because a
     student must not lose an answer to a provider outage.

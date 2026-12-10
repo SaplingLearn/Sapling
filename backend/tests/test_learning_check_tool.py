@@ -1479,7 +1479,7 @@ SANCTIONED_GRADING_CALLERS = frozenset(
         # item, never a stored check item (A145), and the server recomputes
         # the credit from the criteria the grader met.
         "services/quiz_v2/grading/ai.py",
-        # quiz v2 on Jev (owner decision 2026-12-09, flag `quiz_v2_jev`): it
+        # quiz v2 on Jev (owner decision 2026-12-09): it
         # runs the grader's own A33 screen (`pre_grade`, no model run) before
         # asking Jev, so an answer addressed to the grader is refused there
         # exactly as grade() would refuse it, and never reaches Jev.
