@@ -59,6 +59,7 @@ import { SyllabusMotif } from './motifs/syllabus';
 import { TeachBackMotif } from './motifs/teachback';
 import type { MotifEntry, MotifProps } from './motifs/types';
 import { VaultMotif } from './motifs/vault';
+import { WaitlistMotif } from './motifs/waitlist';
 import { artStyleFor, type Look, LookContext, lookFor } from './styles';
 
 /** The plate label's size per face: Caveat's small x-height needs more. */
@@ -105,7 +106,7 @@ function FrameDefs({ p, u }: { p: Look; u: string }) {
   );
 }
 
-function Frame({ label, p, u, children }: { label: string; p: Look; u: string; children: React.ReactNode }) {
+function Frame({ label, p, u, children }: { label: string | null; p: Look; u: string; children: React.ReactNode }) {
   const { background, sketch } = p.style;
   return (
     <div className="absolute inset-0">
@@ -116,9 +117,11 @@ function Frame({ label, p, u, children }: { label: string; p: Look; u: string; c
         {background.texture === 'grain' && <rect width="243" height="158" filter={`url(#${u}-grain)`} opacity={background.textureOpacity} />}
         <g filter={sketch > 0 ? `url(#${u}-sketch)` : undefined}>{children}</g>
       </svg>
-      <span className={cn('absolute left-[5%] top-[6%]', PLATE_CLASS[p.style.label.font])} style={{ color: p.style.colors.plate }}>
-        {label}
-      </span>
+      {label !== null && (
+        <span className={cn('absolute left-[5%] top-[6%]', PLATE_CLASS[p.style.label.font])} style={{ color: p.style.colors.plate }}>
+          {label}
+        </span>
+      )}
     </div>
   );
 }
@@ -155,6 +158,7 @@ const MOTIFS: Record<ArtMotif, MotifEntry> = {
   vault: { label: 'Encryption · At rest', Draw: VaultMotif },
   approach: { label: 'Our approach · How learning sticks', Draw: ApproachMotif },
   context: { label: 'Course context · CS 112', Draw: ContextMotif },
+  waitlist: { label: 'Waitlist · Your spot', Draw: WaitlistMotif },
 };
 
 const FALLBACK: MotifEntry = { label: 'Sapling Journal', Draw: FallbackMotif };
@@ -164,14 +168,14 @@ function motifFor(key: string): MotifEntry {
   return Object.hasOwn(MOTIFS, key) ? MOTIFS[key as ArtMotif] : FALLBACK;
 }
 
-function MotifArt({ motif, style, ls }: { motif: string; style: string | undefined; ls: number }) {
+function MotifArt({ motif, style, ls, plate }: { motif: string; style: string | undefined; ls: number; plate: boolean }) {
   // useId's colons and guillemets are not safe inside url(#…).
   const u = `aa${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { label, Draw } = motifFor(motif);
   const p = lookFor(artStyleFor(style));
   return (
     <LookContext.Provider value={p}>
-      <Frame label={label} p={p} u={u}>
+      <Frame label={plate ? label : null} p={p} u={u}>
         <Draw ls={ls} p={p} u={u} />
       </Frame>
     </LookContext.Provider>
@@ -183,6 +187,7 @@ export function ArticleArt({
   sizes,
   priority = false,
   variant = 'card',
+  label = true,
 }: {
   art: Art;
   /** Passed through to next/image for photo posts. */
@@ -190,9 +195,14 @@ export function ArticleArt({
   priority?: boolean;
   /** `hero` shrinks in-drawing labels to suit the magnified box. */
   variant?: 'card' | 'hero';
+  /**
+   * `false` drops the plate label, for a drawing used as UI art beside its
+   * own heading (the waitlist screens). The journal always shows it.
+   */
+  label?: boolean;
 }) {
   if (art.kind === 'photo') {
     return <Image src={art.src} alt="" fill sizes={sizes} priority={priority} style={{ objectFit: 'cover' }} />;
   }
-  return <MotifArt motif={art.motif} style={art.style} ls={variant === 'hero' ? 0.52 : 1} />;
+  return <MotifArt motif={art.motif} style={art.style} ls={variant === 'hero' ? 0.52 : 1} plate={label} />;
 }

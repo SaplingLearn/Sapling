@@ -78,10 +78,11 @@ test("the beta dialog fits the phone and leads with the form", async ({ page }) 
   expect(box!.width).toBeLessThanOrEqual(VW);
   expect(box!.height).toBeLessThanOrEqual(VH);
   await expect(dialog.getByLabel("Email address")).toBeInViewport();
-  // the brand panel is tablet-and-up; the form is the action
+  // the drawing-and-perks panel is tablet-and-up; on a phone the drawing
+  // sits small above the form, which is the action
   await expect(page.locator(".ld-beta-left")).toBeHidden();
-  // two perks, not three: with all three the card stood 639px tall and
-  // scrolled inside itself
+  await expect(page.locator(".ld-beta-right").getByTestId("waitlist-art")).toBeVisible();
+  // and it all fits: the card does not scroll inside itself
   expect(
     await page.locator(".ld-betacard").evaluate((el) => el.scrollHeight > el.clientHeight + 1),
   ).toBe(false);

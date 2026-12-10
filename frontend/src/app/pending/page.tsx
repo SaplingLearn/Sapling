@@ -7,6 +7,12 @@ import { getPendingStatus, joinWaitlistFromPending } from '@/lib/api';
 import { signInStartPath } from '@/lib/signinStart';
 import { statusOf } from '@/lib/errorMessage';
 import { clearPendingToken, readPendingToken, stashPendingToken } from '@/lib/pendingToken';
+import Link from 'next/link';
+import { SaplingWordmark } from '@/components/SaplingWordmark';
+import { WaitlistArt } from '@/components/journal/WaitlistArt';
+import { PendingContent, type PendingView, viewKey } from '@/components/waitlist/PendingViews';
+import { Eyebrow, QUIET_BUTTON, WaitlistPerks } from '@/components/waitlist/WaitlistParts';
+import { cn } from '@/lib/cn';
 
 /**
  * The approval gate — where a Google sign-in lands when the account isn't
@@ -23,21 +29,26 @@ import { clearPendingToken, readPendingToken, stashPendingToken } from '@/lib/pe
  * #757: once an admin approves the address, the status says so and the page
  * offers a fresh sign-in (the pending token is never a session).
  *
- * The heading changes only for that approved state, so the card doesn't jump
- * while the status loads; otherwise only the body below it changes.
+ * The heading says where they stand: "Join the waitlist" until they are on
+ * it, "You're on the waitlist" once they are (just joined included), "You're
+ * approved" after #757's approval. Only a standing the page cannot read (no
+ * token, an expired one, a network failure) keeps "Your account isn't
+ * approved yet". Each standing's content lives in
+ * components/waitlist/PendingViews.tsx and is announced by the live region
+ * around it. Once on the list it says what happens next, beside the perks
+ * the beta dialog lists (both from `lib/landing/waitlist.ts`).
  *
- * The sapling draws itself once and the message steps in behind it
- * (`.pending-*` in globals.css), settling in ~560ms. One-shot CSS animation on
- * purpose — the global prefers-reduced-motion reset collapses CSS animation
+ * It is a public page in look (`.public-surface`, the moss and leaf tokens,
+ * the wordmark home and a footer), like the beta dialog it pairs with.
+ *
+ * The waitlist drawing (the journal's `waitlist` motif, components/journal)
+ * rises in once and the message steps in behind it (`.pending-*` in
+ * components.css), settling in ~560ms. One-shot CSS animation on purpose:
+ * the global prefers-reduced-motion reset collapses CSS animation
  * automatically, where a JS-driven entrance would have to re-implement that
  * guard itself.
  */
-type View =
-  | { kind: 'loading' }
-  | { kind: 'unknown' }
-  | { kind: 'status'; email: string; onWaitlist: boolean; justJoined: boolean }
-  // #757: approved since this sign-in — only a fresh sign-in can let them in.
-  | { kind: 'approved'; email: string };
+type View = PendingView;
 
 export default function PendingPage() {
   const router = useRouter();
@@ -125,158 +136,65 @@ export default function PendingPage() {
     router.replace('/');
   }
 
+  const status = view.kind === 'status' || view.kind === 'approved';
   return (
     <div
       data-testid="pending-gate"
-      className="min-h-screen flex flex-col items-center justify-center [background:radial-gradient(ellipse_at_top,_var(--accent-soft)_0%,_var(--bg)_60%)] text-text p-6"
+      className="public-surface flex min-h-screen flex-col text-moss-900 [background:radial-gradient(ellipse_at_top,_var(--color-leaf-50)_0%,_var(--color-moss-25)_55%)]"
     >
-      <div
-        className="card pending-card p-(--pad-lg) max-w-110 w-full flex flex-col items-center text-center"
-      >
-        <svg
-          width="56"
-          height="56"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          className="mb-5"
-        >
-          <path
-            className="pending-sprout-body"
-            d="M12 22 Q 5 15 5 9 Q 5 3 12 3 Q 19 3 19 9 Q 19 15 12 22 Z"
-            fill="var(--accent)"
-            opacity={0.2}
-          />
-          {/* pathLength normalises each stroke to one unit, so the draw
-              keyframe can dash it without measuring. Stem and veins are two
-              PATHS rather than subpaths of one: a dash pattern restarts its
-              phase at every `M`, so subpaths of a single path would all draw
-              simultaneously. Split and staggered, the stem leads and the
-              leaves follow — the sapling growing rather than a fade. */}
-          <path
-            className="pending-sprout-stem"
-            pathLength={1}
-            d="M12 22 V 10"
-            stroke="var(--accent)"
-            strokeWidth={1.5}
-            fill="none"
-            strokeLinecap="round"
-          />
-          <path
-            className="pending-sprout-veins"
-            pathLength={1}
-            d="M12 13 Q 8 10 7 7 M12 14 Q 16 11 17 8"
-            stroke="var(--accent)"
-            strokeWidth={1.5}
-            fill="none"
-            strokeLinecap="round"
-          />
-        </svg>
+      <header className="mx-auto flex w-full max-w-5xl items-center px-5 pt-5 md:px-8 md:pt-7">
+        <Link href="/" aria-label="Sapling home" className="rounded-md">
+          <SaplingWordmark width={92} decorative />
+        </Link>
+      </header>
 
-        <h1
-          className="h-serif pending-step anim-d1 text-4xl font-medium mb-2.5"
-        >
-          {view.kind === 'approved' ? "You're approved" : "Your account isn't approved yet"}
-        </h1>
+      <main className="flex flex-1 items-center justify-center px-3 py-6 md:px-6 md:py-10">
+        <div className={cn('card pending-card grid w-full max-w-4xl gap-2 overflow-hidden rounded-xl border-white bg-white p-2 shadow-lg md:grid-cols-2', view.kind === 'approved' && 'ring-4 ring-leaf-100')}>
+          {/* the drawing, and once their standing is known the perks, in an inset panel */}
+          <aside className="flex flex-col justify-center gap-6 rounded-lg bg-leaf-50 p-4 md:p-8">
+            <WaitlistArt className="pending-art aspect-[2/1] rounded-md border border-white shadow-sm md:aspect-video" />
+            {view.kind === 'status' && (
+              <div className="pending-step hidden flex-col gap-4 md:flex">
+                <Eyebrow>On the list you get</Eyebrow>
+                <WaitlistPerks />
+              </div>
+            )}
+          </aside>
 
-        <div
-          className="pending-step anim-d2 flex flex-col items-center gap-4 w-full min-h-18 mb-6"
-          aria-live="polite"
-          aria-busy={view.kind === 'loading'}
-        >
-          {view.kind === 'loading' && (
-            <p data-testid="pending-loading" className="text-[15px] text-text-dim leading-[1.6] m-0 max-w-85">
-              Checking your account…
-            </p>
-          )}
-
-          {view.kind === 'unknown' && (
-            <div data-testid="pending-unknown" className="flex flex-col items-center gap-4 w-full">
-              <p className="text-[15px] text-text-dim leading-[1.6] m-0 max-w-85">
-                Sapling is letting students in a few at a time. Sign in again to see
-                where you stand, or join the waitlist from the home page.
-              </p>
-              <button
-                data-testid="pending-home"
-                className="btn btn--primary"
-                onClick={() => router.replace('/')}
-              >
-                Back to home
-              </button>
+          <section className="flex flex-col justify-center gap-8 px-4 pt-4 pb-3 md:px-8 md:py-8">
+            <div aria-live="polite" aria-busy={view.kind === 'loading'}>
+              <div key={viewKey(view)} className="pending-step">
+                <PendingContent
+                  view={view}
+                  joining={joining}
+                  joinFailed={joinFailed}
+                  onJoin={handleJoin}
+                  onHome={() => router.replace('/')}
+                  onSignInAgain={handleSignInAgain}
+                />
+              </div>
             </div>
-          )}
-
-          {view.kind === 'approved' && (
-            <div data-testid="pending-approved" className="flex flex-col items-center gap-4 w-full">
-              <p className="text-[15px] text-text-dim leading-[1.6] m-0 max-w-85">
-                <strong className="text-text font-semibold">{view.email}</strong> has been let in. Sign in
-                again to start using Sapling.
-              </p>
-              <button
-                data-testid="pending-signin-again"
-                className="btn btn--primary"
-                onClick={handleSignInAgain}
-              >
-                Sign in
-              </button>
-            </div>
-          )}
-
-          {view.kind === 'status' && !view.onWaitlist && (
-            <div data-testid="pending-not-on-waitlist" className="flex flex-col items-center gap-4 w-full">
-              <p className="text-[15px] text-text-dim leading-[1.6] m-0 max-w-85">
-                Sapling is letting students in a few at a time. Join the waitlist as{' '}
-                <strong className="text-text font-semibold">{view.email}</strong>{' '}
-                and we&apos;ll email you
-                when your spot opens.
-              </p>
-              <button
-                data-testid="pending-join"
-                className="btn btn--primary"
-                onClick={handleJoin}
-                disabled={joining}
-                aria-busy={joining}
-              >
-                {joining ? 'Joining…' : 'Join the waitlist'}
-              </button>
-              {joinFailed && (
-                <p
-                  data-testid="pending-join-error"
-                  role="alert"
-                  className="leading-[1.6] m-0 max-w-85 text-md text-err"
-                >
-                  We couldn&apos;t add you to the waitlist. Please try again.
-                </p>
-              )}
-            </div>
-          )}
-
-          {view.kind === 'status' && view.onWaitlist && (
-            <div data-testid="pending-on-waitlist" className="flex flex-col items-center gap-4 w-full">
-              {view.justJoined && (
-                <p
-                  data-testid="pending-joined"
-                  role="status"
-                  className="leading-[1.6] m-0 max-w-85 text-md font-semibold text-accent"
-                >
-                  Done. You&apos;re on the waitlist.
-                </p>
-              )}
-              <p className="text-[15px] text-text-dim leading-[1.6] m-0 max-w-85">
-                You&apos;re on the waitlist as <strong className="text-text font-semibold">{view.email}</strong>.
-                We&apos;ll email you when your spot opens.
-              </p>
-            </div>
-          )}
+            {view.kind === 'status' && (
+              <div className="flex flex-col gap-4 rounded-lg bg-moss-25 p-5 md:hidden">
+                <Eyebrow>On the list you get</Eyebrow>
+                <WaitlistPerks />
+              </div>
+            )}
+            <button data-testid="pending-signout" className={cn(QUIET_BUTTON, 'pending-step anim-d3 self-center')} onClick={handleSignOut}>
+              {status ? 'Use a different account' : 'Sign out'}
+            </button>
+          </section>
         </div>
+      </main>
 
-        <button
-          data-testid="pending-signout"
-          className="btn btn--ghost pending-step anim-d3"
-          onClick={handleSignOut}
-        >
-          {view.kind === 'status' || view.kind === 'approved' ? 'Use a different account' : 'Sign out'}
-        </button>
-      </div>
+      <footer className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-5 pb-6 text-sm text-moss-500 md:px-8">
+        <span>© 2026 Sapling</span>
+        <nav aria-label="Sapling" className="flex gap-5">
+          <Link href="/faq" className="text-moss-500 hover:text-moss-900">FAQ</Link>
+          <Link href="/news" className="text-moss-500 hover:text-moss-900">News</Link>
+          <Link href="/privacy" className="text-moss-500 hover:text-moss-900">Privacy</Link>
+        </nav>
+      </footer>
     </div>
   );
 }

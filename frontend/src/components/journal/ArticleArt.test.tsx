@@ -18,6 +18,7 @@ const LISTED: Record<ArtMotif, true> = {
   vault: true,
   approach: true,
   context: true,
+  waitlist: true,
 };
 const MOTIFS = Object.keys(LISTED) as ArtMotif[];
 
@@ -52,6 +53,16 @@ describe('ArticleArt', () => {
     const sizes = (html: string) => [...html.matchAll(/font-size="([\d.]+)"/g)].map((m) => Number(m[1]));
     expect(sizes(hero)[0]).toBeCloseTo(sizes(card)[0] * 0.52);
     expect(plateLabel(hero)).toBe(plateLabel(card));
+  });
+
+  it('drops the plate label with label={false}, and only the label', () => {
+    const plain = renderToStaticMarkup(<ArticleArt art={{ kind: 'motif', motif: 'waitlist' }} label={false} />);
+    expect(plateLabel(plain)).toBeUndefined();
+    expect(plain).toContain('viewBox="0 0 243 158"');
+    expect(plateLabel(render('waitlist'))).toBe('Waitlist · Your spot');
+    // the drawing itself is unchanged
+    const svg = (html: string) => /<svg[\s\S]*<\/svg>/.exec(html)?.[0].replace(/aa[a-zA-Z0-9_-]+-/g, 'u-');
+    expect(svg(plain)).toBe(svg(render('waitlist')));
   });
 
   it('falls back to a neutral drawing for a motif this build does not have', () => {

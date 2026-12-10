@@ -156,8 +156,9 @@ describe('#741 waitlist standing from the pending token', () => {
     stubPending({ status: notOnList });
     render(<PendingPage />);
     const state = await screen.findByTestId('pending-not-on-waitlist');
-    expect(screen.getByRole('heading').textContent).toBe("Your account isn't approved yet");
-    expect(state.textContent).toContain('nina@bu.edu and we');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Join the waitlist');
+    expect(state.textContent).toContain('Signed in with Google as');
+    expect(state.textContent).toContain('nina@bu.edu');
     expect(screen.getByTestId('pending-join').textContent).toBe('Join the waitlist');
     expect(screen.getByTestId('pending-signout').textContent).toBe('Use a different account');
   });
@@ -167,9 +168,11 @@ describe('#741 waitlist standing from the pending token', () => {
     stubPending({ status: onList });
     render(<PendingPage />);
     const state = await screen.findByTestId('pending-on-waitlist');
-    expect(screen.getByRole('heading').textContent).toBe("Your account isn't approved yet");
-    expect(state.textContent).toContain("You're on the waitlist as nina@bu.edu.");
-    expect(state.textContent).toContain("We'll email you when your spot opens.");
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("You're on the waitlist");
+    expect(state.textContent).toContain("We'll email nina@bu.edu when your spot opens.");
+    // what happens next: the steps, and the perks the beta dialog lists
+    expect(screen.getByRole('region', { name: 'What happens next' }).textContent).toContain('We email you when your spot opens');
+    expect(screen.getAllByText('New features first').length).toBeGreaterThan(0);
     expect(screen.queryByTestId('pending-join')).toBeNull();
     // Arrived already on the list: no "just joined" confirmation.
     expect(screen.queryByTestId('pending-joined')).toBeNull();
@@ -181,7 +184,13 @@ describe('#741 waitlist standing from the pending token', () => {
     render(<PendingPage />);
     fireEvent.click(await screen.findByTestId('pending-join'));
     await screen.findByTestId('pending-on-waitlist');
-    expect(screen.getByTestId('pending-joined').textContent).toContain("You're on the waitlist");
+    // the heading follows: no longer the negative one
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("You're on the waitlist");
+    const joined = screen.getByTestId('pending-joined');
+    expect(joined.getAttribute('role')).toBe('status');
+    expect(joined.textContent).toContain("You're on the waitlist");
+    // announced: the status sits inside the page's polite live region
+    expect(joined.closest('[aria-live="polite"]')).toBeTruthy();
     expect(screen.queryByTestId('pending-join')).toBeNull();
     expect(calls[1]).toEqual({ path: '/api/auth/pending/join', body: { token: 'tok' } });
   });
@@ -215,7 +224,7 @@ describe('#741 waitlist standing from the pending token', () => {
     const calls = stubPending({});
     render(<PendingPage />);
     const state = await screen.findByTestId('pending-unknown');
-    expect(screen.getByRole('heading').textContent).toBe("Your account isn't approved yet");
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("Your account isn't approved yet");
     expect(state.textContent).toContain('Sign in again');
     expect(calls).toHaveLength(0);
     fireEvent.click(screen.getByTestId('pending-home'));
@@ -249,7 +258,7 @@ describe('#757 an approval that lands while the student waits', () => {
     vi.stubGlobal('location', { ...window.location, origin: 'https://app.example', assign });
     render(<PendingPage />);
     const state = await screen.findByTestId('pending-approved');
-    expect(screen.getByRole('heading').textContent).toBe("You're approved");
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("You're approved");
     expect(state.textContent).toContain('nina@bu.edu');
     expect(screen.queryByTestId('pending-join')).toBeNull();
     fireEvent.click(screen.getByTestId('pending-signin-again'));
@@ -264,5 +273,43 @@ describe('#757 an approval that lands while the student waits', () => {
     render(<PendingPage />);
     await screen.findByTestId('pending-on-waitlist');
     expect(screen.queryByTestId('pending-approved')).toBeNull();
+  });
+});
+
+describe('the waitlist page looks like the rest of the public site', () => {
+  it('draws the waitlist illustration without a plate label, and links the wordmark home', () => {
+    render(<PendingPage />);
+    const art = screen.getByTestId('waitlist-art');
+    expect(art.querySelector('svg[viewBox="0 0 243 158"]')).toBeTruthy();
+    expect(art.querySelector('span')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Sapling home' }).getAttribute('href')).toBe('/');
+  });
+
+  it('shows a busy pill and a neutral heading while the status loads', async () => {
+    sessionStorage.setItem(PENDING_TOKEN_KEY, 'tok');
+    stubPending({ status: onList });
+    render(<PendingPage />);
+    expect(screen.getByTestId('pending-loading').textContent).toContain('Checking your account');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('One moment');
+    await screen.findByTestId('pending-on-waitlist');
+  });
+
+  it('offers a fresh sign-in when the standing is unknown', async () => {
+    stubPending({});
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, origin: 'https://app.example', assign });
+    render(<PendingPage />);
+    fireEvent.click(await screen.findByTestId('pending-signin'));
+    expect(assign).toHaveBeenCalledWith('/auth/start');
+  });
+
+  it('lists the same perks as the beta dialog once their standing is known', async () => {
+    sessionStorage.setItem(PENDING_TOKEN_KEY, 'tok');
+    stubPending({ status: notOnList });
+    render(<PendingPage />);
+    await screen.findByTestId('pending-not-on-waitlist');
+    for (const title of ['New features first', 'A say in what we build', 'Notes from the team']) {
+      expect(screen.getAllByText(title).length).toBeGreaterThan(0);
+    }
   });
 });

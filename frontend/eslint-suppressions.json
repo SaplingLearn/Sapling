@@ -94,11 +94,6 @@
       "count": 1
     }
   },
-  "src/components/landing-v5/BetaModal.tsx": {
-    "no-restricted-syntax": {
-      "count": 28
-    }
-  },
   "src/components/landing-v5/IntroOverlay.tsx": {
     "no-restricted-syntax": {
       "count": 2

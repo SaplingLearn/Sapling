@@ -7,7 +7,6 @@
     "src/app/library-notes.css::color": 20,
     "src/app/library-notes.css::css-size": 11,
     "src/app/manifest.ts::color": 2,
-    "src/app/pending/page.tsx::tw-arbitrary": 5,
     "src/app/setting-up/page.tsx::tw-arbitrary": 3,
     "src/components/AchievementUnlockToast.tsx::tw-arbitrary": 1,
     "src/components/AnalyticsCharts.tsx::color": 1,
