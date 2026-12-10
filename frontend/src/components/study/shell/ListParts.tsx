@@ -120,8 +120,8 @@ export function NextAction({ tool, kicker, title, body, chips, primary, secondar
   const { section: H } = useShellHeadings();
   return (
     <section aria-label={label} data-testid={testId}
-      className={cn("@container/next grid min-w-0 content-start gap-4.5 rounded-lg bg-sidenav-bg px-5 py-5 text-sidenav-fg",
-        aside && "@2xl/next:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]", className)}>
+      className={cn("grid min-w-0 content-start gap-4.5 rounded-lg bg-sidenav-bg px-5 py-5 text-sidenav-fg",
+        aside && "@4xl/main:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @4xl/main:gap-x-6", className)}>
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex items-center gap-2.5">
           {/* The tool's own tint (hubUi TOOL): a value read at runtime, so a style. */}
@@ -141,7 +141,7 @@ export function NextAction({ tool, kicker, title, body, chips, primary, secondar
         )}
       </div>
       {aside && (
-        <div className="flex min-w-0 flex-col gap-2 border-t border-sidenav-fg/20 pt-4 @2xl/next:border-t-0 @2xl/next:border-l @2xl/next:pt-0 @2xl/next:pl-6">
+        <div className="flex min-w-0 flex-col gap-2 border-t border-sidenav-fg/20 pt-4 @4xl/main:border-t-0 @4xl/main:border-l @4xl/main:pt-0 @4xl/main:pl-6">
           {aside}
         </div>
       )}

@@ -25,7 +25,7 @@ function Next() {
   // The shimmer is a gradient image: off, so the wash shows.
   const faint = "bg-none bg-sidenav-wash animate-none";
   return (
-    <div className="@container/next grid gap-4.5 rounded-lg bg-sidenav-bg px-5 py-5 @2xl/next:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+    <div className="grid gap-4.5 rounded-lg bg-sidenav-bg px-5 py-5 @4xl/main:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @4xl/main:gap-x-6">
       <div className="flex flex-col gap-3">
         <B className={cn(faint, "h-9 w-48 rounded-sm")} />
         <B className={cn(faint, "h-7 w-3/4 rounded-xs")} />
