@@ -12,7 +12,7 @@
 # re-resolving. CI cannot pass a stale pair silently:
 #   - tests/test_docker_lock_install.py::test_lock_pins_satisfy_requirements_txt
 #     fails when a requirements.txt pin and the lock disagree;
-#   - `pip install --require-hashes -r requirements.lock` (CI, E2E, Docker)
+#   - `pip install --require-hashes -r requirements.lock` (CI, Docker)
 #     fails when a bumped package needs a dependency the lock lacks (no hash)
 #     or a version another pin excludes (resolver conflict).
 # Either way, and before merging ANY pip PR, re-lock on the PR branch so the
@@ -23,7 +23,7 @@
 # (-P only for the packages the PR bumps; everything else keeps its pin.)
 #
 # FRONTEND (npm): frontend/.npmrc pins npm 10.9.x because Cloudflare's
-# builder runs `npm ci` on it. ci.yml runs `npm ci` on npm 10.9.2 too, so a
+# builder runs `npm ci` on it. frontend.yml runs `npm ci` on npm 10.9.2 too, so a
 # Dependabot package-lock.json that npm 10.9 rejects fails CI; regenerate it
 # on the PR branch with npm 10.9.2 (`npm install -g npm@10.9.2`), never newer.
 

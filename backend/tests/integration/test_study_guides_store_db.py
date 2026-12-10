@@ -199,7 +199,7 @@ def test_updated_at_moves_on_every_write(db_conn):
     after(store.arecord_answer(guide, "s1-i2", CheckAnswer(option_id="b", correct=True)))
 
     assert len(stamps) == 8
-    assert all(later > earlier for earlier, later in zip(stamps, stamps[1:])), stamps
+    assert all(later > earlier for earlier, later in zip(stamps, stamps[1:], strict=False)), stamps
     # And the store hands back the value the next compare-and-set must match.
     assert datetime.fromisoformat(run(store.aload_guide(USER, guide_id)).updated_at) == stamps[-1]
 

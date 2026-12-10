@@ -89,7 +89,7 @@ def test_prose_chunks_respect_max_words():
 def test_prose_adjacent_chunks_overlap():
     chunks = chunk_prose(_prose(60))
     assert len(chunks) >= 2
-    for a, b in zip(chunks, chunks[1:]):
+    for a, b in zip(chunks, chunks[1:], strict=False):
         shared = set(a.split()) & set(b.split())
         assert shared, "expected at least one overlapping sentence between adjacent chunks"
 

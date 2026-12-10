@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { applySkill } from "@/lib/levels";
+import type { AssessmentConcepts } from "@/lib/topicChecklistApi";
 import {
   conceptsForCourse,
   categoriesFromChecklist,
@@ -7,7 +9,10 @@ import {
   classifyAssessment,
   readiness,
   conceptIdsForExam,
+  dueReviewsFromNext,
+  dueReviewsQuizHref,
   examQueue,
+  examQueueFromNext,
   examScope,
   readinessBand,
   studyQueue,
@@ -134,7 +139,7 @@ describe("conceptsForCourse", () => {
   it("warns when an unmastered concept rests on an unmastered prerequisite", () => {
     const cs = conceptsForCourse(nodes, edges, "c1", NOW);
     expect(cs[1].gap).toBe("");
-    expect(cs[2].gap).toBe("Based on B, which isn't mastered yet. You can still start, but expect to revisit it.");
+    expect(cs[2].gap).toBe("Based on B, which isn't proficient yet. You can still start, but expect to revisit it.");
   });
 
   it("survives a prerequisite cycle", () => {
@@ -207,70 +212,40 @@ describe("readiness and queue", () => {
     expect(qr.map(x => x.t.id)).toEqual(["a"]);
     expect(qr[0].ago).toBe(19);
   });
+
+  it("dueReviewsFromNext keeps learner-next due order and skips unknown ids", () => {
+    const due = dueReviewsFromNext(cs, ["c", "missing", "b"], NOW);
+    expect(due.map(x => x.t.id)).toEqual(["c", "b"]);
+  });
+
+  it("dueReviewsQuizHref deep-links the due[] queue (W8.3b / W3.3c)", () => {
+    expect(dueReviewsQuizHref("c1", [])).toBeNull();
+    expect(dueReviewsQuizHref("c1", ["arr", "loop"])).toBe(
+      "/quiz?scope=due&queue=arr%2Cloop&from=link&return=%2Fstudy%3Fcourse%3Dc1&start=1",
+    );
+  });
+
+  it("dueReviewsQuizHref falls back to course+start when wrap-up has no due ids (W3.3b)", () => {
+    expect(dueReviewsQuizHref("c1", [], { courseStartIfEmpty: true })).toBe(
+      "/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1&start=1",
+    );
+  });
 });
 
 describe("conceptIdsForExam", () => {
-  const on = (...ids: string[]) => ids.map(id => ({ id }));
-
-  it("is empty with no outline, or no exam", () => {
-    expect(conceptIdsForExam([], "e1").size).toBe(0);
-    expect(conceptIdsForExam([{ node_id: "a", assessments: on("e1") }], null).size).toBe(0);
-    expect(conceptIdsForExam([{ node_id: "a", assessments: on("e1") }], undefined).size).toBe(0);
+  it("is empty with no links, or no exam", () => {
+    expect(conceptIdsForExam({}, "e1").size).toBe(0);
+    expect(conceptIdsForExam(undefined, "e1").size).toBe(0);
+    expect(conceptIdsForExam({ e1: ["a"] }, null).size).toBe(0);
+    expect(conceptIdsForExam({ e1: ["a"] }, undefined).size).toBe(0);
   });
 
-  it("is empty when the outline links nothing to that exam", () => {
-    const outline = [
-      { node_id: "a", assessments: on("e2") },
-      { node_id: "b", assessments: [] },
-      // A partial payload (no `assessments` at all) is read as "on nothing".
-      { node_id: "c" },
-      { node_id: "d", assessments: null },
-    ];
-    expect(conceptIdsForExam(outline, "e1").size).toBe(0);
-  });
-
-  it("skips topics the graph never matched", () => {
-    const outline = [
-      { node_id: null, assessments: on("e1") },
-      { node_id: "b", assessments: on("e1") },
-    ];
-    expect([...conceptIdsForExam(outline, "e1")]).toEqual(["b"]);
-    expect(conceptIdsForExam([{ node_id: null, assessments: on("e1") }], "e1").size).toBe(0);
-  });
-
-  it("returns the nodes of the topics on that exam, once each", () => {
-    const outline = [
-      { node_id: "a", assessments: on("e1", "e2") },
-      { node_id: "b", assessments: on("e2") },
-      { node_id: "c", assessments: on("e1") },
-      { node_id: "a", assessments: on("e1") }, // two topics on one node
-    ];
-    expect([...conceptIdsForExam(outline, "e1")].sort()).toEqual(["a", "c"]);
-    expect([...conceptIdsForExam(outline, "e2")].sort()).toEqual(["a", "b"]);
-  });
-
-  it("reads assessment_ids, which names a past exam that assessments leaves out", () => {
-    // The server lists only what is coming up under `assessments`; "past" was
-    // sat last month and "far" is two months out.
-    const outline = [
-      { node_id: "a", assessment_ids: ["past", "soon"], assessments: on("soon") },
-      { node_id: "b", assessment_ids: ["far"], assessments: [] },
-      { node_id: "c", assessment_ids: [], assessments: [] },
-    ];
-    expect([...conceptIdsForExam(outline, "past")]).toEqual(["a"]);
-    expect([...conceptIdsForExam(outline, "soon")]).toEqual(["a"]);
-    expect([...conceptIdsForExam(outline, "far")]).toEqual(["b"]);
-  });
-
-  it("goes by assessment_ids alone when a topic has them, and by assessments when it does not", () => {
-    const outline = [
-      // An empty list is an answer ("on nothing"), not a missing field.
-      { node_id: "a", assessment_ids: [], assessments: on("e1") },
-      // A payload from before the field existed.
-      { node_id: "b", assessments: on("e1") },
-      { node_id: "c", assessment_ids: null, assessments: on("e1") },
-    ];
-    expect([...conceptIdsForExam(outline, "e1")].sort()).toEqual(["b", "c"]);
+  it("is the checklist's concepts for that exam, past or ahead, once each", () => {
+    // The server's map names a past exam too (backend/services/assessment_links.py).
+    const links = { past: ["a"], soon: ["a", "b", "a"], far: ["b"] };
+    expect([...conceptIdsForExam(links, "past")]).toEqual(["a"]);
+    expect([...conceptIdsForExam(links, "soon")]).toEqual(["a", "b"]);
+    expect(conceptIdsForExam(links, "other").size).toBe(0);
   });
 });
 
@@ -281,10 +256,9 @@ describe("readinessBand", () => {
   );
   // NOW is Nov 8.
   const exam = { id: "e1", title: "Midterm", iso: "2026-11-13" };
-  const on = (...ids: string[]) => ids.map(id => ({ id }));
 
-  it("is the exam's own concepts, named for the exam, when the outline links some", () => {
-    const band = readinessBand(cs, [{ node_id: "b", assessments: on("e1") }, { node_id: "c", assessments: on("e1") }], exam, "CS101", NOW);
+  it("is the exam's own concepts, named for the exam, when the checklist links some", () => {
+    const band = readinessBand(cs, { e1: ["b", "c"] }, exam, "CS101", NOW);
     expect(band.label).toBe("Ready for Midterm");
     expect(band.note).toBeNull();
     expect(band.concepts.map(c => c.id).sort()).toEqual(["b", "c"]);
@@ -292,14 +266,15 @@ describe("readinessBand", () => {
   });
 
   it("is the whole course, named for the course, when the exam has no concepts", () => {
-    for (const outline of [
-      [],
-      [{ node_id: "b", assessments: on("other") }],
-      [{ node_id: null, assessments: on("e1") }],
+    const unlinked: AssessmentConcepts[] = [
+      {},
+      { other: ["b"] },
+      { e1: [] },
       // Linked, but to a node that is not one of this course's concepts.
-      [{ node_id: "elsewhere", assessments: on("e1") }],
-    ]) {
-      const band = readinessBand(cs, outline, exam, "CS101", NOW);
+      { e1: ["elsewhere"] },
+    ];
+    for (const links of unlinked) {
+      const band = readinessBand(cs, links, exam, "CS101", NOW);
       // Named for the EXAM either way; the note is what says the figure under
       // it is the whole course's.
       expect(band.label).toBe("Ready for Midterm");
@@ -309,21 +284,21 @@ describe("readinessBand", () => {
   });
 
   it("with no exam selected it is the course's mastery", () => {
-    const band = readinessBand(cs, [{ node_id: "b", assessments: on("e1") }], null, "CS101", NOW);
+    const band = readinessBand(cs, { e1: ["b"] }, null, "CS101", NOW);
     expect(band).toEqual({ concepts: cs, label: "CS101 Mastery", note: null });
   });
 
   it("an exam already sat is its coverage, not something to be ready for", () => {
-    const outline = [{ node_id: "b", assessment_ids: ["e1"] }, { node_id: "c", assessment_ids: ["e1"] }];
-    const label = (iso: string) => readinessBand(cs, outline, { ...exam, iso }, "CS101", NOW).label;
+    const links = { e1: ["b", "c"] };
+    const label = (iso: string) => readinessBand(cs, links, { ...exam, iso }, "CS101", NOW).label;
     expect(label("2026-11-07")).toBe("Midterm coverage");
     expect(label("2026-11-08")).toBe("Ready for Midterm"); // today still counts
-    const past = readinessBand(cs, outline, { ...exam, iso: "2026-10-01" }, "CS101", NOW);
+    const past = readinessBand(cs, links, { ...exam, iso: "2026-10-01" }, "CS101", NOW);
     expect(past.concepts.map(c => c.id).sort()).toEqual(["b", "c"]);
     expect(past.note).toBeNull();
     // A past exam with nothing linked is still named for the exam, and the
     // note says the figure under it is the whole course's.
-    expect(readinessBand(cs, [], { ...exam, iso: "2026-10-01" }, "CS101", NOW))
+    expect(readinessBand(cs, {}, { ...exam, iso: "2026-10-01" }, "CS101", NOW))
       .toMatchObject({ label: "Midterm coverage", note: "No topics are linked to Midterm yet." });
   });
 });
@@ -334,33 +309,23 @@ describe("examScope", () => {
     [], "c1", NOW,
   );
   const exam = { id: "e1", title: "Midterm" };
-  const on = (...ids: string[]) => ids.map(id => ({ id }));
 
   it("is the exam's title and its concepts among the course's", () => {
-    const scope = examScope(cs, [
-      { node_id: "b", assessments: on("e1") },
-      { node_id: "c", assessments: on("e1", "e2") },
-      { node_id: "a", assessments: on("e2") },
-      // On the exam, but not one of this course's concepts: not counted.
-      { node_id: "elsewhere", assessments: on("e1") },
-    ], exam);
+    // "elsewhere" is on the exam, but not one of this course's concepts: not counted.
+    const scope = examScope(cs, { e1: ["b", "c", "elsewhere"], e2: ["a", "c"] }, exam);
     expect(scope).toMatchObject({ id: "e1", title: "Midterm" });
     expect([...scope!.ids].sort()).toEqual(["b", "c"]);
   });
 
-  it("is null when the outline links none of the course's concepts to the exam", () => {
-    for (const outline of [
-      [],
-      [{ node_id: "b", assessments: on("other") }],
-      [{ node_id: null, assessments: on("e1") }],
-      [{ node_id: "elsewhere", assessments: on("e1") }],
-    ]) {
-      expect(examScope(cs, outline, exam)).toBeNull();
+  it("is null when the checklist links none of the course's concepts to the exam", () => {
+    const unlinked: AssessmentConcepts[] = [{}, { other: ["b"] }, { e1: [] }, { e1: ["elsewhere"] }];
+    for (const links of unlinked) {
+      expect(examScope(cs, links, exam)).toBeNull();
     }
   });
 
   it("is null with no exam selected", () => {
-    expect(examScope(cs, [{ node_id: "b", assessments: on("e1") }], null)).toBeNull();
+    expect(examScope(cs, { e1: ["b"] }, null)).toBeNull();
   });
 });
 
@@ -407,5 +372,50 @@ describe("examQueue", () => {
     const done = conceptsForCourse([node("a", "mastered", 0.9), node("b", "mastered", 0.95)], [], "c1", NOW);
     expect(examQueue(done, scope("a"))).toEqual({ queue: [], fallback: false });
     expect(examQueue(done, null)).toEqual({ queue: [], fallback: false });
+  });
+
+  it("examQueueFromNext follows learner-next order, then exam scope", () => {
+    const q = examQueueFromNext(cs, scope("p", "n", "q"), ["n", "r", "q", "p"]);
+    expect(ids(q.queue)).toEqual(["n", "q", "p"]);
+    expect(q.fallback).toBe(false);
+  });
+
+  it("examQueueFromNext never calls an exam mastered because learner-next names none of its concepts", () => {
+    // A 0%-ready exam: its concepts are not started, and learner-next (due,
+    // misconceptions, ready) lists none of them. Up Next is the exam's own.
+    const fresh = conceptsForCourse(
+      [node("a", "mastered", 0.9), node("b", "unexplored", 0), node("c", "unexplored", 0)], [], "c1", NOW,
+    );
+    expect(readiness(fresh.filter(t => t.id !== "a")).pct).toBe(0);
+    const q = examQueueFromNext(fresh, scope("b", "c"), ["a"]);
+    expect(q.fallback).toBe(false);
+    expect(ids(q.queue).sort()).toEqual(["b", "c"]);
+    // Once the exam's concepts ARE all mastered, the course's learner-next order follows.
+    expect(examQueueFromNext(cs, scope("m"), ["r"])).toEqual({ queue: [cs.find(t => t.id === "r")], fallback: true });
+  });
+
+  it("examQueueFromNext falls back to the graph-tier queue when next has nothing in-course", () => {
+    const q = examQueueFromNext(cs, null, ["other-course"]);
+    expect(q).toEqual(examQueue(cs, null));
+  });
+});
+
+// The hub reads the graph as getGraph hands it over: applySkill has made each
+// concept's score its learner-model skill. A concept with a map score but no
+// graded answer (skill null) is Not started and counts 0 toward readiness, so
+// the map's stored score alone never lifts it (the study-hub E2E broke on
+// exactly this when the loop flags went and the rich seed had map scores only).
+describe("readiness on a skill graph", () => {
+  it("is the mean skill, a concept with no evidence counting 0 whatever its map score", () => {
+    const graph = applySkill({
+      nodes: [
+        node("a", "mastered", 0.96, { skill: 0.96 }),
+        node("b", "learning", 0.6, { skill: 0.6 }),
+        node("c", "learning", 0.8, { skill: null }),
+      ],
+    });
+    const cs = conceptsForCourse(graph.nodes, [], "c1", NOW);
+    expect(cs.map((c) => [c.st, c.m])).toEqual([["mastered", 96], ["progress", 60], ["new", 0]]);
+    expect(readiness(cs).pct).toBe(52);
   });
 });

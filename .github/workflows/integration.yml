@@ -1,14 +1,24 @@
 name: integration (local supabase)
 
-# `pull_request` is deliberate and deliberately unfiltered. Until #574 this lane
-# ran only after a merge, so the one gate built to catch route/schema drift was
-# structurally incapable of failing a PR: #574 added a test file demanding env
-# this workflow did not set, merged green, and left main red for three pushes.
-# A paths filter would buy back ~5 minutes on frontend-only PRs at the cost of a
-# narrower version of the same blind spot, so the whole lane runs on every PR.
+# `pull_request` is deliberate. Until #574 this lane ran only after a merge, so
+# the one gate built to catch route/schema drift was structurally incapable of
+# failing a PR: #574 added a test file demanding env this workflow did not set,
+# merged green, and left main red for three pushes.
+#
+# The PR trigger is filtered to the paths this lane reads: backend/ (the app,
+# its migrations and the suite), supabase/ (the stack's config) and scripts/
+# (preflight-ports.sh). A PR outside them cannot change the result, so it does
+# not pay for the lane's minutes. #574's file was under backend/ and would still
+# be caught. Pushes to main run unfiltered, the backstop for what a PR filter
+# can miss (GitHub only looks at a PR's first 300 changed files).
 on:
   workflow_dispatch:
   pull_request:
+    paths:
+      - "backend/**"
+      - "supabase/**"
+      - "scripts/**"
+      - ".github/workflows/integration.yml"
   push:
     branches: [main]
 
@@ -25,7 +35,7 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Supabase's ports sit INSIDE Linux's default ephemeral source-port range,
       # so an outbound connection this job makes can be handed 54322 as its
       # source port and Docker's later bind of 0.0.0.0:54322 then fails with
@@ -34,7 +44,7 @@ jobs:
       # scripts/preflight-ports.sh carries the whole diagnosis and mechanism in
       # its header: it reserves those ports against AUTOMATIC assignment (an
       # explicit bind() still works, so Docker can publish them) and names
-      # whatever already holds one. e2e.yml calls the same script.
+      # whatever already holds one.
       #
       # Placed right after checkout — the earliest point config.toml exists —
       # so setup-python's and setup-cli's downloads are covered by the
@@ -42,10 +52,10 @@ jobs:
       - name: Preflight (reserve the Supabase ports)
         working-directory: .
         run: scripts/preflight-ports.sh
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           # Pinned, never `latest`. `latest` makes the action resolve the
           # newest release through the UNAUTHENTICATED GitHub releases API
@@ -69,7 +79,7 @@ jobs:
             supabase stop >/dev/null 2>&1 || true
             supabase start
           fi
-      # The hash-pinned lock, like ci.yml and e2e.yml (#694): requirements.txt
+      # The hash-pinned lock, like ci.yml (#694): requirements.txt
       # floats every transitive dependency, so this lane could test versions
       # no other lane (and not the image) runs. The lock leaves out the OCR
       # stack; nothing here imports it (the extraction backends import lazily).
@@ -80,7 +90,12 @@ jobs:
       # (which is what seed_local_rich needs for SUPABASE_URL + ENCRYPTION_KEY).
       - name: Migrate + seed
         run: |
-          SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres python -m db.migrate
+          # Resolved on its own line: in `VAR=$(cmd) prog`, a failure of `cmd`
+          # does not abort under `set -e`, so a broken lookup would have built
+          # `…:/postgres` and psycopg would have quietly defaulted to 5432 —
+          # failing OPEN, which is what deriving the port was meant to stop.
+          DB_PORT="$(bash ../scripts/lib/supabase-ports.sh db)"
+          SUPABASE_DB_URL="postgresql://postgres:postgres@127.0.0.1:${DB_PORT}/postgres" python -m db.migrate
           cp .env.local.example .env
           python -m db.seed_local_rich
       # Function mode is a requirement of the lane, not a preference: the quiz
@@ -89,7 +104,7 @@ jobs:
       # fixture raises rather than skips when it is unset — a skip would report
       # green having run nothing — which is what turned this step red. Set here
       # rather than in the fixture so every test in the lane sees one mode, and
-      # mirroring e2e.yml, the other runner of these handlers.
+      # mirroring the local E2E cycle, the other runner of these handlers.
       #
       # Safe to apply lane-wide: no other integration test constructs an agent,
       # so nothing here can trip UnregisteredHandlerError. `.env.local.example`
@@ -108,9 +123,8 @@ jobs:
       # (services/feature_flags.py::explain), and the integration conftest
       # supplies the local stack's public signing + anon keys.
       #
-      # Why here and not an enforce leg in e2e.yml: this job already has the
-      # stack up, and the rerun costs minutes, not a second 15-minute browser
-      # job. It runs on pushes to main and on a manual dispatch (run this
+      # Why here: this job already has the stack up, and the rerun costs
+      # minutes. It runs on pushes to main and on a manual dispatch (run this
       # workflow on a PR branch that touches routes, policies or grants), NOT
       # on every PR push: Actions minutes are billed, the plain run above
       # already gates every PR, and `enforce` is not the production default,

@@ -19,6 +19,11 @@
  *   exits                   nothing lands on /learn; every way out is deliberate
  *                           (R-10).
  *   keyboard                the whole quiz is playable without a mouse (§5 B2).
+ *   stated confidence       "How sure are you?" rides each answer to the stored
+ *                           response and the mastery evidence, survives a
+ *                           leave-and-resume, and a skip stores none
+ *                           (learning-loop spec §13 A132) — with the loop on;
+ *                           with it off the quiz asks none (#866 K46).
  *
  * ── THE GENERATION BUDGET (read before adding a test) ─────────────────────
  *
@@ -32,7 +37,7 @@
  * Production allows 8 per 300s, which the combined quiz lane blew through in
  * its first full run: D3's specs sort before this one, so the last four tests
  * here 429'd with a failure that reads as "answer options never appeared".
- * `scripts/e2e-up.sh` and `e2e.yml` now export `QUIZ_GENERATE_RATE_LIMIT=1000`
+ * `scripts/e2e-up.sh` now exports `QUIZ_GENERATE_RATE_LIMIT=1000`
  * for the E2E stacks (#537) — a function-mode generation is a scripted
  * constant that costs nothing — so the ceiling is no longer the binding
  * constraint. Keep real generations deliberate anyway: each one is a full
@@ -40,8 +45,8 @@
  * why the four exit destinations are still asserted from the runs that already
  * reach those screens rather than from four runs of their own:
  *
- *   Back to your tree  → the leave-and-return journey
- *   Back to dashboard  → the ask-without-abandoning journey
+ *   Back to dashboard  → the leave-and-return journey (to the concept's card)
+ *                        and the ask-without-abandoning journey
  *   Done → /quiz       → the keyboard journey (route) + the Done test (query)
  *   Cancel             → its own test (quiz home only, no generation)
  *
@@ -56,6 +61,7 @@ import { expect, test } from "./support/fixtures";
 import { USER_ACTIVE } from "./support/stack";
 import {
   CONCEPT_NAME,
+  CONFIDENCE_LEVELS,
   CORRECT_LABELS,
   COURSE_CODE_CS,
   COURSE_ID_CS,
@@ -64,10 +70,12 @@ import {
   QUIZ_LENGTH,
   STREAM_TIMEOUT,
   SUBMIT_TIMEOUT,
-  TUTOR_REPLY,
   answerAsYouGo,
   answerAtEnd,
   appAttempts,
+  expectAskReply,
+  expectAskedAnswerKeepsItsCredit,
+  expectQuizAskSession,
   chooseAndSubmit,
   expectLocation,
   expectOnQuestion,
@@ -88,10 +96,11 @@ import {
 /** The whole scripted quiz, answered correctly, in `at-end` order. */
 const ALL_CORRECT = CORRECT_LABELS.map((label, i) => ({ n: i + 1, label }));
 
-/** Where a tree-sourced quiz says it came from (§6, Tree.tsx::onQuiz). */
-const TREE_RETURN = `/tree?node=${NODE_ID}`;
-const TREE_ENTRY =
-  `/quiz?concept=${NODE_ID}&from=tree&return=${encodeURIComponent(TREE_RETURN)}`;
+/** Where a quiz from the graph's concept card says it came from (§6,
+ *  ConceptCard's Quiz: the dashboard, with that concept's card open). */
+const CARD_RETURN = `/dashboard?node=${NODE_ID}`;
+const CARD_ENTRY =
+  `/quiz?concept=${NODE_ID}&from=dashboard&return=${encodeURIComponent(CARD_RETURN)}`;
 /** …and a dashboard-sourced one (§6, Dashboard.tsx's quiz CTAs). */
 const DASHBOARD_ENTRY =
   `/quiz?concept=${NODE_ID}&from=dashboard&return=${encodeURIComponent("/dashboard")}`;
@@ -160,6 +169,26 @@ async function proposalsFromDb() {
     primary: due.find(n => n.times_studied > 0) ?? due[0],
     inCourse: (courseId: string) => due.filter(n => n.course_id === courseId),
   };
+}
+
+/** The rich seed's second course of the term (db/seed_local_rich.py COURSE_MATH). */
+const COURSE_ID_MATH = "rich-course-math210";
+
+/** "1 concept" / "2 concepts" — the quiz home's own count copy (homeView.ts). */
+function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** The student's FSRS reviews that are due now — what the learner model's
+ *  plan proposes as `due` (learning/learner_next.py: `fsrs_due_at <= now`). */
+async function dueReviewsFromDb() {
+  const rows = (await queryRaw(
+    `SELECT ls.node_id, g.course_id
+       FROM learner_state ls JOIN graph_nodes g ON g.id = ls.node_id
+      WHERE ls.user_id = $1 AND ls.fsrs_due_at <= now()`,
+    [USER_ACTIVE],
+  )) as { node_id: string; course_id: string | null }[];
+  return { count: rows.length, courseCount: new Set(rows.map(r => r.course_id).filter(Boolean)).size };
 }
 
 // ── 1. Resume ──────────────────────────────────────────────────────────────
@@ -319,13 +348,13 @@ async function otherDeviceVisit(page: Page): Promise<AttemptsPage> {
  *
  *   1. the rail shows question one as unanswered (no verdict came back);
  *   2. the origin falls back to the URL, so a quiz launched from the
- *      dashboard exits to the tree.
+ *      dashboard exits to the nav fallback instead.
  *
- * Symptom 2 is MASKED on a tree-sourced quiz, because the nav fallback
- * (`exits.ts::returnToSource` → `/tree?node=<conceptId>`) happens to produce
- * the same label and the same destination the tree entry would have. A
- * dashboard entry is the case that tells them apart, which is why this test
- * uses one.
+ * Symptom 2 is MASKED on a quiz from the concept card, because the nav
+ * fallback (`exits.ts::returnToSource` → `/dashboard?node=<conceptId>`)
+ * happens to produce the same label and the same destination the card entry
+ * would have. A plain dashboard entry (return `/dashboard`) is the case that
+ * tells them apart, which is why this test uses one.
  */
 test(
   "#537: a resumed quiz restores the verdicts and the origin it was left with",
@@ -364,8 +393,7 @@ test("leave-and-return: leaving saves the attempt, lands on the entry source, an
   test.setTimeout(180_000);
   await preAckDisclaimer(page);
 
-  await openQuizHome(page, TREE_ENTRY);
-  await expect(page.getByTestId("quiz-proposal")).toContainText("From your tree");
+  await openQuizHome(page, CARD_ENTRY);
   await startQuiz(page);
   await answerAtEnd(page, [ALL_CORRECT[0]]);
   await expectOnQuestion(page, 2);
@@ -379,12 +407,13 @@ test("leave-and-return: leaving saves the attempt, lands on the entry source, an
   );
   await page.getByTestId("quiz-leave-confirm").click();
 
-  // Back where the link came from — the tree, focused on the concept (§6/C1).
-  await expectLocation(page, TREE_RETURN);
-  await expect(page.getByRole("button", { name: "Quick quiz" })).toBeVisible({
+  // Back where the link came from — the concept's card, open (§6/C1).
+  await expectLocation(page, CARD_RETURN);
+  const card = page.getByTestId("stage-concept-card");
+  await expect(card.getByTestId("tree-node-action-quiz")).toBeVisible({
     timeout: SUBMIT_TIMEOUT,
   });
-  await expect(page.getByRole("heading", { level: 2, name: CONCEPT_NAME }).first()).toBeVisible();
+  await expect(card.getByRole("heading", { name: CONCEPT_NAME })).toBeVisible();
 
   // Return through quiz home (arriving as plain nav) and pick it back up.
   await openQuizHome(page, "/quiz");
@@ -393,15 +422,14 @@ test("leave-and-return: leaving saves the attempt, lands on the entry source, an
   await answerAtEnd(page, ALL_CORRECT.slice(1));
   await expectResults(page);
 
-  // This run also carries the "Back to your tree" EXIT (R-10): the secondary
-  // exit names the tree and lands on the concept that was quizzed. NOTE it
-  // does not prove the tree ORIGIN survived the round trip — the nav fallback
-  // produces the identical label and destination. The dashboard-entry resume
-  // test above owns that distinction.
+  // This run also carries the "Back to dashboard" EXIT (R-10) to the concept
+  // that was quizzed. NOTE it does not prove the card ORIGIN survived the
+  // round trip — the nav fallback produces the identical label and
+  // destination. The dashboard-entry resume test above owns that distinction.
   const backToSource = page.getByTestId("quiz-back-to-source");
-  await expect(backToSource).toHaveText("Back to your tree");
+  await expect(backToSource).toHaveText("Back to dashboard");
   await backToSource.click();
-  await expectLocation(page, TREE_RETURN);
+  await expectLocation(page, CARD_RETURN);
 
   const attempts = await appAttempts();
   expect(attempts).toHaveLength(1);
@@ -440,7 +468,7 @@ test("ask-without-abandoning: the tutor opens over the question, streams, closes
   const correct = CORRECT_LABELS[0];
   await chooseAndSubmit(page, chosen);
   const verdict = page.getByTestId("quiz-review-verdict");
-  await expect(verdict).toContainText(`Not quite — the answer is ${correct}.`, {
+  await expect(verdict).toContainText(`Not quite. The answer is ${correct}.`, {
     timeout: SUBMIT_TIMEOUT,
   });
   await expect(verdict).toContainText(explanationOf(1, correct));
@@ -459,8 +487,11 @@ test("ask-without-abandoning: the tutor opens over the question, streams, closes
   await expect(seed).toContainText(optionTextOf(1, correct));
   await expect(seed).toContainText(explanationOf(1, correct));
 
-  // The streamed reply, byte-for-byte the function-mode constant.
-  await expect(sheet).toContainText(TUTOR_REPLY, { timeout: STREAM_TIMEOUT });
+  // The streamed reply, byte-for-byte the function-mode constant: the loop
+  // opener's turn.
+  await expectAskReply(sheet, STREAM_TIMEOUT);
+  // Spec §13 A99: a quiz-ask session (help recorded; teach, no probe).
+  const askedHash = await expectQuizAskSession(USER_ACTIVE);
 
   await page.getByTestId("quiz-ask-panel-close").click();
   await expect(sheet).toHaveCount(0);
@@ -468,7 +499,7 @@ test("ask-without-abandoning: the tutor opens over the question, streams, closes
   // THE POINT: the question is exactly as it was left — same item, same
   // choice, same verdict. The old screen navigated away and lost all of it.
   await expectOnQuestion(page, 1);
-  await expect(verdict).toContainText(`Not quite — the answer is ${correct}.`);
+  await expect(verdict).toContainText(`Not quite. The answer is ${correct}.`);
   await expect(page.getByTestId(`quiz-answer-option-${chosen}`)).toHaveAttribute(
     "aria-checked",
     "true",
@@ -488,9 +519,11 @@ test("ask-without-abandoning: the tutor opens over the question, streams, closes
   expect(attempts).toHaveLength(1);
   expect(attempts[0].completed_at).not.toBeNull();
   expect(Number(attempts[0].score)).toBe(QUIZ_LENGTH - 1);
+  // …and the asked question's evidence keeps its credit: the Ask came after the answer was locked (A99, #866 K20).
+  await expectAskedAnswerKeepsItsCredit(NODE_ID, askedHash);
 
   // The dashboard exit (R-10): a quiz reached from the dashboard says so, and
-  // goes back there rather than to the tree — or, as before #537, to /learn.
+  // goes back there rather than to the nav fallback — or, as before #537, to /learn.
   const back = page.getByTestId("quiz-back-to-source");
   await expect(back).toHaveText("Back to dashboard");
   await back.click();
@@ -564,7 +597,7 @@ test("missed review: the results screen explains the wrong answer and asks for a
   await page.getByTestId("quiz-ask-panel-close").click();
   await expect(sheet).toHaveCount(0);
 
-  // R-5 / G5: "practise the one you missed" is a NEW attempt on the same
+  // R-5 / G5: "practice the one you missed" is a NEW attempt on the same
   // concept, one question, same difficulty — and it NAMES the attempt just
   // finished, so the backend re-serves the item that was actually missed
   // rather than writing a new one (#537 G5). What the client asks for is the
@@ -593,14 +626,15 @@ test("missed review: the results screen explains the wrong answer and asks for a
     concept_node_id: string;
     num_questions: number;
     difficulty: string;
-    include_answer_key: boolean;
     source_attempt_id?: string;
   };
   expect(body.concept_node_id).toBe(NODE_ID);
   expect(body.num_questions).toBe(1);
   expect(body.difficulty).toBe("medium");
-  expect(body.include_answer_key).toBe(false);
   expect(body.source_attempt_id).toBe(sourceAttempt.id);
+  // #546 deleted include_answer_key from the route: the server never returns a
+  // key, so there is nothing to ask for and the client must not send it.
+  expect(body).not.toHaveProperty("include_answer_key");
   // Hashes are internal — the client never sees one, so it must never send one.
   expect(body).not.toHaveProperty("missed_question_hashes");
 
@@ -651,6 +685,19 @@ test("missed review: the re-practice serves the SAME question back and says so (
   });
   // And the copy tells the truth about what it just did.
   await expect(page.getByTestId("quiz-results")).toContainText("The ones you missed, again");
+  // #866 K40: question 2 already counted toward the mastery in the first quiz
+  // (a question counts once a day, spec §13 A100), so this round moved nothing,
+  // and the results say that rather than "grew". Since the loop flags went
+  // (046208b13) the learner model's block is always on the results, and it is
+  // what says so; K40's own note stands down rather than say it twice
+  // (QuizResults.tsx::unchangedNote).
+  const learning = page.getByTestId("quiz-results-learning");
+  await expect(learning.getByTestId("quiz-results-no-change")).toHaveText(
+    "No skill meter moved this time. Each question counts toward your meters once a day, and only if it passed its checks.",
+  );
+  await expect(learning.getByTestId("quiz-results-change")).toHaveCount(0);
+  await expect(page.getByTestId("quiz-results-unchanged")).toHaveCount(0);
+  await expect(page.getByTestId("quiz-results-graph")).toHaveAttribute("aria-label", /node stayed at \d+% mastery$/);
 
   // Two real attempts: the practice run is a first-class attempt of its own,
   // scored and stored, not a replay of the first.
@@ -669,57 +716,115 @@ test("entry points: each link shape arrives in the state it promised", async ({ 
 
   await preAckDisclaimer(page);
 
-  // (a) The tree's node panel — driven through the real page and the real
-  //     link, so `Tree.tsx::onQuiz`'s href is under test too (§6).
-  await page.goto(`/tree?node=${NODE_ID}`);
-  await page.getByRole("button", { name: "Quick quiz" }).click();
+  // (a) The graph's concept card — driven through the real page and the real
+  //     link, so the card's Quiz href is under test too (§6).
+  await page.goto(`/dashboard?node=${NODE_ID}`);
+  await page.getByTestId("stage-concept-card").getByTestId("tree-node-action-quiz").click();
   const arrived = new URLSearchParams(
     (await locationContaining(page, `concept=${NODE_ID}`)).split("?")[1] ?? "",
   );
-  expect(arrived.get("from")).toBe("tree");
-  expect(arrived.get("return")).toBe(TREE_RETURN);
+  expect(arrived.get("from")).toBe("dashboard");
+  expect(arrived.get("return")).toBe(CARD_RETURN);
   let proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toBeVisible({ timeout: SUBMIT_TIMEOUT });
   await expect(proposal).toContainText(CONCEPT_NAME);
-  await expect(proposal).toContainText("From your tree");
 
-  // (b) A tree SUBJECT ROOT — practise the course, as a queue (R-4).
+  // (b) A tree link (an old one: the page is gone, #950) still names its
+  //     origin on a deep-linked concept.
+  await openQuizHome(page, `/quiz?concept=${NODE_ID}&from=tree`);
+  await expect(page.getByTestId("quiz-proposal")).toContainText("From your tree");
+
+  // (c) A course — practise it, as a queue (R-4).
   const csDue = ranking.inCourse(COURSE_ID_CS);
   expect(csDue.length, "CS101 has concepts due").toBeGreaterThan(0);
-  await openQuizHome(page, `/quiz?course=${COURSE_ID_CS}&from=tree`);
+  await openQuizHome(page, `/quiz?course=${COURSE_ID_CS}&from=dashboard`);
   proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toContainText(`Practice ${COURSE_CODE_CS}`);
-  await expect(proposal).toContainText(`${Math.min(csDue.length, QUEUE_MAX)} concepts due`);
+  const queued = Math.min(csDue.length, QUEUE_MAX);
+  await expect(proposal).toContainText(`${queued} ${queued === 1 ? "concept" : "concepts"} to practice`);
   await expect(proposal).toContainText(`${QUEUE_COUNT} questions each`);
 
-  // (c) Existing dashboard-origin due-review links remain supported.
-  await openQuizHome(page, "/quiz?scope=due&from=dashboard");
-  proposal = page.getByTestId("quiz-proposal");
-  await expect(proposal).toContainText("Review everything due");
-  await expect(proposal).toContainText(
-    `${ranking.count} concepts across ${ranking.courseCount} courses · ` +
-      `starting with the ${Math.min(ranking.count, QUEUE_MAX)} weakest`,
-  );
-
-  // (d) A note.
+  // (e) A note.
   await openQuizHome(page, `/quiz?concept=${NODE_ID}&from=notes&note=rich-note-cs-1`);
   proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toContainText(CONCEPT_NAME);
   await expect(proposal).toContainText("From your note");
 
-  // (e) Plain nav — no target, so the ranked primary is the offer. The name is
-  //     derived from the database through the same rule the client mirrors.
+  // (f) Plain nav — no target, so the ranked primary is the offer. Since the
+  //     loop flags went (046208b13) the ranking is the learner model's plan
+  //     (`GET /api/quiz/plan`, lib/quiz/proposals.ts::rankFromPlan: its first
+  //     concept that is one of the student's nodes), no longer the mastery-tier
+  //     rule `proposalsFromDb` mirrors. Since #849 the card has no "Ready for
+  //     you" eyebrow: the suggestion is the card without "← Back to the
+  //     suggestion", which only a pick shows.
+  const planResponse = await page.request.get(`/api/quiz/plan?user_id=${USER_ACTIVE}`);
+  expect(planResponse.ok()).toBe(true);
+  const nodeIds = new Set((await queryRaw(
+    "SELECT id FROM graph_nodes WHERE user_id = $1",
+    [USER_ACTIVE],
+  ) as { id: string }[]).map(r => r.id));
+  const planned = ((await planResponse.json()) as { concepts: { node_id: string; concept_name: string }[] })
+    .concepts.find(c => nodeIds.has(c.node_id));
+  expect(planned, "the plan proposes one of the student's concepts").toBeTruthy();
   await openQuizHome(page, "/quiz");
-  await expect(page.getByTestId("quiz-proposal")).toContainText(ranking.primary.concept_name);
+  await expect(page.getByTestId("quiz-proposal")).toContainText(planned!.concept_name);
+  await expect(page.getByTestId("quiz-pick-reset")).toHaveCount(0);
+
+  // (d) Existing dashboard-origin due-review links remain supported. Since the
+  //     loop flags went (046208b13) the learner model plans every quiz home,
+  //     and "due" is an FSRS review (lib/learningCopy.ts), not a mastery tier:
+  //     the rich seed's student has none, so a concept in each of two of the
+  //     term's courses is made due here. Last, because a due review leads the
+  //     plan and would move (f)'s suggestion.
+  const dueSeed = [COURSE_ID_CS, COURSE_ID_MATH]
+    .map(course => ranking.due.find(n => n.course_id === course))
+    .filter((n): n is SeedNode => Boolean(n));
+  expect(dueSeed.length, "a concept to make due in CS101 and in MATH210").toBe(2);
+  for (const [i, node] of dueSeed.entries()) {
+    // p_known = the node's own mastery: the learn_loop oracle's mirror holds.
+    await queryRaw(
+      `INSERT INTO learner_state (user_id, node_id, p_known, fsrs_d, fsrs_s, fsrs_last_review_at, fsrs_due_at)
+       SELECT $1, id, mastery_score, 5, 10, now() - interval '12 days', now() - make_interval(days => $3::int)
+         FROM graph_nodes WHERE id = $2
+       ON CONFLICT (user_id, node_id) DO UPDATE
+         SET fsrs_d = 5, fsrs_s = 10, fsrs_last_review_at = EXCLUDED.fsrs_last_review_at,
+             fsrs_due_at = EXCLUDED.fsrs_due_at`,
+      [USER_ACTIVE, node.id, i + 1],
+    );
+  }
+  const due = await dueReviewsFromDb();
+  await openQuizHome(page, "/quiz?scope=due&from=dashboard");
+  proposal = page.getByTestId("quiz-proposal");
+  await expect(proposal).toContainText("Review everything due");
+  await expect(proposal).toContainText(
+    `${plural(due.count, "concept")} across ${plural(due.courseCount, "course")}, ` +
+      `starting with the ${Math.min(due.count, QUEUE_MAX)} most overdue`,
+  );
 });
 
 // ── 6. Exits ───────────────────────────────────────────────────────────────
 //
 // The three destinations ride on the runs that already reach them (one
-// journey per destination keeps the lane short): "Back to your tree" on
-// leave-and-return, "Back to dashboard" on ask-without-abandoning, and
-// "Done → /quiz" on the keyboard pass. Quiz home has no Cancel link since
-// #849 — the sidebar is the way out — so it has no exit journey of its own.
+// journey per destination keeps the lane short): "Back to dashboard" on
+// leave-and-return and ask-without-abandoning, and "Done → /quiz" on the
+// keyboard pass. Quiz home itself has no Cancel since #849 (it duplicated the
+// sidebar), so leaving a quiz you never started is the sidebar's job, whatever
+// the entry source.
+
+test("exits: quiz home has no Cancel of its own; the sidebar leaves it", async ({ page }) => {
+  test.setTimeout(120_000);
+  await preAckDisclaimer(page);
+
+  await openQuizHome(page, CARD_ENTRY);
+  await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: SUBMIT_TIMEOUT });
+  await expect(page.getByTestId("quiz-cancel")).toHaveCount(0);
+
+  await openQuizHome(page, "/quiz");
+  await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: SUBMIT_TIMEOUT });
+  await expect(page.getByTestId("quiz-cancel")).toHaveCount(0);
+  await page.getByTestId("nav-link-dashboard").click();
+  await expectLocation(page, "/dashboard");
+});
 
 // ── 7. Keyboard only ───────────────────────────────────────────────────────
 
@@ -857,4 +962,110 @@ test("#537: Done drops the deep link and returns a clean quiz home", async ({ pa
     timeout: SUBMIT_TIMEOUT,
   });
   await expect(page.getByTestId("quiz-results")).toHaveCount(0);
+});
+
+// ── 8. Stated confidence (learning-loop spec §13 A132) ─────────────────────
+
+/** True for the POST that records one quiz answer. */
+function isAnswerPost(request: { method(): string; url(): string }): boolean {
+  return request.method() === "POST"
+    && /^\/api\/quiz\/attempts\/[^/]+\/answer$/.test(new URL(request.url()).pathname);
+}
+
+test("stated confidence: a level rides its answer to the response and the evidence, survives leave-and-resume, and a skip stores none", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  let answerPosts = 0;
+  page.on("request", request => {
+    if (isAnswerPost(request)) answerPosts += 1;
+  });
+  await preAckDisclaimer(page);
+  await openQuizHome(page, CARD_ENTRY);
+  await startQuiz(page);
+
+  // ── Q1: "Sure", chosen with the mouse; nothing is chosen for the student ──
+  const level = (name: keyof typeof CONFIDENCE_LEVELS) => page.getByTestId(`quiz-confidence-${name}`);
+  await expect(page.getByTestId("quiz-confidence")).toBeVisible();
+  for (const name of Object.keys(CONFIDENCE_LEVELS) as (keyof typeof CONFIDENCE_LEVELS)[]) {
+    await expect(level(name)).toHaveAttribute("aria-checked", "false");
+  }
+  await level("sure").click();
+  await expect(level("sure")).toHaveAttribute("aria-checked", "true");
+  // Choosing makes no request: the level rides the answer.
+  expect(answerPosts).toBe(0);
+  const first = page.waitForRequest(isAnswerPost);
+  await chooseAndSubmit(page, CORRECT_LABELS[0]);
+  expect((await first).postDataJSON()).toMatchObject({ question_index: 0, confidence: "sure" });
+
+  // ── Q2: "Guessing", chosen from the keyboard (A127 (b)) ───────────────────
+  await expectOnQuestion(page, 2);
+  // A new question starts with no level.
+  await expect(level("sure")).toHaveAttribute("aria-checked", "false");
+  // One tab stop: the first level while none is chosen; the arrows move AND choose.
+  await tabUntilFocused(page, "quiz-confidence-guessing");
+  await page.keyboard.press("ArrowRight");
+  await expect(level("fairly_sure")).toHaveAttribute("aria-checked", "true");
+  await expect.poll(() => focusedTestId(page)).toBe("quiz-confidence-fairly_sure");
+  await page.keyboard.press("ArrowLeft");
+  await expect(level("guessing")).toHaveAttribute("aria-checked", "true");
+  // Enter on a level chooses it — it is not the footer's submit there.
+  await page.keyboard.press("Enter");
+  await expect(level("guessing")).toHaveAttribute("aria-checked", "true");
+  await expectOnQuestion(page, 2);
+  expect(answerPosts).toBe(1);
+
+  // ── Leave before answering it, and come back ──────────────────────────────
+  await page.getByTestId("quiz-leave").click();
+  await page.getByTestId("quiz-leave-confirm").click();
+  await expectLocation(page, CARD_RETURN);
+  await openQuizHome(page, "/quiz");
+  await page.getByTestId("quiz-resume").click();
+  await expectOnQuestion(page, 2);
+  // The unsent choice came back with the session the browser saved.
+  await expect(level("guessing")).toHaveAttribute("aria-checked", "true");
+  const second = page.waitForRequest(isAnswerPost);
+  await chooseAndSubmit(page, wrongLabelFor(2));
+  expect((await second).postDataJSON()).toMatchObject({ question_index: 1, confidence: "guessing" });
+
+  // ── Q3: skipped — no key on the wire, and Submit never waited on it ───────
+  await expectOnQuestion(page, 3);
+  const third = page.waitForRequest(isAnswerPost);
+  await chooseAndSubmit(page, CORRECT_LABELS[2]);
+  const thirdBody = (await third).postDataJSON() as Record<string, unknown>;
+  expect(thirdBody.question_index).toBe(2);
+  expect("confidence" in thirdBody).toBe(false);
+  await expectResults(page);
+  await expect(page.getByTestId("quiz-results-score")).toHaveText(`2 of ${QUIZ_LENGTH} correct`, {
+    timeout: SUBMIT_TIMEOUT,
+  });
+
+  // ── The stored floats: the response rows (real) and the evidence (double) ─
+  const [{ id: attemptId }] = await appAttempts();
+  const responses = await queryRaw(
+    "SELECT question_index, confidence FROM quiz_responses WHERE attempt_id = $1 ORDER BY question_index",
+    [attemptId],
+  );
+  expect(responses).toHaveLength(QUIZ_LENGTH);
+  expect(Number(responses[0].confidence)).toBeCloseTo(CONFIDENCE_LEVELS.sure, 6);
+  expect(Number(responses[1].confidence)).toBeCloseTo(CONFIDENCE_LEVELS.guessing, 6);
+  expect(responses[2].confidence).toBeNull();
+
+  // The student's stated confidence, beside — never instead of — the
+  // grader's `confidence`, and the exact level, not a float4 neighbour of it.
+  const evidence = await queryRaw(
+    `SELECT correct, student_confidence, confidence
+       FROM node_mastery_events
+      WHERE node_id = $1 AND event_type = 'evidence'
+      ORDER BY created_at, evidence_seq`,
+    [NODE_ID],
+  );
+  expect(evidence).toHaveLength(QUIZ_LENGTH);
+  expect(evidence.map(e => e.correct)).toEqual([true, false, true]);
+  expect(evidence.map(e => (e.student_confidence === null ? null : Number(e.student_confidence)))).toEqual([
+    CONFIDENCE_LEVELS.sure,
+    CONFIDENCE_LEVELS.guessing,
+    null,
+  ]);
+  for (const e of evidence) expect(e.confidence).toBeNull();
 });

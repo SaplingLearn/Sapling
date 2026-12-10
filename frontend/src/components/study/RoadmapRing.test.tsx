@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import React from "react";
+import { render } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { RoadmapRing } from "./RoadmapParts";
+import { TC } from "./studyModel";
+
+const circles = (st: "new" | "progress" | "mastered", dim = false) => {
+  const svg = render(<RoadmapRing concept={{ st, m: st === "new" ? 0 : 50 }} dim={dim} />).container;
+  const [track, arc, core] = Array.from(svg.querySelectorAll("circle"));
+  return { track: track.getAttribute("stroke"), arc: arc.getAttribute("stroke"), core: core.getAttribute("fill"), box: svg.firstElementChild as HTMLElement };
+};
+
+// A concept not started has no arc, so its track is the whole mark, in its
+// status colour (--state-neutral clears 3:1 since the owner's 2026-12-06
+// call). A started one keeps the soft track under its arc.
+describe("RoadmapRing's track", () => {
+  it("is the status colour for a concept not started", () => {
+    expect(circles("new").track).toBe(TC.new);
+  });
+
+  it("is the soft track under a started concept's arc", () => {
+    expect(circles("progress").track).toBe("var(--bg-soft)");
+  });
+});
+
+// A dimmed tile's ring keeps its shape in --ink-400 instead of fading
+// (owner, 2026-12-06: no opacity on status marks).
+describe("RoadmapRing dimmed", () => {
+  it("draws arc and core in --ink-400, with no opacity", () => {
+    const ring = circles("progress", true);
+    expect(ring.arc).toBe("var(--ink-400)");
+    expect(ring.core).toBe("var(--ink-400)");
+    expect(ring.box.className).not.toMatch(/faded/);
+    expect(ring.box.style.opacity).toBe("");
+  });
+
+  it("keeps the status colours when not dimmed", () => {
+    expect(circles("mastered").arc).toBe(TC.mastered);
+    expect(circles("progress").core).toBe(TC.progress);
+  });
+
+  it("draws a dimmed concept not started as the same --ink-400 track", () => {
+    expect(circles("new", true).track).toBe("var(--ink-400)");
+  });
+});
+
+// The plan sidebar draws the ring without its tick (owner, 2026-12-06): its
+// rows say "Done" in words. The hub's ring keeps it.
+describe("RoadmapRing's tick", () => {
+  it("rides a mastered ring by default, and is left out with check={false}", () => {
+    const withTick = render(<RoadmapRing concept={{ st: "mastered", m: 90 }} />).container;
+    expect(withTick.querySelectorAll("svg")).toHaveLength(2); // the ring and the tick
+    const without = render(<RoadmapRing concept={{ st: "mastered", m: 90 }} check={false} />).container;
+    expect(without.querySelectorAll("svg")).toHaveLength(1);
+  });
+});

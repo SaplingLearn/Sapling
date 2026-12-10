@@ -25,10 +25,10 @@ export function Rail({
   onToggleRead: (sectionId: string) => void;
   onUpdate: () => void;
 }) {
-  const { guide, generating } = useReader();
+  const { guide, generating, embedded } = useReader();
   const writing = useWriting();
   return (
-    <aside aria-label="Guide details" className={s.rail}>
+    <aside aria-label="Guide details" className={embedded ? `${s.rail} ${s.railEmbedded}` : s.rail}>
       <ProgressRing
         read={readCount(guide)}
         total={guide.content.sections.length}
@@ -39,7 +39,8 @@ export function Rail({
       {guide.new_materials > 0 && <StaleBanner count={guide.new_materials} busy={writing} onUpdate={onUpdate} />}
       {guide.new_materials === 0 && updated && <UpdatedNotice />}
       <Outline guide={guide} phases={phases} generating={generating} onToggleRead={onToggleRead} />
-      <AskBox />
+      {/* In the Tutor the chat beside it is where to ask. */}
+      {!embedded && <AskBox />}
       <p className={s.note}>
         Written by AI from your course materials. Check anything that looks off against the cited source.
       </p>

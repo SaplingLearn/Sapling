@@ -320,7 +320,11 @@ class TestMirror:
     def test_real_client_capture_is_non_blocking(self, monkeypatch, no_network):
         """The request thread only enqueues onto OUR queue; our worker hands
         the event to posthog-python, whose own consumer uploads. With every
-        socket refused, log_event still returns immediately."""
+        socket refused, log_event still returns immediately.
+
+        "Immediately" without a clock: capture is held until log_event has
+        returned, so a request thread that sent the event itself, or waited for
+        the worker to send it, would never be released."""
         from posthog import Posthog
 
         monkeypatch.setattr(posthog_client, "disabled_reason", lambda **k: None)
@@ -331,20 +335,23 @@ class TestMirror:
             import threading
 
             threads: list[str] = []
+            released: list[bool] = []
+            request_returned = threading.Event()
             real_capture = client.capture
-            monkeypatch.setattr(
-                client, "capture",
-                lambda *a, **k: threads.append(threading.current_thread().name)
-                or real_capture(*a, **k),
-            )
+
+            def held_capture(*a, **k):
+                threads.append(threading.current_thread().name)
+                # The 30 s is a hang guard: the passing path is released at once.
+                released.append(request_returned.wait(30))
+                return real_capture(*a, **k)
+
+            monkeypatch.setattr(client, "capture", held_capture)
             posthog_client.set_client_for_tests(client)
-            started = time.monotonic()
             events_service.log_event("note.created", category="usage", user_id=USER_ID)
-            elapsed = time.monotonic() - started
-            assert elapsed < 0.5
+            request_returned.set()
             # Handed to the SDK by OUR worker, not on the request thread.
             _drain()
-            assert threads == ["posthog-send"]
+            assert threads == ["posthog-send"] and released == [True]
         finally:
             posthog_client.set_client_for_tests(None)
             # The consumer's one upload attempt hits the refused socket and
@@ -392,8 +399,7 @@ class TestFlashcardEvents:
             })
         assert r.status_code == 200
         with patch_flashcards("table"), \
-             patch_flashcards("check_achievements"), \
-             patch_flashcards("resolve_offering", return_value=None):
+             patch_flashcards("check_achievements"):
             r = TestClient(app).post("/api/flashcards/import/commit", json={
                 "user_id": USER_ID, "topic": "CS", "cards": cards, "dedup": False,
             })
@@ -909,14 +915,14 @@ class TestSettingsContract:
         migrations = Path(__file__).resolve().parents[1] / "db" / "migrations"
         def sql_only(path):  # comments may name the column (or an old file)
             return "\n".join(
-                line for line in path.read_text().splitlines()
+                line for line in path.read_text(encoding="utf-8").splitlines()
                 if not line.lstrip().startswith("--")
             )
 
         hits = [p for p in migrations.glob("2*.sql") if "analytics_opt_out" in sql_only(p)]
         assert len(hits) == 1
         sql = " ".join(
-            line for line in hits[0].read_text().splitlines()
+            line for line in hits[0].read_text(encoding="utf-8").splitlines()
             if not line.lstrip().startswith("--")
         )
         sql = " ".join(sql.split()).lower()
@@ -1323,7 +1329,7 @@ class TestLaneSilence:
     def test_scripts_blank_the_project_token(self, script):
         from pathlib import Path
 
-        text = (Path(__file__).resolve().parents[2] / script).read_text()
+        text = (Path(__file__).resolve().parents[2] / script).read_text(encoding="utf-8")
         assert re.search(r"^\s*export POSTHOG_PROJECT_TOKEN=(\s|$)", text, re.M), script
         assert "POSTHOG_DISABLED" not in text
 
@@ -1835,7 +1841,7 @@ class TestErasureIsNotCapture:
     def test_lane_scripts_blank_the_personal_key(self, script):
         from pathlib import Path
 
-        text = (Path(__file__).resolve().parents[2] / script).read_text()
+        text = (Path(__file__).resolve().parents[2] / script).read_text(encoding="utf-8")
         assert re.search(r"^\s*export POSTHOG_PERSONAL_API_KEY=(\s|$)", text, re.M), script
 
 
@@ -1986,7 +1992,7 @@ class TestMigrationHeader:
         sql = (
             Path(__file__).resolve().parents[1]
             / "db" / "migrations" / "20261016064813_analytics_opt_out.sql"
-        ).read_text()
+        ).read_text(encoding="utf-8")
         assert "ai_observability" not in sql
         assert "posthog_client" in sql and "analytics_consent" in sql
 
@@ -2375,13 +2381,334 @@ class TestProductAnalyticsFlag:
         monkeypatch.setattr(feature_flags, "read_config", down)
         for _ in range(50):
             events_service.log_event("note.created", category="usage", user_id=USER_ID)
-        started = time.monotonic()
         posthog_client.flush(timeout_seconds=3)
-        assert time.monotonic() - started < 2.0
         assert posthog_client._queue.unfinished_tasks == 0
+        # One bounded read, then the negative cache: 50 items never cost 50 reads.
         assert len(reads) == 1
         fake_client.capture.assert_not_called()
 
     def test_registered_off_first_and_client_visible(self):
         fd = feature_flags.REGISTRY["product_analytics"]
         assert fd.variants == ("off", "on") and fd.client_visible
+
+
+# ── #685: batched consent lookups + erasure reconciliation ──────────────────
+
+
+class TestBatchedConsentLookups:
+    """#685: the worker drains a batch and resolves every uncached actor in
+    ONE `id=in.(...)` read, instead of one 3 s-bounded read per student.
+
+    What must not change: consent still resolves on the worker; an unknown,
+    unreadable or opted-out student still drops; the cache still invalidates.
+    """
+
+    @pytest.fixture
+    def batch_db(self, monkeypatch, consent_db):
+        """The batched read at its own seam, recording each call's id list.
+        `_lookup` (the single read) keeps recording in `consent_db.calls`, so
+        a test can see which path answered."""
+        calls: list[list[str]] = []
+
+        def fake_lookup_many(uids):
+            calls.append(list(uids))
+            answers = {}
+            for uid in uids:
+                answer = consent_db.answers.get(uid, Consent.DENIED)
+                if isinstance(answer, Exception):
+                    raise answer
+                answers[uid] = answer
+            return answers
+
+        monkeypatch.setattr(analytics_consent, "_lookup_many", fake_lookup_many)
+        return calls
+
+    def _queue(self, actors):
+        for i, actor in enumerate(actors):
+            posthog_client._enqueue(posthog_client._Item(
+                name=f"e{i}", properties={}, actor=actor, captured_at=time.time(),
+            ))
+
+    def test_a_batch_of_students_costs_one_read(self, fake_client, consent_db, batch_db):
+        actors = [f"user_{i}" for i in range(20)]
+        for actor in actors:
+            consent_db.answers[actor] = Consent.ALLOWED
+        # Hold the worker until every item is queued, so one turn drains them.
+        gate = __import__("threading").Event()
+        monkey = posthog_client._prime_consent
+
+        def prime(batch):
+            gate.wait(5)
+            monkey(batch)
+
+        with patch.object(posthog_client, "_prime_consent", prime):
+            self._queue(actors)
+            gate.set()
+            _drain()
+        assert len(batch_db) == 1 and sorted(batch_db[0]) == sorted(actors)
+        assert consent_db.calls == []  # nothing fell back to a read per student
+        assert fake_client.capture.call_count == 20
+
+    def test_one_uncached_actor_still_takes_the_single_read(
+        self, fake_client, consent_db, batch_db,
+    ):
+        self._queue([USER_ID])
+        _drain()
+        assert batch_db == [] and consent_db.calls == [USER_ID]
+        assert fake_client.capture.call_count == 1
+
+    def test_the_batch_decides_per_student_exactly_as_before(
+        self, fake_client, consent_db, batch_db,
+    ):
+        consent_db.answers.update({
+            "user_ok": Consent.ALLOWED,
+            "user_out": Consent.DENIED,          # opted out / deleted
+            # "user_unknown" is absent: no users row
+        })
+        analytics_consent.warm_consent_cache(["user_ok", "user_out", "user_unknown"])
+        assert analytics_consent.consent_for("user_ok") is Consent.ALLOWED
+        assert analytics_consent.consent_for("user_out") is Consent.DENIED
+        assert analytics_consent.consent_for("user_unknown") is Consent.DENIED
+        assert consent_db.calls == []  # all three answered from the one batch
+
+    def test_a_failed_batch_read_denies_every_student_in_it(self, consent_db, batch_db):
+        consent_db.answers["user_a"] = Consent.ALLOWED
+        consent_db.answers["user_b"] = RuntimeError("db down")
+        with patch.object(analytics_consent, "logger"):
+            analytics_consent.warm_consent_cache(["user_a", "user_b"])
+        # Fail closed for the whole batch, and only for _FAILURE_TTL_S.
+        assert analytics_consent.consent_for("user_a") is Consent.DENIED
+        assert analytics_consent.consent_for("user_b") is Consent.DENIED
+        assert consent_db.calls == []
+
+    def test_placeholders_are_never_part_of_a_batch(self, consent_db, batch_db):
+        consent_db.answers["user_a"] = Consent.ALLOWED
+        consent_db.answers["user_b"] = Consent.ALLOWED
+        analytics_consent.warm_consent_cache(
+            ["anonymous", None, "user_a", "user_a", "user_b", "bad id!"])
+        assert batch_db == [["user_a", "user_b"]]
+
+    def test_already_cached_students_are_not_re_read(self, consent_db, batch_db):
+        consent_db.answers.update({"user_a": Consent.ALLOWED, "user_b": Consent.ALLOWED,
+                                   "user_c": Consent.ALLOWED})
+        assert analytics_consent.consent_for("user_a") is Consent.ALLOWED
+        analytics_consent.warm_consent_cache(["user_a", "user_b", "user_c"])
+        assert batch_db == [["user_b", "user_c"]]
+
+    def test_a_clear_during_the_batch_read_stores_nothing(self, consent_db, batch_db):
+        """The settings PATCH / account deletion invalidation still wins: an
+        answer read across a clear is not cached, it is read again."""
+        consent_db.answers.update({"user_a": Consent.ALLOWED, "user_b": Consent.ALLOWED})
+
+        def clear_mid_read(uids):
+            batch_db.append(list(uids))
+            analytics_consent.clear_analytics_consent_cache("user_a")
+            return dict.fromkeys(uids, Consent.ALLOWED)
+
+        with patch.object(analytics_consent, "_lookup_many", clear_mid_read):
+            analytics_consent.warm_consent_cache(["user_a", "user_b"])
+        consent_db.answers["user_a"] = Consent.DENIED
+        assert analytics_consent.consent_for("user_a") is Consent.DENIED
+        assert consent_db.calls == ["user_a"]  # re-read, not served stale
+
+    def test_the_batch_read_is_bounded_and_scoped_to_the_ids_asked_for(self, monkeypatch):
+        """The real `_lookup_many`: one bounded `id=in.(...)` read, and a row
+        for an id nobody asked about is ignored."""
+        seen: dict = {}
+
+        class _T:
+            def select(self, columns, **kw):
+                seen.update(kw, columns=columns)
+                return [
+                    {"id": "user_a", "deleted_at": None,
+                     "user_settings": [{"analytics_opt_out": False}]},
+                    {"id": "user_del", "deleted_at": "2026-01-01T00:00:00Z",
+                     "user_settings": None},
+                    {"id": "user_elsewhere", "deleted_at": None, "user_settings": None},
+                ]
+
+        monkeypatch.setattr("db.connection.table", lambda name: _T())
+        answers = analytics_consent._lookup_many(["user_a", "user_del", "user_gone"])
+        assert answers == {"user_a": Consent.ALLOWED, "user_del": Consent.DENIED,
+                           "user_gone": Consent.DENIED}
+        assert "user_elsewhere" not in answers
+        assert seen["timeout"] == analytics_consent._LOOKUP_TIMEOUT_S
+        assert seen["filters"] == {"id": 'in.("user_a","user_del","user_gone")'}
+
+    def test_consent_is_never_warmed_on_the_event_loop(self, fake_client, consent_db,
+                                                       batch_db, monkeypatch):
+        """CLAUDE.md: consent runs ONLY on the worker. The event loop enqueues."""
+        loop_thread = __import__("threading").current_thread().name
+        threads: list[str] = []
+        monkeypatch.setattr(
+            analytics_consent, "_lookup_many",
+            lambda uids: threads.append(__import__("threading").current_thread().name)
+            or dict.fromkeys(uids, Consent.DENIED),
+        )
+
+        async def enqueue_two():
+            for actor in ("user_x", "user_y"):
+                events_service.log_event("note.created", category="usage", user_id=actor)
+
+        asyncio.run(enqueue_two())
+        _drain()
+        assert threads and all(t != loop_thread for t in threads)
+        assert all(t.startswith("posthog-send") for t in threads)
+
+    def test_the_flag_decides_whose_consent_is_even_asked_about(self, fake_client, monkeypatch):
+        """Only actors `product_analytics` is on for reach the consent read:
+        the rest are dropped anyway, so their consent is nobody's business."""
+        warmed: list = []
+        monkeypatch.setattr(posthog_client, "_product_analytics_on", lambda a: a == "user_on")
+        monkeypatch.setattr(
+            "services.analytics_consent.warm_consent_cache", lambda ids: warmed.append(ids))
+        batch = [posthog_client._Item(name="e", properties={}, actor=a, captured_at=0.0)
+                 for a in ("user_on", "user_off")]
+        posthog_client._prime_consent(batch)
+        assert warmed == [{"user_on"}]
+
+    def test_no_client_means_no_consent_read_at_all(self, consent_db, monkeypatch):
+        """The gate was decided at boot: with no client nothing is delivered,
+        so the batch does no database work either."""
+        warmed: list = []
+        monkeypatch.setattr(posthog_client, "_client", None)
+        monkeypatch.setattr(
+            "services.analytics_consent.warm_consent_cache", lambda ids: warmed.append(ids))
+        batch = [posthog_client._Item(name="e", properties={}, actor=a, captured_at=0.0)
+                 for a in ("user_a", "user_b")]
+        posthog_client._prime_consent(batch)
+        assert warmed == [] and consent_db.calls == []
+
+    def test_the_batch_is_bounded(self, fake_client, consent_db, batch_db):
+        assert 0 < posthog_client._BATCH_MAX <= 1000
+
+    def test_a_batch_stops_at_the_shutdown_sentinel_and_consumes_it_once(self, monkeypatch):
+        """The sentinel ends the turn (and the worker) but is never counted as
+        an item: it gets its own task_done and no finished count, exactly as
+        the pre-batch worker's single read of it did (#771's accounting)."""
+        import queue as _queue_mod
+
+        q: _queue_mod.Queue = _queue_mod.Queue()
+        monkeypatch.setattr(posthog_client, "_queue", q)
+        items = [posthog_client._Item(name=f"e{i}", properties={}, actor="user_a",
+                                      captured_at=0.0) for i in range(3)]
+        q.put_nowait(items[1])
+        q.put_nowait(posthog_client._STOP)
+        q.put_nowait(items[2])  # queued after shutdown: left for nobody, not lost here
+
+        batch, stopping = posthog_client._drain_batch(items[0])
+
+        assert stopping is True
+        assert [i.name for i in batch] == ["e0", "e1"]
+        assert q.qsize() == 1  # e2 still queued
+        assert q.unfinished_tasks == 2  # only the sentinel was marked done
+
+    def test_the_batch_never_outgrows_its_bound(self, monkeypatch):
+        import queue as _queue_mod
+
+        q: _queue_mod.Queue = _queue_mod.Queue()
+        monkeypatch.setattr(posthog_client, "_queue", q)
+        first = posthog_client._Item(name="e", properties={}, actor="user_a", captured_at=0.0)
+        for _ in range(posthog_client._BATCH_MAX + 10):
+            q.put_nowait(first)
+        batch, stopping = posthog_client._drain_batch(first)
+        assert stopping is False and len(batch) == posthog_client._BATCH_MAX
+
+
+class TestErasureReconciliation:
+    """#685: a daily pass re-issues `bulk_delete` for already-erased students,
+    so a person PostHog ingestion lag re-created does not survive silently."""
+
+    @pytest.fixture
+    def on(self, monkeypatch):
+        monkeypatch.setattr(posthog_client, "disabled_reason", lambda **k: None)
+        monkeypatch.setenv("POSTHOG_PERSONAL_API_KEY", "phx_key")
+        monkeypatch.setenv("POSTHOG_PROJECT_ID", "4242")
+        monkeypatch.setenv("POSTHOG_HOST", "https://us.i.posthog.com")
+        monkeypatch.delenv("POSTHOG_API_HOST", raising=False)
+
+    def test_one_request_per_batch_with_the_events(self, on, monkeypatch):
+        monkeypatch.setattr(posthog_client, "RECONCILE_BATCH_SIZE", 2)
+        with patch("httpx.post", return_value=MagicMock(status_code=202)) as post:
+            assert posthog_client.reconcile_erasures(["u1", "u2", "u3"]) == 3
+        assert post.call_count == 2
+        assert [c.kwargs["json"]["distinct_ids"] for c in post.call_args_list] == [
+            ["u1", "u2"], ["u3"],
+        ]
+        assert all(c.kwargs["json"]["delete_events"] is True for c in post.call_args_list)
+        assert post.call_args.args[0] == (
+            "https://us.posthog.com/api/projects/4242/persons/bulk_delete/"
+        )
+        assert post.call_args.kwargs["headers"] == {"Authorization": "Bearer phx_key"}
+
+    def test_duplicates_and_blanks_are_dropped(self, on):
+        with patch("httpx.post", return_value=MagicMock(status_code=202)) as post:
+            assert posthog_client.reconcile_erasures(["u1", "u1", " ", "u2"]) == 2
+        assert post.call_args.kwargs["json"]["distinct_ids"] == ["u1", "u2"]
+
+    def test_nothing_to_reconcile_issues_no_request(self, on):
+        with patch("httpx.post") as post:
+            assert posthog_client.reconcile_erasures([]) == 0
+        post.assert_not_called()
+
+    def test_a_400_is_the_normal_already_gone_case(self, on, caplog):
+        """bulk_delete is idempotent: an id with no person answers 400."""
+        with patch("httpx.post", return_value=MagicMock(status_code=400)), \
+             caplog.at_level(logging.WARNING, "sapling.posthog"):
+            assert posthog_client.reconcile_erasures(["u1"]) == 1
+        assert "no person for this id" in caplog.text
+
+    def test_one_failed_batch_never_stops_the_pass_or_raises(self, on, monkeypatch, caplog):
+        monkeypatch.setattr(posthog_client, "RECONCILE_BATCH_SIZE", 1)
+        calls: list = []
+
+        def flaky(*a, **k):
+            calls.append(k["json"]["distinct_ids"])
+            if calls[-1] == ["u2"]:
+                raise RuntimeError("dns")
+            return MagicMock(status_code=202)
+
+        with patch("httpx.post", side_effect=flaky), \
+             caplog.at_level(logging.WARNING, "sapling.posthog"):
+            assert posthog_client.reconcile_erasures(["u1", "u2", "u3"]) == 2
+        assert calls == [["u1"], ["u2"], ["u3"]]
+        assert "retried on the next pass" in caplog.text
+
+    def test_it_runs_with_no_project_token_and_the_flag_off(self, monkeypatch, on):
+        """Erasure is not capture: only the test/deterministic-lane gate stops it."""
+        monkeypatch.setattr(
+            posthog_client, "disabled_reason",
+            lambda *, for_erasure=False: None if for_erasure else posthog_client._NO_TOKEN,
+        )
+        monkeypatch.setattr(posthog_client, "_product_analytics_on", lambda a: False)
+        with patch("httpx.post", return_value=MagicMock(status_code=202)) as post:
+            assert posthog_client.reconcile_erasures(["u1"]) == 1
+        post.assert_called_once()
+
+    @pytest.mark.parametrize("unset", ["POSTHOG_PERSONAL_API_KEY", "POSTHOG_PROJECT_ID"])
+    def test_unconfigured_issues_nothing(self, on, monkeypatch, unset, caplog):
+        monkeypatch.setenv("POSTHOG_PROJECT_TOKEN", "phc_test")
+        monkeypatch.delenv(unset)
+        with patch("httpx.post") as post, caplog.at_level(logging.WARNING, "sapling.posthog"):
+            assert posthog_client.reconcile_erasures(["u1"]) == 0
+        post.assert_not_called()
+        assert "skipped" in caplog.text
+
+    def test_the_real_gate_under_pytest_issues_nothing(self, monkeypatch, caplog):
+        monkeypatch.setenv("POSTHOG_PERSONAL_API_KEY", "phx_key")
+        monkeypatch.setenv("POSTHOG_PROJECT_ID", "4242")
+        with patch("httpx.post") as post, caplog.at_level(logging.WARNING, "sapling.posthog"):
+            assert posthog_client.reconcile_erasures(["u1"]) == 0
+        post.assert_not_called()
+        assert "pytest" in caplog.text
+
+    def test_the_queues_are_drained_before_the_first_request(self, on, monkeypatch):
+        order: list[str] = []
+        monkeypatch.setattr(posthog_client, "flush_queue",
+                            lambda **k: order.append("our-queue") or True)
+        monkeypatch.setattr(posthog_client, "_client",
+                            SimpleNamespace(flush=lambda **k: order.append("sdk-flush")))
+        with patch("httpx.post", side_effect=lambda *a, **k: order.append("bulk_delete")
+                   or MagicMock(status_code=202)):
+            posthog_client.reconcile_erasures(["u1"])
+        assert order == ["our-queue", "sdk-flush", "bulk_delete"]

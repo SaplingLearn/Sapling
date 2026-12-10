@@ -70,11 +70,24 @@ def test_unknown_env_override_fails_at_model_construction(monkeypatch):
 
 
 def test_every_default_slot_is_claude():
-    """The swap itself: no agent slot still defaults to Gemini."""
+    """The swap itself: no agent slot still defaults to Gemini. (A111 cleared
+    LOOP_SLOTS_PENDING_CLAUDE_EVAL on 2026-11-24.)"""
     assert {provider_for_model(m) for m in _DEFAULTS.values()} == {"anthropic"}
     assert set(_ANTHROPIC_EFFORT) == set(_DEFAULTS), (
         "every slot needs an explicit Claude effort level"
     )
+
+
+def test_no_slot_is_pending_and_every_evaluated_slot_defaults_to_an_evaluated_model():
+    """After A111 no slot is pending a Claude eval, and each slot with an
+    evaluated set defaults to a model in it (the all-Claude half is
+    test_every_default_slot_is_claude)."""
+    from agents._providers import EVALUATED_MODELS, LOOP_SLOTS_PENDING_CLAUDE_EVAL
+
+    assert LOOP_SLOTS_PENDING_CLAUDE_EVAL == frozenset()
+    for slot, models in EVALUATED_MODELS.items():
+        if slot in _DEFAULTS:
+            assert _DEFAULTS[slot] in models, slot
 
 
 def test_provider_model_strips_a_provider_qualifier():
@@ -364,15 +377,15 @@ def test_concepts_are_ordered_by_importance_whatever_the_model_sent():
 
 
 def test_the_per_request_override_model_is_built_once_per_process():
-    """The browser sends a fast/smart pref on every tutor turn; a fresh model
-    per turn meant fresh, never-closed provider connection pools."""
+    """The browser sends a fast/smart pref on every quiz; a fresh model per
+    request meant fresh, never-closed provider connection pools."""
     from agents._providers import override_model
-    from routes.learn import _resolve_model_pref
+    from routes.quiz import _resolve_model_pref
 
     a = _resolve_model_pref("smart")
     b = _resolve_model_pref("smart")
     assert a is b
-    assert a is override_model("claude-sonnet-5-5", "chat_tutor")
+    assert a is override_model("claude-sonnet-5-5", "quiz")
     assert _resolve_model_pref("fast") is not a
 
 

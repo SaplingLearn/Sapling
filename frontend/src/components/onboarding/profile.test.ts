@@ -39,6 +39,23 @@ describe('saveProfile', () => {
     expect(submitOnboardingProfile.mock.calls[0][0]).toMatchObject({ first_name: 'Ada', last_name: 'King Lovelace' });
   });
 
+  it('sends the year, majors and minors from the studies screen, as lists (empty ones included)', async () => {
+    submitOnboardingProfile.mockResolvedValue({ ok: true });
+    await saveProfile({ userId: 'u1', draft, under18: false });
+    expect(submitOnboardingProfile.mock.calls[0][0]).toMatchObject({ year: 'junior', majors: [], minors: [] });
+    const studies = { ...draft, year: 'senior', majors: ['Computer Science', 'Marine Biology'], minors: ['Statistics'] };
+    await saveProfile({ userId: 'u1', draft: studies, under18: false });
+    expect(submitOnboardingProfile.mock.calls[1][0]).toMatchObject({
+      year: 'senior', majors: ['Computer Science', 'Marine Biology'], minors: ['Statistics'],
+    });
+    // The draft has an entry a field: one left empty, or holding a repeat, is not sent.
+    const gaps = { ...draft, majors: ['', ' Marine   Biology '], minors: ['Statistics', 'statistics'] };
+    await saveProfile({ userId: 'u1', draft: gaps, under18: false });
+    expect(submitOnboardingProfile.mock.calls[2][0]).toMatchObject({ majors: ['Marine Biology'], minors: ['Statistics'] });
+    await saveProfile({ userId: 'u1', draft: { ...draft, majors: [''], minors: ['', ''] }, under18: false });
+    expect(submitOnboardingProfile.mock.calls[3][0]).toMatchObject({ majors: [], minors: [] });
+  });
+
   it('sends the courses, or none when the student will add them later', async () => {
     submitOnboardingProfile.mockResolvedValue({ ok: true });
     await saveProfile({ userId: 'u1', draft, under18: false });
@@ -96,12 +113,12 @@ describe('classifySaveError', () => {
 });
 
 describe('handoffFor', () => {
-  it('goes to the dashboard, the gradebook, or Google Calendar consent (a full page load)', () => {
+  it('goes to the dashboard, Connected accounts, or Google Calendar consent (a full page load)', () => {
     expect(handoffFor('u1', {})).toEqual({ route: '/dashboard' });
-    expect(handoffFor('u1', { gradescope: true })).toEqual({ route: '/gradebook' });
+    expect(handoffFor('u1', { gradescope: true })).toEqual({ route: '/settings/connections' });
     expect(handoffFor('u1', { gcal: true })).toEqual({ page: '/api/calendar/auth-url?user_id=u1' });
     expect(handoffFor('u 1', { gcal: true, gradescope: true })).toEqual({
-      page: '/api/calendar/auth-url?user_id=u%201&next=%2Fgradebook',
+      page: '/api/calendar/auth-url?user_id=u%201&next=%2Fsettings%2Fconnections',
     });
     expect(handoffFor('u1', { gcal: false, gradescope: false })).toEqual({ route: '/dashboard' });
   });

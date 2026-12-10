@@ -15,9 +15,9 @@
 # chosen by the cycle that runs this) gets frontend :310N,
 # backend :510N and its own Supabase project on ports shifted by +100·N, with a
 # throwaway database. Slots never touch :3000/:5000/:54321 — those are the dev
-# app's (Google sign-in can only land on :5000). Slot 0 is that classic stack,
-# for CI only. Locally this runs only inside scripts/e2e-cycle.sh, which
-# claims the slot and this checkout for the stack's whole life.
+# app's (Google sign-in can only land on :5000). This runs only inside
+# scripts/e2e-cycle.sh, which claims the slot and this checkout for the
+# stack's whole life.
 #
 # Idempotent — re-running restarts the app servers and re-applies the
 # skip-if-done migrations/seeds. LOCAL ONLY — never touches staging/prod.
@@ -39,11 +39,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 
 # The slot decides every port, the Supabase project, DB_CONTAINER and
-# LOCAL_DB_URL (scripts/lib/e2e-slot.sh). On slot 0 (CI) SUPABASE_DB_PORT /
-# SUPABASE_API_PORT stay overridable to match a shifted config.toml: Windows
-# reserves whole bands of the ephemeral range for WinNAT/Hyper-V — on this
-# project's dev box TCP 54288-54788 is excluded, which swallows the classic
-# API (54321), DB (54322) and Studio (54323) ports.
+# LOCAL_DB_URL (scripts/lib/e2e-slot.sh). The slot's Supabase ports are READ
+# from supabase/config.toml rather than written down again (#594), and a
+# generated slot config that disagrees with them is refused instead of booting
+# a stack nothing can reach. Windows reserves whole bands of the ephemeral
+# range for WinNAT/Hyper-V (on this project's dev box TCP 54288-54788);
+# E2E_SUPABASE_PORT_SHIFT moves every slot's Supabase ports past such a band.
 source "$REPO_ROOT/scripts/lib/e2e-slot.sh"
 resolve_e2e_slot "$REPO_ROOT" || exit 1
 mapfile -t SUPABASE_ARGS < <(e2e_supabase_args)
@@ -58,7 +59,7 @@ source "$REPO_ROOT/scripts/lib/local-common.sh"
 # inline form exported the Linux socket path on any machine with the podman
 # binary — including Windows, where podman lives in a VM, the socket path does
 # not exist, and every supabase command then failed with "Cannot connect to the
-# Docker daemon". A pre-set DOCKER_HOST still always wins (e2e.yml relies on it).
+# Docker daemon". A pre-set DOCKER_HOST still always wins.
 set_docker_host_for_podman
 
 # setsid makes each server its own process-group leader, so e2e-down.sh can
@@ -71,6 +72,15 @@ else
   DETACH=""
   echo "  ℹ setsid not found (Git Bash?) — servers start as plain background jobs; e2e-down falls back to a process-tree kill"
 fi
+
+# Two more Git Bash adjustments, both no-ops elsewhere (local-common.sh):
+#   • npm would run package.json's build:test / start:test through cmd.exe,
+#     which cannot read their POSIX `VAR=value` prefixes (#532 blocker 2);
+#   • the harness and the oracles need the venv interpreter in a form node can
+#     spawn, and in the Windows venv layout (#532 blocker 3). Set BEFORE
+#     write_e2e_slot_manifest, which copies it into .e2e/env.sh.
+set_npm_script_shell
+export_e2e_seed_python
 
 E2E_DIR="$REPO_ROOT/.e2e"
 
@@ -178,9 +188,8 @@ command -v supabase >/dev/null 2>&1 \
   || { echo "✗ frontend/node_modules not found. Install first: cd frontend && npm ci"; exit 1; }
 # A step of scripts/e2e-cycle.sh, which claims the slot and this checkout
 # for the stack's whole life and passes E2E_SLOT_LOCKED=1. Booting outside a
-# cycle would leave a stack nothing owns. `make e2e-up` starts a held cycle;
-# CI (slot 0) calls this directly.
-if [ "${E2E_SLOT_LOCKED:-0}" != "1" ] && [ "${CI:-}" != "true" ]; then
+# cycle would leave a stack nothing owns. `make e2e-up` starts a held cycle.
+if [ "${E2E_SLOT_LOCKED:-0}" != "1" ]; then
   echo "✗ e2e-up.sh is a step of an E2E cycle. Hold a stack with \`make e2e-up\`"
   echo "  (scripts/e2e-cycle.sh --background), or run one with \`make e2e\` / scripts/e2e-cycle.sh -- <command>."
   exit 1
@@ -193,6 +202,15 @@ check_session_secrets backend/.env frontend/package.json || exit 1
 # APP_ENV is exactly local or test — warn, the stack still boots without it.
 grep -qE '^APP_ENV=(local|test)$' backend/.env \
   || echo "  ⚠ backend/.env APP_ENV is not local/test — /api/auth/test-login will 404 for E2E harnesses"
+# The stack's profile: `e2e` (default) is the test lane; `sec` is the security
+# range (docs/security/sec-range.md), sourced here so its exports precede the
+# model-mode reads below.
+E2E_PROFILE="${E2E_PROFILE:-e2e}"
+case "$E2E_PROFILE" in
+  e2e) ;;
+  sec) source "$REPO_ROOT/scripts/sec-range/profile.sh" ;;
+  *) echo "✗ E2E_PROFILE must be e2e or sec, got '$E2E_PROFILE'"; exit 1 ;;
+esac
 # RLS step 2e: study-room live chat subscribes ONLY with the backend-minted
 # Realtime token (room_messages has RLS on and no anon SELECT), signed with
 # SUPABASE_JWT_SIGNING_KEY. Without it GET /api/auth/realtime-token answers
@@ -212,12 +230,6 @@ if [ -z "${SUPABASE_JWT_SIGNING_KEY:-}" ] && ! grep -qE '^SUPABASE_JWT_SIGNING_K
   export SUPABASE_JWT_SIGNING_KEY="$DEMO_JWT_SIGNING_KEY"
   echo "  ℹ SUPABASE_JWT_SIGNING_KEY unset in backend/.env — using the local demo key from backend/.env.local.example (RLS step 2e live chat)"
 fi
-# e2e-up deliberately does NOT set the LLM-seam envs — a live-model stack is
-# legitimate. But the deterministic lanes need them, so leave a pointer when
-# they're absent instead of letting journeys silently hit live Gemini.
-if [ -z "${SAPLING_MODEL_MODE:-}" ] && ! grep -qE '^SAPLING_MODEL_MODE=' backend/.env; then
-  echo "  ℹ SAPLING_MODEL_MODE is unset — agents will call the LIVE model; for deterministic E2E export SAPLING_MODEL_MODE=function SAPLING_FUNCTION_HANDLERS=agents.function_handlers_e2e (what e2e.yml does)"
-fi
 # The deterministic lane exercises the typed decision seam (#640, ADR 0027).
 # The tutor router runs whatever the `decision_router` feature flag says
 # (ADR 0029) and the flag is off by default — no stored config on this stack —
@@ -229,6 +241,14 @@ fi
 MODEL_MODE="${SAPLING_MODEL_MODE:-$(grep -E '^SAPLING_MODEL_MODE=' backend/.env | tail -n1 | cut -d= -f2- | tr -d '\r')}"
 if [ "$MODEL_MODE" = "function" ]; then
   export SAPLING_FLAG_DECISION_ROUTER="${SAPLING_FLAG_DECISION_ROUTER:-jev}"
+  # Scripted models and 0.01x hint gates compress a full diagnostic/teaching
+  # session (including grading subcalls and observer decisions) into seconds.
+  # Give only this deterministic lane room for that burst. Real-model stacks
+  # keep config.py's production default; an explicit caller cap (even 0) wins.
+  export LEARN_RATE_LIMIT_PER_MIN="${LEARN_RATE_LIMIT_PER_MIN:-1000}"
+  # Probe/goal/plan reads use a separate process-local resource guard. DB resets
+  # do not clear that window either; fast adaptive journeys share one user.
+  export LOOP_PROBE_PLAN_READS_PER_MIN="${LOOP_PROBE_PLAN_READS_PER_MIN:-1000}"
 fi
 
 mkdir -p "$E2E_DIR"
@@ -256,7 +276,7 @@ echo "▶ Starting local Supabase (no-op if already running)…"
 # From here on this checkout owns a stack on the slot: what a cycle's teardown
 # (and e2e-down) may stop.
 echo "$E2E_SLOT" >"$E2E_DIR/booted"
-write_e2e_slot_supabase_config "$REPO_ROOT"
+write_e2e_slot_supabase_config "$REPO_ROOT" || exit 1
 EXCLUDE_ARGS=()
 [ -n "$E2E_SUPABASE_EXCLUDE" ] && EXCLUDE_ARGS=(-x "$E2E_SUPABASE_EXCLUDE")
 if ! supabase start "${SUPABASE_ARGS[@]}" "${EXCLUDE_ARGS[@]}"; then
@@ -272,6 +292,12 @@ fi
 # /api/auth/test-login, which needs the seeded rich-* users. SEED_RICH=0 skips.
 export SEED_RICH="${SEED_RICH:-1}"
 migrate_reload_seed
+# The sec profile's trust-boundary personas, on top of the rich dataset.
+if [ "${SEED_SEC_PERSONAS:-0}" = "1" ]; then
+  echo "▶ Seeding security-range personas (db.seed_sec_personas)…"
+  ( cd backend && SUPABASE_DB_URL="$LOCAL_DB_URL" "$VENV_PY" -m db.seed_sec_personas ) \
+    || { echo "✗ persona seed failed"; exit 1; }
+fi
 
 # ── Backend (uvicorn) ────────────────────────────────────────────────────────
 # Same app entry as `python main.py` but without --reload: a file-watcher
@@ -289,6 +315,11 @@ echo "▶ Starting backend (uvicorn on :$BACKEND_PORT, log: .e2e/backend.log)…
 # thing the limit exists to bound. Exported, so it beats backend/.env
 # (python-dotenv never overrides existing env); overridable for anyone who
 # wants to exercise the real guard.
+# The sec profile keeps every production limit: a rate limit is one of the
+# things the range attacks. Its `else` runs to the abuse multiplier below.
+if [ "$E2E_PROFILE" = "sec" ]; then
+  echo "  ℹ sec profile: production rate limits (QUIZ_/STUDY_GUIDE_ limits and ABUSE_RATE_LIMIT_MULTIPLIER not raised)"
+else
 export QUIZ_GENERATE_RATE_LIMIT="${QUIZ_GENERATE_RATE_LIMIT:-1000}"
 echo "  ℹ QUIZ_GENERATE_RATE_LIMIT=$QUIZ_GENERATE_RATE_LIMIT for this stack (production default is 8; #537)"
 # The study-guide limits (services/study_guides/limits.py: 20 generations, 40
@@ -298,12 +329,25 @@ export STUDY_GUIDE_GENERATE_RATE_LIMIT="${STUDY_GUIDE_GENERATE_RATE_LIMIT:-1000}
 export STUDY_GUIDE_BLOCK_RATE_LIMIT="${STUDY_GUIDE_BLOCK_RATE_LIMIT:-1000}"
 export STUDY_GUIDE_CREATE_RATE_LIMIT="${STUDY_GUIDE_CREATE_RATE_LIMIT:-1000}"
 echo "  ℹ STUDY_GUIDE_{GENERATE,BLOCK,CREATE}_RATE_LIMIT=$STUDY_GUIDE_GENERATE_RATE_LIMIT/$STUDY_GUIDE_BLOCK_RATE_LIMIT/$STUDY_GUIDE_CREATE_RATE_LIMIT for this stack (production defaults are 20/40/60)"
+# The Tutor plans' budget (backend/services/plans/service.py: 120 previews,
+# creates and edits an hour, together) is counted the same way: New plan
+# previews on every change. Same reasoning, same value.
+export PLAN_RATE_LIMIT="${PLAN_RATE_LIMIT:-1000}"
+echo "  ℹ PLAN_RATE_LIMIT=$PLAN_RATE_LIMIT for this stack (production default is 120)"
 # The abuse limits (backend/services/abuse_limits.py: tutor turns, note AI,
 # uploads, room messages, feedback, the public forms) are counted the same way,
 # and every journey runs as one seeded student from one address. One knob
 # scales them all; production sets none.
 export ABUSE_RATE_LIMIT_MULTIPLIER="${ABUSE_RATE_LIMIT_MULTIPLIER:-100}"
 echo "  ℹ ABUSE_RATE_LIMIT_MULTIPLIER=$ABUSE_RATE_LIMIT_MULTIPLIER for this stack (production: 1)"
+# Spec §13 A5: the E2E env scales every GATE_* seconds constant (the ZPD hint
+# gates' independent-work and dwell times) by 0.01, so a journey waits a
+# fraction of a second where a student waits a minute. Production never sets it
+# (config.LEARNING_GATE_TIME_SCALE defaults to 1.0); only the loop reads it.
+# Not in the sec profile, which keeps production's timings with its limits.
+export LEARNING_GATE_TIME_SCALE="${LEARNING_GATE_TIME_SCALE:-0.01}"
+echo "  ℹ LEARNING_GATE_TIME_SCALE=$LEARNING_GATE_TIME_SCALE for this stack (spec §13 A5; production is 1.0)"
+fi
 # ADR 0029 §9: the backend caches the flag snapshot (30 s) and each user's
 # roles (60 s) per process, and the per-test TRUNCATE + re-seed writes the DB
 # directly, which clears neither — one journey's rules would leak into the

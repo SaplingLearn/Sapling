@@ -1,3 +1,4 @@
+@layer components {
 /* Shared layout for every quiz screen (§5 "Common").
  *
  * Per-screen rules live beside their screen (`home/home.css`, `question/
@@ -104,7 +105,6 @@
   margin: 0 auto;
   padding: var(--pad-lg);
   border: 1px solid var(--border);
-  border-left: 2px solid var(--state-struggle);
   border-radius: var(--r-lg);
   background: var(--bg-panel);
 }
@@ -141,4 +141,6 @@
 /* Phones: the question page keeps a 16px gutter instead of the desktop air. */
 @media (max-width: 640px) {
   .quiz-root { --quiz-pad-question: 24px 16px 20px; }
+}
+
 }

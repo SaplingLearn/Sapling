@@ -1,6 +1,6 @@
 # Inventory — /gradebook, /gradebook/[courseId], /calendar, /course-planner, /achievements, /social, /profile/[userId], ManageCoursesModal
 
-Paths relative to `frontend/src/`. Only viewport branch is the shell nav (< 768px); these screens have no mobile layouts (fixed 3-col grids, 260px Social sidebar) — mobile frames would be proposals. Route transitions: `shell-loading`. Crash: `ErrorBoundary.tsx:53` ("We hit a snag" / "Your session expired", `error-fallback`). Flags `hide_grades|calendar|course_planner|social|achievements` → redirect /dashboard. Seed: terms F25/S26/F26; CS101 (F25, S26), MATH210 (S26), BIO110 (F25, Labs drop 1), ENG150 (F26, curved, no mean/sd); rooms "CS101 Study Group" (active owns) + "Rich Local Lounge" (second owns). NOT seeded: friends, earned achievements, Gradescope.
+Paths relative to `frontend/src/`. Only viewport branch is the shell nav (< 768px); these screens have no mobile layouts (fixed 3-col grids, 260px Social sidebar) — mobile frames would be proposals. Route transitions: each route's own `loading.tsx` skeleton (e.g. `calendar-skeleton`, `social-room-skeleton`). Crash: `ErrorBoundary.tsx:53` ("We hit a snag" / "Your session expired", `error-fallback`). Flags `hide_grades|calendar|course_planner|social|achievements` → redirect /dashboard. Seed: terms F25/S26/F26; CS101 (F25, S26), MATH210 (S26), BIO110 (F25, Labs drop 1), ENG150 (F26, curved, no mean/sd); rooms "CS101 Study Group" (active owns) + "Rich Local Lounge" (second owns). NOT seeded: friends, earned achievements, Gradescope.
 
 ## /gradebook (`components/screens/Gradebook/Landing.tsx`)
 | State id | What the user sees | Trigger | File:line | testids |
@@ -42,19 +42,35 @@ Paths relative to `frontend/src/`. Only viewport branch is the shell nav (< 768p
 | course/curve-settings | unstyled overlay "Bell Curve Settings" | ⚙ Curve | Course.tsx:113-215 | role=dialog |
 | gs/loading → choose-mode → credentials / cookies / bu-sso-form → bu-sso-waiting → link / link-empty → ready → syncing → done / done-partial; error-banner; verification-error; connected; confirm-remove (native) | GradescopeSyncModal steps (3 mode cards, Duo wait spinner, course picker, 4 stats) | Set Up / Sync | GradescopeSyncModal.tsx:56-1289 | role=alert |
 
-## /calendar (`components/screens/Calendar.tsx`)
-| State id | What the user sees | Trigger | File:line | testids |
-|---|---|---|---|---|
-| calendar/loading | "Calendar · March 2026 · 0 assignments", month skeleton | delay all | :307 | – |
-| calendar/error | "We couldn't load your calendar." + Try again | 500 first load | :310, 358 | calendar-load-error, -retry |
-| calendar/refresh-error-toast | toast | later 500 | :128 | – |
-| calendar/month / -month-empty | Mon–Sun 6×7, today accent, ≤3 items + "+n more" / empty grid | default | :512-577 | – |
-| calendar/week | 7 day cards or "—" | Week | :579 | – |
-| calendar/day | date heading, cards w/ due chips (overdue / due soon / Nd / no date) or "Nothing scheduled." | Day | :65, 639 | – |
-| calendar/table / -empty / -row-editing / -delete-confirm | "n of m selected", sort, Export CSV, table / "No assignments yet." / inline edit / native confirm | Table | :680-947 | – |
-| calendar/google-disconnected / -connected / -disconnect-armed / -events-loading / -events-modal / -events-empty / oauth-return | Connect Google / Sync + View events + Disconnect + Export to Google / "Click again" / "Loading…" / events overlay / "No upcoming events…" / toast | status mocks | :149, 262-480, 825 | – |
-| calendar/upload-modal | DocumentUploadModal (see 02-library) | Import syllabus | :331 | upload-modal* |
-| calendar/toasts | synced / exported / nothing to export / select first / updated / deleted / failures | actions | :185-232, 738-788 | – |
+## /calendar (`components/screens/Calendar.tsx` hosts `components/calendar/v2/CalendarV2.tsx`)
+
+The redesigned calendar is the only calendar since 2026-11-30 (its `calendar_v2` flag and the old Month/Week/Day/Table screen are gone). The recipes in `frontend/e2e/figma/recipes/grades.ts` capture the states below; **the frames in the Figma file are still the old screen's until these are captured again.**
+
+| State id | What the user sees | Trigger | testids |
+|---|---|---|---|
+| calendar/loading | "Calendar", Agenda-shaped skeleton | delay all | calendar-skeleton |
+| calendar/error | "We couldn't load your calendar." + Try again | 500 first load | calendar-load-error, -retry |
+| calendar/refresh-error-toast | toast over the loaded calendar | 500 on the reload after a save | – |
+| calendar/agenda | what is due by week (This week, Next week, Later), countdowns, "No date yet", the side column (small month, busiest week, Google) | default | calendar-agenda, calendar-undated, calendar-mini, calendar-busiest |
+| calendar/empty | "Add your semester's dates" + Import a syllabus / Add a date yourself / connect Google | no assignments | calendar-empty, -import, -add |
+| calendar/month | Mon–Sun grid, today washed, course-tinted pills, "+n more" | Month | calendar-month, calendar-pill-{id} |
+| calendar/week | the week's seven days | Week | calendar-week |
+| calendar/semester | a row per course, a column per week, the busiest week marked | Semester | calendar-semester, calendar-week-load |
+| calendar/item-card / -item-editing | an item's card beside it (date, kind, course, what it covers, Study) / the same card as its form (Delete, Cancel, Save) | click a pill / Edit | calendar-popover, calendar-card-edit, -save |
+| calendar/add-date | the side sheet's form for a new date | More → Add a date | calendar-panel |
+| calendar/google-disconnected / -connected / -disconnect-armed / -events-loading / -events-modal / -events-empty / oauth-return | "Connect Google Calendar" link / status line + More's Sync, View Google events, Disconnect / "Click again to disconnect" / View Google events disabled / events dialog / "No upcoming events…" / toast | status mocks | calendar-google-connect, -google-status, calendar-more-menu |
+| calendar/upload-modal | DocumentUploadModal (see 02-library) | Import syllabus | upload-modal* |
+| calendar/toasts | synced / exported / nothing to export / failures | actions | – |
+
+### Retired with the old calendar (2026-11-30)
+
+The Month/Week/Day/Table screen these rows describe no longer exists. Their five state ids lost their recipes with it, so they cannot be captured again. Their frames are still in the Figma file as a record of the old screen, and `docs/figma/prototype-links.json` still names them; `calendar/month` and `calendar/week` keep their ids for the new views.
+
+| State id | What the user saw | Trigger |
+|---|---|---|
+| calendar/month-empty | the empty Mon–Sun grid, "0 assignments" | no assignments |
+| calendar/day | date heading, cards with due chips (overdue / due soon / Nd / no date) or "Nothing scheduled." | Day |
+| calendar/table / -empty / -row-editing | "n of m selected", sort, Export CSV, Export to Google, the table / "No assignments yet." / inline edit | Table |
 
 ## /course-planner
 | State id | What the user sees | Trigger | File:line |

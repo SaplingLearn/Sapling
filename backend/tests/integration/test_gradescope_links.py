@@ -29,17 +29,19 @@ pytestmark = pytest.mark.integration
 
 
 def _enrollment_for_cs(db_conn) -> str:
-    """The seeded user's enrollment in CS101 — whichever offering the
-    resolver would pick. Read with raw SQL so the fixture doesn't lean on the
-    same layer under test."""
+    """The seeded user's enrollment in CS101 that the resolver picks
+    (`academics.enrollment_id_for`): they hold it in two terms, neither of
+    them current, so it is the LATEST term's. Read with raw SQL so the fixture
+    doesn't lean on the same layer under test."""
     with db_conn.cursor() as cur:
         cur.execute(
             """
             SELECT e.id
               FROM enrollments e
               JOIN course_offerings o ON o.id = e.offering_id
+              JOIN terms t ON t.id = o.term_id
              WHERE e.user_id = %s AND o.course_id = %s
-             ORDER BY e.id
+             ORDER BY (CURRENT_DATE BETWEEN t.start_date AND t.end_date) DESC, t.sort_key DESC
             """,
             (USER_ACTIVE, COURSE_CS),
         )

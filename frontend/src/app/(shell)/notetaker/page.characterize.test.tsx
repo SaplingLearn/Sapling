@@ -2,7 +2,7 @@
 /**
  * Characterization of the notetaker screen's top-level wiring, pinned before
  * `NotetakerScreen` was split for the complexity budget: the loading and
- * empty states, the four-rail layout (styles + aria-hidden per fullscreen
+ * empty states, the four-rail layout (styles + inert per fullscreen
  * mode), Escape handling, the course / concept pickers, tags, the agent
  * actions not already covered by page.stateMachines.test.tsx, the list
  * filters, and that switching notes reuses the editor's DOM (no remount)
@@ -65,6 +65,7 @@ import {
   unlinkNoteConcept,
   getGraph,
 } from "@/lib/api";
+import { twStyle } from "@/test-utils/twStyle";
 
 const COURSE: EnrolledCourse = {
   enrollment_id: "e-cs",
@@ -162,20 +163,39 @@ function layout(container: HTMLElement) {
 }
 
 describe("loading and empty states", () => {
-  it("shows the loading copy until the first load settles", async () => {
-    vi.mocked(getCourses).mockReturnValue(new Promise(() => {}));
+  it("shows the editor layout's skeleton until the first load settles", async () => {
+    let release!: (v: { courses: EnrolledCourse[] }) => void;
+    vi.mocked(getCourses).mockReturnValue(new Promise((resolve) => { release = resolve; }));
     const { container } = render(<NotetakerPage />);
-    expect(screen.getByText("Loading notes…")).toBeInTheDocument();
-    expect((container.firstElementChild as HTMLElement).getAttribute("style")).toBe(
-      "display: flex; align-items: center; justify-content: center; height: 100%; color: var(--text-muted); font-size: 13px;",
-    );
+    const loading = screen.getByTestId("notetaker-skeleton");
+    expect(container.firstElementChild).toBe(loading);
+    expect(loading.getAttribute("aria-busy")).toBe("true");
+    expect((loading.firstElementChild as HTMLElement).children).toHaveLength(4);
     expect(screen.queryByPlaceholderText("Untitled note")).toBeNull();
+
+    // The loaded screen's own frame, so nothing moves when the notes land:
+    // the root, the rail row, the four rails (the chat rail closed) and the
+    // editor's frame style the same before and after.
+    const frame = () => {
+      const l = layout(container);
+      return {
+        root: twStyle(container.firstElementChild as HTMLElement).cssText,
+        row: twStyle(l.row).cssText,
+        rails: [l.list, l.editor, l.detail, l.chat].map((r) => twStyle(r).cssText),
+        editorFrame: twStyle(l.editor.firstElementChild as HTMLElement).cssText,
+      };
+    };
+    const skeleton = frame();
+    expect(skeleton.root).toContain("height: 100%");
+    release({ courses: [COURSE, COURSE_2] });
+    await screen.findByPlaceholderText("Untitled note");
+    expect(frame()).toEqual(skeleton);
   });
 
-  it("shows the loading copy while the user is not ready, without fetching", () => {
+  it("shows the skeleton while the user is not ready, without fetching", () => {
     userState = { userId: null, userReady: false };
     render(<NotetakerPage />);
-    expect(screen.getByText("Loading notes…")).toBeInTheDocument();
+    expect(screen.getByTestId("notetaker-skeleton")).toBeInTheDocument();
     expect(getCourses).not.toHaveBeenCalled();
   });
 
@@ -270,17 +290,17 @@ describe("four-rail layout", () => {
     ],
   };
 
-  it("pins rail styles and aria-hidden in normal and fullscreen modes, toggled by the button and Escape", async () => {
+  it("pins rail styles and inert in normal and fullscreen modes, toggled by the button and Escape", async () => {
     const { container } = await renderPage();
     const snapshot = (l: ReturnType<typeof layout>) => ({
-      row: l.row.getAttribute("style"),
-      list: [l.list.getAttribute("style"), l.list.getAttribute("aria-hidden")],
+      row: twStyle(l.row).cssText,
+      list: [twStyle(l.list).cssText, String(l.list.hasAttribute("inert"))],
       editor: [
-        l.editor.getAttribute("style"),
+        twStyle(l.editor).cssText,
         (l.editor.firstElementChild as HTMLElement).getAttribute("style"),
       ],
-      detail: [l.detail.getAttribute("style"), l.detail.getAttribute("aria-hidden")],
-      chat: [l.chat.getAttribute("style"), l.chat.getAttribute("aria-hidden")],
+      detail: [twStyle(l.detail).cssText, String(l.detail.hasAttribute("inert"))],
+      chat: [twStyle(l.chat).cssText, String(l.chat.hasAttribute("inert"))],
     });
     const normal = layout(container);
     expect(snapshot(normal)).toEqual(NORMAL);
@@ -346,7 +366,7 @@ describe("four-rail layout", () => {
 describe("notes list filters", () => {
   it("search matches title / body / course and the course chip filters with a count", async () => {
     await renderPage();
-    const search = screen.getByPlaceholderText("Search notes…");
+    const search = screen.getByRole("searchbox", { name: "Search notes" });
     fireEvent.change(search, { target: { value: "epsilon" } });
     expect(screen.queryByRole("button", { name: /^Recursion/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^Limits/ })).toBeInTheDocument();
@@ -414,14 +434,14 @@ describe("agent actions", () => {
   it("extract re-reads the linked concepts after the agent call", async () => {
     vi.mocked(extractNoteConcepts).mockResolvedValue({ concepts: ["Base case"], linked: 1 });
     await renderPage();
-    await screen.findByText("learning");
+    await screen.findByText("Learning");
     vi.mocked(listNoteConcepts).mockResolvedValue({
       concepts: [LINKED, { ...LINKED, id: "concept-2", concept_name: "Base case", mastery_tier: "mastered" }],
     });
     fireEvent.click(screen.getByRole("button", { name: "Extract concepts" }));
     await screen.findByText("Base case");
     expect(extractNoteConcepts).toHaveBeenCalledWith("n1", "u1");
-    expect(screen.getByText("mastered")).toBeInTheDocument();
+    expect(screen.getByText("Mastered")).toBeInTheDocument();
   });
 
   it("extract toasts on failure", async () => {
@@ -446,7 +466,7 @@ describe("linked concepts", () => {
     });
     vi.mocked(linkNoteConcept).mockResolvedValue({ linked: true });
     await renderPage();
-    await screen.findByText("learning");
+    await screen.findByText("Learning");
 
     fireEvent.click(screen.getByRole("button", { name: /Link concept/ }));
     let dialog = screen.getByRole("dialog");
@@ -462,6 +482,35 @@ describe("linked concepts", () => {
     fireEvent.click(await within(dialog).findByText("Memoization"));
     await waitFor(() => expect(linkNoteConcept).toHaveBeenCalledWith("n1", "u1", "concept-9"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Esc in the concept search clears its text first; the next Esc closes the picker", async () => {
+    vi.mocked(getGraph).mockResolvedValue({
+      nodes: [graphNode("concept-9", "Memoization")],
+      edges: [],
+      stats: {},
+    });
+    await renderPage();
+    await screen.findByText("Learning");
+    fireEvent.click(screen.getByRole("button", { name: /Link concept/ }));
+    const dialog = screen.getByRole("dialog");
+    const search = within(dialog).getByRole("searchbox", { name: "Search concepts to link" });
+    fireEvent.change(search, { target: { value: "zzz" } });
+    await within(dialog).findByText("No matching concepts.");
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // In the app React's root listener is on `document`, beside the page's
+    // own, so the clear can't stop it: the page skips an Esc already spent.
+    const spent = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    spent.preventDefault();
+    document.dispatchEvent(spent);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("unlinks a concept and re-reads the list", async () => {

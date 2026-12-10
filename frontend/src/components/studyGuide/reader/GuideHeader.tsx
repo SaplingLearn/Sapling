@@ -7,7 +7,7 @@ import type { GuideDetail } from "@/lib/studyGuide/types";
 
 import { GuideMenu } from "./GuideMenu";
 import s from "./reader.module.css";
-import { useWriting } from "./ReaderContext";
+import { useReader, useWriting } from "./ReaderContext";
 import { countdownLabel, sectionBars, sourcesLabel } from "./readerModel";
 
 function GuideChips({ guide, days }: { guide: GuideDetail; days: number | null }) {
@@ -24,7 +24,8 @@ function GuideChips({ guide, days }: { guide: GuideDetail; days: number | null }
   );
 }
 
-function SpacePanel({ guide }: { guide: GuideDetail }) {
+/** The space bar and its heading (also drawn by the landing page). */
+export function SpacePanel({ guide }: { guide: GuideDetail }) {
   const bars = sectionBars(guide.content);
   if (bars.length === 0) return null;
   return (
@@ -55,6 +56,7 @@ export function GuideHeader({
 }) {
   const { title, deck } = guide.content;
   const writing = useWriting();
+  const { embedded } = useReader();
   return (
     <header className={s.header}>
       <div className={s.titleRow}>
@@ -62,7 +64,7 @@ export function GuideHeader({
         <h2 className={`h-serif ${s.title}`} data-testid="guide-title">
           {title}
         </h2>
-        <GuideMenu saved={guide.saved_at !== null} busy={writing} onSave={onSave} onRegenerate={onRegenerate} />
+        <GuideMenu saved={guide.saved_at !== null} busy={writing} canExport={!embedded} onSave={onSave} onRegenerate={onRegenerate} />
       </div>
       {deck && <p className={s.deck}>{deck}</p>}
       <GuideChips guide={guide} days={days} />

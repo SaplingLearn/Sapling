@@ -1,17 +1,23 @@
 /**
- * The onboarding flow's fixed shape: six chapters over nine screens, the
+ * The onboarding flow's fixed shape: seven chapters over ten screens, the
  * choices on them, and the accounts the Connect step offers. Pure data, so
  * the screens, the draft and the tests share one definition.
+ *
+ * A stored draft keeps its place as numbers in these two lists: a change to
+ * either one's order or length needs a new draft.ts DRAFT_FLOW and a rule for
+ * the drafts saved before it.
  */
 
+/** One pill each in the header's stepper, and one cluster each on the graph's plant. */
 export const CHAPTERS = [
-  "About you", "Your school", "Your courses", "Get to know Sapling", "Terms", "Connect your accounts",
+  "About you", "Your school", "Your studies", "Your courses", "Get to know Sapling", "Terms",
+  "Connect your accounts",
 ] as const;
 
 export const SCREENS = [
-  { id: "name", ch: 0 }, { id: "birthday", ch: 0 }, { id: "school", ch: 1 }, { id: "courses", ch: 2 },
-  { id: "tour", ch: 3 }, { id: "features", ch: 3 }, { id: "terms", ch: 4 }, { id: "privacy", ch: 4 },
-  { id: "connect", ch: 5 },
+  { id: "name", ch: 0 }, { id: "birthday", ch: 0 }, { id: "school", ch: 1 }, { id: "studies", ch: 2 },
+  { id: "courses", ch: 3 }, { id: "tour", ch: 4 }, { id: "features", ch: 4 }, { id: "terms", ch: 5 },
+  { id: "privacy", ch: 5 }, { id: "connect", ch: 6 },
 ] as const;
 
 export type ScreenId = (typeof SCREENS)[number]["id"];
@@ -63,9 +69,9 @@ export interface Connection {
 export const CONNECTIONS: Connection[] = [
   {
     key: "gradescope", name: "Gradescope", icon: "gradescope.png", flag: "hide_grades",
-    desc: "Assignments, due dates and grades into your Gradebook.",
+    desc: "Sync assignment deadlines to Calendar and Learn.",
     consent: [
-      ["How", "After setup, your Gradebook opens and you sign in to Gradescope there."],
+      ["How", "After setup, Connected accounts opens so you can sign in to Gradescope and sync matching courses."],
       ["Stores", "Assignment names and due dates. Scores are encrypted before they're saved."],
       ["Undo", "Disconnect any time in Settings → Connected accounts."],
     ],

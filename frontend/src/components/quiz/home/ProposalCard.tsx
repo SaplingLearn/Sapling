@@ -12,6 +12,9 @@ import type { Candidate } from "@/lib/quiz/proposals";
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import { LiveNeighbourhood } from "./LiveNeighbourhood";
 
+/** A placeholder line's height: the definition paragraph's line of text. */
+const DEFINITION_LINE_H = 13;
+
 interface CardTextProps {
   /** Show "← Back to the suggestion" (a topic is picked). */
   showReset: boolean;
@@ -19,6 +22,8 @@ interface CardTextProps {
   title: string;
   meta: string;
   rationale: string | null;
+  /** The learner model's reason and skill meter (spec §13 A143), or `null`. */
+  planLine: string | null;
   definitionPending: boolean;
   definition: string | null;
   configLine: string;
@@ -30,6 +35,7 @@ function CardText({
   title,
   meta,
   rationale,
+  planLine,
   definitionPending,
   definition,
   configLine,
@@ -51,13 +57,18 @@ function CardText({
 
       {meta && <p className="quiz-home__meta">{meta}</p>}
       {rationale && <p className="quiz-home__rationale">{rationale}</p>}
+      {planLine && (
+        <p className="quiz-home__rationale" data-testid="quiz-plan-reason">
+          {planLine}
+        </p>
+      )}
       {/* Keyed on its text: the AI sentence replacing the built stand-in a
           moment later fades in rather than snapping. */}
       {definitionPending && (
         <div className="quiz-home__definition-pending" data-testid="quiz-definition-pending" aria-hidden>
-          <Skeleton width="100%" height={13} />
-          <Skeleton width="92%" height={13} />
-          <Skeleton width="60%" height={13} />
+          <Skeleton width="100%" height={DEFINITION_LINE_H} />
+          <Skeleton width="92%" height={DEFINITION_LINE_H} />
+          <Skeleton width="60%" height={DEFINITION_LINE_H} />
         </div>
       )}
       {definition && (

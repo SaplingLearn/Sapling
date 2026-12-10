@@ -1,3 +1,4 @@
+@layer components {
 /* The reader's right rail: progress, freshness, the outline, the ask box.
 
    It follows the page (sticky under the top bar, whose height is --guide-bar:
@@ -14,6 +15,12 @@
 }
 @container (max-width: 865px) {
   .rail { position: static; max-width: none; }
+}
+/* Embedded in the Tutor's pane, a narrow pane is the guide alone: each
+   section carries its own read mark, so the rail's progress and outline are
+   a convenience a narrow column has no room for. */
+@container (max-width: 639px) {
+  .railEmbedded { display: none; }
 }
 .note { margin: 0; font-size: var(--fs-md); color: var(--text-muted); }
 
@@ -48,7 +55,7 @@
 .outlineList { margin: 0; padding: 0; list-style: none; }
 .outlineList li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); }
 .outlineRead { flex: none; width: 40px; height: 48px; display: flex; align-items: center; }
-.outlineRead:disabled { opacity: 0.5; cursor: not-allowed; }
+.outlineRead:disabled { color: var(--ink-400); cursor: not-allowed; }
 .outlineLink {
   flex: 1; min-width: 0; min-height: 48px; padding: 6px 0;
   display: flex; flex-direction: column; justify-content: center;
@@ -77,4 +84,6 @@
 /* The printout is the guide alone. */
 @media print {
   .rail { display: none; }
+}
+
 }

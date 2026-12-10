@@ -1,0 +1,205 @@
+@layer components {
+/* DiagramView: tracks drawn as the data structures they are (an array's
+   slots with their indexes, a list's nodes joined by next pointers), the cells
+   a step touches lit in the diagram kind's hue (Thumb.tsx HUE: --c-sky), and
+   the comparison as a table built for scanning. Laid out by the artifact
+   window's width, not the viewport's. */
+
+.root {
+  container: diagram / inline-size;
+  --dg-hue: var(--c-sky);
+  --dg-tint: color-mix(in srgb, var(--c-sky) 11%, var(--bg-panel));
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-7);
+}
+
+/* The drawing's scale; a container query styles only what is inside the container. */
+.root > * { --dg-cell: calc(var(--sp-16) + var(--sp-1)); --dg-gap: var(--sp-3); }
+@container diagram (min-width: 520px) {
+  .root > * { --dg-cell: var(--sp-20); --dg-gap: var(--sp-4); }
+}
+
+/* ── a track ─────────────────────────────────────────────────────────────── */
+
+.tracks { display: flex; flex-direction: column; gap: var(--sp-5); margin: 0; padding: 0; list-style: none; }
+
+.track {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  padding: var(--sp-7) var(--sp-8) var(--sp-8);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+}
+
+.trackHead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-4); margin: 0; }
+.trackName { margin: 0; font-family: var(--font-sans); font-size: var(--fs-base); font-weight: 700; color: var(--text); }
+.trackNote { font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap; }
+
+.caption {
+  margin: 0;
+  max-width: 62ch;
+  font-family: var(--font-serif);
+  font-size: var(--fs-base);
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+
+/* ── the drawing ─────────────────────────────────────────────────────────── */
+
+.figure { display: flex; flex-wrap: wrap; align-items: flex-start; row-gap: var(--sp-5); margin: 0; padding-top: var(--sp-2); }
+
+/* An array: slots that share their walls, the index under each. */
+.slot { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+.slot .cell { border-right-width: 0; }
+.slot:last-child .cell { border-right-width: 1px; }
+.slot .cell[data-on="true"] { outline: 1px solid var(--dg-hue); outline-offset: -1px; }
+.index { font-family: var(--font-code); font-size: var(--fs-sm); color: var(--text-muted); }
+
+.cell {
+  display: grid;
+  place-items: center;
+  min-width: var(--dg-cell);
+  height: var(--dg-cell);
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  font-family: var(--font-code);
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text);
+  transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+}
+.cell[data-empty="true"] { border-style: dashed; background: transparent; color: var(--text-muted); font-weight: 400; }
+
+/* A list: [ value | next ] nodes, an arrow from each next to the node after. */
+.link { display: flex; align-items: center; }
+.node { display: flex; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--bg-panel); overflow: hidden;
+  transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out); }
+.node .cell { border: 0; background: transparent; }
+.next {
+  display: grid;
+  place-items: center;
+  width: calc(var(--dg-cell) / 2);
+  border-left: 1px solid var(--border-strong);
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.dot { width: var(--sp-3); height: var(--sp-3); border-radius: var(--r-full); background: currentColor; }
+
+/* A named pointer (head, tail): a tag, not a node. */
+.pointer {
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--dg-cell) - var(--sp-4));
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+  background: var(--bg-panel);
+  font-family: var(--font-code);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-dim);
+  transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+}
+
+.arrow { flex: none; width: calc(var(--dg-gap) * 3); height: var(--sp-5); color: var(--text-muted); }
+
+/* What this step touched. */
+.cell[data-on="true"], .node[data-on="true"], .pointer[data-on="true"] {
+  border-color: var(--dg-hue);
+  background: var(--dg-tint);
+  color: var(--dg-hue);
+}
+.node[data-on="true"] .next { border-left-color: var(--dg-hue); color: var(--dg-hue); }
+.node[data-on="true"] .cell { color: var(--dg-hue); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .cell[data-on="true"], .node[data-on="true"], .pointer[data-on="true"] { animation: diagram-lit var(--dur-slow) var(--ease-emphasized) both; }
+}
+@keyframes diagram-lit {
+  from { transform: translateY(calc(-1 * var(--sp-3))); box-shadow: 0 0 0 var(--sp-2) var(--dg-tint); }
+  to { transform: none; box-shadow: 0 0 0 0 transparent; }
+}
+
+/* ── the controls ────────────────────────────────────────────────────────── */
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-5) var(--sp-6); }
+.buttons { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+.pips { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.pip {
+  display: grid;
+  place-items: center;
+  min-width: var(--sp-14);
+  height: var(--sp-14);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--bg-panel);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.pip:hover { border-color: var(--border-strong); background: var(--bg-soft); }
+.pip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pip[aria-current="step"] { border-color: var(--dg-hue); background: var(--dg-hue); color: var(--text-on-fill); }
+.pip[data-seen="true"]:not([aria-current="step"]) { border-color: var(--dg-hue); color: var(--dg-hue); }
+
+/* ── the comparison ──────────────────────────────────────────────────────── */
+
+/* A table wider than the pane scrolls sideways; the side with more to see fades out. */
+.tableFrame { position: relative; }
+.tableFrame::before, .tableFrame::after {
+  content: ""; position: absolute; top: 0; bottom: 0; z-index: var(--z-raised); width: var(--sp-16);
+  pointer-events: none; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out);
+}
+.tableFrame::before { left: 0; background: linear-gradient(to right, var(--bg-panel), transparent); }
+.tableFrame::after { right: 0; background: linear-gradient(to left, var(--bg-panel), transparent); }
+.tableFrame[data-fade-left="true"]::before, .tableFrame[data-fade-right="true"]::after { opacity: 1; }
+.tableWrap { overflow-x: auto; }
+.tableWrap:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+/* A cell wraps at its words, never inside one, and keeps a reading width: a
+   table that cannot fit then scrolls (and fades) rather than squeezing. */
+.table th, .table td { min-width: calc(var(--sp-16) * 3.5); overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.table th, .table td { padding: var(--sp-6) var(--sp-7); text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); }
+.table tbody tr:last-child th, .table tbody tr:last-child td { border-bottom: 0; }
+.table thead th { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 500; line-height: 1.2; color: var(--text); }
+.table thead .corner { font-family: var(--font-sans); font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+.table tbody th { font-weight: 700; color: var(--text-dim); }
+.table td { color: var(--text); }
+.code { font-family: var(--font-code); font-weight: 600; white-space: nowrap; }
+
+.emphasis { background: var(--sap-50); }
+.emphasis th { color: var(--sap-900); box-shadow: inset var(--sp-2) 0 0 var(--brand-forest); }
+.emphasis td { font-weight: 700; }
+.tested {
+  display: inline-flex;
+  align-items: center;
+  height: var(--sp-10);
+  margin-top: var(--sp-2);
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-full);
+  background: var(--brand-forest);
+  color: var(--text-on-fill);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.rowLabel { display: flex; flex-direction: column; align-items: flex-start; }
+
+.best { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--sap-700); }
+.check { width: var(--sp-7); height: var(--sp-7); flex: none; }
+
+@container diagram (min-width: 520px) {
+  .rowLabel { flex-direction: row; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+  .tested { margin-top: 0; }
+  .table th, .table td { padding: var(--sp-7) var(--sp-8); }
+}
+}

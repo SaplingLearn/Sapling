@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 import routes.auth as auth_module
 import routes.calendar as calendar_routes
 import routes.calendar_connect as cal
+from services import calendar_credentials
 from tests.split_patches import set_auth_session_secret
 
 # Mount ONLY the calendar consent router so these tests don't pull in main.py's full
@@ -37,6 +38,15 @@ def _signed_state(monkeypatch):
     # The reused OAuth cookie/state helpers read routes.auth.SESSION_SECRET;
     # set it so state cookies are HMAC-signed (the production path) in tests.
     set_auth_session_secret(monkeypatch, "test-secret-key")
+
+
+def _encode_cal_cookie(payload: dict) -> str:
+    """A calendar state cookie, signed with the calendar flow's own key (P1-10)."""
+    return auth_module._encode_oauth_cookie(payload, key_label=cal.CALENDAR_OAUTH_STATE_KEY_LABEL)
+
+
+def _decode_cal_cookie(value):
+    return auth_module._decode_oauth_cookie(value, key_label=cal.CALENDAR_OAUTH_STATE_KEY_LABEL)
 
 
 IDENTITY = list(auth_module.AUTH_SCOPES)
@@ -103,9 +113,9 @@ class TestCalendarAuthUrlNext:
             f"/api/calendar/auth-url?user_id=user_a{query}", follow_redirects=False,
         )
         assert r.status_code in (302, 307)
-        return auth_module._decode_oauth_cookie(r.cookies.get(cal.CALENDAR_OAUTH_STATE_COOKIE))
+        return _decode_cal_cookie(r.cookies.get(cal.CALENDAR_OAUTH_STATE_COOKIE))
 
-    @pytest.mark.parametrize("path", ["/dashboard", "/gradebook", "/calendar"])
+    @pytest.mark.parametrize("path", ["/dashboard", "/gradebook", "/calendar", "/settings/connections"])
     def test_an_allowlisted_next_is_sealed_in_the_cookie(self, monkeypatch, path):
         assert self._cookie(monkeypatch, f"&next={path}")["next"] == path
 
@@ -138,7 +148,7 @@ class TestCalendarCallback:
             f"/api/calendar/auth-url?user_id=user_a{query}", follow_redirects=False
         )
         cookie_val = r1.cookies.get(cal.CALENDAR_OAUTH_STATE_COOKIE)
-        payload = auth_module._decode_oauth_cookie(cookie_val)
+        payload = _decode_cal_cookie(cookie_val)
         state = auth_module._encode_state(
             {"action": "calendar", "n": payload["n"]}
         )
@@ -197,16 +207,16 @@ class TestCalendarCallback:
         _mock_flow(monkeypatch)
         self._upserts(monkeypatch)
         client = TestClient(_app)
-        client.cookies.set(cal.CALENDAR_OAUTH_STATE_COOKIE, auth_module._encode_oauth_cookie(
+        client.cookies.set(cal.CALENDAR_OAUTH_STATE_COOKIE, _encode_cal_cookie(
             {"n": "n1", "cv": "v", "uid": "user_a", "next": "https://evil.example"}))
         state = auth_module._encode_state({"action": "calendar", "n": "n1"})
         r = client.get(f"/api/calendar/callback?code=xyz&state={state}", follow_redirects=False)
         assert r.headers["location"].endswith("/calendar?connected=true")
         assert "evil" not in r.headers["location"]
 
-    @pytest.mark.parametrize("next_path", ["/gradebook", "/dashboard"])
+    @pytest.mark.parametrize("next_path", ["/settings/connections", "/dashboard"])
     def test_a_failure_lands_on_next_with_its_code(self, monkeypatch, next_path):
-        """Onboarding hands a Gradescope student on to /gradebook through the
+        """Onboarding hands a Gradescope student on to /settings/connections through the
         connect; a failed connect must keep that hand-off (and with
         hide_calendar on, /calendar itself redirects away)."""
         _mock_flow(monkeypatch)
@@ -231,7 +241,7 @@ class TestCalendarCallback:
         _mock_flow(monkeypatch)
         self._upserts(monkeypatch)
         client = TestClient(_app)
-        client.cookies.set(cal.CALENDAR_OAUTH_STATE_COOKIE, auth_module._encode_oauth_cookie(
+        client.cookies.set(cal.CALENDAR_OAUTH_STATE_COOKIE, _encode_cal_cookie(
             {"n": "n1", "cv": "v", "uid": "user_a", "next": "https://evil.example"}))
         state = auth_module._encode_state({"action": "calendar", "n": "n1"})
         r = client.get(
@@ -385,7 +395,13 @@ class TestCalendarCallback:
 class TestStoredRefreshToken:
     def test_a_row_without_a_refresh_token_does_not_crash(self, monkeypatch):
         """A NULL refresh_token decrypts to None (there is nothing to refresh
-        with); decrypt(None) raised a TypeError and 500'd every calendar call."""
+        with); decrypt(None) raised a TypeError and 500'd every calendar call.
+
+        #765: an expired access token with nothing to refresh it with is now
+        answered as ``calendar_reconnect_required`` (the connection is marked
+        disconnected) rather than carried into Google's client, which 500'd
+        one call later. The credentials are still BUILT first, so the
+        decrypt(None) regression above stays pinned."""
         built = {}
 
         def _creds(**kw):
@@ -398,10 +414,12 @@ class TestStoredRefreshToken:
         monkeypatch.setattr(calendar_routes, "decrypt", lambda v, **_: f"DEC({v})")
         fake_table = MagicMock()
         monkeypatch.setattr(calendar_routes, "table", fake_table)
-        calendar_routes._get_refreshed_credentials({
-            "user_id": "user_a", "access_token": "enc_acc", "refresh_token": None,
-            "expires_at": "2000-01-01T00:00:00+00:00",
-        })
+        monkeypatch.setattr(calendar_credentials, "table", MagicMock())
+        with pytest.raises(calendar_credentials.CalendarReconnectRequired):
+            calendar_routes._get_refreshed_credentials({
+                "user_id": "user_a", "access_token": "enc_acc", "refresh_token": None,
+                "expires_at": "2000-01-01T00:00:00+00:00",
+            })
         assert built["refresh_token"] is None
         assert built["token"] == "DEC(enc_acc)"
         fake_table.return_value.update.assert_not_called()

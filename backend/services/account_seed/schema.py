@@ -24,7 +24,8 @@ SessionMode = Literal["socratic", "expository"]
 
 class Concept(BaseModel):
     name: str = Field(min_length=2, max_length=80)
-    #: 0..1 — the seeder derives the tier with config.get_mastery_tier.
+    #: 0..1 — the seeder derives the tier with learning.bkt.tier_for (the one
+    #: score -> tier map, spec §3.1).
     mastery: float = Field(ge=0.0, le=1.0)
     description: str = Field(min_length=10, max_length=300)
 
@@ -188,7 +189,12 @@ class MajorPack(BaseModel):
     key: str = Field(pattern=r"^[a-z_]+$")  # "cs", "business", ...
     label: str  # "Computer Science" — written to user_profiles.majors
     year: str = "Sophomore"
-    courses: list[Course] = Field(min_length=4, max_length=4)
+    #: Four courses is the house semester; five is allowed because a real
+    #: schedule can pair four-credit courses with two-credit ones (the
+    #: computer_engineering pack does exactly that). The seeder is
+    #: count-agnostic — it zips courses with resolved offerings — so the
+    #: only ceiling is how much a seeded account should hold.
+    courses: list[Course] = Field(min_length=4, max_length=5)
     #: Account-level gamification.
     total_xp: int = Field(default=1250, ge=0)
     streak_days: int = Field(default=6, ge=0)
@@ -204,6 +210,6 @@ class MajorPack(BaseModel):
 def _tier(score: float) -> str:
     # The seeder writes mastery_tier with this same function, so "spans all
     # four tiers" is checked against exactly what the graph will show.
-    from config import get_mastery_tier
+    from learning.bkt import tier_for
 
-    return get_mastery_tier(score)
+    return tier_for(score)

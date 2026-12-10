@@ -24,24 +24,28 @@ import uuid
 #   OCR_ASYNC_ENABLED=true
 OCR_ASYNC_ENABLED = os.getenv("OCR_ASYNC_ENABLED", "false").lower() == "true"
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Request, UploadFile
+from fastapi import (
+    APIRouter, BackgroundTasks, Body, File, Form, HTTPException, Request, UploadFile,
+)
 from sse_starlette.sse import EventSourceResponse
 from pydantic_ai.exceptions import UsageLimitExceeded, UnexpectedModelBehavior
 
 from db.connection import table
 from services import events_service
-from services.academics import offering_course_id, require_course_enrollment
+from services.academics import require_course_enrollment
 from services.auth_guard import get_session_user_id, require_self, guard_off_loop
-from services.encryption import bind, decrypt_if_present, decrypt_json
-from services.extraction_service import extract_text_from_file
+# Still re-exported here even though `_extract_text_or_422` moved to
+# `services/documents/upload.py`: `tests/split_patches.py::patch_documents`
+# patches a name across every documents module, and the moved helper looks
+# it up in its new home (#118).
+from services.extraction_service import extract_text_from_file  # noqa: F401  (re-export, #118)
 from services.agent_events import SSE_CACHE_CONTROL
 from services.request_context import current_request_id
 from services import abuse_limits
 from services.request_limits import aenforce_abuse_limit, enforce_abuse_limit, read_within_limit
-from services.upload_validation import DOCX, PDF, PPTX, extension_of, matching_type, too_large_detail
+from services.upload_validation import DOCX, PDF, PPTX, XLSX, extension_of, matching_type, too_large_detail
 from models import ScanConceptsBody, UpdateDocumentBody
 from services.durable import workflow_id
-from services.document_indexing import schedule_document_index
 from services import document_jobs
 from services.llm_budget import LLMBudgetExceeded
 from services.documents.errors import ConceptScanFailed
@@ -53,9 +57,13 @@ from services.documents.upload import (  # noqa: F401  (re-export, #118)
     UNREADABLE_DOCUMENT_DETAIL,
     UPLOAD_FAILED_DETAIL,
     _budget_failed_frames,
+    _extract_text_or_422,
     _has_usable_text,
 )
 from services.documents.persistence import (  # noqa: F401  (re-export, #118)
+    DocumentSave,
+    UploadNotSaved,
+    UploadSuperseded,
     _DROPPABLE_COLUMNS,
     _MISSING_COLUMN_MARKERS,
     _existing_doc_by_request_id,
@@ -71,28 +79,34 @@ from services.documents.post_roll import (  # noqa: F401  (re-export, #118)
     POST_ROLL_DRAIN_TIMEOUT_S,
     _POST_ROLL_TASKS,
     _check_upload_achievements,
+    _index_then_check_items,
+    _index_then_draft,
     _log_post_roll_exc,
     _refresh_course_context,
     _spawn_post_roll,
+    _stream_index_steps,
     drain_post_roll,
+    hold_task,
 )
 from services.documents.scan import (  # noqa: F401  (re-export, #118)
     _course_label,
+    scan_for_document,
     _extend_concepts,
     _extend_via_agent,
     _scan_concepts_for_course,
     _scan_user_message,
 )
 from services.documents.library import (  # noqa: F401  (re-export, #118)
-    _courses_for_offerings,
-    list_user_documents,
-    soft_delete_document,
-    update_document_row,
+    _courses_for_offerings, hard_delete_document, list_trashed_documents,
+    list_user_documents, restore_document, soft_delete_document, update_document_row,
 )
-from services.documents.stream import upload_event_stream
+from services.documents import folders as folders_service, library_api
+from services.documents.page_count import page_count_of
+from services.documents.stream import abandon_upload, spawn_upload_post_roll, upload_event_stream
 
+from agents._providers import model_mode
 from agents.deps import SaplingDeps
-from agents.document import process_document, DocumentProcessingResult
+from agents.document import merge_gate, process_document, DocumentProcessingResult
 
 logger = logging.getLogger(__name__)
 
@@ -100,17 +114,15 @@ router = APIRouter()
 
 MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
 
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".pptx"}
-ALLOWED_CONTENT_TYPES = {PDF, DOCX, PPTX}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".xlsx"}
+ALLOWED_CONTENT_TYPES = {PDF, DOCX, PPTX, XLSX}
 MISMATCHED_FILE_DETAIL = (
-    "This file doesn't look like the PDF, DOCX or PPTX its name says it is. "
+    "This file doesn't look like the PDF, DOCX, PPTX or XLSX its name says it is. "
     "Please upload a different file."
 )
 
-VALID_CATEGORIES = {
-    "syllabus", "lecture_notes", "slides", "reading",
-    "assignment", "study_guide", "other",
-}
+#: Re-exported (#118): the validation moved to `services/documents/library_api.py`.
+VALID_CATEGORIES = library_api.VALID_CATEGORIES
 
 
 async def _validate_user(user_id: str) -> None:
@@ -155,57 +167,53 @@ async def _require_owned_document(document_id: str, user_id: str) -> None:
 
 
 @router.delete("/doc/{document_id}")
-async def delete_document(document_id: str, request: Request, user_id: str | None = None):
+async def delete_document(
+    document_id: str, request: Request, user_id: str | None = None, hard: int = 0,
+):
+    """Move a document to the Trash, or - with ``hard=1`` - delete it forever.
+
+    ``hard=1`` only ever applies to a document already in the Trash, so the
+    Library's own delete can never skip the grace period.
+    """
     user_id = await _session_or_self(user_id, request)
-    await _require_owned_document(document_id, user_id)
-    await soft_delete_document(document_id, user_id)
-    return {"deleted": True}
+    return await library_api.delete(
+        document_id, user_id, hard=bool(hard), owned_check=_require_owned_document)
+
+
+@router.get("/user/{user_id}/trash")
+async def list_trash(user_id: str, request: Request):
+    """The user's soft-deleted documents - the Library's Trash view."""
+    await guard_off_loop(require_self, user_id, request)
+    await _validate_user(user_id)
+    return {"documents": await list_trashed_documents(user_id)}
+
+
+@router.post("/doc/{document_id}/restore")
+async def restore_trashed_document(
+    document_id: str, request: Request, body: dict = Body(default={}),
+):
+    """Take a document back out of the Trash and re-index it."""
+    user_id = await _session_or_self(body.get("user_id"), request)
+    await aenforce_abuse_limit(abuse_limits.DOCUMENT_RESTORE, user_id)
+    return await library_api.restore(document_id, user_id)
 
 
 @router.patch("/doc/{document_id}")
 async def update_document(document_id: str, request: Request, body: UpdateDocumentBody):
-    """Update mutable fields on a document (currently only category)."""
-    category = body.category
-    if category and category not in VALID_CATEGORIES:
-        raise HTTPException(status_code=400, detail=f"Invalid category '{category}'.")
-    updates = {}
-    if category:
-        updates["category"] = category
-    if not updates:
-        raise HTTPException(status_code=400, detail="No valid fields to update.")
+    """Update the mutable fields on a document: its category, its name, the
+    course it belongs to, and the folder it is filed in.
+
+    A body that asks for nothing is a bad request whoever sent it, so it is
+    refused before the ownership read. The model bounds every field, so an
+    overlong one is a 422 before this runs at all; `model_fields_set` keeps the
+    difference between "sent as null" (clear it) and "absent" (leave it).
+    """
+    sent = {k: getattr(body, k) for k in body.model_fields_set}
+    updates = library_api.validate_fields(sent)
     user_id = await _session_or_self(body.user_id, request)
     await _require_owned_document(document_id, user_id)
+    updates.update(await library_api.resolve_filing(user_id, sent))
     return await update_document_row(document_id, user_id, updates)
-
-
-def _extract_text_or_422(file_bytes: bytes, filename: str, content_type: str) -> str:
-    """Run synchronous text extraction. Convert any failure into a clean
-    HTTP 422 with a friendly detail instead of a bubbled-up 500.
-
-    The async-OCR path (OCR_ASYNC_ENABLED=true) handles its own failures
-    via SSE error events; this helper is for the synchronous default
-    path on /upload/sync and on /upload when the flag is off.
-    """
-    try:
-        text = extract_text_from_file(file_bytes, filename, content_type)
-    except LLMBudgetExceeded:
-        raise  # #119: vision OCR refused by the per-user LLM budget -> the 429
-    except Exception:
-        logger.exception("Text extraction failed for '%s'", filename)
-        raise HTTPException(
-            status_code=422,
-            detail="Could not read this document. Please try a different file.",
-        )
-    # Extraction can "succeed" and return nothing -- a rasterized PDF has no
-    # text layer, so there is no exception to catch. Reject here rather than
-    # letting an empty document reach the model (see MIN_EXTRACTED_CHARS).
-    if not _has_usable_text(text):
-        logger.warning(
-            "Extraction yielded %d usable chars for '%s' - rejecting as unreadable",
-            len((text or "").strip()), filename,
-        )
-        raise HTTPException(status_code=422, detail=UNREADABLE_DOCUMENT_DETAIL)
-    return text
 
 
 def _upload_request_id(request: Request) -> str:
@@ -232,7 +240,7 @@ async def _read_upload(file: UploadFile) -> tuple[str, bytes, str]:
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported file type '{ext or file.content_type}'. Only PDF, DOCX, and PPTX are accepted.",
+            detail=f"Unsupported file type '{ext or file.content_type}'. Only PDF, DOCX, PPTX, and XLSX are accepted.",
         )
     file_bytes = await read_within_limit(
         file, MAX_FILE_SIZE, status_code=400, detail=too_large_detail(MAX_FILE_SIZE),
@@ -241,6 +249,64 @@ async def _read_upload(file: UploadFile) -> tuple[str, bytes, str]:
     if content_type is None:
         raise HTTPException(status_code=400, detail=MISMATCHED_FILE_DETAIL)
     return filename, file_bytes, content_type
+
+
+async def _process_and_save(
+    save: DocumentSave, text: str, deps: SaplingDeps,
+) -> DocumentProcessingResult:
+    """`/upload/sync`'s work from the first model call to the last write that
+    belongs to the document: the pipeline, the save, the syllabus dates and
+    the graph backstop. Run in a held task (`hold_task`), because once the
+    document is saved a retry only replays it, so these steps must not be
+    lost with the request.
+
+    The document is saved inside the pipeline, before its graph merge
+    (`merge_gate` + `DocumentSave`). Raises what the pipeline or the save
+    raised when nothing was saved; once the row exists it returns, whatever
+    the merge did.
+
+    The DBOS workflow id is scoped to user_id + request_id, not request_id
+    alone: X-Request-ID is client-supplied, so an unscoped id would let one
+    user's replay attach to another user's in-flight/completed workflow
+    (state poisoning). No-op (nullcontext) when DBOS is off."""
+    try:
+        with workflow_id(f"doc:{save.user_id}:{save.request_id}"), merge_gate(save.before_merge):
+            result = await process_document(text, deps)
+        # A pipeline that ran without the gate (DBOS active: its workflow id
+        # is what makes two attempts one merge) is saved here, after it.
+        await save.ensure_saved(result)
+    except Exception:
+        if save.doc_id is None or save.result is None:
+            raise
+        # The document is saved, so this is the graph merge failing after it:
+        # answer with the saved row (a 502 would report a document that sits
+        # in the library as lost) and let the backstop retry the merge once.
+        logger.exception("Graph merge failed for '%s' after document %s was saved",
+                         save.filename, save.doc_id)
+        save.merge_failed = True
+        result = save.result
+
+    # Synchronous PostgREST round-trips, kept off the event loop, same as the
+    # SSE generator's post-roll (#132 item 22).
+    await asyncio.to_thread(
+        _save_orchestrator_syllabus, user_id=save.user_id, course_id=save.course_id,
+        filename=save.filename, result=result,
+    )
+    await asyncio.to_thread(
+        _graph_backstop, user_id=save.user_id, course_id=save.course_id,
+        filename=save.filename, result=result, any_category=save.merge_failed,
+    )
+    if save.abandoned:  # no response will be sent, so no BackgroundTasks run
+        spawn_upload_post_roll(save)
+    return result
+
+
+def _replay_response(saved: dict) -> dict:
+    """`/upload/sync`'s answer for a document that is already saved: an
+    idempotent replay, or the row a duplicate of this request saved first."""
+    response = dict(saved)
+    response.setdefault("categories", [])
+    return response
 
 
 @router.post("/upload/sync")
@@ -266,9 +332,7 @@ async def upload_document_sync(
     # even if the course was dropped since. Threaded: a sync PostgREST trip.
     existing = await asyncio.to_thread(_existing_doc_by_request_id, user_id, request_id)
     if existing:
-        response = dict(existing)
-        response.setdefault("categories", [])
-        return response
+        return _replay_response(existing)
 
     # A replay above is free; a new upload is charged (/upload shares it).
     await aenforce_abuse_limit(abuse_limits.DOCUMENT_UPLOAD, user_id)
@@ -317,6 +381,7 @@ async def upload_document_sync(
         )
         if response is not None:
             return response
+    if extracted_text is None:  # queued, and the queue handed it back
         extracted_text = await asyncio.to_thread(
             _extract_text_or_422, file_bytes, filename, content_type,
         )
@@ -333,13 +398,26 @@ async def upload_document_sync(
     # both branches surface a retry-friendly 502: guardrail trips (budget /
     # degenerate output) log at WARNING, anything else is a bug and logs the
     # full exception.
-    # Scope the DBOS workflow id to user_id + request_id, not request_id
-    # alone: X-Request-ID is client-supplied, so an unscoped id would let
-    # one user's replay attach to another user's in-flight/completed
-    # workflow (state poisoning). No-op (nullcontext) when DBOS is off.
+    # The pipeline, the save and the steps after it run in a task this request
+    # does not own (`_process_and_save`): a duplicate of this request that
+    # saved first ends it with `UploadSuperseded`, answered as the replay at
+    # the top would have been; a client that goes away after the save began
+    # does not take the merge and the syllabus save with it (`abandon_upload`).
+    save = DocumentSave(
+        user_id=user_id, offering_id=offering_id, filename=filename,
+        request_id=request_id, course_id=course_id, extracted_text=extracted_text,
+        page_count=lambda: page_count_of(file_bytes, filename, file.content_type or ""),
+    )
+    work = hold_task(_process_and_save(save, extracted_text, deps), "upload_sync", log_failure=False)
     try:
-        with workflow_id(f"doc:{user_id}:{request_id}"):
-            result: DocumentProcessingResult = await process_document(extracted_text, deps)
+        result: DocumentProcessingResult = await asyncio.shield(work)
+    except asyncio.CancelledError:
+        abandon_upload(save, work)
+        raise
+    except UploadSuperseded as lost:
+        return _replay_response(lost.winner)
+    except UploadNotSaved as e:
+        raise (e.__cause__ or e) from None  # the insert's own error, as before (a 500)
     except LLMBudgetExceeded:
         raise  # #119: the 429 itself, not "upload failed" (services/llm_budget.py)
     except (UsageLimitExceeded, UnexpectedModelBehavior) as e:
@@ -354,42 +432,22 @@ async def upload_document_sync(
             filename,
         )
         raise HTTPException(status_code=502, detail=UPLOAD_FAILED_DETAIL) from e
-
-    # async def route: these are synchronous PostgREST round-trips — keep them
-    # off the event loop, same as the SSE generator's post-roll (#132 item 22).
-    await asyncio.to_thread(
-        _save_orchestrator_syllabus, user_id=user_id, course_id=course_id,
-        filename=filename, result=result,
-    )
-    await asyncio.to_thread(
-        _graph_backstop, user_id=user_id, course_id=course_id,
-        filename=filename, result=result,
-    )
-    try:
-        doc_id, full_row = await asyncio.to_thread(
-            _persist_document, user_id=user_id, offering_id=offering_id,
-            filename=filename, result=result, request_id=request_id,
-            course_id=course_id, char_count=len(extracted_text),
-            extracted_text=extracted_text,
-        )
-    except Exception:
-        # #759/#116: a duplicate of this request saved it first (the unique
-        # (user_id, request_id) index refused this insert): answer with that
-        # row, as the replay at the top would have, instead of a 500.
-        winner = await asyncio.to_thread(_existing_doc_by_request_id, user_id, request_id)
-        if not winner or not winner.get("id"):
-            raise
-        response = dict(winner)
-        response.setdefault("categories", [])
-        return response
+    doc_id, full_row = save.saved()
 
     # update_course_context aggregates an OFFERING's enrollments (#759: the
     # abstract course id matched none, so it only cleared the cache).
     background_tasks.add_task(_refresh_course_context, offering_id, user_id)
     background_tasks.add_task(_check_upload_achievements, user_id)
-    # #482: this route never indexed. Gradebook syllabus uploads come through
-    # it, so none of them reached RAG. Same entry point as the streaming route.
-    background_tasks.add_task(schedule_document_index, doc_id, user_id)
+    # #482: gradebook syllabus uploads come through here, so it indexes too, as
+    # the streaming route does. PKG-04: check items cite the chunks indexing
+    # writes, so indexing and drafting are ONE task; the E2E lane (function
+    # mode) runs it inline, as post-response handlers are unregistered there.
+    index = (_index_then_check_items, doc_id, user_id, course_id,
+             [c.name for c in result.concepts.concepts])
+    if model_mode() == "function":
+        await asyncio.to_thread(*index)
+    else:
+        background_tasks.add_task(*index)
 
     response = dict(full_row)
     response["categories"] = _grading_categories_from(result)
@@ -482,46 +540,10 @@ def scan_document_concepts(document_id: str, request: Request, body: ScanConcept
     require_self(user_id, request)
     enforce_abuse_limit(abuse_limits.CONCEPT_SCAN, user_id)
     _validate_user_sync(user_id)
-
-    rows = table("documents").select(
-        "id,user_id,offering_id,file_name,summary,concept_notes",
-        filters={"id": f"eq.{document_id}", "user_id": f"eq.{user_id}", "deleted_at": "is.null"},
-        limit=1,
-    )
-    if not rows:
-        raise HTTPException(status_code=404, detail="Document not found.")
-    doc = rows[0]
-    # The document keys on the offering; the concept graph keys on the
-    # abstract course. Resolve offering → abstract course before scanning.
-    course_id = offering_course_id(doc.get("offering_id"))
-    if not course_id:
-        raise HTTPException(status_code=400, detail="Document is not associated with a course.")
-    # #115: the scan writes the course's graph and spends model quota, so —
-    # like /course/{id}/scan-concepts — the caller must still be enrolled in
-    # the course (a dropped course's document is readable, not scannable).
-    require_course_enrollment(user_id, course_id)
-
-    doc_summary = decrypt_if_present(doc.get("summary"), bind=bind("documents", "summary", doc))
-    notes_raw = doc.get("concept_notes")
-    if isinstance(notes_raw, str):
-        try:
-            doc_concept_notes = decrypt_json(
-                notes_raw, bind=bind("documents", "concept_notes", doc))
-        except Exception:
-            doc_concept_notes = []
-    else:
-        doc_concept_notes = notes_raw or []
-
     try:
-        return _scan_concepts_for_course(
-            user_id,
-            course_id,
-            doc_filename=doc.get("file_name"),
-            doc_summary=doc_summary,
-            doc_concept_notes=doc_concept_notes
-        )
+        return scan_for_document(user_id, document_id)
     except ConceptScanFailed as e:
-        raise HTTPException(status_code=500, detail=e.detail)
+        raise HTTPException(status_code=500, detail=e.detail) from e
 
 
 @router.post("/course/{course_id}/scan-concepts")
@@ -538,4 +560,40 @@ def scan_course_concepts(course_id: str, request: Request, body: ScanConceptsBod
     try:
         return _scan_concepts_for_course(user_id, course_id)
     except ConceptScanFailed as e:
-        raise HTTPException(status_code=500, detail=e.detail)
+        raise HTTPException(status_code=500, detail=e.detail) from e
+
+
+# -- folders ----------------------------------------------------------------
+
+
+@router.get("/folders")
+async def list_document_folders(request: Request, user_id: str | None = None):
+    """Every folder the user has, across all of their courses."""
+    user_id = await _session_or_self(user_id, request)
+    return {"folders": await folders_service.list_folders(user_id)}
+
+
+@router.post("/folders")
+async def create_document_folder(request: Request, body: dict = Body(...)):
+    """Make a folder. A blank name is the Library's normal first state, not an
+    error: it creates the folder and renames it in place."""
+    user_id = await _session_or_self(body.get("user_id"), request)
+    return await folders_service.create_for_request(
+        user_id, body.get("name"), body.get("course_id") or None)
+
+
+@router.patch("/folders/{folder_id}")
+async def rename_document_folder(folder_id: str, request: Request, body: dict = Body(...)):
+    user_id = await _session_or_self(body.get("user_id"), request)
+    return await folders_service.rename_for_request(folder_id, user_id, body.get("name"))
+
+
+@router.delete("/folders/{folder_id}")
+async def delete_document_folder(
+    folder_id: str, request: Request, user_id: str | None = None,
+):
+    """Delete a folder. Its documents stay in the Library, unfiled —
+    `documents.folder_id` is ON DELETE SET NULL."""
+    user_id = await _session_or_self(user_id, request)
+    await folders_service.delete_for_request(folder_id, user_id)
+    return {"deleted": True}

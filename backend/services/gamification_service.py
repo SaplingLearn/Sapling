@@ -14,12 +14,34 @@ The read is split in two because `/me` needs the cheap half BEFORE it decides
 whether to build the payload at all: `total_xp`, `level` and the earned-badge
 count are its ETag inputs, and a 304 must not pay for the `xp_events` scan
 that `today_xp` costs.
+
+What a snapshot costs (#598), counted in `tests/test_gamification_read_budget.py`:
+three PostgREST reads — `users`, `user_achievements`, `xp_events` — plus the
+live-badge count, which is read once per process (`_live_catalog_count`) rather
+than once per card. The other three cannot join it:
+
+* `users` is per-student and must be read AFTER the submit's achievement pass,
+  because a badge earned by the same submit pays its own XP. Seeding
+  `total_xp`/`level` from the `XpAward` in `submit_quiz`'s scope (the issue's
+  second suggestion) would report the quiz XP alone and miss the badge's.
+* `user_achievements` is per-student and moves on exactly that pass.
+* `xp_events` is today's ledger, which the submit itself just appended to.
+
+Nor can they be merged into one request: the earned count's shape
+(`achievements!inner` + an `achievements.status` filter) is what keeps "N of M"
+from exceeding M, and `events_since` is shared with the leaderboard and
+`/activity`. They stay three sequential round trips because `me_snapshot`'s
+only caller is `POST /api/quiz/submit`, a sync `def` handler already on a
+threadpool worker — overlapping them there means spawning threads under a
+threadpool thread, and `db/scope.py` resolves a thread that escaped the request
+context as the SERVICE role, so a fan-out would quietly widen `db_user_scope`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 
 from db.connection import MAX_ROWS, page_all, table
 from services.growth import stage_for_level, xp_into_level
@@ -46,6 +68,54 @@ def events_since(user_id: str | None, since: datetime) -> list[dict]:
         order="created_at.asc,id.asc",
         page=XP_EVENTS_PAGE,
     ))
+
+
+@lru_cache(maxsize=1)
+def _live_catalog_count() -> int:
+    """The number of live badges — one PostgREST read per process (#598).
+
+    Cached because the read takes no arguments and the answer is byte-identical
+    for every student on every call: it is the global `achievements` catalog
+    filtered to `status = live`, which changes only when an admin publishes,
+    unpublishes, creates or deletes a badge from the wiki. Every one of those
+    writes lives in `services/admin/achievements.py` and calls
+    `clear_achievement_catalog_cache()` — the #98 pairing CLAUDE.md requires,
+    and the same shape as `growth._stages_cached` / `clear_growth_cache` over
+    the other global gamification catalog.
+
+    It returns an `int`, so there is no cached mutable to deep-copy, and the
+    count rather than the rows is cached deliberately: nothing downstream
+    wants the ids, and caching them would hand callers a shared list.
+
+    The round trip removed is a `count=exact` one — `page_all` sends
+    `Prefer: count=exact` on every page — so the saving is a full count of the
+    matching set per submit, not merely a round trip.
+
+    Per-process, like every #98 cache here: a replica that did not serve the
+    admin write keeps the old denominator until its next deploy or restart.
+    That is the documented trade for the catalog reads (`growth` has it too)
+    and it is cosmetic — the "of M" in "N of M" — never an authorization or
+    correctness input. `check_achievements` and the admin grant both re-read
+    `achievements` live for anything that decides a grant. `/me` already shows
+    a stale denominator for longer than this: `total_count` is deliberately
+    not one of `routes/gamification.py::get_me`'s ETag inputs, so a published
+    badge does not invalidate a client's 304 either.
+    """
+    return sum(1 for _ in page_all(
+        table("achievements"), "id",
+        filters={"status": "eq.live"},
+        order="id.asc",
+    ))
+
+
+def live_achievement_count() -> int:
+    """How many badges are live — the "of M" in the hero card's "N of M"."""
+    return _live_catalog_count()
+
+
+def clear_achievement_catalog_cache() -> None:
+    """#98: every `achievements` mutator must call this."""
+    _live_catalog_count.cache_clear()
 
 
 @dataclass(frozen=True)
@@ -92,11 +162,9 @@ def read_me_inputs(user_id: str) -> MeInputs:
         # therefore a total order.
         order="achievement_id.asc",
     )
-    catalog = page_all(
-        table("achievements"), "id",
-        filters={"status": "eq.live"},
-        order="id.asc",
-    )
+    # The denominator is the global live catalog, so it is read once per
+    # process rather than once per card (#598); see `_live_catalog_count`.
+    total_count = live_achievement_count()
 
     return MeInputs(
         user_id=user_id,
@@ -107,7 +175,7 @@ def read_me_inputs(user_id: str) -> MeInputs:
         longest_streak=int(u.get("longest_streak") or 0),
         daily_goal_xp=int(u.get("daily_goal_xp") or 50),
         earned_count=sum(1 for _ in earned),
-        total_count=sum(1 for _ in catalog),
+        total_count=total_count,
     )
 
 

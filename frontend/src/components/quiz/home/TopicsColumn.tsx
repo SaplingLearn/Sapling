@@ -6,8 +6,8 @@
  */
 
 import React from "react";
-import { Icon } from "@/components/Icon";
 import { Pill } from "@/components/Pill";
+import { SearchField } from "@/components/ui/SearchField";
 import { colorFor } from "@/lib/quiz/proposals";
 import type { QuizHome as QuizHomeData } from "@/lib/quiz/useQuizHome";
 import { TopicList, type TopicListProps } from "./TopicList";
@@ -39,7 +39,7 @@ function CoursePills({ byCourse, courseFilter, onCourse }: CoursePillsProps) {
           icon={
             <span
               className="quiz-home__course-dot"
-              style={{ background: colorFor(nodes[0], course) }}
+              style={{ "--quiz-home-course-tint": colorFor(nodes[0], course) } as React.CSSProperties}
               aria-hidden
             />
           }
@@ -56,27 +56,19 @@ interface TopicSearchProps {
   onQuery: (query: string) => void;
 }
 
+/* Right of the pills: shrinks to 160px before the toolbar wraps, and on its
+   own line stays 240px wide. */
 function TopicSearch({ topicQuery, onQuery }: TopicSearchProps) {
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape" && topicQuery) {
-      e.preventDefault();
-      onQuery("");
-    }
-  };
   return (
-    <label className="quiz-home__search">
-      <Icon name="search" size={15} />
-      <input
-        type="search"
-        className="quiz-home__search-input"
-        data-testid="quiz-topic-search"
-        placeholder="Search concepts"
-        aria-label="Search your concepts"
-        value={topicQuery}
-        onChange={e => onQuery(e.target.value)}
-        onKeyDown={onKeyDown}
-      />
-    </label>
+    <SearchField
+      size="sm"
+      className="flex-[1_1_160px] min-w-[160px] max-w-[240px] ml-auto"
+      testid="quiz-topic-search"
+      placeholder="Search concepts"
+      label="Search your concepts"
+      value={topicQuery}
+      onChange={onQuery}
+    />
   );
 }
 
@@ -86,6 +78,7 @@ export interface TopicsColumnProps extends CoursePillsProps, TopicSearchProps {
   onPick: TopicListProps["onPick"];
   onIntent: TopicListProps["onIntent"];
   returnedId: string | null;
+  planOf?: TopicListProps["planOf"];
 }
 
 export function TopicsColumn({
@@ -99,6 +92,7 @@ export function TopicsColumn({
   onPick,
   onIntent,
   returnedId,
+  planOf,
 }: TopicsColumnProps) {
   return (
     <section className="quiz-home__topics-col" aria-label="Choose a topic">
@@ -119,6 +113,7 @@ export function TopicsColumn({
             onPick={onPick}
             onIntent={onIntent}
             returnedId={returnedId}
+            planOf={planOf}
           />
         ) : (
           <p className="quiz-home__topics-empty" data-testid="quiz-topic-search-empty">

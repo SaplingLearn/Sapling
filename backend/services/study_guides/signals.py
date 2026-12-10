@@ -10,8 +10,11 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from config import get_mastery_tier
 from db.connection import pg_quote_value, table
+from starlette.concurrency import run_in_threadpool
+
+from learning.learner_state import read_states
+from learning.mastery import ladder_tier
 from models.study_guide import Tier
 from services.concept_edges import normalize as concept_key
 from services.encryption import bind, decrypt_json_column
@@ -20,8 +23,6 @@ from services.tool_signals import Expect, report_empty_result_async
 logger = logging.getLogger(__name__)
 
 FEATURE = "study_guide"
-#: What a concept row is, as opposed to the course's root node.
-_CONCEPTS_ONLY = {"mastery_tier": "neq.subject_root"}
 MAX_MISTAKES_PER_CONCEPT = 3
 MAX_MISTAKES = 12
 #: Digest fields that hold mistakes, most specific first.
@@ -39,35 +40,56 @@ class QuizMistake:
 
 
 async def _anodes(user_id: str, course_id: str) -> list[dict]:
-    """The student's concepts in the course, without root nodes."""
+    """The student's concepts in the course. Every stored node is a concept:
+    a course's root is built by ``get_graph`` for its payload and never stored
+    (graph_nodes_mastery_tier_check has no 'subject_root')."""
     rows = await table("graph_nodes").aselect(
         "id,concept_name,mastery_score",
-        filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}", **_CONCEPTS_ONLY},
+        filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}"},
         order="concept_name.asc,id.asc",
     ) or []
     return [row for row in rows if (row.get("concept_name") or "").strip()]
 
 
-async def amastery(user_id: str, course_id: str) -> dict[str, float]:
-    """Mastery score (0 to 1) per concept name for the course."""
+async def askills(user_id: str, course_id: str) -> dict[str, float | None]:
+    """Spec §13 A160: each of the course's concepts, per name, with its skill
+    as every screen shows it: the decayed belief once it has a graded answer
+    of its own, else None (Not started). The plan, the writer and the reader
+    all read this, so a guide's tiers are the ones the rest of the app shows."""
     nodes = await _anodes(user_id, course_id)
-    scores = {n["concept_name"]: float(n.get("mastery_score") or 0.0) for n in nodes}
     await report_empty_result_async(
         "study_guide_mastery",
         user_id=user_id,
-        count=len(scores),
+        count=len(nodes),
         expect=Expect.HAS_GRAPH,
         feature=FEATURE,
-        # The probe asks about the slice that was read: a course that has only
-        # its root node has no concepts, and that is not a discrepancy.
-        scope={"course_id": f"eq.{course_id}", **_CONCEPTS_ONLY},
+        # The probe asks about the slice that was read.
+        scope={"course_id": f"eq.{course_id}"},
     )
-    return scores
+    states = await run_in_threadpool(read_states, user_id, [n["id"] for n in nodes])
+    return {n["concept_name"]: _skill(states.get(n["id"])) for n in nodes}
 
 
-def tiers(scores: dict[str, float]) -> dict[str, Tier]:
-    """Mastery tier per concept name."""
-    return {name: get_mastery_tier(score) for name, score in scores.items()}
+def _skill(state) -> float | None:
+    return state.p_known if state is not None and state.opps > 0 else None
+
+
+async def aconcept_node(user_id: str, course_id: str, concept: str) -> dict | None:
+    """The student's node for ``concept`` in the course, matched the way the
+    tree spells it (``concept_key``): its ``id``, ``concept_name`` and
+    ``mastery_score``. None when the tree does not have it."""
+    wanted = concept_key(concept)
+    return next(
+        (n for n in await _anodes(user_id, course_id) if concept_key(n["concept_name"]) == wanted),
+        None,
+    )
+
+
+def tiers(skills: dict[str, float | None]) -> dict[str, Tier]:
+    """Tier per concept name, cut by the one ladder (`ladder_tier`): Not
+    started is "unexplored", and "mastered" is the ladder's top level,
+    Proficient (the Mastered badge is never a tier)."""
+    return {name: ladder_tier(skill) for name, skill in skills.items()}
 
 
 def _digest_mistakes(row: dict) -> list[str]:

@@ -41,6 +41,66 @@ def _get_featured_achievements(user_id: str) -> list:
     return result
 
 
+def _progress_for(user_id: str, triggers: list | None, stat_cache: dict) -> dict | None:
+    """The progress bar for one unearned badge: the tightest gap over its
+    triggers, or None when none of them can carry one. ``stat_cache`` is read
+    AND written — one counter is shared by most achievements, so the caller
+    hands the same dict to every badge in the view."""
+    if not triggers:
+        return None
+    # Pick the tightest gap (lowest current/target ratio) so the UI tracks the leading edge.
+    best = None
+    for t in triggers:
+        tt = t["trigger_type"]
+        if tt == "manual_admin_grant":
+            continue
+        # LOWER_IS_BETTER stats (session_before_hour) count DOWN to their
+        # threshold — it's a wall-clock hour, not a target to accumulate
+        # towards. "5 of 7" would be nonsense, and the `min(stat, target)`
+        # clamp below would render the unearned badge as 100% complete.
+        # These badges are pass/fail, so they carry no progress bar.
+        if tt in LOWER_IS_BETTER:
+            continue
+        target = int(t.get("trigger_threshold") or 0)
+        if target <= 0:
+            continue
+        if tt not in stat_cache:
+            try:
+                stat_cache[tt] = get_user_stat(user_id, tt)
+            except Exception:
+                stat_cache[tt] = 0
+        current = min(stat_cache[tt], target)
+        ratio = current / target
+        if best is None or ratio < best["ratio"]:
+            best = {"current": current, "target": target, "ratio": ratio}
+    if best is None:
+        return None
+    return {"current": best["current"], "target": best["target"]}
+
+
+def _masked(ach: dict) -> dict:
+    """A secret unearned badge as the view shows it. Hand-built rather than a
+    row spread so the masked entry can never leak the real
+    name/description/icon. It still has to carry every field the Achievement
+    type declares required — xp_reward is the honest reward (the UI shows what
+    it pays, which is not a spoiler), icon_url is nulled alongside icon."""
+    return {
+        "id": ach["id"],
+        "name": "Secret Achievement",
+        "slug": ach["slug"],
+        "description": "Keep exploring to discover this achievement",
+        "icon": None,
+        "icon_url": None,
+        "category": ach["category"],
+        "rarity": ach["rarity"],
+        "is_secret": True,
+        "xp_reward": ach.get("xp_reward") or 0,
+        "sort_order": ach.get("sort_order") or 0,
+        "status": ach.get("status") or "live",
+        "progress": None,
+    }
+
+
 def achievements_view(user_id: str) -> dict:
     """``{"earned": [...], "available": [...]}`` for ``user_id``: live badges
     only, secret unearned ones masked, unearned ones with progress."""
@@ -77,39 +137,6 @@ def achievements_view(user_id: str) -> dict:
     # Cache stat lookups per trigger_type — most achievements share a handful of counters.
     stat_cache: dict = {}
 
-    def _progress_for(ach_id: str) -> dict | None:
-        ts = triggers_by_ach.get(ach_id)
-        if not ts:
-            return None
-        # Pick the tightest gap (lowest current/target ratio) so the UI tracks the leading edge.
-        best = None
-        for t in ts:
-            tt = t["trigger_type"]
-            if tt == "manual_admin_grant":
-                continue
-            # LOWER_IS_BETTER stats (session_before_hour) count DOWN to their
-            # threshold — it's a wall-clock hour, not a target to accumulate
-            # towards. "5 of 7" would be nonsense, and the `min(stat, target)`
-            # clamp below would render the unearned badge as 100% complete.
-            # These badges are pass/fail, so they carry no progress bar.
-            if tt in LOWER_IS_BETTER:
-                continue
-            target = int(t.get("trigger_threshold") or 0)
-            if target <= 0:
-                continue
-            if tt not in stat_cache:
-                try:
-                    stat_cache[tt] = get_user_stat(user_id, tt)
-                except Exception:
-                    stat_cache[tt] = 0
-            current = min(stat_cache[tt], target)
-            ratio = current / target
-            if best is None or ratio < best["ratio"]:
-                best = {"current": current, "target": target, "ratio": ratio}
-        if best is None:
-            return None
-        return {"current": best["current"], "target": best["target"]}
-
     earned = []
     available = []
 
@@ -120,31 +147,13 @@ def achievements_view(user_id: str) -> dict:
                 "earned_at": earned_ids[ach["id"]]["earned_at"],
                 "is_featured": earned_ids[ach["id"]]["is_featured"],
             })
+        elif ach.get("is_secret"):
+            available.append(_masked(ach))
         else:
-            if ach.get("is_secret"):
-                # Hand-built rather than a row spread so the masked entry can
-                # never leak the real name/description/icon. It still has to
-                # carry every field the Achievement type declares required —
-                # xp_reward is the honest reward (the UI shows what it pays,
-                # which is not a spoiler), icon_url is nulled alongside icon.
-                entry = {
-                    "id": ach["id"],
-                    "name": "Secret Achievement",
-                    "slug": ach["slug"],
-                    "description": "Keep exploring to discover this achievement",
-                    "icon": None,
-                    "icon_url": None,
-                    "category": ach["category"],
-                    "rarity": ach["rarity"],
-                    "is_secret": True,
-                    "xp_reward": ach.get("xp_reward") or 0,
-                    "sort_order": ach.get("sort_order") or 0,
-                    "status": ach.get("status") or "live",
-                    "progress": None,
-                }
-            else:
-                entry = {**ach, "progress": _progress_for(ach["id"])}
-            available.append(entry)
+            available.append({
+                **ach,
+                "progress": _progress_for(user_id, triggers_by_ach.get(ach["id"]), stat_cache),
+            })
 
     return {"earned": earned, "available": available}
 

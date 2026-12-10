@@ -73,10 +73,18 @@ PRIVATE_ROOM_MESSAGE_TEXT = "MATRIX-PRIVATE-ROOM-MESSAGE-7f3a only A can read th
 PUBLIC_ROOM = "rich-matrix-room-public"
 PUBLIC_ROOM_INVITE = "MTX-PUB-A"
 PRIVATE_CHUNK_ID = "rich-matrix-chunk-private-a"
+#: Learning loop (spec §13 A139): an open self-explanation prompt of A's.
+SELF_EXPLANATION_PROMPT_ID = "rich-matrix-self-explain-a"
 PRIVATE_CHUNK_TEXT = "MATRIX-PRIVATE-CHUNK-91c2 A's private upload text"
 #: A saved flashcard set of A's (the rich seed has none), in COURSE_SHARED.
 FLASHCARD_SET_ID = "rich-matrix-flashcard-set-a"
 FLASHCARD_SET_NAME = "MATRIX-FLASHCARD-SET-4be1 only A saved this"
+#: A Library folder of A's (the rich seed has none), in COURSE_SHARED.
+FOLDER_ID = "rich-matrix-folder-a"
+FOLDER_NAME = "MATRIX-FOLDER-0d5e only A filed this"
+#: A lesson artifact the Tutor made for A (the Tutor's artifacts pane, §13 A154).
+ARTIFACT_ID = "rich-matrix-artifact-a"
+ARTIFACT_TOPIC = "MATRIX-ARTIFACT-5e2d only A asked for this sheet"
 #: A check question in A's seeded study guide (db/seed_local_rich
 #: GUIDE_CS_MIDTERM, "rich-guide-cs-f25-mid"; "s3-i3" is its other one). The
 #: block routes are probed with a block that exists, so only the guide's
@@ -112,6 +120,8 @@ A_PRIVATE_MARKERS: tuple[str, ...] = (
     PRIVATE_ROOM_INVITE,
     PRIVATE_CHUNK_TEXT,
     FLASHCARD_SET_NAME,                                  # flashcard_sets.name
+    FOLDER_NAME,                                         # document_folders.name
+    ARTIFACT_TOPIC,                                      # tutor_artifacts.topic
 )
 
 
@@ -188,6 +198,7 @@ _A_ONLY_COURSE = (
 ID_SOURCES: dict[str, IdSource] = {
     "note_id": _owned(_NOTE),
     "session_id": _owned(_SESSION),
+    "plan_id": _owned("SELECT id FROM plans WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "attempt_id": _owned(_ATTEMPT),
     "quiz_id": _owned(_ATTEMPT),            # /api/quiz/submit: the attempt id
     "source_attempt_id": _owned(_ATTEMPT),  # /api/quiz/generate retry-misses source
@@ -195,18 +206,25 @@ ID_SOURCES: dict[str, IdSource] = {
     "doc_id": _owned(_DOCUMENT),            # /api/gradebook/syllabus/apply
     "card_id": _owned("SELECT id::text FROM flashcards WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "set_id": _owned("SELECT id::text FROM flashcard_sets WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
+    # /api/learn/artifacts/{artifact_id} (the Tutor's lesson artifacts, §13 A154)
+    "artifact_id": _owned("SELECT id::text FROM tutor_artifacts WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "node_id": _owned(_NODE),
     "concept_node_id": _owned(_NODE),
     "anchor_node_id": _owned(_NODE),
     "assignment_id": _owned(_ASSIGNMENT),
     "assignment_ids": _owned(_ASSIGNMENT, many=True),
+    "assessment_id": _owned(_ASSIGNMENT),   # /api/study/{id}/readiness: an exam or assignment row
     "exam_id": _owned(_ASSIGNMENT),         # flashcard sets name an exam assignment
     "guide_id": _owned("SELECT id::text FROM study_guides WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
     "scope_id": _owned(_ASSIGNMENT),        # the exam or assignment a study guide is for
     "material_ids": _owned(_DOCUMENT, many=True),  # the documents a study guide is made from
+    "document_ids": _owned(_DOCUMENT, many=True),  # the files a tutor message attaches (the composer's "+")
     "category_id": _owned(
         "SELECT c.id::text FROM gradebook_categories c JOIN enrollments e "
         "ON e.id = c.enrollment_id WHERE e.user_id = %(a)s ORDER BY c.id LIMIT 1"
+    ),
+    "folder_id": _owned(
+        "SELECT id::text FROM document_folders WHERE user_id = %(a)s ORDER BY id LIMIT 1"
     ),
     "room_id": _owned(_PRIVATE_ROOM),
     "message_id": _owned(_PRIVATE_MESSAGE),
@@ -217,6 +235,22 @@ ID_SOURCES: dict[str, IdSource] = {
     ),
     "course_id": IdSource(SHARED_KEY, _A_ONLY_COURSE),
     "sapling_course_id": IdSource(SHARED_KEY, _A_ONLY_COURSE),
+    # Learning loop. A quiz-ask session names the quiz attempt it asks about
+    # (services/quiz_ask.py, 404 for another student's); the plan's concepts
+    # are the student's graph nodes; a self-explanation prompt is the
+    # student's own row (A139); a review item or report names a flashcard of
+    # the student's (the check-item kind is a course asset, reached only
+    # through the caller's own review session).
+    "quiz_attempt_id": _owned(_ATTEMPT),
+    # a plan's practice exam names its quizzes when it ends (probe/exam-done
+    # reads them as the caller's own finished attempts, 422 otherwise)
+    "attempt_ids": _owned(_ATTEMPT, many=True),
+    "concept_ids": _owned(_NODE, many=True),
+    "prompt_id": _owned(
+        "SELECT id::text FROM learning_self_explanations WHERE user_id = %(a)s "
+        "ORDER BY id LIMIT 1"
+    ),
+    "item_id": _owned("SELECT id::text FROM flashcards WHERE user_id = %(a)s ORDER BY id LIMIT 1"),
 }
 
 #: Neutral stand-in for a shared_key param on a route that also probes an
@@ -240,6 +274,11 @@ EXCLUDED_PARAMS: dict[str, str] = {
     "course_ids": "onboarding catalog selection, not a user-owned row",
     "block_id": "id of an item inside a study guide's content (the guide is probed)",
     "option_id": "one of a check question's answer letters (a to d), not a row",
+    "excluded_ids": "New plan's dropped prerequisites: never read as rows, only removed as edge "
+                    "sources from the caller's own course graph (services/plans/service.py::"
+                    "_kept_edges), so another student's node id excludes nothing; the same route's "
+                    "concept_ids and course_id are probed (probing both with A's nodes would be a "
+                    "422 'picked or excluded, never both', not an ownership answer)",
     "from_note_id": "a tutor start's claim that its topic is the caller's note title: read only on a "
                     "crisis match, through get_note scoped to the caller's user_id; a foreign or "
                     "unknown id is never an error, the topic just blocks as typed "
@@ -249,7 +288,7 @@ EXCLUDED_PARAMS: dict[str, str] = {
 #: Route-level coverage outside the per-param matrix. Admin and server routes
 #: are covered wholesale by their group (B is rejected before any id is read).
 ADMIN_PREFIX = "/api/admin/"
-ADMIN_EXTRA = frozenset({("GET", "/api/gemini-test")})
+ADMIN_EXTRA: frozenset[tuple[str, str]] = frozenset()
 SERVER_PREFIX = "/api/internal/"
 
 #: Routes whose resource case is not run, with the reason. Their swap case
@@ -335,13 +374,43 @@ RESOURCE_EXPECT: dict[tuple[str, str], tuple[tuple[int, ...], str]] = {
         ((404,), "not enrolled in the course: academics.require_course_enrollment"),
     ("POST", "/api/notes"):
         ((404,), "not enrolled in the course: academics.require_course_enrollment"),
+    # The plan's concepts are read off B's own course graph
+    # (plans/beliefs.py::course_concepts filters to the caller), so A's node is
+    # "not in this course": the same 422 a made-up id gets, so no existence
+    # oracle, and nothing is written.
+    ("POST", "/api/learn/plans"):
+        ((422,), "plan_invalid 'A concept you picked is not in this course.': B's graph only"),
+    ("POST", "/api/learn/plans/preview"):
+        ((422,), "plan_invalid 'A concept you picked is not in this course.': B's graph only"),
     ("POST", "/api/study-guide/{user_id}/plan"):
         ((200,), "an empty plan: the materials are filtered to B's own documents, and the "
                  "planned outline does not read the scope"),
     ("POST", "/api/learn/start-session"):
-        ((404,), "not enrolled in the course: academics.require_course_enrollment"),
+        ((404,), "A's quiz attempt (services/quiz_ask.py); a foreign course would be "
+                 "academics.require_course_enrollment's 404 too"),
     ("POST", "/api/learn/start-session/stream"):
-        ((404,), "not enrolled in the course: academics.require_course_enrollment"),
+        ((404,), "A's quiz attempt (services/quiz_ask.py); a foreign course would be "
+                 "academics.require_course_enrollment's 404 too"),
+    # Learning loop (spec §13 A148): each answers A's id exactly as it answers an
+    # id that names nothing, reads nothing of A's and writes nothing keyed on A.
+    ("GET", "/api/learn/loop/status"):
+        ((200,), "a fresh loop: _session_scope's 404 for a session that is not B's reads as "
+                 "'no session yet', the same answer as an unknown id; A's state is never loaded"),
+    ("GET", "/api/learn/loop/checkable"):
+        ((200,), "{'checkable_node_ids': []}: the session is read as /status reads it "
+                 "(sessions._session_doc), so A's session is a fresh loop with no course, "
+                 "the same answer as an unknown id; A's state and bank are never read"),
+    ("POST", "/api/learn/loop/posttest/shown"):
+        ((200,), "{'served': false}: the stamp looks for B's own open pose (user_id = B) and "
+                 "B has none on A's node, the same answer as an unknown node id"),
+    ("POST", "/api/learn/loop/review/answer"):
+        ((409,), "the stale-day 409: a review session id is derived from (B, course, UTC day) "
+                 "(learning/review.py::review_session_id), so any other id, A's or unknown, "
+                 "is refused before any session or item is read"),
+    ("POST", "/api/learn/loop/report"):
+        ((409,), "the review surface's stale-day 409 (services/loop/reports.py::_served_review_"
+                 "item): A's session id is not B's derived review id, refused before the item "
+                 "id is read"),
 }
 
 #: Swap cases whose correct answer is not 403.
@@ -384,17 +453,41 @@ class Ref:
 SELF = Ref("<self>")
 
 BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
+    ("POST", "/api/learn/plans"): {"target": {"kind": "course"}},
+    ("POST", "/api/learn/plans/preview"): {"target": {"kind": "course"}},
     ("PATCH", "/api/documents/doc/{document_id}"): {"category": "other", "user_id": SELF},
     ("POST", "/api/documents/doc/{document_id}/scan-concepts"): {"user_id": SELF},
+    ("POST", "/api/documents/doc/{document_id}/restore"): {"user_id": SELF},
+    # A rename refuses a blank name (400) before it reads the folder's owner.
+    ("PATCH", "/api/documents/folders/{folder_id}"): {
+        "user_id": SELF, "name": "Matrix Probe Folder",
+    },
     ("POST", "/api/documents/course/{course_id}/scan-concepts"): {"user_id": SELF},
     ("PATCH", "/api/calendar/assignments/{assignment_id}"): {"user_id": SELF, "title": "matrix"},
     # The default scope_kind is "course", which refuses any scope_id (422)
     # before the assignment's ownership is looked at.
     ("POST", "/api/study-guide/{user_id}/guides"): {"scope_kind": "exam"},
     ("PATCH", "/api/learn/sessions/{session_id}"): {"user_id": SELF, "topic": "matrix"},
-    ("POST", "/api/learn/mode-switch"): {"new_mode": "socratic"},
-    ("POST", "/api/learn/chat"): {"message": "matrix probe"},
-    ("POST", "/api/learn/chat/stream"): {"message": "matrix probe"},
+    # #866 K12: a chat turn may name the quiz question it quotes; the matrix's
+    # A attempt id rides with its index, as the Ask panel sends them
+    ("POST", "/api/learn/chat"): {"message": "matrix probe", "quiz_question_index": 0},
+    ("POST", "/api/learn/loop/chat"): {"message": "matrix probe", "quiz_question_index": 0},
+    ("POST", "/api/learn/loop/chat/stream"): {"message": "matrix probe", "quiz_question_index": 0},
+    # learning loop: the quiz-ask session that names A's attempt. Attached files
+    # ride only a just_ask chat's first message, so this body carries none; A's
+    # files are probed on the chat turns above, and a chat start naming them is
+    # tests/test_tutor_attachments.py's (404, no chat opened)
+    ("POST", "/api/learn/start-session"):
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
+    ("POST", "/api/learn/start-session/stream"):
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
+    ("POST", "/api/learn/loop/start-session"):
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
+    ("POST", "/api/learn/loop/start-session/stream"):
+        {"topic": "matrix", "origin": "quiz_ask", "quiz_question_index": 0, "document_ids": []},
+    ("POST", "/api/learn/loop/report"): {"surface": "review", "reason": "unclear"},
+    ("POST", "/api/learn/loop/review/answer"): {"kind": "flashcard", "rating": 3},
+    ("POST", "/api/learn/chat/stream"): {"message": "matrix probe", "quiz_question_index": 0},
     ("POST", "/api/quiz/attempts/{attempt_id}/answer"): {"question_index": 0, "selected_index": 0},
     ("PATCH", "/api/topic-checklist/{user_id}/courses/{course_id}/topics/{topic_id}"): {"checked": True},
     ("PATCH", "/api/graph/{user_id}/courses/{course_id}/color"): {"color": "#123456"},
@@ -437,6 +530,12 @@ BODY_OVERRIDES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/admin/email/suppressions/remove"): {"email": "matrix-probe@example.com"},
     ("POST", "/api/admin/email/broadcasts/test"): {"subject": "matrix", "body": "matrix"},
     ("PUT", "/api/admin/flags/{key}/targets"): {"target_type": "user", "variant": "off"},
+    # The synthesized date and photo src fail the article contract (422).
+    ("PUT", "/api/admin/journal/{slug}"): {
+        "tag": "Matrix", "cat": "product", "publishedAt": "2026-12-09",
+        "art": {"kind": "motif", "motif": "graph"}, "title": "Matrix probe", "deck": "Matrix probe",
+        "body": [{"t": "p", "text": "matrix"}],
+    },
 }
 
 #: Query values a handler needs beyond the declared-required ones.

@@ -12,6 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.responses import StreamingResponse
 
 from services.chunk_visibility import resync_user_chunk_visibility
+from services.check_item_service import retire_items_for_uploader
 from services.course_context_service import refresh_course_context
 from pydantic import BaseModel, Field
 
@@ -27,7 +28,7 @@ from models import (
     SetFeaturedAchievementsBody,
     DeleteAccountBody,
 )
-from services import abuse_limits
+from services import abuse_limits, ai_plans
 from services.analytics_consent import clear_analytics_consent_cache
 from services.auth_guard import require_self, get_session_user_id
 from services.http_cache import cached_json, conditional, make_etag
@@ -168,8 +169,9 @@ def check_username(
 # ── Public Profile ───────────────────────────────────────────────────────────
 
 # #115: a cross-user projection (anonymous viewers too). It reads the
-# target's rows, creates their missing settings/profile rows, and applies
-# profile_visibility in code below -> service role.
+# target's rows and applies profile_visibility in code below -> service role.
+# READ-ONLY since #678 item 2: it no longer creates the target's missing
+# settings/profile rows (a write any viewer, signed in or not, could drive).
 @router.get("/{user_id}", dependencies=[Depends(service_route)])
 def get_public_profile(user_id: str, request: Request):
     # Resolve the viewer first — profiles are viewable anonymously; identity
@@ -214,6 +216,8 @@ def update_profile(user_id: str, body: UpdateProfileBody, request: Request):
             raise HTTPException(status_code=409, detail="Username already taken")
         updates_profile["username"] = candidate
 
+    if body.display_name is not None:
+        updates_profile.update(_users.name_columns(user_id, body.display_name))
     if body.bio is not None:
         updates_profile["bio"] = encrypt_if_present(
             body.bio, bind=bind("user_profiles", "bio", user_id))
@@ -273,8 +277,8 @@ def upload_user_avatar(user_id: str, body: _AvatarUploadBody, request: Request):
 
     try:
         file_bytes = base64.b64decode(raw, validate=True)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid base64 payload")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 payload") from exc
 
     # Enforce the binary size cap at the route layer so the 413 is
     # immediate and the response shape matches the multipart endpoint
@@ -313,6 +317,15 @@ def get_settings(user_id: str, request: Request):
     return cached_json(settings, etag)
 
 
+#: user_settings columns with a CHECK list, and the values each allows
+#: (user_settings_profile_visibility_check / _theme_check / _font_size_check).
+_SETTINGS_CHECKS = {
+    "profile_visibility": ("public", "school", "private"),
+    "theme": ("light", "dark"),
+    "font_size": ("small", "medium", "large"),
+}
+
+
 @router.patch("/{user_id}/settings")
 def update_settings(
     user_id: str,
@@ -342,15 +355,13 @@ def update_settings(
     incoming = body.model_dump(exclude_none=True)
     updates = {k: v for k, v in incoming.items() if k in ALLOWED}
 
-    # Validate profile_visibility against its DB CHECK enum (0031 widened it to
-    # include 'school'). Without this, an out-of-enum value reaches PostgREST as
-    # a raw CHECK violation → unhandled 500; a clean 400 is the honest response.
-    if "profile_visibility" in updates and updates["profile_visibility"] not in (
-        "public",
-        "school",
-        "private",
-    ):
-        raise HTTPException(status_code=400, detail="Invalid profile_visibility")
+    # Validate the enum-like settings against their DB CHECKs (0031 widened
+    # profile_visibility to include 'school'). Without this, an out-of-enum
+    # value reaches PostgREST as a raw CHECK violation → unhandled 500; a clean
+    # 400 is the honest response.
+    for field, allowed in _SETTINGS_CHECKS.items():
+        if field in updates and updates[field] not in allowed:
+            raise HTTPException(status_code=400, detail=f"Invalid {field}")
 
     if updates:
         updates["updated_at"] = datetime.now(timezone.utc).isoformat()
@@ -380,6 +391,11 @@ def update_settings(
         # it, so opting out would read as applied while the documents it was
         # meant to withdraw stayed published to the whole class.
         background_tasks.add_task(resync_user_chunk_visibility, user_id)
+        # Learning loop PKG-04 (A23): items drafted from this student's shared
+        # documents leave the class pool too. Deleted, so turning the toggle
+        # back on restores nothing.
+        if updates["share_class_context"] is False:
+            background_tasks.add_task(retire_items_for_uploader, user_id)
 
     return _get_or_create_settings(user_id)
 
@@ -513,6 +529,19 @@ def get_roles(user_id: str, request: Request):
     get_session_user_id(request)
     _live_user_or_404(user_id)
     return {"roles": _get_user_roles(user_id)}
+
+
+# ── AI plan ──────────────────────────────────────────────────────────────────
+
+@router.get("/{user_id}/ai-plan")
+def get_ai_plan(user_id: str, request: Request):
+    """The student's tier and today's AI use as a fraction of their limit
+    (services/ai_plans/student.py); never in dollars."""
+    require_self(user_id, request)
+    try:
+        return ai_plans.student_view(user_id)
+    except ai_plans.SpendUnavailable as exc:
+        raise HTTPException(status_code=503, detail=exc.detail) from exc
 
 
 # ── Delete Account ───────────────────────────────────────────────────────────

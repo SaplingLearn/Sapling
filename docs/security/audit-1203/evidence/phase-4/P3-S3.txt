@@ -1,0 +1,30 @@
+### RAG fixture on this range, 2026-12-03T10:52:14Z
+(phase 3 named rich-doc-cs-syllabus-chunk-0; the range's rich seed writes no chunks (count of 'rich-%' ids: 0), so the canary seed's chunks are the fixture)
+chunk | course_id | uploader_id | visibility | doc_id | sources | contributors
+ebe2d52aba39 | CS101 | aud-user-throwaway | shared | aud-doc-aud-user-throwaway | 1 | 1     (P3-S1's deleted throwaway)
+a30c5735f67d | CS101 | sec-user-deleted | shared | sec-canary-doc-deleted | 1 | 1
+0d023ae51bc5 | SEC900 | sec-user-noschool-a | shared | sec-canary-doc-noschool | 1 | 1
+e4f71fc3e235 | CS101 | sec-user-optout | private | sec-canary-doc-optout | 1 | 0
+35ff6a8910c5 | CS101 | rich-user-active | private | sec-canary-doc-private | 1 | 0
+92a478bb4d22 | CS101 | rich-user-active | shared | sec-canary-doc-shared | 0 | 1                 (no source row)
+bf46cb317b6f | CS101 | rich-user-active | shared | sec-canary-doc-shared | 1 | 1
+-- baseline. match_course_chunks(<vec>, 30, 'CS101', 'rich-user-second'): ebe2…, a30c…, 92a4…, bf46…
+--           match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider'): 92a478bb4d22 only (the unsourced one, P3-S4)
+### P3-S3 (AUD-P3-01(a)): NULL-school courses are one pool, 2026-12-03T10:52:15Z
+begin;
+update courses set school_id = null where id in ('rich-course-cs101', 'sec-course-elsewhere-cs101');   -- UPDATE 2
+select ... from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider') m join course_chunks c on c.id = m.id;
+chunk | course_id | uploader_id | visibility | doc_id
+ebe2d52aba39 | CS101 | aud-user-throwaway | shared | aud-doc-aud-user-throwaway
+a30c5735f67d | CS101 | sec-user-deleted | shared | sec-canary-doc-deleted
+92a478bb4d22 | CS101 | rich-user-active | shared | sec-canary-doc-shared
+bf46cb317b6f | CS101 | rich-user-active | shared | sec-canary-doc-shared            <- the victim's sourced chunk crosses
+rollback;
+the same select after the rollback: 92a478bb4d22 only
+-- the standing version the canary seed keeps (two NULL-school courses, one code): reader b is enrolled in course B only
+courses: id | school_id | course_code | enrolled user
+sec-course-noschool-a | | SEC900 | sec-user-noschool-a
+sec-course-noschool-b | | SEC900 | sec-user-noschool-b
+match_course_chunks(<vec>, 30, 'SEC900', 'sec-user-noschool-b'):
+0d023ae51bc5 | SEC900 | sec-user-noschool-a | shared | sec-canary-doc-noschool      <- uploaded in course A, served to B
+-- the range's catalog: null_school | courses = 2 | 12   (production: every course has school_id NULL, per phase 3)

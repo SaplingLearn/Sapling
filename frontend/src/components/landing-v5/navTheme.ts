@@ -8,11 +8,19 @@
  * and then never uses the dark half, because the scroll handler hardwires
  * `const wantDark = false`.
  *
- * We wired it up while the graph act sat on a dark ground. That act moved
- * onto the light ground, so the page now pins `NAV_LIGHT` and nothing calls
- * `useNavDark` — the table and the scroll rule are kept here, working, for
- * whenever a full-bleed dark section returns. The rule: whichever section
- * owns the vertical centre of the viewport decides the theme.
+ * We wired it up while the graph act sat on a dark ground; that act moved
+ * onto the light ground and the page pinned `NAV_LIGHT` for a while. The
+ * body's colour bands (bodies/stage/bands.module.css) are full-bleed dark
+ * grounds again, so the page asks `useNavDark`. The rule: the ground under
+ * the bar's own row decides (the bar is Sign In alone, held in the window's
+ * corner; it used to be the window's centre, for a bar across the page).
+ *
+ * Do not wire it to the stage body's guardrails band (slots/trust, the one
+ * dark slab). That band is inset from the window's edges, so an inverted
+ * bar would hang past it, and a clear bar over it failed AA (the wordmark
+ * 1.52:1, Sign In 2.09:1 on leaf-800) and ran into its label. The row now
+ * stays at the top of the page (Navbar), over the hero only, so the light
+ * theme is right wherever it is shown.
  */
 
 import { useEffect, useState } from 'react';
@@ -61,14 +69,21 @@ export const NAV_DARK: NavTheme = {
   lift: '0 1px 2px rgba(0,0,0,0.3), 0 6px 16px -4px rgba(0,0,0,0.5)',
 };
 
-/** The three sections that sit on the dark ground. */
-const DARK_SECTIONS = ['act-graph', 'act-ingest', 'act-tutor'];
+/** The page's dark grounds (the body's colour bands mark themselves). */
+const DARK_GROUNDS = '[data-band="dark"]';
+
+/** The bar's held row (Navbar HELD): Sign In, in the window's corner. The
+ *  ground under its middle is the one it is read on. */
+const NAV_ROW = '.ld-nav-actions';
+/** That middle, down from the window's top (px), where the row is not on
+ *  the page to be measured. */
+export const NAV_LINE = 40;
 
 /**
- * True while the viewport's vertical centre sits inside a dark act.
+ * True while a dark ground is under the bar's row.
  *
- * Reads layout on scroll, but only `getBoundingClientRect()` on at most
- * three elements and only when the flag would actually change — the
+ * Reads layout on scroll, but only `getBoundingClientRect()` on the few
+ * marked grounds and only when the flag would actually change — the
  * transitions themselves are CSS, so there is no per-frame work here.
  */
 export function useNavDark(enabled = true): boolean {
@@ -80,12 +95,11 @@ export function useNavDark(enabled = true): boolean {
 
     const read = () => {
       raf = 0;
-      const mid = window.innerHeight / 2;
-      const inDark = DARK_SECTIONS.some((id) => {
-        const el = document.getElementById(id);
-        if (!el) return false;
+      const row = document.querySelector(NAV_ROW)?.getBoundingClientRect();
+      const line = row && row.height > 0 ? row.top + row.height / 2 : NAV_LINE;
+      const inDark = [...document.querySelectorAll(DARK_GROUNDS)].some((el) => {
         const r = el.getBoundingClientRect();
-        return r.top <= mid && r.bottom >= mid;
+        return r.top <= line && r.bottom >= line;
       });
       setDark((prev) => (prev === inDark ? prev : inDark));
     };

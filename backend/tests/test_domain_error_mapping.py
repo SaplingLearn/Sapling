@@ -151,7 +151,8 @@ def test_domain_status_still_finds_an_implicit_context():
         try:
             raise original
         except ScopeUnavailable:
-            raise _Mapped("wrapped")
+            # no `from` on purpose: this test covers the implicit-context path
+            raise _Mapped("wrapped")  # noqa: B904
     except _Mapped as wrapped:
         with pytest.raises(ScopeUnavailable):
             domain_status(wrapped, {_Mapped: 500})

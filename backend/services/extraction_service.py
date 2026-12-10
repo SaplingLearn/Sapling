@@ -27,15 +27,22 @@ from typing import Callable, Tuple
 from pypdf import PdfReader
 
 from services import cache
-from services.image_safety import ImageTooLarge, render_pdf_page
+from services.image_safety import ImageTooLarge
+from services.pdf_safety import check_pdf_streams
+from services.pdf_sandbox import PdfUnreadable, SandboxedPdf
 from services.extraction_backends import tesseract_backend
 from services.extraction_backends.docling_backend import (
     DoclingUnavailableError,
+    converter_retry_in,
+    docling_available,
     extract_pdf_with_docling,
+    probe_converter,
+    reset_converter_cache,
 )
 from services.extraction_backends.got_ocr_backend import (
     GotOcrUnavailableError,
     extract_page_with_got_ocr,
+    got_ocr_cache_identity,
 )
 from services.extraction_backends.gemini_vision_backend import (
     GeminiVisionUnavailableError,
@@ -70,9 +77,14 @@ def _docling_package_installed() -> bool:
 
 
 def reset_docling_fallback_state() -> None:
-    """Test hook (tests/conftest.py): forget the once-per-process warning."""
-    global _DOCLING_UNAVAILABLE_WARNED
+    """Test hook (tests/conftest.py): forget the once-per-process warning, the
+    #704 boot-probe verdict, and the cached converter (and cached converter
+    FAILURE) behind it, so which test ran first cannot decide what a later one
+    sees."""
+    global _DOCLING_UNAVAILABLE_WARNED, _OCR_PROBE
     _DOCLING_UNAVAILABLE_WARNED = False
+    _OCR_PROBE = None
+    reset_converter_cache()
 
 
 def _warn_docling_fallback(err: Exception, where: str) -> None:
@@ -101,6 +113,138 @@ def _clean_text(value: str) -> str:
 
 def _engine() -> str:
     return os.getenv("OCR_ENGINE", "docling").lower()
+
+
+# ── Boot / health probe (#704) ───────────────────────────────────────────────
+#
+# Before this, whether OCR actually worked was discovered by the first unlucky
+# upload: `docling_available()` only imports the package, so #700's broken
+# image passed startup and every health check and showed up solely as WARNING
+# lines in upload logs, which nothing alerts on.
+#
+# The probe runs once, in the lifespan (main.py, after
+# `encryption_canary.verify_encryption_key` — the existing precedent for a
+# boot check), and its verdict is what `/api/health` and `/api/extract/health`
+# report. It NEVER raises: unlike the encryption canary, a missing OCR stack is
+# a legitimate state, not a misconfiguration. The `api` image deliberately has
+# no Docling at all (Dockerfile; tests/test_api_image_imports.py), so "absent"
+# is reported, not refused.
+
+#: The engine can serve Docling-quality text.
+OCR_OK = "ok"
+#: No OCR stack in this image. Normal for `api`, local dev and CI.
+OCR_ABSENT = "absent"
+#: Installed but unusable — the #700 case. The engine falls back to Tesseract,
+#: which loses tables and layout, so this is the state worth alerting on.
+OCR_DEGRADED = "degraded"
+#: Not probed on purpose: OCR_ENGINE=tesseract, under pytest, or the probe's
+#: own kill switch.
+OCR_SKIPPED = "skipped"
+#: No probe has run in this process yet.
+OCR_UNKNOWN = "unknown"
+
+#: The last probe's verdict, or None before one has run. Set once at boot and
+#: read by the health routes, so a request never pays for a model init.
+_OCR_PROBE: dict | None = None
+
+
+def _boot_probe_enabled() -> bool:
+    """`OCR_BOOT_PROBE=false` skips the probe's expensive half.
+
+    The probe loads Docling's PDF pipeline, which on a cold worker can mean a
+    model download; boot waits for it (and gets a warm converter out of it).
+    An operator who would rather not have boot block on that turns it off and
+    reads `unknown` on health instead."""
+    return os.getenv("OCR_BOOT_PROBE", "true").strip().lower() != "false"
+
+
+def ocr_engine_status() -> dict:
+    """What the last probe found, for the health routes.
+
+    ``state`` is one of the OCR_* constants above; ``unknown`` means no probe
+    has run in this process (not that anything is wrong). A copy, so a caller
+    cannot edit the snapshot."""
+    if _OCR_PROBE is None:
+        return {
+            "engine": _engine(),
+            "state": OCR_UNKNOWN,
+            "docling_version": None,
+            "detail": None,
+        }
+    return dict(_OCR_PROBE)
+
+
+def probe_ocr_engine() -> dict:
+    """Decide, once, whether this process's OCR engine can actually run.
+
+    Never raises: every outcome is a state in the returned snapshot, which is
+    also stored for `ocr_engine_status`."""
+    global _OCR_PROBE
+    engine = _engine()
+    _, version = docling_available()
+    state, detail = OCR_SKIPPED, None
+
+    if engine == "tesseract":
+        detail = "OCR_ENGINE=tesseract; Docling not used"
+        logger.info("OCR engine probe: %s (%s)", state, detail)
+    elif not _docling_package_installed():
+        state = OCR_ABSENT
+        detail = "docling is not installed in this image"
+        # Not a warning: the api image is supposed to look like this.
+        logger.info(
+            "OCR engine probe: %s (%s); extraction falls back to tesseract",
+            state, detail,
+        )
+    elif not _boot_probe_enabled():
+        state, detail = OCR_UNKNOWN, "OCR_BOOT_PROBE=false"
+        logger.info("OCR engine probe skipped (%s)", detail)
+    else:
+        try:
+            probe_converter()
+        except Exception as e:  # noqa: BLE001 — a probe must not fail a boot
+            state = OCR_DEGRADED
+            detail = f"{type(e).__name__}: {e}"
+            logger.error(
+                "OCR engine probe: %s — Docling %s is installed but unusable "
+                "(%s). Every upload will fall back to tesseract, which loses "
+                "tables and layout.",
+                state, version or "?", detail, exc_info=e,
+            )
+        else:
+            state = OCR_OK
+            logger.info("OCR engine probe: %s (docling %s)", state, version or "?")
+
+    _OCR_PROBE = {
+        "engine": engine,
+        "state": state,
+        "docling_version": version,
+        "detail": detail,
+    }
+    return dict(_OCR_PROBE)
+
+
+def probe_ocr_engine_at_boot() -> dict:
+    """Lifespan hook (#704). Swallows everything: an OCR probe must never be
+    the reason a process refuses to serve.
+
+    Skipped under pytest, the same way `account_purge_sweeper.sweeper_enabled`
+    says it: the probe loads real Docling models, and a lifespan must not do
+    that in the unit lane. It deliberately does NOT also gate on
+    `model_mode() == "real"`, as the sweepers do. Those gates exist because a
+    background loop writing to the database has no business running in a
+    function-mode lane; this is a read-only one-shot, and the local and E2E
+    stacks run function mode over REAL OCR (the extraction path sits below the
+    agent seam), so gating on the mode would blind exactly the lane a developer
+    debugs a broken Docling in."""
+    import sys
+
+    if "pytest" in sys.modules:
+        return ocr_engine_status()
+    try:
+        return probe_ocr_engine()
+    except Exception:  # noqa: BLE001 — defence in depth; probe_ocr_engine catches
+        logger.warning("OCR engine probe raised; continuing", exc_info=True)
+        return ocr_engine_status()
 
 
 def _got_ocr_enabled() -> bool:
@@ -205,10 +349,14 @@ def extract_text_from_pdf_ocr(
     pdf_bytes: bytes, max_pages: int = 20, lang: str = "eng"
 ) -> Tuple[str, int]:
     engine = _engine()
+    # P6-U2: refuse a decompression bomb before anything parses the streams
+    # (ImageTooLarge, the routes' "too large to scan").
+    check_pdf_streams(pdf_bytes)
 
     if engine == "tesseract":
         return tesseract_backend.extract_text_from_pdf_ocr_impl(pdf_bytes, max_pages=max_pages, lang=lang)
 
+    _probe_before_docling(pdf_bytes, max_pages)
     try:
         markdown, page_count, metadata = extract_pdf_with_docling(pdf_bytes, max_pages=max_pages)
     except Exception as e:
@@ -216,6 +364,8 @@ def extract_text_from_pdf_ocr(
         state = "unavailable" if isinstance(e, DoclingUnavailableError) else "failed"
         try:
             return tesseract_backend.extract_text_from_pdf_ocr_impl(pdf_bytes, max_pages=max_pages, lang=lang)
+        except ImageTooLarge:
+            raise
         except Exception as tess_err:
             raise RuntimeError(f"Docling {state} ({e}) and tesseract fallback failed ({tess_err})") from e
 
@@ -255,6 +405,33 @@ def extract_text_from_pdf_ocr(
     return markdown, page_count
 
 
+#: Scale of the docling probe: small, since only surviving the page matters.
+_PROBE_SCALE = 0.25
+
+
+def _probe_before_docling(pdf_bytes: bytes, max_pages: int) -> None:
+    """P6-U2: Docling renders and parses pages with pdfium (and its own
+    parser) IN this process, where an allocation failure aborts it. Before it
+    runs, the pages it will read are loaded and rendered in the capped
+    sandbox; one that ends the sandbox raises ImageTooLarge here instead.
+    Skipped when Docling is not installed (Tesseract renders sandboxed
+    anyway), and likewise while its converter is in #704's failure backoff:
+    this guards a Docling run that is about to be refused without one, and
+    rendering every page twice to find that out is exactly the per-upload cost
+    #704 is about. A file pdfium cannot open is left for Docling to report."""
+    if not _docling_package_installed() or converter_retry_in() > 0:
+        return
+    try:
+        with SandboxedPdf(pdf_bytes) as pdf:
+            for i in range(min(len(pdf), max_pages)):
+                try:
+                    pdf.render(i, scale=_PROBE_SCALE)
+                except PdfUnreadable:
+                    continue
+    except PdfUnreadable:
+        return
+
+
 def _budget_error_in(exc: BaseException):
     from services.llm_budget import budget_error_in  # lazy: keeps this module light
 
@@ -287,26 +464,25 @@ def _rescue_flagged_pages(
     otherwise burn a failed call per page.
     """
     try:
-        import pypdfium2 as pdfium
-    except ImportError:
-        return None
-
-    try:
-        pdf = pdfium.PdfDocument(pdf_bytes)
+        pdf = SandboxedPdf(pdf_bytes)  # P6-U2: pdfium renders in a capped child
     except Exception:
         return None
 
+    with pdf:
+        return _rescue_pages(pdf, per_page, pages, transcribe, unavailable_error)
+
+
+def _rescue_pages(pdf: SandboxedPdf, per_page: list, pages: list,
+                  transcribe: Callable[[bytes], str], unavailable_error: type) -> tuple:
     per_page = list(per_page)
     rescued: set = set()
     for idx in pages:
         if idx >= len(pdf) or idx >= len(per_page):
             continue
         try:
-            page = pdf[idx]
-            pil = render_pdf_page(page, scale=2)
+            pil = pdf.render(idx, scale=2)
             buf = io.BytesIO()
             pil.save(buf, format="PNG")
-            page.close()
             text = transcribe(buf.getvalue())
             if text:
                 per_page[idx] = text
@@ -375,6 +551,10 @@ def extract_text_from_pptx(file_bytes: bytes) -> str:
     return tesseract_backend.extract_text_from_pptx_impl(file_bytes)
 
 
+def extract_text_from_xlsx(file_bytes: bytes) -> str:
+    return tesseract_backend.extract_text_from_xlsx_impl(file_bytes)
+
+
 # Cached extractions can live a long time: the same file bytes produce the same
 # text for a given engine config.
 #
@@ -403,11 +583,11 @@ def _ocr_cache_key(file_bytes: bytes) -> str:
     it also carries the vision model and the per-document page cap, both of which
     change the transcription.
 
-    Deliberately not exhaustive: GOT_OCR_MODEL_PATH also changes the output and
-    is NOT in the key, so swapping GOT-OCR weights keeps serving the old weights'
-    text for the rest of the 30-day TTL. The vision knobs are likewise mixed in
-    only while vision is enabled — both omissions exist to avoid invalidating
-    every entry of the configurations that do not use those knobs.
+    The native GOT adapter and checkpoint/revision are included only when the
+    GOT stage can run. This also invalidates legacy GOT transcriptions after
+    migration. Local weights must live in immutable directories; change their
+    path/revision and restart when replacing them. Unused knobs do not
+    invalidate configurations that cannot use those stages.
     """
     key = (
         f"ocr:{hashlib.sha256(file_bytes).hexdigest()}"
@@ -415,11 +595,13 @@ def _ocr_cache_key(file_bytes: bytes) -> str:
     )
     if _gemini_vision_enabled():
         key += f":{vision_model_name()}:{_gemini_vision_max_pages()}"
+    if _engine() == "auto" and _got_ocr_enabled():
+        key += f":got:{got_ocr_cache_identity()}"
     return key
 
 
 def extract_text_from_file(file_bytes: bytes, filename: str, content_type: str) -> str:
-    """Extract raw text from a PDF, DOCX, PPTX, plain-text, or image file.
+    """Extract raw text from a PDF, DOCX, PPTX, XLSX, plain-text, or image file.
 
     Content-addressed cache (#97): re-extracting the same bytes (re-uploads,
     retries, resubmissions) is a Redis hit instead of a full OCR run. Keyed on
@@ -445,7 +627,7 @@ def extract_text_from_file(file_bytes: bytes, filename: str, content_type: str) 
 
 
 def _extract_text_from_file_uncached(file_bytes: bytes, filename: str, content_type: str) -> str:
-    """Extract raw text from a PDF, DOCX, PPTX, plain-text, or image file."""
+    """Extract raw text from a PDF, DOCX, PPTX, XLSX, plain-text, or image file."""
     lower = filename.lower()
     if content_type == "text/plain" or lower.endswith(".txt"):
         return _clean_text(file_bytes.decode("utf-8", errors="replace"))
@@ -466,5 +648,9 @@ def _extract_text_from_file_uncached(file_bytes: bytes, filename: str, content_t
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     ):
         return extract_text_from_pptx(file_bytes)
+    if lower.endswith(".xlsx") or content_type in (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ):
+        return extract_text_from_xlsx(file_bytes)
     else:
         return extract_text_from_image_bytes(file_bytes)

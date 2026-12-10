@@ -4,7 +4,7 @@
 # server instead of the full node_modules tree.
 #
 # Referenced by docker-compose.yml's `frontend` service. node 22 matches CI
-# (.github/workflows/ci.yml) and Cloudflare Workers Builds; npm is pinned to the
+# (.github/workflows/frontend.yml) and Cloudflare Workers Builds; npm is pinned to the
 # engines-required range (>=10.9.0 <11) before any install.
 #
 # -slim (Debian/glibc), NOT -alpine (musl): next.config.ts calls
@@ -19,6 +19,9 @@ FROM node:22-slim AS deps
 WORKDIR /app
 RUN npm install -g npm@10.9.2 --engine-strict=false
 COPY package.json package-lock.json ./
+# The audited local braces mitigation runs during npm's postinstall lifecycle.
+COPY scripts/apply-security-patches.mjs ./scripts/apply-security-patches.mjs
+COPY patches ./patches
 RUN npm ci
 
 FROM node:22-slim AS builder

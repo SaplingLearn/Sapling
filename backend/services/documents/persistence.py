@@ -2,17 +2,22 @@
 backend/services/documents/persistence.py
 
 Saving an upload's outcome (#118, moved from routes/documents.py): the
-idempotent-replay lookup and payload, the documents insert (with its
-missing-column escape hatch), and the syllabus / graph post-steps.
+idempotent-replay lookup and payload, the documents insert, the save an
+inline upload makes before its graph merge (`DocumentSave`), and the
+syllabus / graph post-steps.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Callable
 
 from agents.document import DocumentProcessingResult
-from db.connection import table
+from db.connection import is_unique_violation, table
+from db.scope import service_scope
 from services import events_service
 from services.calendar_service import save_assignments_to_db
 from services.documents_read import decrypt_document_row
@@ -87,15 +92,18 @@ def _replay_result_payload(row: dict) -> dict:
 #: rather than the row being bad.
 _MISSING_COLUMN_MARKERS = ("PGRST204", "does not exist", "Could not find the")
 
-#: The only columns `_persist_document` is willing to ship ahead of. Anything
-#: else reported absent is a real schema problem and must surface. The last
-#: three are #482's; `extracted_text` is deliberately NOT here — it predates
-#: this hatch (0030), and dropping it would silently cost the recovery text.
-_DROPPABLE_COLUMNS = (
-    "request_id", "shareability",
-    "index_status", "index_attempts", "shareability_confidence",
-    "share_block_reason",
-)
+#: The one column `_persist_document` still ships ahead of: `page_count`
+#: (20261125062932_library_folders.sql), the Library's display-only Pages
+#: column, whose migration is newer than the last production promotion
+#: (2026-11-17). Anything else reported absent is schema drift and must
+#: surface: `request_id` (0018), `shareability` (20260920080526),
+#: `index_status` / `index_attempts` / `shareability_confidence`
+#: (20260921063714) and `share_block_reason` (20261114192924) are on every
+#: environment, and a retry that dropped one of them is how a real loss of
+#: the column would have stayed quiet. The Library's read tolerates the same
+#: migration (`library._UNPROMOTED_COLS`). The two go together: delete this,
+#: the retry below and that fallback once 20261125062932 is on production.
+_DROPPABLE_COLUMNS = ("page_count",)
 
 
 def _missing_column(exc: Exception) -> str | None:
@@ -110,10 +118,7 @@ def _missing_column(exc: Exception) -> str | None:
     window it existed to cover.
 
     Returns the column NAME rather than a bool so the retry drops only that
-    one. Dropping both would lose `request_id` whenever `shareability` is the
-    absent one — and a client retrying with the same X-Request-ID would then no
-    longer be recognised as a replay, re-running the whole orchestrator and
-    persisting a duplicate document.
+    one, and only when it is in `_DROPPABLE_COLUMNS`.
     """
     body = ""
     response = getattr(exc, "response", None)
@@ -129,6 +134,38 @@ def _missing_column(exc: Exception) -> str | None:
     for col in _DROPPABLE_COLUMNS:
         if f"'{col}'" in body or f'"{col}"' in body:
             return col
+    return None
+
+
+def _written_despite(exc: Exception, doc_id: str, user_id: str) -> dict | None:
+    """The row a failed insert call left behind, or None when it left none.
+
+    An insert can be written and still raise: the answer is lost to a read
+    timeout or a reset connection (the row carries the sealed text, so it is
+    the largest write the upload makes). The row is then this attempt's own
+    save, and the upload has to carry on from it: read as a failure, or as
+    another attempt's document, nothing would ever run the merge, the
+    syllabus save or the indexing for it.
+
+    A 4xx is PostgREST answering that the insert was refused, so nothing was
+    written and nothing is read. The id is minted by the caller, so a row
+    under it can only be the one this call sent. A row that is written after
+    this read (the insert still running server-side when the client gave up)
+    is not seen: the upload reports a failure and the row stays as a saved
+    document nothing finished.
+    """
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if isinstance(status, int) and 400 <= status < 500:
+        return None
+    try:
+        rows = table("documents").select(
+            "*", filters={"id": f"eq.{doc_id}", "user_id": f"eq.{user_id}"}, limit=1)
+    except Exception:
+        # Not known either way; the insert's own error is what gets raised.
+        logger.exception("Could not check whether document %s was written", doc_id)
+        return None
+    if isinstance(rows, list) and rows and isinstance(rows[0], dict) and rows[0].get("id") == doc_id:
+        return rows[0]
     return None
 
 
@@ -155,6 +192,7 @@ def _persist_document(
     course_id: str | None = None,
     char_count: int | None = None,
     extracted_text: str | None = None,
+    page_count: int | None = None,
 ) -> tuple[str, dict]:
     """Insert a documents row from an orchestrator result.
 
@@ -168,12 +206,40 @@ def _persist_document(
     document.processed observability event (#117); they are not persisted
     on the row.
 
+    ``page_count`` IS persisted (the Library's Pages column); it is counted
+    from the uploaded bytes by `services/documents/page_count.py` and is None
+    whenever that cannot be known.
+
     ``extracted_text`` IS persisted, encrypted, and the row is enqueued for
     indexing (#482). The indexer used to write the text, which made the
     recovery path depend on the thing that failed: a document whose indexer
     never ran had nothing for a re-drive to work from. It is stripped from the
     returned row — `/upload/sync` hands that row to the client verbatim.
     Returns (document_id, full_row).
+
+    One live document holds a (user_id, request_id) key
+    (``documents_user_request_key``, 20261203100843). `_existing_doc_by_request_id`
+    is check-then-act, so two attempts of one request can both miss it; the
+    second insert is then refused (409, SQLSTATE 23505:
+    ``db.connection.is_unique_violation``). That error is raised from here
+    unchanged, once: it is not a missing column, so it is not retried, and
+    nothing after the insert (the XP award, `document.processed`) runs. The
+    caller reads the saved row back with `_existing_doc_by_request_id` and
+    answers as the replay does. The inline routes make this insert BEFORE the
+    graph merge (`DocumentSave`), so the attempt that loses merges nothing.
+
+    An exception from here means this call's row is NOT in the table. A call
+    that raised after its row was written (`_written_despite`) returns as a
+    save does.
+
+    The insert runs as the service role whatever `db_user_scope` says: the
+    row carries what the server decided about the document (`shareability`,
+    its confidence, the share screen's `share_block_reason`, its place in the
+    indexing queue), and those columns are not the student's to write
+    (20261203211425_schema_hardening_document_server_columns.sql holds a
+    student's own token to their defaults). `user_id` is the caller's: both
+    routes pass `require_self` first, and the worker reads it off the staged
+    upload row.
     """
     now = datetime.now(timezone.utc).isoformat()
     concept_notes = [
@@ -203,15 +269,17 @@ def _persist_document(
         # (services/share_screen.py): NULL when nothing fired, else the rule
         # that holds this document out of the class pool whatever the
         # classifier answered. Stored so a re-index reproduces it; the indexer
-        # also re-screens, so dropping it below (column not migrated yet)
-        # still never shares a held document. No text here means nothing to
-        # screen yet: NULL, and the indexer screens whatever it indexes.
+        # also re-screens. No text here means nothing to screen yet: NULL, and
+        # the indexer screens whatever it indexes.
         "share_block_reason": (
             screen_for_sharing(extracted_text).reason
             if extracted_text is not None else None
         ),
         "extracted_text": encrypt_if_present(
             extracted_text, bind=bind("documents", "extracted_text", doc_id)),
+        # The Library's Pages column; None when the format has no fixed
+        # pagination or the file would not parse (services/documents/page_count.py).
+        "page_count": page_count,
         "index_status": "pending",
         "index_attempts": 0,
         "summary": encrypt_if_present(summary, bind=bind("documents", "summary", doc_id)),
@@ -224,36 +292,37 @@ def _persist_document(
     }
     if request_id:
         row["request_id"] = request_id
-    # The schema may not yet have some of these columns; retry without each one
-    # PostgREST names, so a deployment can ship the code before its migration
-    # runs. Losing `shareability` is safe in the direction that matters: an
-    # absent stored value reads as private at index time (#630), never as
-    # shareable.
-    #
-    # Gated on the error BODY and narrowed to the column it names — not on
-    # which keys happen to be in the row, and not on `str(exc)`. Keyed on
-    # presence this was a universal retry that stripped `request_id` from
-    # every failure; read off the exception string it never fired at all.
-    #
-    # A LOOP, not one retry (#482): a single migration can add several columns
-    # to this insert, and a hatch that drops one and gives up fails every
-    # upload in exactly the window it exists for. Bounded by the droppable
-    # set, and a column named again after it was dropped is raised — the drop
-    # is then not what is failing.
+    # `page_count` is the one column this insert may still be ahead of
+    # (`_DROPPABLE_COLUMNS`): when PostgREST says it is absent, retry once
+    # without it. Gated on the error BODY naming that column (`_missing_column`),
+    # so any other failure, a different absent column included, is raised as
+    # itself on the first attempt.
     for _ in range(len(_DROPPABLE_COLUMNS) + 1):
         try:
-            inserted = table("documents").insert(row)
+            with service_scope():
+                inserted = table("documents").insert(row)
             break
         except Exception as exc:
             column = _missing_column(exc)
-            if column is None or column not in row:
+            if column is not None and column in row:
+                logger.warning(
+                    "documents insert rejected %r as absent — retrying without it. "
+                    "The migration that adds it has not run in this environment.",
+                    column,
+                )
+                row.pop(column)
+                continue
+            # The call raised, but did the row go in? See `_written_despite`.
+            with service_scope():
+                written = _written_despite(exc, doc_id, user_id)
+            if written is None:
                 raise
             logger.warning(
-                "documents insert rejected %r as absent — retrying without it. "
-                "The migration that adds it has not run in this environment.",
-                column,
+                "documents insert for %s raised (%s) after the row was written; "
+                "carrying on with the saved row", doc_id, type(exc).__name__,
             )
-            row.pop(column)
+            inserted = [written]
+            break
     else:  # pragma: no cover — unreachable: each pass removes a column or raises
         raise RuntimeError("documents insert kept naming absent columns")
     full_row = dict(inserted[0] if inserted else row)
@@ -285,6 +354,124 @@ def _persist_document(
         },
     )
     return full_row["id"], full_row
+
+
+class UploadSuperseded(Exception):
+    """Another attempt of this upload's request saved the document first
+    (``documents_user_request_key`` refused this insert). ``winner`` is the
+    row it saved, as `_existing_doc_by_request_id` reads it: answer with it,
+    as the idempotent replay does, and run nothing else for this attempt."""
+
+    def __init__(self, winner: dict):
+        super().__init__(winner)
+        self.winner = winner
+
+
+class UploadNotSaved(Exception):
+    """The documents insert failed for a reason other than the unique key
+    refusing it (or the key refused it and no saved row can be read back):
+    this attempt saved nothing. The insert's own error is ``__cause__``."""
+
+
+@dataclass
+class DocumentSave:
+    """One inline upload's save, made BEFORE its graph merge.
+
+    The replay lookup both routes start with is check-then-act: two attempts
+    carrying one X-Request-ID can both miss it and both run the pipeline. The
+    unique (user_id, request_id) key lets only one insert through, but while
+    the insert came last the attempt that lost had already merged its
+    concepts into the graph, saved its syllabus dates and run the backstop.
+    So the insert is the claim now: `before_merge` is the pipeline's step
+    between extraction and the merge (`agents.document.BeforeMerge`), it
+    saves the row, and the attempt that loses is stopped there with
+    `UploadSuperseded` and answers with the winner's document.
+
+    What that costs: a merge that fails after the save no longer fails the
+    upload (the document is in the library; the caller logs it, sets
+    `merge_failed` and `_graph_backstop` tries once more), and the steps
+    after the save are no longer redone by a retry (the retry replays the
+    saved row). So once `started` is set they must not be lost with the
+    request: both callers run the upload in a task the request does not own
+    (`post_roll.hold_task`), and a request cancelled after the save began
+    leaves that task running to its end. Only the process dying between the
+    insert and the merge still leaves a saved document whose concepts were
+    never merged, where before it left nothing and the retry redid both.
+
+    The queued path does not use this: its worker is alone on the upload row
+    (every stage is a compare-and-swap on its owner token) and a re-delivered
+    job has to be able to merge again.
+    """
+
+    user_id: str
+    offering_id: str
+    filename: str
+    request_id: str | None
+    course_id: str
+    extracted_text: str
+    #: Counted from the uploaded bytes, only when the row is about to be saved.
+    page_count: Callable[[], int | None]
+    doc_id: str | None = None
+    #: The saved row, as `_persist_document` returns it (plaintext shape).
+    row: dict | None = None
+    #: The result the row was saved from (`graph_updated` False).
+    result: DocumentProcessingResult | None = None
+    #: The pipeline's last word, set by the caller once it has ended: its
+    #: DONE result, or `result` when the merge raised after the save.
+    final: DocumentProcessingResult | None = None
+    merge_failed: bool = False
+    #: True from the moment the insert is about to be sent. From then on a
+    #: row may exist, so the upload has to run to its end even if its request
+    #: is cancelled (the client closed the modal, the connection dropped):
+    #: the callers run it in a held task and, when cancelled, stop that task
+    #: only while this is still False.
+    started: bool = False
+    #: The request went away after `started`; nothing will read the answer.
+    abandoned: bool = False
+    #: The follow-up work (index, class context, achievements) was handed off.
+    post_roll_spawned: bool = False
+
+    async def before_merge(self, result: DocumentProcessingResult) -> None:
+        """Save the document, or raise: `UploadSuperseded` when another
+        attempt of the request holds the key, `UploadNotSaved` otherwise."""
+        self.result = result
+        self.started = True
+        try:
+            self.doc_id, self.row = await asyncio.to_thread(
+                _persist_document,
+                user_id=self.user_id, offering_id=self.offering_id,
+                filename=self.filename, result=result,
+                request_id=self.request_id, course_id=self.course_id,
+                char_count=len(self.extracted_text),
+                extracted_text=self.extracted_text, page_count=self.page_count(),
+            )
+        except Exception as exc:
+            # Superseded only when the unique key refused the insert. Any
+            # other failure is this attempt's own (`_persist_document` has
+            # already checked that its row was not written), whatever else
+            # is stored under the request id.
+            winner = (
+                await asyncio.to_thread(
+                    _existing_doc_by_request_id, self.user_id, self.request_id)
+                if self.request_id and is_unique_violation(exc) else None
+            )
+            if winner and winner.get("id"):
+                logger.info("Upload %r lost the request_id race; answering with %s",
+                            self.filename, winner["id"])
+                raise UploadSuperseded(winner) from exc
+            raise UploadNotSaved(self.filename) from exc
+
+    def saved(self) -> tuple[str, dict]:
+        """(document id, saved row) once the save has been made."""
+        if self.doc_id is None or self.row is None:
+            raise UploadNotSaved(self.filename)
+        return self.doc_id, self.row
+
+    async def ensure_saved(self, result: DocumentProcessingResult) -> None:
+        """Save now if the pipeline never asked (`process_document` under
+        DBOS runs without the caller's step). Raises as `before_merge` does."""
+        if self.doc_id is None:
+            await self.before_merge(result)
 
 
 def _grading_categories_from(result: DocumentProcessingResult) -> list[dict]:
@@ -333,11 +520,15 @@ def _save_orchestrator_syllabus(*, user_id: str, course_id: str, filename: str,
 
 
 def _graph_backstop(*, user_id: str, course_id: str, filename: str,
-                    result: DocumentProcessingResult) -> None:
-    """Apply graph update if the orchestrator skipped its tool call."""
+                    result: DocumentProcessingResult, any_category: bool = False) -> None:
+    """Apply graph update if the orchestrator skipped its tool call.
+
+    ``any_category``: the merge was attempted and raised after the document
+    was saved (`DocumentSave.merge_failed`), so this is its one retry,
+    whatever the document's category."""
     if result.graph_updated:
         return
-    if result.classification.category not in ("syllabus", "assignment"):
+    if not any_category and result.classification.category not in ("syllabus", "assignment"):
         return
     try:
         new_nodes = [

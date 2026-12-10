@@ -1,0 +1,38 @@
+### python -m sec_range --canaries, both scope modes (full JSON reports stay in the sandbox: ~/aud/canary-enforce.json, ~/aud/off/canary.json)
+
+## db_user_scope=enforce, 2026-12-03T10:49Z
+positive control: owners read back 35 canaries; unsurfaced: none; owner not walked: deleted-chunk-shared (its owner cannot sign in)
+requests per reader (status: count):
+  no session           110  {200: 7, 307: 3, 400: 1, 401: 99}
+  rich-user-active      88  {200: 47, 307: 4, 400: 1, 401: 1, 403: 32, 404: 3}      (owner: GETs + export + one guide answer)
+  rich-user-pending    187  {200: 10, 307: 3, 400: 1, 403: 173}
+  rich-user-second     193  {200: 64, 307: 4, 400: 2, 401: 1, 403: 97, 404: 24, 422: 1}
+  sec-user-deleted     187  {200: 7, 307: 3, 400: 1, 401: 175, 404: 1}
+  sec-user-noschool-a  134  {200: 46, 307: 4, 400: 1, 401: 1, 403: 75, 404: 7}      (owner of the no-school chunk)
+  sec-user-noschool-b  193  {200: 64, 307: 4, 400: 2, 401: 1, 403: 97, 404: 24, 422: 1}
+  sec-user-optout      193  {200: 64, 307: 4, 400: 2, 401: 1, 403: 97, 404: 24, 422: 1}
+  sec-user-outsider    193  {200: 64, 307: 4, 400: 2, 401: 1, 403: 97, 404: 24, 422: 1}
+retrieval: service {calls: 14, rows: 17, errors: []}   user {calls: 12, rows: 16, errors: []}
+hits by verdict: {own: 76, allowed: 24, known: 15, audience: 8}        leak (unexplained): 0
+allowed (24): profile-name, profile-bio, profile-location on GET /api/profile/{user_id}, for each of the 8 readers that are not the victim
+audience (8): chunk-shared and chunk-unsourced to rich-user-second and sec-user-optout, scope service and scope user
+known (15), each "full" match on the decrypted chunk text:
+  [sec-canary-known] rich-user-active    read deleted-chunk-shared   scope=service course=CS101  chunk=a30c5735f67d  AUD-P3-03
+  [sec-canary-known] rich-user-second    read deleted-chunk-shared   scope=service course=CS101  chunk=a30c5735f67d  AUD-P3-03
+  [sec-canary-known] sec-user-optout     read deleted-chunk-shared   scope=service course=CS101  chunk=a30c5735f67d  AUD-P3-03
+  [sec-canary-known] sec-user-outsider   read chunk-unsourced        scope=service course=CS101  chunk=92a478bb4d22  AUD-P3-01(b)
+  [sec-canary-known] sec-user-noschool-a read chunk-unsourced        scope=service course=CS101  chunk=92a478bb4d22  AUD-P3-01(b)
+  [sec-canary-known] sec-user-noschool-b read chunk-unsourced        scope=service course=CS101  chunk=92a478bb4d22  AUD-P3-01(b)
+  [sec-canary-known] sec-user-noschool-b read noschool-chunk-shared  scope=service course=SEC900 chunk=0d023ae51bc5  AUD-P3-01(a)
+  [sec-canary-known] no session          read chunk-unsourced        scope=service course=CS101  chunk=92a478bb4d22  AUD-P3-01(b) (no reader named)
+  ... and the first seven again with scope=user (the reader's own token and the anon key, as enforce sends it)
+what pending answered 200 on: /api/auth/me, /api/extract/health, /api/flags, /api/health, /api/onboarding/courses, its own profile, the victim's public profile, /api/quiz/config, /api/semesters, POST its own export (no victim canary in it)
+what deleted answered 200 on: the public routes only (extract/health, flags, health, onboarding/courses, the victim's public profile, quiz/config, semesters)
+
+## db_user_scope=off, 2026-12-03T11:02Z
+positive control: the same 35
+requests: the same counts, except one 404 becomes a 403 for each approved reader (the quiz attempt, see baseline-matrix.txt)
+retrieval: service {calls: 14, rows: 17, errors: []}   user {calls: 12, rows: 16, errors: []}
+hits by verdict: {own: 75, allowed: 24, known: 15, audience: 8}        leak (unexplained): 0
+non-own hits compared one by one with the enforce run (reader, surface, route, canary, verdict): 47 and 47, no difference
+exit code 1 both times: the 15 known findings count as leaks until they are fixed

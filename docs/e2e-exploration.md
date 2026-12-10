@@ -11,9 +11,14 @@ Sapling has two E2E chapters, and they answer different questions.
 |---|---|---|
 | What it is | Scripted, deterministic journeys | LLM-driven exploration |
 | Where it lives | `frontend/e2e/*.spec.ts` (Playwright) | `scripts/explore.sh`, `.claude/skills/explore/`, `backend/e2e_oracles/` |
-| Gates CI? | Yes — `.github/workflows/e2e.yml`, main-only | Never |
-| Runs when | Every push to main | On demand, local-only (`make explore` / `/explore`) |
+| Gates merge? | Yes — run locally in a slot before merge (`make e2e`); no CI job runs it | Never |
+| Runs when | Before merging a substantive change | On demand, local-only (`make explore` / `/explore`) |
 | Judge | Fixed assertions + `support/db.ts` raw SQL | The e2e oracles (`backend/e2e_oracles`) or a reproducible captured failure |
+
+Chapter 1 runs the learning loop in its one lane, `make e2e`. The
+kill-switch and flag-off lanes (PKG-14b) were removed when the loop's flag
+and the `LEARNING_LOOP_ENABLED` kill switch were retired on 2026-11-30: the
+loop is always on.
 
 Chapter 2 exists because a scripted suite only ever re-checks what someone
 already thought to assert. An LLM with a real browser will click things,
@@ -333,3 +338,21 @@ Rules that follow from that:
   pointed at the local stack. Re-run with `--json` to see which check raised.
 - **Stale `.explore/` from a previous run** — don't worry about manually
   cleaning it; the next `up` wipes it before writing fresh artifacts. Triage anything you care about first (§7).
+
+## 12. Windows + Git Bash (#532)
+
+The lane was written on Linux and parts of it assumed Linux. What has been
+changed for Git Bash, and how far each one is actually trusted:
+
+| Thing | Where | State |
+| --- | --- | --- |
+| `flock` does not exist | `scripts/lib/locks.sh` | **Fixed, logic tested on Linux.** The slot and checkout locks go through `e2e_lock_take`/`_drop`/`_free`; without `flock` they fall back to an atomic `mkdir` keyed on the holder's pid, so a dead holder's lock is stolen rather than held forever. Both implementations are held to one contract by `backend/tests/test_windows_e2e_portability.py`. Pid reuse is the fallback's one blind spot: a genuinely stuck lock is `rm -rf <lockfile>.d`. |
+| npm runs package.json scripts through `cmd.exe` | `set_npm_script_shell` in `scripts/lib/local-common.sh`, called by `scripts/e2e-up.sh` | **Fixed, unverified on Windows.** The lane exports `npm_config_script_shell` pointing at the bash it is running in (`cygpath -m`), which is the issue's own workaround. Not put in `frontend/.npmrc`, because that would also redirect a PowerShell user's `npm run build`. A `npm run build:test` typed by hand still needs the export, or `cross-env` in package.json (a lockfile change — see `frontend/.npmrc`). |
+| Windows venvs are `venv/Scripts/python.exe` | `$VENV_PY` (`local-common.sh`), `export_e2e_seed_python`, `venvPython()` in `frontend/e2e/support/db.ts` + `decrypt.ts` | **Fixed, unverified on Windows.** The harness tries both layouts, and the cycle exports `E2E_SEED_PYTHON` in native form (node cannot spawn a `/c/…` MSYS path) — also written into `.e2e/env.sh`. `scripts/explore.sh`, `gallery-shots.sh` and `figma-capture.sh` still name `venv/bin/python` directly: those lanes remain POSIX-only. |
+| `setsid` does not exist / teardown leaks `next start` | `scripts/e2e-up.sh` (port-owner pid), `scripts/e2e-down.sh` (`taskkill //T`) | Fixed earlier, unverified on Windows. |
+| `supabase db reset` fails half-way | `scripts/local-db-reset.sh` | **Recovery only.** A failed reset used to leave a half-built storage schema, so the next `db.migrate` died on `column "public" of relation "buckets" does not exist` — which reads like a migration bug. The script now recreates the volume instead (`LOCAL_DB_RESET_RECREATE=0` to refuse); this costs local Storage objects. Why the reset's container fails at all is undiagnosed and needs the Windows box. The E2E lane is unaffected: it never calls `db reset` (a slot's volume is dropped on teardown). |
+| Playwright workers die with `STATUS_HEAP_CORRUPTION` | — | **Open, needs a Windows box.** `frontend/playwright.config.ts` already pins `workers: 1`, which is the only lever in the repo; the rest is a Node/Playwright/Win10 investigation. |
+
+Nothing in this section has been executed on Windows. Treat the "unverified"
+rows as plausible-and-reviewed, not as proven, and update this table the first
+time someone runs the lane there.

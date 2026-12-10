@@ -1,7 +1,22 @@
 {
-  "src/components/CustomSelect.tsx": {
-    "react-hooks/set-state-in-effect": {
+  "src/app/(public)/LandingPage.tsx": {
+    "no-restricted-syntax": {
       "count": 1
+    }
+  },
+  "src/app/(public)/news/[slug]/page.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/app/(public)/wiki/WikiRail.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/app/(public)/wiki/page.tsx": {
+    "no-restricted-syntax": {
+      "count": 2
     }
   },
   "src/components/Dialog.tsx": {
@@ -14,6 +29,11 @@
       "count": 1
     }
   },
+  "src/components/DocumentUploadModal.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
   "src/components/FeedbackFlow.tsx": {
     "react/no-unescaped-entities": {
       "count": 1
@@ -21,7 +41,7 @@
   },
   "src/components/Gradebook/AssignmentList.tsx": {
     "no-restricted-syntax": {
-      "count": 7
+      "count": 3
     }
   },
   "src/components/Gradebook/AssignmentModal.tsx": {
@@ -29,9 +49,19 @@
       "count": 12
     }
   },
-  "src/components/SessionFeedbackGlobal.tsx": {
-    "react-hooks/set-state-in-effect": {
+  "src/components/Gradebook/GradescopeSyncModal.tsx": {
+    "no-restricted-syntax": {
       "count": 1
+    }
+  },
+  "src/components/ProfileView.tsx": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "src/components/SideNav.tsx": {
+    "no-restricted-syntax": {
+      "count": 2
     }
   },
   "src/components/TopNav.test.tsx": {
@@ -39,13 +69,18 @@
       "count": 3
     }
   },
-  "src/components/chat/ModelToggle.tsx": {
-    "react-hooks/set-state-in-effect": {
+  "src/components/companion/Lightbox.tsx": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "src/components/companion/ZoomableShot.tsx": {
+    "no-restricted-syntax": {
       "count": 1
     }
   },
-  "src/components/chat/SharedContextToggle.tsx": {
-    "react-hooks/set-state-in-effect": {
+  "src/components/flashcards/home/Decks.tsx": {
+    "no-restricted-syntax": {
       "count": 1
     }
   },
@@ -54,7 +89,70 @@
       "count": 1
     }
   },
+  "src/components/journal/ArticleArt.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/landing-v5/BetaModal.tsx": {
+    "no-restricted-syntax": {
+      "count": 28
+    }
+  },
+  "src/components/landing-v5/IntroOverlay.tsx": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "src/components/landing-v5/Navbar.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/legal/LegalDocumentPage.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/library/DocMenu.tsx": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "src/components/library/LibraryBits.tsx": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "src/components/library/LibraryHeader.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/library/LibraryPanel.tsx": {
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "src/components/library/LibraryScopeBar.tsx": {
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "src/components/library/LibrarySkeleton.tsx": {
+    "no-restricted-syntax": {
+      "count": 17
+    }
+  },
+  "src/components/library/primitives.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
   "src/components/marketing/SignInModal.tsx": {
+    "no-restricted-syntax": {
+      "count": 10
+    },
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
@@ -67,53 +165,45 @@
       "count": 2
     }
   },
-  "src/components/screens/Calendar.tsx": {
-    "no-restricted-syntax": {
-      "count": 20
+  "src/components/screens/ConnectedAccounts.tsx": {
+    "@next/next/no-location-assign-relative-destination": {
+      "count": 1
     }
   },
   "src/components/screens/Dashboard.tsx": {
     "no-restricted-syntax": {
-      "count": 13
-    },
-    "react/no-unescaped-entities": {
-      "count": 2
+      "count": 11
     }
   },
   "src/components/screens/Gradebook/Course.tsx": {
     "no-restricted-syntax": {
-      "count": 9
-    }
-  },
-  "src/components/screens/Learn.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    },
-    "no-restricted-syntax": {
-      "count": 17
-    }
-  },
-  "src/components/screens/Library.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
+      "count": 6
     }
   },
   "src/components/screens/Settings.tsx": {
+    "@next/next/no-location-assign-relative-destination": {
+      "count": 2
+    },
     "no-restricted-syntax": {
-      "count": 15
+      "count": 10
     }
   },
   "src/components/screens/Social.tsx": {
     "@typescript-eslint/no-explicit-any": {
       "count": 9
-    }
-  },
-  "src/components/screens/Tree.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     },
     "no-restricted-syntax": {
-      "count": 7
+      "count": 3
+    }
+  },
+  "src/components/screens/achievements/BadgeModal.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/study/RoadmapTile.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
     }
   },
   "src/lib/api.test.ts": {
@@ -121,13 +211,48 @@
       "count": 11
     }
   },
-  "src/lib/api.ts": {
+  "src/lib/api/academics.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 21
+      "count": 4
     }
   },
-  "src/lib/useActiveSemester.ts": {
-    "react-hooks/set-state-in-effect": {
+  "src/lib/api/calendar.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/lib/api/documents.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/lib/api/flashcards.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/lib/api/profile.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/lib/api/social.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 6
+    }
+  },
+  "src/lib/api/stream.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/lib/api/tutor.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
+    }
+  },
+  "src/lib/reauth.ts": {
+    "@next/next/no-location-assign-relative-destination": {
       "count": 1
     }
   },

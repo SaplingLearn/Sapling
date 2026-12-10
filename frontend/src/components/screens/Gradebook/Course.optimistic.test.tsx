@@ -7,9 +7,7 @@
  *    snapshot);
  *  - a failed curve-mode toggle is undone AND announced (it used to flip back
  *    silently);
- *  - course reads are latest-wins, and a course change cancels the old read;
- *  - only the typed Gradescope rejection opens the Gradescope dialog — a 401
- *    is Sapling's own session.
+ *  - course reads are latest-wins, and a course change cancels the old read.
  */
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -32,9 +30,6 @@ vi.mock("@/lib/api", () => ({
   updateGradedAssignment: vi.fn(),
   deleteGradedAssignment: vi.fn(),
   setLetterScale: vi.fn(),
-  getGradescopeStatus: vi.fn(),
-  listGradescopeLinks: vi.fn(),
-  syncGradescopeCourse: vi.fn(),
   setCurveSettings: vi.fn(),
 }));
 vi.mock("next/link", () => ({
@@ -44,10 +39,10 @@ vi.mock("@/components/TopBar", () => ({
   TopBar: ({ actions }: { actions?: React.ReactNode }) => <div>{actions}</div>,
 }));
 vi.mock("@/components/Gradebook/AssignmentList", () => ({
-  AssignmentList: ({ assignments, onEditGrade, onSyncGradescope }: {
+  AssignmentList: ({ assignments, onEditGrade }: {
     assignments: { id: string; points_earned: number | null }[];
     onEditGrade: (id: string, points: number | null) => void;
-    onSyncGradescope: () => void;
+
   }) => (
     <>
       {assignments.map((a) => (
@@ -55,22 +50,16 @@ vi.mock("@/components/Gradebook/AssignmentList", () => ({
       ))}
       <button type="button" onClick={() => onEditGrade("a1", 5)}>edit a1</button>
       <button type="button" onClick={() => onEditGrade("a2", 7)}>edit a2</button>
-      <button type="button" onClick={onSyncGradescope}>Sync Gradescope</button>
+
     </>
   ),
-}));
-vi.mock("@/components/Gradebook/GradescopeSyncModal", () => ({
-  GradescopeSyncModal: ({ open }: { open: boolean }) => (open ? <div>gradescope dialog</div> : null),
 }));
 vi.mock("@/components/Gradebook/GradePredictorPanel", () => ({ GradePredictorPanel: () => null }));
 
 import { GradebookCourseScreen } from "./Course";
 import {
   getGradebookCourse,
-  getGradescopeStatus,
-  listGradescopeLinks,
   setCurveSettings,
-  syncGradescopeCourse,
   updateGradedAssignment,
 } from "@/lib/api";
 import type { GradebookCourse, GradedAssignment } from "@/lib/types";
@@ -105,9 +94,6 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.mocked(getGradebookCourse).mockResolvedValue(course());
-  vi.mocked(getGradescopeStatus).mockResolvedValue({
-    has_credentials: false, auth_mode: null, last_synced_at: null,
-  });
 });
 
 afterEach(() => {
@@ -185,53 +171,8 @@ describe("curve-mode toggle", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
       "Couldn't switch to curved grades: Server unavailable.",
     ));
-    // Back on raw: "Curved" is clickable again, "Raw" is the active pill.
-    expect(screen.getByRole("button", { name: "Curved" })).toHaveStyle({ cursor: "pointer" });
-    expect(screen.getByRole("button", { name: "Raw" })).toHaveStyle({ cursor: "default" });
-  });
-});
-
-describe("direct Gradescope sync errors", () => {
-  async function failDirectSync(err: unknown) {
-    window.history.replaceState({}, "", "/gradebook/c1?semester=Fall+2025");
-    vi.mocked(getGradescopeStatus).mockResolvedValue({
-      has_credentials: true, auth_mode: "cookies", last_synced_at: null, state: "connected",
-    });
-    vi.mocked(listGradescopeLinks).mockResolvedValue({ links: [{
-      id: "link", sapling_course_id: "c1", gradescope_course_id: "123", last_synced_at: null,
-    }] });
-    vi.mocked(syncGradescopeCourse).mockRejectedValue(err);
-    const user = userEvent.setup();
-    render(<GradebookCourseScreen courseId="c1" />);
-    await waitFor(() => expect(listGradescopeLinks).toHaveBeenCalled());
-    await user.click(await screen.findByRole("button", { name: "Sync Gradescope" }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-  }
-
-  it("opens the Gradescope dialog for the typed reconnect error", async () => {
-    await failDirectSync(Object.assign(new Error('{"detail":"Session expired"}'), {
-      status: 409, code: "gradescope_reauth_required",
-    }));
-    expect(await screen.findByText("gradescope dialog")).toBeInTheDocument();
-  });
-
-  it("leaves a Sapling 401 to the session handling", async () => {
-    await failDirectSync(Object.assign(new Error('{"detail":"Not authenticated"}'), { status: 401 }));
-    expect(screen.queryByText("gradescope dialog")).not.toBeInTheDocument();
-  });
-
-  it("does not treat a connection with rejected credentials as one-click ready", async () => {
-    vi.mocked(getGradescopeStatus).mockResolvedValue({
-      has_credentials: true, auth_mode: "cookies", last_synced_at: null, state: "needs_reauth",
-    });
-    vi.mocked(listGradescopeLinks).mockResolvedValue({ links: [{
-      id: "link", sapling_course_id: "c1", gradescope_course_id: "123", last_synced_at: null,
-    }] });
-    const user = userEvent.setup();
-    render(<GradebookCourseScreen courseId="c1" />);
-    await waitFor(() => expect(getGradescopeStatus).toHaveBeenCalled());
-    await user.click(await screen.findByRole("button", { name: "Sync Gradescope" }));
-    expect(await screen.findByText("gradescope dialog")).toBeInTheDocument();
-    expect(syncGradescopeCourse).not.toHaveBeenCalled();
+    // Back on raw: "Raw" is the chosen option again.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Raw" })).toHaveAttribute("aria-pressed", "true"));
+    expect(screen.getByRole("button", { name: "Curved" })).toHaveAttribute("aria-pressed", "false");
   });
 });

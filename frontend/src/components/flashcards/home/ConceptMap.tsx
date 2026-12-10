@@ -13,7 +13,7 @@
 import React from "react";
 import Link from "next/link";
 import hub from "../../study/StudyHub.module.css";
-import { ST_LABEL, TC } from "../../study/studyModel";
+import { TC, stLabel } from "../../study/studyModel";
 import {
   cardsLabel,
   columnCheck,
@@ -23,6 +23,7 @@ import {
 } from "./flashcardsModel";
 import { columnPalette } from "./decksModel";
 import h from "./home.module.css";
+import { cn } from "@/lib/cn";
 
 export function ConceptMap({
   columns, hasConcepts, hasCourse, selected, onToggle, onColumn, onRemoveOwn,
@@ -42,7 +43,7 @@ export function ConceptMap({
         <span className="label-micro">Concepts</span>
       </div>
       {!hasConcepts && (
-        <p className={h.quiet} style={{ marginBottom: columns.length ? 16 : 0 }}>
+        <p className={cn(h.quiet, columns.length ? "mb-4" : "mb-0")}>
           {hasCourse
             ? <>No concepts for this course yet. Upload its material in the <Link href="/library">Library</Link> and the concepts will show up here.</>
             : <>Add a course to see its concepts here. Material you upload in the <Link href="/library">Library</Link> becomes the concepts you can make cards for.</>}
@@ -115,7 +116,7 @@ function Tile({
           <span className={h.tileName}>{item.name}</span>
           <span className={h.tileMeta}>{cardsLabel(item.cards, item.due)}</span>
         </span>
-        {item.status && <span aria-hidden="true" className={h.dot} style={{ background: TC[item.status] }} title={ST_LABEL[item.status]} />}
+        {item.status && <span aria-hidden="true" className={h.dot} style={{ background: TC[item.status] }} title={stLabel(item.status, item.ladder)} />}
       </label>
       {item.custom && (
         <button type="button" className={h.tileRemove} aria-label={`Remove ${item.name}`} title="Remove this concept" onClick={() => onRemove(item.name)}>

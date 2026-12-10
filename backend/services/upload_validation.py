@@ -5,7 +5,8 @@ upload routes decide from the bytes instead: :func:`sniff_type` reads the
 file's signature (magic bytes), and a route accepts a file only when the
 extension it is named with AND its signature agree on an allowed type. Office
 documents are zip archives, so a DOCX/PPTX is also checked for the part that
-makes it one (``word/document.xml`` / ``ppt/presentation.xml``).
+makes it one (``word/document.xml`` / ``ppt/presentation.xml`` /
+``xl/workbook.xml``).
 
 :func:`read_checked_upload` reads through
 ``services/request_limits.py::read_within_limit``, which stops at the cap, so an
@@ -24,6 +25,7 @@ from services.request_limits import read_within_limit
 PDF = "application/pdf"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PNG = "image/png"
 JPEG = "image/jpeg"
 GIF = "image/gif"
@@ -35,6 +37,7 @@ EXTENSIONS: dict[str, tuple[str, ...]] = {
     PDF: (".pdf",),
     DOCX: (".docx",),
     PPTX: (".pptx",),
+    XLSX: (".xlsx",),
     PNG: (".png",),
     JPEG: (".jpg", ".jpeg"),
     GIF: (".gif",),
@@ -78,6 +81,8 @@ def _office_type(data: bytes) -> Optional[str]:
         return DOCX
     if "ppt/presentation.xml" in names:
         return PPTX
+    if "xl/workbook.xml" in names:
+        return XLSX
     return None
 
 
@@ -93,7 +98,7 @@ def _looks_like_text(data: bytes) -> bool:
 
 
 def sniff_type(data: bytes, *, allow_text: bool = False) -> Optional[str]:
-    """The allowed type ``data`` is by its bytes (PDF, DOCX, PPTX, an image,
+    """The allowed type ``data`` is by its bytes (PDF, DOCX, PPTX, XLSX, an image,
     and — only when asked — UTF-8 plain text), or None."""
     if b"%PDF-" in data[:_PDF_HEADER_WINDOW]:
         return PDF

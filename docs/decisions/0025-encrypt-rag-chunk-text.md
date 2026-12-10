@@ -1,6 +1,6 @@
 # 0025: Encrypt `course_chunks.chunk_text` — restore the encryption boundary, but the embedding stays plaintext
 
-- Status: accepted
+- Status: accepted (implemented 2026-09-20; gap closed — see "Update (2026-12-06, #561)" at the end)
 - Date: 2026-07-31
 - Relates to: #484 (this decision), #483 (blocked on it), #482 (RAG hardening),
   #231 (storage/RLS lockdown), migration 0030 (`documents.extracted_text`),
@@ -142,3 +142,63 @@ live would serve base64 straight into tutor and quiz prompts. Deploying first is
 safe and merely noisy — `decrypt_if_present` returns the raw value and logs a
 WARNING per plaintext row, which is the correct signal while the window is open
 and a real alarm once `scripts/backfill_encrypt_chunk_text.py` has run.
+
+
+## Update (2026-12-06, #561)
+
+**The gap this ADR left open is closed.** "Implementation (not done here)" above
+is now done, and nothing in `course_chunks.chunk_text` is written or read in
+plaintext. Recorded here because #561 asked for this acceptance to be either
+scheduled or re-accepted with a date, and the answer is neither: it shipped.
+
+Evidence, as of this commit:
+
+- **Registry.** `services/encryption.py::ENCRYPTED_COLUMNS` carries
+  `ColumnSpec("course_chunks", "chunk_text")`, bound to `id` — the content hash
+  of the plaintext, which is known before sealing and survives the shared dedupe
+  upsert. `bind` refuses any column not in that registry, so the column is on
+  the same footing as every other 🔒 column.
+- **Write, after the embed pass.** `services/rag_service.py::index_document_chunks`
+  seals each record *after* `_embed_documents_batch` has read it
+  (`rag_service.py` ~line 695), and `scripts/ingest_catalog.py` does the same for
+  catalog rows (~line 225), so catalog and document rows are uniform as this ADR
+  required. The ordering constraint has its own test,
+  `test_the_embedding_is_computed_from_PLAINTEXT`.
+- **Reads.** Decryption happens once per path:
+  `rag_service.py::retrieve_chunks_detailed` (~line 432) and
+  `services/tutor/course.py::_get_catalog_chunk` (~line 159) — the latter before
+  its `"Prerequisites:"` test and longest-chunk choice, as the 2026-09-20
+  correction required. `services/quiz/grounding.py`'s catalog de-dup compares
+  plaintext because its chunks come through that decrypt. One read site the ADR
+  never named has since been added and decrypts too:
+  `services/topic_checklist_service.py` (~line 178).
+- **Dedupe script.** `scripts/dedupe_course_chunks.py` decrypts before hashing
+  and re-seals under the winner's new id (~lines 94, 107), so content-addressing
+  survives it. The hazard this ADR flagged is handled, not merely retired.
+- **Backfill.** `scripts/backfill_encrypt_chunk_text.py` exists, is idempotent,
+  is dry-run by default, and aborts unless the canary proves `ENCRYPTION_KEY`
+  can decrypt this database. #663 reports it run on staging and production.
+- **Oracle.** The column is in the `ciphertext` oracle's manifest — it is derived
+  from the registry and `e2e_oracles/gather.py::CIPHERTEXT_EXCLUDED` does not
+  list it — so "`chunk_text` is always ciphertext" is now the asserted invariant
+  this ADR argued for. Unit coverage: `tests/test_chunk_text_encryption.py`;
+  integration: `tests/integration/test_chunk_text_encryption_db.py`.
+
+**Two things this ADR said that are still true and must not be read as closed.**
+
+1. **The embedding is still plaintext and partially invertible.** This decision
+   never claimed chunk confidentiality, and it still does not. `embedding` is the
+   residual exposure; `docs/security/data-inventory.md` carries it as a finding.
+2. **The v2 binding is deployed but not written in production.** Each seal and
+   open now passes `bind=encryption.bind("course_chunks", "chunk_text", …)`, but
+   `ENCRYPTION_WRITE_V2` defaults off and production has not turned it on
+   (`docs/security/encryption-aad-plan.md`, "Rollout (as built)"). Production
+   `chunk_text` values are v1 today: unreadable without the key, not yet bound to
+   their row.
+
+The RLS point in the 2026-09-20 correction has moved on and is not re-opened
+here: `course_chunks` now has RLS policies and a column-level read grant
+(`20261108094129_rls_policies.sql`, `20261108094130_rls_authenticated_grants.sql`,
+`20261203101453_schema_hardening_security.sql`), and
+`docs/security/rls-lockdown-plan.md` owns that story. SECURITY.md §3 is the
+current statement of what is encrypted and how.

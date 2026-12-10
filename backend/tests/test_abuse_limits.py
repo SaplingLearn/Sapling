@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from main import app
 from services import abuse_limits, request_limits
 from tests.split_patches import patch_documents, patch_social
-from tests.upload_fixtures import PDF_BYTES, PNG_BYTES, docx_bytes
+from tests.upload_fixtures import PDF_BYTES, PNG_BYTES, docx_bytes, xlsx_bytes
 
 client = TestClient(app)
 
@@ -87,10 +87,6 @@ JSON_ROUTES = [
      {"session_id": "s1", "user_id": "u1", "message": "hi"}),
     (abuse_limits.TUTOR_TURN, "u1", "post", "/api/learn/chat/stream",
      {"session_id": "s1", "user_id": "u1", "message": "hi"}),
-    (abuse_limits.TUTOR_TURN, "u1", "post", "/api/learn/action",
-     {"session_id": "s1", "user_id": "u1", "action_type": "hint"}),
-    (abuse_limits.TUTOR_TURN, "u1", "post", "/api/learn/mode-switch",
-     {"session_id": "s1", "user_id": "u1", "new_mode": "expository"}),
     (abuse_limits.TUTOR_SESSION_START, "u1", "post", "/api/learn/start-session",
      {"user_id": "u1", "topic": "Recursion"}),
     (abuse_limits.TUTOR_SESSION_START, "u1", "post", "/api/learn/start-session/stream",
@@ -107,6 +103,8 @@ JSON_ROUTES = [
      {"user_id": "u1", "text": "edited"}),
     (abuse_limits.SOCIAL_REACTION, "u1", "post", "/api/social/rooms/r1/messages/m1/reactions",
      {"user_id": "u1", "emoji": "👍"}),
+    (abuse_limits.ROOM_JOIN, "u1", "post", "/api/social/rooms/join",
+     {"user_id": "u1", "invite_code": "ABCDEFGHJK"}),
     # Session-authenticated: keyed by the session user (the conftest stub).
     (abuse_limits.FEEDBACK_SUBMIT, "user_andres", "post", "/api/feedback",
      {"user_id": "user_andres", "type": "global", "rating": 3}),
@@ -189,6 +187,20 @@ def test_a_replayed_upload_is_not_charged():
         r = client.post("/api/documents/upload/sync", files=_pdf_upload(),
                         data={"course_id": "c1", "user_id": "u1"})
     assert r.status_code == 200 and r.json()["id"] == "doc-1"
+
+
+def test_document_restore_answers_429_once_its_budget_is_spent():
+    """A restore re-embeds every chunk of the document (the delete withdrew
+    them), so a delete/restore loop is charged like an upload: past the budget
+    the document is neither looked up, restored nor re-indexed."""
+    _exhaust(abuse_limits.DOCUMENT_RESTORE, "u1")
+    with patch_documents("_validate_user", return_value=None), \
+         patch_documents("restore_document", new=AsyncMock()) as restore, \
+         patch("db.connection._client") as db:
+        r = client.post("/api/documents/doc/d1/restore", json={"user_id": "u1"})
+    _assert_rate_limited(r, abuse_limits.DOCUMENT_RESTORE)
+    restore.assert_not_awaited()
+    _assert_no_handler_db(db)
 
 
 def test_syllabus_extract_answers_429_once_its_budget_is_spent():
@@ -276,7 +288,8 @@ def test_a_forwarding_header_does_not_buy_a_fresh_budget():
 def test_budgets_are_per_user():
     """One student's spent tutor budget never limits another's."""
     _exhaust(abuse_limits.TUTOR_TURN, "someone-else")
-    with patch("services.tutor.turns._open_turn_session", side_effect=HTTPException(404, "x")):
+    # the loop's entry check (#761) is the first step past the limiter
+    with patch("services.tutor.turns._require_turn_session", side_effect=HTTPException(404, "x")):
         r = client.post("/api/learn/chat", json={"session_id": "s1", "user_id": "u1", "message": "hi"})
     assert r.status_code == 404  # past the limiter
 
@@ -307,7 +320,6 @@ OVERLONG = [
     ("post", "/api/learn/chat/stream", {"session_id": "s1", "user_id": "u1", "message": LONG}),
     ("post", "/api/learn/chat", {"session_id": "s1", "user_id": "u1", "message": "hi", "mode": "evil"}),
     ("post", "/api/learn/start-session", {"user_id": "u1", "topic": "t", "mode": "Socratic!"}),
-    ("post", "/api/learn/action", {"session_id": "s1", "user_id": "u1", "action_type": "solve-it"}),
     ("post", "/api/notes/n1/chat", {"user_id": "u1", "message": LONG}),
     ("post", "/api/notes", {"user_id": "u1", "course_id": "c1", "body": "x" * 200_001}),
     ("post", "/api/notes", {"user_id": "u1", "course_id": "c1", "title": "x" * 301}),
@@ -421,6 +433,8 @@ def _upload_sync(filename, content, content_type="application/pdf"):
     ("notes.docx", PDF_BYTES, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
     ("slides.pptx", docx_bytes(), "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
     ("notes.docx", b"PK\x03\x04 not really a zip", "application/octet-stream"),
+    ("grades.xlsx", docx_bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ("notes.docx", xlsx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
 ])
 def test_document_upload_needs_extension_and_signature(filename, content, content_type):
     r, ocr = _upload_sync(filename, content, content_type)

@@ -160,13 +160,13 @@ def snapshot(limit: int = 100) -> dict:
         "since": _iso(_started),
         "shadow_reads": coverage,
         "divergences": [
-            {**dict(zip(KEY_FIELDS, key)), "count": v[0], "first_seen": _iso(v[1]),
+            {**dict(zip(KEY_FIELDS, key, strict=True)), "count": v[0], "first_seen": _iso(v[1]),
              "last_seen": _iso(v[2]), "last_request_id": v[3]}
             for key, v in div
         ],
         "divergence_keys": div_keys,
         "unverified_writes": [
-            {**dict(zip(WRITE_KEY_FIELDS, key)), "count": v[0], "last_seen": _iso(v[2])}
+            {**dict(zip(WRITE_KEY_FIELDS, key, strict=True)), "count": v[0], "last_seen": _iso(v[2])}
             for key, v in wr
         ],
         "unverified_write_keys": wr_keys,

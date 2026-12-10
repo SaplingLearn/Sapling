@@ -19,20 +19,32 @@
 # environment into the gitignored backups/. `make promote` takes the same dump
 # of production automatically before migrating. See backend/promotion/README.md.
 
-.PHONY: e2e e2e-up e2e-down explore explore-down gallery-shots promote backup-db
+.PHONY: e2e e2e-up e2e-down sec sec-up sec-down explore explore-down gallery-shots promote backup-db
 
 # A whole cycle in a free slot: up → Playwright suite + oracles → down.
 # A subset: scripts/e2e-cycle.sh -- bash -c 'cd frontend && npx playwright test e2e/quiz*.spec.ts'
 e2e:
 	scripts/e2e-cycle.sh
 
-# Locally: hold a stack in a free slot (a background cycle owns it) / stop it.
-# CI (slot 0, CI=true) boots and tears down directly.
+# Hold a stack in a free slot (a background cycle owns it) / stop it.
 e2e-up:
-	@if [ "$$CI" = "true" ]; then scripts/e2e-up.sh; else scripts/e2e-cycle.sh --background; fi
+	@scripts/e2e-cycle.sh --background
 
 e2e-down:
-	@if [ "$$CI" = "true" ]; then scripts/e2e-down.sh; else scripts/e2e-cycle.sh --stop; fi
+	@scripts/e2e-cycle.sh --stop
+
+# Security range (docs/security/sec-range.md): the same stack in its `sec`
+# profile (hardened flags, production rate limits, the worker, trust-boundary
+# personas). `make sec` runs the access matrix + oracles and tears down;
+# `make sec-up` holds it for an attacker (an agent, ZAP, you) to work against.
+sec:
+	E2E_PROFILE=sec scripts/e2e-cycle.sh -- scripts/sec-range/run.sh
+
+sec-up:
+	@E2E_PROFILE=sec scripts/e2e-cycle.sh --background
+
+sec-down:
+	scripts/e2e-cycle.sh --stop
 
 # Capture the /gallery product screenshots (local only; runs in a free E2E slot).
 gallery-shots:
@@ -49,12 +61,15 @@ promote:
 
 # make backup-db ENV=<staging|prod|local>. prod/staging read SUPABASE_DB_URL
 # from the same env file `make promote` / the db/ scripts use; local is the
-# local Supabase stack's fixed DB (scripts/local-db-reset.sh; SUPABASE_DB_PORT
-# as in scripts/e2e-up.sh), never .env, so ENV=local cannot dump a remote.
+# local Supabase stack's fixed DB (scripts/local-db-reset.sh; the port comes
+# from supabase/config.toml via scripts/lib/supabase-ports.sh, with
+# SUPABASE_DB_PORT overriding it for a slot), never .env, so ENV=local cannot
+# dump a remote.
 backup-db:
 	@case "$(ENV)" in \
 	  prod) cd backend && venv/bin/dotenv -f .env.production run -- venv/bin/python -m promotion.backup --env prod ;; \
 	  staging) cd backend && venv/bin/dotenv -f .env.staging run -- venv/bin/python -m promotion.backup --env staging ;; \
-	  local) cd backend && SUPABASE_DB_URL="postgresql://postgres:postgres@127.0.0.1:$${SUPABASE_DB_PORT:-54322}/postgres" venv/bin/python -m promotion.backup --env local ;; \
+	  local) port="$${SUPABASE_DB_PORT:-$$(bash scripts/lib/supabase-ports.sh db)}" || exit 1; \
+	    cd backend && SUPABASE_DB_URL="postgresql://postgres:postgres@127.0.0.1:$$port/postgres" venv/bin/python -m promotion.backup --env local ;; \
 	  *) echo "usage: make backup-db ENV=<staging|prod|local>" >&2; exit 2 ;; \
 	esac

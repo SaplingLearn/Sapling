@@ -220,6 +220,29 @@ describe("FlagsProvider/useFlag", () => {
     await waitFor(() => expect(screen.getByTestId("m").textContent).toBe("{}"));
   });
 
+  function MapState() {
+    const { flags, ready } = useFlagMap();
+    return <span data-testid="f">{ready ? JSON.stringify(flags) : "loading"}</span>;
+  }
+
+  it("a failed read keeps the last-known map until a later read replaces it (#771)", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    fetchFlags.mockResolvedValueOnce({ hide_quiz: "on" });
+    render(<FlagsProvider><MapState /></FlagsProvider>);
+    await waitFor(() => expect(screen.getByTestId("f").textContent).toBe('{"hide_quiz":"on"}'));
+    cleanup();
+    fetchFlags.mockRejectedValue(new Error("down"));
+    render(<FlagsProvider><MapState /></FlagsProvider>);
+    // the read failed: the remembered map stands in
+    await waitFor(() => expect(screen.getByTestId("f").textContent).toBe('{"hide_quiz":"on"}'));
+    await waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0)); // refresh armed
+    fetchFlags.mockResolvedValue({ hide_quiz: "off" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(screen.getByTestId("f").textContent).toBe('{"hide_quiz":"off"}');
+  });
+
   it("useFlagMap is ready at once when signed out, and off the shell", () => {
     user = { userId: "", isAuthenticated: false, userReady: true };
     render(<FlagsProvider><MapProbe /></FlagsProvider>);

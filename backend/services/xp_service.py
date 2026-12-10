@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from db.connection import MAX_ROWS, page_all, table
+from db.connection import MAX_ROWS, page_all, rpc, table
 from db.scope import runs_as_service
 from services.growth import level_for_xp
 
@@ -74,6 +74,34 @@ def _user_state(user_id: str) -> tuple[int, int]:
 # sum.
 _XP_EVENTS_PAGE = MAX_ROWS
 
+#: The ledger sum as one aggregate in the database
+#: (20261203100843_schema_hardening_keys_and_aggregates.sql). EXECUTE is
+#: service_role's only: every caller of `_ledger_total` is `@runs_as_service`.
+LEDGER_TOTAL_FN = "xp_ledger_total"
+
+
+def _ledger_total_from_function(user_id: str) -> int | None:
+    """The user's ledger sum from ONE `xp_ledger_total()` call, or None when
+    the function cannot answer (the migration has not run here yet, PostgREST
+    is down, the answer is not a number): the caller pages the ledger instead.
+
+    PostgREST answers a scalar function with the bare JSON value. 0 is an
+    answer (no ledger rows), so the caller tests for None, never truthiness.
+    """
+    try:
+        total = rpc(LEDGER_TOTAL_FN, {"p_user_id": user_id})
+    except (httpx.HTTPError, ValueError) as exc:
+        # A refusal (404 PGRST202: no such function yet), a transport failure,
+        # or a body that is not JSON. Nothing is lost by paging instead.
+        logger.info("%s() unavailable (%s); paging the ledger", LEDGER_TOTAL_FN,
+                    type(exc).__name__)
+        return None
+    if isinstance(total, bool) or not isinstance(total, int):
+        logger.info("%s() answered a %s, not a number; paging the ledger", LEDGER_TOTAL_FN,
+                    type(total).__name__)
+        return None
+    return total
+
 
 def _ledger_total(user_id: str) -> int:
     """Sum the user's entire xp_events ledger.
@@ -91,10 +119,18 @@ def _ledger_total(user_id: str) -> int:
     next award lands it back on the ledger sum. The ledger is append-only, so
     this is always the authoritative number.
 
+    The sum is one aggregate in the database (`xp_ledger_total()`), so an
+    award costs one round trip however long the student's ledger is. The paged
+    read below is the fallback for an environment where the function is not
+    there yet; it returns the same number.
+
     The `created_at,id` order is required for offset paging to be correct —
     without a stable sort PostgREST can return rows in a different order
     across pages, skipping or double-counting across the page boundary.
     """
+    total = _ledger_total_from_function(user_id)
+    if total is not None:
+        return total
     return sum(
         int(r.get("amount") or 0)
         for r in page_all(

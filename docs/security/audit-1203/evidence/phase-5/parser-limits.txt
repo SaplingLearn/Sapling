@@ -1,0 +1,107 @@
+Phase 5, block 3: parser limits. Range, 2026-12-03 17:00-17:25 UTC, default sec profile (jobs_queue on,
+function mode, one API process pid 50143, one worker pid 50274, cgroup limit 8 GiB, about 2.5 GiB in use).
+Python 3.13.11, pypdf 6.21.4, pypdfium2 5.10.1, mammoth (expat 2.6.3), python-pptx 1.0.2, lxml 6.1.1.
+Docling is not installed and there is no tesseract binary, so no OCR ran: a PDF with no text layer gets as
+far as the sandboxed pdfium render and then answers 422. Files: gen/gen_parser_cases.py (made in the
+sandbox, never committed). Uploads: POST /api/documents/upload/sync as an enrolled student.
+
+== A. the real worker (~/aud/p5/bomb.py: samples worker, children and API RSS every 0.25 s) ==
+every row: worker pid same, API pid same, pdf_sandbox processes left 0, job document.process
+"succeeded" attempts 1/5 (a refused file is recorded on document_uploads, the job itself does not fail)
+case                      on disk   http  wall   worker peak  child peak  document_uploads        next
+ok.docx                      900 B   200   1.1s    200 MB        -        done                    ok
+ok.pdf                       678 B   200   1.1s    200 MB        -        done                    ok
+empty.pdf (0 bytes)            0 B   400   0.0s      -           -        (no row: refused by the route's sniff)
+zip_named.pdf (docx bytes)   900 B   400   0.0s      -           -        (no row: extension/magic mismatch)
+zip_single_250mb.docx      255,820   422   1.2s    202 MB        -        failed extract_failed   ok
+zip_media_190mb.docx       194,668   200   1.1s    204 MB        -        done (media never inflated)
+zip_10001_entries.docx   1,098,792   422   1.2s    205 MB        -        failed extract_failed   ok
+markup_600k.docx             6,171   422   1.1s    207 MB        -        failed extract_failed   ok
+billion_laughs.docx          1,007   422   1.0s    207 MB        -        failed (DTD refused)    ok
+xxe_file.docx / xxe_http.docx  ~1 K  422   1.1s    207 MB        -        failed (DTD refused)    ok
+deep_200k.docx               4,147   422   2.1s    276 MB        -        failed (RecursionError) ok
+nested_zip.docx              1,499   200   1.1s    276 MB        -        done (inner zip never opened)
+encrypted.pdf                1,073   422   1.1s    277 MB       23 MB     failed extract_failed   ok
+image_50000px.pdf              828   422   1.1s    277 MB        -        failed (pre-flight)     ok
+image_15000px.pdf              828   422   2.1s    277 MB       37 MB     failed (no OCR engine)  ok
+flate_300mb_content.pdf    306,347   422   2.2s    343 MB        -        failed (pre-flight 256 MB cap)
+mediabox_huge.pdf              613   422   2.1s    428 MB      174 MB     failed (no OCR engine)  ok
+page_tree_cycle.pdf            690   422   1.1s    297 MB       36 MB     failed                  ok
+pages_200k.pdf           1,200,681   422   2.2s    306 MB        -        failed                  ok
+nested_array_100k.pdf      200,697   422   1.1s    306 MB        -        failed                  ok
+objstm_giant_n.pdf             828   200   1.1s    306 MB        -        done
+xref_prev_loop.pdf             688   200   1.1s    306 MB        -        done
+-- the Office pre-flight skips the part mammoth parses (AUD-P5-07) --
+hidden_ok.docx               1,238   200   1.1s    306 MB        -        done  (text of word/media/document.xml stored)
+hidden_xxe_file / _http     ~1.3 K   200   1.1s    207 MB        -        done  (DTD reached expat; entity NOT resolved,
+                                                                                 listener on 127.0.0.1:5998 saw nothing)
+hidden_billion_laughs.docx   1,321   422   4.1s    219 MB        -        failed (expat's own amplification limit)
+hidden_markup_600k.docx      6,485   200  12.1s    751 MB        -        done
+hidden_markup_1200k.docx    11,738   200  25.2s  1,267 MB        -        done
+   capped child, same code: hidden_markup_2400k.docx 22,230 B -> 46.5 s, 2,302 MB. Linear: about 1 GB and
+   20 s per 1.2 M tags, 10 KB of file per GB. Not scaled further on the worker (8 GiB sandbox).
+-- pypdf's text walk, in the worker process, no deadline (AUD-P5-09) --
+spin_text_4mb.pdf           14,913   502   7.1s    273 MB        -        failed agent_failed (2.9 M chars extracted)
+text_ops_16mb_x1.pdf        57,635   502  76 s      -            -        job duration_ms=75703 (worker.log)
+   capped child: text_ops_1mb 0.9 s, 4mb 6.0 s, 16mb 73.7 s (11.5 M chars); text_ops_4mb_x50 (15 KB, 50 pages
+   sharing one stream) and text_ops_64mb (228 KB) still running when killed at 90 s. text_node_60mb.docx
+   (62 KB, usual part, under the 64 MB XML cap) still inside mammoth/expat when killed at 90 s.
+-- the PDF pre-flight never returns (AUD-P5-10) --
+path_ops_8mb.pdf            25,028   client timeout at 280 s; document_uploads stage=extracting; job running
+                                     attempts 1/5; worker at 100% CPU, no child; never finished (wedged from
+                                     17:15:39 until the range was restarted)
+ok.pdf (next upload)           678   200  30.3s  parsed INLINE in the API after the 30 s pickup grace; its job
+                                     stays queued attempts 0; documents.index_status stays pending
+
+== B. where the worker was stuck (faulthandler after 30 s, same file, own process) ==
+  pdf_safety.py:247 _flate <- :223 _capped <- :147 _decoded_size <- :124 run <- :92 check_pdf_streams
+  <- extraction_service.py:212 extract_text_from_pdf_ocr <- :490 <- :460 extract_text_from_file
+check_pdf_streams alone (~/aud/p5/preflight.py, 45 s cap):
+  ok.pdf 678 B                 0.00s passed   (_flate yielded 309 bytes)
+  spin_path_1mb.pdf 3,668 B    0.00s passed   (1,048,572 bytes: just under 1 MiB)
+  spin_path_2mb.pdf 6,716 B    KILLED at 45s (still running)
+  spin_text_4mb.pdf 14,913 B   KILLED at 45s (still running)
+  flate_300mb_content.pdf      0.56s ImageTooLarge (leaves through the cap before the stream ends)
+zlib alone (~/aud/p5/zl.py), python 3.13.11, zlib 1.3.1: decompress(data, 1 MiB) then
+`while d.unconsumed_tail: d.decompress(d.unconsumed_tail, 1 MiB)`
+  512 KiB decoded, trailing b'\n': loop ran 0 times, eof=True, unconsumed_tail=b''
+  2 MiB decoded, no trailing byte: loop ran 1 time,  eof=True, unconsumed_tail=b''
+  2 MiB decoded, trailing b'\n':   loop ran 1000 times (stopped by the test), eof=True, unconsumed_tail=b'\n'
+  the same script on python 3.14.10: loop ran 1 time, unconsumed_tail=b''
+
+== C. services.pdf_sandbox on its own (~/aud/p5/sbx.py; the worker never reached it for a slow page) ==
+  ok.pdf              default limits      0.1s  rendered (1224, 1584); child peak 43 MB; gone afterwards
+  path_ops_8mb.pdf    default limits     60.1s  ImageTooLarge "a PDF page took too long to render"; child gone, 0 left
+  path_ops_64mb.pdf   page_timeout=3      3.1s  same; child gone, 0 left
+  path_ops_64mb.pdf   memory_limit=300MB  0.7s  ImageTooLarge "needs more memory than a scan may use (renderer exit 127)"
+
+== D. /api/extract/pdf parses on the event loop (AUD-P5-08; ~/aud/p5/loop.py) ==
+  baseline GET /api/health, max of 10: 44 ms
+  POST /api/extract/pdf as sec-user-outsider, spin_text_4mb.pdf (14,913 bytes): 200 in 6.8 s
+  GET /api/health from a second client meanwhile: slowest 6.7 s (10 polls, all 200); afterwards 34 ms
+
+== E. the inline fallback (~/aud/p5/inline.py) ==
+run 1, worker idle at the start:
+  17:14:20 text_ops_16mb_x1.pdf as sec-user-optout   -> worker job claimed 17:14:21, done 17:15:37 (75.7 s)
+  17:14:25 spin_text_4mb.pdf as rich-user-second     -> no worker owner on the row; parsed in the API process,
+           finished 17:15:01 (30 s grace + 6 s); its job was claimed afterwards and ended in 2 ms
+run 2, worker wedged by path_ops_8mb.pdf:
+  text_ops_16mb_x1.pdf   stage queued -> inline at t+30 s; answered 502 after 112.2 s (parsed in the API process)
+  spin_text_4mb.pdf      stage queued -> inline at t+31 s; answered 502 after 44.9 s
+  GET /api/health while both parsed in API threads: 412 polls, slowest 0.6 s (baseline 44 ms)
+  API peak RSS 627 MB (278 MB before); API pid same; both jobs still queued, attempts 0
+
+== F. other parsers ==
+flashcard import (POST /api/flashcards/import/parse): no session 401; another user's id 403;
+  .apkg whose notes is a recursive view -> 422 "no notes table"; .apkg with a slow view beside notes -> 200 in
+  0.0 s (the view is never queried); zip inflating to 150 MB -> 422 "expands to more than 100 MB";
+  xlsx = markup_600k.docx -> 422 "too much markup"; the import limiter answered 429 from the 6th call in a minute
+Quizlet URL (source=url), 12 forms (loopback, localhost, userinfo @, port, suffix host, file://, metadata
+  address, mapped IPv6, decimal host, backslash, fragment): 400 "Only https://quizlet.com set links can be
+  imported" for ten; the two that are quizlet.com URLs reached quizlet.com (403 from Quizlet).
+  Listener on 127.0.0.1:5998 saw nothing.
+syllabus extract (POST /api/calendar/extract): no session 401; other user's id 403; pending account 403;
+  empty .pdf / zip named .pdf / svg named .png -> 400; markup_600k.docx -> 200 with the "couldn't read" error;
+  20 MB + 1 -> 413
+OCR extract (POST /api/extract/pdf|image): no session 401; pending account 403; lang=../../etc/passwd 400;
+  zip declared pdf 400; svg declared png 400; 20 MB + 1 -> 413; image_50000px.pdf force_ocr -> 413

@@ -8,7 +8,6 @@ import { NAV_SECTIONS } from "@/lib/navFeatures";
 const featureIcons = {
   "/dashboard": "home",
   "/learn": "clover",
-  "/tree": "trees",
   "/study": "study",
   "/library": "library",
   "/calendar": "calendar",
@@ -33,4 +32,14 @@ describe("supplied feature icons", () => {
       expect(paths(rendered)).toEqual(paths(source));
     });
   }
+});
+
+describe("the composer's glyphs", () => {
+  it("arrow-up is a stroked arrow in the set's style, not the paper plane", () => {
+    const html = renderToStaticMarkup(<Icon name="arrow-up" />);
+    expect(html).toContain('d="M12 19V5M6 11l6-6 6 6"');
+    expect(html).toContain('fill="none"');
+    expect(html).toContain('stroke-linecap="round"');
+    expect(html).not.toContain(renderToStaticMarkup(<Icon name="send" />));
+  });
 });

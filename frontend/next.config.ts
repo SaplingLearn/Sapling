@@ -80,6 +80,8 @@ if (process.env.NODE_ENV === "production") {
 }
 
 const nextConfig: NextConfig = {
+  // No Next.js dev tools badge in the corner of the page in development.
+  devIndicators: false,
   // `next dev` blocks cross-origin requests for its /_next dev resources (HMR,
   // chunks, fonts) from any host but localhost, so opening the dev server by
   // LAN IP — e.g. from a phone — renders unhydrated with fallback fonts.
@@ -111,6 +113,10 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/auth", destination: "/", permanent: false },
+      // The Tree page's tools live on the dashboard's graph now (#950). Old
+      // links keep their query: `?node=` or `?suggest=` opens that concept's
+      // card. Temporary (307), so browsers don't cache it for good.
+      { source: "/tree", destination: "/dashboard", permanent: false },
       // Stand-in for the trailing-slash redirect `skipTrailingSlashRedirect`
       // turns off (see above): Next's `trailingSlash: false` built-in, for
       // every path except `/ingest/*` (PostHog's endpoints need the slash).

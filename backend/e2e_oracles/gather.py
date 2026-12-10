@@ -169,10 +169,12 @@ def run_counts(args: argparse.Namespace) -> tuple[list[Finding], int]:
     return findings, 0
 
 
-# (table, pk_col, column) manifest — hardcoded, so identifiers never come from
-# user input; every value is read via a parameterized `%s`, never interpolated.
+# The ciphertext manifest is DERIVED from `services.encryption.ENCRYPTED_COLUMNS`
+# (the registry every seal and open already goes through), so a new 🔒 column
+# is sampled the day it is registered. It used to be a hand-kept list here and
+# had fallen ten columns behind the registry.
 #
-# This lists the ENCRYPTED columns only. Absences are therefore claims. On
+# The registry lists the ENCRYPTED columns only, so absences are claims. On
 # `quiz_responses` (#541 C2) only `answer_text` is listed: it carries the
 # student's written answer (short-answer/numeric/algebra formats,
 # 20261018010000_quiz_written_responses.sql), so it is encrypted like
@@ -181,58 +183,54 @@ def run_counts(args: argparse.Namespace) -> tuple[list[Finding], int]:
 # is a plaintext behavioural scalar, the same category as `quiz_attempts.score`
 # and `.total`, which #521 also left plaintext on purpose so analytics can
 # aggregate without a decrypt. Full rationale in the migration header:
-# db/migrations/20260812214402_quiz_responses.sql.
-_CIPHERTEXT_MANIFEST: tuple[tuple[str, str, str], ...] = (
-    ("topic_checklists", "enrollment_id", "content"),
-    ("users", "id", "email"),
-    ("user_profiles", "user_id", "name"),
-    ("user_profiles", "user_id", "first_name"),
-    ("user_profiles", "user_id", "last_name"),
-    ("messages", "id", "content"),
-    ("room_messages", "id", "text"),
-    ("sessions", "id", "summary_json"),
-    ("documents", "id", "summary"),
-    ("documents", "id", "concept_notes"),
-    ("documents", "id", "extracted_text"),
-    ("notes", "id", "title"),
-    ("notes", "id", "body"),
-    ("notes", "id", "last_summary"),
-    ("assignments", "id", "notes"),
-    ("assignments", "id", "points_possible"),
-    ("assignments", "id", "points_earned"),
-    ("feedback", "id", "comment"),
-    ("feedback", "id", "topic"),
-    ("issue_reports", "id", "topic"),
-    ("issue_reports", "id", "description"),
-    ("quiz_attempts", "id", "questions_json"),
-    ("quiz_attempts", "id", "answers_json"),
-    ("quiz_responses", "id", "answer_text"),
-    ("quiz_context", "id", "context_json"),
-    ("flashcards", "id", "front"),
-    ("flashcards", "id", "back"),
-    ("study_guides", "id", "content"),
-    # NULL until a guide is updated/regenerated or a check is answered; the
-    # sample below skips NULLs.
-    ("study_guides", "id", "previous_content"),
-    ("study_guides", "id", "answers"),
-    ("room_summaries", "room_id", "summary"),
-    # ADR 0025 / #484. UNIFORM across the table — document and catalog rows
-    # alike — which is exactly what makes it assertable here: "chunk_text is
-    # always ciphertext" is one invariant, while "ciphertext unless
-    # category='catalog'" is a rule this oracle could not express.
-    ("course_chunks", "id", "chunk_text"),
-    # #116 queued uploads. `file_data` (raw file bytes, encrypt_bytes) is not
-    # listed: it is binary, so the text decrypt-and-compare judge cannot read
-    # it, and it is NULL once an upload finishes.
-    ("document_uploads", "id", "result"),
-    # #117 a pending tutor session's greeting (the messages.content format);
-    # NULL on a tombstone.
-    ("tutor_pending_sessions", "session_id", "assistant_reply"),
-)
+# db/migrations/20260812214402_quiz_responses.sql. `course_chunks.chunk_text`
+# (ADR 0025 / #484) is UNIFORM across the table — document and catalog rows
+# alike — which is exactly what makes it assertable here: "chunk_text is
+# always ciphertext" is one invariant, while "ciphertext unless
+# category='catalog'" is a rule this oracle could not express.
+
+#: 🔒 columns the oracle deliberately does NOT sample: (table, column) -> why.
+#: Anything else in the registry is sampled; tests/test_e2e_oracles_manifest.py
+#: fails when the two disagree, and on an exclusion that is not listed there.
+CIPHERTEXT_EXCLUDED: dict[tuple[str, str], str] = {
+    ("document_uploads", "file_data"): (
+        "#116 raw file bytes (encrypt_bytes): binary, so the text "
+        "decrypt-and-compare judge cannot read it, and NULL once an upload finishes"
+    ),
+    ("encryption_key_check", "canary"): (
+        "the key canary, not data: every boot opens it "
+        "(services/encryption_canary.py), and it is seeded and kept as legacy v1 "
+        "on purpose, which this oracle reports as a finding once the stack writes v2"
+    ),
+}
+
+
+def ciphertext_manifest() -> tuple[tuple[str, str, str], ...]:
+    """`(table, pk_col, column)` for every 🔒 column the oracle samples: the
+    encryption registry, less `CIPHERTEXT_EXCLUDED`.
+
+    Identifiers come only from that registry (literals in
+    services/encryption.py), never from user input; every value is read via a
+    parameterized `%s`, never interpolated. A function, not a module constant:
+    this module imports no `services.*` at module scope (see the docstring).
+    A value that is NULL is skipped by the sample (`study_guides
+    .previous_content` until a guide is regenerated, a tombstoned
+    `tutor_pending_sessions.assistant_reply`, an unset profile field)."""
+    from services import encryption
+
+    manifest = []
+    for spec in encryption.ENCRYPTED_COLUMNS:
+        if (spec.table, spec.column) in CIPHERTEXT_EXCLUDED:
+            continue
+        # The pk is what a finding names. Every 🔒 table has a one-column pk
+        # today; a composite one fails loudly here rather than being mis-read.
+        (pk_col,) = spec.pk
+        manifest.append((spec.table, pk_col, spec.column))
+    return tuple(manifest)
 
 
 def run_ciphertext(args: argparse.Namespace) -> tuple[list[Finding], int]:
-    """`ciphertext`: sample rows off `_CIPHERTEXT_MANIFEST`, decrypt-and-compare.
+    """`ciphertext`: sample rows off `ciphertext_manifest()`, decrypt-and-compare.
 
     Each value is opened under its OWN row's binding (finding M13), so a v2
     value moved in from another row is a finding. When this process writes v2
@@ -242,12 +240,12 @@ def run_ciphertext(args: argparse.Namespace) -> tuple[list[Finding], int]:
     conn = _db_conn()
     require_v2 = encryption.write_v2_enabled()
     findings: list[Finding] = []
-    for table, pk_col, column in _CIPHERTEXT_MANIFEST:
+    for table, pk_col, column in ciphertext_manifest():
         key_cols = encryption.column_spec(table, column).key
         cols = ", ".join(f'"{c}"' for c in dict.fromkeys([pk_col, *key_cols, column]))
-        # Identifiers come only from the hardcoded manifest above and the
-        # registry in services/encryption.py, never from user input — safe to
-        # interpolate directly into SQL text.
+        # Identifiers come only from the registry in services/encryption.py
+        # (the manifest above is derived from it), never from user input —
+        # safe to interpolate directly into SQL text.
         rows = conn.execute(
             f'SELECT {cols} FROM "{table}" '
             f'WHERE "{column}" IS NOT NULL LIMIT 50'
@@ -421,6 +419,147 @@ def run_ragstore(args: argparse.Namespace) -> tuple[list[Finding], int]:
 
     return findings, 0
 
+
+def run_learn_loop(args: argparse.Namespace) -> tuple[list[Finding], int]:
+    """`learn_loop` (PKG-13): the learning loop's write invariants, table-wide.
+
+    `args.user` is ignored on purpose: the loop journeys run as the seeded loop
+    users, not the CLI's default user, and the invariants hold for everyone.
+    A missing `learner_state` table (the PKG-03 migration not applied) is an
+    `oracle-error`, never a clean pass.
+    """
+    from learning.bkt import decayed_p
+    from e2e_oracles import learn_loop
+
+    conn = _db_conn()
+    present = conn.execute(
+        "SELECT table_name FROM information_schema.tables "
+        "WHERE table_schema = 'public' AND table_name = 'learner_state'"
+    ).fetchall()
+    if not present:
+        return [
+            Finding(
+                oracle="oracle-error",
+                summary="learner_state table missing — PKG-03 migration not applied?",
+            )
+        ], 0
+
+    pairs = [
+        (r["user_id"], r["node_id"])
+        for r in conn.execute(
+            "SELECT DISTINCT g.user_id AS user_id, e.node_id AS node_id "
+            "FROM node_mastery_events e JOIN graph_nodes g ON g.id = e.node_id "
+            "WHERE e.event_type = 'evidence'"
+        ).fetchall()
+    ]
+    states = []
+    for r in conn.execute(
+        "SELECT user_id, node_id, p_known, opps, fsrs_s, last_evidence_at, updated_at FROM learner_state"
+    ).fetchall():
+        # The belief at the row's last write (learner_state.read_states at
+        # updated_at): what apply_graph_update wrote into the mirror.
+        anchor, written = r.get("last_evidence_at"), r.get("updated_at")
+        days = (written - anchor).total_seconds() / 86400.0 if anchor and written else 0.0
+        fsrs_s = None if r.get("fsrs_s") is None else float(r["fsrs_s"])
+        states.append(
+            {
+                "user_id": r["user_id"],
+                "node_id": r["node_id"],
+                "p_known": decayed_p(float(r["p_known"]), days, fsrs_s),
+                "opps": r.get("opps"),
+            }
+        )
+    leaks = conn.execute(
+        "SELECT count(*) AS n FROM events WHERE event_type = 'zpd.leak'"
+    ).fetchone()
+    step_rows = conn.execute(
+        "SELECT user_id, payload FROM events WHERE event_type = 'zpd.step'"
+    ).fetchall()
+    steps = [r["payload"] for r in step_rows]
+    node_ids = sorted({s["node_id"] for s in states})
+    scores = (
+        conn.execute(
+            "SELECT id, mastery_score FROM graph_nodes WHERE id = ANY(%s)", (node_ids,)
+        ).fetchall()
+        if node_ids
+        else []
+    )
+    findings = learn_loop.learn_loop_findings(
+        pairs, states, int((leaks or {}).get("n") or 0), steps, scores
+    )
+    findings.extend(_learn_loop_activity(conn, step_rows, args, learn_loop))
+    return findings, 0
+
+
+def _readable(row) -> dict:
+    """One assistant row's plaintext, or `undecryptable` (D7): decrypt fails
+    SOFT (None on a bad key or a binding mismatch), and an unreadable row read
+    as "" would pass the leak check unread."""
+    from services.encryption import bind, decrypt_if_present
+
+    stored = row.get("content")
+    try:
+        text = decrypt_if_present(stored, bind=bind("messages", "content", row))
+    except Exception:  # noqa: BLE001 - any decrypt failure is an unreadable row
+        text = None
+    if stored not in (None, "") and text is None:
+        return {"content": "", "undecryptable": True}
+    return {"content": text}
+
+
+def _learn_loop_activity(conn, step_rows, args, learn_loop) -> list[Finding]:
+    """The rows behind `learn_loop_activity_findings` (e)–(h): every loop session
+    (non-empty loop_state, not a review session) with its document, the
+    (session_id, question_hash) pairs that have an evidence row / a check-phase
+    zpd.step event (Z47: the session that wrote each — a row without one, a
+    quiz answer's or a post-test's, vouches for no loop session) and the
+    DECRYPTED assistant messages of those sessions; the loop users are the
+    sessions' students (Z50). The sentinel is E2E_LOOP_FINAL_ANSWER, read from the handler module's
+    source (db.e2e_handler_constants) — never a second literal."""
+    from db.e2e_handler_constants import read_constants
+
+    sessions = conn.execute(
+        "SELECT /* learn_loop:sessions */ id, user_id, loop_state FROM sessions "
+        "WHERE loop_state <> '{}'::jsonb AND mode IS DISTINCT FROM 'review'"
+    ).fetchall()
+    evidence = {
+        (r["session_id"], r["question_hash"])
+        for r in conn.execute(
+            "SELECT /* learn_loop:evidence_hashes */ DISTINCT e.session_id AS session_id, "
+            "e.question_hash AS question_hash FROM node_mastery_events e "
+            "WHERE e.event_type = 'evidence' AND e.question_hash IS NOT NULL "
+            "AND e.session_id IS NOT NULL"
+        ).fetchall()
+    }
+    stepped = {
+        (payload.get("session_id"), payload.get("question_hash"))
+        for payload in (r.get("payload") for r in step_rows)
+        if isinstance(payload, dict) and payload.get("phase") == "check" and payload.get("session_id")
+    }
+    messages = [
+        {
+            "session_id": r["session_id"],
+            "at": None if r.get("at") is None else float(r["at"]),
+            **_readable(r),
+        }
+        for r in conn.execute(
+            "SELECT /* learn_loop:messages */ m.session_id AS session_id, "
+            "extract(epoch FROM m.created_at) AS at, m.content AS content "
+            "FROM messages m JOIN sessions s ON s.id = m.session_id "
+            "WHERE m.role = 'assistant' AND s.loop_state <> '{}'::jsonb "
+            "AND s.mode IS DISTINCT FROM 'review'"
+        ).fetchall()
+    ]
+    (sentinel, pq_sentinel) = read_constants("E2E_LOOP_FINAL_ANSWER", "E2E_LOOP_PREQUESTION_ANSWER")
+    return learn_loop.learn_loop_activity_findings(
+        [dict(s) for s in sessions],
+        evidence,
+        stepped,
+        messages,
+        sentinel,
+        bool(getattr(args, "expect_loop_activity", False)),
+        prequestion_sentinel=pq_sentinel,
+    )
 
 def flag_findings(flags: list[dict], targets: list[dict]) -> list[Finding]:
     """#620: every stored variant must be one of its registry flag's variants."""

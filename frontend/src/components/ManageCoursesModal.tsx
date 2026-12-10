@@ -1,10 +1,10 @@
 "use client";
 
 import React from "react";
-import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { useToast } from "./ToastProvider";
-import { useScrollLock } from "@/lib/useScrollLock";
+import Dialog from "./Dialog";
+import { SearchField } from "@/components/ui/SearchField";
 import { useConfirm } from "@/lib/useConfirm";
 import {
   addCourse,
@@ -13,17 +13,26 @@ import {
   onboardingCoursesSearch,
   type EnrolledCourse,
   type OnboardingCourse,
+  type SemestersResponse,
 } from "@/lib/api";
+import { addTermLabel, loadSemesters, resolveTerms, semesterTabLabels } from "@/lib/semesters";
 import { useActiveSemester, distinctTerms, courseInTerm } from "@/lib/useActiveSemester";
 import { useLatestRequest } from "@/lib/useLatestRequest";
 import { humanizeError } from "@/lib/errorMessage";
+import { cn } from "@/lib/cn";
 
-const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
-
-const DEFAULT_COLORS = [
-  "#4e873c", "#3e6f8a", "#b4562c", "#7b4b99",
-  "#b4862c", "#a8456b", "#3a7f77", "#3f3b31",
-];
+/** The course colours a student picks from: these eight and no others
+ *  (owner, 2026-12-06), each ≥3:1 as a course dot on --bg, --bg-panel,
+ *  --bg-subtle and a hovered row's --bg-soft (Ochre was #b4862c, 2.91:1 on
+ *  --bg-subtle; #a77c29 is the least darkening of its hue that clears
+ *  --bg-soft, 3.04:1). A colour stored before the picker was limited still
+ *  shows as stored; it just matches no swatch. */
+const COURSE_COLORS = [
+  { hex: "#4e873c", name: "Green" }, { hex: "#3e6f8a", name: "Blue" },
+  { hex: "#b4562c", name: "Rust" }, { hex: "#7b4b99", name: "Purple" },
+  { hex: "#a77c29", name: "Ochre" }, { hex: "#a8456b", name: "Rose" },
+  { hex: "#3a7f77", name: "Teal" }, { hex: "#3f3b31", name: "Charcoal" },
+] as const;
 
 interface Props {
   open: boolean;
@@ -36,28 +45,36 @@ interface Props {
 export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }: Props) {
   const toast = useToast();
   const [activeSemester, setActiveSemester] = useActiveSemester();
-  const terms = React.useMemo(() => distinctTerms(courses), [courses]);
+  // The term list, asked for once per open (shared and cached in
+  // lib/semesters.ts). Until it lands, or if it fails, the modal works off
+  // the student's own terms alone, as it did before.
+  const [termList, setTermList] = React.useState<SemestersResponse | null>(null);
+  React.useEffect(() => {
+    if (!open) return;
+    let stale = false;
+    loadSemesters().then(
+      data => { if (!stale) setTermList(data); },
+      () => { if (!stale) setTermList(null); },
+    );
+    return () => { stale = true; };
+  }, [open]);
+  const resolved = React.useMemo(() => resolveTerms(termList), [termList]);
+  // Held terms plus the ones still open for enrollment, so an upcoming term
+  // has a tab before the student holds a course in it.
+  const terms = React.useMemo(
+    () => semesterTabLabels(distinctTerms(courses), resolved),
+    [courses, resolved],
+  );
   // Empty stored value = "All semesters" (the default): no term filter, and
   // every surface fetches unscoped. A term only scopes once the user picks it
   // here — the choice persists via the shared hook.
   const activeTerm = activeSemester;
+  // Where an added course lands: the tab being viewed, or the enroll term
+  // when that tab is "All semesters" or a term that has ended.
+  const addTerm = addTermLabel(activeTerm, resolved);
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<OnboardingCourse[]>([]);
   const [loading, setLoading] = React.useState(false);
-  const [mounted, setMounted] = React.useState(false);
-
-  React.useEffect(() => setMounted(true), []);
-
-  useScrollLock(open);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", handler);
-    return () => {
-      document.removeEventListener("keydown", handler);
-    };
-  }, [open, onClose]);
 
   // Latest query wins (#769). Clearing the debounce timer only stops a search
   // that hasn't been SENT; one already in flight for an older query could
@@ -95,11 +112,10 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
     if (addingId) return;
     setAddingId(course.id);
     try {
-      const color = DEFAULT_COLORS[courses.length % DEFAULT_COLORS.length];
-      // Enroll into the semester tab the user is viewing so the course lands
-      // where they expect it. Empty activeTerm (no courses yet) → the backend
-      // falls back to the current term.
-      const res = await addCourse(userId, course.id, color, undefined, activeTerm || undefined);
+      const color = COURSE_COLORS[courses.length % COURSE_COLORS.length].hex;
+      // Enroll into the term the add area names (addTerm). Undefined (no
+      // term list and no tab picked) → the backend picks its enroll term.
+      const res = await addCourse(userId, course.id, color, undefined, addTerm);
       if (res.already_existed) {
         // The no-retake rule caught an enrollment this list didn't know about
         // (e.g. added from another tab/device). Nothing was created, so don't
@@ -116,49 +132,30 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
     }
   };
 
-  if (!open || !mounted) return null;
-
-  return createPortal(
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed", inset: 0, background: "rgba(25, 37, 11,0.45)",
-        // Anchored near the top, not centred: a centred card re-centres (jumps)
-        // every time its content changes height.
-        zIndex: 200, display: "grid", placeItems: "start center", padding: "10vh 20px 20px",
-      }}
-    >
-      <div
-        onClick={e => e.stopPropagation()}
-        className="card slide-up"
-        style={{ width: "min(620px, 100%)", maxHeight: "80vh", overflow: "hidden", padding: 0, display: "flex", flexDirection: "column" }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border)" }}>
-          <div className="h-serif" style={{ fontSize: 20 }}>Courses & Semesters</div>
+  return (
+    <Dialog open={open} onClose={onClose} labelledBy="manage-courses-title" width="620px" padding="0" zIndex={200} showCloseButton={false}>
+      <div className="max-h-[80vh] overflow-hidden flex flex-col">
+        <div className="flex justify-between items-center py-4 px-5 border-b border-b-border">
+          <div id="manage-courses-title" className="h-serif text-[20px]">Courses & Semesters</div>
           <button className="btn btn--ghost btn--sm" onClick={onClose} aria-label="Close">
             <Icon name="x" size={14} />
           </button>
         </div>
 
-        <div style={{ padding: 20, overflowY: "auto" }}>
-          <div className="label-micro" style={{ marginBottom: 8 }}>Semester</div>
+        <div className="p-5 overflow-y-auto">
+          <div className="label-micro mb-2">Semester</div>
           {terms.length === 0 ? (
-            <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 16 }}>
+            <div className="text-sm text-text-muted mb-4">
               No semesters yet — add a course below.
             </div>
           ) : (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
+            <div className="flex gap-1.5 flex-wrap mb-4">
               {/* "All semesters" is the default (empty stored value); clicking
                   it clears the stored term so every surface goes unscoped. */}
               <button
                 onClick={() => setActiveSemester("")}
-                className="btn btn--sm"
+                className={cn("btn btn--sm", "border border-border", activeTerm === "" ? "bg-accent-soft" : "bg-bg-panel", activeTerm === "" ? "text-accent" : "text-text-dim")}
                 aria-pressed={activeTerm === ""}
-                style={{
-                  background: activeTerm === "" ? "var(--accent-soft)" : "var(--bg-panel)",
-                  color: activeTerm === "" ? "var(--accent)" : "var(--text-dim)",
-                  border: "1px solid var(--border)",
-                }}
               >
                 All semesters
               </button>
@@ -166,13 +163,8 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
                 <button
                   key={t}
                   onClick={() => setActiveSemester(t)}
-                  className="btn btn--sm"
+                  className={cn("btn btn--sm", "border border-border", t === activeTerm ? "bg-accent-soft" : "bg-bg-panel", t === activeTerm ? "text-accent" : "text-text-dim")}
                   aria-pressed={t === activeTerm}
-                  style={{
-                    background: t === activeTerm ? "var(--accent-soft)" : "var(--bg-panel)",
-                    color: t === activeTerm ? "var(--accent)" : "var(--text-dim)",
-                    border: "1px solid var(--border)",
-                  }}
                 >
                   {t}
                 </button>
@@ -180,12 +172,12 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
             </div>
           )}
 
-          <div className="label-micro" style={{ marginBottom: 8 }}>
+          <div className="label-micro mb-2">
             {activeTerm ? `Courses · ${activeTerm}` : "Your courses"}
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 20 }}>
+          <div className="flex flex-col gap-2 mb-5">
             {courses.filter((c) => courseInTerm(c, activeTerm)).length === 0 && (
-              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              <div className="text-sm text-text-muted">
                 No courses in this semester yet.
               </div>
             )}
@@ -205,50 +197,43 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
               ))}
           </div>
 
-          <div className="label-micro" style={{ marginBottom: 8 }}>Add a course</div>
-          <div style={{ position: "relative", marginBottom: 10 }}>
-            <input
-              autoFocus
-              aria-label="Search courses"
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder="Search by code or name (e.g. MATH 242)"
-              style={{
-                width: "100%", padding: "8px 12px",
-                border: "1px solid var(--border)", borderRadius: "var(--r-sm)",
-                background: "var(--bg-input)", fontSize: 13,
-              }}
-            />
-          </div>
+          <div className="label-micro mb-2">Add a course</div>
+          {addTerm && (
+            <div className="text-xs text-text-muted mb-2" data-testid="manage-courses-add-term">
+              Adding to {addTerm}
+            </div>
+          )}
+          <SearchField
+            autoFocus
+            testid="manage-courses-search"
+            label="Search courses"
+            value={query}
+            onChange={setQuery}
+            placeholder="Search by code or name (e.g. MATH 242)"
+            className="mb-2.5"
+          />
           {/* Fixed height: "Searching…" swapping in for the results must not
               resize the modal (it made the whole card jump as it opened). */}
-          <div style={{ border: "1px solid var(--border)", borderRadius: "var(--r-sm)", height: 220, overflowY: "auto" }}>
-            {loading && <div style={{ padding: 12, fontSize: 12, color: "var(--text-muted)" }}>Searching…</div>}
+          <div className="border border-border rounded-sm h-55 overflow-y-auto">
+            {loading && <div className="p-3 text-sm text-text-muted">Searching…</div>}
             {!loading && results.length === 0 && (
-              <div style={{ padding: 12, fontSize: 12, color: "var(--text-muted)" }}>No matches.</div>
+              <div className="p-3 text-sm text-text-muted">No matches.</div>
             )}
             {!loading && results.map(c => {
               const enrolled = enrolledIds.has(c.id);
               return (
                 <div
                   key={c.id}
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
-                    padding: "8px 12px", borderBottom: "1px solid var(--border)", fontSize: 13,
-                  }}
+                  className="flex items-center justify-between py-2 px-3 border-b border-b-border text-md"
                 >
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 500 }}>{c.course_code}</div>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{c.course_name}</div>
+                  <div className="min-w-0">
+                    <div className="font-medium">{c.course_code}</div>
+                    <div className="text-xs text-text-muted">{c.course_name}</div>
                   </div>
                   <button
                     className="btn btn--sm"
                     disabled={enrolled || addingId !== null}
                     onClick={() => handleAdd(c)}
-                    style={{
-                      opacity: enrolled ? 0.55 : 1,
-                      background: enrolled ? "var(--bg-subtle)" : undefined,
-                    }}
                     title={enrolled ? "A course can only be taken once across semesters" : undefined}
                   >
                     {enrolled
@@ -262,23 +247,20 @@ export function ManageCoursesModal({ open, userId, courses, onClose, onChanged }
             })}
           </div>
 
-          <div style={{ borderTop: "1px solid var(--border)", marginTop: 20, paddingTop: 16 }}>
+          <div className="border-t border-t-border mt-5 pt-4">
             <button
               className="btn btn--sm"
               disabled
-              aria-disabled="true"
-              style={{ opacity: 0.5, cursor: "not-allowed" }}
             >
               <Icon name="sparkle" size={12} /> Personal learning
             </button>
-            <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6 }}>
+            <div className="text-xs text-text-muted mt-1.5">
               Coming soon
             </div>
           </div>
         </div>
       </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }
 
@@ -291,23 +273,20 @@ function EnrolledRow({
   onChanged: () => Promise<void> | void;
 }) {
   const toast = useToast();
-  const [color, setColor] = React.useState(course.color || DEFAULT_COLORS[0]);
-  const [dirty, setDirty] = React.useState(false);
-  const valid = COLOR_RE.test(color);
+  const [color, setColor] = React.useState(course.color);
+  React.useEffect(() => setColor(course.color), [course.color]);
+  const current = color?.toLowerCase();
 
-  React.useEffect(() => {
-    setColor(course.color || DEFAULT_COLORS[0]);
-    setDirty(false);
-  }, [course.color]);
-
-  const saveColor = async () => {
-    if (!valid || !dirty) return;
+  const choose = async (hex: string) => {
+    if (hex === current) return;
+    const was = color;
+    setColor(hex);
     try {
-      await updateCourseColor(userId, course.course_id, color);
+      await updateCourseColor(userId, course.course_id, hex);
       toast.success("Color updated");
-      setDirty(false);
       await onChanged();
     } catch (err) {
+      setColor(was);
       toast.error(humanizeError(err, "Couldn't save that change. Try again."));
     }
   };
@@ -326,50 +305,32 @@ function EnrolledRow({
 
   return (
     <div
-      style={{
-        display: "flex", alignItems: "center", gap: 10,
-        padding: "8px 10px", border: "1px solid var(--border)", borderRadius: "var(--r-sm)",
-        background: "var(--bg-subtle)",
-      }}
+      className="flex items-center gap-2.5 py-2 px-2.5 border border-border rounded-sm bg-bg-subtle"
     >
-      <div style={{ position: "relative", width: 24, height: 24, flexShrink: 0 }}>
-        <input
-          type="color"
-          value={valid ? color : "#888888"}
-          onChange={e => { setColor(e.target.value); setDirty(true); }}
-          onBlur={saveColor}
-          aria-label={`Color for ${course.course_name}`}
-          style={{
-            position: "absolute", inset: 0, opacity: 0, cursor: "pointer", width: "100%", height: "100%",
-          }}
-        />
-        <span
-          aria-hidden
-          style={{
-            display: "block", width: 24, height: 24, borderRadius: "50%",
-            background: valid ? color : "var(--bg-soft)",
-            border: "1px solid var(--border-strong)",
-          }}
-        />
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13, fontWeight: 500 }}>{course.course_code || course.course_name}</div>
-        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+      <span
+        aria-hidden
+        className="block w-6 h-6 shrink-0 rounded-[50%] border border-border-strong" style={{ background: color || "var(--bg-soft)" }}
+      />
+      <div className="flex-1 min-w-0">
+        <div className="text-md font-medium">{course.course_code || course.course_name}</div>
+        <div className="text-xs text-text-muted">
           {course.course_code ? course.course_name : ""} · {course.node_count} concepts
         </div>
       </div>
-      <input
-        value={color}
-        onChange={e => { setColor(e.target.value); setDirty(true); }}
-        onBlur={saveColor}
-        onKeyDown={e => { if (e.key === "Enter") saveColor(); }}
-        className="mono"
-        style={{
-          width: 84, padding: "4px 6px",
-          border: `1px solid ${valid ? "var(--border)" : "var(--err)"}`,
-          borderRadius: "var(--r-xs)", background: "var(--bg-input)", fontSize: 11,
-        }}
-      />
+      <div role="group" aria-label={`Color for ${course.course_name}`} className="flex shrink-0 gap-1">
+        {COURSE_COLORS.map(({ hex, name }) => (
+          <button
+            key={hex}
+            type="button"
+            aria-label={name}
+            aria-pressed={hex === current}
+            title={name}
+            onClick={() => void choose(hex)}
+            className="size-4.5 rounded-full p-0 border-0 outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-text"
+            style={{ background: hex }}
+          />
+        ))}
+      </div>
       <button
         onClick={del.trigger}
         className={`btn btn--sm ${del.armed ? "btn--danger" : "btn--ghost"}`}

@@ -17,6 +17,8 @@ from services.quiz.grading import WRITTEN_TYPES, numeric_value
 from services.quiz.algebra import equivalent_algebra
 from services.fingerprint import fingerprint
 from services.quiz.identity import question_hash
+from services.quiz.interaction import keyless_interaction
+from learning import quiz_gates
 
 # Log records keep the name they had in routes/quiz.py before the #118 split:
 # the move must not change what an operator (or a caplog test) filters on.
@@ -95,6 +97,17 @@ def _strip_answer_key(wire_questions: list[dict]) -> list[dict]:
             {k: o[k] for k in _KEYLESS_OPTION_KEYS if k in o}
             for o in q.get("options", [])
         ]
+        # W7: a short_answer's kit is what the student answers ON (Sort's
+        # buckets and items…), so it must reach them. Re-sanitized here, not
+        # copied: the sanitizers emit layout only (ids, labels, prompts),
+        # never the key, and a stored row of any other shape drops it. The
+        # pool is scrambled (written order IS a sequence's/rank's/match's
+        # answer) and post-answer fields (an explain rubric) are dropped.
+        if q.get("type") == "short_answer":
+            seed = str(q.get("question") or q.get("id") or "")
+            interaction = keyless_interaction(q.get("interaction"), seed)
+            if interaction is not None:
+                q2["interaction"] = interaction
         stripped.append(q2)
     return stripped
 
@@ -353,24 +366,65 @@ def _agent_question_to_wire(q: QuizQuestion, qid: int) -> dict | None:
 
 
 # Keys that exist for the server's benefit and are never part of the client
-# contract. `_strip_answer_key`'s allowlist already excludes them on the
-# keyless (default) path; this is the same exclusion for the opt-in keyed
-# path (`include_answer_key=true` — see
-# models.GenerateQuizBody.include_answer_key, #546), so provenance can't leak
-# into a browser payload just because a caller asked for the answer key too.
+# contract. `_strip_answer_key`'s allowlist already excludes them, so this
+# tuple is now documentation of WHICH keys that allowlist is keeping out
+# rather than a second projection: #546 deleted the keyed branch of
+# `_client_questions` that needed its own exclusion list, and with it the only
+# code path that could have let `provenance` reach a browser.
 #
 # `question_hash` sits here too — not because it is sensitive (it is the
 # student's own question) but because nothing client-side consumes it yet.
 # Per-question feedback (#26) is the change that should surface it, and it
 # should do so by adding it to the keyless allowlist, deliberately.
-_INTERNAL_QUESTION_KEYS = ("provenance", "question_hash")
+# `tests/test_quiz_provenance_e5_e6.py` pins both out of the payload.
+#
+# `lint_flags` (learning-loop spec §13 A132) IS sensitive: a code such as
+# `correct_longest` says where the key is.
+#
+# `gate` and `planned` (spec §13 A144/A145) are the item gates' verdict and the
+# plan a question was written to; an option's `misconception` tag names a
+# distractor. Internal like the rest, and only ever present with their flags.
+_INTERNAL_QUESTION_KEYS = ("provenance", "question_hash", "lint_flags", "gate", "planned")
 
 
-def _client_questions(wire_questions: list[dict], include_answer_key: bool) -> list[dict]:
-    """The questions as the client may see them."""
-    if not include_answer_key:
-        return _strip_answer_key(wire_questions)
-    return [
-        {k: v for k, v in q.items() if k not in _INTERNAL_QUESTION_KEYS}
-        for q in wire_questions
-    ]
+def _client_questions(wire_questions: list[dict]) -> list[dict]:
+    """The questions as the client may see them — keyless, always.
+
+    One projection, no parameter: #546 deleted `include_answer_key`, so there
+    is no longer a caller-selectable shape here. Kept as a named function
+    rather than collapsed into `_strip_answer_key` at the call site because
+    this is the name that says WHOSE questions these are (the client's), and
+    it is the seam a future per-question-feedback payload (#26) would widen.
+
+    `_strip_answer_key`'s allowlist is what keeps every key above out: an
+    option reaches the client as `label`/`text` only, so A144's misconception
+    tags never ship either.
+    """
+    return _strip_answer_key(wire_questions)
+
+
+#: `_untagged(options)` — options stripped of A144's misconception tags —
+#: stood here for the keyed projection. #546 deleted that projection, and
+#: `_strip_answer_key`'s allowlist already keeps a tag off the wire on the
+#: one path that remains, so it had neither a caller nor anything left to do.
+#: Git history has it if an admin-facing read ever wants the full shape.
+
+def _record_plan(question: dict, spec, tags, plan) -> None:
+    """Learning-loop spec §13 A144: stamp a planned question with the plan it
+    answers (its slot, where its difficulty came from, its target) and tag
+    each distractor with the misconception key the model gave it, kept only
+    when the plan named that key (`quiz_gates.validate_tags`)."""
+    options = question.get("options") or []
+    if options:
+        correct = next((i for i, o in enumerate(options) if o.get("correct")), -1)
+        kept = quiz_gates.validate_tags(
+            tags, options=len(options), correct_index=correct, allowed=plan.allowed_keys
+        )
+        for option, tag in zip(options, kept, strict=True):
+            if tag:
+                option[quiz_gates.TAG_KEY] = tag
+    question[quiz_gates.PLANNED_KEY] = {
+        "slot": spec.slot,
+        "difficulty_source": plan.source,
+        "target": spec.target,
+    }

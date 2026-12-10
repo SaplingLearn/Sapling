@@ -4,8 +4,9 @@ from typing import List, Tuple
 
 from pypdf import PdfReader
 
-from services.archive_limits import check_zip_bounds
-from services.image_safety import open_image, render_pdf_page
+from services.archive_limits import MAX_PPTX_MARKUP, MAX_XLSX_MARKUP, check_office_xml
+from services.image_safety import open_image
+from services.pdf_sandbox import SandboxedPdf
 
 
 #: One Tesseract language code ("eng", "chi_sim"); a request may join a few
@@ -85,28 +86,25 @@ def extract_text_from_pdf_ocr_impl(
     pdf_bytes: bytes, max_pages: int = 20, lang: str = "eng"
 ) -> Tuple[str, int]:
     try:
-        import pypdfium2 as pdfium
         import pytesseract
-        from PIL import Image  # noqa: F401
     except ImportError as e:
         raise RuntimeError(f"OCR library not installed: {e}") from e
 
-    pdf = pdfium.PdfDocument(pdf_bytes)
-    page_count = min(len(pdf), max_pages)
-    chunks: List[str] = []
-    for i in range(page_count):
-        page = pdf[i]
-        pil_image = render_pdf_page(page, scale=2)
-        processed = _preprocess_for_ocr(pil_image)
-        chunks.append(pytesseract.image_to_string(processed, lang=lang, config="--psm 6"))
-        page.close()
+    # pdfium renders in a memory-capped child (P6-U2): a page that needs more
+    # than a scan may use ends that process, not this one, as ImageTooLarge.
+    with SandboxedPdf(pdf_bytes) as pdf:
+        page_count = min(len(pdf), max_pages)
+        chunks: List[str] = []
+        for i in range(page_count):
+            processed = _preprocess_for_ocr(pdf.render(i, scale=2))
+            chunks.append(pytesseract.image_to_string(processed, lang=lang, config="--psm 6"))
     return _clean_text("\n\n".join(chunks)), page_count
 
 
 def extract_text_from_docx_impl(file_bytes: bytes) -> str:
     import mammoth
 
-    check_zip_bounds(file_bytes)  # a DOCX is a zip: refuse a bomb before mammoth inflates it
+    check_office_xml(file_bytes)  # a DOCX is a zip of XML: refuse a bomb before mammoth parses it
     result = mammoth.extract_raw_text(io.BytesIO(file_bytes))
     return _clean_text(result.value)
 
@@ -114,7 +112,8 @@ def extract_text_from_docx_impl(file_bytes: bytes) -> str:
 def extract_text_from_pptx_impl(file_bytes: bytes) -> str:
     from pptx import Presentation
 
-    check_zip_bounds(file_bytes)  # a PPTX is a zip, as above
+    # A PPTX is a zip of XML, as above; lxml needs less per tag than mammoth.
+    check_office_xml(file_bytes, max_markup=MAX_PPTX_MARKUP)
     prs = Presentation(io.BytesIO(file_bytes))
     chunks = []
     for slide in prs.slides:
@@ -125,6 +124,97 @@ def extract_text_from_pptx_impl(file_bytes: bytes) -> str:
                     if line:
                         chunks.append(line)
     return _clean_text("\n".join(chunks))
+
+
+#: Most text one workbook may yield, marker included. A sheet of raw data can
+#: run far past what is worth sending to the document agents; the rest is cut.
+MAX_XLSX_CHARS = 1_000_000
+#: Most cells (an empty row counts as one) openpyxl may hand back across a
+#: workbook. Row tuples are as wide as their last cell's column, so a few KB of
+#: XML can name a cell at column XFD on every row; this bounds the work that
+#: text never reaches. A real sheet is far under it.
+MAX_XLSX_SCANNED_CELLS = 10_000_000
+XLSX_TRUNCATED = "[spreadsheet truncated]"
+
+
+class _XlsxOut:
+    """The text lines so far, refusing any that would pass ``MAX_XLSX_CHARS``
+    once the truncation marker is allowed for."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.size = 0  # len("\n".join(self.lines))
+
+    def fits(self, *new: str) -> bool:
+        added = sum(len(x) + 1 for x in new) - (0 if self.lines else 1)
+        return self.size + added + len(XLSX_TRUNCATED) + 1 <= MAX_XLSX_CHARS
+
+    def add(self, *new: str) -> None:
+        self.size += sum(len(x) + 1 for x in new) - (0 if self.lines else 1)
+        self.lines.extend(new)
+
+    def text(self, truncated: bool = False) -> str:
+        return _clean_text("\n".join(self.lines + ([XLSX_TRUNCATED] if truncated else [])))
+
+
+def _cell_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return " ".join(str(value).split())
+
+
+def _row_line(row) -> str:
+    cells = [_cell_text(v) for v in row]
+    while cells and not cells[-1]:
+        cells.pop()
+    return " | ".join(cells)
+
+
+def _xlsx_text(wb) -> str:
+    out = _XlsxOut()
+    scanned = 0
+    for ws in wb.worksheets:
+        # Ignore the sheet's declared <dimension>: openpyxl pads every row (and
+        # every skipped row) to it, so a tiny file declaring A1:XFD1048576
+        # would expand to billions of cells. Without it a row is as wide as
+        # its own last cell and a skipped row is empty.
+        ws.reset_dimensions()
+        header = [f"Sheet: {ws.title}"] if not out.lines else ["", f"Sheet: {ws.title}"]
+        for row in ws.iter_rows(values_only=True):
+            scanned += max(len(row), 1)
+            if scanned > MAX_XLSX_SCANNED_CELLS:
+                return out.text(truncated=True)
+            if not any(v is not None for v in row):
+                continue
+            line = _row_line(row)
+            if not line:
+                continue
+            new = [*header, line]
+            if not out.fits(*new):
+                return out.text(truncated=True)
+            out.add(*new)
+            header = []
+    return out.text()
+
+
+def extract_text_from_xlsx_impl(file_bytes: bytes) -> str:
+    """Every sheet's non-empty rows as text: a ``Sheet: <name>`` line, then one
+    line per row with its cells joined by `` | ``. Cached formula values are
+    read (``data_only``), never the formulas. Past ``MAX_XLSX_CHARS`` of text
+    or ``MAX_XLSX_SCANNED_CELLS`` of cells the rest is cut and a marker line
+    says so.
+    """
+    from openpyxl import load_workbook
+
+    # An XLSX is a zip of XML, as above; read-only openpyxl streams the sheets.
+    check_office_xml(file_bytes, max_markup=MAX_XLSX_MARKUP)
+    wb = load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
+    try:
+        return _xlsx_text(wb)
+    finally:
+        wb.close()
 
 
 def tesseract_available() -> Tuple[bool, str | None]:

@@ -362,6 +362,33 @@ def test_course_offering_ids_a_truncated_read_is_unknown_not_a_partial_list():
         assert ac.course_offering_ids("course-1") is None
 
 
+def test_course_offering_ids_past_the_cap_counts_the_class_rows_only():
+    """After the offerings sync a large course has a row per registrar section
+    per term and passes the cap on its own. Nothing is filed under those rows,
+    so the class rows are the whole keyspace: the answer is them, not None
+    (None empties the tutor's material search for the course)."""
+    asked = []
+
+    def fake_table(name):
+        t = MagicMock(name=f"table({name})")
+
+        def select_with_count(columns, filters=None, limit=None, **_kw):
+            asked.append(dict(filters or {}))
+            if "source" in (filters or {}):
+                return [{"id": "class-fall"}, {"id": "class-spring"}], 2
+            return [{"id": f"section-{i}"} for i in range(limit)], 260
+
+        t.select_with_count.side_effect = select_with_count
+        return t
+
+    with patch.object(ac, "table", side_effect=fake_table):
+        assert ac.course_offering_ids("course-1") == ["class-fall", "class-spring"]
+    assert asked == [
+        {"course_id": "eq.course-1"},
+        {"course_id": "eq.course-1", "source": "is.null"},
+    ]
+
+
 def test_user_offering_ids_for_course_keeps_its_own_raising_read():
     """The two resolvers look alike and deliberately do not share a read.
     This one has no tri-state to express "couldn't tell", so it lets the read
@@ -497,9 +524,17 @@ def test_semesters_route_exposes_server_current_term():
     from fastapi.testclient import TestClient
     from main import app
     with patch("routes.academics.list_terms", return_value=[{"id": "spring-2026"}]), \
-         patch("routes.academics.current_term", return_value={"id": "spring-2026"}):
+         patch("routes.academics.current_term", return_value={"id": "spring-2026"}), \
+         patch("routes.academics.onboarding_term", return_value={"id": "fall-2026"}), \
+         patch("routes.academics.check_term_cover", return_value=200):
         body = TestClient(app).get("/api/semesters").json()
-    assert body == {"semesters": [{"id": "spring-2026"}], "current_term_id": "spring-2026"}
+    assert body == {
+        "semesters": [{"id": "spring-2026"}],
+        "current_term_id": "spring-2026",
+        # The term a course added now lands in: the upcoming one once the
+        # current term has ended (academics.onboarding_term).
+        "enroll_term_id": "fall-2026",
+    }
 
 
 def test_semesters_route_current_term_null_when_unseeded():

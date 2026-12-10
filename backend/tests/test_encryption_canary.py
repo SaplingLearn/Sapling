@@ -269,6 +269,9 @@ WRITE_SCRIPTS = [
     "db/seed_showcase.py",
     "db/seed_local_rich.py",
     "db/seed_local_study.py",
+    "db/seed_showcase_loop.py",
+    "db/seed_local_artifacts.py",
+    "db/seed_sec_personas.py",
     "db/e2e_staging_http.py",
     "scripts/backfill_encrypt_chunk_text.py",
     "scripts/ingest_catalog.py",
@@ -278,6 +281,10 @@ WRITE_SCRIPTS = [
     "scripts/dedupe_course_chunks.py",
     "scripts/move_unapproved_users_to_waitlist.py",
     "scripts/retire_gradescope_passwords.py",
+    "scripts/seed_learning_check_beats.py",
+    "scripts/seed_learning_close_beat.py",
+    "scripts/seed_learning_goal_journey.py",
+    "scripts/seed_learning_teach_prompts.py",
 ]
 
 
@@ -285,7 +292,7 @@ WRITE_SCRIPTS = [
 def test_every_write_script_calls_the_guard(path):
     from pathlib import Path
 
-    src = (Path(__file__).resolve().parents[1] / path).read_text()
+    src = (Path(__file__).resolve().parents[1] / path).read_text(encoding="utf-8")
     assert "abort_unless_key_verified(" in src, f"{path} writes encrypted data without the key check"
 
 
@@ -302,6 +309,6 @@ def test_no_unguarded_encrypting_script():
             rel = f.relative_to(root).as_posix()
             if rel.startswith("db/archive/") or "__pycache__" in rel:
                 continue
-            if "if __name__" in f.read_text() and pattern.search(f.read_text()):
+            if "if __name__" in f.read_text(encoding="utf-8") and pattern.search(f.read_text(encoding="utf-8")):
                 found.add(rel)
     assert found <= set(WRITE_SCRIPTS), sorted(found - set(WRITE_SCRIPTS))

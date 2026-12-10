@@ -351,7 +351,7 @@ staging has held step 6 for at least a day. Before step 1 on an environment,
 
 Re-run the cross-user matrix against the environment's own data whenever you
 like (`dotenv -f .env.staging run -- python -m db.e2e_staging_http` exercises
-the HTTP surface; the matrix itself runs in CI on every PR, §1).
+the HTTP surface; the matrix itself runs in CI on every PR that touches `backend/`, `supabase/` or `scripts/` and on every push to `main`, §1).
 
 ## 7. Kill switch and rollback
 
@@ -478,4 +478,4 @@ The router-level ones, reviewed for this rollout:
 | `GET /api/profile/{user_id}` | No. It serves anonymous viewers (no subject: a 500 under enforce), reads another user's rows and creates their missing settings/profile rows; visibility is applied in code. `/{user_id}/roles` (another user's `user_roles`) and `/username/check` (other users' usernames) likewise. |
 | `/api/careers`, `/api/newsletter`, `/api/email` | No: public, no session, and their tables (`job_applications`, `newsletter_emails`, `email_*`) are service-only. |
 | `/api/internal/*` | No: server-to-server bearer tokens, no session; `canopy_metrics()` and the account copy are service-role only. |
-| `/api/admin/*` | No: cross-user by design. `admin_service_route` re-checks admin before marking, so a handler that forgot `require_admin` never runs service-scoped for a student. |
+| `/api/admin/*` | No: cross-user by design. `admin_service_route` checks admin on every request, whatever the flag (P1-05), so a handler that forgot `require_admin` never runs service-scoped for a student. |

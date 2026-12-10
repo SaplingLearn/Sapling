@@ -4,7 +4,7 @@
  *
  * `quiz.spec.ts` / `quiz-journeys.spec.ts` (D2) pin the quiz's own three
  * screens. This file pins everything the redesign reaches into and could
- * silently break: the tree's node panel and its new `?node=` return path, the
+ * silently break: the graph's concept card and its `?node=` return path, the
  * gamification read that feeds the results screen's XP line, the achievement
  * counter submit bumps, the tutor handoff that used to throw the attempt away,
  * the notetaker's disabled-until-linked gate, and semester scoping over deep
@@ -21,7 +21,7 @@
  *
  * The scripted quiz is a fixed three questions whose correct labels are B, C, A
  * (`agents/function_handlers_e2e.py::E2E_QUIZ_CORRECT_LABELS`) and the tutor
- * always answers `E2E_TUTOR_REPLY`. Both constants are mirrored in
+ * answers the loop's `E2E_LOOP_TUTOR_REPLY`. The constants are mirrored in
  * `support/quizStack.ts` — KEEP IN SYNC. Every journey asserts the scripted stem
  * before it answers, which doubles as the loud guard that the stack really is in
  * function mode rather than talking to live Gemini.
@@ -38,16 +38,22 @@ import {
   NOTE_CS_WEEK1_TITLE,
   SEEDED_RECURSION_ATTEMPT,
   SEEDED_RECURSION_MASTERY,
-  TUTOR_REPLY,
+  ASK_PANEL_REPLY_TAIL,
   answerAtEnd,
   chooseOption,
+  expectAskReply,
+  expectAskedAnswerKeepsItsCredit,
+  expectQuizAskSession,
   primeQuizBrowser,
   scriptedStem,
 } from "./support/quizStack";
+import { bktAfterCorrect, explanationOf, optionTextOf } from "./support/quiz";
 import { USER_ACTIVE } from "./support/stack";
 
-/** routes/quiz.py: 3 correct of 3 → delta = 3 × 0.03 = +0.09. */
-const ALL_CORRECT_DELTA = 3 * 0.03;
+/** PKG-14b (spec §11.2): 3 unassisted `mc` corrects from the node's stored
+ *  score (no learner_state row: BKT starts from it, #866 K03) —
+ *  the quiz has no legacy path after the cutover. */
+const ALL_CORRECT_AFTER = bktAfterCorrect(SEEDED_RECURSION_MASTERY, 3);
 
 /** The one attempt row this journey created — the seeded baseline attempts are
  *  namespaced `rich-*` and the route mints uuid4 ids. */
@@ -68,18 +74,20 @@ async function masteryOf(nodeId: string): Promise<number> {
 }
 
 // ───────────────────────────────────────────────────────────────────────────
-// 1. The tree round trip
+// 1. The graph round trip
 // ───────────────────────────────────────────────────────────────────────────
 
 /**
- * The loop the redesign exists to close (R-10 / C1): leave the tree from a
- * node, take the quiz, and come BACK to that node's open panel with the result
- * on it. Before #537 every quiz exit pushed a hardcoded `/learn`.
+ * The loop the redesign exists to close (R-10 / C1): leave the graph from a
+ * concept, take the quiz, and come BACK to that concept's open card with the
+ * result on it. Before #537 every quiz exit pushed a hardcoded `/learn`. (The
+ * Tree page this started from is gone, #950: its tools are the dashboard's
+ * concept card.)
  *
- * Three separate proofs that mastery moved: the DB score, the panel's new
+ * Three separate proofs that mastery moved: the DB score, the card's new
  * Recent-quizzes row, and the results screen the student actually saw.
  */
-test("a quiz launched from the tree moves mastery and returns to the node panel", async ({
+test("a quiz launched from the graph's concept card moves mastery and returns to that card", async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -90,31 +98,32 @@ test("a quiz launched from the tree moves mastery and returns to the node panel"
 
   await primeQuizBrowser(page);
 
-  // `?node=<id>` is the focus param C1 added — the tree selects that node
-  // exactly as a tap would, which is what makes it a usable return path.
-  await page.goto(`/tree?node=${NODE_RECURSION}`);
-  await expect(page.getByRole("heading", { name: NODE_RECURSION_NAME })).toBeVisible();
+  // `?node=<id>` is the focus param C1 added — the dashboard opens that
+  // concept's card exactly as a click would, which makes it a return path.
+  await page.goto(`/dashboard?node=${NODE_RECURSION}`);
+  const card = page.getByTestId("stage-concept-card");
+  await expect(card).toHaveAttribute("data-card-state", "open", { timeout: 30_000 });
+  await expect(card.getByRole("heading", { name: NODE_RECURSION_NAME })).toBeVisible();
 
-  const recent = page.getByTestId("tree-node-recent-quizzes");
+  const recent = card.getByTestId("stage-concept-card-quizzes");
   await expect(recent).toBeVisible();
   // The seeded baseline attempt is already there, so "a new row appeared" is a
   // real delta rather than "the block finally rendered".
-  await expect(page.getByTestId(`tree-node-recent-quiz-${SEEDED_RECURSION_ATTEMPT}`)).toBeVisible();
+  await expect(card.getByTestId(`stage-concept-card-quiz-${SEEDED_RECURSION_ATTEMPT}`)).toBeVisible();
 
-  await page.getByRole("button", { name: "Quick quiz" }).click();
+  await card.getByTestId("tree-node-action-quiz").click();
 
-  // The href the panel builds carries the origin AND the way back (§6).
+  // The href the card builds carries the origin AND the way back (§6).
   await expect(page).toHaveURL(/\/quiz\?/);
   const entry = new URL(page.url()).searchParams;
   expect(entry.get("concept")).toBe(NODE_RECURSION);
-  expect(entry.get("from")).toBe("tree");
-  expect(entry.get("return")).toBe(`/tree?node=${NODE_RECURSION}`);
+  expect(entry.get("from")).toBe("dashboard");
+  expect(entry.get("return")).toBe(`/dashboard?node=${NODE_RECURSION}`);
 
-  // Quiz home opens on the deep-linked concept, badged with where it came from.
+  // Quiz home opens on the deep-linked concept.
   const proposal = page.getByTestId("quiz-proposal");
   await expect(proposal).toBeVisible({ timeout: 30_000 });
   await expect(proposal).toContainText(NODE_RECURSION_NAME);
-  await expect(proposal).toContainText("From your tree");
 
   await page.getByTestId("quiz-start").click();
   await answerAtEnd(page, CORRECT_LABELS);
@@ -124,10 +133,10 @@ test("a quiz launched from the tree moves mastery and returns to the node panel"
   await expect(page.getByTestId("quiz-results-score")).toHaveText("3 of 3 correct");
   await expect(page.getByTestId("quiz-results-perfect")).toBeVisible();
 
-  // ── DB: the score really moved, by exactly the all-correct delta ─────────
+  // ── DB: the score really moved, to exactly the all-correct posterior ─────
   const masteryAfter = await masteryOf(NODE_RECURSION);
   expect(masteryAfter).toBeGreaterThan(masteryBefore);
-  expect(masteryAfter).toBeCloseTo(SEEDED_RECURSION_MASTERY + ALL_CORRECT_DELTA, 10);
+  expect(masteryAfter).toBeCloseTo(ALL_CORRECT_AFTER, 5);
 
   const attempts = await appAttemptsFor(NODE_RECURSION);
   expect(attempts).toHaveLength(1);
@@ -137,19 +146,24 @@ test("a quiz launched from the tree moves mastery and returns to the node panel"
 
   // ── The exit honours the origin ──────────────────────────────────────────
   const back = page.getByTestId("quiz-back-to-source");
-  await expect(back).toHaveText("Back to your tree");
+  await expect(back).toHaveText("Back to dashboard");
   await back.click();
-  await expect(page).toHaveURL(new RegExp(`/tree\\?node=${NODE_RECURSION}$`));
+  await expect(page).toHaveURL(new RegExp(`/dashboard\\?node=${NODE_RECURSION}$`));
 
-  // ── …and the panel it lands on shows the attempt that just happened ──────
-  await expect(page.getByRole("heading", { name: NODE_RECURSION_NAME })).toBeVisible();
-  const newRow = page.getByTestId(`tree-node-recent-quiz-${attemptId}`);
+  // ── …and the card it lands on shows the attempt that just happened ───────
+  const backCard = page.getByTestId("stage-concept-card");
+  await expect(backCard).toHaveAttribute("data-card-state", "open", { timeout: 30_000 });
+  await expect(backCard.getByRole("heading", { name: NODE_RECURSION_NAME })).toBeVisible();
+  const newRow = backCard.getByTestId(`stage-concept-card-quiz-${attemptId}`);
   await expect(newRow).toBeVisible({ timeout: 30_000 });
   await expect(newRow).toContainText("3/3");
-  // `formatMasteryDelta` renders +9% for 0.25 → 0.34. The sign is the point:
-  // an all-correct quiz can never render a negative move.
-  await expect(newRow).toContainText("+9% mastery");
-  await expect(page.getByTestId(`tree-node-recent-quiz-${SEEDED_RECURSION_ATTEMPT}`)).toBeVisible();
+  // `formatMasteryDelta` renders the attempt's p_delta (p_after − p_before of
+  // the evidence, from the seeded 0.25: #866 K03). The sign is the point: an
+  // all-correct quiz can never render a negative move.
+  await expect(newRow).toContainText(
+    `+${Math.round((ALL_CORRECT_AFTER - SEEDED_RECURSION_MASTERY) * 100)}%`,
+  );
+  await expect(backCard.getByTestId(`stage-concept-card-quiz-${SEEDED_RECURSION_ATTEMPT}`)).toBeVisible();
 });
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -263,7 +277,7 @@ test("Ask about this seeds the tutor, streams, and leaves the attempt intact", a
   await chooseOption(page, "A");
   await page.getByTestId("quiz-submit-answer").click();
   await expect(page.getByTestId("quiz-review-verdict")).toContainText(
-    "Not quite — the answer is B.",
+    "Not quite. The answer is B.",
   );
 
   await page.getByTestId("quiz-ask").click();
@@ -275,28 +289,32 @@ test("Ask about this seeds the tutor, streams, and leaves the attempt intact", a
   const seed = page.getByTestId("quiz-ask-seed");
   await expect(seed).toContainText(scriptedStem(1));
   await expect(seed).toContainText("You chose A ·");
-  await expect(seed).toContainText("Q1 option A");
+  await expect(seed).toContainText(optionTextOf(1, "A"));
   await expect(seed).toContainText("The answer is B ·");
-  await expect(seed).toContainText("Q1 option B");
-  await expect(seed).toContainText(
-    "Scripted E2E fixture: option B is the marked answer for question 1.",
-  );
+  await expect(seed).toContainText(optionTextOf(1, "B"));
+  await expect(seed).toContainText(explanationOf(1, "B"));
 
-  // The streamed reply, byte-for-byte the function-mode constant.
-  await expect(sheet.getByText(TUTOR_REPLY)).toHaveCount(1, { timeout: 60_000 });
+  // The streamed reply, byte-for-byte the function-mode constant: the loop
+  // opener's turn.
+  await expectAskReply(sheet, 60_000);
+  await expect(sheet.getByText(ASK_PANEL_REPLY_TAIL)).toHaveCount(1, { timeout: 60_000 });
+  // Spec §13 A99: a quiz-ask session — the help on question 1 is recorded, and
+  // the session teaches from the first turn instead of probing,
+  // which is why the follow-up below is served rather than 409'd.
+  const askedHash = await expectQuizAskSession(USER_ACTIVE);
 
   // A follow-up streams again into the same session.
   await page.getByTestId("quiz-ask-input").fill("Can you give me one more example?");
   await page.getByTestId("quiz-ask-send").click();
   await expect(sheet).toContainText("Can you give me one more example?");
-  await expect(sheet.getByText(TUTOR_REPLY)).toHaveCount(2, { timeout: 60_000 });
+  await expect(sheet.getByText(ASK_PANEL_REPLY_TAIL)).toHaveCount(2, { timeout: 60_000 });
 
   // ── Closing puts the student back on the exact same item ─────────────────
   await page.getByTestId("quiz-ask-panel-close").click();
   await expect(sheet).toHaveCount(0);
   await expect(panel).toContainText(scriptedStem(1));
   await expect(page.getByTestId("quiz-review-verdict")).toContainText(
-    "Not quite — the answer is B.",
+    "Not quite. The answer is B.",
   );
 
   // …and the attempt is still open in the database, not orphaned or scored.
@@ -323,6 +341,8 @@ test("Ask about this seeds the tutor, streams, and leaves the attempt intact", a
   expect(finished.id).toBe(midAttempt.id);
   expect(finished.completed_at).not.toBeNull();
   expect(Number(finished.score)).toBe(2);
+  // …and its evidence on the asked question keeps its credit: the Ask came after the answer was locked (A99, #866 K20).
+  await expectAskedAnswerKeepsItsCredit(NODE_RECURSION, askedHash);
 
   // ── The handoff was real: the tutor now lists the session it opened ──────
   const sessionsAfter = await page.request.get(`/api/learn/sessions/${USER_ACTIVE}?limit=50`);
@@ -437,14 +457,14 @@ test("a deep link outside the active semester toasts and falls back to the ordin
   await expect(proposal).toBeVisible();
   await expect(proposal).not.toContainText(NODE_BIO_DNA_NAME);
 
-  // The topic list beside it groups only the in-scope courses.
+  // The topic list beside it groups only the in-scope courses. Since #849 a
+  // group is headed by its course name alone (the code is on the filter pill).
   const list = page.getByTestId("quiz-pick-list");
   await expect(list).toBeVisible();
-  // Groups are headed by the course NAME (the code and colour live on the
-  // filter pills above the list since #849).
-  await expect(list).toContainText("Introduction to Computer Science");
-  await expect(list).toContainText("Linear Algebra");
+  await expect(list.getByRole("heading", { name: "Introduction to Computer Science" })).toBeVisible();
+  await expect(list.getByRole("heading", { name: "Linear Algebra" })).toBeVisible();
   await expect(list).not.toContainText("Cell Biology");
+  await expect(list).not.toContainText("BIO110");
   await expect(page.getByTestId(`quiz-pick-${NODE_BIO_DNA}`)).toHaveCount(0);
   // Recursion is in scope: it is a row in the list unless it is the concept
   // already on the card, which the list does not offer twice.
@@ -473,7 +493,7 @@ test("All semesters resolves the same deep link to its concept card", async ({ p
 /**
  * `QUIZ_SHOTS=<dir> npx playwright test e2e/quiz-integration.spec.ts -g screenshots`
  *
- * Skipped by default so CI and every ordinary local run stay artifact-free; the
+ * Skipped by default so every ordinary run stays artifact-free; the
  * shots are a review aid, not an assertion. Uses the real app against the real
  * stack at the review viewport (1440×900).
  */
@@ -487,7 +507,7 @@ test("screenshots for the lead", async ({ page }) => {
   // screen's missed list has something in it.
   await primeQuizBrowser(page, { feedback: "as-you-go" });
 
-  await page.goto(`/quiz?concept=${NODE_RECURSION}&from=tree&return=%2Ftree`);
+  await page.goto(`/quiz?concept=${NODE_RECURSION}&from=dashboard&return=%2Fdashboard`);
   await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: 30_000 });
   // The definition paragraph arrives from an agent call (R-8), so the card
   // settles a beat after Start becomes clickable. Wait for the function-mode
@@ -515,7 +535,7 @@ test("screenshots for the lead", async ({ page }) => {
   await chooseOption(page, "B");
   await page.getByTestId("quiz-submit-answer").click();
   await expect(page.getByTestId("quiz-review-verdict")).toContainText(
-    "Not quite — the answer is C.",
+    "Not quite. The answer is C.",
   );
   await expect(page.getByTestId("quiz-ask")).toBeVisible();
   await page.screenshot({ path: `${dir}/shot-answered.png`, fullPage: false });

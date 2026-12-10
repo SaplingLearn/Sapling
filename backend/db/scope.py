@@ -258,16 +258,24 @@ def service_route(request: Request) -> None:
 
 
 def admin_service_route(request: Request) -> None:
-    """``Depends`` for admin routers: service role, but once the flag is past
-    ``off`` it re-checks admin first, so a handler that forgot
-    ``require_admin`` never runs service-scoped for a student. Under ``off``
-    it only marks (no extra read, nothing changes)."""
-    state = _state_of(request)
-    state[SCOPE_KEY] = SERVICE
-    if request_mode(state) != OFF:
-        from services import auth_guard
+    """``Depends`` for admin routers: marks the request service-scoped, then
+    checks admin (``auth_guard.require_admin``) on EVERY request, whatever the
+    ``db_user_scope`` variant (security review P1-05). A handler that forgot
+    its own ``require_admin`` therefore never runs for a student: anonymous
+    -> 401, signed in but not an admin -> 403, an admin past the reauth
+    window -> 401 ``reauth_required``.
 
-        auth_guard.require_admin(request)
+    The mark comes first because the check reads ``user_roles`` (under
+    ``service_scope``). This is the baseline only: a destructive handler still
+    calls ``require_admin_recent`` itself for the shorter window. Sync on
+    purpose: FastAPI runs a ``def`` dependency in the threadpool, so the role
+    read never blocks the event loop of an ``async def`` handler.
+    ``tests/test_admin_routes_guarded.py`` holds every ``/api/admin`` route to
+    it."""
+    _state_of(request)[SCOPE_KEY] = SERVICE
+    from services import auth_guard
+
+    auth_guard.require_admin(request)
 
 
 # ── Header resolution (called by db/connection.py::_scope_headers) ──────────

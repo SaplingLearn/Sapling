@@ -11,38 +11,37 @@ import {
   type HypotheticalScore,
   type SliderRowValues,
 } from "./predictorRow";
+import { Button, Toggle } from "@/components/ui";
 
 interface Props {
-  open: boolean;
-  onToggle: () => void;
   ungradedAssignments: GradedAssignment[];
   categories: GradeCategory[];
   hypotheticals: Map<string, HypotheticalScore>;
   onHypotheticalChange: (id: string, score: HypotheticalScore) => void;
   onReset: () => void;
-  predictedPercent: number | null;
-  predictedLetter: string | null;
   isCurved: boolean;
   predictorCurveEnabled: boolean;
   onTogglePredictorCurve: () => void;
 }
 
+/**
+ * "Predict your grade": a section of the course page, always open. Each
+ * ungraded assignment gets a slider; the first score tried makes a prediction
+ * (the masthead's Predicted grade, the dashed composition bar), and Reset
+ * clears them. Nothing here is saved.
+ */
 export function GradePredictorPanel({
-  open,
-  onToggle,
   ungradedAssignments,
   categories,
   hypotheticals,
   onHypotheticalChange,
   onReset,
-  predictedPercent,
-  predictedLetter,
   isCurved,
   predictorCurveEnabled,
   onTogglePredictorCurve,
 }: Props) {
   const catMap = React.useMemo(
-    () => new Map(categories.map((c) => [c.id, c.name])),
+    () => new Map<string | null, string>(categories.map((c) => [c.id, c.name])),
     [categories],
   );
 
@@ -53,192 +52,56 @@ export function GradePredictorPanel({
         (a.points_possible !== null && (a.points_possible as number) > 0) ||
         (hypotheticals.get(a.id)?.possible ?? 0) > 0,
     );
-
-  if (ungradedAssignments.length === 0) {
-    return (
-      <div
-        style={{
-          borderTop: "1px solid var(--border)",
-          padding: "10px 0",
-          fontSize: 12,
-          color: "var(--text-muted)",
-          fontFamily: "var(--font-sans)",
-        }}
-      >
-        Predict your grade by adding an unscored assignment.
-      </div>
-    );
-  }
+  const count = ungradedAssignments.length;
 
   return (
-    <div style={{ marginBottom: "var(--pad-xl)" }}>
-      {/* Toggle row */}
-      <button
-        type="button"
-        onClick={onToggle}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          width: "100%",
-          padding: "10px 0",
-          background: "none",
-          border: 0,
-          borderTop: "1px solid var(--border)",
-          borderBottom: open ? "none" : "1px solid var(--border)",
-          cursor: "pointer",
-          textAlign: "left",
-          fontFamily: "var(--font-sans)",
-        }}
-      >
-        <span
-          style={{
-            display: "inline-block",
-            transition: "transform 0.2s",
-            transform: open ? "rotate(0deg)" : "rotate(-90deg)",
-            color: "var(--accent)",
-            fontSize: 13,
-          }}
-        >
-          ▾
-        </span>
-        <span style={{ fontSize: 13, fontWeight: 500, color: "var(--accent)" }}>
-          Predict My Grade
-        </span>
-        <span style={{ fontSize: 11, color: "var(--text-dim)" }}>
-          Set hypothetical scores for {ungradedAssignments.length} ungraded assignment
-          {ungradedAssignments.length !== 1 ? "s" : ""}
-        </span>
-      </button>
-
-      {open && (
-        <PredictorBody
-          ungradedAssignments={ungradedAssignments}
-          catMap={catMap}
-          hypotheticals={hypotheticals}
-          onHypotheticalChange={onHypotheticalChange}
-          onReset={onReset}
-          predictedPercent={predictedPercent}
-          predictedLetter={predictedLetter}
-          allHaveTotal={allHaveTotal}
-          isCurved={isCurved}
-          predictorCurveEnabled={predictorCurveEnabled}
-          onTogglePredictorCurve={onTogglePredictorCurve}
-        />
-      )}
-    </div>
-  );
-}
-
-function PredictorBody({
-  ungradedAssignments,
-  catMap,
-  hypotheticals,
-  onHypotheticalChange,
-  onReset,
-  predictedPercent: _predictedPercent,
-  predictedLetter: _predictedLetter,
-  allHaveTotal,
-  isCurved,
-  predictorCurveEnabled,
-  onTogglePredictorCurve,
-}: {
-  ungradedAssignments: GradedAssignment[];
-  catMap: Map<string | null, string>;
-  hypotheticals: Map<string, HypotheticalScore>;
-  onHypotheticalChange: (id: string, score: HypotheticalScore) => void;
-  onReset: () => void;
-  predictedPercent: number | null;
-  predictedLetter: string | null;
-  allHaveTotal: boolean;
-  isCurved: boolean;
-  predictorCurveEnabled: boolean;
-  onTogglePredictorCurve: () => void;
-}) {
-  return (
-    <div
-      style={{
-        background: "var(--bg-subtle)",
-        border: "1px solid var(--border)",
-        borderRadius: "var(--r-md)",
-        padding: "var(--pad-md) var(--pad-lg)",
-        marginTop: 8,
-      }}
-    >
-      {/* Header */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 16,
-          paddingBottom: 12,
-          borderBottom: "1px solid var(--border)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span
-            className="mono"
-            style={{ fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--text-muted)" }}
-          >
-            {!allHaveTotal ? "Set totals to enable prediction" : "Hypothetical Scores"}
+    <section className="mb-11" data-testid="gradebook-predictor">
+      <div className="flex items-baseline justify-between gap-4 flex-wrap pb-3 border-b border-b-border">
+        <div className="flex items-baseline gap-4 min-w-0 flex-wrap">
+          <span className="mono text-sm text-text-muted font-semibold">Predict your grade</span>
+          <span className="text-sm text-text-dim">
+            {count === 0
+              ? "Add an assignment without a score to try one here."
+              : allHaveTotal
+                ? `Try scores for ${count} ungraded assignment${count !== 1 ? "s" : ""}. Nothing is saved.`
+                : "Set each assignment's total to predict your grade."}
           </span>
-          {isCurved && (
-            <div style={{ display: "flex", background: "var(--bg)", borderRadius: 20, padding: 2, border: "1px solid var(--border)" }}>
-              {(["Raw", "Curved"] as const).map((mode) => {
-                const active = mode === "Curved" ? predictorCurveEnabled : !predictorCurveEnabled;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={active ? undefined : onTogglePredictorCurve}
-                    style={{
-                      padding: "3px 10px",
-                      borderRadius: 18,
-                      fontSize: 10,
-                      fontWeight: 500,
-                      background: active ? "var(--accent)" : "transparent",
-                      color: active ? "#fff" : "var(--text-dim)",
-                      border: 0,
-                      cursor: active ? "default" : "pointer",
-                      fontFamily: "var(--font-sans)",
-                    }}
-                  >
-                    {mode}
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
-        <button
-          type="button"
-          onClick={onReset}
-          className="btn"
-          style={{ padding: "4px 12px", fontSize: 12, background: "#fff" }}
-        >
-          Reset All
-        </button>
+        {count > 0 && (isCurved || hypotheticals.size > 0) && (
+          <div className="flex items-center gap-4">
+            {isCurved && (
+              <Toggle
+                size="sm"
+                testid="gradebook-predictor-curve"
+                options={[{ value: "raw", label: "Raw" }, { value: "curved", label: "Curved" }]}
+                value={predictorCurveEnabled ? "curved" : "raw"}
+                onChange={(mode) => { if ((mode === "curved") !== predictorCurveEnabled) onTogglePredictorCurve(); }}
+              />
+            )}
+            {hypotheticals.size > 0 && (
+              <Button variant="link" className="text-sm" onClick={onReset}>
+                Reset
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Per-assignment slider rows */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        {ungradedAssignments.map((a) => (
-          <AssignmentSliderRow
-            key={a.id}
-            assignment={a}
-            categoryName={catMap.get(a.category_id) ?? "Uncategorized"}
-            hyp={hypotheticals.get(a.id) ?? null}
-            isCurved={predictorCurveEnabled}
-            onChange={(score) => onHypotheticalChange(a.id, score)}
-          />
-        ))}
-      </div>
-
-      <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 14, marginBottom: 0 }}>
-        Scores shown are hypothetical only. Nothing is saved until you enter grades above.
-      </p>
-    </div>
+      {count > 0 && (
+        <div className="flex flex-col gap-0.5">
+          {ungradedAssignments.map((a) => (
+            <AssignmentSliderRow
+              key={a.id}
+              assignment={a}
+              categoryName={catMap.get(a.category_id) ?? "Uncategorized"}
+              hyp={hypotheticals.get(a.id) ?? null}
+              isCurved={predictorCurveEnabled}
+              onChange={(score) => onHypotheticalChange(a.id, score)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -277,14 +140,7 @@ function AssignmentSliderRow({
   // mounted as components) so the element tree is exactly the inline one.
   return (
     <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "minmax(0, 1fr) minmax(160px, 220px) auto",
-        gap: 12,
-        alignItems: "center",
-        padding: "10px 0",
-        borderBottom: "1px solid var(--border)",
-      }}
+      className="grid grid-cols-[minmax(0,_1fr)_minmax(160px,_220px)_auto] gap-3 items-center py-2.5 px-0 border-b border-b-border"
     >
       {renderRowMeta(assignment, categoryName, row)}
       {renderEarnedSlider(row, handleEarnedChange)}
@@ -298,31 +154,21 @@ function AssignmentSliderRow({
 /** Name + meta column. */
 function renderRowMeta(assignment: GradedAssignment, categoryName: string, row: SliderRowValues) {
   return (
-    <div style={{ minWidth: 0 }}>
+    <div className="min-w-0">
       <div
-        style={{
-          fontFamily: "var(--font-serif)",
-          fontSize: 13,
-          fontWeight: 500,
-          color: "var(--text)",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
+        className="font-serif text-md font-medium text-text overflow-hidden text-ellipsis whitespace-nowrap"
       >
         {assignment.title}
       </div>
       <div
-        className="mono"
-        style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}
+        className="mono text-xs text-text-dim mt-0.5"
       >
         {categoryName}
         {dueSuffix(assignment.due_date)}
       </div>
       {!row.hasTotal && (
         <div
-          className="mono"
-          style={{ fontSize: 11, color: "var(--err)", marginTop: 3, fontWeight: 500 }}
+          className="mono text-xs text-err mt-[3px] font-medium"
         >
           ⚠ No Total Score
         </div>
@@ -334,7 +180,7 @@ function renderRowMeta(assignment: GradedAssignment, categoryName: string, row: 
 /** Slider column. */
 function renderEarnedSlider(row: SliderRowValues, onEarned: (val: number) => void) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+    <div className="flex flex-col gap-[3px]">
       <input
         type="range"
         min={0}
@@ -342,16 +188,10 @@ function renderEarnedSlider(row: SliderRowValues, onEarned: (val: number) => voi
         step="any"
         value={row.earned}
         onChange={(e) => onEarned(Number(e.target.value))}
-        style={{ width: "100%", accentColor: "var(--accent)" }}
+        className="w-full accent-accent"
       />
       <div
-        className="mono"
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          fontSize: 9,
-          color: "var(--text-muted)",
-        }}
+        className="mono flex justify-between text-[9px] text-text-muted"
       >
         <span>0</span>
         <span>{row.hasTotal ? `${row.possible} pts` : "— pts"}</span>
@@ -369,28 +209,19 @@ function renderScoreInputs(
   onPossible: (val: number) => void,
 ) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
+    <div className="flex items-center gap-1 whitespace-nowrap">
       <input
         type="number"
         value={row.earned}
         min={0}
         step="any"
         onChange={(e) => { const v = parseFinite(e.target.value); if (v !== null) onEarned(v); }}
-        style={{
-          width: 52,
-          padding: "4px 6px",
-          border: "1px solid var(--border)",
-          borderRadius: 6,
-          textAlign: "right",
-          fontSize: 13,
-          fontFamily: "var(--font-mono)",
-        }}
+        className="w-13 py-1 px-1.5 border border-border rounded-sm text-right text-md font-sans"
       />
-      <span style={{ color: "var(--text-muted)", fontSize: 12 }}>/</span>
+      <span className="text-text-muted text-sm">/</span>
       {row.hasSetTotal ? (
         <span
-          className="mono"
-          style={{ fontSize: 13, color: "var(--text-muted)", minWidth: 32 }}
+          className="mono text-md text-text-muted min-w-8"
         >
           {assignment.points_possible}
         </span>
@@ -405,16 +236,7 @@ function renderScoreInputs(
             const v = Number(e.target.value);
             if (v > 0) onPossible(v);
           }}
-          style={{
-            width: 46,
-            padding: "4px 6px",
-            border: "1px dashed var(--border)",
-            borderRadius: 6,
-            textAlign: "right",
-            fontSize: 12,
-            fontFamily: "var(--font-mono)",
-            background: "var(--bg)",
-          }}
+          className="w-11.5 py-1 px-1.5 border border-dashed border-border rounded-sm text-right text-sm font-sans bg-bg"
         />
       )}
     </div>
@@ -430,23 +252,15 @@ function renderCurveStats(
 ) {
   return (
     <div
-      style={{
-        gridColumn: "1 / -1",
-        display: "flex",
-        gap: 8,
-        alignItems: "center",
-        marginTop: 6,
-        paddingTop: 6,
-        borderTop: "1px dashed var(--border)",
-      }}
+      className="[grid-column:1_/_-1] flex gap-2 items-center mt-1.5 pt-1.5 [border-top:1px_dashed_var(--border)]"
     >
-      <span className="mono" style={{ fontSize: 10, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
+      <span className="mono text-2xs text-text-muted whitespace-nowrap">
         Bell Curve:
       </span>
       {renderCurveField("Class Avg", assignment.curve_class_mean, hyp?.curveClassMean, (v) => emit({ curveClassMean: v }))}
       {renderCurveField("SD", assignment.curve_class_sd, hyp?.curveClassSd, (v) => emit({ curveClassSd: v }))}
       {(row.curveClassMean !== null || row.curveClassSd !== null) && (
-        <span className="mono" style={{ fontSize: 10, color: "var(--accent)", marginLeft: 2 }}>
+        <span className="mono text-2xs text-accent ml-0.5">
           ✓ Curve Active
         </span>
       )}
@@ -462,8 +276,8 @@ function renderCurveField(
   onValue: (v: number | null) => void,
 ) {
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11 }}>
-      <span style={{ color: "var(--text-dim)" }}>{label}</span>
+    <label className="flex items-center gap-1 text-xs">
+      <span className="text-text-dim">{label}</span>
       <input
         type="number"
         min={0}
@@ -475,13 +289,9 @@ function renderCurveField(
           const v = parseCurvePercent(e.target.value);
           if (v !== undefined) onValue(v);
         }}
-        style={{
-          width: 44, padding: "2px 4px", border: "1px solid var(--accent-border)",
-          borderRadius: 4, textAlign: "right", fontSize: 11,
-          fontFamily: "var(--font-mono)", background: "var(--accent-soft)",
-        }}
+        className="w-11 py-0.5 px-1 border border-accent-border rounded-xs text-right text-xs font-sans bg-accent-soft"
       />
-      <span style={{ color: "var(--text-muted)" }}>%</span>
+      <span className="text-text-muted">%</span>
     </label>
   );
 }
