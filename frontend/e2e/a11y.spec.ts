@@ -173,7 +173,7 @@ test("library", async ({ page }) => {
 async function scanStudyHub(page: Page) {
   await page.goto("/study");
   await expect(page.getByTestId("readiness-pct")).toHaveText(/^\d+%$/, { timeout: 30_000 });
-  await expect(page.getByRole("region", { name: "Roadmap" }).getByTestId(`tile-${QUIZ_NODE}`)).toBeVisible();
+  await expect(page.getByTestId("concept-list").getByTestId(`tile-${QUIZ_NODE}`)).toBeVisible();
   await expect(page.getByTestId("study-rail-review")).toBeVisible();
   await expect(page.getByTestId("study-rail-retention")).toBeVisible();
   await expectAccessible(page, "study: hub with its review rows");
@@ -191,20 +191,16 @@ async function scanStudyHub(page: Page) {
   await expect(courses).toHaveCount(0);
   await expect(coursePicker).toBeFocused();
 
-  // The deadlines pop-up (the bell), and from it the dates editor.
-  await page.getByRole("button", { name: /^Upcoming deadlines,/ }).click();
-  const deadlines = page.getByRole("dialog", { name: "Upcoming deadlines" });
-  await expect(deadlines).toBeVisible();
-  await expectAccessible(page, "study: upcoming deadlines");
-  await deadlines.getByRole("button", { name: "Manage Dates" }).click();
+  // The sidebar's "Edit dates" opens the dates editor on the course's dates.
+  await page.getByRole("button", { name: "Edit dates" }).click();
   const dates = page.getByRole("dialog", { name: "Exams and deadlines" });
   await expect(dates).toBeVisible();
   await expectAccessible(page, "study: exams and deadlines editor");
   await dates.getByRole("button", { name: "Cancel" }).click();
   await expect(dates).toHaveCount(0);
 
-  // A concept's "..." menu. Opening it selects the concept, so the roadmap
-  // highlights what it rests on and unlocks, and dims the rest.
+  // A concept's "..." menu. Opening it selects the concept, so the concept
+  // list highlights what it rests on and unlocks, and dims the rest.
   await page.getByTestId(`tile-actions-${QUIZ_NODE}`).click();
   const actions = page.getByRole("menu", { name: "Recursion actions" });
   await expect(actions).toBeVisible();
@@ -212,7 +208,9 @@ async function scanStudyHub(page: Page) {
   await page.keyboard.press("Escape");
   await expect(actions).toHaveCount(0);
 
-  // The daily goal's editor: its presets, a radio group.
+  // The daily goal at the sidebar's foot opens its card in a dialog; the
+  // card's editor is a radio group of presets.
+  await page.getByTestId("daily-goal-compact").click();
   const goal = page.getByTestId("daily-goal");
   await goal.getByRole("button", { name: /^Daily goal: \d+ minutes\. Change daily goal$/ }).click();
   const presets = goal.getByRole("radiogroup", { name: "Daily goal, minutes a day" });
@@ -220,23 +218,20 @@ async function scanStudyHub(page: Page) {
   await expectAccessible(page, "study: daily goal editor");
   await page.keyboard.press("Escape");
   await expect(presets).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(goal).toHaveCount(0);
 
-  // The exam tabs: the selected tab is the row's one Tab stop (by default the
-  // first, "All concepts"), and End and Home (as the arrows do) select the tab
-  // they land on and take focus there.
-  const exams = page.getByRole("tablist", { name: "Exams" });
-  const tabs = exams.getByRole("tab");
-  const selected = exams.getByRole("tab", { selected: true });
-  await expect(selected).toHaveText(/^All concepts/);
-  await selected.focus();
-  await page.keyboard.press("End");
-  await expect(tabs.last()).toBeFocused();
-  await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
-  await expect(tabs.last()).toHaveAttribute("tabindex", "0");
-  await page.keyboard.press("Home");
-  await expect(tabs.first()).toBeFocused();
-  await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
-  await expect(tabs.first()).toHaveAttribute("tabindex", "0");
+  // The sidebar's rows: "All concepts" is the selected one (aria-current);
+  // picking a dated exam or quiz moves it there and scopes the page.
+  const scopes = page.getByRole("navigation", { name: "What you are studying for" });
+  await expect(scopes.getByRole("button", { name: /^All concepts/ })).toHaveAttribute("aria-current", "true");
+  const rows = scopes.getByRole("button");
+  if ((await rows.count()) > 1) {
+    await rows.nth(1).click();
+    await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+    await expect(scopes.getByRole("button", { name: /^All concepts/ })).not.toHaveAttribute("aria-current", "true");
+    await expectAccessible(page, "study: an exam selected");
+  }
 }
 
 /**
@@ -304,10 +299,16 @@ test("study and flashcards", async ({ page }) => {
   test.setTimeout(STUDY_TIMEOUT_MS);
   await scanStudyHub(page);
   await scanStudyGuides(page);
-  // The flashcards are their own page (/flashcards).
+  // The Flashcards list page (/flashcards), and its Make cards dialog.
   await page.goto("/flashcards");
-  await expect(page.getByText("Flashcards", { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId("flashcards-due")).toBeVisible({ timeout: 30_000 });
   await expectAccessible(page, "study: flashcards");
+  await page.getByTestId("flashcards-make-cards").click();
+  const make = page.getByRole("dialog");
+  await expect(make).toBeVisible();
+  await expectAccessible(page, "study: flashcards, make cards");
+  await page.keyboard.press("Escape");
+  await expect(make).toHaveCount(0);
 });
 
 test("notes", async ({ page }) => {

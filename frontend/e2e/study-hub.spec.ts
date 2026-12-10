@@ -115,10 +115,13 @@ test("the hub renders the seeded course, and an edited daily goal persists", asy
   await expect(page.getByTestId("readiness-pct")).toHaveText("52%", { timeout: 30_000 });
   // The course field is the page's only listbox trigger.
   await expect(page.locator('button[aria-haspopup="listbox"]')).toContainText("CS101");
-  const roadmap = page.getByRole("region", { name: "Roadmap" });
+  // The concept list (the old roadmap), headed "Concepts" on All concepts.
+  const roadmap = page.getByTestId("concept-list");
   for (const node of CS_NODES) await expect(roadmap.getByTestId(`tile-${node}`)).toBeVisible();
   await expect(roadmap.getByTestId(/^tile-rich-node-/)).toHaveCount(CS_NODES.length);
 
+  // The goal sits at the sidebar's foot; the full card opens in a dialog.
+  await page.getByTestId("daily-goal-compact").click();
   const goal = page.getByTestId("daily-goal");
   const target = (minutes: number) =>
     goal.getByRole("button", { name: `Daily goal: ${minutes} minutes. Change daily goal` });
@@ -141,7 +144,9 @@ test("the hub renders the seeded course, and an edited daily goal persists", asy
 
   // It is the stored goal the hub shows, not the one this page was holding.
   await page.reload();
-  await expect(target(45)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("daily-goal-compact")).toContainText("of 45 min", { timeout: 30_000 });
+  await page.getByTestId("daily-goal-compact").click();
+  await expect(target(45)).toBeVisible();
 }));
 
 test("Make Flashcards on a concept with no cards generates them and reviews; closing does not restart", async ({
