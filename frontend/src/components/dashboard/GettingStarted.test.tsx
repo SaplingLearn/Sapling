@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 vi.mock("../Icon", () => ({ Icon: () => null }));
 
@@ -231,14 +231,17 @@ describe("Getting started (flag guided_onboarding)", () => {
     expect(navigate).toHaveBeenCalledWith("/calendar");
     expect(tour().pending?.id).toBe("deadlines");
     expect(stored().calendarSeen).toBe(true);
+    // Not celebrated on the page being left: that would use it up unseen.
+    expect(stored().celebrated).not.toContain("deadlines");
     unmount();
 
-    // Back on the dashboard: ticked, and with it everything is done.
+    // Back on the dashboard: ticked and said, and with it everything is done.
     render(<Harness sessions={1} />);
     const card = await screen.findByTestId("dashboard-getting-started");
     expect(card.getAttribute("data-complete")).toBe("true");
     expect(screen.getByTestId("dashboard-getting-started-progress").textContent).toBe("4 of 4 done");
-    expect(stored().celebrated).toContain("deadlines");
+    expect(within(card).getByRole("status").textContent).toBe("You've seen your calendar.");
+    await waitFor(() => expect(stored().celebrated).toContain("deadlines"));
   });
 
   it("a later step's row goes straight to its page, and only the Calendar's is ticked by it", async () => {
@@ -247,7 +250,9 @@ describe("Getting started (flag guided_onboarding)", () => {
     expect(navigate).toHaveBeenCalledWith("/calendar");
     expect(stored().calendarSeen).toBe(true);
     expect(step("deadlines").getAttribute("data-state")).toBe("done");
-    expect(step("deadlines").textContent).toContain("You've seen your calendar.");
+    // Said when the student is back from the Calendar, not here on the way out.
+    expect(step("deadlines").textContent).not.toContain("You've seen your calendar.");
+    expect(stored().celebrated).not.toContain("deadlines");
     // Opening Study from its row is not Study done.
     fireEvent.click(within(step("study")).getByRole("button"));
     expect(step("study").getAttribute("data-state")).toBe("todo");

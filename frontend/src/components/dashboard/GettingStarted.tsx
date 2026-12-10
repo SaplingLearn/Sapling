@@ -161,9 +161,17 @@ export function useGettingStarted({ courses, sessions }: {
   // line stays up for the visit after it is remembered.
   const [celebratedBefore, setCelebratedBefore] = useState<readonly StepId[] | null>(null);
   if (shows && memory && celebratedBefore === null) setCelebratedBefore(memory.celebrated);
+  // The Calendar's step is ticked by leaving for the Calendar: celebrated when
+  // the student is back, not on the page being left (it would be remembered
+  // as said there, unseen).
+  const [leftForCalendar, setLeftForCalendar] = useState(false);
   const fresh = useMemo(
-    () => (celebratedBefore ? steps.filter(s => s.done && !celebratedBefore.includes(s.id)).map(s => s.id) : []),
-    [steps, celebratedBefore],
+    () => (celebratedBefore
+      ? steps
+        .filter(s => s.done && !celebratedBefore.includes(s.id) && !(leftForCalendar && s.id === "deadlines"))
+        .map(s => s.id)
+      : []),
+    [steps, celebratedBefore, leftForCalendar],
   );
   useEffect(() => {
     if (!shows || !u || !memory) return;
@@ -175,7 +183,9 @@ export function useGettingStarted({ courses, sessions }: {
     if (userId && memory) saveMemory(userId, { ...memory, closed: true });
   }, [userId, memory]);
   const seeCalendar = useCallback(() => {
-    if (userId && memory) saveMemory(userId, { ...memory, calendarSeen: true });
+    if (!userId || !memory) return;
+    setLeftForCalendar(true);
+    saveMemory(userId, { ...memory, calendarSeen: true });
   }, [userId, memory]);
 
   return shows ? { steps, fresh, close, seeCalendar } : null;
