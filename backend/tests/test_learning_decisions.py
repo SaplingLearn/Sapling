@@ -962,9 +962,15 @@ def test_seam_callers_are_only_grade_answer():
     # PKG-15: agents/_jev.py reads the §3.6 settings (JEV_ENABLED, JEV_MODEL, ...) off the
     # seam at call time; it is the backend UNDER the seam, never a caller of a decision
     # PKG-15 R1 (minor 7): main.py's lifespan drains the shadows at shutdown, nothing else
-    assert importers == ["agents/_jev.py", "agents/tools/check.py", "main.py"]
-    jev = (BACKEND / "agents" / "_jev.py").read_text()
-    assert not any(f"decisions.{n}(" in jev for n in DECISION_NAMES_FOR_PIN)
+    # Owner decision 2026-12-09 (overriding A98 for quiz v2): services/quiz_v2/jev.py
+    # serves quiz v2's rubric grade and item gates from Jev and reuses the seam's
+    # settings, events and llm_usage writer; it asks the seam for no decision either
+    assert importers == [
+        "agents/_jev.py", "agents/tools/check.py", "main.py", "services/quiz_v2/jev.py",
+    ]
+    for path in ("agents/_jev.py", "services/quiz_v2/jev.py"):
+        text = (BACKEND / path).read_text()
+        assert not any(f"decisions.{n}(" in text for n in DECISION_NAMES_FOR_PIN), path
 
 
 # ── Task 6: eval harness (gold loaders + §3.6 gates) ──────────────────────

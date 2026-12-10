@@ -37,7 +37,12 @@ from typing import Any
 from db.connection import pg_quote_value, table
 from db.scope import runs_as_service
 from services import encryption
-from services.encryption import decrypt_json_column, encrypt_json
+from services.encryption import (
+    decrypt_if_present,
+    decrypt_json_column,
+    encrypt_if_present,
+    encrypt_json,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +150,27 @@ def _bind(table_name: str, column: str, row: dict):
     return encryption.bind(table_name, column, row)
 
 
+#: A session's title (`set_title`). Sealed, so it is selected only by the
+#: reads that open it (`_open_title`) and never by `SESSION_COLS` alone.
+TITLE_COL = "title"
+
+#: The longest title stored. The agent clips well under this; the cap is
+#: what holds when something else calls `set_title`.
+MAX_TITLE_CHARS = 120
+
+
+def _open_title(row: dict) -> dict:
+    """Replace a row's sealed `title` with its text, or None.
+
+    A title that will not open reads as None, like a session that never had
+    one: the screens then name the quiz by its concepts.
+    """
+    sealed = row.get(TITLE_COL)
+    row[TITLE_COL] = decrypt_if_present(
+        sealed, bind=_bind(SESSIONS, TITLE_COL, row)) if sealed else None
+    return row
+
+
 # ── sessions ────────────────────────────────────────────────────────────────
 
 
@@ -195,13 +221,13 @@ def get_session(session_id: str, *, user_id: str) -> dict | None:
     later.
     """
     rows = table(SESSIONS).select(
-        f"{SESSION_COLS},draft_json",
+        f"{SESSION_COLS},draft_json,title",
         filters={"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"},
         limit=1,
     ) or []
     if not rows:
         return None
-    row = rows[0]
+    row = _open_title(rows[0])
     row["plan"] = decrypt_json_column(
         row.get("plan_json"), bind=_bind(SESSIONS, "plan_json", row)
     ) or {}
@@ -223,6 +249,20 @@ def save_draft(session_id: str, *, user_id: str, draft: dict | None) -> None:
         draft, bind=_bind(SESSIONS, "draft_json", row)) if draft else None
     table(SESSIONS).update(
         {"draft_json": sealed},
+        {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"})
+
+
+@runs_as_service
+def set_title(session_id: str, *, user_id: str, title: str | None) -> None:
+    """Keep a session's title, sealed to its row.
+
+    Its own writer, like `save_draft`: `update_session` patches plaintext
+    columns only. An empty title is stored as None, never as "".
+    """
+    text = " ".join(str(title or "").split())[:MAX_TITLE_CHARS] or None
+    row = {"id": session_id}
+    table(SESSIONS).update(
+        {TITLE_COL: encrypt_if_present(text, bind=_bind(SESSIONS, TITLE_COL, row))},
         {"id": f"eq.{session_id}", "user_id": f"eq.{user_id}"})
 
 
@@ -283,15 +323,16 @@ def resumable_sessions(user_id: str, *, course_id: str | None = None,
         filters["course_id"] = f"eq.{course_id}"
     if since_iso:
         filters["created_at"] = f"gte.{since_iso}"
-    return table(SESSIONS).select(
-        SESSION_COLS, filters=filters, order="created_at.desc", limit=limit
-    ) or []
+    return [_open_title(row) for row in table(SESSIONS).select(
+        f"{SESSION_COLS},title", filters=filters, order="created_at.desc", limit=limit
+    ) or []]
 
 
 #: What `GET /history` asks for. `plan_json` is NOT here: it is ciphertext
 #: the list has no use for, and a column that is never selected cannot be
-#: serialised by mistake. `hub_delta_json` is plaintext (numbers and ids).
-HISTORY_COLS = "id,course_id,completed_at,hub_delta_json"
+#: serialised by mistake. `hub_delta_json` is plaintext (numbers and ids);
+#: `title` is sealed and opened by `completed_sessions` before it returns.
+HISTORY_COLS = "id,course_id,completed_at,hub_delta_json,title"
 
 
 @runs_as_service
@@ -312,9 +353,9 @@ def completed_sessions(user_id: str, *, course_id: str | None = None,
         filters["course_id"] = f"eq.{course_id}"
     if since_iso:
         filters["completed_at"] = f"gte.{since_iso}"
-    return table(SESSIONS).select(
+    return [_open_title(row) for row in table(SESSIONS).select(
         HISTORY_COLS, filters=filters, order="completed_at.desc", limit=limit
-    ) or []
+    ) or []]
 
 
 # ── items ───────────────────────────────────────────────────────────────────
@@ -712,6 +753,7 @@ __all__ = [
     "ITEMS",
     "ITEM_PUBLIC_COLS",
     "MAIN",
+    "MAX_TITLE_CHARS",
     "READY",
     "RESPONSES",
     "RESUMABLE",
@@ -721,6 +763,7 @@ __all__ = [
     "RETRY_ROUND",
     "SESSIONS",
     "STATUSES",
+    "TITLE_COL",
     "ItemRow",
     "completed_sessions",
     "create_session",
@@ -743,6 +786,7 @@ __all__ = [
     "responses_for",
     "save_response",
     "session_items",
+    "set_title",
     "update_session",
 ]
 

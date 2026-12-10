@@ -26,8 +26,10 @@ What this module owns, and nothing else:
   carries no confidence); an answer outside the listed options, or a question
   left unanswered, is `bad_answer` (a failure, never a default).
 
-What it does not own: fallbacks, events and llm_usage rows are
-services/learning_decisions.py's (it has the deps). A failure is one `JevUnavailable`
+What it does not own: fallbacks, events and llm_usage rows are its callers'
+(they have the deps): services/learning_decisions.py, and quiz v2's
+services/quiz_v2/jev.py (rubric grading and item gates, owner decision
+2026-12-09, behind flag `quiz_v2_jev`), which reuses the former's writers. A failure is one `JevUnavailable`
 whose `code` is an event enum (`jev_absent`, `oversize`, `circuit_open`,
 `timeout`, `transport`, `http_<status>`, `bad_answer`), never a message: the
 SDK's own errors can quote the response body, which can echo the state.

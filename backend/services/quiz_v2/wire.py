@@ -238,7 +238,8 @@ async def create(*, user_id: str, body: dict) -> dict:
         raise
 
     _launch(_build(opened, user_id=user_id, course_id=course_id,
-                   concepts=concepts, types=types, slot=claim.slot))
+                   concepts=concepts, types=types, slot=claim.slot,
+                   purpose=_purpose_of(body)))
     return {"session_id": opened.session_id, "wanted": opened.wanted}
 
 
@@ -260,14 +261,34 @@ def _launch(build) -> None:
     task.add_done_callback(_BUILDS.discard)
 
 
+#: The most of the student's "Studying for" choice that is kept. It is
+#: their own words or a file name: a title's input, not a document.
+MAX_PURPOSE_CHARS = 80
+
+
+def _purpose_of(body: dict) -> str | None:
+    """The create body's `purpose`, as one capped line, or None."""
+    raw = body.get("purpose")
+    if not isinstance(raw, str):
+        return None
+    return " ".join(raw.split())[:MAX_PURPOSE_CHARS] or None
+
+
 async def _build(opened, *, user_id: str, course_id, concepts: list,
-                 types: list, slot) -> None:
+                 types: list, slot, purpose: str | None = None) -> None:
     """Write an opened session's questions. Never raises.
 
     The frames are not sent anywhere: each one is also written to the
     session row and the item rows as it happens, which is what `events`
     reads. Draining them here is what drives the generation.
+
+    The session's title is written beside the questions, not before them:
+    it is one short call, and nothing waits on it.
     """
+    titling = asyncio.create_task(_title(
+        opened.session_id, user_id=user_id, course_id=course_id,
+        names=[str(getattr(c, "name", "") or "") for c in concepts],
+        purpose=purpose))
     failed = False
     try:
         asked = await asyncio.to_thread(_recently_asked, user_id, concepts)
@@ -290,6 +311,36 @@ async def _build(opened, *, user_id: str, course_id, concepts: list,
         failed = True
     if failed:
         await asyncio.to_thread(_refund_generation, user_id, slot)
+    await titling
+
+
+async def _title(session_id: str, *, user_id: str, course_id,
+                 names: list[str], purpose: str | None) -> None:
+    """Write and keep a session's title. Never raises.
+
+    A title that cannot be written leaves the column empty, and the screens
+    name the quiz by its concepts: a missing title is a plainer top bar,
+    not a failed quiz.
+    """
+    if not any(n.strip() for n in names) and not purpose:
+        return
+    try:
+        from agents.deps import SaplingDeps
+        from agents.quiz_v2_title import build_agent, title_message
+        from agents.usage import record_agent_usage
+
+        deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
+                           request_id=f"quiz_v2_title:{session_id}",
+                           feature="quiz_v2_title")
+        result = await build_agent().run(title_message(names, purpose), deps=deps)
+        record_agent_usage(
+            result, feature="quiz_v2_title", task="quiz_v2_title",
+            user_id=user_id, course_id=course_id,
+        )
+        await asyncio.to_thread(store.set_title, session_id,
+                                user_id=user_id, title=result.output.title)
+    except Exception:  # noqa: BLE001 - nobody is awaiting a title
+        logger.warning("quiz_v2: no title for %s", session_id, exc_info=True)
 
 
 async def events(session_id: str, *, user_id: str) -> AsyncIterator[dict]:
@@ -664,6 +715,12 @@ def _gate(user_id: str, course_id, concepts: list):
     this runs each once for the whole session and hands `gating` a lookup
     rather than calling per item. Per item would be two model calls times
     twelve, which is the cost that made the old quiz's verifier unusable.
+
+    With `quiz_v2_jev` on for the student (owner decision 2026-12-09), Jev is
+    asked both closed questions first, one small call per item
+    (`services/quiz_v2/jev.py::gate_all`); the two Claude batches then run
+    only over the checks Jev did not settle, and not at all when it settled
+    every one.
     """
     names = {c.node_id: c.name for c in concepts}
     by_name = {v: k for k, v in names.items()}
@@ -671,10 +728,14 @@ def _gate(user_id: str, course_id, concepts: list):
     async def gate(candidates):
         from services.quiz_v2 import gating
 
-        aligned = await _align_all(candidates, names, by_name,
-                                   user_id=user_id, course_id=course_id)
-        solved = await _solve_all(candidates, user_id=user_id,
-                                  course_id=course_id)
+        aligned, solved = await _jev_gates(candidates, names,
+                                           user_id=user_id, course_id=course_id)
+        aligned |= await _align_all(
+            [c for c in candidates if str(c.slot) not in aligned], names, by_name,
+            user_id=user_id, course_id=course_id)
+        solved |= await _solve_all(
+            [c for c in candidates if str(c.slot) not in solved],
+            user_id=user_id, course_id=course_id)
 
         async def check_alignment(candidate, _names):
             return aligned.get(str(candidate.slot))
@@ -690,6 +751,26 @@ def _gate(user_id: str, course_id, concepts: list):
         )
 
     return gate
+
+
+async def _jev_gates(candidates, names, *, user_id, course_id) -> tuple[dict, dict]:
+    """The gate answers Jev settled, as (slot -> node id, slot -> letter);
+    two empty maps when the flag is off for this student or Jev cannot be
+    built (function mode, `JEV_ENABLED` off). Never raises."""
+    from services.quiz_v2 import jev
+
+    if not candidates or not await jev.serving(user_id):
+        return {}, {}
+    from agents.deps import SaplingDeps
+
+    deps = SaplingDeps(user_id=user_id, course_id=course_id, supabase=None,
+                       request_id="quiz_v2_gate_jev", feature="quiz_check")
+    try:
+        found = await jev.gate_all(candidates, names, deps)
+    except Exception:  # noqa: BLE001 - Claude answers every check instead
+        logger.warning("quiz_v2: jev gates unavailable", exc_info=True)
+        return {}, {}
+    return dict(found.aligned), dict(found.solved)
 
 
 async def _align_all(candidates, names, by_name, *, user_id, course_id) -> dict:

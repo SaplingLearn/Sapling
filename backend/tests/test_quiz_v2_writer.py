@@ -27,7 +27,7 @@ from services.quiz_v2 import types
 
 QUIZ_V2_SLOTS = (
     "quiz_v2_write", "quiz_v2_relevance", "quiz_v2_profile",
-    "quiz_v2_diagram", "quiz_v2_blueprint", "quiz_v2_dialogue",
+    "quiz_v2_diagram", "quiz_v2_blueprint", "quiz_v2_dialogue", "quiz_v2_title",
 )
 
 
@@ -299,7 +299,7 @@ def test_an_unknown_type_falls_back_rather_than_failing_the_batch(function_mode)
 
 @pytest.mark.parametrize(
     "slot", ["quiz_v2_relevance", "quiz_v2_profile", "quiz_v2_diagram", "quiz_v2_blueprint",
-             "quiz_v2_dialogue"]
+             "quiz_v2_dialogue", "quiz_v2_title"]
 )
 def test_every_quiz_v2_slot_has_a_handler(slot, function_mode):
     """Hard rule 8: an unregistered task raises UnregisteredHandlerError in

@@ -372,10 +372,11 @@ def test_try_again_is_not_offered_in_the_retry_round(fake):
 # ── the wager (§9.2) ────────────────────────────────────────────────────────
 
 
-def test_the_main_round_requires_a_stated_confidence(fake):
-    with pytest.raises(QuizV2Error) as caught:
-        answer(fake, body=body(wager=None))
-    assert caught.value.code is QuizV2ErrorCode.WAGER_REQUIRED
+def test_the_main_round_takes_an_answer_with_no_stated_confidence(fake):
+    """Owner decision 2026-12-09: the wager is optional. With none, the
+    answer is graded like any other."""
+    out = answer(fake, body=body(wager=None))
+    assert out["outcome"] == "correct"
 
 
 def test_the_retry_round_does_not(fake):

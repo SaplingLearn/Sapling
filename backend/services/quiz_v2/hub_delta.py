@@ -92,6 +92,10 @@ def history_row(session: dict, names: dict[str, str]) -> dict:
     return {
         "id": str(session["id"]),
         "course_id": session.get("course_id"),
+        # The model-written title (`wire._build`), already opened by the
+        # store; None when the session has none, and History names the quiz
+        # by its concepts instead.
+        "title": session.get("title") or None,
         "completed_at": session.get("completed_at"),
         "questions": _count(kept.get("questions")),
         "answered": _count(kept.get("answered")),

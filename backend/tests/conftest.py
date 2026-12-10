@@ -293,6 +293,10 @@ def _llm_budget_off(request, monkeypatch):
     # `rag_term_preference` likewise: read on a retrieval that named its
     # reader. tests/test_rag_term_preference.py turns it on per test.
     monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
+    # `quiz_v2_jev` likewise: read on every quiz v2 rubric grade and session
+    # build once Jev can be built (a backend/.env with JEV_ENABLED=true makes
+    # it so here). tests/test_quiz_v2_jev.py turns it on per test.
+    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2_JEV", "off")
 
 
 @pytest.fixture(autouse=True)

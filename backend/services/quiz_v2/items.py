@@ -139,11 +139,10 @@ def answer(
         raise errors.already_answered()
 
     _check_attempt_allowed(round_name, attempt, existing, single=_one_attempt(found))
-    if round_name == store.MAIN and not wager:
-        # Spec §9.2: the wager is required before Check in the main round.
-        # It is the calibration signal; an answer without it is not a
-        # measurement we can use (§5.5).
-        raise errors.wager_required()
+    # Spec §9.2 asked for a wager before every main-round Check. Owner
+    # decision 2026-12-09: it is optional. A stated confidence still feeds
+    # the calibration signal when given (§5.5); an answer without one is
+    # graded and counted like any other, with no confidence factor.
 
     key = store.item_key(item_id)
     try:

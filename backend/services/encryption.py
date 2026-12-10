@@ -249,7 +249,7 @@ ENCRYPTED_COLUMNS: tuple[ColumnSpec, ...] = tuple([
     # payload_json and key_json are SEPARATE columns on purpose: a read that
     # serves an unanswered item must not be able to carry the key with it
     # (learning-loop invariant 6).
-    *_cols("quiz_v2_sessions", {"plan_json": JSON, "draft_json": JSON}),
+    *_cols("quiz_v2_sessions", {"plan_json": JSON, "draft_json": JSON, "title": TEXT}),
     *_cols("quiz_v2_items", {"payload_json": JSON, "key_json": JSON, "hints_json": JSON}),
     *_cols("quiz_v2_item_responses", {"answer_json": JSON, "feedback_json": JSON}),
     *_cols("quiz_v2_blueprints", {"stem_summary": TEXT}),

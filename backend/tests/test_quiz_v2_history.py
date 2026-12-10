@@ -183,7 +183,7 @@ def test_the_snapshot_keeps_the_counts():
 def test_a_row_is_the_snapshot_with_names(sessions, names):
     newest = history()[0]
     assert newest == {
-        "id": "qs_new", "course_id": "c1",
+        "id": "qs_new", "course_id": "c1", "title": None,
         "completed_at": "2026-12-06T10:20:00+00:00",
         "questions": 5, "answered": 4, "correct": 3,
         "concepts": [
@@ -210,7 +210,7 @@ def test_a_session_with_no_snapshot_has_no_numbers(sessions, names):
     """Finished before snapshots were kept: nothing is worked out for it."""
     oldest = history()[-1]
     assert oldest == {
-        "id": "qs_old", "course_id": "c1",
+        "id": "qs_old", "course_id": "c1", "title": None,
         "completed_at": "2026-12-01T09:00:00+00:00",
         "questions": None, "answered": None, "correct": None, "concepts": []}
 
@@ -283,3 +283,40 @@ def test_the_window_is_a_year_of_finished_quizzes(sessions, names):
 
     asked = datetime.fromisoformat(since.removeprefix("gte."))
     assert abs(datetime.now(UTC) - timedelta(days=wire.HISTORY_DAYS) - asked) < timedelta(minutes=1)
+
+
+# ── the title (agents/quiz_v2_title.py) ─────────────────────────────────────
+
+
+def _sealed_title(session_id: str, text: str) -> str:
+    from services.encryption import bind, encrypt
+
+    return encrypt(text, bind=bind(store.SESSIONS, "title", {"id": session_id}))
+
+
+def test_a_row_carries_its_title_opened(monkeypatch, names):
+    row = session("qs_titled", snapshot=SNAPSHOT)
+    row["title"] = _sealed_title("qs_titled", "Midterm 2: meiosis")
+    fake = FakeTable([row, session("qs_plain")])
+    monkeypatch.setattr(store, "table", lambda name: fake)
+    rows = {r["id"]: r for r in history()}
+    assert rows["qs_titled"]["title"] == "Midterm 2: meiosis"
+    # No title yet, or it failed: null, and History names the concepts.
+    assert rows["qs_plain"]["title"] is None
+    assert "title" in fake.asked[0]["columns"].split(",")
+
+
+def test_a_title_sealed_to_another_session_reads_as_none(monkeypatch, names):
+    """Moved between rows, a sealed title does not open (AAD bind)."""
+    row = session("qs_mine")
+    row["title"] = _sealed_title("qs_someone_elses", "Not this quiz")
+    monkeypatch.setattr(store, "table", lambda name: FakeTable([row]))
+    assert history()[0]["title"] is None
+
+
+def test_the_resume_read_opens_the_title(monkeypatch):
+    row = session("qs_open", status=store.IN_PROGRESS, completed_at=None)
+    row["title"] = _sealed_title("qs_open", "Pointers and memory")
+    monkeypatch.setattr(store, "table", lambda name: FakeTable([row]))
+    found = store.resumable_sessions(ME)
+    assert found[0]["title"] == "Pointers and memory"

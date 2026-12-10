@@ -25,6 +25,13 @@ enough in all come back as ``ungraded``: the student sees the model answer
 and self-assesses, and NOTHING is recorded as evidence — for a right answer
 and a wrong one alike (learning-loop invariant 28). Guessing in either
 direction would bias the belief in a way nobody could see.
+
+**Jev first, behind a flag** (owner decision 2026-12-09, overriding spec §13
+A98 for quiz v2 only). With `quiz_v2_jev` on for the student, the rubric is
+asked of TypeSafe's Jev first — one yes/no Choice per criterion, credit still
+computed here — after grade()'s own A33 screen; anything Jev does not settle
+confidently, and every answer the screen flags, goes to the loop's grader as
+before (`services/quiz_v2/jev.py`). Flag off is exactly the old path.
 """
 
 from __future__ import annotations
@@ -136,8 +143,28 @@ def _as_check_item(request: RubricRequest) -> CheckItem:
     )
 
 
+def undecided(result) -> RubricVerdict:
+    """The verdict for a GradeResult the grader did not give: refused (A33)
+    or unavailable (an outage, the grader cap)."""
+    return RubricVerdict(
+        False, reason=REFUSED if result.refused else UNAVAILABLE,
+        backend=result.backend,
+    )
+
+
+async def _from_jev(request: RubricRequest, deps) -> RubricVerdict | None:
+    """Jev's grade when the `quiz_v2_jev` flag serves it (owner decision
+    2026-12-09, overriding A98 for quiz v2: `services/quiz_v2/jev.py`), or
+    None for the loop's grader below. A refusal it reaches is final."""
+    from services.quiz_v2 import jev
+
+    if not await jev.serving(getattr(deps, "user_id", None)):
+        return None
+    return await jev.grade_rubric(request, deps)
+
+
 async def grade_rubric(request: RubricRequest, deps) -> RubricVerdict:
-    """Ask the loop's grader about one pending part.
+    """Ask Jev (flag on) and then the loop's grader about one pending part.
 
     Never raises: every failure is spec §5.4's "couldn't check", because a
     student must not lose an answer to a provider outage.
@@ -154,7 +181,12 @@ async def grade_rubric(request: RubricRequest, deps) -> RubricVerdict:
     from agents.grader import grade
 
     try:
+        # One budget for both backends: Jev's own deadline is far inside it,
+        # and a Claude fallback after it still stops at GRADER_TIMEOUT_S.
         async with asyncio.timeout(GRADER_TIMEOUT_S):
+            served = await _from_jev(request, deps)
+            if served is not None:
+                return served
             result = await grade(
                 _as_check_item(request),
                 format=request.answer_format,
@@ -169,10 +201,7 @@ async def grade_rubric(request: RubricRequest, deps) -> RubricVerdict:
         return RubricVerdict(False, reason=UNAVAILABLE)
 
     if result.unavailable:
-        return RubricVerdict(
-            False, reason=REFUSED if result.refused else UNAVAILABLE,
-            backend=result.backend,
-        )
+        return undecided(result)
     if result.confidence < GRADER_LOW_CONFIDENCE:
         # Spec §5.4: the grader itself is not sure enough. Treating that as a
         # verdict would record evidence the grader would not stand behind.
@@ -479,4 +508,5 @@ __all__ = [
     "apply_verdict",
     "credit_for",
     "grade_rubric",
+    "undecided",
 ]

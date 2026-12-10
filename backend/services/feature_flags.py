@@ -343,6 +343,20 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "student's own term: chunks sourced only from another term of the "
             "same course rank after same-term, own and catalog chunks. Nothing "
             "is hidden.", False),
+    # Owner decision 2026-12-09 (services/quiz_v2/jev.py): quiz v2's closed
+    # model judgements — the rubric grade of a written answer and the two
+    # pre-serve item gates (the A119 concept check, the A124 blind solve of a
+    # choice item) — are asked of TypeSafe's Jev first, with Claude behind
+    # every one Jev does not settle confidently. Overrides spec §13 A98 for
+    # quiz v2 only. Off = Claude alone, exactly as before. Needs the Jev build
+    # guard as well (real model mode AND JEV_ENABLED=true) and, outside a
+    # local APP_ENV, A24's JEV_PRIVACY_GATE_RECORDED=true; without them every
+    # call falls back. Per user (grading and the session build both resolve
+    # it for the student). Server-only. Kill switch: SAPLING_FLAG_QUIZ_V2_JEV=off.
+    FlagDef("quiz_v2_jev", ("off", "on"),
+            "Quiz: grade written answers and check new questions with Jev "
+            "(TypeSafe) first, falling back to Claude whenever Jev is "
+            "unavailable or unsure.", False),
 )
 
 

@@ -28,7 +28,11 @@ Backends:
   Gemini answer is served. The grading decisions are never served from Jev
   (`jev_unsupported`, spec §13 A98): their credit stands on grade()'s A33
   layers (screen, verified quotes, span and context checks), which Jev cannot
-  supply; they can be shadowed.
+  supply; they can be shadowed. That holds for THIS module (the loop's
+  grade_answer path) only: quiz v2 serves its rubric grading from Jev, by
+  owner decision 2026-12-09 overriding A98 there, behind flag `quiz_v2_jev`
+  (services/quiz_v2/jev.py, which reuses this module's settings, events and
+  llm_usage writer).
 - `shadow_jev` (PKG-15): Gemini serves; Jev is asked the same question in a
   background task (never awaited by the served path, never able to fail it),
   which then emits `decision.shadow` (§6: enums and numbers, never text) and
