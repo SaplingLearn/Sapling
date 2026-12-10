@@ -1148,6 +1148,9 @@ def start(session_id: str, *, user_id: str) -> dict:
     session = _require(session_id, user_id)
     if session["status"] in (store.IN_PROGRESS, store.RETRY):
         return session
+    if session["status"] == store.ABANDONED:
+        # Resumed (§9.2): back in progress, its first start time kept.
+        return store.reopen(session, user_id=user_id)
     if not _startable(session):
         # completed, abandoned, failed, or still without a single question:
         # none of them can be started, and the student is told the quiz is
@@ -1198,8 +1201,17 @@ def complete(session_id: str, *, user_id: str) -> dict:
     session = _require(session_id, user_id)
     if session["status"] == store.COMPLETED:
         return session
+    if session["status"] not in _FINISHABLE:
+        # Still being written, never begun, or failed: nothing to finish.
+        raise errors.session_closed()
     fields: dict = {"status": store.COMPLETED, "completed_at": _iso(_now())}
-    store.update_session(session_id, user_id=user_id, **fields)
+    # Conditional on the status read above, in the same statement: of two
+    # Finish requests at once, only one stamps `completed_at`.
+    store.update_session(session_id, user_id=user_id,
+                         only_if_status=_FINISHABLE, **fields)
+    stored = _require(session_id, user_id)
+    if stored["status"] == store.COMPLETED:
+        return stored
     return {**session, **fields}
 
 
@@ -1240,6 +1252,10 @@ def ready_items(session_id: str, *, user_id: str) -> dict:
     """
     _require(session_id, user_id)
     return {"items": store.session_items(session_id)}
+
+
+# What Finish may close: a quiz under way, in its retry round, or left.
+_FINISHABLE = (store.IN_PROGRESS, store.RETRY, store.ABANDONED)
 
 
 def _require(session_id: str, user_id: str) -> dict:

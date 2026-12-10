@@ -32,6 +32,7 @@ from agents.usage import record_agent_usage
 from db.connection import table
 from db.scope import runs_as_service
 from services import encryption, jobs
+from services.academics import offering_course_id
 from services.encryption import decrypt_if_present
 from services.prompt_safety import wrap_document_input
 from services.quiz_v2 import profiles
@@ -102,8 +103,12 @@ def _run_profile_chunk_job(payload: dict) -> None:
     profile_chunk(chunk_id, user_id=user_id, course_id=payload.get("course_id"))
 
 
-def _chunk_text(chunk_id: str) -> tuple[str, str | None] | None:
-    """One chunk's plaintext and its document title, or None.
+def _chunk_text(chunk_id: str) -> tuple[str, str | None, str | None] | None:
+    """One chunk's plaintext, its document title and its course, or None.
+
+    The course is the document's (its offering's abstract course, the key
+    `graph_nodes` is on). Not the chunk row's `course_id`: that holds the
+    course CODE, which no concept is keyed on.
 
     Read as service: the profiler describes the chunk for the planner, and
     who may be SERVED that chunk is decided by `chunk_visibility` on the
@@ -122,12 +127,15 @@ def _chunk_text(chunk_id: str) -> tuple[str, str | None] | None:
     if not text or not text.strip():
         return None
     title = None
+    course_id = None
     if row.get("doc_id"):
         docs = table("documents").select(
-            "id,file_name", filters={"id": f"eq.{row['doc_id']}"}, limit=1
+            "id,file_name,offering_id", filters={"id": f"eq.{row['doc_id']}"}, limit=1
         ) or []
         title = (docs[0].get("file_name") if docs else None) or None
-    return text, title
+        offering_id = docs[0].get("offering_id") if docs else None
+        course_id = offering_course_id(str(offering_id)) if offering_id else None
+    return text, title, course_id
 
 
 def _course_concepts(course_id: str | None, user_id: str) -> list[tuple[str, str]]:
@@ -166,7 +174,11 @@ def profile_chunk(
         if found is None:
             logger.info("quiz_v2: %s has no text to profile", chunk_id)
             return False
-        text, title = found
+        text, title, doc_course_id = found
+        # The queue sends no course (the indexer does not resolve one), so
+        # the chunk's own document decides it. Without it every profile
+        # carried no concepts and read as fitting every concept (§16.2).
+        course_id = course_id or doc_course_id
         concepts = _course_concepts(course_id, user_id)
         deps = SaplingDeps(
             user_id=user_id,

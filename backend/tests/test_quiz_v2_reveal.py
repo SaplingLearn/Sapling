@@ -55,9 +55,14 @@ def test_a_second_attempt_closes_it():
     assert not reveal.is_open(item(answer(), answer(attempt=2)), LIVE)
 
 
-@pytest.mark.parametrize("status", ["retry", "completed", "abandoned"])
+@pytest.mark.parametrize("status", ["retry", "completed"])
 def test_a_wrong_first_attempt_is_closed_once_the_main_round_is_over(status):
     assert not reveal.is_open(item(answer()), {**LIVE, "status": status})
+
+
+def test_leaving_does_not_reveal_a_question_that_can_still_be_tried_again():
+    """A left quiz is resumable (§9.2): Leave must not hand over the key."""
+    assert reveal.is_open(item(answer()), {**LIVE, "status": "abandoned"})
 
 
 def test_a_quick_review_has_one_attempt():

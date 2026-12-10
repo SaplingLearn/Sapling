@@ -38,7 +38,9 @@ WITHHELD_PAYLOAD = frozenset({"explanation"})
 
 #: Session states in which the main round is over, so no main-round answer
 #: can be tried again.
-MAIN_ROUND_OVER = frozenset({store.RETRY, store.COMPLETED, store.ABANDONED})
+# Not `abandoned`: a left quiz is resumable (§9.2), so Leave must not reveal
+# the key of a question the student can still come back and answer.
+MAIN_ROUND_OVER = frozenset({store.RETRY, store.COMPLETED})
 
 
 def is_open(item: dict, session: dict | None) -> bool:

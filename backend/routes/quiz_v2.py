@@ -325,7 +325,8 @@ async def hint_item(item_id: str, request: Request,
     # `async def` that calls one inline stalls every other request for the
     # length of a database round trip (CLAUDE.md, `db.sync_on_loop`).
     return await run_in_threadpool(
-        item_service.hint, item_id, user_id=user_id, rung=int(body.get("rung") or 1))
+        item_service.hint, item_id, user_id=user_id,
+        rung=item_service.int_field(body, "rung", 1, lo=1, hi=3))
 
 
 @router.post("/items/{item_id}/skip")
@@ -337,8 +338,8 @@ async def skip_item(item_id: str, request: Request,
         wire.skip,
         item_id,
         user_id=user_id,
-        hints_taken=int(body.get("hints_taken") or 0),
-        last_position=int(body.get("last_position") or 0),
+        hints_taken=item_service.int_field(body, "hints_taken", 0, lo=0),
+        last_position=item_service.int_field(body, "last_position", 0, lo=0),
         version=body.get("version"),
     )
 

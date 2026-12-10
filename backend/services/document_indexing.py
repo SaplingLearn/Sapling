@@ -595,7 +595,7 @@ def _queue_quiz_v2_profiles(chunk_ids, *, doc_id: str, user_id: str) -> None:
     try:
         from services.quiz_v2_profile_jobs import enqueue_for_chunks
 
-        # The course id is read from the chunk row by the job itself; here
+        # The course is worked out by the job from the chunk's document; here
         # the uploader is what matters, because the profile's llm_usage is
         # attributed to them.
         enqueue_for_chunks([str(c) for c in chunk_ids], user_id=user_id)

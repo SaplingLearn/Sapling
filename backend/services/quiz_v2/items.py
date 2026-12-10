@@ -85,14 +85,54 @@ def _item(item_id: str, user_id: str, found: dict | None = None) -> dict:
         found = store.get_item(item_id, user_id=user_id)
     if found is None:
         raise errors.item_not_found()
-    if found["session"]["status"] in (store.ABANDONED, store.COMPLETED,
-                                      store.FAILED):
+    if found["session"]["status"] in (store.COMPLETED, store.FAILED):
         raise errors.session_closed()
+    # A quiz the student left is resumable (§9.2): acting on it reopens it.
+    found["session"] = store.reopen(
+        found["session"], user_id=user_id, retry_round=bool(found.get("is_spare")))
     return found
 
 
 def _answered(responses: list[dict], round_name: str) -> list[dict]:
     return [r for r in responses if r.get("round") == round_name]
+
+
+#: The confidences an answer may state (the responses table's CHECK).
+WAGERS = frozenset({"unsure", "fairly", "certain"})
+
+
+def int_field(body: dict, name: str, default: int, *, lo: int | None = None,
+              hi: int | None = None) -> int:
+    """A whole number from a request body, or the 400 that says the request
+    could not be read. Never a 500: a value the table's CHECK would refuse,
+    or one `int()` cannot parse, is the client's mistake, not ours."""
+    raw = body.get(name)
+    if raw is None or raw == "":
+        return default
+    if isinstance(raw, bool):
+        raise errors.answer_shape_invalid({"field": name})
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise errors.answer_shape_invalid({"field": name}) from exc
+    if (lo is not None and value < lo) or (hi is not None and value > hi):
+        raise errors.answer_shape_invalid({"field": name})
+    return value
+
+
+def _round_for(found: dict, body: dict) -> str:
+    """The round an answer belongs to, decided here, not by the client.
+
+    A retry-round question is a spare (§9.3, A164: the round serves
+    isomorphs, never the missed item); every other question is main-round.
+    A body naming another round is refused: re-posting a revealed main item
+    as "retry" would otherwise grade it again, as fresh evidence.
+    """
+    expected = store.RETRY_ROUND if found.get("is_spare") else store.MAIN
+    given = body.get("round")
+    if given not in (None, "", expected):
+        raise errors.answer_shape_invalid({"field": "round"})
+    return expected
 
 
 # ── Check (spec §7 POST /items/{id}/answer) ─────────────────────────────────
@@ -117,10 +157,16 @@ def answer(
     above can be tested without a model, a database or the learning system.
     """
     found = _item(item_id, user_id, item)
-    round_name = str(body.get("round") or store.MAIN)
-    attempt = int(body.get("attempt") or 1)
-    wager = body.get("wager")
-    hints_used = int(body.get("hints_used") or 0)
+    round_name = _round_for(found, body)
+    attempt = int_field(body, "attempt", 1, lo=1, hi=2)
+    wager = body.get("wager") or None
+    if wager is not None and wager not in WAGERS:
+        raise errors.answer_shape_invalid({"field": "wager"})
+    time_ms = int_field(body, "time_ms", 0, lo=0)
+    # The help this answer had is what the server served, never what the
+    # body says: an answer posted with `hints_used: 0` after three hints
+    # would otherwise count as unassisted, at full weight.
+    hints_used = store.max_hint_rung(item_id)
 
     existing = store.responses_for([item_id]).get(item_id, [])
     stored = next(
@@ -176,7 +222,7 @@ def answer(
         credit=graded.credit,
         wager=wager,
         hints_used=hints_used,
-        time_ms=int(body.get("time_ms") or 0),
+        time_ms=time_ms,
         grader=grader,
         grader_confidence=None,
         feedback=_feedback_json(graded, body.get("client_request_id"),
@@ -200,7 +246,7 @@ def answer(
                       attempt=attempt, round_name=round_name)
     _report_answer(found, graded, user_id=user_id, round_name=round_name,
                    attempt=attempt, hints_used=hints_used, wager=wager,
-                   time_ms=int(body.get("time_ms") or 0), grader=grader,
+                   time_ms=time_ms, grader=grader,
                    mastery=mastery)
     if mastery.get("moved") and feed_misconceptions is not None:
         _feed(found, graded, key, body, feed_misconceptions,
@@ -474,7 +520,11 @@ def _commit(
             "concepts": [],
         }
     changes = commit_evidence(mapped)
-    return {"moved": True, "unmoved_reason": None, "concepts": changes or []}
+    if changes is None:
+        # Nothing was written (the learning system is off, or the mapping
+        # held no observation): mastery did not move, so it is not said to.
+        return {"moved": False, "unmoved_reason": None, "concepts": []}
+    return {"moved": True, "unmoved_reason": None, "concepts": changes}
 
 
 def _feed(found, graded, key, body, feed, *, hints_used: int, attempt: int) -> None:
@@ -613,6 +663,9 @@ def skip(item_id: str, *, user_id: str, hints_taken: int, last_position: int,
     caller reads it, so this stays a rule with no database in it.
     """
     found = _item(item_id, user_id)
+    # The lock reads the hints the server served; `hints_taken` from the
+    # body is not trusted (posting 3 would skip a question never hinted).
+    hints_taken = store.max_hint_rung(item_id)
     if hints_taken < SKIP_AFTER_HINTS and not anytime:
         raise errors.skip_locked()
     if found.get("is_returning"):
@@ -656,20 +709,12 @@ def self_assess(item_id: str, *, user_id: str, got_it: bool) -> dict:
     latest = responses[-1] if responses else None
     if latest is None or latest.get("outcome") != UNGRADED:
         raise errors.item_not_found()
-    store.save_response(
-        response_id=store.new_response_id(),
-        item_id=item_id,
-        round_name=str(latest.get("round") or store.MAIN),
-        attempt=int(latest.get("attempt") or 1) + 1,
-        answer={"got_it": bool(got_it)},
+    # On the ungraded answer's own row: a new attempt would be a third one
+    # after an ungraded Try again, which the table does not allow.
+    store.settle_ungraded(
+        str(latest["id"]),
         outcome="correct" if got_it else "wrong",
         credit=1.0 if got_it else 0.0,
-        wager=None,
-        hints_used=int(latest.get("hints_used") or 0),
-        time_ms=0,
-        grader=GRADER_SELF,
-        grader_confidence=None,
-        feedback={"verdict": "self", "explanation": ""},
     )
     return {
         "got_it": bool(got_it),

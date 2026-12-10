@@ -43,9 +43,30 @@ class FakeStore:
 
     # the bits items.py uses
     MAIN = store.MAIN
+    RETRY_ROUND = store.RETRY_ROUND
+    IN_PROGRESS = store.IN_PROGRESS
+    RETRY = store.RETRY
     ABANDONED = store.ABANDONED
     COMPLETED = store.COMPLETED
     FAILED = store.FAILED
+
+    def reopen(self, session, *, user_id, retry_round=False):
+        if session.get("status") != store.ABANDONED:
+            return session
+        session = {**session, "status": store.RETRY if retry_round else store.IN_PROGRESS,
+                   "abandoned_at": None}
+        self.item["session"] = session
+        return session
+
+    def max_hint_rung(self, item_id):
+        """From the hint events this fake logged, as the real ledger reads."""
+        return max((int(e["meta"].get("rung") or 0) for e in self.events
+                    if e["type"] == "hint" and e["item_id"] == item_id), default=0)
+
+    def settle_ungraded(self, response_id, *, outcome, credit):
+        for row in self.responses:
+            if row["id"] == response_id and row["outcome"] == "ungraded":
+                row.update(outcome=outcome, credit=credit, grader="self")
 
     def get_item(self, item_id, *, user_id):
         return self.item if item_id == "qi_1" else None
@@ -339,6 +360,7 @@ def test_a_replayed_first_attempt_shows_everything_once_the_second_exists(fake):
 
 
 def test_the_retry_round_shows_its_one_answer_in_full(fake):
+    fake.item["is_spare"] = True
     out = answer(fake, body=body(correct=False, round="retry", wager=None))
     assert out["key"] == ITEMS["mc"]["key"]
 
@@ -361,10 +383,12 @@ def test_a_third_attempt_is_refused(fake):
     answer(fake, body=body(correct=False, attempt=2))
     with pytest.raises(QuizV2Error) as caught:
         answer(fake, body=body(attempt=3))
-    assert caught.value.code is QuizV2ErrorCode.ATTEMPT_NOT_ALLOWED
+    # Refused before anything is graded: the table holds attempts 1 and 2.
+    assert caught.value.code is QuizV2ErrorCode.ANSWER_SHAPE_INVALID
 
 
 def test_try_again_is_not_offered_in_the_retry_round(fake):
+    fake.item["is_spare"] = True
     out = answer(fake, body=body(correct=False, round="retry", wager=None))
     assert out["can_try_again"] is False
 
@@ -382,6 +406,7 @@ def test_the_main_round_takes_an_answer_with_no_stated_confidence(fake):
 def test_the_retry_round_does_not(fake):
     """The wager is a calibration signal about a first encounter; asking for
     one on a question they have already seen measures their memory."""
+    fake.item["is_spare"] = True
     out = answer(fake, body=body(round="retry", wager=None))
     assert out["outcome"] == "correct"
 
@@ -389,13 +414,59 @@ def test_the_retry_round_does_not(fake):
 # ── a closed session ────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("status", [store.ABANDONED, store.COMPLETED, store.FAILED])
+@pytest.mark.parametrize("status", [store.COMPLETED, store.FAILED])
 def test_a_closed_session_takes_no_more_answers(monkeypatch, status):
     fake = FakeStore(status=status)
     monkeypatch.setattr(items, "store", fake)
     with pytest.raises(QuizV2Error) as caught:
         answer(fake)
     assert caught.value.code is QuizV2ErrorCode.SESSION_CLOSED
+
+
+def test_a_left_quiz_reopens_when_the_student_answers(monkeypatch):
+    """§9.2: Leave keeps a quiz resumable, so answering one reopens it."""
+    fake = FakeStore(status=store.ABANDONED)
+    monkeypatch.setattr(items, "store", fake)
+    out = answer(fake)
+    assert out["outcome"] == "correct"
+    assert fake.item["session"]["status"] == store.IN_PROGRESS
+
+
+def test_a_left_retry_round_reopens_as_the_retry_round(monkeypatch):
+    fake = FakeStore(status=store.ABANDONED)
+    fake.item["is_spare"] = True
+    monkeypatch.setattr(items, "store", fake)
+    answer(fake, body=body(round="retry", wager=None))
+    assert fake.item["session"]["status"] == store.RETRY
+
+
+# ── what the server decides, not the body (review of #985) ──────────────────
+
+
+def test_a_main_question_cannot_be_answered_as_the_retry_round(fake):
+    """A revealed main item re-posted as `retry` would be graded again."""
+    answer(fake, body=body(correct=False))
+    with pytest.raises(QuizV2Error) as caught:
+        answer(fake, body=body(round="retry", wager=None))
+    assert caught.value.code is QuizV2ErrorCode.ANSWER_SHAPE_INVALID
+
+
+def test_the_help_an_answer_had_is_the_hints_served(fake):
+    """`hints_used: 0` in the body after three hints counts as three."""
+    for rung in (1, 2, 3):
+        items.hint("qi_1", user_id="u1", rung=rung)
+    answer(fake, body=body(hints_used=0))
+    assert fake.responses[-1]["hints_used"] == 3
+
+
+@pytest.mark.parametrize("field,value", [
+    ("wager", "maybe"), ("time_ms", -5), ("time_ms", "soon"), ("attempt", 0),
+])
+def test_a_malformed_answer_body_is_a_400_not_a_500(fake, field, value):
+    with pytest.raises(QuizV2Error) as caught:
+        answer(fake, body={**body(), field: value})
+    assert caught.value.code is QuizV2ErrorCode.ANSWER_SHAPE_INVALID
+    assert fake.responses == []
 
 
 def test_an_item_that_is_not_yours_is_not_found(fake):
@@ -494,7 +565,20 @@ def test_skip_anytime_still_lets_a_question_come_back_only_once(fake):
     assert caught.value.code is QuizV2ErrorCode.SKIP_LOCKED
 
 
+def _three_hints(fake):
+    for rung in (1, 2, 3):
+        items.hint("qi_1", user_id="u1", rung=rung)
+
+
+def test_skip_reads_the_hints_served_not_the_body(fake):
+    """Posting `hints_taken: 3` without opening a hint stays locked."""
+    with pytest.raises(QuizV2Error) as caught:
+        items.skip("qi_1", user_id="u1", hints_taken=3, last_position=5)
+    assert caught.value.code is QuizV2ErrorCode.SKIP_LOCKED
+
+
 def test_a_skipped_item_moves_to_the_end(fake):
+    _three_hints(fake)
     out = items.skip("qi_1", user_id="u1", hints_taken=3, last_position=5)
     assert out["position"] == 6
     assert fake.returning == [("qi_1", 6)]
@@ -505,6 +589,7 @@ def test_a_skipped_item_lands_past_the_questions_still_being_written(fake):
     filled at its own position. "One past what I can see" would be a slot
     that is about to be taken."""
     fake.item["session"]["plan"] = {"slots": [{"position": n} for n in range(12)]}
+    _three_hints(fake)
     out = items.skip("qi_1", user_id="u1", hints_taken=3, last_position=2)
     assert out["position"] == 12
 
@@ -512,11 +597,13 @@ def test_a_skipped_item_lands_past_the_questions_still_being_written(fake):
 def test_a_skipped_item_lands_past_every_stored_row(fake):
     """Spares share the numbering, and sit after the plan."""
     fake.stored_last = 14
+    _three_hints(fake)
     out = items.skip("qi_1", user_id="u1", hints_taken=3, last_position=5)
     assert out["position"] == 15
 
 
 def test_an_item_can_only_come_back_once(fake):
+    _three_hints(fake)
     items.skip("qi_1", user_id="u1", hints_taken=3, last_position=5)
     with pytest.raises(QuizV2Error):
         items.skip("qi_1", user_id="u1", hints_taken=3, last_position=6)

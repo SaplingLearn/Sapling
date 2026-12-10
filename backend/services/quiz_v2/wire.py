@@ -85,13 +85,14 @@ def _commit_evidence(user_id: str, course_id: str | None):
     Returned as a closure so the item service never learns the user id's
     role in a write: it maps a grade to observations and hands them over.
     """
-    def commit(mapped) -> list:
+    def commit(mapped) -> list | None:
+        # None = nothing written, so the answer does not claim mastery moved.
         if not LEARNING_SYSTEM:
-            return []
+            return None
         from services.graph_service import apply_graph_update
 
         if not mapped.evidence:
-            return []
+            return None
         # A dict literal with exactly one key, and that key is `evidence`.
         # The shape is the point, not a style: `test_learning_evidence_apply`
         # scans every caller for it, so a payload that could carry topology
@@ -1635,6 +1636,9 @@ async def retry(session_id: str, *, user_id: str) -> dict:
     """Spec §9.3: up to five missed items, the rest to the review queue."""
     rendered = await asyncio.to_thread(
         session_service.render, session_id, user_id=user_id)
+    if (rendered.get("session") or {}).get("status") not in (store.IN_PROGRESS, store.RETRY):
+        # A finished, left, failed or unstarted quiz has no retry round to open.
+        raise errors.session_closed()
     wrong = [
         item for item in rendered["items"]
         if item.get("responses") and item["responses"][-1].get("outcome") == "wrong"
@@ -1680,7 +1684,8 @@ async def retry(session_id: str, *, user_id: str) -> dict:
     unmatched = [m for m in plan.retry if m.item_id not in spares]
 
     await asyncio.to_thread(
-        store.update_session, session_id, user_id=user_id, status=store.RETRY)
+        store.update_session, session_id, user_id=user_id, status=store.RETRY,
+        only_if_status=(store.IN_PROGRESS, store.RETRY))
     in_round = [m for m in plan.retry if m.item_id in spares
                 and spares[m.item_id].item_id in by_spare_id]
     return {

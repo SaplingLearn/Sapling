@@ -27,7 +27,6 @@ from db.scope import runs_as_service
 from services import encryption
 from services.encryption import (
     decrypt_if_present,
-    decrypt_json_column,
     encrypt_if_present,
 )
 from services.quiz_v2 import errors
@@ -168,6 +167,7 @@ def read_documents(document_ids: list[str]) -> list[tuple[str, str, str]]:
     return out
 
 
+@runs_as_service
 def mark_failed(set_id: str) -> None:
     """A set whose documents held nothing readable.
 
@@ -195,7 +195,7 @@ def read_set(set_id: str, *, user_id: str) -> dict:
         order="position",
     ) or []
     for row in rows:
-        row["stem_summary"] = decrypt_json_column(
+        row["stem_summary"] = decrypt_if_present(
             row.get("stem_summary"),
             bind=encryption.bind(BLUEPRINTS, "stem_summary", row),
         )

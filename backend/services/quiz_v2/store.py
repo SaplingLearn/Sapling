@@ -311,6 +311,21 @@ def update_session(session_id: str, *, user_id: str,
     table(SESSIONS).update(fields, filters)
 
 
+def reopen(session: dict, *, user_id: str, retry_round: bool = False) -> dict:
+    """A left (`abandoned`) quiz the student acts on again is theirs to go on
+    with (spec §9.2: resumable for seven days), so it goes back to
+    `in_progress`, or to `retry` when what they act on is a retry-round
+    question. Any other status is returned unchanged. The write is
+    conditional on the row still being `abandoned`, so a second tab
+    reopening it at the same moment changes nothing twice."""
+    if session.get("status") != ABANDONED:
+        return session
+    fields = {"status": RETRY if retry_round else IN_PROGRESS, "abandoned_at": None}
+    update_session(str(session["id"]), user_id=user_id,
+                   only_if_status=(ABANDONED,), **fields)
+    return {**session, **fields}
+
+
 @runs_as_service
 def resumable_sessions(user_id: str, *, course_id: str | None = None,
                        since_iso: str | None = None, limit: int = 5) -> list[dict]:
@@ -730,6 +745,33 @@ def log_item_event(
 
 
 @runs_as_service
+def max_hint_rung(item_id: str) -> int:
+    """The highest hint rung served on this item: 0 when none was.
+
+    Read from the hint events `items.hint` logs, never from the client, so
+    the help an answer is graded with (and the Skip lock) is what the
+    server actually handed out. A rung implies the ones below it (hint n
+    shows hints 1..n), so the highest is the count taken.
+    """
+    rows = table(EVENTS).select(
+        "meta", filters={"item_id": f"eq.{item_id}", "type": "eq.hint"}) or []
+    rungs = [int((r.get("meta") or {}).get("rung") or 0) for r in rows]
+    return max(rungs, default=0)
+
+
+@runs_as_service
+def settle_ungraded(response_id: str, *, outcome: str, credit: float) -> None:
+    """The student's own verdict on an answer no grader could mark, written
+    onto that answer's row. In place, not as a new attempt: the table allows
+    attempts 1 and 2, and an ungraded SECOND attempt has no third to take.
+    Conditional on the row still being ungraded, so it is settled once."""
+    table(RESPONSES).update(
+        {"outcome": outcome, "credit": float(credit), "grader": "self"},
+        {"id": f"eq.{response_id}", "outcome": "eq.ungraded"},
+    )
+
+
+@runs_as_service
 def count_item_events(item_id: str, event_type: str) -> int:
     """How many times one action has been recorded on an item.
 
@@ -757,6 +799,9 @@ __all__ = [
     "READY",
     "RESPONSES",
     "RESUMABLE",
+    "max_hint_rung",
+    "reopen",
+    "settle_ungraded",
     "RESUME_DAYS",
     "RETRY",
     "RECENT_PER_CONCEPT",

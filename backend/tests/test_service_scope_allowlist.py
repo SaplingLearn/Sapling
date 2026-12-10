@@ -386,6 +386,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
             "set_title": "the student's own session's title, on their own session row",
             "bump_version": "counts an answer on the student's own session row",
             "count_item_events": "counts one action on an item the caller proved is theirs",
+            "max_hint_rung": "the hints served on an item the caller proved is theirs",
+            "settle_ungraded": "the student's own verdict on their own ungraded answer",
             "get_session": "filters on user_id; a wrong owner matches nothing",
             "update_session": "same filter, on the student's own row",
             "resumable_sessions": "the student's own sessions, scoped by user_id",
@@ -417,6 +419,7 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         ("services/quiz_v2/sources.py", name, "runs_as_service"): reason
         for name, reason in {
             "_owned_documents": "proves the documents are the student's own",
+            "mark_failed": "marks the student's own set failed; the sets table is service-only",
             "create_set": "opens the student's own set row",
             "save_blueprints": "writes what the blueprint agent read",
             "read_set": "filters on user_id; another student's set matches nothing",
