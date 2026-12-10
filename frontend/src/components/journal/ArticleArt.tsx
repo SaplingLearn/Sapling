@@ -158,7 +158,7 @@ const MOTIFS: Record<ArtMotif, MotifEntry> = {
   vault: { label: 'Encryption · At rest', Draw: VaultMotif },
   approach: { label: 'Our approach · How learning sticks', Draw: ApproachMotif },
   context: { label: 'Course context · CS 112', Draw: ContextMotif },
-  waitlist: { label: 'Waitlist · Your spot', Draw: WaitlistMotif },
+  waitlist: { label: 'Waitlist · Your knowledge tree', Draw: WaitlistMotif },
 };
 
 const FALLBACK: MotifEntry = { label: 'Sapling Journal', Draw: FallbackMotif };
