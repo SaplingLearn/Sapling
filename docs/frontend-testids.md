@@ -232,7 +232,7 @@ The guided flow (flag `guided_onboarding`; `components/onboarding/goal.ts`, `gui
 | `onboarding-plan` | the plan's list, in the second tour place |
 | `onboarding-first-map` | the first-map step after the save (`data-state`: `pick` / `working` / `done` / `failed`); only with courses chosen |
 | `onboarding-first-map-course-${course.id}` | one course choice (shown with two or more courses) |
-| `onboarding-first-map-drop` | the drop zone |
+| `onboarding-first-map-drop` | the drop zone (a file dropped anywhere on the screen is taken too, never opened by the browser) |
 | `onboarding-first-map-choose` / `onboarding-first-map-file` | "Choose a file" and the file input it opens |
 | `onboarding-first-map-stages` | the three stages while the file is read |
 | `onboarding-first-map-graph` | the course's map once it is read (the app's `graph-container` inside) |
@@ -240,7 +240,7 @@ The guided flow (flag `guided_onboarding`; `components/onboarding/goal.ts`, `gui
 | `onboarding-first-map-error` / `onboarding-first-map-retry` | why the upload failed; "Try again" (the same file) after a failure on the way through, "Try another file" after a refused file |
 | `onboarding-first-map-another` | "Choose another file", beside "Try again" |
 | `onboarding-first-map-continue` | into the app once the map is there ("Go to my dashboard", or the connection hand-off's name) |
-| `onboarding-first-map-skip` | "Skip for now": into the app at any point before the map is done |
+| `onboarding-first-map-skip` | "Skip for now": into the app at any point before the map is done. While a file is being read it says "Continue without waiting" and leaves the upload running, so the file still lands; when leaving loads a page (a calendar's consent screen) it stays "Skip for now" and stops it. A reload or closed tab mid-upload asks first |
 
 ### `setup`
 
@@ -580,10 +580,29 @@ never collide in the DOM.
 | `dashboard-learn-next` / `dashboard-study-room` | the top-nav layout's Learn next card (`dashboard/LearnNextCard.tsx`) and its Study room button |
 | `dashboard-learn-next-item` | one Learn next recommendation, repeated with **no suffix** (an older server names no concept); carries `data-node-id` when the recommendation names its concept. With the learning loop on it opens the Tutor on that concept (`?concept=&course=`, #866 K05), otherwise main's `?topic=&mode=socratic` link |
 | `dashboard-getting-started` | the "Getting started" card (flag `guided_onboarding`; `dashboard/GettingStarted.tsx`), first in the right column in place of `dashboard-plan` for a new student until closed; `data-complete="true"` once every step is done |
+| `dashboard-getting-started-tour` | "Show me around" under the steps: runs the welcome tour again, at once (flag `guided_onboarding`) |
 | `dashboard-getting-started-step-{stepId}` | one step (`courses` / `file` / `tutor` / `quiz` / `deadlines`, suffixed with the step's fixed id); `data-state` is `done`, `next` or `todo` |
 | `dashboard-getting-started-start-here` / `dashboard-getting-started-go` | the next step's "Start here" mark and its button |
 | `dashboard-getting-started-progress` / `dashboard-getting-started-close` / `dashboard-getting-started-finish` | the "N of M done" line, the close (X) button, and the all-done state's "Show today's plan" button |
+| `dashboard-graph` | the knowledge-map container on the phone and top-nav layouts (`screens/Dashboard.tsx`; the desktop sidebar layout's is `dashboard-stage-graph`) |
 | `dashboard-retention-due` / `dashboard-retention-open` | the "A retention check is due" notice (spec §13 A126; only while the shell's due read says so) and its button to `/study?retention-course={courseId}` — a link, never an opened check |
+
+### `tour`
+
+The guided tours (flag `guided_onboarding`; `components/tour/`): a spotlight
+over the page with a card beside it, portalled to `<body>`. The dashboard's
+welcome runs once per device; each Getting started step that opens a page
+queues that page's tour. The steps point at the pages' own testids
+(`components/tour/tours.ts`).
+
+| testid | element |
+| --- | --- |
+| `tour` | the overlay root; `data-tour-step` is the step on screen, `data-phase` is `shown`, or `seeking` while the next target is found; `data-paused` while a menu, list or dialog the student opened is over the page; `data-center` on a welcome drawn in the middle of the screen (no spotlight). Inside a dialog the whole dialog stays clickable (its Cancel, its other pickers). It ends when what it is about leaves the page (the welcome, when Getting started is closed), gives up on a control that stays disabled (`DISABLED_MS`), and runs only in the tab whose Getting started step queued it |
+| `tour-card` | the step's card (`role="dialog"`, non-modal): progress, title, what to do. It takes focus on a step that explains (Enter on it moves on) |
+| `tour-spotlight` | the lit cut-out around the step's target (its shadow is the dim); no size on a welcome |
+| `tour-beacon` | the rings growing out of the control the student must use (`act` steps only); on the step's `press` control when the spotlight frames a bigger target, with `data-inside` |
+| `tour-progress` | the segmented progress bar (a tour of two or more steps; not on a welcome) |
+| `tour-next` / `tour-skip` | Next ("Show me around" on a welcome, "Got it" on the last step) on a step that explains; "Skip tour" ("Not now" on a welcome or a one-step tour) |
 
 ### `calendar`
 
@@ -990,6 +1009,7 @@ under its Saved toggle).
 | testid | element |
 | --- | --- |
 | `library-upload` | header "Upload" button that opens the Upload menu (Upload Documents / New Folder; disabled with zero courses) |
+| `library-upload-documents` | the Upload menu's "Upload Documents" item, which opens the file picker (the Library tour's second step) |
 | `library-upload-input` | the hidden `<input type="file">` behind "Upload Documents" (use `setInputFiles`, or the menu item with a `filechooser` wait) |
 | `library-upload-where` | the "Where Does This Belong?" dialog: course + folder pickers, then the files' live progress |
 | `library-upload-confirm` | that dialog's "Add to Library" button (disabled until a course is picked) |

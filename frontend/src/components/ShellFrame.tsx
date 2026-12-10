@@ -7,6 +7,7 @@ import { FeedbackFlow } from "./FeedbackFlow";
 import { SessionFeedbackGlobal } from "./SessionFeedbackGlobal";
 import { AchievementUnlockWatcher } from "./AchievementUnlockWatcher";
 import { NavFeatureGate } from "./NavFeatureGate";
+import { TourHost } from "./tour/TourHost";
 import { useLayoutPref } from "@/lib/useLayoutPref";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { MotionProvider } from "@/lib/motion";
@@ -83,6 +84,9 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
           <SessionFeedbackGlobal />
         </Suspense>
         <AchievementUnlockWatcher />
+        {/* Keyed: the same element in both layouts, so crossing the mobile
+            breakpoint keeps a running tour. */}
+        <TourHost key="tour-host" />
       </div>
     );
   }
@@ -112,6 +116,7 @@ function ShellLayout({ children }: { children: React.ReactNode }) {
         <FeedbackFlow />
         <SessionFeedbackGlobal />
       </Suspense>
+      <TourHost key="tour-host" />
     </div>
   );
 }

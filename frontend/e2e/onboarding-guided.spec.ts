@@ -130,9 +130,36 @@ test("the guided onboarding: daily goal, plan, a first map from one file, then G
     await expect(gsStep("tutor").getByTestId("dashboard-getting-started-start-here")).toBeVisible();
     await expect(page.getByTestId("dashboard-getting-started-progress")).toHaveText(/^2 of [3-5] done$/);
 
-    // Back on the dashboard, the celebration has been had: only the tick stays.
-    await page.reload();
+    // ── The welcome tour: a welcome, the card, then the step to take ─────
+    const tour = page.getByTestId("tour-card");
+    await expect(tour).toContainText("Welcome to Sapling", { timeout: 30_000 });
+    await expect(tour).toBeFocused();
+    await page.getByTestId("tour-next").click();
+    await expect(tour).toContainText("Your first steps");
+    // Enter on the card moves on, as Next does.
+    await expect(tour).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(tour).toContainText("Press “Start a session”");
+    await expect(page.getByTestId("tour-beacon")).toBeVisible();
+    await expect(page.getByTestId("dashboard-getting-started-go")).toBeFocused();
+    await page.getByTestId("dashboard-getting-started-go").click();
+
+    // ── The step's page tour: it waits behind the tutor's notice ─────────
+    await expect(page).toHaveURL(/\/learn/, { timeout: 30_000 });
+    const notice = page.getByRole("button", { name: "Got it" });
+    await expect(notice).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("tour")).toHaveCount(0);
+    await notice.click();
+    await expect(tour).toContainText("Ask about any concept", { timeout: 30_000 });
+    await expect(page.getByTestId("chat-home-box-input")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("tour")).toHaveCount(0);
+
+    // Back on the dashboard, the celebration has been had: only the tick
+    // stays. The welcome tour has run, so it doesn't run again.
+    await page.goto(`${FRONTEND_URL}/dashboard`);
     await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("tour")).toHaveCount(0);
     await expect(gsStep("file")).toHaveAttribute("data-state", "done");
     await expect(gsStep("file")).not.toContainText("Your first file is in");
 

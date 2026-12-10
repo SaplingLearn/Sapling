@@ -284,6 +284,7 @@ export function Onboarding() {
           userId={userId}
           courses={mapFor.courses}
           continueLabel={handoffLabel(visibleChoices(mapFor.conn, hidden))}
+          keepsUploading={!("page" in handoffFor(userId, visibleChoices(mapFor.conn, hidden)))}
           onContinue={leaveMap}
           onSkip={leaveMap}
         />

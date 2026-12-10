@@ -21,10 +21,19 @@ import { useUser } from "@/context/UserContext";
 import { useIsNavHidden } from "@/lib/useNavHidden";
 import { useRead } from "@/lib/readCache";
 import { reads } from "@/lib/screenReads";
+import { queueTour, queueWelcome, type TourId } from "../tour/tourStore";
 import {
   cardShows, gettingStartedSteps, isNewStudent, memoryKey, nextStep, parseMemory,
   type CardMemory, type Step, type StepFacts, type StepId,
 } from "./gettingStartedSteps";
+
+/** The tour each page-opening step starts on its page (components/tour/tours.ts). */
+const PAGE_TOURS: Partial<Record<StepId, TourId>> = {
+  file: "file",
+  tutor: "tutor",
+  quiz: "quiz",
+  deadlines: "deadlines",
+};
 
 /** Enough attempts to know whether one was completed. */
 const QUIZ_PAGE = 20;
@@ -246,12 +255,29 @@ export function GettingStartedCard({ state, stage, navigate, openCourses }: {
   openCourses: () => void;
 }) {
   const { steps, fresh, close } = state;
+  const { userId } = useUser();
   const headingId = useId();
   const next = nextStep(steps);
   const doneCount = steps.filter(s => s.done).length;
+  // The first time the card shows with a step to take, a short tour points
+  // at the map, the card and its next step (components/tour).
+  const hasNext = !!next;
+  useEffect(() => {
+    if (userId && hasNext) queueWelcome(userId);
+  }, [userId, hasNext]);
+  // A step that opens a page queues that page's tour, so the student is
+  // shown where to start the moment it opens.
+  const coursesDone = steps.find(s => s.id === "courses")?.done ?? true;
   const act = (step: Step) => {
-    if (step.href) navigate(step.href);
-    else openCourses();
+    // A file needs a course to go in (the Library's Upload waits for one):
+    // with none yet, adding courses comes first.
+    if (!step.href || (step.id === "file" && !coursesDone)) {
+      openCourses();
+      return;
+    }
+    const tour = PAGE_TOURS[step.id];
+    if (userId && tour) queueTour(userId, tour);
+    navigate(step.href);
   };
   // A step just done is said once, for a screen reader too.
   const said = steps.find(s => s.done && fresh.includes(s.id))?.doneLine ?? "";
@@ -305,7 +331,19 @@ export function GettingStartedCard({ state, stage, navigate, openCourses }: {
             />
           ))}
         </ol>
-      ) : (
+      ) : null}
+      {next && userId && (
+        // The welcome again, for a student who passed it by: it runs at once, here.
+        <button
+          type="button"
+          onClick={() => queueTour(userId, "welcome")}
+          className="mt-2 px-1 text-sm text-text-muted underline-offset-2 hover:text-text hover:underline"
+          data-testid="dashboard-getting-started-tour"
+        >
+          Show me around
+        </button>
+      )}
+      {next ? null : (
         <div className="flex flex-col items-start gap-3">
           <p className="m-0 text-sm leading-normal text-text-dim">
             You&apos;ve tried every part of Sapling. Today&apos;s plan takes it from here.

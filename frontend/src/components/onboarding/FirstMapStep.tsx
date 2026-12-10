@@ -5,7 +5,10 @@
  * profile is saved and its courses enrolled: the student adds one file for a
  * course, watches Sapling read it, and sees the course's map with what it
  * found. "Skip for now" leaves at any point; nothing here holds the account
- * up, since it is already set up.
+ * up, since it is already set up. Leaving while the file is read ("Continue
+ * without waiting") lets the upload finish in this tab, so the file still
+ * lands in the Library; a reload or a closed tab asks first, since either
+ * would stop it. A file dropped anywhere on the screen counts.
  *
  * The upload is the Library's (POST /api/documents/upload, streamed): the
  * same checks, limits and processing. The map is the student's real graph
@@ -55,6 +58,59 @@ export function firstMapSub(s: FirstMapState): string {
     case "failed":
       return s.file ? "Try it again, or skip for now." : "Try another one, or skip for now.";
   }
+}
+
+/** A new file can be taken: before an upload, or after one failed. */
+function canPick(s: FirstMapState): boolean {
+  return s.kind === "pick" || s.kind === "failed";
+}
+
+/** Leaving mid-upload lets it finish, when it can, and says so. */
+function skipLabel(s: FirstMapState, keepsUploading: boolean): string {
+  return s.kind === "working" && keepsUploading ? "Continue without waiting" : "Skip for now";
+}
+
+/** While a file is being read, a reload or a closed tab asks first; the way out the student chose doesn't. */
+function useAskBeforeLeaving(s: FirstMapState, leaving: boolean) {
+  const active = s.kind === "working" && !leaving;
+  useEffect(() => {
+    if (!active) return;
+    const hold = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", hold);
+    return () => window.removeEventListener("beforeunload", hold);
+  }, [active]);
+}
+
+/**
+ * A file dropped anywhere on the screen: taken while `taking`, and never
+ * opened by the browser, which would carry the student out of onboarding
+ * after a near miss of the drop box.
+ */
+function useWholeScreenDrop(onFiles: (files: FileList | null) => void, taking: boolean) {
+  const latest = useRef(onFiles);
+  useEffect(() => {
+    latest.current = onFiles;
+  });
+  useEffect(() => {
+    const files = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    const over = (e: DragEvent) => {
+      if (files(e)) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      if (taking) latest.current(e.dataTransfer?.files ?? null);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
+  }, [taking]);
 }
 
 /** Which stage an upload event means (services/document_pipeline.py's steps). */
@@ -134,7 +190,8 @@ function CourseMap({ nodes, edges }: { nodes: GraphNode[]; edges: GraphEdge[] })
 type LoadGraph = (userId: string) => Promise<{ nodes: unknown[]; edges: unknown[] }>;
 
 export function FirstMapStep({
-  userId, courses, onContinue, onSkip, continueLabel, upload: send = uploadDocumentStream, loadGraph = getGraph,
+  userId, courses, onContinue, onSkip, continueLabel, keepsUploading = true,
+  upload: send = uploadDocumentStream, loadGraph = getGraph,
 }: {
   userId: string;
   /** The courses just saved; the step is offered only with at least one. */
@@ -143,6 +200,10 @@ export function FirstMapStep({
   onContinue: () => void;
   onSkip: () => void;
   continueLabel: string;
+  /** Leaving stays in this tab's app (no page load), so an upload under way
+   *  can finish behind it. False when leaving loads a page (a calendar's
+   *  consent screen): an upload can't outlive that, so leaving stops it. */
+  keepsUploading?: boolean;
   /** The upload and the graph read: the app's by default; the dev preview's stand-ins. */
   upload?: typeof uploadDocumentStream;
   loadGraph?: LoadGraph;
@@ -160,7 +221,18 @@ export function FirstMapStep({
   const course = courses.find(c => c.id === courseId) ?? courses[0];
   const code = course?.course_code ?? "";
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // Leaving mid-upload ("Continue without waiting") lets it finish: the
+  // stream stays open in this tab, so the file still lands in the Library.
+  // Leaving any other way stops it.
+  const keepRef = useRef(false);
+  useEffect(() => () => {
+    if (!keepRef.current) abortRef.current?.abort();
+  }, []);
+
+  // A reload or a closed tab would stop the upload: the browser asks first,
+  // except on the way out the student chose.
+  const [leaving, setLeaving] = useState(false);
+  useAskBeforeLeaving(state, leaving);
 
   // A new state's heading takes focus, as each onboarding screen's does.
   useEffect(() => {
@@ -213,7 +285,8 @@ export function FirstMapStep({
         ctrl.signal,
         requestId,
       );
-      if (stopped()) return;
+      // Left while it ran: the file is in; nothing here to show it on.
+      if (stopped() || keepRef.current) return;
       if (outcome.kind === "failed") {
         fail(outcome.message);
         return;
@@ -247,9 +320,14 @@ export function FirstMapStep({
     if (file) void upload(file);
   };
   const skip = () => {
-    abortRef.current?.abort();
+    if (state.kind === "working" && keepsUploading) keepRef.current = true;
+    else abortRef.current?.abort();
+    setLeaving(true);
     onSkip();
   };
+
+  // A file dropped anywhere on the screen counts, not only on the dashed box.
+  useWholeScreenDrop(onFile, canPick(state));
 
   const sub = firstMapSub(state);
   // A screen reader hears each stage as it starts, then the result.
@@ -297,9 +375,9 @@ export function FirstMapStep({
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
           }}
           onDrop={e => {
+            // The window's handler (above) takes the file: once, wherever it lands.
             e.preventDefault();
             setDragging(false);
-            onFile(e.dataTransfer.files);
           }}
           data-testid="onboarding-first-map-drop"
         >
@@ -399,7 +477,7 @@ export function FirstMapStep({
         {state.kind !== "done" && (
           <div className="flex min-h-5.5 justify-center">
             <Button data-testid="onboarding-first-map-skip" variant="link" className="text-base [text-shadow:var(--ob-halo)]" onClick={skip}>
-              Skip for now
+              {skipLabel(state, keepsUploading)}
             </Button>
           </div>
         )}

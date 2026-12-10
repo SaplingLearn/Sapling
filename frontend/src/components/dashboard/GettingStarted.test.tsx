@@ -21,6 +21,7 @@ vi.mock("@/lib/readCache", () => ({
   },
 }));
 
+import { parseTourMemory, tourKey } from "../tour/tourStore";
 import { GettingStartedCard, useGettingStarted } from "./GettingStarted";
 
 const DOCS = "/api/documents/user/u1";
@@ -41,6 +42,7 @@ function Harness({ courses = 1, sessions = 0, deadlines = 0 }: { courses?: numbe
 }
 
 const stored = () => JSON.parse(window.localStorage.getItem(KEY) ?? "null");
+const tour = () => parseTourMemory(window.localStorage.getItem(tourKey("u1")));
 const step = (id: string) => screen.getByTestId(`dashboard-getting-started-step-${id}`);
 
 beforeEach(() => {
@@ -80,6 +82,22 @@ describe("Getting started (flag guided_onboarding)", () => {
     fireEvent.click(screen.getByTestId("dashboard-getting-started-go"));
     expect(navigate).toHaveBeenCalledWith("/learn");
     expect(stored()).toEqual({ started: true, closed: false, celebrated: ["courses", "file"] });
+    // The page it opens runs its tour.
+    expect(tour().pending?.id).toBe("tutor");
+  });
+
+  it("queues the dashboard's welcome tour once, the first time it shows a step to take", async () => {
+    const { unmount } = render(<Harness />);
+    await screen.findByTestId("dashboard-getting-started");
+    expect(tour().pending?.id).toBe("welcome");
+    window.localStorage.setItem(tourKey("u1"), JSON.stringify({ welcomeSeen: true, pending: null }));
+    unmount();
+    render(<Harness />);
+    await screen.findByTestId("dashboard-getting-started");
+    expect(tour().pending).toBeNull();
+    // A student who passed it by can have it again.
+    fireEvent.click(screen.getByTestId("dashboard-getting-started-tour"));
+    expect(tour().pending?.id).toBe("welcome");
   });
 
   it("celebrates a step once: on the next visit it is only ticked", async () => {
@@ -122,12 +140,23 @@ describe("Getting started (flag guided_onboarding)", () => {
     fireEvent.click(screen.getByTestId("dashboard-getting-started-go"));
     expect(openCourses).toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
+    expect(tour().pending?.id).toBe("welcome"); // no page, so no page tour
+  });
+
+  it("with no courses, the file step adds courses first: Upload needs a course to file into", async () => {
+    answers[DOCS] = { documents: [] };
+    render(<Harness courses={0} />);
+    fireEvent.click(within(await screen.findByTestId("dashboard-getting-started-step-file")).getByRole("button"));
+    expect(openCourses).toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(tour().pending?.id).not.toBe("file");
   });
 
   it("a later step's row goes straight to its page", async () => {
     render(<Harness />);
     fireEvent.click(within(await screen.findByTestId("dashboard-getting-started-step-quiz")).getByRole("button"));
     expect(navigate).toHaveBeenCalledWith("/quiz");
+    expect(tour().pending?.id).toBe("quiz");
   });
 
   it("with everything done, says so and hands back to today's plan", async () => {

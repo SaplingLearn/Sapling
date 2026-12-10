@@ -52,9 +52,17 @@ class RO {
 
 const onContinue = vi.fn();
 const onSkip = vi.fn();
-function mount(courses = COURSES) {
+function mount(options: { courses?: typeof COURSES; keepsUploading?: boolean } | typeof COURSES = {}) {
+  const { courses = COURSES, keepsUploading } = Array.isArray(options) ? { courses: options } : options;
   return render(
-    <FirstMapStep userId="user_a" courses={courses} onContinue={onContinue} onSkip={onSkip} continueLabel="Go to my dashboard" />,
+    <FirstMapStep
+      userId="user_a"
+      courses={courses}
+      onContinue={onContinue}
+      onSkip={onSkip}
+      continueLabel="Go to my dashboard"
+      keepsUploading={keepsUploading}
+    />,
   );
 }
 const file = () => new File(["x"], "syllabus.pdf", { type: "application/pdf" });
@@ -232,7 +240,7 @@ describe("FirstMapStep", () => {
     }
   });
 
-  it("skipping mid-upload stops it and leaves", async () => {
+  it("continuing mid-upload leaves without stopping it, so the file still lands", async () => {
     let signal: AbortSignal | undefined;
     uploadDocumentStream.mockImplementation((_f, _e, s) => {
       signal = s;
@@ -241,8 +249,66 @@ describe("FirstMapStep", () => {
     mount();
     choose();
     await waitFor(() => expect(screen.getByTestId("onboarding-first-map").getAttribute("data-state")).toBe("working"));
-    fireEvent.click(screen.getByTestId("onboarding-first-map-skip"));
-    expect(signal?.aborted).toBe(true);
+    const skip = screen.getByTestId("onboarding-first-map-skip");
+    expect(skip.textContent).toBe("Continue without waiting");
+    fireEvent.click(skip);
     expect(onSkip).toHaveBeenCalled();
+    cleanup();
+    expect(signal?.aborted).toBe(false);
+  });
+
+  it("stops the upload when leaving loads a page it can't outlive, and says so", async () => {
+    let signal: AbortSignal | undefined;
+    uploadDocumentStream.mockImplementation((_f, _e, s) => {
+      signal = s;
+      return new Promise(() => {});
+    });
+    mount({ keepsUploading: false });
+    choose();
+    await waitFor(() => expect(screen.getByTestId("onboarding-first-map").getAttribute("data-state")).toBe("working"));
+    const skip = screen.getByTestId("onboarding-first-map-skip");
+    expect(skip.textContent).toBe("Skip for now");
+    fireEvent.click(skip);
+    expect(signal?.aborted).toBe(true);
+    // Its own way out asks nothing.
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(false);
+  });
+
+  it("skipping before an upload starts nothing, and leaving mid-upload any other way stops it", async () => {
+    let signal: AbortSignal | undefined;
+    uploadDocumentStream.mockImplementation((_f, _e, s) => {
+      signal = s;
+      return new Promise(() => {});
+    });
+    mount();
+    choose();
+    await waitFor(() => expect(screen.getByTestId("onboarding-first-map").getAttribute("data-state")).toBe("working"));
+    cleanup();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("takes a file dropped anywhere on the screen, not only on the box", async () => {
+    uploadDocumentStream.mockImplementation(() => new Promise(() => {}));
+    mount();
+    const file = new File(["%PDF"], "syllabus.pdf", { type: "application/pdf" });
+    const drop = new Event("drop", { bubbles: true, cancelable: true }) as DragEvent;
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], files: [file] } });
+    act(() => {
+      window.dispatchEvent(drop);
+    });
+    expect(drop.defaultPrevented).toBe(true);
+    await waitFor(() => expect(screen.getByTestId("onboarding-first-map").getAttribute("data-state")).toBe("working"));
+  });
+
+  it("asks before a reload while the file is being read", async () => {
+    uploadDocumentStream.mockImplementation(() => new Promise(() => {}));
+    mount();
+    choose();
+    await waitFor(() => expect(screen.getByTestId("onboarding-first-map").getAttribute("data-state")).toBe("working"));
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
   });
 });

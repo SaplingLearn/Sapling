@@ -25,7 +25,7 @@ scope that redefines tokens is `html[data-density]` (the `--pad-*` insets and
 | Insets | `--pad-sm/-md/-lg/-xl`, `--row-h` | a panel's inset and a list row's height; density-aware (`html[data-density]`), steps of the spacing scale by default |
 | Radius | `--r-xs` (4) `--r-sm` (6) `--r-md` (10) `--r-lg` (16) `--r-xl` (22) `--r-full` | corners |
 | Shadow | `--shadow-sm/-md/-lg/-inset` | elevation |
-| Layers | `--z-base` (0), `--z-raised` (1), `--z-sticky` (20), `--z-popover` (100), `--z-overlay` (150), `--z-modal` (200), `--z-toast` (1000) | z-index by role: a raised sibling, sticky chrome, menus and selects, full-screen takeovers, modals and their backdrops, toasts. A layer between two roles is a new role: name it in `globals.css` |
+| Layers | `--z-base` (0), `--z-raised` (1), `--z-sticky` (20), `--z-popover` (100), `--z-overlay` (150), `--z-modal` (200), `--z-tour` (900), `--z-toast` (1000) | z-index by role: a raised sibling, sticky chrome, menus and selects, full-screen takeovers, modals and their backdrops, a guided tour's spotlight, toasts. A layer between two roles is a new role: name it in `globals.css` |
 | Motion | `--dur-instant` (60ms), `--dur-fast` (140), `--dur` (220), `--dur-slow` (420), `--dur-slower` (600); `--ease`, `--ease-out`, `--ease-in`, `--ease-in-out`, `--ease-emphasized` | `--ease-out` for entrances, `--ease-in` for exits, `--ease-in-out` for moving between two places, `--ease-emphasized` for an entrance meant to be noticed, `--ease` the default |
 
 Components may also declare local tokens for their own surface (the quiz's

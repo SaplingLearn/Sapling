@@ -78,7 +78,7 @@ function GuidesButton() {
     <Link
       href={studyGuideHref()}
       data-testid="library-guides"
-      className="btn btn--sm py-0 px-4 text-md mr-2 whitespace-nowrap shrink-0 no-underline"
+      className="btn btn--sm py-0 px-4 text-md mr-2 max-md:mr-0 whitespace-nowrap shrink-0 no-underline"
       style={{ height: CONTROL_H }}
     >
       <span aria-hidden="true" className="grid" style={{ color: TOOL.guide.fg }}>
@@ -97,7 +97,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
 
   return (
-    <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6">
+    <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6 max-md:flex-wrap max-md:gap-y-3">
       <div className="flex flex-col gap-3.5 shrink-0">
         <h1 className="m-0 font-serif text-[34px] font-semibold tracking-[-0.02em] leading-[1.15] shrink-0">Library</h1>
 
@@ -111,7 +111,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
         label="Search documents"
         placeholder="Search titles, summaries, and concepts"
         shortcut="/"
-        className="flex-1 max-w-210 ml-6"
+        className="flex-1 max-w-210 ml-6 max-md:order-last max-md:basis-full max-md:ml-0 max-md:max-w-none"
         trailing={
           <>
             <SearchFieldMenu
@@ -132,7 +132,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
           </>
         }
       />
-        <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+        <div className="flex items-center gap-2.5 shrink-0 ml-auto max-md:flex-wrap max-md:max-w-full">
           <GuidesButton />
           <div className="relative shrink-0 flex">
             <button
@@ -169,7 +169,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
                 <MenuScrim onClick={() => onMenu(null)} />
                 <div role="menu" className="absolute right-0 z-31 w-59 [transform-origin:top_right] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ top: CONTROL_H + 6, animation: menuAnim }}>
                   <button
-                    role="menuitem"
+                    role="menuitem" data-testid="library-upload-documents"
                     className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer"
                     onClick={() => {
                       onMenu(null);

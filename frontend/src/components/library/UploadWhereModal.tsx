@@ -123,7 +123,7 @@ function CoursePicker({
           </span>
         )}
       </div>
-      <div role="radiogroup" aria-label="Course" className="grid grid-cols-[1fr_1fr] gap-2 max-h-55 overflow-y-auto">
+      <div role="radiogroup" aria-label="Course" className="grid grid-cols-[1fr_1fr] max-md:grid-cols-1 gap-2 max-h-55 overflow-y-auto">
         {courses.map(c => {
           const on = courseId === c.course_id;
           return (
@@ -276,7 +276,7 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
       : `Pick a course for these ${n} documents so Sapling can link them to the right concepts.`;
 
   return (
-    <div className={cn("absolute inset-0 z-50 bg-[rgba(26,24,20,0.32)] grid place-items-center", closing ? "[animation:sapScrimOut_180ms_ease_both]" : "[animation:sapScrimIn_200ms_ease_both]")}>
+    <div className={cn("absolute max-md:fixed inset-0 z-50 bg-[rgba(26,24,20,0.32)] grid place-items-center", closing ? "[animation:sapScrimOut_180ms_ease_both]" : "[animation:sapScrimIn_200ms_ease_both]")}>
       {/* Clicking away cancels the picker, but never a running upload. */}
       <div onClick={busy ? undefined : onClose} className="absolute inset-0" />
 
@@ -288,7 +288,7 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
         aria-modal="true"
         aria-label="Choose where the upload belongs"
         data-testid="library-upload-where"
-        className={cn("relative w-160 max-h-215 flex flex-col bg-bg-panel rounded-[18px] [box-shadow:0_24px_64px_rgba(25,37,11,0.28)] overflow-hidden", closing ? "[animation:sapModalOut_160ms_cubic-bezier(0.4,_0,_1,_1)_both]" : "[animation:sapModalIn_240ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both]")}
+        className={cn("relative w-160 max-w-[calc(100vw-2rem)] max-h-215 flex flex-col bg-bg-panel rounded-[18px] [box-shadow:0_24px_64px_rgba(25,37,11,0.28)] overflow-hidden", closing ? "[animation:sapModalOut_160ms_cubic-bezier(0.4,_0,_1,_1)_both]" : "[animation:sapModalIn_240ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both]")}
       >
         <div className="pt-7 px-8 pb-5 flex flex-col gap-1.5">
           <h2 className="m-0 font-serif text-[28px] font-semibold tracking-[-0.015em] text-ink-800">{heading}</h2>
