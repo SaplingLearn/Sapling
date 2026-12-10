@@ -18,15 +18,9 @@ import type { QuizSession } from "./types";
  *  (`graph_service.py:914-945`, `limit=5`). The generation rate limit is 8/300s,
  *  so five 3-question attempts fit inside one session comfortably. */
 export const QUEUE_MAX = 5;
-/** Questions per attempt in a queued session (R-4). */
-export const QUEUE_COUNT = 3;
 
 export const STORAGE_KEY = "sapling_quiz_session";
 export const PREFS_KEY = "sapling_quiz_prefs";
-export const DISMISSED_KEY = "sapling_quiz_dismissed";
-
-/** Cap on remembered discards, so the key can't grow without bound. */
-const DISMISSED_MAX = 50;
 
 function storage(): Storage | null {
   try {
@@ -144,33 +138,4 @@ export function shouldPersist(session: QuizSession): boolean {
  */
 export function persistSession(session: QuizSession): void {
   if (shouldPersist(session)) saveSession(session);
-}
-
-// ── Discarded attempts ─────────────────────────────────────────────────────
-//
-// The LOCAL half of Discard: what keeps an attempt hidden in this browser
-// across a load, before `POST /api/quiz/attempts/{id}/abandon` lands or if it
-// never does. That endpoint is the durable half and the reason G4 exists —
-// told once, in `backend/routes/quiz.py::abandon_attempt`.
-//
-// Deliberately not redundant with the server state, and deliberately not
-// authoritative either: nothing here ever un-hides an attempt.
-
-function readDismissed(): string[] {
-  const parsed = readJson<unknown>(DISMISSED_KEY);
-  return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
-}
-
-export function dismissAttempt(id: string): void {
-  if (!id) return;
-  const existing = readDismissed().filter(v => v !== id);
-  writeJson(DISMISSED_KEY, [id, ...existing].slice(0, DISMISSED_MAX));
-}
-
-export function isDismissed(id: string): boolean {
-  return readDismissed().includes(id);
-}
-
-export function clearDismissed(): void {
-  removeKey(DISMISSED_KEY);
 }

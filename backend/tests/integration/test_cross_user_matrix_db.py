@@ -265,6 +265,13 @@ def _db_user_scope_mode(request, monkeypatch):
 
     mode = getattr(getattr(request.node, "callspec", None), "params", {}).get("mode", "off")
     monkeypatch.setenv("SAPLING_FLAG_DB_USER_SCOPE", mode)
+    # Quiz v2 (docs/design/quiz-v2.md §7) ships with its per-user flag OFF, so
+    # its whole router 404s — which would make every one of its twenty routes
+    # pass this matrix by never running. A 404 is safe, but it is not evidence
+    # that a user_id swap is REFUSED, and that is the only thing this lane
+    # exists to prove. Turning it on here puts the routes behind `require_self`
+    # where the rest of the surface is, so the swap is genuinely judged.
+    monkeypatch.setenv("SAPLING_FLAG_QUIZ_V2", "on")
     user_jwt.clear_token_cache()
     if mode == "enforce":
         assert not user_jwt.config_problems(), (

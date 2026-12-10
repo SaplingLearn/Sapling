@@ -7,8 +7,7 @@
  * review queue's own pause banner; it now shows the same banner with the
  * reset time, and the next Open that gets through clears it.
  *
- * The 429 is fulfilled at the network, as quiz-errors.spec.ts does for its
- * caps: reaching LEARN_RATE_LIMIT_PER_MIN (1000 in this lane) would need a
+ * The 429 is fulfilled at the network: reaching LEARN_RATE_LIMIT_PER_MIN (1000 in this lane) would need a
  * doctored llm_usage table. Its body is the one
  * backend/services/ai_budget.py::budget_exceeded_handler writes.
  */

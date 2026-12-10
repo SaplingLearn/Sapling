@@ -24,7 +24,9 @@ function Delta({ chips, onPick }: { chips: Chip[]; onPick: (conceptId: string) =
   const lead = chips.reduce((a, b) => (Math.abs(b.delta) > Math.abs(a.delta) ? b : a));
   const all = chips.map((ch) => `${ch.name} ${signed(ch.delta)}`).join(" · ");
   return (
-    <button type="button" onClick={() => onPick(lead.id)} title={`Mastery change: ${all}`} aria-label={`Mastery change: ${all}`}
+    // Inside a row that is itself a link (a quiz v2 session), picking the
+    // concept must not also follow the row.
+    <button type="button" onClick={(e) => { e.preventDefault(); onPick(lead.id); }} title={`Mastery change: ${all}`} aria-label={`Mastery change: ${all}`}
       className={cn("cursor-pointer border-0 bg-transparent p-0 font-sans text-sm font-semibold whitespace-nowrap hover:underline", lead.delta >= 0 ? "text-sap-600" : "text-err")}>
       {signed(lead.delta)}
     </button>

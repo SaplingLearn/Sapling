@@ -23,6 +23,7 @@ scope that redefines tokens is `html[data-density]` (the `--pad-*` insets and
 | Type | `--fs-2xs` (10px) … `--fs-5xl` (32px), `--font-display/-serif/-sans/-mono` | font sizes (body is `--fs-md`, 13px) and faces |
 | Spacing | `--sp-1` (2px) … `--sp-16` (32px), `--sp-20` (40), `--sp-24` (48), `--sp-28` (56), `--sp-32` (64) | margin, padding and gap. `--sp-N` is N × 2px, so the name tells the size. Odd px values have no step: round to a neighbour |
 | Insets | `--pad-sm/-md/-lg/-xl`, `--row-h` | a panel's inset and a list row's height; density-aware (`html[data-density]`), steps of the spacing scale by default |
+| Layout space | `--page-pad-x`, `--page-pad-y`, `--section-gap`, `--column-gap`, `--grid-gap`, `--stack-gap`; the multipliers `--band-x`, `--band-y` | the space AROUND components, which is the only thing that follows the viewport. See "Screen-size bands" below |
 | Radius | `--r-xs` (4) `--r-sm` (6) `--r-md` (10) `--r-lg` (16) `--r-xl` (22) `--r-full` | corners |
 | Shadow | `--shadow-sm/-md/-lg/-inset` | elevation |
 | Layers | `--z-base` (0), `--z-raised` (1), `--z-sticky` (20), `--z-popover` (100), `--z-overlay` (150), `--z-modal` (200), `--z-toast` (1000) | z-index by role: a raised sibling, sticky chrome, menus and selects, full-screen takeovers, modals and their backdrops, toasts. A layer between two roles is a new role: name it in `globals.css` |
@@ -30,6 +31,57 @@ scope that redefines tokens is `html[data-density]` (the `--pad-*` insets and
 
 Components may also declare local tokens for their own surface (the quiz's
 `--answer-*`, the flashcards' `--deck*`); build them from the global ones.
+
+## Screen-size bands
+
+A screen is drawn once, at 1440×900, and has to hold from 1280×720 to
+2560×1440. The rule is one line: **a component never changes size; only the
+space around it does.** So layout space is the one thing that reads the
+viewport, and it reads it through two multipliers set in `styles/tokens.css`:
+
+| | band | viewport | multiplier |
+|---|---|---|---|
+| `--band-x` (width) | compact | under 1366 | 0.75 |
+| | base | 1366 to 1599 | 1 |
+| | wide | 1600 to 1919 | 1.15 |
+| | xwide | 1920 and up | 1.3 |
+| `--band-y` (height) | short | under 800 | 0.75 |
+| | normal | 800 to 999 | 1 |
+| | tall | 1000 and up | 1.2 |
+
+Six tokens are derived from them, rounded to whole pixels, each with a
+Tailwind spacing name (`styles/theme.css`):
+
+| Token | Utility (examples) | Scales with | For |
+|---|---|---|---|
+| `--page-pad-x` | `px-page-x` | width | a page's or a full-width band's left/right inset |
+| `--page-pad-y` | `py-page-y`, `pb-page-y` | height | its top/bottom inset |
+| `--section-gap` | `gap-y-section` | height | between a page's sections |
+| `--column-gap` | `gap-x-column` | width | between side-by-side columns |
+| `--grid-gap` | `gap-x-grid` | width | between a grid's tiles (its row gap is the design's own) |
+| `--stack-gap` | `gap-stack`, `gap-y-stack` | height | between components stacked in a column |
+
+Each one is `<its base> × <its band>`. The bases on `:root` are an app page's
+(32 / 28 / 26 / 24 / 12 / 12). A surface drawn to other numbers puts
+`data-bands="<name>"` on its root and restates the bases in `tokens.css`;
+`[data-bands="session"]` is the quiz session's (40 / 28 / 36 / 24 / 12 / 18).
+
+What to write, and what not to:
+
+- Space between components, and a page's inset: one of the six.
+- Space INSIDE a component (a button's padding, the gap between a row's icon
+  and its label): the ordinary spacing step. It is part of the component, and
+  the component does not change.
+- Never `transform: scale`, `zoom`, or a `vw`/`vh` font or component size.
+- A band whose height is "a control plus space" (the session's header and
+  footer) derives the space from `--band-y`; see `quizV2.module.css`.
+
+`lib/screenBands.ts` mirrors the bands as numbers, for the two places that
+have to predict what the CSS resolves to: `screenBands.test.ts`, which pins
+the stylesheet's band math, and the Playwright sweep
+(`e2e/support/viewports.ts`), which renders a screen at all eleven supported
+sizes and checks that every component kept its 1440×900 size, nothing is
+clipped, overlapping or scrolling sideways, and the space is the band's.
 
 ## Numbers in code: `lib/designTokens.ts`
 

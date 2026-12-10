@@ -26,6 +26,7 @@ from pydantic import (
 
 from learning.params import (
     CHANNELS,
+    EVIDENCE_MIN_PARTS,
     GRADER_LOW_CONFIDENCE,
     LADDER_MAX_RUNG,
     PROPAGATION_CHANNEL,
@@ -34,10 +35,14 @@ from learning.params import (
     RUNG_NO_CREDIT_MIN,
     SITTING_WINDOW_HOURS,
     STRONG_CHANNELS,
+    NEAR_CREDIT_MIN,
     STUDENT_CONFIDENCE_LEVELS,
+    SURFACE_TYPE_MAX_CHARS,
     WEIGHT_ASSISTED,
     WEIGHT_LOW_CONFIDENCE,
     WEIGHT_MULTI_CONCEPT,
+    WEIGHT_NEAR,
+    WEIGHT_PART_MIN,
     WEIGHT_SAME_SESSION_RECHECK,
     WEIGHT_SAME_SITTING,
 )
@@ -140,6 +145,7 @@ PREREQ_RELATIONSHIP_TYPE = "prerequisite"
 
 __all__ = [
     "EVIDENCE_EVENT_TYPE",
+    "NEAR_CREDIT_MIN",  # re-exported from params: one name, one value
     "PREREQ_RELATIONSHIP_TYPE",
     "PROPAGATION_CHANNEL",  # re-exported from params: one name, one value
     "Channel",
@@ -185,8 +191,35 @@ class Evidence(BaseModel):
     # only then), because the item's own row can be withdrawn or retired.
     # Absent from the dump, so from the fingerprint, when False.
     multi_concept: bool = False
-    # Spec §13 A157: a later graded answer on this concept in the same sitting
-    # (learning.evidence.in_same_sitting) — evidence_weight applies
+    # Spec §13 A171 (quiz v2 §8.2): how many parts the item this answer came
+    # from has. One part of a five-part case is one observation at a fifth of
+    # the weight, floored at WEIGHT_PART_MIN, so the case is worth about one
+    # observation rather than five. None (the default) is an item with no
+    # parts, and dumps nothing, so every evidence row written before A171 —
+    # and every one the loop writes now — has the dict it always had.
+    part_of: int | None = Field(default=None, ge=EVIDENCE_MIN_PARTS)
+    # Spec §13 A161 (quiz v2 §8.2): a structured answer at or above
+    # NEAR_CREDIT_MIN but short of full marks. Counted as a CORRECT
+    # observation at half weight: treating "one adjacent swap" as a miss
+    # would lower belief for a student who has the idea. Refused on a wrong
+    # answer and on any channel but mc_reasoned (the structured types').
+    near: bool = False
+    # Spec §13 A162 (quiz v2 §3.6, §19.4 Q3): which of the 26 quiz v2 question
+    # types produced this observation, and which part of it. Journaled as
+    # plaintext columns on node_mastery_events so the per-type item statistics
+    # (A131) and the format profile keep working after the item's own row is
+    # gone. NULL on every row the loop writes, so nothing it journals changed.
+    surface_type: str | None = Field(default=None, max_length=SURFACE_TYPE_MAX_CHARS)
+    part_index: int | None = Field(default=None, ge=0)
+    # Spec §13 A168 (quiz v2 §5.2, §19.4 Q9): the written answer quotes a run
+    # of text the student was SHOWN for this item. Still graded and still
+    # scored; for EVIDENCE it is assisted, because copying the passage into
+    # the box says nothing about whether they understood it. Derived in code
+    # from the copy check, never passed by a caller — like `assisted` itself,
+    # which this sets. Absent from the dump when False.
+    copied: bool = False
+    # Spec §13 A157 (same sitting): a later graded answer on this concept in
+    # the same sitting (learning.evidence.in_same_sitting) — evidence_weight applies
     # WEIGHT_SAME_SITTING. Set by the single writer only (graph_service), like
     # a writer-forced recheck; the journal keeps the derived weight, which is
     # what the A123 replay reads. Absent from the dump when False.
@@ -231,6 +264,27 @@ class Evidence(BaseModel):
     def _consistency(self) -> Evidence:
         if self.idk and self.correct:
             raise ValueError("idk evidence cannot be correct")
+        # §13 A161: `near` is a softening of a CORRECT answer on a structured
+        # item. On a wrong answer it would invent credit, and on a free text
+        # or teach-back answer there is no "nearly the right order" to soften.
+        if self.near:
+            if not self.correct:
+                raise ValueError("near evidence must be correct")
+            if self.channel != "mc_reasoned":
+                raise ValueError("near applies only to the structured channel")
+        # §13 A168: a copied answer is an assisted one. Set BEFORE the rung
+        # reconciliation below, so a copied answer with no hint still reads
+        # as H1 and `evidence_weight` halves it exactly once — copying and
+        # taking a hint are the same amount of help, not two.
+        if self.copied and self.correct:
+            self.assisted = True
+        # §13 A162: a part index with no part count names a part of nothing,
+        # and would journal a part number the item statistics cannot read.
+        if self.part_index is not None:
+            if self.part_of is None:
+                raise ValueError("part_index needs the item's part_of")
+            if self.part_index >= self.part_of:
+                raise ValueError("part_index is past the end of the item")
         if self.max_rung >= RUNG_ASSISTED_MIN:
             # Rungs unlock in order (PKG-06 gates), so any rung means H1 was used.
             self.assisted = True
@@ -248,16 +302,29 @@ class Evidence(BaseModel):
 
     @model_serializer(mode="wrap")
     def _dump(self, handler):
-        """Spec §13 A141: `multi_concept` is dumped only when set, so every
-        other observation's dict — the pending evidence a grade checkpoint
-        seals, its fingerprint, its receipt — is exactly what it was before
-        the field existed (an older sealed checkpoint reads False)."""
+        """Spec §13 A141, A157, A161, A162, A168, A171: `multi_concept`,
+        `same_sitting`, `part_of`, `near`, `surface_type`, `part_index` and
+        `copied` are dumped only when set, so every other observation's dict — the
+        pending evidence a grade checkpoint seals, its fingerprint, its
+        receipt — is exactly what it was before the field existed (an older
+        sealed checkpoint reads the default)."""
         data = handler(self)
-        if isinstance(data, dict) and not self.multi_concept:
-            data.pop("multi_concept", None)
-        # Spec §13 A157: the same for `same_sitting`, which only the writer sets.
-        if isinstance(data, dict) and not self.same_sitting:
-            data.pop("same_sitting", None)
+        if isinstance(data, dict):
+            if not self.multi_concept:
+                data.pop("multi_concept", None)
+            if self.part_of is None:
+                data.pop("part_of", None)
+            if not self.near:
+                data.pop("near", None)
+            if self.surface_type is None:
+                data.pop("surface_type", None)
+            if self.part_index is None:
+                data.pop("part_index", None)
+            if not self.copied:
+                data.pop("copied", None)
+            # Spec §13 A157: the same for `same_sitting`, which only the writer sets.
+            if not self.same_sitting:
+                data.pop("same_sitting", None)
         return data
 
 
@@ -303,36 +370,51 @@ def evidence_weight(ev: Evidence) -> float:
     incorrect observation: WEIGHT_ASSISTED applies to correct answers only.
     A multi-concept item's observation on its apex (spec §13 A141) is a
     partial one either way: WEIGHT_MULTI_CONCEPT for a correct and a wrong
-    answer alike.
+    answer alike. So is one part of a multi-part item (A171): a part of a
+    wrong answer is still only a part.
     """
     if ev.correct and ev.max_rung >= RUNG_NO_CREDIT_MIN:
         return 0.0
     w = 1.0
     for factor in weight_factors(ev):
-        w *= _FACTOR_WEIGHT[factor]
+        w *= _factor_weight(factor, ev)
     return w
 
 
 #: #866 K07: the §3.1 factors that reduce an observation's weight, by name —
 #: what a verdict says a correct answer counted only partly for.
-WeightFactor = Literal["hint", "recheck", "low_confidence", "multi_concept", "same_sitting"]
+WeightFactor = Literal[
+    "hint", "recheck", "low_confidence", "multi_concept", "part", "near", "same_sitting"
+]
 
 _FACTOR_WEIGHT: dict[str, float] = {
     "hint": WEIGHT_ASSISTED,
     "recheck": WEIGHT_SAME_SESSION_RECHECK,
     "low_confidence": WEIGHT_LOW_CONFIDENCE,
     "multi_concept": WEIGHT_MULTI_CONCEPT,
+    "near": WEIGHT_NEAR,
     "same_sitting": WEIGHT_SAME_SITTING,
 }
+
+
+def _factor_weight(factor: WeightFactor, ev: Evidence) -> float:
+    """The multiplier for one factor. Every factor but `part` is a constant;
+    `part` is 1/part_of, floored at WEIGHT_PART_MIN (§13 A171), so it is the
+    one that has to read the observation."""
+    if factor == "part":
+        return max(1.0 / float(ev.part_of or 1), WEIGHT_PART_MIN)
+    return _FACTOR_WEIGHT[factor]
 
 
 def weight_factors(ev: Evidence) -> list[WeightFactor]:
     """The reduced-weight factors evidence_weight multiplies for `ev`, in its
     order: a correct answer after H1..H3 (`hint`), a same-session re-check
-    (A76, `recheck`), a low-confidence grade (`low_confidence`) and a
-    multi-concept apex (A141, `multi_concept`). Empty for a full-weight
-    observation, and for a correct answer after H4..H6, whose weight is 0
-    for the rung alone (§3.3)."""
+    (A76, `recheck`), a low-confidence grade (`low_confidence`), a
+    multi-concept apex (A141, `multi_concept`), one part of a multi-part item
+    (A171, `part`), a nearly-right structured answer (A161, `near`) and a
+    later answer on the concept in the same sitting (A157, `same_sitting`).
+    Empty for a full-weight observation, and for a correct answer after
+    H4..H6, whose weight is 0 for the rung alone (§3.3)."""
     if ev.correct and ev.max_rung >= RUNG_NO_CREDIT_MIN:
         return []
     factors: list[WeightFactor] = []
@@ -344,6 +426,10 @@ def weight_factors(ev: Evidence) -> list[WeightFactor]:
         factors.append("low_confidence")
     if ev.multi_concept:
         factors.append("multi_concept")
+    if ev.part_of:
+        factors.append("part")
+    if ev.near:
+        factors.append("near")
     if ev.same_sitting:
         factors.append("same_sitting")
     return factors

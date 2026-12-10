@@ -57,7 +57,7 @@ from services.exam_proximity import days_until_next_exam, exam_prompt_line
 from services.quiz.signals import CourseScope, QuizSignals, gather_signals
 from services.quiz.signals import prompt_block as signal_block
 from services.quiz.identity import question_hash, normalize_text, wire_question_hash
-from services.quiz.repetition import recent_question_identities
+from services.quiz_v2 import recent_question_identities
 from services import prompt_dimensions
 from services.request_context import current_request_id
 from services.quiz.attempts import _insert_attempt

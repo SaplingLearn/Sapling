@@ -482,7 +482,7 @@ LIVE_GATES = (
     "cost_not_worse",
 )
 # error codes for which no Jev call went out (its latency is not Jev's)
-NO_CALL_CODES = frozenset({"oversize", "circuit_open", "jev_absent", "privacy_gate"})
+NO_CALL_CODES = frozenset({"oversize", "circuit_open", "jev_absent"})
 # an oversize state is a routing rule (it goes to Gemini by design), not a Jev error
 NOT_AN_ERROR = frozenset({"oversize"})
 GEMINI_TASKS = {

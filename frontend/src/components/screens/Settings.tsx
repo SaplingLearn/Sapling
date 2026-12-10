@@ -15,7 +15,7 @@ import { SettingSwitch } from "../settings/SettingSwitch";
 import { AnalyticsPreference } from "../settings/AnalyticsPreference";
 import { CosmeticsManager } from "../settings/CosmeticsManager";
 import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
-import { QuizPrefsSection } from "./QuizPrefsSection";
+import { QuizV2PrefsSection } from "./QuizV2PrefsSection";
 import { AiPlanSection } from "../settings/AiPlanSection";
 import { SectionHeader } from "../settings/SectionHeader";
 import { useUser } from "@/context/UserContext";
@@ -535,7 +535,7 @@ export function Settings() {
                 />
               </SettingRow>
               {/* Quiz defaults (hidden under hide_quiz): its own titled block. */}
-              <QuizPrefsSection />
+              <QuizV2PrefsSection />
             </div>
           )}
 

@@ -120,6 +120,41 @@
   --warn-soft: #f7e6d8;
   --err:  #a83a3a;
   --err-soft: #f5d8d3;
+  /* Quiz v2's raised surfaces (docs/design/quiz-v2.md §10.2,
+     `Quiz Simulation.dc.html`): the solid, unblurred shadow a control sits
+     on, and presses down onto. One shade darker than the surface above it,
+     never a tint of it — a lighter shadow reads as a glow and loses the
+     physical "key" the whole design is built from. */
+  --raise-neutral: #e3ddd0;
+  /* Quiz v2's Check button before a wager is set. The design does not
+     grey it out — it puts it on a flat tan that reads as "not yet",
+     while staying a key you can still press (and be told why). */
+  --quiz-wait:       #d8d1c2;
+  --quiz-wait-raise: #c4bcab;
+  /* Quiz v2's progress bar (`Quiz Simulation.dc.html`:1492). A fill, not
+     text: the accent is a step darker so words on a tint pass AA, and a
+     bar drawn in it reads heavier than the design's. */
+  --quiz-progress:   #688443;
+  /* Quiz v2's marked answer rows (`T`, `Quiz Simulation.dc.html`:1350):
+     the ground a right, wrong or partly-right row sits on, and the solid
+     shadow under it. Paler than the `-soft` tints, which are banner
+     grounds: four of these stack in a column and must stay quieter than
+     the one verdict banner below them. */
+  --quiz-right:       #ebf1ea;
+  --quiz-right-raise: #a9c9b1;
+  --quiz-wrong:       #f8f1ee;
+  --quiz-wrong-raise: #e2b3ae;
+  --quiz-part:        #fbf3ea;
+  --quiz-part-raise:  #e8c3a6;
+  /* The one shadow under a quiz popover (`Quiz Simulation.dc.html`:240):
+     a single, closer and darker drop than `--shadow-lg`'s two, because it
+     hangs off a control in the question and not over the whole page. */
+  --quiz-shadow-pop:  0 18px 40px rgba(25, 37, 11, 0.18);
+  --raise-accent:  #2f4016;
+  --raise-ok:      #2b5c3a;
+  --raise-info:    #2f5870;
+  --raise-warn:    #7d3a1c;
+  --raise-err:     #7f2b2b;
   --info: #3a6984;  /* A135: AA on --info-soft, so .chip--info is AA */
   --info-soft: #dfe9ef;
 
@@ -148,6 +183,14 @@
   --alert-warn: #e87734;
   --alert-err:  #e94b5c;
 
+  /* The deep heading colours on the three soft grounds (quiz v2's feedback
+     banner, `Quiz Simulation.dc.html`'s `FB` table). Darker than --warn /
+     --err / --accent, which are tuned to be AA as BODY text on those
+     grounds; a 24px serif verdict carries the weight the headline needs. */
+  --accent-ink: #2f4016;
+  --warn-ink:   #8a3f1e;
+  --err-ink:    #8a3f3c;
+
   --font-inter: var(--font-sans);
 
   /* Category palette — 10 colors, one per hue family, no repeats. */
@@ -175,6 +218,19 @@
   --r-xs: 4px;
   --r-sm: 6px;
   --r-md: 10px;
+  /* The quiz v2 session's own step. The design handoff (S4.3) draws its
+     primary buttons and answer cards at 14 -- between --r-md and --r-lg,
+     and neither. It is a token rather than a literal because it repeats
+     across every raised surface in the session, so how round a key is
+     stays one edit. */
+  /* Quiz v2's answer-row radius. 14 at every row height the handoff
+     draws -- it has compact variants at 48 and 54px and keeps 14 on both
+     ("Quiz Simulation.dc.html"), so this is a constant there, not a
+     ratio. */
+  --r-quiz: 14px;
+  /* Its KEYS are 12, which is the handoff's own number for the 40px
+     button (the 56px one is 14). A key is not a row. */
+  --r-quiz-key: 12px;
   --r-lg: 16px;
   --r-xl: 22px;
   --r-full: 999px;
@@ -217,6 +273,34 @@
   --pad-xl: var(--sp-16);
   --row-h: 40px;
 
+  /* Screen-size bands (docs/design/quiz-v2-takeover.md §7). A design is
+     drawn once, at 1440×900, and has to hold from 1280×720 to 2560×1440.
+     The rule is that a component never changes size: only the space AROUND
+     it does. So space is the one thing that reads the viewport, and it
+     reads it through these two multipliers and nothing else.
+
+       --band-x  by width   compact <1366 0.75 · base 1366–1599 1 ·
+                            wide 1600–1919 1.15 · xwide ≥1920 1.3
+       --band-y  by height  short <800 0.75 · normal 800–999 1 ·
+                            tall ≥1000 1.2
+
+     The media queries that set them are below the density rules. */
+  --band-x: 1;
+  --band-y: 1;
+
+  /* What a layout's space measures in the BASE band, i.e. as drawn. These
+     are an app page's (the Quiz Builder's frame, `Quiz Launcher 7.dc.html`:
+     main inset 28/32, shelves 26 apart, tiles 12 apart). A surface drawn
+     to other numbers names itself with `data-bands` and restates them: see
+     `[data-bands="session"]` below. Layout reads the six derived tokens
+     (--page-pad-x … --stack-gap), never these. */
+  --page-pad-x-base: var(--sp-16);
+  --page-pad-y-base: var(--sp-14);
+  --section-gap-base: var(--sp-13);
+  --column-gap-base: var(--sp-12);
+  --grid-gap-base: var(--sp-6);
+  --stack-gap-base: var(--sp-6);
+
   /* Layering (#866). Every z-index the app uses, by role, measured: a raised
      sibling (1), sticky chrome (TopNav, sticky bars: 20), menus and selects
      (100), full-screen takeovers (Tree / Dashboard fullscreen: 150), modals
@@ -245,6 +329,17 @@
   --tool-quiz:      #7a4a78;
   --tool-quiz-soft: #ebddee;
   --series-compare: #8a7bc4;
+
+  /* The three lighting washes a RAISED surface is lit by (quiz v2 §10.2,
+     `Quiz Simulation.dc.html`). Not colours of their own: white and black
+     at low alpha over whatever colour the surface happens to be, which is
+     what lets one progress bar read as lit whether it is accent green or
+     mastery green. --sheen is the highlight along the top of a fill,
+     --shade the darker lip at its foot, --well the recess a track sits
+     in. */
+  --surface-sheen: rgb(255 255 255 / 0.35);
+  --surface-shade: rgb(0 0 0 / 0.14);
+  --surface-well:  rgb(0 0 0 / 0.06);
 
   /* Type scale (#289).
      DERIVED, not invented: every step is a size the app already uses, counted
@@ -327,4 +422,71 @@ html[data-density="compact"] {
 }
 html[data-density="spacious"] {
   --pad-sm: 14px; --pad-md: 20px; --pad-lg: 28px; --pad-xl: 44px; --row-h: 48px;
+}
+
+/* ── Screen-size bands ───────────────────────────────────────────────────
+ *
+ * Range syntax, not min-/max-width pairs: at a zoomed or fractional
+ * viewport (1365.5px) a `max-width: 1365px` / `min-width: 1366px` pair
+ * matches neither, and the page would sit in the base band by accident.
+ */
+@media (width < 1366px) { :root { --band-x: 0.75; } }
+@media (width >= 1600px) { :root { --band-x: 1.15; } }
+@media (width >= 1920px) { :root { --band-x: 1.3; } }
+@media (height < 800px) { :root { --band-y: 0.75; } }
+@media (height >= 1000px) { :root { --band-y: 1.2; } }
+
+/* The six tokens layout is written in. Horizontal ones follow the width
+ * band, vertical ones the height band:
+ *
+ *   --page-pad-x   a page's or a full-width band's left/right inset
+ *   --page-pad-y   its top/bottom inset
+ *   --section-gap  between a page's sections (vertical)
+ *   --column-gap   between side-by-side columns (horizontal)
+ *   --grid-gap     between the tiles of a grid (horizontal; a grid's row
+ *                  gap is the design's own and does not scale)
+ *   --stack-gap    between the components stacked in a column (vertical)
+ *
+ * Declared for `:root` AND for `[data-bands]`, because a custom property
+ * that reads another is resolved where it is DECLARED: a surface that
+ * restates a base gets its own six only if they are re-derived on it.
+ *
+ * Whole pixels (§7: "round to whole pixels"). `round()` is the newest thing
+ * here (Chrome 125), so the unrounded product is the fallback: a fraction
+ * of a pixel on an old browser, rather than no padding at all, which is
+ * what an unsupported function inside a custom property turns into.
+ */
+:root,
+[data-bands] {
+  --page-pad-x: calc(var(--page-pad-x-base) * var(--band-x));
+  --page-pad-y: calc(var(--page-pad-y-base) * var(--band-y));
+  --section-gap: calc(var(--section-gap-base) * var(--band-y));
+  --column-gap: calc(var(--column-gap-base) * var(--band-x));
+  --grid-gap: calc(var(--grid-gap-base) * var(--band-x));
+  --stack-gap: calc(var(--stack-gap-base) * var(--band-y));
+}
+@supports (width: round(1.5px, 1px)) {
+  :root,
+  [data-bands] {
+    --page-pad-x: round(calc(var(--page-pad-x-base) * var(--band-x)), 1px);
+    --page-pad-y: round(calc(var(--page-pad-y-base) * var(--band-y)), 1px);
+    --section-gap: round(calc(var(--section-gap-base) * var(--band-y)), 1px);
+    --column-gap: round(calc(var(--column-gap-base) * var(--band-x)), 1px);
+    --grid-gap: round(calc(var(--grid-gap-base) * var(--band-x)), 1px);
+    --stack-gap: round(calc(var(--stack-gap-base) * var(--band-y)), 1px);
+  }
+}
+
+/* The quiz session (focus mode), as `Quiz Simulation.dc.html` draws it:
+ * header and footer inset 40 (:186, :630), the question column ends 28
+ * above the footer (:229), the summary's sections sit 36 apart (:730),
+ * the footer's three groups and a passage's two columns 24 apart (:630,
+ * :256), and the prompt, the answer and the hints 18 apart (:229). */
+[data-bands="session"] {
+  --page-pad-x-base: var(--sp-20);
+  --page-pad-y-base: var(--sp-14);
+  --section-gap-base: 36px;
+  --column-gap-base: var(--sp-12);
+  --grid-gap-base: var(--sp-6);
+  --stack-gap-base: var(--sp-9);
 }

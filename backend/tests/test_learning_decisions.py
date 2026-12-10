@@ -245,19 +245,21 @@ def test_jev_disabled_serves_gemini_whatever_the_env(seam, monkeypatch, value):
     assert seam.select_backend("match_wrong_reason").served == "function"
 
 
-@pytest.mark.parametrize(
-    "raw,expected",
-    [
-        (None, False),
-        ("", False),
-        ("false", False),
-        ("yes", False),
-        ("true", True),
-        (" TRUE ", True),
-    ],
-)
-def test_jev_enabled_parse_fails_closed(seam, raw, expected):
-    assert seam.parse_jev_enabled(raw) is expected
+def test_jev_is_always_on(seam, monkeypatch):
+    """Owner decision 2026-12-10: Jev is on with no env var to read. Checked in a
+    fresh interpreter, since conftest switches it off for every test here, and
+    with JEV_ENABLED=false in the environment, which must change nothing."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    monkeypatch.setenv("JEV_ENABLED", "false")
+    out = subprocess.run(
+        [sys.executable, "-c", "import services.learning_decisions as m; print(m.JEV_ENABLED)"],
+        capture_output=True, text=True, check=True, cwd=str(Path(__file__).resolve().parents[1]),
+    )
+    assert out.stdout.strip() == "True"
+    assert not hasattr(seam, "parse_jev_enabled")
 
 
 def test_grading_is_never_served_from_jev_and_its_shadow_runs_beside_gemini(
@@ -962,9 +964,15 @@ def test_seam_callers_are_only_grade_answer():
     # PKG-15: agents/_jev.py reads the §3.6 settings (JEV_ENABLED, JEV_MODEL, ...) off the
     # seam at call time; it is the backend UNDER the seam, never a caller of a decision
     # PKG-15 R1 (minor 7): main.py's lifespan drains the shadows at shutdown, nothing else
-    assert importers == ["agents/_jev.py", "agents/tools/check.py", "main.py"]
-    jev = (BACKEND / "agents" / "_jev.py").read_text()
-    assert not any(f"decisions.{n}(" in jev for n in DECISION_NAMES_FOR_PIN)
+    # Owner decision 2026-12-09 (overriding A98 for quiz v2): services/quiz_v2/jev.py
+    # serves quiz v2's rubric grade and item gates from Jev and reuses the seam's
+    # settings, events and llm_usage writer; it asks the seam for no decision either
+    assert importers == [
+        "agents/_jev.py", "agents/tools/check.py", "main.py", "services/quiz_v2/jev.py",
+    ]
+    for path in ("agents/_jev.py", "services/quiz_v2/jev.py"):
+        text = (BACKEND / path).read_text()
+        assert not any(f"decisions.{n}(" in text for n in DECISION_NAMES_FOR_PIN), path
 
 
 # ── Task 6: eval harness (gold loaders + §3.6 gates) ──────────────────────

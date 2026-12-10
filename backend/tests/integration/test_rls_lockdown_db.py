@@ -401,6 +401,11 @@ SERVICE_ROLE_NARROWED: dict[str, frozenset[str]] = {
     "misconception_attempts": frozenset({"SELECT", "INSERT"}),
     "learning_prequestions": frozenset({"SELECT", "INSERT"}),
     "learning_self_explanations": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    # Quiz v2 §3.4: an action a student took is a fact about the past, and
+    # nothing in the product edits one. chunk_profiles is deliberately NOT
+    # here: a re-indexed document re-profiles its chunks, so that table needs
+    # its UPDATE.
+    "quiz_v2_item_events": frozenset({"SELECT", "INSERT"}),
 }
 
 
