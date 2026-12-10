@@ -390,7 +390,8 @@ test("quiz: the home, the Advanced panel, a question and a verdict", async ({ pa
   await expectAccessible(page, "quiz v2: how to answer");
   await page.getByTestId("quiz-v2-how-to-close").click();
 
-  await page.getByTestId("quiz-v2-guide-open").click();
+  // The guide has no button on the question screen (2026-12-10): G opens it.
+  await page.keyboard.press("g");
   await expect(page.getByTestId("quiz-v2-guide")).toBeVisible();
   await expectAccessible(page, "quiz v2: the study guide drawer");
   await page.keyboard.press("Escape");

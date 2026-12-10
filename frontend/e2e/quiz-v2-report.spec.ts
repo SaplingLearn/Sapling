@@ -377,7 +377,8 @@ test.describe("quiz v2: report pictures", () => {
     await expect(id(page, "quiz-v2-shortcuts")).toBeVisible();
     await shot("session-shortcuts");
     await page.keyboard.press("Escape");
-    await id(page, "quiz-v2-guide-open").click();
+    // No button on the question screen (2026-12-10): G opens the guide.
+    await page.keyboard.press("g");
     await expect(id(page, "quiz-v2-guide")).toBeVisible();
     await expect(id(page, "quiz-v2-guide-loading")).toBeHidden();
     await shot("session-study-guide");
