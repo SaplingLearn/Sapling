@@ -399,8 +399,10 @@ test("quiz: the home, the Advanced panel, a question and a verdict", async ({ pa
   // A dark control still takes the click and answers, in the app's toast
   // (a live region), which is scanned where it actually appears.
   // (`force`: Playwright will not click an `aria-disabled` control.)
-  await page.getByTestId("quiz-v2-skip").click({ force: true });
-  const refused = page.getByRole("status").filter({ hasText: "Use all 3 hints to unlock Skip." });
+  // (A locked Skip stays silent since 2026-12-10, its tooltip says why; an
+  // unready Check is the control that still answers in a toast.)
+  await page.getByTestId("quiz-v2-check").click({ force: true });
+  const refused = page.getByRole("status").filter({ hasText: "Answer the question first." });
   await expect(refused).toBeVisible();
   await expectAccessible(page, "quiz v2: a refused control");
   await refused.getByRole("button", { name: "Dismiss notification" }).click();

@@ -390,10 +390,11 @@ test.describe("quiz v2: report pictures", () => {
     await id(page, "quiz-v2-leave-stay").click();
     await expect(id(page, "quiz-v2-leave-dialog")).toBeHidden();
     // A dark control still takes the press, and says why in the app's toast.
-    await id(page, "quiz-v2-skip").click({ force: true });
-    const refused = page.getByRole("status").filter({ hasText: "Use all 3 hints to unlock Skip." });
+    // (A locked Skip stays silent since 2026-12-10; an unready Check says why.)
+    await id(page, "quiz-v2-check").click({ force: true });
+    const refused = page.getByRole("status").filter({ hasText: "Answer the question first." });
     await expect(refused).toBeVisible();
-    await shot("session-skip-locked-toast");
+    await shot("session-check-refused-toast");
     await refused.getByRole("button", { name: "Dismiss notification" }).click();
 
     // Answered and wagered, then marked right, then "Why?".
