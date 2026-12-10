@@ -1,65 +1,7 @@
 @layer components {
-/* The Study Guides home: a toolbar (search, sort and Saved on the left, New
-   study guide on the right) over the student's guides as a grid of paper
-   cards.
-
-   Width comes from the CONTAINER, not the viewport, as on the Flashcards home:
-   the side nav collapses and expands, and a viewport query is wrong in one of
-   the two. */
-
-.page {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
-  font-size: var(--fs-md);
-  color: var(--text);
-}
-
-.home {
-  container-type: inline-size;
-  container-name: guideshome;
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  min-width: 0;
-  padding: 24px 32px 56px;
-}
-
-/* ── the toolbar ─────────────────────────────────────────────────────────── */
-
-/* Search (sort inside it), Saved and New: one height, one corner. */
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-
-/* Saved: pressed, the grid keeps only the guides saved to the Library. */
-.toolbar .savedOnly {
-  flex-shrink: 0; height: 56px; padding: 0 18px; gap: 8px; border-radius: var(--r-md);
-  font-size: var(--fs-base); font-weight: 700; white-space: nowrap; cursor: pointer;
-}
-.savedOnly svg { color: var(--text-dim); }
-.toolbar .savedOnly[aria-pressed="true"] {
-  background: var(--accent-soft); border-color: var(--accent-border); color: var(--brand-forest);
-}
-.savedOnly[aria-pressed="true"] svg { color: currentColor; }
-
-.toolbar .newGuide { margin-left: auto; flex-shrink: 0; }
-/* The toolbar's primary button, and the empty state's. */
-.newGuide:global(.btn) {
-  height: 56px; padding: 0 22px; gap: 10px; border-radius: var(--r-md);
-  font-size: var(--fs-lg); font-weight: 700; white-space: nowrap;
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--sap-900) 20%, transparent);
-}
-
-/* The reader's three-dot menu, under the sort button. */
-
-/* ── the grid ────────────────────────────────────────────────────────────── */
-
-/* Three across at a laptop's width. A fourth only once every card would
-   still be as wide as one of three is there. */
-.grid {
-  list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px;
-}
+/* The Study guides page's cards (GuideCard, and their outline while the list
+   loads) and the states that stand in for the lists. The page itself, its
+   grid and its toolbar are Tailwind on the Study shell. */
 
 /* ── one card ────────────────────────────────────────────────────────────── */
 
@@ -149,24 +91,8 @@
 .loadError .loadErrorTitle { font-size: var(--fs-2xl); color: var(--text); }
 .loadError p { margin: 0 0 10px; color: var(--text-dim); }
 
-@container guideshome (min-width: 1560px) {
-  .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-@container guideshome (max-width: 980px) {
-  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-/* One column has no neighbour to line up with: a one-line title takes one line. */
-@container guideshome (max-width: 660px) {
-  .grid { grid-template-columns: minmax(0, 1fr); }
-  .grid .title { min-height: 0; }
-}
-
-@media (max-width: 768px) {
-  .home { padding: 16px 20px 40px; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .savedOnly, .card { transition: none; }
+  .card { transition: none; }
   .card:hover { transform: none; }
 }
 

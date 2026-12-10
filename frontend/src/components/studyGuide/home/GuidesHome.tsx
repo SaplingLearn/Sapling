@@ -1,164 +1,126 @@
 "use client";
 /**
- * Study Guides: every guide the student has made, as cards, and the way to a
- * new one.
+ * Study guides (/study/guide): the Study list page for guides, inside the
+ * Study shell (the sidebar, a back chevron to the Study page for the course,
+ * the title and "<course> · <n> guides").
  *
- * A card opens its guide in the reader (/study/guide/<id>), which also writes
- * a guide the New study guide dialog has just created.
+ *   1. The green block: the guide to make next and the concepts it would
+ *      start with (./GuidesNext.tsx).
+ *   2. "Your guides": this course's guides as cards, and a dashed "New study
+ *      guide" tile; search, sort and Saved on the right (./GuidesLists.tsx).
+ *   3. "Other courses": the student's guides in the other courses.
  *
- * Saved keeps only the guides saved to the Library. `?saved=1` opens the home
- * with it on: the reader's "Saved to Library" leads here, since the rebuilt
- * Library (#717) lists documents only. The route wraps this page in Suspense
- * for `useSearchParams`.
+ * The course is the URL's `?course=` (`useListShell`); with none, the
+ * student's first course this term. A card opens its guide in the reader
+ * (/study/guide/<id>), which also writes a guide the New study guide dialog
+ * has just created. The entry params (`?saved=1`, `?course=&assignment=`,
+ * `?semester=`) are ./useGuidesView.ts's. The route wraps this page in
+ * Suspense for `useSearchParams`.
  */
 import React from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 
-import { BackLink } from "@/components/BackLink";
-import { AIDisclaimerChip } from "@/components/chat/AIDisclaimerChip";
-import { TopBar } from "@/components/TopBar";
-import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
+import { plural } from "@/lib/plural";
+import { useRead } from "@/lib/readCache";
+import { reads } from "@/lib/screenReads";
+import { studyGuideReaderHref } from "@/lib/toolHrefs";
 import { courseInTerm } from "@/lib/useActiveSemester";
-import type { GuideCard as Guide } from "@/lib/studyGuide/types";
-import { SAVED_GUIDES_PARAM, editUrlInPlace, studyGuideReaderHref, studyHref } from "@/lib/toolHrefs";
 
-import { classColor } from "../shared/classColor";
-import { GuideCard } from "./GuideCard";
-import { savedGuides, searchGuides, sortGuides, type SortKey } from "./guidesModel";
-import { GuidesEmpty, GuidesLoadError, GuidesNoMatch, GuidesNoneSaved, GuidesSkeleton } from "./GuidesStates";
-import { GuidesToolbar } from "./GuidesToolbar";
-import s from "./home.module.css";
+import { assessmentsForCourse } from "../../study/hubModel";
+import { StudyListShell, useListShell, type ListShell } from "../../study/shell";
+import { useStudyDates } from "../../study/useStudyData";
+import { guideOffer } from "./guideOfferModel";
+import { GuidesLists } from "./GuidesLists";
+import { savedGuides, searchGuides, sortGuides } from "./guidesModel";
+import { GuidesNext } from "./GuidesNext";
 import { NewGuideModal } from "./NewGuideModal";
-import { useGuides, type GuidesState } from "./useGuides";
-import { useTermCourses } from "./useTermCourses";
+import { useEnrolled, useGuides, type EnrolledState, type GuidesState } from "./useGuides";
+import { useGuidesView, type GuidesView } from "./useGuidesView";
 
-export function GuidesHome({
-  now,
-}: {
-  /** Test seam: a fixed "now" for the cards' dates. */
+/** The green block's offer, once the guides are in (it says which exam has none). */
+function useOffer(shell: ListShell, list: GuidesState) {
+  const { userId, course, semester, topics, today } = shell;
+  const cid = course?.course_id ?? "";
+  const dates = useStudyDates(userId);
+  // Which concepts each exam covers: the course outline's links, read (not
+  // refreshed: that is the Study page's) through the read cache.
+  const outline = useRead(userId && cid ? reads.topicChecklist(userId, cid, semester) : null);
+  const links = outline.data?.assessment_concepts;
+  return React.useMemo(() => {
+    if (!cid || list.loading || list.failed) return null;
+    const dated = assessmentsForCourse(dates.assignments, cid);
+    return guideOffer({ list: dated, guides: list.guides, courseId: cid, topics, links: links ?? {}, today });
+  }, [cid, list.loading, list.failed, list.guides, dates.assignments, topics, links, today]);
+}
+
+/** The guides the toolbar keeps, split into the page's course's and the rest. */
+function useShown(list: GuidesState, view: GuidesView, courseId: string | null) {
+  return React.useMemo(() => {
+    const kept = view.savedOnly ? savedGuides(list.guides) : list.guides;
+    const shown = sortGuides(searchGuides(kept, view.query), view.sort);
+    // With no course (none this term) every guide is the student's own list.
+    if (!courseId) return { own: shown, other: [] };
+    return { own: shown.filter(g => g.course_id === courseId), other: shown.filter(g => g.course_id !== courseId) };
+  }, [list.guides, view.savedOnly, view.query, view.sort, courseId]);
+}
+
+/** "CS 111 · 3 guides": the course's guides, all of them, once they are in. */
+function metaLine(shell: ListShell, list: GuidesState): string | null {
+  if (list.loading || list.failed) return shell.label || null;
+  const cid = shell.course?.course_id;
+  const count = cid ? list.guides.filter(g => g.course_id === cid).length : list.guides.length;
+  return [shell.label, plural(count, "guide")].filter(Boolean).join(" · ");
+}
+
+/** The classes a dialog offers: its target term's, else the active term's. */
+function dialogCourses(shell: ListShell, term: EnrolledState, semester: string | null | undefined): EnrolledCourse[] {
+  return semester ? term.enrolled.filter(course => courseInTerm(course, semester)) : shell.courses;
+}
+
+export function GuidesHome({ now }: {
+  /** Test seam: a fixed "now" for the cards' dates and the exams ahead. */
   now?: Date;
 }) {
   const router = useRouter();
-  const params = useSearchParams();
-  const { userId } = useUser();
-  const today = React.useMemo(() => now ?? new Date(), [now]);
+  const shell = useListShell({ today: now });
+  const { userId, course, label, today } = shell;
+  const cid = course?.course_id ?? null;
   const list = useGuides(userId);
-  const term = useTermCourses(userId);
-  const [query, setQuery] = React.useState("");
-  const [sort, setSort] = React.useState<SortKey>("recent");
-  // Read once, on arrival. A render reads the router's params, never the live
-  // URL: on a client-side navigation that is still the page being left.
-  const [savedOnly, setSavedOnlyState] = React.useState(() => params.get(SAVED_GUIDES_PARAM) === "1");
-  const [target, setTarget] = React.useState(() => {
-    const courseId = params.get("course");
-    const assignmentId = params.get("assignment");
-    return courseId && assignmentId ? { courseId, assignmentId, semester: params.get("semester") } : null;
-  });
-  const [creating, setCreating] = React.useState(target !== null);
-  const guideSemester = target?.semester ?? term.semester;
-  const guideCourses = target && guideSemester
-    ? term.enrolled.filter(course => courseInTerm(course, guideSemester))
-    : term.courses;
-
-  const shown = React.useMemo(
-    () => sortGuides(searchGuides(savedOnly ? savedGuides(list.guides) : list.guides, query), sort),
-    [list.guides, savedOnly, query, sort],
-  );
-  const openNew = () => { setTarget(null); setCreating(true); };
-  const closeNew = () => {
-    setCreating(false);
-    if (!target) return;
-    setTarget(null);
-    const url = new URL(window.location.href);
-    for (const param of ["assignment", "course", "semester"]) url.searchParams.delete(param);
-    editUrlInPlace(url);
-  };
-  // The URL follows the toggle, with no navigation, so a reload keeps it.
-  const setSavedOnly = (on: boolean) => {
-    setSavedOnlyState(on);
-    const url = new URL(window.location.href);
-    if (on) url.searchParams.set(SAVED_GUIDES_PARAM, "1");
-    else url.searchParams.delete(SAVED_GUIDES_PARAM);
-    editUrlInPlace(url);
-  };
+  const term = useEnrolled(userId);
+  const view = useGuidesView();
+  const offer = useOffer(shell, list);
+  const { own, other } = useShown(list, view, cid);
+  const onCourse = cid ? { courseId: cid } : null;
+  const dialog = view.dialog;
 
   return (
-    <div className={s.page}>
-      <TopBar
-        title="Study Guides"
-        actions={<><AIDisclaimerChip /><BackLink href={studyHref()} label="Study" /></>}
-      />
-      {/* `tool-enter`: the Study tools' arrival fade (globals.css). */}
-      <div className={`tool-enter ${s.home}`}>
-        <GuidesToolbar
-          query={query}
-          onQuery={setQuery}
-          sort={sort}
-          onSort={setSort}
-          savedOnly={savedOnly}
-          onSavedOnly={setSavedOnly}
-          onNew={openNew}
+    <StudyListShell shell={shell} title="Study guides" meta={metaLine(shell, list)} testId="guides-home">
+      {offer && cid && (
+        <GuidesNext
+          offer={offer}
+          courseLabel={label}
+          today={today}
+          onMake={() => view.openDialog({ courseId: cid, assignmentId: offer.exam?.id ?? null })}
+          onChoose={() => view.openDialog(onCourse)}
         />
-        <GuidesContent
-          list={list}
-          shown={shown}
-          query={query}
-          savedOnly={savedOnly}
-          now={today}
-          enrolled={term.enrolled}
-          onNew={openNew}
-          onShowAll={() => setSavedOnly(false)}
-        />
-      </div>
-      {creating && (
+      )}
+      <GuidesLists list={list} view={view} own={own} other={other} now={today} enrolled={term.enrolled}
+        onNew={() => view.openDialog(onCourse)} />
+      {dialog && (
         <NewGuideModal
           userId={userId}
-          courses={guideCourses}
+          courses={dialogCourses(shell, term, dialog.target?.semester)}
           coursesReady={term.ready}
           coursesFailed={term.failed}
           onRetryCourses={term.reload}
-          semester={guideSemester}
-          initialTarget={target ?? undefined}
-          onClose={closeNew}
+          semester={dialog.target?.semester || shell.semester}
+          initialTarget={dialog.target ?? undefined}
+          onClose={view.closeDialog}
           onCreated={guideId => router.push(studyGuideReaderHref(guideId))}
           onCreatedLater={list.reload}
         />
       )}
-    </div>
-  );
-}
-
-/** Under the toolbar: the grid, or the one state that stands in for it. */
-function GuidesContent({
-  list, shown, query, savedOnly, now, enrolled, onNew, onShowAll,
-}: {
-  list: GuidesState;
-  /** The guides Saved and the search keep, in the sort's order. */
-  shown: Guide[];
-  query: string;
-  savedOnly: boolean;
-  now: Date;
-  /** The student's classes, for each card's class colour. */
-  enrolled: EnrolledCourse[];
-  onNew: () => void;
-  /** Turns Saved off. */
-  onShowAll: () => void;
-}) {
-  if (list.loading) return <GuidesSkeleton />;
-  if (list.failed) return <GuidesLoadError onRetry={list.reload} />;
-  if (list.guides.length === 0) return <GuidesEmpty onNew={onNew} />;
-  if (savedOnly && savedGuides(list.guides).length === 0) return <GuidesNoneSaved onShowAll={onShowAll} />;
-  if (shown.length === 0) return <GuidesNoMatch query={query} savedOnly={savedOnly} />;
-  return (
-    <ul
-      className={s.grid}
-      aria-label={savedOnly ? "Your saved study guides" : "Your study guides"}
-      data-testid="guides-grid"
-    >
-      {shown.map(guide => (
-        <GuideCard key={guide.id} guide={guide} now={now} color={classColor(enrolled, guide.course_id)} />
-      ))}
-    </ul>
+    </StudyListShell>
   );
 }
