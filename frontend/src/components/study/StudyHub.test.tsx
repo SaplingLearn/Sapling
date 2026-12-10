@@ -765,6 +765,18 @@ describe("StudyHub readiness follows the selected exam", () => {
     });
   });
 
+  it("opens on the exam a Study list page's sidebar picked (/study?exam=)", async () => {
+    renderHub({ initialExamId: "e2" });
+    expect(await screen.findByText(EXAM_READINESS)).toBeTruthy();
+    expect((await findScope(/Exam 2/)).getAttribute("aria-current")).toBe("true");
+  });
+
+  it("an exam the course does not have selects nothing (All concepts)", async () => {
+    renderHub({ initialExamId: "not-an-exam" });
+    await hubLoaded();
+    expect((await findScope(/All concepts/)).getAttribute("aria-current")).toBe("true");
+  });
+
   it("an exam the outline links to concepts is measured on those concepts only", async () => {
     // Exam 2 is on Loops and Recursion (and on a topic the graph never matched).
     vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: [
