@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from db.connection import table
+from db.connection import page_all, table
 from models.journal import SLUG_MAX, SLUG_PATTERN, JournalArticle, JournalArticleWrite
 
 logger = logging.getLogger("journal")
@@ -78,11 +78,14 @@ def read_published(slug: str | None = None) -> list[dict]:
     filters = {"published": "is.true"}
     if slug is not None:
         filters["slug"] = f"eq.{slug}"
-    return table(TABLE).select(PUBLIC_COLUMNS, filters=filters, order=ORDER) or []
+        return table(TABLE).select(PUBLIC_COLUMNS, filters=filters) or []
+    # page_all: a plain select stops at PostgREST's row cap and would drop
+    # the oldest posts from the list without an error.
+    return list(page_all(table(TABLE), PUBLIC_COLUMNS, filters=filters, order=ORDER))
 
 
 def read_all() -> list[dict]:
-    return table(TABLE).select(ADMIN_COLUMNS, order=ORDER) or []
+    return list(page_all(table(TABLE), ADMIN_COLUMNS, order=ORDER))
 
 
 def read_one(slug: str) -> dict | None:

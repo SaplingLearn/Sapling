@@ -18,7 +18,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Annotated, Literal, Optional, Union, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, field_validator, model_serializer
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, field_validator, model_serializer
 
 ArticleCategory = Literal["founding", "perspective", "product", "release"]
 CATEGORIES: tuple[str, ...] = get_args(ArticleCategory)
@@ -39,23 +39,34 @@ MOTIF_MAX = 40
 STYLE_MAX = 40
 
 
+def _nonblank(v: str) -> str:
+    """Refuse whitespace-only text: the frontend drops an article holding
+    any, so saving one would make a published post vanish from /news."""
+    if not v.strip():
+        raise ValueError("must not be blank")
+    return v
+
+
+NonBlank = Annotated[str, AfterValidator(_nonblank)]
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
 class HeadingBlock(_Strict):
     t: Literal["h2"]
-    text: str = Field(min_length=1, max_length=TEXT_MAX)
+    text: NonBlank = Field(min_length=1, max_length=TEXT_MAX)
 
 
 class ParagraphBlock(_Strict):
     t: Literal["p"]
-    text: str = Field(min_length=1, max_length=TEXT_MAX)
+    text: NonBlank = Field(min_length=1, max_length=TEXT_MAX)
 
 
 class ListBlock(_Strict):
     t: Literal["ul"]
-    items: list[Annotated[str, Field(min_length=1, max_length=ITEM_MAX)]] = Field(
+    items: list[Annotated[NonBlank, Field(min_length=1, max_length=ITEM_MAX)]] = Field(
         min_length=1, max_length=ITEMS_MAX,
     )
 
@@ -80,11 +91,11 @@ class PhotoArt(_Strict):
 
 class MotifArt(_Strict):
     kind: Literal["motif"]
-    motif: str = Field(min_length=1, max_length=MOTIF_MAX)
+    motif: NonBlank = Field(min_length=1, max_length=MOTIF_MAX)
     #: Optional art style for this post's drawing (the frontend owns the set,
     #: `components/journal/styles.ts`; an unknown name falls back to the
     #: site default). Omitted from the wire when unset.
-    style: Optional[str] = Field(default=None, min_length=1, max_length=STYLE_MAX)
+    style: Optional[NonBlank] = Field(default=None, min_length=1, max_length=STYLE_MAX)
 
     @model_serializer(mode="wrap")
     def _omit_unset_style(self, handler: SerializerFunctionWrapHandler) -> dict:

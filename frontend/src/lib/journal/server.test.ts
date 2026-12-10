@@ -89,7 +89,7 @@ describe('getJournalArticles', () => {
     fetchMock.mockRejectedValue(new TypeError('fetch failed'));
     await server.getJournalArticles();
     await server.getJournalArticles();
-    await server.getJournalArticle('why-we-built-sapling');
+    await expect(server.getJournalArticle('why-we-built-sapling')).rejects.toBeInstanceOf(server.JournalUnavailableError);
     expect(warn).toHaveBeenCalledTimes(1);
 
     fetchMock.mockResolvedValueOnce(json({ articles: [] }));
@@ -115,11 +115,13 @@ describe('getJournalArticle', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('is null, logged, on a 5xx or a network error', async () => {
+  it('throws JournalUnavailableError, logged, on a 5xx, a 429 or a network error (not a 404)', async () => {
     fetchMock.mockResolvedValueOnce(json({}, 502));
-    expect(await server.getJournalArticle(article.slug)).toBeNull();
+    await expect(server.getJournalArticle(article.slug)).rejects.toBeInstanceOf(server.JournalUnavailableError);
+    fetchMock.mockResolvedValueOnce(json({ detail: 'slow down' }, 429));
+    await expect(server.getJournalArticle(article.slug)).rejects.toBeInstanceOf(server.JournalUnavailableError);
     fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
-    expect(await server.getJournalArticle(article.slug)).toBeNull();
+    await expect(server.getJournalArticle(article.slug)).rejects.toBeInstanceOf(server.JournalUnavailableError);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 

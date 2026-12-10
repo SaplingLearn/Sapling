@@ -67,6 +67,11 @@ class _Table:
         hit = [r for r in self.db.rows if match_filters(r, filters)]
         return [{c: copy.deepcopy(r.get(c)) for c in cols} for r in _sort(hit, order)]
 
+    def select_with_count(self, columns="*", filters=None, order=None, limit=None, offset=0, **kw):
+        """page_all's read: one page of `select`, plus the total."""
+        rows = self.select(columns, filters=filters, order=order, **kw)
+        return rows[offset:offset + limit] if limit else rows[offset:], len(rows)
+
     def upsert(self, data, on_conflict="id", **_):
         assert on_conflict == "slug"
         old = next((r for r in self.db.rows if r["slug"] == data["slug"]), None)
@@ -300,6 +305,11 @@ def test_admin_upsert_round_trips_an_art_style_and_omits_it_when_unset(db, clien
 
 @pytest.mark.parametrize(("name", "over"), [
     ("empty art style", {"art": {"kind": "motif", "motif": "graph", "style": ""}}),
+    ("blank art style", {"art": {"kind": "motif", "motif": "graph", "style": "  "}}),
+    ("blank motif", {"art": {"kind": "motif", "motif": " "}}),
+    ("blank paragraph", {"body": [{"t": "p", "text": "   "}]}),
+    ("blank heading", {"body": [{"t": "h2", "text": "\t"}]}),
+    ("blank list item", {"body": [{"t": "ul", "items": ["a", " "]}]}),
     ("bad block type", {"body": [{"t": "h3", "text": "x"}]}),
     ("block missing text", {"body": [{"t": "p"}]}),
     ("list block with text", {"body": [{"t": "ul", "text": "x"}]}),

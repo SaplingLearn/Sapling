@@ -105,16 +105,31 @@ export const getJournalArticles = cache(async (): Promise<JournalArticle[]> => {
 });
 
 /**
- * One published article, or null: unknown slug, malformed article, or an API
- * that cannot answer. Wrapped in React `cache` so a page and its
- * generateMetadata share one read per request.
+ * The article read failed for a reason other than "no such article" (an
+ * outage, a 429, a 5xx). Thrown rather than returned as null, so the page
+ * shows the retryable error boundary instead of a 404 for a post that exists.
+ */
+export class JournalUnavailableError extends Error {
+  constructor(slug: string) {
+    super(`journal article "${slug}" is temporarily unavailable`);
+    this.name = 'JournalUnavailableError';
+  }
+}
+
+/**
+ * One published article, or null for an unknown slug or a malformed article.
+ * Throws `JournalUnavailableError` when the API cannot answer. Wrapped in
+ * React `cache` so a page and its generateMetadata share one read per request.
  */
 export const getJournalArticle = cache(async (slug: string): Promise<JournalArticle | null> => {
   // Not a slug the backend could hold: no request for it.
   if (!SLUG_PATTERN.test(slug)) return null;
   const path = `/api/journal/${encodeURIComponent(slug)}`;
   const res = await getJson(path);
-  if (!res.ok) return null;
+  if (!res.ok) {
+    if (res.notFound) return null;
+    throw new JournalUnavailableError(slug);
+  }
   failing = false;
   const article = parseArticle(res.body);
   return article && article.slug === slug ? article : null;

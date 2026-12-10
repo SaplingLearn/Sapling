@@ -213,10 +213,13 @@ NEWSLETTER_SUBSCRIBE = abuse_limit(
     detail="We've received a lot of sign-ups from this connection.",
 )
 #: GET /api/journal and /api/journal/{slug} (the landing site's /news): reads
-#: with no write behind them, cached for a minute by browsers and five at a
-#: shared cache, so this only stops a scraper hammering the database.
+#: with no write behind them, so this only stops a scraper hammering the
+#: database. Sized for server rendering, not browsers: the frontend Worker
+#: renders /, /news and every article server-side, so all visitors' reads
+#: arrive from a few Cloudflare egress addresses, and with no incremental
+#: cache yet (#1022) each page view is one read.
 JOURNAL_READ = abuse_limit(
-    "journal-read", limit=300, window_sec=_MINUTE,
+    "journal-read", limit=3000, window_sec=_MINUTE,
     detail="We're getting a lot of requests from this connection.",
 )
 
