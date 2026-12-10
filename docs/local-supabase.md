@@ -625,8 +625,11 @@ It is opt-in. `make e2e` without `SHARDS` is the single cycle it always was.
   their own, and whatever a killed cycle leaves behind is stopped by
   `make e2e-down` or by the next sharded run.
 - **Memory.** Each slot is a Supabase stack, a backend, a frontend and a
-  browser: about 3 GB. Short of memory, tests that pass alone start timing out,
-  so the run warns when the machine has less than that per slot; use a lower
+  browser: about 2 GB at its peak. Measured on 2026-12-10, a three-shard run
+  of the whole suite added 6.1 GB at its peak (per slot: Supabase's containers
+  1.1 GB, the browser and Playwright about 0.6 GB, the backend and the frontend
+  about 0.2 GB each). Short of memory, tests that pass alone start timing out,
+  so the run warns when less than 3 GB per slot is available; use a lower
   `SHARDS` then.
 
 `e2e-up` health-checks all four services (Postgres, PostgREST, backend

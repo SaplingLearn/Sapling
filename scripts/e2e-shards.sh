@@ -232,12 +232,14 @@ if [ "$TOTAL" -lt "$WANT" ]; then
   echo "  ! only $TOTAL of the $WANT slots asked for are free — running $TOTAL shard(s)"
 fi
 
-# Each slot is a Supabase stack, a backend, a frontend and a browser. Running
-# short of memory shows up as timeouts in tests that pass alone, so say so.
+# Each slot is a Supabase stack, a backend, a frontend and a browser: about
+# 2 GB at its peak (measured 2026-12-10: three shards added 6.1 GB). Running
+# short of memory shows up as timeouts in tests that pass alone, so say so
+# while there is still less than 3 GB a slot.
 if [ -r /proc/meminfo ]; then
   avail_gb="$(awk '/^MemAvailable:/ { printf "%d", $2 / 1048576 }' /proc/meminfo)"
   if [ -n "$avail_gb" ] && [ "$avail_gb" -lt $((TOTAL * 3)) ]; then
-    echo "  ⚠ ${avail_gb} GB of memory available for $TOTAL slots (about 3 GB each): expect slow or flaky shards; fewer SHARDS is safer"
+    echo "  ⚠ ${avail_gb} GB of memory available for $TOTAL slots (each peaks near 2 GB): little headroom, so expect slow or flaky shards; fewer SHARDS is safer"
   fi
 fi
 
