@@ -648,11 +648,22 @@ It is opt-in. `make e2e` without `SHARDS` is the single cycle it always was.
   outright (SIGKILL, OOM) cannot do that: its cycles finish and tear down on
   their own, and whatever a killed cycle leaves behind is stopped by
   `make e2e-down` or by the next sharded run.
+- **How many shards.** Five is the fastest, where the machine has the memory
+  for it. The whole suite on 2026-12-10, on a 15 GB WSL2 machine:
+
+  | `SHARDS` | Wall clock | Memory added at the peak | Lowest available |
+  |---|---|---|---|
+  | 3 | 9m33s | 5.9 GB | 8.2 GB |
+  | 4 | 7m32s | 7.3 GB | 6.8 GB |
+  | 5 | 6m33s | 9.0 GB | 5.1 GB |
+
+  Past five the slowest file, `learn-loop.spec.ts`, sets the time. The shards
+  run a little slower side by side than alone (about 15% at five), so the
+  timings file is recorded from a five-shard run.
 - **Memory.** Each slot is a Supabase stack, a backend, a frontend and a
-  browser: about 2 GB at its peak. Measured on 2026-12-10, a three-shard run
-  of the whole suite added 6.1 GB at its peak (per slot: Supabase's containers
-  1.1 GB, the browser and Playwright about 0.6 GB, the backend and the frontend
-  about 0.2 GB each). Short of memory, tests that pass alone start timing out.
+  browser: about 2 GB at its peak (per slot: Supabase's containers 1.1 GB,
+  the browser and Playwright about 0.6 GB, the backend and the frontend about
+  0.2 GB each). Short of memory, tests that pass alone start timing out.
 
 `e2e-up` health-checks all four services (Postgres, PostgREST, backend
 `/api/health`, frontend `/`) and fails loudly if one doesn't come up — with a
