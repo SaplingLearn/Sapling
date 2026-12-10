@@ -37,7 +37,7 @@ export function HubHeader({ courses, courseId, onPickCourse, upcomingIn, isMobil
             one short word read as a slab. */}
         <h1 className={cn("h-serif", "m-0 tracking-[-0.02em] leading-[1.15] text-text", isMobile ? "text-[34px]" : "text-[42px]")}>Study</h1>
         <CoursePicker courses={courses} value={courseId} onChange={onPickCourse} fullWidth={isMobile} meta={upcomingNote} />
-        <nav aria-label="Study tools" className="flex gap-2 shrink-0 ml-auto">
+        <nav aria-label="Study tools" className="flex gap-2 shrink-0 ml-auto" data-testid="study-tools">
           {shownTools(TOOL_BUTTONS, quizShown).map(tl => (
             <button key={tl.key} type="button" className={`btn btn--sm ${s.tool}`} onClick={() => onTool(tl.key)}>
               <span aria-hidden="true" className="grid" style={{ color: tl.fg }}><Glyph name={tl.icon} size={14} /></span>

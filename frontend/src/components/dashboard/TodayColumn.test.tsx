@@ -7,6 +7,13 @@ import type { StudyNext } from "@/lib/studyApi";
 
 vi.mock("../Icon", () => ({ Icon: () => null }));
 
+/** The Getting started card's state (GettingStarted.test.tsx covers the card): none unless a test sets one. */
+let gettingStarted: unknown = null;
+vi.mock("./GettingStarted", () => ({
+  useGettingStarted: () => gettingStarted,
+  GettingStartedCard: () => <section data-testid="dashboard-getting-started" />,
+}));
+
 import { buildTodayPlan, DashboardActions, dueAtMs, localDayKey, TodayColumn } from "./TodayColumn";
 
 // Sat 7 Nov 2026, 15:00 local.
@@ -278,6 +285,20 @@ describe("TodayColumn", () => {
     expect(screen.getByTestId("dashboard-today-column")).toHaveAttribute("data-variant", "stage");
     expect(order()).toEqual(["dashboard-streak", "dashboard-plan", "dashboard-mastery"]);
     expect(screen.getByTestId("dashboard-mastery").className).not.toContain("flex-1");
+  });
+
+  it("a new student's Getting started card takes the plan's place, first in the column", () => {
+    gettingStarted = { steps: [], fresh: [], close: () => {} };
+    try {
+      render(<TodayColumn {...props} variant="stage" />);
+      const column = screen.getByTestId("dashboard-today-column");
+      expect(column.firstElementChild?.getAttribute("data-testid")).toBe("dashboard-getting-started");
+      expect(screen.queryByTestId("dashboard-plan")).toBeNull();
+      expect(screen.getByTestId("dashboard-streak")).toBeInTheDocument();
+      expect(screen.getByTestId("dashboard-mastery")).toBeInTheDocument();
+    } finally {
+      gettingStarted = null;
+    }
   });
 
   it("invites a first session when there is no streak yet", () => {

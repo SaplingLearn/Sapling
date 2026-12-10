@@ -35,6 +35,7 @@ vi.mock("./SideNav", () => ({ SideNav: () => <nav data-testid="side-nav" /> }));
 vi.mock("./FeedbackFlow", () => ({ FeedbackFlow: () => null }));
 vi.mock("./SessionFeedbackGlobal", () => ({ SessionFeedbackGlobal: () => null }));
 vi.mock("./AchievementUnlockWatcher", () => ({ AchievementUnlockWatcher: () => null }));
+vi.mock("./tour/TourHost", () => ({ TourHost: () => null }));
 
 // The flags as FlagsProvider serves them: not ready on the server and through
 // hydration, loaded afterwards. NavFeatureGate veils /library until they are.

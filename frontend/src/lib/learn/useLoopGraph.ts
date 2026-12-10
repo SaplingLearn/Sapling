@@ -10,8 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getGraph, type EnrolledCourse } from "@/lib/api";
-import { apiToGraphNode, type GraphEdge, type GraphNode } from "@/lib/data";
-import type { GraphEdge as ApiEdge, GraphNode as ApiNode } from "@/lib/types";
+import { apiToGraph, type GraphEdge, type GraphNode } from "@/lib/data";
 
 export interface LoopGraphState {
   graph: { nodes: GraphNode[]; edges: GraphEdge[] };
@@ -39,11 +38,7 @@ export function useLoopGraph(userId: string, courses: EnrolledCourse[] | null): 
     try {
       const g = await getGraph(userId);
       if (!mounted.current || own !== request.current) return;
-      const nodes = ((g.nodes ?? []) as ApiNode[]).map((n) => apiToGraphNode(n, courses ?? []));
-      const edges = ((g.edges ?? []) as ApiEdge[]).map((e) => ({
-        source: e.source as string, target: e.target as string, strength: e.strength,
-      }));
-      setGraph({ nodes, edges });
+      setGraph(apiToGraph(g, courses ?? []));
     } catch {
       if (mounted.current && own === request.current) setError(true);
     } finally {

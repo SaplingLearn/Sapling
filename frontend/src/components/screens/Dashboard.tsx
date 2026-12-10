@@ -306,7 +306,7 @@ export function Dashboard() {
           // The card grows with its content, so the graph's own height counts:
           // at least 420, as it has always opened (the pre-measurement guess
           // used to hold the card at that height).
-          <div ref={gRefCb} className="relative flex-1 min-h-105">
+          <div ref={gRefCb} className="relative flex-1 min-h-105" data-testid="dashboard-graph">
             {size && renderGraphLayers({
               nodes,
               edges,

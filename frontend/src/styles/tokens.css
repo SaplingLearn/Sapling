@@ -304,7 +304,9 @@
   /* Layering (#866). Every z-index the app uses, by role, measured: a raised
      sibling (1), sticky chrome (TopNav, sticky bars: 20), menus and selects
      (100), full-screen takeovers (Tree / Dashboard fullscreen: 150), modals
-     and their backdrops (200), toasts (1000). Stay inside a role's band:
+     and their backdrops (200), a guided tour's spotlight over the page
+     (components/tour: 900, above every menu and modal a step may point
+     into, below toasts), toasts (1000). Stay inside a role's band:
      a value between two roles is a new role, so name it here. */
   --z-base:    0;
   --z-raised:  1;
@@ -312,6 +314,7 @@
   --z-popover: 100;
   --z-overlay: 150;
   --z-modal:   200;
+  --z-tour:    900;
   --z-toast:   1000;
 
   /* Role colours (#866) the app writes out by hand in several places.

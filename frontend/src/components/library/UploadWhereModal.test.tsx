@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
-/** The upload dialog's second phase: the bars and the growing tree. */
+/**
+ * The upload dialog's second phase: the bars and the growing tree. And where
+ * an upload stands, as the dialog says it on itself (`data-upload`): the
+ * Library tour's last step shows only once a file is in (components/tour/tours.ts).
+ */
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 
 import type { EnrolledCourse } from "@/lib/api";
 
+import { TOURS } from "../tour/tours";
 import { UploadWhereModal, type UploadWhereModalProps } from "./UploadWhereModal";
 import { rowsFor, type UploadRow } from "./useUploadQueue";
 
@@ -80,5 +85,48 @@ describe("UploadWhereModal, once the upload has started", () => {
     expect(bars).toHaveLength(1);
     expect(bars[0].getAttribute("data-status")).toBe("error");
     expect(screen.getByTestId("library-upload-sprout").getAttribute("data-active")).toBe("0");
+  });
+});
+
+const DONE_STEP = TOURS.file.variants[0].steps.find(s => s.id === "done")!;
+const dialog = () => screen.getByTestId("library-upload-where");
+const doneButton = () => screen.getByTestId("library-upload-done") as HTMLButtonElement;
+
+describe("the upload dialog's data-upload", () => {
+  it("is pick until the upload starts", () => {
+    modal({ started: false, rows: rows({}) });
+    expect(dialog().getAttribute("data-upload")).toBe("pick");
+    expect(screen.getByTestId("library-upload-confirm")).toBeTruthy();
+    expect(document.querySelector(DONE_STEP.target)).toBeNull();
+  });
+
+  it("is reading while any file is in flight: Done is disabled and says Working…", () => {
+    modal({ busy: true, rows: rows({ status: "done" }, { status: "uploading" }) });
+    expect(dialog().getAttribute("data-upload")).toBe("reading");
+    expect(doneButton().disabled).toBe(true);
+    expect(doneButton().textContent).toBe("Working…");
+    // Nothing for the tour to point at yet, and the dialog is what it waits on.
+    expect(document.querySelector(DONE_STEP.target)).toBeNull();
+    expect(document.querySelector(DONE_STEP.pending!)).toBe(dialog());
+  });
+
+  it("is done once every file has settled and at least one is in: the tour's step points at Done", () => {
+    modal({ finished: true, rows: rows({ status: "done" }, { status: "error", error: "Upload failed. Try again." }) });
+    expect(dialog().getAttribute("data-upload")).toBe("done");
+    expect(doneButton().disabled).toBe(false);
+    expect(doneButton().textContent).toBe("Done");
+    expect(document.querySelector(DONE_STEP.target)).toBe(doneButton());
+  });
+
+  it("is failed when every file failed: Done closes the dialog, and the tour has no step for it", () => {
+    modal({ finished: true, rows: rows({ status: "error", error: "Upload failed. Try again." }, { status: "error", error: "Upload failed. Try again." }) });
+    expect(dialog().getAttribute("data-upload")).toBe("failed");
+    expect(doneButton().disabled).toBe(false);
+    expect(document.querySelector(DONE_STEP.target)).toBeNull();
+  });
+
+  it("is reading again while a failed file is retried", () => {
+    modal({ busy: true, rows: rows({ status: "uploading" }) });
+    expect(dialog().getAttribute("data-upload")).toBe("reading");
   });
 });
