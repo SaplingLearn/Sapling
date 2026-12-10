@@ -2,6 +2,7 @@
 
 import hashlib
 import uuid
+from unittest.mock import patch
 
 import pytest
 
@@ -50,8 +51,12 @@ def _prepare():
             "relationship_type": "prerequisite",
         }
     )
-    for index in range(7):
-        _write(foundation, f"prior-{index}-{uuid.uuid4()}", correct=True)
+    # The foundation's history is one right answer per sitting, across days:
+    # seven in one sitting would count at the sitting's weight after the first
+    # (spec §13 A157) and never reach the high prior this edge case needs.
+    with patch("services.graph_service.in_same_sitting", return_value=False):
+        for index in range(7):
+            _write(foundation, f"prior-{index}-{uuid.uuid4()}", correct=True)
     return foundation, target
 
 

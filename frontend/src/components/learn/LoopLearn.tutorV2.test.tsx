@@ -779,7 +779,7 @@ describe("Tutor hierarchy — a chat (board 11)", () => {
     const counts = await screen.findByTestId("tutor-quick-check-counts");
     expect(counts).toHaveTextContent("Counts toward Stacks.");
     expect(api.streamLoopCheckAnswer).toHaveBeenCalledTimes(1);
-    const feedback = screen.getAllByTestId("tutor-turn").find((t) => t.textContent?.startsWith("Right."))!;
+    const feedback = screen.getAllByTestId("tutor-turn").find((t) => t.textContent?.trim().startsWith("Right."))!;
     expect(feedback).toContainElement(screen.getByTestId("loop-verdict"));
     expect(feedback).toContainElement(counts);
     expect(screen.getAllByText("push and pop at one end").some((el) => el.closest('[data-role="user"]'))).toBe(true);
@@ -1425,7 +1425,7 @@ describe("Tutor redesign phase 4 — the rebuilt verdict", () => {
     expect(card.querySelector(".chip")).toBeNull(); // quiet words, no chip
     expect(within(card).getByTestId("loop-verdict-title").textContent).toBe("Partly right");
     // under the feedback, inside its turn
-    expect(screen.getAllByTestId("tutor-turn").find((t) => t.textContent?.startsWith("Feedback."))).toContainElement(card);
+    expect(screen.getAllByTestId("tutor-turn").find((t) => t.textContent?.trim().startsWith("Feedback."))).toContainElement(card);
     expect(screen.getByTestId("loop-verdict-credit").textContent).toBe(
       "You used a hint, so this counts half toward Recursion. Try the next one on your own.",
     );

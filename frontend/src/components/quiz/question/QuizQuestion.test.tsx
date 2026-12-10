@@ -225,7 +225,7 @@ describe("QuizQuestion — the question", () => {
     renderScreen(makeSession({ phase: "answered", config: { count: 1, difficulty: "easy", feedback: "as-you-go" },
       items: [item(0, { question: { ...question(1), type: "short_answer", options: [] }, answerText: "x",
         verdict: { isCorrect: false, correctIndex: -1, explanation: "", correctAnswer: "Cellular respiration." } })] }));
-    expect(screen.getByText("Not quite — the expected answer is Cellular respiration.")).toBeInTheDocument();
+    expect(screen.getByText("Not quite. The expected answer is Cellular respiration.")).toBeInTheDocument();
   });
 
   it.each([
@@ -237,7 +237,7 @@ describe("QuizQuestion — the question", () => {
     renderScreen(makeSession({ phase: "answered", config: { count: 1, difficulty: "easy", feedback: "as-you-go" },
       items: [item(0, { question: { ...question(1), type: "short_answer", options: [] }, answerText: "x",
         verdict: { isCorrect: false, correctIndex: -1, explanation: "", correctAnswer: key } })] }));
-    expect(screen.getByText(`Not quite — the expected answer is ${shown}`)).toBeInTheDocument();
+    expect(screen.getByText(`Not quite. The expected answer is ${shown}`)).toBeInTheDocument();
   });
 
   it("keeps the multiple-choice keyboard hint for assistive tech, with no format rules", () => {
@@ -611,7 +611,7 @@ describe("QuizQuestion — the verdict", () => {
     expect(screen.getByTestId("quiz-answer-option-D").className).toContain("answer-option--muted");
 
     const feedback = screen.getByTestId("quiz-review-verdict");
-    expect(feedback).toHaveTextContent("Not quite — the answer is B.");
+    expect(feedback).toHaveTextContent("Not quite. The answer is B.");
     expect(feedback).toHaveTextContent("The base case ends it.");
     expect(document.activeElement).toBe(feedback);
   });

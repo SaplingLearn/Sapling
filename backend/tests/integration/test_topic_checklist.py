@@ -19,6 +19,13 @@ def test_checklist_is_encrypted_persistent_and_enrollment_scoped(db_conn, seeded
     # columns); this test is about the refresh path creating one, so it starts
     # from none.
     db_conn.execute("DELETE FROM topic_checklists")
+    # A topic shows its concept's skill as every screen does (spec §13 A160),
+    # which a concept has only once it is graded: give Recursion one graded
+    # answer's state at the seed's 0.25 (no evidence date, so no decay).
+    db_conn.execute(
+        "INSERT INTO learner_state (user_id, node_id, p_known, opps) VALUES (%s, %s, 0.25, 1)",
+        (USER_ACTIVE, "rich-node-cs-recursion"),
+    )
     settings = []
 
     def handler(messages, info):

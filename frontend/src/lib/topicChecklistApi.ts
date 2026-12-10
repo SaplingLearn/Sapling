@@ -15,8 +15,11 @@ export interface ChecklistTopic {
   parent_id: string | null;
   prerequisite_ids: string[];
   prerequisite_gaps: string[];
-  status: "not_started" | "needs_review" | "in_progress" | "mastered";
+  /** The one ladder (spec §13 A160): `proficient` from 80%; Mastered is the
+   *  earned badge, never a checklist status. */
+  status: "not_started" | "needs_review" | "in_progress" | "proficient";
   checked: boolean;
+  /** The concept's skill as every screen shows it; null = Not started. */
   mastery_score: number | null;
   last_studied_at: string | null;
   review_reasons: string[];

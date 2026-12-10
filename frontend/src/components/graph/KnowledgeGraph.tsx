@@ -113,7 +113,15 @@ type Props = {
   onNodeHover?: (n: GraphNode | null) => void;
   /** 2D only: the built-in hover tooltip (default on). */
   tooltip?: boolean;
-  zoomRequest?: { courseId: string | null; seq: number } | null;
+  zoomRequest?: { courseId: string | null; seq: number; instant?: boolean } | null;
+  /** 2D only: re-read node data into the drawing (KnowledgeGraph2D). */
+  refreshKey?: string | number;
+  /** 2D only: the highlighted concept's label leads; the smallest concept
+   *  label, in screen pixels (KnowledgeGraph2D). */
+  conceptLabels?: { lead?: boolean; minPx?: number };
+  /** 2D only: the opening zoom; a graph with one of its own is framed on
+   *  where its nodes come to rest (KnowledgeGraph2D). */
+  initialZoom?: number;
   /** No colour switch and no tier key on the graph: the host draws its own
    *  key (the dashboard stage, under its label). Course colours unless the
    *  host passes `colorMode`. */

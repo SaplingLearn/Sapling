@@ -232,13 +232,19 @@ class SkillChange:
 RESULTS_DECIMALS = 4
 
 
+#: The highest whole percent a skill shows (frontend lib/levels.ts SKILL_PERCENT_MAX).
+SKILL_PERCENT_MAX = 99
+
+
 def shown_percent(p: float) -> int:
     """`p` as the results screen shows it: the value the response carries
     (RESULTS_DECIMALS), in whole percent, half up — the client's Math.round
     (frontend LearningBlock.tsx `pct`), on the same double."""
     value = round(p, RESULTS_DECIMALS) * 100
     whole = math.floor(value)
-    return int(whole) + (1 if value - whole >= 0.5 else 0)
+    # spec §13 A158: a skill never reads 100% (frontend lib/levels.ts
+    # SKILL_PERCENT_MAX); full marks is the Mastered badge's to say
+    return min(SKILL_PERCENT_MAX, int(whole) + (1 if value - whole >= 0.5 else 0))
 
 
 def skill_changes(

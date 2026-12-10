@@ -58,11 +58,18 @@ export const BKT_L0 = 0.35;
 export const BKT_T = 0.15;
 export const MC_G = 0.25;
 export const MC_S = 0.1;
+/** learning/params.py WEIGHT_SAME_SITTING (spec §13 A157): every answer on a
+ *  concept after its first in one sitting counts at this weight. */
+export const SAME_SITTING_WEIGHT = 0.25;
 
 /** §3.1 correct update, `n` unassisted `mc` corrects from `before` in ONE
  *  submit: every answer is evidence, but only the last takes the learn step
  *  (spec §13 A154: one graded operation is one learning opportunity per
- *  concept; backend learning/bkt.py `learn_steps`).
+ *  concept; backend learning/bkt.py `learn_steps`). The answers after the
+ *  first are the same sitting (spec §13 A157): each moves the belief at
+ *  SAME_SITTING_WEIGHT, and a partial observation takes no learn step, so a
+ *  quiz of more than one question takes none (a concept with no answer of its
+ *  own in the last 3 hours, as every seeded journey concept is).
  *  A node with no `learner_state` row starts from its stored
  *  `graph_nodes.mastery_score` when that is above 0 (#866 audit K03, owner
  *  decision 2026-11-19; it replaces HANDOFF-03's "the legacy score is not a
@@ -72,7 +79,9 @@ export function bktAfterCorrect(before: number, n: number): number {
   let p = before;
   for (let i = 0; i < n; i++) {
     const post = (p * (1 - MC_S)) / (p * (1 - MC_S) + (1 - p) * MC_G);
-    p = i === n - 1 ? post + (1 - post) * BKT_T : post;
+    const weight = i === 0 ? 1 : SAME_SITTING_WEIGHT;
+    const moved = p + weight * (post - p);
+    p = i === n - 1 && weight === 1 ? moved + (1 - moved) * BKT_T : moved;
   }
   return p;
 }

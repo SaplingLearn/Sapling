@@ -73,8 +73,8 @@ def test_an_unreadable_plan_is_503(monkeypatch):
 def test_concept_plan_assembles_states_misconceptions_and_edges():
     nodes = [ql._Node("a", "Alpha", "c1"), ql._Node("b", "Beta", "c1"), ql._Node("c", "Gamma", "c1")]
     states = {
-        "a": MagicMock(p_known=0.96, p_at_evidence=0.96, fsrs_s=2.0, fsrs_last_review_at=NOW - timedelta(days=10), fsrs_due_at=NOW - timedelta(days=1)),
-        "b": MagicMock(p_known=0.40, p_at_evidence=0.40, fsrs_s=None, fsrs_last_review_at=None, fsrs_due_at=None),
+        "a": MagicMock(p_known=0.96, p_at_evidence=0.96, opps=3, fsrs_s=2.0, fsrs_last_review_at=NOW - timedelta(days=10), fsrs_due_at=NOW - timedelta(days=1)),
+        "b": MagicMock(p_known=0.40, p_at_evidence=0.40, opps=1, fsrs_s=None, fsrs_last_review_at=None, fsrs_due_at=None),
     }
     with (
         patch.object(ql, "_nodes", return_value=nodes),
@@ -88,7 +88,9 @@ def test_concept_plan_assembles_states_misconceptions_and_edges():
         ("c", "misconception", "Gamma"),
         ("b", "ready", "Beta"),
     ]
-    assert plan[1]["p_known"] == params.BKT_L0 and plan[1]["band"] == "develop"
+    # c has no state row: ranked from the prior, sent as Not started (no skill).
+    assert plan[1]["p_known"] is None and plan[1]["band"] is None and plan[1]["measured"] is False
+    assert plan[2]["p_known"] == 0.4 and plan[2]["band"] == "develop" and plan[2]["measured"] is True
     assert plan[0]["due_at"].startswith("2026-11-07")
 
 
@@ -101,7 +103,7 @@ def test_concept_plan_caps_each_course_on_its_own():
         ql._Node("b2", "B2", "c2"),
     ]
     # every c1 concept at 0.7 ranks before the c2 ones at 0.4 (the fringe is p-descending)
-    states = {n.id: MagicMock(p_known=0.7 if n.course_id == "c1" else 0.4, p_at_evidence=0.7, fsrs_s=None,
+    states = {n.id: MagicMock(p_known=0.7 if n.course_id == "c1" else 0.4, p_at_evidence=0.7, opps=1, fsrs_s=None,
                               fsrs_last_review_at=None, fsrs_due_at=None) for n in nodes}
     with (
         patch.object(ql, "_nodes", return_value=nodes) as read_nodes,
@@ -775,8 +777,10 @@ def test_the_submit_passes_the_students_day_to_the_results_block(monkeypatch):
 
 
 def test_results_block_words_the_meters_the_due_count_and_the_next_step():
-    before = ql.SkillSnapshot(("n", "parent"), {"n": 0.35, "parent": 0.50})
-    after = ql.SkillSnapshot(("n", "parent"), {"n": 0.62, "parent": 0.53})
+    # n was Not started before this quiz (spec §13 A160: its 0.35 is the prior,
+    # never shown); parent was measured on both sides.
+    before = ql.SkillSnapshot(("n", "parent"), {"n": 0.35, "parent": 0.50}, frozenset({"parent"}))
+    after = ql.SkillSnapshot(("n", "parent"), {"n": 0.62, "parent": 0.53}, frozenset({"n", "parent"}))
     nodes = [ql._Node("n", "Recursion", "c1"), ql._Node("parent", "Functions", "c1"), ql._Node("due", "Loops", "c1")]
     states = [
         quiz_plan.ConceptState("n", 0.62, fsrs_due_at=NOW + timedelta(days=3)),
@@ -792,12 +796,28 @@ def test_results_block_words_the_meters_the_due_count_and_the_next_step():
     ):
         block = ql.results_block("u", {"id": "n", "course_id": "c1", "concept_name": "Recursion"}, before, now=NOW)
     assert block["changes"] == [
-        {"concept_id": "n", "concept_name": "Recursion", "before": 0.35, "after": 0.62, "band_before": "develop", "band_after": "develop"},
+        {"concept_id": "n", "concept_name": "Recursion", "before": None, "after": 0.62, "band_before": None, "band_after": "develop"},
         {"concept_id": "parent", "concept_name": "Functions", "before": 0.5, "after": 0.53, "band_before": "develop", "band_after": "develop"},
     ]
     assert block["review"] == {"due_count": 1, "next_due_at": (NOW + timedelta(days=3)).isoformat()}
     assert block["next_step"] == "review"
     assert block["learn"] == {"concept_id": "parent", "concept_name": "Functions", "course_id": "c1"}
+
+
+def test_results_never_list_a_meter_moved_only_by_propagation():
+    """Spec §13 A160: a neighbour moved only by the quizzed concept's
+    propagation is still Not started on every screen, so it is no meter."""
+    before = ql.SkillSnapshot(("n", "kid"), {"n": 0.5, "kid": 0.35}, frozenset({"n"}))
+    after = ql.SkillSnapshot(("n", "kid"), {"n": 0.7, "kid": 0.2}, frozenset({"n"}))
+    with (
+        patch.object(ql, "skill_snapshot", return_value=after),
+        patch.object(ql, "_nodes", return_value=[ql._Node("n", "Recursion", "c1"), ql._Node("kid", "Memo", "c1")]),
+        patch.object(ql, "_concept_states", return_value=[quiz_plan.ConceptState("n", 0.7)]),
+        patch.object(ql, "_prereq_edges", return_value=[]),
+        patch.object(ql, "_servable_due_count", return_value=0),
+    ):
+        block = ql.results_block("u", {"id": "n", "course_id": "c1", "concept_name": "Recursion"}, before, now=NOW)
+    assert [c["concept_id"] for c in block["changes"]] == ["n"]
 
 
 def _due_block(servable):

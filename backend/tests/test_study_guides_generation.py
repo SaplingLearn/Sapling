@@ -120,7 +120,7 @@ class World:
             for doc_id, (name, _, _) in self.documents.items()
         ]
 
-    async def amastery(self, user_id, course_id):
+    async def askills(self, user_id, course_id):
         assert course_id == COURSE
         return dict(self.scores)
 
@@ -155,7 +155,7 @@ def world(monkeypatch):
     monkeypatch.setattr(materials, "aload_sources", world.aload_sources)
     monkeypatch.setattr(materials, "alist_lecture_docs", world.alist_lecture_docs)
     monkeypatch.setattr(materials, "alist_materials", world.alist_materials)
-    monkeypatch.setattr(signals, "amastery", world.amastery)
+    monkeypatch.setattr(signals, "askills", world.askills)
     monkeypatch.setattr(signals, "amistakes", world.amistakes)
     # The real lookup (cached per process), reading one offering row.
     offerings = SimpleNamespace(select=lambda *args, **kwargs: [{"course_id": COURSE}])

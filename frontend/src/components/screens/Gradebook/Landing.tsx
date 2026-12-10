@@ -15,7 +15,8 @@ import { IS_TEST_MODE, now } from "@/lib/testMode";
 import type { GradebookCourseSummary } from "@/lib/types";
 import { SyllabusUploadFlow } from "@/components/Gradebook/SyllabusUploadFlow";
 import { TranscriptModal } from "@/components/Gradebook/TranscriptModal";
-import { Button, EmptyState } from "@/components/ui";
+import { EmptyState } from "@/components/ui";
+import { Icon } from "@/components/Icon";
 import { useCalendarConnectError } from "@/lib/useCalendarConnectError";
 import { CourseGridSkeleton, GradebookLandingLoading, SemesterChipsSkeleton } from "./LandingSkeleton";
 
@@ -213,18 +214,11 @@ export function GradebookLanding() {
 
   return (
     <FullHeightScreen>
-      <TopBar
-        title="Grades"
-        actions={
-          <Button variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
-            Upload syllabus
-          </Button>
-        }
-      />
+      <TopBar title="Grades" />
       <main
         className="p-(--pad-xl) relative overflow-hidden flex-[1_0_auto]"
       >
-        <div className="relative z-1">
+        <div className="relative z-1 max-w-310 mx-auto">
         <div
           className="flex items-start justify-between gap-4 flex-wrap"
         >
@@ -238,11 +232,11 @@ export function GradebookLanding() {
             />
           )}
           {userId && (
-            <div className="flex items-center gap-3.5">
+            <div className="inline-flex items-center gap-0.5 rounded-[var(--r-full)] bg-bg-soft p-0.75">
               {termGpa !== null && (
                 <span
                   data-testid="gradebook-term-gpa"
-                  className="mono text-sm tracking-[0.02em] text-text-dim"
+                  className="mono px-3 text-sm tracking-[0.02em] text-text-dim"
                   title="Credit-weighted GPA for this semester"
                 >
                   Term GPA{" "}
@@ -254,9 +248,10 @@ export function GradebookLanding() {
               <button
                 type="button"
                 data-testid="gradebook-transcript-open"
-                className="btn py-[5px] px-3.5 text-sm"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--r-full)] border-0 bg-bg-panel py-1.25 pl-2.5 pr-3 font-sans text-sm font-semibold text-text shadow-sm [transition:color_var(--dur-fast)_var(--ease),box-shadow_var(--dur-fast)_var(--ease)] hover:shadow-md"
                 onClick={() => setTranscriptOpen(true)}
               >
+                <Icon name="art-doc" size={13} />
                 Transcript
               </button>
             </div>
@@ -272,7 +267,7 @@ export function GradebookLanding() {
             onKeyDown={handleGridKeyDown}
             role="grid"
             aria-label="Courses"
-            className="grid grid-cols-[repeat(3,_minmax(0,_1fr))]" style={{ gap: COURSE_CARD_GRID_GAP }}
+            className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3" style={{ gap: COURSE_CARD_GRID_GAP }}
           >
             {courses.map((c) => (
               <CourseCard

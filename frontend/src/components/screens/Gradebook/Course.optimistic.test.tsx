@@ -171,8 +171,8 @@ describe("curve-mode toggle", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
       "Couldn't switch to curved grades: Server unavailable.",
     ));
-    // Back on raw: "Curved" is clickable again, "Raw" is the active pill.
-    expect(screen.getByRole("button", { name: "Curved" })).toHaveTwStyle({ cursor: "pointer" });
-    expect(screen.getByRole("button", { name: "Raw" })).toHaveTwStyle({ cursor: "default" });
+    // Back on raw: "Raw" is the chosen option again.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Raw" })).toHaveAttribute("aria-pressed", "true"));
+    expect(screen.getByRole("button", { name: "Curved" })).toHaveAttribute("aria-pressed", "false");
   });
 });

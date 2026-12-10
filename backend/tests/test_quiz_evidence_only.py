@@ -53,7 +53,12 @@ def test_frontend_mirror_reproduces_the_backend_posterior():
     body = src[src.index("export function bktAfterCorrect(") :]
     body = body[: body.index("\n}\n")]
     assert "(p * (1 - MC_S)) / (p * (1 - MC_S) + (1 - p) * MC_G)" in body
-    assert "post + (1 - post) * BKT_T" in body
+    assert "moved + (1 - moved) * BKT_T" in body
+    # spec §13 A157: the answers after the first are the same sitting
+    assert "const weight = i === 0 ? 1 : SAME_SITTING_WEIGHT;" in body
+    assert "p + weight * (post - p)" in body
+    weight = re.search(r"export const SAME_SITTING_WEIGHT = ([0-9.]+);", src)
+    assert weight and float(weight.group(1)) == params.WEIGHT_SAME_SITTING
 
 
 def test_quiz_and_flashcards_read_no_gate():

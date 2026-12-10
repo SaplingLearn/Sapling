@@ -312,13 +312,18 @@ def test_a_replayed_submit_is_a_409_and_re_applies_no_mastery(
     # stored score (no learner_state row yet, so BKT starts from it: #866 K03),
     # computed with the library the route uses.
     from learning import bkt
+    from learning.params import WEIGHT_SAME_SITTING
 
     # A154: one learning opportunity per concept per quiz — every answer is
     # evidence, only the concept's last observation takes the learn step.
+    # A157: the first answer on the concept counts in full; the rest of the
+    # quiz is the same sitting and counts at the sitting's weight.
     expected = SEEDED_MASTERY
     answers = (True, False, False)
-    for correct, learn in zip(answers, bkt.learn_steps(["n"] * len(answers)), strict=True):
-        expected = bkt.update(expected, "mc", correct, learn=learn)
+    steps = zip(answers, bkt.learn_steps(["n"] * len(answers)), strict=True)
+    for index, (correct, learn) in enumerate(steps):
+        weight = 1.0 if index == 0 else WEIGHT_SAME_SITTING
+        expected = bkt.update(expected, "mc", correct, learn=learn, weight=weight)
     after_first = _mastery(db_conn)
     assert after_first == pytest.approx(expected, abs=1e-6), (
         "the first submit did not apply the mastery evidence at all"

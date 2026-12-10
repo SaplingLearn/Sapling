@@ -20,9 +20,11 @@ from learning.evidence import (
     PREREQ_RELATIONSHIP_TYPE,
     Evidence,
     evidence_weight,
+    in_same_sitting,
     planning_observation,
 )
 from learning.learner_state import LearnerState, read_states, state_row, unmeasured_state
+from learning.mastery import held_up_nodes
 from learning.params import (
     EDGE_PREREQ_SOURCE_IS_PREREQ,
     FSRS_RETENTION_DEFAULT,
@@ -248,7 +250,12 @@ def _scope_nodes(nodes_raw: list | None, allowed_course_ids: set[str] | None) ->
 #: `id` names a row for the spec §13 A123 void rule (a void row is no part of
 #: the velocity or the week); it is not part of the API shape (`_assemble_graph`
 #: drops it).
-_NODE_EVENTS_SELECT = "id,node_id,delta,reason,created_at"
+_NODE_EVENTS_SELECT = (
+    "id,node_id,delta,reason,created_at,event_type,channel,correct,assisted,max_rung,p_before,p_after"
+)
+#: The keys a node's `mastery_events` carry on the wire (the read's other
+#: columns serve the Mastered badge's held-up rule, spec §13 A158).
+_WIRE_EVENT_KEYS = ("node_id", "delta", "reason", "created_at")
 #: Offset paging needs a total order: `id` breaks created_at ties.
 _NODE_EVENTS_ORDER = "created_at.asc,id.asc"
 
@@ -318,18 +325,29 @@ def _week_cutoff() -> datetime:
 
 
 def _sum_week_deltas(event_rows: list, cutoff: datetime) -> dict[str, float]:
-    """node id -> the summed ``delta`` of its events at or after ``cutoff``.
-    A node with none is absent. Rows without a readable timestamp or delta
-    are skipped, as ``_compute_velocity`` skips them."""
+    """node id -> how much its graded answers at or after ``cutoff`` moved the
+    skill the screens show (spec §13 A160): each evidence row's ``p_after``
+    less the skill shown before it — its ``p_before`` (the decayed read), or 0
+    when it is the node's first graded answer (the concept read Not started).
+    Only evidence rows count: since PKG-14b nothing else moves mastery, and a
+    legacy or seeded row is no answer. ``event_rows`` is the node's complete
+    history, oldest first, so the first answer is known. A node with no
+    answer in the window is absent; an unreadable row is skipped."""
     out: dict[str, float] = {}
+    answered: set = set()
     for ev in event_rows:
+        if ev.get("event_type") != EVIDENCE_EVENT_TYPE:
+            continue
+        node = ev.get("node_id")
+        first = node not in answered
+        answered.add(node)
         try:
             if _parse_event_ts(_event_ts(ev)) < cutoff:
                 continue
-            delta = float(ev.get("delta") or 0.0)
+            delta = float(ev["p_after"]) - (0.0 if first else float(ev["p_before"]))
         except Exception:
             continue
-        out[ev.get("node_id")] = out.get(ev.get("node_id"), 0.0) + delta
+        out[node] = out.get(node, 0.0) + delta
     return out
 
 
@@ -355,7 +373,9 @@ _STREAK_SELECT = "streak_count,last_active_date"
 SKILL_WIRE_DIGITS = 4
 
 
-def _attach_skill(nodes: list[dict], states: dict[str, LearnerState]) -> None:
+def _attach_skill(
+    nodes: list[dict], states: dict[str, LearnerState], event_rows: list | None = None
+) -> None:
     """The learner model's skill on each concept (Tutor redesign phase 2: one
     measure, `frontend/src/lib/levels.ts`), beside the map's stored score.
 
@@ -364,8 +384,13 @@ def _attach_skill(nodes: list[dict], states: dict[str, LearnerState]) -> None:
     loop's `_measured`); a concept with no row, or one moved only by a
     neighbour's propagation, is `None`: Not started, never the prior.
     `skill_mastered` is `bkt.is_mastered` on that decayed belief (≥ 98% and
-    three strong unassisted answers): the Mastered badge, never a level.
+    three strong unassisted answers) AND, spec §13 A158, the concept held up:
+    a correct strong unassisted answer at least POSTTEST_WINDOWS_DAYS[0] after
+    its first graded answer (`learning.mastery.held_up`, over `event_rows`, the
+    student's non-void journal). An unread journal (None) shows no badge: it
+    is never granted on a rule half checked. The Mastered badge, never a level.
     Subject roots carry neither."""
+    held = held_up_nodes(event_rows) if event_rows is not None else set()
     for node in nodes:
         if node.get("is_subject_root"):
             continue
@@ -376,7 +401,9 @@ def _attach_skill(nodes: list[dict], states: dict[str, LearnerState]) -> None:
             node["skill_mastered"] = False
             continue
         node["skill"] = round(state.p_known, SKILL_WIRE_DIGITS)
-        node["skill_mastered"] = bkt.is_mastered(state.p_known, state.n_strong_unassisted)
+        node["skill_mastered"] = (
+            bkt.is_mastered(state.p_known, state.n_strong_unassisted) and node_id in held
+        )
 
 
 def _skill_node_ids(graph: dict) -> list[str]:
@@ -404,7 +431,7 @@ def get_graph(user_id: str, semester: str | None = None, *, skill: bool = False)
         week_deltas=week_deltas,
     )
     if skill:
-        _attach_skill(graph["nodes"], read_states(user_id, _skill_node_ids(graph)))
+        _attach_skill(graph["nodes"], read_states(user_id, _skill_node_ids(graph)), event_rows)
     return graph
 
 
@@ -438,7 +465,7 @@ async def aget_graph(user_id: str, semester: str | None = None, *, skill: bool =
     if skill:
         # read_states is sync (service-only learner_state): off the event loop.
         states = await run_in_threadpool(read_states, user_id, _skill_node_ids(graph))
-        _attach_skill(graph["nodes"], states)
+        _attach_skill(graph["nodes"], states, event_rows)
     return graph
 
 
@@ -488,7 +515,7 @@ def _assemble_graph(
         n["learning_velocity"] = _compute_velocity(events)
         # keep last 5 for UI (the read's row id is not part of the API shape);
         # full history lives in DB
-        n["mastery_events"] = [{k: v for k, v in e.items() if k != "id"} for e in events[-5:]]
+        n["mastery_events"] = [{k: e.get(k) for k in _WIRE_EVENT_KEYS} for e in events[-5:]]
         if week_deltas is not None:
             # Summed over the whole week, not the five kept above.
             n["week_delta"] = round(week_deltas.get(n["id"], 0.0), _SCORE_DECIMALS) + 0.0  # never -0.0
@@ -1229,9 +1256,10 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
             )
             continue
         ev = _marked_repeat(ev, prepared, seen_checks, exposed_hashes)
+        st = states[ev.node_id]
+        ev = _marked_sitting(ev, st, now)
         w = evidence_weight(ev)
 
-        st = states[ev.node_id]
         # weight 0.0 (correct after H4..H6) returns p_before unchanged; a
         # correct re-check of a question already asked this session is not a
         # first attempt (spec §3.3): an opportunity only, it neither extends
@@ -1297,6 +1325,17 @@ def _calculate_evidence(user_id: str, evidences: list[Evidence], prepared, reten
 
         _propagate_to(targets, prepared, states, w, now)
     return changes
+
+
+def _marked_sitting(ev: Evidence, st, now: datetime) -> Evidence:
+    """Spec §13 A157: the evidence marked a same-sitting answer when its concept
+    already had a graded answer of its own within the sitting window (an
+    earlier one in this operation included: it moved fsrs_last_review_at to
+    `now`). The weight it then derives is journaled, so the A123 replay
+    reproduces it without re-deciding the sitting."""
+    if ev.same_sitting or not in_same_sitting(st.fsrs_last_review_at, now):
+        return ev
+    return Evidence.model_validate({**ev.model_dump(), "same_sitting": True})
 
 
 def _marked_repeat(ev: Evidence, prepared, seen_checks: set, exposed_hashes: set[str]) -> Evidence:

@@ -176,7 +176,7 @@ function PageBody({ page }: { page: FlashcardsPageState }) {
  * field gives way to what is being reviewed or built, and Import to the way
  * back.
  */
-function PageHeader({
+export function PageHeader({
   isMobile, courses, coursesLoading, courseId, onCourse, place, onBack, importTopic, onImported,
 }: {
   isMobile: boolean;

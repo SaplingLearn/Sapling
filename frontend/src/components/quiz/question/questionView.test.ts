@@ -478,8 +478,8 @@ describe("the verdict's words", () => {
   });
 
   it("prefers the expected answer, then the letter, then nothing", () => {
-    expect(missLine("ATP", "B")).toBe("Not quite — the expected answer is ATP.");
-    expect(missLine(null, "B")).toBe("Not quite — the answer is B.");
+    expect(missLine("ATP", "B")).toBe("Not quite. The expected answer is ATP.");
+    expect(missLine(null, "B")).toBe("Not quite. The answer is B.");
     expect(missLine("", undefined)).toBe("Not quite.");
   });
 

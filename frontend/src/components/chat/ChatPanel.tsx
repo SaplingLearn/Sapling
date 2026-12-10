@@ -6,6 +6,7 @@ import { CHAT_MESSAGE_MAX } from "@/lib/inputLimits";
 import { CrisisSupportCard } from "../safety/CrisisSupportCard";
 import type { CrisisSupport } from "@/lib/crisisSupport";
 import { cn } from "@/lib/cn";
+import { Icon } from "@/components/Icon";
 import type { MarkdownProfile } from "./inertMarkdown";
 import { MATERIALS_GROUNDED_HINT, MATERIALS_GROUNDED_LABEL } from "@/lib/loopTrustChrome";
 import styles from "./ChatPanel.module.css";
@@ -260,9 +261,10 @@ export function ChatPanel({
   );
 }
 
-/** A card or an action row under a tutor turn, lined up with its text. */
+/** A card or an action row under a tutor turn, lined up with its text
+ *  (past the tutor's mark: TUTOR_ROW's inset). */
 export function ChatIndent({ children }: { children: React.ReactNode }) {
-  return <div className="box-border max-w-[85%]">{children}</div>;
+  return <div className="box-border max-w-[85%] pl-11">{children}</div>;
 }
 
 interface ChatInputBarProps {
@@ -437,9 +439,9 @@ function AssistantBody({ content, profile }: { content: string; profile: Markdow
  *  The log still scrolls at the window's edge. */
 export const CHAT_COLUMN = "px-[max(var(--tutor-gutter,var(--sp-16)),calc((100%_-_--spacing(184))/3))]";
 
-/** A tutor turn's text: plain on the page, no box and no avatar (owner,
- *  2026-12-05), as modern AI chats draw the assistant. The student's own
- *  message keeps its accent bubble on the right. */
+/** A tutor turn's text: plain on the page, no box (owner, 2026-12-05), with
+ *  the tutor's clover beside it (TutorMark; owner, 2026-12-08). The
+ *  student's own message keeps its accent bubble on the right. */
 export const BUBBLE = "box-border max-w-full self-start font-sans text-base leading-[1.6] text-text [overflow-wrap:anywhere]";
 
 /**
@@ -449,12 +451,26 @@ export const BUBBLE = "box-border max-w-full self-start font-sans text-base lead
 /** The student's message: on the right, at most 70% of the column (a chat quiz's typed answer wears it too). */
 export const USER_BUBBLE = "box-border max-w-[70%] self-end whitespace-pre-wrap rounded-lg bg-accent px-4 py-3 font-sans text-base leading-[1.6] text-accent-fg [overflow-wrap:anywhere]";
 
-/** A tutor turn's place in the log: on the left, at most 85% of the column. */
-export const TUTOR_ROW = "fade-in flex min-w-0 max-w-[85%] flex-col gap-2 self-start";
+/** A tutor turn's place in the log: on the left, at most 85% of the column,
+ *  its content set in past the tutor's mark (TutorMark stands in the inset). */
+const TUTOR_ROW_BASE = "fade-in box-border flex min-w-0 max-w-[85%] flex-col gap-2 self-start pl-11";
+export const TUTOR_ROW = cn(TUTOR_ROW_BASE, "relative");
+
+/** The tutor's mark beside a turn: the Tutor's clover (its nav icon) on the
+ *  accent's soft ground, level with the turn's first line. Needs a
+ *  `relative` row (TUTOR_ROW). */
+export function TutorMark() {
+  return (
+    <span aria-hidden data-testid="tutor-mark" className="absolute -top-1 left-0 grid size-8 place-items-center rounded-full bg-accent-soft text-accent">
+      <Icon name="clover" size={16} />
+    </span>
+  );
+}
 
 export function TutorRow({ children, testId, hidden = false }: { children: React.ReactNode; testId?: string; hidden?: boolean }) {
   return (
-    <div className={cn(TUTOR_ROW, hidden && "sr-only")} data-testid={testId} data-visually-hidden={hidden ? "true" : undefined}>
+    <div className={hidden ? cn(TUTOR_ROW_BASE, "sr-only") : TUTOR_ROW} data-testid={testId} data-visually-hidden={hidden ? "true" : undefined}>
+      <TutorMark />
       {children}
     </div>
   );

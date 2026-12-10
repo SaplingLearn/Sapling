@@ -32,6 +32,7 @@ import { Popover } from "@/components/ui";
 | --- | --- | --- | --- |
 | `label` | `string` |  | The card's accessible name. |
 | `asChild`? | `boolean` |  |  |
+| `container`? | `HTMLElement \| null` |  | Where the card is drawn: the page's body by default. A card about something inside a scaled or inert picture (the landing page's recording of the dashboard) is drawn inside it, so it scales with it and stays out of reach. |
 | `width`? | `string` | `w-80` | Card width as a Tailwind class. |
 
 ## States

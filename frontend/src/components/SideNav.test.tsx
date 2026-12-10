@@ -117,7 +117,7 @@ describe("SideNav — structure", () => {
     for (const label of ["Learn", "Organize", "Community", "Tools"]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
-    for (const item of ["Dashboard", "Tutor", "Study", "Library", "Calendar", "Social", "Achievements", "Notetaker", "Course Planner"]) {
+    for (const item of ["Dashboard", "Tutor", "Study", "Library", "Calendar", "Social", "Achievements", "Grades", "Notetaker", "Course Planner"]) {
       expect(screen.getByText(item)).toBeTruthy();
     }
     expect(screen.queryByRole("link", { name: "Quiz" })).toBeNull();
@@ -554,3 +554,63 @@ describe("SideNav — opens on hover", () => {
   });
 });
 
+describe("SideNav — in a recording (the landing page's picture of the app)", () => {
+  beforeEach(() => {
+    mockedUsePathname.mockReturnValue("/");
+    mockUser.userName = "Andres";
+    mockUser.isAuthenticated = false;
+    mockUser.isAdmin = true;
+  });
+  afterEach(() => {
+    mockUser.isAuthenticated = true;
+    mockUser.isAdmin = false;
+    mockedUsePathname.mockReturnValue("/dashboard");
+  });
+
+  const recording = (pathname: string, onNavigate = vi.fn()) => ({ pathname, userName: "Maya", onNavigate });
+  const link = (href: string) => document.querySelector(`[data-app-sidenav] a[data-testid="nav-link-${href.slice(1)}"]`) as HTMLAnchorElement;
+  const marked = (href: string) => link(href).style.fontWeight;
+
+  it("stands on the recording's page under the sample student's name, whoever is signed in", () => {
+    render(<SideNav recording={recording("/learn")} />);
+    expect(marked("/learn")).toBe("600");
+    expect(marked("/dashboard")).toBe("400");
+    expect(screen.getByTestId("avatar").textContent).toBe("Maya");
+    expect(screen.queryByText("Andres")).toBeNull();
+    // never the visitor's admin link
+    expect(document.querySelector('[data-app-sidenav] a[href^="/admin"]')).toBeNull();
+  });
+
+  it("a destination tells the recording and never navigates", () => {
+    const onNavigate = vi.fn();
+    render(<SideNav recording={recording("/learn", onNavigate)} />);
+    const press = new MouseEvent("click", { bubbles: true, cancelable: true });
+    act(() => { link("/dashboard").dispatchEvent(press); });
+    expect(onNavigate).toHaveBeenCalledWith("/dashboard");
+    expect(press.defaultPrevented).toBe(true);
+  });
+
+  it("follows the recording from page to page, closing as the app's rail does on a navigation", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<SideNav recording={recording("/learn")} />);
+    const rail = document.querySelector("[data-app-sidenav]") as HTMLElement;
+    act(() => { fireEvent.pointerEnter(rail, { pointerType: "mouse" }); });
+    act(() => { vi.advanceTimersByTime(HOVER_OPEN_MS); });
+    expect(rail.getAttribute("data-floating")).toBe("open");
+    rerender(<SideNav recording={recording("/dashboard")} />);
+    expect(rail.getAttribute("data-floating")).toBe("closed");
+    expect(marked("/dashboard")).toBe("600");
+    expect(marked("/learn")).toBe("400");
+    vi.useRealTimers();
+  });
+
+  it("is marked, so a phone's picture of the desktop app keeps its rail (components.css)", () => {
+    const { unmount } = render(<SideNav recording={recording("/dashboard")} />);
+    expect(document.querySelector("[data-app-sidenav]")!.hasAttribute("data-recorded")).toBe(true);
+    expect(document.querySelector("[data-sidenav-slot]")!.hasAttribute("data-recorded")).toBe(true);
+    unmount();
+    mockUser.isAuthenticated = true;
+    render(<SideNav />);
+    expect(document.querySelector("[data-app-sidenav]")!.hasAttribute("data-recorded")).toBe(false);
+  });
+});

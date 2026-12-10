@@ -80,6 +80,8 @@ if (process.env.NODE_ENV === "production") {
 }
 
 const nextConfig: NextConfig = {
+  // No Next.js dev tools badge in the corner of the page in development.
+  devIndicators: false,
   // `next dev` blocks cross-origin requests for its /_next dev resources (HMR,
   // chunks, fonts) from any host but localhost, so opening the dev server by
   // LAN IP — e.g. from a phone — renders unhydrated with fallback fonts.

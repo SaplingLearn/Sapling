@@ -216,7 +216,10 @@ export function cardPlanLine(
   card: Candidate | null,
 ): string | null {
   if (mode !== "concept" || pickedId || conceptId || !card?.plan) return null;
-  return `${planReasonCopy(card.plan.reason)} Skill meter: ${skillPercent(card.plan.pKnown)}.`;
+  const { pKnown } = card.plan;
+  // No graded answer yet: say so, never the model's starting value as a meter.
+  const meter = pKnown == null ? "Not started yet." : `Skill meter: ${skillPercent(pKnown)}.`;
+  return `${planReasonCopy(card.plan.reason)} ${meter}`;
 }
 
 /** The `n` in "{Course} · {tier} · {n} connected concepts" (R-8's fallback). */

@@ -17,7 +17,7 @@
  * has one behaviour across every surface that reads the graph.
  */
 
-import { nodeStateWord } from "@/lib/levels";
+import { levelPhrase, nodeStateWord } from "@/lib/levels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EnrolledCourse } from "@/lib/api";
 import { useRead, type CachedRead } from "@/lib/readCache";
@@ -132,7 +132,8 @@ export function fallbackDefinition(candidate: Candidate | null, connected: numbe
   if (!candidate) return "";
   const course = candidate.course?.course_code ?? candidate.node.subject ?? "Your tree";
   const plural = connected === 1 ? "concept" : "concepts";
-  const state = candidate.plan ? BAND_WORDS[candidate.plan.band] : nodeStateWord(candidate.node);
+  const band = candidate.plan?.band;
+  const state = candidate.plan ? (band ? BAND_WORDS[band] : levelPhrase("not_started")) : nodeStateWord(candidate.node);
   return `${course} · ${state} · ${connected} connected ${plural}`;
 }
 

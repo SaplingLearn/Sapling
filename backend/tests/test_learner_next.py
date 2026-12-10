@@ -77,6 +77,7 @@ def test_service_learner_next_wires_the_three_buckets():
             {
                 "p_known": 0.96,
                 "p_at_evidence": 0.96,
+                "opps": 3,
                 "fsrs_s": 2.0,
                 "fsrs_last_review_at": NOW - timedelta(days=10),
                 "fsrs_due_at": NOW - timedelta(days=1),
@@ -88,6 +89,7 @@ def test_service_learner_next_wires_the_three_buckets():
             {
                 "p_known": 0.40,
                 "p_at_evidence": 0.40,
+                "opps": 1,
                 "fsrs_s": None,
                 "fsrs_last_review_at": None,
                 "fsrs_due_at": None,
@@ -111,7 +113,12 @@ def test_service_learner_next_wires_the_three_buckets():
     assert out["misconceptions"][0]["concept_name"] == "Gamma"
     assert [c["node_id"] for c in out["ready"]] == ["b"]
     assert out["ready"][0]["p_known"] == 0.4
-    assert out["misconceptions"][0]["p_known"] == params.BKT_L0  # c missing from read_states
+    # c is missing from read_states: ranked from the prior, but Not started on
+    # the wire (no skill, no band), never the prior shown as a skill.
+    assert out["misconceptions"][0]["p_known"] is None
+    assert out["misconceptions"][0]["band"] is None
+    assert out["misconceptions"][0]["measured"] is False
+    assert out["ready"][0]["measured"] is True
     # Flat quiz plan over the same inputs is the concatenation (under the cap).
     with (
         patch.object(ql, "_nodes", return_value=nodes),

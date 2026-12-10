@@ -178,7 +178,7 @@ def test_journal_constraint_failure_rolls_back_scalar_mirror_and_propagation(db_
 
 def test_cross_worker_tagged_and_legacy_batches_cannot_lose_an_update(db_conn, monkeypatch):
     from learning import bkt, evidence_transaction as tx
-    from learning.params import BKT_L0
+    from learning.params import BKT_L0, WEIGHT_SAME_SITTING
 
     node = _node("Atomic concurrent legacy")
     values = [evidence(node, tagged=True), evidence(node, tagged=False)]
@@ -202,7 +202,11 @@ def test_cross_worker_tagged_and_legacy_batches_cannot_lose_an_update(db_conn, m
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(apply, values))
     assert all(results)
-    expected = bkt.update(bkt.update(BKT_L0, "free_response", True), "free_response", True)
+    # Whichever batch lands second is the same sitting as the first (spec §13
+    # A157): it counts at the sitting's weight. Nothing is lost either way.
+    expected = bkt.update(
+        bkt.update(BKT_L0, "free_response", True), "free_response", True, weight=WEIGHT_SAME_SITTING
+    )
     assert state(db_conn, node)["p_known"] == pytest.approx(expected, abs=1e-6)
     assert state(db_conn, node)["opps"] == 2 and len(journal(db_conn, node)) == 2
     assert (

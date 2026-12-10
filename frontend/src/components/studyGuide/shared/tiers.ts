@@ -3,7 +3,7 @@
  * the Study hub's status labels and colours, so a guide reads like the rest of
  * Study.
  */
-import { SC, ST_LABEL, TC, type Status } from "@/components/study/studyModel";
+import { SC, TC, stLabel, type Status } from "@/components/study/studyModel";
 import type { Tier } from "@/lib/studyGuide/types";
 
 const STATUS: Record<Tier, Status> = {
@@ -13,8 +13,10 @@ const STATUS: Record<Tier, Status> = {
   unexplored: "new",
 };
 
-/** "Mastered", "Learning", "Struggling" or "Not Started". */
-export const tierLabel = (tier: Tier): string => ST_LABEL[STATUS[tier]];
+/** The one ladder's words (spec §13 A160; lib/levels.ts): "Proficient",
+ *  "Developing", "Getting started" or "Not started". The backend cuts the
+ *  tiers from the skill every screen shows; Mastered is the earned badge. */
+export const tierLabel = (tier: Tier): string => stLabel(STATUS[tier], true);
 /** Fill colour for squares, bars and rings. */
 export const tierFill = (tier: Tier): string => TC[STATUS[tier]];
 /** Text colour for a tier's label. */
