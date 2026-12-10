@@ -91,7 +91,7 @@ renders the element.
 | Dashboard | `dashboard` | `frontend/src/components/screens/Dashboard.tsx` (rendered by `(shell)/dashboard/page.tsx`) |
 | Library | `library` | `frontend/src/components/library/` (the `/library` document screen, rebuilt in #717 — header, course switcher, folders, document rows, the upload dialog) |
 | Study guide reader | `guide` | `frontend/src/components/studyGuide/reader/**` (the `/study/guide/{guideId}` screen: `GuideReader.tsx` mounts `ReaderTopBar`, `GuideHeader` + `GuideMenu`, `GenerationBanner`, `SectionView` + `Prose`, one file per block type under `blocks/` inside the shared `BlockFrame`, `Sources`, `FeedbackRow` and the rail under `rail/`); `guide-space-bar` is `studyGuide/shared/SpaceBar.tsx`. The ids on `ui/Toggle`, `ui/AnswerOption` and `ui/InlineBanner` are passed in as a `testid` prop |
-| Study Guides home | `guides` | `frontend/src/components/studyGuide/home/GuidesHome.tsx` (the `/study/guide` screen) + `GuidesToolbar.tsx`, `SortMenu.tsx`, `GuideCard.tsx`, `GuidesStates.tsx` |
+| Study guides page | `guides` | `frontend/src/components/studyGuide/home/GuidesHome.tsx` (the `/study/guide` screen, a Study list page in `components/study/shell/StudyListShell`) + `GuidesNext.tsx`, `GuidesLists.tsx`, `GuidesToolbar.tsx`, `GuideCard.tsx`, `GuidesStates.tsx`, `GuidesHomeSkeleton.tsx`. The header's `study-list-back` / `study-list-meta` are the shell's (`shell/ListParts.tsx`) |
 | New study guide dialog | `guide-new` | `frontend/src/components/studyGuide/home/NewGuideModal.tsx` (opened from the home) + `ScopeFields.tsx`, `ChoiceFields.tsx`, `MaterialTiles.tsx`, `PlannedOutline.tsx`. The ids on `CustomSelect`, `ui/Toggle` and `ui/Switch` are passed in as a `testId` / `testid` prop |
 | Calendar | `calendar` | `frontend/src/components/screens/Calendar.tsx` (the `/calendar` screen — today just the #185 load-failure banner + retry) |
 | Gradebook | `gradebook` | `frontend/src/components/screens/Gradebook/Landing.tsx` + `Course.tsx` (the `/gradebook` screens), `frontend/src/components/Gradebook/TranscriptModal.tsx` (the transcript modal), `frontend/src/components/Gradebook/CourseCard.tsx` (the term-aware card links), `frontend/src/components/Gradebook/AssignmentList.tsx` + `AssignmentModal.tsx` (the add-assignment flow the #468 mutation leg drives) — added with the #139 term-switcher/transcript journey |
@@ -1243,17 +1243,28 @@ content carries (`s1`, `s1-i2`, ...); a block's id is its item id.
 
 ### `guides`
 
-The Study Guides home (`/study/guide`), added with the study-guide redesign.
+The Study guides page (`/study/guide`): a Study list page inside the Study
+shell (sidebar, back chevron, title, meta line), rebuilt with the Study redesign.
 
 | testid | element |
 | --- | --- |
-| `back-link` | the shared `BackLink` in the top bar; here it goes to the Study hub |
-| `guides-search` | the toolbar's search input (title, class name or code, scope) |
-| `guides-sort` | the sort button; its text is the current choice |
+| `guides-home` | the page's main column (beside the Study sidebar) |
+| `guides-home-skeleton` | the route's loading outline (`loading.tsx` and the Suspense fallback) |
+| `study-list-back` / `study-list-meta` | the shell header's back chevron (to the Study page for the course) and its meta line ("CS101 · 2 guides") |
+| `guides-next` | the green block: the guide to make next (the course's next exam with no guide, else the whole course) |
+| `guides-next-make` | its "Make a guide": the New study guide dialog on that exam (or the whole course) |
+| `guides-next-choose` | its "Choose what it covers": the dialog on the course, nothing else chosen |
+| `guides-next-concept-{conceptId}` | one row of "It would start with": a concept the guide would start with, weakest first, with its level and mastery |
+| `guides-next-rest` | the line under them ("+7 concepts not studied yet"); absent with none left |
+| `guides-yours` | the "Your guides" section (the page's course's guides; the toolbar on its right) |
+| `guides-others` | the "Other courses" section (the student's guides in the other courses); absent when there are none |
+| `guides-search` | the toolbar's search input (title, class name or code, scope); it filters both lists |
+| `guides-sort` | the sort button inside the search; its text is the current choice |
 | `guides-sort-{key}` | one sort menu item: `recent`, `oldest`, `class` |
-| `guides-saved-only` | the toolbar's "Saved" toggle (`aria-pressed`): on, the grid keeps only the guides saved to the Library; `?saved=1` opens the home with it on, and the URL follows it |
-| `guides-new` | the toolbar's "New study guide" button |
-| `guides-grid` | the list of guide cards |
+| `guides-saved-only` | the toolbar's "Saved" toggle (`aria-pressed`): on, both lists keep only the guides saved to the Library; `?saved=1` opens the page with it on, and the URL follows it |
+| `guides-new` | the dashed "New study guide" tile at the end of "Your guides": the dialog on the page's course |
+| `guides-grid` | "Your guides": the list of the course's guide cards, then the `guides-new` tile |
+| `guides-grid-other` | "Other courses": the list of the other courses' guide cards |
 | `guides-card-{guideId}` | one guide's card, a link to the reader; `data-status` is the guide's status |
 | `guides-card-status-{guideId}` | "Not finished" or "Could not finish" after the date on a card whose guide is not ready (it takes the new-lectures text's place) |
 | `guides-card-new-{guideId}` | "n new lectures" after the date on a card (only when there are some, and the guide is ready) |
@@ -1264,7 +1275,7 @@ The Study Guides home (`/study/guide`), added with the study-guide redesign.
 | `guides-loading` | the skeleton grid while the list loads (`aria-busy`) |
 | `guides-empty` | the empty state when the student has no guide |
 | `guides-empty-new` | its "New study guide" button |
-| `guides-no-match` | "No guide matches ..." when the search keeps none ("No saved guide matches ..." with Saved on) |
+| `guides-no-match` | "No guide matches ..." when the search keeps none in either list ("No saved guide matches ..." with Saved on) |
 | `guides-none-saved` | Saved is on and no guide is saved: how to save one (`role="status"`) |
 | `guides-none-saved-show-all` | its "Show all guides" button, which turns Saved off |
 | `guides-load-error` | the list could not be loaded (`role="alert"`) |
@@ -1278,7 +1289,7 @@ One guide testid lives outside the two screens:
 
 ### `guide-new`
 
-The New study guide dialog on the Study Guides home.
+The New study guide dialog on the Study guides page.
 
 | testid | element |
 | --- | --- |

@@ -1,11 +1,11 @@
 /**
- * Journeys: study guides, from the home to a written guide and back
+ * Journeys: study guides, from the Study guides page to a written guide and back
  * (the study-guide redesign, docs/design/study-guide-redesign.md).
  *
- *   the acceptance journey   home, the New study guide dialog, the reader
+ *   the acceptance journey   the page, the New study guide dialog, the reader
  *                            writing the guide, Skim, a check-yourself answer
  *                            that moves mastery once, a read mark, Save to
- *                            Library, the saved card on the home and in the
+ *                            Library, the saved card on the page and in the
  *                            Library.
  *   one block, regenerated   only that block changes, under the same id.
  *   the seeded guide         a stored guide opens whole, with no generation.
@@ -418,15 +418,20 @@ test("a guide is made in the dialog, written, read, answered, saved and found ag
   const documents = await classDocuments();
   const documentIds = documents.map(document => document.id);
 
-  // ── The home lists the seeded guide ─────────────────────────────────────
+  // ── The Study guides page lists the seeded guide ────────────────────────
+  // With no ?course= the page is on the term's first course, CS101, so its
+  // guides are the ones under "Your guides" (the rest are "Other courses").
   await page.goto("/study/guide");
   const seededCard = page.getByTestId(`guides-card-${SEEDED_GUIDE.id}`);
   await expect(seededCard).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(page.getByTestId("study-list-meta")).toContainText("CS101");
+  await expect(page.getByTestId("guides-grid").getByTestId(`guides-card-${SEEDED_GUIDE.id}`)).toBeVisible();
   await expect(seededCard).toContainText(SEEDED_GUIDE.title);
   await expect(seededCard).toHaveAttribute("data-status", "ready");
   await expect(page.getByTestId(`guides-card-saved-${SEEDED_GUIDE.id}`)).toHaveCount(0);
 
   // ── The New study guide dialog ──────────────────────────────────────────
+  // From the dashed "New study guide" tile at the end of "Your guides".
   await page.getByTestId("guides-new").click();
   const dialog = page.getByTestId("guide-new-dialog");
   await expect(dialog).toBeVisible();
@@ -650,7 +655,7 @@ test("a guide is made in the dialog, written, read, answered, saved and found ag
   await page.keyboard.press("Escape");
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 
-  // ── Back on the home: the new card, saved, ahead of the seeded one ──────
+  // ── Back on the page: the new card, saved, ahead of the seeded one ──────
   await page.getByTestId("back-link").click();
   await expect(page).toHaveURL(/\/study\/guide$/);
   const card = page.getByTestId(`guides-card-${guideId}`);
@@ -680,7 +685,7 @@ test("a guide is made in the dialog, written, read, answered, saved and found ag
   await expect(page.getByTestId(`guides-card-saved-${SEEDED_GUIDE.id}`)).toHaveCount(0);
 
   // ── Found again by the reader's own "Saved to Library" link ─────────────
-  // Since the Library rebuild (#717) the Study Guides home is the one list of
+  // Since the Library rebuild (#717) the Study guides page is the one list of
   // saved guides, so the link opens it with Saved on.
   await card.click();
   await expect(page).toHaveURL(new RegExp(`/study/guide/${guideId}$`));
