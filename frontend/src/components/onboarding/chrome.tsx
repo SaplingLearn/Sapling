@@ -8,7 +8,7 @@
 import React from "react";
 import { SAPLING_WORDMARK_SRC } from "@/components/SaplingWordmark";
 import { Button } from "@/components/ui";
-import { CHAPTERS, SCREENS } from "./flow";
+import { CHAPTERS, SCREENS, chaptersOf } from "./flow";
 import { cn } from "@/lib/cn";
 
 const fade = (on: boolean): React.CSSProperties => ({ opacity: on ? 1 : 0 });
@@ -71,32 +71,35 @@ const STEP_FILL = "h-full rounded-full bg-accent [transition:width_500ms_var(--e
  * Where the student is, in the header between the mark and Sign out: a pill a
  * chapter (finished ones filled, the current one wider and filling as its
  * screens go by) over the chapter's name and number. What is drawn is hidden
- * from a screen reader, which is told "Step n of 7: name" instead (the
- * count is flow.ts CHAPTERS').
+ * from a screen reader, which is told "Step n of 7: name" instead. The
+ * chapters, and so the count, are the flow's (flow.ts chaptersOf): the guided
+ * flow has one fewer.
  */
-export function Progress({ active, screen, done, chapters = CHAPTERS }: {
+export function Progress({ active, screen, done, guided = false }: {
   active: boolean;
   screen: number;
   done: number[];
-  /** The chapters' names: the guided flow names one differently (flow.ts GUIDED_CHAPTERS). */
-  chapters?: readonly string[];
+  /** The guided flow (flag `guided_onboarding`). */
+  guided?: boolean;
 }) {
+  const chapters = chaptersOf(guided);
   const current = SCREENS[screen].ch;
+  const step = chapters.indexOf(current) + 1;
   return (
     <div className="ob-progress flex flex-col items-center gap-2" style={fade(active)} aria-hidden={!active}>
       <p className="sr-only" data-testid="onboarding-step">
-        Step {current + 1} of {chapters.length}: {chapters[current]}
+        Step {step} of {chapters.length}: {CHAPTERS[current]}
       </p>
       <div className="flex items-center gap-1.5">
-        {chapters.map((label, i) => {
-          const total = SCREENS.filter(s => s.ch === i).length;
-          const pos = SCREENS.slice(0, screen + 1).filter(s => s.ch === i).length;
-          const isCurrent = current === i;
-          const isDone = done.includes(i);
+        {chapters.map(ch => {
+          const total = SCREENS.filter(s => s.ch === ch).length;
+          const pos = SCREENS.slice(0, screen + 1).filter(s => s.ch === ch).length;
+          const isCurrent = current === ch;
+          const isDone = done.includes(ch);
           const fill = isCurrent ? Math.max(8, ((pos - 0.5) / total) * 100) : isDone ? 100 : 0;
           return (
             <div
-              key={label}
+              key={CHAPTERS[ch]}
               className={cn(STEP_PILL, isCurrent ? "w-10" : "w-5")}
               aria-current={isCurrent ? "step" : undefined}
               aria-hidden="true"
@@ -107,7 +110,7 @@ export function Progress({ active, screen, done, chapters = CHAPTERS }: {
         })}
       </div>
       <p className="m-0 whitespace-nowrap text-sm leading-none text-text-muted [text-shadow:var(--ob-halo)]" aria-hidden="true">
-        <span className="font-medium text-text">{chapters[current]}</span> · {current + 1} of {chapters.length}
+        <span className="font-medium text-text">{CHAPTERS[current]}</span> · {step} of {chapters.length}
       </p>
     </div>
   );

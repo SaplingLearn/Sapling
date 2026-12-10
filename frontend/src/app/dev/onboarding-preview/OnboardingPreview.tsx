@@ -1,54 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import type { OnboardingCourse, UploadEvent, UploadOutcome } from "@/lib/api";
-import type { GraphEdge, GraphNode } from "@/lib/data";
+import type { OnboardingCourse } from "@/lib/api";
 import { Button, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Toggle } from "@/components/ui";
 import { OnboardingFrame, type NoticeKind } from "@/components/onboarding/Frame";
 import { ageOn, isMinor, isUnder13 } from "@/components/onboarding/age";
 import { EMPTY_DRAFT, canAdvance, type Draft } from "@/components/onboarding/draft";
-import { LAST, SCREENS, screenIndex, type ConnKey, type ScreenId } from "@/components/onboarding/flow";
+import { LAST, SCREENS, inFlow, screenIndex, stepFrom, type ConnKey, type ScreenId } from "@/components/onboarding/flow";
 import type { Dob } from "@/components/onboarding/screens";
 import { useStage } from "@/components/onboarding/useStage";
-import { FirstMapStep } from "@/components/onboarding/FirstMapStep";
-
-const SAMPLE_CONCEPTS = [
-  "Variables", "Conditionals", "Loops", "Functions", "Recursion", "Lists", "Dictionaries", "Big-O notation",
-];
-
-/** The upload's stand-in: the real stream's stages, a few seconds apart. */
-function sampleUpload(_form: FormData, onEvent: (e: UploadEvent) => void, signal?: AbortSignal): Promise<UploadOutcome> {
-  const steps: [number, UploadEvent][] = [
-    [300, { type: "progress", step: "classify", message: "" }],
-    [1300, { type: "progress", step: "extract", message: "" }],
-    [2600, { type: "progress", step: "graph_update", message: "" }],
-  ];
-  return new Promise(resolve => {
-    const timers = steps.map(([ms, e]) => window.setTimeout(() => onEvent(e), ms));
-    timers.push(window.setTimeout(() => resolve({
-      kind: "processed",
-      documentId: "preview",
-      result: { concepts: { concepts: SAMPLE_CONCEPTS.map(name => ({ name })) } },
-    }), 3600));
-    signal?.addEventListener("abort", () => timers.forEach(t => window.clearTimeout(t)));
-  });
-}
-
-/** The graph's stand-in: the first sample course, its concepts in two strands. */
-async function sampleGraph(): Promise<{ nodes: GraphNode[]; edges: GraphEdge[] }> {
-  const course = CATALOG[0];
-  const node = (id: string, name: string, root = false): GraphNode => ({
-    id, name, subject: course.course_code, color: "", course_id: course.id,
-    mastery_tier: "unexplored", mastery_score: 0, ...(root ? { is_subject_root: true } : {}),
-  });
-  const nodes = [node("root", course.course_code, true), ...SAMPLE_CONCEPTS.map((n, i) => node(`c${i}`, n))];
-  const link = (a: string, b: string): GraphEdge => ({ source: a, target: b, strength: 1 });
-  const edges = [
-    link("root", "c0"), link("root", "c3"), link("c0", "c1"), link("c1", "c2"), link("c3", "c4"),
-    link("c3", "c5"), link("c5", "c6"), link("c4", "c7"),
-  ];
-  return { nodes, edges };
-}
 
 const CATALOG: OnboardingCourse[] = [
   { id: "p1", course_code: "CAS CS 111", course_name: "Introduction to Computer Science 1" },
@@ -107,9 +67,8 @@ export default function OnboardingPreview() {
   // Off: Next is always available, so any screen is one press from the next.
   const [gated, setGated] = useState(false);
   const [open, setOpen] = useState(true);
-  // The guided flow (flag guided_onboarding), and its first-map step after setup.
+  // The guided flow (flag guided_onboarding): no explainer screens.
   const [guided, setGuided] = useState(false);
-  const [firstMap, setFirstMap] = useState(0);
 
   // Straight to the screens; "Replay intro" plays the way in.
   useEffect(() => { enter(true); }, [enter]);
@@ -124,10 +83,9 @@ export default function OnboardingPreview() {
   const age = ageOn(new Date(), draft.dobM, draft.dobD, draft.dobY);
   const screen = SCREENS[draft.screen];
   const active = stage.phase === "active";
-  const canNext = active && (!gated || (age13 === "ok" && canAdvance(screen.id, draft, age, false, guided)));
+  const canNext = active && (!gated || (age13 === "ok" && canAdvance(screen.id, draft, age, false)));
 
   const finish = () => {
-    setFirstMap(0);
     // The outro, then back to the first screen: nothing is saved here.
     outro(() => {
       setDraft(SAMPLE);
@@ -137,13 +95,16 @@ export default function OnboardingPreview() {
 
   const next = () => {
     if (!canNext) return;
-    // The guided flow saves here, then offers the first map.
-    if (draft.screen === LAST && guided && draft.courses.length > 0) setFirstMap(n => n + 1);
-    else if (draft.screen === LAST) finish();
-    else goTo(draft.screen + 1);
+    if (draft.screen === LAST) finish();
+    else goTo(stepFrom(draft.screen, 1, guided));
   };
   const back = () => {
-    if (active && draft.screen > 0) goTo(draft.screen - 1);
+    if (active && draft.screen > 0) goTo(stepFrom(draft.screen, -1, guided));
+  };
+  const toggleGuided = () => {
+    // A screen the guided flow leaves out gives way to the one after it.
+    if (!guided && !inFlow(draft.screen, true)) goTo(stepFrom(draft.screen, 1, true));
+    setGuided(g => !g);
   };
 
   const onDob = (dob: Dob) => {
@@ -184,20 +145,6 @@ export default function OnboardingPreview() {
       searchCourses={searchCatalog}
       courseTerm={sampleTerm}
       guided={guided}
-      flags={{}}
-      post={firstMap > 0 ? (
-        <FirstMapStep
-          // A new key each time it opens: it starts again from the pick.
-          key={firstMap}
-          userId="preview"
-          courses={draft.courses.length ? draft.courses : [CATALOG[0]]}
-          continueLabel="Go to my dashboard"
-          onContinue={finish}
-          onSkip={finish}
-          upload={sampleUpload}
-          loadGraph={sampleGraph}
-        />
-      ) : null}
     >
       {/* Bottom-left, under the action row and clear of the key hints in the
           other corner (and of Next's dev badge in this one): one row at every
@@ -216,9 +163,9 @@ export default function OnboardingPreview() {
                 <Toggle
                   size="sm"
                   testid="onboarding-preview-screen"
-                  options={SCREEN_OPTIONS}
+                  options={SCREEN_OPTIONS.filter((_, i) => inFlow(i, guided))}
                   value={String(draft.screen)}
-                  onChange={v => { setFirstMap(0); goTo(Number(v)); }}
+                  onChange={v => goTo(Number(v))}
                 />
               </div>
             </div>
@@ -227,11 +174,8 @@ export default function OnboardingPreview() {
                 <Button size="sm" className="shrink-0">States ▾</Button>
               </MenuTrigger>
               <MenuContent label="Preview states" align="end" width="w-64">
-                <MenuItem onSelect={() => { setFirstMap(0); setGuided(g => !g); }}>
-                  {guided ? "Classic flow" : "Guided flow (goal, plan, first map)"}
-                </MenuItem>
-                <MenuItem onSelect={() => { setGuided(true); setFirstMap(n => n + 1); }}>
-                  Guided: first map after setup
+                <MenuItem onSelect={toggleGuided}>
+                  {guided ? "Classic flow" : "Guided flow (no explainer screens)"}
                 </MenuItem>
                 <MenuSeparator />
                 <MenuItem onSelect={() => enter(false)}>Replay the intro</MenuItem>

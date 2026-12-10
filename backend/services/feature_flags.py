@@ -129,17 +129,17 @@ REGISTRY: dict[str, FlagDef] = _registry(
             "chips and a note, asked two minutes into a page (paced and cooled "
             "down by lib/feedbackPacing.ts). Off: it never opens on its own; the "
             "end-of-session prompt is unaffected.", True),
-    # The guided onboarding (frontend/src/components/onboarding: goal.ts,
-    # guidedScreens.tsx, FirstMapStep.tsx): the tour's two screens ask for a
-    # daily goal (with Study shown) and show the plan, and a student with
-    # courses (and the Library shown) builds a first map from one file after
-    # the save. Then, on the dashboard, a new student's "Getting started" card
+    # The guided onboarding. Setup (frontend/src/components/onboarding: flow.ts,
+    # useGuidedFlow.ts) leaves out its two explainer screens; then, on the
+    # dashboard, a new student's "Getting started" card
     # (components/dashboard/GettingStarted.tsx) takes today's plan's place
-    # until closed. Frontend only; no API reads it. Off: both as before.
+    # until closed, and each of its steps opens its page with a short tour
+    # (components/tour). Settings > Preferences can bring the card back.
+    # Frontend only; no API reads it. Off: all of it as before.
     FlagDef("guided_onboarding", ("off", "on"),
-            "The guided onboarding: asks for a daily goal, shows the plan, and "
-            "(with courses) builds the first map from one uploaded file after "
-            "setup; then a Getting started card on a new student's dashboard. "
+            "The guided onboarding: setup without its two explainer screens, "
+            "then a Getting started card on a new student's dashboard whose "
+            "steps open their pages with a short tour. "
             "Off: the classic flow and today's plan.", True),
     # docs/safety/crisis-support.md: the crisis-support path. On: a student
     # message that states suicidal ideation, self-harm or acute danger gets

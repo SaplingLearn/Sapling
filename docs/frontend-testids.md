@@ -189,7 +189,7 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | `onboarding-skip` | "Skip for now" (Connect screen only): finishes with no accounts chosen |
 | `onboarding-sign-out` | "Sign out", top right on every screen |
 | `onboarding-next-key` / `onboarding-back-key` | the desktop Enter / Esc hints (mouse only: `tabIndex -1`, `aria-hidden`; hidden on phones) |
-| `onboarding-step` | visually hidden "Step n of 7: chapter" on the progress strip |
+| `onboarding-step` | visually hidden "Step n of 7: chapter" on the progress strip ("of 6" in the guided flow, flag `guided_onboarding`) |
 | `onboarding-notice` | why a save sent the student back to this screen (courses gone, Terms changed); the heading's description |
 | `onboarding-name` | first-name field ("First name"), prefilled from the Google account |
 | `onboarding-last-name` | last-name field ("Last name (optional)"), prefilled from the Google account |
@@ -223,24 +223,7 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | `onboarding-consent-continue` / `onboarding-consent-cancel` | "Connect after setup" / "Not now" |
 | `onboarding-setting-up` | the white hand-off's "Setting up…" status (`role="status"`, empty until it waits on the save) |
 
-The guided flow (flag `guided_onboarding`; `components/onboarding/goal.ts`, `guidedScreens.tsx`, `FirstMapStep.tsx`):
-
-| testid | element |
-| --- | --- |
-| `onboarding-goal-${minutes}` | one daily-goal choice (15 / 30 / 45 / 60) on the goal screen, in the tour's place; only with Study shown (`hide_study` off) |
-| `onboarding-goal-note` | under the choices (`role="status"`): what the goal comes to in a week, then where to change it |
-| `onboarding-plan` | the plan's list, in the second tour place |
-| `onboarding-first-map` | the first-map step after the save (`data-state`: `pick` / `working` / `done` / `failed`); only with courses chosen |
-| `onboarding-first-map-course-${course.id}` | one course choice (shown with two or more courses) |
-| `onboarding-first-map-drop` | the drop zone (a file dropped anywhere on the screen is taken too, never opened by the browser) |
-| `onboarding-first-map-choose` / `onboarding-first-map-file` | "Choose a file" and the file input it opens |
-| `onboarding-first-map-stages` | the three stages while the file is read |
-| `onboarding-first-map-graph` | the course's map once it is read (the app's `graph-container` inside) |
-| `onboarding-first-map-said` | visually hidden live line (`role="status"`): each stage as it starts, then the result |
-| `onboarding-first-map-error` / `onboarding-first-map-retry` | why the upload failed; "Try again" (the same file) after a failure on the way through, "Try another file" after a refused file |
-| `onboarding-first-map-another` | "Choose another file", beside "Try again" |
-| `onboarding-first-map-continue` | into the app once the map is there ("Go to my dashboard", or the connection hand-off's name) |
-| `onboarding-first-map-skip` | "Skip for now": into the app at any point before the map is done. While a file is being read it says "Continue without waiting" and leaves the upload running, so the file still lands; when leaving loads a page (a calendar's consent screen) it stays "Skip for now" and stops it. A reload or closed tab mid-upload asks first |
+With flag `guided_onboarding` on, the two explainer screens ("Your notes become a map.", "More than a map.") are left out, so the flow has six chapters and no testids of its own (`components/onboarding/flow.ts`, `useGuidedFlow.ts`).
 
 ### `setup`
 

@@ -13,10 +13,10 @@
  * here. Kept from before: the per-account draft (#757, now expiring), the
  * local-seed hold redirect (#715), the real catalog search and profile save.
  *
- * With flag `guided_onboarding` on, the guided flow: the tour's two places
- * ask for a daily goal (Study shown) and show the plan,
- * and, with courses chosen, the save comes before a last step that builds the
- * first map from one file (FirstMapStep.tsx). Off, the flow is as it was.
+ * With flag `guided_onboarding` on, the two-page tour is left out (the app
+ * shows the student around instead, from the dashboard's Getting started
+ * card): six chapters over eight screens, chosen once per visit
+ * (components/onboarding/useGuidedFlow.ts). Off, the flow is as it was.
  *
  * This file is the account's side of it: the draft, the age rules, the save
  * and its failures. What is drawn is components/onboarding/Frame.tsx (shared
@@ -29,37 +29,20 @@ import { useUser } from "@/context/UserContext";
 import { useToast } from "@/components/ToastProvider";
 import { onboardingRedirect } from "@/lib/localSeed";
 import { ageOn, isMinor, isUnder13, rememberUnder13, under13Remembered } from "@/components/onboarding/age";
-import { LAST, SCREENS, screenIndex } from "@/components/onboarding/flow";
-import { EMPTY_DRAFT, advance, canAdvance, finished, type Draft } from "@/components/onboarding/draft";
+import { LAST, SCREENS, screenIndex, stepFrom } from "@/components/onboarding/flow";
+import { EMPTY_DRAFT, advance, canAdvance, finished } from "@/components/onboarding/draft";
 import { useOnboardingDraft } from "@/components/onboarding/useOnboardingDraft";
 import { useStage } from "@/components/onboarding/useStage";
 import { useHiddenConnections, visibleChoices } from "@/components/onboarding/useHiddenConnections";
-import { classifySaveError, handoffFor, handoffLabel, saveProfile, type Handoff, type SaveFailure } from "@/components/onboarding/profile";
+import { useGuidedFlow } from "@/components/onboarding/useGuidedFlow";
+import { classifySaveError, handoffFor, saveProfile, type Handoff, type SaveFailure } from "@/components/onboarding/profile";
 import type { Dob } from "@/components/onboarding/screens";
 import { OnboardingFrame, type NoticeKind } from "@/components/onboarding/Frame";
-import { FirstMapStep } from "@/components/onboarding/FirstMapStep";
-import { setStudyDailyGoal } from "@/lib/studyApi";
-import type { FlagMap } from "@/lib/flags";
-import { asksGoal } from "@/components/onboarding/goal";
 
 /** Where a signed-out visitor goes: the landing, with the sign-in box open. */
 const SIGN_IN_ROUTE = "/?signin=1";
 
 const BIRTHDAY = screenIndex("birthday");
-
-/** The guided flow's first-map step follows the save only with a course to
- * add a file to, and only where the Library is shown: with `hide_library` on
- * the plan leaves mapping out, so the last step doesn't ask for it either. */
-function offersFirstMap(d: Draft, flags: FlagMap | null): boolean {
-  return !d.coursesLater && d.courses.length > 0 && flags !== null && flags.hide_library !== "on";
-}
-
-/** The guided flow's daily goal, saved after the profile, when it was asked
- * (guide.ts asksGoal). Best effort: the Study hub keeps its default (30). */
-function saveGoal(userId: string, d: Draft, flags: FlagMap | null) {
-  if (d.goal <= 0 || !asksGoal(true, flags)) return;
-  void setStudyDailyGoal(userId, d.goal).catch(() => {});
-}
 
 /** #715: on a local backend this account is getting (or has) the sample
  * dataset; the hold screen waits for it and moves on to the dashboard. */
@@ -88,9 +71,7 @@ export function Onboarding() {
   const [settingUp, setSettingUp] = useState(false);
   // Accounts whose feature is switched off for this student aren't offered.
   const { flags, hidden, current: hiddenNow } = useHiddenConnections(userId);
-  const guided = flags?.guided_onboarding === "on";
-  // The guided flow's last step, once the profile is saved: the draft it saved.
-  const [mapFor, setMapFor] = useState<Draft | null>(null);
+  const guided = useGuidedFlow(flags, userId, draft.screen);
   const leaving = useRef(false);
 
   useLocalSeedRedirect(router.replace);
@@ -106,8 +87,7 @@ export function Onboarding() {
   const active = phase === "active" && hydrated;
   // Not while an under-13 birthday waits for its answer: the draft still
   // holds the date picked before it.
-  const canNext = active && !settingUp && mapFor === null && under13Dob === null
-    && canAdvance(screen.id, draft, age, blocked, asksGoal(guided, flags));
+  const canNext = active && under13Dob === null && canAdvance(screen.id, draft, age, blocked);
 
   const go = useCallback((h: Handoff) => {
     // The calendar consent flow is a backend redirect: a full page load.
@@ -173,7 +153,6 @@ export function Onboarding() {
         discard();
         // The greeting and the nav show the name just chosen.
         void refreshProfile();
-        if (guided) saveGoal(userId, final, flags);
         return true;
       },
       (err: unknown) => {
@@ -181,15 +160,6 @@ export function Onboarding() {
         return false;
       },
     );
-    if (guided && offersFirstMap(final, flags)) {
-      // The account is set up first: the step uploads into its courses.
-      void saved.then(ok => {
-        if (!ok) return;
-        setSettingUp(false);
-        setMapFor(final);
-      });
-      return;
-    }
     outro(() => {
       void saved.then(ok => {
         if (!ok) return;
@@ -199,17 +169,7 @@ export function Onboarding() {
         go(handoffFor(userId, visibleChoices(final.conn, hiddenNow())));
       });
     });
-  }, [userId, active, refuseFinish, draft, age, setDraft, discard, refreshProfile, guided, flags, recover, outro, markOnboarded, hiddenNow, go]);
-
-  // From the first-map step into the app: the outro, then the hand-off.
-  const leaveMap = useCallback(() => {
-    if (!mapFor) return;
-    const conn = mapFor.conn;
-    outro(() => {
-      markOnboarded();
-      go(handoffFor(userId, visibleChoices(conn, hiddenNow())));
-    });
-  }, [mapFor, outro, markOnboarded, go, userId, hiddenNow]);
+  }, [userId, active, refuseFinish, draft, age, setDraft, discard, refreshProfile, recover, outro, markOnboarded, hiddenNow, go]);
 
   const next = useCallback(() => {
     if (!canNext) return;
@@ -218,14 +178,14 @@ export function Onboarding() {
       return;
     }
     setNotice(null);
-    setDraft(advance);
-  }, [canNext, draft.screen, finish, setDraft]);
+    setDraft(d => advance(d, guided));
+  }, [canNext, draft.screen, finish, setDraft, guided]);
 
   const back = useCallback(() => {
-    if (!active || settingUp || mapFor || draft.screen === 0) return;
+    if (!active || draft.screen === 0) return;
     setNotice(null);
-    patch({ screen: draft.screen - 1 });
-  }, [active, settingUp, mapFor, draft.screen, patch]);
+    patch({ screen: stepFrom(draft.screen, -1, guided) });
+  }, [active, draft.screen, patch, guided]);
 
   const leave = useCallback(() => {
     leaving.current = true;
@@ -278,17 +238,6 @@ export function Onboarding() {
       onConfirmUnder13={confirmUnder13}
       onChangeBirthday={changeBirthday}
       guided={guided}
-      flags={flags}
-      post={mapFor ? (
-        <FirstMapStep
-          userId={userId}
-          courses={mapFor.courses}
-          continueLabel={handoffLabel(visibleChoices(mapFor.conn, hidden))}
-          keepsUploading={!("page" in handoffFor(userId, visibleChoices(mapFor.conn, hidden)))}
-          onContinue={leaveMap}
-          onSkip={leaveMap}
-        />
-      ) : null}
     />
   );
 }

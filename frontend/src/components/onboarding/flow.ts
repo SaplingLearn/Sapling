@@ -23,17 +23,35 @@ export const SCREENS = [
 export type ScreenId = (typeof SCREENS)[number]["id"];
 export const LAST = SCREENS.length - 1;
 
-/**
- * The guided flow (flag `guided_onboarding`): the "Get to know Sapling"
- * chapter's two places ask for a daily
- * goal ("tour", only with Study shown: goal.ts asksGoal) and show the plan
- * ("features") instead of the tour; this chapter list goes with the goal. The places
- * are the same, so a stored draft's numbers mean the same in either flow.
- */
-export const GUIDED_CHAPTERS: readonly string[] = CHAPTERS.map(c => (c === "Get to know Sapling" ? "Your goal" : c));
-
 export function screenIndex(id: ScreenId): number {
   return SCREENS.findIndex(s => s.id === id);
+}
+
+/**
+ * The guided flow (flag `guided_onboarding`) has no "Get to know Sapling"
+ * chapter: its two explainer screens are passed over, and the app shows the
+ * student around once they are in it (the dashboard's Getting started card).
+ * Every other screen keeps its number in SCREENS, so a stored draft's numbers
+ * mean the same in either flow.
+ */
+const EXPLAINER_CHAPTER: number = CHAPTERS.indexOf("Get to know Sapling");
+
+/** Whether a flow has the screen: the guided one has no explainer screens. */
+export function inFlow(screen: number, guided: boolean): boolean {
+  return !guided || SCREENS[screen].ch !== EXPLAINER_CHAPTER;
+}
+
+/** The flow's next screen after `from` (`by` 1) or the one before it (-1); `from` itself at either end. */
+export function stepFrom(from: number, by: 1 | -1, guided: boolean): number {
+  for (let i = from + by; i >= 0 && i <= LAST; i += by) {
+    if (inFlow(i, guided)) return i;
+  }
+  return from;
+}
+
+/** A flow's chapters in order, as indexes into CHAPTERS: one pill each in the stepper. */
+export function chaptersOf(guided: boolean): number[] {
+  return CHAPTERS.map((_, ch) => ch).filter(ch => !guided || ch !== EXPLAINER_CHAPTER);
 }
 
 export const YEARS = [

@@ -9,13 +9,12 @@
  * flow (screens/Onboarding.tsx) and the dev preview
  * (app/dev/onboarding-preview) both drive it.
  */
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PRIVACY, TERMS } from "@/lib/legal/documents";
 import { SAPLING_WORDMARK_SRC } from "@/components/SaplingWordmark";
 import { Button } from "@/components/ui";
 import { OnboardingGraph } from "./OnboardingGraph";
-import { CONNECTIONS, GUIDED_CHAPTERS, SCREENS, type ConnKey, type ScreenId } from "./flow";
-import type { FlagMap } from "@/lib/flags";
+import { CONNECTIONS, SCREENS, chaptersOf, type ConnKey, type ScreenId } from "./flow";
 import type { Draft } from "./draft";
 import type { Stage } from "./useStage";
 import {
@@ -25,22 +24,12 @@ import { CourseStep, type CourseSearch } from "./CourseStep";
 import { StudiesStep } from "./StudiesStep";
 import type { CourseTermLoader } from "./term";
 import { LegalStep } from "./LegalStep";
-import { GoalScreen, PlanScreen } from "./guidedScreens";
-import { asksGoal } from "./goal";
 import { ConsentSheet } from "./ConsentSheet";
 import { Actions, IntroMoment, KeyHints, OutroMoment, Progress, TopBar, Whiteout } from "./chrome";
 import { uiScale } from "./uiScale";
 import "./onboarding.css";
 
 const PRIMARY_LABEL: Partial<Record<ScreenId, string>> = { features: "Read the terms", connect: "Finish" };
-
-const noop = () => {};
-
-function primaryLabel(id: ScreenId, draft: Draft, goal: boolean): string {
-  // The goal screen's button says what pressing it does.
-  if (goal && id === "tour") return draft.goal > 0 ? `Commit to ${draft.goal} minutes a day` : "Commit";
-  return PRIMARY_LABEL[id] ?? "Next";
-}
 
 /** A save that sent the student back to fix something, shown on that screen. */
 export type NoticeKind = "courses" | "legal";
@@ -95,13 +84,8 @@ export interface FrameProps {
   searchCourses?: CourseSearch;
   /** Loads the term the courses screen names; the real one by default. */
   courseTerm?: CourseTermLoader;
-  /** The guided flow (flag `guided_onboarding`, flow.ts GUIDED_CHAPTERS). */
+  /** The guided flow (flag `guided_onboarding`): no explainer chapter (flow.ts chaptersOf). */
   guided?: boolean;
-  /** The account's flags, for what the guided plan offers; null until in. */
-  flags?: FlagMap | null;
-  /** After the save, a step of its own (FirstMapStep) in place of the screen
-   * and its actions: no progress, and Enter and Esc do nothing. */
-  post?: React.ReactNode;
   /** Drawn over the stage (the preview's screen switcher). */
   children?: React.ReactNode;
 }
@@ -110,11 +94,11 @@ type ScreenProps = Pick<
   FrameProps,
   "draft" | "patch" | "blocked" | "confirming" | "minor" | "notice" | "hidden"
   | "onDob" | "onConfirmUnder13" | "onChangeBirthday" | "onSignOut" | "searchCourses" | "courseTerm"
-> & { onConnect: (key: ConnKey) => void; guided: boolean; goal: boolean; flags: FlagMap | null };
+> & { onConnect: (key: ConnKey) => void };
 
 function CurrentScreen({
   draft: d, patch, blocked, confirming, minor, notice, hidden,
-  onDob, onConfirmUnder13, onChangeBirthday, onSignOut, onConnect, searchCourses, courseTerm, guided, goal, flags,
+  onDob, onConfirmUnder13, onChangeBirthday, onSignOut, onConnect, searchCourses, courseTerm,
 }: ScreenProps) {
   const id = SCREENS[d.screen].id;
   const noticeHere = notice && NOTICE_SCREEN[notice] === id ? <NoticeText kind={notice} /> : undefined;
@@ -155,17 +139,9 @@ function CurrentScreen({
         />
       );
     case "tour":
-      return goal ? (
-        <GoalScreen
-          goal={d.goal}
-          courseCodes={d.coursesLater ? [] : d.courses.map(c => c.course_code)}
-          onGoal={v => patch({ goal: v })}
-        />
-      ) : (
-        <TourScreen />
-      );
+      return <TourScreen />;
     case "features":
-      return guided ? <PlanScreen courses={d.coursesLater ? [] : d.courses} flags={flags} /> : <FeaturesScreen />;
+      return <FeaturesScreen />;
     case "terms":
       return (
         <LegalStep
@@ -237,8 +213,8 @@ function useOnboardingKeys(next: () => void, back: () => void, dialogOpen: boole
 }
 
 export function OnboardingFrame({
-  stage, draft, patch, active, canNext, settingUp, onNext, onBack, onSkip, onSignOut, children,
-  guided = false, flags = null, post, ...screenProps
+  stage, draft, patch, active, canNext, settingUp, onNext, onBack, onSkip, onSignOut, children, guided = false,
+  ...screenProps
 }: FrameProps) {
   const { phase, zoom, introText, outroText, whiteout } = stage;
   // The account whose "what connecting means" dialog is open.
@@ -247,7 +223,18 @@ export function OnboardingFrame({
   const contentRef = useRef<HTMLDivElement>(null);
   const screen = SCREENS[draft.screen];
   const consentDef = CONNECTIONS.find(c => c.key === consent);
-  const goal = asksGoal(guided, flags);
+
+  // The plant grows a cluster a chapter, foot to tip: in the guided flow the
+  // chapters after the one it leaves out each stand a slot lower, so the
+  // plant has no gap.
+  const plant = useMemo(() => {
+    if (!guided) return { active: screen.ch, completed: draft.done };
+    const chapters = chaptersOf(true);
+    return {
+      active: chapters.indexOf(screen.ch),
+      completed: draft.done.map(ch => chapters.indexOf(ch)).filter(slot => slot >= 0),
+    };
+  }, [guided, screen.ch, draft.done]);
 
   useUiScale(rootRef);
 
@@ -262,12 +249,11 @@ export function OnboardingFrame({
     if (consent) setConsent(null);
     else onBack();
   }, [consent, onBack]);
-  useOnboardingKeys(post ? noop : onNext, post ? noop : back, consent !== null);
-  const stepping = active && !post;
+  useOnboardingKeys(onNext, back, consent !== null);
 
   return (
     <div ref={rootRef} className="ob-root" data-testid="onboarding-gate">
-      <OnboardingGraph phase={phase} zoom={zoom} activeChapter={screen.ch} completed={draft.done} />
+      <OnboardingGraph phase={phase} zoom={zoom} activeChapter={plant.active} completed={plant.completed} />
 
       <div className="ob-logo">
         <img src={SAPLING_WORDMARK_SRC} alt="Sapling" />
@@ -280,31 +266,23 @@ export function OnboardingFrame({
         aria-hidden={!active}
         inert={!active || consentDef !== undefined}
       >
-        {post ?? (
-          <>
-            <div className={scrollClass(screen.id)}>
-              <div className="ob-zoom">
-                <CurrentScreen
-                  draft={draft} patch={patch} onSignOut={onSignOut} onConnect={setConsent} guided={guided} goal={goal} flags={flags}
-                  {...screenProps}
-                />
-              </div>
-            </div>
-            <Actions
-              // The guided flow saves before its last step, on the page.
-              label={guided && settingUp ? "Setting up…" : primaryLabel(screen.id, draft, goal)}
-              canNext={canNext}
-              canBack={draft.screen > 0}
-              onNext={onNext}
-              onBack={back}
-              onSkip={screen.id === "connect" ? onSkip : undefined}
-            />
-          </>
-        )}
+        <div className={scrollClass(screen.id)}>
+          <div className="ob-zoom">
+            <CurrentScreen draft={draft} patch={patch} onSignOut={onSignOut} onConnect={setConsent} {...screenProps} />
+          </div>
+        </div>
+        <Actions
+          label={PRIMARY_LABEL[screen.id] ?? "Next"}
+          canNext={canNext}
+          canBack={draft.screen > 0}
+          onNext={onNext}
+          onBack={back}
+          onSkip={screen.id === "connect" ? onSkip : undefined}
+        />
       </div>
 
-      <Progress active={stepping} screen={draft.screen} done={draft.done} chapters={goal ? GUIDED_CHAPTERS : undefined} />
-      <KeyHints active={stepping} onNext={onNext} onBack={back} />
+      <Progress active={active} screen={draft.screen} done={draft.done} guided={guided} />
+      <KeyHints active={active} onNext={onNext} onBack={back} />
 
       {consentDef && (
         <ConsentSheet

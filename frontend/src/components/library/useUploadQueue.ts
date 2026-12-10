@@ -21,8 +21,8 @@ import { uploadDocumentStream, type UploadEvent } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
 
 /** Processing is given four minutes before the client stops waiting. */
-export const UPLOAD_TIMEOUT_MS = 4 * 60 * 1000;
-export const TIMEOUT_MESSAGE = "Processing took longer than 4 minutes — try a smaller file.";
+const UPLOAD_TIMEOUT_MS = 4 * 60 * 1000;
+const TIMEOUT_MESSAGE = "Processing took longer than 4 minutes — try a smaller file.";
 const CANCELLED_MESSAGE = "Upload cancelled.";
 
 type AbortReason = "timeout" | "cancelled";
@@ -33,7 +33,7 @@ function abortWith(ac: AbortController, reason: AbortReason) {
   ac.abort();
 }
 
-export function mintRequestId(): string {
+function mintRequestId(): string {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `up-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;

@@ -36,7 +36,7 @@ interface Answer {
 
 export function useHiddenConnections(userId: string): {
   /** The account's flags, or null until they are in (or when there are none):
-   * the guided flow reads `guided_onboarding` and the nav flags from it. */
+   * the guided flow reads `guided_onboarding` from it (useGuidedFlow.ts). */
   flags: FlagMap | null;
   /** For rendering. */
   hidden: Set<ConnKey>;
