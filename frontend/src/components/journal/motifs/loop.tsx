@@ -1,11 +1,13 @@
 /**
- * The learning loop: Clov teaches a concept, poses a check, grades the
+ * The learning loop: the tutor teaches a concept, poses a check, grades the
  * answer against a rubric and decides what comes next, around and around
  * the concept in the middle, whose mastery ring moves as the evidence comes
  * in. On the right, the check itself, and the hint ladder that is the
  * article's promise: help steps up a rung at a time, and the top rung is
  * still a step to work, never the answer handed over.
  */
+
+import { useLook } from '../styles';
 
 import { Bar, Card, Chip, Label, Lock, MARK, Mark, Ring } from './shared';
 import type { MotifProps } from './types';
@@ -30,13 +32,14 @@ function at(deg: number, r = R) {
 
 /** One leg of the cycle, clockwise from a stage to the next, with its arrowhead. */
 function Leg({ from, color }: { from: number; color: string }) {
+  const p = useLook();
   const a = at(from + GAP);
   const b = at(from + 90 - GAP);
   const head = from + 90 - GAP;
   return (
     <g>
-      <path d={`M${a.x} ${a.y}A${R} ${R} 0 0 1 ${b.x} ${b.y}`} fill="none" stroke={color} strokeWidth="1.1" strokeLinecap="round" />
-      <path d="M-2 -2.2 0.4 0 -2 2.2" transform={`translate(${b.x} ${b.y}) rotate(${head + 90})`} fill="none" stroke={color} strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={`M${a.x} ${a.y}A${R} ${R} 0 0 1 ${b.x} ${b.y}`} fill="none" stroke={color} strokeWidth={p.sw(1.1)} strokeLinecap={p.cap} />
+      <path d="M-2 -2.2 0.4 0 -2 2.2" transform={`translate(${b.x} ${b.y}) rotate(${head + 90})`} fill="none" stroke={color} strokeWidth={p.sw(1.1)} strokeLinecap={p.cap} strokeLinejoin={p.join} />
     </g>
   );
 }
@@ -44,8 +47,8 @@ function Leg({ from, color }: { from: number; color: string }) {
 function Cycle({ ls, p, u }: MotifProps) {
   return (
     <g>
-      <circle cx={CX} cy={CY} r={R + 12} fill={p.paper} fillOpacity="0.45" stroke={p.deep} strokeOpacity="0.08" strokeWidth="0.6" />
-      <circle cx={CX} cy={CY} r={R} fill="none" stroke={p.deep} strokeOpacity="0.1" strokeWidth="3.5" />
+      <circle cx={CX} cy={CY} r={R + 12} fill={p.paper} fillOpacity={p.fo(0.45)} stroke={p.deep} strokeOpacity={p.so(0.08)} strokeWidth={p.sw(0.6)} />
+      <circle cx={CX} cy={CY} r={R} fill="none" stroke={p.deep} strokeOpacity={p.so(0.1)} strokeWidth={p.sw(3.5)} />
       {STAGES.map((s) => (
         <Leg key={s.word} from={s.deg} color={p.deep} />
       ))}
@@ -76,7 +79,7 @@ function Cycle({ ls, p, u }: MotifProps) {
   );
 }
 
-/** The check Clov posed, the answer graded against its rubric, and the hint ladder. */
+/** The check the tutor posed, the answer graded against its rubric, and the hint ladder. */
 function CheckCard({ ls, p, u }: MotifProps) {
   const rungs = [
     { word: 'Nudge', state: 'used' },
@@ -94,7 +97,7 @@ function CheckCard({ ls, p, u }: MotifProps) {
         When does recursion stop?
       </Label>
       {/* the answer, graded against the rubric */}
-      <rect x="136" y="66" width="79" height="22" rx="4" fill={p.night} fillOpacity="0.03" stroke={p.night} strokeOpacity="0.12" strokeWidth="0.6" />
+      <rect x="136" y="66" width="79" height="22" rx={p.r(4)} fill={p.night} fillOpacity={p.fo(0.03)} stroke={p.night} strokeOpacity={p.so(0.12)} strokeWidth={p.sw(0.6)} />
       <Bar x={141} y={71.5} w={56} h={2.4} fill={p.deep} opacity={0.3} />
       <Bar x={141} y={77.5} w={38} h={2.4} fill={p.deep} opacity={0.3} />
       <rect x="180.5" y="76.4" width="0.8" height="4.6" fill={p.deep} />
@@ -104,7 +107,7 @@ function CheckCard({ ls, p, u }: MotifProps) {
       <Mark x={172} y={97.4} d={MARK.check} color={p.green} r={3.6} width={1} />
       <Mark x={182} y={97.4} d={MARK.check} color={p.green} r={3.6} width={1} />
       <Mark x={192} y={97.4} d={MARK.wave} color={p.amber} r={3.6} width={1} />
-      <line x1="136" y1="105" x2="215" y2="105" stroke={p.night} strokeOpacity="0.08" strokeWidth="0.5" />
+      <line x1="136" y1="105" x2="215" y2="105" stroke={p.night} strokeOpacity={p.so(0.08)} strokeWidth={p.sw(0.5)} />
       {/* help steps up a rung at a time; no rung is the answer */}
       <Label x={137} y={114} size={5} ls={ls} fill={p.muted} weight={700} spacing={0.4}>
         HINTS
@@ -122,12 +125,12 @@ function CheckCard({ ls, p, u }: MotifProps) {
               y={top}
               width="24"
               height={h}
-              rx="3"
+              rx={p.r(3)}
               fill={used ? p.green : next ? p.amber : p.night}
-              fillOpacity={used ? 0.85 : next ? 0.18 : 0.04}
+              fillOpacity={p.fo(used ? 0.85 : next ? 0.18 : 0.04)}
               stroke={next ? p.amber : used ? 'none' : p.night}
-              strokeOpacity={next ? 0.9 : 0.22}
-              strokeWidth="0.6"
+              strokeOpacity={p.so(next ? 0.9 : 0.22)}
+              strokeWidth={p.sw(0.6)}
               strokeDasharray={r.state === 'locked' ? '1.6 1.2' : undefined}
             />
             <Label x={x + 12} y={top + 5.4} size={5.2} ls={ls} fill={used ? p.paper : next ? p.amber : p.muted} anchor="middle" weight={700} mid>

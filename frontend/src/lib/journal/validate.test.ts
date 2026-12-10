@@ -22,6 +22,28 @@ describe('parseArticle', () => {
     });
   });
 
+  it('keeps a motif\'s style name, even one this build does not know', () => {
+    for (const style of ['ink', 'not-a-style']) {
+      expect(parseArticle(withField({ art: { kind: 'motif', motif: 'loop', style } }))?.art).toEqual({
+        kind: 'motif',
+        motif: 'loop',
+        style,
+      });
+    }
+  });
+
+  it.each([
+    ['a number', 3],
+    ['an empty string', ''],
+    ['null', null],
+    ['an object', { name: 'ink' }],
+  ])('drops a style that is %s, keeping the motif', (_, style) => {
+    expect(parseArticle(withField({ art: { kind: 'motif', motif: 'loop', style } }))?.art).toEqual({
+      kind: 'motif',
+      motif: 'loop',
+    });
+  });
+
   it('accepts a site-path photo', () => {
     const src = '/journal-founding.png';
     expect(parseArticle(withField({ art: { kind: 'photo', src } }))?.art).toEqual({ kind: 'photo', src });

@@ -18,7 +18,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Annotated, Literal, Optional, Union, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, field_validator, model_serializer
 
 ArticleCategory = Literal["founding", "perspective", "product", "release"]
 CATEGORIES: tuple[str, ...] = get_args(ArticleCategory)
@@ -36,6 +36,7 @@ ITEMS_MAX = 50
 BLOCKS_MAX = 200
 SRC_MAX = 500
 MOTIF_MAX = 40
+STYLE_MAX = 40
 
 
 class _Strict(BaseModel):
@@ -80,6 +81,17 @@ class PhotoArt(_Strict):
 class MotifArt(_Strict):
     kind: Literal["motif"]
     motif: str = Field(min_length=1, max_length=MOTIF_MAX)
+    #: Optional art style for this post's drawing (the frontend owns the set,
+    #: `components/journal/styles.ts`; an unknown name falls back to the
+    #: site default). Omitted from the wire when unset.
+    style: Optional[str] = Field(default=None, min_length=1, max_length=STYLE_MAX)
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_style(self, handler: SerializerFunctionWrapHandler) -> dict:
+        data = handler(self)
+        if data.get("style") is None:
+            data.pop("style", None)
+        return data
 
 
 ArticleArt = Annotated[Union[PhotoArt, MotifArt], Field(discriminator="kind")]

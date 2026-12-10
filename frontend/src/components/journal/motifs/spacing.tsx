@@ -44,41 +44,41 @@ export function SpacingMotif({ ls, p, u }: MotifProps) {
   return (
     <g>
       {/* the plot panel */}
-      <rect x="24" y="30" width="200" height="120" rx="9" fill={p.paper} fillOpacity="0.55" stroke={p.deep} strokeOpacity="0.08" strokeWidth="0.6" />
+      <rect x="24" y="30" width="200" height="120" rx={p.r(9)} fill={p.paper} fillOpacity={p.fo(0.55)} stroke={p.deep} strokeOpacity={p.so(0.08)} strokeWidth={p.sw(0.6)} />
       {[65, 86, 107].map((y) => (
-        <line key={y} x1={X0} y1={y} x2={EXAM} y2={y} stroke={p.deep} strokeOpacity="0.08" strokeWidth="0.5" />
+        <line key={y} x1={X0} y1={y} x2={EXAM} y2={y} stroke={p.deep} strokeOpacity={p.so(0.08)} strokeWidth={p.sw(0.5)} />
       ))}
-      <line x1={X0} y1={TOP - 4} x2={X0} y2={AXIS} stroke={p.deep} strokeOpacity="0.3" strokeWidth="0.6" />
-      <line x1={X0} y1={AXIS} x2={EXAM + 4} y2={AXIS} stroke={p.deep} strokeOpacity="0.3" strokeWidth="0.6" />
+      <line x1={X0} y1={TOP - 4} x2={X0} y2={AXIS} stroke={p.deep} strokeOpacity={p.so(0.3)} strokeWidth={p.sw(0.6)} />
+      <line x1={X0} y1={AXIS} x2={EXAM + 4} y2={AXIS} stroke={p.deep} strokeOpacity={p.so(0.3)} strokeWidth={p.sw(0.6)} />
       <g transform={`translate(33 ${(TOP + AXIS) / 2}) rotate(-90)`}>
         <Label x={0} y={0} size={5.4} ls={ls} fill={p.muted} anchor="middle" weight={600} spacing={0.5}>
           RECALL
         </Label>
       </g>
       {/* retention kept by reviewing: the area under the sawtooth */}
-      <path d={area} fill={p.green} fillOpacity="0.1" />
+      <path d={area} fill={p.green} fillOpacity={p.fo(0.1)} />
       {/* the decay nobody interrupts */}
-      <path d={`M74 102C118 115 164 120 ${EXAM} 122`} fill="none" stroke={p.muted} strokeWidth="1" strokeDasharray="1.6 2.4" strokeLinecap="round" opacity="0.6" />
+      <path d={`M74 102C118 115 164 120 ${EXAM} 122`} fill="none" stroke={p.muted} strokeWidth={p.sw(1)} strokeDasharray="1.6 2.4" strokeLinecap={p.cap} opacity={p.so(0.6)} />
       {/* the exam the schedule has to land inside */}
-      <line x1={EXAM} y1={TOP - 6} x2={EXAM} y2={AXIS} stroke={p.coral} strokeOpacity="0.55" strokeWidth="0.8" strokeDasharray="2 2" />
+      <line x1={EXAM} y1={TOP - 6} x2={EXAM} y2={AXIS} stroke={p.coral} strokeOpacity={p.so(0.55)} strokeWidth={p.sw(0.8)} strokeDasharray="2 2" />
       <Chip x={EXAM} y={TOP - 8.4} text="Exam" size={5.6} ls={ls} color={p.coral} anchor="middle" />
       <circle cx={EXAM} cy={49.5} r="2.2" fill={p.green} />
-      <circle cx={EXAM} cy={122} r="1.8" fill={p.muted} opacity="0.7" />
-      <path d={CURVE} fill="none" stroke={p.deep} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={EXAM} cy={122} r="1.8" fill={p.muted} opacity={p.so(0.7)} />
+      <path d={CURVE} fill="none" stroke={p.deep} strokeWidth={p.sw(1.7)} strokeLinecap={p.cap} strokeLinejoin={p.join} />
       {/* each review snaps recall back; its answer sets the next gap */}
       {REVIEWS.map((r, i) => {
         const next = i < REVIEWS.length - 1 ? REVIEWS[i + 1].x : LAST;
         const color = p[r.tone];
         return (
           <g key={r.x}>
-            <line x1={r.x} y1={TOP} x2={r.x} y2={AXIS} stroke={color} strokeOpacity="0.35" strokeWidth="0.6" strokeDasharray="1.5 1.5" />
+            <line x1={r.x} y1={TOP} x2={r.x} y2={AXIS} stroke={color} strokeOpacity={p.so(0.35)} strokeWidth={p.sw(0.6)} strokeDasharray="1.5 1.5" />
             <circle cx={r.x} cy={TOP} r="4.2" fill={p.paper} filter={`url(#${u}-lift)`} />
             <circle cx={r.x} cy={TOP} r="2.6" fill={color} />
             <Label x={r.x + 6} y={TOP - 4.6} size={6} ls={ls} fill={color} weight={600}>
               {r.answer}
             </Label>
             {/* the gap that answer bought, bracketed under the axis */}
-            <path d={`M${r.x + 1.5} ${AXIS + 4}V${AXIS + 6}H${next - 1.5}V${AXIS + 4}`} fill="none" stroke={color} strokeOpacity="0.7" strokeWidth="0.7" />
+            <path d={`M${r.x + 1.5} ${AXIS + 4}V${AXIS + 6}H${next - 1.5}V${AXIS + 4}`} fill="none" stroke={color} strokeOpacity={p.so(0.7)} strokeWidth={p.sw(0.7)} />
             <Label x={(r.x + next) / 2} y={AXIS + 14} size={6.6} ls={ls} fill={p.ink} anchor="middle" weight={500}>
               {r.gap}
             </Label>

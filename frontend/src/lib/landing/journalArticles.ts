@@ -28,7 +28,7 @@ export type ArticleBlock =
   | { t: 'ul'; items: string[] };
 
 /** Motif illustrations live in components/journal/ArticleArt.tsx. */
-export type ArtMotif = 'graph' | 'spacing' | 'teachback' | 'syllabus' | 'canopy' | 'loop' | 'guide' | 'vault';
+export type ArtMotif = 'graph' | 'spacing' | 'teachback' | 'syllabus' | 'canopy' | 'loop' | 'guide' | 'vault' | 'approach' | 'context';
 
 /**
  * Every post has artwork. A post with no photograph gets a drawn motif
@@ -36,7 +36,8 @@ export type ArtMotif = 'graph' | 'spacing' | 'teachback' | 'syllabus' | 'canopy'
  */
 export type ArticleArt =
   | { kind: 'photo'; src: string }
-  | { kind: 'motif'; motif: ArtMotif };
+  /** `style` names an art style (components/journal/styles.ts); unset or unknown = the site default. */
+  | { kind: 'motif'; motif: ArtMotif; style?: string };
 
 /** Filter bucket on /news. Must be a `NEWS_FILTERS` key. */
 export type ArticleCategory = 'founding' | 'perspective' | 'product' | 'release';

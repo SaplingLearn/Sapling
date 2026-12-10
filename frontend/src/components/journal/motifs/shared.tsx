@@ -2,9 +2,11 @@
  * Small drawing pieces the journal motifs share: a paper card that casts the
  * frame's soft shadow, placeholder text bars, labels sized for the card and
  * scaled by `ls` for the hero, and the mastery ring every graph node wears.
+ * Each draws in the active art style (../styles.ts): the ones handed `p` read
+ * it from there, the rest from the drawing's LookContext.
  */
 
-import type { Palette } from './types';
+import { type Look, useLook } from '../styles';
 
 type Anchor = 'start' | 'middle' | 'end';
 
@@ -33,16 +35,17 @@ export function Label({
   mid?: boolean;
   children: React.ReactNode;
 }) {
+  const look = useLook();
   return (
     <text
       x={x}
       y={y}
       textAnchor={anchor}
-      className="font-sans"
-      fontSize={size * ls}
-      fontWeight={weight}
+      className={look.font}
+      fontSize={look.size(size) * ls}
+      fontWeight={look.weight(weight)}
       letterSpacing={spacing === undefined ? undefined : spacing * ls}
-      fill={fill}
+      fill={look.text(fill)}
       dominantBaseline={mid ? 'central' : undefined}
     >
       {children}
@@ -68,12 +71,14 @@ export function Card({
   w: number;
   h: number;
   r?: number;
-  p: Palette;
+  p: Look;
   u: string;
   stroke?: string;
   dash?: string;
   lift?: 'shadow' | 'lift' | 'none';
 }) {
+  const { card } = p.style;
+  const { fill, border } = p.style.colors.card;
   return (
     <g>
       <rect
@@ -81,8 +86,8 @@ export function Card({
         y={y}
         width={w}
         height={h}
-        rx={r}
-        fill={p.paper}
+        rx={p.r(r)}
+        fill={fill}
         filter={lift === 'none' ? undefined : `url(#${u}-${lift})`}
       />
       <rect
@@ -90,11 +95,11 @@ export function Card({
         y={y + 0.25}
         width={w - 0.5}
         height={h - 0.5}
-        rx={r}
+        rx={p.r(r)}
         fill="none"
-        stroke={stroke ?? p.night}
-        strokeOpacity={stroke ? 0.85 : 0.1}
-        strokeWidth="0.6"
+        stroke={stroke ?? border}
+        strokeOpacity={stroke ? 0.85 : card.borderOpacity}
+        strokeWidth={stroke ? p.sw(0.6) : card.borderWidth}
         strokeDasharray={dash}
       />
     </g>
@@ -117,7 +122,8 @@ export function Bar({
   fill: string;
   opacity?: number;
 }) {
-  return <rect x={x} y={y} width={w} height={h} rx={h / 2} fill={fill} fillOpacity={opacity} />;
+  const look = useLook();
+  return <rect x={x} y={y} width={w} height={h} rx={h / 2} fill={fill} fillOpacity={look.fo(opacity)} />;
 }
 
 /** A mastery ring: hairline track, the score as an arc from 12 o'clock. */
@@ -136,12 +142,12 @@ export function Ring({
   frac: number;
   color: string;
   width: number;
-  p: Palette;
+  p: Look;
 }) {
   const c = 2 * Math.PI * r;
   return (
     <g>
-      <circle cx={cx} cy={cy} r={r} fill="none" stroke={p.night} strokeOpacity="0.09" strokeWidth={width} />
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke={p.night} strokeOpacity={p.so(0.09)} strokeWidth={p.sw(width)} />
       {frac > 0 && (
         <circle
           cx={cx}
@@ -149,8 +155,8 @@ export function Ring({
           r={r}
           fill="none"
           stroke={color}
-          strokeWidth={width}
-          strokeLinecap="round"
+          strokeWidth={p.sw(width)}
+          strokeLinecap={p.cap}
           strokeDasharray={`${c * frac} ${c}`}
           transform={`rotate(-90 ${cx} ${cy})`}
         />
@@ -183,26 +189,28 @@ export function Mark({
   r?: number;
   width?: number;
 }) {
+  const look = useLook();
   return (
     <g transform={`translate(${x} ${y})`}>
-      <circle r={r} fill={bg ?? color} fillOpacity={bg ? 1 : 0.16} />
-      <path d={d} fill="none" stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />
+      <circle r={r} fill={bg ?? color} fillOpacity={bg ? 1 : look.fo(0.16)} />
+      <path d={d} fill="none" stroke={color} strokeWidth={look.sw(width)} strokeLinecap={look.cap} strokeLinejoin={look.join} />
     </g>
   );
 }
 
 /** A small padlock, body centred on (x, y). */
 export function Lock({ x, y, s = 1, color, open = false }: { x: number; y: number; s?: number; color: string; open?: boolean }) {
+  const look = useLook();
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`}>
       <path
         d={open ? 'M-1.9 -1.2V-3.1A1.9 1.9 0 0 1 1.9 -3.1V-2.6' : 'M-1.9 -1.2V-2.9A1.9 1.9 0 0 1 1.9 -2.9V-1.2'}
         fill="none"
         stroke={color}
-        strokeWidth="0.9"
-        strokeLinecap="round"
+        strokeWidth={look.sw(0.9)}
+        strokeLinecap={look.cap}
       />
-      <rect x="-2.9" y="-1.4" width="5.8" height="4.4" rx="1.1" fill={color} />
+      <rect x="-2.9" y="-1.4" width="5.8" height="4.4" rx={look.r(1.1)} fill={color} />
     </g>
   );
 }
@@ -235,22 +243,23 @@ export function Chip({
   /** Text colour on a solid chip (the paper colour). */
   textColor?: string;
 }) {
-  const s = size * ls;
+  const look = useLook();
+  const s = look.size(size) * ls;
   const w = text.length * s * 0.6 + s * 1.6;
   const h = s * 1.75;
   const left = anchor === 'start' ? x : anchor === 'middle' ? x - w / 2 : x - w;
   return (
     <g>
-      <rect x={left} y={y - h / 2} width={w} height={h} rx={h / 2} fill={color} fillOpacity={solid ? 1 : 0.15} />
+      <rect x={left} y={y - h / 2} width={w} height={h} rx={h / 2} fill={color} fillOpacity={solid ? 1 : look.fo(0.15)} />
       <text
         x={left + w / 2}
         y={y + s * 0.04}
         textAnchor="middle"
         dominantBaseline="central"
-        className="font-sans"
+        className={look.font}
         fontSize={s}
-        fontWeight={700}
-        fill={solid ? textColor : color}
+        fontWeight={look.weight(700)}
+        fill={look.text((solid ? textColor : color) ?? color)}
       >
         {text}
       </text>

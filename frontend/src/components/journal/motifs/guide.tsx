@@ -7,6 +7,8 @@
  * answered.
  */
 
+import { useLook } from '../styles';
+
 import { Bar, Card, Chip, Label, MARK, Mark } from './shared';
 import type { MotifProps } from './types';
 
@@ -16,20 +18,20 @@ function Lectures({ ls, p, u }: MotifProps) {
     <g>
       <Card x={32} y={34} w={46} h={30} r={3.5} p={p} u={u} lift="lift" />
       <Card x={26} y={40} w={46} h={30} r={3.5} p={p} u={u} />
-      <rect x="26.3" y="40.3" width="45.4" height="7" rx="3.2" fill={p.deep} fillOpacity="0.12" />
+      <rect x="26.3" y="40.3" width="45.4" height="7" rx={p.r(3.2)} fill={p.deep} fillOpacity={p.fo(0.12)} />
       <Label x={30} y={44} size={4.8} ls={ls} fill={p.deep} weight={700} mid>
         Lecture 7
       </Label>
       <Bar x={30} y={52} w={22} h={2} fill={p.deep} opacity={0.2} />
       <Bar x={30} y={57} w={16} h={2} fill={p.deep} opacity={0.14} />
       {/* a slide's diagram: a little tree */}
-      <g stroke={p.deep} strokeOpacity="0.35" strokeWidth="0.6">
+      <g stroke={p.deep} strokeOpacity={p.so(0.35)} strokeWidth={p.sw(0.6)}>
         <line x1="62" y1="53" x2="57.5" y2="60" />
         <line x1="62" y1="53" x2="66.5" y2="60" />
       </g>
       <circle cx="62" cy="53" r="2" fill={p.green} />
       <circle cx="57.5" cy="60" r="1.7" fill={p.amber} />
-      <circle cx="66.5" cy="60" r="1.7" fill={p.green} fillOpacity="0.6" />
+      <circle cx="66.5" cy="60" r="1.7" fill={p.green} fillOpacity={p.fo(0.6)} />
     </g>
   );
 }
@@ -64,14 +66,14 @@ function QuizMistakes({ ls, p, u }: MotifProps) {
 function CheckBox({ ls, p }: Pick<MotifProps, 'ls' | 'p'>) {
   return (
     <g>
-      <rect x="106" y="81" width="104" height="27" rx="5" fill={p.green} fillOpacity="0.07" stroke={p.green} strokeOpacity="0.35" strokeWidth="0.6" />
+      <rect x="106" y="81" width="104" height="27" rx={p.r(5)} fill={p.green} fillOpacity={p.fo(0.07)} stroke={p.green} strokeOpacity={p.so(0.35)} strokeWidth={p.sw(0.6)} />
       <Label x={111} y={88.6} size={4.8} ls={ls} fill={p.green} weight={700} spacing={0.4}>
         CHECK
       </Label>
       <Bar x={113 + 19 * ls} y={86.6} w={52} h={2.2} fill={p.deep} opacity={0.3} />
       {[0, 1, 2].map((i) => (
         <g key={i}>
-          <circle cx={113 + i * 33} cy="100" r="2.2" fill={p.paper} stroke={p.deep} strokeOpacity="0.4" strokeWidth="0.6" />
+          <circle cx={113 + i * 33} cy="100" r="2.2" fill={p.paper} stroke={p.deep} strokeOpacity={p.so(0.4)} strokeWidth={p.sw(0.6)} />
           <Bar x={117.5 + i * 33} y={98.9} w={[18, 21, 15][i]} h={2.2} fill={p.deep} opacity={0.18} />
         </g>
       ))}
@@ -81,10 +83,11 @@ function CheckBox({ ls, p }: Pick<MotifProps, 'ls' | 'p'>) {
 
 /** A marker pass over part of a line, over the line's own bar. */
 function Highlight({ x, y, w, color }: { x: number; y: number; w: number; color: string }) {
+  const p = useLook();
   return (
     <g>
-      <rect x={x - 1.5} y={y - 1.9} width={w + 3} height="6" rx="1.6" fill={color} fillOpacity="0.22" />
-      <rect x={x} y={y} width={w} height="2.2" rx="1.1" fill={color} fillOpacity="0.75" />
+      <rect x={x - 1.5} y={y - 1.9} width={w + 3} height="6" rx={p.r(1.6)} fill={color} fillOpacity={p.fo(0.22)} />
+      <rect x={x} y={y} width={w} height="2.2" rx={p.r(1.1)} fill={color} fillOpacity={p.fo(0.75)} />
     </g>
   );
 }
@@ -128,10 +131,10 @@ export function GuideMotif({ ls, p, u }: MotifProps) {
   return (
     <g>
       {/* what the guide reads, threaded to where it lands */}
-      <g fill="none" strokeWidth="0.8" strokeLinecap="round" strokeDasharray="1.8 1.6">
-        <path d="M72 55C86 55 84 117 98 117" stroke={p.deep} strokeOpacity="0.35" />
-        <path d="M78 101C88 101 88 71 100 71" stroke={p.coral} strokeOpacity="0.7" />
-        <path d="M78 121C88 121 88 131 100 131" stroke={p.coral} strokeOpacity="0.7" />
+      <g fill="none" strokeWidth={p.sw(0.8)} strokeLinecap={p.cap} strokeDasharray="1.8 1.6">
+        <path d="M72 55C86 55 84 117 98 117" stroke={p.deep} strokeOpacity={p.so(0.35)} />
+        <path d="M78 101C88 101 88 71 100 71" stroke={p.coral} strokeOpacity={p.so(0.7)} />
+        <path d="M78 121C88 121 88 131 100 131" stroke={p.coral} strokeOpacity={p.so(0.7)} />
       </g>
       <Lectures ls={ls} p={p} u={u} />
       <QuizMistakes ls={ls} p={p} u={u} />

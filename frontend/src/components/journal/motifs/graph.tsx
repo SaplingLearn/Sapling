@@ -6,8 +6,10 @@
  * memoization to recursion, the weak node it rests on.
  */
 
+import type { Look } from '../styles';
+
 import { Bar, Label, Ring } from './shared';
-import type { MotifProps, Palette } from './types';
+import type { MotifProps } from './types';
 
 type Tier = 'mastered' | 'learning' | 'struggling' | 'unexplored';
 
@@ -51,7 +53,7 @@ const LOCAL: [string, string][] = [
   ['dp', 'knap'],
 ];
 
-function tierColor(p: Palette, tier: Tier) {
+function tierColor(p: Look, tier: Tier) {
   return { mastered: p.green, learning: p.amber, struggling: p.coral, unexplored: p.grey }[tier];
 }
 
@@ -65,11 +67,11 @@ function Unit({ x, y, w, h, name, right = false, ls, p }: {
   /** Caption in the top-right corner instead of the top-left. */
   right?: boolean;
   ls: number;
-  p: Palette;
+  p: Look;
 }) {
   return (
     <g>
-      <rect x={x} y={y} width={w} height={h} rx="14" fill={p.paper} fillOpacity="0.5" stroke={p.deep} strokeOpacity="0.09" strokeWidth="0.6" />
+      <rect x={x} y={y} width={w} height={h} rx={p.r(14)} fill={p.paper} fillOpacity={p.fo(0.5)} stroke={p.deep} strokeOpacity={p.so(0.09)} strokeWidth={p.sw(0.6)} />
       <Label x={right ? x + w - 7 : x + 7} y={y + 8} size={5.4} ls={ls} fill={p.muted} anchor={right ? 'end' : 'start'} weight={600} spacing={0.6}>
         {name}
       </Label>
@@ -77,15 +79,15 @@ function Unit({ x, y, w, h, name, right = false, ls, p }: {
   );
 }
 
-function GraphNode({ n, ls, p, u }: { n: Node; ls: number; p: Palette; u: string }) {
+function GraphNode({ n, ls, p, u }: { n: Node; ls: number; p: Look; u: string }) {
   const color = tierColor(p, n.tier);
   const ring = n.r + 2.6;
   return (
     <g>
       <circle cx={n.x} cy={n.y} r={ring + 1.2} fill={p.paper} filter={`url(#${u}-lift)`} />
       <Ring cx={n.x} cy={n.y} r={ring} frac={n.score} color={color} width={1.5} p={p} />
-      <circle cx={n.x} cy={n.y} r={n.r} fill={color} fillOpacity={n.tier === 'unexplored' ? 0.45 : 0.9} />
-      <circle cx={n.x - n.r * 0.3} cy={n.y - n.r * 0.35} r={n.r * 0.38} fill={p.paper} fillOpacity="0.2" />
+      <circle cx={n.x} cy={n.y} r={n.r} fill={color} fillOpacity={p.fo(n.tier === 'unexplored' ? 0.45 : 0.9)} />
+      <circle cx={n.x - n.r * 0.3} cy={n.y - n.r * 0.35} r={n.r * 0.38} fill={p.paper} fillOpacity={p.fo(0.2)} />
       {n.label && (
         <Label x={n.x} y={n.up ? n.y - ring - 3.4 : n.y + ring + 7.4} size={6.8} ls={ls} fill={p.ink} anchor="middle" weight={500}>
           {n.label}
@@ -103,7 +105,7 @@ function ScoreTip({ ls, p, u }: MotifProps) {
   const t = ls / k;
   return (
     <g transform={`translate(50 118) scale(${k}) translate(-50 -118)`}>
-      <rect x="26" y="122" width="52" height="21" rx="5" fill={p.paper} filter={`url(#${u}-shadow)`} />
+      <rect x="26" y="122" width="52" height="21" rx={p.r(5)} fill={p.paper} filter={`url(#${u}-shadow)`} />
       <path d="M45 122.2 50 117.8 55 122.2Z" fill={p.paper} />
       <Label x={31} y={130.6} size={6} ls={t} fill={p.ink} weight={600}>
         Recursion
@@ -125,16 +127,16 @@ export function GraphMotif({ ls, p, u }: MotifProps) {
       <Unit x={140} y={34} w={78} h={72} name="HASHING" ls={ls} p={p} />
       <Unit x={146} y={112} w={72} h={34} name="DP" right ls={ls} p={p} />
       {LOCAL.map(([a, b]) => (
-        <line key={`${a}-${b}`} x1={AT[a].x} y1={AT[a].y} x2={AT[b].x} y2={AT[b].y} stroke={p.deep} strokeOpacity="0.32" strokeWidth="0.8" />
+        <line key={`${a}-${b}`} x1={AT[a].x} y1={AT[a].y} x2={AT[b].x} y2={AT[b].y} stroke={p.deep} strokeOpacity={p.so(0.32)} strokeWidth={p.sw(0.8)} />
       ))}
       {/* cross-unit edges: the ones that turn a table of contents into a model */}
       {['M44 75C36 84 38 92 44 99', 'M110 70C126 64 140 62 155 62', 'M188 89C178 100 174 110 172 121'].map((d) => (
-        <path key={d} d={d} fill="none" stroke={p.deep} strokeOpacity="0.5" strokeWidth="0.8" strokeDasharray="2.2 1.8" />
+        <path key={d} d={d} fill="none" stroke={p.deep} strokeOpacity={p.so(0.5)} strokeWidth={p.sw(0.8)} strokeDasharray="2.2 1.8" />
       ))}
       {/* the review path to DP: up through memoization to the recursion it rests on */}
-      <path d={PATH} fill="none" stroke={p.green} strokeOpacity="0.2" strokeWidth="6" strokeLinecap="round" />
-      <path d={PATH} fill="none" stroke={p.green} strokeWidth="1.2" strokeLinecap="round" strokeDasharray="0.1 3.2" />
-      <path d="M157.6 125.2 162.8 129 157.4 132.4" fill="none" stroke={p.green} strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={PATH} fill="none" stroke={p.green} strokeOpacity={p.so(0.2)} strokeWidth={p.sw(6)} strokeLinecap={p.cap} />
+      <path d={PATH} fill="none" stroke={p.green} strokeWidth={p.sw(1.2)} strokeLinecap={p.cap} strokeDasharray="0.1 3.2" />
+      <path d="M157.6 125.2 162.8 129 157.4 132.4" fill="none" stroke={p.green} strokeWidth={p.sw(1.1)} strokeLinecap={p.cap} strokeLinejoin={p.join} />
       {NODES.map((n) => (
         <GraphNode key={n.id} n={n} ls={ls} p={p} u={u} />
       ))}

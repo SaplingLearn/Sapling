@@ -6,12 +6,14 @@
  * synced.
  */
 
+import type { Look } from '../styles';
+
 import { Bar, Card, Label } from './shared';
-import type { MotifProps, Palette } from './types';
+import type { MotifProps } from './types';
 
 type Kind = 'pset' | 'quiz' | 'exam';
 
-function kindColor(p: Palette, kind: Kind) {
+function kindColor(p: Look, kind: Kind) {
   return { pset: p.amber, quiz: p.green, exam: p.coral }[kind];
 }
 
@@ -30,8 +32,8 @@ function Page({ ls, p, u }: MotifProps) {
     <g>
       {/* the page, its top-right corner folded */}
       <path d={PAGE} fill={p.paper} filter={`url(#${u}-shadow)`} />
-      <path d={PAGE} fill="none" stroke={p.night} strokeOpacity="0.1" strokeWidth="0.6" />
-      <path d="M82 34V43Q82 46 85 46H94Z" fill={p.deep} fillOpacity="0.1" stroke={p.night} strokeOpacity="0.1" strokeWidth="0.6" strokeLinejoin="round" />
+      <path d={PAGE} fill="none" stroke={p.night} strokeOpacity={p.so(0.1)} strokeWidth={p.sw(0.6)} />
+      <path d="M82 34V43Q82 46 85 46H94Z" fill={p.deep} fillOpacity={p.fo(0.1)} stroke={p.night} strokeOpacity={p.so(0.1)} strokeWidth={p.sw(0.6)} strokeLinejoin={p.join} />
       <Label x={30} y={45} size={6.8} ls={ls} fill={p.deep} weight={700}>
         CS 112
       </Label>
@@ -43,8 +45,8 @@ function Page({ ls, p, u }: MotifProps) {
         const color = row.kind ? kindColor(p, row.kind) : undefined;
         return (
           <g key={row.y}>
-            {color && <rect x="27.5" y={row.y - 3.2} width="62" height="6.4" rx="1.8" fill={color} fillOpacity="0.13" />}
-            <rect x="30" y={row.y - 1.5} width="9" height="3" rx="1.5" fill={color ?? p.night} fillOpacity={color ? 0.85 : 0.14} />
+            {color && <rect x="27.5" y={row.y - 3.2} width="62" height="6.4" rx={p.r(1.8)} fill={color} fillOpacity={p.fo(0.13)} />}
+            <rect x="30" y={row.y - 1.5} width="9" height="3" rx={p.r(1.5)} fill={color ?? p.night} fillOpacity={p.fo(color ? 0.85 : 0.14)} />
             <Bar x={42} y={row.y - 1.2} w={row.w} h={2.4} fill={p.deep} opacity={0.24} />
           </g>
         );
@@ -54,10 +56,10 @@ function Page({ ls, p, u }: MotifProps) {
       </Label>
       {/* the weights, read on the same pass */}
       <g>
-        <rect x="30" y="117" width="23" height="4" fill={p.coral} fillOpacity="0.8" />
-        <rect x="53.4" y="117" width="17" height="4" fill={p.amber} fillOpacity="0.8" />
-        <rect x="70.8" y="117" width="11" height="4" fill={p.green} fillOpacity="0.8" />
-        <rect x="82.2" y="117" width="6" height="4" fill={p.grey} fillOpacity="0.6" />
+        <rect x="30" y="117" width="23" height="4" fill={p.coral} fillOpacity={p.fo(0.8)} />
+        <rect x="53.4" y="117" width="17" height="4" fill={p.amber} fillOpacity={p.fo(0.8)} />
+        <rect x="70.8" y="117" width="11" height="4" fill={p.green} fillOpacity={p.fo(0.8)} />
+        <rect x="82.2" y="117" width="6" height="4" fill={p.grey} fillOpacity={p.fo(0.6)} />
       </g>
       <Bar x={30} y={127} w={50} h={2.2} fill={p.deep} opacity={0.14} />
       <Bar x={30} y={133} w={38} h={2.2} fill={p.deep} opacity={0.14} />
@@ -91,9 +93,9 @@ function Month({ ls, p, u }: MotifProps) {
       </Label>
       {/* synced */}
       <g transform="translate(209 43.6)">
-        <circle r="4.6" fill={p.green} fillOpacity="0.14" />
-        <path d="M-2.2 0.4A2.2 2.2 0 0 1 1.8 -1.2M2.2 -0.4A2.2 2.2 0 0 1 -1.8 1.2" fill="none" stroke={p.green} strokeWidth="0.75" strokeLinecap="round" />
-        <path d="M1.9 -2.6V-1.1H0.4M-1.9 2.6V1.1H-0.4" fill="none" stroke={p.green} strokeWidth="0.75" strokeLinecap="round" strokeLinejoin="round" />
+        <circle r="4.6" fill={p.green} fillOpacity={p.fo(0.14)} />
+        <path d="M-2.2 0.4A2.2 2.2 0 0 1 1.8 -1.2M2.2 -0.4A2.2 2.2 0 0 1 -1.8 1.2" fill="none" stroke={p.green} strokeWidth={p.sw(0.75)} strokeLinecap={p.cap} />
+        <path d="M1.9 -2.6V-1.1H0.4M-1.9 2.6V1.1H-0.4" fill="none" stroke={p.green} strokeWidth={p.sw(0.75)} strokeLinecap={p.cap} strokeLinejoin={p.join} />
       </g>
       {days.map((d, i) => (
         <Label key={i} x={CX + i * CW + (CW - 1.6) / 2} y={56} size={4.8} ls={ls} fill={p.muted} anchor="middle" weight={700}>
@@ -105,7 +107,7 @@ function Month({ ls, p, u }: MotifProps) {
         const y = CY + Math.floor(i / COLS) * CH;
         return (
           <g key={i}>
-            <rect x={x} y={y} width={CW - 1.6} height={CH - 1.6} rx="2.6" fill={p.night} fillOpacity="0.035" />
+            <rect x={x} y={y} width={CW - 1.6} height={CH - 1.6} rx={p.r(2.6)} fill={p.night} fillOpacity={p.fo(0.035)} />
             <Label x={x + 2} y={y + 5} size={3.8} ls={ls} fill={p.muted}>
               {3 + Math.floor(i / COLS) * 7 + (i % COLS)}
             </Label>
@@ -113,14 +115,14 @@ function Month({ ls, p, u }: MotifProps) {
         );
       })}
       {/* today */}
-      <rect x={CX + CW - 0.4} y={CY + CH * 1 - 0.4} width={CW - 0.8} height={CH - 0.8} rx="3" fill="none" stroke={p.deep} strokeOpacity="0.45" strokeWidth="0.6" />
+      <rect x={CX + CW - 0.4} y={CY + CH * 1 - 0.4} width={CW - 0.8} height={CH - 0.8} rx={p.r(3)} fill="none" stroke={p.deep} strokeOpacity={p.so(0.45)} strokeWidth={p.sw(0.6)} />
       {CHIPS.map((c) => {
         const x = CX + c.day * CW;
         const y = CY + c.week * CH;
         const color = kindColor(p, c.kind);
         return (
           <g key={`${c.week}-${c.day}`}>
-            <rect x={x + 1.2} y={y + 7.4} width={CW - 4} height="7" rx="2" fill={color} filter={`url(#${u}-lift)`} />
+            <rect x={x + 1.2} y={y + 7.4} width={CW - 4} height="7" rx={p.r(2)} fill={color} filter={`url(#${u}-lift)`} />
             <Label x={x + (CW - 1.6) / 2} y={y + 11.1} size={4.9} ls={ls} fill={p.paper} anchor="middle" weight={700} mid>
               {c.text}
             </Label>
@@ -136,8 +138,8 @@ export function SyllabusMotif({ ls, p, u }: MotifProps) {
     <g>
       <Page ls={ls} p={p} u={u} />
       {/* the one upload: document in, calendar out */}
-      <path d="M95 88H105" stroke={p.deep} strokeOpacity="0.5" strokeWidth="1.1" strokeLinecap="round" />
-      <path d="M102 85 105.4 88 102 91" fill="none" stroke={p.deep} strokeOpacity="0.5" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M95 88H105" stroke={p.deep} strokeOpacity={p.so(0.5)} strokeWidth={p.sw(1.1)} strokeLinecap={p.cap} />
+      <path d="M102 85 105.4 88 102 91" fill="none" stroke={p.deep} strokeOpacity={p.so(0.5)} strokeWidth={p.sw(1.1)} strokeLinecap={p.cap} strokeLinejoin={p.join} />
       <Month ls={ls} p={p} u={u} />
     </g>
   );

@@ -52,7 +52,12 @@ function parseArt(raw: unknown): ArticleArt | null {
   if (raw.kind === 'photo' && isPhotoSrc(raw.src)) return { kind: 'photo', src: raw.src };
   // Any motif name is accepted: ArticleArt draws a fallback for one it does
   // not know, so a motif added on the backend first still renders.
-  if (raw.kind === 'motif' && isText(raw.motif)) return { kind: 'motif', motif: raw.motif as ArtMotif };
+  // A style name is kept as written: ArticleArt draws the default style for
+  // one it does not know. Anything but a non-empty string is dropped.
+  if (raw.kind === 'motif' && isText(raw.motif)) {
+    const motif = raw.motif as ArtMotif;
+    return isText(raw.style) ? { kind: 'motif', motif, style: raw.style } : { kind: 'motif', motif };
+  }
   return null;
 }
 

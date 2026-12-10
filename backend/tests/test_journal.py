@@ -285,7 +285,21 @@ def test_admin_upsert_accepts_a_photo_and_a_matching_body_slug(db, client):
     assert r.status_code == 200, r.text
 
 
+def test_admin_upsert_round_trips_an_art_style_and_omits_it_when_unset(db, client):
+    r = client.put("/api/admin/journal/styled",
+                   json=_body(slug="styled", published=True,
+                              art={"kind": "motif", "motif": "graph", "style": "ink"}))
+    assert r.status_code == 200, r.text
+    assert r.json()["article"]["art"] == {"kind": "motif", "motif": "graph", "style": "ink"}
+    public = client.get("/api/journal/styled").json()
+    assert public["art"] == {"kind": "motif", "motif": "graph", "style": "ink"}
+    r = client.put("/api/admin/journal/plain",
+                   json=_body(slug="plain", published=True, art={"kind": "motif", "motif": "graph"}))
+    assert r.json()["article"]["art"] == {"kind": "motif", "motif": "graph"}
+
+
 @pytest.mark.parametrize(("name", "over"), [
+    ("empty art style", {"art": {"kind": "motif", "motif": "graph", "style": ""}}),
     ("bad block type", {"body": [{"t": "h3", "text": "x"}]}),
     ("block missing text", {"body": [{"t": "p"}]}),
     ("list block with text", {"body": [{"t": "ul", "text": "x"}]}),

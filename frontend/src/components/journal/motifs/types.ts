@@ -1,6 +1,9 @@
+import type { Look } from '../styles';
+
 /**
  * What every journal motif drawing receives. The colours themselves live in
- * ArticleArt.tsx and arrive here as `p`, so the hex values stay in one file.
+ * lib/landing/artPalettes.ts and arrive here as `p`, with the rest of the
+ * active art style, so a drawing never writes a colour or a stroke weight.
  */
 
 /** The mastery-tier palette, shared with the landing acts. */
@@ -22,7 +25,8 @@ export interface Palette {
 export interface MotifProps {
   /** Label scale in viewBox units: 1 at card size, 0.52 for the hero. */
   ls: number;
-  p: Palette;
+  /** The palette and the rest of the active art style (../styles.ts). */
+  p: Look;
   /** Prefix for the frame's shared <defs>: `${u}-shadow`, `${u}-lift`, `${u}-gloss`. */
   u: string;
 }
