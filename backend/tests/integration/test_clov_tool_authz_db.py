@@ -119,8 +119,16 @@ def test_graph_reads_with_victims_concept_names_return_only_the_callers_graph(db
 # stay inside the caller's own graph, and building it writes nothing.
 
 
+@pytest.fixture
+def graph_mode_on(monkeypatch):
+    """`map_block` honours the `graph_mode` flag (off = the router's 404), so
+    these tests turn it on: a refusal below must come from the ownership
+    check, not from the flag."""
+    monkeypatch.setenv("SAPLING_FLAG_GRAPH_MODE", "on")
+
+
 @pytest.mark.parametrize("kind", ["route", "trace", "what_if", "concept", "lens", "lasso"])
-def test_a_graph_context_naming_a_victims_node_is_refused(db_conn, kind):
+def test_a_graph_context_naming_a_victims_node_is_refused(db_conn, graph_mode_on, kind):
     from fastapi import HTTPException
 
     from models import GraphContext
@@ -134,7 +142,7 @@ def test_a_graph_context_naming_a_victims_node_is_refused(db_conn, kind):
 
 
 @pytest.mark.parametrize("node_id", _HOSTILE_IDS)
-def test_a_graph_context_with_a_postgrest_shaped_id_is_refused(db_conn, node_id):
+def test_a_graph_context_with_a_postgrest_shaped_id_is_refused(db_conn, graph_mode_on, node_id):
     """The ids are compared in Python, never spliced into a filter, so no id
     shape can widen the read to the victim's rows."""
     from fastapi import HTTPException
@@ -151,7 +159,7 @@ def test_a_graph_context_with_a_postgrest_shaped_id_is_refused(db_conn, node_id)
     assert refused.value.status_code == 404
 
 
-def test_a_graph_context_of_the_callers_own_node_is_told_from_their_rows(db_conn):
+def test_a_graph_context_of_the_callers_own_node_is_told_from_their_rows(db_conn, graph_mode_on):
     from models import GraphContext
     from services import graph_mode
     from services.graph_mode import pct
