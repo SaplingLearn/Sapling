@@ -28,7 +28,7 @@ direction would bias the belief in a way nobody could see.
 
 **Jev first** (owner decision 2026-12-09, overriding spec §13 A98 for quiz
 v2 only; no flag since 2026-12-10). Wherever Jev can be built (real model
-mode and `JEV_ENABLED`), the rubric is asked of TypeSafe's Jev first — one yes/no Choice per criterion, credit still
+mode), the rubric is asked of TypeSafe's Jev first — one yes/no Choice per criterion, credit still
 computed here — after grade()'s own A33 screen; anything Jev does not settle
 confidently, and every answer the screen flags, goes to the loop's grader as
 before (`services/quiz_v2/jev.py`). Where Jev cannot be built, this is

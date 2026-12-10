@@ -286,7 +286,7 @@ async def _start(stack: AsyncExitStack) -> None:
     # so their decision.shadow + llm_usage rows reach the event drain, then close
     # the Jev clients. Registered after the events worker and the tutor-router
     # drain, so both run before either of those stops. No-ops when Jev never ran
-    # (JEV_ENABLED=false).
+    # (function mode, or no TYPESAFE_API_KEY).
     from agents import _jev
     from services import learning_decisions
     stack.push_async_callback(_jev.aclose_clients)

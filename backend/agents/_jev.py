@@ -8,8 +8,8 @@ This is the ONLY module that imports it (invariant 24).
 What this module owns, and nothing else:
 - the build guard: a client exists only when `model_mode() == "real"` AND
   `services.learning_decisions.JEV_ENABLED` (`enabled()`; checked by `_client`, the only
-  constructor site). `SAPLING_MODEL_MODE=function` never reaches Jev, and
-  `JEV_ENABLED=false` (the default) never builds a client.
+  constructor site). `SAPLING_MODEL_MODE=function` never reaches Jev; `JEV_ENABLED` is
+  always True (owner decision 2026-12-10), so real mode always may.
 - the pin: model `JEV_MODEL` ("jev-1.13.0", never an alias), a per-attempt
   timeout of `JEV_TIMEOUT_MS`, `JEV_MAX_RETRIES` retries on a connection error
   or a 500/502/503/504 only (never a timeout, a 429 or a 529: those repeat, and a
@@ -39,9 +39,10 @@ decision State's text fields (invariant 25: no identifier fields), and no
 user, request or session id is sent in a header or a body. The SDK logs request
 and response BODIES at DEBUG, so its logger is floored at WARNING here.
 
-Privacy gate (spec §13 A24): until it passes, Jev may see only synthetic or
-consented de-identified text. Code cannot check a contract, so `JEV_ENABLED`
-stays false wherever student traffic flows until the owner records the gate.
+No privacy gate (owner decision 2026-12-10, retiring spec §13 A24/A104's code
+gate): Jev is asked wherever it can be built, in every APP_ENV. What still keeps
+a call from going out is the build guard (real model mode), a missing
+TYPESAFE_API_KEY, the budget and the breaker. There is no switch.
 """
 
 from __future__ import annotations
@@ -57,7 +58,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from agents._providers import model_mode
-from config import LOCAL_APP_ENVS
 
 if TYPE_CHECKING:  # pragma: no cover
     import httpx2
@@ -67,12 +67,6 @@ logger = logging.getLogger("sapling.jev")
 PROVIDER = "typesafe"  # llm_usage.provider for every Jev row
 API_KEY_ENV = "TYPESAFE_API_KEY"  # the SDK's own name (typesafe_sdk.constants.API_KEY_ENV)
 SDK_LOGGER = "typesafe_sdk"
-# Spec §13 A24's privacy gate, in code (A98 (k), A104): an ALLOWLIST. Only the APP_ENVs
-# config.py treats as local (config.LOCAL_APP_ENVS, i.e. config.IS_LOCAL) are ungated;
-# every other value (production, staging, prod, preview, unknown, unset) sends no Jev
-# call, serve or shadow, until the owner records the gate.
-PRIVACY_UNGATED_ENVS = LOCAL_APP_ENVS
-PRIVACY_GATE_ENV = "JEV_PRIVACY_GATE_RECORDED"
 CHARS_PER_TOKEN = 3  # † pessimistic (English runs ~4): Jev's tokenizer is unpublished (#672)
 RETRY_STATUSES = frozenset({500, 502, 503, 504})  # never 429 / 529 (they repeat)
 _MS_PER_S = 1000
@@ -82,7 +76,7 @@ _MS_PER_S = 1000
 _transport_override: httpx2.AsyncBaseTransport | None = None
 
 # The SDK is imported LAZILY, at the first Jev call past the build guard (A98 (j)): app
-# start with JEV_ENABLED=false never depends on typesafe_sdk importing. Its names are
+# start never depends on typesafe_sdk importing. Its names are
 # always read as attributes of the loaded module (no rebinding, no getattr: invariant 24).
 _SDK: Any = None
 #: Test seam: the client class `_client()` builds instead of the SDK's. Never set in production.
@@ -102,16 +96,6 @@ def _load_sdk():
         _SDK = typesafe_sdk
     _floor_sdk_logging()  # after the SDK's own import-time TYPESAFE_LOG_LEVEL handling
     return _SDK
-
-
-def privacy_gate_open() -> bool:
-    """A24 in code (A104): open only in a local APP_ENV (config.IS_LOCAL's set, read per
-    call), or once the owner sets JEV_PRIVACY_GATE_RECORDED=true (only `true`, any case).
-    Every other APP_ENV, unknown or unset, is gated: fail closed."""
-    app_env = (os.getenv("APP_ENV") or "production").strip().lower()
-    if app_env in PRIVACY_UNGATED_ENVS:
-        return True
-    return (os.getenv(PRIVACY_GATE_ENV) or "").strip().lower() == "true"
 
 
 def _settings():
@@ -359,8 +343,7 @@ def _parse(resp, questions: dict[str, Question], ms: int) -> Result:
 
 
 async def ask(state: dict[str, str], questions: dict[str, Question]) -> Result:
-    """One Jev evaluation, or JevUnavailable. Order: the privacy gate, the build guard
-    and the key (no call), the token budget (no call, never truncated, not a breaker
+    """One Jev evaluation, or JevUnavailable. Order: the build guard and the key (no call), the token budget (no call, never truncated, not a breaker
     failure), the breaker, then the call: JEV_TIMEOUT_MS bounds it IN TOTAL (the one
     retry included), after which the caller serves Gemini.
 
@@ -369,8 +352,6 @@ async def ask(state: dict[str, str], questions: dict[str, Question]) -> Result:
     any other exception (wrapped as `bad_answer`), and a cancellation (a client
     disconnect cancels the route), which still propagates."""
     s = _settings()
-    if not privacy_gate_open():
-        raise JevUnavailable("privacy_gate")
     client = _client()
     sdk = _load_sdk()
     wire = {name: sdk.Choice(instructions=q.instructions, criteria=dict(q.options)) for name, q in questions.items()}

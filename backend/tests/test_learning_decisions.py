@@ -245,19 +245,9 @@ def test_jev_disabled_serves_gemini_whatever_the_env(seam, monkeypatch, value):
     assert seam.select_backend("match_wrong_reason").served == "function"
 
 
-@pytest.mark.parametrize(
-    "raw,expected",
-    [
-        (None, False),
-        ("", False),
-        ("false", False),
-        ("yes", False),
-        ("true", True),
-        (" TRUE ", True),
-    ],
-)
-def test_jev_enabled_parse_fails_closed(seam, raw, expected):
-    assert seam.parse_jev_enabled(raw) is expected
+def test_jev_is_always_on(seam):
+    """Owner decision 2026-12-10: no env var reads it."""
+    assert seam.JEV_ENABLED is True and not hasattr(seam, "parse_jev_enabled")
 
 
 def test_grading_is_never_served_from_jev_and_its_shadow_runs_beside_gemini(

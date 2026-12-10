@@ -755,8 +755,7 @@ def _gate(user_id: str, course_id, concepts: list):
 
 async def _jev_gates(candidates, names, *, user_id, course_id) -> tuple[dict, dict]:
     """The gate answers Jev settled, as (slot -> node id, slot -> letter);
-    two empty maps when Jev cannot be built (function mode, `JEV_ENABLED`
-    off). Never raises."""
+    two empty maps when Jev cannot be built (function mode). Never raises."""
     from services.quiz_v2 import jev
 
     if not candidates or not await jev.serving(user_id):

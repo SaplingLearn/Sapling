@@ -293,10 +293,10 @@ def _llm_budget_off(request, monkeypatch):
     # `rag_term_preference` likewise: read on a retrieval that named its
     # reader. tests/test_rag_term_preference.py turns it on per test.
     monkeypatch.setenv("SAPLING_FLAG_RAG_TERM_PREFERENCE", "off")
-    # Jev can be built here when backend/.env says JEV_ENABLED=true, and quiz
-    # v2 then asks it first on every rubric grade and session build (no flag,
-    # owner 2026-12-10). Off by default, so no test meets Jev unasked;
-    # tests/test_quiz_v2_jev.py and the learning-loop Jev tests turn it on.
+    # Jev is always on in real model mode (owner 2026-12-10: no flag, no env
+    # var), and quiz v2 asks it first on every rubric grade and session build.
+    # Off here, so no test meets Jev unasked; tests/test_quiz_v2_jev.py and the
+    # learning-loop Jev tests turn it back on.
     from services import learning_decisions as _learning_decisions
     monkeypatch.setattr(_learning_decisions, "JEV_ENABLED", False)
 

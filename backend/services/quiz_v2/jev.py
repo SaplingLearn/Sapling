@@ -22,14 +22,12 @@ serves rubric grading from Jev by the owner's decision, and keeps the layers it
 can: grade()'s A33 screen and length cap run first (`agents.grader.pre_grade`),
 and an answer the screen flags or finds suspicious is graded by Claude alone.
 
-**A24's privacy gate is unchanged**: `agents._jev.ask` refuses (`privacy_gate`)
-outside a local APP_ENV until `JEV_PRIVACY_GATE_RECORDED=true`, and every such
-refusal falls back to Claude like any other.
+**No gates** (owner decision 2026-12-10): no flag and no privacy gate. Jev is
+asked wherever it can be built, in every environment.
 
 Claude is the fallback for every judgement Jev does not settle: the build
-guard (`_jev.enabled()`: real model mode AND `JEV_ENABLED`, so function mode
-and the E2E lanes never reach Jev), any `JevUnavailable` (privacy_gate,
-jev_absent, oversize, circuit_open, timeout, transport, http_*, bad_answer) or
+guard (`_jev.enabled()`: real model mode, so function mode
+and the E2E lanes never reach Jev), any `JevUnavailable` (jev_absent, oversize, circuit_open, timeout, transport, http_*, bad_answer) or
 any answer under `MIN_CONFIDENCE` (`low_confidence`). Each fallback emits
 `decision.fallback{jev → claude, reason}`; each served answer
 `decision.made{backend: jev}`; each billed Jev response one llm_usage row
@@ -93,7 +91,7 @@ _NONE = "none"
 
 async def serving(user_id: str | None = None) -> bool:
     """Whether Jev is asked first: the build guard alone (real model mode
-    AND `JEV_ENABLED`), no I/O. There is no flag (owner, 2026-12-10): where
+    — `JEV_ENABLED` is always True), no I/O. There is no flag (owner, 2026-12-10): where
     Jev can be built it is used, and A24's gate and every failure still fall
     back to Claude. Async, and taking the student, so a per-student switch
     can come back without touching its callers."""

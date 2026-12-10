@@ -41,8 +41,8 @@ Backends:
 
 Selection (`select_backend`): function mode → `function`; else env
 `DECISION_BACKEND_<NAME>` ∈ {gemini (default), jev, shadow_jev} (an unknown value
-→ gemini + WARNING), and `JEV_ENABLED` false (the default) overrides every one of
-them to gemini. Nothing is promoted: every decision is on gemini unless its env
+→ gemini + WARNING). `JEV_ENABLED` is always True (owner decision 2026-12-10);
+false — only in tests — would override every one of them to gemini. Nothing is promoted: every decision is on gemini unless its env
 says otherwise (spec §3.6 promotion gates; tests/evals/decisions.py computes them).
 
 A refused answer (agents.grader.grade() refused it, spec §13 A33: addressed to
@@ -94,14 +94,12 @@ from services.typesafe_client import DEFAULT_MODEL as _JEV_PINNED_MODEL
 logger = logging.getLogger("sapling.decisions")
 
 
-def parse_jev_enabled(raw: str | None) -> bool:
-    """Fail closed: only `true` (any case, surrounding whitespace ignored) enables Jev."""
-    return (raw or "").strip().lower() == "true"
-
-
 # ── §3.6 settings (read here or by tests/evals/decisions.py; Jev's by PKG-15) ──
 # † = no validated cut-point (HANDOFF-05b "Constants chosen").
-JEV_ENABLED = parse_jev_enabled(os.getenv("JEV_ENABLED"))
+# Jev is always on (owner decision 2026-12-10: no env var, no flag). A constant rather
+# than a literal at each reader so the build guard (`agents._jev.enabled`) keeps its
+# one shape and tests can still switch it off.
+JEV_ENABLED = True
 JEV_MODEL = _JEV_PINNED_MODEL  # pinned; never an alias (one pin: services/typesafe_client.py)
 JEV_SDK_VERSION = "typesafe-sdk==0.7.2"  # the exact pin in requirements.txt (invariant 24)
 JEV_TIMEOUT_MS = 800  # †
@@ -999,18 +997,12 @@ class _ShadowDeps:
 
 
 _SHADOW_TASKS: set[asyncio.Task] = set()
-_SHADOW_GATE_WARNED: list[bool] = []  # warn once per process
 
 
 def _shadow(decision: str, state, deps, primary_value, primary_confidence: float) -> None:
     """Schedule the Jev shadow of an answered decision. Fire-and-forget: the served path
     never awaits it and nothing it does can raise here."""
     try:
-        if not _jev.privacy_gate_open():  # A24: no shadow traffic, and nothing to measure
-            if not _SHADOW_GATE_WARNED:
-                _SHADOW_GATE_WARNED.append(True)
-                logger.warning("decision shadows skipped: the Jev privacy gate is not recorded")
-            return
         if len(_SHADOW_TASKS) >= JEV_SHADOW_MAX_INFLIGHT:
             logger.warning("decision shadow skipped for %s: %d in flight", decision, len(_SHADOW_TASKS))
             return

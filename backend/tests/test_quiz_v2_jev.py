@@ -208,7 +208,7 @@ def test_one_unsure_criterion_falls_back_to_claude(monkeypatch, jev_on):
     assert [u["task"] for u in jev_on.usage] == ["decision_jev_extra"]
 
 
-@pytest.mark.parametrize("code", ["timeout", "privacy_gate", "circuit_open", "oversize", "http_503"])
+@pytest.mark.parametrize("code", ["timeout", "circuit_open", "oversize", "http_503"])
 def test_jev_unavailable_falls_back_to_claude_with_its_code(monkeypatch, jev_on, code):
     script(monkeypatch, lambda _s, _q: _jev.JevUnavailable(code))
     claude = AsyncMock(return_value=grader_result())
