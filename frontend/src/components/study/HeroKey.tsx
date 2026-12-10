@@ -74,7 +74,7 @@ export function HeroKey({ concepts, selectedId, level, onSelect, onLevel }: {
       {/* A group of buttons, not an image: an image's content is one picture
           to assistive tech, so the squares inside it could not be reached
           (axe nested-interactive). The percentage is the figure above, in text. */}
-      <div role="group" aria-label="Concepts" className="flex flex-wrap gap-(--band-square-gap)">
+      <div role="group" aria-label="Concepts" className="flex flex-wrap gap-(--band-squares-gap)">
         {squaresOrder(concepts).map(t => (
           <Square key={t.id} concept={t} selected={t.id === selectedId} onToggle={() => onSelect(t.id === selectedId ? null : t.id)} />
         ))}

@@ -97,7 +97,7 @@ export function ReadinessHero({ scopeKey, children, ...figure }: ReadinessHeroPr
   return (
     <section ref={root} aria-label="Readiness and what is next"
       className={cn(s.band, s.paneEnter, "relative grid content-start gap-y-(--band-pad-y) rounded-lg bg-sidenav-bg px-(--band-pad-x) py-(--band-pad-y) text-sidenav-fg",
-        "@3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]")}>
+        "@3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]")}>
       <Figure {...figure} />
       {/* Not positioned: the Up Next block inside is placed against the section (useFlip). */}
       <div className="flex min-w-0 flex-col justify-center border-t border-sidenav-fg/20 pt-(--band-pad-y) @3xl/main:border-t-0 @3xl/main:border-l @3xl/main:pt-0 @3xl/main:pl-(--band-gutter)">

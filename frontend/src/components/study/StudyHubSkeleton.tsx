@@ -37,7 +37,7 @@ function Hero() {
   // The shimmer is a gradient image: off, so the wash shows.
   const faint = "bg-none bg-sidenav-wash animate-none";
   return (
-    <div className={cn(s.band, "grid gap-y-(--band-pad-y) rounded-lg bg-sidenav-bg px-(--band-pad-x) py-(--band-pad-y) @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]")}>
+    <div className={cn(s.band, "grid gap-y-(--band-pad-y) rounded-lg bg-sidenav-bg px-(--band-pad-x) py-(--band-pad-y) @3xl/main:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]")}>
       <div className="flex flex-col justify-center gap-(--band-gap) @3xl/main:pr-(--band-gutter)">
         <div className="flex items-center gap-(--band-gap)">
           <B className={cn(faint, "h-(--band-pct-fs) w-[calc(var(--band-pct-fs)*1.6)] rounded-md")} />

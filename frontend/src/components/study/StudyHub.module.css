@@ -125,15 +125,15 @@
    Every size on the band (ReadinessHero.tsx, HeroKey.tsx, FocusCard.tsx and
    the skeleton's outline) is a number of --band-px, so the whole band scales
    as one with the main column it sits in, not the viewport: the reference
-   design is drawn for a 1440px window (a ~1052px column), where --band-px is
-   1px. A 1280 laptop is a little smaller (~0.92), a 1920 desktop ~1.25 and
-   capped there, so a wider screen never makes it cartoonish; a phone gets the
-   0.9 floor. Registered (the @property under this layer), so the cqi resolves
+   design is drawn for a 1440px window (a ~1052px column); the band is drawn
+   30% larger than it, so --band-px is 1.3px there. A 1280 laptop is ~1.15
+   (its Up Next buttons still on one row), a 1920 desktop is capped at 1.6, so a wider screen never makes it cartoonish;
+   a phone gets the 0.9 floor. Registered (the @property under this layer), so the cqi resolves
    against the MAIN column here and descendants inherit a plain length: the
    Up Next block is a container of its own and would otherwise re-resolve it
    against itself. The role sizes below are the only place a size is set. */
 .band {
-  --band-px: clamp(0.9px, 0.0521cqi + 0.452px, 1.25px);
+  --band-px: clamp(0.9px, 0.125cqi + 0.035px, 1.6px);
   --band-pad-y: calc(18 * var(--band-px));
   --band-pad-x: calc(24 * var(--band-px));
   /* Either side of the hairline between the two halves. */
@@ -149,15 +149,17 @@
   --band-small-fs: calc(13 * var(--band-px));
   --band-chip-fs: calc(12 * var(--band-px));
   /* Marks: a concept's square and its gap, a legend mark, a chip, the ring. */
-  --band-square: calc(18 * var(--band-px));
+  --band-square: calc(13 * var(--band-px));
   --band-square-gap: calc(4 * var(--band-px));
+  --band-squares-gap: calc(3 * var(--band-px));
   --band-legend-mark: calc(12 * var(--band-px));
   --band-chip-h: calc(22 * var(--band-px));
   --band-ring: calc(46 * var(--band-px));
   /* The Up Next buttons. */
-  --band-btn-h: calc(34 * var(--band-px));
-  --band-btn-pad: calc(14 * var(--band-px));
-  --band-icon: calc(16 * var(--band-px));
+  --band-btn-h: calc(32 * var(--band-px));
+  --band-btn-pad: calc(12 * var(--band-px));
+  --band-btn-fs: calc(14 * var(--band-px));
+  --band-icon: calc(15 * var(--band-px));
 }
 
 /* ── the Up Next block ───────────────────────────────────────────────────────
@@ -253,7 +255,7 @@
   display: inline-flex; align-items: center; gap: var(--band-gap-sm);
   height: var(--band-btn-h); padding: 0 var(--band-btn-pad); border-radius: var(--r-sm);
   background: var(--sidenav-wash); color: var(--sidenav-fg);
-  font-size: var(--band-sub-fs); font-weight: 600; text-decoration: none; white-space: nowrap;
+  font-size: var(--band-btn-fs); font-weight: 600; text-decoration: none; white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease), transform var(--dur-instant) var(--ease);
   /* How far a press sinks the button. */
   --press-scale: 0.97;

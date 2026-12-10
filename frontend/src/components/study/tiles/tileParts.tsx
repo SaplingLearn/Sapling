@@ -50,11 +50,11 @@ export function TileHeader({ tool, title, headingId, children }: {
   return (
     <div className="flex items-center gap-3">
       {/* The tool's own tint (hubUi TOOL): a value read at runtime, so a style.
-          36px with a 20px glyph, as the list pages' green block heads its tool. */}
-      <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-sm" style={{ background: look.bg, color: look.fg }}>
-        <Glyph name={look.icon} size={20} />
+          48px with a 28px glyph. */}
+      <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-md" style={{ background: look.bg, color: look.fg }}>
+        <Glyph name={look.icon} size={28} />
       </span>
-      <h2 id={headingId} className="m-0 min-w-0 truncate font-sans text-lg font-semibold text-text">{title}</h2>
+      <h2 id={headingId} className="m-0 min-w-0 truncate font-sans text-xl font-semibold text-text">{title}</h2>
       {children && <span className="ml-auto flex shrink-0 gap-4">{children}</span>}
     </div>
   );
