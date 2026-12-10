@@ -18,7 +18,9 @@
  * imported from its own file, so it bundles only those.
  *
  * Its eyes follow the pointer (useLook), and a click or tap on it makes it
- * jump; a hover makes it hop.
+ * jump; a hover makes it hop. Without `reacts` it does neither and the
+ * pointer goes straight past it, for a squirrel that sits over something
+ * the visitor is meant to reach (its idle and its look stay).
  *
  * Decorative: hidden from a screen reader, and still under reduced motion.
  */
@@ -171,8 +173,9 @@ function usePoseChange(svg: RefObject<SVGSVGElement | null>, pose: string, runni
   }, [svg, pose]);
 }
 
-/** Plays a pose's idle, blinks and act while `running`. */
-function usePoseMotion(svg: RefObject<SVGSVGElement | null>, pose: string, running: boolean) {
+/** Plays a pose's idle, blinks and act while `running`, and — with
+ *  `reacts` — its hop and jump at the pointer. */
+function usePoseMotion(svg: RefObject<SVGSVGElement | null>, pose: string, running: boolean, reacts: boolean) {
   useEffect(() => {
     const root = svg.current;
     const group = root?.querySelector(`[data-pose="${pose}"]`);
@@ -209,8 +212,10 @@ function usePoseMotion(svg: RefObject<SVGSVGElement | null>, pose: string, runni
       until = performance.now() + lengthOf(JUMP);
       play(group, JUMP);
     };
-    root.addEventListener('pointerenter', hop);
-    root.addEventListener('click', jump);
+    if (reacts) {
+      root.addEventListener('pointerenter', hop);
+      root.addEventListener('click', jump);
+    }
     return () => {
       timers.forEach(clearTimeout);
       root.removeEventListener('pointerenter', hop);
@@ -219,7 +224,7 @@ function usePoseMotion(svg: RefObject<SVGSVGElement | null>, pose: string, runni
       if (group.getAnimations().some((a) => a.id === 'leave')) return;
       group.getAnimations({ subtree: true }).forEach((a) => a.cancel());
     };
-  }, [svg, pose, running]);
+  }, [svg, pose, running, reacts]);
 }
 
 /** Its eyes follow the pointer while `running`: toward it, further the
@@ -279,6 +284,7 @@ export function Squirrel<P extends PoseName>({
   className,
   centred = false,
   shadow = true,
+  reacts = true,
   testId = 'squirrel',
 }: {
   /** The pose shown. */
@@ -290,13 +296,16 @@ export function Squirrel<P extends PoseName>({
   centred?: boolean;
   /** Its shadow on the ground; off where it peeks over an edge. */
   shadow?: boolean;
+  /** A hover hops it and a click jumps it. Off where that bounce is in the
+   *  way: it keeps its idle and its look, and takes no pointer at all. */
+  reacts?: boolean;
   testId?: string;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const id = useId().replace(/:/g, '');
   const running = useOnScreenMotion(svg);
   usePoseChange(svg, pose, running);
-  usePoseMotion(svg, pose, running);
+  usePoseMotion(svg, pose, running, reacts);
   useLook(svg, running);
   const entries = Object.entries(poses) as [PoseName, Pose][];
   const frame = frameOf(
@@ -309,7 +318,7 @@ export function Squirrel<P extends PoseName>({
       aria-hidden
       focusable="false"
       viewBox={frame.join(' ')}
-      className={cn('block cursor-pointer overflow-visible', className)}
+      className={cn('block overflow-visible', reacts ? 'cursor-pointer' : 'pointer-events-none', className)}
       style={{ aspectRatio: `${frame[2]} / ${frame[3]}` }}
       data-testid={testId}
       data-state={pose}

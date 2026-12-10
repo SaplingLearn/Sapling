@@ -26,6 +26,7 @@ vi.mock('@/context/UserContext', () => ({ useUser: () => ({ signOut }) }));
 import PendingPage from './page';
 import { PENDING_TOKEN_KEY } from '@/lib/pendingToken';
 import { readAppCss } from "@/test-utils/appCss";
+import { motionPresets } from '@/lib/motion';
 import { twStyle } from "@/test-utils/twStyle";
 
 type Answer = { status: number; body?: unknown } | 'network';
@@ -106,18 +107,16 @@ describe('#290 approval gate', () => {
   });
 
   it('plays the confirmation beat exactly once', () => {
-    const css = readAppCss();
-    const rules = css.match(/\.pending-[\w-]+[^{]*\{[^}]*\}/g) ?? [];
-    expect(rules.length, 'the beat should be defined in globals.css').toBeGreaterThan(0);
-    for (const rule of rules) {
-      expect(rule, `a confirmation beat must be finite:\n${rule}`).not.toMatch(/infinite/);
+    // The beat is the design system's presets (lib/motion.ts): one-shot, with
+    // no repeat, ending on identity so nothing is left mid-way.
+    for (const reduced of [false, true]) {
+      const { fadeUp, list } = motionPresets(reduced);
+      expect(fadeUp.transition).not.toHaveProperty('repeat');
+      expect(fadeUp.animate).toMatchObject({ opacity: 1 });
+      expect(JSON.stringify(list)).not.toMatch(/repeat/);
     }
-    // Finite also means it ENDS in the resting state: every staggered step
-    // needs a fill mode, or it flashes at its pre-animation value first.
-    const stepped = rules.filter((r) => /animation-delay|animation:[^;]*\dms\s+\S+\s+\d/.test(r));
-    for (const rule of stepped) {
-      expect(rule, `a delayed step needs a fill mode:\n${rule}`).toMatch(/both|backwards/);
-    }
+    // ...and no leftover CSS beat runs beside them.
+    expect(readAppCss()).not.toMatch(/\.pending-(card|art|step)\b/);
   });
 });
 
@@ -156,8 +155,9 @@ describe('#741 waitlist standing from the pending token', () => {
     stubPending({ status: notOnList });
     render(<PendingPage />);
     const state = await screen.findByTestId('pending-not-on-waitlist');
-    expect(screen.getByRole('heading').textContent).toBe("Your account isn't approved yet");
-    expect(state.textContent).toContain('nina@bu.edu and we');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Join the waitlist');
+    expect(state.textContent).toContain('Signed in with Google as');
+    expect(state.textContent).toContain('nina@bu.edu');
     expect(screen.getByTestId('pending-join').textContent).toBe('Join the waitlist');
     expect(screen.getByTestId('pending-signout').textContent).toBe('Use a different account');
   });
@@ -167,9 +167,10 @@ describe('#741 waitlist standing from the pending token', () => {
     stubPending({ status: onList });
     render(<PendingPage />);
     const state = await screen.findByTestId('pending-on-waitlist');
-    expect(screen.getByRole('heading').textContent).toBe("Your account isn't approved yet");
-    expect(state.textContent).toContain("You're on the waitlist as nina@bu.edu.");
-    expect(state.textContent).toContain("We'll email you when your spot opens.");
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("You're on the waitlist");
+    expect(state.textContent).toContain("We'll email nina@bu.edu when your spot opens.");
+    // what happens next: the steps
+    expect(screen.getByRole('region', { name: 'What happens next' }).textContent).toContain('We email you when your spot opens');
     expect(screen.queryByTestId('pending-join')).toBeNull();
     // Arrived already on the list: no "just joined" confirmation.
     expect(screen.queryByTestId('pending-joined')).toBeNull();
@@ -181,7 +182,13 @@ describe('#741 waitlist standing from the pending token', () => {
     render(<PendingPage />);
     fireEvent.click(await screen.findByTestId('pending-join'));
     await screen.findByTestId('pending-on-waitlist');
-    expect(screen.getByTestId('pending-joined').textContent).toContain("You're on the waitlist");
+    // the heading follows: no longer the negative one
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("You're on the waitlist");
+    const joined = screen.getByTestId('pending-joined');
+    expect(joined.getAttribute('role')).toBe('status');
+    expect(joined.textContent).toContain("You're on the waitlist");
+    // announced: the status sits inside the page's polite live region
+    expect(joined.closest('[aria-live="polite"]')).toBeTruthy();
     expect(screen.queryByTestId('pending-join')).toBeNull();
     expect(calls[1]).toEqual({ path: '/api/auth/pending/join', body: { token: 'tok' } });
   });
@@ -215,7 +222,7 @@ describe('#741 waitlist standing from the pending token', () => {
     const calls = stubPending({});
     render(<PendingPage />);
     const state = await screen.findByTestId('pending-unknown');
-    expect(screen.getByRole('heading').textContent).toBe("Your account isn't approved yet");
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("Your account isn't approved yet");
     expect(state.textContent).toContain('Sign in again');
     expect(calls).toHaveLength(0);
     fireEvent.click(screen.getByTestId('pending-home'));
@@ -249,7 +256,7 @@ describe('#757 an approval that lands while the student waits', () => {
     vi.stubGlobal('location', { ...window.location, origin: 'https://app.example', assign });
     render(<PendingPage />);
     const state = await screen.findByTestId('pending-approved');
-    expect(screen.getByRole('heading').textContent).toBe("You're approved");
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe("You're approved");
     expect(state.textContent).toContain('nina@bu.edu');
     expect(screen.queryByTestId('pending-join')).toBeNull();
     fireEvent.click(screen.getByTestId('pending-signin-again'));
@@ -264,5 +271,42 @@ describe('#757 an approval that lands while the student waits', () => {
     render(<PendingPage />);
     await screen.findByTestId('pending-on-waitlist');
     expect(screen.queryByTestId('pending-approved')).toBeNull();
+  });
+});
+
+describe('the waitlist page looks like the rest of the public site', () => {
+  it('keeps a box for the knowledge graph, with no plate label, and links the wordmark home', () => {
+    render(<PendingPage />);
+    // The landing constellation needs WebGL (jsdom has none): its box is there, decorative.
+    const art = screen.getByTestId('waitlist-art');
+    expect(art.getAttribute('aria-hidden')).toBe('true');
+    expect(art.querySelector('span')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Sapling home' }).getAttribute('href')).toBe('/');
+  });
+
+  it('shows a busy pill and a neutral heading while the status loads', async () => {
+    sessionStorage.setItem(PENDING_TOKEN_KEY, 'tok');
+    stubPending({ status: onList });
+    render(<PendingPage />);
+    expect(screen.getByTestId('pending-loading').textContent).toContain('Checking your account');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('One moment');
+    await screen.findByTestId('pending-on-waitlist');
+  });
+
+  it('offers a fresh sign-in when the standing is unknown', async () => {
+    stubPending({});
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, origin: 'https://app.example', assign });
+    render(<PendingPage />);
+    fireEvent.click(await screen.findByTestId('pending-signin'));
+    expect(assign).toHaveBeenCalledWith('/auth/start');
+  });
+
+  it('keeps the panel beside the standing to the knowledge graph: no perks list', async () => {
+    sessionStorage.setItem(PENDING_TOKEN_KEY, 'tok');
+    stubPending({ status: notOnList });
+    render(<PendingPage />);
+    await screen.findByTestId('pending-not-on-waitlist');
+    expect(screen.queryByText('New features first')).toBeNull();
   });
 });
