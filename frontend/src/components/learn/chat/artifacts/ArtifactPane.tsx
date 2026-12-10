@@ -4,15 +4,19 @@
 // The list is a gallery of what the session and the course hold, as many
 // columns as the pane's width fits (its tiles keep their size: a wider pane
 // adds a column); an artifact opens in place, with Copy where there is text
-// to take, and in a session the "Ask Clov" footer. Artifacts are made by
-// asking in the chat.
+// to take, Delete on what the Tutor stored (a lesson, or its reference to a
+// deck, practice set or guide: the course's shelf holds sixty), and in a
+// session the "Ask Clov" footer. Artifacts are made by asking in the chat.
 import React, { useState } from "react";
 import { cn } from "@/lib/cn";
 import { TUTOR_NAME } from "@/lib/tutorName";
 import { useFlag } from "@/context/FlagsContext";
+import { useToast } from "@/components/ToastProvider";
+import { humanizeError } from "@/lib/errorMessage";
+import { useConfirm } from "@/lib/useConfirm";
 import { Button, EmptyState } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { isSessionArtifact, KIND, sortArtifacts, type Artifact, type ArtifactKind } from "./model";
+import { isSessionArtifact, KIND, sortArtifacts, storedIdOf, type Artifact, type ArtifactKind } from "./model";
 import { ArtifactView, type ArtifactLinks } from "./ArtifactView";
 import { ArtifactTile } from "./ArtifactTile";
 import { PANEL_W as PANE_W } from "../../tutor/panelWidth";
@@ -73,6 +77,41 @@ export function copyText(a: Artifact): string | null {
 }
 
 const ICON_BTN = "grid size-7.5 flex-none place-items-center rounded-sm text-text-dim hover:bg-bg-soft hover:text-text";
+/** Delete, armed: the same button, saying what the second press does. */
+const ARMED_BTN = "inline-flex h-7.5 flex-none items-center gap-1 rounded-sm px-2 text-sm font-medium text-err hover:bg-bg-soft";
+
+/** What Delete says for an artifact. A lesson or a chat's practice set is
+ *  deleted; a deck or a study guide is Study's, so only the Tutor's reference
+ *  goes (`kept`: where it still is). */
+export function deleteCopyOf(a: Artifact): { label: string; confirm: string; kept: string | null; failed: string } {
+  const where = a.kind === "flashcards" ? "The deck is still in Flashcards." : a.kind === "guide" ? "The guide is still in Study guides." : null;
+  return where
+    ? { label: "Remove from the Tutor", confirm: "Confirm remove", kept: `Removed from the Tutor. ${where}`, failed: "Couldn't remove that. Try again." }
+    : { label: "Delete", confirm: "Confirm delete", kept: null, failed: "Couldn't delete that. Try again." };
+}
+
+/** Delete in the head of an open artifact: the first press arms it, the
+ *  second deletes (the app's `useConfirm`). The pane goes back to the list at
+ *  once; a failure puts the artifact back (the hook's) and says so. */
+function DeleteButton({ a, storedId, onDelete, onDone }: {
+  a: Artifact; storedId: string; onDelete: (storedId: string) => Promise<void>; onDone: () => void;
+}) {
+  const toast = useToast();
+  const copy = deleteCopyOf(a);
+  const del = useConfirm(() => {
+    onDone();
+    onDelete(storedId).then(
+      () => { if (copy.kept) toast.success(copy.kept); },
+      (err: unknown) => { toast.error(humanizeError(err, copy.failed)); },
+    );
+  });
+  return (
+    <button type="button" className={del.armed ? ARMED_BTN : ICON_BTN} onClick={del.trigger}
+      aria-label={del.armed ? copy.confirm : copy.label} title={copy.label} data-testid="artifact-pane-delete" data-armed={del.armed ? "true" : undefined}>
+      <Icon name="trash" size={14} />{del.armed && copy.confirm}
+    </button>
+  );
+}
 
 function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(false);
@@ -87,9 +126,11 @@ function CopyButton({ text }: { text: string }) {
 /** The pane's head: All artifacts (or the list's label, if any), the title,
  *  Copy, full screen, close. An untitled head (Today's plan, whose view is its
  *  own title) keeps only the controls. */
-function PaneHead({ pad, label, title, line, copy, copyKey, viewing, canDock, wide, setWide, onBack, onClose, closeTestId }: {
+function PaneHead({ pad, label, title, line, copy, copyKey, viewing, canDock, wide, setWide, onBack, onClose, closeTestId, del }: {
   pad: string; label: string | null; title: string; line: string | null; copy: string | null; copyKey: string; viewing: boolean; canDock: boolean;
   wide: boolean; setWide: (wide: boolean) => void; onBack: () => void; onClose: () => void; closeTestId: string;
+  /** The open artifact's Delete, when it is a stored row and the page can delete. */
+  del: React.ReactNode;
 }) {
   return (
       <div className={cn("flex flex-none items-start gap-1.5 border-b border-border pt-4 pb-3.5", pad)}>
@@ -103,6 +144,7 @@ function PaneHead({ pad, label, title, line, copy, copyKey, viewing, canDock, wi
           {line && <span className="mt-0.5 block text-sm text-text-muted">{line}</span>}
         </div>
         {copy && <CopyButton key={copyKey} text={copy} />}
+        {del}
         {viewing && canDock && (
           <button type="button" className={ICON_BTN} onClick={() => setWide(!wide)}
             aria-label={wide ? "Exit full screen" : "Full screen"} title={wide ? "Exit full screen" : "Full screen"} data-testid="artifact-pane-wide">
@@ -170,12 +212,19 @@ function AskFooter({ pad, asks, onAsk }: { pad: string; asks: string[]; onAsk: (
 /** The pane's frame: its own window beside the page (detached, framed like the
  *  page panel on the nav's colour), or a card inside the page; full screen
  *  either way when `wide`. */
+/** The open artifact's Delete, when it is a stored row and this pane may delete. */
+function deleteOf(open: Artifact | null, onDelete: ((storedId: string) => Promise<void>) | undefined, onDone: () => void): React.ReactNode {
+  const storedId = open && onDelete ? storedIdOf(open) : null;
+  if (!open || !onDelete || !storedId) return null;
+  return <DeleteButton key={open.id} a={open} storedId={storedId} onDelete={onDelete} onDone={onDone} />;
+}
+
 function paneFrame(detached: boolean, wide: boolean): string {
   if (detached) return cn("flex min-h-0 flex-col my-2 mr-2 overflow-hidden rounded-md bg-bg", wide ? "min-w-0 flex-1" : "flex-none");
   return cn("flex min-h-0 flex-col bg-bg-subtle", wide ? "h-full w-full flex-1" : "my-2 mr-2 flex-none overflow-hidden rounded-[--spacing(3.5)] border border-border shadow-sm");
 }
 
-export function ArtifactPane({ artifacts, label = null, openId, setOpenId, wide, setWide, canDock = true, onClose, closeTestId = "artifact-pane-close", sessionId = null, links, map, word, onStartMaterial, onAsk, sessionPlan, failed = [], width = PANE_W, detached = false }: {
+export function ArtifactPane({ artifacts, label = null, openId, setOpenId, wide, setWide, canDock = true, onClose, closeTestId = "artifact-pane-close", sessionId = null, links, map, word, onStartMaterial, onAsk, sessionPlan, failed = [], width = PANE_W, detached = false, onDelete }: {
   artifacts: Artifact[];
   /** Over the list: the course's code on the course page and the home (a
    *  session's pane has none: its top bar already says "‹ CS 112"). */
@@ -204,6 +253,9 @@ export function ArtifactPane({ artifacts, label = null, openId, setOpenId, wide,
   width?: number;
   /** Its own window beside the page (ShellAside), on the nav's colour: framed like the page panel. */
   detached?: boolean;
+  /** Delete a stored row (`useCourseArtifacts().remove`): an open lesson or
+   *  reference offers Delete in the head. Absent: nothing is deletable here. */
+  onDelete?: (storedId: string) => Promise<void>;
 }) {
   const emptyBody = emptyBodyOf({ study: useStudyNavShown(), notetaker: useFlag("hide_notetaker") !== "on" });
   const list = sortArtifacts(artifacts);
@@ -212,6 +264,7 @@ export function ArtifactPane({ artifacts, label = null, openId, setOpenId, wide,
   const { title, name, line } = headOf(open);
   const copy = open ? copyText(open) : null;
   const asks = open && onAsk ? ASK[open.kind] ?? [] : [];
+  const del = deleteOf(open, onDelete, () => setOpenId(null));
   const pad = wide ? "px-[max(var(--tutor-gutter,var(--sp-16)),calc((100%-var(--spacing)*205)/2))]" : "px-6";
   return (
     <aside id={PANE_ID} aria-label={PANE_COPY.heading} data-testid="artifact-pane" data-wide={wide ? "true" : "false"}
@@ -220,7 +273,7 @@ export function ArtifactPane({ artifacts, label = null, openId, setOpenId, wide,
       // 2026-12-01): a card with its own edge, across the resize gap.
       className={paneFrame(detached, wide)}>
       <PaneHead pad={pad} label={label} title={title} line={line} copy={copy} copyKey={open?.id ?? ""} viewing={viewing} canDock={canDock}
-        wide={wide} setWide={setWide} onBack={() => setOpenId(null)} onClose={onClose} closeTestId={closeTestId} />
+        wide={wide} setWide={setWide} onBack={() => setOpenId(null)} onClose={onClose} closeTestId={closeTestId} del={del} />
       {/* A scrolling region a keyboard can reach and a screen reader can name (WCAG 2.1.1; axe scrollable-region-focusable). */}
       <div tabIndex={0} role="region" aria-label={name || PANE_COPY.heading} data-testid="artifact-pane-body"
         className={cn("min-h-0 flex-1 overflow-y-auto pt-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent", wide ? "pb-6" : "pb-4", pad)}>

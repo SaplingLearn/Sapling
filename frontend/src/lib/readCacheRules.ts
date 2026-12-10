@@ -70,6 +70,7 @@ export const WRITE_RULES: readonly WriteRule[] = [
   ),
   rule(`POST /api/notes/${ID}/chat`, [], "a notes chat turn"),
   rule(`PUT ${ARTIFACTS}${ID}/attempt`, [ARTIFACTS], "an artifact's attempt link"),
+  rule(`DELETE ${ARTIFACTS}${ID}`, [ARTIFACTS], "a Tutor artifact deleted"),
 
   // ── Previews and sends that store nothing a screen reads. ──
   rule(`POST /api/flashcards/(?:import/(?:parse|generate|cleanup|cloze)|sets/suggest)`, [], "an import or set preview"),

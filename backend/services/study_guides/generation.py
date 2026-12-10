@@ -20,6 +20,13 @@ added since the guide was made, beside the materials it already has.
 lectures in: the outline agent says which sections to keep as written, and
 only the rest are written.
 
+The outline is the guide's plan (`GuideContent.plan`, what the New study
+guide modal showed): a resume writes the plan `create` stored, and an Update
+or a Regenerate plans again, from the guide's materials with the new lectures
+added and the student's skills as they are now (`_areplan`). A guide with no
+plan (one from before it was kept, or materials that name no concept) is
+outlined by the agent as before.
+
 An Update or Regenerate replaces a guide the student may be reading, so it
 holds its outline in memory and saves nothing until its first section is
 written. That first save is the one that keeps the previous version. A run
@@ -36,11 +43,11 @@ from typing import Any
 
 import anyio
 
-from models.study_guide import GuideContent, GuideStatus, Section
+from models.study_guide import GuideContent, GuideStatus, PlanSection, Section
 from services import events_service
 from services.agent_events import SaplingEvent
 from services.llm_budget import budget_error_in
-from services.study_guides import limits, outline, store, verify, writer
+from services.study_guides import limits, outline, plan, store, verify, writer
 from services.study_guides.detail import abuild_detail, reader_content, reader_section
 from services.study_guides.errors import GuideBusy, GuideGenerationFailed, GuideInvalid
 from services.study_guides.inputs import (
@@ -96,6 +103,9 @@ class Generation:
     #: taken before the list was read: a lecture uploaded after it is new to
     #: the guide this run makes. None for a resume, which lists none.
     read_at: str | None = None
+    #: The sections the guide is written as (`outline.anew_content`), or None
+    #: for an outline of the agent's own. Only a run that plans uses it.
+    planned: list[PlanSection] | None = None
 
 
 @dataclass
@@ -185,6 +195,31 @@ def _refuse(guide: GuideRow, mode: str) -> None:
         raise GuideInvalid(ALREADY_WRITTEN_DETAIL)
 
 
+async def _areplan(
+    guide: GuideRow, inputs: Inputs, material_ids: list[str], *, mode: str, new_count: int,
+) -> list[PlanSection] | None:
+    """An Update's or a Regenerate's plan: the one the modal would show now
+    for the guide's choices (its depth and history switch) and its materials,
+    the new lectures among them. An Update also keeps every concept a written
+    section teaches, with room for the new lectures, so it never drops a
+    section the student has read. None when it names no section, or cannot be
+    read: the agent then outlines the guide, as it did before plans."""
+    content = guide.content
+    keep = [
+        name for section, name in zip(content.sections, outline.taught(content), strict=True)
+        if section.status == "written"
+    ] if mode == "update" else []
+    try:
+        sections = await plan.aplanned(
+            guide.user_id, inputs.deps.course_id, guide.offering_id, material_ids,
+            depth=guide.depth, use_history=guide.use_history, keep=keep, new_count=new_count,
+        )
+    except Exception:  # noqa: BLE001 — the guide is still written, from the agent's outline
+        logger.warning("study guide %s: the outline could not be planned again", guide.id, exc_info=True)
+        return None
+    return sections or None
+
+
 async def aprepare_generation(user_id: str, guide_id: str, mode: str) -> Generation:
     """Everything a run needs, counted against the student's hourly limit.
 
@@ -209,6 +244,12 @@ async def aprepare_generation(user_id: str, guide_id: str, mode: str) -> Generat
     read = [source for source in inputs.brief.sources if source.source.id in added]
     if mode == "update" and not read:
         raise GuideInvalid(NOTHING_NEW_DETAIL)
+    # A new lecture that could not be read is not recorded as a material.
+    material_ids = [*own, *(source.source.id.removeprefix("document:") for source in read)]
+    # A resume writes the plan the guide was made with; the others plan again.
+    planned = (guide.content.plan or None) if mode == "resume" else await _areplan(
+        guide, inputs, material_ids, mode=mode, new_count=len(read),
+    )
     return Generation(
         guide=guide,
         mode=mode,
@@ -216,10 +257,10 @@ async def aprepare_generation(user_id: str, guide_id: str, mode: str) -> Generat
             user_id, action="generate", limit=limits.STUDY_GUIDE_GENERATE_LIMIT,
         ),
         inputs=inputs,
-        # A new lecture that could not be read is not recorded as a material.
-        material_ids=[*own, *(source.source.id.removeprefix("document:") for source in read)],
+        material_ids=material_ids,
         new_labels=[source.label for source in read],
         read_at=read_at,
+        planned=planned,
     )
 
 
@@ -272,7 +313,7 @@ async def _aplan(run: _Run) -> None:
     run.content = await _akept_fresh(run, lambda: outline.anew_content(
         run.guide, generation.inputs,
         updating=generation.mode == "update", new_labels=generation.new_labels,
-        materials_read_at=read_at,
+        materials_read_at=read_at, planned=generation.planned,
     ))
     if run.on_row:
         await run.asave(status="generating", material_ids=generation.material_ids)
@@ -461,6 +502,7 @@ async def _aevents(run: _Run) -> AsyncIterator[SaplingEvent]:
     planning = generation.mode != "resume" or not run.content.sections
     _, most = outline.plan_range(
         run.guide, updating=generation.mode == "update", new_labels=generation.new_labels,
+        planned=generation.planned,
     )
     before = 2 if planning else 1
     total = before + (most if planning else len(outline.unwritten(run.content))) + 1

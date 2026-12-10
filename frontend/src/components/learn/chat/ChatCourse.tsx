@@ -119,7 +119,7 @@ export function ChatCourse({
   const paneProps = {
     artifacts, label: code, openId: pane?.openId ?? null, setOpenId: (id: string | null) => setPane({ openId: id }),
     onClose: () => setPane(null), courseId, links, word,
-    onStartMaterial: (title: string) => onType(title), failed: held.data?.failed,
+    onStartMaterial: (title: string) => onType(title), failed: held.data?.failed, onDelete: held.remove,
   };
   // No window beside the page (top nav, phone): the artifact takes the page.
   if (pane && !aside) return <ArtifactPane {...paneProps} wide setWide={() => {}} canDock={false} />;

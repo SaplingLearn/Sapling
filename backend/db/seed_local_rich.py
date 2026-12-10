@@ -633,6 +633,21 @@ _DOCUMENTS = [
 ]
 
 
+#: A document that names more concepts than its one above. The CS101 Fall 2025
+#: syllabus names the three CS concepts in rich-user-active's tree. A new study
+#: guide is written as the outline planned from its materials' concepts
+#: (services/study_guides/plan.py), and the scripted outline the E2E handler
+#: titles it with (E2E_STUDY_GUIDE_OUTLINE, frontend/e2e/study-guide.spec.ts)
+#: teaches these three in this order.
+_DOCUMENT_CONCEPTS: dict[str, list[tuple[str, str]]] = {
+    "rich-doc-cs-syllabus": [
+        ("Recursion", "A function that solves a problem by calling itself on a smaller one."),
+        ("Control Flow", "The order statements run in: conditions and loops."),
+        ("Variables and Types", "Named storage locations for values, each of a type."),
+    ],
+}
+
+
 def seed_notes_documents(writer=h) -> None:
     for note_id, user_id, off_id, title, body, tags in _NOTES:
         writer.insert_if_absent(
@@ -659,8 +674,10 @@ def seed_notes_documents(writer=h) -> None:
                 "category": category,
                 # 🔒 summary / concept_notes / extracted_text
                 "summary": encrypt_if_present(summary, bind=bind("documents", "summary", doc_id)),
-                "concept_notes": encrypt_json([{"name": c_name, "description": c_desc}],
-                                              bind=bind("documents", "concept_notes", doc_id)),
+                "concept_notes": encrypt_json(
+                    [{"name": name, "description": desc}
+                     for name, desc in _DOCUMENT_CONCEPTS.get(doc_id, [(c_name, c_desc)])],
+                    bind=bind("documents", "concept_notes", doc_id)),
                 "extracted_text": encrypt_if_present(
                     extracted, bind=bind("documents", "extracted_text", doc_id)),
             },

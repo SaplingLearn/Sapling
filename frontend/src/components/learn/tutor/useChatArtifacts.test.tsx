@@ -142,6 +142,22 @@ describe("a failure and an ask", () => {
     expect(extra).toEqual({});
   });
 
+  it("a full shelf: 'Open artifacts' under its reply opens the list, where one is deleted", () => {
+    const { hook, view, show, done } = setup();
+    let extra: Partial<ChatMsg> = {};
+    act(() => { extra = hook.result.current.turn.served({ status: "failed", kind: "sheet", label: "Cheat sheet", reason: "full", detail: "Full." }); });
+    expect(extra.id).toBeTruthy();
+    const log = [msg("u1", "user"), msg(extra.id!, "assistant")];
+    const onOpenList = vi.fn();
+    show(view({ messages: log, onOpenList }).after(log[1]));
+    fireEvent.click(screen.getByTestId("artifact-shelf-full"));
+    expect(onOpenList).toHaveBeenCalled();
+    done();
+    // no pane to open (a phone), or the student has said something since: nothing
+    expect(view({ messages: log }).after(log[1])).toBeNull();
+    expect(view({ messages: [...log, msg("u2", "user")], onOpenList }).after(log[1])).toBeNull();
+  });
+
   it("offers the choices as chips under the reply; a pick sends 'Make me a …' on the topic asked about", () => {
     const { hook, view, show, done, onPick } = setup();
     let extra: Partial<ChatMsg> = {};

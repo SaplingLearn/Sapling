@@ -602,9 +602,10 @@ def test_a_first_seed_that_stopped_before_the_study_dataset_gets_it_on_the_next_
 #: sha256 of the default dataset, encrypted columns decrypted (see _digest).
 #: Includes the learning loop's seed (the loop users, the check-item bank, the
 #: capped student's spend and due card), M8's min_mistake_contributors, the
-#: active student's finished Tutor plan (seed_plans), and the two sessions rows
-#: without the dead `name` column (main).
-BASELINE_DIGEST = "04917bf726fc4a1a1eeef82ec601fdf99859e61b65f692cae236a2ef0ca76463"
+#: active student's finished Tutor plan (seed_plans), the two sessions rows
+#: without the dead `name` column (main), and the CS101 syllabus's three
+#: concepts (a study guide is written as the outline planned from them).
+BASELINE_DIGEST = "e737bef34cc90cd7744c30eaaff1fb54afe81eebff95a1573647ed51dc3c41c4"
 
 #: Stamped from the clock on every seed, by design (seed_learning_loop: the
 #: capped student's spend and due card must be "today" on every run), so the

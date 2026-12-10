@@ -40,7 +40,7 @@ from models.study_guide import (
 from services import academics, events_service, request_limits
 from services.encryption import bind, decrypt_json, encrypt_json
 from services.llm_budget import LLMBudgetExceeded
-from services.study_guides import cards, generation, limits, materials, scopes, signals, store, writer
+from services.study_guides import cards, generation, limits, materials, plan, scopes, signals, store, writer
 from services.study_guides.errors import (
     GuideBusy,
     GuideGenerationFailed,
@@ -161,6 +161,20 @@ def world(monkeypatch):
     monkeypatch.setattr(materials, "alist_materials", world.alist_materials)
     monkeypatch.setattr(signals, "askills", world.askills)
     monkeypatch.setattr(signals, "amistakes", world.amistakes)
+    # The plan an Update or a Regenerate makes again reads the materials'
+    # concepts: none here unless a test names them (`world.plan_concepts`),
+    # so these runs outline as a guide with no plan does.
+    world.plan_concepts = False
+
+    async def aload_concepts(user_id, offering_id, material_ids):
+        assert offering_id == OFFERING
+        if not world.plan_concepts:
+            return []
+        return [name for doc_id in world.documents if doc_id in material_ids
+                for name in world.documents[doc_id][2]]
+
+    monkeypatch.setattr(plan, "aload_concepts", aload_concepts)
+    monkeypatch.setattr(plan, "askills", world.askills)
     # The real lookup (cached per process), reading one offering row.
     offerings = SimpleNamespace(select=lambda *args, **kwargs: [{"course_id": COURSE}])
     monkeypatch.setattr(academics, "table", lambda name: {"course_offerings": offerings}[name])

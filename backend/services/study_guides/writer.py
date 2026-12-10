@@ -24,7 +24,7 @@ from agents.study_guide import (
     study_guide_section_agent,
 )
 from agents.usage import record_agent_usage
-from models.study_guide import BLOCK_TYPES, Block, GuideContent, Item, Section
+from models.study_guide import BLOCK_TYPES, Block, GuideContent, Item, PlanSection, Section
 from services.llm_budget import reraise_budget_refusal
 from services.study_guides import markup, prompts
 from services.study_guides.errors import GuideGenerationFailed
@@ -65,12 +65,14 @@ async def awrite_outline(
     deps: SaplingDeps,
     current: list[Section] | None = None,
     new_labels: list[str] | None = None,
+    planned: list[PlanSection] | None = None,
 ) -> GuideOutline:
-    """The guide's outline, with `low` to `high` sections. On an update,
-    `current` is the sections that can be kept and `new_labels` the sources
-    added since they were written."""
+    """The guide's outline, with `low` to `high` sections, or with one per
+    `planned` section when the server planned them. On an update, `current`
+    is the sections that can be kept and `new_labels` the sources added since
+    they were written."""
     message = prompts.outline_message(
-        brief, low=low, high=high, current=current, new_labels=new_labels,
+        brief, low=low, high=high, current=current, new_labels=new_labels, planned=planned,
     )
     return await _arun(study_guide_outline_agent, message, deps)
 
