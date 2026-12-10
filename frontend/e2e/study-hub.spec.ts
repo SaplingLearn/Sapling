@@ -190,7 +190,7 @@ test("Make Flashcards on a concept with no cards generates them and reviews; clo
   // (d) Close it. The page stays out of the review, and the URL asks for
   // nothing to be started.
   await page.getByTestId("back-link").click();
-  await expect(page.getByTestId("flashcards-figure-cards").locator("dd")).toHaveText("6");
+  await expect(page.getByTestId("study-list-meta")).toHaveText(/ · 6 cards$/);
   await expect(page.getByText(/Card \d+ of \d+/)).toHaveCount(0);
   await expect(page).toHaveURL(/\/flashcards\?(?!.*\b(start|review)=)/);
 

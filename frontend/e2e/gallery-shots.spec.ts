@@ -136,7 +136,7 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
     await page.goto(`/flashcards?course=${COURSE_CS}`);
     const everything = page.getByTestId("flashcards-deck-auto:all");
     await expect(everything).toBeVisible({ timeout: 30_000 });
-    await everything.getByRole("button", { name: /^Review All of / }).click();
+    await everything.getByRole("button", { name: /^Practice All of / }).click();
     await expect(page.getByText(/^Card 1 of \d+$/)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("flashcards-card")).toBeVisible();
   },
