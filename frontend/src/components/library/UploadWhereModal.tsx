@@ -7,10 +7,18 @@
  * upload streams for a while and can fail per file, so the same dialog has a
  * second phase — the identical file rows, each carrying its live status —
  * rather than a separate screen. Everything else is the design's literal.
+ *
+ * The second phase is where the wait is, so it shows the work: each row has a
+ * five-stage bar (`UploadStageBar`), and above the rows the course's small
+ * tree (`ConceptSprout`) grows a file's concepts as that file finishes.
  */
 import React from "react";
 
 import { useOverlayBehaviour } from "@/components/Dialog";
+import { ConceptSprout } from "@/components/upload/ConceptSprout";
+import { UploadStageBar } from "@/components/upload/UploadStageBar";
+import { sproutConcepts } from "@/lib/upload/sprout";
+import { doingFor } from "@/lib/upload/stages";
 import type { DocFolder } from "@/lib/types";
 import type { EnrolledCourse } from "@/lib/api";
 import { FMT, FMT_FALLBACK, courseLabel } from "./libraryModel";
@@ -59,6 +67,13 @@ export interface UploadWhereModalProps {
   closing: boolean;
 }
 
+/** What a saved row says: where it went, and how many concepts came with it. */
+function savedNote(row: UploadRow): string {
+  const n = row.concepts?.length ?? 0;
+  if (!n) return "Added to your library";
+  return `Added to your library · ${n} ${n === 1 ? "concept" : "concepts"}`;
+}
+
 /** One file in the dialog: its tag, its name, and whatever it is doing now. */
 function FileRow({
   row, started, onRetry, onCancel,
@@ -68,9 +83,12 @@ function FileRow({
   onRetry: (id: string) => void;
   onCancel: (id: string) => void;
 }) {
-  const note = row.status === "uploading" ? row.progress
+  const note = row.status === "uploading" ? (row.step ? doingFor(row.step) : row.progress)
     : row.status === "error" ? row.error
-      : row.status === "done" ? "Added to your library" : null;
+      : row.status === "done" ? savedNote(row) : null;
+  // A row that failed before it was sent (no course) has no bar to show.
+  const bar = row.status === "uploading" || row.status === "done"
+    || (row.status === "error" && !!row.step);
   const noteColor = row.status === "error" ? "#A8443F"
     : row.status === "done" ? "#2F4417" : "#445D22";
 
@@ -80,6 +98,14 @@ function FileRow({
 
       <span className="flex-1 min-w-0">
         <span className="block text-[15px] font-semibold whitespace-nowrap overflow-hidden text-ellipsis">{row.name}</span>
+        {row.status !== "pending" && started && bar && (
+          <UploadStageBar
+            status={row.status}
+            step={row.step}
+            className="mt-1.5 mb-1"
+            testid="library-upload-bar"
+          />
+        )}
         {note && (
           <span className="block text-md" style={{ color: noteColor }}>{note}</span>
         )}
@@ -267,6 +293,9 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
   // upload runs, for the same reason the scrim click is.
   const { panelRef, onKeyDown } = useOverlayBehaviour({ open: true, onClose, dismissible: !busy });
 
+  const course = courses.find(c => c.course_id === courseId);
+  const grown = React.useMemo(() => sproutConcepts(rows), [rows]);
+
   const n = rows.length;
   const heading = started ? (busy ? "Reading Your Documents" : "Done") : "Where Does This Belong?";
   const subtitle = started
@@ -276,64 +305,83 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
       : `Pick a course for these ${n} documents so Sapling can link them to the right concepts.`;
 
   return (
-    <div className={cn("absolute inset-0 z-50 bg-[rgba(26,24,20,0.32)] grid place-items-center", closing ? "[animation:sapScrimOut_180ms_ease_both]" : "[animation:sapScrimIn_200ms_ease_both]")}>
+    <div className={cn("absolute inset-0 z-50 bg-[rgba(26,24,20,0.32)] grid grid-rows-[minmax(0,1fr)] place-items-center", closing ? "[animation:sapScrimOut_180ms_ease_both]" : "[animation:sapScrimIn_200ms_ease_both]")}>
       {/* Clicking away cancels the picker, but never a running upload. */}
       <div onClick={busy ? undefined : onClose} className="absolute inset-0" />
 
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Choose where the upload belongs"
-        data-testid="library-upload-where"
-        className={cn("relative w-160 max-h-215 flex flex-col bg-bg-panel rounded-[18px] [box-shadow:0_24px_64px_rgba(25,37,11,0.28)] overflow-hidden", closing ? "[animation:sapModalOut_160ms_cubic-bezier(0.4,_0,_1,_1)_both]" : "[animation:sapModalIn_240ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both]")}
-      >
-        <div className="pt-7 px-8 pb-5 flex flex-col gap-1.5">
-          <h2 className="m-0 font-serif text-[28px] font-semibold tracking-[-0.015em] text-ink-800">{heading}</h2>
-          <p className="m-0 text-[15px] text-ink-600">{subtitle}</p>
-        </div>
+      {/* The design's 860px cap, and never taller than the Library panel:
+          the progress phase is taller than the picker. Clicks fall through
+          to the scrim's click-away layer everywhere but the dialog. */}
+      <div className="relative h-[calc(100%-var(--sp-12))] max-h-215 flex items-center pointer-events-none">
+        <div
+          ref={panelRef}
+          tabIndex={-1}
+          onKeyDown={onKeyDown}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Choose where the upload belongs"
+          data-testid="library-upload-where"
+          className={cn("pointer-events-auto w-160 max-h-full flex flex-col bg-bg-panel rounded-[18px] [box-shadow:0_24px_64px_rgba(25,37,11,0.28)] overflow-hidden", closing ? "[animation:sapModalOut_160ms_cubic-bezier(0.4,_0,_1,_1)_both]" : "[animation:sapModalIn_240ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both]")}
+        >
+          <div className="pt-7 px-8 pb-5 flex flex-col gap-1.5">
+            <h2 className="m-0 font-serif text-[28px] font-semibold tracking-[-0.015em] text-ink-800">{heading}</h2>
+            <p className="m-0 text-[15px] text-ink-600">{subtitle}</p>
+          </div>
 
-        <div className="py-0 px-8 flex flex-col gap-2 overflow-y-auto">
-          {rows.map(r => (
-            <FileRow
-              key={r.id}
-              row={r}
+          {/* In a short panel the tree gives up height first, then the rows scroll. */}
+          {started && course && (
+            <div className="pt-0 px-8 pb-3 flex flex-col min-h-56 shrink-[2]">
+              <ConceptSprout
+                courseLabel={courseLabel(course)}
+                courseId={course.course_id}
+                courseColor={course.color}
+                concepts={grown}
+                active={busy}
+                testid="library-upload-sprout"
+              />
+            </div>
+          )}
+
+          <div className="py-0 px-8 flex flex-col gap-2 overflow-y-auto">
+            {rows.map(r => (
+              <FileRow
+                key={r.id}
+                row={r}
+                started={started}
+                onRetry={onRetry}
+                onCancel={onCancelRow}
+              />
+            ))}
+          </div>
+
+          {!started && (
+            <div className="pt-6 px-8 pb-2 flex flex-col gap-2.5">
+              <CoursePicker
+                courses={courses}
+                courseId={courseId}
+                suggested={suggested}
+                onPick={id => { onCourseId(id); onFolderId(null); }}
+              />
+              <FolderPicker
+                folders={folders}
+                courseId={courseId}
+                folderId={folderId}
+                onPick={onFolderId}
+              />
+            </div>
+          )}
+
+          <div className="pt-5 px-8 pb-7 flex items-center justify-end gap-2.5">
+            <ModalFooter
               started={started}
-              onRetry={onRetry}
-              onCancel={onCancelRow}
-            />
-          ))}
-        </div>
-
-        {!started && (
-          <div className="pt-6 px-8 pb-2 flex flex-col gap-2.5">
-            <CoursePicker
-              courses={courses}
-              courseId={courseId}
-              suggested={suggested}
-              onPick={id => { onCourseId(id); onFolderId(null); }}
-            />
-            <FolderPicker
-              folders={folders}
-              courseId={courseId}
-              folderId={folderId}
-              onPick={onFolderId}
+              busy={busy}
+              finished={finished}
+              canConfirm={!!courseId}
+              cta={n === 1 ? "Add to Library" : `Add ${n} to Library`}
+              onConfirm={onConfirm}
+              onClose={onClose}
             />
           </div>
-        )}
-
-        <div className="pt-5 px-8 pb-7 flex items-center justify-end gap-2.5">
-          <ModalFooter
-            started={started}
-            busy={busy}
-            finished={finished}
-            canConfirm={!!courseId}
-            cta={n === 1 ? "Add to Library" : `Add ${n} to Library`}
-            onConfirm={onConfirm}
-            onClose={onClose}
-          />
         </div>
       </div>
     </div>

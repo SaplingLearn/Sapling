@@ -19,6 +19,7 @@ import React from "react";
 
 import { uploadDocumentStream, type UploadEvent } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
+import { conceptNamesOf, isUploadStep } from "@/lib/upload/stages";
 
 /** Processing is given four minutes before the client stops waiting. */
 const UPLOAD_TIMEOUT_MS = 4 * 60 * 1000;
@@ -53,6 +54,16 @@ export interface UploadRow {
   status: UploadStatus;
   /** The live message from the stream while uploading. */
   progress?: string;
+  /**
+   * The server's latest step the progress bar can place (`lib/upload/stages`);
+   * `starting` before the first event. Kept on a failed row, so its bar stays
+   * where the upload stopped.
+   */
+  step?: string;
+  /** The concepts the document was linked to, once it is saved. */
+  concepts?: string[];
+  /** The order this row finished in, so the tree grows in that order. */
+  finishedSeq?: number;
   error?: string;
   documentId?: string;
   /** The saved category, so the caller can re-poll after a syllabus. */
@@ -99,6 +110,7 @@ export interface UploadQueue {
 export function useUploadQueue(userId: string): UploadQueue {
   const [rows, setRows] = React.useState<UploadRow[]>([]);
   const controllers = React.useRef(new Set<AbortController>());
+  const finishSeq = React.useRef(0);
 
   const cancelAll = React.useCallback(() => {
     controllers.current.forEach(ac => abortWith(ac, "cancelled"));
@@ -129,10 +141,13 @@ export function useUploadQueue(userId: string): UploadQueue {
       status: "uploading" as const,
       abort: ac,
       progress: "Starting upload…",
+      step: "starting",
       requestId,
       requestCourseId: courseId,
       error: undefined,
       documentId: undefined,
+      concepts: undefined,
+      finishedSeq: undefined,
     } : r)));
 
     const settle = (patch: Partial<UploadRow>) =>
@@ -150,6 +165,7 @@ export function useUploadQueue(userId: string): UploadQueue {
         setRows(prev => prev.map(r => (r.id === row.id ? {
           ...r,
           progress: ev.message,
+          ...(isUploadStep(ev.step) ? { step: ev.step } : {}),
           ...(typeof evRid === "string" && evRid ? { requestId: evRid } : {}),
         } : r)));
       }, ac.signal, requestId);
@@ -159,6 +175,8 @@ export function useUploadQueue(userId: string): UploadQueue {
           status: "done",
           documentId: outcome.documentId,
           category: outcome.result.classification?.category || "other",
+          concepts: conceptNamesOf(outcome.result),
+          finishedSeq: finishSeq.current++,
         });
       } else {
         settle({
