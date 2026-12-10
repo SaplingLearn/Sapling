@@ -191,9 +191,9 @@ export function BarChartTile({ label, note, bars, max, footnote, tone = "quiz", 
               return (
                 <li key={b.key} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
                   {b.display && <span className={cn("text-sm font-semibold", ink)}>{b.display}</span>}
-                  {/* The bar's height is the data's: a runtime value. An empty bar is a 3px stub. */}
-                  <span aria-hidden="true" className={cn("block w-full max-w-12 rounded-t-xs", b.value > 0 ? fill : "bg-border")}
-                    style={{ height: b.value > 0 ? `${Math.round(h * 100)}%` : "3px" }} />
+                  {/* The bar's height is the data's: a runtime value. An empty bar is a 3px stub (a class). */}
+                  <span aria-hidden="true" className={cn("block w-full max-w-12 rounded-t-xs", b.value > 0 ? fill : "h-0.75 bg-border")}
+                    style={b.value > 0 ? { height: `${Math.round(h * 100)}%` } : undefined} />
                   <span className="sr-only">{b.label}: {b.display ?? "none"}</span>
                 </li>
               );
