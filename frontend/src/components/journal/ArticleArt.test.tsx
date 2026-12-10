@@ -59,7 +59,7 @@ describe('ArticleArt', () => {
     const plain = renderToStaticMarkup(<ArticleArt art={{ kind: 'motif', motif: 'waitlist' }} label={false} />);
     expect(plateLabel(plain)).toBeUndefined();
     expect(plain).toContain('viewBox="0 0 243 158"');
-    expect(plateLabel(render('waitlist'))).toBe('Waitlist · Your spot');
+    expect(plateLabel(render('waitlist'))).toBe('Waitlist · Your knowledge tree');
     // the drawing itself is unchanged
     const svg = (html: string) => /<svg[\s\S]*<\/svg>/.exec(html)?.[0].replace(/aa[a-zA-Z0-9_-]+-/g, 'u-');
     expect(svg(plain)).toBe(svg(render('waitlist')));
