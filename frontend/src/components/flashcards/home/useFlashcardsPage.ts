@@ -8,19 +8,19 @@
  *
  *   useTermCourses ..... the student's courses, scoped to the active term
  *   useArrival ......... what the URL asked for, read once
- *   useCourse .......... the course the page is on
+ *   useCourse .......... the course the page is on (the URL's `?course=`)
  *   usePageData ........ the page's reads, the builder's draft, the home model
  *   useOpenReview ...... the open review, and what leaving it refreshes
  *   useStarts .......... starting a review: from the builder, a deck, the link
  *   useStartOnArrival .. the `start=1` deep link, acted on once
  */
 import React from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useUser } from "@/context/UserContext";
 import type { EnrolledCourse } from "@/lib/api";
 import { useRead } from "@/lib/readCache";
 import { reads } from "@/lib/screenReads";
-import { consumeStartParam } from "@/lib/toolHrefs";
+import { CONCEPTS_PARAM, consumeStartParam } from "@/lib/toolHrefs";
 import { courseInTerm, useActiveSemester } from "@/lib/useActiveSemester";
 import { useReviewSession } from "../review/reviewSession";
 import { useBuildSession } from "./buildSession";
@@ -102,16 +102,30 @@ function useArrival(): Arrival {
 }
 
 /**
- * The course the page is on: the one picked (or named in the URL), else the
- * first. There is no "all courses" here, because the concept map is one
- * course's. Until the list is in, the URL's id stands, so its reads can start.
+ * The course the page is on: the URL's `?course=` (the one picked, or named in
+ * the link), else the first. There is no "all courses" here, because the
+ * concept map is one course's. Until the list is in, the URL's id stands, so
+ * its reads can start.
+ *
+ * `pick` rewrites `?course=` in place, as the Study list pages' course picker
+ * does (study/shell/useListShell.ts), and drops a `concepts=` selection: it
+ * named the course that was left, and a reload would open the builder on it.
  */
-function useCourse(courses: EnrolledCourse[], coursesReady: boolean, initialId: string) {
-  const [picked, setPicked] = React.useState(initialId);
+function useCourse(courses: EnrolledCourse[], coursesReady: boolean) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const wanted = params.get("course") || "";
   const fallback = coursesReady ? courses[0] : undefined;
-  const course = courses.find(c => c.course_id === picked) ?? fallback;
-  const pending = coursesReady ? "" : picked;
-  return { course, courseId: course ? course.course_id : pending, pick: setPicked };
+  const course = courses.find(c => c.course_id === wanted) ?? fallback;
+  const pending = coursesReady ? "" : wanted;
+  const pick = React.useCallback((id: string) => {
+    const next = new URLSearchParams(params.toString());
+    next.set("course", id);
+    next.delete(CONCEPTS_PARAM);
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  }, [params, pathname, router]);
+  return { course, courseId: course ? course.course_id : pending, pick };
 }
 
 /** Runs `onSwitch` when the page moves from one course to another (not when
@@ -284,7 +298,7 @@ export function useFlashcardsPage(input: PageInput) {
   const { courses, coursesReady, coursesFailed, reloadCourses, semester, semesterReady, random } = input;
   const { userId } = useUser();
   const arrival = useArrival();
-  const { course, courseId, pick } = useCourse(courses, coursesReady, arrival.courseId);
+  const { course, courseId, pick } = useCourse(courses, coursesReady);
   const courseName = course?.course_name;
   const data = usePageData({ userId, courseId, courseName, semester, semesterReady, now: input.now, concepts: arrival.concepts });
   const { cards, map, sets, draft, dispatch } = data;

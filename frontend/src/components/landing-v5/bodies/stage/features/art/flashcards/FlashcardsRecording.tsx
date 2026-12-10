@@ -1,17 +1,17 @@
 'use client';
 
 /**
- * The Flashcards card's recording: the app's own Flashcards page (its
- * header, components/screens/Flashcards `PageHeader`; its home,
- * components/flashcards/home/FlashcardsHome; its review,
+ * The Flashcards card's recording: the app's own Flashcards page (its list,
+ * components/flashcards/home/FlashcardsList under the Study list header; its
+ * review's header, components/screens/Flashcards `PageHeader`; its review,
  * components/flashcards/review/Review) on the sample student's MA 242 deck
  * (lib/landing/features/flashcards), played like a screen recording of the
- * student using it (./script): the home's hero, a scroll down to the
- * decks, "Due today" played, and four cards each turned over and rated
- * until "Deck complete".
+ * student using it (./script): the list's top, "Review cards" on the cards
+ * due, and four cards each turned over and rated until "Deck complete". The
+ * Study sidebar is left out: the picture is the page's own column.
  *
  * Nothing is faked: every click is a click on the page's own element (the
- * deck's play button, the card, the rating buttons), so the card flips, the
+ * green block's "Review cards", the card, the rating buttons), so the card flips, the
  * strip and the tally take the rating's colour and the next card rises in,
  * exactly as in the app. Only the going is the recording's: playing a deck
  * opens the review here, as the page's own `playDue` does, and a rating is
@@ -23,13 +23,16 @@
  * screen with motion allowed (useCardRecording).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FlashcardsHome } from '@/components/flashcards/home/FlashcardsHome';
+import { FlashcardsList } from '@/components/flashcards/home/FlashcardsList';
 import { homeModel, type Card } from '@/components/flashcards/home/flashcardsModel';
 import { headerPlace } from '@/components/flashcards/home/pageModel';
 import type { SetsState } from '@/components/flashcards/home/useFlashcardsData';
 import { Review } from '@/components/flashcards/review/Review';
 import { PageHeader } from '@/components/screens/Flashcards';
 import fc from '@/components/screens/Flashcards.module.css';
+import { ListHeader, StudyShell } from '@/components/study/shell';
+import { plural } from '@/lib/plural';
+import { studyHref } from '@/lib/toolHrefs';
 import { cn } from '@/lib/cn';
 import {
   FLASHCARDS_ACCENT,
@@ -69,7 +72,6 @@ const MODEL = homeModel({
   now: FLASHCARDS_TODAY.getTime(),
 });
 
-const COURSES = [FLASHCARDS_COURSE];
 const NO_DRAFT = { setId: null, givenName: '' };
 const saved = { rate: async () => {} };
 
@@ -103,16 +105,16 @@ const AIM: Record<Exclude<Spot, 'rest'>, { x: number; y: number }> = {
 /** The element a spot is on, and where on it the pointer goes. */
 function spotOf(stage: HTMLElement, spot: Spot): { el: Element; x: number; y: number } | null {
   if (spot === 'rest') {
-    // The hero's corner on the home; at the deck's end, "Review the 2 you
+    // The chart's corner on the list; at the deck's end, "Review the 2 you
     // missed" (the summary's second button).
-    const hero = stage.querySelector('section[aria-labelledby="flashcards-hero-title"]');
-    if (hero) return { el: hero, x: 0.86, y: 0.92 };
+    const chart = stage.querySelector('[data-testid="flashcards-reviewed"]');
+    if (chart) return { el: chart, x: 0.86, y: 0.92 };
     const missed = stage.querySelector('[data-testid="flashcards-summary"] button:not(.btn--primary)');
     return missed ? { el: missed, x: 0.72, y: 0.66 } : null;
   }
   const selector =
     spot === 'play'
-      ? '[data-testid="flashcards-deck-auto:due"] button[aria-label^="Review"]'
+      ? '[data-testid="flashcards-review-due"]'
       : spot === 'card'
         ? '[data-testid="flashcards-card"]'
         : `button[data-kind="${spot}"]`;
@@ -216,48 +218,50 @@ export function FlashcardsRecording({ playing }: { playing: boolean }) {
       <div key={take} ref={stage} className={cn(fc.page, 'relative min-h-0 pb-24')}>
         <span data-rec-top="" />
         {review && <span ref={mark} data-rec-review="" className="absolute left-0 top-0" />}
-        <PageHeader
-          isMobile={false}
-          courses={COURSES}
-          coursesLoading={false}
-          courseId={FLASHCARDS_COURSE_ID}
-          onCourse={still}
-          place={place}
-          onBack={home}
-          importTopic=""
-          onImported={still}
-        />
         {review ? (
-          <div className={cn('flex flex-col', ARRIVE)}>
-            <Review
-              deck={review.deck}
-              accent={FLASHCARDS_ACCENT}
-              fromHome
-              onRated={still}
-              onDeleted={still}
-              onAllSets={home}
-              recording={saved}
-            />
-          </div>
+          <>
+            <PageHeader isMobile={false} courseId={FLASHCARDS_COURSE_ID} place={place} onBack={home} />
+            <div className={cn('flex flex-col', ARRIVE)}>
+              <Review
+                deck={review.deck}
+                accent={FLASHCARDS_ACCENT}
+                fromHome
+                onRated={still}
+                onDeleted={still}
+                onAllSets={home}
+                recording={saved}
+              />
+            </div>
+          </>
         ) : (
-          <FlashcardsHome
-            courseLabel={FLASHCARDS_COURSE_LABEL}
-            courseId={FLASHCARDS_COURSE_ID}
-            concepts={FLASHCARDS_CONCEPTS}
-            outline={[]}
-            model={MODEL}
-            exams={FLASHCARDS_EXAMS}
-            today={FLASHCARDS_TODAY}
-            sets={SETS}
-            dispatch={still}
-            progress={null}
-            running={false}
-            notice={null}
-            playing={null}
-            onPlay={still}
-            onPlayDue={playDue}
-            onBuild={still}
-          />
+          // The list page's main column, as the Study shell frames it (no
+          // sidebar: its title is the page's h1).
+          <StudyShell sidebar={null}>
+            <div className="@container/main flex min-w-0 flex-1 flex-col gap-5">
+              <ListHeader
+                title="Flashcards"
+                meta={`${FLASHCARDS_COURSE_LABEL} · ${plural(MODEL.courseCards.length, 'card')}`}
+                backHref={studyHref(FLASHCARDS_COURSE_ID)}
+              />
+              <FlashcardsList
+                courseLabel={FLASHCARDS_COURSE_LABEL}
+                courseId={FLASHCARDS_COURSE_ID}
+                concepts={FLASHCARDS_CONCEPTS}
+                outline={[]}
+                model={MODEL}
+                exams={FLASHCARDS_EXAMS}
+                today={FLASHCARDS_TODAY}
+                sets={SETS}
+                dispatch={still}
+                progress={null}
+                running={false}
+                notice={null}
+                onPlay={still}
+                onPlayDue={playDue}
+                onBuild={still}
+              />
+            </div>
+          </StudyShell>
         )}
         <div ref={pointer} className={POINTER}>
           <Arrow />

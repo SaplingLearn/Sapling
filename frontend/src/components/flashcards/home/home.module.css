@@ -1,12 +1,11 @@
 @layer components {
-/* The Flashcards home and builder.
+/* The Flashcards builder, and what the list page keeps from the old home.
 
-   HOME: one olive hero that asks what to study, then the student's sets as
-   decks (paper cards under a band of their own colour, on a coloured stack,
-   with a play button) and, while decks are ticked,
-   a dark mix bar floating over the bottom. It is the one place on the page
-   that leads with colour; every colour is an app token (globals.css) or a
-   tint of one.
+   The olive "What do you want to practice?" hero (Hero.tsx, in the list's
+   "Make cards" dialog, inside a .home so its container queries apply) and
+   the dark mix bar that floats over the bottom of the list while sets are
+   ticked (SetRow.tsx). Every colour is an app token (globals.css) or a tint
+   of one.
 
    BUILD (further down): the concept map and tray, in the Study hub's plainer
    language: sections open on the page, told apart by hairlines, micro labels
@@ -17,14 +16,9 @@
 
 .home {
   /* Sizes with no step on the type / radius scales, named so they are not
-     anonymous: the hero's title and figures, the deck's faint count numeral,
-     and the mix bar's corner. */
+     anonymous: the hero's title and figures. */
   --fc-hero-title-size: 24px;
   --fc-stat-size: 28px;
-  --fc-motif-size: 104px;
-  --fc-mix-radius: 12px;
-  /* The floating mix bar's lift: deeper than --shadow-lg, in its ink. */
-  --fc-mix-shadow: 0 12px 30px color-mix(in srgb, var(--sap-900) 30%, transparent);
   /* A hairline on the olive hero. */
   --fc-hero-rule: color-mix(in srgb, var(--sidenav-fg) 22%, transparent);
   container-type: inline-size;
@@ -95,21 +89,10 @@
 /* Text on the olive hero is the rail's white (4.85:1 on --sidenav-bg); a chip
    darkens the olive (6.11:1, 7.05:1 hovered) rather than lightening it (A135). */
 
-/* ── your sets: the deck grid ────────────────────────────────────────────── */
+/* ── palettes ─────────────────────────────────────────────────────────── */
 
-/* The bottom padding is the mix bar's room: always there, so the bar lays
-   over the page instead of pushing it. */
-.sets { padding-bottom: var(--sp-32); }
-.setsHead { display: flex; align-items: center; gap: var(--sp-5); margin: var(--sp-12) 0 var(--sp-6); }
-.setsHint { margin-left: auto; font-size: var(--fs-sm); color: var(--text-dim); }
-.decks {
-  list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-14) var(--sp-8);
-}
-
-/* A deck: a paper card with a band of its own colour across the top, on two
-   layers in that colour, so it reads as a coloured stack without being tinted
-   edge to edge.
+/* The builder's columns (and the tray's bar of them) each wear a palette
+   (decksModel.ts `columnPalette`).
 
    Five palettes, each three stops (and what sits on the band):
      --deck       the band: a mid, saturated tone
@@ -119,16 +102,14 @@
      --deck-soft  the pale tint: back layer, chips, the bar's track
      --deck-ink   dark text and controls on paper and on the soft tint
    Every one is an app token or a mix of app tokens. */
-.deck { position: relative; height: 250px; }
-/* The builder's columns (and the tray's bar of them) wear the same palettes. */
-.deck, .column, .trayMixSeg {
+.column, .trayMixSeg {
   --deck: color-mix(in srgb, var(--sidenav-bg) 75%, var(--brand-forest));
   --deck-on: var(--text-on-fill);
   --deck-pill: color-mix(in srgb, var(--ink-900) 20%, transparent);
   --deck-soft: var(--sap-100);
   --deck-ink: var(--brand-forest);
 }
-.deck[data-palette="blue"], .column[data-palette="blue"], .trayMixSeg[data-palette="blue"] {
+.column[data-palette="blue"], .trayMixSeg[data-palette="blue"] {
   --deck: var(--info);
   --deck-soft: var(--info-soft);
   --deck-ink: color-mix(in srgb, var(--info) 75%, var(--text));
@@ -136,176 +117,22 @@
 /* A deep ochre (amber deepened with brown): every band carries white text
    and white controls (4.8:1 here), so no palette is the odd one out. The soft
    wash is a fifth of --state-progress, which keeps --deck-ink on it at 4.96:1. */
-.deck[data-palette="amber"], .column[data-palette="amber"], .trayMixSeg[data-palette="amber"] {
+.column[data-palette="amber"], .trayMixSeg[data-palette="amber"] {
   --deck: color-mix(in srgb, var(--c-amber) 60%, var(--c-brown));
   --deck-soft: color-mix(in srgb, var(--state-progress) 20%, var(--bg-panel));
   --deck-ink: color-mix(in srgb, var(--deck) 80%, var(--text));
 }
 /* The plum pair the Study hub uses for its quiz tool. */
-.deck[data-palette="plum"], .column[data-palette="plum"], .trayMixSeg[data-palette="plum"] {
+.column[data-palette="plum"], .trayMixSeg[data-palette="plum"] {
   --deck: var(--tool-quiz);
   --deck-soft: var(--tool-quiz-soft);
   --deck-ink: color-mix(in srgb, var(--tool-quiz) 85%, var(--text));
 }
-.deck[data-palette="clay"], .column[data-palette="clay"], .trayMixSeg[data-palette="clay"] {
+.column[data-palette="clay"], .trayMixSeg[data-palette="clay"] {
   --deck: color-mix(in srgb, var(--err) 65%, var(--warn));
   --deck-soft: color-mix(in srgb, var(--err-soft) 70%, var(--warn-soft));
   --deck-ink: color-mix(in srgb, var(--err) 70%, var(--text));
 }
-
-/* Two offset layers behind the face, in the deck's colour: the back one the
-   soft stop, the nearer one a stronger mix. */
-.layer {
-  position: absolute; left: 18px; right: 18px; top: 0; height: 100%; border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--deck) 30%, var(--deck-soft));
-  transform: translateY(12px);
-  transition: transform var(--dur) var(--ease);
-}
-.layerTwo {
-  left: 9px; right: 9px;
-  background: color-mix(in srgb, var(--deck) 62%, var(--deck-soft));
-  transform: translateY(6px);
-}
-.face {
-  position: absolute; inset: 0; display: flex; flex-direction: column;
-  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-panel);
-  transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur) var(--ease);
-}
-/* Hover or focus: the deck lifts and its layers fan out a little. */
-.deck:hover .face, .deck:focus-within .face { transform: translateY(-2px); }
-.deck:hover .layer, .deck:focus-within .layer { transform: translateY(15px) rotate(1.2deg); }
-.deck:hover .layerTwo, .deck:focus-within .layerTwo { transform: translateY(8px) rotate(-0.8deg); }
-.deckSel .face { box-shadow: 0 0 0 var(--sp-1) var(--deck-ink); }
-/* The deck that owns the open menu sits above the decks after it, whose
-   corners and rename fields are raised (--z-raised) in the same context. */
-.deckMenuOpen { z-index: calc(var(--z-raised) + 1); }
-.deck[data-busy] .face { opacity: 0.85; }
-/* The body is one button under everything else on the face. */
-.deckOpen {
-  position: absolute; inset: 0; z-index: 0;
-  border: 0; border-radius: var(--r-lg); background: transparent; cursor: pointer;
-}
-.deckOpen:focus-visible { outline: 2px solid var(--deck-ink); outline-offset: 2px; }
-
-/* The band: about 42% of the deck. */
-.band {
-  position: relative; flex: 0 0 104px; min-height: 0; overflow: hidden; pointer-events: none;
-  display: flex; flex-direction: column; padding: var(--sp-6) var(--sp-7) var(--sp-6);
-  /* The face's corner less its 1px border, so the band fills it. */
-  --band-radius: calc(var(--r-lg) - 1px);
-  border-radius: var(--band-radius) var(--band-radius) 0 0;
-  background: var(--deck); color: var(--deck-on);
-}
-/* The card count as a big faint numeral bleeding off the bottom right. */
-.band .motif {
-  position: absolute; right: -4px; bottom: -30px;
-  font-size: var(--fc-motif-size); font-weight: 600; line-height: 1; letter-spacing: -0.04em;
-  color: var(--deck-on); opacity: 0.12; user-select: none;
-}
-/* The tag's row; its right end is the corner's (menu, tick). */
-.bandTop { position: relative; display: flex; align-items: center; min-height: 22px; padding-right: var(--sp-28); }
-.deckTag {
-  min-width: 0; padding: var(--sp-1) var(--sp-4); border-radius: var(--r-full);
-  background: var(--deck-pill); color: var(--deck-on);
-  font-family: var(--font-sans); font-size: var(--fs-sm); letter-spacing: 0.01em;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.band .deckName {
-  position: relative; margin-top: auto;
-  font-size: var(--fs-xl); line-height: 1.2; letter-spacing: -0.01em; color: var(--deck-on);
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
-}
-
-/* Top right of the band: the "..." menu and the tick. */
-.corner { position: absolute; top: 11px; right: 12px; z-index: var(--z-raised); display: flex; align-items: center; gap: var(--sp-3); }
-.deckMenuOwner { position: relative; display: flex; flex-shrink: 0; }
-.deckMore {
-  width: 22px; height: 22px; padding: 0; display: grid; place-items: center;
-  border: 0; border-radius: var(--r-sm); background: var(--deck-pill); color: var(--deck-on); cursor: pointer;
-}
-.deckTick {
-  appearance: none; -webkit-appearance: none;
-  width: 20px; height: 20px; margin: 0; flex-shrink: 0; display: grid; place-items: center;
-  border: 1.5px solid var(--deck-on); border-radius: var(--r-sm); background: var(--deck-pill); cursor: pointer;
-}
-/* Ticked: filled, with the band's colour for the mark. */
-.deckTick:checked { background: var(--deck-on); }
-.deckTick:checked::after {
-  content: ""; width: 4px; height: 9px; margin-top: calc(-1 * var(--sp-1));
-  border: solid var(--deck); border-width: 0 2px 2px 0; transform: rotate(45deg);
-}
-.deckMore:focus-visible, .deckTick:focus-visible { outline: 2px solid var(--deck-on); outline-offset: 2px; }
-/* The tick and the menu show on hover or focus, and stay while in use. */
-.deckTick, .deckMore { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
-.deck:hover .deckTick, .deck:focus-within .deckTick, .deckTick:checked,
-.deck:hover .deckMore, .deck:focus-within .deckMore, .deckMore[aria-expanded="true"] { opacity: 1; }
-/* No hover to reveal them with: always there on touch. */
-@media (hover: none) {
-  .deckTick, .deckMore { opacity: 1; }
-}
-
-/* The paper body. Every row keeps its height whether or not a deck has
-   anything to put in it, so the decks of a row line up. */
-.deckBody {
-  position: relative; flex: 1; min-height: 0; pointer-events: none;
-  display: flex; flex-direction: column; padding: var(--sp-5) var(--sp-7) var(--sp-6);
-}
-.deckMeta { font-size: var(--fs-xs); line-height: 16px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* One line of chips. The model picks names that should fit; on a narrow deck
-   a chip shortens with an ellipsis and the "+N" keeps its place. */
-.peek { display: flex; gap: var(--sp-2); height: 20px; margin-top: var(--sp-4); overflow: hidden; }
-.peekChip, .peekMore {
-  height: 20px; padding: 0 var(--sp-4); border-radius: var(--r-full); flex-shrink: 0;
-  background: var(--deck-soft); color: var(--deck-ink);
-  font-size: var(--fs-xs); font-weight: 600; line-height: 20px; white-space: nowrap;
-}
-.peekChip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.peekMore { padding: 0 var(--sp-3); background: transparent; }
-.masteryBlock { margin-top: var(--sp-5); }
-.mastery { display: flex; height: 6px; overflow: hidden; border-radius: var(--r-full); background: var(--deck-soft); }
-/* Each tier's share comes from the deck (--share); a change of tier tweens. */
-.mastery i { display: block; width: var(--share, 0); height: 100%; transition: width var(--dur-slow) var(--ease-out); }
-.mastery i[data-kind="mastered"], .legendDot[data-kind="mastered"] { background: var(--state-mastery); }
-.mastery i[data-kind="learning"], .legendDot[data-kind="learning"] { background: var(--state-progress); }
-.mastery i[data-kind="struggling"], .legendDot[data-kind="struggling"] { background: var(--state-struggle); }
-.legend {
-  display: flex; gap: var(--sp-5); height: 15px; margin-top: var(--sp-2); overflow: hidden;
-  font-size: var(--fs-2xs); line-height: 15px; color: var(--text-muted); white-space: nowrap;
-}
-.legendItem { display: inline-flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; }
-.legendDot { width: 6px; height: 6px; border-radius: 50%; }
-/* W8.4: bar = map tiers, not card-session mastery. */
-.mapHint {
-  margin: var(--sp-2) 0 0; font-size: var(--fs-2xs); line-height: 1.3; color: var(--text-dim);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.deckFoot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 34px; }
-.deckFact { min-width: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.deckFactUrgent { color: var(--warn); }
-.play {
-  width: 34px; height: 34px; flex-shrink: 0; display: grid; place-items: center; pointer-events: auto;
-  border: 0; border-radius: 50%; background: var(--deck-ink); color: var(--bg-panel); cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
-}
-.play svg { margin-left: var(--sp-1); }
-.play:hover:not(:disabled) { transform: scale(1.08); }
-.play:active:not(:disabled) { transform: scale(0.96); transition-duration: var(--dur-instant); }
-.play:disabled { background: var(--bg-subtle); color: var(--ink-400); cursor: not-allowed; }
-.play:focus-visible { outline: 2px solid var(--deck-ink); outline-offset: 2px; }
-
-/* The last cell: build a set by hand. */
-.deckNew {
-  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2);
-  border: 1.5px dashed var(--border-strong); border-radius: var(--r-lg); background: transparent;
-  font: inherit; font-size: var(--fs-md); font-weight: 600; color: var(--text-dim); text-align: center; cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
-}
-.deckNew small { font-size: var(--fs-sm); font-weight: 400; color: var(--text-muted); }
-.deckNew:hover { border-color: var(--brand-forest); color: var(--brand-forest); background: var(--sap-50); }
-.deckGhost { border-radius: var(--r-lg); }
-
-/* Which concept is being made, or why nothing started. */
-.deckStatus { margin: var(--sp-8) 0 0; min-height: 17px; font-size: var(--fs-sm); line-height: 17px; color: var(--text-dim); }
 
 /* ── the mix bar ─────────────────────────────────────────────────────────── */
 
@@ -320,6 +147,9 @@
   to   { opacity: 1; transform: none; }
 }
 .mix {
+  /* The bar's corner, and its lift: deeper than --shadow-lg, in its ink. */
+  --fc-mix-radius: 12px;
+  --fc-mix-shadow: 0 12px 30px color-mix(in srgb, var(--sap-900) 30%, transparent);
   position: absolute; bottom: 18px; max-width: 100%; pointer-events: auto;
   display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: var(--sp-4) var(--sp-5);
   padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-8); border-radius: var(--fc-mix-radius);
@@ -342,36 +172,12 @@
    (--ink-300), never an opacity. */
 .mixBtn:disabled, .mixPrimary:disabled { background: color-mix(in srgb, var(--text-on-fill) 14%, transparent); color: var(--ink-300); cursor: not-allowed; }
 
-@keyframes fcPop {
-  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
-  to   { opacity: 1; transform: none; }
-}
-.menu {
-  position: absolute; right: 0; top: calc(100% + 4px); z-index: var(--z-popover);
-  min-width: 180px; padding: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-1);
-  background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--r-md);
-  box-shadow: var(--shadow-lg);
-  animation: fcPop var(--dur-fast) var(--ease-out) both; transform-origin: top right;
-}
-.menuItem {
-  height: 32px; padding: 0 var(--sp-4); border: 0; border-radius: var(--r-sm); background: transparent;
-  font: inherit; font-size: var(--fs-md); font-weight: 600; color: var(--text);
-  text-align: left; white-space: nowrap; cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease);
-}
-.menuItem:hover { background: var(--bg-subtle); }
-.menuDanger { color: var(--err); }
-.menuArmed, .menuArmed:hover { background: var(--err-soft); }
-
-/* Renaming a deck in place: the field takes the name's spot on the band. */
-.rename { position: relative; z-index: var(--z-raised); display: flex; margin-top: auto; pointer-events: auto; }
 .field {
   width: 100%; min-width: 0; box-sizing: border-box; height: 36px; padding: 0 var(--sp-5);
   border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--bg-input);
   font: inherit; font-size: var(--fs-md); color: var(--text);
 }
 .field::placeholder { color: var(--text-muted); }
-.rename .field { height: 32px; }
 
 .quiet { margin: 0; font-size: var(--fs-md); color: var(--text-muted); }
 .quiet a { color: var(--brand-forest); font-weight: 600; }
@@ -522,31 +328,19 @@
   .tray { position: static; padding: var(--sp-8) 0 0; border-left: 0; border-top: 1px solid var(--border); }
 }
 
-/* The decks: four across on a wide page, fewer as it narrows. */
-@container fchome (max-width: 1000px) {
-  .decks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 /* The figures drop under the prompt, across a hairline. */
 @container fchome (max-width: 760px) {
   .hero { grid-template-columns: minmax(0, 1fr); gap: var(--sp-7); padding: var(--sp-9) var(--sp-9) var(--sp-8); }
   .stats { padding: var(--sp-7) 0 0; border-left: 0; border-top: 1px solid var(--fc-hero-rule); }
-  .decks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .setsHint { display: none; }
 }
 @container fchome (max-width: 460px) {
-  .decks { grid-template-columns: minmax(0, 1fr); }
   .prompt { flex-direction: column; }
   .promptGo { justify-content: center; }
   .promptField { flex: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mix, .menu { animation: none; }
-  .mastery i { transition: none; }
-  .face, .layer, .play, .deckTick, .deckMore { transition: none; }
-  .deck:hover .face, .deck:focus-within .face, .play:hover:not(:disabled), .play:active:not(:disabled) { transform: none; }
-  .deck:hover .layer, .deck:focus-within .layer { transform: translateY(12px); }
-  .deck:hover .layerTwo, .deck:focus-within .layerTwo { transform: translateY(6px); }
+  .mix { animation: none; }
 }
 
 }

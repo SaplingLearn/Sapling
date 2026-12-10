@@ -1,6 +1,6 @@
 /**
- * The home's rules, without rendering: a deck's colour and mastery shares,
- * which decks there are, what ticked decks come to, and the hero's examples.
+ * The list's rules, without rendering: the builder's colours, which decks
+ * there are, what ticked decks come to, and Make cards' examples.
  */
 import { describe, it, expect } from "vitest";
 import type { FlashcardSet } from "@/lib/flashcardSetsApi";
@@ -10,11 +10,9 @@ import {
   DUE_DECK_ID,
   PALETTES,
   PALETTE_ALL,
-  PALETTE_DUE,
   buildDecks,
   columnPalette,
   selectionMix,
-  setPalettes,
   SET_PALETTES,
   examplePrompts,
   firstUnit,
@@ -26,7 +24,6 @@ import {
 import { homeModel, type Card } from "./flashcardsModel";
 
 const NOW = Date.parse("2026-11-12T12:00:00Z");
-const TODAY = new Date(2026, 10, 12);
 const PAST = "2026-11-11T09:00:00Z";
 
 const concept = (id: string, name: string, st: Status = "new", group = "Foundations", step = 0): Concept => ({
@@ -52,28 +49,12 @@ const EXAMS = [{ id: "e0", title: "Midterm 1", iso: "2026-10-01" }, { id: "e1", 
 const modelOf = (cards: Card[], concepts = CONCEPTS) =>
   homeModel({ cards, courseId: "c1", courseName: "Intro to CS", concepts, now: NOW });
 const decksOf = (sets: FlashcardSet[] | null, cards = CARDS, concepts = CONCEPTS) =>
-  buildDecks({ sets, model: modelOf(cards, concepts), concepts, exams: EXAMS, courseLabel: "CS101", today: TODAY });
+  buildDecks({ sets, model: modelOf(cards, concepts), exams: EXAMS, courseLabel: "CS101" });
 
 describe("a deck's colour", () => {
-  const made = (id: string, day: number) => ({ id, created_at: `2026-11-${String(day).padStart(2, "0")}T00:00:00Z` });
-
-  it("sets take the colours in turn in the order they were made, never the olive of the everything deck", () => {
-    const sets = [made("a", 1), made("b", 2), made("c", 3), made("d", 4), made("e", 5), made("f", 6)];
-    const palettes = setPalettes(sets);
-    expect(sets.map(s => palettes.get(s.id))).toEqual(["blue", "amber", "plum", "clay", "blue", "amber"]);
+  it("the set colours are palettes the stylesheet has, and not the olive of Your own", () => {
     expect(SET_PALETTES).not.toContain(PALETTE_ALL);
     for (const p of SET_PALETTES) expect(PALETTES).toContain(p);
-  });
-
-  it("does not depend on the order the list arrives in, and a new set leaves the others alone", () => {
-    const sets = [made("a", 1), made("b", 2), made("c", 3)];
-    const before = setPalettes(sets);
-    expect(setPalettes([...sets].reverse())).toEqual(before);
-    const after = setPalettes([made("z", 9), ...sets]);
-    for (const s of sets) expect(after.get(s.id)).toBe(before.get(s.id));
-    expect(after.get("z")).toBe("clay");
-    // Made at the same moment: the id settles it.
-    expect([...setPalettes([made("y", 1), made("x", 1)]).entries()]).toEqual([["x", "blue"], ["y", "amber"]]);
   });
 
   it("the builder's columns take the set colours left to right, and Your own is olive", () => {
@@ -94,10 +75,6 @@ describe("a deck's colour", () => {
       { palette: "green", label: "Your own", count: 1 },
     ]);
   });
-
-  it("the automatic decks keep theirs: olive for everything, clay for due", () => {
-    expect([PALETTE_ALL, PALETTE_DUE]).toEqual(["green", "clay"]);
-  });
 });
 
 describe("the decks", () => {
@@ -109,49 +86,36 @@ describe("the decks", () => {
   it("the everything deck covers the whole map, is not stored, and never generates", () => {
     const all = decksOf([])[0];
     expect(all).toMatchObject({
-      kind: "all", name: "All of CS101", tag: "everything", set: null, palette: PALETTE_ALL,
+      kind: "all", name: "All of CS101", tag: null, set: null,
       names: ["Variables", "Pointers", "Recursion", "Sorting", "CS Basics"],
-      meta: "5 concepts · 5 cards", cards: 5, generate: [], onlyDue: false,
+      cards: 5, generate: [], onlyDue: false,
     });
-    expect(all.mastery).toEqual({ mastered: 1, learning: 1, struggling: 1, total: 5 });
-    // Sorting is the one concept with no cards.
-    expect(all.fact).toEqual({ text: "1 concept needs cards", urgent: false });
-    expect(all.peek).toEqual({ shown: ["Variables", "Pointers", "Recursion"], more: 2 });
     // With no concepts the map is the decks the cards make, and that is "everything".
     expect(decksOf([], CARDS, [])[0].names).toEqual(["CS Basics", "Pointers", "Recursion", "Variables"]);
   });
 
   it("there is no everything deck when the map is empty, and it is named plainly with no course", () => {
     expect(decksOf([], [], [])).toEqual([]);
-    const loose = buildDecks({ sets: null, model: homeModel({ cards: CARDS, courseId: "", concepts: [], now: NOW }), concepts: [], exams: [], courseLabel: "", today: TODAY });
+    const loose = buildDecks({ sets: null, model: homeModel({ cards: CARDS, courseId: "", concepts: [], now: NOW }), exams: [], courseLabel: "" });
     expect(loose.map(d => d.name)).toEqual(["All your cards"]);
   });
 
-  it("a saved set's deck has its names as the map spells them, its counts, shares, exam and options", () => {
+  it("a saved set's deck has its names as the map spells them, its cards, exam and options", () => {
     const deck = decksOf([set({ options: { only_due: true, shuffle: false } })])[1];
     expect(deck).toMatchObject({
       kind: "set", id: "s1", name: "Midterm crunch", tag: "Midterm 2",
       names: ["Variables", "Recursion", "Graphs"], generate: ["Variables", "Recursion", "Graphs"],
-      meta: "3 concepts · 3 cards", cards: 3, palette: "blue", shuffle: false,
+      cards: 3, shuffle: false,
       // "Only what's due" means nothing while due dates are not tracked.
       onlyDue: false,
     });
-    expect(deck.mastery).toEqual({ mastered: 1, learning: 0, struggling: 1, total: 3 });
-    expect(deck.peek).toEqual({ shown: ["Variables", "Recursion", "Graphs"], more: 0 });
-    // Its exam is nine days off: that is its fact, ahead of "Graphs needs cards".
-    expect(deck.fact).toEqual({ text: "Exam in 9 days", urgent: false });
     expect(deck.set?.id).toBe("s1");
   });
 
-  it("a set whose exam is gone has no tag, and says what it does know", () => {
+  it("a set whose exam is gone has no tag; a past exam still names it", () => {
     expect(decksOf([set({ exam_id: "deleted" })])[1].tag).toBeNull();
-    const plain = decksOf([set({ exam_id: null })])[1];
-    expect(plain.tag).toBeNull();
-    expect(plain.fact).toEqual({ text: "1 concept needs cards", urgent: false });
-    // A past exam still names the set, but is not counted down to.
-    const past = decksOf([set({ exam_id: "e0", concepts: ["Variables"] })])[1];
-    expect(past.tag).toBe("Midterm 1");
-    expect(past.fact).toBeNull();
+    expect(decksOf([set({ exam_id: null })])[1].tag).toBeNull();
+    expect(decksOf([set({ exam_id: "e0", concepts: ["Variables"] })])[1].tag).toBe("Midterm 1");
   });
 
   it("a due deck leads, only when due dates are tracked and something is due", () => {
@@ -159,11 +123,7 @@ describe("the decks", () => {
     const decks = decksOf([set({ options: { only_due: true, shuffle: true } })], due);
     expect(decks.map(d => d.id)).toEqual([DUE_DECK_ID, ALL_DECK_ID, "s1"]);
     expect(decks[0]).toMatchObject({
-      kind: "due", name: "Due today", tag: "due", meta: "2 cards", cards: 2, names: [], palette: PALETTE_DUE,
-      // A peek at what is due, and how those concepts are going; no fact.
-      peek: { shown: ["Variables", "Recursion"], more: 0 },
-      mastery: { mastered: 1, learning: 0, struggling: 1, total: 2 },
-      fact: null,
+      kind: "due", name: "Due today", tag: null, cards: 2, names: [],
       // #866 K53: it plays in the server's review order (most at risk first)
       onlyDue: true, shuffle: false,
     });
@@ -171,7 +131,7 @@ describe("the decks", () => {
     expect(mixable(decks[1])).toBe(true);
     // Due dates are tracked now, so the set's own option holds.
     expect(decks[2].onlyDue).toBe(true);
-    expect(decks[2].meta).toBe("3 concepts · 2 cards · 2 due");
+    expect(decks[2].cards).toBe(2);
 
     const later = [card("v1", "Variables", { due_at: "2026-12-01T00:00:00Z" })];
     expect(decksOf([], later).map(d => d.id)).toEqual([ALL_DECK_ID]);
