@@ -212,6 +212,13 @@ NEWSLETTER_SUBSCRIBE = abuse_limit(
     "newsletter", limit=30, window_sec=_HOUR,
     detail="We've received a lot of sign-ups from this connection.",
 )
+#: GET /api/journal and /api/journal/{slug} (the landing site's /news): reads
+#: with no write behind them, cached for a minute by browsers and five at a
+#: shared cache, so this only stops a scraper hammering the database.
+JOURNAL_READ = abuse_limit(
+    "journal-read", limit=300, window_sec=_MINUTE,
+    detail="We're getting a lot of requests from this connection.",
+)
 
 # The same routes when the caller's address is not a public one: behind a
 # proxy that uvicorn has not been told to trust, every caller arrives from the
@@ -225,4 +232,8 @@ CAREERS_APPLY_SHARED = abuse_limit(
 NEWSLETTER_SUBSCRIBE_SHARED = abuse_limit(
     "newsletter-shared", limit=600, window_sec=_HOUR,
     detail="We're receiving a lot of sign-ups right now.",
+)
+JOURNAL_READ_SHARED = abuse_limit(
+    "journal-read-shared", limit=3000, window_sec=_MINUTE,
+    detail="We're getting a lot of requests right now.",
 )

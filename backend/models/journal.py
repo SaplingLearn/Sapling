@@ -1,0 +1,123 @@
+"""The Sapling Journal's article contract (the /news articles on the landing
+site), mirroring `frontend/src/lib/landing/journalArticles.ts`.
+
+The wire shape is the frontend's own, camelCase keys included: `cat` (the DB
+column is `category`) and `publishedAt` (an ISO `YYYY-MM-DD`). Bodies are typed
+blocks, never markup, so the article page owns all presentation. The motif
+set belongs to the frontend (`components/journal/ArticleArt.tsx`), so a motif
+is any short name here.
+
+`JournalArticle` is what GET /api/journal serves; `JournalArticleWrite` is the
+admin upsert body (everything but the slug, which is the path, plus
+`published`). The table's CHECKs
+(`db/migrations/20261210040046_journal_articles.sql`) hold the same slug,
+category, art and body-is-an-array rules.
+"""
+from __future__ import annotations
+
+import datetime as dt
+from typing import Annotated, Literal, Optional, Union, get_args
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+ArticleCategory = Literal["founding", "perspective", "product", "release"]
+CATEGORIES: tuple[str, ...] = get_args(ArticleCategory)
+
+#: Lowercase kebab: the URL segment of /news/[slug] and the table's key.
+SLUG_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
+SLUG_MAX = 120
+
+TAG_MAX = 40
+TITLE_MAX = 200
+DECK_MAX = 600
+TEXT_MAX = 5000
+ITEM_MAX = 1000
+ITEMS_MAX = 50
+BLOCKS_MAX = 200
+SRC_MAX = 500
+MOTIF_MAX = 40
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class HeadingBlock(_Strict):
+    t: Literal["h2"]
+    text: str = Field(min_length=1, max_length=TEXT_MAX)
+
+
+class ParagraphBlock(_Strict):
+    t: Literal["p"]
+    text: str = Field(min_length=1, max_length=TEXT_MAX)
+
+
+class ListBlock(_Strict):
+    t: Literal["ul"]
+    items: list[Annotated[str, Field(min_length=1, max_length=ITEM_MAX)]] = Field(
+        min_length=1, max_length=ITEMS_MAX,
+    )
+
+
+ArticleBlock = Annotated[Union[HeadingBlock, ParagraphBlock, ListBlock], Field(discriminator="t")]
+
+
+class PhotoArt(_Strict):
+    kind: Literal["photo"]
+    #: A site path (`/journal-founding.png`). Only site paths: the frontend
+    #: renders photos with next/image, which has no remotePatterns, so an
+    #: external URL would fail to render.
+    src: str = Field(min_length=1, max_length=SRC_MAX)
+
+    @field_validator("src")
+    @classmethod
+    def _site_path(cls, v: str) -> str:
+        if v.startswith("/") and not v.startswith("//"):
+            return v
+        raise ValueError("src must be a site path (/...)")
+
+
+class MotifArt(_Strict):
+    kind: Literal["motif"]
+    motif: str = Field(min_length=1, max_length=MOTIF_MAX)
+
+
+ArticleArt = Annotated[Union[PhotoArt, MotifArt], Field(discriminator="kind")]
+
+
+class _ArticleFields(_Strict):
+    tag: str = Field(min_length=1, max_length=TAG_MAX)
+    cat: ArticleCategory
+    publishedAt: dt.date
+    art: ArticleArt
+    title: str = Field(min_length=1, max_length=TITLE_MAX)
+    deck: str = Field(min_length=1, max_length=DECK_MAX)
+    body: list[ArticleBlock] = Field(default_factory=list, max_length=BLOCKS_MAX)
+
+    @field_validator("tag", "title", "deck")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("must not be blank")
+        return v
+
+
+class JournalArticle(_ArticleFields):
+    """One article as the frontend reads it."""
+
+    slug: str = Field(pattern=SLUG_PATTERN, max_length=SLUG_MAX)
+
+
+class JournalArticleWrite(_ArticleFields):
+    """The admin upsert body. The slug is the path; one in the body must match it."""
+
+    slug: Optional[str] = None
+    published: bool = False
+
+
+class AdminJournalArticle(JournalArticle):
+    """An article as the admin list shows it: drafts included."""
+
+    published: bool
+    createdAt: Optional[str] = None
+    updatedAt: Optional[str] = None

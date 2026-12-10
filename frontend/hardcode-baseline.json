@@ -52,7 +52,7 @@
     "src/components/graph/CoursesKey.tsx::tw-arbitrary": 10,
     "src/components/growth/BadgeArt.tsx::color": 88,
     "src/components/growth/levels.ts::color": 24,
-    "src/components/journal/ArticleArt.tsx::color": 60,
+    "src/components/journal/ArticleArt.tsx::color": 10,
     "src/components/journal/ArticleArt.tsx::tw-arbitrary": 4,
     "src/components/legal/LegalDocumentPage.tsx::inline-style": 3,
     "src/components/legal/LegalDocumentPage.tsx::tw-arbitrary": 11,

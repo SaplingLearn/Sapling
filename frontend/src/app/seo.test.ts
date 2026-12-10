@@ -31,11 +31,24 @@ vi.mock('next/navigation', () => ({
   }),
 }));
 
+// The journal comes from the backend (lib/journal/server.ts); these tests
+// read it from fixtures. `journalReachable` false plays an unreachable API.
+let journalReachable = true;
+vi.mock('@/lib/journal/server', async () => {
+  const { JOURNAL_FIXTURES } = await import('@/test-utils/journalFixtures');
+  return {
+    getJournalArticles: vi.fn(async () => (journalReachable ? JOURNAL_FIXTURES : [])),
+    getJournalArticle: vi.fn(async (slug: string) =>
+      journalReachable ? JOURNAL_FIXTURES.find(a => a.slug === slug) ?? null : null,
+    ),
+  };
+});
+
 import type { Metadata } from 'next';
 import { metadata as rootMetadata } from './layout';
 import SlugPage, { generateMetadata as slugMetadata } from './(public)/careers/[slug]/page';
 import { JOBS } from './(public)/careers/jobs';
-import { JOURNAL_ARTICLES } from '@/lib/landing/journalArticles';
+import { JOURNAL_FIXTURES } from '@/test-utils/journalFixtures';
 import robots from './robots';
 import sitemap from './sitemap';
 import manifest from './manifest';
@@ -76,6 +89,7 @@ async function metadataFor(segment: string): Promise<Metadata | undefined> {
 const ENV_KEYS = ['DEPLOY_ENV', 'NEXT_PUBLIC_SITE_URL'] as const;
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
+  journalReachable = true;
   for (const k of ENV_KEYS) {
     saved[k] = process.env[k];
     delete process.env[k];
@@ -137,7 +151,7 @@ describe('#171 #616 per-page metadata', () => {
     expect(titles).not.toContain(String(rootMetadata.title));
   });
 
-  it.each(JOURNAL_ARTICLES.map(a => a.slug))('/news/%s canonicalises to itself', async slug => {
+  it.each(JOURNAL_FIXTURES.map(a => a.slug))('/news/%s canonicalises to itself', async slug => {
     const { generateMetadata } = await import('./(public)/news/[slug]/page');
     const meta = await generateMetadata({ params: Promise.resolve({ slug }) });
     expect(meta.alternates?.canonical).toBe(`/news/${slug}`);
@@ -173,6 +187,25 @@ describe('#187 careers hard 404', () => {
   });
 });
 
+describe('/news/[slug] from the journal API', () => {
+  it('prerenders the published slugs, and none (all on demand) when the API is down', async () => {
+    const { generateStaticParams, dynamicParams } = await import('./(public)/news/[slug]/page');
+    expect(dynamicParams).toBe(true);
+    expect(await generateStaticParams()).toEqual(JOURNAL_FIXTURES.map(a => ({ slug: a.slug })));
+    journalReachable = false;
+    expect(await generateStaticParams()).toEqual([]);
+  });
+
+  it('renders a known slug and calls notFound() for an unknown one', async () => {
+    const { default: ArticlePage, generateMetadata } = await import('./(public)/news/[slug]/page');
+    expect(await ArticlePage({ params: Promise.resolve({ slug: JOURNAL_FIXTURES[0].slug }) })).toBeTruthy();
+    await expect(ArticlePage({ params: Promise.resolve({ slug: 'no-such-post' }) })).rejects.toBe(NOT_FOUND);
+    const meta = await generateMetadata({ params: Promise.resolve({ slug: 'no-such-post' }) });
+    expect(String(meta.title)).toBe('Article not found');
+    expect(meta.alternates).toBeUndefined();
+  });
+});
+
 describe('#170 robots / sitemap / manifest', () => {
   it('robots allows the public surface and blocks the app shell', () => {
     const r = robots();
@@ -196,18 +229,26 @@ describe('#170 robots / sitemap / manifest', () => {
     expect(rules.every(rule => !rule?.allow)).toBe(true);
   });
 
-  it('sitemap enumerates every public route, with the job and article slugs (#616)', () => {
-    const urls = sitemap().map(e => e.url);
+  it('sitemap enumerates every public route, with the job and article slugs (#616)', async () => {
+    const urls = (await sitemap()).map(e => e.url);
     const base = resolveSiteUrl(process.env);
     expect(urls).toContain(`${base}/`);
     // Derived from the tree, so a new public page is missing here until it is
     // added — the four that shipped unlisted are what #616 is about.
     for (const segment of PUBLIC_SEGMENTS) expect(urls).toContain(`${base}/${segment}`);
     for (const job of JOBS) expect(urls).toContain(`${base}/careers/${job.slug}`);
-    for (const article of JOURNAL_ARTICLES) expect(urls).toContain(`${base}/news/${article.slug}`);
+    for (const article of JOURNAL_FIXTURES) expect(urls).toContain(`${base}/news/${article.slug}`);
     expect(new Set(urls).size).toBe(urls.length); // no URL listed twice
     // Nothing private leaks into the sitemap.
     expect(urls.some(u => u.includes('/dashboard'))).toBe(false);
+  });
+
+  it('sitemap still lists every static route when the journal API cannot answer', async () => {
+    journalReachable = false;
+    const urls = (await sitemap()).map(e => e.url);
+    const base = resolveSiteUrl(process.env);
+    for (const segment of PUBLIC_SEGMENTS) expect(urls).toContain(`${base}/${segment}`);
+    expect(urls.some(u => u.includes('/news/'))).toBe(false);
   });
 
   it('manifest carries identity, colors and icons', () => {

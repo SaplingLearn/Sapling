@@ -362,6 +362,8 @@ SKIP_PREFIXES: dict[str, str] = {
 NOT_WALKED: dict[str, str] = {
     "/api/auth/test-login": "mints sessions; the walk's own sign-in",
     "/api/auth/logout": "revokes every session of the reader mid-walk",
+    "/api/journal/{slug}": "public /news article: published non-user content (journal_articles); "
+                           "the list GET /api/journal is walked",
 }
 
 # Query/body field names that make a route search for something: the walk
