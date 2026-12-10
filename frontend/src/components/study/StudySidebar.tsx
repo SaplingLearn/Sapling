@@ -5,7 +5,8 @@
  * its quizzes and homework (./sidebarModel.ts decides the grouping). The
  * selected row is the hub's `st.exam`: the readiness block, Up Next and the
  * concept list all follow it. A dashed button opens the dates editor on a new
- * row, and the day's goal sits at the foot.
+ * row ("Edit dates" under it opens it on the dates as they are, to change or
+ * remove one), and the day's goal sits at the foot.
  *
  * It replaced the exam tabs and the deadlines bell: every dated item the bell
  * listed is a row here. Homework is listed with its date but does not select
@@ -89,13 +90,16 @@ export interface StudySidebarProps {
   onSelect: (id: string) => void;
   /** Opens the dates editor on a new row. */
   onAdd: () => void;
+  /** Opens the dates editor on the course's dates as they are. */
+  onManage: () => void;
   daily: StudyDaily | null;
   onSaveGoal: (minutes: number) => Promise<boolean>;
 }
 
-export function StudySidebar({ courses, courseId, onPickCourse, courseNote, groups, selectedId, onSelect, onAdd, daily, onSaveGoal }: StudySidebarProps) {
+export function StudySidebar({ courses, courseId, onPickCourse, courseNote, groups, selectedId, onSelect, onAdd, onManage, daily, onSaveGoal }: StudySidebarProps) {
   const on = selectedId ?? ALL_TAB;
   const { count, pct } = groups.all;
+  const dated = groups.exams.length + groups.other.length > 0;
   return (
     // Its own column, past a hairline, once the hub is wide enough (StudyHub.tsx's
     // container); above the rest, full width, on a narrow one.
@@ -119,6 +123,12 @@ export function StudySidebar({ courses, courseId, onPickCourse, courseNote, grou
         <PlusIcon />
         Add an exam or quiz
       </button>
+      {dated && (
+        <button type="button" onClick={onManage}
+          className="mt-1 h-7 cursor-pointer self-center rounded-sm border-0 bg-transparent px-2 text-sm font-semibold text-text-muted transition-colors duration-(--dur-fast) hover:bg-bg-subtle hover:text-text">
+          Edit dates
+        </button>
+      )}
       <SidebarGoal daily={daily} onSave={onSaveGoal} />
     </div>
   );

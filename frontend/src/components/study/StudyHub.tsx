@@ -174,7 +174,7 @@ function HubPage(props: {
       <div className={cn(s.hubType, "flex flex-col gap-6 px-5 pt-2 pb-4 @3xl/hub:px-8 @3xl/hub:pt-4.5 @3xl/hub:pb-6 @4xl/hub:flex-row @4xl/hub:gap-8",
         nav.leaving && s.leaving)}>
         <StudySidebar courses={props.courses} courseId={cid} onPickCourse={props.onPickCourse} courseNote={courseNote}
-          groups={view.sidebar} selectedId={view.exam?.id ?? null} onSelect={selectExam} onAdd={() => editor.open(true)}
+          groups={view.sidebar} selectedId={view.exam?.id ?? null} onSelect={selectExam} onAdd={() => editor.open(true)} onManage={() => editor.open(false)}
           daily={records.daily} onSaveGoal={records.saveGoal} />
         <MainColumn {...props} view={view} nav={nav} />
         {editor.drafts && <DatesEditorModal editor={editor} drafts={editor.drafts} course={course} isMobile={isMobile} />}

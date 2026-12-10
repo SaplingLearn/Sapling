@@ -55,3 +55,13 @@ describe("RoadmapRing's tick", () => {
     expect(without.querySelectorAll("svg")).toHaveLength(1);
   });
 });
+
+describe("RoadmapRing small", () => {
+  it("draws the same ring at 18px for a one-line row", () => {
+    const box = render(<RoadmapRing concept={{ st: "progress", m: 50 }} small />).container;
+    const svg = box.querySelector("svg")!;
+    expect(svg.getAttribute("width")).toBe("18");
+    expect(svg.getAttribute("viewBox")).toBe("0 0 28 28");
+    expect(box.firstElementChild!.className).toContain("size-4.5");
+  });
+});

@@ -24,6 +24,7 @@ import {
   roadmapColumns,
   tileActionsHint,
   tileCardsLabel,
+  readinessMeta,
   upcomingOf,
   RECENT_MAX,
   type Draft,
@@ -577,5 +578,21 @@ describe("saveOutcome", () => {
     expect(planIsEmpty(plan(0))).toBe(true);
     expect(planIsEmpty(plan(1))).toBe(false);
     expect(planIsEmpty(plan(0, 1))).toBe(false);
+  });
+});
+
+describe("the line under the readiness label", () => {
+  const exam = { iso: "2026-11-18" };
+  it("is the concept count for the whole course", () => {
+    expect(readinessMeta(null, 4, false, TODAY)).toBe("4 concepts");
+    expect(readinessMeta(null, 1, false, TODAY)).toBe("1 concept");
+    expect(readinessMeta(null, 0, false, TODAY)).toBeNull();
+  });
+
+  it("is the exam's date, with the count only when the figure is the exam's own", () => {
+    expect(readinessMeta(exam, 2, true, TODAY)).toBe("Wed, Nov 18 · 2 concepts");
+    // Nothing linked (or not read yet): the figure is wider than the exam.
+    expect(readinessMeta(exam, 4, false, TODAY)).toBe("Wed, Nov 18");
+    expect(readinessMeta(exam, 0, true, TODAY)).toBe("Wed, Nov 18");
   });
 });
