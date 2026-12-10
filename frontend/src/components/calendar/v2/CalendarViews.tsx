@@ -194,10 +194,15 @@ function UndatedSection({ items, onOpen }: { items: CalItem[]; onOpen: ItemProps
   );
 }
 
+/** A date that came out of an uploaded syllabus (ItemCard's "From your syllabus"). */
+const fromSyllabus = (item: CalItem) => item.raw.source === "syllabus";
+
 export function AgendaView({ earlier, groups, undated = [], ...rest }: ItemProps & { earlier: CalItem[]; groups: AgendaGroup[]; undated?: CalItem[] }) {
   const [showEarlier, setShowEarlier] = React.useState(false);
+  // Whether a dated item on show is from a syllabus: the deadlines tour's words follow it.
+  const syllabus = groups.some((g) => g.items.some(fromSyllabus)) || (showEarlier && earlier.some(fromSyllabus));
   return (
-    <div className={styles.agenda} data-testid="calendar-agenda">
+    <div className={styles.agenda} data-testid="calendar-agenda" data-syllabus={syllabus || undefined}>
       {groups.length === 0 ? <p className={styles.nothing}>{VIEWS_COPY.nothingAhead}</p> : groups.map((g) => (
         <AgendaSection key={g.key} id={`calendar-${g.key}-h`} name={g.name} range={g.range} items={g.items} {...rest} />
       ))}

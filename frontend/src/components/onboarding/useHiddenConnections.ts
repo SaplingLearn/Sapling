@@ -35,6 +35,9 @@ interface Answer {
 }
 
 export function useHiddenConnections(userId: string): {
+  /** The account's flags, or null until they are in (or when there are none):
+   * the guided flow reads `guided_onboarding` from it (useGuidedFlow.ts). */
+  flags: FlagMap | null;
   /** For rendering. */
   hidden: Set<ConnKey>;
   /** The answer as of now, render or not: what the hand-off after the save uses. */
@@ -64,5 +67,5 @@ export function useHiddenConnections(userId: string): {
     () => hiddenConnections(latest.current && latest.current.userId === userId ? latest.current.flags : null),
     [userId],
   );
-  return { hidden, current };
+  return { flags, hidden, current };
 }

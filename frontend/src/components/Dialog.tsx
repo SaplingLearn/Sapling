@@ -58,10 +58,12 @@ export function useOverlayBehaviour({
       // Already in the panel: the student reached a control first (a list they
       // opened keeps its focus, and its Escape). Never take it from them.
       if (!panel || panel.contains(document.activeElement)) return;
+      // Without scrolling: the panel is still animating in, and a focus that
+      // scrolls would slide the page behind it sideways on a phone.
       const preferred = initialFocusRef?.current;
-      if (preferred) { preferred.focus(); return; }
+      if (preferred) { preferred.focus({ preventScroll: true }); return; }
       const focusable = panel.querySelector<HTMLElement>(FOCUSABLE);
-      (focusable ?? panel).focus();
+      (focusable ?? panel).focus({ preventScroll: true });
     }, 20);
 
     return () => {

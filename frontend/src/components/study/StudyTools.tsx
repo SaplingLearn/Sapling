@@ -54,7 +54,8 @@ export function StudyTools(props: StudyToolsProps) {
   const guide = guideTile({ guides: records.guides, courseId, exam, now: today, links });
   return (
     // Its own container: the two boxes sit side by side once IT is wide enough.
-    <section aria-label="Study tools" className="@container/tools flex min-w-0 flex-col gap-3">
+    // data-testid: the Study tour points at it (components/tour/tours.ts).
+    <section aria-label="Study tools" data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-3">
       <div className={cn("grid gap-3", quiz && "@lg/tools:grid-cols-2")}>
         {quiz && <ModeTile {...quiz} onNavigate={nav.leaveTo} />}
         <ModeTile {...cards} onNavigate={nav.leaveTo} />
