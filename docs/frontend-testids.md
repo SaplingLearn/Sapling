@@ -563,8 +563,8 @@ never collide in the DOM.
 | `dashboard-learn-next` / `dashboard-study-room` | the top-nav layout's Learn next card (`dashboard/LearnNextCard.tsx`) and its Study room button |
 | `dashboard-learn-next-item` | one Learn next recommendation, repeated with **no suffix** (an older server names no concept); carries `data-node-id` when the recommendation names its concept. With the learning loop on it opens the Tutor on that concept (`?concept=&course=`, #866 K05), otherwise main's `?topic=&mode=socratic` link |
 | `dashboard-getting-started` | the "Getting started" card (flag `guided_onboarding`; `dashboard/GettingStarted.tsx`), first in the right column in place of `dashboard-plan` for a new student until closed; `data-complete="true"` once every step is done |
-| `dashboard-getting-started-tour` | "Show me around" under the steps: runs the welcome tour again, at once (flag `guided_onboarding`) |
-| `dashboard-getting-started-step-{stepId}` | one step (`courses` / `file` / `tutor` / `quiz` / `deadlines`, suffixed with the step's fixed id); `data-state` is `done`, `next` or `todo` |
+| `dashboard-getting-started-tour` | "Show me around" under the steps: runs the whole welcome tour (`welcome`), at once. Nothing else starts it (flag `guided_onboarding`) |
+| `dashboard-getting-started-step-{stepId}` | one step (`file` / `tutor` / `study` / `deadlines`, suffixed with the step's fixed id, and before them `courses` only while the student has none); `data-state` is `done`, `next` or `todo`. `deadlines` is done once the student has opened the Calendar from it; the rest are ticked from their data |
 | `dashboard-getting-started-start-here` / `dashboard-getting-started-go` | the next step's "Start here" mark and its button |
 | `dashboard-getting-started-progress` / `dashboard-getting-started-close` / `dashboard-getting-started-finish` | the "N of M done" line, the close (X) button, and the all-done state's "Show today's plan" button |
 | `dashboard-graph` | the knowledge-map container on the phone and top-nav layouts (`screens/Dashboard.tsx`; the desktop sidebar layout's is `dashboard-stage-graph`) |
@@ -573,14 +573,17 @@ never collide in the DOM.
 ### `tour`
 
 The guided tours (flag `guided_onboarding`; `components/tour/`): a spotlight
-over the page with a card beside it, portalled to `<body>`. The dashboard's
-welcome runs once per device; each Getting started step that opens a page
-queues that page's tour. The steps point at the pages' own testids
+over the page with a card beside it, portalled to `<body>`. On the dashboard
+one pointer at the Getting started card's next step (`start`, a single step
+to act on) runs by itself, once per device; the whole welcome (`welcome`:
+hello, the steps, then that same step) runs only from "Show me around". Each
+Getting started step that opens a page queues that page's tour (`file`,
+`tutor`, `study`, `deadlines`). The steps point at the pages' own testids
 (`components/tour/tours.ts`).
 
 | testid | element |
 | --- | --- |
-| `tour` | the overlay root; `data-tour-step` is the step on screen, `data-phase` is `shown`, or `seeking` while the next target is found; `data-paused` while a menu, list or dialog the student opened is over the page; `data-center` on a welcome drawn in the middle of the screen (no spotlight). Inside a dialog the whole dialog stays clickable (its Cancel, its other pickers). It ends when what it is about leaves the page (the welcome, when Getting started is closed), gives up on a control that stays disabled (`DISABLED_MS`), and runs only in the tab whose Getting started step queued it |
+| `tour` | the overlay root; `data-tour-step` is the step on screen, `data-phase` is `shown`, or `seeking` while the next target is found; `data-paused` while a menu, list or dialog the student opened is over the page; `data-center` on a welcome drawn in the middle of the screen (no spotlight). Inside a dialog the whole dialog stays clickable (its Cancel, its other pickers). It ends when what it is about leaves the page (the pointer and the welcome, when Getting started is closed), gives up on a control that stays disabled (`DISABLED_MS`), and runs only in the tab whose Getting started step queued it. A step can wait on something still on the page with no time limit (`TourStep.pending`: the Library tour's last step waits for as long as the upload dialog is open) and can open a page once its control is used (`TourStep.thenGo`: that step's Done goes to `/dashboard`) |
 | `tour-card` | the step's card (`role="dialog"`, non-modal): progress, title, what to do. It takes focus on a step that explains (Enter on it moves on) |
 | `tour-spotlight` | the lit cut-out around the step's target (its shadow is the dim); no size on a welcome |
 | `tour-beacon` | the rings growing out of the control the student must use (`act` steps only); on the step's `press` control when the spotlight frames a bigger target, with `data-inside` |
@@ -597,11 +600,13 @@ distinguishable from a genuinely empty calendar).
 | `calendar-load-error` | the load-failure banner (`role="alert"`) rendered instead of the calendar when the initial assignments/courses fetch fails |
 | `calendar-load-retry` | the banner's "Try again" button — re-runs the load through the skeleton state |
 | `calendar-skeleton` | the Agenda-shaped skeleton (CalendarV2's default view) shown while the first load is in flight (`screens/CalendarSkeleton.tsx`) |
+| `calendar-screen` | the screen's root (`screens/Calendar.tsx`), around the skeleton, the banner or the calendar. `data-google` is `connected` or `off`, and absent until the Google Calendar status read has answered: the deadlines tour picks its steps by it |
 | `calendar-import-syllabus` | the header's "Import syllabus" button, which opens the upload modal (`upload-modal`) |
 | `calendar-v2` (`data-view` = `agenda` / `month` / `week` / `semester`) | the calendar's page (`calendar/v2/CalendarV2.tsx`); `calendar-view-{agenda,month,week,semester}` its view switch, `calendar-more` / `calendar-more-menu` / `calendar-add-date` the More menu, `calendar-courses` the course filter's dropdown button (`aria-expanded`) and `calendar-courses-menu` its list: `calendar-course-all` (`aria-pressed`) and `calendar-course-{courseId}` (a checkbox, checked = shown), `calendar-period` / `calendar-prev` / `calendar-today` / `calendar-next` a period's title, then its arrows and Today |
-| `calendar-agenda` / `calendar-group-calendar-{this,next,later,earlier}-h` / `calendar-item-{id}` (`data-kind`) / `calendar-readiness` / `calendar-prepare-{id}` / `calendar-earlier` | Agenda: the list, each week's group, each item's row (its title button opens the panel), an upcoming exam's readiness and Prepare, and the button that shows past dates |
+| `calendar-agenda` / `calendar-group-calendar-{this,next,later,earlier}-h` / `calendar-item-{id}` (`data-kind`) / `calendar-readiness` / `calendar-prepare-{id}` / `calendar-earlier` | Agenda: the list, each week's group, each item's row (its title button opens the panel), an upcoming exam's readiness and Prepare, and the button that shows past dates. `calendar-agenda` carries `data-syllabus` while a dated item on show came from a syllabus (the deadlines tour's first step words itself by it) |
 | `calendar-card-prepare` / `calendar-busiest-prepare` | Prepare in the Tutor in an exam's card, and the busiest week's exam's Prepare link |
 | `calendar-mini` / `calendar-busiest` / `calendar-google-card` | Agenda's side column: the small month (a day opens its week), the busiest week ahead, Google Calendar |
+| `calendar-google-connect` / `calendar-google-status` | that column's Google Calendar line (`CalendarV2.tsx` `GoogleStatus`): the "Connect Google Calendar" link, or "Google Calendar connected" once it is. The deadlines tour's second step points at the link |
 | `calendar-month` / `calendar-week` / `calendar-day-{YYYY-MM-DD}` (`aria-current="date"` today) / `calendar-pill-{id}` | Month and Week: the grid, each day, each item's pill (opens the panel) |
 | `calendar-semester` / `calendar-week-load` / `calendar-mark-{id}` | Semester: the timeline, each week's load, each item's mark (opens the panel) |
 | `calendar-panel` / `calendar-panel-close` / `calendar-panel-edit` / `calendar-panel-form` / `calendar-field-{title,date,type,course}` / `calendar-panel-save` / `calendar-panel-google` / `calendar-panel-delete` | an item opened (or a new date): Edit and its form, Save, Add to Google Calendar (connected), Delete (click twice) |
@@ -951,6 +956,8 @@ week`) and its `dialog` "Upcoming deadlines", and the dates editor's `dialog`
 | `readiness-pct` | the readiness figure (`ReadinessBand.tsx`): the mean mastery of the concepts it is over as `{n}%`, or `–` when there are none to measure |
 | `daily-goal` | the Daily Goal card root (`DailyGoalCard.tsx`): today's minutes "of" the goal (the goal is the edit button), the week's bars, today by activity |
 | `tile-{conceptId}` | one concept on the roadmap (`RoadmapTile.tsx`), suffixed with the graph node id. Not itself a control (it holds two, spec §13 A135): a click on it selects the concept, as its select button `study-tile-select-{conceptId}` does from the keyboard; `data-dim` while the highlight is not about it |
+| `study-tools` | the header's "Study tools" nav (`HubHeader.tsx`: Quiz, Flashcards, Study Guide); the Study tour waits for a press on any of them |
+| `study-empty` | the copy of the page a student with no course this term gets instead of the hub (`StudyHub.tsx` `NoCourses`); the Study tour explains it |
 | `tile-actions-{conceptId}` | that tile's "..." button, which opens its menu: "Quiz Me" (absent under `hide_quiz`) and "Make Flashcards" / "{n} Flashcards", each a link INTO the tool for that concept (`start=1`, `lib/toolHrefs.ts`) |
 
 ### `flashcards`
@@ -994,7 +1001,7 @@ under its Saved toggle).
 | `library-upload` | header "Upload" button that opens the Upload menu (Upload Documents / New Folder; disabled with zero courses) |
 | `library-upload-documents` | the Upload menu's "Upload Documents" item, which opens the file picker (the Library tour's second step) |
 | `library-upload-input` | the hidden `<input type="file">` behind "Upload Documents" (use `setInputFiles`, or the menu item with a `filechooser` wait) |
-| `library-upload-where` | the "Where Does This Belong?" dialog: course + folder pickers, then the files' live progress |
+| `library-upload-where` | the "Where Does This Belong?" dialog: course + folder pickers, then the files' live progress. `data-upload` says where the upload stands: `pick`, `reading` (a file still in flight), `done` (every file settled and at least one in) or `failed` (every file failed); the Library tour's last step shows only on `done` |
 | `library-upload-confirm` | that dialog's "Add to Library" button (disabled until a course is picked) |
 | `library-upload-done` | that dialog's "Done" button once the upload has started (disabled while any file is still working) |
 | `library-guides` | header "Study Guide" link to the Study Guides home |

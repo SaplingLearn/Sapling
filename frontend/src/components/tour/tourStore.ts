@@ -1,6 +1,6 @@
 /**
  * What this device remembers about the guided tours (flag `guided_onboarding`),
- * per student: whether the dashboard's welcome tour has run, and the tour a
+ * per student: whether the dashboard's first pointer has shown, and the tour a
  * Getting started step queued for the page it opens.
  *
  * A queued tour waits in localStorage rather than in memory or the URL, so it
@@ -11,13 +11,19 @@
  */
 import { useMemo, useSyncExternalStore } from "react";
 
-/** The dashboard's welcome, and one tour per Getting started step that opens a page. */
-export type TourId = "welcome" | "file" | "tutor" | "quiz" | "deadlines";
+/**
+ * The dashboard's two: `start`, the one pointer at the Getting started card's
+ * next step, which runs by itself once, and `welcome`, the whole
+ * walk-through, which only "Show me around" starts. Then one tour per Getting
+ * started step that opens a page.
+ */
+export type TourId = "start" | "welcome" | "file" | "tutor" | "study" | "deadlines";
 
-export const TOUR_IDS: readonly TourId[] = ["welcome", "file", "tutor", "quiz", "deadlines"];
+export const TOUR_IDS: readonly TourId[] = ["start", "welcome", "file", "tutor", "study", "deadlines"];
 
 export interface TourMemory {
-  /** The welcome tour has shown on this device: it never shows again. */
+  /** The dashboard's pointer (or its welcome) has shown on this device: the
+   *  pointer never runs by itself again. */
   welcomeSeen: boolean;
   /** The tour to run on its page, when it was asked for (ms since epoch),
    *  and the browser tab that asked: another tab already on that page must
@@ -127,11 +133,11 @@ export function queueTour(userId: string, id: TourId, now = Date.now()) {
   write(userId, m => ({ ...m, pending: { id, at: now, tab: tabId() } }));
 }
 
-/** The welcome is queued once per device, and never over a tour already waiting. */
+/** The dashboard's pointer is queued once per device, and never over a tour already waiting. */
 export function queueWelcome(userId: string, now = Date.now()) {
   const m = parseTourMemory(readRaw(userId));
   if (m.welcomeSeen || freshPending(m, now)) return;
-  queueTour(userId, "welcome", now);
+  queueTour(userId, "start", now);
 }
 
 export function clearPending(userId: string) {
@@ -140,6 +146,11 @@ export function clearPending(userId: string) {
 
 export function markWelcomeSeen(userId: string) {
   write(userId, m => ({ ...m, welcomeSeen: true }));
+}
+
+/** Nothing remembered: the pointer runs again (Settings' "Show again"). */
+export function forgetTours(userId: string) {
+  write(userId, () => EMPTY);
 }
 
 /** The student's memory, re-read when this tab or another one writes it. */

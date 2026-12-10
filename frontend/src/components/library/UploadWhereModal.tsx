@@ -255,6 +255,17 @@ function ModalFooter({
   );
 }
 
+/**
+ * Where the upload stands, on the dialog as `data-upload`: for the Library
+ * tour's last step (components/tour/tours.ts), which shows only once a file
+ * is in. `done` needs at least one; `failed` is every file refused or lost.
+ */
+function uploadState(rows: UploadRow[], started: boolean, busy: boolean, finished: boolean): "pick" | "reading" | "done" | "failed" {
+  if (!started) return "pick";
+  if (busy || !finished) return "reading";
+  return rows.some(r => r.status === "done") ? "done" : "failed";
+}
+
 export function UploadWhereModal(props: UploadWhereModalProps) {
   const {
     rows, courses, folders, courseId, onCourseId, folderId, onFolderId, suggested,
@@ -288,6 +299,7 @@ export function UploadWhereModal(props: UploadWhereModalProps) {
         aria-modal="true"
         aria-label="Choose where the upload belongs"
         data-testid="library-upload-where"
+        data-upload={uploadState(rows, started, busy, finished)}
         className={cn("relative w-160 max-w-[calc(100vw-2rem)] max-h-215 flex flex-col bg-bg-panel rounded-[18px] [box-shadow:0_24px_64px_rgba(25,37,11,0.28)] overflow-hidden", closing ? "[animation:sapModalOut_160ms_cubic-bezier(0.4,_0,_1,_1)_both]" : "[animation:sapModalIn_240ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both]")}
       >
         <div className="pt-7 px-8 pb-5 flex flex-col gap-1.5">

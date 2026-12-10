@@ -3,14 +3,14 @@
 /**
  * The dashboard's "Getting started" card (flag `guided_onboarding`), shown in
  * place of today's plan while a new student finds their way around: the
- * steps in gettingStarted.ts, each ticked from their own data, the next one
- * open with a "Start here" mark and its one button, and a step celebrated the
- * first time it is seen done. Closed, or with every step done and closed, it
- * gives the place back to today's plan.
+ * steps in gettingStartedSteps.ts, each ticked from their own data (the
+ * Calendar's, from having opened it here), the next one open with a "Start
+ * here" mark and its one button, and a step celebrated the first time it is
+ * seen done. Closed, or with every step done and closed, it gives the place
+ * back to today's plan; Settings can bring it back (showGettingStartedAgain).
  *
- * The reads it adds (documents, quiz attempts, calendar status) run only
- * while the card can show, and share the read cache with the pages that own
- * them.
+ * The reads it adds (documents, quiz attempts) run only while the card can
+ * show, and share the read cache with the pages that own them.
  */
 import React, { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui";
@@ -21,9 +21,9 @@ import { useUser } from "@/context/UserContext";
 import { useIsNavHidden } from "@/lib/useNavHidden";
 import { useRead } from "@/lib/readCache";
 import { reads } from "@/lib/screenReads";
-import { queueTour, queueWelcome, type TourId } from "../tour/tourStore";
+import { forgetTours, queueTour, queueWelcome, type TourId } from "../tour/tourStore";
 import {
-  cardShows, gettingStartedSteps, isNewStudent, memoryKey, nextStep, parseMemory,
+  EMPTY_MEMORY, cardShows, gettingStartedSteps, isNewStudent, memoryKey, nextStep, parseMemory,
   type CardMemory, type Step, type StepFacts, type StepId,
 } from "./gettingStartedSteps";
 
@@ -31,7 +31,7 @@ import {
 const PAGE_TOURS: Partial<Record<StepId, TourId>> = {
   file: "file",
   tutor: "tutor",
-  quiz: "quiz",
+  study: "study",
   deadlines: "deadlines",
 };
 
@@ -71,6 +71,17 @@ function saveMemory(userId: string, memory: CardMemory) {
   for (const listener of listeners) listener();
 }
 
+/**
+ * Settings' "Show again": the card back as it first showed (open, nothing
+ * celebrated, the Calendar not yet seen) and the tours' memory with it, so
+ * the dashboard points at the next step again. Started, so it also comes
+ * back for a student who is no longer new. This student, this device.
+ */
+export function showGettingStartedAgain(userId: string) {
+  saveMemory(userId, { ...EMPTY_MEMORY, started: true });
+  forgetTours(userId);
+}
+
 function useCardMemory(userId: string | null | undefined): CardMemory | null {
   const raw = useSyncExternalStore(
     subscribe,
@@ -85,17 +96,18 @@ export interface GettingStartedState {
   /** Done steps seen done for the first time on this visit. */
   fresh: readonly StepId[];
   close: () => void;
+  /** The Calendar is being opened from its step: remembered as that step done. */
+  seeCalendar: () => void;
 }
 
 /**
  * The card's state, or null when it doesn't show: flag off, closed, not a
- * new student, or not known yet. `courses`, `sessions` and `deadlines` are the
- * dashboard's own reads, already loaded when the column renders.
+ * new student, or not known yet. `courses` and `sessions` are the dashboard's
+ * own reads, already loaded when the column renders.
  */
-export function useGettingStarted({ courses, sessions, deadlines }: {
+export function useGettingStarted({ courses, sessions }: {
   courses: number;
   sessions: number;
-  deadlines: number;
 }): GettingStartedState | null {
   const { userId } = useUser();
   const guided = useFlag("guided_onboarding") === "on";
@@ -105,10 +117,9 @@ export function useGettingStarted({ courses, sessions, deadlines }: {
   const u = guided && userId && memory && !memory.closed ? userId : null;
   const libraryHidden = isHidden("/library");
   const quizHidden = isHidden("/quiz");
-  const calendarHidden = isHidden("/calendar");
   const docs = useRead(u && !libraryHidden ? reads.documents(u) : null);
   const attempts = useRead(u && !quizHidden ? reads.quizAttempts(u, QUIZ_PAGE) : null);
-  const calendar = useRead(u && !calendarHidden ? reads.calendarStatus(u) : null);
+  const calendarSeen = memory?.calendarSeen ?? false;
 
   const facts = useMemo<StepFacts>(() => ({
     courses,
@@ -116,9 +127,8 @@ export function useGettingStarted({ courses, sessions, deadlines }: {
     sessions,
     // With Quiz hidden there is no quiz to have taken: it doesn't hold the card back.
     quizzes: quizHidden ? 0 : attempts.data ? attempts.data.attempts.filter(a => a.status === "completed").length : null,
-    calendarConnected: calendar.data ? calendar.data.connected : null,
-    deadlines,
-  }), [courses, docs.data, sessions, quizHidden, attempts.data, calendar.data, deadlines]);
+    calendarSeen,
+  }), [courses, docs.data, sessions, quizHidden, attempts.data, calendarSeen]);
   const steps = useMemo(() => gettingStartedSteps(facts, isHidden), [facts, isHidden]);
 
   // Starts once for a new student, then stays until it is closed.
@@ -147,8 +157,11 @@ export function useGettingStarted({ courses, sessions, deadlines }: {
   const close = useCallback(() => {
     if (userId && memory) saveMemory(userId, { ...memory, closed: true });
   }, [userId, memory]);
+  const seeCalendar = useCallback(() => {
+    if (userId && memory) saveMemory(userId, { ...memory, calendarSeen: true });
+  }, [userId, memory]);
 
-  return shows ? { steps, fresh, close } : null;
+  return shows ? { steps, fresh, close, seeCalendar } : null;
 }
 
 function StepMark({ step, next, fresh }: { step: Step; next: boolean; fresh: boolean }) {
@@ -254,13 +267,13 @@ export function GettingStartedCard({ state, stage, navigate, openCourses }: {
   navigate: (href: string) => void;
   openCourses: () => void;
 }) {
-  const { steps, fresh, close } = state;
+  const { steps, fresh, close, seeCalendar } = state;
   const { userId } = useUser();
   const headingId = useId();
   const next = nextStep(steps);
   const doneCount = steps.filter(s => s.done).length;
-  // The first time the card shows with a step to take, a short tour points
-  // at the map, the card and its next step (components/tour).
+  // The first time the card shows with a step to take, one pointer rings
+  // that step's button (components/tour: the `start` tour).
   const hasNext = !!next;
   useEffect(() => {
     if (userId && hasNext) queueWelcome(userId);
@@ -277,6 +290,8 @@ export function GettingStartedCard({ state, stage, navigate, openCourses }: {
     }
     const tour = PAGE_TOURS[step.id];
     if (userId && tour) queueTour(userId, tour);
+    // The Calendar's step is a look: opening it from here is the step done.
+    if (step.id === "deadlines") seeCalendar();
     navigate(step.href);
   };
   // A step just done is said once, for a screen reader too.
@@ -333,7 +348,7 @@ export function GettingStartedCard({ state, stage, navigate, openCourses }: {
         </ol>
       ) : null}
       {next && userId && (
-        // The welcome again, for a student who passed it by: it runs at once, here.
+        // The whole welcome, for a student who wants the walk-through: it runs at once, here.
         <button
           type="button"
           onClick={() => queueTour(userId, "welcome")}

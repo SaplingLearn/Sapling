@@ -4,53 +4,92 @@ import {
   type StepFacts,
 } from "./gettingStartedSteps";
 
-const FRESH: StepFacts = { courses: 2, documents: 0, sessions: 0, quizzes: 0, calendarConnected: false, deadlines: 0 };
+/** Straight out of setup, courses chosen there. */
+const FRESH: StepFacts = { courses: 2, documents: 0, sessions: 0, quizzes: 0, calendarSeen: false };
 const nothingHidden = () => false;
+const ids = (facts: StepFacts, isHidden: (path: string) => boolean = nothingHidden) =>
+  gettingStartedSteps(facts, isHidden).map(s => s.id);
 
 describe("gettingStartedSteps", () => {
-  it("lists the loop in order, ticked from the student's data", () => {
+  it("lists the four stops in order, ticked from the student's data", () => {
     const steps = gettingStartedSteps({ ...FRESH, documents: 1 }, nothingHidden);
     expect(steps.map(s => [s.id, s.done])).toEqual([
-      ["courses", true], ["file", true], ["tutor", false], ["quiz", false], ["deadlines", false],
+      ["file", true], ["tutor", false], ["study", false], ["deadlines", false],
     ]);
     expect(nextStep(steps)?.id).toBe("tutor");
   });
 
-  it("leaves out a hidden feature's step; courses are always offered", () => {
-    const hidden = (path: string) => path === "/quiz" || path === "/calendar";
-    expect(gettingStartedSteps(FRESH, hidden).map(s => s.id)).toEqual(["courses", "file", "tutor"]);
-    const all = () => true;
-    expect(gettingStartedSteps(FRESH, all).map(s => s.id)).toEqual(["courses"]);
+  it("lists the courses first, only while there are none", () => {
+    const later = gettingStartedSteps({ ...FRESH, courses: 0 }, nothingHidden);
+    expect(later.map(s => [s.id, s.done])).toEqual([
+      ["courses", false], ["file", false], ["tutor", false], ["study", false], ["deadlines", false],
+    ]);
+    expect(nextStep(later)?.id).toBe("courses");
+    // Once they are in the step is gone: not listed, and not counted as done.
+    expect(ids({ ...FRESH, courses: 1 })).toEqual(["file", "tutor", "study", "deadlines"]);
+    expect(gettingStartedSteps({ ...FRESH, courses: 1 }, nothingHidden).filter(s => s.done)).toEqual([]);
+  });
+
+  it("leaves out a hidden feature's step; the courses are offered whatever is hidden", () => {
+    const hidden = (path: string) => path === "/study" || path === "/calendar";
+    expect(ids(FRESH, hidden)).toEqual(["file", "tutor"]);
+    expect(ids({ ...FRESH, courses: 0 }, () => true)).toEqual(["courses"]);
+    expect(ids(FRESH, () => true)).toEqual([]);
+  });
+
+  it("the Study step is hidden with Study, and with Quiz, whose finished attempt is its tick", () => {
+    expect(ids(FRESH, path => path === "/study")).not.toContain("study");
+    expect(ids(FRESH, path => path === "/quiz")).not.toContain("study");
+    expect(ids(FRESH)).toContain("study");
   });
 
   it("never guesses: a step whose fact is unknown is left out", () => {
-    const steps = gettingStartedSteps({ ...FRESH, documents: null, quizzes: null }, nothingHidden);
-    expect(steps.map(s => s.id)).toEqual(["courses", "tutor", "deadlines"]);
+    expect(ids({ ...FRESH, documents: null, quizzes: null })).toEqual(["tutor", "deadlines"]);
+    expect(ids({ ...FRESH, courses: null })).toEqual(["file", "tutor", "study", "deadlines"]);
   });
 
-  it("counts deadlines in either way: a connected calendar, or deadlines listed", () => {
-    const deadlines = (f: Partial<StepFacts>) =>
-      gettingStartedSteps({ ...FRESH, ...f }, nothingHidden).find(s => s.id === "deadlines");
-    expect(deadlines({ calendarConnected: true })?.done).toBe(true);
-    expect(deadlines({ deadlines: 3 })?.done).toBe(true);
-    expect(deadlines({ deadlines: 3, calendarConnected: null })?.done).toBe(true);
-    expect(deadlines({ calendarConnected: null })).toBeUndefined();
-    expect(deadlines({})?.done).toBe(false);
+  it("ticks Study on a finished quiz", () => {
+    const study = (quizzes: number) =>
+      gettingStartedSteps({ ...FRESH, quizzes }, nothingHidden).find(s => s.id === "study")!;
+    expect(study(0).done).toBe(false);
+    expect(study(1).done).toBe(true);
+    expect(study(1)).toMatchObject({
+      title: "Practice in Study",
+      body: "Pick a course and practice with a quiz, flashcards or a study guide.",
+      cta: "Open Study",
+      href: "/study",
+      doneLine: "First quiz done. Your results shape what comes next.",
+    });
+  });
+
+  it("ticks the deadlines on the student having opened the Calendar from here, whatever is on it", () => {
+    const deadlines = (calendarSeen: boolean) =>
+      gettingStartedSteps({ ...FRESH, calendarSeen }, nothingHidden).find(s => s.id === "deadlines")!;
+    expect(deadlines(false).done).toBe(false);
+    expect(deadlines(true).done).toBe(true);
+    expect(deadlines(true)).toMatchObject({
+      title: "Check your deadlines",
+      body: "See your due dates in one place, and sync them with Google Calendar.",
+      cta: "Open Calendar",
+      href: "/calendar",
+      doneLine: "You've seen your calendar.",
+    });
   });
 
   it("has no next step once everything is done", () => {
     const steps = gettingStartedSteps(
-      { courses: 1, documents: 2, sessions: 1, quizzes: 1, calendarConnected: true, deadlines: 0 },
+      { courses: 1, documents: 2, sessions: 1, quizzes: 1, calendarSeen: true },
       nothingHidden,
     );
+    expect(steps.map(s => s.id)).toEqual(["file", "tutor", "study", "deadlines"]);
     expect(steps.every(s => s.done)).toBe(true);
     expect(nextStep(steps)).toBeNull();
   });
 
   it("the courses step opens the dashboard's dialog; the others go to their page", () => {
-    const steps = gettingStartedSteps(FRESH, nothingHidden);
+    const steps = gettingStartedSteps({ ...FRESH, courses: 0 }, nothingHidden);
     expect(steps.find(s => s.id === "courses")?.href).toBeNull();
-    expect(steps.filter(s => s.id !== "courses").map(s => s.href)).toEqual(["/library", "/learn", "/quiz", "/calendar"]);
+    expect(steps.filter(s => s.id !== "courses").map(s => s.href)).toEqual(["/library", "/learn", "/study", "/calendar"]);
   });
 });
 
@@ -73,9 +112,11 @@ describe("the card's memory", () => {
   });
 
   it("reads back what was stored, and drops what it doesn't know", () => {
-    expect(parseMemory(JSON.stringify({ started: true, closed: false, celebrated: ["file", "nope", 3] }))).toEqual({
-      started: true, closed: false, celebrated: ["file"],
+    expect(parseMemory(JSON.stringify({ started: true, closed: false, celebrated: ["file", "quiz", 3] }))).toEqual({
+      started: true, closed: false, celebrated: ["file"], calendarSeen: false,
     });
+    expect(parseMemory(JSON.stringify({ started: true, calendarSeen: true })).calendarSeen).toBe(true);
+    expect(parseMemory(JSON.stringify({ started: true, calendarSeen: "yes" })).calendarSeen).toBe(false);
   });
 
   it("falls back to empty on nothing or junk", () => {

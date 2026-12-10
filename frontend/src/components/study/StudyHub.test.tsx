@@ -211,6 +211,9 @@ describe("StudyHub", () => {
     await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"));
     const tools = screen.getByRole("navigation", { name: "Study tools" });
     expect(within(tools).getByRole("button", { name: "Quiz" })).toBeTruthy();
+    // The Study tour points at it (components/tour/tours.ts).
+    expect(screen.getByTestId("study-tools")).toBe(tools);
+    expect(screen.queryByTestId("study-empty")).toBeNull();
     cleanup();
 
     flagState.hideQuiz = true;
@@ -261,6 +264,9 @@ describe("StudyHub", () => {
     renderHub({ courses: [], coursesReady: true });
     expect(await screen.findByText(/Add a course to get a study roadmap/)).toBeTruthy();
     expect(screen.queryByRole("status", { name: "Loading your study hub" })).toBeNull();
+    // What the Study tour explains instead of the tools, which this page doesn't have.
+    expect(screen.getByTestId("study-empty").textContent).toContain("Add a course to get a study roadmap");
+    expect(screen.queryByTestId("study-tools")).toBeNull();
   });
 
   it("a concept's own menu sends every tool to THAT concept", async () => {

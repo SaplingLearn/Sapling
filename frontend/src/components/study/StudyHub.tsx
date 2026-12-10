@@ -109,7 +109,7 @@ function NoCourses({ reviews }: { reviews?: React.ReactNode }) {
     <div className={s.empty}>
       {reviews && <div className={s.emptyReviews}>{reviews}</div>}
       <div className={s.emptyBody}>
-        <div className={s.emptyCopy}>
+        <div className={s.emptyCopy} data-testid="study-empty">
           <h1 className={`h-serif ${s.emptyTitle}`}>Study</h1>
           <p className={s.emptyLead}>Add a course to get a study roadmap, readiness for each exam, and quick reviews.</p>
         </div>

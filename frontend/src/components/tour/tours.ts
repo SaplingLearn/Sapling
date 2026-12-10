@@ -1,13 +1,14 @@
 /**
- * The guided tours (flag `guided_onboarding`): the dashboard's welcome, and
- * one per Getting started step that opens a page. Each step points at ONE
- * thing on the page: an `explain` step says what it is and waits for Next, an
- * `act` step waits for the student to use it (the tour moves on when they
- * press it, or type in it).
+ * The guided tours (flag `guided_onboarding`): the dashboard's pointer and
+ * its welcome, and one per Getting started step that opens a page. Each step
+ * points at ONE thing on the page: an `explain` step says what it is and
+ * waits for Next, an `act` step waits for the student to use it (the tour
+ * moves on when they press it, or type in it).
  *
  * A tour can have variants, for a page that looks different by what the
- * student has (Quiz with or without concepts, an empty Calendar or not): the
- * first variant whose first target shows is the one that runs.
+ * student has (Study with or without a course, an empty Calendar or not, a
+ * Google Calendar connected or not): the first variant whose first target
+ * shows is the one that runs, so a tour's steps are decided up front.
  *
  * Targets are the pages' own `data-testid`s (docs/frontend-testids.md), so a
  * renamed anchor fails the page's tests, not silently here. A step whose
@@ -90,17 +91,45 @@ const firstLineOf = (el: HTMLElement) =>
 /** A course already picked in the upload dialog's course list. */
 const PICKED = '[role="radio"][aria-checked="true"]';
 
+const CARD = id("dashboard-getting-started");
 const GO = id("dashboard-getting-started-go");
 
+/** The Getting started card's next step, and the one button to press on it. */
+const GO_STEP: TourStep = {
+  id: "go",
+  target: `[data-testid^="dashboard-getting-started-step-"][data-state="next"]`,
+  press: GO,
+  title: "Start here",
+  body: el => {
+    const go = el.querySelector<HTMLElement>(GO);
+    const label = (go && labelOf(go)) || "Start";
+    // Adding courses opens a dialog here, not a page with a tour of its own.
+    return el.matches(id("dashboard-getting-started-step-courses"))
+      ? `Press “${label}”. Pick this term's classes, so Sapling knows what you're studying.`
+      : `Press “${label}”. We'll show you the rest on the next page.`;
+  },
+  kind: "act",
+  side: "left",
+};
+
+/** What runs by itself the first time the card shows: one pointer, nothing to read through. */
+const START: Tour = {
+  id: "start",
+  path: "/dashboard",
+  anchor: CARD,
+  variants: [{ steps: [GO_STEP] }],
+};
+
+/** The whole walk-through, for a student who asks for it ("Show me around"). */
 const WELCOME: Tour = {
   id: "welcome",
   path: "/dashboard",
-  anchor: id("dashboard-getting-started"),
+  anchor: CARD,
   variants: [{
     steps: [
       {
         id: "hello",
-        target: id("dashboard-getting-started"),
+        target: CARD,
         title: "Welcome to Sapling",
         body: "Your course files become a map of concepts. Learn each one with the tutor, then quiz yourself so it sticks. Here's where to begin.",
         kind: "explain",
@@ -108,31 +137,19 @@ const WELCOME: Tour = {
       },
       {
         id: "steps",
-        target: id("dashboard-getting-started"),
+        target: CARD,
         title: "Your first steps",
         body: "Do them in any order. Each one ticks itself off when you've done it.",
         kind: "explain",
         side: "left",
       },
-      {
-        id: "go",
-        target: `[data-testid^="dashboard-getting-started-step-"][data-state="next"]`,
-        press: GO,
-        title: "Start here",
-        body: el => {
-          const go = el.querySelector<HTMLElement>(GO);
-          const label = (go && labelOf(go)) || "Start";
-          // Adding courses opens a dialog here, not a page with a tour of its own.
-          return el.matches(id("dashboard-getting-started-step-courses"))
-            ? `Press “${label}”. Pick this term's classes, so Sapling knows what you're studying.`
-            : `Press “${label}”. We'll show you the rest on the next page.`;
-        },
-        kind: "act",
-        side: "left",
-      },
+      GO_STEP,
     ],
   }],
 };
+
+/** The Library's upload dialog (library/UploadWhereModal.tsx). */
+const UPLOAD_DIALOG = id("library-upload-where");
 
 const FILE: Tour = {
   id: "file",
@@ -159,7 +176,7 @@ const FILE: Tour = {
       // picker): TourOverlay opens the click-through hole to a modal's box.
       {
         id: "course",
-        target: `${id("library-upload-where")} [role="radiogroup"]`,
+        target: `${UPLOAD_DIALOG} [role="radiogroup"]`,
         title: "Pick its course",
         body: "Choose the course it's for. Sapling files it there and adds what it finds to that course's map.",
         kind: "act",
@@ -173,7 +190,7 @@ const FILE: Tour = {
         target: id("library-upload-confirm"),
         title: "Upload it",
         body: el => {
-          const picked = el.closest(id("library-upload-where"))?.querySelector<HTMLElement>(PICKED);
+          const picked = el.closest(UPLOAD_DIALOG)?.querySelector<HTMLElement>(PICKED);
           const label = labelOf(el) || "Upload";
           const course = picked && firstLineOf(picked);
           return course
@@ -182,6 +199,20 @@ const FILE: Tour = {
         },
         kind: "act",
         backTo: "upload",
+      },
+      {
+        id: "done",
+        // Only once a file is in (the dialog's `data-upload`): while it reads,
+        // and when every file failed, there is nothing to point at. The step
+        // waits for as long as the dialog is open, and is passed over if the
+        // dialog closes first.
+        target: `${UPLOAD_DIALOG}[data-upload="done"] ${id("library-upload-done")}`,
+        pending: UPLOAD_DIALOG,
+        title: "Your file is in",
+        body: "Sapling read it and added its concepts to your map. Press Done to see them.",
+        kind: "act",
+        // Back to the map, where the file's concepts now are.
+        thenGo: "/dashboard",
       },
     ],
   }],
@@ -193,7 +224,8 @@ const ASK: TourStep = {
   // Only the message field: the course chip and "+" are not asking yet.
   press: id("chat-home-box-input"),
   title: "Ask about any concept",
-  body: "Type what you want to learn, like a topic from this week's lecture, and send it. The tutor teaches it one question at a time.",
+  // The tour ends at the first key pressed, so it doesn't say to send.
+  body: "Type what you want to learn, like a topic from this week's lecture. The tutor teaches it one question at a time.",
   kind: "act",
   // Below: above it is the page's greeting, which the card would cover.
   side: "bottom",
@@ -223,46 +255,59 @@ const TUTOR: Tour = {
   ],
 };
 
-const QUIZ: Tour = {
-  id: "quiz",
-  path: "/quiz",
+const STUDY: Tour = {
+  id: "study",
+  path: "/study",
   variants: [
     {
-      steps: [
-        {
-          id: "proposal",
-          target: id("quiz-proposal"),
-          title: "A quiz picked for you",
-          body: "Sapling chose a concept from your map. Pick another one on the graph, or press Adjust to change the quiz.",
-          kind: "explain",
-          side: "right",
-          wait: "long",
-        },
-        {
-          id: "start",
-          target: id("quiz-start"),
-          title: "Start when you're ready",
-          body: "A few quick questions. Your answers update your map and decide what to review next.",
-          kind: "act",
-        },
-      ],
+      steps: [{
+        id: "tools",
+        // The three tool buttons: pressing any of them is the step done.
+        target: id("study-tools"),
+        title: "Pick a course and practice",
+        body: "Choose a course, then open a study tool such as Flashcards.",
+        kind: "act",
+      }],
     },
+    // No course this term: the page is its empty state, with no tools to open.
     {
       steps: [{
         id: "empty",
-        target: id("quiz-empty-state"),
-        title: "Quizzes come from your map",
-        // The page's empty state says why (quiz/home/HomeStates.tsx), by where it sends the student.
-        body: el => el.querySelector('a[href="/dashboard"]')
-          ? "Add a course first. Its concepts go on your map, and quizzes are built from them."
-          : el.querySelector('a[href="/library"]')
-            ? "Add a file in your Library or learn a concept with the tutor first. Then come back here for a quiz."
-            : "Every concept on your map is in good shape. Pick one from the list to quiz it anyway.",
+        target: id("study-empty"),
+        title: "Add a course to start studying",
+        body: "Your course unlocks a roadmap and targeted practice.",
         kind: "explain",
-        wait: "long",
       }],
     },
   ],
+};
+
+/**
+ * The Agenda's dates, on a calendar that has some. The step's words depend on
+ * whether a date on show came from a syllabus (`data-syllabus` on the list),
+ * and the tour's length on Google Calendar (`data-google` on the screen, set
+ * once that is known): each is told apart here, by the first step's target,
+ * so the tour never waits on a step the page doesn't have.
+ */
+function datesStep(google: "off" | "connected", syllabus: boolean): TourStep {
+  const list = `${id("calendar-agenda")}${syllabus ? "[data-syllabus]" : ":not([data-syllabus])"}`;
+  return {
+    id: "dates",
+    target: `${id("calendar-screen")}[data-google="${google}"] ${list}`,
+    title: syllabus ? "Your syllabus dates are in" : "Your deadlines are here",
+    body: syllabus
+      ? "Sapling found these in your syllabus. Fix any date that looks off."
+      : "Every due date shows up on this page. Fix any date that looks off.",
+    kind: "explain",
+  };
+}
+
+const GOOGLE_STEP: TourStep = {
+  id: "google",
+  target: id("calendar-google-connect"),
+  title: "Sync with Google Calendar",
+  body: "Connect it to see your events beside these dates, and to send your deadlines to Google.",
+  kind: "explain",
 };
 
 const DEADLINES: Tour = {
@@ -284,23 +329,20 @@ const DEADLINES: Tour = {
         sideOnly: true,
       }],
     },
-    {
-      steps: [{
-        id: "import",
-        target: id("calendar-import-syllabus"),
-        title: "Import your syllabus",
-        body: "Sapling finds every due date in it and adds them to your calendar.",
-        kind: "act",
-      }],
-    },
+    // A quick look: the dates, then Google Calendar unless it is already connected.
+    { steps: [datesStep("off", true), GOOGLE_STEP] },
+    { steps: [datesStep("off", false), GOOGLE_STEP] },
+    { steps: [datesStep("connected", true)] },
+    { steps: [datesStep("connected", false)] },
   ],
 };
 
 export const TOURS: Record<TourId, Tour> = {
+  start: START,
   welcome: WELCOME,
   file: FILE,
   tutor: TUTOR,
-  quiz: QUIZ,
+  study: STUDY,
   deadlines: DEADLINES,
 };
 

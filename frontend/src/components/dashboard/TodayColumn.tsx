@@ -374,9 +374,7 @@ export function TodayColumn(props: {
 
   const quizShown = useQuizShown();
   // A new student's "Getting started" card takes the plan's place until it is closed.
-  const gettingStarted = useGettingStarted({
-    courses: Number(hasCourses), sessions: sessions.length, deadlines: assignments.length,
-  });
+  const gettingStarted = useGettingStarted({ courses: Number(hasCourses), sessions: sessions.length });
   const plan = React.useMemo(
     () => buildTodayPlan({ sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown }),
     [sessions, nodes, learnerNext, assignments, hasCourses, nowMs, courseLabel, relTime, quizShown],

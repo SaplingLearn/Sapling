@@ -3,9 +3,9 @@
 /**
  * Runs the guided tours (flag `guided_onboarding`; the tours are in
  * tours.ts). Mounted once in the signed-in shell, it waits for a tour to be
- * queued (the dashboard's welcome by the Getting started card, a page's tour
- * by the step that opens it), starts it when the student is on its page, and
- * ends it when they leave.
+ * queued (the dashboard's pointer and its welcome by the Getting started
+ * card, a page's tour by the step that opens it), starts it when the student
+ * is on its page, and ends it when they leave.
  */
 import React, { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -158,7 +158,8 @@ export function TourHost() {
       // Only this run: a late call from a tour already replaced (its last
       // step pressed as the next page's tour started) must not end that one.
       onEnd={() => setRun(current => (current?.at === run.at ? null : current))}
-      onShown={run.id === "welcome" ? () => markWelcomeSeen(userId) : undefined}
+      // Either of the dashboard's two: after the welcome, the pointer has nothing to add.
+      onShown={run.id === "start" || run.id === "welcome" ? () => markWelcomeSeen(userId) : undefined}
     />
   );
 }
