@@ -33,8 +33,9 @@ export function createRenderer(): THREE.WebGLRenderer | null {
 /** Sizes the view to `width` × `height` px and fits the picture to it (a
  *  tall window stands the three courses one above another; the picture
  *  stands in the upper part of the frame, the captions have the foot of
- *  it). Returns the px one scene unit spans at the picture's depth. */
-export function fitView(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, rig: THREE.Group, width: number, height: number): number {
+ *  it; `centred`, with no captions, it stands in the middle). Returns the
+ *  px one scene unit spans at the picture's depth. */
+export function fitView(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, rig: THREE.Group, width: number, height: number, centred = false): number {
   renderer.setSize(width, height);
   const aspect = width / height;
   camera.aspect = aspect;
@@ -42,7 +43,7 @@ export function fitView(renderer: THREE.WebGLRenderer, camera: THREE.Perspective
   const upright = aspect < 0.95;
   rig.rotation.z = upright ? Math.PI / 2 : 0;
   rig.scale.setScalar(upright ? 0.44 : Math.min(1, Math.max(0.62, aspect / 1.7)));
-  rig.position.y = upright ? 1.2 : 0.75;
+  rig.position.y = centred ? 0 : upright ? 1.2 : 0.75;
   return (height / (2 * Math.tan((FOV * Math.PI) / 360))) * rig.scale.x;
 }
 
