@@ -374,7 +374,8 @@ function ConnectionRow({ connection: c, chosen, undoHintId, onConnect, onRemove 
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-base font-semibold leading-tight text-text">{c.name}</span>
-        <span className="truncate text-sm leading-snug text-text-dim">{c.desc}</span>
+        {/* One line beside the button on a wide screen; on a phone the line is too short to cut. */}
+        <span className="truncate text-sm leading-snug text-text-dim max-[720px]:whitespace-normal">{c.desc}</span>
       </div>
       {!c.consent ? (
         // Nothing is recorded for these yet, so nothing to press.

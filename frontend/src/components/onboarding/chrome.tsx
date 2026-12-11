@@ -13,21 +13,58 @@ import { cn } from "@/lib/cn";
 
 const fade = (on: boolean): React.CSSProperties => ({ opacity: on ? 1 : 0 });
 
-/** Sign out, in the corner on every screen and at every width. */
+/** Sign out, in the corner on every screen and at every width. On a phone it
+ * keeps a finger's height (44px) without looking any larger. */
 export function TopBar({ active, onSignOut }: { active: boolean; onSignOut: () => void }) {
   return (
     <div className="ob-topbar" style={fade(active)} aria-hidden={!active} inert={!active}>
-      <Button data-testid="onboarding-sign-out" size="sm" onClick={onSignOut}>
+      <Button
+        data-testid="onboarding-sign-out"
+        size="sm"
+        className="max-[720px]:relative max-[720px]:after:absolute max-[720px]:after:-inset-y-2.5 max-[720px]:after:-inset-x-1 max-[720px]:after:content-['']"
+        onClick={onSignOut}
+      >
         Sign out
       </Button>
     </div>
   );
 }
 
-/** Next (or Finish), and under it Back and, on the last screen, Skip. Back is
- * a real button at every width: the Esc hint beside the progress strip is a
- * desktop extra and is hidden on phones. */
-export function Actions({ label, canNext, canBack, onNext, onBack, onSkip }: {
+/** A secondary action on a phone: a real 48px button, not a line of text. */
+const THUMB = "h-12 justify-center px-5 text-base";
+
+/** The phone's action bar: Back beside a wide Next, in the thumb's reach at
+ * the foot of the screen, and Skip (Connect only) as a line over them. In
+ * this order in the markup too, so focus moves as the eye does. */
+function ThumbActions({ label, canNext, canBack, onNext, onBack, onSkip }: ActionProps) {
+  return (
+    <div className="ob-actions flex flex-col gap-1 pt-3">
+      {onSkip && (
+        <Button data-testid="onboarding-skip" variant="link" className="h-11 self-center text-base [text-shadow:var(--ob-halo)]" onClick={onSkip}>
+          Skip for now
+        </Button>
+      )}
+      <div className="flex gap-2.5">
+        {canBack && (
+          <Button data-testid="onboarding-back" className={cn(THUMB, "flex-none bg-bg-panel")} onClick={onBack}>
+            Back
+          </Button>
+        )}
+        <Button
+          data-testid="onboarding-continue"
+          variant="primary"
+          className={cn(THUMB, "min-w-0 flex-1 shadow-sm")}
+          disabled={!canNext}
+          onClick={onNext}
+        >
+          {label}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+interface ActionProps {
   label: string;
   canNext: boolean;
   canBack: boolean;
@@ -35,7 +72,14 @@ export function Actions({ label, canNext, canBack, onNext, onBack, onSkip }: {
   onBack: () => void;
   /** Only on the Connect screen: finish without connecting anything. */
   onSkip?: () => void;
-}) {
+}
+
+/** Next (or Finish), and under it Back and, on the last screen, Skip. Back is
+ * a real button at every width: the Esc hint beside the progress strip is a
+ * desktop extra and is hidden on phones, which get the thumb row instead. */
+export function Actions({ compact = false, ...props }: ActionProps & { compact?: boolean }) {
+  if (compact) return <ThumbActions {...props} />;
+  const { label, canNext, canBack, onNext, onBack, onSkip } = props;
   return (
     <div className="ob-actions flex flex-col items-center gap-2.5 pt-4.5">
       <Button
@@ -90,7 +134,8 @@ export function Progress({ active, screen, done, guided = false }: {
       <p className="sr-only" data-testid="onboarding-step">
         Step {step} of {chapters.length}: {CHAPTERS[current]}
       </p>
-      <div className="flex items-center gap-1.5">
+      {/* On a phone the strip spans the width under the header row (onboarding.css). */}
+      <div className="flex items-center gap-1.5 max-[720px]:w-full">
         {chapters.map(ch => {
           const total = SCREENS.filter(s => s.ch === ch).length;
           const pos = SCREENS.slice(0, screen + 1).filter(s => s.ch === ch).length;
@@ -100,7 +145,11 @@ export function Progress({ active, screen, done, guided = false }: {
           return (
             <div
               key={CHAPTERS[ch]}
-              className={cn(STEP_PILL, isCurrent ? "w-10" : "w-5")}
+              className={cn(
+                STEP_PILL,
+                isCurrent ? "w-10 max-[720px]:flex-[2]" : "w-5 max-[720px]:flex-1",
+                "max-[720px]:w-auto",
+              )}
               aria-current={isCurrent ? "step" : undefined}
               aria-hidden="true"
             >

@@ -27,6 +27,7 @@ import { LegalStep } from "./LegalStep";
 import { ConsentSheet } from "./ConsentSheet";
 import { Actions, IntroMoment, KeyHints, OutroMoment, Progress, TopBar, Whiteout } from "./chrome";
 import { uiScale } from "./uiScale";
+import { useCompact } from "./useCompact";
 import "./onboarding.css";
 
 const PRIMARY_LABEL: Partial<Record<ScreenId, string>> = { features: "Read the terms", connect: "Finish" };
@@ -237,6 +238,7 @@ export function OnboardingFrame({
   }, [guided, screen.ch, draft.done]);
 
   useUiScale(rootRef);
+  const compact = useCompact();
 
   // Each screen's heading takes focus as it arrives (and reads out the notice
   // it names), in a layout effect so nothing typed right after is lost.
@@ -272,6 +274,7 @@ export function OnboardingFrame({
           </div>
         </div>
         <Actions
+          compact={compact}
           label={PRIMARY_LABEL[screen.id] ?? "Next"}
           canNext={canNext}
           canBack={draft.screen > 0}
