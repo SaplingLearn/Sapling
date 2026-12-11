@@ -29,7 +29,7 @@ vi.mock("@/lib/studyGuide/api", () => ({ listGuides: vi.fn() }));
 // The Clov module's plan read (./setup/clovActivity.ts): none.
 vi.mock("@/lib/plans/api", () => ({ listPlans: vi.fn(async () => []) }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn() }));
-vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(), fetchQuizV2Resume: vi.fn(async () => ({ session: null })) }));
+vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn(), fetchQuizV2Resume: vi.fn(async () => ({ session: null })) , fetchQuizV2Config: vi.fn(() => new Promise(() => {})), fetchQuizV2Setup: vi.fn(() => new Promise(() => {})) }));
 vi.mock("@/lib/studyApi", () => ({
   getStudyDaily: vi.fn(),
   setStudyDailyGoal: vi.fn(async (_u: string, m: number) => ({ goal_minutes: m })),
