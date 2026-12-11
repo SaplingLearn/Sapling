@@ -22,6 +22,7 @@
  */
 import React from "react";
 import { cn } from "@/lib/cn";
+import { useToolArrival } from "@/lib/toolArrival";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { SideSlide } from "@/components/learn/tutor/Presence";
 import { SidebarReopen } from "@/components/learn/tutor/SidebarReopen";
@@ -87,6 +88,9 @@ export function StudyFrame({ renderSide, studyHeading, leaving = false, fit = fa
   const inline = side && layout.inline;
   // A computer with the sidebar hidden: the corner reopen, and the column clears it.
   const corner = side && layout.ready && !isMobile && !layout.inline;
+  // A Study list page the hub handed off to: its main column is the
+  // arrival, from its skeleton to the page (lib/toolArrival.ts).
+  const arrival = useToolArrival();
   // One element path to `children` whatever the sidebar does (each slot below
   // is always there, empty or not), so a sidebar arriving never remounts the page.
   return (
@@ -100,7 +104,9 @@ export function StudyFrame({ renderSide, studyHeading, leaving = false, fit = fa
           {corner && <SidebarReopen testId={SHOW_ID} onClick={layout.show} />}
           <div className="@container/hub min-h-0 flex-1 overflow-y-auto">
             {corner && studyHeading && <h1 className="sr-only">Study</h1>}
-            <div className={mainClass(corner, leaving, fit)}>{children}</div>
+            {/* Leaving drops the arrival: a finished animation's fill would hold
+                the column against `.leaving`'s fade. */}
+            <div className={cn(mainClass(corner, leaving, fit), !leaving && arrival.className)} style={leaving ? undefined : arrival.style}>{children}</div>
           </div>
         </div>
       </div>

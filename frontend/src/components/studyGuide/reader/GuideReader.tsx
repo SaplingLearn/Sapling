@@ -24,6 +24,7 @@ import { MODES, ReaderTopBar } from "./ReaderTopBar";
 import { useBarHeight } from "./useBarHeight";
 import { useGuide } from "./useGuide";
 import { useOpenAtNext } from "./useOpenAtNext";
+import { useToolArrival } from "@/lib/toolArrival";
 
 export const OPEN_IN_STUDY = "Open in Study";
 
@@ -67,13 +68,16 @@ export function GuideReader({
   const page = React.useRef<HTMLDivElement>(null);
   useBarHeight(page);
   useOpenAtNext(guide, !embedded);
+  // The page carries on the arrival its route skeleton began (lib/toolArrival.ts).
+  const arrival = useToolArrival();
 
   return (
     // `data-guide-reader` is what print.css keys the app shell's print rules
     // on: only where the page IS the reader.
     <div
       ref={page}
-      className={embedded ? s.embedded : s.page}
+      className={embedded ? s.embedded : `${s.page} ${arrival.className}`}
+      style={embedded ? undefined : arrival.style}
       {...(embedded ? { "data-testid": "guide-reader-embedded" } : { "data-guide-reader": "" })}
     >
       {embedded ? <EmbeddedBar mode={mode} onMode={setMode} href={embedded.href} /> : <ReaderTopBar mode={mode} onMode={setMode} />}

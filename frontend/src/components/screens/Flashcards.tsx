@@ -56,6 +56,7 @@ import fc from "./Flashcards.module.css";
 import { useMotionPresets } from "@/lib/motion";
 import { useUser } from "@/context/UserContext";
 import { useIsMobile } from "@/lib/useIsMobile";
+import { useToolArrival } from "@/lib/toolArrival";
 import { useLatestRequest } from "@/lib/useLatestRequest";
 import { getDocuments, type EnrolledCourse } from "@/lib/api";
 import { plural } from "@/lib/plural";
@@ -219,9 +220,12 @@ const NO_DOCUMENTS: LibraryDocument[] = [];
 /** The builder, a review, or a review on its way: the page's own frame. */
 function ActivityPage({ page }: { page: FlashcardsPageState }) {
   const isMobile = useIsMobile();
+  // `tool-enter`: the Study tools' arrival (components.css). Handed off from
+  // the Study hub, it carries on the arrival its skeleton began, or takes
+  // nothing once that has played (lib/toolArrival.ts).
+  const arrival = useToolArrival("tool-enter");
   return (
-    // `tool-enter`: the Study tools' arrival fade (globals.css).
-    <div className={`tool-enter ${fc.page}`}>
+    <div className={`${arrival.className} ${fc.page}`} style={arrival.style}>
       <PageHeader isMobile={isMobile} courseId={page.courseId} place={page.place} onBack={page.back} />
       <ActivityBody page={page} />
     </div>

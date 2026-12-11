@@ -15,6 +15,8 @@ import React from "react";
 
 import { Skeleton } from "@/components/Skeleton";
 import { TopBar } from "@/components/TopBar";
+import { cn } from "@/lib/cn";
+import { useToolArrival } from "@/lib/toolArrival";
 
 import { QuizzesPageSkeleton } from "./list/QuizzesLoading";
 import { COLUMN, COLUMN_STACK } from "./SessionLayout";
@@ -28,8 +30,10 @@ export function QuizHomePageSkeleton() {
 /** `/quiz/session/[id]`: `QuizFrame`'s TopBar (the title in outline) over the
  *  column the session opens in. */
 export function QuizSessionPageSkeleton() {
+  // The Study hub's hand-off arrives here first (lib/toolArrival.ts).
+  const arrival = useToolArrival();
   return (
-    <div className="flex min-h-full flex-col bg-bg text-md text-text" data-testid="quiz-v2-session-skeleton">
+    <div className={cn("flex min-h-full flex-col bg-bg text-md text-text", arrival.className)} style={arrival.style} data-testid="quiz-v2-session-skeleton">
       <TopBar breadcrumb="Quiz" title={<Skeleton width={180} height={24} />} />
       <div className={`${COLUMN} ${COLUMN_STACK}`}>
         <OpeningSkeleton />

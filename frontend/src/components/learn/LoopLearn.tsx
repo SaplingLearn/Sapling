@@ -110,6 +110,7 @@ import { useLoopSessionFlow } from "@/lib/learn/useLoopSessionFlow";
 import { useLoopAnswers } from "@/lib/learn/useLoopAnswers";
 import { useLoopChecks } from "@/lib/learn/useLoopChecks";
 import { useLoopPrompting } from "@/lib/learn/useLoopPrompting";
+import { useToolArrival } from "@/lib/toolArrival";
 
 export function LoopLearn() {
   const { userId } = useUser();
@@ -129,6 +130,7 @@ export function LoopLearn() {
   const [deepLink] = useState(() => readDeepLink(searchParams));
   const core = useLoopCore(userId, dispatch, state.phase);
   const rootRef = useRef<HTMLDivElement>(null);
+  const arrival = useToolArrival("fade-in");
   // A deep link's start: a chat, a plan page or a session — the pages this
   // screen owns, so the session flow calls it rather than knowing them.
   const startFromLink = useRef<(start: LinkStart) => Promise<unknown> | void>(() => {});
@@ -755,7 +757,9 @@ export function LoopLearn() {
   };
 
   return (
-    <FullHeightScreen className={`${styles.screen} fade-in`}>
+    // `fade-in` on a first paint; handed off from the Study hub, the tutor
+    // carries on the arrival its skeleton began (lib/toolArrival.ts).
+    <FullHeightScreen className={`${styles.screen} ${arrival.className}`} style={arrival.style}>
       <DisclaimerModal />
       {crisisDialog}
       <div

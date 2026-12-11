@@ -18,6 +18,7 @@ import React from "react";
 import { useRouter } from "next/navigation";
 import { buildQuizHref } from "@/lib/quiz/source";
 import { MOTION } from "@/lib/designTokens";
+import { markToolHandoff } from "@/lib/toolArrival";
 import { flashcardsHref, studyGuideHref, studyHref } from "@/lib/toolHrefs";
 import { clovPlanHref } from "./setup/clov";
 
@@ -52,9 +53,12 @@ export interface ToolNav {
 export function useToolNav(courseId: string): ToolNav {
   const router = useRouter();
   // Leaving for a tool fades the hub out first, so the tool's arrival
-  // (`tool-enter`) reads as one hand-off rather than a cut.
+  // (`tool-enter`) reads as one hand-off rather than a cut. The mark tells
+  // whatever the tool paints first (its skeleton, then its page) to be that
+  // one arrival (lib/toolArrival.ts).
   const [leaving, setLeaving] = React.useState(false);
   const leaveTo = React.useCallback((href: string) => {
+    markToolHandoff(href);
     const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduce) { router.push(href); return; }
     setLeaving(true);
