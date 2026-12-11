@@ -7,7 +7,7 @@
  *   started. That is where you browse decks, pick what to quiz or find a
  *   guide. Quiz and Flashcards open on this course; Study Guide opens the
  *   Study Guides home, which lists every class's guides.
- *   A concept's "..." menu, the Up Next block and Quick Reviews go straight
+ *   A concept's "..." menu, and the Up Next block go straight
  *   INTO it: the quiz starts on that concept, flashcards open on its deck
  *   (`start=1`).
  * The hub owns "which course"; Quiz and Flashcards open on it and come back

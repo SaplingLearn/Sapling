@@ -251,7 +251,7 @@ export function useCourseOutline(
 }
 
 /**
- * W8.3: learner-next for Hub Focus / Quick Reviews. `null` while still
+ * W8.3: learner-next for "Do this next" and the cards waiting to review. `null` while still
  * loading or when the read failed — the hub keeps its graph-tier ranking.
  */
 export function useStudyNext(userId: string, courseId: string): StudyNext | null {

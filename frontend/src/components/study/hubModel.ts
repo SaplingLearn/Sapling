@@ -1,24 +1,16 @@
 /**
  * Pure derivations for the Study hub's own panels, on top of ./studyModel.ts
  * (which turns the graph into concepts): the course's dated work and which
- * of it can be selected, the concept list's groups, the Up Next block, the
- * course's recent activity and the Exams and Deadlines editor. Nothing here
+ * of it can be selected, the concept list's groups, the Up Next block and the Exams and Deadlines editor. Nothing here
  * renders or fetches, so every rule the hub applies is testable on its own.
  * (The sidebar's own rows are ./sidebarModel.ts.)
  */
 import type { Assignment, EnrolledCourse } from "@/lib/api";
-import type { AttemptSummary } from "@/lib/quiz/types";
-import { finishedAt, historyTitle, isOfCourse, movedConcepts, quizV2SessionHref, scorePercent } from "@/lib/quizV2/history";
-import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
-import type { GuideCard } from "@/lib/studyGuide/types";
-import { studyGuideReaderHref } from "@/lib/toolHrefs";
 import {
   classifyAssessment,
   daysTo,
   fmtDow,
-  fmtWhen,
   roadmapGroups,
-  scoreColor,
   squaresOrder,
   TC,
   type Assessment,
@@ -328,145 +320,13 @@ export function roadmapColumns(
   });
 }
 
-// ── quick reviews ────────────────────────────────────────────────────────────
+// ── review time ──────────────────────────────────────────────────────────────
 
-/** Minutes the Quick Reviews row allows per concept. A flat guess, not a
+/** Minutes a review allows per concept (the Review rail's "~ 4 min"). A flat guess, not a
  *  measurement (the app records no per-concept review time), so it is always
  *  shown as one: "~ 4 min". */
 const QUICK_REVIEW_MIN = 2;
 export const quickReviewEstimate = (concepts: number) => `~ ${concepts * QUICK_REVIEW_MIN} min`;
-
-// ── recent activity ──────────────────────────────────────────────────────────
-
-/** The most rows `recentActivity` returns. */
-export const RECENT_MAX = 30;
-
-export type RecentKind = "quiz" | "cards" | "guide";
-
-export interface RecentRow {
-  key: string;
-  /** Epoch ms, for the newest-first order. */
-  at: number;
-  kind: RecentKind;
-  title: string;
-  meta: string;
-  result: string;
-  resultColor: string;
-  /** Mastery change per concept, in percentage points. */
-  chips: { id: string; name: string; delta: number }[];
-  /** Where the row leads, when it leads somewhere (a guide opens its reader,
-   *  a quiz v2 session its summary). */
-  href?: string;
-}
-
-const DIM = "var(--text-dim)";
-
-/** Finished, scored quizzes on this course or on one of its concepts. */
-function quizRows(attempts: AttemptSummary[], courseId: string, conceptIds: Set<string>, today: Date): RecentRow[] {
-  const scored = attempts.filter(a => a.status === "completed" && a.score != null && !!a.total);
-  const here = scored.filter(a => a.course_id === courseId || conceptIds.has(a.concept_node_id));
-  return here.map(a => {
-    const ts = a.completed_at || a.created_at;
-    const pct = Math.round((a.score! / a.total!) * 100);
-    const moved = a.p_delta != null && !!a.concept_name;
-    return {
-      key: `q${a.quiz_id}`, at: Date.parse(ts), kind: "quiz" as const,
-      title: `${a.concept_name || "Concept"} Quiz`,
-      meta: `Quiz · ${fmtWhen(ts, today)}`,
-      result: `${pct}%`, resultColor: scoreColor(pct),
-      chips: moved ? [{ id: a.concept_node_id, name: a.concept_name, delta: Math.round(a.p_delta! * 100) }] : [],
-    };
-  });
-}
-
-/**
- * Finished quiz v2 sessions on this course or on one of its concepts: the
- * quizzes taken from the Quiz page. A row opens the session's summary. Its
- * score and mastery changes are the ones the session kept when it ended; one
- * that kept none shows its date and nothing made up.
- */
-function sessionRows(sessions: QuizV2HistoryRow[], courseId: string, conceptIds: Set<string>, today: Date): RecentRow[] {
-  const here = sessions.filter(s => Number.isFinite(finishedAt(s)) && isOfCourse(s, courseId, conceptIds));
-  return here.map(s => {
-    const pct = scorePercent(s);
-    return {
-      key: `v${s.id}`, at: finishedAt(s), kind: "quiz" as const,
-      title: historyTitle(s),
-      meta: `Quiz · ${fmtWhen(s.completed_at!, today)}`,
-      result: pct === null ? "" : `${pct}%`, resultColor: pct === null ? DIM : scoreColor(pct),
-      chips: movedConcepts(s),
-      href: quizV2SessionHref(s.id),
-    };
-  });
-}
-
-/**
- * Flashcard reviews, one row per deck per day. A card keeps only its LATEST
- * review, so a row counts the cards last reviewed that day, not every review.
- */
-function deckRows(cards: FlashcardRow[], names: Set<string>, today: Date): RecentRow[] {
-  const decks = new Map<string, { topic: string; n: number; at: number }>();
-  for (const c of cards) {
-    if (!c.last_reviewed_at || !c.topic || !names.has(nameKey(c.topic))) continue;
-    const at = Date.parse(c.last_reviewed_at);
-    const key = `${c.topic}|${new Date(at).toDateString()}`;
-    const deck = decks.get(key) || { topic: c.topic, n: 0, at: 0 };
-    decks.set(key, { topic: deck.topic, n: deck.n + 1, at: Math.max(deck.at, at) });
-  }
-  return [...decks].map(([key, d]) => ({
-    key: `c${key}`, at: d.at, kind: "cards" as const, title: d.topic,
-    // An unparseable date has no day to name; the row is dropped below anyway.
-    meta: `Flashcards · ${Number.isFinite(d.at) ? fmtWhen(new Date(d.at).toISOString(), today) : ""}`,
-    result: `${d.n} ${plural(d.n, "card", "cards")}`, resultColor: DIM, chips: [],
-  }));
-}
-
-/** A guide still being written has no finished date yet: it sorts by when it was made. */
-function guideRows(guides: GuideCard[], courseId: string, today: Date): RecentRow[] {
-  return guides.filter(g => g.course_id === courseId).map(g => {
-    const ts = g.generated_at ?? g.created_at;
-    return {
-      key: `g${g.id}`, at: Date.parse(ts), kind: "guide" as const,
-      title: g.title,
-      meta: `Study Guide · ${fmtWhen(ts, today)}`,
-      result: "", resultColor: DIM, chips: [],
-      href: studyGuideReaderHref(g.id),
-    };
-  });
-}
-
-/**
- * The course's recent activity, newest first, at most RECENT_MAX rows. The
- * hub no longer lists it (the Recent Activity panel left the page with the
- * 2026-12 layout); it is kept for the study tools' "last quiz / last set"
- * rows, which read the same history. Its
- * finished quizzes (the older quiz's attempts and quiz v2's sessions, in one
- * order), its flashcard reviews (decks named for one of its concepts or for
- * the course itself, less the cards made for another course) and its study
- * guides.
- */
-export function recentActivity(input: {
-  attempts: AttemptSummary[];
-  /** Finished quiz v2 sessions; none when that read failed or is not in yet. */
-  sessions: QuizV2HistoryRow[];
-  cards: FlashcardRow[];
-  guides: GuideCard[];
-  topics: Concept[];
-  course: Pick<EnrolledCourse, "course_id" | "course_code" | "course_name"> | null;
-  today: Date;
-}): RecentRow[] {
-  const { topics, course, today } = input;
-  const courseId = course?.course_id || "";
-  const deckNames = [...topics.map(t => t.name), course?.course_name || "", course?.course_code || ""];
-  const conceptIds = new Set(topics.map(t => t.id));
-  const rows = [
-    ...quizRows(input.attempts, courseId, conceptIds, today),
-    ...sessionRows(input.sessions, courseId, conceptIds, today),
-    ...deckRows(cardsOfCourse(input.cards, courseId), new Set(deckNames.map(n => n.toLowerCase()).filter(Boolean)), today),
-    ...guideRows(input.guides, courseId, today),
-  ];
-  return rows.filter(r => Number.isFinite(r.at)).sort((a, b) => b.at - a.at).slice(0, RECENT_MAX);
-}
 
 // ── the Exams and Deadlines editor ───────────────────────────────────────────
 

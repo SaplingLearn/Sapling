@@ -20,7 +20,7 @@ export const LABEL = "var(--font-sans)";
 /** One line, cut with an ellipsis. */
 export const ELLIPSIS: React.CSSProperties = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
 
-/** The surface of the hub's pop-ups (a concept's menu, Quick Reviews). */
+/** The surface of the hub's pop-ups (a concept's menu). */
 export const POPOVER: React.CSSProperties = {
   background: "var(--bg-panel)",
   border: "1px solid var(--border)",
@@ -75,7 +75,7 @@ export function Glyph({ name, size }: { name: GlyphName; size: number }) {
   return name === "cards" ? <CardsIcon size={size} /> : <Icon name={name} size={size} />;
 }
 
-/** A round status dot (legend, prerequisite chips, Quick Reviews). `fixed`
+/** A round status dot (legend, prerequisite chips). `fixed`
  *  keeps it from being squeezed in a row whose text can be cut short. */
 export function StatusDot({ st, size, fixed = false }: { st: Status; size: number; fixed?: boolean }) {
   return <span className={cn("rounded-[50%]", fixed ? "shrink-0" : "")} style={{ width: size, height: size, background: TC[st] }} />;

@@ -35,7 +35,6 @@
  */
 
 import { LEVEL_WORDS, carriesSkill, type SkillLevel } from "@/lib/levels";
-import { handoffPracticeDueHref } from "@/lib/learningHandoffs";
 import type { AssessmentConcepts } from "@/lib/topicChecklistApi";
 import { skillPercentOf } from "@/lib/levels";
 
@@ -444,59 +443,6 @@ export function examQueue(topics: Concept[], scope: ExamScope | null): { queue: 
 export const squaresOrder = <T extends Pick<Concept, "st" | "m">>(topics: T[]): T[] =>
   [...topics].sort((p, q) => W[q.st] - W[p.st] || q.m - p.m);
 export const barOrder = squaresOrder;
-
-/** Quick Reviews: studied concepts that are stale (7+ days), struggling, or
- *  under 70%, most urgent first, at most 5. */
-export function quickReviews(topics: Concept[], today: Date) {
-  return topics
-    .filter(t => t.st !== "new")
-    .map(t => {
-      const last = t.lastStudied ? Date.parse(t.lastStudied) : NaN;
-      const ago = Number.isFinite(last)
-        ? Math.max(0, Math.floor((startOfDay(today).getTime() - startOfDay(new Date(last)).getTime()) / DAY_MS))
-        : 0;
-      return { t, ago, score: ago * 3 + (100 - t.m) };
-    })
-    .filter(x => x.ago >= 7 || x.t.st === "review" || x.t.m < 70)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 5);
-}
-
-/**
- * W8.3: Quick Reviews from the learner-next `due[]` (FSRS-due), in that
- * order. Concepts missing from the hub's graph (other courses, deleted) are
- * skipped. No length cap — the server is already the shared source of truth.
- */
-export function dueReviewsFromNext(
-  topics: Concept[],
-  dueIds: readonly string[],
-  today: Date,
-): { t: Concept; ago: number }[] {
-  const byId = new Map(topics.map(t => [t.id, t]));
-  const out: { t: Concept; ago: number }[] = [];
-  for (const id of dueIds) {
-    const t = byId.get(id);
-    if (!t) continue;
-    const last = t.lastStudied ? Date.parse(t.lastStudied) : NaN;
-    const ago = Number.isFinite(last)
-      ? Math.max(0, Math.floor((startOfDay(today).getTime() - startOfDay(new Date(last)).getTime()) / DAY_MS))
-      : 0;
-    out.push({ t, ago });
-  }
-  return out;
-}
-
-/**
- * W8.3b / W3.3c: Quiz Practice deep link for Due Reviews: the quiz's Quick
- * Reviews for the course, which reads the same learner-next due set the rail
- * lists. Null when the bucket is empty. Flashcards stay the primary Hub CTA.
- */
-export function dueReviewsQuizHref(
-  courseId: string,
-  dueConceptIds: readonly string[],
-): string | null {
-  return dueConceptIds.some((id) => id.trim()) ? handoffPracticeDueHref(courseId) : null;
-}
 
 /**
  * W8.3: Up Next queue from learner-next order (due → misconceptions → ready).
