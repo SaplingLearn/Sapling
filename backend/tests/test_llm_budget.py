@@ -28,7 +28,11 @@ from services.llm_budget import BudgetStatus, LLMBudgetExceeded
 from tests.split_patches import patch_documents
 
 USER = "user_budget"
-RESET = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+# Twelve hours from import, not the next UTC midnight: it is read once, and a
+# run that crossed midnight saw a reset in the past, which disables the status
+# cache and failed the caching tests (CI at 23:55 UTC, 2026-12-10). Still
+# under a day, as the Retry-After assertion needs.
+RESET = datetime.now(timezone.utc) + timedelta(hours=12)
 
 
 # ── fixtures / helpers ───────────────────────────────────────────────────
