@@ -74,7 +74,7 @@ export function NewPlanForm(props: FormProps) {
           <TargetField targets={options.targets} value={form.targetIndex} defaultIndex={options.default_index} onChange={actions.pickTarget} />
         </motion.div>
         <motion.div variants={m.list.item}>
-          <ConceptField concepts={concepts} courseId={courseId} code={code} picked={picked} needed={needed}
+          <ConceptField concepts={concepts} courseId={courseId} code={code} picked={picked} needed={needed} max={state.max}
             loading={categories === null} unlinked={unlinkedNote(target, concepts)}
             capped={capNote(target, concepts, state.max, code)} over={overNote(picked.length, state.max)}
             onToggle={actions.toggleConcept} onSelectAll={actions.selectAll} onClearAll={actions.clearAll} />

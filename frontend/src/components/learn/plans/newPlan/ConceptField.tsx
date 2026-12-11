@@ -69,13 +69,15 @@ function GroupsSkeleton() {
   );
 }
 
-export function ConceptField({ concepts, courseId, code, picked, needed, loading, unlinked = null, capped = null, over = null, onToggle, onSelectAll, onClearAll }: {
+export function ConceptField({ concepts, courseId, code, picked, needed, max, loading, unlinked = null, capped = null, over = null, onToggle, onSelectAll, onClearAll }: {
   concepts: PickConcept[];
   courseId: string;
   code: string;
   picked: readonly string[];
   /** The prerequisites the plan adds ("Needed first"), less any the student dropped. */
   needed: readonly string[];
+  /** The most concepts a plan picks (`pickMax`): the step always says it. */
+  max: number;
   /** The course's categories are still being read. */
   loading: boolean;
   /** Said over the tiles when the target's syllabus links no concept (`unlinkedNote`): nothing is picked for it. */
@@ -108,7 +110,7 @@ export function ConceptField({ concepts, courseId, code, picked, needed, loading
     </>
   );
   return (
-    <PlanField step={2} label="Concepts" hint="What they build on is added for you" hintTestId="new-plan-concepts-caption" actions={actions}>
+    <PlanField step={2} label="Concepts" hint={`Up to ${max} · what they build on is added for you`} hintTestId="new-plan-concepts-caption" actions={actions}>
       {unlinked && <p role="status" data-testid="new-plan-unlinked" className="m-0 text-sm text-text-muted">{unlinked}</p>}
       {over
         ? <p role="status" data-testid="new-plan-concepts-over" className="m-0 text-sm font-semibold text-err">{over}</p>

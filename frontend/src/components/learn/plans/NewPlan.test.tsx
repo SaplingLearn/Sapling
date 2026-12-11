@@ -109,7 +109,7 @@ describe("New plan (board 9)", () => {
     expect(mid).toHaveAttribute("aria-checked", "true");
     expect(mid).toHaveTextContent("Next exam");
     expect(screen.getByRole("radiogroup", { name: "Studying for" })).toBeInTheDocument();
-    expect(screen.getByTestId("new-plan-concepts-caption").textContent).toBe("What they build on is added for you");
+    expect(screen.getByTestId("new-plan-concepts-caption").textContent).toBe("Up to 40 · what they build on is added for you");
     for (const c of MIDTERM_CONCEPTS) expect(tile(c.id)).toHaveAttribute("aria-pressed", "true");
     for (const c of MORE) expect(tile(c.id)).toHaveAttribute("aria-pressed", "false");
     expect(screen.getAllByTestId("new-plan-column").map((c) => c.textContent?.split(/\d/)[0])).toEqual(["Foundations", "Recursion", "Linked structures", "Hashing and sorting"]);
@@ -138,6 +138,7 @@ describe("New plan (board 9)", () => {
     // the title alone: the sessions' list ends on the exam's day
     expect(card).not.toHaveTextContent("Exam on");
     expect(screen.getByTestId("new-plan-stat-concepts")).toHaveTextContent("6");
+    expect(screen.getByTestId("new-plan-stat-concepts-of")).toHaveTextContent("/ 40");
     expect(screen.getByTestId("new-plan-stat-sessions")).toHaveTextContent("4");
     // no time: no total, no length on a session
     expect(screen.queryByTestId("new-plan-stat-total")).toBeNull();
