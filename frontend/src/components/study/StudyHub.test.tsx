@@ -380,8 +380,6 @@ describe("StudyHub", () => {
   it("the tools' All guides opens the Study Guides home, whatever exam is selected", async () => {
     renderHub();
     await hubLoaded();
-    // A tool's own page is in the bar's header while that tool is picked.
-    fireEvent.click(screen.getByTestId("study-tool-guide"));
     expect(tool("All guides").getAttribute("href")).toBe("/study/guide");
     fireEvent.click(tool("All guides"));
     expect(push).toHaveBeenLastCalledWith("/study/guide");
@@ -394,7 +392,6 @@ describe("StudyHub", () => {
   it("the tools' All quizzes opens the quiz page on this course without starting one", async () => {
     renderHub();
     await hubLoaded();
-    fireEvent.click(screen.getByTestId("study-tool-quiz"));
     fireEvent.click(tool("All quizzes"));
     expect(screen.queryByRole("dialog")).toBeNull();
     // No start=1: the quiz home offers this course; the student starts it.
@@ -404,7 +401,6 @@ describe("StudyHub", () => {
   it("the tools' All sets opens its page on this course", async () => {
     renderHub();
     await hubLoaded();
-    fireEvent.click(screen.getByTestId("study-tool-cards"));
     fireEvent.click(tool("All sets"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(push).toHaveBeenLastCalledWith("/flashcards?course=c1");

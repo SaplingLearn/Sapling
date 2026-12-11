@@ -71,34 +71,36 @@ beforeEach(() => { start.mockReset(); navigate.mockReset(); });
 afterEach(() => { cleanup(); window.sessionStorage.clear(); window.localStorage.clear(); });
 
 describe("StudyToolPicker", () => {
-  it("draws a one-line radio card per tool, its purpose and status its description, the first picked", () => {
+  it("draws a radio card per tool, with its title, purpose and status, the first picked", () => {
     renderPicker();
     expect(screen.getByTestId("study-tools")).toBe(screen.getByRole("region", { name: "Or study your own way" }));
     expect(radios().map(r => r.dataset.testid)).toEqual(["study-tool-quiz", "study-tool-cards", "study-tool-guide", "study-tool-clov"]);
     expect(radios().map(r => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false", "false"]);
     // Only the picked card is in the tab order.
     expect(radios().map(r => r.tabIndex)).toEqual([0, -1, -1, -1]);
-    // The radio is named by its title and described by its purpose and status.
-    expect(screen.getByTestId("study-tool-cards").textContent).toBe("CARDS");
+    // The radio is named by its title and purpose and described by its status.
+    expect(screen.getByTestId("study-tool-cards").textContent).toBe("CARDSPurpose of cards");
     const cards = screen.getByTestId("study-tool-cards");
-    expect(document.getElementById(cards.getAttribute("aria-describedby")!)!.textContent).toBe("Purpose of cards · 5 to review · 24 cards");
-    expect(cards.getAttribute("title")).toBe("Purpose of cards · 5 to review · 24 cards");
+    expect(document.getElementById(cards.getAttribute("aria-describedby")!)!.textContent).toBe("5 to review · 24 cards");
   });
 
-  it("puts the picked tool's own page in the bar's header, never inside a radio", () => {
+  it("puts each tool's own page in its card, beside the radio, never inside it", () => {
     renderPicker();
-    const link = within(bar()).getByRole("link", { name: "All quizzes" });
+    expect(screen.queryByRole("navigation")).toBeNull();
+    const quizCard = screen.getByTestId("study-tool-quiz").parentElement!;
+    const link = within(quizCard).getByRole("link", { name: "All quizzes" });
     expect(link).toBe(screen.getByTestId("study-tool-home-quiz"));
     expect(link.getAttribute("href")).toBe("/quiz?course=c1");
+    expect(within(screen.getByTestId("study-tool-cards").parentElement!).getByRole("link", { name: "All sets" })).toBeTruthy();
+    // No radio holds a link (axe nested-interactive), and a tool with no page has none.
     for (const radio of radios()) expect(within(radio).queryByRole("link")).toBeNull();
-    // Following it goes through the hub's fade.
+    expect(within(screen.getByTestId("study-tool-clov").parentElement!).queryByRole("link")).toBeNull();
+    // Following it goes through the hub's fade and leaves the pick alone.
     fireEvent.click(link);
     expect(navigate).toHaveBeenCalledWith("/quiz?course=c1");
     fireEvent.click(screen.getByTestId("study-tool-cards"));
-    expect(within(bar()).getByRole("link", { name: "All sets" })).toBeTruthy();
-    // A tool with no page of its own has none.
-    fireEvent.click(screen.getByTestId("study-tool-clov"));
-    expect(screen.queryByTestId("study-tool-home-clov")).toBeNull();
+    fireEvent.click(screen.getByTestId("study-tool-home-quiz"));
+    expect(screen.getByTestId("study-tool-cards").getAttribute("aria-checked")).toBe("true");
   });
 
   it("the bar follows the pick: its title, its line, its rows, Start and More options", () => {

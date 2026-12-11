@@ -1,10 +1,10 @@
 "use client";
 /**
  * "Or study your own way" (design "Direction A", the bar "Tool bar settings
- * v3"): a one-line radio card per tool (Quiz, Flashcards, Study guide, Ask
- * Clov: glyph, title, tick; the status line is its description) and under
- * them ONE bar for the picked tool: its name, its own page and More options
- * over what Start will run, two rows of settings as tiles (./ToolBarRows.tsx)
+ * v3"): a radio card per tool (Quiz, Flashcards, Study guide, Ask Clov:
+ * glyph, tick, title, purpose, then its status line and its own page) and
+ * under them ONE bar for the picked tool: its name and More options over
+ * what Start will run, two rows of settings as tiles (./ToolBarRows.tsx)
  * and one full-width Start whose label follows the pick. The bar is the same
  * height for every tool, so switching never moves the page, and the whole
  * column fits a laptop screen without scrolling. The hub reaches every tool
@@ -16,7 +16,7 @@
  * pick is remembered for the tab (sessionStorage), and falls back to the first
  * tool on offer when the remembered one is hidden. Each tool's own page ("All
  * quizzes", "All sets", "All guides": the only Study way into them) is a small
- * link in the bar's header for the picked tool, beside More options.
+ * link on its card, beside the status line.
  *
  * The bar is its own component, keyed on the tool, so each tool's `useStart`
  * hook lives in an instance of its own, beside the rows it may fill in. A
@@ -74,37 +74,58 @@ function stepFor(key: string, at: number, count: number): number | null {
   return null;
 }
 
-function ToolCard({ tool, status, checked, onPick, onKeyDown, cardRef }: {
+const CARD_FOCUS = "has-[>[role=radio]:focus-visible]:outline-2 has-[>[role=radio]:focus-visible]:outline-offset-2 has-[>[role=radio]:focus-visible]:outline-accent";
+
+function ToolCard({ tool, status, page, checked, onPick, onKeyDown, onNavigate, cardRef }: {
   tool: AnyToolSetup;
   status: string | undefined;
+  page: ToolPage | undefined;
   checked: boolean;
   onPick: () => void;
   onKeyDown: (e: React.KeyboardEvent) => void;
+  onNavigate: (href: string) => void;
   cardRef: (el: HTMLButtonElement | null) => void;
 }) {
   const statusId = React.useId();
-  const about = [tool.purpose, status].filter(Boolean).join(" · ");
   return (
-    // One line each (glyph, name, tick), so the four cards and the bar fit
-    // the column without it scrolling on a laptop screen. The purpose and the
-    // status line are the radio's description (heard, and its tooltip); the tool's
-    // own page is a link in the bar's header, beside More options.
-    <>
+    // The card is not the control: it also holds the tool's own page, and a
+    // link cannot sit inside a button (axe nested-interactive). The radio is
+    // its content (glyph, tick, title, purpose) and the status line and the
+    // link sit under it; a press anywhere on the card but the link picks
+    // (the radio has no handler of its own: its click, keyboard ones too,
+    // bubbles here). Compact type and padding, so the four cards and the bar
+    // fit the column without it scrolling on a laptop screen.
+    <div onClick={onPick}
+      className={cn("flex min-w-0 cursor-pointer flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 text-text shadow-sm transition-colors duration-(--dur-fast)", CARD_FOCUS,
+        checked ? "border-accent bg-sap-50 ring-1 ring-accent ring-inset" : "border-border bg-bg-panel hover:border-border-strong hover:bg-white")}>
       <button ref={cardRef} type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1}
-        aria-describedby={statusId} title={about} data-testid={`study-tool-${tool.id}`}
-        onClick={onPick} onKeyDown={onKeyDown}
-        className={cn("flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-left text-text shadow-sm transition-colors duration-(--dur-fast)",
-          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-          checked ? "border-accent bg-sap-50 ring-1 ring-accent ring-inset" : "border-border bg-bg-panel hover:border-border-strong hover:bg-white")}>
-        <ToolBadge tool={tool.id} size="sm" />
-        <span className="min-w-0 flex-1 truncate font-serif text-lg leading-tight">{tool.title}</span>
-        <span aria-hidden="true" className={cn("box-border flex size-5 shrink-0 items-center justify-center rounded-full border-2",
-          checked ? "border-accent bg-accent text-white" : "border-border-strong bg-bg-panel text-transparent")}>
-          <TickGlyph size={12} />
+        aria-describedby={status ? statusId : undefined} data-testid={`study-tool-${tool.id}`} onKeyDown={onKeyDown}
+        className="flex min-w-0 flex-1 cursor-pointer flex-col items-stretch gap-1 text-left text-text outline-none">
+        {/* The glyph on the title's line, not above it: the same card, a row shorter. */}
+        <span className="flex min-w-0 items-center gap-2">
+          <ToolBadge tool={tool.id} size="sm" />
+          <span className="min-w-0 flex-1 truncate font-serif text-base leading-tight">{tool.title}</span>
+          <span aria-hidden="true" className={cn("box-border flex size-4.5 shrink-0 items-center justify-center rounded-full border-2",
+            checked ? "border-accent bg-accent text-white" : "border-border-strong bg-bg-panel text-transparent")}>
+            <TickGlyph size={11} />
+          </span>
         </span>
+        <span className="truncate text-xs leading-snug" title={tool.purpose}>{tool.purpose}</span>
       </button>
-      <span id={statusId} hidden>{tool.purpose}{status && <> · <span data-testid={`study-tool-status-${tool.id}`}>{status}</span></>}</span>
-    </>
+      {(status || page) && (
+        // One line: a long status ("75 cards · 4 concepts need cards") is cut
+        // short rather than wrapping, or every tile in the grid grows a row.
+        <div className="flex items-baseline justify-between gap-2 text-xs">
+          {status && <span id={statusId} className="min-w-0 truncate text-text-dim" title={status} data-testid={`study-tool-status-${tool.id}`}>{status}</span>}
+          {page && (
+            <HandoffLink variant="plain" href={page.href} testId={`study-tool-home-${tool.id}`} className="ml-auto shrink-0 font-semibold"
+              onClick={e => e.stopPropagation()} onNavigate={onNavigate}>
+              {page.label}
+            </HandoffLink>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -116,7 +137,7 @@ function ChangeControl({ tool, label, ctx, onOpen, onPrepare }: {
   onOpen: () => void;
   onPrepare: () => void;
 }) {
-  const cls = "shrink-0 text-md font-semibold text-accent";
+  const cls = "shrink-0 text-sm font-semibold text-accent";
   if (!tool.Dialog && tool.changeHref) {
     return <HandoffLink variant="plain" href={tool.changeHref(ctx)} testId="study-tool-change" className={cls} onNavigate={ctx.onNavigate}>{label}</HandoffLink>;
   }
@@ -130,7 +151,7 @@ function ChangeControl({ tool, label, ctx, onOpen, onPrepare }: {
 }
 
 /** The picked tool's bar. Keyed on the tool by its caller. */
-function ToolBar({ tool, ctx, page }: { tool: AnyToolSetup; ctx: ToolContext; page: ToolPage | undefined }) {
+function ToolBar({ tool, ctx }: { tool: AnyToolSetup; ctx: ToolContext }) {
   const [settings, save] = useToolSettings(tool, ctx);
   // In the component that renders the rows: a tool's rows can fill in from
   // a read its useStart subscribes to (the quiz's config).
@@ -145,33 +166,25 @@ function ToolBar({ tool, ctx, page }: { tool: AnyToolSetup; ctx: ToolContext; pa
   const Dialog = tool.Dialog;
   const rows = tool.rows(settings, ctx);
   return (
-    <div data-testid="study-tool-bar" className="flex flex-col gap-2 rounded-lg bg-bg-subtle px-3.5 pt-3 pb-3.5">
-      {/* The name, the tool's own page and More options, then what Start runs
-          across the whole width. Only that line and the error note are
-          announced, not every tile. */}
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <div className="flex min-h-7 items-center gap-2.5">
-          <ToolBadge tool={tool.id} size="sm" />
-          <span className="min-w-0 flex-1 truncate text-base leading-tight font-semibold">{tool.title}</span>
-          {page && (
-            <HandoffLink variant="plain" href={page.href} testId={`study-tool-home-${tool.id}`} className="shrink-0 text-md font-semibold text-accent"
-              onNavigate={ctx.onNavigate}>
-              {page.label}
-            </HandoffLink>
-          )}
-          {page && <span aria-hidden="true" className="text-text-muted">·</span>}
-          <ChangeControl tool={tool} label={tool.changeLabel?.(settings, ctx) ?? "More options"} ctx={ctx}
-            onOpen={() => { setMounted(true); setOpen(true); }} onPrepare={() => setMounted(true)} />
+    <div data-testid="study-tool-bar" className="flex flex-col gap-1.5 rounded-lg bg-bg-subtle px-3 py-2">
+      {/* The glyph beside the name over what Start runs, then More options.
+          Only that line and the error note are announced, not every tile. */}
+      <div className="flex min-w-0 items-center gap-2">
+        <ToolBadge tool={tool.id} size="sm" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-md leading-tight font-semibold">{tool.title}</span>
+          <span aria-live="polite" className="truncate text-xs leading-snug text-text-muted" data-testid="study-tool-summary">{tool.summary(settings, ctx)}</span>
         </div>
-        <span aria-live="polite" className="truncate text-sm text-text-muted" data-testid="study-tool-summary">{tool.summary(settings, ctx)}</span>
+        <ChangeControl tool={tool} label={tool.changeLabel?.(settings, ctx) ?? "More options"} ctx={ctx}
+          onOpen={() => { setMounted(true); setOpen(true); }} onPrepare={() => setMounted(true)} />
       </div>
       <ToolBarRows first={rows.first} second={rows.second} settings={settings} onChange={save} />
       <Button variant="primary" data-testid="study-tool-start" disabled={run.busy || blocked} aria-busy={run.busy || undefined}
-        className="h-9.5 w-full justify-center text-base" onClick={() => { setPressed(true); run.start(); }}>
-        <PlayGlyph size={15} />{tool.startLabel(settings, ctx)}
+        className="h-8 w-full justify-center text-md" onClick={() => { setPressed(true); run.start(); }}>
+        <PlayGlyph size={14} />{tool.startLabel(settings, ctx)}
       </Button>
       {/* A quiet note, not an alarm (a live region, so it is heard). */}
-      <p aria-live="polite" data-testid="study-tool-error" className="m-0 text-sm text-text-dim empty:hidden">{run.error}</p>
+      <p aria-live="polite" data-testid="study-tool-error" className="m-0 text-xs text-text-dim empty:hidden">{run.error}</p>
       {Dialog && mounted && <Dialog open={open} onClose={() => setOpen(false)} ctx={ctx} settings={settings} onSave={save} />}
     </div>
   );
@@ -203,15 +216,15 @@ export function StudyToolPicker({ tools, ctx, status, pages }: StudyToolPickerPr
     // The cards keep their own height (the rows matched to each other), the
     // bar right under them.
     // pt-1: its heading on the concept column's (ConceptList's pt-1).
-    <section aria-labelledby={headId} data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-3 pt-1 @3xl/main:min-h-full">
+    <section aria-labelledby={headId} data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-2 pt-1 @3xl/main:min-h-full">
       <h2 id={headId} className="m-0 text-md font-semibold text-text-dim">Or study your own way</h2>
       <div role="radiogroup" aria-labelledby={headId} className="grid grid-cols-1 gap-2 @xs/tools:grid-cols-2">
         {tools.map((tool, i) => (
-          <ToolCard key={tool.id} tool={tool} status={status[tool.id]} checked={tool.id === picked?.id}
-            onPick={() => pick(tool.id)} onKeyDown={onKeyDown(i)} cardRef={el => { cards.current[i] = el; }} />
+          <ToolCard key={tool.id} tool={tool} status={status[tool.id]} page={pages[tool.id]} checked={tool.id === picked?.id}
+            onPick={() => pick(tool.id)} onKeyDown={onKeyDown(i)} onNavigate={ctx.onNavigate} cardRef={el => { cards.current[i] = el; }} />
         ))}
       </div>
-      {picked && <ToolBar key={picked.id} tool={picked} ctx={ctx} page={pages[picked.id]} />}
+      {picked && <ToolBar key={picked.id} tool={picked} ctx={ctx} />}
     </section>
   );
 }
