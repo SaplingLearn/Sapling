@@ -122,7 +122,7 @@
     "src/components/study/DailyGoalCard.module.css::css-size": 42,
     "src/components/study/DailyGoalCard.tsx::color": 2,
     "src/components/study/DatesEditorModal.tsx::tw-arbitrary": 6,
-    "src/components/study/HubResumeCard.tsx::tw-arbitrary": 2,
+    "src/components/study/HubResumeCard.tsx::tw-arbitrary": 1,
     "src/components/study/StudyModal.module.css::color": 1,
     "src/components/study/StudyModal.module.css::css-size": 5,
     "src/components/study/hubUi.tsx::inline-style": 1,
