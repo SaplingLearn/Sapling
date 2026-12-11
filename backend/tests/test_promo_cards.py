@@ -313,6 +313,54 @@ class TestSignInWithCard:
         assert card_callback.state["claims"] == []
 
 
+class TestSignInWithCardGateOpen:
+    """The same sign-ins with `open_access` on (the gate open). A card still
+    approves outright and claims, so the account keeps its access when the
+    gate closes; only the cardless and dead-card cases change (the gate lets
+    them in, marked, and nothing is claimed)."""
+
+    @pytest.fixture(autouse=True)
+    def _gate_open(self, card_callback, monkeypatch):
+        # After card_callback, which closes the gate for the class above.
+        monkeypatch.setattr(signin_module, "gate_open", lambda: True)
+
+    def test_new_person_with_a_live_card_is_approved_not_just_marked(self, card_callback, monkeypatch):
+        tables = _tables(monkeypatch, users_rows=[], waitlist_rows=[])
+        assert card_callback() == "/auth/callback"
+        row = _user_upsert(tables)
+        assert row["is_approved"] is True and row["open_access_at"] is None
+        assert card_callback.state["claims"] == [("user_112233", CODE)]
+
+    @pytest.mark.parametrize("card", [None, "dead"])
+    def test_no_card_or_a_dead_one_comes_in_through_the_gate_and_claims_nothing(
+            self, card_callback, monkeypatch, card):
+        if card == "dead":
+            card_callback.state["live"] = False
+        tables = _tables(monkeypatch, users_rows=[], waitlist_rows=[])
+        assert card_callback(card=CODE if card else None) == "/auth/callback"
+        row = _user_upsert(tables)
+        assert row["is_approved"] is False and row["open_access_at"]
+        assert card_callback.state["claims"] == []
+
+    def test_open_gate_account_is_approved_by_the_card(self, card_callback, monkeypatch):
+        tables = _tables(monkeypatch, users_rows=[{
+            "id": "user_112233", "is_approved": False,
+            "open_access_at": "2026-11-16T12:00:00+00:00", "deleted_at": None}])
+        assert card_callback() == "/auth/callback"
+        assert any(c.args and c.args[0] == {"is_approved": True}
+                   for c in tables["users"].update.call_args_list)
+        assert card_callback.state["claims"] == [("user_112233", CODE)]
+
+    def test_card_never_readmits_an_account_an_admin_removed(self, card_callback, monkeypatch):
+        tables = _tables(monkeypatch, users_rows=[{
+            "id": "user_112233", "is_approved": False, "open_access_at": None,
+            "deleted_at": None}])
+        assert card_callback() == "/pending"
+        assert not any(c.args and c.args[0] == {"is_approved": True}
+                       for c in tables["users"].update.call_args_list)
+        assert card_callback.state["claims"] == []
+
+
 # ── /api/card ────────────────────────────────────────────────────────────────
 
 
