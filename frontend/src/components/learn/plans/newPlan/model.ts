@@ -5,7 +5,7 @@
 // grouped by `hubModel.roadmapColumns`), but a concept's level is the plan
 // screens' one measure: the graph's belief through `skillByIdOf` and
 // `levelFor`, so a tile, the readiness key and the session dots agree.
-import { roadmapColumns, type RoadmapColumn } from "@/components/study/hubModel";
+import { roadmapColumns, roadmapRank, type RoadmapColumn } from "@/components/study/hubModel";
 import { conceptsForCourse, roadmapGroups, type Concept } from "@/components/study/studyModel";
 import type { GraphEdge, GraphNode } from "@/lib/data";
 import { LEVEL_WORDS, levelFor, type SkillLevel } from "@/lib/levels";
@@ -31,11 +31,17 @@ export function pickConcepts(
   });
 }
 
-/** The picker's columns: the roadmap's, never folded. */
-export function pickColumns(concepts: PickConcept[], courseId: string): RoadmapColumn[] {
+/** The picker's columns: the roadmap's, never folded. With `visible` (the
+ *  concept cap's, `pickOrder`), only those tiles; a column's head still
+ *  counts all of its concepts. */
+export function pickColumns(concepts: PickConcept[], courseId: string, visible?: ReadonlySet<string> | null): RoadmapColumn[] {
   const open = Object.fromEntries(roadmapGroups(concepts).map((label) => [courseId + label, true]));
-  return roadmapColumns(concepts, { sel: null, rec: null, hot: null, lvl: null }, courseId, open);
+  return roadmapColumns(concepts, { sel: null, rec: null, hot: null, lvl: null }, courseId, open, visible);
 }
+
+/** The order the picker's concept cap (lib/conceptCap.ts) reads: the Study
+ *  roadmap's (`roadmapRank`), so both show the same first concepts. */
+export const pickOrder = (concepts: readonly PickConcept[]): PickConcept[] => roadmapRank(concepts);
 
 /** The level words a tile shows: "Proficient · 86%", "Not started". */
 export const levelLine = (c: Pick<PickConcept, "level" | "m">): string =>

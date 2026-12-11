@@ -33,8 +33,10 @@ export function EndedRow({ ref, plan, course, levels, ready, move }: {
         {course && <CourseTag code={course.code} color={course.color} testId={`plans-ended-course-${plan.id}`} />}
       </span>
       <span className="text-md text-text-dim">{endedLine(plan)}</span>
-      <span className="flex min-w-0 items-center gap-2.5">
-        <ReadinessKey concepts={levels} legend={false} squaresClassName="flex-nowrap" testId={`plans-ended-readiness-${plan.id}`} />
+      {/* The squares wrap inside the column (a plan holds up to 40), and the
+          end line goes under them once they fill it. */}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+        <ReadinessKey concepts={levels} legend={false} className="min-w-0" testId={`plans-ended-readiness-${plan.id}`} />
         {stopped
           ? <small className="text-sm text-text-muted">Stopped early</small>
           : <small className="text-sm whitespace-nowrap text-text-dim">{ready} of {levels.length} ready at the end</small>}

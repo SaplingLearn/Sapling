@@ -222,6 +222,9 @@ function Route({ a, stage }: { a: PlanArtifact; stage: PlanStage }) {
 }
 
 /** The plan's goal: every concept in it, ready (proficient), on today's route, or still to come. */
+/** The most concepts the goal strip names under their bars. */
+export const GOAL_NAMES_MAX = 8;
+
 function GoalStrip({ ctx, rows, ladder }: { ctx: PlanContext; rows: readonly ConceptRow[]; ladder: boolean }) {
   const today = new Map(rows.map((r) => [r.id, r]));
   // A concept the course no longer has (no row today, not on the graph) is
@@ -237,20 +240,31 @@ function GoalStrip({ ctx, rows, ladder }: { ctx: PlanContext; rows: readonly Con
   });
   const count = (s: string) => items.filter((it) => it.state === s).length;
   const title = ctx.plan.target.title;
+  const compact = items.length > GOAL_NAMES_MAX;
   return (
     <section aria-label={title} data-testid="plan-goal" className="flex flex-col gap-3 rounded-lg border border-border bg-bg-panel px-4.5 py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <b className="text-base font-semibold">{title}</b>
         <span className="text-md text-text-muted">{PLAN_COPY.ready(count("ready"), items.length, count("today"))}</span>
       </div>
-      <ul className="m-0 grid list-none gap-1 p-0" style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}>
-        {items.map((it) => (
-          <li key={it.id} data-state={it.state} data-testid={`plan-goal-${it.id}`} className="flex min-w-0 flex-col gap-1.5 text-sm text-text-muted">
-            <i aria-hidden="true" className={cn("block h-2 rounded-xs",
-              it.state === "ready" ? "bg-brand-forest" : it.state === "today" ? "bg-accent-soft ring-[length:--spacing(0.375)] ring-brand-forest ring-inset" : "bg-bg-soft")} />
-            <span className="truncate" title={`${it.name}: ${PLAN_COPY.goalState[it.state]}`}>{it.name}<span className="sr-only">, {PLAN_COPY.goalState[it.state]}</span></span>
-          </li>
-        ))}
+      {/* Past GOAL_NAMES_MAX a column per name is too narrow to read in the
+          artifacts pane (a plan holds up to 40): the strip keeps one bar per
+          concept, its name in the title and for screen readers only. */}
+      <ul data-compact={compact || undefined} className={cn("m-0 grid list-none p-0", compact ? "gap-0.5" : "gap-1")}
+        style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}>
+        {items.map((it) => {
+          const label = `${it.name}: ${PLAN_COPY.goalState[it.state]}`;
+          return (
+            <li key={it.id} data-state={it.state} data-testid={`plan-goal-${it.id}`} title={compact ? label : undefined}
+              className="flex min-w-0 flex-col gap-1.5 text-sm text-text-muted">
+              <i aria-hidden="true" className={cn("block h-2 rounded-xs",
+                it.state === "ready" ? "bg-brand-forest" : it.state === "today" ? "bg-accent-soft ring-[length:--spacing(0.375)] ring-brand-forest ring-inset" : "bg-bg-soft")} />
+              {compact
+                ? <span className="sr-only">{it.name}, {PLAN_COPY.goalState[it.state]}</span>
+                : <span className="truncate" title={label}>{it.name}<span className="sr-only">, {PLAN_COPY.goalState[it.state]}</span></span>}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

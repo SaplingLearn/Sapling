@@ -9,7 +9,7 @@
  *  - the shell's top-navigation layout, wide and on a phone with its menu open;
  *  - dashboard (and its courses key open), library (documents, a document's
  *    details dialog, the upload menu), study (the Study hub with the loop's
- *    review rows, its course picker open, the deadlines pop-up, the dates
+ *    review rows, its readiness squares moved by arrow, its course picker open, the deadlines pop-up, the dates
  *    editor, a concept's actions menu, the daily goal editor; the Study Guides
  *    home, the New study guide dialog with its class list open and with a
  *    class chosen, a guide open; flashcards), notes, settings (every tab),
@@ -18,8 +18,9 @@
  *    its three panels, a refused control and the leave dialog —
  *    docs/design/quiz-v2.md §10.3),
  *    the admin check-item queue and key audit;
- *  - the learning loop (on for every student): the Tutor home (ChatHome), a
- *    plan session (its plan sidebar), the
+ *  - the learning loop (on for every student): the Tutor home (ChatHome),
+ *    New plan's concept grid, a plan session (its plan sidebar), the goal
+ *    editor searching its concepts, the
  *    check-in question, an answered one kept in the conversation, the plan, a
  *    teaching turn with the session's artifacts pane, a check card with its
  *    hint ladder (its worked steps), the verdict, a multiple-choice check card,
@@ -177,6 +178,14 @@ async function scanStudyHub(page: Page) {
   await expect(page.getByTestId("study-rail-review")).toBeVisible();
   await expect(page.getByTestId("study-rail-retention")).toBeVisible();
   await expectAccessible(page, "study: hub with its review rows");
+  // The readiness squares are one tab stop; the arrows move among them.
+  const squares = page.getByTestId("readiness-squares").locator("[data-square]");
+  await expect(squares.nth(1)).toBeVisible();
+  await squares.first().focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(squares.nth(1)).toBeFocused();
+  await expect(squares.nth(1)).toHaveAttribute("tabindex", "0");
+  await expectAccessible(page, "study: readiness squares, moved by arrow");
 
   // The course field (study/CoursePicker.tsx, the page's only listbox
   // trigger), opened from the keyboard; Escape closes it and focus stays on it.
@@ -478,6 +487,8 @@ test("learning loop: a plan session's check-in, plan, teaching with the artifact
     // a plan (New plan, as offered) and its session 1, in the plan's own sidebar
     await page.getByTestId("tutor-side-new-plan").click();
     await expect(page.getByTestId("new-plan")).toBeVisible();
+    await expect(page.getByTestId("new-plan-column").first()).toBeVisible({ timeout: 30_000 });
+    await expectAccessible(page, "learn loop: New plan's concept grid");
     await page.getByTestId("new-plan-create-start").click();
     await expect(page.getByTestId("tutor-topbar")).toHaveAttribute("data-kind", "plan", { timeout: 30_000 });
     await expect(page.getByTestId("plan-sidebar")).toHaveAttribute("data-folded", "false");
@@ -486,6 +497,13 @@ test("learning loop: a plan session's check-in, plan, teaching with the artifact
     await expect(page.getByTestId("loop-plan-v2")).toBeVisible();
     await expect(page.getByTestId("loop-plan-intro")).toBeFocused();
     await expect(page.getByTestId("loop-set-goal")).toHaveCount(1); // Change goal, in the plan
+    // the goal editor: its concepts in one scrolling box under a search
+    await page.getByTestId("loop-set-goal").click();
+    await expect(page.getByTestId("loop-goal-targets")).toBeVisible();
+    await page.getByRole("searchbox", { name: "Search concepts" }).fill("a");
+    await expectAccessible(page, "learn loop: the goal editor, searching its concepts");
+    await page.getByTestId("loop-goal-cancel").click();
+    await expect(page.getByTestId("loop-plan-approve")).toBeVisible();
     const phase = page.getByTestId("loop-phase");
     // Start this plan sends the first teach message itself
     await page.getByTestId("loop-plan-approve").click();

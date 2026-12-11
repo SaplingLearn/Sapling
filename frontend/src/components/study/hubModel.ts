@@ -273,6 +273,16 @@ function foldColumn(tiles: RoadmapTile[], open: boolean): { shown: RoadmapTile[]
   return { shown: open ? tiles : tiles.filter((_, i) => keep[i]), hidden };
 }
 
+/** The order the roadmap's cap reads (and New plan's picker, which shows the
+ *  same columns): of the concepts on the roadmap (`covered`'s, else all), the
+ *  ones not yet mastered first, in the roadmap's column order, then mastered
+ *  ones in the same order. */
+export function roadmapRank<T extends Concept>(topics: readonly T[], covered?: ReadonlySet<string> | null): T[] {
+  const onMap = covered ? topics.filter(t => covered.has(t.id)) : topics;
+  const inColumns = roadmapGroups([...topics]).flatMap(label => onMap.filter(t => t.group === label));
+  return leastReadyFirst(inColumns, t => t.st === "mastered");
+}
+
 /** What the roadmap's cap lets it show (lib/conceptCap.ts): of the concepts
  *  on the roadmap (the selected exam's, else the course's), the ones not yet
  *  mastered first, in the roadmap's column order, then mastered ones, up to
@@ -281,10 +291,7 @@ function foldColumn(tiles: RoadmapTile[], open: boolean): { shown: RoadmapTile[]
 export function capRoadmap(
   topics: Concept[], marks: RoadmapMarks, expanded: boolean, limit?: number,
 ): { visible: Set<string>; total: number; shown: number; hidden: number } {
-  const { covered } = marks;
-  const onMap = covered ? topics.filter(t => covered.has(t.id)) : topics;
-  const inColumns = roadmapGroups(topics).flatMap(label => onMap.filter(t => t.group === label));
-  const ranked = leastReadyFirst(inColumns, t => t.st === "mastered");
+  const ranked = roadmapRank(topics, marks.covered);
   const keep = [marks.sel, marks.rec, marks.hot].flatMap(t => (t ? [t.id] : []));
   const capped = capConcepts(ranked, t => t.id, { expanded, limit, keep });
   return { visible: new Set(capped.shown.map(t => t.id)), total: capped.total, shown: capped.shown.length, hidden: capped.hidden };
