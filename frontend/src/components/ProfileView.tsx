@@ -17,6 +17,7 @@ import {
   type StudyGroup,
 } from "./profileViewHelpers";
 import { sentenceCase } from "@/lib/sentenceCase";
+import { useFeatureShown } from "@/lib/useFeatureShown";
 import { cn } from "@/lib/cn";
 
 // Rarity colors come only from the canonical --rarity-* tokens (globals.css).
@@ -206,16 +207,18 @@ export function ProfileView({ profile, embedded = false }: { profile: UserProfil
   const studies = studiesOf(profile);
 
   const stats = profile.stats || ({} as UserProfile["stats"]);
+  // hide_achievements hides Achievements everywhere, the profile included.
+  const showAchievements = useFeatureShown("hide_achievements");
 
   return (
     <div className={cn("flex flex-col gap-4 max-w-225 my-0 mx-auto", embedded ? "p-0" : "py-5 px-0")}>
       <ProfileHero profile={profile} />
 
-      {hasStatsStrip(stats) && <StatsStrip stats={stats} />}
+      {hasStatsStrip(stats) && <StatsStrip stats={stats} showAchievements={showAchievements} />}
 
       {studies.length > 0 && <FieldsOfStudy studies={studies} />}
 
-      {(profile.featured_achievements?.length ?? 0) > 0 && (
+      {showAchievements && (profile.featured_achievements?.length ?? 0) > 0 && (
         <FeaturedAchievements achievements={profile.featured_achievements!} />
       )}
 
@@ -302,7 +305,7 @@ function ProfileMetaRow({ profile }: { profile: UserProfile }) {
 
 // One-line metric strip instead of a 4-card hero grid. Each
 // number is serif, labels are sans, separators are middots.
-function StatsStrip({ stats }: { stats: UserProfile["stats"] }) {
+function StatsStrip({ stats, showAchievements }: { stats: UserProfile["stats"]; showAchievements: boolean }) {
   return (
     <section
       className="body-serif text-base text-text-dim py-2.5 px-0 border-t border-t-border border-b border-b-border flex flex-wrap gap-y-1 gap-x-3.5"
@@ -312,8 +315,12 @@ function StatsStrip({ stats }: { stats: UserProfile["stats"] }) {
       <span><span className="h-serif text-text">{stats.session_count ?? 0}</span> sessions</span>
       <span>·</span>
       <span><span className="h-serif text-text">{stats.documents_count ?? 0}</span> documents</span>
-      <span>·</span>
-      <span><span className="h-serif text-text">{stats.achievements_count ?? 0}</span> achievements</span>
+      {showAchievements && (
+        <>
+          <span>·</span>
+          <span><span className="h-serif text-text">{stats.achievements_count ?? 0}</span> achievements</span>
+        </>
+      )}
     </section>
   );
 }

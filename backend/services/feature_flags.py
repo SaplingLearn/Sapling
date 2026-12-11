@@ -1161,12 +1161,23 @@ NAV_FEATURES_NOT_ENFORCED: dict[str, str] = {
 #: (the Tutor's due pill), /review/active (the loop probe every page runs) and
 #: /posttest/due (the Dashboard card and the nav badge read it; whether those
 #: should also hide under hide_study is the frontend's F5 call).
+#:
+#: hide_achievements: /api/profile is the whole profile surface, but its
+#: achievements reads and the "feature these" write belong to the Achievements
+#: page and the unlock popup alone, so a hidden Achievements stops answering
+#: them rather than only dropping out of the nav.
 NAV_FEATURE_PATHS: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
     "hide_study": {
         "/api/learn/loop": (
             ("GET", r"/review/next"),
             ("POST", r"/review/answer"),
             ("POST", r"/posttest/(start|answer|shown)"),
+        ),
+    },
+    "hide_achievements": {
+        "/api/profile": (
+            ("GET", r"/[^/]+/achievements"),
+            ("POST", r"/[^/]+/featured-achievements"),
         ),
     },
 }
