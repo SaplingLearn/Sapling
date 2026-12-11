@@ -249,6 +249,8 @@ With flag `guided_onboarding` on, the two explainer screens ("Your notes become 
 | `upload-modal-dropzone` | drag & drop target |
 | `upload-modal-browse` | "Browse" label wrapping the file input |
 | `upload-modal-file-input` | the hidden `<input type="file">` (use `setInputFiles`) |
+| `upload-modal-browse-folder` | "Folder" label wrapping the folder input |
+| `upload-modal-folder-input` | the hidden `webkitdirectory` input (use `setInputFiles(dir)`) |
 | `upload-modal-course-search` | "+ Add a course" search input |
 | `upload-modal-course-result-{courseId}` | a course search result |
 | `upload-modal-file-row-{idx}` | a queued file row |
@@ -1160,9 +1162,11 @@ under its Saved toggle).
 
 | testid | element |
 | --- | --- |
-| `library-upload` | header "Upload" button that opens the Upload menu (Upload Documents / New Folder; disabled with zero courses) |
+| `library-upload` | header "Upload" button that opens the Upload menu (Upload Documents / Upload Folder / New Folder; disabled with zero courses) |
 | `library-upload-documents` | the Upload menu's "Upload Documents" item, which opens the file picker (the Library tour's second step) |
 | `library-upload-input` | the hidden `<input type="file">` behind "Upload Documents" (use `setInputFiles`, or the menu item with a `filechooser` wait) |
+| `library-upload-folder` | the Upload menu's "Upload Folder" item, which opens the folder picker |
+| `library-upload-folder-input` | the hidden `webkitdirectory` input behind "Upload Folder" (use `setInputFiles(dir)`, or the menu item with a `filechooser` wait) |
 | `library-upload-where` | the "Where Does This Belong?" dialog: course + folder pickers, then the files' live progress. `data-upload` says where the upload stands: `pick`, `reading` (a file still in flight), `done` (every file settled and at least one in) or `failed` (every file failed); the Library tour's last step shows only on `done` |
 | `library-upload-confirm` | that dialog's "Add to Library" button (disabled until a course is picked) |
 | `library-upload-done` | that dialog's "Done" button once the upload has started (disabled while any file is still working) |

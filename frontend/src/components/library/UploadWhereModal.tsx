@@ -85,7 +85,9 @@ function FileRow({
 }) {
   const note = row.status === "uploading" ? (row.step ? doingFor(row.step) : row.progress)
     : row.status === "error" ? row.error
-      : row.status === "done" ? savedNote(row) : null;
+      : row.status === "done" ? savedNote(row)
+        // Started but not yet sent: waiting behind the files ahead of it.
+        : started ? "Waiting to upload" : null;
   // A row that failed before it was sent (no course) has no bar to show.
   const bar = row.status === "uploading" || row.status === "done"
     || (row.status === "error" && !!row.step);
