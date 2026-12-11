@@ -104,6 +104,8 @@ function CardInner() {
     if (!preview || claimed === 'invalid') return { kind: 'invalid' };
     if (claimed && typeof claimed === 'object') return { kind: 'done', preview, claim: claimed };
     if (shouldClaim) return { kind: 'claiming', preview };
+    // Until the session is known, a signed-in visitor would flash "sign in".
+    if (!userReady) return { kind: 'checking' };
     return { kind: 'signin', preview };
   })();
 
@@ -121,7 +123,9 @@ function CardInner() {
   }
 
   const { fadeUp } = useMotionPresets();
-  const key = view.kind;
+  // Checking and claiming are one "busy" step: back-to-back key changes in
+  // a mode="wait" AnimatePresence can strand the old child mid-exit.
+  const key = view.kind === 'checking' || view.kind === 'claiming' ? 'busy' : view.kind;
   return (
     <div
       data-testid="card-page"
