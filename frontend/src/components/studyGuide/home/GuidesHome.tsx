@@ -119,6 +119,8 @@ export function GuidesHome({ now }: {
           onClose={view.closeDialog}
           onCreated={guideId => router.push(studyGuideReaderHref(guideId))}
           onCreatedLater={list.reload}
+          guides={list.guides}
+          onContinue={guideId => router.push(studyGuideReaderHref(guideId, { next: true }))}
         />
       )}
     </StudyListShell>

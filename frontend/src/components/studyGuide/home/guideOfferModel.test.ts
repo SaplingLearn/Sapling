@@ -35,9 +35,15 @@ const LIST = [
 describe("hasGuideFor", () => {
   it("is a guide of the course for an exam or assignment labelled with the exam's title", () => {
     const g = guide({ course_id: "c1", scope_kind: "exam", scope_label: " midterm 2 " });
-    expect(hasGuideFor([g], "c1", { title: "Midterm 2" })).toBe(true);
-    expect(hasGuideFor([g], "c2", { title: "Midterm 2" })).toBe(false);
-    expect(hasGuideFor([{ ...g, scope_kind: "course" }], "c1", { title: "Midterm 2" })).toBe(false);
+    expect(hasGuideFor([g], "c1", { id: "e1", title: "Midterm 2" })).toBe(true);
+    expect(hasGuideFor([g], "c2", { id: "e1", title: "Midterm 2" })).toBe(false);
+    expect(hasGuideFor([{ ...g, scope_kind: "course" }], "c1", { id: "e1", title: "Midterm 2" })).toBe(false);
+  });
+
+  it("goes by the guide's scope_id when the list sends it, whatever the label says", () => {
+    const g = guide({ course_id: "c1", scope_kind: "exam", scope_id: "e1", scope_label: "Midterm 2" });
+    expect(hasGuideFor([g], "c1", { id: "e1", title: "Renamed exam" })).toBe(true);
+    expect(hasGuideFor([g], "c1", { id: "e2", title: "Midterm 2" })).toBe(false);
   });
 });
 

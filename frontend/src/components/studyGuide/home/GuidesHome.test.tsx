@@ -92,6 +92,9 @@ async function page(guides: GuideCard[] = THREE) {
   return userEvent.setup();
 }
 
+/** The New study guide dialog's chosen scope tile, as text. */
+const chosenScope = () => within(screen.getByTestId("guide-new-scope")).getByRole("radio", { checked: true }).textContent;
+
 beforeEach(() => {
   resetMocks();
   clearReadCache();
@@ -192,7 +195,7 @@ describe("the green block", () => {
     await user.click(await screen.findByTestId("guides-next-make"));
     await screen.findByTestId("guide-new-materials-count");
     expect(screen.getByTestId("guide-new-class")).toHaveTextContent("CS101");
-    expect(screen.getByTestId("guide-new-scope")).toHaveTextContent("Final Exam");
+    expect(chosenScope()).toContain("Final Exam");
   });
 
   it("Choose what it covers opens the dialog on the course, with the dialog's own first choice", async () => {
@@ -200,7 +203,7 @@ describe("the green block", () => {
     await user.click(await screen.findByTestId("guides-next-choose"));
     await screen.findByTestId("guide-new-materials-count");
     expect(screen.getByTestId("guide-new-class")).toHaveTextContent("CS101");
-    expect(screen.getByTestId("guide-new-scope")).toHaveTextContent("Whole course");
+    expect(chosenScope()).toContain("Whole course");
   });
 
   it("offers the whole course once every exam ahead has a guide, from the course's weakest concepts", async () => {
@@ -217,7 +220,7 @@ describe("the green block", () => {
 
     await user.click(screen.getByTestId("guides-next-make"));
     await screen.findByTestId("guide-new-materials-count");
-    expect(screen.getByTestId("guide-new-scope")).toHaveTextContent("Whole course");
+    expect(chosenScope()).toContain("Whole course");
   });
 
   it("offers the whole course when there is no exam ahead", async () => {
@@ -456,7 +459,7 @@ describe("the New study guide dialog", () => {
     arriveAt("/study/guide?course=c1&assignment=e1&semester=Fall+2026");
     const user = await page();
     await screen.findByTestId("guide-new-materials-count");
-    expect(screen.getByTestId("guide-new-scope")).toHaveTextContent("Midterm 2");
+    expect(chosenScope()).toContain("Midterm 2");
     expect(mocks.options).toHaveBeenCalledWith("u1", "c1", "Fall 2026");
     await user.click(screen.getByTestId("guide-new-cancel"));
     expect(screen.queryByTestId("guide-new-dialog")).toBeNull();
@@ -470,6 +473,17 @@ describe("the New study guide dialog", () => {
     await user.click(screen.getByTestId("guide-new-generate"));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/study/guide/g-new"));
     expect(mocks.create).toHaveBeenCalledWith("u1", expect.objectContaining({ course_id: "c1", material_ids: ["d1", "d2", "d3"] }));
+  });
+
+  it("offers the guide the chosen exam already has, and Continue it opens it where the student left off", async () => {
+    const user = await page();
+    await user.click(screen.getByTestId("guides-new"));
+    await screen.findByTestId("guide-new-material-d1");
+    await user.click(screen.getByTestId("guide-new-scope-option-exam:e1"));
+    expect(screen.getByTestId("guide-new-existing")).toHaveTextContent("You have a Midterm 2 guide, at section 1 of 3.");
+    await user.click(screen.getByTestId("guide-new-existing-continue"));
+    expect(push).toHaveBeenCalledWith("/study/guide/a?at=next");
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   it("lists a guide whose create finished after the dialog was closed, and stays on the page", async () => {

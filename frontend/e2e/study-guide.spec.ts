@@ -447,21 +447,22 @@ test("a guide is made in the dialog, written, read, answered, saved and found ag
 
   // Studying for: this offering's own midterm, never the other class's. An
   // exam never suggests the syllabus; the whole course suggests everything.
-  const scopeSelect = page.getByTestId("guide-new-scope");
+  // The scopes are radio tiles; the materials, checkboxes.
   const syllabusTile = page.getByTestId(`guide-new-material-${SYLLABUS_DOC}`);
   const midterm = page.getByTestId(`guide-new-scope-option-exam:${EXAM_CS_F25}`);
-  await scopeSelect.click();
+  const wholeCourse = page.getByTestId("guide-new-scope-option-course");
   await expect(midterm).toBeVisible();
   await expect(page.getByTestId(`guide-new-scope-option-exam:${EXAM_MATH_S26}`)).toHaveCount(0);
   await midterm.click();
-  await expect(scopeSelect).toContainText("Midterm Exam");
-  await expect(syllabusTile).toHaveAttribute("aria-pressed", "false");
+  await expect(midterm).toHaveAttribute("aria-checked", "true");
+  await expect(midterm).toContainText("Midterm Exam");
+  await expect(syllabusTile).toHaveAttribute("aria-checked", "false");
 
-  await scopeSelect.click();
-  await page.getByTestId("guide-new-scope-option-course").click();
-  await expect(scopeSelect).toContainText("Whole course");
+  await wholeCourse.click();
+  await expect(wholeCourse).toHaveAttribute("aria-checked", "true");
+  await expect(wholeCourse).toContainText("Whole course");
   for (const id of documentIds) {
-    await expect(page.getByTestId(`guide-new-material-${id}`)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId(`guide-new-material-${id}`)).toHaveAttribute("aria-checked", "true");
   }
   await expect(page.getByTestId("guide-new-materials-count")).toHaveText(
     `${documentIds.length} of ${documentIds.length} selected`,
