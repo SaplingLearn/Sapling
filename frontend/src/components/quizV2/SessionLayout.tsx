@@ -28,6 +28,7 @@ import { TopBar } from "@/components/TopBar";
 import { Button } from "@/components/ui/Button";
 import { Popover, PopoverAnchor, PopoverTrigger } from "@/components/ui/Popover";
 import { cn } from "@/lib/cn";
+import { toolArriving, useToolArrival } from "@/lib/toolArrival";
 
 import { quizStyles as s } from "./kit";
 
@@ -66,12 +67,17 @@ export interface QuizFrameProps {
 }
 
 export function QuizFrame({ screen, title, exit, actions, footer, children }: QuizFrameProps) {
+  // Arriving from the Study hub, the frame carries on the arrival its
+  // skeleton began (lib/toolArrival.ts); a later frame (the question after the
+  // writing screen) is already there and takes nothing.
+  const arrival = useToolArrival();
   return (
     <div
       // `overflow-x-clip`: a question slides in from the side, and on a
       // narrow screen that must not give the page a sideways scroll. Clip,
       // not hidden, so the action bar still sticks to the shell's `<main>`.
-      className="flex min-h-full flex-col overflow-x-clip bg-bg text-md text-text"
+      className={cn("flex min-h-full flex-col overflow-x-clip bg-bg text-md text-text", arrival.className)}
+      style={arrival.style}
       data-testid="quiz-v2-root"
       data-screen={screen}
     >
@@ -248,6 +254,11 @@ export function SessionLayout({
   overlays,
   ...frame
 }: SessionLayoutProps) {
+  // The question the page arrives with from the Study hub comes in with the
+  // page (lib/toolArrival.ts), not sideways after it: only the questions
+  // after it slide.
+  const [arrivedWith] = React.useState(() => (toolArriving() ? slideKey : undefined));
+  const slide = !(arrivedWith !== undefined && arrivedWith === slideKey);
   return (
     <>
       <QuizFrame
@@ -280,7 +291,7 @@ export function SessionLayout({
           {progress}
           <div
             key={`body:${slideKey}`}
-            className={cn("flex flex-col gap-4", s.slideIn, leaving && s.slideOut)}
+            className={cn("flex flex-col gap-4", slide && s.slideIn, leaving && s.slideOut)}
             data-testid="quiz-v2-body"
           >
             {children}

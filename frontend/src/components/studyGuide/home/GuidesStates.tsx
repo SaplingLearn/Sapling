@@ -4,6 +4,10 @@ import { Button, EmptyState } from "@/components/ui";
 
 import s from "./home.module.css";
 
+/** The cards' grid: three across on a laptop, two, then one as the page's
+ *  main column narrows (its `@container/main`, StudyListShell). */
+export const GUIDE_GRID = "m-0 grid list-none grid-cols-1 gap-3 p-0 @xl/main:grid-cols-2 @4xl/main:grid-cols-3";
+
 /** One card in outline: the same rows at the same heights as a real one. */
 function GhostCard() {
   return (
@@ -44,8 +48,8 @@ function GhostCard() {
 /** The grid while the list loads: cards in outline. */
 export function GuidesSkeleton() {
   return (
-    <ul className={s.grid} aria-busy="true" aria-label="Loading your study guides" data-testid="guides-loading">
-      {Array.from({ length: 6 }).map((_, i) => <GhostCard key={i} />)}
+    <ul className={GUIDE_GRID} aria-busy="true" aria-label="Loading your study guides" data-testid="guides-loading">
+      {Array.from({ length: 3 }).map((_, i) => <GhostCard key={i} />)}
     </ul>
   );
 }
@@ -59,7 +63,7 @@ export function GuidesEmpty({ onNew }: { onNew: () => void }) {
         title="No study guides yet"
         body="Make one for an exam, an assignment or a whole class. It is written from your own materials and gives the most room to what you have not mastered."
         action={(
-          <Button variant="primary" className={s.newGuide} data-testid="guides-empty-new" onClick={onNew}>
+          <Button variant="primary" data-testid="guides-empty-new" onClick={onNew}>
             <Icon name="plus" size={14} /> New study guide
           </Button>
         )}
@@ -90,7 +94,7 @@ export function GuidesNoneSaved({ onShowAll }: { onShowAll: () => void }) {
 export function GuidesLoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <div className={s.loadError} role="alert" data-testid="guides-load-error">
-      <div className={`h-serif ${s.loadErrorTitle}`}>Couldn&apos;t load your study guides</div>
+      <div className={`h-sans ${s.loadErrorTitle}`}>Couldn&apos;t load your study guides</div>
       <p>Your guides are safe. Check your connection and try again.</p>
       <Button variant="primary" data-testid="guides-load-retry" onClick={onRetry}>Try again</Button>
     </div>

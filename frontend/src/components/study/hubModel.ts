@@ -1,22 +1,17 @@
 /**
  * Pure derivations for the Study hub's own panels, on top of ./studyModel.ts
- * (which turns the graph into concepts): the course's dated work and exam
- * tabs, the roadmap's columns, the Up Next block, Recent Activity and the
- * Exams and Deadlines editor. Nothing here renders or fetches, so every rule
- * the hub applies is testable on its own.
+ * (which turns the graph into concepts): the course's dated work and which
+ * of it can be selected, the concept list's groups, the Up Next block and the Exams and Deadlines editor. Nothing here
+ * renders or fetches, so every rule the hub applies is testable on its own.
+ * (The sidebar's own rows are ./sidebarModel.ts.)
  */
 import type { Assignment, EnrolledCourse } from "@/lib/api";
-import type { AttemptSummary } from "@/lib/quiz/types";
-import { finishedAt, historyTitle, isOfCourse, movedConcepts, quizV2SessionHref, scorePercent } from "@/lib/quizV2/history";
-import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
-import type { GuideCard } from "@/lib/studyGuide/types";
-import { studyGuideReaderHref } from "@/lib/toolHrefs";
+import { capConcepts, leastReadyFirst } from "@/lib/conceptCap";
 import {
   classifyAssessment,
   daysTo,
-  fmtWhen,
+  fmtDow,
   roadmapGroups,
-  scoreColor,
   squaresOrder,
   TC,
   type Assessment,
@@ -61,20 +56,17 @@ export function assessmentsForCourse(assignments: Assignment[], courseId: string
 export const upcomingOf = (list: Assessment[], today: Date): Assessment[] =>
   list.filter(e => daysTo(e.iso, today) >= 0);
 
-/** How many of those are due within the week: the bell's badge. */
-export const dueThisWeek = (upcoming: Assessment[], today: Date): number =>
-  upcoming.filter(e => daysTo(e.iso, today) <= 7).length;
-
-/** The "All concepts" tab's id: the whole course, the hub's default view. */
+/** The "All concepts" row's id: the whole course, the hub's default view. */
 export const ALL_TAB = "__all__";
 
 /**
- * The exam tabs and the one that is selected.
+ * What the page can be scoped to, and the one that is selected.
  *
- * Every exam and quiz configured for the course gets a tab, past or not (a
- * date in Exams and Deadlines is enough); homework stays in the bell only.
- * Before them sits "All concepts" (`ALL_TAB`), the whole course: it is the
- * default (owner, 2026-12-05), so `exam` is null until an exam is picked.
+ * Every exam and quiz configured for the course can be selected, past or not
+ * (a date in Exams and Deadlines is enough); homework is listed in the
+ * sidebar but does not scope the page. Before them sits "All concepts"
+ * (`ALL_TAB`), the whole course: it is the default (owner, 2026-12-05), so
+ * `exam` is null until an exam is picked.
  */
 export function examTabs(
   list: Assessment[],
@@ -82,6 +74,24 @@ export function examTabs(
 ): { exams: Assessment[]; exam: Assessment | null } {
   const exams = list.filter(e => e.type !== "Homework");
   return { exams, exam: exams.find(e => e.id === selectedId) || null };
+}
+
+/**
+ * The line under the readiness label: the selected exam's date, and how many
+ * concepts the figure is over. The count is left off while the figure is not
+ * the exam's own (nothing linked to it, or its links not read yet): a number
+ * beside the exam's date would read as what is on that exam.
+ */
+export function readinessMeta(
+  exam: Pick<Assessment, "iso"> | null,
+  measured: number,
+  ownFigure: boolean,
+  today: Date,
+): string | null {
+  const count = measured > 0 ? `${measured} ${measured === 1 ? "concept" : "concepts"}` : null;
+  if (!exam) return count;
+  const date = fmtDow(exam.iso, today);
+  return ownFigure && count ? `${date} · ${count}` : date;
 }
 
 // ── which concept the panels are about ───────────────────────────────────────
@@ -183,8 +193,11 @@ export const focusCardsLabel = (n: number) =>
 /** The flashcards action in a roadmap tile's menu. */
 export const tileCardsLabel = (n: number) => (n ? `${n} Flashcards` : "Make Flashcards");
 /** The tooltip on a tile's "..." button: what its menu offers (no Quiz under hide_quiz). */
-export const tileActionsHint = (quizShown: boolean) =>
-  quizShown ? "Quiz or flashcards for this concept" : "Flashcards for this concept";
+export function tileActionsHint(quizShown: boolean, tutorShown = false): string {
+  const tools = [...(quizShown ? ["Quiz"] : []), "flashcards", ...(tutorShown ? ["Clov"] : [])];
+  const words = tools.length === 1 ? tools[0] : `${tools.slice(0, -1).join(", ")} or ${tools[tools.length - 1]}`;
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)} for this concept`;
+}
 
 // ── roadmap ──────────────────────────────────────────────────────────────────
 
@@ -207,7 +220,8 @@ export interface RoadmapColumn {
   key: string;
   open: boolean;
   shown: RoadmapTile[];
-  /** The mastered tiles the closed column folds into "N more mastered". */
+  /** The tiles the closed column folds into "N more" ("N more mastered" when
+   *  all of them are): everything past COLUMN_LIMIT that is not pinned. */
   hidden: RoadmapTile[];
   /** "mastered/total" */
   frac: string;
@@ -229,7 +243,7 @@ export interface RoadmapMarks {
   covered?: Set<string> | null;
 }
 
-/** Tiles a column shows before it folds its mastered ones away. */
+/** Tiles a closed column shows (pinned ones may go past it). */
 const COLUMN_LIMIT = 4;
 
 function tileMaker(marks: RoadmapMarks): (t: Concept) => RoadmapTile {
@@ -257,19 +271,51 @@ function tileMaker(marks: RoadmapMarks): (t: Concept) => RoadmapTile {
 }
 
 /**
- * Which tiles of a long column stay when it is closed: everything unmastered
- * or pinned, topped up with mastered ones to COLUMN_LIMIT. `hidden` is the
- * rest whether or not the column is open (it is the "Show Less" count too).
+ * Which tiles of a long column stay when it is closed: at most COLUMN_LIMIT.
+ * Pinned tiles always stay, even past the limit; then unmastered ones, then
+ * mastered, each in column order, and the kept tiles keep the column's order.
+ * `hidden` is the rest whether or not the column is open (it is the "Show
+ * Less" count too).
  */
 function foldColumn(tiles: RoadmapTile[], open: boolean): { shown: RoadmapTile[]; hidden: RoadmapTile[] } {
   if (tiles.length <= COLUMN_LIMIT) return { shown: tiles, hidden: [] };
-  const keep = tiles.map(x => x.t.st !== "mastered" || x.pin);
+  const keep = tiles.map(x => x.pin);
   let kept = keep.filter(Boolean).length;
-  for (let i = 0; i < tiles.length && kept < COLUMN_LIMIT; i++) {
-    if (!keep[i]) { keep[i] = true; kept++; }
+  for (const wanted of [(x: RoadmapTile) => x.t.st !== "mastered", () => true]) {
+    for (let i = 0; i < tiles.length && kept < COLUMN_LIMIT; i++) {
+      if (!keep[i] && wanted(tiles[i])) { keep[i] = true; kept++; }
+    }
   }
   const hidden = tiles.filter((_, i) => !keep[i]);
   return { shown: open ? tiles : tiles.filter((_, i) => keep[i]), hidden };
+}
+
+/** The order the list's cap reads (and New plan's picker, which shows the
+ *  same columns): of the concepts on the roadmap (`covered`'s, else all), the
+ *  ones not yet mastered first, in the roadmap's column order, then mastered
+ *  ones in the same order. */
+export function roadmapRank<T extends Concept>(topics: readonly T[], covered?: ReadonlySet<string> | null): T[] {
+  const onMap = covered ? topics.filter(t => covered.has(t.id)) : topics;
+  const inColumns = roadmapGroups([...topics]).flatMap(label => onMap.filter(t => t.group === label));
+  return leastReadyFirst(inColumns, t => t.st === "mastered");
+}
+
+/** What the concept list's cap lets it show (lib/conceptCap.ts): of the concepts
+ *  on the roadmap (the selected exam's, else the course's), the ones not yet
+ *  mastered first, in the roadmap's column order, then mastered ones, up to
+ *  the cap; the clicked, Up Next and hovered concepts always. Every one when
+ *  `expanded`. `visible` feeds `roadmapColumns`, which keeps its own order. */
+export function capRoadmap(
+  topics: Concept[], marks: RoadmapMarks, expanded: boolean, limit?: number,
+): { visible: Set<string>; total: number; shown: number; hidden: number; mastered: number } {
+  const ranked = roadmapRank(topics, marks.covered);
+  const keep = [marks.sel, marks.rec, marks.hot].flatMap(t => (t ? [t.id] : []));
+  const capped = capConcepts(ranked, t => t.id, { expanded, limit, keep });
+  return {
+    visible: new Set(capped.shown.map(t => t.id)), total: capped.total, shown: capped.shown.length, hidden: capped.hidden,
+    // Over every concept on the list, the ones the cap hides included.
+    mastered: ranked.filter(t => t.st === "mastered").length,
+  };
 }
 
 /**
@@ -285,161 +331,36 @@ export function roadmapColumns(
   marks: RoadmapMarks,
   courseId: string,
   openCols: Record<string, boolean>,
+  /** The concepts the cap lets the roadmap show (`capRoadmap`); every one when absent. */
+  visible?: ReadonlySet<string> | null,
 ): RoadmapColumn[] {
   const tile = tileMaker(marks);
   const { covered } = marks;
   const shown = covered ? topics.filter(t => covered.has(t.id)) : topics;
   return roadmapGroups(topics).flatMap(label => {
     const own = shown.filter(t => t.group === label);
-    if (own.length === 0) return [];
+    const tiles = visible ? own.filter(t => visible.has(t.id)) : own;
+    if (tiles.length === 0) return [];
     const key = courseId + label;
     const open = !!openCols[key];
     return [{
       label, key, open,
-      ...foldColumn(own.map(tile), open),
+      // The column's head (its fraction and bars) still counts all its
+      // concepts; the cap only takes tiles away.
+      ...foldColumn(tiles.map(tile), open),
       frac: `${own.filter(t => t.st === "mastered").length}/${own.length}`,
       bars: squaresOrder(own).map(t => TC[t.st]),
     }];
   });
 }
 
-// ── quick reviews ────────────────────────────────────────────────────────────
+// ── review time ──────────────────────────────────────────────────────────────
 
-/** Minutes the Quick Reviews row allows per concept. A flat guess, not a
+/** Minutes a review allows per concept (the Review rail's "~ 4 min"). A flat guess, not a
  *  measurement (the app records no per-concept review time), so it is always
  *  shown as one: "~ 4 min". */
 const QUICK_REVIEW_MIN = 2;
 export const quickReviewEstimate = (concepts: number) => `~ ${concepts * QUICK_REVIEW_MIN} min`;
-
-// ── recent activity ──────────────────────────────────────────────────────────
-
-/** Recent Activity: rows shown in the rail, and the most "Show all" reveals. */
-export const RECENT_SHOWN = 4;
-export const RECENT_MAX = 30;
-
-export type RecentKind = "quiz" | "cards" | "guide";
-
-export interface RecentRow {
-  key: string;
-  /** Epoch ms, for the newest-first order. */
-  at: number;
-  kind: RecentKind;
-  title: string;
-  meta: string;
-  result: string;
-  resultColor: string;
-  /** Mastery change per concept, in percentage points. */
-  chips: { id: string; name: string; delta: number }[];
-  /** Where the row leads, when it leads somewhere (a guide opens its reader,
-   *  a quiz v2 session its summary). */
-  href?: string;
-}
-
-const DIM = "var(--text-dim)";
-
-/** Finished, scored quizzes on this course or on one of its concepts. */
-function quizRows(attempts: AttemptSummary[], courseId: string, conceptIds: Set<string>, today: Date): RecentRow[] {
-  const scored = attempts.filter(a => a.status === "completed" && a.score != null && !!a.total);
-  const here = scored.filter(a => a.course_id === courseId || conceptIds.has(a.concept_node_id));
-  return here.map(a => {
-    const ts = a.completed_at || a.created_at;
-    const pct = Math.round((a.score! / a.total!) * 100);
-    const moved = a.p_delta != null && !!a.concept_name;
-    return {
-      key: `q${a.quiz_id}`, at: Date.parse(ts), kind: "quiz" as const,
-      title: `${a.concept_name || "Concept"} Quiz`,
-      meta: `Quiz · ${fmtWhen(ts, today)}`,
-      result: `${pct}%`, resultColor: scoreColor(pct),
-      chips: moved ? [{ id: a.concept_node_id, name: a.concept_name, delta: Math.round(a.p_delta! * 100) }] : [],
-    };
-  });
-}
-
-/**
- * Finished quiz v2 sessions on this course or on one of its concepts: the
- * quizzes taken from the Quiz page. A row opens the session's summary. Its
- * score and mastery changes are the ones the session kept when it ended; one
- * that kept none shows its date and nothing made up.
- */
-function sessionRows(sessions: QuizV2HistoryRow[], courseId: string, conceptIds: Set<string>, today: Date): RecentRow[] {
-  const here = sessions.filter(s => Number.isFinite(finishedAt(s)) && isOfCourse(s, courseId, conceptIds));
-  return here.map(s => {
-    const pct = scorePercent(s);
-    return {
-      key: `v${s.id}`, at: finishedAt(s), kind: "quiz" as const,
-      title: historyTitle(s),
-      meta: `Quiz · ${fmtWhen(s.completed_at!, today)}`,
-      result: pct === null ? "" : `${pct}%`, resultColor: pct === null ? DIM : scoreColor(pct),
-      chips: movedConcepts(s),
-      href: quizV2SessionHref(s.id),
-    };
-  });
-}
-
-/**
- * Flashcard reviews, one row per deck per day. A card keeps only its LATEST
- * review, so a row counts the cards last reviewed that day, not every review.
- */
-function deckRows(cards: FlashcardRow[], names: Set<string>, today: Date): RecentRow[] {
-  const decks = new Map<string, { topic: string; n: number; at: number }>();
-  for (const c of cards) {
-    if (!c.last_reviewed_at || !c.topic || !names.has(nameKey(c.topic))) continue;
-    const at = Date.parse(c.last_reviewed_at);
-    const key = `${c.topic}|${new Date(at).toDateString()}`;
-    const deck = decks.get(key) || { topic: c.topic, n: 0, at: 0 };
-    decks.set(key, { topic: deck.topic, n: deck.n + 1, at: Math.max(deck.at, at) });
-  }
-  return [...decks].map(([key, d]) => ({
-    key: `c${key}`, at: d.at, kind: "cards" as const, title: d.topic,
-    // An unparseable date has no day to name; the row is dropped below anyway.
-    meta: `Flashcards · ${Number.isFinite(d.at) ? fmtWhen(new Date(d.at).toISOString(), today) : ""}`,
-    result: `${d.n} ${plural(d.n, "card", "cards")}`, resultColor: DIM, chips: [],
-  }));
-}
-
-/** A guide still being written has no finished date yet: it sorts by when it was made. */
-function guideRows(guides: GuideCard[], courseId: string, today: Date): RecentRow[] {
-  return guides.filter(g => g.course_id === courseId).map(g => {
-    const ts = g.generated_at ?? g.created_at;
-    return {
-      key: `g${g.id}`, at: Date.parse(ts), kind: "guide" as const,
-      title: g.title,
-      meta: `Study Guide · ${fmtWhen(ts, today)}`,
-      result: "", resultColor: DIM, chips: [],
-      href: studyGuideReaderHref(g.id),
-    };
-  });
-}
-
-/**
- * The course's Recent Activity, newest first, at most RECENT_MAX rows: its
- * finished quizzes (the older quiz's attempts and quiz v2's sessions, in one
- * order), its flashcard reviews (decks named for one of its concepts or for
- * the course itself, less the cards made for another course) and its study
- * guides.
- */
-export function recentActivity(input: {
-  attempts: AttemptSummary[];
-  /** Finished quiz v2 sessions; none when that read failed or is not in yet. */
-  sessions: QuizV2HistoryRow[];
-  cards: FlashcardRow[];
-  guides: GuideCard[];
-  topics: Concept[];
-  course: Pick<EnrolledCourse, "course_id" | "course_code" | "course_name"> | null;
-  today: Date;
-}): RecentRow[] {
-  const { topics, course, today } = input;
-  const courseId = course?.course_id || "";
-  const deckNames = [...topics.map(t => t.name), course?.course_name || "", course?.course_code || ""];
-  const conceptIds = new Set(topics.map(t => t.id));
-  const rows = [
-    ...quizRows(input.attempts, courseId, conceptIds, today),
-    ...sessionRows(input.sessions, courseId, conceptIds, today),
-    ...deckRows(cardsOfCourse(input.cards, courseId), new Set(deckNames.map(n => n.toLowerCase()).filter(Boolean)), today),
-    ...guideRows(input.guides, courseId, today),
-  ];
-  return rows.filter(r => Number.isFinite(r.at)).sort((a, b) => b.at - a.at).slice(0, RECENT_MAX);
-}
 
 // ── the Exams and Deadlines editor ───────────────────────────────────────────
 
@@ -476,7 +397,7 @@ export interface DatesPlan {
   update: { id: string; patch: AssignmentPatch }[];
   /** New rows, as the calendar's save takes them (less the course). */
   add: { title: string; due_date: string; assignment_type: string }[];
-  /** The last exam or quiz among the new rows: the tab to open once saved. */
+  /** The last exam or quiz among the new rows: the one to select once saved. */
   addedExam: { title: string; iso: string } | null;
 }
 

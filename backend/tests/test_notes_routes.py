@@ -13,6 +13,11 @@ from fastapi.testclient import TestClient
 
 from main import app
 from tests.db_fakes import add_async_twins
+from services.concept_dedupe import ConceptPlan
+
+
+def _plan(names):
+    return ConceptPlan(names=list(names), found=0, kept=0, similar=0, limit=None)
 
 #: #117 wave 3: a sync PostgREST call on the event loop raises here.
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
@@ -484,7 +489,7 @@ class TestExtractConceptsRoute:
             # The graph keys on the abstract course id (offering → course).
             assert course_id == "c1"
             merged.extend(concept_names)
-            return len(concept_names)
+            return _plan(concept_names)
         async def fake_lookup(user_id, course_id, names):
             return [{"id": f"g_{n}", "concept_name": n} for n in names]
         linked: list[tuple[str, str]] = []
@@ -495,7 +500,7 @@ class TestExtractConceptsRoute:
         with patch("routes.notes.note_concepts_agent.run", side_effect=fake_run), \
              patch("routes.notes.offering_course_id", return_value="c1"), \
              patch("routes.notes.get_note", side_effect=fake_get_note()), \
-             patch("routes.notes.apply_concepts_to_graph", side_effect=fake_apply), \
+             patch("routes.notes.merge_concepts_to_graph", side_effect=fake_apply), \
              patch("routes.notes._lookup_concept_nodes_by_name", side_effect=fake_lookup), \
              patch("routes.notes.link_prechecked_concepts", side_effect=fake_link), \
              patch("routes.notes.link_concept", side_effect=AssertionError("per-node path")):
@@ -521,13 +526,13 @@ class TestExtractConceptsRoute:
             captured["usage_limits"] = kwargs.get("usage_limits")
             return FakeResult()
         async def fake_apply(user_id, course_id, concept_names):
-            return 0
+            return _plan([])
         async def fake_lookup(user_id, course_id, names):
             return []
         with patch("routes.notes.note_concepts_agent.run", side_effect=fake_run), \
              patch("routes.notes.offering_course_id", return_value="c1"), \
              patch("routes.notes.get_note", side_effect=fake_get_note()), \
-             patch("routes.notes.apply_concepts_to_graph", side_effect=fake_apply), \
+             patch("routes.notes.merge_concepts_to_graph", side_effect=fake_apply), \
              patch("routes.notes._lookup_concept_nodes_by_name", side_effect=fake_lookup):
             r = client.post(
                 "/api/notes/n1/extract-concepts",

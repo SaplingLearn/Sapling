@@ -3,10 +3,10 @@
  * (../recording/reel): what the sample student does on the app's
  * Flashcards page the Saturday before Exam 2.
  *
- * The home first: the page's top (the hero that asks what to practice), a
- * scroll down to "Your sets", and a press on the play button of "Due today"
- * (four cards). The review replaces the home at the page's top, as it does
- * in the app. Each card is shown, clicked over to its answer, and rated;
+ * The list first: the page's top (the green block with the four cards due,
+ * and the week's reviews beside it), then a press on the block's "Review
+ * cards". The review replaces the list at the page's top, as it does in the
+ * app. Each card is shown, clicked over to its answer, and rated;
  * the strip above it and the tally take each rating's colour, and the next
  * card rises in. After the fourth, "Deck complete" says how it went.
  *
@@ -26,7 +26,7 @@ export type Step =
   | { kind: 'aim'; spot: Spot }
   /** The pointer presses the spot under it (a press shows before the click). */
   | { kind: 'press'; spot: Spot }
-  /** The "Due today" deck's play button is clicked. */
+  /** The green block's "Review cards" is clicked. */
   | { kind: 'play' }
   /** The card is clicked over. */
   | { kind: 'flip' }
@@ -58,8 +58,6 @@ export const TOP = '[data-rec-top]';
  *  to show the card and its ratings under the header, as far down as they
  *  need (placed by the recording once the review is up). */
 export const REVIEW = '[data-rec-review]';
-/** "Your sets" on the home. */
-export const SETS = '[aria-label="Your sets"]';
 
 /** One card: shown, clicked over, its answer read, rated. Seconds. */
 export const CARD_HOLD = 2.2;
@@ -74,13 +72,13 @@ const cardActs = (rating: Rating): Act[] => [
 ];
 
 export const SHOTS: readonly Shot[] = [
-  // The home's top: the hero.
+  // The list's top: the cards due, and the week beside them.
   { to: null, move: 0, hold: 1.1, acts: [{ at: 0.3, call: 'aim:rest' }] },
-  // Down to the decks; "Due today" is played.
+  // "Review cards" on the cards due.
   {
-    to: SETS,
-    move: 0.9,
-    hold: 1.5,
+    to: null,
+    move: 0,
+    hold: 2.4,
     acts: [
       { at: 0.15, call: 'aim:play' },
       { at: 1.12, call: 'press:play' },

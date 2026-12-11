@@ -22,7 +22,7 @@ from models.study_guide import (
     ProseItem,
     Section,
 )
-from services.study_guides import detail
+from services.study_guides import cards, detail
 from services.study_guides.errors import GuideInvalid, GuideNotFound
 from services.study_guides.scopes import WHOLE_COURSE, Scope
 from services.study_guides.store import GuideRow
@@ -79,7 +79,8 @@ def _card(guide: GuideRow) -> GuideCard:
         id=guide.id, title=guide.content.title, course_id="course-cs",
         course_name="Intro to CS", course_code="CS 101", semester="Fall 2026",
         scope_kind=guide.scope_kind,
-        scope_label=guide.content.scope_label, goal=guide.goal, depth=guide.depth,
+        scope_label=guide.content.scope_label, scope_id=cards.scope_id(guide),
+        goal=guide.goal, depth=guide.depth,
         status=guide.status, generated_at=guide.generated_at, created_at=guide.created_at,
         saved_at=guide.saved_at, new_materials=2, bars=[],
         counts=GuideCounts(sections=3, blocks=3, practice=2, minutes=4),

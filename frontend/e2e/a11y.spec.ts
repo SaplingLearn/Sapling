@@ -8,8 +8,8 @@
  * Surfaces and states:
  *  - the shell's top-navigation layout, wide and on a phone with its menu open;
  *  - dashboard (and its courses key open), library (documents, a document's
- *    details dialog, the upload menu), study (the Study hub with the loop's
- *    review rows, its course picker open, the deadlines pop-up, the dates
+ *    details dialog, the upload menu), study (the Study hub with its
+ *    tools and a Flashcards card with reviews due, its course picker open, the deadlines pop-up, the dates
  *    editor, a concept's actions menu, the daily goal editor; the Study Guides
  *    home, the New study guide dialog with its class list open and with a
  *    class chosen, a guide open; flashcards), notes, settings (every tab),
@@ -18,8 +18,9 @@
  *    its three panels, a refused control and the leave dialog —
  *    docs/design/quiz-v2.md §10.3),
  *    the admin check-item queue and key audit;
- *  - the learning loop (on for every student): the Tutor home (ChatHome), a
- *    plan session (its plan sidebar), the
+ *  - the learning loop (on for every student): the Tutor home (ChatHome),
+ *    New plan's concept grid, a plan session (its plan sidebar), the goal
+ *    editor searching its concepts, the
  *    check-in question, an answered one kept in the conversation, the plan, a
  *    teaching turn with the session's artifacts pane, a check card with its
  *    hint ladder (its worked steps), the verdict, a multiple-choice check card,
@@ -172,11 +173,13 @@ test("library", async ({ page }) => {
  */
 async function scanStudyHub(page: Page) {
   await page.goto("/study");
-  await expect(page.getByTestId("readiness-pct")).toHaveText(/^\d+%$/, { timeout: 30_000 });
-  await expect(page.getByRole("region", { name: "Roadmap" }).getByTestId(`tile-${QUIZ_NODE}`)).toBeVisible();
-  await expect(page.getByTestId("study-rail-review")).toBeVisible();
-  await expect(page.getByTestId("study-rail-retention")).toBeVisible();
-  await expectAccessible(page, "study: hub with its review rows");
+  await expect(page.getByTestId("readiness-pct")).toHaveText(/^\d+ of \d+ concepts? ready$/, { timeout: 30_000 });
+  await expect(page.getByTestId("concept-list").getByTestId(`tile-${QUIZ_NODE}`)).toBeVisible();
+  // The hub's Study tools (Quiz, Flashcards, Study guide); with a course
+  // there is no Review box (owner, 2026-12-11).
+  await expect(page.getByTestId("study-tools")).toBeVisible();
+  await expect(page.getByTestId("study-reviews")).toHaveCount(0);
+  await expectAccessible(page, "study: hub with its tools");
 
   // The course field (study/CoursePicker.tsx, the page's only listbox
   // trigger), opened from the keyboard; Escape closes it and focus stays on it.
@@ -191,20 +194,16 @@ async function scanStudyHub(page: Page) {
   await expect(courses).toHaveCount(0);
   await expect(coursePicker).toBeFocused();
 
-  // The deadlines pop-up (the bell), and from it the dates editor.
-  await page.getByRole("button", { name: /^Upcoming deadlines,/ }).click();
-  const deadlines = page.getByRole("dialog", { name: "Upcoming deadlines" });
-  await expect(deadlines).toBeVisible();
-  await expectAccessible(page, "study: upcoming deadlines");
-  await deadlines.getByRole("button", { name: "Manage Dates" }).click();
+  // The sidebar's "Edit dates" opens the dates editor on the course's dates.
+  await page.getByRole("button", { name: "Edit dates" }).click();
   const dates = page.getByRole("dialog", { name: "Exams and deadlines" });
   await expect(dates).toBeVisible();
   await expectAccessible(page, "study: exams and deadlines editor");
   await dates.getByRole("button", { name: "Cancel" }).click();
   await expect(dates).toHaveCount(0);
 
-  // A concept's "..." menu. Opening it selects the concept, so the roadmap
-  // highlights what it rests on and unlocks, and dims the rest.
+  // A concept's "..." menu. Opening it selects the concept, so the concept
+  // list highlights what it rests on and unlocks, and dims the rest.
   await page.getByTestId(`tile-actions-${QUIZ_NODE}`).click();
   const actions = page.getByRole("menu", { name: "Recursion actions" });
   await expect(actions).toBeVisible();
@@ -212,7 +211,9 @@ async function scanStudyHub(page: Page) {
   await page.keyboard.press("Escape");
   await expect(actions).toHaveCount(0);
 
-  // The daily goal's editor: its presets, a radio group.
+  // The daily goal at the sidebar's foot opens its card in a dialog; the
+  // card's editor is a radio group of presets.
+  await page.getByTestId("daily-goal-compact").click();
   const goal = page.getByTestId("daily-goal");
   await goal.getByRole("button", { name: /^Daily goal: \d+ minutes\. Change daily goal$/ }).click();
   const presets = goal.getByRole("radiogroup", { name: "Daily goal, minutes a day" });
@@ -220,23 +221,21 @@ async function scanStudyHub(page: Page) {
   await expectAccessible(page, "study: daily goal editor");
   await page.keyboard.press("Escape");
   await expect(presets).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(goal).toHaveCount(0);
 
-  // The exam tabs: the selected tab is the row's one Tab stop (by default the
-  // first, "All concepts"), and End and Home (as the arrows do) select the tab
-  // they land on and take focus there.
-  const exams = page.getByRole("tablist", { name: "Exams" });
-  const tabs = exams.getByRole("tab");
-  const selected = exams.getByRole("tab", { selected: true });
-  await expect(selected).toHaveText(/^All concepts/);
-  await selected.focus();
-  await page.keyboard.press("End");
-  await expect(tabs.last()).toBeFocused();
-  await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
-  await expect(tabs.last()).toHaveAttribute("tabindex", "0");
-  await page.keyboard.press("Home");
-  await expect(tabs.first()).toBeFocused();
-  await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
-  await expect(tabs.first()).toHaveAttribute("tabindex", "0");
+  // The sidebar's rows: "All concepts" is the selected one (aria-current);
+  // picking a dated exam or quiz moves it there and scopes the page.
+  const scopes = page.getByRole("navigation", { name: "What you are studying for" });
+  await expect(scopes.getByRole("button", { name: /^All concepts/ })).toHaveAttribute("aria-current", "true");
+  // The scope rows only: "Edit dates" sits on a list's head in the same nav.
+  const rows = scopes.locator('[data-testid^="study-scope-"]');
+  if ((await rows.count()) > 1) {
+    await rows.nth(1).click();
+    await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+    await expect(scopes.getByRole("button", { name: /^All concepts/ })).not.toHaveAttribute("aria-current", "true");
+    await expectAccessible(page, "study: an exam selected");
+  }
 }
 
 /**
@@ -281,7 +280,6 @@ async function scanStudyGuides(page: Page) {
   // A class and the whole course: its materials and the planned outline.
   await classSelect.click();
   await page.getByTestId(`guide-new-class-option-${COURSE_CS}`).click();
-  await page.getByTestId("guide-new-scope").click();
   await page.getByTestId("guide-new-scope-option-course").click();
   await expect(page.getByTestId("guide-new-outline-section-0")).toBeVisible();
   await expect(page.getByTestId("guide-new-outline")).toHaveAttribute("aria-busy", "false");
@@ -304,10 +302,16 @@ test("study and flashcards", async ({ page }) => {
   test.setTimeout(STUDY_TIMEOUT_MS);
   await scanStudyHub(page);
   await scanStudyGuides(page);
-  // The flashcards are their own page (/flashcards).
+  // The Flashcards list page (/flashcards), and its Make cards dialog.
   await page.goto("/flashcards");
-  await expect(page.getByText("Flashcards", { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId("flashcards-due")).toBeVisible({ timeout: 30_000 });
   await expectAccessible(page, "study: flashcards");
+  await page.getByTestId("flashcards-make-cards").click();
+  const make = page.getByRole("dialog");
+  await expect(make).toBeVisible();
+  await expectAccessible(page, "study: flashcards, make cards");
+  await page.keyboard.press("Escape");
+  await expect(make).toHaveCount(0);
 });
 
 test("notes", async ({ page }) => {
@@ -341,9 +345,16 @@ test("quiz: the home, the Advanced panel, a question and a verdict", async ({ pa
   test.setTimeout(QUIZ_TIMEOUT_MS);
   await page.goto(`/quiz?course=${QUIZ_COURSE}&concept=${QUIZ_NODE}&from=hub`);
 
+  // The Quizzes page (in the Study shell): the green block's proposal, the
+  // scores tile and the past quizzes.
   await expect(page.getByTestId("quiz-v2-start-card")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
   await expectAccessible(page, "quiz v2: home");
+
+  // Adjust opens the full setup (the Start card) in a dialog.
+  await page.getByTestId("quiz-v2-adjust").click();
+  await expect(page.getByTestId("quiz-v2-setup-card")).toBeVisible();
+  await expectAccessible(page, "quiz v2: adjust");
 
   await page.getByTestId("quiz-v2-advanced-open").click();
   // The link's concept arrives ticked: a checklist by unit, the files, the
@@ -365,8 +376,9 @@ test("quiz: the home, the Advanced panel, a question and a verdict", async ({ pa
   // Function mode builds a quiz faster than the building screen can be
   // scanned, so it is held there until it has been.
   const building = await holdBuilding(page);
+  // Cancel returned to the setup dialog: start from there.
   await page.getByTestId("quiz-v2-length-quick").click();
-  await page.getByTestId("quiz-v2-start").click();
+  await page.getByTestId("quiz-v2-setup-start").click();
   await expect(page.getByTestId("quiz-v2-loading")).toBeVisible();
   await expectAccessible(page, "quiz v2: generating");
   building.release();
@@ -478,6 +490,8 @@ test("learning loop: a plan session's check-in, plan, teaching with the artifact
     // a plan (New plan, as offered) and its session 1, in the plan's own sidebar
     await page.getByTestId("tutor-side-new-plan").click();
     await expect(page.getByTestId("new-plan")).toBeVisible();
+    await expect(page.getByTestId("new-plan-column").first()).toBeVisible({ timeout: 30_000 });
+    await expectAccessible(page, "learn loop: New plan's concept grid");
     await page.getByTestId("new-plan-create-start").click();
     await expect(page.getByTestId("tutor-topbar")).toHaveAttribute("data-kind", "plan", { timeout: 30_000 });
     await expect(page.getByTestId("plan-sidebar")).toHaveAttribute("data-folded", "false");
@@ -486,6 +500,13 @@ test("learning loop: a plan session's check-in, plan, teaching with the artifact
     await expect(page.getByTestId("loop-plan-v2")).toBeVisible();
     await expect(page.getByTestId("loop-plan-intro")).toBeFocused();
     await expect(page.getByTestId("loop-set-goal")).toHaveCount(1); // Change goal, in the plan
+    // the goal editor: its concepts in one scrolling box under a search
+    await page.getByTestId("loop-set-goal").click();
+    await expect(page.getByTestId("loop-goal-targets")).toBeVisible();
+    await page.getByRole("searchbox", { name: "Search concepts" }).fill("a");
+    await expectAccessible(page, "learn loop: the goal editor, searching its concepts");
+    await page.getByTestId("loop-goal-cancel").click();
+    await expect(page.getByTestId("loop-plan-approve")).toBeVisible();
     const phase = page.getByTestId("loop-phase");
     // Start this plan sends the first teach message itself
     await page.getByTestId("loop-plan-approve").click();
@@ -949,18 +970,18 @@ test("learning loop: the budget pause and the degraded-mode notes", async ({ bro
   }
 });
 
-// Review in Study: the queue and the retention check are two rows in the hub's
-// rail, under Quick Reviews; each opens in the hub's modal, with the review
-// head (the title, a chip per course and All courses, "n of m").
-test("review queue: the rail rows, then in its modal a flashcard, its answer, the rated result and a multiple-choice check", async ({ browser }) => {
+// Review in Study: with reviews due, the hub's Flashcards card says so and its
+// "Review now" opens the queue in the hub's modal, with the review head (the
+// title, a chip per course and All courses, "n of m").
+test("review queue: the Flashcards card's Review now, then in its modal a flashcard, its answer, the rated result and a multiple-choice check", async ({ browser }) => {
   const { context, page } = await signIn(browser, USER_CAPPED, "Casey Cap");
   try {
     await page.goto("/study");
-    const review = page.getByTestId("study-rail-review");
+    const review = page.getByTestId("study-tool-review");
     await expect(review).toBeVisible();
-    await expect(page.getByTestId("study-rail-retention")).toBeVisible();
+    await expect(page.getByTestId("study-tool-status-cards")).toHaveText(/^\d+ reviews? due · ~ \d+ min$/);
     await expect(page.getByTestId("review-due-panel")).toHaveCount(0); // nothing on top of the hub
-    await expectAccessible(page, "review: the hub with its rail rows");
+    await expectAccessible(page, "review: the hub, its Flashcards card with reviews due");
     await review.click();
     const dialog = page.getByRole("dialog", { name: "Review" });
     await expect(dialog.getByTestId("review-item")).toBeVisible();
@@ -1013,8 +1034,9 @@ test("review queue: the rail rows, then in its modal a flashcard, its answer, th
 test("retention check: opened with nothing eligible yet", async ({ browser }) => {
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
-    await page.goto("/study");
-    await page.getByTestId("study-rail-retention").click();
+    // The hub with a course has no Review box (owner, 2026-12-11): the
+    // check opens from its deep link, in the hub's modal.
+    await page.goto(`/study?retention-course=${COURSE_CS}`);
     const dialog = page.getByRole("dialog", { name: "Retention check" });
     await expect(dialog.getByTestId("retention-open")).toBeEnabled();
     // #866 Z29: the course picker is a visible field, not a borderless select

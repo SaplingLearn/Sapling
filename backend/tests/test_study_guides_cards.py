@@ -6,6 +6,8 @@ up, counting them: the list must not read once per guide.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import asyncio
 import pytest
 
@@ -132,15 +134,34 @@ def test_card_carries_the_row_the_class_and_the_bars():
         "id": "g1", "title": "Control flow", "course_id": "course-cs",
         "course_name": "Intro to CS", "course_code": "CS 101", "semester": "Fall 2026",
         "scope_kind": "exam",
-        "scope_label": "Midterm 1", "goal": "exam_prep", "depth": "standard",
+        "scope_label": "Midterm 1", "scope_id": "exam-1", "goal": "exam_prep", "depth": "standard",
         "status": "ready", "generated_at": MADE_AT, "created_at": MADE_AT,
         "saved_at": "2026-10-02T08:00:00+00:00", "new_materials": 0,
     }
     assert [bar.model_dump() for bar in out.bars] == [
-        {"title": "Loops", "tier": "struggling", "weight": 70},
-        {"title": "Branches", "tier": "mastered", "weight": 30},
+        {"title": "Loops", "tier": "struggling", "weight": 70, "read": False},
+        {"title": "Branches", "tier": "mastered", "weight": 30, "read": False},
     ]
     assert out.counts.sections == 2
+
+
+def test_the_card_names_the_exam_or_assignment_it_is_for():
+    # The Study hub's guide card picks the guide for the selected exam by it.
+    assert cards.card(_guide(scope_kind="assignment", exam_id="ps-5"), CS, []).scope_id == "ps-5"
+
+
+def test_a_whole_course_guide_has_no_scope_id_whatever_the_row_holds():
+    assert cards.card(_guide(scope_kind="course", exam_id=None), CS, []).scope_id is None
+    assert cards.card(_guide(scope_kind="course", exam_id="exam-1"), CS, []).scope_id is None
+
+
+def test_each_bar_says_whether_its_section_is_read():
+    # The card is how the Study page's guide box knows how far the student
+    # got and which section to read next.
+    guide = _guide()
+    first = guide.content.sections[0].id
+    out = cards.card(replace(guide, read_sections=[first]), CS, [])
+    assert [bar.read for bar in out.bars] == [True, False]
 
 
 def test_new_materials_counts_lectures_added_since_the_guide_was_made():

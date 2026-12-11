@@ -69,6 +69,7 @@ export interface UploadWhereModalProps {
 
 /** What a saved row says: where it went, and how many concepts came with it. */
 function savedNote(row: UploadRow): string {
+  if (row.cappedNote) return row.cappedNote;
   const n = row.concepts?.length ?? 0;
   if (!n) return "Added to your library";
   return `Added to your library · ${n} ${n === 1 ? "concept" : "concepts"}`;

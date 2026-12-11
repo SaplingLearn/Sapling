@@ -210,7 +210,7 @@ export type Achievement = {
   id: string;
   name: string;
   description: string;
-  category: "milestone" | "activity" | "social" | "special";
+  category: "habits" | "practice" | "mastery" | "toolkit" | "community" | "rare";
   rarity: "common" | "uncommon" | "rare" | "epic" | "legendary";
   icon: string;
   earnedAt?: string;

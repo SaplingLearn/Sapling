@@ -232,25 +232,24 @@ describe("ProfileView rendering", () => {
     expect(screen.queryByText("Fields of study")).toBeNull();
   });
 
-  it("renders featured achievements with icon fallback and rarity color", () => {
-    const { container } = render(<ProfileView profile={full()} />);
-    expect(screen.getByText("Featured achievements")).toBeTruthy();
+  it("renders the shelf: each featured badge's disc and name", () => {
+    render(<ProfileView profile={full()} />);
+    expect(screen.getByTestId("profile-shelf")).toBeTruthy();
+    expect(screen.getByText("Shelf")).toBeTruthy();
+    expect(screen.getByText("First Steps")).toBeTruthy();
+    // A badge with no drawing falls back to its emoji, then a star.
     expect(screen.getByText("🔥")).toBeTruthy();
     expect(screen.getByText("★")).toBeTruthy();
-    expect(screen.getByText("Epic")).toBeTruthy();
-    const card = screen.getByText("First Steps").parentElement as HTMLElement;
-    expect(twStyle(card).cssText).toContain("var(--rarity-epic, var(--text-muted))");
-    expect(container.innerHTML).toContain("No Icon");
   });
 
   it("omits the achievements section when none are featured", () => {
     render(<ProfileView profile={full({ featured_achievements: [] })} />);
-    expect(screen.queryByText("Featured achievements")).toBeNull();
+    expect(screen.queryByTestId("profile-shelf")).toBeNull();
     cleanup();
     render(<ProfileView profile={full({
       featured_achievements: undefined as unknown as UserProfile["featured_achievements"],
     })} />);
-    expect(screen.queryByText("Featured achievements")).toBeNull();
+    expect(screen.queryByTestId("profile-shelf")).toBeNull();
   });
 
   it("drops the outer padding when embedded", () => {

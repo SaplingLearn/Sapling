@@ -47,6 +47,28 @@ function RowContent({ row, withMeta }: { row: Row; withMeta: "show" | "reserve" 
   );
 }
 
+/**
+ * A row on two lines, for a narrow column (the Study sidebar): the code, with
+ * the menu's note at its end, over the whole name, so a long name is not cut
+ * to a few letters beside its code. Nothing is reserved for the note in the
+ * field: a stacked field is as wide as its column, not as its rows.
+ */
+function StackedRowContent({ row, withMeta }: { row: Row; withMeta: "show" | "none" }) {
+  return (
+    // One grid: the dot and the code (and the menu's note) on the first line,
+    // the name under them across the whole row, under the dot and under the
+    // chevron / tick too, so it gets every pixel the column has.
+    <span className={s.stackedGrid}>
+      <span className={s.dot} style={row.color ? { background: row.color } : undefined} />
+      <span className={s.line1}>
+        <span className={`${s.code} ${s.clip}`}>{row.code}</span>
+        {withMeta === "show" && row.meta && <span className={`${s.meta} ${s.metaEnd}`}>{row.meta}</span>}
+      </span>
+      {row.name && <span className={`${s.nameLine} ${s.clip}`}>{row.name}</span>}
+    </span>
+  );
+}
+
 /** The listbox's key handling: a new active index, or a pick / close. */
 type ListKey = { move: number } | { pick: true } | { close: "refocus" | "moveOn" } | null;
 
@@ -82,6 +104,7 @@ export function CoursePicker({
   allLabel,
   meta,
   fullWidth = false,
+  stacked = false,
 }: {
   courses: EnrolledCourse[];
   /** A course id, or `ALL_COURSES` when `allLabel` is given. */
@@ -93,7 +116,11 @@ export function CoursePicker({
   meta?: (course: EnrolledCourse) => string | null;
   /** Take the whole row (phones), so the menu still matches the field. */
   fullWidth?: boolean;
+  /** Each row on two lines, code over name (./StackedRowContent): for a
+   *  column too narrow for both on one line. Implies `fullWidth`. */
+  stacked?: boolean;
 }) {
+  const full = fullWidth || stacked;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const fieldRef = useRef<HTMLButtonElement>(null);
@@ -146,15 +173,15 @@ export function CoursePicker({
   const fieldName = chosen ? `Course, ${[chosen.code, chosen.name].filter(Boolean).join(" ")}` : "Course";
 
   return (
-    <div className={fullWidth ? `${s.anchor} ${s.anchorFull}` : s.anchor}>
-      <button ref={fieldRef} type="button" className={fullWidth ? `btn ${s.field} ${s.fieldFull}` : `btn ${s.field}`} onClick={() => (open ? close(false) : openList())}
+    <div className={full ? `${s.anchor} ${s.anchorFull}` : s.anchor}>
+      <button ref={fieldRef} type="button" className={`btn ${s.field}${full ? ` ${s.fieldFull}` : ""}${stacked ? ` ${s.fieldStacked}` : ""}`} onClick={() => (open ? close(false) : openList())}
         onKeyDown={onFieldKey} aria-haspopup="listbox" aria-expanded={open} aria-label={fieldName}>
         <span className={s.stack}>
           {rows.map(row => {
             const shown = row.id === chosen?.id;
             return (
-              <span key={row.id} aria-hidden={shown ? undefined : true} className={shown ? `${s.stackRow} ${s.stackRowShown}` : s.stackRow}>
-                <RowContent row={row} withMeta="reserve" />
+              <span key={row.id} aria-hidden={shown ? undefined : true} className={`${s.stackRow}${shown ? ` ${s.stackRowShown}` : ""}${stacked ? ` ${s.rowStacked}` : ""}`}>
+                {stacked ? <StackedRowContent row={row} withMeta="none" /> : <RowContent row={row} withMeta="reserve" />}
               </span>
             );
           })}
@@ -170,9 +197,9 @@ export function CoursePicker({
               const on = row.id === chosen?.id;
               return (
                 <div key={row.id} id={optionId(i)} role="option" aria-selected={on}
-                  data-active={i === active || undefined} className={s.option}
+                  data-active={i === active || undefined} className={stacked ? `${s.option} ${s.optionStacked}` : s.option}
                   onMouseEnter={() => setActive(i)} onClick={() => pick(i)}>
-                  <RowContent row={row} withMeta="show" />
+                  {stacked ? <StackedRowContent row={row} withMeta="show" /> : <RowContent row={row} withMeta="show" />}
                   {/* The tick sits where the field's chevron does. */}
                   <span aria-hidden="true" className={s.tick}>{on && <Icon name="check" size={12} />}</span>
                 </div>

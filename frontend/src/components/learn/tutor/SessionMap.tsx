@@ -1,6 +1,10 @@
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { GraphEdge, GraphNode } from "@/lib/data";
+import { leastReadyFirst, useConceptCap } from "@/lib/conceptCap";
+import { levelFor } from "@/lib/levels";
+import { skillByIdOf } from "@/lib/plans/usePlans";
+import { ConceptCapNote } from "../../concepts/ConceptCapNote";
 import { KnowledgeGraph } from "../../graph/KnowledgeGraph";
 import styles from "./tutor.module.css";
 
@@ -27,6 +31,23 @@ export function sessionMapGraph(
   };
 }
 
+/** The concepts the map may draw, least ready first (the plan screens' one
+ *  measure, `skillByIdOf`), each group in the graph's own order. */
+export function rankedSessionNodes(nodes: readonly GraphNode[]): GraphNode[] {
+  const skill = skillByIdOf(nodes);
+  return leastReadyFirst(nodes, (n) => levelFor(skill.get(n.id) ?? null) === "profic");
+}
+
+/** `graph` kept to `shown`: its nodes, and only links between two of them. */
+function shownGraph(graph: { nodes: GraphNode[]; edges: GraphEdge[] }, shown: readonly GraphNode[]) {
+  if (shown.length === graph.nodes.length) return graph;
+  const ids = new Set(shown.map((n) => n.id));
+  return {
+    nodes: graph.nodes.filter((n) => ids.has(n.id)),
+    edges: graph.edges.filter((e) => ids.has(e.source as string) && ids.has(e.target as string)),
+  };
+}
+
 /**
  * The session panel's knowledge map (wireframe F, "Knowledge map"): the
  * course's concepts, the one being taught highlighted. A small overview — the
@@ -41,12 +62,17 @@ export function sessionMapGraph(
  *     practiced this session (`practicedNodeIds`: graded answers only).
  * Width is measured (the panel's own), as Learn.tsx's sidebar graph does.
  * Only concepts are drawn (`sessionMapGraph`); with none there is no map.
+ * A course over the cap (lib/conceptCap.ts) draws CONCEPTS_SHOWN of them:
+ * the one on now, the ones answered this session and the session's own
+ * (`keepIds`, a plan session's concepts) always, then the least ready; a line
+ * under the map says so, with a Show all.
  */
 export function SessionMap({
   nodes,
   edges,
   highlightId,
   practicedNodeIds,
+  keepIds,
   height = SESSION_MAP_HEIGHT,
 }: {
   nodes: GraphNode[];
@@ -54,10 +80,20 @@ export function SessionMap({
   highlightId?: string;
   /** Node ids graded this session: a graded turn's on screen, or named by GET /status (a resume). */
   practicedNodeIds?: ReadonlySet<string> | readonly string[];
+  /** Concepts the cap never hides (a plan session's own). */
+  keepIds?: readonly string[];
   /** Its height: the rail's 240 by default; the concept-map artifact sizes it to its frame. */
   height?: number;
 }) {
-  const graph = useMemo(() => sessionMapGraph(nodes, edges), [nodes, edges]);
+  const full = useMemo(() => sessionMapGraph(nodes, edges), [nodes, edges]);
+  const ranked = useMemo(() => rankedSessionNodes(full.nodes), [full.nodes]);
+  const practicedKey = practicedNodeIds ? [...practicedNodeIds].join(" ") : "";
+  const keep = useMemo(
+    () => [...(highlightId ? [highlightId] : []), ...(practicedKey ? practicedKey.split(" ") : []), ...(keepIds ?? [])],
+    [highlightId, practicedKey, keepIds],
+  );
+  const cap = useConceptCap(ranked, (n) => n.id, { keep });
+  const graph = useMemo(() => shownGraph(full, cap.shown), [full, cap.shown]);
   const hasConcepts = graph.nodes.length > 0;
   const [width, setWidth] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
@@ -86,6 +122,7 @@ export function SessionMap({
           wheelZoom="pinch"
         />
       )}
+      <ConceptCapNote {...cap.note} className="pt-1.5" testId="tutor-session-map-cap" />
     </div>
   );
 }

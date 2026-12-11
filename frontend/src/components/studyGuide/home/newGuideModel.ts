@@ -36,15 +36,32 @@ export const findScope = (scopes: ScopeOption[], key: string): ScopeOption | nul
   scopes.find(scope => scopeKey(scope) === key) ?? null;
 
 const KIND_LABEL: Record<ScopeOption["kind"], string> = {
-  course: "Whole course",
+  course: "Everything so far",
   exam: "Exam",
   assignment: "Assignment",
 };
 
-/** The line under a scope's title: what it is, and when it is due. */
+/** The line under a scope's title: what it is, and its date ("Exam · Thu, Jul 9").
+ *  A date, never a countdown and never "due" (the owner's Study copy rule). */
 export function scopeNote(scope: ScopeOption): string {
-  const due = dueDateText(scope.due_date);
-  return due ? `${KIND_LABEL[scope.kind]} · due ${due}` : KIND_LABEL[scope.kind];
+  const day = scope.kind === "course" ? "" : dueDateText(scope.due_date);
+  return day ? `${KIND_LABEL[scope.kind]} · ${day}` : KIND_LABEL[scope.kind];
+}
+
+/** What the guide is for, in a sentence: "Midterm 2", "the whole course". */
+export const scopeName = (scope: ScopeOption | null): string =>
+  !scope || scope.kind === "course" ? "the whole course" : scope.title;
+
+/**
+ * The scope a target asks for among the class's scopes. An exam or assignment
+ * the class does not list (gone, or only on the calendar) is the whole course,
+ * which the dialog then shows as chosen.
+ */
+export function targetScope(scopes: ScopeOption[], assignmentId: string | null | undefined): ScopeOption | null {
+  if (assignmentId === undefined) return scopes[0] ?? null;
+  const course = scopes.find(scope => scope.kind === "course") ?? null;
+  if (assignmentId === null) return course;
+  return scopes.find(scope => scope.id === assignmentId) ?? course;
 }
 
 /** Past the cap, the newest. A class lists its materials oldest first, so
@@ -80,6 +97,37 @@ export function withNewMaterials(selected: string[], before: MaterialOption[], a
 /** The picked ids in the order the class lists its materials. */
 export const inListOrder = (selected: string[], materials: MaterialOption[]): string[] =>
   materials.filter(material => selected.includes(material.id)).map(material => material.id);
+
+/**
+ * How the materials were chosen, as a choice that outlives the class's list:
+ * the scope's suggested ones, all of them, or these ids for this scope (a
+ * `scopeKey`). The Study hub keeps the last one with the guide's settings.
+ */
+export type MaterialPick =
+  | { mode: "suggested" }
+  | { mode: "all" }
+  | { mode: "custom"; scope: string; ids: string[] };
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+/** The ids a pick selects among the class's materials. A hand pick made for
+ *  another scope, or whose materials are all gone, is the scope's suggestion. */
+export function pickedIds(pick: MaterialPick | null | undefined, scope: ScopeOption | null, materials: MaterialOption[]): string[] {
+  if (pick?.mode === "all") return allIds(materials);
+  if (pick?.mode === "custom" && pick.scope === scopeKey(scope ?? { kind: "course", id: null })) {
+    const kept = capped(inListOrder(pick.ids, materials));
+    if (kept.length) return kept;
+  }
+  return suggestedIds(scope, materials);
+}
+
+/** A selection as the pick it is: suggested first, then all, else by hand. */
+export function pickOf(selected: string[], scope: ScopeOption | null, materials: MaterialOption[]): MaterialPick {
+  const ids = inListOrder(selected, materials);
+  if (sameIds(ids, suggestedIds(scope, materials))) return { mode: "suggested" };
+  if (sameIds(ids, allIds(materials))) return { mode: "all" };
+  return { mode: "custom", scope: scopeKey(scope ?? { kind: "course", id: null }), ids };
+}
 
 export interface GuideForm {
   courseId: string;

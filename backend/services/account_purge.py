@@ -97,6 +97,10 @@ PURGE_DELETES: tuple[tuple[str, str], ...] = (
     ("issue_reports", "user_id"),
     ("user_cosmetics", "user_id"),
     ("user_roles", "user_id"),
+    # Admin passkeys and their open ceremonies: credentials the wipe keeps; a
+    # reopened stub must register its own.
+    ("admin_passkeys", "user_id"),
+    ("admin_passkey_challenges", "user_id"),
     # The AI plan (tier + limit override): admin-set account configuration
     # the wipe keeps; a reopened stub starts on Free like any new account.
     ("user_ai_plans", "user_id"),

@@ -67,12 +67,6 @@
   margin-top: var(--scope-check-nudge);
 }
 
-.scopeOptions {
-  --scope-options-max-h: 260px;
-  max-height: var(--scope-options-max-h);
-  overflow-y: auto;
-}
-
 .scopeText {
   width: 100%;
   box-sizing: border-box;

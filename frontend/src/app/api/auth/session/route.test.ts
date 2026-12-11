@@ -400,6 +400,24 @@ describe('session route — sign-out revokes server-side', () => {
     expect(cookieNamed(res, 'sapling_session').length).toBeGreaterThan(0);
   });
 
+  it('clears the admin passkey check cookie with the session (Strict, HttpOnly)', async () => {
+    mockBackend();
+    const res = await signOut();
+    const [cookie] = cookieNamed(res, '__Host-sapling_admin_passkey');
+    expect(cookie.value).toBe('');
+    expect(cookie.attrs.get('max-age')).toBe('0');
+    expect(cookie.attrs.get('samesite')?.toLowerCase()).toBe('strict');
+    expect(cookie.attrs.has('httponly')).toBe(true);
+    expect(cookie.attrs.get('path')).toBe('/');
+  });
+
+  it('clears the plain-named passkey cookie over http', async () => {
+    mockBackend();
+    const res = await signOut('', 'sapling_session=tok.sig', 'http://localhost:3000/api/auth/session');
+    expect(cookieNamed(res, 'sapling_admin_passkey')[0].value).toBe('');
+    expect(cookieNamed(res, '__Host-sapling_admin_passkey')).toHaveLength(0);
+  });
+
   it('revokes a legacy-cookie session too', async () => {
     const calls = mockBackend();
     await signOut('', 'sapling_session=old.sig');

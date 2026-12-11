@@ -25,7 +25,7 @@ import { LibraryNextCtas } from "@/components/library/LibraryNextCtas";
 import { UPLOAD_ACCEPT } from "@/lib/uploadLimits";
 import { FOLDER_INPUT_PROPS, filesFromDrop, skippedMessage, sortUploadable, type DroppedFiles } from "@/lib/upload/folderFiles";
 import { UploadStageBar } from "@/components/upload/UploadStageBar";
-import { conceptNamesOf, doingFor, isUploadStep } from "@/lib/upload/stages";
+import { cappedNoteOf, conceptNamesOf, doingFor, isUploadStep } from "@/lib/upload/stages";
 
 const MAX_FILES = 5;
 /** The inline "+ Add a course" search shows while the student has fewer courses than this. */
@@ -68,6 +68,8 @@ interface UploadItem {
   category?: string;
   summary?: string;
   conceptNames?: string[];
+  /** The cap note when the upload left new concepts out (`cappedNoteOf`). */
+  cappedNote?: string;
   abort?: AbortController;
   /** Latest progress message from the SSE stream (visible while uploading). */
   progress?: string;
@@ -234,7 +236,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
       status: "uploading", abort: ac, progress: "Starting upload…", step: "starting",
       requestId, requestCourseId: item.courseId,
       error: undefined, docId: undefined, category: undefined,
-      summary: undefined, conceptNames: undefined,
+      summary: undefined, conceptNames: undefined, cappedNote: undefined,
     } : i));
     const settle = (patch: Partial<UploadItem>) =>
       setItems(prev => prev.map(i => i.id === item.id ? { ...i, progress: undefined, ...patch } : i));
@@ -263,6 +265,7 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
           category: resp.classification?.category || "other",
           summary: resp.summary?.abstract || undefined,
           conceptNames: conceptNamesOf(resp),
+          cappedNote: cappedNoteOf(resp) ?? undefined,
         });
       } else {
         // The server's error is the row's error, shown once (#759) — also
@@ -545,6 +548,9 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                       <span key={t} className="chip chip--accent">{t}</span>
                     ))}
                   </div>
+                )}
+                {item.cappedNote && (
+                  <div className="text-xs text-text-dim">{item.cappedNote}</div>
                 )}
                 {item.status === "processed" && (
                   <LibraryNextCtas

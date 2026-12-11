@@ -157,6 +157,10 @@ function offsetWithin(el: HTMLElement, ancestor: HTMLElement): number {
   return y;
 }
 
+/** A phone's ticks come in over this stretch of the act's way up the
+ *  window (`enter`): after its screen has passed the riding caption. */
+const TICKS_IN = [0.86, 1] as const;
+
 /** On a phone the followed concept's name comes in over this stretch of
  *  the flatten (it is not drawn in the act there). */
 const LEAD_NAME_IN = [0.15, 0.32] as const;
@@ -202,9 +206,29 @@ function actProgress(rect: { top: number; height: number }, vh: number, still: b
  *  pin lets go (the act's foot `bottom` px down): the lift then holds. */
 function footTransform(ride: string, band: number | undefined, bottom: number, vh: number): string {
   if (ride || band === undefined) return ride;
-  const screenTop = Math.min(0, bottom - vh);
-  const lift = Math.min(0, band - screenTop + 0.04 * vh - PHONE_CAPTION_GAP - (vh - captionFoot(vh)));
+  const lift = footLift(band, bottom, vh);
   return lift < 0 ? `translateY(${lift.toFixed(1)}px)` : '';
+}
+
+/** How far the stage's ground has lifted the captions' foot (px, up is
+ *  negative; 0 until its band reaches the caption). */
+function footLift(band: number, bottom: number, vh: number): number {
+  const screenTop = Math.min(0, bottom - vh);
+  return Math.min(0, band - screenTop + 0.04 * vh - PHONE_CAPTION_GAP - (vh - captionFoot(vh)));
+}
+
+/** A window this short (a phone held sideways) has no room over the
+ *  caption: the map fills it down to the caption's own line. Lifted there,
+ *  the caption rode up over the map's names. So in such a window it goes
+ *  as the ground reaches it, gone within SHORT_FADE_PX of lift. */
+const SHORT_WINDOW_PX = 520;
+const SHORT_FADE_PX = 36;
+
+/** The caption's opacity under a lift, in a window `vh` tall ('' leaves
+ *  it as the stylesheet has it). */
+export function footOpacity(lift: number, vh: number): string {
+  if (vh >= SHORT_WINDOW_PX || lift >= 0) return '';
+  return Math.max(0, 1 + lift / SHORT_FADE_PX).toFixed(3);
 }
 
 /** Writes each caption's share shown to its node (the first's held by
@@ -336,11 +360,22 @@ function useAct(beats: typeof BEATS, frame: boolean, port: RefObject<ActPort | n
     };
     /** The captions' foot, the act's ticks and the card's ground. The ride
      *  (the hold at the window's foot) is the stylesheet's where it can be. */
-    const placeFoot = (atPlace: boolean, z: number, rect: { top: number; bottom: number }, vh: number, still: boolean) => {
+    const placeFoot = (atPlace: boolean, z: number, enter: number, rect: { top: number; bottom: number }, vh: number, still: boolean) => {
       const ride = still || rect.top <= 0 || rideInCss ? '' : `translateY(${(-rect.top).toFixed(1)}px)`;
       const band = atPlace ? loop()?.getBoundingClientRect().top : undefined;
       if (footRef.current) footRef.current.style.transform = footTransform(ride, band, rect.bottom, vh);
-      if (atPlace && ticksRef.current) ticksRef.current.style.opacity = z > 0 ? (1 - smoothIn(0, PHONE_FOCUS[0] + 0.12, z)).toFixed(3) : '';
+      // Only in place: where a frame pins, the page's hand-off owns the foot.
+      if (atPlace && footRef.current) footRef.current.style.opacity = ride || band === undefined ? '' : footOpacity(footLift(band, rect.bottom, vh), vh);
+      // A phone's ticks stand in a row just over the captions' box. While
+      // the act comes up the page they come up with its screen, through
+      // the caption riding at the window's foot (a short rule struck under
+      // its first word): they wait until the screen is nearly in place.
+      const phone = window.innerWidth < 640;
+      if (ticksRef.current && (atPlace || phone)) {
+        const arriving = phone && !still && enter < 1 ? smoothIn(TICKS_IN[0], TICKS_IN[1], enter) : 1;
+        const leaving = atPlace && z > 0 ? 1 - smoothIn(0, PHONE_FOCUS[0] + 0.12, z) : 1;
+        ticksRef.current.style.opacity = arriving < 1 || leaving < 1 ? Math.min(arriving, leaving).toFixed(3) : '';
+      }
       if (frame && groundRef.current) groundRef.current.style.transform = ride;
     };
 
@@ -354,7 +389,7 @@ function useAct(beats: typeof BEATS, frame: boolean, port: RefObject<ActPort | n
       load(rect, vh);
       scene?.set(enter, through);
       stepInPlace(atPlace, z, rect.bottom, vh);
-      placeFoot(atPlace, z, rect, vh, still);
+      placeFoot(atPlace, z, enter, rect, vh, still);
       const seamClear = seamAt(rect.top, vh, firstUp, still, seamRef.current);
       // Where the frame pins, the title card stays until the page hands
       // it over (useHandOff); elsewhere it leaves before the pin lets go.

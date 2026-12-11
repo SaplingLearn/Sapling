@@ -19,7 +19,7 @@ import React from "react";
 
 import { uploadDocumentStream, type UploadEvent } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
-import { conceptNamesOf, isUploadStep } from "@/lib/upload/stages";
+import { cappedNoteOf, conceptNamesOf, isUploadStep } from "@/lib/upload/stages";
 
 /**
  * How many files stream at once. A folder can add up to 20; each upload holds
@@ -68,6 +68,8 @@ export interface UploadRow {
   step?: string;
   /** The concepts the document was linked to, once it is saved. */
   concepts?: string[];
+  /** The cap note when the upload left new concepts out (`cappedNoteOf`). */
+  cappedNote?: string;
   /** The order this row finished in, so the tree grows in that order. */
   finishedSeq?: number;
   error?: string;
@@ -163,6 +165,7 @@ export function useUploadQueue(userId: string): UploadQueue {
       error: undefined,
       documentId: undefined,
       concepts: undefined,
+      cappedNote: undefined,
       finishedSeq: undefined,
     } : r)));
 
@@ -192,6 +195,7 @@ export function useUploadQueue(userId: string): UploadQueue {
           documentId: outcome.documentId,
           category: outcome.result.classification?.category || "other",
           concepts: conceptNamesOf(outcome.result),
+          cappedNote: cappedNoteOf(outcome.result) ?? undefined,
           finishedSeq: finishSeq.current++,
         });
       } else {

@@ -29,7 +29,7 @@ const onCreated = vi.fn();
 const onCreatedLater = vi.fn();
 
 const renderModal = () =>
-  render(<NewGuideModal userId="u1" courses={[CS, MATH]} coursesReady coursesFailed={false} onRetryCourses={() => {}} semester="" onClose={onClose} onCreated={onCreated} onCreatedLater={onCreatedLater} />);
+  render(<NewGuideModal userId="u1" courses={[CS, MATH]} coursesReady coursesFailed={false} onRetryCourses={() => {}} semester="" onClose={onClose} onCreated={onCreated} onCreatedLater={onCreatedLater} onContinue={() => {}} />);
 
 /** The dialog with CS101's options in. */
 async function modal() {
@@ -62,7 +62,8 @@ describe("the planned outline before the class has loaded", () => {
 });
 
 describe("Escape", () => {
-  for (const field of ["guide-new-class", "guide-new-scope"]) {
+  // The scope is a row of tiles now, so the Class list is the one list left.
+  for (const field of ["guide-new-class"]) {
     it(`closes an open ${field} list and leaves the dialog open, then closes the dialog`, async () => {
       const { user } = await modal();
       const trigger = screen.getByTestId(field);
@@ -79,6 +80,13 @@ describe("Escape", () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   }
+
+  it("closes the dialog from a scope tile", async () => {
+    const { user } = await modal();
+    screen.getByTestId("guide-new-scope-option-course").focus();
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("closing while the guide is being created", () => {

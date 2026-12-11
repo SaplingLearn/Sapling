@@ -359,8 +359,44 @@ def test_hide_study_leaves_the_loops_shared_paths(monkeypatch, method, path):
     assert not _gated(r) and r.status_code != 405, f"{method} {path} is used by another surface"
 
 
-def test_every_gated_loop_path_has_a_probe():
-    probes = [(m, p.split("?")[0]) for m, p in LOOP_STUDY_CALLS]
+# ── hide_achievements: the profile router's achievements paths ────────────
+#
+# The unlock popup polls GET /achievements on every shell page, and the
+# Achievements page sets featured ones; the rest of /api/profile is the
+# profile itself and Settings, which stay.
+
+#: (method, path) only the Achievements page and its unlock popup call.
+PROFILE_ACHIEVEMENT_CALLS = [
+    ("GET", "/api/profile/u1/achievements?user_id=u1"),
+    ("POST", "/api/profile/u1/featured-achievements?user_id=u1"),
+]
+
+#: (method, path) the profile page and Settings call.
+PROFILE_SHARED_CALLS = [
+    ("GET", "/api/profile/u1/settings?user_id=u1"),
+    ("GET", "/api/profile/u1/cosmetics?user_id=u1"),
+    ("POST", "/api/profile/u1/featured-role?user_id=u1"),
+]
+
+
+@pytest.mark.parametrize("method,path", PROFILE_ACHIEVEMENT_CALLS)
+def test_hide_achievements_gates_the_profiles_achievement_paths(monkeypatch, method, path):
+    monkeypatch.setenv("SAPLING_FLAG_HIDE_ACHIEVEMENTS", "on")
+    assert _gated(_call(method, path)), f"{method} {path} served while Achievements is hidden"
+    monkeypatch.setenv("SAPLING_FLAG_HIDE_ACHIEVEMENTS", "off")
+    r = _call(method, path)
+    assert not _gated(r) and r.status_code != 405, f"{method} {path} is not a route"
+
+
+@pytest.mark.parametrize("method,path", PROFILE_SHARED_CALLS)
+def test_hide_achievements_leaves_the_rest_of_the_profile(monkeypatch, method, path):
+    monkeypatch.setenv("SAPLING_FLAG_HIDE_ACHIEVEMENTS", "on")
+    r = _call(method, path)
+    assert not _gated(r) and r.status_code != 405, f"{method} {path} belongs to the profile"
+
+
+def test_every_gated_path_has_a_probe():
+    probes = [(m, p.split("?")[0]) for m, p in LOOP_STUDY_CALLS + PROFILE_ACHIEVEMENT_CALLS]
     for flag, routers in ff.NAV_FEATURE_PATHS.items():
         for prefix, paths in routers.items():
             for method, pattern in paths:

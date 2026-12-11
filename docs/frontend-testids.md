@@ -83,7 +83,7 @@ renders the element.
 | Upload modal | `upload-modal` | `frontend/src/components/DocumentUploadModal.tsx` |
 | Tutor | `tutor` | `frontend/src/components/chat/ChatPanel.tsx` (rendered by `screens/Learn.tsx`; + the session-resume rows in `src/components/screens/Learn.tsx` itself) |
 | Quiz | `quiz` | `frontend/src/components/quiz/**` — `QuizScreen.tsx` (route root + error card) switching on phase between `home/QuizHome.tsx` (+ `AdjustDialog`/`TopicList`/`LiveNeighbourhood`/`QuizSettings`), `question/QuizQuestion.tsx` (+ `AskPanel`/`LeaveDialog`) and `results/QuizResults.tsx` (+ `MissedList`); the ids on the shared `ui/` primitives and `graph/ConceptNeighbourhood.tsx` are passed in from those files as a `testid` prop (#537) |
-| Quiz v2 | `quiz-v2` | `frontend/src/components/quizV2/**` — `QuizV2Screen.tsx` inside `QuizV2Root.tsx`, switching between `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/TypePicker.tsx`, `ConceptCard.tsx`, `SettingsRail.tsx`), `QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`, `SessionChrome.tsx`, `Feedback.tsx`), `QuizV2Summary.tsx` and `QuizV2States.tsx`; `QuizV2ResumeRail.tsx` renders on the Study hub's rail. Behind the `quiz_v2` flag, chosen by `components/quiz/QuizRoute.tsx`; it shares no id with `quiz` |
+| Quiz v2 | `quiz-v2` | `frontend/src/components/quizV2/**` — the `/quiz` home is `list/QuizzesPage.tsx`; the session is `QuizV2Screen.tsx` inside `QuizV2Root.tsx`, switching between `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/TypePicker.tsx`, `ConceptCard.tsx`, `SettingsRail.tsx`), `QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`, `SessionChrome.tsx`, `Feedback.tsx`), `QuizV2Summary.tsx` and `QuizV2States.tsx`; `QuizV2ResumeRail.tsx` renders on the Study hub's rail. Behind the `quiz_v2` flag, chosen by `components/quiz/QuizRoute.tsx`; it shares no id with `quiz` |
 | Knowledge graph | `graph` | `frontend/src/components/graph/KnowledgeGraph.tsx` (wrapper: container root + mode toggle) plus `KnowledgeGraph2D.tsx`/`KnowledgeGraph3D.tsx` (the render/data-layer seam — hidden a11y node list, SVG node/edge marks, zoom controls — added with the #395 graph-integrity journey) |
 | Topic Checklist | `topic-checklist` | `frontend/src/components/TopicChecklistPanel.tsx` (course-scoped outline and study checkmarks) |
 | App shell | `app` | `frontend/src/components/ShellFrame.tsx` (the authed layout frame every `(shell)` route renders inside) |
@@ -91,7 +91,7 @@ renders the element.
 | Dashboard | `dashboard` | `frontend/src/components/screens/Dashboard.tsx` (rendered by `(shell)/dashboard/page.tsx`) |
 | Library | `library` | `frontend/src/components/library/` (the `/library` document screen, rebuilt in #717 — header, course switcher, folders, document rows, the upload dialog) |
 | Study guide reader | `guide` | `frontend/src/components/studyGuide/reader/**` (the `/study/guide/{guideId}` screen: `GuideReader.tsx` mounts `ReaderTopBar`, `GuideHeader` + `GuideMenu`, `GenerationBanner`, `SectionView` + `Prose`, one file per block type under `blocks/` inside the shared `BlockFrame`, `Sources`, `FeedbackRow` and the rail under `rail/`); `guide-space-bar` is `studyGuide/shared/SpaceBar.tsx`. The ids on `ui/Toggle`, `ui/AnswerOption` and `ui/InlineBanner` are passed in as a `testid` prop |
-| Study Guides home | `guides` | `frontend/src/components/studyGuide/home/GuidesHome.tsx` (the `/study/guide` screen) + `GuidesToolbar.tsx`, `SortMenu.tsx`, `GuideCard.tsx`, `GuidesStates.tsx` |
+| Study guides page | `guides` | `frontend/src/components/studyGuide/home/GuidesHome.tsx` (the `/study/guide` screen, a Study list page in `components/study/shell/StudyListShell`) + `GuidesNext.tsx`, `GuidesLists.tsx`, `GuidesToolbar.tsx`, `GuideCard.tsx`, `GuidesStates.tsx`, `GuidesHomeSkeleton.tsx`. The header's `study-list-back` / `study-list-meta` are the shell's (`shell/ListParts.tsx`) |
 | New study guide dialog | `guide-new` | `frontend/src/components/studyGuide/home/NewGuideModal.tsx` (opened from the home) + `ScopeFields.tsx`, `ChoiceFields.tsx`, `MaterialTiles.tsx`, `PlannedOutline.tsx`. The ids on `CustomSelect`, `ui/Toggle` and `ui/Switch` are passed in as a `testId` / `testid` prop |
 | Calendar | `calendar` | `frontend/src/components/screens/Calendar.tsx` (the `/calendar` screen — today just the #185 load-failure banner + retry) |
 | Gradebook | `gradebook` | `frontend/src/components/screens/Gradebook/Landing.tsx` + `Course.tsx` (the `/gradebook` screens), `frontend/src/components/Gradebook/TranscriptModal.tsx` (the transcript modal), `frontend/src/components/Gradebook/CourseCard.tsx` (the term-aware card links), `frontend/src/components/Gradebook/AssignmentList.tsx` + `AssignmentModal.tsx` (the add-assignment flow the #468 mutation leg drives) — added with the #139 term-switcher/transcript journey |
@@ -117,7 +117,7 @@ renders the element.
 | Profile | `profile` | `frontend/src/components/ProfileView.tsx` (the add-friend action rendered on another user's profile — `Settings.tsx` and `app/(shell)/profile/[userId]/page.tsx` both mount `ProfileView`, but the interactive control lives in this one file) — added with the gamification/friends work (Task 16/17) |
 | Settings | `settings` | `frontend/src/components/screens/Settings.tsx` (the `/settings` screen — tab rail + the Data tab's product-analytics opt-out) — added with the PostHog frontend integration |
 | Study hub | none shared (see its inventory note) | `frontend/src/components/study/*.tsx` (the `/study` hub since #870: `ReadinessBand.tsx`, `RoadmapTile.tsx`, `DailyGoalCard.tsx`, `FocusCard.tsx`, `RecentActivity.tsx`, `StudyModal.tsx`), rendered by `screens/Study.tsx` through `study/StudyHub.tsx` |
-| Flashcards | `flashcards` (+ the shared `back-link`) | `frontend/src/components/screens/Flashcards.tsx` (the `/flashcards` page frame and header), `frontend/src/components/flashcards/home/*.tsx` (the home: hero figures, deck grid, mix bar; and the set builder: concept map, tray) and `frontend/src/components/flashcards/review/Review.tsx` (the flip-card review). The header's way back is `frontend/src/components/BackLink.tsx`, shared with the Quiz and Study Guide headers — added with #870 |
+| Flashcards | `flashcards` (+ the shared `back-link`) | `frontend/src/components/screens/Flashcards.tsx` (the `/flashcards` page frame and header), `frontend/src/components/flashcards/home/*.tsx` (the list: due block, chart, set rows, mix bar, Make cards; and the set builder: concept map, tray) and `frontend/src/components/flashcards/review/Review.tsx` (the flip-card review). The header's way back is `frontend/src/components/BackLink.tsx`, shared with the Quiz and Study Guide headers — added with #870 |
 | Achievements | `achievements` (see note below) | `frontend/src/components/screens/Achievements.tsx` (tab bar, showcase) + `frontend/src/components/screens/achievements/HeroCard.tsx` (level/XP hero) + `LeaderboardTab.tsx` + `ActivityTab.tsx` — the `/achievements` screen added across Tasks 13–14, testids added with the Task 17 E2E journey |
 | Crisis support | `crisis-support` | `frontend/src/components/safety/CrisisSupportCard.tsx` (the card shown instead of an AI result when the crisis screen fired, inline in a conversation or in its dialog — docs/safety/crisis-support.md) |
 
@@ -493,27 +493,33 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-summary` | the finished session |
 | `quiz-v2-error` | a failure, `role="alert"` |
 
-**The quiz home** (`/quiz`: `QuizRoute.tsx` → `launcher/QuizLauncher.tsx`, `LauncherHome.tsx`, `StartCard.tsx`, `DueCard.tsx`, `MasteryCard.tsx`, `ConceptMap.tsx`, `HistoryList.tsx`). It replaced the Builder, Setup and the type picker; their `quiz-v2-builder*`, `quiz-v2-setup*`, `quiz-v2-type-picker*` and `quiz-v2-preset-*` ids no longer exist.
+**The quiz home** (`/quiz`: `QuizRoute.tsx` → `list/QuizzesPage.tsx`, the Quizzes list page inside the Study list shell, with `list/PastQuizzes.tsx`, `list/SetupDialog.tsx` → `launcher/StartCard.tsx` + `launcher/DueCard.tsx`). It replaced the quiz home's bento (the Start card, Due for review, Your mastery, the concept map and History on one page); `quiz-v2-mastery-*`, `quiz-v2-concept-map*`, `quiz-v2-map-node-*` and `quiz-v2-history-more` no longer exist. The older Builder's and Setup's `quiz-v2-builder*`, `quiz-v2-type-picker*` and `quiz-v2-preset-*` ids are gone too; `quiz-v2-setup*` now names the setup dialog below. The header (back chevron `study-list-back`, `study-list-meta` "CS 111 · 3 taken") is the shell's.
 
 | testid | element |
 | --- | --- |
-| `quiz-v2-home` / `quiz-v2-home-loading` | the page's root, and its skeleton while the course is read |
-| `quiz-v2-opening` | "Opening your quiz…" (`role="status"`), shown in place of the home while a link that asked to start a quiz directly (`?start=1`) is being followed |
-| `quiz-v2-start-card` | the "Start a quiz" card |
-| `quiz-v2-subject` (+ `-option-{key}`) | what the quiz is about (`CustomSelect`) |
-| `quiz-v2-style` (+ `-option-{preset}`) | "Style", the question mix (`CustomSelect`) |
-| `quiz-v2-length` / `quiz-v2-length-{key}` | Quick / Standard / Deep (`ui/SegmentedControl`) |
-| `quiz-v2-start-summary` / `quiz-v2-start-why` | "N concepts · about M min", or why Start is refused |
-| `quiz-v2-advanced-open` | "More options": opens the Advanced panel |
-| `quiz-v2-start` | Start |
-| `quiz-v2-due-card` (+ `-due-loading`, `-due-none`, `-due-meta`, `-due-backlog`) | "Due for review": its skeleton, "All caught up", the review's question count, and how much stays due after it |
+| `quiz-v2-home` / `quiz-v2-home-loading` / `quiz-v2-home-skeleton` | the page's main column, its sections in outline while the plan is read, and the route's skeleton (Study frame included) |
+| `quiz-v2-opening` | "Opening your quiz…" (`role="status"`), shown in place of the sections while a link that asked to start a quiz directly (`?start=1`) is being followed |
+| `quiz-v2-start-card` | the green block: the quiz the page proposes ("Practice CS 111") |
+| `quiz-v2-start-summary` / `quiz-v2-start-why` | its sentence ("4 concepts that need the most work, 12 questions, …"), or why Start is refused |
+| `quiz-v2-start` | the green block's Start quiz |
+| `quiz-v2-adjust` | the green block's Adjust: opens the setup dialog |
+| `quiz-v2-setup` | the setup dialog's body (a house `Dialog`, "Adjust your quiz") |
+| `quiz-v2-setup-card` | the Start card in it |
+| `quiz-v2-subject` (+ `-option-{key}`) | what the quiz is about |
+| `quiz-v2-style` (+ `-option-{preset}`) | "Style", the question mix |
+| `quiz-v2-length` / `quiz-v2-length-{key}` | Quick / Standard / Deep |
+| `quiz-v2-setup-summary` / `quiz-v2-setup-why` | "N concepts · about M min", or why Start is refused |
+| `quiz-v2-advanced-open` / `quiz-v2-twin-open` | Pick concepts / Copy an exam: the Advanced panel on that job (its Cancel comes back to the setup) |
+| `quiz-v2-setup-start` | the setup's Start |
+| `quiz-v2-due-card` (+ `-due-loading`, `-due-none`, `-due-meta`, `-due-backlog`) | "Due for review", in the setup dialog (`?reviews=1` opens the dialog on it): its skeleton, "All caught up", the review's question count, and how much stays due after it |
 | `quiz-v2-due-start` | start the review |
-| `quiz-v2-mastery-card` / `quiz-v2-mastery-percent` / `quiz-v2-mastery-line` | the course's mastery: the figure and its one sentence |
-| `quiz-v2-concept-map` / `quiz-v2-concept-map-caption` / `quiz-v2-map-node-{conceptId}` | the concept map; a node is `data-lit` when the quiz about to start covers it |
-| `quiz-v2-history` (+ `-history-loading`, `-history-empty`) | past quizzes |
-| `quiz-v2-history-resume` | the unfinished quiz, first in the list: a link back into it |
-| `quiz-v2-history-row-{id}` / `quiz-v2-history-score-{id}` | one past quiz and its score; no score is drawn when none was kept |
-| `quiz-v2-history-more` | "Show all N" / "Show fewer" |
+| `quiz-v2-scores` (+ `-scores-empty`) | "Your scores": the last three finished quizzes' scores, or none yet |
+| `quiz-v2-history-resume` | wraps the unfinished quiz's resume card (`quiz-v2-resume-card`, `-resume-title`, `-resume-progress`, `-resume`, as on the Study hub) |
+| `quiz-v2-history` (+ `-history-loading`, `-history-empty`) | "Past quizzes" |
+| `quiz-v2-history-sort` / `quiz-v2-history-sort-{recent,oldest,best,worst}` | the list's sort menu and its choices |
+| `quiz-v2-history-row-{id}` / `quiz-v2-history-score-{id}` | one past quiz and its score ring; no score is drawn when none was kept |
+| `quiz-v2-history-review-{id}` | "Review answers": the session's summary |
+| `quiz-v2-build` | "Build a quiz from chosen concepts": the Advanced panel on its concept picker |
 
 **The Advanced panel** (`launcher/AdvancedPanel.tsx`, `ConceptPicker.tsx`, `FilePickers.tsx`), a house `Dialog` titled "Advanced quiz".
 
@@ -531,6 +537,21 @@ stateful component) inside `QuizV2Root.tsx`, switching between
 | `quiz-v2-files-loading` / `quiz-v2-files-empty` / `quiz-v2-files-failed` / `quiz-v2-files-library` | either file list's states, and the link to Library |
 | `quiz-v2-advanced-why` | why Start is refused |
 | `quiz-v2-advanced-cancel` / `quiz-v2-advanced-start` | Cancel, Start |
+
+**The Study hub's "Start a quiz" dialog** (`components/study/setup/QuizSetupDialog.tsx` + `QuizSetupForm.tsx`, the Quiz tool's Change dialog over `StudyModal`). It reuses the setup's ids for the same parts, plus the Advanced panel's concept picker (`quiz-v2-advanced-search`, `-concepts`, `-unit-*`, `-concept-*`, `-count`, `-clear`, `-files`, `-file-*`) under "My own pick", and its Library picker (`quiz-v2-twin-files`, `-twin-file-*`, `-twin-kind`, `quiz-v2-files-*`) under "Copy an exam's format".
+
+| testid | element |
+| --- | --- |
+| `study-setup-quiz` | the dialog's content |
+| `study-setup-quiz-close` / `study-setup-quiz-cancel` / `study-setup-quiz-save` | the header's close, Cancel, "Save for next time" |
+| `quiz-v2-setup` / `quiz-v2-setup-loading` | the form (left column), and the form in outline while the config and concepts are read |
+| `quiz-v2-subject` (+ `-option-exam:{title}`, `-option-course`, `-option-own`) | "Studying for" |
+| `quiz-v2-length` / `quiz-v2-length-{key}` / `quiz-v2-style` (+ `-option-{preset}`) | Length and Style (one exam mix, and `custom`) |
+| `quiz-v2-types` / `quiz-v2-type-{key}` | the custom mix's question types (checkboxes) |
+| `quiz-v2-twin-open` / `quiz-v2-twin` | the "Copy an exam's format" disclosure and its panel |
+| `quiz-v2-setup-mix` | "Question mix" in "Your quiz" |
+| `quiz-v2-setup-summary` / `quiz-v2-setup-why` / `quiz-v2-twin-reading` / `quiz-v2-twin-error` | the footer's live note: what the quiz will be, why Start is off, a file being read, or why it could not be |
+| `quiz-v2-setup-start` | Start quiz |
 
 **Loading** (`QuizV2Loading.tsx`).
 
@@ -1067,27 +1088,31 @@ someone else's profile (`AddFriendAction` in `ProfileView.tsx`).
 
 ### `achievements`
 
-Added with the Task 17 E2E journey over the `/achievements` screen
-(`Achievements.tsx` + `screens/achievements/*.tsx`, built in Tasks 13–14).
-The surface spans four files, and — unlike every other multi-file surface
-above — the testids are **not** all `achievements-`-prefixed: the hero/level/
-XP readout uses a `gamification-` prefix (the XP/level system's own name,
-reused verbatim from the spec this journey was written against) and the
-leaderboard/activity tab panels prefix with their own tab name
-(`leaderboard-`, `activity-`) since each panel is a distinct, self-contained
-sub-view a test targets independently of the `achievements-tab-*` control
-that opens it. Treat this as the fixed vocabulary for the `/achievements`
-screen; don't add a fifth prefix here without a reason as strong as these.
+Rebuilt in the achievements redesign (`Achievements.tsx` +
+`screens/achievements/*.tsx`, the toast stack in
+`components/achievements/AchievementToasts.tsx`). The hero/level/XP readout
+keeps the `gamification-` prefix (the XP/level system's own name, reused from
+the spec the first journey was written against); everything else on the screen
+is `achievements-`-prefixed. Badges are tracks (`Badge.key`, the track or the
+slug of a one-off badge); the shelf and its remove buttons key on achievement
+ids, because the shelf holds tiers.
 
 | testid | element |
 | --- | --- |
-| `achievements-tab-achievements` / `-leaderboard` / `-activity` | the three tab-bar buttons (`Achievements.tsx::TabBar`) |
-| `achievements-showcase-remove-{achievementId}` | the showcase card's "×" remove-from-showcase button, suffixed with the achievement id |
-| `gamification-hero` | the hero card root (`achievements/HeroCard.tsx`) — level ring, growth-stage art, XP bar |
-| `gamification-level` | the "LVL {n}" pill on the hero card |
-| `gamification-total-xp` | the plain numeric total-XP readout on the hero card (no thousands separator, so tests can `Number()` it directly) |
-| `leaderboard-row-you` | the current viewer's row in the leaderboard list (`achievements/LeaderboardTab.tsx::RankRow`), present only when `row.is_you` |
-| `activity-week-total` | the "Week total" stat tile's value on the Activity tab (`achievements/ActivityTab.tsx`) |
+| `gamification-hero` | the hero root (`achievements/AchievementsHero.tsx`): growth-stage ring, squirrel, level, XP |
+| `gamification-level` | the "Level {n}" heading in the hero |
+| `gamification-total-xp` | the plain numeric total-XP readout in the hero (no thousands separator, so tests can `Number()` it directly) |
+| `achievements-closest-{badgeKey}` | a "Closest to earning" row in the hero |
+| `achievements-shelf-{achievementId}` | a filled shelf spot (`achievements/Shelf.tsx`); draggable, Arrow keys move it, Delete removes it |
+| `achievements-showcase-remove-{achievementId}` | the shelf spot's "×" take-off-the-shelf button |
+| `achievements-search` / `-sort` / `-show` | the badge search field and the Sort and Show menus inside it (`achievements/AllBadges.tsx`) |
+| `achievements-category-{category}` | one category's section of the grid |
+| `achievements-badge-{badgeKey}` | a badge tile (`achievements/BadgeTile.tsx`) |
+| `achievements-detail` | the detail that opens under a tile's row (`achievements/BadgeDetail.tsx`) |
+| `achievements-detail-shelf` | the detail's put-on / take-off shelf button |
+| `achievements-empty` | the no-match state of the grid |
+| `achievement-toast-{badgeKey}` | an unlock toast (`components/achievements/AchievementToasts.tsx`) |
+| `nav-achievements-ping` | the sidebar's new-badge dot on the Achievements row (`SideNav.tsx`) |
 
 ### Study hub (`/study`)
 
@@ -1123,6 +1148,11 @@ week`) and its `dialog` "Upcoming deadlines", and the dates editor's `dialog`
 | `study-tools` | the header's "Study tools" nav (`HubHeader.tsx`: Quiz, Flashcards, Study Guide); the Study tour waits for a press on any of them |
 | `study-empty` | the copy of the page a student with no course this term gets instead of the hub (`StudyHub.tsx` `NoCourses`); the Study tour explains it |
 | `tile-actions-{conceptId}` | that tile's "..." button, which opens its menu: "Quiz Me" (absent under `hide_quiz`) and "Make Flashcards" / "{n} Flashcards", each a link INTO the tool for that concept (`start=1`, `lib/toolHrefs.ts`) |
+| `study-tool-{id}` | one of "Or study your own way"'s four radio cards (`id`: `quiz`, `cards`, `guide`, `clov`; Direction A, `docs/design/study-redesign/study-page-spec.md`): a `role="radio"` in the tools' radiogroup, `aria-checked` on the picked one. `study-tool-clov` is absent under `hide_tutor` |
+| `study-tool-bar` | the one bar under the cards: the picked tool's name, its settings as chips, Change and Start |
+| `study-tool-start` | the bar's full-width Start; its label follows the pick ("Start quiz", "Start plan", "Start chat", …) and it runs the tool with the settings the student last chose (`components/study/setup/`) |
+| `study-tool-change` | the bar's Change: opens the picked tool's setup dialog, or for Ask Clov is a link to the Tutor's New plan page for the exam |
+| `study-setup-{id}` | a tool's setup dialog, opened by Change (`quiz`, `cards`, `guide`; Ask Clov has none) |
 
 ### `flashcards`
 
@@ -1131,27 +1161,36 @@ old `/study?mode=cards` pane redirects to it). Driven by
 `study-semester.spec.ts` (the semester selector scopes the card read, #141)
 and `study-hub.spec.ts` (the hub's "Make Flashcards" arrives with `start=1`).
 
-The page has three states — home, set builder, review — and one header. Only
-the ids a browser journey uses are listed; the files carry more for their
-unit suites (`flashcards-home-status`, `flashcards-mix`, `flashcards-tally-*`,
-`flashcards-segment`, `flashcards-summary`, …). The decks' controls have no
-testid of their own: a journey scopes to the deck by its testid and takes the
-control by role and name (`Review {deck name}` plays it, `Open {deck name}`
-opens a saved set in the builder, the `Select {deck name}` checkbox ticks it
-for the mix bar).
+The page has three states: the list, the set builder and a review. The list
+is a Study list page (`components/study/shell/`: the Study sidebar, the
+`study-list-meta` line "{course} · {n} cards" under the title, Import in the
+header); the builder and a review keep the tool's own header. Only the ids a
+browser journey uses are listed; the files carry more for their unit suites
+(`flashcards-home-status`, `flashcards-mix`, `flashcards-tally-*`,
+`flashcards-segment`, `flashcards-summary`, …). A row's controls are taken by
+role and name inside the row's testid: `Practice {set name}` plays it; its
+"More for {set name}" menu holds "Edit set" (opens it in the builder),
+"Rename", "Delete" and the "Study with other sets" checkbox item that ticks it
+for the mix bar.
 
 | testid | element |
 | --- | --- |
-| `flashcards-figure-{kind}` | one of the home hero's three figures (`home/Hero.tsx`), `kind` = `cards` / `concepts` / `sets`; a `<dt>` label and a `<dd>` number (`–` while loading). `cards` counts the chosen course's cards under the active term |
-| `flashcards-deck-{deckId}` | one deck on the home (`home/Decks.tsx`), suffixed with the saved set's id, or `auto:all` ("All of {course}": every concept of the course, never generates) / `auto:due` ("Due today") for the two decks that are not stored |
-| `flashcards-deck-name` | in the page header (`screens/Flashcards.tsx`), what is being reviewed or built: the deck's title in a review, "New set" / the set's name in the builder. Absent on the home, where the course field stands in its place |
+| `flashcards-due` | the list's green block (`home/FlashcardsList.tsx`): "{n} cards to review" or "Nothing due", the due concepts, and its buttons `flashcards-review-due` ("Review cards", the due cards in the server's order) / `flashcards-practice-all` ("Practice cards", when nothing is due) and `flashcards-make-cards` ("Make cards": the "What do you want to practice?" prompt, `home/Hero.tsx`, in a dialog) |
+| `flashcards-figure-{kind}` | one of the Make cards prompt's three figures (`home/Hero.tsx`), `kind` = `cards` / `concepts` / `sets`; a `<dt>` label and a `<dd>` number |
+| `flashcards-reviewed` | the list's "Cards reviewed" chart: the course's cards by the local day of their latest review, the last seven days |
+| `flashcards-sets` / `flashcards-sets-sort` | the "Your sets" list and its sort menu button (Most recent / Name / Most due) |
+| `flashcards-deck-{deckId}` | one row of "Your sets" (`home/SetRow.tsx`), suffixed with the saved set's id, or `auto:all` ("All of {course}": every concept of the course, never generates); its parts `flashcards-practice-{deckId}` and `flashcards-deck-menu-{deckId}` |
+| `flashcards-build-by-hand` | the list's last row, "Build a set by hand": the builder with nothing ticked |
+| `flashcards-import` | the list header's Import button (the import dialog) |
+| `flashcards-deck-name` | in the builder's and a review's header (`screens/Flashcards.tsx`), what is being reviewed or built: the deck's title in a review, "New set" / the set's name in the builder. Absent on the list |
 | `flashcards-card` | the review's flip card (`review/Review.tsx`); `data-flipped` says which face is up. Holds both faces' text |
 | `flashcards-topic` | the card's topic, on its front face (absent for a card with none) |
 | `flashcards-review-embedded` | the review embedded in the Tutor's artifacts pane (`Review`'s `embedded`): its root, which holds the focus its keys need (Space / arrows / 1-2-3 are heard only inside it). The card, ratings, tally and summary inside keep the ids above |
 | `flashcards-review-open` | the embedded review's one link out, "Open in Flashcards", in its top bar (absent while `hide_study`) |
 | `flashcards-review-back` / `flashcards-review-next` | the embedded review's Back / Next buttons under the ratings (the ← → keys' twins; move without rating, disabled at either end of the deck). Embedded only: the Flashcards page keeps its shortcut line there |
 | `flashcards-selection` | the builder tray's headline (`home/Tray.tsx`): "{n} concepts · {m} cards" for what is ticked |
-| `back-link` | the header's one way back, last in its actions (`BackLink.tsx`, shared by the Quiz, Flashcards and Study Guide headers): a link to Study on a tool's home, a button ("All sets" / "Back") inside a review or the builder |
+| `study-setup-cards` | the Study hub's Flashcards setup dialog (`study/setup/CardsSetupDialog.tsx`, the bar's Change): its frame. Inside: `study-setup-cards-concept-{itemId}` (a concept row, `role="checkbox"`; units are checkboxes named "Select all of {unit}"), `study-setup-cards-set-{deckId}` (a "Your sets" chip, `auto:all` or a set's id; `aria-pressed` on the loaded one), `study-setup-cards-total` ("{n} cards" this session), `study-setup-cards-note` (what "Sort it" did), `study-setup-cards-foot` (the footer's live line), `study-setup-cards-save` ("Save for next time") and `study-setup-cards-start` ("Start flashcards": leaves for `/flashcards?…&start=1` with the options, `due=1` / `shuffle=0` / `per=` / `title=`) |
+| `back-link` | the header's one way back, last in its actions (`BackLink.tsx`, shared by the Quiz, Flashcards and Study Guide headers): a link to Study on a tool's home, a button ("All sets" / "Back") inside a review or the builder. The Flashcards list's own way back is the Study shell's `study-list-back` (plus a "Back to …" link when opened with `return=`) |
 
 ### `library`
 
@@ -1247,17 +1286,28 @@ content carries (`s1`, `s1-i2`, ...); a block's id is its item id.
 
 ### `guides`
 
-The Study Guides home (`/study/guide`), added with the study-guide redesign.
+The Study guides page (`/study/guide`): a Study list page inside the Study
+shell (sidebar, back chevron, title, meta line), rebuilt with the Study redesign.
 
 | testid | element |
 | --- | --- |
-| `back-link` | the shared `BackLink` in the top bar; here it goes to the Study hub |
-| `guides-search` | the toolbar's search input (title, class name or code, scope) |
-| `guides-sort` | the sort button; its text is the current choice |
+| `guides-home` | the page's main column (beside the Study sidebar) |
+| `guides-home-skeleton` | the route's loading outline (`loading.tsx` and the Suspense fallback) |
+| `study-list-back` / `study-list-meta` | the shell header's back chevron (to the Study page for the course) and its meta line ("CS101 · 2 guides") |
+| `guides-next` | the green block: the guide to make next (the course's next exam with no guide, else the whole course) |
+| `guides-next-make` | its "Make a guide": the New study guide dialog on that exam (or the whole course) |
+| `guides-next-choose` | its "Choose what it covers": the dialog on the course, nothing else chosen |
+| `guides-next-concept-{conceptId}` | one row of "It would start with": a concept the guide would start with, weakest first, with its level and mastery |
+| `guides-next-rest` | the line under them ("+7 concepts not studied yet"); absent with none left |
+| `guides-yours` | the "Your guides" section (the page's course's guides; the toolbar on its right) |
+| `guides-others` | the "Other courses" section (the student's guides in the other courses); absent when there are none |
+| `guides-search` | the toolbar's search input (title, class name or code, scope); it filters both lists |
+| `guides-sort` | the sort button inside the search; its text is the current choice |
 | `guides-sort-{key}` | one sort menu item: `recent`, `oldest`, `class` |
-| `guides-saved-only` | the toolbar's "Saved" toggle (`aria-pressed`): on, the grid keeps only the guides saved to the Library; `?saved=1` opens the home with it on, and the URL follows it |
-| `guides-new` | the toolbar's "New study guide" button |
-| `guides-grid` | the list of guide cards |
+| `guides-saved-only` | the toolbar's "Saved" toggle (`aria-pressed`): on, both lists keep only the guides saved to the Library; `?saved=1` opens the page with it on, and the URL follows it |
+| `guides-new` | the dashed "New study guide" tile at the end of "Your guides": the dialog on the page's course |
+| `guides-grid` | "Your guides": the list of the course's guide cards, then the `guides-new` tile |
+| `guides-grid-other` | "Other courses": the list of the other courses' guide cards |
 | `guides-card-{guideId}` | one guide's card, a link to the reader; `data-status` is the guide's status |
 | `guides-card-status-{guideId}` | "Not finished" or "Could not finish" after the date on a card whose guide is not ready (it takes the new-lectures text's place) |
 | `guides-card-new-{guideId}` | "n new lectures" after the date on a card (only when there are some, and the guide is ready) |
@@ -1268,7 +1318,7 @@ The Study Guides home (`/study/guide`), added with the study-guide redesign.
 | `guides-loading` | the skeleton grid while the list loads (`aria-busy`) |
 | `guides-empty` | the empty state when the student has no guide |
 | `guides-empty-new` | its "New study guide" button |
-| `guides-no-match` | "No guide matches ..." when the search keeps none ("No saved guide matches ..." with Saved on) |
+| `guides-no-match` | "No guide matches ..." when the search keeps none in either list ("No saved guide matches ..." with Saved on) |
 | `guides-none-saved` | Saved is on and no guide is saved: how to save one (`role="status"`) |
 | `guides-none-saved-show-all` | its "Show all guides" button, which turns Saved off |
 | `guides-load-error` | the list could not be loaded (`role="alert"`) |
@@ -1282,7 +1332,7 @@ One guide testid lives outside the two screens:
 
 ### `guide-new`
 
-The New study guide dialog on the Study Guides home.
+The New study guide dialog on the Study guides page.
 
 | testid | element |
 | --- | --- |

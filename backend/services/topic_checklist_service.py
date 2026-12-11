@@ -337,7 +337,7 @@ def _parse_timestamp(value: str | None) -> datetime | None:
 
 def _enrollment_items(enrollment_id: str) -> list[dict]:
     """The enrollment's exams and assignments, every date, soonest first."""
-    return table("assignments").select("id,title", filters={
+    return table("assignments").select("id,title,due_date,assignment_type", filters={
         "enrollment_id": f"eq.{enrollment_id}",
     }, order="due_date.asc,id", limit=MAX_ITEMS) or []
 

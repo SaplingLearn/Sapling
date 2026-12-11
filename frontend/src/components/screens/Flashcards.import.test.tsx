@@ -10,9 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(""),
-}));
+vi.mock("next/navigation", async () => (await import("@/test-utils/mockNavigation")).navigation);
 
 vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userReady: true }),
@@ -57,6 +55,13 @@ vi.mock("@/lib/api", () => ({
 
 vi.mock("@/lib/topicChecklistApi", () => ({
   getTopicChecklist: vi.fn(async () => ({ topics: [] })),
+  refreshTopicChecklist: vi.fn(),
+}));
+
+vi.mock("@/lib/studyApi", () => ({
+  getStudyDaily: vi.fn(async () => ({ goal_minutes: 30, today: "2026-11-12", days: [] })),
+  setStudyDailyGoal: vi.fn(),
+  getStudyNext: vi.fn(),
 }));
 
 vi.mock("@/lib/flashcardSetsApi", async importOriginal => ({

@@ -110,15 +110,18 @@ test("the hub renders the seeded course, and an edited daily goal persists", asy
   await page.goto("/study");
 
   // (a) The hub, on the student's first course.
-  // Readiness is the mean skill of the course's concepts (CS_SKILL), a
-  // not-started one counting as 0: (96 + 60 + 25 + 0 + 80) / 5 = 52.2.
-  await expect(page.getByTestId("readiness-pct")).toHaveText("52%", { timeout: 30_000 });
+  // Readiness is how many of the course's concepts are proficient (skill 0.8
+  // and up, CS_SKILL): Variables (0.96) and Algorithms (0.8), of five.
+  await expect(page.getByTestId("readiness-pct")).toHaveText("2 of 5 concepts ready", { timeout: 30_000 });
   // The course field is the page's only listbox trigger.
   await expect(page.locator('button[aria-haspopup="listbox"]')).toContainText("CS101");
-  const roadmap = page.getByRole("region", { name: "Roadmap" });
+  // The concept list (the old roadmap), headed "Concepts" on All concepts.
+  const roadmap = page.getByTestId("concept-list");
   for (const node of CS_NODES) await expect(roadmap.getByTestId(`tile-${node}`)).toBeVisible();
   await expect(roadmap.getByTestId(/^tile-rich-node-/)).toHaveCount(CS_NODES.length);
 
+  // The goal sits at the sidebar's foot; the full card opens in a dialog.
+  await page.getByTestId("daily-goal-compact").click();
   const goal = page.getByTestId("daily-goal");
   const target = (minutes: number) =>
     goal.getByRole("button", { name: `Daily goal: ${minutes} minutes. Change daily goal` });
@@ -141,7 +144,9 @@ test("the hub renders the seeded course, and an edited daily goal persists", asy
 
   // It is the stored goal the hub shows, not the one this page was holding.
   await page.reload();
-  await expect(target(45)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("daily-goal-compact")).toContainText("of 45 min", { timeout: 30_000 });
+  await page.getByTestId("daily-goal-compact").click();
+  await expect(target(45)).toBeVisible();
 }));
 
 test("Make Flashcards on a concept with no cards generates them and reviews; closing does not restart", async ({
@@ -190,7 +195,7 @@ test("Make Flashcards on a concept with no cards generates them and reviews; clo
   // (d) Close it. The page stays out of the review, and the URL asks for
   // nothing to be started.
   await page.getByTestId("back-link").click();
-  await expect(page.getByTestId("flashcards-figure-cards").locator("dd")).toHaveText("6");
+  await expect(page.getByTestId("study-list-meta")).toHaveText(/ · 6 cards$/);
   await expect(page.getByText(/Card \d+ of \d+/)).toHaveCount(0);
   await expect(page).toHaveURL(/\/flashcards\?(?!.*\b(start|review)=)/);
 

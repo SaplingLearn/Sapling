@@ -72,6 +72,7 @@ test("the skill ladder: the graph carries the learner model's skill; the dashboa
 
   // Study: the readiness legend counts the course's concepts on the ladder.
   await page.goto(`/study?course=${encodeURIComponent(seeded.courseId)}`);
-  await expect(page.getByRole("button", { name: /^\d+ Proficient$/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^\d+ Mastered$/ })).toHaveCount(0);
+  // The legend reads "2 proficient" (lower case, after its count).
+  await expect(page.getByRole("button", { name: /^\d+ proficient$/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^\d+ mastered$/i })).toHaveCount(0);
 });

@@ -97,8 +97,11 @@ function CardInner() {
       .then(setClaimed)
       .catch((err) => {
         const status = statusOf(err);
-        // 401: the session ended under us; sign in again from the card.
-        setClaimed(status === 404 ? 'invalid' : status === 401 ? 'signed_out' : 'error');
+        // 401: the session ended under us. 403: the session's account has no
+        // access (not_approved: on the waitlist, e.g. an open-gate account
+        // after the gate closed). Either way, signing in with the card is the
+        // way in: the sign-in approves an open-gate account and claims.
+        setClaimed(status === 404 ? 'invalid' : status === 401 || status === 403 ? 'signed_out' : 'error');
       });
   }, [shouldClaim, code]);
 

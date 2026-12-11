@@ -1,47 +1,59 @@
 "use client";
 
-import { AIDisclaimerChip } from "@/components/chat/AIDisclaimerChip";
-import { BackLink } from "@/components/BackLink";
+import { cn } from "@/lib/cn";
+
 import { SkeletonBlock as B } from "@/components/SkeletonBlock";
-import { TopBar } from "@/components/TopBar";
-import { studyHref } from "@/lib/toolHrefs";
 
+import { StudyShellSkeleton } from "../../study/shell";
 import { GuidesSkeleton } from "./GuidesStates";
-import s from "./home.module.css";
-import k from "./GuidesHomeSkeleton.module.css";
 
-/** The toolbar while the page loads: search, sort, Saved, New study guide,
- *  at the toolbar's own sizes (the search box is its real, empty frame). */
-export function GuidesToolbarSkeleton() {
+/** The green block, its contents faint, split as the real one is. */
+function Next() {
+  // The shimmer is a gradient image: off, so the wash shows.
+  const faint = "bg-none bg-sidenav-wash animate-none";
   return (
-    <div className={s.toolbar} aria-hidden>
-      <div className={s.search}>
-        <B className={k.searchText} />
+    <div className="grid gap-4.5 rounded-lg bg-sidenav-bg px-5 py-5 @4xl/main:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @4xl/main:gap-x-6">
+      <div className="flex flex-col gap-3">
+        <B className={cn(faint, "h-9 w-48 rounded-sm")} />
+        <B className={cn(faint, "h-7 w-3/4 rounded-xs")} />
+        <B className={cn(faint, "h-3.5 w-full rounded-xs")} />
+        <div className="flex gap-2 pt-2">
+          <B className={cn(faint, "h-8.5 w-28 rounded-md")} />
+          <B className={cn(faint, "h-8.5 w-40 rounded-md")} />
+        </div>
       </div>
-      <B className={k.sort} />
-      <B className={k.saved} />
-      <B className={k.newGuide} />
+      <div className="flex flex-col gap-1.5">
+        <B className={cn(faint, "h-3 w-28 rounded-xs")} />
+        {Array.from({ length: 3 }, (_, i) => <B key={i} className={cn(faint, "h-8.5 w-full rounded-md")} />)}
+      </div>
     </div>
   );
 }
 
 /**
- * The Study Guides home before its screen has loaded (the route's
- * loading.tsx and its Suspense fallback): the real TopBar, then the toolbar
- * and the grid in outline, in the page's own frame (home.module.css), so the
- * screen lands on the same edges.
+ * The Study guides page before its screen has loaded (the route's
+ * loading.tsx and its Suspense fallback): the Study frame with the sidebar
+ * as the page will show it (study/shell's StudyShellSkeleton), the header (its title drawn), the green block and a row of cards
+ * in outline, so the page lands on the same edges.
  */
 export function GuidesHomeSkeleton() {
   return (
-    <div className={s.page}>
-      <TopBar
-        title="Study Guides"
-        actions={<><AIDisclaimerChip /><BackLink href={studyHref()} label="Study" /></>}
-      />
-      <div className={s.home} role="status" aria-busy="true" aria-label="Loading Study Guides" data-testid="guides-home-skeleton">
-        <GuidesToolbarSkeleton />
-        <GuidesSkeleton />
+    <StudyShellSkeleton>
+      <div role="status" aria-busy="true" aria-label="Loading Study guides" data-testid="guides-home-skeleton"
+        className="@container/main flex min-w-0 flex-1 flex-col gap-5">
+        <div className="flex items-center gap-3 border-b border-border pb-4">
+          <B className="size-8 rounded-md" />
+          <div aria-hidden className="h-serif m-0 text-4xl leading-tight tracking-[-0.01em] text-text">Study guides</div>
+        </div>
+        <Next />
+        <div className="flex flex-col gap-3 border-t border-border pt-4">
+          <div className="flex min-h-9 items-center justify-between">
+            <B className="h-3 w-20 rounded-xs" />
+            <B className="h-9 w-60 rounded-md" />
+          </div>
+          <GuidesSkeleton />
+        </div>
       </div>
-    </div>
+    </StudyShellSkeleton>
   );
 }

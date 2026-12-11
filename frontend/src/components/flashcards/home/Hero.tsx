@@ -13,16 +13,11 @@
  * fills the field (it does not submit). On the right, three figures.
  */
 import React from "react";
-import { useUser } from "@/context/UserContext";
-import { humanizeError } from "@/lib/errorMessage";
-import { SUGGEST_MAX, SUGGEST_MIN, suggestFlashcardSet } from "@/lib/flashcardSetsApi";
-import { useLatestRequest } from "@/lib/useLatestRequest";
-import { useCrisisSupport } from "@/components/safety/CrisisSupportCard";
 import { Icon } from "../../Icon";
-import { useToast } from "../../ToastProvider";
 import { HERO_PRACTICE_NOTE } from "../flashcardsCopy";
-import { describeNote, namesOnMap, type MapColumn } from "./flashcardsModel";
+import type { MapColumn } from "./flashcardsModel";
 import h from "./home.module.css";
+import { useDescribeSet } from "./useDescribeSet";
 
 export interface HeroFigures {
   cards: number;
@@ -45,45 +40,10 @@ export interface HeroProps {
 }
 
 export function Hero({ courseId, columns, canSort, examples, figures, onSorted }: HeroProps) {
-  const toast = useToast();
-  const { userId } = useUser();
-  const [text, setText] = React.useState("");
-  const [sorting, setSorting] = React.useState(false);
-  /** Why the last sort went nowhere. */
-  const [note, setNote] = React.useState("");
   const input = React.useRef<HTMLInputElement | null>(null);
-  const req = useLatestRequest();
-  // docs/safety/crisis-support.md: a description the crisis screen answered
-  const crisis = useCrisisSupport();
-  // The answer is matched against the map as it is when the answer lands.
-  const map = React.useRef(columns);
-  React.useEffect(() => { map.current = columns; });
-
-  const description = text.trim().slice(0, SUGGEST_MAX);
-  const ready = canSort && description.length >= SUGGEST_MIN && !sorting;
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!ready) return;
-    const run = req.begin();
-    setSorting(true);
-    setNote("");
-    try {
-      const r = await suggestFlashcardSet(userId, description, courseId);
-      if (!run.isCurrent()) return;
-      if (crisis.intercept(r)) return; // nothing was sorted
-      const { found } = namesOnMap((r.concepts || []).map(c => c.name), map.current);
-      const said = describeNote(found.length, r.considered || 0);
-      if (found.length) onSorted(found, r.name || "", said);
-      else setNote(said);
-    } catch (err) {
-      if (!run.isCurrent()) return;
-      console.error("flashcard set suggest failed", err);
-      toast.error(humanizeError(err, "Couldn't sort that into a set. Try again."));
-    } finally {
-      if (run.isCurrent()) setSorting(false);
-    }
-  };
+  // The request, its limits, the crisis screen and the toasts (useDescribeSet.ts).
+  const describe = useDescribeSet({ courseId, columns, canSort, onSorted });
+  const { text, setText, sorting, ready, note, submit } = describe;
 
   const tryIt = (example: string) => {
     setText(example);
@@ -93,16 +53,16 @@ export function Hero({ courseId, columns, canSort, examples, figures, onSorted }
   return (
     <section className={h.hero} aria-labelledby="flashcards-hero-title">
       <div className={h.heroMain}>
-        <h2 id="flashcards-hero-title" className={`h-serif ${h.heroTitle}`}>What do you want to practice?</h2>
+        <h2 id="flashcards-hero-title" className={`h-sans ${h.heroTitle}`}>What do you want to practice?</h2>
         <p className={h.heroLede} data-testid="flashcards-practice-note">{HERO_PRACTICE_NOTE}</p>
-        <form className={h.prompt} onSubmit={submit}>
+        <form className={h.prompt} onSubmit={e => { void submit(e); }}>
           <input
             ref={input}
             className={h.promptField}
             aria-label="Describe a set"
             placeholder={canSort || !figures ? "e.g. pointers and the recursion stuff for the midterm" : "Nothing to sort yet: this needs a course with concepts"}
             value={text}
-            maxLength={SUGGEST_MAX}
+            maxLength={describe.maxLength}
             autoComplete="off"
             disabled={!canSort}
             onChange={e => setText(e.target.value)}
@@ -125,11 +85,11 @@ export function Hero({ courseId, columns, canSort, examples, figures, onSorted }
           <div key={kind} className={h.stat} data-testid={`flashcards-figure-${kind}`}>
             {/* Label first for a reader; the stylesheet puts the figure on top. */}
             <dt className={h.statLabel}>{kind}</dt>
-            <dd className={`h-serif ${h.statFigure}`}>{figures ? figures[kind] : "–"}</dd>
+            <dd className={`h-sans ${h.statFigure}`}>{figures ? figures[kind] : "–"}</dd>
           </div>
         ))}
       </dl>
-      {crisis.dialog}
+      {describe.crisisDialog}
     </section>
   );
 }

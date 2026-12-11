@@ -405,7 +405,8 @@ What exists now, under `frontend/src/components/quizV2/`:
 
 | Screen | Component |
 |---|---|
-| Quiz home (`/quiz`): start, due for review, mastery, concept map, history | `QuizRoute` → `launcher/QuizLauncher`, `LauncherHome`, `StartCard`, `DueCard`, `MasteryCard`, `ConceptMap`, `HistoryList` |
+| Quiz home (`/quiz`): the Quizzes list page in the Study shell (`docs/design/study-redesign/list-pages-spec.md`): the proposed quiz, your scores, the resume card, past quizzes | `QuizRoute` → `list/QuizzesPage`, `PastQuizzes`, `useQuizPlan`, `useQuizStart`, `useQuizCourse` |
+| Setup (the green block's Adjust): what the quiz is on, length, style, due for review | `list/SetupDialog` → `launcher/StartCard`, `DueCard` |
 | Advanced panel: pick concepts and files, or copy an exam's format | `launcher/AdvancedPanel`, `ConceptPicker`, `FilePickers`, `useTwin` |
 | Session (`/quiz/session/{id}`), every state | `QuizSessionRoute` → `QuizV2Root` → `QuizV2Screen`, drawn in `SessionLayout.QuizFrame` |
 | Building your quiz | `QuizV2Loading` |

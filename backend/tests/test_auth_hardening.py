@@ -414,7 +414,7 @@ class TestAdminStepUp:
         assert exc.value.detail["max_session_age_seconds"] == config.ADMIN_REAUTH_WINDOW_SECONDS
 
     def test_window_defaults(self):
-        assert config.ADMIN_REAUTH_WINDOW_SECONDS == 12 * 3600
+        assert config.ADMIN_REAUTH_WINDOW_SECONDS == 3 * 24 * 3600
         assert config.ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS == 30 * 60
 
     def test_destructive_actions_need_a_fresher_session(self, admin_guard):
@@ -435,10 +435,10 @@ class TestAdminStepUp:
             assert exc.value.status_code == 403
 
     def test_a_renewal_is_not_a_sign_in(self, admin_guard):
-        # A session renewed a minute ago from a sign-in 13 h ago: the fresh
-        # iat must not pass the 12 h step-up.
+        # A session renewed a minute ago from a sign-in an hour older than the
+        # window: the fresh iat must not pass the step-up.
         with pytest.raises(HTTPException) as exc:
-            auth_guard._real_require_admin(_request(_renewed(time.time() - 13 * 3600)))
+            auth_guard._real_require_admin(_request(_renewed(time.time() - config.ADMIN_REAUTH_WINDOW_SECONDS - 3600)))
         assert _reauth(exc)
 
     def test_a_renewed_session_from_a_recent_sign_in_passes(self, admin_guard):
@@ -451,12 +451,12 @@ class TestAdminStepUp:
         assert _reauth(exc)
 
     def test_legacy_cookie_is_dated_by_its_30_day_exp(self, admin_guard):
-        """A pre-iat BFF cookie minted 13 h ago (exp = mint + 30 d)."""
+        """A pre-iat BFF cookie minted an hour before the window (exp = mint + 30 d)."""
         import base64
         import hashlib
         import hmac
 
-        minted = int(time.time()) - 13 * 3600
+        minted = int(time.time()) - config.ADMIN_REAUTH_WINDOW_SECONDS - 3600
         payload_b64 = base64.urlsafe_b64encode(json.dumps(
             {"user_id": "user_alice", "exp": minted + 30 * 86400}).encode()).decode().rstrip("=")
         sig = hmac.new(SECRET.encode(), payload_b64.encode(), hashlib.sha256).digest()

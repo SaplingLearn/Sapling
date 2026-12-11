@@ -462,7 +462,11 @@ def require_self(user_id: str, request: Request, *, allow_unapproved: bool = Fal
 
 
 # ── Admin step-up ────────────────────────────────────────────────────────────
-# Admins have no second factor, so their power is tied to a RECENT Google
+# With the `admin_passkeys` flag on, the step-up is a PASSKEY check instead
+# (services/admin_passkeys/guard.py: within config.ADMIN_PASSKEY_WINDOW_SECONDS,
+# destructive routes within ADMIN_DESTRUCTIVE_REAUTH_WINDOW_SECONDS; 401
+# `passkey_required` / `passkey_setup_required`). With it off (the default),
+# admins have no second factor, so their power is tied to a RECENT Google
 # sign-in instead of the session's full lifetime: an admin route needs a
 # sign-in (`session_authenticated_at`: `auth_time`, which a renewal carries
 # over, never the renewed `iat`) within config.ADMIN_REAUTH_WINDOW_SECONDS,
@@ -487,10 +491,18 @@ def _require_recent_session(request: Request, window_seconds: int) -> None:
         )
 
 
-def require_admin(request: Request, *, max_session_age: int | None = None) -> None:
-    """Verify the authenticated user has the admin role, on a session issued
-    within `max_session_age` seconds (default config.ADMIN_REAUTH_WINDOW_SECONDS;
-    401 `reauth_required` otherwise)."""
+def require_recent_sign_in(request: Request, window_seconds: int) -> None:
+    """401 `reauth_required` unless the session's Google sign-in
+    (`auth_time`) is within `window_seconds`. Adding a first admin passkey
+    asks this (services/admin_passkeys/guard.py)."""
+    _require_recent_session(request, window_seconds)
+
+
+def require_admin_role(request: Request) -> str:
+    """The session's user id, if they hold the admin role (403 otherwise);
+    no step-up. Only for the passkey ceremonies themselves
+    (routes/auth_passkeys.py), which ARE the step-up: every other admin
+    route uses `require_admin`."""
     session_user = get_session_user_id(request)
     with service_scope():  # #115: an authorization read, like the account read
         roles = table("user_roles").select(
@@ -501,6 +513,27 @@ def require_admin(request: Request, *, max_session_age: int | None = None) -> No
     if "admin" not in slugs:
         _log_permission_denied(session_user, request, "not_admin")
         raise HTTPException(status_code=403, detail="Admin access required")
+    return session_user
+
+
+def require_admin(request: Request, *, max_session_age: int | None = None) -> None:
+    """Verify the authenticated user has the admin role and has stepped up
+    within `max_session_age` seconds: a passkey check while the
+    `admin_passkeys` flag is on (default config.ADMIN_PASSKEY_WINDOW_SECONDS;
+    401 `passkey_required` / `passkey_setup_required` otherwise), else a
+    Google sign-in (default config.ADMIN_REAUTH_WINDOW_SECONDS; 401
+    `reauth_required` otherwise)."""
+    session_user = require_admin_role(request)
+    # Lazy: services.admin_passkeys imports this module.
+    from services import admin_passkeys
+
+    if admin_passkeys.enforced():
+        admin_passkeys.require_passkey(
+            request,
+            session_user,
+            config.ADMIN_PASSKEY_WINDOW_SECONDS if max_session_age is None else max_session_age,
+        )
+        return
     _require_recent_session(
         request,
         config.ADMIN_REAUTH_WINDOW_SECONDS if max_session_age is None else max_session_age,

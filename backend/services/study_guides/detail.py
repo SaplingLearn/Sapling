@@ -100,7 +100,6 @@ async def abuild_detail(guide: GuideRow) -> GuideDetail:
     return GuideDetail(
         **fields,
         content=reader_content(guide.content, guide.answers),
-        scope_id=guide.exam_id,
         due_date=scope.due_date,
         use_history=guide.use_history,
         read_sections=guide.read_sections,

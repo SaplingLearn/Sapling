@@ -33,9 +33,11 @@
 .colTitleRow { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-4); }
 .colTitle { font-size: var(--fs-md); font-weight: 600; }
 .colFrac { font-size: var(--fs-xs); color: var(--text-dim); flex-shrink: 0; }
-/* 3px between bars: a hairline step under --sp-2. */
-.bars { --bar-gap: 3px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--sp-2) var(--bar-gap); }
-.barShape { height: var(--sp-2); border-radius: var(--r-full); }
+/* One row across the column, a bar per concept sharing its width (design
+   "Direction A"), 3px apart: a hairline step under --sp-2. An 8-column grid
+   here left a short group's bars stopping a third of the way across. */
+.bars { --bar-gap: 3px; display: flex; gap: var(--bar-gap); }
+.barShape { flex: 1 1 0; min-width: 0; height: var(--sp-2); border-radius: var(--r-full); }
 
 /* "N more mastered" / "Show Less". */
 .fold {

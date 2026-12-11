@@ -199,7 +199,7 @@ function ModalHeader({ titleId, onClose }: { titleId: string; onClose: () => voi
   return (
     <header className={s.header}>
       <div className={s.headerText}>
-        <h2 id={titleId} className={`h-serif ${s.title}`}>Import flashcards</h2>
+        <h2 id={titleId} className={`h-sans ${s.title}`}>Import flashcards</h2>
         <p className={s.lede} data-testid="flashcards-import-note">{IMPORT_PRACTICE_NOTE}</p>
       </div>
       <button type="button" className={s.close} onClick={onClose} aria-label="Close dialog">

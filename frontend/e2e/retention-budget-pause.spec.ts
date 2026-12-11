@@ -14,6 +14,7 @@
 import { expect, test } from "./support/fixtures";
 import { mintStorageState } from "./support/session";
 import { USER_LOOP } from "./support/stack";
+import { LOOP_COURSE } from "./support/tutor";
 
 const START = "/api/learn/loop/posttest/start";
 
@@ -39,9 +40,9 @@ test("retention check: a budget pause on Open shows the pause banner with its re
       });
     });
 
-    await page.goto("/study");
-    // the retention check opens in the hub's modal, from its rail row
-    await page.getByTestId("study-rail-retention").click();
+    // the retention check opens in the hub's modal from its deep link (the hub
+    // with a course has no Review box, owner 2026-12-11)
+    await page.goto(`/study?retention-course=${LOOP_COURSE}`);
     await expect(page.getByTestId("retention-open")).toBeEnabled();
     await page.getByTestId("retention-open").click();
     const banner = page.getByTestId("retention-budget-paused");
