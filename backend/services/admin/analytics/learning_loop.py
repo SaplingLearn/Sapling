@@ -53,6 +53,7 @@ from learning.params import (
 from learning.probe import probe_history_hashes
 from services.academics import offering_course_id
 from services.admin.analytics.learning_models import (
+    QuizV2Types,
     Calibration,
     CeilingCompliance,
     ConceptTrend,
@@ -470,6 +471,73 @@ def _self_explanation(valid: list[dict], from_iso: str, to_iso: str) -> SelfExpl
     except Exception:  # noqa: BLE001 - an admin report section that cannot be built is omitted, not an error
         logger.warning("admin learning-loop: the self-explanation report could not be built", exc_info=True)
         return None
+def _quiz_v2(from_iso: str, to_iso: str) -> QuizV2Types | None:
+    """Spec §13: per-type accuracy, drop rate and report rate.
+
+    Four ranged scans, none of which touches an encrypted column — the item
+    rows are read for `id,type` alone, so nothing a student saw or wrote is
+    decrypted to build an admin table (invariant 14). The arithmetic is
+    `services/quiz_v2/item_stats.py`.
+
+    Additive: a failed read logs a WARNING and answers None, and the rest of
+    the report stands. The quiz is one surface in it.
+    """
+    from services.quiz_v2.item_stats import report as type_report
+
+    try:
+        # The columns each table really has: a response is timed by
+        # `answered_at` and carries no student, an event is `type` at `at`.
+        # The names read here before were none of those, so every scan was a
+        # 400 and this block always answered None.
+        items, items_truncated = _scan_range(
+            "quiz_v2_items", "id,type,session_id,created_at", from_iso, to_iso)
+        responses, responses_truncated = _scan_range(
+            "quiz_v2_item_responses",
+            "item_id,round,attempt,outcome,answered_at",
+            from_iso, to_iso, time_column="answered_at",
+        )
+        reports, reports_truncated = _scan_range(
+            "quiz_v2_item_events", "item_id,type,at", from_iso,
+            to_iso, {"type": "eq.report"}, time_column="at",
+        )
+        sessions, sessions_truncated = _scan_range(
+            "quiz_v2_sessions", "id,user_id,generation_json,created_at",
+            from_iso, to_iso)
+    except Exception:  # noqa: BLE001 - additive block; the report stands
+        logger.warning(
+            "admin learning-loop: the quiz v2 type report could not be built",
+            exc_info=True)
+        return None
+    responses = _with_students(responses, items, sessions)
+    generations = [
+        (row.get("generation_json") or {}).get("dropped_by_type") or {}
+        for row in sessions
+    ]
+    return QuizV2Types(
+        **type_report(items, responses, reports, generations),
+        truncated=(items_truncated or responses_truncated
+                   or reports_truncated or sessions_truncated),
+    )
+
+
+def _with_students(responses: list[dict], items: list[dict],
+                   sessions: list[dict]) -> list[dict]:
+    """Each response with the student who gave it.
+
+    A response row names its item and nothing else; the item names its
+    session and the session its student. The type report's discrimination
+    groups answers by student. A response whose session started before the
+    range is grouped by its session, which is one student's by construction.
+    """
+    session_of = {str(i.get("id")): str(i.get("session_id") or "") for i in items}
+    student_of = {str(s.get("id")): str(s.get("user_id") or "") for s in sessions}
+    out = []
+    for response in responses:
+        session = session_of.get(str(response.get("item_id")), "")
+        out.append({**response, "user_id": student_of.get(session) or session})
+    return out
+
+
 #: Spec §13 A141: a loop check posed a multi-concept item (services/varied_practice.py)
 _MULTI_SERVED_EVENT = "learn.multi_concept_served"
 #: the stored multi-concept items (apex_key from 20261108185101)
@@ -690,6 +758,7 @@ def learning_loop_report(from_iso: str, to_iso: str) -> LearningLoopKpis:
     cost = _cost_per_gain(from_iso, to_iso, poses, pretests, retired)  # A137
     self_explanation = _self_explanation(valid, from_iso, to_iso)  # spec §13 A139
     multi, multi_truncated = _multi_concept(from_iso, to_iso, retired)  # A141
+    quiz_v2 = _quiz_v2(from_iso, to_iso)  # spec §13: per-type quiz v2 stats
     return LearningLoopKpis(
         range=Range(from_=from_iso, to=to_iso),
         steps_total=len(steps),
@@ -720,6 +789,7 @@ def learning_loop_report(from_iso: str, to_iso: str) -> LearningLoopKpis:
         slot_warnings=[SlotWarning(**w) for w in slot_warnings()],
         help_abuse=help_abuse,
         self_explanation=self_explanation,
+        quiz_v2=quiz_v2,
         multi_concept=multi,
         truncated=events_truncated
         or evidence_truncated
@@ -727,6 +797,7 @@ def learning_loop_report(from_iso: str, to_iso: str) -> LearningLoopKpis:
         or funnel_truncated
         or bool(help_abuse is not None and help_abuse.truncated)
         or bool(self_explanation is not None and self_explanation.truncated)
+        or bool(quiz_v2 is not None and quiz_v2.truncated)
         or cost.truncated
         or multi_truncated,
     )

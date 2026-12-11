@@ -224,7 +224,7 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
     setScreen(next);
   }, []);
   const recording = useMemo<StageRecording>(
-    () => ({ history: { attempts: demo.attempts, sessions: demo.sessions, ensure: still }, cardContainer: cards, navigate }),
+    () => ({ history: { attempts: demo.attempts, quizSessions: [], sessions: demo.sessions, ensure: still }, cardContainer: cards, navigate }),
     [demo, cards, navigate],
   );
   const nav = useMemo<NavRecording>(() => ({ pathname: SCREEN_PATH[screen], userName: DEMO_STUDENT, onNavigate: navigate }), [screen, navigate]);

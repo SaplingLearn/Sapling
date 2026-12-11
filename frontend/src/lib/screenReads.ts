@@ -30,7 +30,9 @@ import {
 } from "@/lib/api";
 import { getFolders, getTrashedDocuments } from "@/lib/libraryApi";
 import { listFlashcardSets } from "@/lib/flashcardSetsApi";
-import { getQuizPlan, listAttempts } from "@/lib/quiz/api";
+import { listAttempts } from "@/lib/quiz/api";
+import { fetchQuizV2History } from "@/lib/quizV2/api";
+import { QUIZ_V2_HISTORY_LIMIT } from "@/lib/quizV2/history";
 import { getStudyDaily, getStudyNext } from "@/lib/studyApi";
 import { listGuides } from "@/lib/studyGuide/api";
 import { getTopicChecklist } from "@/lib/topicChecklistApi";
@@ -103,9 +105,10 @@ export const reads = {
     key: `/api/quiz/attempts${query({ user_id: u, limit: String(limit) })}`,
     read: () => listAttempts(u, { limit }),
   }),
-  quizPlan: (u: string, courseId?: string) => ({
-    key: `/api/quiz/plan${query({ user_id: u, course_id: courseId })}`,
-    read: () => (courseId ? getQuizPlan(u, courseId) : getQuizPlan(u)),
+  /** Finished quiz v2 sessions, the server's own cap (Study's Recent Activity). */
+  quizV2History: (u: string) => ({
+    key: `/api/quiz/v2/history${query({ user_id: u, limit: String(QUIZ_V2_HISTORY_LIMIT) })}`,
+    read: () => fetchQuizV2History(u, { limit: QUIZ_V2_HISTORY_LIMIT }),
   }),
   studyDaily: (u: string) => ({ key: `/api/study/${enc(u)}/daily`, read: () => getStudyDaily(u) }),
   studyNext: (u: string, courseId: string) => ({
@@ -121,7 +124,7 @@ export const reads = {
 
 /** How many tutor sessions the Dashboard's Today column reads. */
 export const DASHBOARD_SESSIONS = 10;
-/** How many attempts the Study hub and the Quiz home read. */
+/** How many attempts the Study hub reads. */
 export const STUDY_ATTEMPTS = 100;
 
 type Prefetch = (u: string, semester: string) => ReadSpec<unknown>[];
@@ -137,7 +140,7 @@ export const SCREEN_PREFETCH: Record<string, Prefetch> = {
   ],
   "/study": (u, s) => [
     reads.courses(u), reads.graph(u, s), reads.flashcards(u, s), reads.allAssignments(u),
-    reads.quizAttempts(u, STUDY_ATTEMPTS), reads.guides(u), reads.studyDaily(u),
+    reads.quizAttempts(u, STUDY_ATTEMPTS), reads.quizV2History(u), reads.guides(u), reads.studyDaily(u),
   ],
   "/library": (u) => [reads.documents(u), reads.courses(u), reads.folders(u), reads.trash(u)],
   "/calendar": (u) => [reads.allAssignments(u), reads.courses(u), reads.calendarStatus(u)],

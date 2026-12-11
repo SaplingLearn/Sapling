@@ -1,54 +1,37 @@
 """What the student knows: mastery per concept, and the mistakes their quiz
-history recorded.
+history recorded. A study guide's view of the grounding base's learner
+reader (`services/grounding`, the ``study_guide`` profile): the reads, the
+A160 skill rule and the `tool_signals` reports (``study_guide_mastery``,
+``study_guide_mistakes``) live there.
 
 The knowledge graph is keyed on the abstract course id, not the offering.
-Both reads go through ``tool_signals`` so a student who has data but reads
-back none is counted instead of looking like a new student.
 """
 from __future__ import annotations
 
-import logging
-from dataclasses import dataclass
-
-from db.connection import pg_quote_value, table
-from starlette.concurrency import run_in_threadpool
-
-from learning.learner_state import read_states
 from learning.mastery import ladder_tier
 from models.study_guide import Tier
+from services import grounding
 from services.concept_edges import normalize as concept_key
-from services.encryption import bind, decrypt_json_column
-from services.tool_signals import Expect, report_empty_result_async
 
-logger = logging.getLogger(__name__)
+__all__ = [
+    "FEATURE",
+    "MAX_MISTAKES",
+    "MAX_MISTAKES_PER_CONCEPT",
+    "QuizMistake",
+    "aconcept_node",
+    "amistakes",
+    "askills",
+    "concept_key",
+    "tiers",
+]
 
-FEATURE = "study_guide"
-MAX_MISTAKES_PER_CONCEPT = 3
-MAX_MISTAKES = 12
-#: Digest fields that hold mistakes, most specific first.
-_MISTAKE_FIELDS = ("common_mistakes", "weak_areas")
+FEATURE = grounding.profiles.STUDY_GUIDE
+MAX_MISTAKES_PER_CONCEPT = grounding.profiles.STUDY_GUIDE_LEARNER.max_mistakes_per_concept
+MAX_MISTAKES = grounding.profiles.STUDY_GUIDE_LEARNER.max_mistakes
 
-
-@dataclass(frozen=True)
-class QuizMistake:
-    """One recorded mistake. ``id`` (``m1``, ``m2``, ...) is what the writer
-    cites; ``concept`` is the name in the student's tree."""
-
-    id: str
-    concept: str
-    text: str
-
-
-async def _anodes(user_id: str, course_id: str) -> list[dict]:
-    """The student's concepts in the course. Every stored node is a concept:
-    a course's root is built by ``get_graph`` for its payload and never stored
-    (graph_nodes_mastery_tier_check has no 'subject_root')."""
-    rows = await table("graph_nodes").aselect(
-        "id,concept_name,mastery_score",
-        filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}"},
-        order="concept_name.asc,id.asc",
-    ) or []
-    return [row for row in rows if (row.get("concept_name") or "").strip()]
+#: One recorded mistake. ``id`` (``m1``, ``m2``, ...) is what the writer
+#: cites; ``concept`` is the name in the student's tree.
+QuizMistake = grounding.Mistake
 
 
 async def askills(user_id: str, course_id: str) -> dict[str, float | None]:
@@ -56,33 +39,15 @@ async def askills(user_id: str, course_id: str) -> dict[str, float | None]:
     as every screen shows it: the decayed belief once it has a graded answer
     of its own, else None (Not started). The plan, the writer and the reader
     all read this, so a guide's tiers are the ones the rest of the app shows."""
-    nodes = await _anodes(user_id, course_id)
-    await report_empty_result_async(
-        "study_guide_mastery",
-        user_id=user_id,
-        count=len(nodes),
-        expect=Expect.HAS_GRAPH,
-        feature=FEATURE,
-        # The probe asks about the slice that was read.
-        scope={"course_id": f"eq.{course_id}"},
-    )
-    states = await run_in_threadpool(read_states, user_id, [n["id"] for n in nodes])
-    return {n["concept_name"]: _skill(states.get(n["id"])) for n in nodes}
-
-
-def _skill(state) -> float | None:
-    return state.p_known if state is not None and state.opps > 0 else None
+    found = await grounding.askills(user_id, course_id, feature=FEATURE)
+    return {concept.name: concept.skill for concept in found}
 
 
 async def aconcept_node(user_id: str, course_id: str, concept: str) -> dict | None:
     """The student's node for ``concept`` in the course, matched the way the
     tree spells it (``concept_key``): its ``id``, ``concept_name`` and
     ``mastery_score``. None when the tree does not have it."""
-    wanted = concept_key(concept)
-    return next(
-        (n for n in await _anodes(user_id, course_id) if concept_key(n["concept_name"]) == wanted),
-        None,
-    )
+    return await grounding.aconcept_node(user_id, course_id, concept)
 
 
 def tiers(skills: dict[str, float | None]) -> dict[str, Tier]:
@@ -92,70 +57,8 @@ def tiers(skills: dict[str, float | None]) -> dict[str, Tier]:
     return {name: ladder_tier(skill) for name, skill in skills.items()}
 
 
-def _digest_mistakes(row: dict) -> list[str]:
-    """The mistakes one quiz digest (a ``quiz_context`` row) holds, without
-    repeats. Raises when the column does not decrypt."""
-    digest = decrypt_json_column(
-        row.get("context_json"), bind=bind("quiz_context", "context_json", row))
-    if not isinstance(digest, dict):
-        return []
-    texts: dict[str, str] = {}
-    for field in _MISTAKE_FIELDS:
-        entries = digest.get(field)
-        for entry in entries if isinstance(entries, list) else []:
-            text = " ".join(str(entry or "").split())
-            if text:
-                texts.setdefault(text.casefold(), text)
-    return list(texts.values())
-
-
-def _mistakes_by_node(rows: list[dict]) -> dict[str, list[str]]:
-    """Node id to its mistakes, for the digests that decrypt and hold any."""
-    found: dict[str, list[str]] = {}
-    for row in rows:
-        try:
-            texts = _digest_mistakes(row)
-        except Exception as exc:  # a wrong key, a damaged value, not JSON
-            logger.warning(
-                "study guide: a quiz digest did not decrypt (%s); left out", type(exc).__name__,
-            )
-            continue
-        if texts:
-            found[row["concept_node_id"]] = texts
-    return found
-
-
 async def amistakes(user_id: str, course_id: str, concepts: list[str]) -> list[QuizMistake]:
     """The student's recorded quiz mistakes for those concepts, in the order
     the concepts are given: at most three per concept and twelve in all."""
-    wanted = {concept_key(name): position for position, name in enumerate(concepts)}
-    nodes = [n for n in await _anodes(user_id, course_id) if concept_key(n["concept_name"]) in wanted]
-    if not nodes:
-        return []
-    nodes.sort(key=lambda n: wanted[concept_key(n["concept_name"])])
-    node_ids = f"in.({','.join(pg_quote_value(n['id']) for n in nodes)})"
-    rows = await table("quiz_context").aselect(
-        # user_id + concept_node_id are context_json's binding (M13).
-        "user_id,concept_node_id,context_json",
-        filters={"user_id": f"eq.{user_id}", "concept_node_id": node_ids},
-    ) or []
-    by_node = _mistakes_by_node(rows)
-    # Counts the digests read, not the mistakes in them: a student whose
-    # quizzes recorded no mistakes has nothing missing.
-    await report_empty_result_async(
-        "study_guide_mistakes",
-        user_id=user_id,
-        count=len(rows),
-        expect=Expect.HAS_ATTEMPTS,
-        feature=FEATURE,
-        scope={"concept_node_id": node_ids},
-    )
-    picked = [
-        (node["concept_name"], text)
-        for node in nodes
-        for text in by_node.get(node["id"], [])[:MAX_MISTAKES_PER_CONCEPT]
-    ][:MAX_MISTAKES]
-    return [
-        QuizMistake(id=f"m{number}", concept=concept, text=text)
-        for number, (concept, text) in enumerate(picked, start=1)
-    ]
+    read = grounding.profiles.study_guide_learner(concepts)
+    return list(await grounding.amistakes(user_id, course_id, read, feature=FEATURE))

@@ -47,6 +47,7 @@ error.4xx / error.5xx         error     path, method, status_code, duration_ms, 
                                         (an ANONYMOUS 404 that matched no route is not
                                         recorded, #690)
 auth.login                    audit     method ("google" / "test_login")
+promo_card.claimed            audit     premium (bool), tier (/card launch cards)
 auth.permission_denied        audit     reason, route
 document.upload               usage     course_id, offering_id, char_count
 document.processed            usage     document_id, category, course_id, char_count
@@ -67,6 +68,20 @@ quiz.evidence_excluded        system    quiz_id, concept_node_id, question_hash,
                                         or, with quiz_item_gates, for a question its gate did
                                         not verify (excluded_by then holds the gate's codes,
                                         A145); codes and ids only, never the item's text
+quiz_v2.session_created       quiz      session_id, length, preset, types, concepts, entry
+                                        (logged BEFORE generation, so a session that
+                                        never became ready is still counted)
+quiz_v2.ready                 quiz      session_id, served, wanted, short, grounded, ms,
+                                        and dropped: a count per drop reason
+quiz_v2.item_answered         quiz      session_id, item_id, type, outcome, credit, grader,
+                                        ms, hints, wager, round, attempt, moved,
+                                        unmoved_reason (never the question or the answer)
+quiz_v2.ungraded              quiz      session_id, item_id, type, reason (§5.4: a failure
+                                        of ours, watched separately from a wrong answer)
+quiz_v2.reported              quiz      session_id, item_id, type, reason (never the note)
+quiz_v2.completed             quiz      session_id, answered, correct, elapsed_ms
+quiz_v2.abandoned             quiz      session_id, answered, total
+quiz_v2.generation_failed     quiz      session_id, code, step
 quiz.items_gated              system    questions, grounded, and a count per gate code
                                         (verified / practice / dropped, aligned / misaligned /
                                         alignment_unverified, key_agreed / key_disputed /
@@ -306,6 +321,7 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     "error.5xx",
     "auth.login",
     "auth.permission_denied",
+    "promo_card.claimed",
     "document.upload",
     "document.processed",
     "quiz.started",
@@ -370,6 +386,22 @@ EVENT_TAXONOMY: frozenset[str] = frozenset({
     # question whose chosen option is tagged with a misconception key recorded
     # that misconception (one per record). Ids, the plaintext key and a count.
     "quiz.misconception_recorded",
+    # Quiz v2 (docs/design/quiz-v2.md §13). Eight events, category "quiz" like
+    # the old quiz's, so the admin analytics can compare the two side by side
+    # during the rollout — a separate category would hide the comparison the
+    # rollout is being judged on. Every payload is counts and enums: the
+    # question's text, the student's answer and the model's words are never
+    # here (invariant 14), and each builder in
+    # services/quiz_v2/telemetry.py is a fixed key set rather than a dict a
+    # caller fills in.
+    "quiz_v2.session_created",
+    "quiz_v2.ready",
+    "quiz_v2.item_answered",
+    "quiz_v2.ungraded",
+    "quiz_v2.reported",
+    "quiz_v2.completed",
+    "quiz_v2.abandoned",
+    "quiz_v2.generation_failed",
     "chat.message_sent",
     "note.created",
     # ADR 0028: flashcard generation (an LLM feature) and review had no event

@@ -6,6 +6,7 @@
  */
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { clearReadCache } from "@/lib/readCache";
 import { render, screen, cleanup, fireEvent, waitFor, within, act } from "@testing-library/react";
 
 const push = vi.fn();
@@ -26,6 +27,7 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: vi.fn() }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn() }));
+vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn() }));
 vi.mock("@/lib/studyApi", () => ({
   getStudyDaily: vi.fn(),
   setStudyDailyGoal: vi.fn(async (_u: string, m: number) => ({ goal_minutes: m })),
@@ -46,6 +48,8 @@ import { HUB_IN, HUB_IN_LATE, HUB_OUT, HUB_SWITCH_MS, HUB_WHOLE } from "./hubMot
 import { ToastProvider } from "../ToastProvider";
 import * as api from "@/lib/api";
 import { listAttempts } from "@/lib/quiz/api";
+import { fetchQuizV2History } from "@/lib/quizV2/api";
+import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
 import { getStudyDaily, getStudyNext, setStudyDailyGoal } from "@/lib/studyApi";
 import { listGuides } from "@/lib/studyGuide/api";
 import type { GuideCard } from "@/lib/studyGuide/types";
@@ -146,6 +150,7 @@ beforeEach(() => {
       created_at: new Date(2026, 10, 7, 10).toISOString(), completed_at: new Date(2026, 10, 7, 10, 10).toISOString(),
     }],
   });
+  vi.mocked(fetchQuizV2History).mockResolvedValue({ sessions: [] });
   vi.mocked(getStudyDaily).mockResolvedValue({
     goal_minutes: 40, today: iso(8),
     days: [2, 3, 4, 5, 6, 7, 8].map(d => ({ date: iso(d), minutes: d === 8 ? 25 : 10, quiz: d === 8 ? 10 : 0, flashcards: 5, tutor: d === 8 ? 10 : 5, quizzes: 1, cards: 10, sessions: 1 })),
@@ -211,6 +216,9 @@ describe("StudyHub", () => {
     await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"));
     const tools = screen.getByRole("navigation", { name: "Study tools" });
     expect(within(tools).getByRole("button", { name: "Quiz" })).toBeTruthy();
+    // The Study tour points at it (components/tour/tours.ts).
+    expect(screen.getByTestId("study-tools")).toBe(tools);
+    expect(screen.queryByTestId("study-empty")).toBeNull();
     cleanup();
 
     flagState.hideQuiz = true;
@@ -261,6 +269,9 @@ describe("StudyHub", () => {
     renderHub({ courses: [], coursesReady: true });
     expect(await screen.findByText(/Add a course to get a study roadmap/)).toBeTruthy();
     expect(screen.queryByRole("status", { name: "Loading your study hub" })).toBeNull();
+    // What the Study tour explains instead of the tools, which this page doesn't have.
+    expect(screen.getByTestId("study-empty").textContent).toContain("Add a course to get a study roadmap");
+    expect(screen.queryByTestId("study-tools")).toBeNull();
   });
 
   it("a concept's own menu sends every tool to THAT concept", async () => {
@@ -306,6 +317,52 @@ describe("StudyHub", () => {
     expect(within(row).getByText("Study Guide · Nov 6")).toBeTruthy();
     // Another course's guide is not this course's activity.
     expect(screen.queryByTestId("recent-gg2")).toBeNull();
+  });
+
+  /** A finished quiz v2 session on Recursion, later than the fixture's attempt. */
+  const quizSession = (id: string, over: Partial<QuizV2HistoryRow> = {}): QuizV2HistoryRow => ({
+    id, course_id: "c1", completed_at: new Date(2026, 10, 8, 10).toISOString(), questions: 5, answered: 4, correct: 3,
+    concepts: [{ concept_id: "rec", name: "Recursion", before: 0, after: 0, answered: 4, correct: 3 }],
+    ...over,
+  });
+  const recentTitles = () => within(screen.getByRole("region", { name: "Recent activity" }))
+    .queryAllByText(/^Recursion( Quiz)?$/).map(e => e.textContent);
+
+  it("Recent Activity lists a quiz taken on the Quiz page beside the Tutor's, newest first, linked to its summary", async () => {
+    vi.mocked(fetchQuizV2History).mockResolvedValue({ sessions: [
+      quizSession("qs_1"),
+      quizSession("qs_other", { course_id: "c2", concepts: [] }),
+    ] });
+    renderHub();
+    await hubLoaded();
+    const row = await screen.findByTestId("recent-vqs_1");
+    expect(fetchQuizV2History).toHaveBeenCalledWith("u1", { limit: 50 });
+    expect(row.getAttribute("href")).toBe("/quiz/session/qs_1");
+    expect(within(row).getByText("Quiz · Today")).toBeTruthy();
+    expect(within(row).getByText("75%")).toBeTruthy();
+    // Mastery did not move (nothing measures it): no change is shown, not "+0%".
+    expect(within(row).queryByRole("button")).toBeNull();
+    // The session (today) is above the older quiz's attempt (yesterday).
+    expect(recentTitles()).toEqual(["Recursion", "Recursion Quiz"]);
+    // Another course's session is not this course's activity.
+    expect(screen.queryByTestId("recent-vqs_other")).toBeNull();
+  });
+
+  it("a quiz history that cannot be read leaves the other quiz's rows", async () => {
+    vi.mocked(fetchQuizV2History).mockRejectedValue(new Error("history down"));
+    renderHub();
+    await hubLoaded();
+    await waitFor(() => expect(recentTitles()).toEqual(["Recursion Quiz"]));
+    cleanup();
+    // A later visit: the first one's cached attempts would stand in for the
+    // failed read this half is about.
+    clearReadCache();
+
+    vi.mocked(fetchQuizV2History).mockResolvedValue({ sessions: [quizSession("qs_1")] });
+    vi.mocked(listAttempts).mockRejectedValue(new Error("attempts down"));
+    renderHub();
+    await hubLoaded();
+    await waitFor(() => expect(recentTitles()).toEqual(["Recursion"]));
   });
 
   it("bell lists every deadline with a colored countdown", async () => {
@@ -1369,7 +1426,7 @@ describe("StudyHub shows only what its data backs", () => {
     expect(within(dueDlg).getByTestId("due-reviews-quiz").textContent).toBe("Practice what's due");
     fireEvent.click(within(dueDlg).getByTestId("due-reviews-quiz"));
     expect(push).toHaveBeenLastCalledWith(
-      "/quiz?scope=due&queue=arr&from=link&return=%2Fstudy%3Fcourse%3Dc1&start=1",
+      "/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1&reviews=1",
     );
   });
 

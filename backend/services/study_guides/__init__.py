@@ -24,6 +24,7 @@ from services.study_guides.legacy import content_from_topics
 from services.study_guides.options import aget_options
 from services.study_guides.plan import aplan
 from services.study_guides.state import apatch_guide
+from services.study_guides.store import existing_ids as existing_guide_ids
 
 __all__ = [
     "GuideBusy",
@@ -43,5 +44,6 @@ __all__ = [
     "aregenerate_block",
     "asettle_charge",
     "content_from_topics",
+    "existing_guide_ids",
     "stream_generation",
 ]

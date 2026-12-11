@@ -17,6 +17,7 @@ import { studyGuideHref } from "@/lib/toolHrefs";
 import { Glyph, FolderIcon, MENU_IN, MENU_OUT, MenuDivider, MenuScrim, CONTROL_H } from "./primitives";
 import { TYPE_ORDER, TYPES, SORTS, type SortKey } from "./libraryModel";
 import { cn } from "@/lib/cn";
+import { FOLDER_INPUT_PROPS } from "@/lib/upload/folderFiles";
 import { SearchField } from "@/components/ui/SearchField";
 import { SearchFieldDivider, SearchFieldMenu, type SearchFieldMenuOption } from "@/components/ui/SearchFieldMenu";
 
@@ -78,7 +79,7 @@ function GuidesButton() {
     <Link
       href={studyGuideHref()}
       data-testid="library-guides"
-      className="btn btn--sm py-0 px-4 text-md mr-2 whitespace-nowrap shrink-0 no-underline"
+      className="btn btn--sm py-0 px-4 text-md mr-2 max-md:mr-0 whitespace-nowrap shrink-0 no-underline"
       style={{ height: CONTROL_H }}
     >
       <span aria-hidden="true" className="grid" style={{ color: TOOL.guide.fg }}>
@@ -89,15 +90,21 @@ function GuidesButton() {
   );
 }
 
+/** The upload menu's rows: Upload Documents, Upload Folder, New Folder. */
+const MENU_ITEM = "sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer";
+const UPLOAD_GREEN = "#445D22";
+
 export function LibraryHeader(props: LibraryHeaderProps) {
   const {
     query, onQuery, searchRef, fileRef, onFiles, onNewFolder,
     sort, onSort, type, onType, typeCounts, scopedCount, menu, onMenu, menuClosing, canUpload,
   } = props;
   const menuAnim = menuClosing ? MENU_OUT : MENU_IN;
+  // Picks a whole folder; its files are sorted like any other pick.
+  const folderRef = React.useRef<HTMLInputElement>(null);
 
   return (
-    <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6">
+    <header className="relative z-20 [animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_both] [grid-column:1] [grid-row:1] flex items-center gap-4 mb-6 max-md:flex-wrap max-md:gap-y-3">
       <div className="flex flex-col gap-3.5 shrink-0">
         <h1 className="m-0 font-serif text-[34px] font-semibold tracking-[-0.02em] leading-[1.15] shrink-0">Library</h1>
 
@@ -111,7 +118,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
         label="Search documents"
         placeholder="Search titles, summaries, and concepts"
         shortcut="/"
-        className="flex-1 max-w-210 ml-6"
+        className="flex-1 max-w-210 ml-6 max-md:order-last max-md:basis-full max-md:ml-0 max-md:max-w-none"
         trailing={
           <>
             <SearchFieldMenu
@@ -132,7 +139,7 @@ export function LibraryHeader(props: LibraryHeaderProps) {
           </>
         }
       />
-        <div className="flex items-center gap-2.5 shrink-0 ml-auto">
+        <div className="flex items-center gap-2.5 shrink-0 ml-auto max-md:flex-wrap max-md:max-w-full">
           <GuidesButton />
           <div className="relative shrink-0 flex">
             <button
@@ -163,25 +170,48 @@ export function LibraryHeader(props: LibraryHeaderProps) {
               }}
               className="hidden"
             />
+            <input
+              ref={folderRef}
+              data-testid="library-upload-folder-input"
+              type="file"
+              {...FOLDER_INPUT_PROPS}
+              onChange={e => {
+                const files = [...(e.target.files || [])];
+                if (files.length) onFiles(files);
+              }}
+              className="hidden"
+            />
 
             {menu === "upload" && (
               <>
                 <MenuScrim onClick={() => onMenu(null)} />
-                <div role="menu" className="absolute right-0 z-31 w-59 [transform-origin:top_right] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ top: CONTROL_H + 6, animation: menuAnim }}>
+                <div role="menu" className="absolute right-0 z-31 w-59 [transform-origin:top_right] max-md:right-auto max-md:left-0 max-md:[transform-origin:top_left] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ top: CONTROL_H + 6, animation: menuAnim }}>
                   <button
-                    role="menuitem"
-                    className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer"
+                    role="menuitem" data-testid="library-upload-documents"
+                    className={MENU_ITEM}
                     onClick={() => {
                       onMenu(null);
                       const el = fileRef.current;
                       if (el) { el.value = ""; el.click(); }
                     }}
                   >
-                    <Glyph name="upload" size={16} fill="#445D22" />
+                    <Glyph name="upload" size={16} fill={UPLOAD_GREEN} />
                     Upload Documents
                   </button>
+                  <button
+                    role="menuitem" data-testid="library-upload-folder"
+                    className={MENU_ITEM}
+                    onClick={() => {
+                      onMenu(null);
+                      const el = folderRef.current;
+                      if (el) { el.value = ""; el.click(); }
+                    }}
+                  >
+                    <Glyph name="upload" size={16} fill={UPLOAD_GREEN} />
+                    Upload Folder
+                  </button>
                   <MenuDivider />
-                  <button role="menuitem" className="sapHoverMenu flex items-center gap-2.5 py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-left cursor-pointer" onClick={onNewFolder}>
+                  <button role="menuitem" className={MENU_ITEM} onClick={onNewFolder}>
                     <FolderIcon size={16} />
                     New Folder
                   </button>

@@ -39,10 +39,14 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "#116 queue depth + dead letters (jobs is service-only)",
     ("main.py", "/api/admin/llm admin_llm_router", "admin_service_route"):
         "#119 ai_tiers / user_ai_plans / llm_usage are service-only",
+    ("main.py", "/api/admin/promos admin_promos_router", "admin_service_route"):
+        "Admin → Promos: promo_cards / promo_card_claims are service-only",
     ("main.py", "/api/admin/flags admin_flags_router", "admin_service_route"): "feature_flags is service-only",
     ("main.py", "/api/auth auth_handoff_router", "service_route"):
         "sec2 M2 handoff exchange: before a session exists; auth_handoff_consumptions is service-only",
     ("main.py", "/api/careers careers.router", "service_route"): "public; job_applications is service-only",
+    ("main.py", "/api/card promo_card.router", "service_route"):
+        "/card launch QR: public preview + claim; promo_cards / promo_card_claims are service-only",
     ("main.py", "/api/email email_router", "service_route"): "public unsubscribe; email_suppressions is service-only",
     ("main.py", "/api/internal internal_metrics_router", "service_route"):
         "server-to-server bearer; canopy_metrics() is service_role-only",
@@ -68,6 +72,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("routes/learn.py", "delegate", "service_route"):  # _loop_delegate's closure
         "spec §13 A148: a /api/learn request the loop gate hands to a loop handler runs as the "
         "loop router does",
+    ("services/study/daily.py", "_quiz_v2_rows", "runs_as_service"):
+        "the student's own finished quiz v2 sessions, filtered on user_id; the table is service-only",
     ("services/loop/posed.py", "posed_items", "runs_as_service"):
         "A93/A101 scan set over service-only loop tables; called by the loop and the notes/flashcards guard",
     ("services/quiz/submission.py", "_claim_quiz_evidence", "runs_as_service"):
@@ -203,8 +209,8 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "sessions.plan_id is server-only; the tutor session was just opened for the plan's owner",
     ("services/plans/store.py", "release_session_start", "service_scope"):
         "sessions.plan_id is server-only; undoes set_session_started on the same session",
-    ("services/quiz/grounding.py", "_course_chunk_coverage", "runs_as_service"):
-        "L2: a COUNT filtered on course_chunks.uploader_id, which the token cannot read; never text",
+    ("services/grounding/passages.py", "course_chunk_coverage", "runs_as_service"):
+        "L2: the quiz's coverage COUNT filtered on course_chunks.uploader_id, which the token cannot read; never text",
     # ── Services ──
     ("services/academics.py", "resolve_offering", "service_scope"): "on-demand course_offerings insert (catalog)",
     ("services/academics.py", "school_peer_user_ids", "runs_as_service"): "reads other students' enrollments",
@@ -357,11 +363,76 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("services/rag_service.py", "index_document_chunks_detailed", "runs_as_service"): "shared chunks",
     ("services/rag_service.py", "_uploaders_of", "runs_as_service"):
         "M6 per-uploader cap: uploader ids of rows already retrieved for this reader, never text",
+    ("services/rag_service.py", "_own_chunk_ids", "runs_as_service"):
+        "own_only retrieval: uploader / contributor ids of rows already retrieved for this reader, never text",
     ("services/social_cache_service.py", "get_cached_summary", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "invalidate", "runs_as_service"): "room_summaries cache",
     ("services/social_cache_service.py", "save_summary", "runs_as_service"): "room_summaries cache",
     ("services/streak_service.py", "touch_streak", "runs_as_service"): "users streak columns",
     ("services/users_search.py", "paginate_users", "runs_as_service"): "admin directory of every user",
+    # Quiz v2 §3.5b: chunk_profiles is service-only (bucket E). A profile
+    # describes a chunk, and who may read a chunk is decided by
+    # chunk_visibility on the chunk itself, not by RLS on its description.
+    ("services/quiz_v2/profiles.py", "profiles_for", "runs_as_service"):
+        "chunk_profiles is service-only; the planner reads it for every student",
+    ("services/quiz_v2/profiles.py", "save", "runs_as_service"):
+        "the profile job is the table's only writer",
+    ("services/quiz_v2/profiles.py", "unprofiled", "runs_as_service"):
+        "the backfill's work list, over the same service-only table",
+    ("services/quiz_v2_profile_jobs.py", "profile_chunk", "runs_as_service"):
+        "reads any uploader's chunk to describe it; nothing is served from here",
+    # Quiz v2 §3.1-3.4: the four quiz v2 tables are service-only (bucket E),
+    # like quiz_attempts. Every read here filters on the owner's user_id (or
+    # on a session that was), so RLS is replaced by the filter, not dropped.
+    **{
+        ("services/quiz_v2/store.py", name, "runs_as_service"): reason
+        for name, reason in {
+            "create_session": "opens the student's own session row",
+            "save_draft": "the student's own half-written answer, on their own session row",
+            "set_title": "the student's own session's title, on their own session row",
+            "bump_version": "counts an answer on the student's own session row",
+            "count_item_events": "counts one action on an item the caller proved is theirs",
+            "max_hint_rung": "the hints served on an item the caller proved is theirs",
+            "settle_ungraded": "the student's own verdict on their own ungraded answer",
+            "get_session": "filters on user_id; a wrong owner matches nothing",
+            "update_session": "same filter, on the student's own row",
+            "resumable_sessions": "the student's own sessions, scoped by user_id",
+            "completed_sessions": "the student's own finished sessions, scoped by user_id",
+            "session_items": "items of a session the caller already proved is theirs",
+            "get_item": "resolves the item, then proves the session is the caller's",
+            "item_key": "the answer key, for the grader and the post-answer reveal",
+            "item_hints": "a hint is a partial answer; same narrow caller set",
+            "insert_items": "writes a generated session's items",
+            "mark_returning": "moves a skipped item to the end of its own session",
+            "save_response": "writes the student's own answer",
+            "responses_for": "answers to items of a session proved to be theirs",
+            "log_item_event": "quiz_v2_item_events is INSERT-only for the backend",
+            "item_counts": "counts a session's items without decrypting them",
+            "item_keys": "every key of a finished session, in one read",
+            "item_positions": "which plan slots of a session the caller owns hold a question",
+            "last_position": "the highest position in the session of an item proved to be theirs",
+            "recent_questions": "the student's own recent items, through sessions!inner(user_id)",
+            "list_source_sets": "the student's own source sets, filtered on user_id",
+            "source_set_context": "titles of the student's own documents and the practice "
+                                  "sessions built from a set, each filtered on user_id",
+        }.items()
+    },
+    # Quiz v2 §3.5: the source sets and blueprints are service-only too. Each
+    # read is scoped through the set's own user_id, and `_owned_documents`
+    # exists precisely to prove a document is the student's before anything
+    # is read from it.
+    **{
+        ("services/quiz_v2/sources.py", name, "runs_as_service"): reason
+        for name, reason in {
+            "_owned_documents": "proves the documents are the student's own",
+            "mark_failed": "marks the student's own set failed; the sets table is service-only",
+            "create_set": "opens the student's own set row",
+            "save_blueprints": "writes what the blueprint agent read",
+            "read_set": "filters on user_id; another student's set matches nothing",
+            "set_included": "applies the ticks, scoped through the set's owner",
+            "read_documents": "reads documents _owned_documents already proved are theirs",
+        }.items()
+    },
     ("services/xp_service.py", "award_xp", "runs_as_service"): "xp_events + users.total_xp",
     ("services/xp_service.py", "record_ledger_row", "runs_as_service"): "xp_events is SELECT-only for students",
     ("services/xp_service.py", "settle_ledger_writes", "runs_as_service"): "users.total_xp",

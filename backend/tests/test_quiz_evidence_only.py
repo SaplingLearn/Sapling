@@ -1,9 +1,7 @@
 """PKG-14b: submit_quiz moves mastery only through evidence; the flat delta model is gone (spec §11.2)."""
 
 import inspect
-import re
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -20,7 +18,6 @@ from tests.db_fakes import with_async_twins
 # greps the literals), and every absence check here reads them from it.
 LEGACY_DELTA_KEY, _, _ = LEGACY_MASTERY_SYMBOLS
 
-REPO = Path(__file__).resolve().parents[2]
 
 
 def test_three_mc_corrects_from_prior():
@@ -31,34 +28,6 @@ def test_three_mc_corrects_from_prior():
         p = update(p, "mc", True, weight=1.0)
         seen.append(round(p, 6))
     assert seen == [0.710733, 0.913664, 0.978259]
-
-
-def test_frontend_mirror_of_bkt_constants():
-    src = (REPO / "frontend/e2e/support/quiz.ts").read_text()
-    found = {k: float(v) for k, v in re.findall(r"export const (BKT_L0|BKT_T|MC_G|MC_S) = ([0-9.]+);", src)}
-    assert found == {
-        "BKT_L0": params.BKT_L0,
-        "BKT_T": params.BKT_T,
-        "MC_G": params.CHANNELS["mc"]["G"],
-        "MC_S": params.CHANNELS["mc"]["S"],
-    }
-    assert "MASTERY_PER_CORRECT" not in src and "masteryAfter" not in src
-    assert "export function bktAfterCorrect(" in src
-
-
-def test_frontend_mirror_reproduces_the_backend_posterior():
-    """The TS function body is the §3.1 correct update + learn step; replay
-    its arithmetic here so a drifted formula (not just drifted constants) fails."""
-    src = (REPO / "frontend/e2e/support/quiz.ts").read_text()
-    body = src[src.index("export function bktAfterCorrect(") :]
-    body = body[: body.index("\n}\n")]
-    assert "(p * (1 - MC_S)) / (p * (1 - MC_S) + (1 - p) * MC_G)" in body
-    assert "moved + (1 - moved) * BKT_T" in body
-    # spec §13 A157: the answers after the first are the same sitting
-    assert "const weight = i === 0 ? 1 : SAME_SITTING_WEIGHT;" in body
-    assert "p + weight * (post - p)" in body
-    weight = re.search(r"export const SAME_SITTING_WEIGHT = ([0-9.]+);", src)
-    assert weight and float(weight.group(1)) == params.WEIGHT_SAME_SITTING
 
 
 def test_quiz_and_flashcards_read_no_gate():

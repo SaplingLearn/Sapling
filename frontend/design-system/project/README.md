@@ -56,6 +56,7 @@ Do not use: gradient text, purple-to-blue gradients, neon or cyan accents, "AI-p
 - `--font-gummi`: font plumbing (see Type)
 - `--medium-stroke`: font plumbing (see Type)
 - `--surface-stage`: not a token this format holds
+- `--quiz-shadow-pop`: not a token this format holds
 - `--font-inter`: font plumbing (see Type)
 - `--sp-1`: not a token this format holds
 - `--sp-2`: not a token this format holds
@@ -77,12 +78,21 @@ Do not use: gradient text, purple-to-blue gradients, neon or cyan accents, "AI-p
 - `--sp-24`: not a token this format holds
 - `--sp-28`: not a token this format holds
 - `--sp-32`: not a token this format holds
+- `--band-x`: not a token this format holds
+- `--band-y`: not a token this format holds
+- `--page-pad-x-base`: not a token this format holds
+- `--page-pad-y-base`: not a token this format holds
+- `--section-gap-base`: not a token this format holds
+- `--column-gap-base`: not a token this format holds
+- `--grid-gap-base`: not a token this format holds
+- `--stack-gap-base`: not a token this format holds
 - `--z-base`: not a token this format holds
 - `--z-raised`: not a token this format holds
 - `--z-sticky`: not a token this format holds
 - `--z-popover`: not a token this format holds
 - `--z-overlay`: not a token this format holds
 - `--z-modal`: not a token this format holds
+- `--z-tour`: not a token this format holds
 - `--z-toast`: not a token this format holds
 - `--ease`: motion
 - `--dur-fast`: motion

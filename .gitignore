@@ -109,3 +109,6 @@ Thumbs.db
 # ---- Logs ----
 *.log
 logs/
+
+# The quiz redesign handoff and its unpacked design source (12MB, not ours to vendor).
+design-handoff/

@@ -80,14 +80,14 @@ describe("Maya's dashboard", () => {
     const recursion = demo.nodes.find((n) => n.id === DEMO_HOMEWORK) ?? null;
     expect(recursion?.name).toBe('Recursion');
     expect(cardMastery(recursion!, demo.nodes)).toBeCloseTo(0.19);
-    expect(recentQuizzesFor(demo.attempts, recursion).map((a) => `${a.score}/${a.total}`)).toEqual(['3/5', '2/5']);
+    expect(recentQuizzesFor(demo.attempts, [], recursion).map((a) => `${a.score}/${a.total}`)).toEqual(['3/5', '2/5']);
     expect(demo.sessions.filter((s) => s.topic === 'Recursion')).toHaveLength(2);
   });
 
   it("gives the opened concept's card a quiz and a session, and names its course", () => {
     const opened = demo.nodes.find((n) => n.id === DEMO_OPENED) ?? null;
     expect(opened?.name).toBe('Eigenvalues');
-    expect(recentQuizzesFor(demo.attempts, opened).length).toBeGreaterThan(0);
+    expect(recentQuizzesFor(demo.attempts, [], opened).length).toBeGreaterThan(0);
     expect(demo.sessions.filter((s) => s.topic === 'Eigenvalues').length).toBeGreaterThan(0);
     expect(demo.courses.find((c) => c.course_id === opened?.course_id)?.course_code).toBe(DEMO_OPENED_COURSE);
   });

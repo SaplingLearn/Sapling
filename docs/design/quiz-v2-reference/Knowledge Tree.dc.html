@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<script src="sapling-graph.js"></script>
+<script src="sapling-path.js"></script>
+<style>
+@font-face{font-family:'Aleo';src:url(assets/fonts/Aleo-variable.woff2) format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:'SUSE';src:url(assets/fonts/SUSE-variable.woff2) format('woff2');font-weight:100 900;font-display:swap}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:#faf8f3}
+button{font-family:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+a{color:#445D22}a:hover{color:#384E19}
+</style>
+</helmet>
+<div data-screen-label="Knowledge Tree (existing)" style="width:1440px;height:900px;display:flex;flex-direction:row;overflow:hidden;position:relative;background:#faf8f3;color:#1a1814;font-family:'SUSE',system-ui,sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased">
+  <dc-import name="SideNav" active="/tree" hint-size="200px,900px" style="height:100%;flex-shrink:0"></dc-import>
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">
+    <main style="flex:1;overflow-y:auto;min-width:0;position:relative">
+      <div style="display:flex;flex-direction:column;height:100%">
+        <header style="display:flex;align-items:flex-end;justify-content:space-between;padding:22px 32px 16px;border-bottom:1px solid rgba(42,39,31,0.10);background:#faf8f3;position:sticky;top:0;z-index:5">
+          <div>
+            <h1 style="margin:0;font-family:'Aleo',georgia,serif;letter-spacing:-0.015em;line-height:1.15;font-size:30px;font-weight:500">Your Knowledge Tree</h1>
+            <div style="color:#3f3b31;margin-top:4px;font-size:13px">The living map of what you've learned, organized by course.</div>
+          </div>
+        </header>
+        <div style="padding:14px 32px;display:flex;gap:10px;border-bottom:1px solid rgba(42,39,31,0.10);flex-wrap:wrap;align-items:center;flex-shrink:0">
+          <div style="position:relative;flex:0 1 220px">
+            <input placeholder="Search concepts…" aria-label="Search concepts" style="width:100%;padding:5px 10px 5px 28px;font-size:12px;border:1px solid rgba(42,39,31,0.10);border-radius:999px;background:#fdfcf9;font-family:inherit;color:inherit">
+            <span style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none"><img src="assets/icons/muted/search.svg" alt="" width="12" height="12" style="display:block"></span>
+          </div>
+          <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" aria-pressed="true" style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:12px;white-space:nowrap;background:#f2f6ee;color:#597536;border:1px solid #c5d7b2">All</button>
+            <button type="button" aria-pressed="false" style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:12px;white-space:nowrap;background:transparent;color:#3f3b31;border:1px solid rgba(42,39,31,0.10)">Mastered</button>
+            <button type="button" aria-pressed="false" style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:12px;white-space:nowrap;background:transparent;color:#3f3b31;border:1px solid rgba(42,39,31,0.10)">Learning</button>
+            <button type="button" aria-pressed="false" style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:12px;white-space:nowrap;background:transparent;color:#3f3b31;border:1px solid rgba(42,39,31,0.10)">Struggling</button>
+            <button type="button" aria-pressed="false" style="display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:12px;white-space:nowrap;background:transparent;color:#3f3b31;border:1px solid rgba(42,39,31,0.10)">Unexplored</button>
+          </div>
+        </div>
+
+        <div style="display:flex;flex:1;min-height:0">
+          <div style="flex:1;min-width:0;position:relative;overflow:hidden">
+            <svg width="920" height="746" viewBox="0 0 920 746" role="img" aria-label="Knowledge graph" style="display:block;cursor:grab">
+              <defs>
+                <marker id="kt-arrow" viewBox="0 0 10 10" refY="5" refX="2" orient="auto" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8"><path d="M0,0 L10,5 L0,10 z" fill="#6f6857"></path></marker>
+              </defs>
+              <g>
+                <sc-for list="{{ links }}" as="l" hint-placeholder-count="0">
+                  <line x1="{{ l.x1 }}" y1="{{ l.y1 }}" x2="{{ l.x2 }}" y2="{{ l.y2 }}" stroke="{{ l.stroke }}" stroke-opacity="{{ l.opacity }}" stroke-width="{{ l.width }}" marker-end="{{ l.marker }}"></line>
+                </sc-for>
+              </g>
+              <g>
+                <sc-for list="{{ nodes }}" as="n" hint-placeholder-count="0">
+                  <g transform="{{ n.transform }}" style="cursor:pointer">
+                    <path d="{{ n.ring }}" fill="none" stroke="{{ n.fill }}" stroke-width="2" opacity="0.7"></path>
+                    <path d="{{ n.d }}" fill="{{ n.fill }}" opacity="{{ n.opacity }}"></path>
+
+                  </g>
+                </sc-for>
+              </g>
+            </svg>
+
+            <div aria-hidden="true" style="position:absolute;left:0;top:0;width:920px;height:746px;pointer-events:none">
+              <sc-for list="{{ nodes }}" as="n" hint-placeholder-count="0">
+                <span style="position:absolute;left:{{ n.labelLeft }};top:{{ n.labelTop }};transform:translate(-50%,-100%);font-family:{{ n.font }};font-size:{{ n.fontPx }};line-height:1;font-weight:{{ n.fontWeight }};color:{{ n.labelFill }};opacity:{{ n.labelOpacity }};white-space:nowrap">{{ n.label }}</span>
+              </sc-for>
+            </div>
+            <button type="button" aria-pressed="false" title="Color nodes by mastery" style="position:absolute;left:12px;top:12px;z-index:5;display:flex;align-items:center;gap:6px;padding:3px 8px;font-size:11px;font-weight:500;white-space:nowrap;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:6px;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)" style-hover="background:#ebe6dc">
+              <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true" style="display:block"><circle cx="5" cy="6" r="4.5" fill="#A3B06D"></circle><circle cx="9" cy="6" r="4.5" fill="#FCC98A"></circle><circle cx="13" cy="6" r="4.5" fill="#EF908F"></circle><circle cx="17" cy="6" r="4.5" fill="#DECDC1"></circle></svg>
+              <span>Mastery colors</span>
+            </button>
+            <div role="group" aria-label="My courses" style="position:absolute;top:44px;left:12px;max-width:220px;padding:6px 8px;z-index:2;font-size:12px">
+              <div style="display:flex;flex-direction:column;gap:1px">
+                <sc-for list="{{ courses }}" as="c" hint-placeholder-count="3">
+                  <button type="button" title="{{ c.title }}" style="display:flex;align-items:center;gap:7px;margin:0 -6px;padding:3px 6px;border-radius:6px;text-align:left" style-hover="background:rgba(255,255,255,0.8)">
+                    <span style="width:9px;height:9px;border-radius:50%;background:{{ c.color }};flex-shrink:0;box-shadow:0 0 0 2px rgba(255,255,255,0.95)"></span>
+                    <span style="font-size:12px;font-weight:500;white-space:nowrap;-webkit-text-stroke:3px rgba(255,255,255,0.95);paint-order:stroke fill;text-shadow:0 0 4px rgba(255,255,255,0.95),0 0 2px rgba(255,255,255,1),0 0 8px rgba(255,255,255,0.6)">{{ c.code }}</span>
+                  </button>
+                </sc-for>
+              </div>
+            </div>
+            <button type="button" aria-label="Fullscreen" title="Fullscreen" style="position:absolute;top:12px;right:12px;z-index:5;width:36px;height:32px;display:inline-flex;align-items:center;justify-content:center;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:6px;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)" style-hover="background:#ebe6dc">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path></svg>
+            </button>
+            <div style="position:absolute;top:50px;right:12px;display:flex;flex-direction:column;gap:4px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:6px;padding:4px;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)">
+              <button title="Zoom in" style="display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:500;font-family:'SUSE',system-ui,sans-serif" style-hover="background:#ebe6dc">+</button>
+              <button title="Zoom out" style="display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:500;font-family:'SUSE',system-ui,sans-serif" style-hover="background:#ebe6dc">−</button>
+              <button title="Reset view" style="display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:6px;font-size:10px;font-weight:500" style-hover="background:#ebe6dc">⟲</button>
+            </div>
+            <ul aria-label="Mastery shown as how solid a node is" style="position:absolute;left:12px;bottom:12px;z-index:5;list-style:none;margin:0;padding:6px 10px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:#3f3b31;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:6px;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)">
+              <li style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;background:#1a1814;opacity:1"></span>Mastered</li>
+              <li style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;background:#1a1814;opacity:0.78"></span>Learning</li>
+              <li style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;background:#1a1814;opacity:0.55"></span>Struggling</li>
+              <li style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;background:#1a1814;opacity:0.28"></span>Unexplored</li>
+            </ul>
+          </div>
+
+          <aside style="width:320px;border-left:1px solid rgba(42,39,31,0.10);padding:20px;background:#f4f1ea;overflow-y:auto">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                <span style="width:10px;height:10px;border-radius:50%;background:{{ sel.color }};flex-shrink:0"></span>
+                <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">BIO 201 - Cell Biology</span>
+              </div>
+              <button aria-label="Close detail panel" style="flex-shrink:0;margin-right:-6px;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px" style-hover="background:#ebe6dc"><img src="assets/icons/ink/cross.svg" alt="" width="14" height="14" style="display:block"></button>
+            </div>
+            <h2 style="font-family:'Aleo',georgia,serif;letter-spacing:-0.015em;line-height:1.15;font-size:24px;margin:6px 0 12px;font-weight:500">Meiosis</h2>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">
+              <div style="padding:12px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)">
+                <div style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Mastery</div>
+                <div style="font-family:'SUSE',system-ui,sans-serif;letter-spacing:-0.02em;font-size:22px;color:{{ sel.color }}">28%</div>
+              </div>
+              <div style="padding:12px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:16px;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)">
+                <div style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Tier</div>
+                <div style="font-size:14px;font-weight:500;margin-top:4px;text-transform:capitalize">struggling</div>
+              </div>
+            </div>
+            <div style="margin-bottom:12px">
+              <div style="margin-bottom:6px;font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Last studied</div>
+              <div style="font-size:13px">11/10/2026, 4:12:08 PM</div>
+            </div>
+            <button style="width:100%;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:6px;font-size:13px;font-weight:500;background:#445D22;color:#fff;border:1px solid transparent" style-hover="filter:brightness(1.05)"><img src="assets/icons/white/clover.svg" alt="" width="14" height="14" style="display:block"> Learn this</button>
+            <a href="Quiz Setup.dc.html#s-concept" style="box-sizing:border-box;text-decoration:none;width:100%;margin-top:8px;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:6px;font-size:13px;font-weight:500;border:1px solid rgba(42,39,31,0.10);background:#fdfcf9;color:#1a1814" style-hover="border-color:rgba(42,39,31,0.18);background:#f4f1ea;color:#1a1814"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="butt" stroke-linejoin="miter" style="flex-shrink:0"><path d="m12.165 7.835 1.3 -1.3a3.536 3.536 0 0 0 -5 -5l-1.3 1.3c-0.437 0.437 -0.97 0.767 -1.558 0.963L3.5 4.5v0.25l6.75 6.75h0.25l0.703 -2.107c0.195 -0.587 0.525 -1.12 0.962 -1.558Zm0 0L12.27 8a9.724 9.724 0 0 0 5.365 4.38M6.5 10.5a1.414 1.414 0 1 1 -2 -2m8.964 -6.964L14.6 0.4M12 20.5c0 -0.66 0.113 -1.322 0.415 -1.91a10.533 10.533 0 0 1 5.264 -4.88M12 20.5c5.5 0 8.5 2 8.5 2v1h-17v-1s3 -2 8.5 -2Zm5.678 -6.79a1.5 1.5 0 1 0 -0.044 -1.33m0.044 1.33a1.493 1.493 0 0 1 -0.044 -1.33"></path></svg> Quiz this concept</a>
+            <button style="width:100%;margin-top:12px;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:6px;font-size:13px;font-weight:500;border:1px solid rgba(42,39,31,0.10);background:#fdfcf9;color:#1a1814" style-hover="border-color:rgba(42,39,31,0.18);background:#f4f1ea"><img src="assets/icons/ink/cross.svg" alt="" width="13" height="13" style="display:block"> Delete concept</button>
+            <div style="margin-top:18px">
+              <div style="margin-bottom:8px;font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Recent quizzes</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:6px;margin-bottom:6px"><span style="font-size:12px">Yesterday</span><span style="font-family:'SUSE',system-ui,sans-serif;letter-spacing:-0.02em;font-size:11px;color:#6f6857">3/5 · +3% mastery</span></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);border-radius:6px;margin-bottom:6px"><span style="font-size:12px">5 days ago</span><span style="font-family:'SUSE',system-ui,sans-serif;letter-spacing:-0.02em;font-size:11px;color:#6f6857">2/5 · −2% mastery</span></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </main>
+    <div style="position:absolute;bottom:20px;right:24px;z-index:20">
+      <button type="button" aria-label="Report an issue" style="display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid rgba(42,39,31,0.10);border-radius:6px;background:#fdfcf9" style-hover="border-color:rgba(42,39,31,0.18)"><img src="assets/icons/muted/error.svg" alt="" width="16" height="16" style="display:block"></button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  componentDidMount() {
+    if (!window.SaplingGraph) this._t = setInterval(() => { if (window.SaplingGraph) { clearInterval(this._t); this.forceUpdate(); } }, 60);
+  }
+  componentWillUnmount() { clearInterval(this._t); }
+  renderVals() {
+    const courses = [
+      { id: "bio", code: "BIO 201", name: "Cell Biology", color: "#3e8030" },
+      { id: "math", code: "MATH 151", name: "Calculus I", color: "#2868b0" },
+      { id: "phil", code: "PHIL 110", name: "Ethics", color: "#7030a8" },
+    ].map(c => Object.assign(c, { title: c.name + " · Click to center this course, again to zoom out" }));
+    const G = window.SaplingGraph;
+    if (!G) return { courses, nodes: [], links: [], sel: { color: "#3e8030" } };
+    const byCourse = {}; courses.forEach(c => { byCourse[c.id] = c; });
+    // [id, name, course, mastery 0..1, x, y, prerequisites]
+    const raw = [
+      ["root-bio", "BIO 201", "bio", null, 360, 380],
+      ["cell-membrane", "Cell membrane", "bio", 0.94, 255, 285, []],
+      ["organelles", "Organelles", "bio", 0.91, 215, 385, []],
+      ["membrane-transport", "Membrane transport", "bio", 0.38, 150, 232, ["cell-membrane"]],
+      ["osmosis", "Osmosis", "bio", 0.62, 112, 322, ["cell-membrane"]],
+      ["enzymes", "Enzymes", "bio", 0.62, 400, 240, []],
+      ["cellular-respiration", "Cellular respiration", "bio", 0, 330, 140, ["enzymes"]],
+      ["photosynthesis", "Photosynthesis", "bio", 0, 478, 150, ["enzymes"]],
+      ["cell-cycle", "Cell cycle", "bio", 0.58, 482, 330, []],
+      ["cell-cycle-checkpoints", "Cell cycle checkpoints", "bio", 0.47, 578, 262, ["cell-cycle"]],
+      ["mitosis", "Mitosis", "bio", 0.36, 588, 384, ["cell-cycle"]],
+      ["meiosis", "Meiosis", "bio", 0.28, 676, 452, ["mitosis"]],
+      ["cytokinesis", "Cytokinesis", "bio", 0, 296, 560, ["cell-membrane"]],
+      ["dna-replication", "DNA replication", "bio", 0, 452, 508, []],
+      ["mendelian-inheritance", "Mendelian inheritance", "bio", 0, 566, 520, []],
+      ["gene-expression", "Gene expression", "bio", 0, 532, 606, ["dna-replication"]],
+      ["mutations", "Mutations", "bio", 0, 418, 626, ["dna-replication"]],
+      ["root-math", "MATH 151", "math", null, 770, 150],
+      ["derivatives", "Derivatives", "math", 0, 848, 232, []],
+      ["chain-rule", "Chain Rule", "math", 0, 800, 70, ["derivatives"]],
+      ["root-phil", "PHIL 110", "phil", null, 790, 610],
+      ["deontology", "Deontology", "phil", 0.55, 866, 540, []],
+      ["utilitarianism", "Utilitarianism", "phil", 0.8, 868, 676, []],
+      ["virtue-ethics", "Virtue ethics", "phil", 0.3, 712, 688, []],
+    ];
+    const SELECTED = "meiosis";
+    const byId = {};
+    const nodes = raw.map(n => {
+      const isRoot = n[3] === null, color = byCourse[n[2]].color, m = n[3] || 0;
+      const r = G.radiusFor(m, isRoot), tier = isRoot ? "subject_root" : G.tierFor(m);
+      const fill = isRoot ? color : G.shadeFor(color, n[0]);
+      const node = { id: n[0], x: n[4], y: n[5], r, course: n[2], pre: (window.SaplingPath && window.SaplingPath.PREREQS[n[0]]) || n[6] || [], isRoot, isConcept: !isRoot,
+        transform: "translate(" + n[4] + "," + n[5] + ")", d: G.nodePath(n[0], r), fill, opacity: G.opacityFor(tier),
+        label: n[1].length > 18 && !isRoot ? n[1].slice(0, 17) + "…" : n[1], labelY: isRoot ? r + 4 + 13 * 0.92 : r + 13,
+        font: isRoot ? "'Aleo',georgia,serif" : "'SUSE',system-ui,sans-serif", fontSize: isRoot ? 13 : 10.5, fontWeight: isRoot ? 600 : 400,
+        labelFill: isRoot ? fill : "#3f3b31", labelOpacity: isRoot ? 1 : 0.85,
+        fontPx: (isRoot ? 13 : 10.5) + "px", labelLeft: n[4] + "px",
+        labelTop: (n[5] + (isRoot ? r + 4 + 13 * 0.92 : r + 13) + (isRoot ? 13 : 10.5) * 0.22) + "px",
+        selected: n[0] === SELECTED, ring: n[0] === SELECTED ? G.nodePath(n[0], r + 8, 0, 0, r) : "" };
+      byId[node.id] = node; return node;
+    });
+    const links = [];
+    nodes.forEach(t => {
+      if (t.isRoot) return;
+      const color = byCourse[t.course].color;
+      if (t.pre.length === 0) {
+        const s = byId["root-" + t.course], seg = G.linkSegment(s, t, false);
+        links.push({ x1: seg[0], y1: seg[1], x2: seg[2], y2: seg[3], stroke: color, opacity: 0.1, width: 1.8, marker: "none" });
+      }
+      t.pre.filter(p => byId[p]).forEach(p => {
+        const seg = G.linkSegment(byId[p], t, true);
+        links.push({ x1: seg[0], y1: seg[1], x2: seg[2], y2: seg[3], stroke: color, opacity: 0.26, width: G.edgeWidthFor(0.5), marker: "url(#kt-arrow)" });
+      });
+    });
+    return { courses, nodes, links, sel: { color: byId[SELECTED].fill } };
+  }
+}
+</script>
+</body>
+</html>

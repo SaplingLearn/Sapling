@@ -1,8 +1,10 @@
 "use client";
+import { Button } from "@/components/ui/Button";
 import { PanelModal } from "@/components/ui/PanelModal";
 import { Toggle } from "@/components/ui/Toggle";
 import React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { TopBar } from "../TopBar";
 import { FullHeightScreen } from "../FullHeightScreen";
 import { Icon } from "../Icon";
@@ -15,10 +17,12 @@ import { SettingSwitch } from "../settings/SettingSwitch";
 import { AnalyticsPreference } from "../settings/AnalyticsPreference";
 import { CosmeticsManager } from "../settings/CosmeticsManager";
 import { DeleteAccountDialog } from "../settings/DeleteAccountDialog";
-import { QuizPrefsSection } from "./QuizPrefsSection";
+import { QuizV2PrefsSection } from "./QuizV2PrefsSection";
 import { AiPlanSection } from "../settings/AiPlanSection";
 import { SectionHeader } from "../settings/SectionHeader";
 import { useUser } from "@/context/UserContext";
+import { useFlag } from "@/context/FlagsContext";
+import { showGettingStartedAgain } from "../dashboard/GettingStarted";
 import {
   updateSettings,
   deleteAccount,
@@ -534,8 +538,9 @@ export function Settings() {
                   options={VISIBILITIES.map(o => ({ value: o, label: sentenceCase(o) }))}
                 />
               </SettingRow>
+              <GettingStartedSetting />
               {/* Quiz defaults (hidden under hide_quiz): its own titled block. */}
-              <QuizPrefsSection />
+              <QuizV2PrefsSection />
             </div>
           )}
 
@@ -666,6 +671,38 @@ function SettingRow({
       </div>
       {children}
     </div>
+  );
+}
+
+/**
+ * Preferences' last row (flag `guided_onboarding`): the dashboard's Getting
+ * started card and its tours again, for a student who closed the card or
+ * wants the walk-through back. Nothing is rendered with the flag off.
+ */
+function GettingStartedSetting() {
+  const { userId } = useUser();
+  const guided = useFlag("guided_onboarding") === "on";
+  return guided && userId ? <GettingStartedRow userId={userId} /> : null;
+}
+
+function GettingStartedRow({ userId }: { userId: string }) {
+  const router = useRouter();
+  return (
+    <SettingRow id="settings-getting-started-label" label="Getting started" help="Bring back the checklist and the page tours.">
+      <Button
+        size="sm"
+        aria-describedby="settings-getting-started-label"
+        data-testid="settings-getting-started-show"
+        onClick={() => {
+          // What this device remembers for this student: the card closed, the
+          // steps celebrated, the Calendar seen, the pointer shown.
+          showGettingStartedAgain(userId);
+          router.push("/dashboard");
+        }}
+      >
+        Show again
+      </Button>
+    </SettingRow>
   );
 }
 

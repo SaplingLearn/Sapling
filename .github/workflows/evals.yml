@@ -69,7 +69,12 @@ on:
       - 'backend/services/extraction_backends/**'
       - 'backend/services/flashcards/**'
       - 'backend/services/gradebook/**'
+      - 'backend/services/grounding/**'
       - 'backend/services/quiz/**'
+      # The old quiz's helpers are quiz v2's shared ones now (algebra,
+      # identity, numbers, repetition, text live in services/quiz_v2/shared
+      # and the old paths import them), so the harness imports this package.
+      - 'backend/services/quiz_v2/**'
       - 'backend/services/study/**'
       # Study's exam readiness (services/study/readiness.py, spec §13 A159)
       # reads the exam-to-concept map and the outline it comes from

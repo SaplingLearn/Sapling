@@ -55,6 +55,12 @@ function csvCell(value: string): string {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
+/** `data-google` on the screen: nothing until the connection is known. */
+function googleMark(known: boolean, connected: boolean): "connected" | "off" | undefined {
+  if (!known) return undefined;
+  return connected ? "connected" : "off";
+}
+
 export function Calendar() {
   const router = useRouter();
   const search = useSearchParams();
@@ -73,6 +79,9 @@ export function Calendar() {
   // the status read it has not re-read yet.
   const [connectedOverride, setGoogleConnected] = React.useState<boolean | null>(null);
   const googleConnected = connectedOverride ?? Boolean(statusRead.data?.connected);
+  // Known once the status read has answered either way (or this page changed
+  // the connection): until then "not connected" is only the default.
+  const googleKnown = connectedOverride !== null || statusRead.data !== undefined || statusRead.error !== undefined;
   const [uploadOpen, setUploadOpen] = React.useState(false);
   const [googleEvents, setGoogleEvents] = React.useState<GoogleEvent[] | null>(null);
   const [importingGoogle, setImportingGoogle] = React.useState(false);
@@ -191,7 +200,9 @@ export function Calendar() {
   };
 
   return (
-    <div>
+    // `data-google` is for the deadlines tour (components/tour/tours.ts),
+    // which has a Google Calendar step only for a student yet to connect it.
+    <div data-testid="calendar-screen" data-google={googleMark(googleKnown, googleConnected)}>
       {loading ? (
         <CalendarLoading />
       ) : loadError ? (

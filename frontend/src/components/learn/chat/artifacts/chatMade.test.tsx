@@ -19,7 +19,7 @@ vi.mock("@/components/quiz/question/QuizQuestion", () => ({ QuizQuestion: () => 
 vi.mock("@/components/quiz/results/QuizResults", () => ({ QuizResults: () => <div data-testid="real-results" /> }));
 const quizApi = vi.hoisted(() => ({
   fetchQuizConfig: vi.fn(), generateQuiz: vi.fn(), answerQuestion: vi.fn(), submitQuiz: vi.fn(),
-  getAttempt: vi.fn(), listAttempts: vi.fn(), describeConcept: vi.fn(),
+  getAttempt: vi.fn(), listAttempts: vi.fn(),
 }));
 vi.mock("@/lib/quiz/api", () => quizApi);
 const graph = vi.hoisted(() => ({ getGraph: vi.fn(), getCourses: vi.fn(), fetchGamificationMe: vi.fn() }));
@@ -72,6 +72,8 @@ describe("the adapter", () => {
     // the newest reference to a topic names the deck
     const again = { ...MADE_ROWS[4], id: "row-fc2", session_id: "s-later", created_at: "2026-12-06T09:00:00+00:00" };
     expect(withDeckRefs([], [again, MADE_ROWS[4]])[0].sessionId).toBe("s-later");
+    // and its row is the one Delete removes
+    expect(withDeckRefs([], [again, MADE_ROWS[4]])[0].storedId).toBe("row-fc2");
   });
 
   it("leaves the deck out while Study is hidden", () => {
@@ -84,7 +86,8 @@ describe("the adapter", () => {
 
   it("runs the practice set on the concept the row names, with this course's attempts on it", () => {
     const p = practiceRefOf(MADE_ROWS[5], ATTEMPTS);
-    expect(p).toMatchObject({ kind: "practice", id: "made:row-practice", title: `Practice: ${TOPIC}`, conceptIds: [NODE], sessionId: SESSION });
+    expect(p).toMatchObject({ kind: "practice", id: "made:row-practice", title: `Practice: ${TOPIC}`, conceptIds: [NODE], sessionId: SESSION,
+      storedId: "row-practice" });
     expect(p.attempts.map((t) => t.quiz_id)).toEqual(["q1"]);
     expect(practiceRefOf({ ...MADE_ROWS[5], content: { concept_ids: [7, ""] } }, []).conceptIds).toEqual([]);
   });

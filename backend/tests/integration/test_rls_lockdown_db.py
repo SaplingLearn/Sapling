@@ -401,6 +401,11 @@ SERVICE_ROLE_NARROWED: dict[str, frozenset[str]] = {
     "misconception_attempts": frozenset({"SELECT", "INSERT"}),
     "learning_prequestions": frozenset({"SELECT", "INSERT"}),
     "learning_self_explanations": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    # Quiz v2 §3.4: an action a student took is a fact about the past, and
+    # nothing in the product edits one. chunk_profiles is deliberately NOT
+    # here: a re-indexed document re-profiles its chunks, so that table needs
+    # its UPDATE.
+    "quiz_v2_item_events": frozenset({"SELECT", "INSERT"}),
 }
 
 
@@ -488,6 +493,8 @@ BACKEND_RPCS = frozenset({
     "llm_cost_per_active_user_weekly",  # routes/admin_analytics.py (#119, 20261108213311)
     "match_course_chunks",           # services/rag_service.py
     "materialize_tutor_session",     # services/tutor_sessions.py (#117, stateless_tutor_sessions)
+    "promo_card_claim",              # services/promo_cards/claims.py (/card launch cards, 20261210224323)
+    "promo_card_preview",            # services/promo_cards/cards.py (20261210224323)
     "prune_jobs",                    # services/jobs.py (#116, 20261108213623)
     "prune_document_uploads",        # services/jobs.py jobs.prune (#116, 20261108212226)
     "prune_gradescope_syncs",        # services/jobs.py jobs.prune (#116, 20261108214227)

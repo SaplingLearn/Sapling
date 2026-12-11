@@ -7,7 +7,12 @@ Daily Goal panel):
 
 - quiz:       each completed quiz attempt, ``completed_at - created_at``,
               capped at ``QUIZ_CAP_MIN`` (a tab left open is not study time)
-              and counted on the day it was completed.
+              and counted on the day it was completed. A Quiz v2 session
+              counts the same way, by its own stopwatch when that ran
+              (``elapsed_ms`` leaves out the time the tab was hidden) and
+              from start to finish otherwise. Its table is newer than this
+              panel and service-only, so that one read DEGRADES: a failure
+              is logged and those sessions are not counted.
 - flashcards: ``CARD_MIN`` per card whose ``last_reviewed_at`` falls on the
               day. Only a card's latest review survives, so a re-reviewed card
               moves to its newest day and older days under-count.
@@ -50,6 +55,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from itertools import islice
 
 from db.connection import MAX_ROWS, page_all, table
+from db.scope import runs_as_service
 from services.study.goal import read_daily_goal
 
 logger = logging.getLogger(__name__)
@@ -180,6 +186,36 @@ def _quiz_spans(user_id: str, since: datetime) -> list[Span]:
     ]
 
 
+@runs_as_service
+def _quiz_v2_rows(user_id: str, since: datetime) -> list[dict]:
+    """The student's own finished Quiz v2 sessions since ``since``.
+    ``quiz_v2_sessions`` is service-only; the ``user_id`` filter is what
+    scopes the read."""
+    return _window_rows(
+        "quiz_v2_sessions", "started_at,completed_at,elapsed_ms",
+        {"user_id": f"eq.{user_id}", "status": "eq.completed",
+         "completed_at": _since(since)},
+        "completed_at",
+    )
+
+
+def _quiz_v2_min(row: dict) -> float:
+    elapsed = float(row.get("elapsed_ms") or 0) / 60_000.0
+    if elapsed > 0:
+        return min(elapsed, QUIZ_CAP_MIN)
+    return _span_min(row.get("started_at"), row.get("completed_at"), QUIZ_CAP_MIN)
+
+
+def _quiz_v2_spans(user_id: str, since: datetime) -> list[Span]:
+    try:
+        rows = _quiz_v2_rows(user_id, since)
+    except Exception:  # noqa: BLE001 - the panel's older sources still answer
+        logger.warning("study: quiz v2 sessions unreadable; not counted",
+                       exc_info=True)
+        return []
+    return [(r.get("completed_at"), _quiz_v2_min(r)) for r in rows]
+
+
 def _card_spans(user_id: str, since: datetime) -> list[Span]:
     rows = _window_rows(
         "flashcards", "last_reviewed_at",
@@ -283,6 +319,7 @@ def get_daily(user_id: str, tz_offset_min: int = 0, now: datetime | None = None)
     window = _window(clamp_tz_offset(tz_offset_min), now or datetime.now(timezone.utc))
     buckets = _empty_buckets(window)
     _tally(buckets, window, _quiz_spans(user_id, window.since), "quiz", "quizzes")
+    _tally(buckets, window, _quiz_v2_spans(user_id, window.since), "quiz", "quizzes")
     _tally(buckets, window, _card_spans(user_id, window.since), "flashcards", "cards")
     _tally(buckets, window, _tutor_spans(user_id, window), "tutor", "sessions")
     return {

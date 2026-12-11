@@ -11,6 +11,7 @@ the integrity guard is a stub whose refusals and withholdings each test sets.
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -24,8 +25,9 @@ from agents.function_handlers_e2e import E2E_TUTOR_ARTIFACTS
 from agents.tutor_artifact import tutor_artifact_agent
 from main import app
 from models.tutor_artifact import KINDS, json_object, parse_artifact
-from services import encryption
-from services.tutor_artifacts import TutorArtifactError, generation, mistakes, store
+from services import encryption, rag_service
+from services.grounding import passages as grounding_passages
+from services.tutor_artifacts import TutorArtifactError, generation, mistakes, shelf, store
 
 client = TestClient(app, raise_server_exceptions=False)
 ME, OTHER = "user_art_me", "user_art_other"
@@ -95,9 +97,9 @@ def _matches(row: dict, filters: dict | None) -> bool:
 
 class FakeDB:
     def __init__(self):
-        self.rows: dict[str, list[dict]] = {
+        self.rows: dict[str, list[dict]] = defaultdict(list, {
             "tutor_artifacts": [], "graph_nodes": [], "quiz_attempts": [], "quiz_responses": [],
-        }
+        })
 
     def table(self, name):
         db = self
@@ -145,12 +147,23 @@ class StubGuard:
 @pytest.fixture
 def db(monkeypatch):
     fake = FakeDB()
-    for module in (store, mistakes):
+    for module in (store, mistakes, shelf):
         monkeypatch.setattr(module, "table", fake.table)
+    monkeypatch.setattr(shelf, "existing_guide_ids",
+                        lambda uid, ids: {r["id"] for r in fake.rows["study_guides"] if r["user_id"] == uid} & set(ids))
     monkeypatch.setattr(generation, "enrolled_offering_for_course", lambda uid, cid: "off-cs" if cid == "course-cs" else None)
     monkeypatch.setattr(generation, "session_owned_by", lambda sid, uid, **_: sid == "ses-mine" and uid == ME)
-    monkeypatch.setattr(generation.rag_service, "retrieve_chunks_detailed",
-                        lambda *a, **k: generation.rag_service.Retrieval(chunks=[{"chunk_text": "Recursion needs a base case."}]))
+    # the passages come through the grounding base, which reads the course's
+    # BU code (its index partition) off `courses`
+    fake.rows["courses"] = [{"id": "course-cs", "course_code": "CAS CS 111"}]
+    monkeypatch.setattr(grounding_passages, "table", fake.table)
+    fake.retrievals = []
+
+    def retrieve(query, course_id=None, k=5, *args, **kwargs):
+        fake.retrievals.append({"query": query, "course_id": course_id, "k": k, **kwargs})
+        return rag_service.Retrieval(chunks=[{"id": "c1", "chunk_text": "Recursion needs a base case."}])
+
+    monkeypatch.setattr(rag_service, "retrieve_chunks_detailed", retrieve)
     monkeypatch.setattr(generation, "record_agent_usage", lambda result, **_: result)
     # spec §13 A156: the checks open on the course, and the help rows a make writes on them
     fake.open_checks, fake.help = [], []
@@ -222,6 +235,25 @@ def test_making_an_artifact_seals_it_to_its_row_and_lists_it_back(db, guard, wri
     assert [(a["id"], a["kind"]) for a in listed] == [(art["id"], "example")]
     # the writer read the course's passage, inside the envelope, and the kind's shape outside it
     assert "TASK: make A WORKED EXAMPLE" in writer.prompts[0] and "Recursion needs a base case." in writer.prompts[0]
+
+
+def test_the_passages_come_through_the_grounding_base_for_the_named_reader(db, guard, writer):
+    """The `tutor_artifact` profile: k=6 over the course's index partition
+    (its BU code, never the abstract course id, which matched nothing), the
+    student named as the reader, the class pool included."""
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    assert _make(topic="recursion").status_code == 200
+    [asked] = db.retrievals
+    assert (asked["query"], asked["course_id"], asked["k"]) == ("recursion", "CAS CS 111", 6)
+    assert asked["user_id"] == ME and asked["own_only"] is False and asked["feature"] == "tutor_artifact"
+
+
+def test_a_failed_retrieval_writes_without_passages(db, guard, writer, monkeypatch):
+    monkeypatch.setattr(rag_service, "retrieve_chunks_detailed",
+                        lambda *a, **k: rag_service.Retrieval(chunks=[], failed=True))
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    assert _make().status_code == 200
+    assert "COURSE PASSAGES" not in writer.prompts[0]
 
 
 def test_an_answer_that_does_not_fit_goes_back_once_with_the_problem(db, guard, writer):
@@ -560,3 +592,100 @@ def test_open_check_rungs_are_the_ladders():
     from services.tutor_artifacts.generation import OPEN_CHECK_RUNG
 
     assert OPEN_CHECK_RUNG == {"example": Rung.H4, "trace": Rung.H4, "diagram": Rung.H2, "sheet": Rung.H2}
+
+
+# ── the shelf: what counts toward the cap (services/tutor_artifacts/shelf.py) ──
+
+
+def _ref(db, rid: str, kind: str, content: dict, *, at: int = 0) -> None:
+    """A reference row as a chat stores it (content sealed to its id)."""
+    db.rows["tutor_artifacts"].append({
+        "id": rid, "user_id": ME, "course_id": "course-cs", "kind": kind, "session_id": None,
+        "title": None, "topic": None, "created_at": f"2026-11-30T00:01:{at:02d}+00:00",
+        "content": encryption.encrypt_json(content, bind=encryption.bind("tutor_artifacts", "content", {"id": rid})),
+    })
+
+
+def test_every_reference_kind_has_a_target_reader():
+    from models.tutor_artifact import REF_KINDS
+
+    assert set(shelf._READERS) == set(REF_KINDS)
+
+
+def test_a_reference_whose_target_is_gone_is_not_listed(db, guard):
+    db.rows["study_guides"].append({"id": "g-live", "user_id": ME})
+    db.rows["flashcards"].append({"id": "c-live", "user_id": ME})
+    db.rows["graph_nodes"].append({"id": "n-live", "user_id": ME})
+    _ref(db, "guide-live", "guide", {"guide_id": "g-live"}, at=1)
+    _ref(db, "guide-gone", "guide", {"guide_id": "g-gone"}, at=2)
+    _ref(db, "deck-live", "flashcards", {"topic": "Stacks", "count": 2, "card_ids": ["c-gone", "c-live"]}, at=3)
+    _ref(db, "deck-gone", "flashcards", {"topic": "Queues", "count": 1, "card_ids": ["c-gone"]}, at=4)
+    _ref(db, "practice-gone", "practice", {"concept_ids": ["n-gone"], "concept_name": "Heaps"}, at=5)
+    _ref(db, "practice-live", "practice", {"concept_ids": ["n-live"], "concept_name": "Trees"}, at=6)
+    # a deck that names no cards cannot be checked: it is kept
+    _ref(db, "deck-unknown", "flashcards", {"topic": "Lists", "count": 0, "card_ids": []}, at=7)
+    db.rows["study_guides"].append({"id": "g-gone", "user_id": OTHER})  # someone else's guide is not theirs
+    r = client.get(f"/api/learn/artifacts/{ME}", params={"course_id": "course-cs"})
+    assert r.status_code == 200, r.text
+    assert sorted(a["id"] for a in r.json()["artifacts"]) == ["deck-live", "deck-unknown", "guide-live", "practice-live"]
+    assert len(db.rows["tutor_artifacts"]) == 7  # a list deletes nothing
+
+
+def test_a_target_that_cannot_be_read_keeps_its_references(db, guard, monkeypatch):
+    _ref(db, "guide-1", "guide", {"guide_id": "g-1"})
+    monkeypatch.setattr(shelf, "existing_guide_ids", lambda uid, ids: None)
+    assert [a["id"] for a in store.list_artifacts(ME, "course-cs")] == ["guide-1"]
+
+    def down(name):
+        raise RuntimeError("PostgREST down")
+
+    monkeypatch.setattr(shelf, "table", down)
+    _ref(db, "deck-1", "flashcards", {"topic": "Stacks", "count": 1, "card_ids": ["c-1"]}, at=1)
+    assert shelf.gone(ME, store.list_artifacts(ME, "course-cs")) == set()
+
+
+def test_a_full_shelf_drops_its_dangling_references_and_makes_room(db, guard, writer):
+    for i in range(store.PER_COURSE_MAX - 2):
+        db.rows["tutor_artifacts"].append({"id": f"x{i}", "user_id": ME, "course_id": "course-cs", "kind": "sheet"})
+    db.rows["study_guides"].append({"id": "g-live", "user_id": ME})
+    _ref(db, "guide-live", "guide", {"guide_id": "g-live"})
+    _ref(db, "guide-gone", "guide", {"guide_id": "g-deleted"}, at=1)
+    writer.answers.append(E2E_TUTOR_ARTIFACTS["example"])
+    res = _make()
+    assert res.status_code == 200, res.text
+    ids = {r["id"] for r in db.rows["tutor_artifacts"]}
+    assert "guide-gone" not in ids and "guide-live" in ids
+    assert len(ids) == store.PER_COURSE_MAX
+
+
+def test_a_full_shelf_of_live_artifacts_says_where_to_delete(db, guard, writer):
+    for i in range(store.PER_COURSE_MAX - 1):
+        db.rows["tutor_artifacts"].append({"id": f"x{i}", "user_id": ME, "course_id": "course-cs", "kind": "sheet"})
+    db.rows["study_guides"].append({"id": "g-live", "user_id": ME})
+    _ref(db, "guide-live", "guide", {"guide_id": "g-live"})
+    with pytest.raises(TutorArtifactError) as raised:
+        store.assert_room(ME, "course-cs")
+    assert raised.value.status == 409 and raised.value.reason == "full"
+    assert "Open Artifacts and delete one" in raised.value.detail
+    assert len(db.rows["tutor_artifacts"]) == store.PER_COURSE_MAX  # nothing live is ever dropped
+
+
+def test_a_hidden_sections_rows_are_not_on_the_shelf(db, guard, monkeypatch):
+    for i in range(store.PER_COURSE_MAX):
+        db.rows["tutor_artifacts"].append({"id": f"d{i}", "user_id": ME, "course_id": "course-cs", "kind": "flashcards"})
+    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: key == "hide_study")
+    store.assert_room(ME, "course-cs")  # sixty decks, none of them on the shelf while Study is hidden
+    monkeypatch.setattr("services.feature_flags.flag_on", lambda key, uid: False)
+    with pytest.raises(TutorArtifactError):
+        store.assert_room(ME, "course-cs")
+
+
+def test_deleting_a_reference_removes_only_the_reference(db, guard):
+    db.rows["study_guides"].append({"id": "g-1", "user_id": ME})
+    _ref(db, "guide-1", "guide", {"guide_id": "g-1"})
+    # someone else asking (past require_self, which the route test above pins) finds no such artifact
+    assert client.delete("/api/learn/artifacts/guide-1", params={"user_id": OTHER}).status_code == 404
+    assert [r["id"] for r in db.rows["tutor_artifacts"]] == ["guide-1"]
+    assert client.delete("/api/learn/artifacts/guide-1", params={"user_id": ME}).json() == {"deleted": True}
+    assert db.rows["tutor_artifacts"] == [] and db.rows["study_guides"] == [{"id": "g-1", "user_id": ME}]
+    assert client.delete("/api/learn/artifacts/guide-1", params={"user_id": ME}).status_code == 404

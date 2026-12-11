@@ -33,10 +33,11 @@
   color-scheme: light;
 }
 .ob-root :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Headings take focus so a screen reader starts there. After a click they
- * draw no ring; after a key (Enter, Esc, Back pressed from the keyboard) the
- * :focus-visible ring above still shows where focus went. */
-.ob-root [data-screen-heading]:focus:not(:focus-visible),
+/* Headings take focus so a screen reader starts there. A heading is not a
+ * control (tabindex -1, never in the Tab order), so it draws no ring, after a
+ * click or a key: the next Tab lands on the screen's first control, which
+ * shows the :focus-visible ring above. */
+.ob-root [data-screen-heading]:focus { outline: none; }
 .ob-root [data-focus-quiet]:focus:not(:focus-visible) { outline: none; }
 
 /* ── Stage layers ─────────────────────────────────────────────── */

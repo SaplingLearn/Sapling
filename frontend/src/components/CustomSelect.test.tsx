@@ -10,7 +10,7 @@ import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import { CustomSelect } from "./CustomSelect";
+import { CustomSelect, clipBox } from "./CustomSelect";
 
 afterEach(cleanup);
 
@@ -118,5 +118,39 @@ describe("CustomSelect — keyboard and screen reader (spec §13 A135)", () => {
     fireEvent.click(screen.getByRole("option", { name: "MATH 210" }));
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole("listbox")).toBeTruthy();
+  });
+});
+
+describe("clipBox: a pinned bar is a floor", () => {
+  function box(el: HTMLElement, top: number, bottom: number) {
+    el.getBoundingClientRect = () => ({ top, bottom, height: bottom - top, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  }
+
+  it("ends the room below at the top of a data-overlay-floor under the trigger", () => {
+    const trigger = document.createElement("div");
+    const bar = document.createElement("div");
+    bar.setAttribute("data-overlay-floor", "");
+    document.body.append(trigger, bar);
+    box(trigger, 500, 540);
+    box(bar, 640, 720);
+    expect(clipBox(trigger).bottom).toBe(640);
+    trigger.remove();
+    bar.remove();
+  });
+
+  it("ignores a floor above the trigger, and a hidden one", () => {
+    const trigger = document.createElement("div");
+    const above = document.createElement("div");
+    const hidden = document.createElement("div");
+    above.setAttribute("data-overlay-floor", "");
+    hidden.setAttribute("data-overlay-floor", "");
+    document.body.append(trigger, above, hidden);
+    box(trigger, 500, 540);
+    box(above, 100, 160);
+    box(hidden, 700, 700);
+    expect(clipBox(trigger).bottom).toBe(window.innerHeight);
+    trigger.remove();
+    above.remove();
+    hidden.remove();
   });
 });

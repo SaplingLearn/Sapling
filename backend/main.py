@@ -34,7 +34,8 @@ from services import log_privacy  # noqa: E402
 
 log_privacy.install()
 
-from routes import graph, learn, learn_loop, learn_plans, quiz, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
+from routes import graph, learn, learn_loop, learn_plans, quiz, quiz_v2, calendar, social, extract, auth, documents, flashcards, study_guide, feedback, careers, onboarding, gradebook, gradescope, notes, academics, gamification
+from routes import promo_card
 from routes.profile import router as profile_router
 from routes.tutor_artifacts import router as tutor_artifacts_router
 from routes.auth_handoff import router as auth_handoff_router
@@ -46,6 +47,7 @@ from routes.admin_documents import router as admin_documents_router
 from routes.admin_check_items import router as admin_check_items_router
 from routes.admin_jobs import router as admin_jobs_router
 from routes.admin_llm import router as admin_llm_router
+from routes.admin_promos import router as admin_promos_router
 from routes.admin_journal import router as admin_journal_router
 from routes.admin_email import router as admin_email_router
 from routes.admin_accounts import router as admin_accounts_router
@@ -288,7 +290,7 @@ async def _start(stack: AsyncExitStack) -> None:
     # so their decision.shadow + llm_usage rows reach the event drain, then close
     # the Jev clients. Registered after the events worker and the tutor-router
     # drain, so both run before either of those stops. No-ops when Jev never ran
-    # (JEV_ENABLED=false).
+    # (function mode, or no TYPESAFE_API_KEY).
     from agents import _jev
     from services import learning_decisions
     stack.push_async_callback(_jev.aclose_clients)
@@ -425,6 +427,9 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         rid,
         code=getattr(exc, "code", None),
         machine_detail=getattr(exc, "machine_detail", None),
+        # spec quiz-v2 §7: present only when the raise site states it, so
+        # every pre-quiz-v2 error body is byte-identical.
+        retryable=getattr(exc, "retryable", None),
     )
     # Preserve headers the raise site set (e.g. Retry-After on a 429) —
     # dropping them would strip the only machine-readable part of a
@@ -609,6 +614,15 @@ app.include_router(
 # checks ownership in code (require_self; a plan is read by its owner's id).
 app.include_router(learn_plans.router, prefix="/api/learn/plans", dependencies=_SVC)
 app.include_router(quiz.router,       prefix="/api/quiz", dependencies=nav_feature_gate("/api/quiz"))
+# docs/design/quiz-v2.md: the quiz a student takes at /quiz. No flag: it is
+# the quiz. /api/quiz above stays mounted because the Tutor's in-chat quiz,
+# its practice exam and the chat Practice pane still run on those endpoints.
+# The longer prefix is matched first whatever the mount order.
+app.include_router(
+    quiz_v2.router,
+    prefix="/api/quiz/v2",
+    dependencies=nav_feature_gate("/api/quiz/v2"),
+)
 app.include_router(calendar.router,    prefix="/api/calendar", dependencies=nav_feature_gate("/api/calendar"))
 # Social stays service role until step 2e: room_messages has no policies or
 # grants yet, and invite-code join / owner transfer / room teardown /
@@ -628,6 +642,7 @@ app.include_router(study_guide.router, prefix="/api/study-guide", dependencies=n
 app.include_router(study_router,       prefix="/api/study", dependencies=nav_feature_gate("/api/study"))
 app.include_router(feedback.router,    prefix="/api")
 app.include_router(careers.router,     prefix="/api/careers", dependencies=_SVC)  # public; job_applications is service-only
+app.include_router(promo_card.router,  prefix="/api/card", dependencies=_SVC)  # /card launch QR; promo_* are service-only
 app.include_router(onboarding.router,  prefix="/api/onboarding")
 app.include_router(profile_router,     prefix="/api/profile")
 # Mounted BEFORE admin_router so its specific /flags paths win over any
@@ -643,6 +658,7 @@ app.include_router(admin_account_sync_router, prefix="/api/admin/accounts", depe
 app.include_router(admin_jobs_router,  prefix="/api/admin/jobs", dependencies=_ADMIN_SVC)
 # #119: per-user LLM budgets + the outage-drill state. Before admin_router.
 app.include_router(admin_llm_router,   prefix="/api/admin/llm", dependencies=_ADMIN_SVC)
+app.include_router(admin_promos_router, prefix="/api/admin/promos", dependencies=_ADMIN_SVC)  # promo_* are service-only
 # The Sapling Journal's admin (articles incl. drafts, upsert, delete). Before admin_router.
 app.include_router(admin_journal_router, prefix="/api/admin/journal", dependencies=_ADMIN_SVC)
 app.include_router(admin_router,       prefix="/api/admin", dependencies=_ADMIN_SVC)

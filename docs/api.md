@@ -18,6 +18,9 @@ Every route is mounted under `/api/<name>` in `backend/main.py`. Unless noted, r
 
 - `POST` `/api/quiz/generate` — Generate an adaptive quiz
 - `POST` `/api/quiz/submit` — Submit answers and update mastery
+- `POST` `/api/quiz/v2/sessions` — Open a quiz v2 session and start writing it (`docs/design/quiz-v2.md` §6.1)
+- `GET` `/api/quiz/v2/sessions/{session_id}/events` — Follow its generation (SSE)
+- `POST` `/api/quiz/v2/items/{item_id}/answer` — Grade one v2 answer and commit its evidence
 
 **Flashcards**
 
@@ -496,7 +499,7 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 
 </details>
 
-<details><summary><code>/api/quiz</code> (7)</summary>
+<details><summary><code>/api/quiz</code> (8)</summary>
 
 - `GET /api/quiz/attempts`
 - `GET /api/quiz/attempts/{attempt_id}`
@@ -504,7 +507,53 @@ Generated from the app's OpenAPI schema (`app.openapi()` in `backend/main.py`) o
 - `POST /api/quiz/attempts/{attempt_id}/answer`
 - `GET /api/quiz/config`
 - `POST /api/quiz/generate`
+- `GET /api/quiz/plan`
 - `POST /api/quiz/submit`
+
+</details>
+
+<details><summary><code>/api/quiz/v2</code> (30)</summary>
+
+Quiz v2 (`docs/design/quiz-v2.md` §7), the quiz a student takes at `/quiz`.
+No flag. Under the `hide_quiz` nav gate, with one exemption: `GET
+/resume`, which the Study hub's "Resume quiz" card reads on a surface Quiz
+does not own.
+
+Errors use the #540 envelope with a `retryable` field (§7); the code enum is
+`services/quiz_v2/errors.py::QuizV2ErrorCode`, and whether a failure is worth
+retrying is a property of the code, not of the raise site.
+
+- `GET /api/quiz/v2/config` — the 26 types, presets and lengths (no user data)
+- `GET /api/quiz/v2/setup` — concept tiles, read from the learner model
+- `GET /api/quiz/v2/reviews` — what is due to be tested again, for the quiz home's "Due for review" card
+- `POST /api/quiz/v2/sessions` — open a session: plans it, writes its row and answers `{session_id, wanted}` before any question exists; the questions are written after the response
+- `GET /api/quiz/v2/sessions/{session_id}/events` — **SSE**: the generation replayed from the start and then followed; four `status` steps, a `question_ready` per verified question, then `ready` or `error`
+- `GET /api/quiz/v2/sessions/{session_id}/items` — the questions written so far; **no keys**
+- `GET /api/quiz/v2/sessions/{session_id}` — render or resume; **no keys** for unanswered items
+- `POST /api/quiz/v2/sessions/{session_id}/start`
+- `POST /api/quiz/v2/sessions/{session_id}/retry` — the retry set (§9.3)
+- `POST /api/quiz/v2/sessions/{session_id}/complete` — claim-once
+- `POST /api/quiz/v2/sessions/{session_id}/abandon`
+- `GET /api/quiz/v2/resume` — the newest resumable session (exempt from `hide_quiz`)
+- `GET /api/quiz/v2/history`
+- `GET /api/quiz/v2/history/{session_id}` — keys revealed; the session is over
+- `POST /api/quiz/v2/items/{item_id}/answer` — grade, commit evidence, then reveal
+- `POST /api/quiz/v2/items/{item_id}/hint` — H1–H3 only, leak-checked
+- `POST /api/quiz/v2/items/{item_id}/skip` — unlocks after three hints, or at once with the student's "Skip anytime" setting
+- `PATCH /api/quiz/v2/sessions/{session_id}/progress` — keep the answer being written (body `{item_id, draft, wager?, version?}`), restored as `session.draft` on the next read; an empty draft clears it
+- Stale tabs: a session carries `version`, moved on by each answer and skip and returned with them. A write that sends an older `version` is refused with 409 `QUIZ_V2_STALE` (`detail.version` is the current one); a write that sends none is not checked
+- `GET /api/quiz/v2/sessions/{session_id}/hub-delta?tz_offset_min=` — what a finished quiz changed on the Study hub: `{session_id, seen, activity, concepts[{concept_id, name, before, after}], minutes{before, after}, reviews_added}`; 404 unless the session is the student's and completed
+- `POST /api/quiz/v2/sessions/{session_id}/hub-delta/seen` — the hub has played that update
+- `GET /api/quiz/v2/prefs` — the student's own quiz settings: `{skip_anytime}`
+- `PATCH /api/quiz/v2/prefs` — set them (body `{skip_anytime: bool}`)
+- `POST /api/quiz/v2/items/{item_id}/self-assess` — for `ungraded`; never evidence
+- `POST /api/quiz/v2/items/{item_id}/dialogue` — one turn, up to six: `{text, transcript?}` → `{reply, turn, remaining, can_continue}`. `transcript` is the conversation before this turn, context for the classmate only; `reply` is empty when none came back
+- `POST /api/quiz/v2/items/{item_id}/report`
+- `GET /api/quiz/v2/items/{item_id}/source` — the material the question was written from, for the study-guide drawer
+- `POST /api/quiz/v2/source-sets` — Practice from your files (§6.8)
+- `GET /api/quiz/v2/source-sets` — the student's own sets
+- `GET /api/quiz/v2/source-sets/{set_id}`
+- `PATCH /api/quiz/v2/source-sets/{set_id}` — which blueprint questions to practise
 
 </details>
 

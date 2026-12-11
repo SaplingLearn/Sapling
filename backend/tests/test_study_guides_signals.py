@@ -12,6 +12,7 @@ import pytest
 
 from learning import params
 from services.encryption import encrypt_json
+from services.grounding import learner
 from services.study_guides import signals
 from services.tool_signals import Expect
 
@@ -70,13 +71,15 @@ class _DB:
 @pytest.fixture
 def db(monkeypatch):
     fake = _DB()
-    monkeypatch.setattr(signals, "table", fake.table)
+    # The reads are the grounding base's learner reader (the `study_guide`
+    # profile): it is the module that looks these names up.
+    monkeypatch.setattr(learner, "table", fake.table)
 
     async def report(tool, **kwargs):
         fake.reports.append({"tool": tool, **kwargs})
         return False
 
-    monkeypatch.setattr(signals, "report_empty_result_async", report)
+    monkeypatch.setattr(learner, "report_empty_result_async", report)
 
     def read_states(user_id, node_ids, now=None):
         """learner_state, the skill's source (spec §13 A160): `fake.states`
@@ -87,7 +90,7 @@ def db(monkeypatch):
         }
 
     fake.states = {}
-    monkeypatch.setattr(signals, "read_states", read_states)
+    monkeypatch.setattr(learner, "read_states", read_states)
     return fake
 
 
@@ -158,7 +161,7 @@ def test_the_mastery_read_filters_on_nothing_the_schema_cannot_store(db, monkeyp
 
         return _Recording()
 
-    monkeypatch.setattr(signals, "table", recording)
+    monkeypatch.setattr(learner, "table", recording)
     run(signals.askills(ME, COURSE))
 
     assert seen == [{"user_id": f"eq.{ME}", "course_id": f"eq.{COURSE}"}]
@@ -250,10 +253,10 @@ def test_a_digest_that_does_not_decrypt_is_skipped_with_a_warning(db, caplog):
     db.digest("n1", common_mistakes=["Never read"])
     db.digest("n2", common_mistakes=["Forgets the base case"])
     db.rows["quiz_context"][0]["context_json"] = "bm90IGNpcGhlcnRleHQgYXQgYWxsLCBqdXN0IGJhc2U2NCB0ZXh0"
-    with caplog.at_level(logging.WARNING, logger=signals.logger.name):
+    with caplog.at_level(logging.WARNING, logger=learner.logger.name):
         found = run(signals.amistakes(ME, COURSE, ["Pointers", "Recursion"]))
     assert found == [signals.QuizMistake(id="m1", concept="Recursion", text="Forgets the base case")]
-    warnings = [r for r in caplog.records if r.name == signals.logger.name]
+    warnings = [r for r in caplog.records if r.name == learner.logger.name]
     assert len(warnings) == 1 and warnings[0].exc_info is None
     assert db.reports[-1]["count"] == 2
 

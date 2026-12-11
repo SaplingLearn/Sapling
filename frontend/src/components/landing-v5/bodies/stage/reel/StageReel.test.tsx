@@ -32,6 +32,11 @@ describe('the reel’s hold', () => {
     expect(held.contains(screen.getByTestId('squirrel-dashboard'))).toBe(true);
   });
 
+  it('leaves the squirrel on the frame’s edge unclickable: it must not bounce there', () => {
+    render(<StageReel />);
+    expect(screen.getByTestId('squirrel-dashboard')).toHaveClass('pointer-events-none');
+  });
+
   it('has an empty runway after the held block, inside the section', () => {
     render(<StageReel />);
     const runway = screen.getByTestId('landing-reel-hold');

@@ -68,10 +68,19 @@ BUCKETS: dict[str, frozenset[str]] = {
         "document_uploads",
         "llm_budgets",
         "ai_tiers", "user_ai_plans",  # 20261207205241_ai_plans.sql
+        "promo_cards", "promo_card_claims",  # 20261210224323_promo_cards.sql
         "journal_articles",  # 20261210040046_journal_articles.sql (public reads go through the backend)
         "rate_limit_hits", "feature_flags_version",  # #117
         "app_leases",  # #117 wave 3 (stateless_locks)
         "tutor_pending_sessions",  # #117 stateless_tutor_sessions
+        # Quiz v2 (docs/design/quiz-v2.md §3): the student's quizzes are
+        # read and written only by the backend, as quiz_attempts is.
+        "quiz_v2_sessions", "quiz_v2_items", "quiz_v2_item_responses",
+        "quiz_v2_item_events", "quiz_v2_source_sets", "quiz_v2_blueprints",
+        # §3.5b: a chunk profile describes a chunk, so it inherits that
+        # chunk's privacy — a profile of a withdrawn chunk would be a
+        # description of material its uploader revoked (#629/#630).
+        "chunk_profiles",
         "legal_acceptances",  # onboarding: Terms / Privacy versions accepted
         "email_alert_suppressions",  # #890 ops-alert unsubscribes
         # The learning loop (spec §13 A148, 20261109032302_learning_loop_rls.sql):
@@ -690,7 +699,7 @@ def test_course_chunks_direct_read_stays_inside_the_readers_school(two_schools):
     assert _chunks(two_schools) == {"rlsp-cc-catalog"}
     # Who uploaded a chunk is no longer a student's to read or to filter on
     # (20261203211919, audit L2), so the coverage count quiz grounding makes
-    # (services/quiz/grounding.py::_course_chunk_coverage) runs as the service
+    # (services/grounding/passages.py::course_chunk_coverage) runs as the service
     # role. There its filter is the whole rule: the course code's shared rows
     # plus the student's own, the other school's shared row included, exactly
     # as with `db_user_scope` off.

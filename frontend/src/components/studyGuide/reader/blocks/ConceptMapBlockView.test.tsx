@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * W7.9: concept-map "Quiz this concept" is a Quiz deep link (`topic` + `start=1`),
+ * W7.9: concept-map "Quiz this concept" is a Quiz deep link (the guide's course),
  * not a tutor Ask prompt; hidden under `hide_quiz`.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -57,20 +57,23 @@ afterEach(() => {
 });
 
 describe("guideConceptQuizHref", () => {
-  it("deep-links the concept name with start=1 and returns to the guide", () => {
-    expect(guideConceptQuizHref("guide-9", "Recursion")).toBe(
-      "/quiz?topic=Recursion&from=link&return=%2Fstudy%2Fguide%2Fguide-9&start=1",
+  it("opens the quiz for the guide's course and returns to the guide", () => {
+    // A concept map carries names and the quiz takes ids: the link names the
+    // course, and does not start a quiz the student did not choose.
+    expect(guideConceptQuizHref("guide-9", "c1")).toBe(
+      "/quiz?course=c1&from=link&return=%2Fstudy%2Fguide%2Fguide-9",
     );
   });
 });
 
 describe("ConceptMapBlockView Quiz this concept (W7.9)", () => {
-  it("offers Quiz this concept as a start=1 link, not a tutor prompt", () => {
+  it("offers Quiz this concept as a link into the course's quiz, not a tutor prompt", () => {
     const guide = fixtureGuide({ id: "g-abc" });
     render(view(guide));
     fireEvent.click(screen.getByTestId("guide-concept-cm1-1"));
     const quiz = screen.getByTestId("guide-concept-quiz-cm1");
-    expect(quiz).toHaveAttribute("href", guideConceptQuizHref("g-abc", "Recursion"));
+    expect(quiz).toHaveAttribute("href", guideConceptQuizHref("g-abc", guide.course_id));
+    expect(quiz.getAttribute("href")).toContain(`course=${guide.course_id}`);
     expect(quiz).toHaveTextContent("Quiz this concept");
     expect(screen.queryByText("Quiz me on this")).toBeNull();
     expect(screen.getByTestId("guide-concept-prompt-cm1-0")).toHaveTextContent("Explain it a simpler way");

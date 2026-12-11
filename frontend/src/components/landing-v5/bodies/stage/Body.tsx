@@ -107,6 +107,7 @@ import type { ActPort } from '../../kit/constellationParts';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
 import type { Post } from '@/lib/landing/content';
 import { cn } from '@/lib/cn';
+import { PhoneSteps } from './phone/PhoneSteps';
 import { PinnedLoop } from './PinnedLoop';
 import { GROUND_FADE, PIN_PULL_UP } from './pinnedParts';
 import { StackedLoop } from './StackedLoop';
@@ -117,7 +118,7 @@ import { StageJournal } from './tail/StageJournal';
 import bands from './bands.module.css';
 import { HALF_SEAMS } from './seams';
 import { TRACK_HEIGHT } from './steps';
-import { HIDE_IF_PINS, SHOW_IF_PINS, usePinnedLoop } from './usePinnedLoop';
+import { HIDE_IF_PINS, SHOW_IF_PINS, usePhoneLanding, usePinnedLoop } from './usePinnedLoop';
 import { useStageCheck } from './useStageQuiz';
 
 /** The ending, calling back to the week the stage told. */
@@ -142,6 +143,7 @@ type StageBodyProps = BodyProps & { posts?: Post[] };
 
 export function Body({ onBeta, ctaLabel, footer, posts = [] }: StageBodyProps) {
   const pinned = usePinnedLoop();
+  const phone = usePhoneLanding();
   // One quiz for the page (and one recording of it, until the visitor
   // takes theirs): the pinned stage and the stacked page are the same
   // stage at two window sizes, so crossing the pin keeps the answers.
@@ -150,12 +152,22 @@ export function Body({ onBeta, ctaLabel, footer, posts = [] }: StageBodyProps) {
   const act = useRef<ActPort | null>(null);
   return (
     <>
-      <Constellation skipTo="loop" runway="short" handoff="frame" port={act} />
-      {pinned ? (
+      {/* A phone draws one section of its own (phone/) for both: the five
+          steps as cards swiped sideways, the first the semester's map, with
+          nothing pinned. Until hydration says which window this is, CSS
+          shows one build. */}
+      {!phone && (
+        <div className="contents max-sm:hidden">
+          <Constellation skipTo="loop" runway="short" handoff="frame" port={act} />
+        </div>
+      )}
+      {/* Its foot fades into the sand band under it (bands.sandLead). */}
+      <PhoneSteps className={cn('sm:hidden', bands.sandLead)} />
+      {phone ? null : pinned ? (
         <PinnedLoop next={AFTER_LOOP} check={check} act={act} />
       ) : (
         <>
-          <StackedLoop check={check} className={HIDE_IF_PINS} />
+          <StackedLoop check={check} className={cn(HIDE_IF_PINS, 'max-sm:hidden')} />
           {/* Until the pinned stage replaces it: the pinned section's height
               and pull, on a window that will pin, so the page never changes
               height. */}
@@ -166,7 +178,9 @@ export function Body({ onBeta, ctaLabel, footer, posts = [] }: StageBodyProps) {
           here. (The map turning into Exam 2's study guide, ready/ExamReady,
           is not on the page: the features' deck has the study guide's card.) */}
       <div className={bands.sand}>
-        <div id={AFTER_LOOP} className={GROUND_FADE}>
+        {/* The moss fade carries the pinned stage's foot into the band; a
+            phone has no such stage, so its band starts from the paper. */}
+        <div id={AFTER_LOOP} className={cn(GROUND_FADE, 'max-sm:[background:none]')}>
           <StageReel />
         </div>
       </div>

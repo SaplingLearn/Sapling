@@ -23,7 +23,7 @@ const FONT_WEIGHTS = { thin: "100", extralight: "200", light: "300", normal: "40
 // Inline sizes and radii were mostly numbers; a test expecting "13px" should
 // see 13px whether the class says text-md or text-[13px].
 const TOKEN_PX = Object.fromEntries(
-  [...fs.readFileSync(path.join(root, "src/styles/tokens.css"), "utf8").matchAll(/^\s*--((?:fs|r)-[a-z0-9]+):\s*(\d+px);/gm)].map((m) => [m[1], m[2]]),
+  [...fs.readFileSync(path.join(root, "src/styles/tokens.css"), "utf8").matchAll(/^\s*--((?:fs|r)-[a-z0-9-]+):\s*(\d+px);/gm)].map((m) => [m[1], m[2]]),
 );
 
 function unescapeSelector(sel) {
@@ -52,7 +52,7 @@ export async function buildClassMap() {
       v = v.replace(/^calc\((-?[\d.]+px)\s*\*\s*-1\)$/, (_, x) => `-${x}`);
       v = v.replace(/var\(--tw-border-style\)/g, "solid");
       v = v.replace(/var\(--font-weight-([a-z]+)\)/g, (m, w) => FONT_WEIGHTS[w] ?? m);
-      v = v.replace(/var\(--(fs|r)-([a-z0-9]+)\)/g, (m, kind, n) => TOKEN_PX[`${kind}-${n}`] ?? m);
+      v = v.replace(/var\(--(fs|r)-([a-z0-9-]+)\)/g, (m, kind, n) => TOKEN_PX[`${kind}-${n}`] ?? m);
       if (d[1] === "opacity" && /%$/.test(v)) v = String(parseFloat(v) / 100);
       if (d[1].startsWith("--tw-")) continue;
       const logical = /^(padding|margin)-(block|inline)$/.exec(d[1]);

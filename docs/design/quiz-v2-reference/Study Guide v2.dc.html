@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<script src="sapling-graph.js"></script>
+<style>
+@font-face{font-family:'Aleo';src:url(assets/fonts/Aleo-variable.woff2) format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:'Aleo';src:url(assets/fonts/Aleo-variable-italic.woff2) format('woff2');font-weight:100 900;font-style:italic;font-display:swap}
+@font-face{font-family:'SUSE';src:url(assets/fonts/SUSE-variable.woff2) format('woff2');font-weight:100 900;font-display:swap}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:#faf8f3}
+button{font-family:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+a{color:#445D22}a:hover{color:#384E19}
+</style>
+</helmet>
+<div data-screen-label="10 – Study Guide – Meiosis with quiz additions" style="width:1440px;height:900px;display:flex;flex-direction:row;overflow:hidden;position:relative;background:#faf8f3;color:#1a1814;font-family:'SUSE',system-ui,sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased">
+  <dc-import name="SideNav" active="/study" hint-size="200px,900px" style="height:100%;flex-shrink:0"></dc-import>
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column;position:relative">
+    <main style="flex:1;overflow-y:auto;min-width:0;position:relative">
+      <div style="display:flex;flex-direction:column;min-height:100%;background:#faf8f3">
+        <header style="display:flex;align-items:flex-end;justify-content:space-between;padding:22px 32px 16px;border-bottom:1px solid rgba(42,39,31,0.10);background:#faf8f3;position:sticky;top:0;z-index:5">
+          <div><h1 style="margin:0;font-family:'Aleo',georgia,serif;letter-spacing:-0.015em;line-height:1.15;font-size:30px;font-weight:500">Study</h1></div>
+          <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap">
+            <div role="group" aria-label="View mode" style="display:inline-flex;background:#ebe6dc;border-radius:999px;padding:3px;gap:2px">
+              <button type="button" aria-pressed="true" title="The full guide" style="padding:7px 15px;font-size:13px;font-weight:600;border-radius:999px;background:#445D22;color:#fff">Read</button>
+              <button type="button" aria-pressed="false" title="One line per passage, blocks kept" style="padding:7px 15px;font-size:13px;font-weight:500;border-radius:999px;color:#3f3b31">Skim</button>
+            </div>
+            <a href="Quiz Setup.dc.html#s-section" data-quiz-focus="" style="display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:6px;font-size:13px;font-weight:600;white-space:nowrap;background:#445D22;color:#fff;text-decoration:none" style-hover="filter:brightness(1.05);color:#fff"><img src="assets/icons/white/bulb.svg" alt="" width="14" height="14" style="display:block;flex-shrink:0">Quiz this concept</a>
+            <button type="button" aria-label="Review AI guidelines" style="display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 12px;background:#f4f1ea;border:1px solid rgba(42,39,31,0.10);border-radius:999px;font-size:12px;color:#3f3b31;font-weight:500;letter-spacing:0.02em;line-height:1.2;white-space:nowrap"><span aria-hidden="true" style="font-size:10px;opacity:0.85">✦</span>AI-assisted</button>
+            <a href="#" style="display:inline-flex;align-items:center;height:40px;padding:0 14px;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;flex-shrink:0;border-radius:6px;border:1px solid rgba(42,39,31,0.10);background:#fdfcf9;color:#1a1814;text-decoration:none" style-hover="border-color:rgba(42,39,31,0.18);background:#f4f1ea"><img src="assets/icons/ink/chevron-left.svg" alt="" width="12" height="12" style="display:block;flex-shrink:0"> Study Guides</a>
+          </div>
+        </header>
+
+        <div style="width:100%;max-width:1180px;margin:0 auto;padding:20px 32px 56px;display:flex;flex-direction:column;gap:18px">
+          <div style="display:flex;flex-wrap:wrap;gap:36px;align-items:flex-start">
+            <article style="flex:999 1 540px;min-width:0;padding-top:10px;display:flex;flex-direction:column;gap:26px;font-family:'Aleo',georgia,serif;font-size:17px;line-height:1.7;color:#1a1814">
+              <header style="display:flex;flex-direction:column;gap:16px;padding-bottom:26px;border-bottom:1px solid rgba(42,39,31,0.10)">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px">
+                  <h2 style="flex:1;min-width:0;margin:0;font-family:'Aleo',georgia,serif;letter-spacing:-0.015em;font-size:52px;font-weight:400;line-height:1.04;color:#1a1814">Meiosis</h2>
+                  <div style="position:relative;flex:none;margin-top:4px">
+                    <button type="button" aria-label="More actions for this guide" style="width:44px;height:44px;display:grid;place-items:center;border-radius:10px;color:#3f3b31" style-hover="background:#ebe6dc;color:#1a1814"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><circle cx="19" cy="12" r="2"></circle></svg></button>
+                  </div>
+                </div>
+                <p style="margin:0;max-width:58ch;font-style:italic;font-size:19px;line-height:1.5;color:#3f3b31">How one diploid cell becomes four haploid cells, and where the stages are easy to mix up.</p>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-family:'SUSE',system-ui,sans-serif">
+                  <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#f7e6d8;color:#b4562c;border:1px solid transparent"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.5 7L22 11.5l-7.5 2.5L12 22l-2.5-8L2 11.5 9.5 9z"></path></svg>AI generated</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#f2f6ee;color:#49671d;border:1px solid #c5d7b2">Exam prep</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#ebe6dc;color:#3f3b31;border:1px solid rgba(42,39,31,0.10)">Standard</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#f5d8d3;color:#a83a3a;border:1px solid transparent">Midterm 2 in 9 days</span>
+                  <span style="font-size:13px;color:#6f6857">4 sources · about 12 min</span>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:10px;padding:16px 18px;border-radius:10px;background:#f4f1ea;font-family:'SUSE',system-ui,sans-serif;line-height:1.45">
+                  <div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px">
+                    <span style="font-size:14px;font-weight:700">How this guide spends its space</span>
+                    <span style="font-size:13px;color:#6f6857">More room where you are weakest</span>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:10px">
+                    <div role="img" aria-label="Share of the guide per section" style="display:flex;gap:3px;height:12px">
+                      <span style="flex:25 1 0;min-width:4px;border-radius:4px;background:#b25855"></span>
+                      <span style="flex:40 1 0;min-width:4px;border-radius:4px;background:#b25855"></span>
+                      <span style="flex:25 1 0;min-width:4px;border-radius:4px;background:#b25855"></span>
+                      <span style="flex:10 1 0;min-width:4px;border-radius:4px;background:#3a7d4e"></span>
+                    </div>
+                    <ul style="display:flex;flex-wrap:wrap;gap:6px 18px;margin:0;padding:0;list-style:none;font-size:13px;font-weight:700">
+                      <li style="display:inline-flex;align-items:center;gap:6px;color:#a83a3a"><span style="flex:none;width:10px;height:10px;border-radius:3px;background:#b25855"></span>What meiosis does · Struggling</li>
+                      <li style="display:inline-flex;align-items:center;gap:6px;color:#a83a3a"><span style="flex:none;width:10px;height:10px;border-radius:3px;background:#b25855"></span>Prophase I · Struggling</li>
+                      <li style="display:inline-flex;align-items:center;gap:6px;color:#a83a3a"><span style="flex:none;width:10px;height:10px;border-radius:3px;background:#b25855"></span>Meiosis I and meiosis II · Struggling</li>
+                      <li style="display:inline-flex;align-items:center;gap:6px;color:#49671d"><span style="flex:none;width:10px;height:10px;border-radius:3px;background:#3a7d4e"></span>Mitosis basics · Mastered</li>
+                    </ul>
+                  </div>
+                </div>
+              </header>
+
+              <div role="note" style="display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border-radius:16px;background:#dfe9ef;font-family:'SUSE',system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1a1814">
+                <span aria-hidden="true" style="flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:#fdfcf9"><img src="assets/icons/info/bulb.svg" alt="" width="15" height="15" style="display:block"></span>
+                <p style="margin:0;max-width:66ch;text-wrap:pretty">You mixed up sister chromatids and homologous chromosomes. Sister chromatids are identical copies joined at the centromere; homologous chromosomes are a matched pair, one from each parent.</p>
+              </div>
+
+              <section aria-label="Key takeaways" style="display:flex;flex-direction:column;gap:10px">
+                <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">If you only remember three things</span>
+                <ol style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column">
+                  <li style="display:flex;gap:18px;align-items:baseline;padding:4px 0 14px;border-bottom:1px solid rgba(42,39,31,0.10);font-size:18px;line-height:1.45"><span style="flex:none;width:34px;font-size:28px;line-height:1;color:#60842c">1</span><span>Meiosis copies DNA once and divides twice, so four cells end up with half the chromosomes each.</span></li>
+                  <li style="display:flex;gap:18px;align-items:baseline;padding:14px 0;border-bottom:1px solid rgba(42,39,31,0.10);font-size:18px;line-height:1.45"><span style="flex:none;width:34px;font-size:28px;line-height:1;color:#60842c">2</span><span>Homologous chromosomes separate in meiosis I. Sister chromatids separate in meiosis II.</span></li>
+                  <li style="display:flex;gap:18px;align-items:baseline;padding:14px 0;font-size:18px;line-height:1.45"><span style="flex:none;width:34px;font-size:28px;line-height:1;color:#60842c">3</span><span>Crossing over in prophase I is why the four cells are genetically different.</span></li>
+                </ol>
+              </section>
+
+              <section id="guide-section-1" style="display:flex;flex-direction:column;gap:22px;padding-top:26px;border-top:1px solid rgba(42,39,31,0.18)">
+                <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between">
+                  <div style="display:flex;align-items:baseline;gap:16px;min-width:0"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:13px;color:#6f6857">01</span><h3 style="margin:0;font-family:'Aleo',georgia,serif;font-size:30px;font-weight:600;line-height:1.2">What meiosis does</h3></div>
+                  <div style="display:flex;gap:8px;align-items:center"><a href="Quiz Setup.dc.html#s-section" data-quiz-focus="What meiosis does" style="display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 12px;border:1px solid #c5d7b2;border-radius:10px;background:#f2f6ee;font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:700;line-height:1;color:#445D22;text-decoration:none;white-space:nowrap" style-hover="background:#e1ecd7;color:#384E19"><img src="assets/icons/forest/bulb.svg" alt="" width="14" height="14" style="display:block">Quiz this section</a><button type="button" aria-pressed="true" style="display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 8px;border:1px solid rgba(42,39,31,0.18);border-radius:10px;background:#fdfcf9;font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:700;line-height:1" style-hover="background:#f4f1ea"><span style="flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1.5px solid #60842c;background:#60842c"><img src="assets/icons/white/check.svg" alt="" width="11" height="11" style="display:block"></span>Read</button></div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:22px">
+                  <div style="display:flex;flex-direction:column;gap:22px">
+                    <p style="margin:0;max-width:66ch;line-height:1.7">Meiosis makes gametes. A <strong style="font-weight:inherit;padding:0 3px;border-radius:4px;background:rgba(200,155,94,0.3)">diploid</strong> cell copies its DNA once, then divides twice, producing four <strong style="font-weight:inherit;padding:0 3px;border-radius:4px;background:rgba(200,155,94,0.3)">haploid</strong> cells. Each one carries a single set of chromosomes, so fertilization restores the full number. <a href="#guide-sources" style="display:inline-block;max-width:24ch;padding:2px 6px;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:6px;background:#ebe6dc;color:#3f3b31;font-family:'SUSE',system-ui,sans-serif;font-size:11px;line-height:1.4;text-decoration:none">Lecture 9 - Meiosis.pdf</a></p>
+                  </div>
+                  <div role="group" aria-label="Key terms: The vocabulary this exam leans on" style="border:1px solid rgba(42,39,31,0.10);border-radius:16px;overflow:hidden;background:#fdfcf9;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03);font-family:'SUSE',system-ui,sans-serif;font-size:15px;line-height:1.45;color:#1a1814">
+                    <div style="display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:space-between;min-height:52px;padding:8px 12px 8px 14px;border-bottom:1px solid rgba(42,39,31,0.10);background:#faf8f3">
+                      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;min-width:0">
+                        <span style="flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:#f7e6d8"><img src="assets/icons/warn/file.svg" alt="" width="15" height="15" style="display:block"></span>
+                        <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Key terms</span>
+                        <span style="font-weight:700">The vocabulary this exam leans on</span>
+                      </div>
+                      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><button type="button" style="display:inline-flex;align-items:center;height:36px;padding:0 12px;border-radius:10px;color:#3f3b31;font-size:13px;font-weight:700" style-hover="background:#ebe6dc;color:#1a1814">Regenerate</button></div>
+                    </div>
+                    <dl style="margin:0;padding:0;display:flex;flex-direction:column">
+                      <div style="display:flex;flex-wrap:wrap;gap:4px 20px;padding:14px 16px;border-bottom:1px solid rgba(42,39,31,0.10)"><dt style="flex:0 0 160px;font-family:'Aleo',georgia,serif;font-size:17px;font-weight:600">Homologous chromosomes</dt><dd style="flex:1 1 260px;margin:0;color:#3f3b31">A matched pair, one from each parent. They carry the same genes but can carry different versions of them.</dd></div>
+                      <div style="display:flex;flex-wrap:wrap;gap:4px 20px;padding:14px 16px;border-bottom:1px solid rgba(42,39,31,0.10)"><dt style="flex:0 0 160px;font-family:'Aleo',georgia,serif;font-size:17px;font-weight:600">Sister chromatids</dt><dd style="flex:1 1 260px;margin:0;color:#3f3b31">Two identical copies of one chromosome, joined at the centromere after DNA replication.</dd></div>
+                      <div style="display:flex;flex-wrap:wrap;gap:4px 20px;padding:14px 16px"><dt style="flex:0 0 160px;font-family:'Aleo',georgia,serif;font-size:17px;font-weight:600">Haploid</dt><dd style="flex:1 1 260px;margin:0;color:#3f3b31">One set of chromosomes (n). Gametes are haploid.</dd></div>
+                    </dl>
+                  </div>
+                </div>
+              </section>
+
+              <section id="guide-section-2" style="display:flex;flex-direction:column;gap:22px;padding-top:26px;border-top:1px solid rgba(42,39,31,0.18)">
+                <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between">
+                  <div style="display:flex;align-items:baseline;gap:16px;min-width:0"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:13px;color:#6f6857">02</span><h3 style="margin:0;font-family:'Aleo',georgia,serif;font-size:30px;font-weight:600;line-height:1.2">Prophase I</h3><span style="align-self:center;display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#f5d8d3;color:#a83a3a"><img src="assets/icons/err/error.svg" alt="" width="11" height="11" style="display:block">You struggled here</span></div>
+                  <div style="display:flex;gap:8px;align-items:center"><a href="Quiz Setup.dc.html#s-section" data-quiz-focus="Prophase I" style="display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 12px;border:1px solid #c5d7b2;border-radius:10px;background:#f2f6ee;font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:700;line-height:1;color:#445D22;text-decoration:none;white-space:nowrap" style-hover="background:#e1ecd7;color:#384E19"><img src="assets/icons/forest/bulb.svg" alt="" width="14" height="14" style="display:block">Quiz this section</a><button type="button" aria-pressed="false" style="display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 8px;border:1px solid rgba(42,39,31,0.18);border-radius:10px;background:#fdfcf9;font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:700;line-height:1" style-hover="background:#f4f1ea"><span style="flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1.5px solid #b9b1a0"></span>Mark as read</button></div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:22px">
+                  <div style="display:flex;flex-direction:column;gap:22px">
+                    <p style="margin:0;max-width:66ch;line-height:1.7">In prophase I, homologous chromosomes pair up along their length, a step called <strong style="font-weight:inherit;padding:0 3px;border-radius:4px;background:rgba(200,155,94,0.3)">synapsis</strong>. While they are paired, non-sister chromatids trade matching segments. This <strong style="font-weight:inherit;padding:0 3px;border-radius:4px;background:rgba(200,155,94,0.3)">crossing over</strong> puts new combinations of alleles on each chromosome. <a href="#guide-sources" style="display:inline-block;max-width:24ch;padding:2px 6px;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:6px;background:#ebe6dc;color:#3f3b31;font-family:'SUSE',system-ui,sans-serif;font-size:11px;line-height:1.4;text-decoration:none">Lecture 9 - Meiosis.pdf</a> <a href="#guide-sources" style="display:inline-block;max-width:24ch;padding:2px 6px;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:6px;background:#ebe6dc;color:#3f3b31;font-family:'SUSE',system-ui,sans-serif;font-size:11px;line-height:1.4;text-decoration:none">Chapter 13 reading.pdf</a></p>
+                  </div>
+                  <div role="group" aria-label="Common mistakes: From your quizzes" style="border:1px solid rgba(42,39,31,0.10);border-radius:16px;overflow:hidden;background:#fdfcf9;box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03);font-family:'SUSE',system-ui,sans-serif;font-size:15px;line-height:1.45;color:#1a1814">
+                    <div style="display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:space-between;min-height:52px;padding:8px 12px 8px 14px;border-bottom:1px solid rgba(42,39,31,0.10);background:#faf8f3">
+                      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;min-width:0">
+                        <span style="flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:#f5d8d3"><img src="assets/icons/err/error.svg" alt="" width="15" height="15" style="display:block"></span>
+                        <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Common mistakes</span>
+                        <span style="font-weight:700">From your quizzes</span>
+                      </div>
+                      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><button type="button" style="display:inline-flex;align-items:center;height:36px;padding:0 12px;border-radius:10px;color:#3f3b31;font-size:13px;font-weight:700" style-hover="background:#ebe6dc;color:#1a1814">Regenerate</button></div>
+                    </div>
+                    <ol style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column">
+                      <li style="display:flex;gap:14px;padding:16px">
+                        <span style="flex:none;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-size:13px;font-weight:700;background:#f5d8d3;color:#a83a3a">1</span>
+                        <div style="display:flex;flex-direction:column;gap:4px;min-width:0"><strong>Calling homologous chromosomes sister chromatids</strong><span style="color:#3f3b31">Sister chromatids are copies of one chromosome. Homologous chromosomes are a pair, one from each parent.</span><span style="font-size:13px;color:#6f6857">Missed on 2 of your last 5 questions.</span></div>
+                      </li>
+                    </ol>
+                  </div>
+                </div>
+              </section>
+
+              <section id="guide-section-3" style="display:flex;flex-direction:column;gap:22px;padding-top:26px;border-top:1px solid rgba(42,39,31,0.18)">
+                <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between">
+                  <div style="display:flex;align-items:baseline;gap:16px;min-width:0"><span style="font-family:'SUSE',system-ui,sans-serif;font-size:13px;color:#6f6857">03</span><h3 style="margin:0;font-family:'Aleo',georgia,serif;font-size:30px;font-weight:600;line-height:1.2">Meiosis I and meiosis II</h3></div>
+                  <div style="display:flex;gap:8px;align-items:center"><a href="Quiz Setup.dc.html#s-section" data-quiz-focus="Meiosis I and meiosis II" style="display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 12px;border:1px solid #c5d7b2;border-radius:10px;background:#f2f6ee;font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:700;line-height:1;color:#445D22;text-decoration:none;white-space:nowrap" style-hover="background:#e1ecd7;color:#384E19"><img src="assets/icons/forest/bulb.svg" alt="" width="14" height="14" style="display:block">Quiz this section</a><button type="button" aria-pressed="false" style="display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 8px;border:1px solid rgba(42,39,31,0.18);border-radius:10px;background:#fdfcf9;font-family:'SUSE',system-ui,sans-serif;font-size:13px;font-weight:700;line-height:1" style-hover="background:#f4f1ea"><span style="flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1.5px solid #b9b1a0"></span>Mark as read</button></div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:22px">
+                  <p style="margin:0;max-width:66ch;line-height:1.7">Meiosis I separates homologous chromosomes, so it halves the chromosome number. Meiosis II separates sister chromatids, much as mitosis does. No DNA is copied between the two divisions. <a href="#guide-sources" style="display:inline-block;max-width:24ch;padding:2px 6px;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:6px;background:#ebe6dc;color:#3f3b31;font-family:'SUSE',system-ui,sans-serif;font-size:11px;line-height:1.4;text-decoration:none">Lecture 9 - Meiosis.pdf</a></p>
+                </div>
+              </section>
+
+              <section id="guide-section-4" style="display:flex;flex-direction:column;padding-top:26px;border-top:1px solid rgba(42,39,31,0.18)">
+                <button type="button" aria-expanded="false" style="display:flex;align-items:center;gap:16px;width:100%;padding:12px 16px;border-radius:16px;background:#f2f6ee;border:1px solid #c5d7b2;text-align:left;font-family:'Aleo',georgia,serif;color:#1a1814" style-hover="background:#e1ecd7">
+                  <span style="font-family:'SUSE',system-ui,sans-serif;font-size:13px;color:#6f6857">04</span>
+                  <span style="flex:1;min-width:0;font-size:30px;font-weight:600;line-height:1.2">Mitosis basics</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 4px;border-radius:999px;background:#fdfcf9;border:1px solid #c5d7b2;font-family:'SUSE',system-ui,sans-serif;font-size:12px;font-weight:600;color:#49671d;white-space:nowrap"><svg width="20" height="20" viewBox="0 0 30 30" aria-hidden="true" style="overflow:visible"><path d="{{ mbD }}" fill="{{ mbFill }}" opacity="{{ mbOp }}"></path></svg>Mastered</span>
+                  <img src="assets/icons/forest/chevron-down.svg" alt="" width="14" height="14" style="display:block;flex-shrink:0">
+                </button>
+              </section>
+
+              <section id="guide-sources" aria-label="Sources" style="display:flex;flex-direction:column;gap:10px;padding-top:26px;border-top:1px solid rgba(42,39,31,0.18);font-family:'SUSE',system-ui,sans-serif;font-size:15px;line-height:1.45">
+                <div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px">
+                  <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">Made from 3 of your materials and your quiz history</span>
+                  <span style="font-size:13px;color:#6f6857">Every citation above links to one of these</span>
+                </div>
+                <ul style="margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0 28px">
+                  <sc-for list="{{ sources }}" as="src" hint-placeholder-count="4">
+                    <li style="display:flex;align-items:center;gap:10px;min-height:46px;border-bottom:1px solid rgba(42,39,31,0.10)">
+                      <span aria-hidden="true" style="flex:none;width:28px;height:28px;border-radius:6px;display:grid;place-items:center;background:#ebe6dc"><img src="assets/icons/dim/file.svg" alt="" width="14" height="14" style="display:block"></span>
+                      <span style="flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere">{{ src.name }}</span>
+                      <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">{{ src.kind }}</span>
+                    </li>
+                  </sc-for>
+                </ul>
+              </section>
+              <footer style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:22px;border-top:1px solid rgba(42,39,31,0.10);font-family:'SUSE',system-ui,sans-serif;font-size:14px">
+                <span style="font-weight:700;margin-right:4px">Was this guide useful?</span>
+                <button type="button" style="height:40px;padding:0 16px;border:1.5px solid rgba(42,39,31,0.18);border-radius:10px;background:#fdfcf9;font-weight:700" style-hover="background:#f4f1ea">Yes</button>
+                <button type="button" style="height:40px;padding:0 16px;border:1.5px solid rgba(42,39,31,0.18);border-radius:10px;background:#fdfcf9;font-weight:700" style-hover="background:#f4f1ea">Not really</button>
+              </footer>
+            </article>
+
+            <aside aria-label="Guide details" style="flex:1 1 290px;max-width:340px;min-width:0;position:sticky;top:96px;display:flex;flex-direction:column;gap:18px;font-size:15px;line-height:1.45">
+              <div style="display:flex;align-items:center;gap:16px;padding:18px;border-radius:16px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)">
+                <svg role="img" aria-label="1 of 4 sections read" width="76" height="76" viewBox="0 0 76 76" style="flex:none">
+                  <circle cx="38" cy="38" r="31" fill="none" stroke="#ebe6dc" stroke-width="8"></circle>
+                  <circle cx="38" cy="38" r="31" fill="none" stroke="#60842c" stroke-width="8" stroke-linecap="round" stroke-dasharray="48.7 194.8" transform="rotate(-90 38 38)"></circle>
+                  <text x="38" y="44" text-anchor="middle" style="font-family:'Aleo',georgia,serif;font-size:20px;font-weight:600;fill:#1a1814">1/4</text>
+                </svg>
+                <div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0">
+                  <span style="font-family:'Aleo',georgia,serif;font-size:19px;font-weight:600;line-height:1.2">1 of 4 sections read</span>
+                  <span style="font-size:13px;color:#6f6857">Midterm 2 · Fri, Nov 20</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:11px;font-family:'SUSE',system-ui,sans-serif;letter-spacing:0.02em;text-transform:uppercase;white-space:nowrap;background:#f5d8d3;color:#a83a3a;border:1px solid transparent">9 days left</span>
+                </div>
+              </div>
+              <nav aria-label="In this guide" style="display:flex;flex-direction:column;gap:6px">
+                <span style="font-family:'SUSE',system-ui,sans-serif;font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#6f6857">In this guide</span>
+                <ul style="margin:0;padding:0;list-style:none">
+                  <sc-for list="{{ outline }}" as="o" hint-placeholder-count="4">
+                    <li style="display:flex;align-items:center;gap:4px;border-bottom:1px solid rgba(42,39,31,0.10)">
+                      <button type="button" style="flex:none;width:40px;height:48px;display:flex;align-items:center"><span style="flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1.5px solid {{ o.markBorder }};background:{{ o.markBg }}"><sc-if value="{{ o.read }}" hint-placeholder-val="{{ false }}"><img src="assets/icons/white/check.svg" alt="" width="11" height="11" style="display:block"></sc-if></span></button>
+                      <a href="{{ o.href }}" style="flex:1;min-width:0;min-height:48px;padding:6px 0;display:flex;flex-direction:column;justify-content:center;color:#1a1814;text-decoration:none">
+                        <span style="font-weight:700;line-height:1.25">{{ o.title }}</span>
+                        <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:{{ o.fg }}"><span style="flex:none;width:10px;height:10px;border-radius:4px;background:{{ o.fill }}"></span>{{ o.status }}</span>
+                      </a>
+                      <sc-if value="{{ o.quiz }}" hint-placeholder-val="{{ false }}"><a href="Quiz Setup.dc.html#s-section" data-quiz-focus="{{ o.title }}" title="Quiz this section" aria-label="Quiz {{ o.title }}" style="flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:8px;border:1px solid #c5d7b2;background:#f2f6ee" style-hover="background:#e1ecd7"><img src="assets/icons/forest/bulb.svg" alt="" width="14" height="14" style="display:block"></a></sc-if>
+                    </li>
+                  </sc-for>
+                </ul>
+              </nav>
+              <form style="display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:16px;background:#fdfcf9;border:1px solid rgba(42,39,31,0.10);box-shadow:0 1px 2px rgba(25,37,11,0.04),0 1px 1px rgba(25,37,11,0.03)">
+                <label style="display:inline-flex;align-items:center;gap:8px;font-weight:700"><img src="assets/icons/forest/clover.svg" alt="" width="16" height="16" style="display:block;flex-shrink:0">Ask about this guide</label>
+                <div style="display:flex;gap:8px">
+                  <input type="text" placeholder="Ask a question" style="flex:1;height:40px;width:100%;min-width:0;padding:8px 11px;border:1px solid rgba(42,39,31,0.10);border-radius:6px;background:#fdfcf9;font-size:13px;font-family:inherit;color:inherit" style-focus="outline:none;border-color:#597536;box-shadow:0 0 0 3px #f2f6ee">
+                  <button type="button" aria-label="Send to tutor" style="flex:none;width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;background:#445D22;opacity:0.55;cursor:not-allowed"><img src="assets/icons/white/send.svg" alt="" width="15" height="15" style="display:block"></button>
+                </div>
+              </form>
+              <p style="margin:0;font-size:13px;color:#6f6857">Written by AI from your course materials. Check anything that looks off against the cited source.</p>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </main>
+    <div style="position:absolute;bottom:20px;right:24px;z-index:20">
+      <button type="button" aria-label="Report an issue" style="display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid rgba(42,39,31,0.10);border-radius:6px;background:#fdfcf9" style-hover="border-color:rgba(42,39,31,0.18)"><img src="assets/icons/muted/error.svg" alt="" width="16" height="16" style="display:block"></button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  renderVals() {
+    const TC = { mastered: "#3a7d4e", review: "#b25855" }, SC = { mastered: "#49671d", review: "#a83a3a" };
+    const row = (n, title, st, read) => ({ href: "#guide-section-" + n, title, read, fill: TC[st], fg: SC[st],
+      status: st === "mastered" ? "Mastered, collapsed" : "Struggling",
+      quiz: st !== "mastered", markBorder: read ? "#60842c" : "#b9b1a0", markBg: read ? "#60842c" : "transparent" });
+    const G = window.SaplingGraph, mb = G ? G.conceptMark("mitosis", 0.94, "mastered", "#3e8030") : { d: "", fill: "#3e8030", opacity: 1 };
+    return {
+      mbD: mb.d, mbFill: mb.fill, mbOp: mb.opacity,
+      outline: [row(1, "What meiosis does", "review", true), row(2, "Prophase I", "review", false), row(3, "Meiosis I and meiosis II", "review", false), row(4, "Mitosis basics", "mastered", false)],
+      sources: [
+        { name: "Lecture 9 - Meiosis.pdf", kind: "Lecture" },
+        { name: "Lecture 8 - Mitosis.pdf", kind: "Lecture" },
+        { name: "Chapter 13 reading.pdf", kind: "Reading" },
+        { name: "Your quiz history", kind: "Quizzes" },
+      ],
+    };
+  }
+}
+</script>
+</body>
+</html>

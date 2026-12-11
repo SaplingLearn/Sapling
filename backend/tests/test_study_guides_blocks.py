@@ -28,7 +28,7 @@ from models.study_guide import (
 from services import request_limits
 from services.encryption import encrypt_json
 from services.llm_budget import LLMBudgetExceeded
-from services.study_guides import blocks, limits, prompts, store, writer
+from services.study_guides import blocks, limits, materials, prompts, store, writer
 from services.study_guides.errors import (
     GuideBusy,
     GuideGenerationFailed,
@@ -216,6 +216,33 @@ def test_a_rewritten_block_passes_the_same_check_as_a_generated_one(world, monke
     assert block.illustrative is False
     assert block.title == "Growth"
     assert world.content().sections[0].items[2] == block
+
+
+def test_a_rewrite_reads_the_sections_passages_as_the_section_did(world, monkeypatch):  # noqa: F811
+    """A block is held to what its section was written from, passages
+    included: a chart may plot numbers only a passage of its source holds."""
+    _guide(world)
+    world.documents["doc-1"] = ("recursion.pdf", "Factorial grows fast.", [])
+    asked: list[str] = []
+
+    async def aload_passages(user_id, sources, query):
+        asked.append(query)
+        return [materials.SourcePassage(label="S1", source_id=DOC,
+                                        text="factorial(3) is 6 and factorial(4) is 24.")]
+
+    monkeypatch.setattr(materials, "aload_passages", aload_passages)
+    chart = ChartBlock(
+        id="s1-i3", title="Growth", x_label="n", y_label="n!", alt="A rising line.",
+        series=[ChartSeries(label="Factorial", points=[ChartPoint(x=3, y=6), ChartPoint(x=4, y=24)])],
+        source_id=DOC,
+    )
+    rewriter = Rewriter(monkeypatch, chart)
+
+    block = _regenerate("s1-i3")
+
+    assert asked == ["Recursion: A function calls itself."]
+    assert [p.text for p in rewriter.calls[0]["passages"]] == ["factorial(3) is 6 and factorial(4) is 24."]
+    assert block.illustrative is False
 
 
 def test_a_rewrite_that_fails_the_check_changes_nothing(world, monkeypatch):  # noqa: F811

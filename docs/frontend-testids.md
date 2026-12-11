@@ -83,6 +83,7 @@ renders the element.
 | Upload modal | `upload-modal` | `frontend/src/components/DocumentUploadModal.tsx` |
 | Tutor | `tutor` | `frontend/src/components/chat/ChatPanel.tsx` (rendered by `screens/Learn.tsx`; + the session-resume rows in `src/components/screens/Learn.tsx` itself) |
 | Quiz | `quiz` | `frontend/src/components/quiz/**` — `QuizScreen.tsx` (route root + error card) switching on phase between `home/QuizHome.tsx` (+ `AdjustDialog`/`TopicList`/`LiveNeighbourhood`/`QuizSettings`), `question/QuizQuestion.tsx` (+ `AskPanel`/`LeaveDialog`) and `results/QuizResults.tsx` (+ `MissedList`); the ids on the shared `ui/` primitives and `graph/ConceptNeighbourhood.tsx` are passed in from those files as a `testid` prop (#537) |
+| Quiz v2 | `quiz-v2` | `frontend/src/components/quizV2/**` — `QuizV2Screen.tsx` inside `QuizV2Root.tsx`, switching between `builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/TypePicker.tsx`, `ConceptCard.tsx`, `SettingsRail.tsx`), `QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`, `SessionChrome.tsx`, `Feedback.tsx`), `QuizV2Summary.tsx` and `QuizV2States.tsx`; `QuizV2ResumeRail.tsx` renders on the Study hub's rail. Behind the `quiz_v2` flag, chosen by `components/quiz/QuizRoute.tsx`; it shares no id with `quiz` |
 | Knowledge graph | `graph` | `frontend/src/components/graph/KnowledgeGraph.tsx` (wrapper: container root + mode toggle) plus `KnowledgeGraph2D.tsx`/`KnowledgeGraph3D.tsx` (the render/data-layer seam — hidden a11y node list, SVG node/edge marks, zoom controls — added with the #395 graph-integrity journey) |
 | Topic Checklist | `topic-checklist` | `frontend/src/components/TopicChecklistPanel.tsx` (course-scoped outline and study checkmarks) |
 | App shell | `app` | `frontend/src/components/ShellFrame.tsx` (the authed layout frame every `(shell)` route renders inside) |
@@ -189,7 +190,7 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | `onboarding-skip` | "Skip for now" (Connect screen only): finishes with no accounts chosen |
 | `onboarding-sign-out` | "Sign out", top right on every screen |
 | `onboarding-next-key` / `onboarding-back-key` | the desktop Enter / Esc hints (mouse only: `tabIndex -1`, `aria-hidden`; hidden on phones) |
-| `onboarding-step` | visually hidden "Step n of 6: chapter" on the progress strip |
+| `onboarding-step` | visually hidden "Step n of 7: chapter" on the progress strip ("of 6" in the guided flow, flag `guided_onboarding`) |
 | `onboarding-notice` | why a save sent the student back to this screen (courses gone, Terms changed); the heading's description |
 | `onboarding-name` | first-name field ("First name"), prefilled from the Google account |
 | `onboarding-last-name` | last-name field ("Last name (optional)"), prefilled from the Google account |
@@ -223,6 +224,8 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | `onboarding-consent-continue` / `onboarding-consent-cancel` | "Connect after setup" / "Not now" |
 | `onboarding-setting-up` | the white hand-off's "Setting up…" status (`role="status"`, empty until it waits on the save) |
 
+With flag `guided_onboarding` on, the two explainer screens ("Your notes become a map.", "More than a map.") are left out, so the flow has six chapters and no testids of its own (`components/onboarding/flow.ts`, `useGuidedFlow.ts`).
+
 ### `setup`
 
 | testid | element |
@@ -246,6 +249,8 @@ Signed in only (2026-11-12): the middleware gates `/onboarding` like the shell.
 | `upload-modal-dropzone` | drag & drop target |
 | `upload-modal-browse` | "Browse" label wrapping the file input |
 | `upload-modal-file-input` | the hidden `<input type="file">` (use `setInputFiles`) |
+| `upload-modal-browse-folder` | "Folder" label wrapping the folder input |
+| `upload-modal-folder-input` | the hidden `webkitdirectory` input (use `setInputFiles(dir)`) |
 | `upload-modal-course-search` | "+ Add a course" search input |
 | `upload-modal-course-result-{courseId}` | a course search result |
 | `upload-modal-file-row-{idx}` | a queued file row |
@@ -456,6 +461,166 @@ The last three carry another surface's prefix because they render in that
 surface's file. They are listed here because they are quiz entry points, and a
 quiz journey is what drives them.
 
+### `quiz-v2`
+
+Quiz v2 (`docs/design/quiz-v2.md`), behind the per-user `quiz_v2` flag. It is a
+second surface rather than a rename of `quiz`: both exist until Phase 4 deletes
+the old one, `components/quiz/QuizRoute.tsx` chooses between them, and a journey
+has to be able to say which quiz it is looking at. So every id here is prefixed
+`quiz-v2-`, and none of the `quiz-` ids are reused — an anchor that matched both
+would make a flag-off regression invisible.
+
+Owning files: `frontend/src/components/quizV2/**` — `QuizV2Screen.tsx` (the one
+stateful component) inside `QuizV2Root.tsx`, switching between
+`builder/QuizV2Builder.tsx`, `QuizV2Setup.tsx` (+ `setup/`),
+`QuizV2Loading.tsx`, `QuizV2Session.tsx` (+ `types/`,
+`SessionLayout.tsx`, `SessionChrome.tsx`, `SessionFooter.tsx`, `panels.tsx`,
+`kit.tsx`, `Feedback.tsx`) and `QuizV2Summary.tsx` (+ `summaryParts.tsx`), with
+`QuizV2States.tsx` for the error state and the leave and stale dialogs and
+`QuizV2ResumeRail.tsx` on the Study hub's rail.
+
+**The screens.**
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-root` | the session frame's root, whichever of the five states is showing (`data-screen`: `opening`, `loading`, `session`, `summary`, `error`). A page in the app shell: no focus mode |
+| `quiz-v2-title` | the quiz's title, in the house `TopBar` under "Quiz" |
+| `quiz-v2-leave` | the one way out, last in the top bar on every state: a wrapper round the house `BackLink` (`back-link`). `data-live="true"` while a session is live, when it is a button that opens the Leave dialog; otherwise a plain link |
+| `quiz-v2-column` | the frame's one centred column (800px), shared by every state |
+| `quiz-v2-opening` / `quiz-v2-finishing` | the skeletons shown while a session is read and while it is finalised (`aria-busy`, labelled) |
+| `quiz-v2-loading` | "Building your quiz", with §6.1's four steps; it opens on question 1 by itself, and also holds the moment before the retry questions |
+| `quiz-v2-session` | the question screen's content in the column: the progress line and the question under it |
+| `quiz-v2-summary` | the finished session |
+| `quiz-v2-error` | a failure, `role="alert"` |
+
+**The quiz home** (`/quiz`: `QuizRoute.tsx` → `launcher/QuizLauncher.tsx`, `LauncherHome.tsx`, `StartCard.tsx`, `DueCard.tsx`, `MasteryCard.tsx`, `ConceptMap.tsx`, `HistoryList.tsx`). It replaced the Builder, Setup and the type picker; their `quiz-v2-builder*`, `quiz-v2-setup*`, `quiz-v2-type-picker*` and `quiz-v2-preset-*` ids no longer exist.
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-home` / `quiz-v2-home-loading` | the page's root, and its skeleton while the course is read |
+| `quiz-v2-opening` | "Opening your quiz…" (`role="status"`), shown in place of the home while a link that asked to start a quiz directly (`?start=1`) is being followed |
+| `quiz-v2-start-card` | the "Start a quiz" card |
+| `quiz-v2-subject` (+ `-option-{key}`) | what the quiz is about (`CustomSelect`) |
+| `quiz-v2-style` (+ `-option-{preset}`) | "Style", the question mix (`CustomSelect`) |
+| `quiz-v2-length` / `quiz-v2-length-{key}` | Quick / Standard / Deep (`ui/SegmentedControl`) |
+| `quiz-v2-start-summary` / `quiz-v2-start-why` | "N concepts · about M min", or why Start is refused |
+| `quiz-v2-advanced-open` | "More options": opens the Advanced panel |
+| `quiz-v2-start` | Start |
+| `quiz-v2-due-card` (+ `-due-loading`, `-due-none`, `-due-meta`, `-due-backlog`) | "Due for review": its skeleton, "All caught up", the review's question count, and how much stays due after it |
+| `quiz-v2-due-start` | start the review |
+| `quiz-v2-mastery-card` / `quiz-v2-mastery-percent` / `quiz-v2-mastery-line` | the course's mastery: the figure and its one sentence |
+| `quiz-v2-concept-map` / `quiz-v2-concept-map-caption` / `quiz-v2-map-node-{conceptId}` | the concept map; a node is `data-lit` when the quiz about to start covers it |
+| `quiz-v2-history` (+ `-history-loading`, `-history-empty`) | past quizzes |
+| `quiz-v2-history-resume` | the unfinished quiz, first in the list: a link back into it |
+| `quiz-v2-history-row-{id}` / `quiz-v2-history-score-{id}` | one past quiz and its score; no score is drawn when none was kept |
+| `quiz-v2-history-more` | "Show all N" / "Show fewer" |
+
+**The Advanced panel** (`launcher/AdvancedPanel.tsx`, `ConceptPicker.tsx`, `FilePickers.tsx`), a house `Dialog` titled "Advanced quiz".
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-advanced` | the panel's body |
+| `quiz-v2-advanced-mode` / `-mode-pick` / `-mode-twin` | "Choose what to cover" or "Copy an exam's format" |
+| `quiz-v2-advanced-search` | search the concepts |
+| `quiz-v2-advanced-concepts` (+ `-empty`) / `quiz-v2-advanced-unit-{name}` / `quiz-v2-advanced-concept-{conceptId}` | the concept list by unit; a unit row picks its whole unit |
+| `quiz-v2-advanced-count` / `quiz-v2-advanced-clear` | "N selected", and Clear |
+| `quiz-v2-advanced-files` / `quiz-v2-advanced-file-{id}` | the files to write from |
+| `quiz-v2-advanced-mix` (+ `-option-{preset}`) / `quiz-v2-advanced-length` (+ `-{key}`) | Style and length, as on the Start card |
+| `quiz-v2-twin-files` / `quiz-v2-twin-file-{id}` / `quiz-v2-twin-kind` | the exam to copy, and what kind of file it is |
+| `quiz-v2-twin-reading` / `quiz-v2-twin-error` | the file being read (`role="status"`), or why it could not be (`role="alert"`) |
+| `quiz-v2-files-loading` / `quiz-v2-files-empty` / `quiz-v2-files-failed` / `quiz-v2-files-library` | either file list's states, and the link to Library |
+| `quiz-v2-advanced-why` | why Start is refused |
+| `quiz-v2-advanced-cancel` / `quiz-v2-advanced-start` | Cancel, Start |
+
+**Loading** (`QuizV2Loading.tsx`).
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-loading-title` / `-status` / `-pct` / `-bar` | the generation screen's progress: its label (a `status`), the step said for a screen reader, the percent, and the track's fill |
+| `quiz-v2-step-{read/concepts/write/check}` (+ `quiz-v2-step-detail-{key}`, `quiz-v2-step-mark-{done/current/pending}`) | §6.1's four steps; `data-state`, and `data-done` when reached |
+| `quiz-v2-tip` / `quiz-v2-tip-body` / `quiz-v2-tip-text` | the rotating study tip |
+
+**The session** (`QuizV2Session.tsx`, `SessionLayout.tsx`, `SessionChrome.tsx`, `SessionFooter.tsx`, `Feedback.tsx`, `panels.tsx`).
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-progress` / `quiz-v2-meta` / `quiz-v2-progress-label` / `quiz-v2-progress-fill` | the progress line: "Question N of M" (or "Retry N of M") over one `role="progressbar"` bar |
+| `quiz-v2-concept` | the concept chip at the line's right end |
+| `quiz-v2-body` | what slides between questions: the question card, the hints, and what "Why?" opens |
+| `quiz-v2-question` / `quiz-v2-prompt` | the question card and its stem (an `h2`) |
+| `quiz-v2-returning` / `quiz-v2-warmup` | on the card: "Skipped earlier" (§9.2), and a prerequisite warm-up's notice |
+| `quiz-v2-how-to` / `quiz-v2-how-to-popover` / `-close` | the "?" beside the prompt, and the popover it opens |
+| `quiz-v2-hints` | the hints served so far, one list under the card |
+| `quiz-v2-shortcuts-toggle` / `quiz-v2-shortcuts` | the top bar's key card |
+| `quiz-v2-guide-open` / `quiz-v2-guide` (+ `-loading`, `-empty`, `-mark`) | §9.2's study-guide drawer, from the top bar or on `G`: the one way into the material |
+| `quiz-v2-action-bar` | the bar stuck to the bottom of the page, the column's width: the verdict slot over the action row |
+| `quiz-v2-banner-row` | the slot directly above the buttons, inside the bar: the verdict, the check-failed notice, or the hinted-wager note |
+| `quiz-v2-footer` | the action row: "How sure?", then Hint, the ghost opt-out, and the primary last |
+| `quiz-v2-wager` / `quiz-v2-wager-{unsure\|fairly\|certain}` | §9.2's "How sure?" (`ui/SegmentedControl`, a `radiogroup`), keys 1–3. Absent once the answer is marked |
+| `quiz-v2-wager-caption` | "Hints used: wager set to Unsure.", present only once a hint has been taken |
+| `quiz-v2-check` / `quiz-v2-hint` / `quiz-v2-skip` | the actions. All three use `aria-disabled`, never `disabled`: a dark one still takes the click and answers in the app's toast |
+| `quiz-v2-retry-skip` | "Skip to results", the row's ghost opt-out through the retry round only: straight to the summary |
+| `quiz-v2-feedback` / `quiz-v2-verdict` / `quiz-v2-attempt` / `quiz-v2-explanation` | the verdict, in `quiz-v2-banner-row`: the label, which attempt it was, and the explanation |
+| `quiz-v2-check-failed` | in the same slot when Check could not reach the server (`role="alert"`). Check itself is the retry |
+| `quiz-v2-misconception` / `quiz-v2-unmoved` | on the verdict: the named mix-up, and why mastery did not move |
+| `quiz-v2-self-assess` / `quiz-v2-got-it` / `quiz-v2-missed-it` / `quiz-v2-ungraded` | §5.4's ungraded verdict |
+| `quiz-v2-try-again` / `quiz-v2-next` | the row's one way forward, where Check was: §9.2's one retry while it is on offer, otherwise Continue (Finish on the last). Never both |
+| `quiz-v2-why-open` / `quiz-v2-why-panel` / `quiz-v2-why-this` (+ `-reasons`, `-plain`, `-excerpt`) | the row's "Why?" / "Hide why" (final verdict only), the panel it opens under the question, and §16.5's "Why this question?" inside it. Not `quiz-v2-why`, which is the **why** question TYPE |
+| `quiz-v2-parts` / `quiz-v2-mastery` / `quiz-v2-mastery-{nodeId}` | inside `quiz-v2-why-panel`: per-part marks (§5.1) and §8.2's mastery changes |
+| `quiz-v2-source` | inside `quiz-v2-why-panel`: where the question came from, named once |
+| `quiz-v2-report` | report a problem (§7), inside `quiz-v2-why-panel` |
+
+**The 26 types** each own a root testid equal to their catalog key, prefixed:
+`quiz-v2-mc`, `-tf`, `-fill`, `-short`, `-explain`, `-connect`, `-compare`,
+`-flaw`, `-dialogue`, `-label`, `-sequence`, `-sketch`, `-sort`, `-highlight`,
+`-position`, `-calc`, `-manip`, `-predict`, `-build`, `-data`, `-scenario`,
+`-why`, `-case`, `-passage`, `-design`, `-steps` (`types/*`, on one layout:
+`types/shared.tsx`). `quiz-v2-stem` is the stem, wherever it is drawn. Their
+inner controls are keyed by index or by the payload's own ids:
+
+| testid | element |
+| --- | --- |
+| `{list}-option-{i}` | one option of any list of choices (the house answer row). The lists: `quiz-v2-data-options`, `quiz-v2-data-part-{i}` (a `data` item with parts), `quiz-v2-passage-part-{i}`, `quiz-v2-case-part-{i}`, `quiz-v2-role-{key}` (`design`), `quiz-v2-why-answer` / `quiz-v2-why-reason`, `quiz-v2-predict-options`, `quiz-v2-flaw-lines` |
+| `quiz-v2-option-{i}` / `quiz-v2-mc-multi` | `mc`, whose list is the root: one option, and the "Select all that apply" line of an `mc.multi` item |
+| `quiz-v2-tf-statement` / `quiz-v2-tf-options` / `quiz-v2-tf-{i}` | `tf`: the statement, the pair, and True (0) or False (1) |
+| `{box}-input` (+ `-chars`, `-words`, `-verdict`) | a written answer: `quiz-v2-short`, `quiz-v2-explain`, `quiz-v2-scenario`, `quiz-v2-flaw-fix`, `quiz-v2-dialogue-reply`, `quiz-v2-case-part-{i}` |
+| `quiz-v2-{explain\|scenario\|dialogue}-rubric` (+ `-{i}`) | the rubric lines |
+| `{id}-model` | the model answer, once the verdict is final: `quiz-v2-short-model`, `-explain-model`, `-scenario-model`, `-flaw-model`, `-dialogue-model`, `quiz-v2-case-part-{i}-model`, `quiz-v2-sketch-model` |
+| `{id}-answer` | the right answer, shown once when the verdict is final and the answer was missed (`shared.tsx::Reveal`): `quiz-v2-fill-answer` (and `quiz-v2-blank-{id}-answer`), `-connect-answer`, `-compare-answer`, `-label-answer`, `-sequence-answer`, `-sort-answer`, `-highlight-answer`, `-position-answer`, `-calc-answer`, `-steps-answer`, `-sketch-answer`, `quiz-v2-evidence-{i}-answer` |
+| `quiz-v2-blank-{id}` | `fill`: one gap |
+| `quiz-v2-chart` (+ `-bar`, `-group`, `-value`, `-fill`, `-legend`, `-line`, `-table`, `-description`) / `quiz-v2-chart-missing` | `data`: the chart and its parts, or the notice when it cannot be drawn |
+| `quiz-v2-sentence-{i}` / `quiz-v2-evidence-{i}` / `quiz-v2-passage-cite-hint` | `passage`: a sentence of the source (the control that cites it), the evidence part's line saying which sentence is cited, and the line saying how to cite |
+| `quiz-v2-connect-how` / `-left-{i}` / `-right-{i}` / `-lines` / `-line-{i}` | `connect`: the instruction, the two columns, and the drawn links |
+| `quiz-v2-compare-card` / `quiz-v2-cell-{r}-{c}-box` / `quiz-v2-cell-{r}-{c}` (+ `-option-{index}`) | `compare`: the table, a cell (`data-mark` once marked), and its `CustomSelect` (a text input when the cell has no options) |
+| `quiz-v2-dialogue-persona` / `-opening` / `quiz-v2-turn-{i}` / `-typing` / `-send` / `-turns` / `-verdict` | `dialogue`: who is speaking, their first line, each turn, the reply on its way, Send, the turn count, and the verdict on the conversation |
+| `quiz-v2-label-how` / `quiz-v2-chip-{i}` / `quiz-v2-pin-{id}` / `quiz-v2-slot-{id}` | `label`: the instruction, a label to place, the numbered pin on the diagram, and the same number's place in the list (`data-state`) |
+| `quiz-v2-generated-diagram` / `quiz-v2-leader-{id}` / `quiz-v2-ai-drawn` / `quiz-v2-diagram-missing` | `label`: the drawn diagram, the line from pin `{id}` to the part it names, the "AI-drawn" note, or the notice when nothing could be drawn (never an empty frame) |
+| `quiz-v2-sequence-how` / `quiz-v2-sequence-{pos}` (+ `-up-{pos}` / `-down-{pos}`) | `sequence`: the instruction, a row, and the keyboard path A135 requires for every drag |
+| `quiz-v2-sort-how` / `quiz-v2-sort-item-{i}` / `quiz-v2-bucket-zone-{b}` / `quiz-v2-bucket-{b}` / `quiz-v2-sorted-{i}` | `sort`: the instruction, a card to place, a bucket and its button, and a placed card |
+| `quiz-v2-span-{i}` | `highlight`: one span |
+| `quiz-v2-position-{i}` (+ `-track-{i}`, `-pin-{i}`, `-ghost-{i}`) | `position`: one item's slider, its track and pin, and the right place once revealed |
+| `quiz-v2-sketch-board` / `-line` / `-clear` / `-shape-{line\|step\|curve}` / `-key-{i}` | `sketch`: the board, the drawn line, Clear, the shape picker, and the key's points once revealed |
+| `quiz-v2-calc-value` / `quiz-v2-calc-unit-box` / `quiz-v2-calc-unit` (+ `-option-{unit}`) | `calc`: the number, and the unit (`CustomSelect` in a box that carries `data-state`) |
+| `quiz-v2-calc-work` (+ `-work-chars`) / `quiz-v2-calc-work-shown` | `calc`: the working, always offered when the item allows it (there is no show-work toggle), and the working as submitted |
+| `quiz-v2-step-{i}` / `quiz-v2-step-note-{i}` | `steps`: one step, and a missed step's line inside `quiz-v2-steps-answer` |
+| `quiz-v2-manip-slider` / `-stop` / `-result` | `manip`: the slider, the stop it is set to in words, and the result |
+| `quiz-v2-predict-reveal` | `predict`: what happened, after the answer |
+| `quiz-v2-build-note` / `quiz-v2-block-{i}` / `quiz-v2-build-area` / `quiz-v2-build-placed-{pos}` / `quiz-v2-build-ghost` | `build`: the instruction, a block to place, the area, a placed block, and the correct order once the verdict is final and the answer was missed |
+
+**Summary, and the states.**
+
+| testid | element |
+| --- | --- |
+| `quiz-v2-summary-score` / `-hints` / `-skipped` | the result (with `quiz-v2-squares-caption`, its one sentence) and the two counts |
+| `quiz-v2-squares` / `quiz-v2-square-{n}` / `quiz-v2-square-retry-{n}` / `quiz-v2-squares-caption` | every question as one labelled square; the retry round past a divider |
+| `quiz-v2-summary-mastery` / `quiz-v2-summary-mastery-{nodeId}` (+ `quiz-v2-leveled`, `quiz-v2-steady`) | §9.5's meters |
+| `quiz-v2-summary-handoffs` | §19.3.6's next steps, built by `learningHandoffs` |
+| `quiz-v2-summary-run-again` / `quiz-v2-summary-hub` | "Run it again", and the summary's own exit link |
+| `quiz-v2-error-title` / `-body` / `-retry` / `-setup` | the error state (the app's load-error pattern); no retry where retrying cannot work |
+| `quiz-v2-leave-dialog` / `-confirm` / `-stay` | §9.6's leave dialog (the house `Dialog`, titled "Leave this quiz?") |
+| `quiz-v2-stale-dialog` / `quiz-v2-stale-reload` | "This quiz is open in another tab" (§3.6) |
+| `quiz-v2-resume-card` / `quiz-v2-resume` / `-progress` / `-title` | the Study hub's resume card (`study/HubResumeCard.tsx`) |
+
 ### `graph`
 
 | testid | element |
@@ -560,7 +725,34 @@ never collide in the DOM.
 | `dashboard-course-rows` / `dashboard-mastery-tree` | the mastery card's per-course rows and its Open Tree link |
 | `dashboard-learn-next` / `dashboard-study-room` | the top-nav layout's Learn next card (`dashboard/LearnNextCard.tsx`) and its Study room button |
 | `dashboard-learn-next-item` | one Learn next recommendation, repeated with **no suffix** (an older server names no concept); carries `data-node-id` when the recommendation names its concept. With the learning loop on it opens the Tutor on that concept (`?concept=&course=`, #866 K05), otherwise main's `?topic=&mode=socratic` link |
+| `dashboard-getting-started` | the "Getting started" card (flag `guided_onboarding`; `dashboard/GettingStarted.tsx`), first in the right column in place of `dashboard-plan` for a new student until closed; `data-complete="true"` once every step is done |
+| `dashboard-getting-started-tour` | "Show me around" under the steps: runs the whole welcome tour (`welcome`), at once. Nothing else starts it (flag `guided_onboarding`) |
+| `dashboard-getting-started-step-{stepId}` | one step (`file` / `tutor` / `study` / `deadlines`, suffixed with the step's fixed id, and before them `courses` only while the student has none); `data-state` is `done`, `next` or `todo`. `deadlines` is done once the student has opened the Calendar from it; the rest are ticked from their data |
+| `dashboard-getting-started-start-here` / `dashboard-getting-started-go` | the next step's "Start here" mark and its button |
+| `dashboard-getting-started-progress` / `dashboard-getting-started-close` / `dashboard-getting-started-finish` | the "N of M done" line, the close (X) button, and the all-done state's "Show today's plan" button |
+| `dashboard-graph` | the knowledge-map container on the phone and top-nav layouts (`screens/Dashboard.tsx`; the desktop sidebar layout's is `dashboard-stage-graph`) |
 | `dashboard-retention-due` / `dashboard-retention-open` | the "A retention check is due" notice (spec §13 A126; only while the shell's due read says so) and its button to `/study?retention-course={courseId}` — a link, never an opened check |
+
+### `tour`
+
+The guided tours (flag `guided_onboarding`; `components/tour/`): a spotlight
+over the page with a card beside it, portalled to `<body>`. On the dashboard
+one pointer at the Getting started card's next step (`start`, a single step
+to act on) runs by itself, once per device; the whole welcome (`welcome`:
+hello, the steps, then that same step) runs only from "Show me around". Each
+Getting started step that opens a page queues that page's tour (`file`,
+`tutor`, `study`, `deadlines`). The steps point at the pages' own testids
+(`components/tour/tours.ts`). Settings > Preferences has
+`settings-getting-started-show` to bring the card and the pointer back.
+
+| testid | element |
+| --- | --- |
+| `tour` | the overlay root; `data-tour-step` is the step on screen, `data-phase` is `shown`, or `seeking` while the next target is found; `data-paused` while a menu, list or dialog the student opened is over the page; `data-center` on a welcome drawn in the middle of the screen (no spotlight). Inside a dialog the whole dialog stays clickable (its Cancel, its other pickers). It ends when what it is about leaves the page (the pointer and the welcome, when Getting started is closed), gives up on a control that stays disabled (`DISABLED_MS`), and runs only in the tab whose Getting started step queued it. A step can wait on something still on the page with no time limit (`TourStep.pending`: the Library tour's last step waits for as long as the upload dialog is open) and can open a page once its control is used (`TourStep.thenGo`: that step's Done goes to `/dashboard`) |
+| `tour-card` | the step's card (`role="dialog"`, non-modal): progress, title, what to do. It takes focus on a step that explains (Enter on it moves on) |
+| `tour-spotlight` | the lit cut-out around the step's target (its shadow is the dim); no size on a welcome |
+| `tour-beacon` | the rings growing out of the control the student must use (`act` steps only); on the step's `press` control when the spotlight frames a bigger target, with `data-inside` |
+| `tour-progress` | the segmented progress bar (a tour of two or more steps; not on a welcome) |
+| `tour-next` / `tour-skip` | Next ("Show me around" on a welcome, "Got it" on the last step) on a step that explains; "Skip tour" ("Not now" on a welcome or a one-step tour) |
 
 ### `calendar`
 
@@ -572,11 +764,13 @@ distinguishable from a genuinely empty calendar).
 | `calendar-load-error` | the load-failure banner (`role="alert"`) rendered instead of the calendar when the initial assignments/courses fetch fails |
 | `calendar-load-retry` | the banner's "Try again" button — re-runs the load through the skeleton state |
 | `calendar-skeleton` | the Agenda-shaped skeleton (CalendarV2's default view) shown while the first load is in flight (`screens/CalendarSkeleton.tsx`) |
+| `calendar-screen` | the screen's root (`screens/Calendar.tsx`), around the skeleton, the banner or the calendar. `data-google` is `connected` or `off`, and absent until the Google Calendar status read has answered: the deadlines tour picks its steps by it |
 | `calendar-import-syllabus` | the header's "Import syllabus" button, which opens the upload modal (`upload-modal`) |
 | `calendar-v2` (`data-view` = `agenda` / `month` / `week` / `semester`) | the calendar's page (`calendar/v2/CalendarV2.tsx`); `calendar-view-{agenda,month,week,semester}` its view switch, `calendar-more` / `calendar-more-menu` / `calendar-add-date` the More menu, `calendar-courses` the course filter's dropdown button (`aria-expanded`) and `calendar-courses-menu` its list: `calendar-course-all` (`aria-pressed`) and `calendar-course-{courseId}` (a checkbox, checked = shown), `calendar-period` / `calendar-prev` / `calendar-today` / `calendar-next` a period's title, then its arrows and Today |
-| `calendar-agenda` / `calendar-group-calendar-{this,next,later,earlier}-h` / `calendar-item-{id}` (`data-kind`) / `calendar-readiness` / `calendar-prepare-{id}` / `calendar-earlier` | Agenda: the list, each week's group, each item's row (its title button opens the panel), an upcoming exam's readiness and Prepare, and the button that shows past dates |
+| `calendar-agenda` / `calendar-group-calendar-{this,next,later,earlier}-h` / `calendar-item-{id}` (`data-kind`) / `calendar-readiness` / `calendar-prepare-{id}` / `calendar-earlier` | Agenda: the list, each week's group, each item's row (its title button opens the panel), an upcoming exam's readiness and Prepare, and the button that shows past dates. `calendar-agenda` carries `data-syllabus` while a dated item on show came from a syllabus (the deadlines tour's first step words itself by it) |
 | `calendar-card-prepare` / `calendar-busiest-prepare` | Prepare in the Tutor in an exam's card, and the busiest week's exam's Prepare link |
 | `calendar-mini` / `calendar-busiest` / `calendar-google-card` | Agenda's side column: the small month (a day opens its week), the busiest week ahead, Google Calendar |
+| `calendar-google-connect` / `calendar-google-status` | that column's Google Calendar line (`CalendarV2.tsx` `GoogleStatus`): the "Connect Google Calendar" link, or "Google Calendar connected" once it is. The deadlines tour's second step points at the link |
 | `calendar-month` / `calendar-week` / `calendar-day-{YYYY-MM-DD}` (`aria-current="date"` today) / `calendar-pill-{id}` | Month and Week: the grid, each day, each item's pill (opens the panel) |
 | `calendar-semester` / `calendar-week-load` / `calendar-mark-{id}` | Semester: the timeline, each week's load, each item's mark (opens the panel) |
 | `calendar-panel` / `calendar-panel-close` / `calendar-panel-edit` / `calendar-panel-form` / `calendar-field-{title,date,type,course}` / `calendar-panel-save` / `calendar-panel-google` / `calendar-panel-delete` | an item opened (or a new date): Edit and its form, Save, Add to Google Calendar (connected), Delete (click twice) |
@@ -926,6 +1120,8 @@ week`) and its `dialog` "Upcoming deadlines", and the dates editor's `dialog`
 | `readiness-pct` | the readiness figure (`ReadinessBand.tsx`): the mean mastery of the concepts it is over as `{n}%`, or `–` when there are none to measure |
 | `daily-goal` | the Daily Goal card root (`DailyGoalCard.tsx`): today's minutes "of" the goal (the goal is the edit button), the week's bars, today by activity |
 | `tile-{conceptId}` | one concept on the roadmap (`RoadmapTile.tsx`), suffixed with the graph node id. Not itself a control (it holds two, spec §13 A135): a click on it selects the concept, as its select button `study-tile-select-{conceptId}` does from the keyboard; `data-dim` while the highlight is not about it |
+| `study-tools` | the header's "Study tools" nav (`HubHeader.tsx`: Quiz, Flashcards, Study Guide); the Study tour waits for a press on any of them |
+| `study-empty` | the copy of the page a student with no course this term gets instead of the hub (`StudyHub.tsx` `NoCourses`); the Study tour explains it |
 | `tile-actions-{conceptId}` | that tile's "..." button, which opens its menu: "Quiz Me" (absent under `hide_quiz`) and "Make Flashcards" / "{n} Flashcards", each a link INTO the tool for that concept (`start=1`, `lib/toolHrefs.ts`) |
 
 ### `flashcards`
@@ -966,9 +1162,12 @@ under its Saved toggle).
 
 | testid | element |
 | --- | --- |
-| `library-upload` | header "Upload" button that opens the Upload menu (Upload Documents / New Folder; disabled with zero courses) |
+| `library-upload` | header "Upload" button that opens the Upload menu (Upload Documents / Upload Folder / New Folder; disabled with zero courses) |
+| `library-upload-documents` | the Upload menu's "Upload Documents" item, which opens the file picker (the Library tour's second step) |
 | `library-upload-input` | the hidden `<input type="file">` behind "Upload Documents" (use `setInputFiles`, or the menu item with a `filechooser` wait) |
-| `library-upload-where` | the "Where Does This Belong?" dialog: course + folder pickers, then the files' live progress |
+| `library-upload-folder` | the Upload menu's "Upload Folder" item, which opens the folder picker |
+| `library-upload-folder-input` | the hidden `webkitdirectory` input behind "Upload Folder" (use `setInputFiles(dir)`, or the menu item with a `filechooser` wait) |
+| `library-upload-where` | the "Where Does This Belong?" dialog: course + folder pickers, then the files' live progress. `data-upload` says where the upload stands: `pick`, `reading` (a file still in flight), `done` (every file settled and at least one in) or `failed` (every file failed); the Library tour's last step shows only on `done` |
 | `library-upload-confirm` | that dialog's "Add to Library" button (disabled until a course is picked) |
 | `library-upload-done` | that dialog's "Done" button once the upload has started (disabled while any file is still working) |
 | `library-guides` | header "Study Guide" link to the Study Guides home |
@@ -1456,6 +1655,7 @@ no analytics).
 | `settings-sign-out` | "Sign out" at the foot of the section list (hidden on a phone, where the Profile section shows its own) |
 | `settings-save-status` | the one status line in the top bar: "Changes save automatically", or "Saving…" while any field's save is in flight |
 | `settings-layout` / `settings-font-size` / `settings-visibility` | a Preferences row's pick-one pill (`ui/Toggle`); each option is `${testid}-${value}` (`settings-font-size-large`, `settings-visibility-private`) |
+| `settings-getting-started-show` | Preferences' last row, "Getting started" (flag `guided_onboarding`; absent with it off): "Show again" clears what this device remembers for this student about the dashboard's Getting started card and the tours (closed, celebrated, Calendar seen, pointer shown), then goes to `/dashboard` |
 | `settings-quiz-prefs` | Preferences → Quiz block (Length / Difficulty / Answers / Format ↔ `lib/quiz/prefs.ts`; absent under `hide_quiz`) |
 | `settings-quiz-length` / `settings-quiz-difficulty` / `settings-quiz-answers` / `settings-quiz-format` | CustomSelect triggers for those rows (`-option-<value>` on each open option) |
 | `cosmetics-yours` / `cosmetics-locked` | the Cosmetics section's two lists: what the student owns (each with Equip / Unequip), then what is still to unlock (no buttons; each says how to unlock it) |

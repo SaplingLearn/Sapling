@@ -63,8 +63,14 @@ export const WRITE_RULES: readonly WriteRule[] = [
   rule(`POST /api/learn/loop/(?:start-session|close)`, SESSION_LISTS, "a loop session opens or closes"),
   rule(`POST /api/learn/loop/.+`, [], "a loop turn, check, review or retention answer"),
   rule(`POST /api/quiz/attempts/${ID}/answer`, [], "one quiz answer (the submit drops)"),
+  rule(
+    `(?:POST /api/quiz/v2/(?:items/${ID}/(?:answer|hint|skip|self-assess|report|dialogue)|sessions/${ID}/(?:start|retry))|PATCH /api/quiz/v2/sessions/${ID}/progress)`,
+    [],
+    "one quiz v2 answer, hint or step (finishing drops)",
+  ),
   rule(`POST /api/notes/${ID}/chat`, [], "a notes chat turn"),
   rule(`PUT ${ARTIFACTS}${ID}/attempt`, [ARTIFACTS], "an artifact's attempt link"),
+  rule(`DELETE ${ARTIFACTS}${ID}`, [ARTIFACTS], "a Tutor artifact deleted"),
 
   // ── Previews and sends that store nothing a screen reads. ──
   rule(`POST /api/flashcards/(?:import/(?:parse|generate|cleanup|cloze)|sets/suggest)`, [], "an import or set preview"),
@@ -74,6 +80,8 @@ export const WRITE_RULES: readonly WriteRule[] = [
   rule(`POST /api/profile/${ID}/export`, [], "a data export"),
   rule(`POST /api/(?:feedback|issue-reports(?:/screenshot)?|careers/apply|newsletter/subscribe)`, [], "a message to the team"),
   rule(`POST /api/auth/pending/(?:status|join)`, [], "the waitlist, before any account"),
+  rule(`POST /api/card/preview`, [], "a promo card's preview: reads only"),
+  rule(`POST /api/card/claim`, [PROFILE], "a promo card claim can change the account's AI plan"),
 
   // ── The whole cache: who the student is or what they take changed. ──
   rule(`${W} ${GRAPH}${ID}/courses(?:/.+)?`, "all", "an enrolment, drop or course colour"),
@@ -95,6 +103,12 @@ export const WRITE_RULES: readonly WriteRule[] = [
     "a quiz scored or discarded",
   ),
   rule(`POST /api/quiz/generate`, [QUIZ], "a quiz started"),
+  rule(
+    `POST /api/quiz/v2/sessions/${ID}/(?:complete|abandon)`,
+    [QUIZ, GRAPH, STUDY, CHECKLIST, REVIEW, RETENTION],
+    "a quiz v2 session finished or discarded",
+  ),
+  rule(`${W} /api/quiz/v2/(?:sessions|source-sets(?:/${ID})?)`, [QUIZ], "a quiz v2 session or file set made"),
   rule(`POST /api/flashcards/rate`, [FLASHCARDS, REVIEW, STUDY, GAMIFICATION], "a flashcard rated"),
   rule(`${W} ${FLASHCARDS}.+`, [FLASHCARDS, STUDY], "flashcards or sets added, edited or deleted"),
   rule(`PATCH ${STUDY}${ID}/daily-goal`, [STUDY], "the daily goal"),
