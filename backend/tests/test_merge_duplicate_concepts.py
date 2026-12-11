@@ -3,6 +3,7 @@ writes nothing without --apply, and moves every reference to the survivor."""
 from __future__ import annotations
 
 from scripts import merge_duplicate_concepts as script
+from services import graph_service
 from services.encryption import bind, decrypt_json, encrypt_json
 from tests.db_fakes import match_filters
 
@@ -65,15 +66,14 @@ def _db():
         ],
         users=[{"id": "u1"}],
         courses=[{"id": "c1", "course_code": "CS 112", "course_name": "Data Structures"}],
-        node_mastery_events=[{"id": "e1", "node_id": "n2"}, {"id": "e2", "node_id": "n1"}],
+        node_mastery_events=[{"id": "e2", "node_id": "n1"}],
         graph_edges=[
             {"id": "g1", "user_id": "u1", "source_node_id": "n2", "target_node_id": "n3", "relationship_type": "related"},
             {"id": "g2", "user_id": "u1", "source_node_id": "n1", "target_node_id": "n3", "relationship_type": "related"},
             {"id": "g3", "user_id": "u1", "source_node_id": "n1", "target_node_id": "n2", "relationship_type": "prerequisite"},
             {"id": "g4", "user_id": "u1", "source_node_id": "n5", "target_node_id": "n2", "relationship_type": "prerequisite"},
         ],
-        learner_state=[{"user_id": "u1", "node_id": "n1", "p_known": 0.8},
-                       {"user_id": "u1", "node_id": "n2", "p_known": 0.2}],
+        learner_state=[{"user_id": "u1", "node_id": "n1", "p_known": 0.8}],
         note_concepts=[{"note_id": "note1", "concept_node_id": "n2"}],
         quiz_context=[{"user_id": "u1", "concept_node_id": "n2", "context_json": sealed}],
         quiz_attempts=[{"id": "qa1", "user_id": "u1", "concept_node_id": "n2"}],
@@ -83,6 +83,17 @@ def _db():
         quiz_v2_sessions=[{"id": "s1", "user_id": "u1"}],
         quiz_v2_items=[{"id": "i1", "session_id": "s1", "concept_node_id": "n3", "secondary_concept_ids": ["n2", "n1"]}],
     )
+
+
+def _run(db, monkeypatch, **kw):
+    """script.run over the fake DB, the graph writer's edge re-point included."""
+    monkeypatch.setattr(graph_service, "table", db)
+    delete_node, deleted = _deleter(db)
+    lines: list[str] = []
+    args = {"user": None, "course": None, "apply": True, **kw}
+    n = script.run(db, db.page_all, delete_node=delete_node, repoint_edges=graph_service.repoint_node_edges,
+                   out=lines.append, **args)
+    return n, deleted, lines
 
 
 def _deleter(db):
@@ -100,18 +111,16 @@ def test_plan_picks_the_most_studied_survivor_and_never_merges_one_word_into_lon
     assert [(s["id"], [d["id"] for d in dups]) for s, dups in merges] == [("n1", ["n2"])]
 
 
-def test_dry_run_prints_and_writes_nothing():
-    db, lines = _db(), []
-    delete_node, deleted = _deleter(db)
-    n = script.run(db, db.page_all, user=None, course=None, apply=False, delete_node=delete_node, out=lines.append)
+def test_dry_run_prints_and_writes_nothing(monkeypatch):
+    db = _db()
+    n, deleted, lines = _run(db, monkeypatch, apply=False)
     assert n == 1 and deleted == [] and db.writes() == 0
     assert lines == ["u1 · CS 112 — Data Structures: 5 concepts -> 4, merges: Binary Search Tree <- Binary Search Trees"]
 
 
-def test_apply_moves_every_reference_to_the_survivor():
+def test_apply_moves_every_reference_to_the_survivor(monkeypatch):
     db = _db()
-    delete_node, deleted = _deleter(db)
-    script.run(db, db.page_all, user="u1", course="c1", apply=True, delete_node=delete_node, out=lambda _l: None)
+    _, deleted, _ = _run(db, monkeypatch, user="u1", course="c1")
     t = db.tables
     assert deleted == ["n2"]
     assert {e["node_id"] for e in t["node_mastery_events"].rows} == {"n1"}
@@ -127,18 +136,30 @@ def test_apply_moves_every_reference_to_the_survivor():
     assert t["quiz_v2_items"].rows[0]["secondary_concept_ids"] == ["n1"]
 
 
-def test_a_sealed_row_is_resealed_for_its_new_node():
+def test_a_sealed_row_is_resealed_for_its_new_node(monkeypatch):
     db = _db()
-    delete_node, _ = _deleter(db)
-    script.run(db, db.page_all, user=None, course=None, apply=True, delete_node=delete_node, out=lambda _l: None)
+    _run(db, monkeypatch)
     row = db.tables["quiz_context"].rows[0]
     assert row["concept_node_id"] == "n1"
     assert decrypt_json(row["context_json"], bind=bind("quiz_context", "context_json", row)) == {"seen": 3}
 
 
-def test_a_keyed_row_the_survivor_already_has_is_dropped():
+def test_a_keyed_row_the_survivor_already_has_is_dropped(monkeypatch):
     db = _db()
     db.tables["quiz_context"].rows.append({"user_id": "u1", "concept_node_id": "n1", "context_json": "x"})
-    delete_node, _ = _deleter(db)
-    script.run(db, db.page_all, user=None, course=None, apply=True, delete_node=delete_node, out=lambda _l: None)
+    _run(db, monkeypatch)
     assert db.tables["quiz_context"].rows == [{"user_id": "u1", "concept_node_id": "n1", "context_json": "x"}]
+
+
+def test_a_duplicate_with_evidence_of_its_own_is_never_merged(monkeypatch):
+    # Evidence reaches a concept only through the graph writer (inv_01): a
+    # studied duplicate is listed, not merged, and nothing of it moves.
+    for evidence in ({"node_mastery_events": {"id": "e1", "node_id": "n2"}},
+                     {"learner_state": {"user_id": "u1", "node_id": "n2", "p_known": 0.2}}):
+        db = _db()
+        for name, row in evidence.items():
+            db.tables[name].rows.append(row)
+        n, deleted, lines = _run(db, monkeypatch)
+        assert n == 0 and deleted == [] and db.writes() == 0
+        assert lines == ["u1 · CS 112 — Data Structures: 5 concepts -> 5, merges: none; "
+                         "kept (studied on its own): Binary Search Trees"]

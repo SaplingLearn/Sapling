@@ -13,15 +13,15 @@ on the survivor only, never on any member, keeps a chain ("A" ~ "A B" ~
 Merging a duplicate D into its survivor S moves everything that names D
 (every column that holds a graph node id, per the migrations):
 
-* node_mastery_events.node_id, learning_evidence_voids.node_id,
-  learning_self_explanations.node_id, quiz_attempts.concept_node_id,
+* learning_self_explanations.node_id, quiz_attempts.concept_node_id,
   quiz_v2_blueprints.concept_node_id, quiz_v2_items.concept_node_id: re-pointed.
 * quiz_v2_items.secondary_concept_ids, plans.concept_ids / prerequisite_ids /
   readiness_start / readiness_end, plan_sessions.concept_ids: D replaced by S
   (no repeats; a readiness key S already has keeps S's value).
-* graph_edges: both ends re-pointed; a self-loop or an edge S already has is
-  dropped.
-* rows keyed on the node (learner_state, posttest_poses, posttest_skips,
+* graph_edges: both ends re-pointed by the graph writer
+  (``graph_service.repoint_node_edges``); a self-loop or an edge S already
+  has is dropped.
+* rows keyed on the node (posttest_poses, posttest_skips,
   note_concepts, quiz_context, learning_prequestions, misconceptions): moved
   when S has no row under the same key, else D's row is dropped and S's kept.
   The 🔒 columns among them that are bound to the node id (quiz_context,
@@ -30,7 +30,13 @@ Merging a duplicate D into its survivor S moves everything that names D
 
 Then D is deleted through ``graph_service.delete_node`` (owner-scoped; it
 erases what is left and refreshes the course context). S keeps its own
-mastery and learner state. Not rewritten: concept ids inside encrypted
+mastery and learner state.
+
+A duplicate with study evidence of its own (a ``node_mastery_events`` row or
+a ``learner_state`` row) is NOT merged: evidence reaches a concept only
+through the graph writer's transaction (inv_01), so it is never moved from
+one node to another here. The dry run lists such a duplicate as "kept
+(studied on its own)". Not rewritten: concept ids inside encrypted
 documents (study guide content, a quiz session's plan_json, tutor artifacts),
 which name a concept for display and fall back when it is gone.
 
@@ -59,8 +65,6 @@ Table = Callable[[str], object]
 
 #: Plain re-points: (table, node column).
 _REPOINT = (
-    ("node_mastery_events", "node_id"),
-    ("learning_evidence_voids", "node_id"),
     ("learning_self_explanations", "node_id"),
     ("quiz_attempts", "concept_node_id"),
     ("quiz_v2_blueprints", "concept_node_id"),
@@ -71,7 +75,6 @@ _REPOINT = (
 #: columns, the row's own id column or None, the 🔒 columns bound to the
 #: node id with their kind).
 _KEYED = (
-    ("learner_state", "node_id", ("user_id",), None, ()),
     ("posttest_poses", "node_id", ("user_id", "window_days"), None, ()),
     ("posttest_skips", "node_id", ("user_id", "window_days"), None, ()),
     ("note_concepts", "concept_node_id", ("note_id",), None, ()),
@@ -110,10 +113,31 @@ def plan_merges(nodes: list[dict]) -> list[tuple[dict, list[dict]]]:
     return [c for c in clusters if c[1]]
 
 
-def describe(label: str, total: int, merges: list[tuple[dict, list[dict]]]) -> str:
+def describe(label: str, total: int, merges: list[tuple[dict, list[dict]]], kept: list[dict] = ()) -> str:
     after = total - sum(len(d) for _, d in merges)
     pairs = ", ".join(f"{s['concept_name']} <- {d['concept_name']}" for s, dups in merges for d in dups)
-    return f"{label}: {total} concepts -> {after}, merges: {pairs}"
+    line = f"{label}: {total} concepts -> {after}, merges: {pairs or 'none'}"
+    if kept:
+        line += "; kept (studied on its own): " + ", ".join(k["concept_name"] for k in kept)
+    return line
+
+
+def studied_on_their_own(table: Table, user_id: str, ids: list[str]) -> set[str]:
+    """The ids among ``ids`` that hold study evidence (a mastery event or a
+    learner_state row): never merged (module docstring)."""
+    if not ids:
+        return set()
+    within = f"in.({','.join(ids)})"
+    events = table("node_mastery_events").select("node_id", filters={"node_id": within}) or []
+    states = table("learner_state").select("node_id", filters={"user_id": f"eq.{user_id}", "node_id": within}) or []
+    return {r["node_id"] for r in [*events, *states]}
+
+
+def split_studied(merges: list[tuple[dict, list[dict]]], studied: set[str]) -> tuple[list[tuple[dict, list[dict]]], list[dict]]:
+    """(the merges without the studied duplicates, those duplicates)."""
+    kept = [d for _, dups in merges for d in dups if d["id"] in studied]
+    left = [(s, [d for d in dups if d["id"] not in studied]) for s, dups in merges]
+    return [(s, dups) for s, dups in left if dups], kept
 
 
 # ── merging (writes) ──────────────────────────────────────────────────────────
@@ -134,24 +158,6 @@ def _swap_keys(readiness, dup: str, keep: str):
     out = {k: v for k, v in readiness.items() if k != dup}
     out.setdefault(keep, readiness[dup])
     return out
-
-
-def _merge_edges(table: Table, user_id: str, dup: str, keep: str) -> None:
-    edges = table("graph_edges").select("*", filters={"user_id": f"eq.{user_id}"}) or []
-    have = {(e["source_node_id"], e["target_node_id"], e.get("relationship_type")) for e in edges
-            if dup not in (e["source_node_id"], e["target_node_id"])}
-    for e in edges:
-        if dup not in (e["source_node_id"], e["target_node_id"]):
-            continue
-        src = keep if e["source_node_id"] == dup else e["source_node_id"]
-        tgt = keep if e["target_node_id"] == dup else e["target_node_id"]
-        key = (src, tgt, e.get("relationship_type"))
-        if src == tgt or key in have:
-            table("graph_edges").delete(filters={"id": f"eq.{e['id']}", "user_id": f"eq.{user_id}"})
-            continue
-        have.add(key)
-        table("graph_edges").update({"source_node_id": src, "target_node_id": tgt},
-                                    filters={"id": f"eq.{e['id']}", "user_id": f"eq.{user_id}"})
 
 
 def _reseal(name: str, sealed: tuple, old: dict, new: dict) -> dict:
@@ -232,13 +238,13 @@ def _merge_quiz_v2_secondary(table: Table, user_id: str, dup: str, keep: str) ->
 
 
 def merge_node(table: Table, user_id: str, course_id: str, dup: str, keep: str,
-               delete_node: Callable[[str, str], dict]) -> None:
+               delete_node: Callable[[str, str], dict], repoint_edges: Callable[[str, str, str], None]) -> None:
     """Move everything that names ``dup`` onto ``keep``, then delete ``dup``."""
     for name, column in _REPOINT:
         table(name).update({column: keep}, filters={column: f"eq.{dup}"})
     _merge_quiz_v2_secondary(table, user_id, dup, keep)
     _merge_plans(table, user_id, course_id, dup, keep)
-    _merge_edges(table, user_id, dup, keep)
+    repoint_edges(user_id, dup, keep)
     for spec in _KEYED:
         _merge_keyed(table, spec, user_id, dup, keep)
     delete_node(user_id, dup)
@@ -248,7 +254,7 @@ def merge_node(table: Table, user_id: str, course_id: str, dup: str, keep: str,
 
 
 def run(table: Table, page_all, *, user: str | None, course: str | None, apply: bool,
-        delete_node: Callable[[str, str], dict], out=print) -> int:
+        delete_node: Callable[[str, str], dict], repoint_edges: Callable[[str, str, str], None], out=print) -> int:
     """Plan (and with ``apply``, do) every course's merges; returns how many
     duplicates were (or would be) merged."""
     filters = {}
@@ -264,16 +270,18 @@ def run(table: Table, page_all, *, user: str | None, course: str | None, apply: 
             groups[(n["user_id"], n["course_id"])].append(n)
     total = 0
     for (user_id, course_id), course_nodes in sorted(groups.items()):
-        merges = plan_merges(course_nodes)
-        if not merges:
+        planned = plan_merges(course_nodes)
+        if not planned:
             continue
+        studied = studied_on_their_own(table, user_id, [d["id"] for _, dups in planned for d in dups])
+        merges, kept = split_studied(planned, studied)
         concepts = sum(1 for n in course_nodes if n.get("mastery_tier") != "subject_root")
-        out(describe(f"{user_id} · {course_label(table, course_id)}", concepts, merges))
+        out(describe(f"{user_id} · {course_label(table, course_id)}", concepts, merges, kept))
         for survivor, dups in merges:
             total += len(dups)
             if apply:
                 for d in dups:
-                    merge_node(table, user_id, course_id, d["id"], survivor["id"], delete_node)
+                    merge_node(table, user_id, course_id, d["id"], survivor["id"], delete_node, repoint_edges)
     return total
 
 
@@ -286,10 +294,15 @@ def main() -> int:
     load_env(None)
 
     from db.connection import page_all, table
-    from services.graph_service import delete_node
+    from services.graph_service import delete_node, repoint_node_edges
 
     print(f"target project: {target_project()}  mode: {'APPLY' if args.apply else 'dry-run'}")
-    n = run(table, page_all, user=args.user, course=args.course, apply=args.apply, delete_node=delete_node)
+    if args.apply:
+        # It re-seals 🔒 values: never under a key the database was not written with.
+        from services.encryption_canary import abort_unless_key_verified
+        abort_unless_key_verified("scripts.merge_duplicate_concepts")
+    n = run(table, page_all, user=args.user, course=args.course, apply=args.apply,
+            delete_node=delete_node, repoint_edges=repoint_node_edges)
     print(f"\n{n} duplicate concept(s) {'merged' if args.apply else 'to merge'}")
     return 0
 
