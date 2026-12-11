@@ -12,6 +12,10 @@ import React from "react";
 import { STRUCTURE_COUNT, SYMBOLS, SYMBOL_PREVIEW } from "@/lib/notes/mathSlots";
 
 export interface MathPaletteProps {
+  /** Open only while an empty equation is being edited; closed renders
+   *  nothing. The guard lives here so the page that mounts it does not
+   *  carry it. */
+  open: boolean;
   left: number;
   top: number;
   onInsert: (tpl: string) => void;
@@ -50,7 +54,8 @@ function Grid({
   );
 }
 
-export function MathPalette({ left, top, onInsert, onDone, preview }: MathPaletteProps) {
+export function MathPalette({ open, left, top, onInsert, onDone, preview }: MathPaletteProps) {
+  if (!open) return null;
   return (
     <div
       className="mq-pop"

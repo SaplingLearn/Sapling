@@ -8,7 +8,7 @@
  */
 import React from "react";
 
-import { MENU_IN, MENU_OUT } from "../library/primitives";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
 import { METRICS, SQUEEZE } from "./toolbarModel";
 import { cn } from "@/lib/cn";
 
@@ -36,7 +36,6 @@ export interface NotesHeaderProps {
   regenerating: boolean;
   menu: HeaderMenu;
   onMenu: (m: HeaderMenu) => void;
-  menuClosing: boolean;
   downloads: { label: string; ext: string; run: () => void }[];
   /** The formatting toolbar, rendered as the row's middle cell. */
   center?: React.ReactNode;
@@ -48,7 +47,7 @@ export interface NotesHeaderProps {
 export function NotesHeader(props: NotesHeaderProps) {
   const {
     courseLabel, courseColor, docTitle, saveState, clovOpen, compact, final, onBack, onShare,
-    onToggleFinal, onRegenerate, regenerating, menu, onMenu, menuClosing, downloads,
+    onToggleFinal, onRegenerate, regenerating, menu, onMenu, downloads,
     leftRef, rightRef, center,
   } = props;
 
@@ -157,40 +156,41 @@ export function NotesHeader(props: NotesHeaderProps) {
           {!tight && <span>Share</span>}
         </button>
 
-        <div className="relative">
-          <button
-            onClick={() => onMenu(menu === "download" ? null : "download")}
-            title="Download"
-            aria-label="Download"
-            aria-expanded={menu === "download"}
-            data-testid="notes-download"
-            className="sapHoverWarm"
-            style={iconButton}
-          >
-            <svg
-              width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-              strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+        {/* The shared menu, not a hand-built one: Radix gives the download
+            list the focus move, type-ahead, Escape and flip-to-stay-on-screen
+            that every private copy here used to re-do slightly differently.
+            `menu`/`onMenu` still owns whether it is open, so the header row's
+            squeeze (which reads `menu`) is unchanged. */}
+        <Menu
+          open={menu === "download"}
+          onOpenChange={next => onMenu(next ? "download" : null)}
+        >
+          <MenuTrigger asChild>
+            <button
+              title="Download"
+              aria-label="Download"
+              data-testid="notes-download"
+              className="sapHoverWarm"
+              style={iconButton}
             >
-              <path d="M8 2.5V10M5 7l3 3 3-3M3 13.5h10" />
-            </svg>
-            {!tight && <span>Download</span>}
-          </button>
-          {menu === "download" && (
-            <div role="menu" className="absolute top-11.5 right-0 z-12 w-55 [transform-origin:top_right] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: menuClosing ? MENU_OUT : MENU_IN }}>
-              {downloads.map(d => (
-                <button
-                  key={d.ext}
-                  role="menuitem"
-                  className="sapHoverMenu flex items-center justify-between py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-ink-800 text-left cursor-pointer"
-                  onClick={() => { d.run(); onMenu(null); }}
-                >
-                  <span>{d.label}</span>
-                  <span className="[font-family:var(--font-mono)] text-sm font-normal text-ink-400">{d.ext}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+              <svg
+                width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+              >
+                <path d="M8 2.5V10M5 7l3 3 3-3M3 13.5h10" />
+              </svg>
+              {!tight && <span>Download</span>}
+            </button>
+          </MenuTrigger>
+          <MenuContent label="Download notes" align="end" width="w-55">
+            {downloads.map(d => (
+              <MenuItem key={d.ext} className="justify-between" onSelect={d.run}>
+                <span>{d.label}</span>
+                <span className="font-code text-sm font-normal text-ink-400">{d.ext}</span>
+              </MenuItem>
+            ))}
+          </MenuContent>
+        </Menu>
 
         <button
           onClick={onToggleFinal}

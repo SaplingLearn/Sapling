@@ -212,12 +212,22 @@ export function NotesToolbar(props: NotesToolbarProps) {
               </svg>
             </button>
             {menu === "align" && (
-              <div role="menu" className="absolute top-10 left-1/2 -ml-14.5 z-12 p-1 flex gap-0.5 bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-md [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] [transform-origin:top_center]" style={{ animation: anim }}>
+              /*
+               * A GROUP of toggles, not a `role="menu"`. Every control in
+               * this toolbar acts on the editor's live selection, which is
+               * why each one is `onMouseDown` + `preventDefault()`: focus
+               * must never leave the contenteditable, or the selection the
+               * command applies to is already gone. A real menu — ui/Menu,
+               * or any ARIA menu — moves focus into the panel on open, so it
+               * cannot be one here. `aria-pressed` says which alignment is
+               * on, which a menuitem could not.
+               */
+              <div role="group" aria-label="Align" className="absolute top-10 left-1/2 -ml-14.5 z-12 p-1 flex gap-0.5 bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-md [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] [transform-origin:top_center]" style={{ animation: anim }}>
                 {ALIGNMENTS.map(a => (
                   <button
                     key={a.cmd}
-                    role="menuitem"
-                    className={cn("sapHoverWarmer", "w-8.5 h-8 grid place-items-center border-0 rounded-[7px] text-ink-600 cursor-pointer", a === align ? "[background:#DCE8CE]" : "[background:transparent]")}
+                    aria-pressed={a === align}
+                    className={cn("sapHoverWarmer", "w-8.5 h-8 grid place-items-center border-0 rounded-[7px] text-ink-600 cursor-pointer", a === align ? "bg-sap-200" : "[background:transparent]")}
                     onMouseDown={e => { e.preventDefault(); exec(a.cmd); onMenu(null); }}
                     title={a.tip}
                     aria-label={a.tip}
@@ -262,12 +272,14 @@ export function NotesToolbar(props: NotesToolbarProps) {
           </button>
 
           {menu === "insert" && (
-            <div role="menu" className="absolute top-11.5 right-0 w-82.5 p-1.5 flex flex-col bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[14px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] [transform-origin:top_right]" style={{ animation: anim }}>
+            /* A palette, not a `role="menu"` — same reason as Align above:
+               every item inserts into the editor's live selection, so focus
+               must stay in the contenteditable and cannot move into a menu. */
+            <div role="group" aria-label="Insert" className="absolute top-11.5 right-0 w-82.5 p-1.5 flex flex-col bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[14px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] [transform-origin:top_right]" style={{ animation: anim }}>
               <div className="grid grid-cols-[repeat(5,_minmax(0,_1fr))] gap-0.5 pt-0.5 px-0 pb-1.5 mb-1 border-b border-b-[rgba(42,39,31,0.08)]">
                 {GRAPH_KINDS.map(g => (
                   <button
                     key={g.key}
-                    role="menuitem"
                     className="sapHoverMenu flex flex-col items-center gap-1.5 pt-2 px-0 pb-1.5 border-0 rounded-md [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-sm font-semibold text-ink-600 cursor-pointer"
                     onMouseDown={e => { e.preventDefault(); insertGraph(g.key); onMenu(null); }}
                   >
@@ -288,7 +300,6 @@ export function NotesToolbar(props: NotesToolbarProps) {
               {BLOCK_MENU.map(b => (
                 <button
                   key={b.label}
-                  role="menuitem"
                   className="sapHoverMenu flex items-center gap-3 py-2 px-2.5 border-0 rounded-md [background:transparent] [font:inherit] text-left cursor-pointer"
                   onMouseDown={e => { e.preventDefault(); insertBlock(b.html()); onMenu(null); }}
                 >

@@ -30,11 +30,13 @@ import { useNoteMath } from "@/lib/notes/useNoteMath";
 
 import { ClovButton, ClovPanel, CLOV_WIDTH } from "./ClovPanel";
 import { MathPalette } from "./MathPalette";
+import { NotesLoadError, NotesTitle } from "./NotesDocHead";
 import { NotesHeader, type HeaderMenu } from "./NotesHeader";
 import { NotesSkeleton } from "./NotesSkeleton";
 import { NotesToast, useNotesToast } from "./NotesToast";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, type ToolbarMenu } from "./NotesToolbar";
+import { useNotesMenus } from "./useNotesMenus";
 import { ROW_WIDTHS } from "./toolbarModel";
 import { useNotesSelection } from "./useNotesSelection";
 
@@ -42,8 +44,6 @@ import { useNotesSelection } from "./useNotesSelection";
 const BOOT_MS = 980;
 /** Where the collapsed state of Ask Clov is remembered. */
 const CLOV_KEY = "sapling:clovClosed";
-/** The design's menu-exit duration. */
-const MENU_EXIT_MS = 130;
 
 export function Notes({ documentId }: { documentId: string }) {
   const router = useRouter();
@@ -75,39 +75,8 @@ export function Notes({ documentId }: { documentId: string }) {
     });
   }, []);
 
-  const [toolbarMenu, setToolbarMenu] = React.useState<ToolbarMenu>(null);
-  const [headerMenu, setHeaderMenu] = React.useState<HeaderMenu>(null);
-  const [menuClosing, setMenuClosing] = React.useState(false);
-  const exitTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const closeMenus = React.useCallback(() => {
-    setMenuClosing(true);
-    if (exitTimer.current) clearTimeout(exitTimer.current);
-    exitTimer.current = setTimeout(() => {
-      setMenuClosing(false);
-      setToolbarMenu(null);
-      setHeaderMenu(null);
-    }, MENU_EXIT_MS);
-  }, []);
-  React.useEffect(() => () => {
-    if (exitTimer.current) clearTimeout(exitTimer.current);
-  }, []);
-
-  const openToolbarMenu = React.useCallback((m: ToolbarMenu) => {
-    if (m === null) { closeMenus(); return; }
-    if (exitTimer.current) clearTimeout(exitTimer.current);
-    setMenuClosing(false);
-    setHeaderMenu(null);
-    setToolbarMenu(m);
-  }, [closeMenus]);
-
-  const openHeaderMenu = React.useCallback((m: HeaderMenu) => {
-    if (m === null) { closeMenus(); return; }
-    if (exitTimer.current) clearTimeout(exitTimer.current);
-    setMenuClosing(false);
-    setToolbarMenu(null);
-    setHeaderMenu(m);
-  }, [closeMenus]);
+  const menus = useNotesMenus<ToolbarMenu, HeaderMenu>();
+  const { closing: menuClosing, close: closeMenus } = menus;
 
   // ── the document this page is about ─────────────────────────────────────
   const [doc, setDoc] = React.useState<Doc | null>(null);
@@ -417,8 +386,8 @@ export function Notes({ documentId }: { documentId: string }) {
             compact={compact}
             mini={mini}
             barRef={barRef}
-            menu={toolbarMenu}
-            onMenu={openToolbarMenu}
+            menu={menus.toolbar}
+            onMenu={menus.openToolbar}
             menuClosing={menuClosing}
             exec={editor.exec}
             insertHTML={editor.insertHTML}
@@ -459,9 +428,8 @@ export function Notes({ documentId }: { documentId: string }) {
           onToggleFinal={toggleFinal}
           onRegenerate={regenerate.trigger}
           regenerating={notes.regenerating}
-          menu={headerMenu}
-          onMenu={openHeaderMenu}
-          menuClosing={menuClosing}
+          menu={menus.header}
+          onMenu={menus.openHeader}
           downloads={downloads}
           center={editable && !stacked ? (
             <NotesToolbar
@@ -471,8 +439,8 @@ export function Notes({ documentId }: { documentId: string }) {
             compact={compact}
               mini={mini}
             barRef={barRef}
-            menu={toolbarMenu}
-            onMenu={openToolbarMenu}
+            menu={menus.toolbar}
+            onMenu={menus.openToolbar}
             menuClosing={menuClosing}
             exec={editor.exec}
             insertHTML={editor.insertHTML}
@@ -523,70 +491,18 @@ export function Notes({ documentId }: { documentId: string }) {
             >
               <div className="[animation:sapSlideUp_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_880ms_both] max-w-260 my-0 mx-auto pt-28 px-12 pb-24 [transition:padding-top_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)]">
                 {notes.error ? (
-                  <div role="alert" data-testid="notes-load-error" className="max-w-110 mt-18 mx-auto mb-0 text-center flex flex-col items-center gap-2.5">
-                    <div className="font-serif text-2xl font-semibold">Couldn&apos;t open these notes</div>
-                    <div className="text-[15px] text-ink-600">
-                      Your document is safe. Check your connection and try again.
-                    </div>
-                    <button
-                      data-testid="notes-load-retry"
-                      className="sapHoverForest mt-1.5 h-9.5 py-0 px-4 border-0 bg-brand-forest text-sidenav-fg rounded-md [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer"
-                      onClick={notes.retry}
-                    >Try again</button>
-                  </div>
+                  <NotesLoadError onRetry={notes.retry} />
                 ) : (
                   <>
-                    <div className="flex items-start gap-5 mb-5.5">
-                      <div className="flex-1 min-w-0">
-                        <div
-                          ref={titleRef}
-                          data-title=""
-                          data-testid="notes-title"
-                          data-placeholder="Untitled"
-                          contentEditable={!notes.final}
-                          suppressContentEditableWarning
-                          spellCheck={false}
-                          onInput={e => notes.setTitle(e.currentTarget.textContent || "")}
-                          onKeyDown={e => {
-                            if (e.key !== "Enter") return;
-                            // Enter in the title moves into the body rather
-                            // than putting a line break in a heading.
-                            e.preventDefault();
-                            const ed = editorRef.current;
-                            if (!ed) return;
-                            ed.focus();
-                            const range = document.createRange();
-                            range.setStart(ed, 0);
-                            range.collapse(true);
-                            const sel = window.getSelection();
-                            sel?.removeAllRanges();
-                            sel?.addRange(range);
-                          }}
-                          role="textbox"
-                          aria-label="Document title"
-                          className="font-serif text-[40px] leading-[1.12] font-semibold tracking-[-0.02em] text-ink-800 text-balance outline-none caret-brand-forest"
-                        />
-                        <div className="flex items-center gap-2.5 mt-2.5 text-base text-text-muted">
-                          <span className="inline-flex items-center gap-[7px]">
-                            <span className="w-[9px] h-[9px] rounded-[50%]" style={{ background: course?.color || "#8A8372" }} />
-                            {courseName}
-                          </span>
-                          <span>·</span>
-                          <span>{editedLabel(notes.editedAt, "today")}</span>
-                          {notes.final && (
-                            <span className="inline-flex items-center gap-[5px] h-6 py-0 px-[9px] rounded-full bg-leaf-50 text-leaf-800 text-[12.5px] font-bold">
-                              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                                <path
-                                  d="M3.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5M2.5 5.5h7v5h-7z" fill="none"
-                                  stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"
-                                />
-                              </svg>
-                              Final
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                    <NotesTitle
+                      titleRef={titleRef}
+                      editorRef={editorRef}
+                      final={notes.final}
+                      onTitle={notes.setTitle}
+                      courseName={courseName}
+                      courseColor={course?.color || "#8A8372"}
+                      editedAt={notes.editedAt}
+                    />
 
                     <div
                       ref={editorRef}
@@ -632,15 +548,16 @@ export function Notes({ documentId }: { documentId: string }) {
               </div>
             </div>
 
-            {math.paletteOpen && math.active && (
-              <MathPalette
-                left={math.palettePos.left}
-                top={math.palettePos.top}
-                onInsert={math.insert}
-                onDone={math.close}
-                preview={math.preview}
-              />
-            )}
+            {/* The palette is placed from a live measurement of the slot it
+                is editing, so it only exists while one is open. */}
+            <MathPalette
+              open={math.paletteOpen && !!math.active}
+              left={math.palettePos.left}
+              top={math.palettePos.top}
+              onInsert={math.insert}
+              onDone={math.close}
+              preview={math.preview}
+            />
 
             {selection.bubble && (
               <SelectionBubble

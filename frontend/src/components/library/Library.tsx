@@ -131,12 +131,16 @@ export function Library() {
     e.dataTransfer.dropEffect = "move";
     setTrashOver(true);
   }, []);
-  const onTrashDrop = React.useCallback((e: React.DragEvent) => {
+  // No useCallback: the React Compiler memoizes this itself, and could not
+  // preserve a hand-written one here (it reads `ui.dragIds.current`, whose
+  // identity it cannot follow through the deps array).
+  const { trashDocs } = act;
+  const onTrashDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setTrashOver(false);
     const ids = ui.dragIds.current;
-    if (ids?.length) act.trashDocs(ids);
-  }, [ui.dragIds, act]);
+    if (ids?.length) trashDocs(ids);
+  };
 
   // Not "empty" before the first read settles: the list is still on its way.
   // A signed-out visitor has no read to wait for.

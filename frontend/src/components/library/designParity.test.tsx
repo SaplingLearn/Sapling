@@ -352,15 +352,19 @@ describe("the copy is the design's, verbatim", () => {
     localStorage.setItem("sapling:clovClosed", "1");
     await renderNotes();
     fireEvent.mouseDown(screen.getByTestId("notes-insert"));
+    // A labelled GROUP of buttons, not a `role="menu"`: every item inserts
+    // into the editor's live selection, so focus must stay in the
+    // contenteditable and an ARIA menu (which takes focus on open) is out.
+    const palette = await screen.findByRole("group", { name: "Insert" });
     for (const label of [
       "Math Equation", "Matrix Calculator", "Table", "Checklist",
       "Toggle Section", "Practice Question", "Flashcard", "Code Block", "Divider",
     ]) {
-      expect(await screen.findByRole("menuitem", { name: new RegExp(label) })).toBeTruthy();
+      expect(within(palette).getByRole("button", { name: new RegExp(label) })).toBeTruthy();
     }
     // The five graph kinds sit above them, as the design draws it.
     for (const label of ["Function", "Bar", "Line", "Scatter", "Pie"]) {
-      expect(screen.getByRole("menuitem", { name: label })).toBeTruthy();
+      expect(within(palette).getByRole("button", { name: label })).toBeTruthy();
     }
   });
 
