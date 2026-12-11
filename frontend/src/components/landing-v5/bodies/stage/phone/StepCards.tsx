@@ -16,19 +16,19 @@ import { masteryAfterSubmit } from '@/lib/landing/bodies/stage/bkt';
 import { NEXT_CONCEPT, growTarget, nextPick } from '@/lib/landing/bodies/stage/story';
 import { THREAD_CONCEPT, THREAD_START_MASTERY } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
-import { FlatMap } from './FlatMap';
-import { THREAD_PHONE_COURSE } from './phoneCourses';
+import { FlatMap, TierLegend } from './FlatMap';
+import { PHONE_COURSES, THREAD_PHONE_COURSE, weakestOf } from './phoneCourses';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const QUESTION = THREAD_QUESTIONS[0];
 const LETTERS = 'ABCD';
 
 /** The concept's score and tier, as one short line. */
-function Standing({ mastery }: { mastery: number }) {
+function Standing({ name, mastery }: { name: string; mastery: number }) {
   const tier = tierFor(mastery);
   return (
     <p className="m-0 flex items-center gap-2 font-sans text-base font-semibold text-moss-900">
-      {THREAD_CONCEPT}
+      {name}
       <span
         className={cn('rounded-full px-2.5 py-0.5 text-sm', tier === 'struggling' ? 'bg-paper-200 text-state-struggle' : 'bg-leaf-50 text-moss-700')}
       >
@@ -38,11 +38,34 @@ function Standing({ mastery }: { mastery: number }) {
   );
 }
 
+/** Step 1 is the semester too: one map per class, a tap apart, each with
+ *  its weakest concept ringed and how many concepts sit in each tier. It
+ *  opens on MA 242, whose weak concept the other four steps follow. */
 export function MapCard() {
+  const [at, setAt] = useState(0);
+  const course = PHONE_COURSES[at];
+  const weak = weakestOf(course);
   return (
     <>
-      <FlatMap course={THREAD_PHONE_COURSE} focus={THREAD_CONCEPT} />
-      <Standing mastery={THREAD_START_MASTERY} />
+      <div role="group" aria-label="Your classes" className="flex gap-2">
+        {PHONE_COURSES.map((c, i) => (
+          <button
+            key={c.id}
+            type="button"
+            aria-pressed={i === at}
+            onClick={() => setAt(i)}
+            className={cn(
+              'h-11 cursor-pointer rounded-full border px-3.5 font-sans text-md font-semibold [transition:background-color_var(--dur-fast)_var(--ease-out),color_var(--dur-fast)_var(--ease-out)]',
+              i === at ? 'border-moss-900 bg-moss-900 text-paper-100' : 'border-moss-200 bg-bg text-moss-700',
+            )}
+          >
+            {c.code}
+          </button>
+        ))}
+      </div>
+      <FlatMap course={course} focus={weak.name} />
+      <TierLegend counts={course.counts} />
+      <Standing name={weak.name} mastery={weak.mastery} />
     </>
   );
 }

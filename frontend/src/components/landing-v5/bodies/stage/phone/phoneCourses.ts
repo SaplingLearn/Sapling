@@ -89,6 +89,13 @@ function course(id: string): PhoneCourse {
   return { id, code, title, color: root.color ?? '', hub: spots.hub, concepts, links, counts };
 }
 
+/** A course's weakest concept the student has started: the one its map
+ *  rings (MA 242's is Eigenvalues, the concept the steps follow). */
+export function weakestOf(course: PhoneCourse): PhoneConcept {
+  const started = course.concepts.filter((c) => c.mastery > 0);
+  return started.reduce((a, b) => (b.mastery < a.mastery ? b : a), started[0] ?? course.concepts[0]);
+}
+
 /** The thread's course first (the one the steps below follow), then the rest. */
 export const PHONE_COURSES: readonly PhoneCourse[] = [THREAD_COURSE_ID, 'sample-cs112', 'sample-stat101'].map(course);
 

@@ -1,7 +1,9 @@
 'use client';
 
 /**
- * Fix a weak topic on a phone: the five steps as cards you swipe sideways,
+ * The semester and Fix a weak topic on a phone, as one section: the five
+ * steps as cards you swipe sideways, the first of them the semester's map
+ * (a button per class),
  * under a progress bar (SwipeProgress) that says which step is showing and
  * jumps to any other. It never pins or takes over the page's scroll: up and
  * down scroll the page, sideways moves the cards (useSwipeDeck).
@@ -10,13 +12,15 @@ import { useState, type ReactNode } from 'react';
 import { STEP_LINES } from '@/lib/landing/bodies/stage/story';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
 import { cn } from '@/lib/cn';
-import { LOOP_LABEL, LOOP_STATEMENT, LOOP_STEPS, type StepKey } from '../steps';
+import { LOOP_STEPS, type StepKey } from '../steps';
 import { PHONE_CARD, PHONE_SECTION, PhoneHead } from './phoneParts';
 import { AskCard, BranchCard, CheckCard, GrowCard, MapCard, afterAnswer } from './StepCards';
 import { SwipeProgress } from './SwipeProgress';
 import { SWIPE_CARD, SWIPE_ROW, useSwipeDeck } from './useSwipeDeck';
 
-export const PHONE_STEPS_LINE = 'One concept, five steps. Swipe through them.';
+export const PHONE_STEPS_LABEL = 'How it works';
+export const PHONE_STEPS_TITLE = 'One map for every class';
+export const PHONE_STEPS_LINE = 'Sapling colors every concept by how well you know it. Swipe to fix a weak one.';
 
 const NAMES = LOOP_STEPS.map((s) => s.name);
 
@@ -34,7 +38,7 @@ export function PhoneSteps({ id = 'steps', className }: { id?: string; className
   };
   return (
     <section id={id} aria-labelledby={`${id}-title`} data-testid="landing-phone-steps" className={cn(PHONE_SECTION, className)}>
-      <PhoneHead id={`${id}-title`} label={LOOP_LABEL} title={LOOP_STATEMENT} line={PHONE_STEPS_LINE} />
+      <PhoneHead id={`${id}-title`} label={PHONE_STEPS_LABEL} title={PHONE_STEPS_TITLE} line={PHONE_STEPS_LINE} />
       <div className="mt-5">
         <SwipeProgress names={NAMES} active={active} onPick={goTo} controls={`${id}-cards`} />
       </div>

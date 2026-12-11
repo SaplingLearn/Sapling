@@ -107,7 +107,6 @@ import type { ActPort } from '../../kit/constellationParts';
 import { THREAD_START_MASTERY } from '@/lib/landing/thread';
 import type { Post } from '@/lib/landing/content';
 import { cn } from '@/lib/cn';
-import { PhoneSemester } from './phone/PhoneSemester';
 import { PhoneSteps } from './phone/PhoneSteps';
 import { PinnedLoop } from './PinnedLoop';
 import { GROUND_FADE, PIN_PULL_UP } from './pinnedParts';
@@ -153,15 +152,15 @@ export function Body({ onBeta, ctaLabel, footer, posts = [] }: StageBodyProps) {
   const act = useRef<ActPort | null>(null);
   return (
     <>
-      {/* A phone draws its own two sections (phone/): each course, then
-          each step, as cards swiped sideways, with nothing pinned. Until
-          hydration says which window this is, CSS shows one build. */}
+      {/* A phone draws one section of its own (phone/) for both: the five
+          steps as cards swiped sideways, the first the semester's map, with
+          nothing pinned. Until hydration says which window this is, CSS
+          shows one build. */}
       {!phone && (
         <div className="contents max-sm:hidden">
           <Constellation skipTo="loop" runway="short" handoff="frame" port={act} />
         </div>
       )}
-      <PhoneSemester className="sm:hidden" />
       <PhoneSteps className="sm:hidden" />
       {phone ? null : pinned ? (
         <PinnedLoop next={AFTER_LOOP} check={check} act={act} />

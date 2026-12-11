@@ -12,6 +12,8 @@ import { usePastHero, useWideHero } from '@/components/landing-v5/hero/hooks';
 import { HERO_TAGLINE } from '@/components/landing-v5/hero/parts';
 import { IntroOverlay } from '@/components/landing-v5/IntroOverlay';
 import { Navbar } from '@/components/landing-v5/Navbar';
+import { PhoneNavBar } from '@/components/landing-v5/PhoneNavBar';
+import { usePhoneLanding } from '@/components/landing-v5/bodies/stage/usePinnedLoop';
 import { NAV_DARK, NAV_LIGHT, useNavDark } from '@/components/landing-v5/navTheme';
 import { useSmoothScroll } from '@/components/landing-v5/useSmoothScroll';
 import { useLanding, type ScrambleStep } from '@/components/landing/useLanding';
@@ -84,6 +86,9 @@ export function LandingPage({ posts }: { posts: Post[] }) {
   // bar's small wordmark waits until that hero has scrolled away.
   const pastHero = usePastHero();
   const navLogo = !split || pastHero;
+  // A phone has a bar of its own (PhoneNavBar): none over the hero, then the
+  // wordmark and Sign In when the visitor scrolls back up.
+  const phone = usePhoneLanding();
 
   // Pale over the body's dark colour bands (the journal, the ending), dark
   // everywhere else: the ground under the bar's row decides (navTheme.ts).
@@ -103,20 +108,29 @@ export function LandingPage({ posts }: { posts: Post[] }) {
         loadPct={state.loadPct}
       />
 
-      <Navbar
-        navRef={navRef}
-        heroMounted={state.heroMounted}
-        exploring={state.exploring}
-        theme={navTheme}
-        onLogoClick={actions.scrollTop}
-        onSignIn={isAuthenticated ? () => void openApp() : () => openSignIn('signin')}
-        signInLabel={isAuthenticated ? 'Open app' : 'Sign In'}
-        onGetStarted={() => void getStarted()}
-        getStarted={!split}
-        corner={split}
-        logo={navLogo}
-        condensed={!split && pastHero}
-      />
+      {phone ? (
+        <PhoneNavBar
+          pastHero={pastHero}
+          onLogoClick={actions.scrollTop}
+          onSignIn={isAuthenticated ? () => void openApp() : () => openSignIn('signin')}
+          signInLabel={isAuthenticated ? 'Open app' : 'Sign In'}
+        />
+      ) : (
+        <Navbar
+          navRef={navRef}
+          heroMounted={state.heroMounted}
+          exploring={state.exploring}
+          theme={navTheme}
+          onLogoClick={actions.scrollTop}
+          onSignIn={isAuthenticated ? () => void openApp() : () => openSignIn('signin')}
+          signInLabel={isAuthenticated ? 'Open app' : 'Sign In'}
+          onGetStarted={() => void getStarted()}
+          getStarted={!split}
+          corner={split}
+          logo={navLogo}
+          condensed={!split && pastHero}
+        />
+      )}
 
       <SignInModal
         open={signInOpen || signInError !== null || signInAsked}

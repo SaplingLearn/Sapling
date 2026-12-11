@@ -68,10 +68,10 @@ describe('the stage body, stacked', () => {
 
   it('runs act, loop, the app’s reel, the features, journal, answers, ending; the act hands off on its short runway', () => {
     render(<Body onBeta={() => {}} posts={toLandingPosts(JOURNAL_FIXTURES)} />);
-    // The phone's two sections stay on the page, hidden above `sm` by CSS,
+    // The phone's one section stays on the page, hidden above `sm` by CSS,
     // until the window is known to be a phone (phone/).
-    expect([...document.querySelectorAll('section')].map((s) => s.id)).toEqual(['constellation', 'semester', 'steps', 'loop', 'dashboard', 'features', 'journal', 'answers', 'cta']);
-    expect(document.getElementById('semester')!.className).toContain('sm:hidden');
+    expect([...document.querySelectorAll('section')].map((s) => s.id)).toEqual(['constellation', 'steps', 'loop', 'dashboard', 'features', 'journal', 'answers', 'cta']);
+    expect(document.getElementById('steps')!.className).toContain('sm:hidden');
     expect(document.getElementById('constellation')!.parentElement!.className).toContain('max-sm:hidden');
     expect(document.getElementById('loop')!.className).toContain('max-sm:hidden');
     expect([...document.getElementById('after-loop')!.querySelectorAll('section')].map((s) => s.id)).toEqual(['dashboard']);
@@ -81,7 +81,7 @@ describe('the stage body, stacked', () => {
     expect(document.getElementById('cta-title')!.textContent).toBe('Start growing');
   });
 
-  it('on a phone mounts only the phone sections: no 3D act, no stage', () => {
+  it('on a phone mounts only the phone section: no 3D act, no stage', () => {
     const real = window.matchMedia;
     window.matchMedia = ((query: string) => ({
       matches: query === '(max-width: 639px)', media: query, onchange: null,
@@ -90,7 +90,7 @@ describe('the stage body, stacked', () => {
     try {
       render(<Body onBeta={() => {}} posts={[]} />);
       const ids = [...document.querySelectorAll('section')].map((s) => s.id);
-      expect(ids.slice(0, 3)).toEqual(['semester', 'steps', 'dashboard']);
+      expect(ids.slice(0, 2)).toEqual(['steps', 'dashboard']);
       expect(document.getElementById('constellation')).toBeNull();
       expect(document.getElementById('loop')).toBeNull();
     } finally {

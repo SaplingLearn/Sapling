@@ -37,9 +37,9 @@ export function usePinnedLoop(): boolean {
   return roomy && !reduced;
 }
 
-/** A phone: narrower than Tailwind's `sm`. The landing draws its own two
- *  sections there (phone/PhoneSemester, phone/PhoneSteps), cards you swipe
- *  sideways, in place of the constellation and the stage. Before hydration
+/** A phone: narrower than Tailwind's `sm`. The landing draws its own
+ *  section there (phone/PhoneSteps), cards you swipe sideways, in place of
+ *  the constellation and the stage. Before hydration
  *  both builds are on the page and CSS shows one (`max-sm:hidden` /
  *  `sm:hidden`); after it only the one this hook picks is mounted. */
 export const PHONE_QUERY = '(max-width: 639px)';

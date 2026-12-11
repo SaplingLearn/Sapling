@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The landing on a phone: the semester's course cards and the five step
- * cards, swiped sideways with no pinning. The progress bar that replaced the
- * step chips names the step and moves the deck; the one question checks and
- * feeds Grow and Branch.
+ * The landing on a phone: one section of five step cards, swiped sideways
+ * with no pinning, the first of them the semester's map (a button per
+ * class). Lines over the cards (no chips, no arrows) move the deck; the one
+ * question checks and feeds Grow and Branch.
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,8 +12,7 @@ import { THREAD_QUESTIONS } from '@/lib/landing/quizModel';
 
 vi.mock('@/lib/usePrefersReducedMotion', () => ({ usePrefersReducedMotion: () => true }));
 
-import { PHONE_COURSES } from './phoneCourses';
-import { PhoneSemester } from './PhoneSemester';
+import { PHONE_COURSES, weakestOf } from './phoneCourses';
 import { PhoneSteps } from './PhoneSteps';
 import { afterAnswer } from './StepCards';
 import { cardAt } from './useSwipeDeck';
@@ -50,41 +49,48 @@ describe('the phone semester', () => {
       expect(course.links.length).toBeGreaterThan(0);
     }
     expect(PHONE_COURSES[0].code).toBe('MA 242');
+    // MA 242's weakest started concept is the one the steps follow.
+    expect(weakestOf(PHONE_COURSES[0]).name).toBe('Eigenvalues');
   });
 
-  it('draws a card per course, and a course chip moves the row to its card', () => {
-    render(<PhoneSemester />);
-    const section = screen.getByTestId('landing-phone-semester');
-    expect(within(section).getAllByRole('group')).toHaveLength(PHONE_COURSES.length);
-    expect(within(section).getByRole('img', { name: 'MA 242 concept map' })).toBeTruthy();
-    const cs = within(section).getByRole('button', { name: 'CS 112' });
+  it('is step 1: a button per class swaps the map in place, its weakest concept named', () => {
+    render(<PhoneSteps />);
+    const map = screen.getByTestId('landing-phone-steps').querySelector<HTMLElement>('[data-step="map"]')!;
+    expect(within(map).getByRole('img', { name: 'MA 242 concept map' })).toBeTruthy();
+    expect(map.textContent).toContain('Eigenvalues');
+    const cs = within(map).getByRole('button', { name: 'CS 112' });
     expect(cs.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(cs);
-    expect(scrollTo).toHaveBeenCalledTimes(1);
     expect(cs.getAttribute('aria-pressed')).toBe('true');
+    expect(within(map).getByRole('img', { name: 'CS 112 concept map' })).toBeTruthy();
+    expect(map.textContent).toContain(weakestOf(PHONE_COURSES[1]).name);
+    // Picking a class moves no deck.
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
 
 describe('the phone steps', () => {
-  it('has five step cards and a progress bar in place of chips', () => {
+  it('is the one phone section: one heading, five step cards, lines in place of chips', () => {
     render(<PhoneSteps />);
     const section = screen.getByTestId('landing-phone-steps');
-    expect(within(section).getAllByRole('group')).toHaveLength(5);
+    expect(within(section).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['One map for every class']);
+    expect(within(section).getAllByRole('group', { name: /^Step/ })).toHaveLength(5);
     expect(section.textContent).toContain('Step 1 of 5');
     const bars = within(screen.getByTestId('phone-steps-progress')).getAllByRole('button');
     expect(bars.map((b) => b.getAttribute('aria-label'))).toEqual(['Step 1: Map', 'Step 2: Ask', 'Step 3: Check', 'Step 4: Grow', 'Step 5: Branch']);
     expect(bars[0].getAttribute('aria-current')).toBe('step');
     // Every bar is a whole touch target.
     for (const b of bars) expect(b.className).toContain('h-11');
-    expect((screen.getByRole('button', { name: 'Previous step' }) as HTMLButtonElement).disabled).toBe(true);
+    // Only the lines: no arrows.
+    expect(screen.queryByRole('button', { name: /previous step|next step/i })).toBeNull();
   });
 
-  it('a bar or the next arrow moves the deck, and nothing pins the page', () => {
+  it('a line moves the deck, and nothing pins the page', () => {
     render(<PhoneSteps />);
     fireEvent.click(screen.getByRole('button', { name: 'Step 3: Check' }));
     expect(scrollTo).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('landing-phone-steps').textContent).toContain('Step 3 of 5');
-    fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Step 4: Grow' }));
     expect(screen.getByRole('button', { name: 'Step 4: Grow' }).getAttribute('aria-current')).toBe('step');
     // The section is plain flow: no sticky screen, no scroll track.
     const section = screen.getByTestId('landing-phone-steps');
