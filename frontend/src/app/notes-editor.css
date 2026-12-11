@@ -179,3 +179,50 @@ textarea::placeholder { color: #8A8372; }
 .sapHoverSuggest:hover     { border-color: #597536 !important; background: #F7FAF3 !important; }
 /* the selection bubble's buttons, on the dark pill */
 .sapHoverOnDark:hover      { background: rgba(255,255,255,0.12) !important; }
+
+/* ── Code blocks ──────────────────────────────────────────────────────────
+   Sapling colours code with highlight.js (see lib/notes/codeHighlight.ts),
+   the same library the learn artifacts use. Those render on light paper and
+   so can use the GitHub theme nearly as-is; a note's code block is dark by
+   the handoff's design, so the same hljs token classes are mapped here onto
+   the palette's light greens instead. Every colour below clears 4.5:1 on
+   --code-bg, so a comment is still readable.                              */
+[data-notes] .code-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+[data-notes] .code-lang { height: 28px; padding: 0 26px 0 9px; border: 1px solid rgba(42,39,31,0.16); border-radius: 8px; background: var(--ink-0); color: var(--ink-600); font-family: var(--font-sans); font-size: 13px; font-weight: 600; cursor: pointer; appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ink-400) 50%), linear-gradient(135deg, var(--ink-400) 50%, transparent 50%); background-position: right 12px center, right 7px center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+[data-notes] .code-lang:hover { border-color: var(--sap-400); }
+[data-notes] .code-lang:focus-visible { outline: 2px solid var(--brand-forest); outline-offset: 1px; }
+[data-notes] .code-copy { margin-left: auto; }
+
+/* highlight.js tokens on the dark block. Grouped exactly as highlight.js's
+   own themes group them, so a grammar we have not thought about still lands
+   on a sensible colour rather than inheriting plain white. */
+[data-notes] .code-ed .hljs-comment,
+[data-notes] .code-ed .hljs-quote { color: var(--ink-300); font-style: italic; }
+[data-notes] .code-ed .hljs-keyword,
+[data-notes] .code-ed .hljs-selector-tag,
+[data-notes] .code-ed .hljs-literal,
+[data-notes] .code-ed .hljs-doctag,
+[data-notes] .code-ed .hljs-type,
+[data-notes] .code-ed .hljs-variable.language_ { color: var(--sap-300); font-weight: 600; }
+[data-notes] .code-ed .hljs-string,
+[data-notes] .code-ed .hljs-regexp,
+[data-notes] .code-ed .hljs-addition,
+[data-notes] .code-ed .hljs-meta .hljs-string { color: var(--highlight); }
+[data-notes] .code-ed .hljs-number,
+[data-notes] .code-ed .hljs-symbol,
+[data-notes] .code-ed .hljs-bullet,
+[data-notes] .code-ed .hljs-link { color: var(--leaf-100); }
+[data-notes] .code-ed .hljs-title,
+[data-notes] .code-ed .hljs-title.class_,
+[data-notes] .code-ed .hljs-title.function_,
+[data-notes] .code-ed .hljs-section,
+[data-notes] .code-ed .hljs-name,
+[data-notes] .code-ed .hljs-attr,
+[data-notes] .code-ed .hljs-attribute,
+[data-notes] .code-ed .hljs-built_in { color: var(--sap-200); }
+[data-notes] .code-ed .hljs-meta,
+[data-notes] .code-ed .hljs-params,
+[data-notes] .code-ed .hljs-template-variable { color: var(--ink-200); }
+[data-notes] .code-ed .hljs-deletion { color: var(--err); }
+[data-notes] .code-ed .hljs-emphasis { font-style: italic; }
+[data-notes] .code-ed .hljs-strong { font-weight: 700; }

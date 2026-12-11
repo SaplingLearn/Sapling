@@ -9,6 +9,8 @@
  * the escaping helper being shared.
  */
 
+import { codeBarHtml, normaliseLang } from "./codeHighlight";
+
 /** Escape text that is going into markup. */
 export function esc(s: unknown): string {
   return String(s ?? "").replace(/[&<>"]/g, c => (
@@ -22,6 +24,10 @@ export const X = '<button class="blk-x" contenteditable="false" data-act="del" '
 
 /** A block's mono caps heading. */
 const H = (t: string) => `<div class="blk-h" contenteditable="false">${t}</div>`;
+
+/** The line a new code block starts with — a comment and a newline, so the
+ *  caret has a line of its own to type on. */
+const CODE_SEED = "// Type your code here" + String.fromCharCode(10);
 
 /** A trailing empty paragraph, so there is always somewhere to type after a block. */
 const TAIL = "<p><br></p>";
@@ -113,10 +119,20 @@ export const BLOCKS = {
     + '<div class="tbl-bar" contenteditable="false">'
     + `<button class="sbtn" data-act="open">Flip Card</button></div></div>${TAIL}`,
 
-  code: () =>
-    '<div class="blk code" data-blk="code">' + X + H("Code")
-    + '<pre class="code-ed" spellcheck="false"><code>// Type your code here\n</code></pre>'
-    + `</div>${TAIL}`,
+  /**
+   * A code block carries its language on the block itself (`data-lang`) and
+   * in the `selected` ATTRIBUTE of its option — the attribute, not the
+   * property, because only the attribute survives the block being saved as
+   * `innerHTML` and read back. `codeHighlight` colours the `<pre>` from
+   * `data-lang`.
+   */
+  code: (lang?: string) => {
+    const id = normaliseLang(lang);
+    return `<div class="blk code" data-blk="code" data-lang="${esc(id)}">` + X + H("Code")
+      + codeBarHtml(id)
+      + `<pre class="code-ed" spellcheck="false"><code class="hljs">${CODE_SEED}</code></pre>`
+      + `</div>${TAIL}`;
+  },
 
   divider: () => `<hr>${TAIL}`,
 };

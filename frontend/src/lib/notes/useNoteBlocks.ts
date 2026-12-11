@@ -14,6 +14,7 @@
 import React from "react";
 
 import { BLOCKS, matrixOutput } from "./blocks";
+import { highlightCode, normaliseLang } from "./codeHighlight";
 import { useLatest } from "./useLatest";
 
 export interface NoteBlocks {
@@ -103,8 +104,24 @@ const removeColumn: Action = (_btn, blk) => {
   blk.querySelectorAll("tr").forEach(tr => tr.lastElementChild?.remove());
 };
 
+/**
+ * Copy a code block's source to the clipboard, and say so on the button for
+ * a beat. The label is restored from `textContent` rather than a stored flag
+ * so a block saved mid-copy still reads "Copy" when it comes back.
+ */
+function copyCode(btn: HTMLElement, blk: HTMLElement | null): boolean {
+  const code = blk?.querySelector(".code-ed code")?.textContent ?? "";
+  void navigator.clipboard?.writeText(code).then(() => {
+    btn.textContent = "Copied";
+    setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+  }).catch(() => { btn.textContent = "Copy failed"; });
+  // Nothing in the document changed, so no save and no re-render.
+  return false;
+}
+
 const ACTIONS: Record<string, Action> = {
   del: remove,
+  "code-copy": copyCode,
   check: toggleCheck,
   open: toggleOpen,
   mx2: resizeMatrix(2),
@@ -137,6 +154,37 @@ export function useNoteBlocks({ onChange, refresh }: NoteBlocksInput): NoteBlock
 
   const onInput = React.useCallback((e: React.FormEvent) => {
     const el = e.target as HTMLElement;
+
+    // The code block's language dropdown. A `<select>` fires `input` as well
+    // as `change`, so it arrives here with the rest of a block's fields.
+    if (el?.tagName === "SELECT" && el.classList.contains("code-lang")) {
+      const sel = el as HTMLSelectElement;
+      const lang = normaliseLang(sel.value);
+      const blk = sel.closest(".blk") as HTMLElement | null;
+      if (blk) {
+        blk.dataset.lang = lang;
+        // The `selected` ATTRIBUTE, like the matrix's `value` above: only the
+        // attribute survives `innerHTML` being saved and read back.
+        for (const opt of sel.options) {
+          if (opt.value === lang) opt.setAttribute("selected", "");
+          else opt.removeAttribute("selected");
+        }
+        const pre = blk.querySelector(".code-ed") as HTMLElement | null;
+        if (pre) highlightCode(pre);
+      }
+      changeRef.current();
+      return;
+    }
+
+    // Typing in a code block recolours it. `highlightCode` restores the
+    // caret, so this can run on every keystroke.
+    const pre = el?.closest?.(".code-ed") as HTMLElement | null;
+    if (pre) {
+      highlightCode(pre);
+      changeRef.current();
+      return;
+    }
+
     if (el?.tagName === "INPUT") {
       const field = el as HTMLInputElement;
       // The VALUE ATTRIBUTE, not the property: only the attribute survives
