@@ -73,4 +73,45 @@ describe('BetaModal', () => {
     renderModal({ subscribed: true });
     expect(screen.getByTestId('beta-success').textContent).toContain("We'll email you when your spot opens.");
   });
+
+  it('fits what an on-screen keyboard leaves visible, and brings the field back into view', () => {
+    // jsdom has no visualViewport: a stand-in that the test resizes as a keyboard would.
+    const vv = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0 });
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      renderModal();
+      const input = screen.getByLabelText('Email address');
+      input.focus();
+      const backdrop = screen.getByRole('dialog').parentElement as HTMLElement;
+      expect(backdrop.style.height).toBe('');
+      const graphs = screen.getAllByTestId('waitlist-art').length;
+
+      act(() => {
+        vv.height = 340;
+        vv.offsetTop = 12;
+        vv.dispatchEvent(new Event('resize'));
+      });
+      expect(backdrop.style.height).toBe('340px');
+      expect(backdrop.style.top).toBe('12px');
+      expect(screen.getByRole('dialog').style.maxHeight).toBe('316px');
+      // The phone's small graph steps aside; the wide panel's stays.
+      expect(screen.getAllByTestId('waitlist-art').length).toBe(graphs - 1);
+      expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
+
+      act(() => {
+        vv.height = window.innerHeight;
+        vv.offsetTop = 0;
+        vv.dispatchEvent(new Event('resize'));
+      });
+      expect(backdrop.style.height).toBe('');
+      expect(screen.getAllByTestId('waitlist-art').length).toBe(graphs);
+    } finally {
+      // @ts-expect-error -- removing the stand-in
+      delete window.visualViewport;
+      // @ts-expect-error -- jsdom has none of its own
+      delete Element.prototype.scrollIntoView;
+    }
+  });
 });
