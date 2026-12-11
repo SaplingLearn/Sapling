@@ -133,7 +133,7 @@ function Message({
   );
 }
 
-/** The round button that reopens the panel, shown only while it is closed. */
+/** The button that reopens the panel, shown only while it is closed. */
 export function ClovButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return (
     <button
@@ -145,7 +145,7 @@ export function ClovButton({ open, onToggle }: { open: boolean; onToggle: () => 
       style={{ transition: `opacity 200ms ease ${open ? "0ms" : "240ms"}, `
           + `transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1) ${open ? "0ms" : "240ms"}, `
           + "background 120ms" }}
-      className={cn("sapHoverTintStrong", "absolute top-21.5 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-[50%] bg-leaf-50 cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
+      className={cn("sapHoverTintStrong", "absolute top-21.5 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-[11px] bg-leaf-50 text-brand-forest cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
     >
       <Glyph name="clov" size={22} fill="#445D22" />
     </button>

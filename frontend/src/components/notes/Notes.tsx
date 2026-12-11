@@ -22,6 +22,7 @@ import { courseLabel, dedupeCourses, titleOf } from "../library/libraryModel";
 
 import { exportHTML, exportMarkdown, download, fileBase, printPDF } from "@/lib/notes/export";
 import { editedLabel, useDocumentNotes } from "@/lib/notes/useDocumentNotes";
+import { highlightAllCode } from "@/lib/notes/codeHighlight";
 import { useClovChat, type ClovMessage } from "@/lib/notes/useClovChat";
 import { useNoteBlocks } from "@/lib/notes/useNoteBlocks";
 import { useNoteEditor } from "@/lib/notes/useNoteEditor";
@@ -34,6 +35,7 @@ import { NotesLoadError, NotesTitle } from "./NotesDocHead";
 import { NotesHeader, type HeaderMenu } from "./NotesHeader";
 import { NotesSkeleton } from "./NotesSkeleton";
 import { NotesToast, useNotesToast } from "./NotesToast";
+import { LinkAnchor, LinkPopover, linkAnchorAt } from "./LinkPopover";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, type ToolbarMenu } from "./NotesToolbar";
 import { useNotesMenus } from "./useNotesMenus";
@@ -140,6 +142,9 @@ export function Notes({ documentId }: { documentId: string }) {
   const afterInsert = React.useCallback(() => {
     math.refresh();
     graphs.refresh();
+    // Notes that arrive from a save hold their code as plain text; colour it
+    // once it is in the DOM, the same beat equations and graphs render on.
+    highlightAllCode(editorRef.current);
   }, [math, graphs]);
 
   const editor = useNoteEditor({
@@ -196,6 +201,14 @@ export function Notes({ documentId }: { documentId: string }) {
     notes.touch();
     toast.flash(anchor ? "Added below your cursor" : "Added to the end of your notes");
   }, [editor.lastRange, notes, toast]);
+
+  // ── the link widget ─────────────────────────────────────────────────────
+  // Opened from the toolbar's Link button (and Ctrl+K). The range is already
+  // captured by the editor hook, so this only has to decide where the panel
+  // sits and whether it is editing a link that is already there.
+  const [link, setLink] = React.useState<LinkAnchor | null>(null);
+
+  const openLink = () => setLink(linkAnchorAt(sectionRef.current));
 
   // ── the selection bubble ────────────────────────────────────────────────
   const selection = useNotesSelection({
@@ -372,7 +385,14 @@ export function Notes({ documentId }: { documentId: string }) {
       <main
         // Scopes the design's scrollbar and reduced-motion rule to this page.
         data-sap-surface=""
-        className="relative flex-1 min-w-0 flex flex-col bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
+        // `min-h-0` is load-bearing: FullHeightScreen is a COLUMN flex
+        // container, so this element's main axis is vertical and its default
+        // `min-height: auto` refuses to shrink below its content. Without it
+        // the page grew to its content height (~2500px in an 810px shell),
+        // pushing Clov's composer far below the fold instead of letting the
+        // editor column scroll inside a fixed-height page. `overflow-hidden`
+        // keeps anything else from reintroducing a whole-page scroll.
+        className="relative flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
       >
         {editable && stacked && (
           // Under the header, spanning the editor column. The header is 76px
@@ -392,7 +412,7 @@ export function Notes({ documentId }: { documentId: string }) {
             exec={editor.exec}
             insertHTML={editor.insertHTML}
             insertCode={editor.insertCode}
-            insertLink={editor.insertLink}
+            insertLink={openLink}
             insertEquation={() => {
               editor.restore();
               document.execCommand(
@@ -445,7 +465,7 @@ export function Notes({ documentId }: { documentId: string }) {
             exec={editor.exec}
             insertHTML={editor.insertHTML}
             insertCode={editor.insertCode}
-            insertLink={editor.insertLink}
+            insertLink={openLink}
             insertEquation={() => {
               editor.restore();
               document.execCommand(
@@ -539,6 +559,12 @@ export function Notes({ documentId }: { documentId: string }) {
                           e.preventDefault();
                           document.execCommand("insertText", false, "  ");
                         }
+                        // The Link tool has advertised Ctrl+K in its tooltip
+                        // all along without anything bound to it.
+                        if (e.key === "k" && (e.ctrlKey || e.metaKey)) {
+                          e.preventDefault();
+                          openLink();
+                        }
                       }}
                       aria-label="Notes editor"
                       className="min-h-150"
@@ -559,6 +585,12 @@ export function Notes({ documentId }: { documentId: string }) {
               preview={math.preview}
             />
 
+            <LinkPopover
+                anchor={link}
+                onApply={url => { editor.applyLink(url); setLink(null); notes.touch(); }}
+                onRemove={() => { editor.removeLink(); setLink(null); notes.touch(); }}
+                onCancel={() => setLink(null)}
+            />
             {selection.bubble && (
               <SelectionBubble
                 x={selection.bubble.x}

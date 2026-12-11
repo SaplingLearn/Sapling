@@ -21,7 +21,8 @@ export interface NoteEditor {
   /** Insert markup at the caret, replacing an empty paragraph if that is where we are. */
   insertHTML: (html: string) => void;
   insertCode: () => void;
-  insertLink: () => void;
+  applyLink: (url: string) => void;
+  removeLink: () => void;
   /** Put the caret back where it was before the toolbar took focus. */
   restore: () => void;
   /** The selected text, or "". */
@@ -135,14 +136,31 @@ export function useNoteEditor(input: NoteEditorInput): NoteEditor {
     changeRef.current();
   }, [readOnly, restore, selectedText, changeRef]);
 
-  const insertLink = React.useCallback(() => {
+  /**
+   * Link the captured selection to `url`. The UI that collects the URL is
+   * LinkPopover, not `window.prompt`: the native dialog is modal, unstyled,
+   * and — because it blocks the page — it drops the selection the link is
+   * meant to wrap. The popover leaves the range alone, so `exec` can restore
+   * it here exactly as every other command does.
+   *
+   * A bare `example.com` is assumed https; anything already carrying a
+   * scheme we accept is left as the author typed it.
+   */
+  const applyLink = React.useCallback((url: string) => {
     if (readOnly) return;
-    const url = window.prompt("Link URL");
-    if (!url) return;
-    exec("createLink", /^https?:|^mailto:/.test(url) ? url : `https://${url}`);
+    const href = url.trim();
+    if (!href) return;
+    exec("createLink", /^(https?:|mailto:)/.test(href) ? href : `https://${href}`);
+  }, [readOnly, exec]);
+
+  /** Unlink the captured selection. */
+  const removeLink = React.useCallback(() => {
+    if (readOnly) return;
+    exec("unlink");
   }, [readOnly, exec]);
 
   return {
-    formats, exec, insertHTML, insertCode, insertLink, restore, selectedText, sync, lastRange,
+    formats, exec, insertHTML, insertCode, applyLink, removeLink, restore, selectedText, sync,
+    lastRange,
   };
 }
