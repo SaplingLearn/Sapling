@@ -181,6 +181,45 @@ class TestSaveAssignments:
         assert row["enrollment_id"] == "e2" and row["title"] == "Final Exam"
 
 
+class TestSaveRejectsWhatTheColumnsRefuse:
+    """`assignments.assignment_type` has a six-value CHECK and `due_date` is a
+    DATE: a value Postgres would refuse is a 422 before the handler runs,
+    never a 500 that loses the whole batch."""
+
+    def _save(self, item):
+        with patch("services.calendar_service.table") as t, \
+             patch("services.academics.enrollment_id_for", return_value="e1"):
+            t.return_value.select.return_value = []
+            t.return_value.insert.return_value = []
+            r = client.post("/api/calendar/save", json={
+                "user_id": "user_andres",
+                "assignments": [{"title": "HW1", "course_id": "CS101", **item}],
+            })
+        return r, t.return_value.insert
+
+    def test_an_unknown_assignment_type_is_a_422(self):
+        r, insert = self._save({"due_date": "2026-03-01", "assignment_type": "essay"})
+        assert r.status_code == 422
+        insert.assert_not_called()
+
+    @pytest.mark.parametrize("due_date", ["tomorrow", "2026-13-45", "03/01/2026", "2026-03-01x"])
+    def test_a_due_date_that_is_not_an_iso_day_is_a_422(self, due_date):
+        r, insert = self._save({"due_date": due_date, "assignment_type": "homework"})
+        assert r.status_code == 422
+        insert.assert_not_called()
+
+    def test_every_type_the_check_allows_is_saved(self):
+        for kind in ("homework", "exam", "reading", "project", "quiz", "other"):
+            r, insert = self._save({"due_date": "2026-03-01", "assignment_type": kind})
+            assert r.status_code == 200, kind
+            assert insert.call_args[0][0][0]["assignment_type"] == kind
+
+    def test_an_iso_datetime_is_saved_as_its_day(self):
+        r, insert = self._save({"due_date": "2026-05-01T09:00:00Z", "assignment_type": "exam"})
+        assert r.status_code == 200
+        assert insert.call_args[0][0][0]["due_date"] == "2026-05-01"
+
+
 # ── GET /api/calendar/upcoming/{user_id} ─────────────────────────────────────
 
 class TestGetUpcoming:
@@ -320,6 +359,31 @@ class TestUpdateAssignment:
             )
         assert r.status_code == 200
         assert t.return_value.update.call_args.args[0] == {"title": "Renamed"}
+
+    def _patch_owned(self, fields):
+        with patch("routes.calendar.table") as t, \
+             patch("routes.calendar.academics") as ac:
+            ac.user_enrollment_ids.return_value = [{"id": "e1", "offering_id": "o1"}]
+            t.return_value.select.return_value = [{"id": "a1"}]
+            t.return_value.update.return_value = [{}]
+            r = client.patch("/api/calendar/assignments/a1", json={"user_id": "u1", **fields})
+        return r, t.return_value.update
+
+    def test_an_unknown_assignment_type_is_a_422_not_a_check_violation(self):
+        r, update = self._patch_owned({"assignment_type": "midterm"})
+        assert r.status_code == 422
+        update.assert_not_called()
+
+    @pytest.mark.parametrize("due_date", ["next week", "2026-02-30", "20260301"])
+    def test_a_due_date_that_is_not_an_iso_day_is_a_422(self, due_date):
+        r, update = self._patch_owned({"due_date": due_date})
+        assert r.status_code == 422
+        update.assert_not_called()
+
+    def test_a_valid_type_and_an_iso_datetime_are_written_as_type_and_day(self):
+        r, update = self._patch_owned({"assignment_type": "quiz", "due_date": "2026-06-01T23:59:00-05:00"})
+        assert r.status_code == 200
+        assert update.call_args.args[0] == {"assignment_type": "quiz", "due_date": "2026-06-01"}
 
     def test_missing_user_id_returns_400(self):
         r = client.patch("/api/calendar/assignments/a1", json={"title": "No user"})
@@ -542,3 +606,30 @@ class TestImportExtractWireFormat:
         body = r.json()
         assert any(a["title"] == "HW 1" for a in body.get("assignments") or [])
         assert body.get("course_title") == "MATH 101"
+
+
+# ── Gradescope visibility on the Calendar ────────────────────────────────────
+
+class TestCalendarVisibilityFilter:
+    from datetime import datetime as _dt, timezone as _tz
+
+    def test_a_gradescope_deadline_stays_listed_through_its_local_evening(self):
+        # 8pm Eastern on Dec 8 is 01:00 UTC Dec 9. An item due Dec 8 is still
+        # due today for that student, so the cutoff must not have moved on.
+        from routes.calendar import _calendar_visibility_filter
+
+        now = self._dt(2026, 12, 9, 1, 0, tzinfo=self._tz.utc)
+        assert "due_date.gte.2026-12-08" in _calendar_visibility_filter(now)
+
+    def test_the_cutoff_moves_on_once_the_day_is_over_everywhere(self):
+        from routes.calendar import _calendar_visibility_filter
+
+        now = self._dt(2026, 12, 9, 12, 0, tzinfo=self._tz.utc)
+        assert "due_date.gte.2026-12-09" in _calendar_visibility_filter(now)
+
+    def test_only_gradescope_rows_are_filtered(self):
+        from routes.calendar import _calendar_visibility_filter
+
+        rule = _calendar_visibility_filter()
+        assert rule.startswith("(source.is.null,source.neq.gradescope,and(")
+        assert "points_earned.is.null" in rule

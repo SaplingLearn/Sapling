@@ -13,6 +13,7 @@ from agents.tools.syllabus_adapter import syllabus_to_wire_dict
 from agents.usage import record_agent_usage
 from services.extraction_service import extract_text_from_file
 from services.assignment_dedupe import assignment_dedupe_key
+from services.assignment_types import DEFAULT_ASSIGNMENT_TYPE, coerce_assignment_type
 from services.encryption import bind, encrypt_if_present
 from services.prompt_safety import wrap_document_input
 from services import upload_validation as uv
@@ -124,7 +125,10 @@ def save_new_assignments(user_id: str, assignments: list[dict], *, source: str =
             "enrollment_id": enrollment_id,
             "title": title,
             "due_date": day,
-            "assignment_type": a.get("assignment_type") or "other",
+            # The calendar bodies are validated (a 422); the upload pipeline's
+            # extracted rows are not, and the column has a CHECK.
+            "assignment_type": coerce_assignment_type(
+                a.get("assignment_type"), where="calendar save") or DEFAULT_ASSIGNMENT_TYPE,
             # #126: encrypt at write, bound to the row (finding M13).
             "notes": encrypt_if_present(a.get("notes"), bind=bind("assignments", "notes", new_id)),
             "source": source,

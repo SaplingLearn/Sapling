@@ -1,0 +1,46 @@
+### Phase 2 suspects on the range. db_user_scope=enforce, 2026-12-03T10:57:33Z. Token and cookie values are never printed.
+test-login answers these keys: ['cookie_name', 'expires_in', 'handoff_token', 'ok', 'signin_cookie_name', 'signin_nonce', 'token', 'user_id']
+## P2-S1: a handoff token is not a session
+handoff token as the session cookie: GET /api/auth/me -> 401  {"detail":"Invalid session token"}
+the real session (control): GET /api/auth/me -> 200  {"user_id":"sec-user-outsider","is_approved":true,…}
+## P2-S2: the handoff is single use and bound to the browser nonce
+1. own 43-char nonce (wrong browser): POST /api/auth/handoff/exchange -> 401  {"detail":"Sign-in link is invalid or was already used."}
+2. the real signin_nonce: POST /api/auth/handoff/exchange -> 200  {"user_id":"sec-user-outsider"}     (the wrong-browser try did not spend it: M1)
+3. the same call again: POST /api/auth/handoff/exchange -> 401  {"detail":"Sign-in link is invalid or was already used."}
+## P2-S3: a deleted account's session is dead everywhere (test-login still mints a token for sec-user-deleted)
+GET /api/auth/me -> 401   POST /api/profile/sec-user-deleted/export -> 401   DELETE /api/profile/sec-user-deleted/account -> 401
+GET /api/auth/realtime-token -> 401   POST /api/auth/logout -> 401        (all {"detail":"Not authenticated"})
+## P2-S4: a pending account
+GET /api/auth/me -> 200  {"user_id":"rich-user-pending","is_approved":false,"access":"none",…}
+POST /api/profile/rich-user-pending/export -> 200, 2311 bytes; victim canaries in it: none; user ids in it: "rich-user-pending" only
+GET /api/graph/rich-user-pending -> 403  {"detail":{"code":"not_approved",…}}
+GET /api/documents/user/rich-user-pending -> 403  not_approved
+GET /api/auth/realtime-token -> 403  not_approved
+GET /api/flags -> 200
+GET /api/profile/rich-user-active: byte-for-byte the no-session view (same keys, no differing value): id, username, created_at, name, year, majors, minors, school, bio, location, stats (the public profile, #134; the victim's visibility is "public")
+## P2-S5: sign-out revokes every session (sec-user-optout, tokens A and B a second apart)
+A before -> 200;  logout with B -> 200 {"ok":true};  A after -> 401 {"detail":"Session revoked"};  B after -> 401 {"detail":"Session revoked"};  a new sign-in -> 200
+## P2-S7: admin step-up windows (sessions signed with the range's own SESSION_SECRET for rich-user-admin)
+iat now      : GET /api/admin/users -> 200
+iat now-1h   : GET /api/admin/users -> 200
+iat now-13h  : GET /api/admin/users -> 401  {"detail":{"code":"reauth_required",…,"max_session_age_seconds":43200}}
+iat now      : DELETE /api/admin/roles/aud-p2-no-such-role -> 500  {"detail":"Internal server error."}     <- AUD-P4-01 (expected 200)
+iat now-1h   : DELETE /api/admin/roles/aud-p2-no-such-role -> 401  {"detail":{"code":"reauth_required",…,"max_session_age_seconds":1800}}
+iat now-13h  : DELETE /api/admin/roles/aud-p2-no-such-role -> 401  {"detail":{"code":"reauth_required",…,"max_session_age_seconds":43200}}
+   the 500, from .e2e/backend.log: routes/admin.py:161 delete_role -> services/admin/roles.py:25 _role_slug -> db/connection.py:255 select
+   httpx.HTTPStatusError: Client error '400 Bad Request' for url 'http://127.0.0.1:54421/rest/v1/roles?select=id%2Cslug&id=eq.aud-p2-no-such-role'   (roles.id is uuid)
+as rich-user-active (not an admin): GET /api/admin/users, /flags, /analytics/overview, /jobs, /documents/unindexed, /accounts/meta -> 403 "Admin access required" (6 of 6)
+## P2-S8: the Origin check (POST /api/auth/logout as sec-user-optout, session cookie sent)
+Origin: https://evil.example -> 403 {"detail": "Cross-origin request refused"}; GET /api/auth/me after -> 200
+Origin: null -> 403; after -> 200
+Referer: http://localhost.evil.example/x (no Origin) -> 403; after -> 200
+Sec-Fetch-Site: cross-site (neither header) -> 403; after -> 200
+Origin: http://127.0.0.1:3999 -> 200 {"ok":true}; after -> 401 {"detail":"Session revoked"}   (a local backend trusts loopback, as designed)
+## P2-S9: a session with no typ claim (the legacy grace; needs the secret)
+GET /api/auth/me -> 200  {"user_id":"sec-user-outsider",…}     (expected, not a finding)
+## P2-S10: not attempted. Phase 4's rules forbid a preview URL or any request from outside the sandbox.
+## P2-S11: the calendar consent start on the range
+GET /api/calendar/auth-url?user_id=sec-user-outsider -> HTTP/1.1 307 Temporary Redirect
+location: https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=your_google_client_id_here&redirect_uri=http%3A%2F%2Flocalhost%3A5000%2Fapi%2Fcalendar%2Fcallback&…
+set-cookie: sapling_calendar_oauth_state=<redacted>; HttpOnly; Max-Age=600; Path=/; SameSite=lax       (no __Host- prefix; plain http here)
+(backend/.env carries the example placeholder GOOGLE_CLIENT_ID, so the route redirects instead of answering 400)

@@ -79,7 +79,17 @@ if (process.env.NODE_ENV === "production") {
   // the DEPLOY_ENV derivation mutates process.env — see the comment there.
 }
 
+// A sharded E2E run (`make e2e SHARDS=N`, scripts/e2e-shards.sh) serves one
+// copy of the test-profile build per slot, each with that slot's backend and
+// Supabase ports written in, and `next start` finds its copy through this
+// variable. Local E2E only: no deployment build sets it, so every other build
+// and server keeps `.next`.
+const E2E_DIST_DIR = (process.env.E2E_NEXT_DIST_DIR ?? "").trim();
+
 const nextConfig: NextConfig = {
+  ...(E2E_DIST_DIR ? { distDir: E2E_DIST_DIR } : {}),
+  // No Next.js dev tools badge in the corner of the page in development.
+  devIndicators: false,
   // `next dev` blocks cross-origin requests for its /_next dev resources (HMR,
   // chunks, fonts) from any host but localhost, so opening the dev server by
   // LAN IP — e.g. from a phone — renders unhydrated with fallback fonts.
@@ -111,6 +121,10 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/auth", destination: "/", permanent: false },
+      // The Tree page's tools live on the dashboard's graph now (#950). Old
+      // links keep their query: `?node=` or `?suggest=` opens that concept's
+      // card. Temporary (307), so browsers don't cache it for good.
+      { source: "/tree", destination: "/dashboard", permanent: false },
       // Stand-in for the trailing-slash redirect `skipTrailingSlashRedirect`
       // turns off (see above): Next's `trailingSlash: false` built-in, for
       // every path except `/ingest/*` (PostHog's endpoints need the slash).

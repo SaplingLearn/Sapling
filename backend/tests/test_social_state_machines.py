@@ -423,8 +423,10 @@ class TestDeclineCooldown:
     @pytest.fixture(autouse=True)
     def _recipient_is_live(self):
         """The send path's live-recipient check reads `users` through
-        services/profiles; the recipient here is a live account."""
-        with patch_social("live_user_ids", side_effect=lambda ids: set(ids)):
+        services/profiles; the recipient here is a live account the sender
+        can see (P1-04's gate)."""
+        with patch_social("live_user_ids", side_effect=lambda ids: set(ids)), \
+             patch("services.social.friends._can_see", return_value=True):
             yield
 
     def _send(self):

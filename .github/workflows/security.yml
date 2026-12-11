@@ -5,9 +5,14 @@ name: Security
 # per check would cost minutes for seconds of work. One red result never hides
 # another (see the note on `steps:`), and the job fails if any check did.
 #
-# 1. Secret scan: gitleaks over the repository's FULL git history, so a secret
-#    in any commit of a PR fails it, even one a later commit removed: removal
-#    does not un-leak it. Config and the allowlist of known-fake values:
+# 1. Secret scan: gitleaks over the FULL git history of the ref under test (a
+#    PR's merge commit, or main), so a secret in any commit of a PR fails it,
+#    even one a later commit removed: removal does not un-leak it. Only that
+#    ref's history: the checkout fetches every branch, and gitleaks reads all
+#    of them unless told otherwise, so a finding on someone else's unmerged
+#    branch failed every open PR. Each branch is scanned by its own PR, and
+#    again as part of main once it merges. Config and the allowlist of
+#    known-fake values:
 #    .gitleaks.toml. A real hit means rotate the credential first; rewriting
 #    history or allowlisting it does not make it safe. The release binary is
 #    downloaded at a pinned version and checked against its published sha256
@@ -63,7 +68,7 @@ jobs:
       # goes first.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # gitleaks scans every commit, not just the tip.
+          # gitleaks scans every commit of this ref, not just the tip.
           fetch-depth: 0
           persist-credentials: false
 
@@ -82,10 +87,13 @@ jobs:
           "$dir/gitleaks" version
       # --verbose prints each finding (file, line, commit, rule); without it
       # a failure says only "leaks found: N". --redact keeps the value out.
+      # --log-opts replaces gitleaks' default `--full-history --all`: HEAD is
+      # the ref this run checked out, so other branches are not read.
       - name: "Secret scan: gitleaks over the full history"
         if: ${{ !cancelled() && steps.gitleaks.outcome == 'success' }}
         run: |
           "$RUNNER_TEMP/gitleaks/gitleaks" git . \
+            --log-opts="--full-history HEAD" \
             --config .gitleaks.toml --redact --verbose --no-banner --exit-code 1
 
       # --- 2a. Backend advisories -----------------------------------------

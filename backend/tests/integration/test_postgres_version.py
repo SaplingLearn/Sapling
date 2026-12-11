@@ -23,8 +23,8 @@ Placement: this file lives in the opt-in integration suite
 E2E spec, because `.github/workflows/integration.yml` boots the local Supabase
 stack from empty and runs `RUN_INTEGRATION=1 pytest -m integration` on every
 push to main — i.e. this actually executes in CI, against the same
-`supabase start` (config.toml-pinned) Postgres the browser lane
-(`.github/workflows/e2e.yml`) also boots.
+`supabase start` (config.toml-pinned) Postgres the browser lane's E2E slots
+also boot.
 """
 import pytest
 

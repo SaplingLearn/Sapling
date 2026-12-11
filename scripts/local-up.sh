@@ -21,12 +21,16 @@ cd "$REPO_ROOT"
 # export broke every supabase command on Windows, where the podman binary is
 # present but the socket is not.
 
-LOCAL_DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 DB_CONTAINER="supabase_db_sapling"
 
 # Shared migrate → ensure buckets → reload PostgREST → seed sequence (#10).
 source "$REPO_ROOT/scripts/lib/local-common.sh"
 set_docker_host_for_podman
+
+# supabase/config.toml's [db] port, not a literal (#594): renumbering the band
+# there — the documented no-admin workaround on a Windows box whose ephemeral
+# range swallows 54288-54788 — must not leave this pointing at the old port.
+LOCAL_DB_URL="$(local_db_url)" || exit 1
 
 echo "▶ Starting local Supabase (no-op if already running)…"
 supabase start || { echo "✗ supabase start failed"; exit 1; }

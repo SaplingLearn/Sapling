@@ -1,0 +1,819 @@
+/* The redesigned calendar (CalendarV2.tsx and its views), after the Claude
+   Design boards in calendar/v2/__fixtures__. Colours and sizes come from the
+   globals.css tokens; a course's colour arrives as --course on the element. */
+@layer components {
+
+.shell {
+  display: contents;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+  padding: var(--sp-12) var(--sp-24) var(--sp-24);
+}
+
+/* ── the toolbar under the TopBar ─────────────────────────────────────── */
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  flex-wrap: wrap;
+}
+
+/* the period's name leads; the arrows and Today follow it */
+.periodTitle {
+  margin: 0;
+  min-width: 12ch;
+  font-family: var(--font-serif, "Aleo", Georgia, serif);
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+}
+
+.periodTitle:focus {
+  outline: none;
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: var(--r-xs);
+  background: var(--course);
+  display: inline-block;
+}
+
+/* ── kinds: a mark (diamond, ring, dot) in the kind's colour; the word is
+   ui/Chip (KindLabel), so the kind is never colour alone ─────────────── */
+
+.kExam {
+  --k-mark: var(--warn);
+}
+
+.kQuiz {
+  --k-mark: var(--info);
+}
+
+.kHomework {
+  --k-mark: var(--text-muted);
+}
+
+.mark {
+  flex-shrink: 0;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--k-mark);
+}
+
+.mark.kExam {
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
+.mark.kQuiz {
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  background: transparent;
+  border: 2px solid var(--k-mark);
+}
+
+/* ── agenda ────────────────────────────────────────────────────────────── */
+
+.agendaLayout {
+  display: flex;
+  gap: var(--sp-16);
+  align-items: flex-start;
+}
+
+.agenda {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-9);
+}
+
+.groupHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-5);
+}
+
+.h2 {
+  margin: 0;
+  font-family: var(--font-serif, "Aleo", Georgia, serif);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+.dim {
+  font-size: var(--fs-base);
+  color: var(--text-dim);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-9);
+  padding: var(--sp-6) var(--sp-8);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+
+/* An Agenda row that opens in place: its line, then what it opens into. */
+.rowStack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.rowLine {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-9);
+}
+
+.rowPast {
+  background: var(--bg-subtle);
+}
+
+.dateBlock {
+  width: 52px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+}
+
+.dow {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+.dayNum {
+  font-family: var(--font-serif, "Aleo", Georgia, serif);
+  font-size: var(--fs-3xl);
+  font-weight: 600;
+}
+
+.rowMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* An undated assignment's name: the title's voice, not a control. */
+.titleText {
+  color: var(--text);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+/* An Agenda row's one line: the course colour, the title, then its kind
+   (a tint, a mark and the word). Wraps under a long title on a narrow row. */
+.titleLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--sp-4);
+  row-gap: var(--sp-2);
+  min-width: 0;
+}
+
+.titleBtn {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.titleBtn:hover {
+  text-decoration: underline;
+}
+
+.rowEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-7);
+}
+
+.when {
+  min-width: 84px;
+  text-align: right;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.whenSoon {
+  color: var(--warn);
+}
+
+.nothing {
+  margin: 0;
+  padding: var(--sp-12);
+  border-radius: var(--r-lg);
+  border: 1px dashed var(--border-strong);
+  font-size: var(--fs-base);
+  color: var(--text-dim);
+}
+
+/* ── the agenda's side column ─────────────────────────────────────────── */
+
+/* The Agenda's side column: plain, no cards (a compact month, then a line
+   or two of status), as a calendar app's sidebar reads. */
+.rail {
+  width: 264px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+}
+
+.mini {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--sp-1);
+  text-align: center;
+}
+
+.miniDow {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-dim);
+  padding-bottom: var(--sp-2);
+}
+
+.miniDay {
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  cursor: pointer;
+}
+
+.miniDay:hover {
+  background: var(--bg-subtle);
+}
+
+.miniOut {
+  color: var(--text-muted);
+}
+
+.miniNum {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.miniToday .miniNum {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 700;
+}
+
+.dots {
+  display: flex;
+  gap: var(--sp-1);
+  height: 5px;
+}
+
+.dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--r-full);
+  background: var(--course);
+}
+
+/* ── month and week grids ─────────────────────────────────────────────── */
+
+.grid {
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+
+.gridHead {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+}
+
+.gridHead span {
+  padding: var(--sp-5) var(--sp-6);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.cells {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.cell {
+  min-height: 120px;
+  min-width: 0;
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.weekCell {
+  min-height: 360px;
+}
+
+.cellWeekend {
+  background: color-mix(in srgb, var(--bg-subtle) 40%, var(--bg-panel));
+}
+
+/* Today: a wash of the accent behind its cell, and nothing else (its date
+   reads like any other). An outline here was clipped by the grid's
+   rounded, overflow-hidden edge on the first and last columns. */
+.cellToday {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
+}
+
+.cellHead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.num {
+  min-width: 26px;
+  height: 26px;
+  border-radius: var(--r-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.numOut {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.numPast {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+/* An item on a grid (a Month/Week pill, a Semester card) is a pastel of its
+   COURSE's colour: the course's hue at a fixed high lightness and a soft,
+   clamped chroma (relative OKLCH; the color-mix line is the fallback for a
+   browser without relative colours), so the ink text reads on every course. Its kind is the mark inside (diamond, ring, dot),
+   drawn in the text's colour. */
+.pill {
+  width: 100%;
+  min-height: 28px;
+  min-width: 0;
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: color-mix(in oklch, var(--course, var(--text-muted)) 18%, white);
+  /* A true pastel of the course: its hue, very light, a clear but soft chroma
+     (mixing toward white drained the colour as well as the darkness). */
+  background: oklch(from var(--course, var(--text-muted)) 0.95 clamp(0.03, calc(c * 0.4), 0.07) h);
+  color: var(--text);
+  font-weight: 600;
+  font: inherit;
+  font-size: var(--fs-md);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pill > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pill.kExam,
+.pill.kQuiz {
+  font-weight: 600;
+}
+
+/* On a course-coloured fill the kind mark takes the text's colour. */
+.pill .mark,
+.ev .mark {
+  --k-mark: currentColor;
+}
+
+.moreBtn {
+  padding: 0 var(--sp-3);
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* ── semester: a row per course, a column per week ──────────────────── */
+
+.sem {
+  min-width: 0;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.semRow {
+  display: grid;
+  grid-template-columns: 120px repeat(var(--weeks), minmax(0, 1fr));
+}
+
+.semRow + .semRow {
+  border-top: 1px solid var(--border);
+}
+
+.semCorner,
+.semCourse {
+  padding: var(--sp-6) var(--sp-8);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+
+.semCorner {
+  align-items: flex-end;
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+}
+
+.semHead {
+  padding: var(--sp-6) var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  border-left: 1px solid var(--border);
+  font-size: var(--fs-md);
+}
+
+.semHeadTop {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  min-height: 22px;
+}
+
+.weekLabel {
+  font-weight: 600;
+}
+
+.tagNow,
+.tagHeavy {
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tagNow {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.tagHeavy {
+  background: var(--warn);
+  color: var(--accent-fg);
+}
+
+.load {
+  height: 6px;
+  width: var(--load);
+  border-radius: var(--r-full);
+  background: var(--accent-border);
+}
+
+.loadEmpty {
+  background: var(--bg-soft);
+}
+
+.loadHeavy {
+  background: var(--warn);
+}
+
+.loadText {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+
+.loadTextHeavy {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.semCell {
+  min-width: 0;
+  min-height: 72px;
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  border-left: 1px solid var(--border);
+}
+
+.colNow {
+  background: var(--accent-soft);
+}
+
+.colHeavy {
+  background: color-mix(in srgb, var(--warn-soft) 40%, var(--bg-panel));
+}
+
+.colPast .weekLabel,
+.colPast .loadText {
+  color: var(--text-muted);
+}
+
+.ev {
+  width: 100%;
+  min-width: 0;
+  padding: var(--sp-3) var(--sp-4);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: color-mix(in oklch, var(--course, var(--text-muted)) 18%, white);
+  /* A true pastel of the course: its hue, very light, a clear but soft chroma
+     (mixing toward white drained the colour as well as the darkness). */
+  background: oklch(from var(--course, var(--text-muted)) 0.95 clamp(0.03, calc(c * 0.4), 0.07) h);
+  color: var(--text);
+  font-weight: 600;
+  font: inherit;
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ev:hover {
+  filter: brightness(0.97);
+}
+
+.evText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.evTitle {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.evDate {
+  font-size: var(--fs-sm);
+}
+
+.semNothing {
+  margin: 0;
+  padding: var(--sp-12);
+  font-size: var(--fs-base);
+  color: var(--text-dim);
+}
+
+/* ── the opened item ──────────────────────────────────────────────────── */
+
+/* ── nothing on it yet ────────────────────────────────────────────────── */
+
+.empty {
+  align-self: center;
+  width: 100%;
+  max-width: 760px;
+  margin-top: var(--sp-20);
+  /* ui/EmptyState brings its own top and bottom space. */
+  padding: 0 var(--sp-20) var(--sp-20);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-8);
+}
+
+.step {
+  padding: var(--sp-8);
+  border-radius: var(--r-lg);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.step strong {
+  color: var(--text);
+  font-size: var(--fs-lg);
+}
+
+.stepNum {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+}
+
+/* ── phone ────────────────────────────────────────────────────────────── */
+
+.weekStrip {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .agendaLayout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rail {
+    width: 100%;
+  }
+
+  .miniCard {
+    display: none;
+  }
+
+}
+
+@media (max-width: 640px) {
+  .page {
+    padding: var(--sp-8) var(--sp-8) var(--sp-16);
+  }
+
+  .weekStrip {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: var(--sp-2);
+  }
+
+  .stripDay {
+    height: 60px;
+    padding: 0;
+    border-radius: var(--r-md);
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-1);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+  }
+
+  .stripDay strong {
+    font-size: var(--fs-lg);
+  }
+
+  .stripToday {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+  }
+
+  .row {
+    gap: var(--sp-6);
+    padding: var(--sp-5) var(--sp-6);
+  }
+
+  .rowEnd {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--sp-3);
+  }
+
+  .when {
+    min-width: 0;
+  }
+
+  .cell {
+    min-height: 72px;
+    padding: var(--sp-2);
+  }
+
+  .gridScroll,
+  .timelineScroll {
+    overflow-x: auto;
+  }
+
+  .sem {
+    min-width: 900px;
+  }
+
+  .weekGrid {
+    min-width: 760px;
+  }
+
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── motion ───────────────────────────────────────────────────────────────
+   Each says what changed: a view or period arrives (from the side the arrows
+   moved, --enter-x), a menu grows out of its button, the item panel slides
+   in from the edge it lives on (the header menus are ui/Menu's). All short, ease-out, enter only; the
+   app-wide reduced-motion reset and the rule below turn them off. */
+@keyframes viewIn {
+  from { opacity: 0; transform: translate(var(--enter-x, 0), 6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.viewEnter {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  animation: viewIn var(--dur) var(--ease-out) both;
+}
+
+.moreBtn {
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-instant) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewEnter {
+    animation: none;
+  }
+}
+}

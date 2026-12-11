@@ -54,31 +54,82 @@ class TestParseGrade:
 # ── list_student_courses ─────────────────────────────────────────────────────
 
 class TestListStudentCourses:
-    def test_drops_instructor_courses(self):
+    def test_reads_new_term_headings_and_inactive_student_courses(self):
         conn = MagicMock()
-        conn.account.get_courses.return_value = {
-            "student": {
-                "c1": SimpleNamespace(
-                    name="CS161", full_name="Intro CS", semester="Fall",
-                    year="2025", num_assignments="5",
-                ),
-            },
-            "instructor": {"c9": SimpleNamespace(name="TA Course")},
-        }
-        out = gs.list_student_courses(conn)
-        assert [c["id"] for c in out] == ["c1"]
-        assert out[0]["name"] == "CS161"
-        assert out[0]["semester"] == "Fall"
+        conn.session.get.return_value = SimpleNamespace(
+            status_code=200,
+            url="https://www.gradescope.com/account",
+            text="""<div id="account-show">
+              <div class="courseList">
+                <h2 class="courseList--term">Fall 2026</h2>
+                <div class="courseList--coursesForTerm">
+                  <a href="/courses/42" class="courseBox">
+                    <h3 class="courseBox--shortname">CS 161</h3>
+                    <div class="courseBox--name">Intro to CS</div>
+                    <div class="courseBox--assignments">5 Assignments</div>
+                  </a>
+                  <a href="//other.example/courses/99" class="courseBox">
+                    <h3 class="courseBox--shortname">External course</h3>
+                  </a>
+                </div>
+                <div class="courseList--inactiveCourses">
+                  <h2 class="courseList--term">Spring 2025</h2>
+                  <div class="courseList--coursesForTerm">
+                    <a href="/courses/43" class="courseBox">
+                      <h3 class="courseBox--shortname">CS 100</h3>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>""",
+        )
 
-    def test_handles_non_dict_payload(self):
+        current, inactive = gs.list_student_courses(conn)
+
+        assert current == {
+            "id": "42", "name": "CS 161", "full_name": "Intro to CS",
+            "semester": "Fall", "year": "2026", "num_assignments": "5 Assignments",
+        }
+        assert (inactive["id"], inactive["semester"], inactive["year"]) == ("43", "Spring", "2025")
+
+    def test_reads_legacy_term_headings_and_drops_staff_courses(self):
         conn = MagicMock()
-        conn.account.get_courses.return_value = []  # not a dict
+        conn.session.get.return_value = SimpleNamespace(
+            status_code=200,
+            url="https://www.gradescope.com/account",
+            text="""<div id="account-show">
+              <button class="js-createNewCourse">Create Course</button>
+              <div class="courseList">
+                <div class="courseList--term">Fall 2026</div>
+                <a href="/courses/99" class="courseBox">
+                  <h3 class="courseBox--shortname">Staff course</h3>
+                </a>
+              </div>
+              <h2 class="pageHeading">Student Courses</h2>
+              <div class="courseList">
+                <div class="courseList--term">Spring 2025</div>
+                <a href="/courses/42" class="courseBox">
+                  <h3 class="courseBox--shortname">Student course</h3>
+                </a>
+              </div>
+            </div>""",
+        )
+
+        student, = gs.list_student_courses(conn)
+
+        assert (student["id"], student["semester"], student["year"]) == ("42", "Spring", "2025")
+
+    def test_handles_missing_dashboard_markup(self):
+        conn = MagicMock()
+        conn.session.get.return_value = SimpleNamespace(
+            status_code=200, url="https://www.gradescope.com/account", text="<html></html>",
+        )
         with pytest.raises(gs.GradescopeFetchError, match="unexpected course list"):
             gs.list_student_courses(conn)
 
     def test_fetch_error_wrapped(self):
         conn = MagicMock()
-        conn.account.get_courses.side_effect = RuntimeError("network down")
+        conn.session.get.side_effect = gs.requests.Timeout("network down")
         with pytest.raises(gs.GradescopeFetchError):
             gs.list_student_courses(conn)
 
@@ -86,49 +137,62 @@ class TestListStudentCourses:
 # ── list_assignments ─────────────────────────────────────────────────────────
 
 class TestListAssignments:
-    @pytest.mark.parametrize("payload", [None, {}, "login page"])
-    def test_unexpected_scraper_result_is_reported_as_fetch_failure(self, payload):
+    def test_reads_the_student_table_without_dropping_the_last_row(self):
         conn = MagicMock()
-        conn.account.get_assignments.return_value = payload
-        with pytest.raises(gs.GradescopeFetchError, match="unexpected assignment list"):
-            gs.list_assignments(conn, "course")
-
-    def test_missing_id_is_not_the_literal_none(self):
-        conn = MagicMock()
-        conn.account.get_assignments.return_value = [SimpleNamespace(assignment_id=None)]
-        assert gs.list_assignments(conn, "c1")[0]["id"] == ""
-
-    def test_parses_grades_and_dates(self):
-        conn = MagicMock()
-        due = SimpleNamespace(isoformat=lambda: "2025-12-01T23:59:00")
-        a = SimpleNamespace(
-            assignment_id="a1", name="HW1", release_date=None, due_date=due,
-            submissions_status="submitted", grade="9.0", max_grade="10",
+        conn.session.get.return_value = SimpleNamespace(
+            status_code=200,
+            url="https://www.gradescope.com/courses/42",
+            text="""<table class="table dataTable no-footer">
+              <thead><tr role="row"><th>Assignment</th><th>Grade</th></tr></thead>
+              <tbody>
+                <tr role="row"><th><a href="/courses/42/assignments/101/submissions/123">HW1</a></th>
+                  <td><div>0 / 10</div></td><td><div class="submissionTimeChart--dueDate"
+                  datetime="2025-12-01T23:59:00"></div></td></tr>
+                <tr><th><button class="js-submitAssignment" data-assignment-id="102">HW2</button></th>
+                  <td>Not submitted</td></tr>
+                <tr role="row"><th><a href="/courses/43/assignments/103/submissions/100">Other</a></th>
+                  <td>8 / 10</td></tr>
+                <tr role="row"><th><a href="/courses/42/assignments/104/submissions/124">Final</a></th>
+                  <td><div>8<span>/</span>10</div></td></tr>
+              </tbody>
+            </table>""",
         )
-        conn.account.get_assignments.return_value = [a]
-        out = gs.list_assignments(conn, "c1")
-        assert out[0]["id"] == "a1"
-        assert out[0]["points_earned"] == 9.0
-        assert out[0]["points_possible"] == 10.0
-        assert out[0]["due_date"] == "2025-12-01T23:59:00"
-        assert out[0]["release_date"] is None
 
-    def test_ungraded_assignment_yields_none_earned(self):
+        rows = gs.list_assignments(conn, "42")
+
+        conn.session.get.assert_called_once_with("https://www.gradescope.com/courses/42", timeout=20)
+        assert [row["id"] for row in rows] == ["101", "102", "104"]
+        assert rows[0]["points_earned"] == 0
+        assert rows[0]["points_possible"] == 10
+        assert rows[0]["due_date"] == "2025-12-01T23:59:00"
+        assert rows[0]["gradescope_assignment_path"] == "/courses/42/assignments/101/submissions/123"
+        assert rows[1]["points_earned"] is None
+        assert "gradescope_assignment_path" not in rows[1]
+        assert rows[-1]["points_earned"] == 8
+
+    @pytest.mark.parametrize("html", ["<html></html>", "<table><tr><th>Assignment</th></tr></table>"])
+    def test_unrecognized_page_does_not_report_a_successful_empty_sync(self, html):
         conn = MagicMock()
-        a = SimpleNamespace(
-            assignment_id="a2", name="HW2", release_date=None, due_date=None,
-            submissions_status=None, grade="—", max_grade="10",
+        conn.session.get.return_value = SimpleNamespace(
+            status_code=200, url="https://www.gradescope.com/courses/42", text=html,
         )
-        conn.account.get_assignments.return_value = [a]
-        out = gs.list_assignments(conn, "c1")
-        assert out[0]["points_earned"] is None
-        assert out[0]["points_possible"] == 10.0
+        with pytest.raises(gs.GradescopeFetchError, match="Couldn't read assignments"):
+            gs.list_assignments(conn, "42")
+
+    def test_explicit_empty_state_returns_no_assignments(self):
+        conn = MagicMock()
+        conn.session.get.return_value = SimpleNamespace(
+            status_code=200,
+            url="https://www.gradescope.com/courses/42",
+            text="<p>You currently have no assignments.</p>",
+        )
+        assert gs.list_assignments(conn, "42") == []
 
     def test_fetch_error_wrapped(self):
         conn = MagicMock()
-        conn.account.get_assignments.side_effect = RuntimeError("boom")
+        conn.session.get.side_effect = gs.requests.Timeout("network down")
         with pytest.raises(gs.GradescopeFetchError):
-            gs.list_assignments(conn, "c1")
+            gs.list_assignments(conn, "42")
 
 
 # ── Route authz + rate limiting ──────────────────────────────────────────────
@@ -382,6 +446,21 @@ class TestCookieLoginTriesBothEncodings:
         assert seen == [self.ENCODED, self.DECODED], (
             "must try the pasted form first, then the decoded one"
         )
+
+    def test_falls_back_to_browser_encoding_for_a_decoded_cookie(self):
+        decoded = "YWJj+ZGVm/Zm9v==--test"
+        encoded = "YWJj%2BZGVm%2FZm9v%3D%3D--test"
+        seen: list[str] = []
+        with (
+            patch.object(gs, "_require_gradescopeapi"),
+            patch.object(gs, "requests") as req,
+            patch.object(gs, "GSConnection"),
+            patch.object(gs, "Account"),
+        ):
+            req.Session = self._fake_session({encoded: True}, seen)
+            req.RequestException = Exception
+            gs.login_with_cookies(signed_token=None, gradescope_session=decoded)
+        assert seen == [decoded, encoded]
 
     def test_no_second_attempt_when_first_form_works(self):
         seen: list[str] = []

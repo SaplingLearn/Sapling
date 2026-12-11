@@ -81,11 +81,12 @@ def _generate(uid, sid):
 
 @pytest.fixture
 def flash():
+    from services.flashcards.context import FlashcardGrounding
+
     flash_tables = _flash_tables()
     with patch_flashcards("table", side_effect=flash_tables), \
          patch("services.flashcards.context.table", side_effect=flash_tables), \
-         patch_flashcards("_get_course_documents", return_value=[]), \
-         patch_flashcards("_get_weak_concepts", return_value=[]), \
+         patch_flashcards("_course_grounding", return_value=FlashcardGrounding()), \
          patch_flashcards("generate_flashcards",
                           return_value=[{"front": "q", "back": "a"}]) as gen, \
          patch("services.flashcards.context.decrypt_json") as dec, \

@@ -19,7 +19,6 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: "home" },
       { href: "/learn",     label: "Tutor",     icon: "clover", flag: "hide_tutor" },
-      { href: "/tree",      label: "Tree",      icon: "trees",  flag: "hide_tree" },
       { href: "/study",     label: "Study",     icon: "study",  flag: "hide_study" },
     ],
   },
@@ -40,7 +39,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: "Tools",
     items: [
-      { href: "/gradebook",      label: "Grades",         icon: "star",    flag: "hide_grades" },
+      { href: "/gradebook", label: "Grades", icon: "star", flag: "hide_grades" },
       { href: "/notetaker",      label: "Notetaker",      icon: "pencil",  flag: "hide_notetaker" },
       { href: "/course-planner", label: "Course Planner", icon: "planner", flag: "hide_course_planner" },
     ],

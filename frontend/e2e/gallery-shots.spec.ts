@@ -9,8 +9,7 @@
  * frozen at 2026-03-11T12:00:00Z, timezone pinned — so re-running produces
  * the same pixels rather than a fresh set of diffs.
  *
- * Gated on GALLERY_SHOTS_DIR exactly as quiz-integration.spec.ts's shot test
- * is gated on QUIZ_SHOTS: unset, the normal lane collects these and skips
+ * Gated on GALLERY_SHOTS_DIR: unset, the normal lane collects these and skips
  * them for nothing. `scripts/gallery-shots.sh` is what sets it.
  *
  * NOTE the import: `test` comes from @playwright/test directly, NOT from
@@ -47,8 +46,8 @@ const COURSE_CS = "rich-course-cs101";
  * the first capture run failed on /learn and /quiz because of it, the quiz one
  * with "<div role=dialog> intercepts pointer events". Applied globally rather
  * than per-recipe: it is unrelated chrome on every screen it appears on, and
- * a shot of it is never the shot we want. Same localStorage key the tutor and
- * quiz journeys use (support/quizStack.ts documents it as an app contract).
+ * a shot of it is never the shot we want. Same localStorage key the tutor
+ * journeys use.
  */
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -69,7 +68,10 @@ async function settle(page: Page): Promise<void> {
   // Park the cursor. A recipe that clicks leaves the pointer wherever it
   // landed, and hover state photographs: the first /learn capture came back
   // with a node tooltip stuck over the knowledge map, covering the legend.
-  await page.mouse.move(0, 0);
+  // Top RIGHT, in the frame's gutter: the top-left corner is over the nav
+  // rail, which opens over the page on hover.
+  const width = page.viewportSize()?.width ?? 1440;
+  await page.mouse.move(width - 2, 2);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(250);
 }
@@ -83,8 +85,12 @@ async function settle(page: Page): Promise<void> {
  * loaded. A bare `goto` photographs skeletons.
  */
 const RECIPES: Record<string, (page: Page) => Promise<void>> = {
+  // The knowledge graph is the dashboard's stage (the Tree page is gone, #950),
+  // photographed with the cards put away so the graph is the picture. Same
+  // key as DashboardStage's PANELS_STORAGE_KEY.
   "shot-tree": async (page) => {
-    await page.goto("/tree");
+    await page.addInitScript(() => window.localStorage.setItem("sapling_dashboard_panels", "hidden"));
+    await page.goto("/dashboard");
     // The SVG node groups are the thing being photographed; the a11y list
     // mirrors them 1:1 but renders offscreen (see graph.spec.ts).
     const container = page.getByTestId("graph-container");
@@ -94,35 +100,27 @@ const RECIPES: Record<string, (page: Page) => Promise<void>> = {
     });
   },
 
-  // /learn lands on "Start a session", not on a conversation. The seeded
-  // sessions are in the sidebar, so open one — a tutor screenshot with no
-  // tutoring in it is not a picture of the tutor.
+  // /learn lands on New session, not on a conversation. The seeded sessions
+  // are in the sidebar, so open one (a past session opens as its transcript)
+  // — a tutor screenshot with no tutoring in it is not a picture of the tutor.
   "shot-learn": async (page) => {
     await page.goto("/learn");
-    await page.getByRole("button", { name: /Recursion socratic/ }).click();
-    await expect(page.getByTestId("tutor-input")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("tutor-sidebar").getByRole("button", { name: /Recursion/ }).first().click();
+    await expect(page.getByTestId("loop-readonly-transcript")).toBeVisible({ timeout: 30_000 });
   },
 
-  // The one shot that drives generation rather than viewing seeded state: a
-  // quiz screen with no question on it is not a picture of the quiz.
-  //
-  // The length pref is pinned to the showcase handler's fixed three questions.
-  // Left at the app default it asks for more, and the shortfall raises a
-  // "Only 3 questions were ready for this concept" toast across the header —
-  // true, and not what this card is meant to show. Same key the quiz journeys
-  // use (support/quizStack.ts).
+  // The quiz home for the seeded course, opened on the struggling concept.
+  // It stops before a question: the showcase handlers
+  // (agents/function_handlers_showcase.py) register no quiz writer for this
+  // screen, so a session cannot be built on the gallery stack.
   "shot-quiz": async (page) => {
-    await page.addInitScript(() => {
-      window.localStorage.setItem(
-        "sapling_quiz_prefs",
-        JSON.stringify({ count: 3, difficulty: "medium", feedback: "at-end" }),
-      );
+    await page.goto(
+      `/quiz?course=${COURSE_CS}&concept=${NODE_RECURSION}&from=dashboard&return=%2Fdashboard`,
+    );
+    await expect(page.getByTestId("quiz-v2-subject")).toContainText("Recursion", {
+      timeout: 30_000,
     });
-    await page.goto(`/quiz?concept=${NODE_RECURSION}&from=tree&return=%2Ftree`);
-    await expect(page.getByTestId("quiz-proposal")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("quiz-start")).toBeEnabled();
-    await page.getByTestId("quiz-start").click();
-    await expect(page.getByTestId("quiz-panel")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("quiz-v2-history")).toBeVisible();
   },
 
   // Flashcards and the Study Guide are pages of their own since #870: the two

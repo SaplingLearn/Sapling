@@ -94,3 +94,102 @@ class TestMask:
 
         assert "sup3rs3cret" not in masked
         assert "postgres.abcd" in masked
+
+
+class TestAlreadyPooledUrl:
+    """#660: `.env.production` stores a POOLER URI, not the direct host.
+
+    The old builder took the ref off the host, so `aws-0-us-west-2.pooler…`
+    became user `postgres.aws-0-us-west-2` and the connection died with
+    "Tenant or user not found" — the very message the module documents as
+    meaning "wrong prefix", while the prefix was right.
+    """
+
+    POOLED = ("postgresql://postgres.prodref:pw"
+              "@aws-0-us-west-2.pooler.supabase.com:5432/postgres")
+
+    def test_a_session_mode_pooler_uri_comes_back_unchanged(self, tmp_path):
+        from scripts.pooler_url import build
+
+        assert build(_env(tmp_path, self.POOLED)) == self.POOLED
+
+    def test_the_ref_comes_from_the_username_not_the_cluster_host(self, tmp_path):
+        from scripts.pooler_url import build
+
+        uri = build(_env(tmp_path, self.POOLED))
+
+        assert urlparse(uri).username == "postgres.prodref"
+        assert "postgres.aws-0-us-west-2" not in uri
+
+    def test_a_matching_prefix_argument_is_accepted(self, tmp_path):
+        """The two-argument call site (db.migrate's documented invocation)
+        keeps working when the argument agrees with the stored host."""
+        from scripts.pooler_url import build
+
+        assert build(_env(tmp_path, self.POOLED), "aws-0-us-west-2") == self.POOLED
+
+    def test_a_conflicting_prefix_argument_is_an_error(self, tmp_path):
+        """Silently preferring either side would emit a URI for a cluster the
+        project is not on, which fails as tenant-not-found all over again."""
+        import pytest
+
+        from scripts.pooler_url import build
+
+        with pytest.raises(SystemExit, match="already a pooler URL"):
+            build(_env(tmp_path, self.POOLED), "aws-1-us-west-2")
+
+    def test_transaction_mode_port_is_corrected_loudly(self, tmp_path, capsys):
+        """6543 is transaction mode: it connects and then breaks DDL, so it
+        must never be passed through silently."""
+        from scripts.pooler_url import build
+
+        uri = build(_env(tmp_path, self.POOLED.replace(":5432/", ":6543/")))
+
+        assert uri.endswith(":5432/postgres")
+        assert "6543" not in uri
+        assert "transaction mode" in capsys.readouterr().err
+
+    def test_a_pooler_url_without_the_ref_in_the_user_is_refused(self, tmp_path):
+        """A bare `postgres` user on a pooler host carries no ref anywhere —
+        there is nothing to derive, so say so instead of guessing the cluster."""
+        import pytest
+
+        from scripts.pooler_url import build
+
+        env = _env(tmp_path, "postgresql://postgres:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres")
+        with pytest.raises(SystemExit, match="postgres.<ref>"):
+            build(env)
+
+    def test_the_password_round_trip_still_applies(self, tmp_path):
+        from scripts.pooler_url import build
+
+        env = _env(tmp_path, "postgresql://postgres.prodref:p%40ss"
+                             "@aws-0-us-west-2.pooler.supabase.com:5432/postgres")
+        uri = build(env)
+
+        assert urlparse(uri).password == "p%40ss"
+        assert "%25" not in uri
+
+
+class TestDirectUrl:
+    """The staging shape: the builder is what makes the IPv6-only host reachable."""
+
+    def test_a_direct_url_without_a_prefix_is_refused(self, tmp_path):
+        import pytest
+
+        from scripts.pooler_url import build
+
+        env = _env(tmp_path, "postgresql://postgres:pw@db.abcd.supabase.co:5432/postgres")
+        with pytest.raises(SystemExit, match="prefix is required"):
+            build(env)
+
+    def test_an_unrecognised_host_is_refused_rather_than_guessed(self, tmp_path):
+        """The old code's `host.split('.')[0]` fallback turned any host into a
+        plausible-looking ref. Nothing guesses now."""
+        import pytest
+
+        from scripts.pooler_url import build
+
+        env = _env(tmp_path, "postgresql://postgres:pw@my-postgres.example.com:5432/postgres")
+        with pytest.raises(SystemExit, match="cannot find the project ref"):
+            build(env, "aws-1-us-west-2")

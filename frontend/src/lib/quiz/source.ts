@@ -1,11 +1,11 @@
 /**
  * Where a quiz was entered from, and how to get back.
  *
- * Before #537 the quiz screen exited to a hardcoded `/learn` no matter how it
- * was reached — Cancel, mid-quiz Exit and Done all pushed the same route, and
- * nothing carried the origin at all (R5 §C.1). `source` is that missing thread:
- * every entry point encodes it in the URL, `parseEntry` reads it back, and
- * `exits.ts` turns it into a destination.
+ * Every link into `/quiz` is built by `buildQuizHref`, which encodes the
+ * target and the origin in the URL; the quiz screen reads them back
+ * (`lib/quizV2/entry.ts::readEntry`). The quiz embedded in the Tutor takes the
+ * same origin as an `EntryRequest` in memory, and `exits.ts` turns it into a
+ * destination.
  *
  * The `return` param is a same-origin PATH and nothing else. Anything carrying a
  * scheme or a host is dropped rather than sanitised — an attacker-supplied
@@ -13,36 +13,22 @@
  */
 
 import { START_PARAM } from "@/lib/toolHrefs";
-import type { QuizSource, SourceKind } from "./types";
+import type { QuizSource } from "./types";
 
+/** What an embedded quiz (the Tutor's in-chat quiz, its Practice pane) is
+ *  asked to run, and where it came from. */
 export interface EntryRequest {
-  /** A concept node id — the precise deep link. */
+  /** A concept node id. */
   concept?: string;
-  /** A concept NAME — the fuzzy legacy deep link; resolved against the graph. */
-  topic?: string;
   /** An abstract course id — "practice on this course". */
   course?: string;
-  /** The only scope value: "review everything due". */
+  /** The only scope value: a run over several concepts, one after another. */
   scope?: "due";
+  /** The concept ids of a `scope: "due"` run (the Practice pane's plan). */
+  queue?: string[];
   /** An attempt id to resume. */
   attempt?: string;
-  /** `?start=1`: start the named concept / course queue on arrival rather
-   *  than offering it on the home (the Study hub's Quiz buttons). */
-  start?: boolean;
   source: QuizSource;
-}
-
-const SOURCE_KINDS: readonly SourceKind[] = [
-  "tree",
-  "dashboard",
-  "notes",
-  "nav",
-  "link",
-  "quiz",
-];
-
-function isSourceKind(value: string | null): value is SourceKind {
-  return value !== null && (SOURCE_KINDS as readonly string[]).includes(value);
 }
 
 /**
@@ -61,71 +47,28 @@ export function isSafeReturnPath(value: string | null | undefined): value is str
   return true;
 }
 
-function trimmed(params: URLSearchParams, key: string): string | undefined {
-  const value = params.get(key)?.trim();
-  return value ? value : undefined;
-}
-
-type EntryTarget = Pick<EntryRequest, "concept" | "topic" | "course" | "scope" | "attempt">;
-
-/** What the link asks to be quizzed on: the target params that are present. */
-function entryTarget(params: URLSearchParams): EntryTarget {
-  const target: EntryTarget = {};
-  for (const key of ["concept", "topic", "course"] as const) {
-    const value = trimmed(params, key);
-    if (value) target[key] = value;
-  }
-  if (trimmed(params, "scope") === "due") target.scope = "due";
-  const attempt = trimmed(params, "attempt");
-  if (attempt) target.attempt = attempt;
-  return target;
-}
-
-/** Where the link came from. A link with a target but no `from` is a legacy
- *  deep link (`{kind: "link"}`, §6); a bare `/quiz` is nav. */
-function entrySource(params: URLSearchParams, target: EntryTarget): QuizSource {
-  const from = params.get("from");
-  const fallback: SourceKind = Object.keys(target).length > 0 ? "link" : "nav";
-  const source: QuizSource = { kind: isSourceKind(from) ? from : fallback };
-  const returnTo = trimmed(params, "return");
-  if (isSafeReturnPath(returnTo)) source.returnTo = returnTo;
-  if (target.concept) source.conceptId = target.concept;
-  const noteId = trimmed(params, "note");
-  if (noteId) source.noteId = noteId;
-  return source;
-}
-
 /**
- * Reads the quiz entry out of the URL.
+ * The href every inbound caller links to. `concept` (a node id) wins over
+ * `course`; with neither, the link opens the quiz's own first screen.
  *
- * `from`/`return`/`note` describe the origin; `concept`/`topic`/`course`/
- * `scope`/`attempt` describe the target. A link with a target but no `from` is
- * a legacy deep link (`{kind: "link"}`, §6); a bare `/quiz` is nav.
+ * `start` skips Setup: the student already chose, on the page the link is on.
+ * `reviews` opens Quick Reviews (what is due, for the course when one is
+ * named) instead of the picker.
  */
-export function parseEntry(params: URLSearchParams): EntryRequest {
-  const target = entryTarget(params);
-  const entry: EntryRequest = { source: entrySource(params, target), ...target };
-  if (trimmed(params, START_PARAM) === "1") entry.start = true;
-  return entry;
-}
-
-/** The href every inbound caller links to (§6). Exactly one target field is
- *  meaningful; the rest are ignored in the order below. */
 export function buildQuizHref(
-  target: { concept?: string; course?: string; scope?: "due"; attempt?: string },
+  target: { concept?: string; course?: string },
   source: QuizSource,
-  opts: { start?: boolean } = {},
+  opts: { start?: boolean; reviews?: boolean } = {},
 ): string {
   const params = new URLSearchParams();
   if (target.concept) params.set("concept", target.concept);
   else if (target.course) params.set("course", target.course);
-  else if (target.scope) params.set("scope", target.scope);
-  else if (target.attempt) params.set("attempt", target.attempt);
 
   params.set("from", source.kind);
   if (isSafeReturnPath(source.returnTo)) params.set("return", source.returnTo);
   if (source.noteId) params.set("note", source.noteId);
   if (opts.start) params.set(START_PARAM, "1");
+  if (opts.reviews) params.set("reviews", "1");
 
   return `/quiz?${params.toString()}`;
 }

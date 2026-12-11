@@ -6,6 +6,7 @@
  */
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { clearReadCache } from "@/lib/readCache";
 import { render, screen, cleanup, fireEvent, waitFor, within, act } from "@testing-library/react";
 
 const push = vi.fn();
@@ -26,11 +27,20 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/studyGuide/api", () => ({ listGuides: vi.fn() }));
 vi.mock("@/lib/quiz/api", () => ({ listAttempts: vi.fn() }));
-vi.mock("@/lib/studyApi", () => ({ getStudyDaily: vi.fn(), setStudyDailyGoal: vi.fn(async (_u: string, m: number) => ({ goal_minutes: m })) }));
+vi.mock("@/lib/quizV2/api", () => ({ fetchQuizV2History: vi.fn() }));
+vi.mock("@/lib/studyApi", () => ({
+  getStudyDaily: vi.fn(),
+  setStudyDailyGoal: vi.fn(async (_u: string, m: number) => ({ goal_minutes: m })),
+  getStudyNext: vi.fn(),
+}));
 vi.mock("@/lib/topicChecklistApi", () => ({ getTopicChecklist: vi.fn(), refreshTopicChecklist: vi.fn() }));
-const flagState = vi.hoisted(() => ({ hideQuiz: false }));
+const flagState = vi.hoisted(() => ({ hideQuiz: false, flags: {} as Record<string, string> }));
 vi.mock("@/context/FlagsContext", () => ({
-  useFlagMap: () => ({ flags: flagState.hideQuiz ? { hide_quiz: "on" } : {}, ready: true }),
+  useFlagMap: () => ({
+    flags: flagState.hideQuiz ? { ...flagState.flags, hide_quiz: "on" } : flagState.flags,
+    ready: true,
+  }),
+  useFlag: (key: string) => flagState.flags[key] ?? "off",
 }));
 
 import { StudyHub } from "./StudyHub";
@@ -38,11 +48,14 @@ import { HUB_IN, HUB_IN_LATE, HUB_OUT, HUB_SWITCH_MS, HUB_WHOLE } from "./hubMot
 import { ToastProvider } from "../ToastProvider";
 import * as api from "@/lib/api";
 import { listAttempts } from "@/lib/quiz/api";
-import { getStudyDaily, setStudyDailyGoal } from "@/lib/studyApi";
+import { fetchQuizV2History } from "@/lib/quizV2/api";
+import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
+import { getStudyDaily, getStudyNext, setStudyDailyGoal } from "@/lib/studyApi";
 import { listGuides } from "@/lib/studyGuide/api";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import { getTopicChecklist, refreshTopicChecklist } from "@/lib/topicChecklistApi";
 import type { EnrolledCourse } from "@/lib/api";
+import { twStyle } from "@/test-utils/twStyle";
 
 const TODAY = new Date(2026, 10, 8, 12);
 const iso = (d: number) => `2026-11-${String(d).padStart(2, "0")}`;
@@ -52,6 +65,19 @@ const node = (id: string, name: string, tier: string, score: number) => ({ id, c
 /** A checklist topic: `on` lists the assessment ids the outline puts it on. */
 const topic = (id: string, name: string, parent_id: string | null, node_id: string | null, on: string[] = []) =>
   ({ id, name, parent_id, node_id, assessments: on.map(a => ({ id: a })) });
+/** A checklist read as the server serves it: each exam's concepts
+ *  (`assessment_concepts`, backend/services/assessment_links.py) are, here,
+ *  the nodes of the fixture topics that list that exam. */
+type FixtureTopic = { node_id: string | null; assessments?: { id: string }[]; assessment_ids?: string[] };
+const withLinks = <T extends { topics: unknown }>(read: T) => {
+  const links: Record<string, string[]> = {};
+  for (const t of read.topics as FixtureTopic[]) {
+    for (const exam of t.assessment_ids ?? (t.assessments ?? []).map(a => a.id)) {
+      if (t.node_id) (links[exam] ??= []).push(t.node_id);
+    }
+  }
+  return { ...read, assessment_concepts: links };
+};
 /** An outline that puts the four concepts under two real categories. */
 const CATEGORISED = [
   topic("fundamentals", "Programming Fundamentals", null, null),
@@ -61,23 +87,38 @@ const CATEGORISED = [
   topic("t-loop", "Loops", "control-flow", "loop"),
   topic("t-rec", "Recursion", "control-flow", "rec"),
 ];
-/** The readiness label once the exams have loaded. The band is named for the
+/** The band's label on the default tab, All concepts: the whole course. */
+const COURSE_READINESS = "CS101 Mastery";
+/** The band's label once Exam 2's tab is picked. The band is named for the
  *  SELECTED exam whether or not the outline links concepts to it; with nothing
  *  linked (the default below) `readiness-unlinked-note` is what says the
  *  figure under it is the whole course's. */
 const EXAM_READINESS = "Ready for Exam 2";
-const hubLoaded = () => screen.findByText(EXAM_READINESS);
+/** The hub is in with its exams: their tabs are up, All concepts selected. */
+const hubLoaded = async () => {
+  await screen.findByRole("tab", { name: /Exam 2/ });
+  return screen.findByText(COURSE_READINESS);
+};
+/** What a student does to study for Exam 2: pick its tab (All concepts is the default). */
+const pickExam2 = async () => {
+  fireEvent.click(await screen.findByRole("tab", { name: /Exam 2/ }));
+  return screen.findByText(EXAM_READINESS);
+};
 /** The caveat shown when the figure is wider than the exam named above it. */
 const unlinkedNote = () => screen.queryByTestId("readiness-unlinked-note");
 
 beforeEach(() => {
   vi.clearAllMocks(); // call history only; each test's implementations are set below
   push.mockReset();
+  flagState.hideQuiz = false;
+  flagState.flags = {};
   // No outline by default, and none to generate: the roadmap keeps its
   // prerequisite-layer fallback, which is what these assertions were written
   // against, and no exam has concepts of its own.
-  vi.mocked(getTopicChecklist).mockResolvedValue({ topics: [], needs_refresh: false } as never);
-  vi.mocked(refreshTopicChecklist).mockResolvedValue({ topics: [], needs_refresh: false } as never);
+  vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: [], needs_refresh: false }) as never);
+  vi.mocked(refreshTopicChecklist).mockResolvedValue(withLinks({ topics: [], needs_refresh: false }) as never);
+  // No learner-next unless a case gives one: the graph-tier Focus / Quick Reviews.
+  vi.mocked(getStudyNext).mockRejectedValue(new Error("no learner-next"));
   vi.mocked(api.getGraph).mockResolvedValue({
     nodes: [
       node("var", "Variables", "mastered", 0.96),
@@ -105,10 +146,11 @@ beforeEach(() => {
     total: 1, limit: 100, offset: 0,
     attempts: [{
       quiz_id: "a1", status: "completed", concept_node_id: "rec", concept_name: "Recursion", course_id: "c1",
-      score: 6, total: 10, difficulty: "medium", mastery_before: 0.25, mastery_after: 0.3, mastery_delta: 0.05,
+      score: 6, total: 10, difficulty: "medium", mastery_before: 0.25, mastery_after: 0.3, p_delta: 0.05,
       created_at: new Date(2026, 10, 7, 10).toISOString(), completed_at: new Date(2026, 10, 7, 10, 10).toISOString(),
     }],
   });
+  vi.mocked(fetchQuizV2History).mockResolvedValue({ sessions: [] });
   vi.mocked(getStudyDaily).mockResolvedValue({
     goal_minutes: 40, today: iso(8),
     days: [2, 3, 4, 5, 6, 7, 8].map(d => ({ date: iso(d), minutes: d === 8 ? 25 : 10, quiz: d === 8 ? 10 : 0, flashcards: 5, tutor: d === 8 ? 10 : 5, quizzes: 1, cards: 10, sessions: 1 })),
@@ -128,12 +170,17 @@ describe("StudyHub", () => {
     renderHub();
     // mean of 96, 60, 30, 0
     await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"));
-    // Nothing links concepts to Exam 2, so that 47% is the course's — but the
-    // band is still named for the exam, and the note is what says why.
-    expect(screen.getByText(EXAM_READINESS)).toBeTruthy();
-    expect(unlinkedNote()!.textContent).toBe("No topics are linked to Exam 2 yet.");
+    // The default tab is All concepts: the course's own mastery, no caveat.
+    expect(screen.getByText(COURSE_READINESS)).toBeTruthy();
+    expect(unlinkedNote()).toBeNull();
     const tabs = screen.getAllByRole("tab").map(t => t.textContent);
-    expect(tabs).toEqual(["Exam 2Wed, Nov 18", "Quiz 3Fri, Nov 20"]); // homework never a tab
+    expect(tabs).toEqual(["All concepts4 concepts", "Exam 2Wed, Nov 18", "Quiz 3Fri, Nov 20"]); // homework never a tab
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("All concepts4 concepts");
+    // Nothing links concepts to Exam 2, so on its tab the 47% is still the
+    // course's — but the band is named for the exam, and the note says why.
+    await pickExam2();
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("47%");
+    expect(unlinkedNote()!.textContent).toBe("No topics are linked to Exam 2 yet.");
     // Due-soon work is not called out on the page; the bell counts and lists it.
     expect(screen.queryByText(/Lab 5/)).toBeNull();
     expect(screen.getByLabelText("Upcoming deadlines, 1 this week")).toBeTruthy();
@@ -144,6 +191,8 @@ describe("StudyHub", () => {
     expect(within(card).getByText("Loops")).toBeTruthy();
     // The block names the concept and how to start on it; no quiz history.
     expect(within(card).getByRole("link", { name: "Start quiz" })).toBeTruthy();
+    expect(within(card).getByTestId("focus-learn").getAttribute("href")).toContain("concept=rec");
+    expect(within(card).getByTestId("focus-learn").textContent).toMatch(/Learn/);
     expect(within(card).queryByText(/Last Quiz/i)).toBeNull();
     // Legend counts.
     expect(screen.getByRole("button", { name: /1\s*Struggling/ })).toBeTruthy();
@@ -152,8 +201,14 @@ describe("StudyHub", () => {
     expect(within(goalCard).getByRole("button", { name: /Daily goal: 40 minutes/ })).toBeTruthy();
     expect(within(goalCard).queryByLabelText("Edit daily goal")).toBeNull(); // the gear is gone
     expect(screen.getAllByText("Recursion Quiz")).toHaveLength(1); // recent activity only
-    expect(screen.getByTitle("Mastery change from this quiz").textContent).toBe("Recursion+5%");
+    expect(screen.getByRole("button", { name: "Mastery change: Recursion +5%" }).textContent).toBe("+5%"); // beside the score
     expect(screen.getByText("1 card")).toBeTruthy();
+  });
+
+  it("keeps the reviews for a student with no course this term", async () => {
+    renderHub({ courses: [], railReviews: <div data-testid="reviews-slot">due</div> });
+    expect(await screen.findByTestId("reviews-slot")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Study" })).toBeTruthy();
   });
 
   it("offers Quiz in the Study tools unless hide_quiz hides it (#620)", async () => {
@@ -161,6 +216,9 @@ describe("StudyHub", () => {
     await waitFor(() => expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"));
     const tools = screen.getByRole("navigation", { name: "Study tools" });
     expect(within(tools).getByRole("button", { name: "Quiz" })).toBeTruthy();
+    // The Study tour points at it (components/tour/tours.ts).
+    expect(screen.getByTestId("study-tools")).toBe(tools);
+    expect(screen.queryByTestId("study-empty")).toBeNull();
     cleanup();
 
     flagState.hideQuiz = true;
@@ -176,7 +234,7 @@ describe("StudyHub", () => {
   });
 
   it("names the roadmap columns from the course's checklist, not the fallback labels", async () => {
-    vi.mocked(getTopicChecklist).mockResolvedValue({ topics: CATEGORISED } as never);
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: CATEGORISED }) as never);
     renderHub();
     const roadmap = await screen.findByLabelText("Roadmap");
     await waitFor(() => expect(within(roadmap).getByText("Programming Fundamentals")).toBeTruthy());
@@ -211,6 +269,9 @@ describe("StudyHub", () => {
     renderHub({ courses: [], coursesReady: true });
     expect(await screen.findByText(/Add a course to get a study roadmap/)).toBeTruthy();
     expect(screen.queryByRole("status", { name: "Loading your study hub" })).toBeNull();
+    // What the Study tour explains instead of the tools, which this page doesn't have.
+    expect(screen.getByTestId("study-empty").textContent).toContain("Add a course to get a study roadmap");
+    expect(screen.queryByTestId("study-tools")).toBeNull();
   });
 
   it("a concept's own menu sends every tool to THAT concept", async () => {
@@ -258,16 +319,62 @@ describe("StudyHub", () => {
     expect(screen.queryByTestId("recent-gg2")).toBeNull();
   });
 
+  /** A finished quiz v2 session on Recursion, later than the fixture's attempt. */
+  const quizSession = (id: string, over: Partial<QuizV2HistoryRow> = {}): QuizV2HistoryRow => ({
+    id, course_id: "c1", completed_at: new Date(2026, 10, 8, 10).toISOString(), questions: 5, answered: 4, correct: 3,
+    concepts: [{ concept_id: "rec", name: "Recursion", before: 0, after: 0, answered: 4, correct: 3 }],
+    ...over,
+  });
+  const recentTitles = () => within(screen.getByRole("region", { name: "Recent activity" }))
+    .queryAllByText(/^Recursion( Quiz)?$/).map(e => e.textContent);
+
+  it("Recent Activity lists a quiz taken on the Quiz page beside the Tutor's, newest first, linked to its summary", async () => {
+    vi.mocked(fetchQuizV2History).mockResolvedValue({ sessions: [
+      quizSession("qs_1"),
+      quizSession("qs_other", { course_id: "c2", concepts: [] }),
+    ] });
+    renderHub();
+    await hubLoaded();
+    const row = await screen.findByTestId("recent-vqs_1");
+    expect(fetchQuizV2History).toHaveBeenCalledWith("u1", { limit: 50 });
+    expect(row.getAttribute("href")).toBe("/quiz/session/qs_1");
+    expect(within(row).getByText("Quiz · Today")).toBeTruthy();
+    expect(within(row).getByText("75%")).toBeTruthy();
+    // Mastery did not move (nothing measures it): no change is shown, not "+0%".
+    expect(within(row).queryByRole("button")).toBeNull();
+    // The session (today) is above the older quiz's attempt (yesterday).
+    expect(recentTitles()).toEqual(["Recursion", "Recursion Quiz"]);
+    // Another course's session is not this course's activity.
+    expect(screen.queryByTestId("recent-vqs_other")).toBeNull();
+  });
+
+  it("a quiz history that cannot be read leaves the other quiz's rows", async () => {
+    vi.mocked(fetchQuizV2History).mockRejectedValue(new Error("history down"));
+    renderHub();
+    await hubLoaded();
+    await waitFor(() => expect(recentTitles()).toEqual(["Recursion Quiz"]));
+    cleanup();
+    // A later visit: the first one's cached attempts would stand in for the
+    // failed read this half is about.
+    clearReadCache();
+
+    vi.mocked(fetchQuizV2History).mockResolvedValue({ sessions: [quizSession("qs_1")] });
+    vi.mocked(listAttempts).mockRejectedValue(new Error("attempts down"));
+    renderHub();
+    await hubLoaded();
+    await waitFor(() => expect(recentTitles()).toEqual(["Recursion"]));
+  });
+
   it("bell lists every deadline with a colored countdown", async () => {
     renderHub();
     await hubLoaded();
     fireEvent.click(screen.getByLabelText("Upcoming deadlines, 1 this week"));
     const panel = screen.getByRole("dialog", { name: "Upcoming deadlines" });
-    expect(within(panel).getByText("in 2 days").getAttribute("style")).toContain("var(--err)");
+    expect(twStyle(within(panel).getByText("in 2 days")).cssText).toContain("var(--err)");
     expect(within(panel).getByText("in 10 days")).toBeTruthy();
     // A dated exam or quiz in the list selects its tab.
     const selected = () => screen.getAllByRole("tab").filter(t => t.getAttribute("aria-selected") === "true").map(t => t.textContent);
-    expect(selected()).toEqual(["Exam 2Wed, Nov 18"]);
+    expect(selected()).toEqual(["All concepts4 concepts"]);
     fireEvent.click(within(panel).getByText("Quiz 3"));
     expect(selected()).toEqual(["Quiz 3Fri, Nov 20"]);
   });
@@ -293,8 +400,11 @@ describe("StudyHub", () => {
     renderHub();
     await hubLoaded();
     fireEvent.click(screen.getByRole("button", { name: /1\s*Mastered/ }));
-    expect(screen.getByTestId("tile-var").style.opacity).toBe("1");
-    expect(screen.getByTestId("tile-rec").style.opacity).toBe("0.3");
+    // Dimmed, the tile recedes but its words stay AA: nothing on it fades but its ring.
+    expect(screen.getByTestId("tile-var").dataset.dim).toBeUndefined();
+    expect(screen.getByTestId("tile-rec").dataset.dim).toBe("true");
+    expect(twStyle(screen.getByTestId("tile-rec")).opacity).toBe("");
+    expect(twStyle(within(screen.getByTestId("tile-rec")).getByText("Recursion")).color).toBe("var(--text-muted)");
     // The tile itself only selects; the menu is behind its "..." button.
     fireEvent.click(screen.getByTestId("tile-loop"));
     expect(screen.queryByRole("menu")).toBeNull();
@@ -310,6 +420,31 @@ describe("StudyHub", () => {
       .toBe("/flashcards?course=c1&concepts=Loops&start=1");
   });
 
+  it("a tile holds its two controls side by side, never one inside the other (spec §13 A135)", async () => {
+    renderHub();
+    await hubLoaded();
+    const tile = screen.getByTestId("tile-loop");
+    // The tile is no control itself; its select button and its "..." are.
+    expect(tile.getAttribute("role")).toBeNull();
+    expect(tile.tabIndex).toBe(-1);
+    const select = screen.getByTestId("study-tile-select-loop");
+    expect(tile.contains(select)).toBe(true);
+    expect(select.getAttribute("aria-pressed")).toBe("false");
+    expect(select.textContent).toContain("Loops");
+    expect(select.querySelector("button, a, [tabindex]")).toBeNull();
+    expect(select.contains(screen.getByTestId("tile-actions-loop"))).toBe(false);
+    // Its own press selects (Enter and Space are a button's click) ...
+    fireEvent.click(select);
+    expect(select.getAttribute("aria-pressed")).toBe("true");
+    expect(within(screen.getByTestId("focus-card")).getByText("Loops")).toBeTruthy();
+    // ... and so does a press anywhere else on the tile, once: the second unselects.
+    fireEvent.click(tile);
+    expect(select.getAttribute("aria-pressed")).toBe("false");
+    // The squares beside the figure are a group of toggles, one per concept.
+    const squares = within(screen.getByRole("group", { name: "Concepts" })).getAllByRole("button");
+    expect(squares.map(sq => sq.getAttribute("aria-pressed"))).toEqual(squares.map(() => "false"));
+  });
+
   it("only one tile menu is open; Esc and an outside press close it", async () => {
     renderHub();
     await hubLoaded();
@@ -320,8 +455,8 @@ describe("StudyHub", () => {
     expect(loopMore.getAttribute("aria-expanded")).toBe("true");
     // The open menu's tile (and its column) are lifted over the later tiles,
     // or the next tile paints over the menu.
-    expect(loop.style.zIndex).toBe("2");
-    expect(screen.getByTestId("tile-rec").style.zIndex).toBe("");
+    expect(loop.className).toContain("lifted");
+    expect(screen.getByTestId("tile-rec").className).not.toContain("lifted");
 
     // Esc closes it and hands focus back to the "..." that opened it.
     fireEvent.keyDown(document, { key: "Escape" });
@@ -355,10 +490,10 @@ describe("StudyHub", () => {
     // on the block's prerequisite line that OPENS the reason. Neither is in
     // flow, so neither moves the roadmap when the selection changes.
     expect(screen.queryByTestId("focus-gap-warning")).toBeNull();
-    expect(within(screen.getByTestId("tile-rec")).getByTitle(/isn't mastered yet/)).toBeTruthy();
-    const gapMark = within(card).getByLabelText(/Recursion · .*isn't mastered yet/);
+    expect(within(screen.getByTestId("tile-rec")).getByTitle(/isn't proficient yet/)).toBeTruthy();
+    const gapMark = within(card).getByLabelText(/Recursion · .*isn't proficient yet/);
     fireEvent.mouseEnter(gapMark.parentElement as HTMLElement);
-    expect(within(screen.getByTestId("focus-gap-warning")).getByText(/isn't mastered yet/)).toBeTruthy();
+    expect(within(screen.getByTestId("focus-gap-warning")).getByText(/isn't proficient yet/)).toBeTruthy();
     fireEvent.mouseLeave(gapMark.parentElement as HTMLElement);
     expect(screen.queryByTestId("focus-gap-warning")).toBeNull();
     // Hovering another tile used to re-render the card for it, reflowing the
@@ -435,7 +570,7 @@ describe("StudyHub", () => {
       total: 6, limit: 100, offset: 0,
       attempts: [1, 2, 3, 4, 5, 6].map(n => ({
         quiz_id: `a${n}`, status: "completed", concept_node_id: "rec", concept_name: `Topic ${n}`, course_id: "c1",
-        score: 6, total: 10, difficulty: "medium", mastery_before: null, mastery_after: null, mastery_delta: null,
+        score: 6, total: 10, difficulty: "medium", mastery_before: null, mastery_after: null, p_delta: null,
         // All later than the fixture's flashcard review (Nov 8, 09:00), so the
         // four newest rows are quizzes.
         created_at: new Date(2026, 10, 8, 10, n).toISOString(), completed_at: new Date(2026, 10, 8, 10, 10 + n).toISOString(),
@@ -515,14 +650,14 @@ const roadmapText = (text: string | RegExp) => within(screen.getByLabelText("Roa
 const pendingRefresh = () => {
   let land!: (topics: unknown[]) => void;
   vi.mocked(refreshTopicChecklist).mockReturnValue(
-    new Promise(res => { land = topics => res({ topics, needs_refresh: false }); }) as never,
+    new Promise(res => { land = topics => res(withLinks({ topics, needs_refresh: false })); }) as never,
   );
   return (topics: unknown[]) => act(async () => { land(topics); });
 };
 
 describe("StudyHub generates the course's topic outline", () => {
   it("asks for it once when the read says it needs generating, and uses it when it lands", async () => {
-    vi.mocked(getTopicChecklist).mockResolvedValue({ topics: [], needs_refresh: true } as never);
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: [], needs_refresh: true }) as never);
     const land = pendingRefresh();
     renderHub();
     // What the read returned shows first: the fallback columns.
@@ -539,7 +674,7 @@ describe("StudyHub generates the course's topic outline", () => {
   });
 
   it("does not ask when the course's outline is current", async () => {
-    vi.mocked(getTopicChecklist).mockResolvedValue({ topics: CATEGORISED, needs_refresh: false } as never);
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: CATEGORISED, needs_refresh: false }) as never);
     renderHub();
     await hubLoaded();
     await waitFor(() => expect(roadmapText("Programming Fundamentals")).toBeTruthy());
@@ -555,7 +690,7 @@ describe("StudyHub generates the course's topic outline", () => {
   });
 
   it("a failed generation is silent, keeps what the read returned, and is not retried", async () => {
-    vi.mocked(getTopicChecklist).mockResolvedValue({ topics: CATEGORISED, needs_refresh: true } as never);
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: CATEGORISED, needs_refresh: true }) as never);
     vi.mocked(refreshTopicChecklist).mockRejectedValue(
       Object.assign(new Error("Please wait before generating another checklist."), { status: 429 }),
     );
@@ -580,7 +715,7 @@ describe("StudyHub generates the course's topic outline", () => {
     beforeEach(() => {
       // Only CS101 has an outline to generate. Calculus has two concepts of its own.
       vi.mocked(getTopicChecklist).mockImplementation(
-        async (_u: string, cid: string) => ({ topics: [], needs_refresh: cid === "c1" }) as never,
+        async (_u: string, cid: string) => withLinks({ topics: [], needs_refresh: cid === "c1" }) as never,
       );
       vi.mocked(api.getGraph).mockResolvedValue({
         nodes: [
@@ -595,9 +730,9 @@ describe("StudyHub generates the course's topic outline", () => {
 
     it("the next course's roadmap waits for ITS outline instead of flashing the fallback", async () => {
       let landC2!: (topics: unknown[]) => void;
-      const c2Read = new Promise(res => { landC2 = topics => res({ topics, needs_refresh: false }); });
+      const c2Read = new Promise(res => { landC2 = topics => res(withLinks({ topics, needs_refresh: false })); });
       vi.mocked(getTopicChecklist).mockImplementation(
-        async (_u: string, cid: string) => (cid === "c2" ? c2Read : { topics: [], needs_refresh: false }) as never,
+        async (_u: string, cid: string) => (cid === "c2" ? c2Read : withLinks({ topics: [], needs_refresh: false })) as never,
       );
       renderHub({ courses: [COURSE, COURSE2] });
       await hubLoaded();
@@ -630,8 +765,8 @@ describe("StudyHub generates the course's topic outline", () => {
       vi.mocked(getTopicChecklist).mockImplementation(async (_u: string, cid: string) => {
         if (cid === "c2") return new Promise(() => {}) as never; // never answers
         c1Reads += 1;
-        if (c1Reads === 1) return { topics: CATEGORISED, needs_refresh: false } as never;
-        return new Promise(res => { landC1 = () => res({ topics: CATEGORISED, needs_refresh: false }); }) as never;
+        if (c1Reads === 1) return withLinks({ topics: CATEGORISED, needs_refresh: false }) as never;
+        return new Promise(res => { landC1 = () => res(withLinks({ topics: CATEGORISED, needs_refresh: false })); }) as never;
       });
       renderHub({ courses: [COURSE, COURSE2] });
       await hubLoaded();
@@ -686,7 +821,7 @@ describe("StudyHub generates the course's topic outline", () => {
 });
 
 describe("StudyHub readiness follows the selected exam", () => {
-  const squares = () => within(screen.getByLabelText("Readiness")).getByRole("img").querySelectorAll("button");
+  const squares = () => within(within(screen.getByLabelText("Readiness")).getByRole("group", { name: "Concepts" })).getAllByRole("button");
   const legend = () => ["Mastered", "Learning", "Struggling", "Not Started"]
     .map(l => screen.getByRole("button", { name: new RegExp(`^\\d+\\s*${l}$`) }).textContent);
 
@@ -709,7 +844,7 @@ describe("StudyHub readiness follows the selected exam", () => {
 
   it("an exam the outline links to concepts is measured on those concepts only", async () => {
     // Exam 2 is on Loops and Recursion (and on a topic the graph never matched).
-    vi.mocked(getTopicChecklist).mockResolvedValue({ topics: [
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: [
       topic("fundamentals", "Programming Fundamentals", null, null),
       topic("control-flow", "Control Flow", null, null),
       topic("t-var", "Variables", "fundamentals", "var"),
@@ -717,9 +852,10 @@ describe("StudyHub readiness follows the selected exam", () => {
       topic("t-loop", "Loops", "control-flow", "loop", ["e2"]),
       topic("t-rec", "Recursion", "control-flow", "rec", ["e2"]),
       topic("t-big-o", "Big-O", "control-flow", null, ["e2"]),
-    ], needs_refresh: false } as never);
+    ], needs_refresh: false }) as never);
     renderHub();
-    expect(await screen.findByText("Ready for Exam 2")).toBeTruthy();
+    await hubLoaded();
+    expect(await pickExam2()).toBeTruthy();
     // The outline links concepts to it, so there is no caveat to show.
     await waitFor(() => expect(unlinkedNote()).toBeNull());
     // mean of 60 and 30, not of all four (47)
@@ -735,8 +871,8 @@ describe("StudyHub readiness follows the selected exam", () => {
     for (const id of ["var", "arr"]) expect(screen.queryByTestId(`tile-${id}`)).toBeNull();
     expect(within(screen.getByTestId("focus-card")).getByText("Recursion")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^1\s*Learning$/ }));
-    expect(screen.getByTestId("tile-loop").style.opacity).toBe("1");
-    expect(screen.getByTestId("tile-rec").style.opacity).toBe("0.3");
+    expect(screen.getByTestId("tile-loop").dataset.dim).toBeUndefined();
+    expect(screen.getByTestId("tile-rec").dataset.dim).toBe("true");
 
     // Quiz 3 has nothing linked: the course's number, under QUIZ 3's name.
     expect(unlinkedNote()).toBeNull();
@@ -754,12 +890,13 @@ describe("StudyHub readiness follows the selected exam", () => {
   it("an exam with no linked concept shows the course's readiness under THAT EXAM's name", async () => {
     // The outline exists, but only Quiz 3 has concepts; Exam 2's one topic
     // never matched a graph node.
-    vi.mocked(getTopicChecklist).mockResolvedValue({ topics: [
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: [
       topic("t-loop", "Loops", null, "loop", ["q1"]),
       topic("t-big-o", "Big-O", null, null, ["e2"]),
-    ], needs_refresh: false } as never);
+    ], needs_refresh: false }) as never);
     renderHub();
     expect(await hubLoaded()).toBeTruthy();
+    await pickExam2();
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Exam 2Wed, Nov 18");
     await waitFor(() => expect(unlinkedNote()!.textContent).toBe("No topics are linked to Exam 2 yet."));
     expect(screen.getByTestId("readiness-pct").textContent).toBe("47%"); // mean of 96, 60, 30, 0
@@ -770,13 +907,16 @@ describe("StudyHub readiness follows the selected exam", () => {
   it("names the exam over no figure, and Up Next waits, until the outline that says what it covers is in", async () => {
     let land!: () => void;
     vi.mocked(getTopicChecklist).mockReturnValue(new Promise(res => {
-      land = () => res({ topics: [
+      land = () => res(withLinks({ topics: [
         topic("t-loop", "Loops", null, "loop", ["e2"]),
         topic("t-rec", "Recursion", null, "rec", ["e2"]),
-      ], needs_refresh: false });
+      ], needs_refresh: false }));
     }) as never);
     renderHub();
     expect(await hubLoaded()).toBeTruthy();
+    // All concepts is the whole course: it needs no outline to say what it covers.
+    expect(screen.getByTestId("readiness-pct").textContent).toBe("47%");
+    await pickExam2();
     // Not the whole course's 47% under the exam's name, nor a note that
     // nothing is linked to it: the outline that would say is still being read.
     expect(screen.getByTestId("readiness-pct").textContent).toBe("–");
@@ -797,6 +937,9 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
   /** The concepts on the roadmap, in reading order. */
   const tiles = () =>
     within(screen.getByLabelText("Roadmap")).queryAllByTestId(/^tile-(?!actions-)/).map(t => t.getAttribute("data-testid")!.slice(5));
+  /** Whether a tile's concept is selected: its select button's pressed state
+   *  (the tile itself is not a control; it also holds the "..." button). */
+  const pressed = (id: string) => screen.getByTestId(`study-tile-select-${id}`).getAttribute("aria-pressed");
   /** Each column's name and "mastered/total". */
   const columns = () =>
     [...screen.getByLabelText("Roadmap").querySelectorAll('[data-flip^="col:"]')].map(col => col.firstElementChild!.firstElementChild!.textContent);
@@ -804,20 +947,20 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
   const settled = () => {
     const roadmap = screen.getByLabelText("Roadmap");
     expect(roadmap.querySelectorAll("[inert], [aria-hidden='true'][style*='absolute']")).toHaveLength(0);
-    for (const el of roadmap.querySelectorAll<HTMLElement>("[data-flip]")) expect(el.style.transform).toBe("");
-    expect(roadmap.querySelector<HTMLElement>("[data-flip]")!.parentElement!.style.height).toBe("");
+    for (const el of roadmap.querySelectorAll<HTMLElement>("[data-flip]")) expect(twStyle(el).transform).toBe("");
+    expect(twStyle(roadmap.querySelector<HTMLElement>("[data-flip]")!.parentElement!).height).toBe("");
   };
   /** An outline that puts `onExam2` on Exam 2 and nothing on Quiz 3. */
   const linkExam2 = (...onExam2: string[]) =>
-    vi.mocked(getTopicChecklist).mockResolvedValue({
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({
       topics: ALL.map(id => topic(`t-${id}`, id, null, id, onExam2.includes(id) ? ["e2"] : [])),
       needs_refresh: false,
-    } as never);
+    }) as never);
 
   it("shows only the concepts the exam covers, and says how many", async () => {
     linkExam2("loop", "rec");
     renderHub();
-    await screen.findByText("Ready for Exam 2");
+    await pickExam2();
     expect(screen.getByTestId("roadmap-exam-caption").textContent).toBe("2 concepts on Exam 2");
     expect(tiles()).toEqual(["loop", "rec"]);
     // Variables' column has nothing on the exam, so it is not shown; the two
@@ -834,7 +977,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
   it("counts one covered concept in the singular", async () => {
     linkExam2("loop");
     renderHub();
-    await screen.findByText("Ready for Exam 2");
+    await pickExam2();
     expect(screen.getByTestId("roadmap-exam-caption").textContent).toBe("1 concept on Exam 2");
     expect(tiles()).toEqual(["loop"]);
   });
@@ -842,7 +985,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
   it("changes the set with the tab, and shows the whole course for an exam with nothing linked", async () => {
     linkExam2("loop", "rec");
     renderHub();
-    await screen.findByText("Ready for Exam 2");
+    await pickExam2();
     expect(tiles()).toEqual(["loop", "rec"]);
     // Quiz 3 has nothing linked: every concept, no caption, and a note that says why.
     fireEvent.click(screen.getByRole("tab", { name: /Quiz 3/ }));
@@ -864,17 +1007,17 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
   it("a selected concept does not outlive a change to an exam it is not on", async () => {
     linkExam2("loop", "rec");
     renderHub();
-    await screen.findByText("Ready for Exam 2");
+    await pickExam2();
     fireEvent.click(screen.getByRole("tab", { name: /Quiz 3/ }));
     fireEvent.click(screen.getByTestId("tile-var"));
-    expect(screen.getByTestId("tile-var").getAttribute("aria-pressed")).toBe("true");
+    expect(pressed("var")).toBe("true");
     expect(within(screen.getByTestId("focus-card")).getByText("Variables")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: /Exam 2/ }));
     expect(screen.queryByTestId("tile-var")).toBeNull();
     // Up Next is the exam's queue again, not the concept that is no longer shown.
     expect(within(screen.getByTestId("focus-card")).getByText("Up Next")).toBeTruthy();
     expect(within(screen.getByTestId("focus-card")).getByText("Recursion")).toBeTruthy();
-    expect(tiles().map(id => screen.getByTestId(`tile-${id}`).getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+    expect(tiles().map(pressed)).toEqual(["false", "false"]);
   });
 
   it("an exam already sat scopes the page like one ahead, and is worded as coverage", async () => {
@@ -886,13 +1029,14 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
       { id: "e1", user_id: "u1", title: "Exam 1", due_date: iso(1), assignment_type: "exam", course_id: "c1" },
     ] });
     const on: Record<string, string[]> = { var: ["e1"], loop: ["e1", "e2"], rec: ["e2"], arr: [] };
-    vi.mocked(getTopicChecklist).mockResolvedValue({
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({
       topics: ALL.map(id => ({ ...topic(`t-${id}`, id, null, id, on[id].filter(e => e === "e2")), assessment_ids: on[id] })),
       needs_refresh: false,
-    } as never);
+    }) as never);
     renderHub();
-    // The default tab is still the next exam ahead.
-    await screen.findByText("Ready for Exam 2");
+    // The default tab is All concepts; a student picks the exam ahead first.
+    await hubLoaded();
+    await pickExam2();
     expect(tiles()).toEqual(["loop", "rec"]);
     fireEvent.click(screen.getByRole("tab", { name: /Exam 1/ }));
     expect(screen.getByText("Exam 1 coverage")).toBeTruthy();
@@ -919,7 +1063,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     // Over the whole course Recursion (struggling) is first. It is not on Exam 2.
     linkExam2("loop", "arr");
     renderHub();
-    await screen.findByText("Ready for Exam 2");
+    await pickExam2();
     const card = () => screen.getByTestId("focus-card");
     expect(within(card()).getByText("Up Next")).toBeTruthy();
     expect(within(card()).getByText("Loops")).toBeTruthy();
@@ -943,10 +1087,10 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
   it("says so when everything on the exam is mastered and Up Next is the rest of the course", async () => {
     linkExam2("var"); // Variables is mastered
     renderHub();
-    await screen.findByText("Ready for Exam 2");
+    await pickExam2();
     const card = screen.getByTestId("focus-card");
     expect(screen.getByTestId("focus-fallback-note").textContent)
-      .toBe("Everything on Exam 2 is mastered. From the rest of the course:");
+      .toBe("Everything on Exam 2 is proficient. From the rest of the course:");
     expect(within(card).getByTestId("focus-fallback-note")).toBeTruthy();
     expect(within(card).getByText("Up Next")).toBeTruthy();
     expect(within(card).getByText("Recursion")).toBeTruthy();
@@ -956,7 +1100,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
     // its first half, so the block does not change height.
     fireEvent.click(screen.getByTestId("tile-var"));
     expect(within(screen.getByTestId("focus-card")).getByText("Variables")).toBeTruthy();
-    expect(screen.getByTestId("focus-fallback-note").textContent).toBe("Everything on Exam 2 is mastered.");
+    expect(screen.getByTestId("focus-fallback-note").textContent).toBe("Everything on Exam 2 is proficient.");
   });
 
   describe("one change, not a replay", () => {
@@ -970,21 +1114,29 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
         { id: "e1", user_id: "u1", title: "Exam 1", due_date: iso(1), assignment_type: "exam", course_id: "c1" },
       ] });
       const on: Record<string, string[]> = { var: ["e1"], loop: ["e1", "e2"], rec: ["e2"], arr: [] };
-      vi.mocked(getTopicChecklist).mockResolvedValue({
+      vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({
         topics: ALL.map(id => ({ ...topic(`t-${id}`, id, null, id), assessment_ids: on[id] })),
         needs_refresh: false,
-      } as never);
+      }) as never);
     };
     const tab = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
 
     it("a change of exam keeps the band and the Up Next block on the page, with the new exam's values", async () => {
       await threeTabs();
       renderHub();
-      await screen.findByText("Ready for Exam 2");
+      await hubLoaded();
       const section = screen.getByLabelText("Readiness");
       const figure = screen.getByTestId("readiness-pct");
       const card = screen.getByTestId("focus-card");
+      expect(figure.textContent).toBe("47%");
+
+      // From All concepts to an exam is a change of exam too.
+      await pickExam2();
+      expect(screen.getByLabelText("Readiness")).toBe(section);
+      expect(screen.getByTestId("readiness-pct")).toBe(figure);
+      expect(screen.getByTestId("focus-card")).toBe(card);
       expect(figure.textContent).toBe("45%");
+      expect(screen.queryByText(COURSE_READINESS)).toBeNull();
       expect(legendCounts()).toEqual(["0 Mastered", "1 Learning", "1 Struggling", "0 Not Started"]);
 
       tab(/Exam 1/);
@@ -1005,18 +1157,27 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
       expect(figure.textContent).toBe("47%");
       expect(screen.getByText("Ready for Quiz 3")).toBeTruthy();
       expect(legendCounts()).toEqual(["1 Mastered", "1 Learning", "1 Struggling", "1 Not Started"]);
+
+      // And back to the whole course, on the same nodes.
+      tab(/All concepts/);
+      expect(screen.getByTestId("readiness-pct")).toBe(figure);
+      expect(figure.textContent).toBe("47%");
+      expect(screen.getByText(COURSE_READINESS)).toBeTruthy();
+      expect(screen.queryByTestId("readiness-unlinked-note")).toBeNull();
       // Nothing of the switch is left in the band or the block either.
       expect(section.querySelectorAll("[inert]")).toHaveLength(0);
-      expect(section.style.height).toBe("");
+      expect(twStyle(section).height).toBe("");
     });
 
     it("clicking through the tabs quickly ends on the last one's values", async () => {
       await threeTabs();
       renderHub();
-      await screen.findByText("Ready for Exam 2");
+      await hubLoaded();
       // No waiting in between: each click lands before the last has settled.
+      tab(/Exam 2/);
       tab(/Exam 1/);
       tab(/Quiz 3/);
+      tab(/All concepts/);
       tab(/Exam 2/);
       tab(/Exam 1/);
       expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Exam 1Sun, Nov 1");
@@ -1029,7 +1190,7 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
       // One line under one tab, one of each label, no copies left anywhere.
       expect(document.querySelectorAll("[data-tab-line]")).toHaveLength(1);
       expect(document.querySelectorAll("[inert]")).toHaveLength(0);
-      expect(screen.getAllByText(/coverage$|^Ready for|Readiness$/)).toHaveLength(1);
+      expect(screen.getAllByText(/coverage$|^Ready for|Readiness$| Mastery$/)).toHaveLength(1);
       settled();
     });
 
@@ -1056,17 +1217,19 @@ describe("StudyHub's roadmap and Up Next follow the selected exam", () => {
   it("Quick Reviews are the same list on every tab", async () => {
     linkExam2("loop");
     renderHub();
-    await screen.findByText("Ready for Exam 2");
+    await hubLoaded();
     const names = () => {
-      const row = screen.getByRole("button", { name: /2 Quick Reviews/ });
-      fireEvent.focus(row);
-      const list = screen.getByRole("dialog", { name: "Quick reviews" });
+      const row = screen.getByRole("button", { name: /2 quick reviews/ });
+      fireEvent.click(row);
+      const list = screen.getByRole("region", { name: "Quick reviews" });
       const found = ["Variables", "Loops", "Recursion", "Arrays"].filter(n => within(list).queryByText(n));
       expect(within(list).getByText("~ 4 min · CS101")).toBeTruthy();
-      fireEvent.blur(row);
+      fireEvent.click(row); // the row closes what it opened
       return found;
     };
+    expect(names()).toEqual(["Loops", "Recursion"]); // All concepts
     // Recursion is not on Exam 2, and is still in the list there.
+    await pickExam2();
     expect(names()).toEqual(["Loops", "Recursion"]);
     fireEvent.click(screen.getByRole("tab", { name: /Quiz 3/ }));
     expect(names()).toEqual(["Loops", "Recursion"]);
@@ -1114,10 +1277,10 @@ describe("StudyHub with motion on (a fake animation clock)", () => {
       { id: "e1", user_id: "u1", title: "Exam 1", due_date: iso(1), assignment_type: "exam", course_id: "c1" },
     ] });
     const on: Record<string, string[]> = { var: ["e1"], loop: ["e1", "e2"], rec: ["e2"], arr: [] };
-    vi.mocked(getTopicChecklist).mockResolvedValue({
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({
       topics: Object.keys(on).map(id => ({ ...topic(`t-${id}`, id, null, id), assessment_ids: on[id] })),
       needs_refresh: false,
-    } as never);
+    }) as never);
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -1127,8 +1290,9 @@ describe("StudyHub with motion on (a fake animation clock)", () => {
 
   it("mid-switch the old state is on its way out as copies no query or key press reaches; then it is gone", async () => {
     renderHub();
-    await screen.findByText("Ready for Exam 2");
-    await finish(); // whatever the load itself set going
+    await hubLoaded();
+    await pickExam2();
+    await finish(); // whatever the load and the pick set going
     expect(copies()).toEqual([]);
     expect(screen.getByTestId("readiness-pct").textContent).toBe("45%");
 
@@ -1184,7 +1348,8 @@ describe("StudyHub with motion on (a fake animation clock)", () => {
 
   it("clicking through the tabs without waiting settles on the last one, with nothing left over", async () => {
     renderHub();
-    await screen.findByText("Ready for Exam 2");
+    await hubLoaded();
+    await pickExam2();
     await finish();
     tab(/Exam 1/);
     // Cut short at once, as if at 100ms: old half faded, new not yet showing.
@@ -1195,13 +1360,13 @@ describe("StudyHub with motion on (a fake animation clock)", () => {
     // it touched can be stuck part-way; its copies are out of the page.
     expect(first.every(a => a.cancelled)).toBe(true);
     expect(first.filter(a => a.el.hasAttribute("inert")).every(a => !a.el.isConnected)).toBe(true);
-    tab(/Exam 2/);
+    tab(/All concepts/);
     tab(/Exam 1/);
     // Every animation of the three switches that were cut short was cancelled.
     const lastSwitch = anims.filter(a => !a.cancelled);
     expect(anims.some(a => a.cancelled)).toBe(true);
     // Only the last switch's copies are in the page: one old label, not three.
-    expect(copies().filter(c => /^Ready for|coverage$|Readiness$/.test(c.textContent ?? ""))).toHaveLength(1);
+    expect(copies().filter(c => /^Ready for|coverage$|Readiness$| Mastery$/.test(c.textContent ?? ""))).toHaveLength(1);
     expect(lastSwitch.length).toBeGreaterThan(0);
     await finish();
     expect(copies()).toEqual([]);
@@ -1218,17 +1383,80 @@ describe("StudyHub shows only what its data backs", () => {
     // The outline puts Loops on Exam 2, and Exam 2's tab is selected. The list
     // is still the whole course's (Loops and Recursion), so it says "CS101",
     // not "2 on Exam 2".
-    vi.mocked(getTopicChecklist).mockResolvedValue({ topics: [topic("t-loop", "Loops", null, "loop", ["e2"])], needs_refresh: false } as never);
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: [topic("t-loop", "Loops", null, "loop", ["e2"])], needs_refresh: false }) as never);
     renderHub();
-    await screen.findByText("Ready for Exam 2");
-    const row = screen.getByRole("button", { name: /2 Quick Reviews/ });
+    await hubLoaded();
+    await pickExam2();
+    const row = screen.getByRole("button", { name: /2 quick reviews/ });
     expect(within(row).getByText("~ 4 min")).toBeTruthy();
-    fireEvent.focus(row); // the list opens on focus as well as hover
-    const list = screen.getByRole("dialog", { name: "Quick reviews" });
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(row); // a disclosure: a click (or Enter) opens it, never a hover
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    const list = screen.getByRole("region", { name: "Quick reviews" });
     expect(within(list).getByText("~ 4 min · CS101")).toBeTruthy();
     expect(within(list).queryByText(/on Exam 2/)).toBeNull();
     expect(within(list).getByText("Loops")).toBeTruthy();
     expect(within(list).getByText("Recursion")).toBeTruthy();
+  });
+
+  it("Focus and Due Reviews follow learner-next due[]", async () => {
+    const planned = (node_id: string, concept_name: string, reason: "due" | "ready") => ({
+      node_id, concept_name, course_id: "c1", reason, p_known: 0.5, band: "develop" as const,
+      due_at: reason === "due" ? "2026-11-07T12:00:00Z" : null, open_misconceptions: 0,
+    });
+    // Due: Arrays (unexplored in the graph fixture); ready: Loops — Focus
+    // should prefer Arrays as Up Next, and the rail should say "Due Reviews".
+    vi.mocked(getStudyNext).mockResolvedValue({
+      due: [planned("arr", "Arrays", "due")],
+      misconceptions: [],
+      ready: [planned("loop", "Loops", "ready")],
+    });
+    renderHub();
+    await hubLoaded();
+    await waitFor(() => expect(getStudyNext).toHaveBeenCalledWith("u1", "c1"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /1 review due/ })).toBeTruthy());
+    const focus = screen.getByTestId("focus-card");
+    expect(within(focus).getByText("Arrays")).toBeTruthy();
+    expect(within(focus).getByText("Up Next")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /1 review due/ }));
+    const dueDlg = screen.getByRole("region", { name: "Due reviews" });
+    expect(within(dueDlg).getByText("Due for review")).toBeTruthy();
+    // W8.3b / W3.3b: Due Reviews offer Practice what's due beside Flashcards.
+    expect(within(dueDlg).getByTestId("due-reviews-flashcards").textContent).toBe("Review");
+    expect(within(dueDlg).getByTestId("due-reviews-quiz").textContent).toBe("Practice what's due");
+    fireEvent.click(within(dueDlg).getByTestId("due-reviews-quiz"));
+    expect(push).toHaveBeenLastCalledWith(
+      "/quiz?course=c1&from=link&return=%2Fstudy%3Fcourse%3Dc1&reviews=1",
+    );
+  });
+
+  it("Due Reviews keep Flashcards-only while hide_quiz is on", async () => {
+    flagState.hideQuiz = true;
+    vi.mocked(getStudyNext).mockResolvedValue({
+      due: [{
+        node_id: "arr", concept_name: "Arrays", course_id: "c1", reason: "due",
+        p_known: 0.5, band: "develop", due_at: "2026-11-07T12:00:00Z", open_misconceptions: 0,
+      }],
+      misconceptions: [],
+      ready: [],
+    });
+    renderHub();
+    await hubLoaded();
+    await waitFor(() => expect(screen.getByRole("button", { name: /1 review due/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /1 review due/ }));
+    const dueDlg = screen.getByRole("region", { name: "Due reviews" });
+    expect(within(dueDlg).getByRole("link", { name: "Review" })).toBeTruthy();
+    expect(within(dueDlg).queryByTestId("due-reviews-quiz")).toBeNull();
+  });
+
+  it("without learner-next, Quick Reviews stay Flashcards-only (no Quiz secondary)", async () => {
+    renderHub();
+    await hubLoaded();
+    const row = screen.getByRole("button", { name: /quick reviews?/ });
+    fireEvent.click(row);
+    const list = screen.getByRole("region", { name: "Quick reviews" });
+    expect(within(list).getByRole("link", { name: "Review" })).toBeTruthy();
+    expect(within(list).queryByTestId("due-reviews-quiz")).toBeNull();
   });
 
   it("a tile's ... tooltip names what its menu offers", async () => {
@@ -1342,12 +1570,12 @@ describe("StudyHub shows only what its data backs", () => {
     // No exam to speak for: the course's own mastery, and every other panel.
     expect(await screen.findByText("CS101 Mastery")).toBeTruthy();
     expect(screen.getByTestId("readiness-pct").textContent).toBe("47%");
-    expect(screen.queryAllByRole("tab")).toHaveLength(0);
-    expect(screen.getByText("+ Add Exam or Deadline")).toBeTruthy();
+    // All concepts is the one tab; the link to add an exam follows it.
+    expect(screen.getAllByRole("tab").map(t => t.textContent)).toEqual(["All concepts4 concepts"]);
+    expect(screen.getByRole("tablist").contains(screen.getByText("+ Add Exam or Deadline"))).toBe(false);
     for (const id of ["var", "loop", "rec", "arr"]) expect(screen.getByTestId(`tile-${id}`)).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Upcoming deadlines, 0 this week"));
     expect(within(screen.getByRole("dialog", { name: "Upcoming deadlines" })).getByText("Nothing due for this course.")).toBeTruthy();
-    expect(console.error).toHaveBeenCalledWith("study assignments load failed", expect.anything());
   });
 });
 
@@ -1412,8 +1640,8 @@ describe("StudyHub saves exams and deadlines", () => {
   it("re-reads the course's outline after a save, and shows what it now says", async () => {
     await nextReadsAdd(FINAL);
     // Before the save the outline links nothing; after it, Loops is on the Final.
-    vi.mocked(getTopicChecklist).mockResolvedValueOnce({ topics: [], needs_refresh: false } as never);
-    vi.mocked(getTopicChecklist).mockResolvedValue({ topics: [topic("t-loop", "Loops", null, "loop", ["fin"])], needs_refresh: false } as never);
+    vi.mocked(getTopicChecklist).mockResolvedValueOnce(withLinks({ topics: [], needs_refresh: false }) as never);
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: [topic("t-loop", "Loops", null, "loop", ["fin"])], needs_refresh: false }) as never);
     renderHub();
     await hubLoaded();
     expect(getTopicChecklist).toHaveBeenCalledTimes(1);
@@ -1430,8 +1658,8 @@ describe("StudyHub saves exams and deadlines", () => {
   it("the roadmap keeps its columns while the outline is re-read", async () => {
     await nextReadsAdd(FINAL);
     let land!: () => void;
-    vi.mocked(getTopicChecklist).mockResolvedValueOnce({ topics: CATEGORISED, needs_refresh: false } as never);
-    vi.mocked(getTopicChecklist).mockReturnValue(new Promise(res => { land = () => res({ topics: CATEGORISED, needs_refresh: false }); }) as never);
+    vi.mocked(getTopicChecklist).mockResolvedValueOnce(withLinks({ topics: CATEGORISED, needs_refresh: false }) as never);
+    vi.mocked(getTopicChecklist).mockReturnValue(new Promise(res => { land = () => res(withLinks({ topics: CATEGORISED, needs_refresh: false })); }) as never);
     renderHub();
     await hubLoaded();
     await waitFor(() => expect(roadmapText("Programming Fundamentals")).toBeTruthy());
@@ -1447,16 +1675,17 @@ describe("StudyHub saves exams and deadlines", () => {
 
   it("a save lets the outline be generated again for the course's new exams", async () => {
     await nextReadsAdd(FINAL);
-    vi.mocked(getTopicChecklist).mockResolvedValue({ topics: [], needs_refresh: true } as never);
-    vi.mocked(refreshTopicChecklist).mockResolvedValueOnce({ topics: CATEGORISED, needs_refresh: false } as never);
-    vi.mocked(refreshTopicChecklist).mockResolvedValue({ topics: [topic("t-loop", "Loops", null, "loop", ["fin"])], needs_refresh: false } as never);
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: [], needs_refresh: true }) as never);
+    vi.mocked(refreshTopicChecklist).mockResolvedValueOnce(withLinks({ topics: CATEGORISED, needs_refresh: false }) as never);
+    vi.mocked(refreshTopicChecklist).mockResolvedValue(withLinks({ topics: [topic("t-loop", "Loops", null, "loop", ["fin"])], needs_refresh: false }) as never);
     renderHub();
     await hubLoaded();
     await waitFor(() => expect(roadmapText("Programming Fundamentals")).toBeTruthy());
     expect(refreshTopicChecklist).toHaveBeenCalledTimes(1);
     addExam("Final");
     expect(await screen.findByText("Ready for Final")).toBeTruthy();
-    expect(refreshTopicChecklist).toHaveBeenCalledTimes(2);
+    // The save shows first; the re-read and the second refresh follow it.
+    await waitFor(() => expect(refreshTopicChecklist).toHaveBeenCalledTimes(2));
   });
 
   it("saving with nothing changed re-reads nothing", async () => {
@@ -1482,14 +1711,14 @@ describe("StudyHub never shows an older outline over a newer one", () => {
 
   it("a generation that already finished is not laid over a later read", async () => {
     // First visit: nothing saved, so the hub generates; that lands as OLD.
-    vi.mocked(getTopicChecklist).mockResolvedValueOnce({ topics: [], needs_refresh: true } as never);
-    vi.mocked(refreshTopicChecklist).mockResolvedValue({ topics: OLD, needs_refresh: false } as never);
+    vi.mocked(getTopicChecklist).mockResolvedValueOnce(withLinks({ topics: [], needs_refresh: true }) as never);
+    vi.mocked(refreshTopicChecklist).mockResolvedValue(withLinks({ topics: OLD, needs_refresh: false }) as never);
     renderHub({ courses: [COURSE, COURSE2] });
     await hubLoaded();
     await waitFor(() => expect(roadmapText("Old Unit")).toBeTruthy());
     // Away and back: the read is newer than that generation, and still says
     // the outline could be refreshed. What it returned is what shows.
-    vi.mocked(getTopicChecklist).mockResolvedValue({ topics: CATEGORISED, needs_refresh: true } as never);
+    vi.mocked(getTopicChecklist).mockResolvedValue(withLinks({ topics: CATEGORISED, needs_refresh: true }) as never);
     pickCourse("MA225");
     pickCourse("CS101");
     await waitFor(() => expect(roadmapText("Programming Fundamentals")).toBeTruthy());

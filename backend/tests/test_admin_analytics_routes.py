@@ -88,10 +88,24 @@ class _FakeTable:
 
     @staticmethod
     def _ordered(rows, order):
+        """Order by every comma-separated `col.dir` key, like PostgREST.
+
+        The scan orders by `created_at,id` (#599: offset paging over a sort
+        that is not total can skip or duplicate rows across a page boundary),
+        so the fake has to honour more than the first key or the regression
+        tests below would be ordering by `created_at` alone.
+        """
         if not order:
             return rows
-        col, _, direction = order.partition(".")
-        return sorted(rows, key=lambda r: (r.get(col) is None, r.get(col)), reverse=direction == "desc")
+        keys = [k for k in order.split(",") if k]
+        for key in reversed(keys):  # last key first: stable sorts compose
+            col, _, direction = key.partition(".")
+            rows = sorted(
+                rows,
+                key=lambda r, c=col: (r.get(c) is None, r.get(c) or ""),
+                reverse=direction == "desc",
+            )
+        return rows
 
     def select_with_count(self, columns="*", filters=None, order=None, limit=None, offset=None):
         rows = self._ordered(self._filtered(filters), order)
@@ -404,6 +418,109 @@ def test_errors_bucket_series_truncation_is_surfaced(monkeypatch):
     body = r.json()
     assert body["truncated"] is True
     assert [p["count"] for p in body["series"]] == [1, 1]  # capped at 2 scanned rows
+
+
+# ── #599: the paging terminator, and `truncated` telling the truth ───────────
+
+
+class _NoCountTable(_FakeTable):
+    """`_FakeTable` with the Content-Range count missing.
+
+    `select_with_count` reports `total = 0` whenever the header is absent or
+    unparseable — a PostgREST version bump, a proxy that strips it, a dropped
+    `Prefer: count=exact`. This is the shape that made the old
+    `len(out) >= total` terminator fire on lap one with a FULL page in hand.
+    """
+
+    def select_with_count(self, columns="*", filters=None, order=None, limit=None, offset=None):
+        rows, _total = super().select_with_count(columns, filters, order, limit, offset)
+        return rows, 0
+
+
+def _ids(prefix, rows):
+    """Give seeded rows the `id` the scan's tiebreaker orders by."""
+    for i, row in enumerate(rows):
+        row.setdefault("id", f"{prefix}{i:03d}")
+    return rows
+
+
+def test_a_full_page_keeps_paging_when_the_count_header_is_missing(seeded, monkeypatch):
+    """THE #599 regression, on the live request path.
+
+    With `total = 0` the old loop broke on its first lap holding a complete
+    page, so every rollup was computed over an arbitrary page one. A full page
+    is never evidence of the end; only a short page is.
+    """
+    _ids("e", seeded["events"])
+    setattr_in(monkeypatch, ADMIN_ANALYTICS_MODULES, "table",
+               lambda name: _NoCountTable(seeded.get(name, [])))
+    setattr_in(monkeypatch, ADMIN_ANALYTICS_MODULES, "_PAGE", 2)
+
+    r = client.get(f"{BASE}/usage/summary", params=RANGE)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total_events"] == 5, (
+        "an unreadable Content-Range truncated the scan to one page — the "
+        "silent truncation this loop exists to prevent"
+    )
+    assert body["distinct_active_users"] == 2
+    assert body["truncated"] is False  # nothing was dropped, and nothing claims it was
+
+
+def test_a_truncating_scan_never_reports_truncated_false(seeded, monkeypatch):
+    """The worse half of #599: `truncated` was set only on the cap path, which
+    sat BELOW the break — so a scan that dropped everything past page one
+    answered `truncated=False`, an affirmative claim of completeness. A partial
+    number that announces itself is a caveat; one that announces completeness
+    is a wrong number."""
+    _ids("e", seeded["events"])
+    setattr_in(monkeypatch, ADMIN_ANALYTICS_MODULES, "table",
+               lambda name: _NoCountTable(seeded.get(name, [])))
+    setattr_in(monkeypatch, ADMIN_ANALYTICS_MODULES, "_PAGE", 2)
+    setattr_in(monkeypatch, ADMIN_ANALYTICS_MODULES, "_SCAN_CAP", 3)
+
+    body = client.get(f"{BASE}/usage/summary", params=RANGE).json()
+    assert body["total_events"] == 3  # the cap really did cut it short
+    assert body["truncated"] is True
+
+
+def test_truncated_is_false_when_the_range_holds_exactly_the_cap(seeded, monkeypatch):
+    """`truncated` means "rows were left unread", so the cap is tested before
+    the row that would overflow it is kept: a range of exactly `cap` rows is
+    complete, and over-claiming truncation would put a false caveat on a
+    number that is in fact right."""
+    _ids("e", seeded["events"])
+    setattr_in(monkeypatch, ADMIN_ANALYTICS_MODULES, "_PAGE", 2)
+    setattr_in(monkeypatch, ADMIN_ANALYTICS_MODULES, "_SCAN_CAP", 5)  # == the in-range rows
+
+    body = client.get(f"{BASE}/usage/summary", params=RANGE).json()
+    assert body["total_events"] == 5
+    assert body["truncated"] is False
+
+
+def test_the_scan_orders_by_a_total_order(seeded, monkeypatch):
+    """Offset paging over `created_at` alone lets Postgres answer page N and
+    N+1 in different orders, skipping or duplicating rows across the boundary
+    (#599's second defect). Every scan appends the unique id."""
+    _ids("e", seeded["events"])
+    _ids("l", seeded["llm_usage"])
+    orders: list[str] = []
+
+    class _Recording(_FakeTable):
+        def select_with_count(self, columns="*", filters=None, order=None, limit=None, offset=None):
+            orders.append(order)
+            return super().select_with_count(columns, filters, order, limit, offset)
+
+    setattr_in(monkeypatch, ADMIN_ANALYTICS_MODULES, "table",
+               lambda name: _Recording(seeded.get(name, [])))
+
+    assert client.get(f"{BASE}/usage/by-user", params=RANGE).status_code == 200
+    assert orders and all(o == "created_at.asc,id.asc" for o in orders), orders
+
+    orders.clear()
+    # The db-scope fallback scan pages newest-first, so its tiebreaker is too.
+    analytics._scan_range("events", "created_at", RANGE["from"], RANGE["to"], newest_first=True)
+    assert orders and all(o == "created_at.desc,id.desc" for o in orders), orders
 
 
 # ── admin gating ─────────────────────────────────────────────────────────────

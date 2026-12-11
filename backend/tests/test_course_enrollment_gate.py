@@ -25,7 +25,6 @@ from db import seed_local_rich as seed
 from main import app
 from services import academics
 from tests.split_patches import patch_documents
-from tests.split_patches import patch_tutor
 
 pytestmark = pytest.mark.real_course_enrollment
 
@@ -425,35 +424,3 @@ class TestNoteMoveGate:
         assert r.status_code == 200
         gate.assert_not_called()
 
-
-@pytest.mark.parametrize("path", ["/api/learn/start-session", "/api/learn/start-session/stream"])
-class TestStartSessionGate:
-    def test_a_foreign_course_id_is_404_before_any_agent_setup(self, path):
-        with _enrolled(None), \
-             patch_tutor("resolve_offering") as ro, \
-             patch_tutor("_prepare_chat_run") as prep:
-            r = client.post(path, json={"user_id": "u1", "topic": "Cells",
-                                        "course_id": "c-foreign"})
-        _assert_not_enrolled_404(r)
-        ro.assert_not_called()
-        prep.assert_not_called()
-
-    def test_an_enrolled_course_id_reaches_the_agent(self, path):
-        with _enrolled("off-mine") as gate, \
-             patch_tutor("_prepare_chat_run",
-                   side_effect=RuntimeError("reached the agent")) as prep:
-            lenient_client.post(path, json={"user_id": "u1", "topic": "Cells",
-                                            "course_id": "c1"})
-        gate.assert_called_with("u1", "c1")
-        assert prep.called
-
-    def test_a_topic_only_session_is_not_gated(self, path):
-        with _enrolled(None) as gate, \
-             patch_tutor("_get_course_id_for_topic", return_value="c-topic"), \
-             patch_tutor("resolve_offering", return_value="off-cur") as ro, \
-             patch_tutor("_prepare_chat_run",
-                   side_effect=RuntimeError("reached the agent")) as prep:
-            lenient_client.post(path, json={"user_id": "u1", "topic": "Cells"})
-        gate.assert_not_called()
-        ro.assert_called_with("c-topic", create=True)
-        assert prep.called

@@ -1,0 +1,13 @@
+### P3-S4 (AUD-P3-01(b), AUD-P3-05): an unsourced shared chunk skips both checks, 2026-12-03T10:52:16Z
+(the fixture's 92a478bb4d22 is a shared chunk of the victim's with a contributor row and NO course_chunk_sources row)
+select ... from match_course_chunks(<vec>, 30, 'CS101', 'sec-user-outsider') ...;      -- a reader at another school
+chunk | course_id | uploader_id | visibility | doc_id
+92a478bb4d22 | CS101 | rich-user-active | shared | sec-canary-doc-shared               <- crosses the school
+begin;
+update documents set deleted_at = now() where id = 'sec-canary-doc-shared';           -- UPDATE 1
+select ... from match_course_chunks(<vec>, 30, 'CS101', 'rich-user-second') ...;
+ebe2d52aba39 | CS101 | aud-user-throwaway | shared | aud-doc-aud-user-throwaway
+a30c5735f67d | CS101 | sec-user-deleted | shared | sec-canary-doc-deleted
+92a478bb4d22 | CS101 | rich-user-active | shared | sec-canary-doc-shared               <- survives its document's deletion
+(the sourced chunk of the same document, bf46cb317b6f, is correctly gone)
+rollback;

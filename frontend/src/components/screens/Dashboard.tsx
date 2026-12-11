@@ -5,51 +5,47 @@ import { TopBar } from "../TopBar";
 import { Icon } from "../Icon";
 import { useScrollLock } from "@/lib/useScrollLock";
 import { MiniStat } from "../MiniStat";
-import { KnowledgeGraph } from "../graph/KnowledgeGraph";
 import { useGraphSize } from "../graph/useGraphSize";
 import { CoursesKey, courseProgressFor, type CourseProgressEntry } from "../graph/CoursesKey";
 import { ManageCoursesModal } from "../ManageCoursesModal";
-import { DashboardSkeleton } from "../Skeleton";
+import { DashboardSkeleton } from "../dashboard/DashboardSkeleton";
 import { useUser } from "@/context/UserContext";
+import { useRetentionNavDue } from "../useRetentionNav";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { useLayoutPref } from "@/lib/useLayoutPref";
 import { useActiveSemester, courseInTerm } from "@/lib/useActiveSemester";
-import { useLatestRequest } from "@/lib/useLatestRequest";
-import {
-  getGraph,
-  getCourses,
-  getUpcomingAssignments,
-  getSessions,
-  getRecommendations,
-  fetchActivity,
-  fetchGamificationMe,
-  type EnrolledCourse,
-  type Session,
-  type Assignment,
-} from "@/lib/api";
+import { useRead, type CachedRead } from "@/lib/readCache";
+import { reads, DASHBOARD_SESSIONS } from "@/lib/screenReads";
+import type { Assignment, EnrolledCourse } from "@/lib/api";
 import type { GraphNode as ApiNode, GraphEdge as ApiEdge } from "@/lib/types";
-import { apiToGraphNode, learnHrefForNode, type GraphNode, type GraphEdge } from "@/lib/data";
+import { apiToGraphNode, type GraphNode, type GraphEdge } from "@/lib/data";
 import { IS_TEST_MODE, now } from "@/lib/testMode";
+import { greeting } from "@/lib/greeting";
 import { buildQuizHref } from "@/lib/quiz/source";
-import { DashboardActions, PANEL_GAP, TodayColumn } from "../dashboard/TodayColumn";
+import { DashboardActions, TodayColumn, useQuizShown } from "../dashboard/TodayColumn";
+import { LearnNextCard, type Recommendation } from "../dashboard/LearnNextCard";
+import type { LearnNext } from "../dashboard/learnNext";
+import { DashboardStage } from "../dashboard/DashboardStage";
+import { ConceptGraph, type ConceptsProps } from "../dashboard/ConceptGraph";
+import { useCourseFocus, type CourseFocus } from "../dashboard/useCourseFocus";
 import {
   activeDaysFrom,
   assignmentUrgency,
-  statsFromGraph,
+  getWeekDays,
+  relativeTime,
+  statsFromGraph, tierWord,
   streakMarkState,
   type DashboardStats,
 } from "../dashboard/dashboardModel";
+import { StreakMark } from "../dashboard/StreakMark";
+import { renderHeroBlock } from "../dashboard/DashboardHero";
+import { CourseProgressRow } from "../dashboard/CourseProgressRow";
+import { RetentionDueCard } from "../dashboard/RetentionDueCard";
+import { cn } from "@/lib/cn";
 
 /** An assignment known to have a due date (gradebook/Gradescope items may not). */
 type DatedAssignment = Assignment & { due_date: string };
 const hasDueDate = (a: Assignment): a is DatedAssignment => !!a.due_date;
-
-// The desktop greeting's line box. The header actions centre on this line,
-// so both read from one place.
-const HERO_PAD_TOP = 6;
-const HERO_PAD_BOTTOM = 18;
-const HERO_FONT = 42;
-const HERO_LINE_HEIGHT = 1.15;
 
 const QUOTES = [
   "Learning is the only thing the mind never exhausts, never fears, and never regrets. — da Vinci",
@@ -69,208 +65,25 @@ function apiToGraphEdge(e: ApiEdge): GraphEdge {
   };
 }
 
-function getGreetingPrefix(d: Date) {
-  const h = d.getHours();
-  if (h < 12) return "Good morning";
-  if (h < 17) return "Good afternoon";
-  return "Good evening";
-}
-
-// Pre-revamp typing animation (main@929658f:app/dashboard/page.tsx:257-284):
-//  - Types one char every 55ms.
-//  - Thin forest-green vertical bar '|' cursor, weight 200, blinks 530ms.
-//  - When the text finishes typing, wait 300ms then hide the cursor
-//    entirely (no perpetual blinking).
-//  - Exposes an onDone callback so the parent can fade the quote in once
-//    the greeting settles.
-function Typewriter({
-  text,
-  speed = 55,
-  onDone,
-}: {
-  text: string;
-  speed?: number;
-  onDone?: () => void;
-}) {
-  const [shown, setShown] = React.useState("");
-  const [done, setDone] = React.useState(false);
-  const [cursorOn, setCursorOn] = React.useState(true);
-
-  // Keep onDone in a ref so the typing effect only restarts when text
-  // or speed changes — not on every parent re-render.
-  const onDoneRef = React.useRef(onDone);
-  React.useEffect(() => { onDoneRef.current = onDone; }, [onDone]);
-
-  React.useEffect(() => {
-    setShown("");
-    setDone(false);
-    setCursorOn(true);
-    let i = 0;
-    let settleTimer: ReturnType<typeof setTimeout> | null = null;
-    const iv = setInterval(() => {
-      i += 1;
-      setShown(text.slice(0, i));
-      if (i >= text.length) {
-        clearInterval(iv);
-        settleTimer = setTimeout(() => {
-          setDone(true);
-          onDoneRef.current?.();
-        }, 300);
-      }
-    }, speed);
-    return () => {
-      clearInterval(iv);
-      if (settleTimer) clearTimeout(settleTimer);
-    };
-  }, [text, speed]);
-
-  React.useEffect(() => {
-    if (done) { setCursorOn(false); return; }
-    const blink = setInterval(() => setCursorOn((v) => !v), 530);
-    return () => clearInterval(blink);
-  }, [done]);
-
-  return (
-    <span>
-      {shown}
-      <span
-        aria-hidden
-        style={{
-          opacity: done ? 0 : cursorOn ? 1 : 0,
-          marginLeft: 1,
-          color: "var(--accent)",
-          fontWeight: 200,
-          transition: "opacity 0.1s",
-        }}
-      >
-        |
-      </span>
-    </span>
-  );
-}
-
-const STREAK_SHIELD_PATH =
-  "M8 2.5 L23.5 3.8 Q28.8 4.3 28.3 9.6 L27 24.2 Q26.4 29.2 21.2 28.5 L8.2 27.4 Q3 26.9 3.6 21.7 L4.9 7.6 Q5.5 2.5 10.4 2.7 Z";
-
-function StreakMark({ state, day }: { state: "done" | "today" | "missed" | "future"; day: number }) {
-  if (state === "done") {
-    return (
-      <svg viewBox="0 0 32 32" width="30" height="30" aria-label="completed">
-        <path d={STREAK_SHIELD_PATH} fill="var(--alert-warn)" />
-        <path
-          d="M10.5 16.5 L14.2 20.2 L22 12.4"
-          stroke="#fff"
-          strokeWidth="3"
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    );
-  }
-  if (state === "today") {
-    return (
-      <svg viewBox="0 0 32 32" width="30" height="30" aria-label="today">
-        <circle cx="16" cy="16" r="13" fill="var(--alert-err)" />
-        <path
-          d="M16 10 V22 M10 16 H22"
-          stroke="#fff"
-          strokeWidth="3"
-          fill="none"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 32 32" width="30" height="30" aria-label={state === "missed" ? "missed" : "upcoming"}>
-      <path
-        d={STREAK_SHIELD_PATH}
-        fill="none"
-        stroke="var(--border)"
-        strokeWidth="1.5"
-      />
-      <text
-        x="16"
-        y="20"
-        textAnchor="middle"
-        fontSize="11"
-        fontWeight="500"
-        fill="var(--text-muted)"
-        opacity={state === "future" ? 0.5 : 1}
-      >
-        {day}
-      </text>
-    </svg>
-  );
-}
-
-function getWeekDays(today: Date) {
-  // Monday-first ISO week.
-  const start = new Date(today);
-  start.setHours(0, 0, 0, 0);
-  const dow = (start.getDay() + 6) % 7; // 0=Mon
-  start.setDate(start.getDate() - dow);
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
-    return d;
-  });
-}
-
 type Navigate = (href: string) => void;
-type Recommendation = { concept_name: string; reason?: string };
 
-function fetchDashboard(userId: string, activeSemester: string) {
-  // Empty `activeSemester` means "All semesters" — the DEFAULT — so the
-  // fetch goes out unscoped. Scoping is opt-in: it only applies once the
-  // user picks a term in the Courses & Semesters hub (nothing auto-resolves
-  // a default term; an auto-picked term hides cross-term data — vetoed by
-  // the e2e lane, #360).
-  return Promise.all([
-    getGraph(userId, activeSemester || undefined),
-    getCourses(userId),
-    getUpcomingAssignments(userId),
-    getSessions(userId, 10),
-    getRecommendations(userId, activeSemester || undefined).catch(() => ({ recommendations: [] })),
-  ]);
+const NO_LEARN_NEXT: LearnNext = { recommendations: [], next: null };
+
+/** The first read with no answer yet: its error, or `undefined` while it loads. */
+function firstMissing(reads: ReadonlyArray<CachedRead<unknown>>): { missing: boolean; error: unknown } {
+  const gap = reads.find((r) => r.data === undefined);
+  return { missing: !!gap, error: gap?.error };
 }
 
-type DashboardFetch = Awaited<ReturnType<typeof fetchDashboard>>;
-
-type DashboardSetters = {
-  setCourses: (v: EnrolledCourse[]) => void;
-  setNodes: (v: GraphNode[]) => void;
-  setEdges: (v: GraphEdge[]) => void;
-  setStats: (v: DashboardStats) => void;
-  setAssignments: (v: DatedAssignment[]) => void;
-  setSessions: (v: Session[]) => void;
-  setRecommendations: (v: Recommendation[]) => void;
-  setActiveDays: (v: Set<string>) => void;
-};
-
-/** Writes one load's replies into state, in the order load() always has. */
-function applyDashboardResult(
-  [graphRes, coursesRes, assignsRes, sessionsRes, recsRes]: DashboardFetch,
-  set: DashboardSetters,
-) {
-  const cs = coursesRes.courses || [];
-  set.setCourses(cs);
-  const rawNodes: ApiNode[] = graphRes.nodes || [];
-  const gNodes: GraphNode[] = rawNodes.map((n) => apiToGraphNode(n, cs));
-  set.setNodes(gNodes);
-  set.setEdges((graphRes.edges || []).map(apiToGraphEdge));
-  set.setStats(statsFromGraph(graphRes.stats));
-  // /upcoming already filters due_date >= today; drop undated rows here too
-  // so the urgency chips can never compute from new Date(null) (1970).
-  set.setAssignments((assignsRes.assignments || []).filter(hasDueDate));
-  set.setSessions(sessionsRes.sessions || []);
-  set.setRecommendations(recsRes.recommendations || []);
-  set.setActiveDays(activeDaysFrom(gNodes));
-}
-
-/** Everything the dashboard loads: the graph, courses, upcoming work,
- *  sessions and recommendations (load), plus the streak extras. */
+/** Everything the dashboard reads, through the read cache (lib/readCache.ts):
+ *  a revisit paints the last answer at once and refreshes it underneath.
+ *
+ *  Empty `activeSemester` means "All semesters" — the DEFAULT — so the graph
+ *  goes out unscoped. Scoping is opt-in: it only applies once the user picks
+ *  a term in the Courses & Semesters hub (nothing auto-resolves a default
+ *  term; an auto-picked term hides cross-term data — vetoed by the e2e lane,
+ *  #360). The reads wait for the stored term, so a returning user fetches
+ *  scoped once instead of unscoped-then-scoped. */
 function useDashboardData({
   userId, userReady, activeSemester, semesterHydrated,
 }: {
@@ -279,111 +92,70 @@ function useDashboardData({
   activeSemester: string;
   semesterHydrated: boolean;
 }) {
-  const [nodes, setNodes] = React.useState<GraphNode[]>([]);
-  const [edges, setEdges] = React.useState<GraphEdge[]>([]);
-  const [stats, setStats] = React.useState<DashboardStats>({
-    streak: 0, mastered: 0, total: 0, learning: 0, struggling: 0, unexplored: 0,
-  });
-  const [courses, setCourses] = React.useState<EnrolledCourse[]>([]);
-  const [sessions, setSessions] = React.useState<Session[]>([]);
-  const [assignments, setAssignments] = React.useState<DatedAssignment[]>([]);
-  const [recommendations, setRecommendations] = React.useState<Recommendation[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [activeDays, setActiveDays] = React.useState<Set<string>>(new Set());
+  const u = userReady && userId && semesterHydrated ? userId : null;
+  const graph = useRead(u ? reads.graph(u, activeSemester) : null);
+  const courseList = useRead(u ? reads.courses(u) : null);
+  const upcoming = useRead(u ? reads.upcomingAssignments(u) : null);
+  const sessionList = useRead(u ? reads.sessions(u, DASHBOARD_SESSIONS) : null);
+  const learnNextRead = useRead(u ? reads.learnNext(u, activeSemester) : null);
   // Days with XP this week (gamification /activity) and the longest streak
   // (/me). XP and the streak are written by the same post-commit hook, so an
-  // XP day is a streak day. Best-effort: the column falls back to session and
+  // XP day is a streak day. Decoration: the column falls back to session and
   // concept dates when these don't load.
-  const [xpDays, setXpDays] = React.useState<Set<string>>(new Set());
-  const [bestStreak, setBestStreak] = React.useState<number | null>(null);
-  // Bumped by every load() so the streak extras refresh with the rest of the
-  // dashboard (Retry, a semester switch, a course change), not just on mount.
-  const [extrasKey, setExtrasKey] = React.useState(0);
+  const activity = useRead(u ? reads.activity(u) : null);
+  const me = useRead(u ? reads.gamificationMe(u) : null);
 
-  // Latest load wins (#769): a semester switch mid-flight, or a Retry /
-  // course change racing the first load, must not let the OLDER reply
-  // repaint the screen (or its finally clear the newer load's skeleton).
-  const loadReq = useLatestRequest();
+  const courses = React.useMemo(() => courseList.data?.courses ?? [], [courseList.data]);
+  const nodes = React.useMemo<GraphNode[]>(
+    () => ((graph.data?.nodes ?? []) as ApiNode[]).map((n) => apiToGraphNode(n, courses)),
+    [graph.data, courses],
+  );
+  const edges = React.useMemo<GraphEdge[]>(() => (graph.data?.edges ?? []).map(apiToGraphEdge), [graph.data]);
+  const stats = React.useMemo(() => statsFromGraph(graph.data?.stats), [graph.data]);
+  // /upcoming already filters due_date >= today; drop undated rows here too
+  // so the urgency chips can never compute from new Date(null) (1970).
+  const assignments = React.useMemo(
+    () => (upcoming.data?.assignments ?? []).filter(hasDueDate),
+    [upcoming.data],
+  );
+  const sessions = React.useMemo(() => sessionList.data?.sessions ?? [], [sessionList.data]);
+  const learnNext = learnNextRead.data ?? NO_LEARN_NEXT;
+  const activeDays = React.useMemo(() => activeDaysFrom(nodes), [nodes]);
+  const xpDays = React.useMemo(
+    () => new Set((activity.data?.week ?? []).filter((d) => d.xp > 0).map((d) => d.date)),
+    [activity.data],
+  );
+
+  const main = [graph, courseList, upcoming, sessionList, learnNextRead];
+  const { missing, error } = firstMissing(main);
+  // Retry, a course change, a concept edit: re-read everything (a read in
+  // flight is joined, not repeated). Stable, so children can depend on it.
+  const reloads = React.useRef<Array<() => Promise<void>>>([]);
+  React.useEffect(() => {
+    reloads.current = [...main, activity, me].map((r) => r.reload);
+  });
   const load = React.useCallback(async () => {
-    if (!userId) return;
-    const run = loadReq.begin();
-    setExtrasKey((k) => k + 1);
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const res = await fetchDashboard(userId, activeSemester);
-      if (!run.isCurrent()) return;
-      applyDashboardResult(res, {
-        setCourses, setNodes, setEdges, setStats, setAssignments, setSessions, setRecommendations, setActiveDays,
-      });
-    } catch (err) {
-      if (!run.isCurrent()) return;
-      console.error("dashboard load failed", err);
-      setLoadError(String(err));
-    } finally {
-      if (run.isCurrent()) setLoading(false);
-    }
-  }, [userId, activeSemester, loadReq]);
-
-  React.useEffect(() => {
-    if (!userReady || !userId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const [activity, me] = await Promise.all([
-          fetchActivity(userId).catch(() => null),
-          fetchGamificationMe(userId).catch(() => null),
-        ]);
-        if (cancelled) return;
-        setXpDays(new Set((activity?.week ?? []).filter((d) => d.xp > 0).map((d) => d.date)));
-        setBestStreak(me ? me.longest_streak : null);
-      } catch {
-        /* streak extras are decoration; the dashboard renders without them */
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [userReady, userId, extrasKey]);
-
-  React.useEffect(() => {
-    // Wait for the active-semester read from localStorage before the first load,
-    // so returning users fetch scoped once instead of unscoped-then-scoped.
-    if (userReady && userId && semesterHydrated) load();
-  }, [userReady, userId, semesterHydrated, load]);
+    await Promise.all(reloads.current.map((reload) => reload()));
+  }, []);
 
   return {
-    nodes, edges, stats, courses, sessions, assignments, recommendations,
-    loading, loadError, activeDays, xpDays, bestStreak, load,
+    nodes, edges, stats, courses, sessions, assignments,
+    recommendations: learnNext.recommendations, learnerNext: learnNext.next,
+    // The skeleton shows only while a main read has never answered.
+    loading: missing && !error,
+    loadError: missing && error ? String(error) : null,
+    activeDays, xpDays, bestStreak: me.data ? me.data.longest_streak : null, load,
   };
 }
 
-/** The "My courses" key and the graph, wired together: hovering a course row
- *  fades the other courses; hovering a concept lights its course's row;
- *  clicking a row zooms the graph to that course, clicking it again zooms
- *  back out. */
-function useCourseFocus() {
-  const [keyHoverCourse, setKeyHoverCourse] = React.useState<string | null>(null);
-  const [graphHoverCourse, setGraphHoverCourse] = React.useState<string | null>(null);
-  const [zoomRequest, setZoomRequest] = React.useState<{ courseId: string | null; seq: number } | null>(null);
-  const zoomedCourse = zoomRequest?.courseId ?? null;
-  const zoomToCourse = (courseId: string) =>
-    setZoomRequest((r) => ({ courseId: r?.courseId === courseId ? null : courseId, seq: (r?.seq ?? 0) + 1 }));
-  return {
-    keyHoverCourse, setKeyHoverCourse, graphHoverCourse, setGraphHoverCourse,
-    zoomRequest, zoomedCourse, zoomToCourse,
-  };
-}
-
-type CourseFocus = ReturnType<typeof useCourseFocus>;
-
-/** The hero greeting: "<time-of-day>, <first name>" once both are known. */
+/** The hero greeting (lib/greeting.ts) once the name and the browser's clock are known. */
 function useGreeting(userName: string | null | undefined) {
   const firstName = userName ? userName.split(" ")[0] : "";
-  const [greetingPrefix, setGreetingPrefix] = React.useState<string>("Welcome back");
+  const [at, setAt] = React.useState<number | null>(null);
   React.useEffect(() => {
-    setGreetingPrefix(getGreetingPrefix(new Date(now())));
+    setAt(now());
   }, []);
-  const greetingText = firstName ? `${greetingPrefix}, ${firstName}` : "Welcome back";
+  const greetingText = firstName && at !== null ? greeting(new Date(at), firstName) : "Welcome back";
   // WHICH greeting finished typing (#769), not a one-way latch: the text
   // changes after mount (the name and the time-of-day prefix arrive late),
   // the Typewriter restarts, and the quote must hide again until the NEW
@@ -397,13 +169,16 @@ export function Dashboard() {
   const router = useRouter();
   const search = useSearchParams();
   const { userId, userName, userReady } = useUser();
+  // Spec §13 A126: a delayed retention check is open (the shell's one read); never while hide_study hides Study
+  const { due: retentionDue, courseIds: retentionCourseIds } = useRetentionNavDue();
+  const quizShown = useQuizShown(); // the suggest card starts a quiz: none while Quiz is hidden
   const [activeSemester, , semesterHydrated] = useActiveSemester();
   const isMobile = useIsMobile();
   const [layoutPref] = useLayoutPref();
   // Top-nav layout keeps the pre-revamp 3-column dashboard with the
   // streak widget, Learn-next recommendations, and My Courses as a
-  // proper panel on the left. Sidebar layout uses the new 2-column
-  // design with the CoursesKey overlay inside the graph panel.
+  // proper panel on the left. Sidebar layout on desktop is the graph stage
+  // (DashboardStage); on phones, one column.
   const useLegacyPanels = layoutPref === "topnav";
 
   const [coursesOpen, setCoursesOpen] = React.useState(false);
@@ -437,11 +212,25 @@ export function Dashboard() {
   const weekDays = React.useMemo(() => getWeekDays(today), [today]);
 
   const {
-    nodes, edges, stats, courses, sessions, assignments, recommendations,
+    nodes, edges, stats, courses, sessions, assignments, recommendations, learnerNext,
     loading, loadError, activeDays, xpDays, bestStreak, load,
   } = useDashboardData({ userId, userReady, activeSemester, semesterHydrated });
 
   useScrollLock(fullscreen);
+
+  // `?course=<id>` (the Library's and the Tutor's "See on your map", W8.1b):
+  // zoom the graph to that course, once per value. An unknown or unenrolled
+  // id is ignored, so a stale link still lands on the ordinary dashboard.
+  const focusCourseId = search.get("course");
+  const courseFocusApplied = React.useRef<string | null>(null);
+  const { focusCourse } = focus;
+  React.useEffect(() => {
+    if (!focusCourseId || !courses.length) return;
+    if (courseFocusApplied.current === focusCourseId) return;
+    if (!courses.some((c) => c.course_id === focusCourseId)) return;
+    courseFocusApplied.current = focusCourseId;
+    focusCourse(focusCourseId);
+  }, [focusCourseId, courses, focusCourse]);
 
   React.useEffect(() => {
     if (!fullscreen) return;
@@ -480,20 +269,16 @@ export function Dashboard() {
     router.replace(qs ? `/dashboard?${qs}` : "/dashboard");
   };
 
-  if (loading && !courses.length) {
-    return (
-      <div style={{ minHeight: "100%", display: "flex", flexDirection: "column" }}>
-        <DashboardSkeleton />
-      </div>
-    );
+  if (loading) {
+    return <DashboardSkeleton variant={useLegacyPanels ? "topnav" : "sidebar"} />;
   }
 
-  if (loadError && !courses.length) {
+  if (loadError) {
     return (
       <div>
         <TopBar title="Couldn't load dashboard" />
-        <div style={{ padding: 32, fontSize: 13 }}>
-          <div style={{ color: "var(--err)", marginBottom: 10 }}>{loadError}</div>
+        <div className="p-8 text-md">
+          <div className="text-err mb-2.5">{loadError}</div>
           <button className="btn btn--primary" onClick={load}>Retry</button>
         </div>
       </div>
@@ -502,9 +287,12 @@ export function Dashboard() {
 
   const navigate: Navigate = (href) => router.push(href);
   const highlightId = suggestNode?.id;
+  // A concept's card opens for `?node=` (a quiz coming back) or `?suggest=`
+  // (a study guide's "Open in graph"), in whichever layout draws the graph.
+  const focusNodeId = search.get("node") ?? highlightId ?? null;
 
   const graphPanel = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0, flex: 1, minHeight: 0 }}>
+    <div className="flex flex-col gap-4 min-w-0 flex-1 min-h-0">
       {renderGraphCard({
         stats,
         nodes,
@@ -518,7 +306,7 @@ export function Dashboard() {
           // The card grows with its content, so the graph's own height counts:
           // at least 420, as it has always opened (the pre-measurement guess
           // used to hold the card at that height).
-          <div ref={gRefCb} style={{ position: "relative", flex: 1, minHeight: 420 }}>
+          <div ref={gRefCb} className="relative flex-1 min-h-105" data-testid="dashboard-graph">
             {size && renderGraphLayers({
               nodes,
               edges,
@@ -527,7 +315,7 @@ export function Dashboard() {
               focus,
               size,
               highlightId,
-              onNodeClick: (n) => router.push(learnHrefForNode(n)),
+              concepts: { userId, reload: load, focusNodeId },
             })}
           </div>
         ),
@@ -535,19 +323,7 @@ export function Dashboard() {
     </div>
   );
 
-  const relTime = (iso: string | null | undefined) => {
-    if (!iso) return "—";
-    const diff = now() - new Date(iso).getTime();
-    const mins = Math.round(diff / 60000);
-    if (mins < 1) return "just now";
-    if (mins < 60) return `${mins}m ago`;
-    const hrs = Math.round(mins / 60);
-    if (hrs < 24) return `${hrs}h ago`;
-    const days = Math.round(hrs / 24);
-    if (days === 1) return "yesterday";
-    if (days < 7) return `${days}d ago`;
-    return new Date(iso).toLocaleDateString();
-  };
+  const relTime = (iso: string | null | undefined) => relativeTime(iso, now());
 
   const courseNameFor = (id: string | null) => {
     if (!id) return null;
@@ -559,6 +335,7 @@ export function Dashboard() {
     <TodayColumn
       sessions={sessions}
       nodes={nodes}
+      learnerNext={learnerNext}
       assignments={assignments}
       hasCourses={courses.length > 0}
       stats={stats}
@@ -571,6 +348,7 @@ export function Dashboard() {
       relTime={relTime}
       navigate={navigate}
       openCourses={() => setCoursesOpen(true)}
+      variant={isMobile ? "column" : "stage"}
       courseRows={
         courseProgress.length > 0
           ? courseProgress.map((entry) => <CourseProgressRow key={entry.course.course_id} entry={entry} spacing={0} />)
@@ -592,28 +370,23 @@ export function Dashboard() {
     quote,
   });
 
-  const suggestBlock = suggestDismissed ? null : renderSuggestCard({ node: suggestNode, navigate, onDismiss: dismissSuggest });
+  const suggestBlock = suggestDismissed || !quizShown ? null : renderSuggestCard({ node: suggestNode, navigate, onDismiss: dismissSuggest });
+  const retentionBlock = retentionDue ? <RetentionDueCard courseIds={retentionCourseIds} navigate={navigate} /> : null;
 
   const mainColumn = (
     <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 14,
-        minWidth: 0,
-        minHeight: 0,
-        alignSelf: "stretch",
-      }}
+      className="flex flex-col gap-3.5 min-w-0 min-h-0 self-stretch"
     >
       {heroBlock}
       {renderMobileMetaRow({ isMobile, navigate })}
+      {retentionBlock}
       {suggestBlock}
       {graphPanel}
     </div>
   );
 
   return (
-    <div style={{ minHeight: "100%", display: "flex", flexDirection: "column" }}>
+    <div className="min-h-full flex flex-col">
       {isMobile && useLegacyPanels && renderMobileTabs({ mobileTab, setMobileTab })}
 
       {useLegacyPanels ? (
@@ -639,52 +412,36 @@ export function Dashboard() {
           }),
         })
       ) : isMobile ? (
-        <div style={{ padding: "8px 20px 16px", display: "grid", gap: 16, gridTemplateColumns: "1fr", alignItems: "start" }}>
+        <div className="pt-2 px-5 pb-4 grid gap-4 grid-cols-[1fr] [align-items:start]">
           {mainColumn}
           {rightPanel}
         </div>
       ) : (
-        // Desktop sidebar layout: the greeting and the actions share one header
-        // row, so the graph and the right column start on the same line and
-        // stretch to the same bottom edge.
-        <div style={{ padding: "18px 32px 24px", display: "flex", flexDirection: "column", gap: 14, flex: 1, minHeight: 0 }}>
-          <div style={{ display: "flex", alignItems: "stretch", justifyContent: "space-between", gap: 16 }}>
-            <div style={{ minWidth: 0 }}>{heroBlock}</div>
-            {/* Bottom-aligned with the quote: both sides of the header end on
-                one line, the same distance above the cards. */}
-            <div
-              style={{
-                paddingBottom: HERO_PAD_BOTTOM,
-                display: "flex", alignItems: "flex-end", flexShrink: 0,
-              }}
-            >
-              <DashboardActions navigate={navigate} />
-            </div>
-          </div>
-          {suggestBlock}
-          <div
-            style={{
-              display: "grid", gap: PANEL_GAP,
-              gridTemplateColumns: "minmax(0, 1fr) minmax(280px, 360px)",
-              alignItems: "stretch", flex: 1, minHeight: 0,
-            }}
-          >
-            {graphPanel}
-            {rightPanel}
-          </div>
-        </div>
+        // Desktop sidebar layout: the graph is the page, the Today column floats
+        // beside it (DashboardStage).
+        <DashboardStage
+          hero={heroBlock}
+          actions={<DashboardActions navigate={navigate} />}
+          suggest={<>{retentionBlock}{suggestBlock}</>}
+          panels={rightPanel}
+          nodes={nodes}
+          edges={edges}
+          highlightId={highlightId}
+          focus={focus}
+          conceptCount={stats.total || nodes.filter((n) => !n.is_subject_root).length}
+          courseCount={scopedCourses.length}
+          userId={userId}
+          reload={load}
+          focusNodeId={focusNodeId}
+        />
       )}
-
 
       {fullscreen && renderFullscreenOverlay({
         nodes,
         edges,
         highlightId,
         onClose: () => setFullscreen(false),
-        onNodeClick: (n) => {
-          setFullscreen(false);
-          router.push(learnHrefForNode(n));
-        },
+        concepts: { userId, reload: load, focusNodeId: null },
       })}
 
       <ManageCoursesModal
@@ -711,27 +468,22 @@ function renderGraphCard({
   graphArea: React.ReactNode;
 }) {
   const { keyHoverCourse, setKeyHoverCourse, graphHoverCourse, zoomedCourse, zoomToCourse } = focus;
+  const conceptCount = stats.total || nodes.filter((n) => !n.is_subject_root).length;
   return (
     // Flex-column so the inner gRef can flex: 1 and fill whatever
     // height the grid row decides (courses + upcoming stacked on the
     // left determines the row height via align-items: stretch).
     <div
-      className="card"
-      style={{
-        padding: 0, overflow: "hidden", position: "relative",
-        minHeight: 420,
-        display: "flex", flexDirection: "column",
-        flex: 1,
-      }}
+      className="card p-0 overflow-hidden relative min-h-105 flex flex-col flex-1"
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 22px", borderBottom: "1px solid var(--border)" }}>
+      <div className="flex items-center justify-between py-4 px-5.5 border-b border-b-border">
         <div>
-          <div className="label-micro">Your knowledge graph</div>
-          <div className="h-serif" style={{ fontSize: 20, marginTop: 2 }}>
-            {stats.total || nodes.filter((n) => !n.is_subject_root).length} concepts across {scopedCourses.length} courses
+          <div className="label-micro">Your knowledge map</div>
+          <div className="h-serif text-[20px] mt-0.5">
+            {`${conceptCount} ${conceptCount === 1 ? "concept" : "concepts"} across ${scopedCourses.length} ${scopedCourses.length === 1 ? "course" : "courses"}`}
           </div>
         </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+        <div className="flex gap-2.5 flex-wrap items-center">
           {useLegacyPanels && scopedCourses.slice(0, 5).map((c) => {
             const lit = (keyHoverCourse ?? graphHoverCourse ?? zoomedCourse) === c.course_id;
             return (
@@ -747,13 +499,9 @@ function renderGraphCard({
                 onFocus={() => setKeyHoverCourse(c.course_id)}
                 onBlur={() => setKeyHoverCourse(null)}
                 onClick={() => zoomToCourse(c.course_id)}
-                style={{
-                  display: "flex", alignItems: "center", gap: 6, fontSize: 11,
-                  color: lit ? "var(--text)" : "var(--text-dim)", fontWeight: lit ? 600 : 400,
-                  background: "transparent", border: 0, padding: "2px 4px", cursor: "pointer", fontFamily: "inherit",
-                }}
+                className={cn("flex items-center gap-1.5 text-xs bg-transparent border-0 py-0.5 px-1 cursor-pointer [font-family:inherit]", lit ? "text-text" : "text-text-dim", lit ? "font-semibold" : "font-normal")}
               >
-                <span style={{ width: 10, height: 10, borderRadius: "50%", background: c.color || "var(--accent)" }} />
+                <span className="w-2.5 h-2.5 rounded-[50%]" style={{ background: c.color || "var(--accent)" }} />
                 {c.course_code || c.course_name}
               </button>
             );
@@ -773,7 +521,7 @@ function renderGraphCard({
 }
 
 function renderGraphLayers({
-  nodes, edges, courseProgress, useLegacyPanels, focus, size, highlightId, onNodeClick,
+  nodes, edges, courseProgress, useLegacyPanels, focus, size, highlightId, concepts,
 }: {
   nodes: GraphNode[];
   edges: GraphEdge[];
@@ -782,7 +530,7 @@ function renderGraphLayers({
   focus: CourseFocus;
   size: { w: number; h: number };
   highlightId: string | undefined;
-  onNodeClick: (n: GraphNode) => void;
+  concepts: ConceptsProps;
 }) {
   const {
     keyHoverCourse, setKeyHoverCourse, graphHoverCourse, setGraphHoverCourse,
@@ -790,14 +538,15 @@ function renderGraphLayers({
   } = focus;
   return (
     <>
-      <KnowledgeGraph
+      <ConceptGraph
+        scope="dashboard-graph"
+        {...concepts}
         legible
         nodes={nodes}
         edges={edges}
         width={size.w}
         height={size.h}
         highlightId={highlightId}
-        onNodeClick={onNodeClick}
         focusCourseId={keyHoverCourse ?? zoomedCourse}
         onHoverCourse={setGraphHoverCourse}
         zoomRequest={zoomRequest}
@@ -818,80 +567,18 @@ function renderGraphLayers({
   );
 }
 
-function renderHeroBlock({
-  centered, isMobile, greetingText, greetingDone, onGreetingDone, quote,
-}: {
-  /** Legacy (top-nav) desktop centres the hero. */
-  centered: boolean;
-  isMobile: boolean;
-  greetingText: string;
-  greetingDone: boolean;
-  onGreetingDone: () => void;
-  quote: string;
-}) {
-  return (
-    <div
-      style={{
-        textAlign: centered ? "center" : "left",
-        padding: isMobile ? "14px 4px 14px" : `${HERO_PAD_TOP}px 0 ${HERO_PAD_BOTTOM}px`,
-      }}
-    >
-      <h1
-        className="h-serif"
-        style={{
-          margin: 0,
-          fontSize: isMobile ? 34 : HERO_FONT,
-          fontWeight: 600,
-          color: "var(--text)",
-          letterSpacing: "-0.02em",
-          lineHeight: HERO_LINE_HEIGHT,
-        }}
-      >
-        <Typewriter text={greetingText} onDone={onGreetingDone} />
-      </h1>
-      {quote && (
-        <p
-          aria-hidden={!greetingDone}
-          className="body-serif"
-          style={{
-            margin: centered ? "8px auto 0" : "8px 0 0",
-            maxWidth: 640,
-            fontSize: 14,
-            fontStyle: "italic",
-            color: "var(--text-dim)",
-            lineHeight: 1.55,
-            opacity: greetingDone ? 1 : 0,
-            transform: greetingDone ? "translateY(0)" : "translateY(-6px)",
-            transition:
-              "opacity 0.55s var(--ease) 0.15s, transform 0.55s var(--ease) 0.15s",
-          }}
-        >
-          "{quote}"
-        </p>
-      )}
-    </div>
-  );
-}
-
 function renderMobileMetaRow({ isMobile, navigate }: { isMobile: boolean; navigate: Navigate }) {
   if (!isMobile) return null;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="flex flex-col gap-2">
       <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          gap: 8,
-          flexWrap: "wrap",
-        }}
+        className="flex items-center justify-end gap-2 flex-wrap"
       >
         <button
-          className="btn btn--sm btn--primary"
+          className="btn btn--sm btn--primary py-[7px] px-3.5 text-sm"
           onClick={() => navigate("/learn")}
-          style={{ padding: "7px 14px", fontSize: 12 }}
         >
-          <Icon name="sparkle" size={13} /> Start learning
+          <Icon name="clover" size={13} /> Start learning
         </button>
       </div>
     </div>
@@ -907,20 +594,15 @@ function renderSuggestCard({
 }) {
   if (!node) return null;
   return (
-    <div className="card fade-in" style={{ padding: "14px 18px", display: "flex", gap: 14, alignItems: "center", borderColor: "var(--accent-border)", background: "var(--accent-soft)" }}>
+    <div className="card fade-in py-3.5 px-4.5 flex gap-3.5 items-center border-accent-border [background:var(--accent-soft)]">
       <Icon name="sparkle" size={16} />
-      <div style={{ flex: 1, fontSize: 13 }}>
+      <div className="flex-1 text-md">
         <strong>Try this next:</strong> {node.name}
-        {node.subject && <span style={{ color: "var(--text-dim)" }}> · {node.subject}</span>}
+        {node.subject && <span className="text-text-dim"> · {node.subject}</span>}
       </div>
       <button
         className="btn btn--sm btn--primary"
-        onClick={() => navigate(
-          buildQuizHref(
-            { concept: node.id },
-            { kind: "dashboard", returnTo: "/dashboard" },
-          ),
-        )}
+        onClick={() => navigate(buildQuizHref({ concept: node.id }, { kind: "dashboard", returnTo: "/dashboard" }))}
       >
         Start quiz
       </button>
@@ -936,18 +618,12 @@ function renderMobileTabs({
   setMobileTab: (t: "courses" | "stats") => void;
 }) {
   return (
-    <div style={{ display: "flex", gap: 6, padding: "14px 20px 0" }}>
+    <div className="flex gap-1.5 pt-3.5 px-5 pb-0">
       {(["courses", "stats"] as const).map(t => (
         <button
           key={t}
           onClick={() => setMobileTab(t)}
-          style={{
-            flex: 1, padding: "8px 12px", borderRadius: "var(--r-sm)",
-            background: mobileTab === t ? "var(--accent-soft)" : "var(--bg-panel)",
-            color: mobileTab === t ? "var(--accent)" : "var(--text-dim)",
-            border: "1px solid var(--border)", fontSize: 12, fontWeight: 600,
-            textTransform: "capitalize",
-          }}
+          className={cn("flex-1 py-2 px-3 rounded-sm border border-border text-sm font-semibold capitalize", mobileTab === t ? "bg-accent-soft" : "bg-bg-panel", mobileTab === t ? "text-accent" : "text-text-dim")}
         >
           {t === "courses" ? "My Courses" : "Stats & More"}
         </button>
@@ -971,14 +647,7 @@ function renderLegacyGrid({
 }) {
   return (
     <div
-      style={{
-        padding: isMobile ? "8px 20px 16px" : "18px 32px 24px",
-        display: "grid", gap: 16,
-        gridTemplateColumns: isMobile ? "1fr" : "minmax(240px, 280px) minmax(0, 1fr) minmax(240px, 300px)",
-        alignItems: isMobile ? "start" : "stretch",
-        flex: isMobile ? "0 0 auto" : 1,
-        minHeight: 0,
-      }}
+      className={cn("grid gap-4 min-h-0", isMobile ? "pt-2 px-5 pb-4" : "pt-4.5 px-8 pb-6", isMobile ? "grid-cols-[1fr]" : "grid-cols-[minmax(240px,_280px)_minmax(0,_1fr)_minmax(240px,_300px)]", isMobile ? "[align-items:start]" : "items-stretch", isMobile ? "flex-[0_0_auto]" : "flex-1")}
     >
       {isMobile ? (
         mobileTab === "courses" ? (
@@ -1013,18 +682,18 @@ function renderLegacyCoursesPanel({
   navigate: Navigate;
 }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
-      <div className="card" style={{ padding: "var(--pad-lg)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+    <div className="flex flex-col gap-4 min-w-0">
+      <div className="card p-(--pad-lg)">
+        <div className="flex justify-between items-center mb-3">
           <div className="label-micro">My courses</div>
           <button className="btn btn--ghost btn--sm" onClick={onOpenCourses}>
             <Icon name="cog" size={12} /> Courses & Semesters
           </button>
         </div>
         {!hasCourses ? (
-          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>No enrolled courses yet.</div>
+          <div className="text-sm text-text-muted">No enrolled courses yet.</div>
         ) : courseProgress.length === 0 ? (
-          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+          <div className="text-sm text-text-muted">
             Nothing enrolled this semester.
           </div>
         ) : null}
@@ -1033,21 +702,21 @@ function renderLegacyCoursesPanel({
         ))}
       </div>
 
-      <div className="card" style={{ padding: "var(--pad-lg)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+      <div className="card p-(--pad-lg)">
+        <div className="flex justify-between items-center mb-3">
           <div className="label-micro">Upcoming</div>
           <button className="btn btn--ghost btn--sm" onClick={() => navigate("/calendar")}>Calendar →</button>
         </div>
         {assignments.length === 0 && (
-          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>No upcoming assignments.</div>
+          <div className="text-sm text-text-muted">No upcoming assignments.</div>
         )}
         {assignments.slice(0, 4).map((a) => {
           const { chipClass, label } = assignmentUrgency(a.due_date, now());
           return (
-            <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 500 }}>{a.title}</div>
-                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+            <div key={a.id} className="flex items-center gap-3 py-2 px-0 border-b border-b-border">
+              <div className="flex-1 min-w-0">
+                <div className="text-md font-medium">{a.title}</div>
+                <div className="text-xs text-text-muted">
                   {a.course_name || "—"} · {a.assignment_type || "task"}
                 </div>
               </div>
@@ -1072,36 +741,35 @@ function renderLegacyRightPanel({
   navigate: Navigate;
 }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>
+    <div className="flex flex-col gap-4 min-w-0">
       {!isMobile && (
-        <div style={{ padding: "0 2px", display: "flex", justifyContent: "flex-end", gap: 8, minHeight: 28 }}>
+        <div className="py-0 px-0.5 flex justify-end gap-2 min-h-7">
           <button
-            className="btn btn--sm btn--primary"
+            className="btn btn--sm btn--primary py-[7px] px-3.5 text-sm"
             onClick={() => navigate("/learn")}
-            style={{ padding: "7px 14px", fontSize: 12 }}
           >
-            <Icon name="sparkle" size={13} /> Start learning
+            <Icon name="clover" size={13} /> Start learning
           </button>
         </div>
       )}
-      <div className="card" style={{ padding: "var(--pad-lg)" }}>
-        <div className="label-micro" style={{ marginBottom: 8 }}>This week</div>
-        <div className="body-serif" style={{ fontSize: 16, marginBottom: 14, color: "var(--text)" }}>
+      <div className="card p-(--pad-lg)">
+        <div className="label-micro mb-2">This week</div>
+        <div className="body-serif text-lg mb-3.5 text-text">
           {stats.streak > 0 ? (
-            <>You&apos;re on a <span className="h-serif" style={{ color: "var(--warn)", fontWeight: 600 }}>{stats.streak}-day</span> streak.</>
+            <>You&apos;re on a <span className="h-serif text-warn font-semibold">{stats.streak}-day</span> streak.</>
           ) : (
             <>Ready when you are. Open any session to begin a streak.</>
           )}
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
+        <div className="grid grid-cols-[repeat(7,_1fr)] gap-1.5">
           {weekDays.map(d => {
             const key = d.toISOString().slice(0, 10);
             return (
-              <div key={key} style={{ textAlign: "center" }}>
-                <div className="label-micro" style={{ fontSize: 9 }}>
+              <div key={key} className="text-center">
+                <div className="label-micro text-xs">
                   {d.toLocaleDateString("en-US", { weekday: "short" }).slice(0, 2)}
                 </div>
-                <div style={{ marginTop: 6, display: "grid", placeItems: "center" }}>
+                <div className="mt-1.5 grid place-items-center">
                   <StreakMark state={streakMarkState(d, today, activeDays)} day={d.getDate()} />
                 </div>
               </div>
@@ -1110,75 +778,41 @@ function renderLegacyRightPanel({
         </div>
       </div>
 
-      <div className="card" style={{ padding: 0, display: "grid", gridTemplateColumns: "1fr 1fr" }}>
+      <div className="card p-0 grid grid-cols-[1fr_1fr]">
         <MiniStat
-          label="Mastered"
+          label={tierWord("mastered", !!stats.skill)}
           value={stats.mastered}
           sub={stats.total ? `of ${stats.total} concepts` : undefined}
         />
         <MiniStat
-          label="Learning"
+          label={stats.skill ? "In progress" : "Learning"}
           value={stats.learning + stats.struggling}
-          sub={`${stats.unexplored} unexplored`}
+          sub={`${stats.unexplored} ${tierWord("unexplored", !!stats.skill).toLowerCase()}`}
         />
       </div>
 
-      <div className="card" style={{ padding: "var(--pad-lg)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <div className="label-micro">Learn next</div>
-          <button className="btn btn--ghost btn--sm" onClick={() => navigate("/tree")}>Tree →</button>
-        </div>
-        {recommendations.length === 0 && (
-          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>Nothing suggested yet — start a session.</div>
-        )}
-        {recommendations.slice(0, 3).map((r, i) => (
-          <button
-            key={`${r.concept_name}-${i}`}
-            onClick={() => navigate(`/learn?topic=${encodeURIComponent(r.concept_name)}&mode=socratic`)}
-            style={{
-              display: "flex", alignItems: "flex-start", gap: 10, width: "100%",
-              padding: "10px 12px", borderRadius: "var(--r-md)",
-              background: "var(--bg-subtle)", marginBottom: 6, textAlign: "left",
-            }}
-          >
-            <Icon name="sparkle" size={14} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>{r.concept_name}</div>
-              {r.reason && <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{r.reason}</div>}
-            </div>
-            <Icon name="chev" size={12} />
-          </button>
-        ))}
-        <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
-          <button className="btn btn--sm" style={{ flex: 1 }} onClick={() => navigate("/social")}>
-            <Icon name="users" size={12} /> Study room
-          </button>
-        </div>
-      </div>
+      <LearnNextCard recommendations={recommendations} navigate={navigate} />
     </div>
   );
 }
 
 function renderFullscreenOverlay({
-  nodes, edges, highlightId, onClose, onNodeClick,
+  nodes, edges, highlightId, onClose, concepts,
 }: {
   nodes: GraphNode[];
   edges: GraphEdge[];
   highlightId: string | undefined;
   onClose: () => void;
-  onNodeClick: (n: GraphNode) => void;
+  concepts: ConceptsProps;
 }) {
   return (
     <div
-      style={{
-        position: "fixed", inset: 0, zIndex: 150, background: "var(--bg)",
-        display: "flex", flexDirection: "column",
-      }}
+      className="fixed inset-0 z-150 bg-bg flex flex-col"
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 20px", borderBottom: "1px solid var(--border)" }}>
+      <div className="flex justify-between items-center py-3.5 px-5 border-b border-b-border">
         <div>
-          <div className="label-micro">Knowledge graph — fullscreen</div>
-          <div className="h-serif" style={{ fontSize: 18 }}>Press Esc to exit</div>
+          <div className="label-micro">Knowledge map — fullscreen</div>
+          <div className="h-serif text-xl">Press Esc to exit</div>
         </div>
         <button className="btn btn--ghost btn--sm" onClick={onClose}>
           <Icon name="x" size={14} />
@@ -1188,100 +822,34 @@ function renderFullscreenOverlay({
         nodes={nodes}
         edges={edges}
         highlightId={highlightId}
-        onNodeClick={onNodeClick}
+        concepts={concepts}
       />
     </div>
   );
 }
 
 function FullscreenGraph({
-  nodes, edges, highlightId, onNodeClick,
+  nodes, edges, highlightId, concepts,
 }: {
   nodes: GraphNode[]; edges: GraphEdge[];
   highlightId?: string;
-  onNodeClick: (n: GraphNode) => void;
+  concepts: ConceptsProps;
 }) {
   const [ref, size] = useGraphSize<HTMLDivElement>({ w: 1200, h: 700 });
   return (
-    <div ref={ref} style={{ flex: 1, position: "relative" }}>
+    <div ref={ref} className="flex-1 relative">
       {size && (
-        <KnowledgeGraph
+        <ConceptGraph
+          scope="dashboard-fullscreen-graph"
+          {...concepts}
           legible
           nodes={nodes}
           edges={edges}
           width={size.w}
           height={size.h}
           highlightId={highlightId}
-          onNodeClick={onNodeClick}
         />
       )}
     </div>
   );
 }
-
-
-// One "My courses" line: colour dot, course code, mastery percentage and the
-// four-segment mastery bar.
-function CourseProgressRow({
-  entry,
-  spacing = 12,
-}: {
-  entry: CourseProgressEntry;
-  /** Space below the row. 0 when the parent spaces its rows itself. */
-  spacing?: number;
-}) {
-  const { course, mastered, learning, struggling, unexplored, total, progress } = entry;
-  const pct = Math.round(progress * 100);
-  const baseColor = course.color || "var(--accent)";
-  const segments = [
-    { key: "mastered",   count: mastered,   color: baseColor, opacity: 1,    label: "Mastered" },
-    { key: "learning",   count: learning,   color: baseColor, opacity: 0.78, label: "Learning" },
-    { key: "struggling", count: struggling, color: baseColor, opacity: 0.55, label: "Struggling" },
-    { key: "unexplored", count: unexplored, color: "var(--bg-soft)", opacity: 1, label: "Unexplored" },
-  ];
-
-  const body = (
-    <>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, marginBottom: 4 }}>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-          <span style={{ width: 10, height: 10, borderRadius: "50%", background: baseColor, flexShrink: 0 }} />
-          <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {course.course_code || course.course_name}
-          </strong>
-        </span>
-        <span className="mono" style={{ color: "var(--text-dim)", fontSize: 11, flexShrink: 0, marginLeft: 8 }}>
-          {pct}%
-        </span>
-      </div>
-      {total > 0 ? (
-        <div
-          style={{
-            display: "flex",
-            height: 8,
-            background: "var(--bg-soft)",
-            borderRadius: "var(--r-full)",
-            overflow: "hidden",
-          }}
-          title={segments.filter(s => s.count > 0).map(s => `${s.label}: ${s.count}`).join(" · ")}
-        >
-          {segments.map((s) => s.count > 0 && (
-            <div
-              key={s.key}
-              style={{
-                width: `${(s.count / total) * 100}%`,
-                background: s.color,
-                opacity: s.opacity,
-                transition: "width var(--dur) var(--ease)",
-              }}
-            />
-          ))}
-        </div>
-      ) : (
-        <div style={{ height: 8, background: "var(--bg-soft)", borderRadius: "var(--r-full)" }} />
-      )}
-    </>
-  );
-
-  return <div style={{ marginBottom: spacing }}>{body}</div>;
-}
-

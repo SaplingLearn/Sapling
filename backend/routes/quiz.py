@@ -43,7 +43,6 @@ from services.quiz.generation import (  # noqa: F401  (re-export, #118)
     _generate_or_502,
     _log_generation_failed,
     _quiz_via_agent,
-    _record_answer_key_flag,
     _resolve_model_pref,
     _topup_format_rule,
 )
@@ -54,7 +53,6 @@ from services.quiz.grounding import (  # noqa: F401  (re-export, #118)
     BuCodeLookup,
     CourseMaterial,
     CourseRow,
-    _course_chunk_coverage,
     _course_material,
     _course_row,
     _do_not_repeat_block,
@@ -131,6 +129,12 @@ def quiz_config():
 @same_doc(quiz_service.generate_quiz)
 async def generate_quiz(body: GenerateQuizBody, request: Request):
     return await quiz_service.generate_quiz(body, request)
+
+
+@router.get("/plan")
+@same_doc(quiz_service.quiz_plan)
+def quiz_plan(request: Request, user_id: str, course_id: str | None = None):
+    return quiz_service.quiz_plan(request, user_id, course_id)
 
 
 @router.get("/attempts")

@@ -26,13 +26,21 @@ vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userReady: true, userName: "Ada Lovelace" }),
 }));
 
+const flagState = vi.hoisted(() => ({ flags: {} as Record<string, string> }));
+vi.mock("@/context/FlagsContext", async (original) => ({
+  ...await original<typeof import("@/context/FlagsContext")>(),
+  useFlag: (key: string) => flagState.flags[key] ?? "off",
+}));
+
 vi.mock("@/lib/useIsMobile", () => ({ useIsMobile: vi.fn(() => false) }));
 const layoutState = vi.hoisted(() => ({ pref: "topnav" }));
 vi.mock("@/lib/useLayoutPref", () => ({ useLayoutPref: () => [layoutState.pref, vi.fn()] }));
 
 type KGProps = Record<string, unknown> & { onNodeClick?: (n: unknown) => void };
 const kg = vi.hoisted(() => ({ renders: [] as KGProps[] }));
-vi.mock("../graph/KnowledgeGraph", () => ({
+// The stage's concept box toasts its add/delete; the app always has the provider.
+vi.mock("../ToastProvider", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
+vi.mock("../graph/KnowledgeGraph", () => ({ useGraphColorMode: () => ["course", () => {}],
   KnowledgeGraph: (p: KGProps) => {
     kg.renders.push(p);
     return null;
@@ -46,7 +54,7 @@ vi.mock("../ManageCoursesModal", () => ({
     return p.open ? <div data-testid="stub-courses-modal" /> : null;
   },
 }));
-vi.mock("../Skeleton", () => ({ DashboardSkeleton: () => <div data-testid="stub-skeleton" /> }));
+vi.mock("../dashboard/DashboardSkeleton", () => ({ DashboardSkeleton: () => <div data-testid="stub-skeleton" /> }));
 vi.mock("../MiniStat", () => ({
   MiniStat: ({ label, value, sub }: { label: string; value: number; sub?: string }) => (
     <div data-testid={`stub-ministat-${label}`}>{`${value}|${sub ?? ""}`}</div>
@@ -63,6 +71,11 @@ vi.mock("@/lib/api", () => ({
   fetchActivity: vi.fn(),
   fetchGamificationMe: vi.fn(),
 }));
+vi.mock("@/lib/studyApi", () => ({
+  getStudyNext: vi.fn(),
+  getStudyDaily: vi.fn(),
+  setStudyDailyGoal: vi.fn(),
+}));
 
 import { Dashboard } from "./Dashboard";
 import {
@@ -74,6 +87,7 @@ import {
   getSessions,
   getUpcomingAssignments,
 } from "@/lib/api";
+import { getStudyNext } from "@/lib/studyApi";
 import { useIsMobile } from "@/lib/useIsMobile";
 
 // Wed 4 Mar 2026, 12:00 local.
@@ -122,6 +136,7 @@ const fullscreenGraph = () => [...kg.renders].reverse().find((p) => !("onHoverCo
 
 beforeEach(() => {
   layoutState.pref = "topnav";
+  flagState.flags = {};
   searchParams = new URLSearchParams();
   kg.renders = [];
   modal.last = null;
@@ -140,6 +155,7 @@ beforeEach(() => {
   vi.mocked(getUpcomingAssignments).mockResolvedValue({ assignments: [] });
   vi.mocked(getSessions).mockResolvedValue({ sessions: [] });
   vi.mocked(getRecommendations).mockResolvedValue({ recommendations: [] });
+  vi.mocked(getStudyNext).mockResolvedValue({ due: [], misconceptions: [], ready: [] });
   vi.mocked(fetchActivity).mockResolvedValue({ week: [] } as never);
   vi.mocked(fetchGamificationMe).mockResolvedValue(null as never);
 });
@@ -176,7 +192,7 @@ describe("Dashboard load → screen", () => {
 
   it("maps nodes with the enrolled courses and strips edges to the graph's fields", async () => {
     render(<Dashboard />);
-    await screen.findByText(/concepts across/);
+    await screen.findByText(/concepts? across/);
     const g = mainGraph();
     const nodes = g.nodes as { id: string; color: string; course_id: string }[];
     expect(nodes.map((n) => n.id)).toEqual(["n1", "n2", "root"]);
@@ -194,7 +210,7 @@ describe("Dashboard load → screen", () => {
       ],
     }) as never);
     render(<Dashboard />);
-    await screen.findByText(/concepts across/);
+    await screen.findByText(/concepts? across/);
     const week = screen.getByText("This week").closest(".card") as HTMLElement;
     const marks = within(week).getAllByLabelText(/completed|today|missed|upcoming/).map((el) => el.getAttribute("aria-label"));
     expect(marks).toEqual(["completed", "missed", "today", "upcoming", "upcoming", "upcoming", "upcoming"]);
@@ -238,7 +254,8 @@ describe("Dashboard load → screen", () => {
     expect(chip).toHaveClass("chip--info");
   });
 
-  it("shows up to three Learn next recommendations and opens the tutor on one", async () => {
+  it("learner-next failing, shows up to three of the graph's recommendations and opens the tutor on one", async () => {
+    vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
     vi.mocked(getRecommendations).mockResolvedValue({
       recommendations: [
         { concept_name: "Graphs & Trees", reason: "builds on Recursion" },
@@ -257,11 +274,46 @@ describe("Dashboard load → screen", () => {
   });
 
   it("a failed recommendations fetch is swallowed: the rest of the dashboard renders", async () => {
+    vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
     vi.mocked(getRecommendations).mockRejectedValue(new Error("recs down"));
     render(<Dashboard />);
     expect(await screen.findByText("Nothing suggested yet — start a session.")).toBeInTheDocument();
     expect(screen.queryByText("Couldn't load dashboard")).toBeNull();
   });
+
+  it("Learn next follows learner-next due/ready", async () => {
+    const planned = (node_id: string, concept_name: string, reason: "due" | "ready") => ({
+      node_id, concept_name, course_id: "c-CS-101", reason, p_known: 0.4, band: "develop" as const,
+      due_at: reason === "due" ? "2026-03-01T00:00:00Z" : null, open_misconceptions: 0,
+    });
+    vi.mocked(getStudyNext).mockResolvedValue({
+      due: [planned("n-due", "Arrays", "due")],
+      misconceptions: [],
+      ready: [planned("n-ready", "Graphs", "ready"), planned("n2", "Heaps", "ready")],
+    });
+    render(<Dashboard />);
+    expect(await screen.findByText("Arrays")).toBeInTheDocument();
+    expect(screen.getByText(/due for review/i)).toBeInTheDocument();
+    expect(screen.getByText("Graphs")).toBeInTheDocument();
+    expect(screen.getByText("Heaps")).toBeInTheDocument();
+    await waitFor(() => expect(getStudyNext).toHaveBeenCalledWith("u1"));
+    expect(getRecommendations).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Arrays"));
+    const href = push.mock.calls[0][0] as string;
+    expect(href).toContain("concept=n-due");
+    expect(href).toContain("course=c-CS-101");
+  });
+
+  it("with study next failing, Learn next falls back to the graph recommendations", async () => {
+    vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
+    vi.mocked(getRecommendations).mockResolvedValue({
+      recommendations: [{ concept_name: "Legacy Rec" }],
+    });
+    render(<Dashboard />);
+    expect(await screen.findByText("Legacy Rec")).toBeInTheDocument();
+    expect(getStudyNext).toHaveBeenCalledWith("u1");
+  });
+
 });
 
 describe("Dashboard loading + error branches", () => {
@@ -272,13 +324,24 @@ describe("Dashboard loading + error branches", () => {
     expect(screen.queryByText("My courses")).toBeNull();
   });
 
+  it("a revisit paints the last answer at once and refreshes underneath (read cache)", async () => {
+    const first = render(<Dashboard />);
+    await screen.findByText("My courses");
+    first.unmount();
+    vi.mocked(getGraph).mockReturnValue(new Promise(() => {}) as never);
+    render(<Dashboard />);
+    // The first render, before any read answers: no skeleton frame.
+    expect(screen.queryByTestId("stub-skeleton")).toBeNull();
+    expect(screen.getByText("My courses")).toBeInTheDocument();
+    expect(getGraph).toHaveBeenCalledTimes(2);
+  });
+
   it("a failed load shows the error with Retry, and Retry reloads", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(getGraph).mockRejectedValueOnce(new Error("boom"));
     render(<Dashboard />);
     expect(await screen.findByText("Couldn't load dashboard")).toBeInTheDocument();
     expect(screen.getByText("Error: boom")).toBeInTheDocument();
-    expect(err).toHaveBeenCalledWith("dashboard load failed", expect.any(Error));
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("My courses")).toBeInTheDocument();
@@ -306,17 +369,14 @@ describe("Dashboard streak extras", () => {
     render(<Dashboard />);
     const streak = await screen.findByTestId("dashboard-streak");
     await waitFor(() => expect(within(streak).getByText("best 7")).toBeInTheDocument());
-    // Once on mount, once more for load()'s extrasKey bump.
-    expect(fetchActivity).toHaveBeenCalledTimes(2);
+    // Once on mount (the read cache joins a read already in flight).
+    expect(fetchActivity).toHaveBeenCalledTimes(1);
     expect(fetchActivity).toHaveBeenCalledWith("u1");
-    expect(fetchGamificationMe).toHaveBeenCalledTimes(2);
-    // Fired before the dashboard fetches.
-    expect(vi.mocked(fetchActivity).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(getGraph).mock.invocationCallOrder[0],
-    );
+    expect(fetchGamificationMe).toHaveBeenCalledTimes(1);
 
+    // A course change re-reads them with the rest of the dashboard.
     await act(async () => { modal.last!.onChanged(); });
-    await waitFor(() => expect(fetchActivity).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(fetchActivity).toHaveBeenCalledTimes(2));
     expect(getGraph).toHaveBeenCalledTimes(2);
   });
 
@@ -350,7 +410,7 @@ describe("Dashboard legacy (topnav) wiring", () => {
 
     fireEvent.pointerEnter(chips[2]);
     expect(mainGraph().focusCourseId).toBe("c-C");
-    expect(chips[2]).toHaveStyle({ fontWeight: "600" });
+    expect(chips[2]).toHaveTwStyle({ fontWeight: "600" });
     fireEvent.pointerLeave(chips[2]);
     expect(mainGraph().focusCourseId).toBe("c-B");
 
@@ -365,8 +425,8 @@ describe("Dashboard legacy (topnav) wiring", () => {
     await screen.findByText("My courses");
     fireEvent.click(screen.getByText("Calendar →"));
     expect(push).toHaveBeenLastCalledWith("/calendar");
-    fireEvent.click(screen.getByText("Tree →"));
-    expect(push).toHaveBeenLastCalledWith("/tree");
+    // The Tree page is gone (#950): its tools are the graph's concept card.
+    expect(screen.queryByText("Tree →")).toBeNull();
     fireEvent.click(screen.getByText("Study room"));
     expect(push).toHaveBeenLastCalledWith("/social");
     fireEvent.click(screen.getByText("Start learning"));
@@ -378,12 +438,21 @@ describe("Dashboard legacy (topnav) wiring", () => {
     expect(screen.queryByTestId("stub-courses-modal")).toBeNull();
   });
 
-  it("node clicks open the tutor on the node", async () => {
+  it("a node click opens its concept card in place (Learn this is in the card), never a page", async () => {
     render(<Dashboard />);
-    await screen.findByText(/concepts across/);
-    act(() => mainGraph().onNodeClick!(((mainGraph().nodes as unknown[])[0])));
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(push.mock.calls[0][0]).toMatch(/^\/learn/);
+    await screen.findByText(/concepts? across/);
+    const node = (mainGraph().nodes as { id: string }[])[0];
+    expect(mainGraph().tooltip).toBe(false);
+    act(() => mainGraph().onNodeClick!(node));
+    expect(mainGraph().highlightId).toBe(node.id);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("?node= opens that concept's card in this layout too (a quiz coming back)", async () => {
+    searchParams = new URLSearchParams("node=n1");
+    render(<Dashboard />);
+    await screen.findByText(/concepts? across/);
+    await waitFor(() => expect(mainGraph().highlightId).toBe("n1"));
   });
 
   it("mobile shows tabs: My Courses by default, Stats & More swaps the side panel", async () => {
@@ -447,14 +516,43 @@ describe("Dashboard legacy (topnav) wiring", () => {
 });
 
 describe("Dashboard sidebar layout", () => {
-  it("desktop: greeting row actions + today column + courses key", async () => {
+  it("desktop: the graph stage, with the actions and today column at the right and no courses key", async () => {
     layoutState.pref = "sidebar";
     render(<Dashboard />);
     expect(await screen.findByTestId("dashboard-today-column")).toBeInTheDocument();
     expect(screen.getByTestId("dashboard-action-start")).toBeInTheDocument();
-    expect(screen.getByTestId("dashboard-courses-key")).toBeInTheDocument();
+    expect(screen.getByTestId("dashboard-stage")).toBeInTheDocument();
+    expect(screen.queryByTestId("dashboard-courses-key")).toBeNull();
     expect(screen.queryByTestId("dashboard-graph-course-chip")).toBeNull();
     expect(screen.queryByText("My courses")).toBeNull();
+  });
+
+  it("Today's plan quizzes the graph's weakest concept when learner-next fails", async () => {
+    layoutState.pref = "sidebar";
+    vi.mocked(getStudyNext).mockRejectedValue(new Error("503"));
+    render(<Dashboard />);
+    expect(await screen.findByTestId("dashboard-plan-quiz")).toHaveTextContent("Quiz: Recursion");
+  });
+
+  it("Today's plan quizzes learner-next's first concept", async () => {
+    layoutState.pref = "sidebar";
+    vi.mocked(getStudyNext).mockResolvedValue({
+      due: [],
+      misconceptions: [],
+      ready: [{
+        node_id: "n2", concept_name: "Loops", course_id: "c-CS-101", reason: "ready",
+        p_known: 0.4, band: "develop", due_at: null, open_misconceptions: 0,
+      }],
+    });
+    render(<Dashboard />);
+    const quiz = await screen.findByTestId("dashboard-plan-quiz");
+    await waitFor(() => expect(quiz).toHaveTextContent("Quiz: Loops"));
+    expect(quiz).toHaveTextContent("ready to learn");
+    // One read feeds Learn-next and the plan; the graph ranking is never asked.
+    expect(getStudyNext).toHaveBeenCalledTimes(1);
+    expect(getRecommendations).not.toHaveBeenCalled();
+    fireEvent.click(quiz);
+    expect(push).toHaveBeenCalledWith(expect.stringContaining("concept=n2"));
   });
 
   it("mobile: Start learning button in the main column, no greeting-row actions", async () => {
@@ -470,9 +568,9 @@ describe("Dashboard sidebar layout", () => {
 });
 
 describe("Dashboard fullscreen graph", () => {
-  it("opens, closes on Escape and on the close button, and routes a node click", async () => {
+  it("opens, closes on Escape and on the close button, and a node click opens its card there", async () => {
     render(<Dashboard />);
-    await screen.findByText(/concepts across/);
+    await screen.findByText(/concepts? across/);
     fireEvent.click(screen.getByRole("button", { name: "Fullscreen graph" }));
     expect(screen.getByText("Press Esc to exit")).toBeInTheDocument();
     expect(fullscreenGraph().width).toBe(1200);
@@ -488,9 +586,11 @@ describe("Dashboard fullscreen graph", () => {
     expect(screen.queryByText("Press Esc to exit")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Fullscreen graph" }));
-    act(() => fullscreenGraph().onNodeClick!((fullscreenGraph().nodes as unknown[])[0]));
-    expect(screen.queryByText("Press Esc to exit")).toBeNull();
-    expect(push.mock.calls.at(-1)![0]).toMatch(/^\/learn/);
+    const node = (fullscreenGraph().nodes as { id: string }[])[0];
+    act(() => fullscreenGraph().onNodeClick!(node));
+    expect(screen.getByText("Press Esc to exit")).toBeInTheDocument();
+    expect(fullscreenGraph().highlightId).toBe(node.id);
+    expect(push).not.toHaveBeenCalled();
   });
 });
 
@@ -515,7 +615,7 @@ describe("Dashboard suggest card", () => {
   it("an unknown suggestion renders no card", async () => {
     searchParams = new URLSearchParams("suggest=Nope");
     render(<Dashboard />);
-    await screen.findByText(/concepts across/);
+    await screen.findByText(/concepts? across/);
     expect(screen.queryByText("Try this next:")).toBeNull();
     expect(mainGraph().highlightId).toBeUndefined();
   });

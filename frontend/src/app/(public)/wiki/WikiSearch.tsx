@@ -17,6 +17,7 @@
  */
 
 import * as React from 'react';
+import { SearchField } from '@/components/ui/SearchField';
 import { WIKI_TOC } from '@/lib/landing/companionContent';
 
 interface WikiSearchValue {
@@ -88,34 +89,19 @@ export function useWikiSearch(): WikiSearchValue {
 export function WikiSearchBox({ style }: { style?: React.CSSProperties }) {
   const { query, setQuery, index } = useWikiSearch();
 
+  /* Esc clears (SearchField's first Esc) rather than blurs: this filters the
+     contents rail, and a stale query left behind hides most of the page from
+     someone who has moved on to reading. */
   return (
-    <div style={{ position: 'relative', maxWidth: 420, ...style }}>
-      <svg
-        aria-hidden="true"
-        width="15" height="15" viewBox="0 0 24 24" fill="none"
-        stroke="#8d866f" strokeWidth="2" strokeLinecap="round"
-        style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
-      >
-        <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
-      </svg>
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => { index(); setQuery(e.target.value); }}
-        /* Escape clears rather than blurs: this filters the contents rail, and
-           a stale query left behind hides most of the page from someone who
-           has moved on to reading. */
-        onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
-        placeholder="Search the wiki"
-        aria-label="Search the wiki"
-        className="wiki-search"
-        style={{
-          width: '100%', boxSizing: 'border-box', padding: '11px 14px 11px 38px',
-          borderRadius: 10, border: '1px solid rgba(42,39,31,0.16)', background: '#fffdf7',
-          fontFamily: 'inherit', fontSize: 15, color: '#2b2619', outline: 'none',
-          transition: 'border-color 140ms ease',
-        }}
-      />
-    </div>
+    <SearchField
+      value={query}
+      onChange={(v) => { index(); setQuery(v); }}
+      label="Search the wiki"
+      placeholder="Search the wiki"
+      testid="wiki-search"
+      landmark
+      className="max-w-105"
+      style={style}
+    />
   );
 }

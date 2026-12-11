@@ -276,31 +276,30 @@ const SETTINGS: RecipeBook = {
       await mockCosmetics(page, { owned: true, catalog: true });
       await openSettings(page, "cosmetics");
       await text(page, "Sprout Ring");
-      await text(page, "Owned · 3");
+      await text(page, "Yours");
     },
   },
   "settings/cosmetics-owned-empty": {
     run: async (page) => {
       await mockCosmetics(page, { owned: false, catalog: true });
       await openSettings(page, "cosmetics");
-      await text(page, "No frames unlocked yet.");
+      await text(page, /You haven't unlocked any frames yet/);
     },
   },
   "settings/cosmetics-catalog": {
     run: async (page) => {
       await mockCosmetics(page, { owned: true, catalog: true, equipped: "fx-frame-canopy" });
       await openSettings(page, "cosmetics");
-      await page.getByRole("button", { name: /^Catalog · / }).click();
-      await text(page, "🔒 locked");
-      await text(page, /2 locked · earn achievements/);
+      // One list since the Settings simplification: locked items sit under "Still to unlock".
+      await text(page, "Still to unlock");
+      await text(page, /^Unlock: |^Locked$/);
     },
   },
   "settings/cosmetics-catalog-empty": {
     run: async (page) => {
       await mockCosmetics(page, { owned: false, catalog: false });
       await openSettings(page, "cosmetics");
-      await page.getByRole("button", { name: /^Catalog · / }).click();
-      await text(page, "Nothing in the catalog yet.");
+      await text(page, "There are no frames to unlock yet.");
     },
   },
   "settings/cosmetics-equipped": {
@@ -1367,7 +1366,7 @@ const ANALYTICS_BOOK: RecipeBook = {
     run: async (page) => {
       await mockAnalytics(page, { hold: ["summary", "users", "cost", "errors"] });
       await openAnalytics(page);
-      await text(page, "Loading…");
+      await expect(page.getByTestId("admin-analytics-users").locator('[aria-busy="true"]')).toBeVisible();
     },
   },
   "admin-analytics/populated": {
@@ -1626,10 +1625,13 @@ async function dashboard(page: Page): Promise<void> {
 
 async function openReport(page: Page): Promise<void> {
   await dashboard(page);
-  await page.getByRole("button", { name: "Report", exact: true }).click();
+  await page.getByTestId("nav-report-issue").click();
   await text(page, "Report an issue");
 }
 
+// The prompt normally needs a wrapped-up session; `?testFeedback=session` on
+// /learn skips that and the pacing (lib/feedbackPacing.ts) for the next client
+// navigation out, and it opens once LoopLearn's hold on prompts is released.
 const sessionStep = (step: number): Recipe => ({
   run: async (page) => {
     await page.goto("/learn?testFeedback=session");
@@ -1647,12 +1649,12 @@ const CHROME: RecipeBook = {
   "shell/sidebar-expanded": {
     run: async (page) => {
       await dashboard(page);
+      await page.getByRole("button", { name: "Expand sidebar" }).click();
       await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeVisible({ timeout: T });
     },
   },
   "shell/sidebar-collapsed": {
     run: async (page) => {
-      await storage(page, { sapling_sidenav_collapsed: "1" });
       await dashboard(page);
       await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible({ timeout: T });
     },
@@ -1744,7 +1746,7 @@ const CHROME: RecipeBook = {
   "fab/report": {
     run: async (page) => {
       await dashboard(page);
-      await expect(page.getByRole("button", { name: "Report", exact: true })).toBeVisible({ timeout: T });
+      await expect(page.getByTestId("nav-report-issue")).toBeVisible({ timeout: T });
     },
   },
   "modal/report-issue": {
@@ -1767,8 +1769,9 @@ const CHROME: RecipeBook = {
     run: async (page) => {
       await page.goto("/dashboard?testFeedback=global");
       await visible(page, "app-shell");
-      // FeedbackFlow opens after its fixed 45s delay (the override only skips
-      // the cooldown).
+      // FeedbackFlow opens after its fixed 45s delay (the override skips the
+      // pacing — cooldowns, one per session — never the delay; /dashboard holds
+      // no learning activity that would defer it).
       await expect(page.getByText("What's clicking?")).toBeVisible({ timeout: 70_000 });
     },
   },
@@ -1811,13 +1814,6 @@ const CHROME: RecipeBook = {
       await openReport(page);
       await page.getByRole("button", { name: "Submit", exact: true }).click();
       await text(page, "Describe what happened first.");
-    },
-  },
-  "toast/info": {
-    run: async (page) => {
-      await pinTimers(page, [5000]);
-      await page.goto("/quiz?concept=fx-no-such-concept");
-      await text(page, "That concept isn't in your current semester");
     },
   },
   "toast/achievement-unlock": {

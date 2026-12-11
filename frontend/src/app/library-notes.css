@@ -103,7 +103,6 @@
 /* a plain row / ghost control that warms on hover */
 .sapHoverWarm:hover        { background: #F4F1EA !important; }
 .sapHoverWarmer:hover      { background: #F0ECE3 !important; }
-.sapHoverWarmest:hover     { background: #EDE9E0 !important; }
 .sapHoverStone:hover       { background: #E4DFD3 !important; }
 .sapHoverCard:hover        { background: #F2EEE5 !important; }
 /* menu items and option rows */
@@ -123,8 +122,8 @@
 
    The value is the owner's call of 2026-11-25. The handoff's #F4F1EA is six
    units off the #FAF8F3 page behind it, which reads as no feedback; #EDE9E0 is
-   the next step down the same warm family (the design names it for
-   `.sapHoverWarmest`), so a hovered row is obvious without leaving the
+   the next step down the same warm family (the design's open Sort/Type
+   trigger fill), so a hovered row is obvious without leaving the
    palette or colliding with the green selection states. */
 /* The selected row keeps its green under the cursor, as the prototype does
    (`hoverBg: on ? "#EBF0E1" : …`); only unselected rows take the hover tint. */

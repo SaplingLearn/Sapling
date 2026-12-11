@@ -60,12 +60,12 @@ describe("the guide menu from the keyboard", () => {
     expect(button()).toHaveFocus();
   });
 
-  it("closes when Tab takes the focus out of it", async () => {
+  it("closes on Escape and gives the focus back to the button", async () => {
     const { user } = await opened();
     await user.keyboard("{ArrowUp}");
-    await user.tab();
-    expect(screen.getByRole("button", { name: "After the menu" })).toHaveFocus();
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(button()).toHaveFocus();
     expect(button()).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -89,3 +89,19 @@ describe("the guide menu from the keyboard", () => {
     expect(button()).toHaveFocus();
   });
 });
+
+it("offers the quiz, carrying the way back", async () => {
+  // Reading a guide and then having to go find the quiz is the break in
+  // attention the guide exists to avoid.
+  await opened({ quizHref: "/quiz?course=c1&from=link&return=%2Fstudy%2Fguide%2Fg1" });
+  expect(item("quiz")).toHaveAttribute("href", expect.stringContaining("return="));
+});
+
+it("does not offer a quiz the student cannot reach", async () => {
+  // `hide_quiz` is on: a menu item that bounces them off the nav gate is
+  // worse than no item.
+  await opened();
+  expect(item("regenerate")).toBeInTheDocument();
+  expect(screen.queryByTestId("guide-menu-quiz")).toBeNull();
+});
+

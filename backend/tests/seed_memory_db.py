@@ -23,7 +23,7 @@ def _matches(stored, expr: str) -> bool:
         # SQL LIKE: `_` matches any one character, exactly as PostgREST would.
         prefix = pattern[:-1]
         return isinstance(stored, str) and len(stored) >= len(prefix) and all(
-            want in ("_", got) for want, got in zip(prefix, stored)
+            want in ("_", got) for want, got in zip(prefix, stored, strict=False)
         )
     return str(stored) == expr.removeprefix("eq.")
 

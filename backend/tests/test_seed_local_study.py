@@ -15,7 +15,7 @@ import services.topic_checklist_service as checklist_service
 from db import local_study_data as data
 from db import seed_helpers as h, seed_local_owner as owner_seed
 from e2e_oracles import judges
-from e2e_oracles.gather import _CIPHERTEXT_MANIFEST
+from e2e_oracles.gather import ciphertext_manifest
 from models.study_guide import GUIDE_FORMAT, GuideContent
 from services.encryption import V2_PREFIX, bind, decrypt, decrypt_json, encrypt
 from tests.seed_memory_db import MemoryDatabase
@@ -92,7 +92,7 @@ def test_apply_writes_every_table_and_reports_what_it_wrote(local_database, caps
 def test_every_encrypted_column_is_ciphertext_at_rest(local_database):
     seed.apply(OWNER, NOW)
     checked = set()
-    for table_name, pk, column in _CIPHERTEXT_MANIFEST:
+    for table_name, pk, column in ciphertext_manifest():
         rows = [row for row in local_database.rows.get(table_name, [])
                 if row.get(column) is not None]
         pairs = [(row.get(pk), row[column]) for row in rows]

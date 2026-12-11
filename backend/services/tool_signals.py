@@ -82,6 +82,20 @@ class Expect(str, Enum):
     #: exactly how #553 (course id passed where offering id was expected)
     #: presents.
     COURSE_HAS_AGGREGATES = "course_has_aggregates"
+    #: This graph node has at least one mastery event — so a read of
+    #: `node_mastery_events` for it could return rows. The caller scopes it to
+    #: the node with ``{"node_id": "eq.<node>"}``; the table has no `user_id`
+    #: (ownership is through `graph_nodes`, which is how its RLS policy is
+    #: written), so it is NOT owner-scoped and the scope is mandatory.
+    #:
+    #: The expectation this names is narrow on purpose: "the mastery log has
+    #: something to say about this concept", not "this student has mastery
+    #: events". A student-wide version would be true for anyone who has ever
+    #: answered a quiz and would fire on every first quiz on a new concept.
+    #: #596's caller (`quiz/signals.py::_report_mastery_recency_miss`) passes
+    #: `plausible` outright — it holds proof, from the fallback read — so the
+    #: probe below is for a future caller that does not.
+    HAS_MASTERY_EVENTS = "has_mastery_events"
     #: Has at least one live (not soft-deleted) document — so a course-materials
     #: read could return rows. The caller scopes it to a course with
     #: ``{"course_offerings.course_id": "eq.<course>"}``, which PostgREST
@@ -120,6 +134,11 @@ _PROBES: dict[Expect, tuple[str, dict, bool]] = {
         False,
     ),
     Expect.HAS_DOCUMENTS: ("documents", {"deleted_at": "is.null"}, True),
+    # Not owner-scoped: no user_id column (see the expectation's note), so the
+    # caller's `{"node_id": ...}` scope is what makes this answerable at all —
+    # and `_user_plausibly_has_data` refuses an unscoped probe on a table it
+    # cannot narrow, which is the right answer here.
+    Expect.HAS_MASTERY_EVENTS: ("node_mastery_events", {}, False),
 }
 
 # Probes that need more than `id` selected. PostgREST only honours a filter on

@@ -16,7 +16,7 @@ import { scopeKey } from "./newGuideModel";
 import { PlannedOutline } from "./PlannedOutline";
 import { ClassField, ScopeField } from "./ScopeFields";
 import { useCreateGuide } from "./useCreateGuide";
-import { useNewGuide, type NewGuide } from "./useNewGuide";
+import { useNewGuide, type NewGuide, type NewGuideInput } from "./useNewGuide";
 import { usePlan } from "./usePlan";
 
 const HISTORY_LABEL = "Use my quiz history and mastery";
@@ -33,6 +33,7 @@ export interface NewGuideModalProps {
   onRetryCourses: () => void;
   /** The active term's label, "" when no term is picked. */
   semester: string;
+  initialTarget?: NewGuideInput["initialTarget"];
   onClose: () => void;
   /** The guide's row exists: the reader takes it from here. */
   onCreated: (guideId: string) => void;
@@ -46,9 +47,9 @@ export interface NewGuideModalProps {
  * opening starts from the defaults.
  */
 export function NewGuideModal({
-  userId, courses, coursesReady, coursesFailed, onRetryCourses, semester, onClose, onCreated, onCreatedLater,
+  userId, courses, coursesReady, coursesFailed, onRetryCourses, semester, initialTarget, onClose, onCreated, onCreatedLater,
 }: NewGuideModalProps) {
-  const guide = useNewGuide({ userId, courses, semester });
+  const guide = useNewGuide({ userId, courses, semester, initialTarget });
   const plan = usePlan(userId, guide.request);
   const create = useCreateGuide(userId, onCreated, onCreatedLater);
   const [uploading, setUploading] = React.useState(false);

@@ -9,6 +9,8 @@
  *   - "Remove access" confirms in-page first: Cancel calls nothing, confirm
  *     calls `adminRemoveUserAccess`, toasts, and reloads the list;
  *   - the backend's 409 on your own account surfaces its own sentence;
+ *   - the search field stays mounted when a query finds no one (it shows an
+ *     empty-results row instead), including while the next query loads;
  *   - Analytics labels `totals.pending` as "Awaiting approval" (waitlist
  *     signups not yet approved).
  */
@@ -17,7 +19,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const userState = vi.hoisted(() => ({ isAdmin: true, userReady: true, userId: "admin-1" }));
+const userState = vi.hoisted(() => ({ isAdmin: true, userReady: true, userId: "admin-1", profileReady: true }));
 vi.mock("@/context/UserContext", () => ({
   useUser: () => userState,
 }));
@@ -43,6 +45,8 @@ const api = vi.hoisted(() => ({
   adminRemoveUserAccess: vi.fn(),
   adminListRoles: vi.fn(),
   adminAnalyticsOverview: vi.fn(),
+  adminAiUser: vi.fn(),
+  adminSetAiPlan: vi.fn(),
 }));
 vi.mock("@/lib/api", () => api);
 
@@ -84,6 +88,25 @@ describe("Admin → Users", () => {
     expect(screen.queryByText(/approved on this page/)).toBeNull();
     expect(screen.getByTestId("admin-users-summary").textContent).toBe("2 users");
     expect(screen.getAllByRole("button", { name: "Remove access" })).toHaveLength(2);
+  });
+
+  it("shows each user's AI plan tier and opens their AI usage", async () => {
+    const LIN = { ...GRACE, id: "u-lin", name: "Lin Ada", email: "lin@bu.edu", ai_tier: "plus" };
+    api.adminFetchUsers.mockResolvedValue({
+      users: [{ ...ADA, ai_tier: "pro", ai_tier_name: "Pro Max", ai_limit_mode: "tier" }, GRACE, LIN],
+      total: 3, page: 1, page_size: 50,
+    });
+    api.adminAiUser.mockRejectedValue(new Error("503"));
+    render(<Admin />);
+    // The tier's name as the admins renamed it; the built-in name when the row carries none.
+    expect(await screen.findByTestId("admin-user-ai-tier-u-ada")).toHaveTextContent(/^Pro Max$/);
+    expect(screen.getByTestId("admin-user-ai-tier-u-lin")).toHaveTextContent(/^Plus$/);
+    // No tier in the row (the tier read failed): a dash, never a guessed "Free".
+    expect(screen.getByTestId("admin-user-ai-tier-u-grace")).toHaveTextContent("—");
+    fireEvent.click(screen.getByTestId("admin-user-ai-usage-u-ada"));
+    expect(await screen.findByText("AI usage: Ada Lovelace")).toBeTruthy();
+    await waitFor(() => expect(api.adminAiUser).toHaveBeenCalledWith("u-ada", 30));
+    expect(await screen.findByText(/Couldn.t load this student.s AI usage/)).toBeTruthy();
   });
 
   it("marks accounts that are in through open access, not approved", async () => {
@@ -134,6 +157,50 @@ describe("Admin → Users", () => {
     await waitFor(() => expect(toastSpies.error).toHaveBeenCalledWith("You cannot remove your own access."));
     expect(toastSpies.success).not.toHaveBeenCalled();
     expect(api.adminFetchUsers).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Admin → Users search", () => {
+  it("keeps the field mounted with an empty-results message when nothing matches", async () => {
+    render(<Admin />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    const field = screen.getByRole("searchbox", { name: "Search users by name or email" });
+    expect(field.getAttribute("placeholder")).toBe("Search users…");
+
+    api.adminFetchUsers.mockResolvedValue({ users: [], total: 0, page: 1, page_size: 50 });
+    fireEvent.change(field, { target: { value: "zzz" } });
+    expect(
+      await screen.findByText('No users match "zzz".', undefined, { timeout: 2000 }),
+    ).toBeTruthy();
+    expect(api.adminFetchUsers).toHaveBeenLastCalledWith({ q: "zzz", page: 1, page_size: 50 });
+    expect(screen.getByTestId("admin-users-search")).toBe(field);
+
+    // The next query's load must not swap the field for the skeleton.
+    let release: (v: unknown) => void = () => {};
+    api.adminFetchUsers.mockReturnValue(new Promise((r) => { release = r; }));
+    fireEvent.change(field, { target: { value: "zzzq" } });
+    await waitFor(
+      () => expect(api.adminFetchUsers).toHaveBeenLastCalledWith({ q: "zzzq", page: 1, page_size: 50 }),
+      { timeout: 2000 },
+    );
+    expect(screen.getByTestId("admin-users-search")).toBe(field);
+    expect((field as HTMLInputElement).value).toBe("zzzq");
+    release({ users: [ADA], total: 1, page: 1, page_size: 50 });
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    expect(screen.queryByTestId("admin-users-empty")).toBeNull();
+  });
+
+  it("says a failed load failed, not that there are no users, and can retry", async () => {
+    api.adminFetchUsers.mockRejectedValueOnce(new Error("500"));
+    render(<Admin />);
+    const empty = await screen.findByTestId("admin-users-empty");
+    expect(empty).toHaveTextContent("Couldn't load users.");
+    expect(empty).not.toHaveTextContent("No users");
+
+    api.adminFetchUsers.mockResolvedValue({ users: [ADA], total: 1, page: 1, page_size: 50 });
+    fireEvent.click(screen.getByTestId("admin-users-retry"));
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    expect(screen.queryByTestId("admin-users-empty")).toBeNull();
   });
 });
 

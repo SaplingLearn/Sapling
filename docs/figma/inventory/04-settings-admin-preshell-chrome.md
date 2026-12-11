@@ -1,11 +1,11 @@
 # Inventory — /settings, /settings/connections, /admin, /admin/analytics, pre-shell flows, app chrome, UI primitives
 
-Paths relative to `frontend/src/`. Personas (`e2e/support/stack.ts`): `rich-user-active`, `rich-user-new` (onboarding_completed=false), `rich-user-admin`, `rich-user-second`; sign in via `mintStorageState` (`e2e/support/session.ts`). localStorage: `sapling_layout`, `sapling_sidenav_collapsed=1`, `sapling_onboarding_draft` (JSON incl. `step`), `sapling_disclaimer_ack`, `sapling_last_feedback`, `sapling_last_session_feedback`. Mobile < 768px.
+Paths relative to `frontend/src/`. Personas (`e2e/support/stack.ts`): `rich-user-active`, `rich-user-new` (onboarding_completed=false), `rich-user-admin`, `rich-user-second`; sign in via `mintStorageState` (`e2e/support/session.ts`). localStorage: `sapling_layout`, `sapling_onboarding_draft` (JSON incl. `step`), `sapling_disclaimer_ack`, `sapling_last_feedback`, `sapling_last_session_feedback`. Mobile < 768px.
 
 ## /settings (`components/screens/Settings.tsx`) — tabs `settings-tab-{profile|cosmetics|preferences|notifications|data}`
 | State id | What the user sees | Trigger | File:line | testids |
 |---|---|---|---|---|
-| settings/loading | SettingsFormSkeleton + tab rail | delay settings GET | :320 | – |
+| settings/loading | SettingsSkeleton (form) beside the real SettingsNav; the route's loading.tsx draws the whole page (`SettingsLoading`) | delay settings GET | `screens/SettingsSkeleton.tsx` | `settings-skeleton` |
 | settings/load-error | skeleton forever (console only) | 500 | :144 | – |
 | settings/saving-chip | "saving…" chip | save in flight | :308 | – |
 | settings/profile | avatar card + Change avatar; @Username, Display name, Bio, Location, Website; Sign out | default | :321-441 | – |
@@ -62,20 +62,20 @@ no-access · loading (range bar 7d/30d/90d + dates, "—", "Loading…") · popu
 ## App chrome & global
 | State id | What the user sees | Trigger | File:line | testids |
 |---|---|---|---|---|
-| shell/sidebar-expanded | 200px olive rail, groups Learn/Organize/Community/Tools, Collapse, Settings/Admin/avatar footer | default ≥768 | ShellFrame.tsx:24; SideNav.tsx:107 | app-shell, nav-link-* |
-| shell/sidebar-collapsed | 64px icons only | Collapse / localStorage | SideNav.tsx:113-271 | – |
+| shell/sidebar-expanded | the nav open: a 200px olive panel floating over the page, 8px inside the window with rounded corners and no shadow (a shadow would darken the frame around it), groups Learn/Organize/Community/Tools, Collapse, Settings/Admin/avatar footer; the page keeps its place and size | Expand sidebar, or the pointer resting on the rail (closes on Escape, a press outside, a navigation, or the pointer leaving a hover-opened rail; never stored) | ShellFrame.tsx; SideNav.tsx | app-shell, nav-link-*, `[data-app-sidenav][data-floating="open"]` |
+| shell/sidebar-collapsed | the framed shell: 64px icon rail in the nav's colour, the page as one rounded panel 8px inside the window | default ≥768 | ShellFrame.tsx; SideNav.tsx | `[data-shell-frame]`, `[data-shell-panel]`, `[data-app-sidenav][data-floating="closed"]` |
 | shell/nav-item-active / hover | cream wash + bold / half wash | route / hover | SideNav.tsx:87 | – |
 | shell/topnav-desktop / -group-open | 56px bar, group triggers, cog/shield/avatar / dropdown | `sapling_layout=topnav` | TopNav.tsx:49-371 | – |
 | shell/topnav-mobile / -mobile-open | hamburger / X + grouped 44px rows | < 768 | TopNav.tsx:98, 438 | – |
 | shell/role-student vs admin | Admin item/shield only for admins | persona | SideNav.tsx:294 | – |
 | shell/flags-loading / flag-hidden-{feature} | flagged items held back / removed + route redirect | `/api/flags` | lib/navFeatures.ts:13-66; NavFeatureGate.tsx | nav-feature-gate |
-| shell/route-loading | content skeleton | transition | app/(shell)/loading.tsx | shell-loading |
+| shell/route-loading | the route's own skeleton | transition | app/(shell)/<route>/loading.tsx | `<route>-skeleton` |
 | shell/skip-link | "Skip to content" | Tab | ShellFrame.tsx:41 | – |
 | global/error-segment / -root | "Something interrupted us" + 4 headlines, Try again, Report this | render error | app/error.tsx; global-error.tsx; ErrorBoundary.tsx:41 | error-fallback |
-| fab/report | bottom-right "🔔 Report" | always | FloatingActions.tsx | – |
+| fab/report | the rail footer's bug "Report an issue" (above the profile; the top bar's bug in the top-nav layout) | always | SideNav.tsx; ShellActions.tsx | nav-report-issue |
 | modal/report-issue / -toasts | type pills, textarea, ≤5 screenshots, Submit | Report | ReportIssueFlow.tsx:67-124 | – |
-| modal/feedback-global | "What's clicking?" 1–5, chips, textarea | 45s / `?testFeedback=global` | FeedbackFlow.tsx:104 | – |
-| modal/session-feedback-step-0..3 | "How was that session?" 4 steps | leave /learn / `?testFeedback=session` | SessionFeedbackFlow.tsx:99-243 | – |
+| modal/feedback-global | "What's clicking?" 1–5, chips, textarea | 45s, held mid-learning (lib/feedbackPacing.ts) / `?testFeedback=global` | FeedbackFlow.tsx:104 | – |
+| modal/session-feedback-step-0..3 | "How was that session?" 4 steps | leave /learn after a wrap-up / `?testFeedback=session` on /learn | SessionFeedbackFlow.tsx:99-243 | – |
 | modal/disclaimer | "Heads up / Sapling uses AI" | first /learn or /quiz | DisclaimerModal.tsx | – |
 | toast/{default,success,error,warn,info} | top-right stack, 5s | toast.* | ToastProvider.tsx:84-155 | – |
 | toast/achievement-unlock | rarity icon + name | unlock (sidebar layout only) | AchievementUnlockToast.tsx; ShellFrame.tsx:89 | – |

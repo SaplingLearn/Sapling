@@ -39,13 +39,6 @@ import { useLibraryUi } from "./useLibraryUi";
 import { useLibraryUpload } from "./useLibraryUpload";
 import { useRowProps } from "./useRowProps";
 
-/**
- * How long the skeleton holds the page. The content underneath runs its own
- * entrance at 880–900 ms while the skeleton fades at 720 ms, so the two
- * overlap by design rather than being sequenced by a state change.
- */
-const BOOT_MS = 980;
-
 export function Library() {
   const router = useRouter();
   const toast = useToast();
@@ -56,12 +49,6 @@ export function Library() {
   const searchRef = React.useRef<HTMLInputElement>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
   const sectionRef = React.useRef<HTMLDivElement>(null);
-
-  const [booted, setBooted] = React.useState(false);
-  React.useEffect(() => {
-    const t = setTimeout(() => setBooted(true), BOOT_MS);
-    return () => clearTimeout(t);
-  }, []);
 
   const courses = React.useMemo(() => dedupeCourses(data.courses), [data.courses]);
   const courseById = React.useMemo(
@@ -151,7 +138,10 @@ export function Library() {
     if (ids?.length) act.trashDocs(ids);
   }, [ui.dragIds, act]);
 
-  const empty = scope.rows.length + scope.folderItems.length === 0;
+  // Not "empty" before the first read settles: the list is still on its way.
+  // A signed-out visitor has no read to wait for.
+  const ready = !data.loading || (userReady && !userId);
+  const empty = ready && scope.rows.length + scope.folderItems.length === 0;
   const menuDoc = ui.docMenu
     ? scope.source.find(d => d.id === ui.docMenu!.docId)
     : undefined;
@@ -170,16 +160,10 @@ export function Library() {
           upload.pickFiles(files);
         }}
         onScroll={() => { if (ui.docMenu) ui.closeAllMenus(); }}
-        style={{
-          position: "relative", flex: 1, minWidth: 0, display: "grid",
-          gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "auto auto",
-          alignContent: "start", overflowY: "auto", overflowX: "hidden",
-          padding: "0 64px 0 56px", boxSizing: "border-box",
-          background: "#FAF8F3", color: "#1A1814", fontSize: 15, lineHeight: 1.45,
-          WebkitFontSmoothing: "antialiased",
-        }}
+        className="relative flex-1 min-w-0 grid grid-cols-[minmax(0,_1fr)] grid-rows-[auto_auto] [align-content:start] overflow-y-auto overflow-x-hidden pt-0 pr-16 pb-0 pl-14 box-border bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
       >
-        {!booted && <LibrarySkeleton view={ui.view} />}
+        {/* Only until the first documents arrive: a revisit has them cached. */}
+        {data.loading && <LibrarySkeleton view={ui.view} />}
 
         {/**
           * The title, search, scope and view toggle, as one block that
@@ -196,11 +180,7 @@ export function Library() {
           * block's, so the air above the title comes WITH it when it sticks
           * and the background covers the rows passing underneath.
           */}
-        <div style={{
-          gridColumn: 1, gridRow: 1,
-          position: "sticky", top: 0, zIndex: 25,
-          background: "#FAF8F3", paddingTop: 36,
-        }}>
+        <div className="[grid-column:1] [grid-row:1] sticky top-0 z-25 bg-ink-0 pt-9">
           <LibraryHeader
             query={ui.query}
             onQuery={ui.setQuery}
@@ -269,10 +249,7 @@ export function Library() {
         <section
           ref={sectionRef}
           aria-label="Documents"
-          style={{
-            gridColumn: 1, gridRow: 2, position: "relative", display: "flex",
-            flexDirection: "column", minWidth: 0,
-          }}
+          className="[grid-column:1] [grid-row:2] relative flex flex-col min-w-0"
         >
 
           {/* Mounted through its exit: it animates in and out, and the list

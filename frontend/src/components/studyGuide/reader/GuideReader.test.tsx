@@ -45,6 +45,8 @@ vi.mock("@/components/quiz/question/askTurn", () => ({
   ABORTED: Symbol("aborted"),
   openTutorSession: vi.fn(),
   chatWithFallback: vi.fn(),
+  // no failure here is a budget pause (useTutorHandoff.pause.test.tsx covers that)
+  turnPauseOf: () => null,
 }));
 
 import type React from "react";
@@ -141,7 +143,7 @@ describe("what the reader draws", () => {
     expect(screen.getByText("Standard")).toBeInTheDocument();
     expect(screen.getByText("Midterm Exam in 6 days")).toBeInTheDocument();
     expect(screen.getByText("3 sources · about 12 min")).toBeInTheDocument();
-    expect(within(screen.getByTestId("guide-space-bar")).getByText("Loops · Struggling")).toBeInTheDocument();
+    expect(within(screen.getByTestId("guide-space-bar")).getByText("Loops · Getting started")).toBeInTheDocument();
     for (const takeaway of guide.content.takeaways) expect(screen.getByText(takeaway)).toBeInTheDocument();
   });
 
@@ -251,8 +253,8 @@ describe("the outline", () => {
     const loops = screen.getByTestId("guide-outline-s1");
     expect(loops).toHaveAttribute("href", "#guide-section-s1");
     // Written when the student was struggling; they have moved on since.
-    expect(loops).toHaveTextContent("Learning");
-    expect(screen.getByTestId("guide-outline-s4")).toHaveTextContent("Mastered, one line");
+    expect(loops).toHaveTextContent("Developing");
+    expect(screen.getByTestId("guide-outline-s4")).toHaveTextContent("Proficient, one line");
     expect(screen.getByTestId("guide-section-s1")).toHaveAttribute("id", "guide-section-s1");
   });
 });
@@ -261,7 +263,7 @@ describe("the mastered section", () => {
   it("opens as one line and expands to the full section", async () => {
     const user = await open();
     const section = screen.getByTestId("guide-section-s4");
-    expect(within(section).getByText("You have mastered this, so it gets one line.")).toBeInTheDocument();
+    expect(within(section).getByText("You were already strong on this when the guide was written, so it gets one line.")).toBeInTheDocument();
     expect(within(section).getByText("A variable is a name bound to a value.")).toBeInTheDocument();
     expect(screen.getByTestId("guide-prose-s4-i1")).not.toBeVisible();
 
@@ -429,10 +431,10 @@ describe("the check block", () => {
 
     const result = await screen.findByTestId("guide-check-result-s1-i8");
     expect(result).toHaveTextContent("Correct. 0, 2, 4 and 6 pass the test.");
-    expect(result).toHaveTextContent("Loops: Struggling to Learning");
+    expect(result).toHaveTextContent("Loops: Getting started to Developing");
     expect(screen.getByTestId("guide-check-option-s1-i8-b")).toHaveAccessibleName(/correct answer/);
-    expect(screen.getByTestId("guide-outline-s1")).toHaveTextContent("Learning");
-    expect(screen.getByTestId("guide-concept-s1-i7-1")).toHaveTextContent("Learning");
+    expect(screen.getByTestId("guide-outline-s1")).toHaveTextContent("Developing");
+    expect(screen.getByTestId("guide-concept-s1-i7-1")).toHaveTextContent("Developing");
   });
 
   it("leaves mastery out of the result when the tier did not change", async () => {
@@ -443,7 +445,7 @@ describe("the check block", () => {
     await user.click(screen.getByTestId("guide-check-option-s1-i8-b"));
     const result = await screen.findByTestId("guide-check-result-s1-i8");
     expect(result).toHaveTextContent("Correct.");
-    expect(result).not.toHaveTextContent("Struggling to");
+    expect(result).not.toHaveTextContent("Getting started to");
   });
 
   it("restores a stored answer when the guide loads", async () => {
@@ -467,11 +469,11 @@ describe("the check block", () => {
 });
 
 describe("the concept map and the tutor", () => {
-  it("shows each concept's live mastery, and Not Started for one the tree lacks", async () => {
+  it("shows each concept's live mastery, and Not started for one the tree lacks", async () => {
     await open(fixtureGuide({ mastery: { Loops: "struggling", Variables: "mastered" } }));
-    expect(screen.getByTestId("guide-concept-s1-i7-0")).toHaveTextContent("FoundationsVariablesMastered");
-    expect(screen.getByTestId("guide-concept-s1-i7-1")).toHaveTextContent("Struggling");
-    expect(screen.getByTestId("guide-concept-s1-i7-2")).toHaveTextContent("Not Started");
+    expect(screen.getByTestId("guide-concept-s1-i7-0")).toHaveTextContent("FoundationsVariablesProficient");
+    expect(screen.getByTestId("guide-concept-s1-i7-1")).toHaveTextContent("Getting started");
+    expect(screen.getByTestId("guide-concept-s1-i7-2")).toHaveTextContent("Not started");
   });
 
   it("opens the tutor on the selected concept with the chosen prompt", async () => {
@@ -479,21 +481,23 @@ describe("the concept map and the tutor", () => {
     mocks.chatWithFallback.mockResolvedValue("Sure.");
     const user = await open();
     expect(screen.queryByTestId("guide-concept-prompt-s1-i7-0")).not.toBeInTheDocument();
-    expect(within(block("s1-i7")).getByRole("link", { name: "Open in Tree" })).toHaveAttribute("href", "/tree");
+    expect(within(block("s1-i7")).getByRole("link", { name: "Open in graph" })).toHaveAttribute("href", "/dashboard");
 
     await user.click(screen.getByTestId("guide-concept-s1-i7-1"));
 
     expect(within(block("s1-i7")).getByText("Ask the tutor about Loops")).toBeInTheDocument();
-    expect(within(block("s1-i7")).getByRole("link", { name: "Open in Tree" })).toHaveAttribute("href", "/tree?suggest=Loops");
+    expect(within(block("s1-i7")).getByRole("link", { name: "Open in graph" })).toHaveAttribute("href", "/dashboard?suggest=Loops");
     expect(screen.getByTestId("guide-concept-prompt-s1-i7-0")).toHaveTextContent("Explain it a simpler way");
     expect(screen.getByTestId("guide-concept-prompt-s1-i7-1")).toHaveTextContent("Give me another example");
-    expect(screen.getByTestId("guide-concept-prompt-s1-i7-2")).toHaveTextContent("Quiz me on this");
+    // W7.9: quizzing is the Quiz tool's link now, not a tutor prompt.
+    expect(screen.queryByTestId("guide-concept-prompt-s1-i7-2")).not.toBeInTheDocument();
 
-    await user.click(screen.getByTestId("guide-concept-prompt-s1-i7-2"));
+    await user.click(screen.getByTestId("guide-concept-prompt-s1-i7-1"));
 
     await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/learn?resume=sid-1"));
-    expect(mocks.openTutorSession).toHaveBeenCalledWith("u1", "Loops", "course-cs101", expect.any(AbortSignal));
-    expect(mocks.chatWithFallback.mock.calls[0][0]).toMatchObject({ sid: "sid-1", userId: "u1", message: "Quiz me on Loops." });
+    // #866 K01: a guide ask opens with the guide origin (the loop teaches at once)
+    expect(mocks.openTutorSession).toHaveBeenCalledWith("u1", "Loops", "course-cs101", expect.any(AbortSignal), { guide: true });
+    expect(mocks.chatWithFallback.mock.calls[0][0]).toMatchObject({ sid: "sid-1", userId: "u1", message: "Give me another example of Loops." });
   });
 
   it("closes the prompts", async () => {
@@ -519,6 +523,7 @@ describe("the concept map and the tutor", () => {
       "Control flow and functions",
       "course-cs101",
       expect.any(AbortSignal),
+      { guide: true },
     );
     const { message } = mocks.chatWithFallback.mock.calls[0][0];
     expect(message).toContain("My question: Why does a loop stop?");
@@ -591,7 +596,9 @@ describe("the menu", () => {
     expect(mocks.patchGuide).toHaveBeenCalledWith("u1", GUIDE_ID, { saved: true });
     expect(saved).toHaveTextContent("Saved to Library");
     expect(saved).toHaveTextContent("Open it there");
-    expect(saved).toHaveAttribute("href", "/library");
+    // The Study Guides home with Saved on lists saved guides; the Library
+    // no longer does (#717).
+    expect(saved).toHaveAttribute("href", "/study/guide?saved=1");
     expect(screen.queryByTestId("guide-menu-save")).not.toBeInTheDocument();
   });
 

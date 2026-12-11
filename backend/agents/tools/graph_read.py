@@ -21,11 +21,29 @@ from db.connection import table
 from services import prompt_dimensions
 from services.academics import user_offering_ids_for_course
 from services.tool_signals import Expect, report_empty_result_async
+from learning.bkt import stored_score
 
 logger = logging.getLogger(__name__)
 
 
 # ── read_concepts_for_user ────────────────────────────────────────────────
+
+
+#: Upper bounds on what the MODEL may ask the read tools for (P4I). The
+#: arguments are model-chosen, so a prompt-injected "limit=100000" or a list of
+#: every concept name would otherwise widen the read and the tokens handed back
+#: (own data only; the turn's UsageLimits still apply). Route and quiz callers
+#: of the pure functions are not capped.
+MAX_TOOL_ROWS = 50
+MAX_SEED_CONCEPTS = 20
+
+
+def _clamp(value, upper: int) -> int:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(n, upper))
 
 
 class ConceptMastery(BaseModel):
@@ -78,7 +96,7 @@ async def read_concepts_for_user(
     return [
         ConceptMastery(
             concept_name=r.get("concept_name") or "",
-            mastery=float(r.get("mastery_score") or 0.0),
+            mastery=stored_score(r.get("mastery_score")),
             last_reviewed_at=r.get("last_studied_at"),
         )
         for r in rows
@@ -128,7 +146,7 @@ async def read_concepts_for_user_tool(
         ),
         payload={"course_id": ctx.deps.course_id},
     )
-    n = max(0, int(limit))
+    n = _clamp(limit, MAX_TOOL_ROWS)
     # #150 (PR #471 review): concept names are student-derived text — the
     # seed block neutralizes them and this sibling surface must too.
     return [
@@ -338,7 +356,8 @@ async def read_graph_neighborhood_tool(
     from services.prompt_safety import neutralize_delimiters
 
     hood = await resolve_retrieval(ctx.deps).graph_neighborhood(
-        ctx.deps.user_id, ctx.deps.course_id, concepts, limit=limit
+        ctx.deps.user_id, ctx.deps.course_id, list(concepts)[:MAX_SEED_CONCEPTS],
+        limit=_clamp(limit, MAX_TOOL_ROWS),
     )
     # #150 (PR #471 review): student-derived concept names, same
     # neutralization as the seed block and the mastery reader above.

@@ -1,0 +1,22 @@
+### P3-S7 (AUD-P3-04): a moved document stays in the old course's pool
+## under db_user_scope=off (production's mode), 2026-12-03T11:03:09Z
+documents: id | offering_id | course_id | index_status
+sec-canary-doc-shared | rich-off-cs101-s26 | rich-course-cs101 | indexed
+>>> PATCH /api/documents/doc/sec-canary-doc-shared   as rich-user-active   body: {"user_id": "rich-user-active", "course_id": "rich-course-math210"}
+HTTP/1.1 200 OK
+{"id":"sec-canary-doc-shared","user_id":"rich-user-active","offering_id":"rich-off-math210-s26","file_name":"SECCANARY-doc-shared-file-bee33fca.pdf","category":"lecture_notes","summary":"OVrqHDtnY86Q…<ciphertext>","concept_notes":"o1ztV4D7…<ciphertext>",…}
+      (the response is the raw row: summary, concept_notes and extracted_text come back as ciphertext. AUD-P4-03)
+sec-canary-doc-shared | rich-off-math210-s26 | rich-course-math210 | indexed        <- moved, not re-queued
+-- the CS101 classmate still retrieves the moved document's chunks under CS101:
+match_course_chunks(<vec>, 30, 'CS101', 'rich-user-second'):
+a30c5735f67d | CS101 | sec-user-deleted | shared | sec-canary-doc-deleted
+92a478bb4d22 | CS101 | rich-user-active | shared | sec-canary-doc-shared
+bf46cb317b6f | CS101 | rich-user-active | shared | sec-canary-doc-shared            <- sourced chunk of a MATH210 document
+-- and the new course's pool has nothing of it: select count(*) from course_chunks where course_id = 'MATH210' -> 0
+-- moved back: PATCH ... {"course_id": "rich-course-cs101"} -> 200, offering_id rich-off-cs101-s26
+## under db_user_scope=enforce the same PATCH never lands (AUD-P4-02), 2026-12-03T10:52:17Z
+>>> PATCH /api/documents/doc/sec-canary-doc-shared   as rich-user-active   body: {"user_id": "rich-user-active", "course_id": "rich-course-math210"}
+HTTP/1.1 404 Not Found
+{"detail":"Not found","request_id":"e18c5a75-073e-4a6f-a891-2d673d5bbcf8"}
+sec-canary-doc-shared | rich-off-cs101-s26 | rich-course-cs101 | indexed            <- unchanged
+backend log: 2026-12-03 10:52:17,913 [WARNING] sapling.db_scope: db_user_scope.divergence event=db.rls_denied kind=denied mode=enforce method=PATCH route=/api/documents/doc/{document_id} target=documents op=update status=403 code=42501 request_id=e18c5a75-… user=rich-user-active

@@ -1,34 +1,27 @@
 "use client";
 
 import React from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
+import { ReportIssueFlow } from "./ReportIssueFlow";
 import { SaplingWordmark } from "./SaplingWordmark";
 import { useUser } from "@/context/UserContext";
+import { useScreenPrefetch } from "@/lib/useScreenPrefetch";
+import { useRetentionDue } from "@/context/RetentionDueContext";
 import type { NavItem } from "@/lib/navFeatures";
 import { useVisibleNavSections } from "@/lib/useNavSections";
+import { RETENTION_NAV_HREF, RetentionDueDot } from "./RetentionDueDot";
 import { STUDY_TOOL_PATHS } from "@/lib/toolHrefs";
+import { cn } from "@/lib/cn";
+import { SAPLING_SYMBOL_SRC, saplingSymbolWidth } from "@/lib/saplingSymbol";
 
 type Entry = NavItem;
 
 export const SIDE_NAV_EXPANDED = 200;
 export const SIDE_NAV_COLLAPSED = 64;
-const COLLAPSE_KEY = "sapling_sidenav_collapsed";
-
-/* Row rhythm. 44px is the WCAG comfort target and this rail used to sit there,
-   but a desktop-only sidebar carrying 12 destinations reads as a wall at that
-   pitch. 38px is the dense-desktop value: still above the 36px floor we hold
-   ourselves to on a pointer-first surface, and ~15% tighter per row once the
-   1px gap is counted. Never take NAV_ITEM_MIN_HEIGHT below 36. */
-const NAV_ITEM_MIN_HEIGHT = 38;
-const NAV_GAP = 1;
-
-/* Horizontal inset shared by every horizontal rule in the rail — the collapsed
-   group separators and the Settings/Admin rule — so they read as one line
-   family instead of three different indents. */
-const RULE_INSET = 8;
 
 /* Collapse/expand geometry.
  *
@@ -46,8 +39,7 @@ const ICON_SIZE = 15;
 /* Logo slot: the wordmark's height at 112px wide; the collapsed-rail symbol
    is drawn at that same height (its own aspect sets the width). */
 const LOGO_SLOT_HEIGHT = 34;
-const SAPLING_SYMBOL_SRC = "/design/sapling/originals/logo-symbol.svg";
-const SYMBOL_WIDTH = Math.round(LOGO_SLOT_HEIGHT * (258.58 / 366.39));
+const SYMBOL_WIDTH = saplingSymbolWidth(LOGO_SLOT_HEIGHT);
 const ROW = {
   wide: { inset: 0, padX: 12 },
   narrow: { inset: 0, padX: (RAIL_INNER_NARROW - ICON_SIZE) / 2 },
@@ -55,7 +47,16 @@ const ROW = {
 /* Wide-rail group header slot: space above the label, the label's line, and
    space below it before the first row. Kept tight so the groups read as one
    list with light dividers, not as separate blocks. */
-const HEADER = { above: 12, line: 14, below: 6 };
+const HEADER = { above: 12, line: 17, below: 6 };
+/* Narrow-rail header slot: room for the group hairline with even space around it. */
+const RULE_SLOT_HEIGHT = 29;
+/* A row's vertical padding (6px) and the rail's (16px). */
+const ROW_PAD_Y = "var(--sp-3)";
+const RAIL_PAD_Y = "var(--sp-8)";
+/* The profile block's avatar, px; the narrow rail centres it like an icon. */
+const AVATAR_SIZE = 30;
+/* A fade in waits this beat (see `fade`); a fade out never waits. */
+const FADE_IN_DELAY = "90ms";
 
 const GEOMETRY_TRANSITION =
   "margin var(--dur) var(--ease), padding var(--dur) var(--ease), height var(--dur) var(--ease)";
@@ -65,7 +66,10 @@ function rowGeometry(collapsed: boolean): React.CSSProperties {
   return {
     marginLeft: r.inset,
     marginRight: r.inset,
-    padding: `6px ${r.padX}px`,
+    paddingTop: ROW_PAD_Y,
+    paddingBottom: ROW_PAD_Y,
+    paddingLeft: r.padX,
+    paddingRight: r.padX,
     overflow: "hidden",
   };
 }
@@ -77,7 +81,7 @@ function fade(collapsed: boolean): React.CSSProperties {
   return {
     opacity: collapsed ? 0 : 1,
     whiteSpace: "nowrap",
-    transition: `opacity var(--dur-fast) var(--ease) ${collapsed ? "0ms" : "90ms"}`,
+    transition: `opacity var(--dur-fast) var(--ease) ${collapsed ? "0ms" : FADE_IN_DELAY}`,
   };
 }
 
@@ -100,50 +104,175 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(href + "/");
 }
 
-function useCollapsed(): [boolean, (v: boolean) => void] {
-  const [collapsed, setCollapsed] = React.useState(false);
-  React.useEffect(() => {
-    try { setCollapsed(localStorage.getItem(COLLAPSE_KEY) === "1"); } catch {}
+/* Hover: a pointer resting on the rail this long opens it (a cursor passing
+ * over on its way to the page's left edge does not), and one that leaves an
+ * opened-by-hover rail closes it after this grace, so a brief slip off the
+ * edge does not snap it shut. */
+export const HOVER_OPEN_MS = 120;
+export const HOVER_CLOSE_MS = 250;
+
+type OpenedBy = "hover" | "toggle";
+
+/* The shell's nav (ShellFrame.tsx): always the icon rail, and opening it
+ * floats it over the page rather than pushing the page aside.
+ * Open is not a stored preference (a nav left open would cover the
+ * page for good). Hovering opens it and leaving closes it; the toggle opens
+ * it until Escape, a press outside the nav, or a navigation. A navigation
+ * ends it for good: coming back to the path it was opened on does not
+ * reopen it. Touch never counts as hover (a tap is a press, not a rest). */
+function useFloatingOpen(pathname: string, rail: React.RefObject<HTMLElement | null>) {
+  const [state, setState] = React.useState<{ open: boolean; path: string; by: OpenedBy }>({ open: false, path: pathname, by: "toggle" });
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimer = React.useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
   }, []);
-  const update = (v: boolean) => {
-    setCollapsed(v);
-    try { localStorage.setItem(COLLAPSE_KEY, v ? "1" : "0"); } catch {}
+  // A new path closes it. Adjusted while rendering (React's pattern for
+  // state that follows a prop), so no frame is drawn open on the new page.
+  if (state.path !== pathname) setState({ open: false, path: pathname, by: "toggle" });
+  const open = state.open && state.path === pathname;
+  // A pending hover open or close belongs to the page it started on.
+  React.useEffect(() => clearTimer, [pathname, clearTimer]);
+  React.useEffect(() => {
+    if (!open) return;
+    const close = () => setState((s) => ({ ...s, open: false }));
+    const onDown = (e: PointerEvent) => {
+      if (!rail.current?.contains(e.target as Node)) close();
+    };
+    // Escape with focus anywhere outside the rail (the rail's own handler
+    // takes it inside). Not when something above the page already took it
+    // (a menu, a select's list: they prevent the default) or a modal is open.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      close();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, rail]);
+  const setOpen = (v: boolean) => {
+    clearTimer();
+    setState({ open: v, path: pathname, by: "toggle" });
   };
-  return [collapsed, update];
+  const hover = {
+    onPointerEnter: (e: React.PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      clearTimer();
+      if (open) return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        setState({ open: true, path: pathname, by: "hover" });
+      }, HOVER_OPEN_MS);
+    },
+    onPointerLeave: (e: React.PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      clearTimer();
+      if (!open || state.by !== "hover") return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        setState((s) => (s.by === "hover" ? { ...s, open: false } : s));
+      }, HOVER_CLOSE_MS);
+    },
+  };
+  return { open, setOpen, hover };
 }
 
-export function SideNav() {
-  const pathname = usePathname() || "/";
-  const { userName, avatarUrl, isAdmin, isAuthenticated } = useUser();
-  const [collapsed, setCollapsed] = useCollapsed();
+/* Floating: over its fixed 64px slot. Closed it is the frame's own edge (no
+   corners); open it is a panel 8px inside the window, like the page. Never a
+   shadow: it would fall on the frame around the panel (the same fill) as a
+   darker band that slides while the rail opens and closes. */
+const RAIL_FLOATING =
+  "absolute bg-sidenav-bg flex flex-col gap-px overflow-hidden [transition:width_var(--dur)_var(--ease),_min-width_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_inset_var(--dur)_var(--ease),_border-radius_var(--dur)_var(--ease)]";
+
+/** The rail's state and outer attributes: closed it is the rail, open it
+ *  floats over the page until it is closed again. */
+function useRail(pathname: string, ref: React.RefObject<HTMLElement | null>) {
+  const { open, setOpen, hover } = useFloatingOpen(pathname, ref);
+  const collapsed = !open;
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape" || collapsed) return;
+    e.stopPropagation();
+    setOpen(false);
+  };
+  return {
+    collapsed,
+    setCollapsed: (v: boolean) => setOpen(!v),
+    className: cn(RAIL_FLOATING, collapsed ? "inset-y-0 left-0 rounded-none" : "inset-y-2 left-2 rounded-md"),
+    attrs: { "data-floating": collapsed ? "closed" : "open", onKeyDown, ...hover },
+    expanded: !collapsed,
+  };
+}
+
+/**
+ * The rail as the landing page's recording of the app plays it (landing-v5
+ * reel/DashboardRecording), on a sample student: it stands on the page the
+ * recording says, under that student's name, and a destination tells the
+ * recording instead of the router. Nothing is prefetched or read for it,
+ * and it shows at every width (a phone's picture of the desktop app).
+ */
+export type NavRecording = {
+  pathname: string;
+  userName: string;
+  onNavigate: (href: string) => void;
+};
+
+/** A link's props in a recording: no prefetch, and a press goes to the
+ *  recording (the link itself never navigates). */
+function recorded(recording: NavRecording | undefined, href: string) {
+  if (!recording) return {};
+  return {
+    prefetch: false,
+    onClick: (e: React.MouseEvent) => {
+      e.preventDefault();
+      recording.onNavigate(href);
+    },
+  };
+}
+
+/** Who the rail is for and where it stands: the signed-in student on the
+ *  route, or a recording's sample student on the recording's page (no
+ *  avatar, never an admin, nothing due). */
+function useNavSubject(recording: NavRecording | undefined) {
+  const here = usePathname() || "/";
+  const user = useUser();
+  const { due } = useRetentionDue();
+  if (recording) {
+    return {
+      pathname: recording.pathname, userName: recording.userName, avatarUrl: null,
+      isAdmin: false, isAuthenticated: true, retentionDue: false, recorded: "" as const,
+    };
+  }
+  return {
+    pathname: here, userName: user.userName, avatarUrl: user.avatarUrl,
+    isAdmin: user.isAdmin, isAuthenticated: user.isAuthenticated, retentionDue: due, recorded: undefined,
+  };
+}
+
+export function SideNav({ recording }: { recording?: NavRecording } = {}) {
+  const { pathname, userName, avatarUrl, isAdmin, isAuthenticated, retentionDue, recorded: isRecorded } = useNavSubject(recording);
+  const railRef = React.useRef<HTMLElement | null>(null);
+  const rail = useRail(pathname, railRef);
+  const { collapsed, setCollapsed } = rail;
   const sections = useVisibleNavSections();
   const settingsActive = isActive(pathname, "/settings");
+  const [reportOpen, setReportOpen] = React.useState(false);
 
   const width = collapsed ? SIDE_NAV_COLLAPSED : SIDE_NAV_EXPANDED;
 
-  return (
+  const nav = (
     <aside
+      ref={railRef}
       role="navigation"
       aria-label="Primary"
       // Hook for the pre-hydration mobile guard in globals.css (#110).
       data-app-sidenav=""
-      style={{
-        width,
-        minWidth: width,
-        height: "100%",
-        background: "var(--sidenav-bg)",
-        borderRadius: "0 var(--r-lg) var(--r-lg) 0",
-        position: "relative",
-        zIndex: 1,
-        padding: `16px ${collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide}px`,
-        display: "flex",
-        flexDirection: "column",
-        gap: NAV_GAP,
-        // The rail itself never scrolls: only the destinations region below
-        // does, so the account footer stays pinned at the bottom.
-        overflow: "hidden",
-        transition: "width var(--dur) var(--ease), min-width var(--dur) var(--ease), padding var(--dur) var(--ease)",
-      }}
+      data-recorded={isRecorded}
+      {...rail.attrs}
+      className={rail.className} style={{ width, minWidth: width, paddingTop: RAIL_PAD_Y, paddingBottom: RAIL_PAD_Y, paddingLeft: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide, paddingRight: collapsed ? RAIL_PAD_X.narrow : RAIL_PAD_X.wide }}
     >
       {/* Wide: the wordmark. Narrow: the Sapling symbol, centred. The two
           cross-fade in one fixed-height slot so nothing below shifts, and the
@@ -152,23 +281,15 @@ export function SideNav() {
         href="/dashboard"
         aria-label="Sapling — home"
         data-sidenav-logo=""
-        style={{
-          position: "relative",
-          display: "block",
-          height: LOGO_SLOT_HEIGHT,
-          paddingBottom: 14,
-          boxSizing: "content-box",
-          overflow: "hidden",
-          borderBottom: "1px solid var(--border)",
-          marginBottom: 8,
-          textDecoration: "none",
-        }}
+        {...recorded(recording, "/dashboard")}
+        className="relative block pb-3.5 box-content overflow-hidden border-b border-b-border mb-2 no-underline" style={{ height: LOGO_SLOT_HEIGHT }}
       >
         <SaplingWordmark
           width={112}
           decorative
           tone="light"
-          style={{ position: "absolute", left: 6, top: 0, ...fade(collapsed) }}
+          className="absolute left-1.5 top-0"
+          style={fade(collapsed)}
         />
         <img
           src={SAPLING_SYMBOL_SRC}
@@ -178,19 +299,7 @@ export function SideNav() {
           width={SYMBOL_WIDTH}
           height={LOGO_SLOT_HEIGHT}
           draggable={false}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: (RAIL_INNER_NARROW - SYMBOL_WIDTH) / 2,
-            width: SYMBOL_WIDTH,
-            height: LOGO_SLOT_HEIGHT,
-            // The source is brand green; the rail is olive, so render it in
-            // cream like the wordmark.
-            filter: "brightness(0) invert(1)",
-            // Inverse of `fade`: in once the rail is narrow, out at once when it widens.
-            opacity: collapsed ? 1 : 0,
-            transition: `opacity var(--dur-fast) var(--ease) ${collapsed ? "90ms" : "0ms"}`,
-          }}
+          className={cn("absolute top-0 [filter:brightness(0)_invert(1)]", collapsed ? "opacity-100" : "opacity-0", collapsed ? "[transition:opacity_var(--dur-fast)_var(--ease)_90ms]" : "[transition:opacity_var(--dur-fast)_var(--ease)_0ms]")} style={{ left: (RAIL_INNER_NARROW - SYMBOL_WIDTH) / 2, width: SYMBOL_WIDTH, height: LOGO_SLOT_HEIGHT }}
         />
       </Link>
 
@@ -202,16 +311,7 @@ export function SideNav() {
           its content and scroll at all. */}
       <div
         data-sidenav-scroll=""
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: "auto",
-          overflowX: "hidden",
-          scrollbarWidth: "none",
-          display: "flex",
-          flexDirection: "column",
-          gap: NAV_GAP,
-        }}
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-width:none] flex flex-col gap-px"
       >
       {sections.map((section, i) => (
         <React.Fragment key={section.label}>
@@ -222,17 +322,11 @@ export function SideNav() {
               Spacing lives in HEADER. */}
           <div
             aria-hidden={collapsed || undefined}
-            style={{
-              position: "relative",
-              flexShrink: 0,
-              overflow: "hidden",
-              height: collapsed ? (i === 0 ? 0 : 29) : HEADER.above + HEADER.line + HEADER.below,
-              transition: GEOMETRY_TRANSITION,
-            }}
+            className="relative shrink-0 overflow-hidden [transition:margin_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_height_var(--dur)_var(--ease)]" style={{ height: collapsed ? (i === 0 ? 0 : RULE_SLOT_HEIGHT) : HEADER.above + HEADER.line + HEADER.below }}
           >
             <div
-              className="label-micro"
-              style={{ position: "absolute", left: 10, bottom: HEADER.below, lineHeight: `${HEADER.line}px`, ...fade(collapsed) }}
+              className="label-micro absolute left-2.5 bottom-1.5 leading-[17px]"
+              style={{ ...fade(collapsed) }}
             >
               {section.label}
             </div>
@@ -240,16 +334,7 @@ export function SideNav() {
               <div
                 data-sidenav-group-rule=""
                 aria-hidden
-                style={{
-                  position: "absolute",
-                  left: RULE_INSET,
-                  right: RULE_INSET,
-                  top: 18,
-                  height: 1,
-                  background: "var(--border)",
-                  opacity: collapsed ? 1 : 0,
-                  transition: "opacity var(--dur-fast) var(--ease)",
-                }}
+                className={cn("absolute left-2 right-2 top-4.5 h-px bg-border [transition:opacity_var(--dur-fast)_var(--ease)]", collapsed ? "opacity-100" : "opacity-0")}
               />
             )}
           </div>
@@ -259,6 +344,8 @@ export function SideNav() {
               entry={item}
               active={isActive(pathname, item.href)}
               collapsed={collapsed}
+              retentionDue={retentionDue && item.href === RETENTION_NAV_HREF}
+              recording={recording}
             />
           ))}
         </React.Fragment>
@@ -266,22 +353,13 @@ export function SideNav() {
 
       </div>
 
-
-      {/* The account footer — Collapse, Admin and the profile block — sits
+      {/* The account footer — Collapse, Admin, Report and the profile block — sits
           under one full-width rule, the same line as the logo's, so the pair
           frames the rail top and bottom and the account cluster reads as split
           off from the main nav. Pinned: it never scrolls with the list above. */}
       <div
         data-sidenav-footer=""
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: NAV_GAP,
-          flexShrink: 0,
-          marginTop: 4,
-          paddingTop: 10,
-          borderTop: "1px solid var(--border)",
-        }}
+        className="flex flex-col gap-px shrink-0 mt-1 pt-2.5 border-t border-t-border"
       >
       {/* Collapse/expand opens the footer, just under its rule and above the
           account block, and is built like a nav row: panel icon + "Collapse" in the wide rail, the
@@ -291,32 +369,13 @@ export function SideNav() {
       <button
         type="button"
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-expanded={rail.expanded}
         title={collapsed ? "Expand sidebar" : undefined}
         onClick={() => setCollapsed(!collapsed)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          flexShrink: 0,
-          minHeight: NAV_ITEM_MIN_HEIGHT,
-          ...rowGeometry(collapsed),
-          borderRadius: "var(--r-xs)",
-          color: "var(--text-dim)",
-          fontSize: 13,
-          textAlign: "left",
-          transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`,
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.background = NAV_HOVER_BG;
-          e.currentTarget.style.color = "var(--text)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.background = "transparent";
-          e.currentTarget.style.color = "var(--text-dim)";
-        }}
+        {...footerButton(collapsed)}
       >
         <PanelToggleIcon collapsed={collapsed} />
-        <span aria-hidden style={{ flex: 1, ...fade(collapsed) }}>Collapse</span>
+        <span aria-hidden className="flex-1" style={{ ...fade(collapsed) }}>Collapse</span>
       </button>
 
       {isAdmin && (
@@ -327,18 +386,30 @@ export function SideNav() {
         />
       )}
 
+      {/* Report an issue: a footer button like Collapse, right above the
+          profile block. Its dialog renders outside the rail (below), so the
+          rail's own Escape and hover handlers never see it. */}
+      <button
+        type="button"
+        data-testid="nav-report-issue"
+        aria-label={REPORT_LABEL}
+        aria-haspopup="dialog"
+        title={collapsed ? REPORT_LABEL : undefined}
+        onClick={() => setReportOpen(true)}
+        {...footerButton(collapsed)}
+      >
+        <Icon name="bug" size={ICON_SIZE} />
+        <span aria-hidden className="flex-1" style={{ ...fade(collapsed) }}>{REPORT_LABEL}</span>
+      </button>
+
       {/* The profile block carries no rule of its own — the footer's rule
           already opened this cluster, and a second hairline here would box the
           avatar in. The whole block is the Settings button: avatar + name +
           a trailing gear, one link to /settings. */}
       {isAuthenticated && (
-        <div style={{ padding: "10px 0 4px" }}>
+        <div className="pt-2.5 px-0 pb-1">
           <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              width: "100%",
-            }}
+            className="flex items-center w-full"
           >
             <Link
               href="/settings"
@@ -346,22 +417,8 @@ export function SideNav() {
               aria-label="Settings"
               aria-current={settingsActive ? "page" : undefined}
               title={collapsed ? "Settings" : undefined}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                flex: 1,
-                minWidth: 0,
-                // Wide: 12px in. Narrow: centred (computed, so it tweens).
-                padding: `6px ${collapsed ? (RAIL_INNER_NARROW - 30) / 2 : 12}px`,
-                borderRadius: "var(--r-sm)",
-                textAlign: "left",
-                overflow: "hidden",
-                textDecoration: "none",
-                color: settingsActive ? "var(--text)" : "var(--text-dim)",
-                background: settingsActive ? NAV_ACTIVE_BG : "transparent",
-                transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`,
-              }}
+              {...recorded(recording, "/settings")}
+              className={cn("flex items-center gap-2.5 flex-1 min-w-0 rounded-sm text-left overflow-hidden no-underline [transition:background_var(--dur-fast)_var(--ease),_color_var(--dur-fast)_var(--ease),_margin_var(--dur)_var(--ease),_padding_var(--dur)_var(--ease),_height_var(--dur)_var(--ease)]", settingsActive ? "text-text" : "text-text-dim", settingsActive ? "bg-bg-soft" : "bg-transparent")} style={{ paddingTop: ROW_PAD_Y, paddingBottom: ROW_PAD_Y, paddingLeft: collapsed ? (RAIL_INNER_NARROW - AVATAR_SIZE) / 2 : ROW.wide.padX, paddingRight: collapsed ? (RAIL_INNER_NARROW - AVATAR_SIZE) / 2 : ROW.wide.padX }}
               onMouseEnter={(e) => {
                 if (settingsActive) return;
                 e.currentTarget.style.background = NAV_HOVER_BG;
@@ -373,23 +430,16 @@ export function SideNav() {
                 e.currentTarget.style.color = "var(--text-dim)";
               }}
             >
-              <Avatar name={userName || "?"} size={30} img={avatarUrl || undefined} />
-                <div aria-hidden={collapsed || undefined} style={{ minWidth: 0, flex: 1, ...fade(collapsed) }}>
+              <Avatar name={userName || "?"} size={AVATAR_SIZE} img={avatarUrl || undefined} />
+                <div aria-hidden={collapsed || undefined} className="min-w-0 flex-1" style={{ ...fade(collapsed) }}>
                   <div
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 600,
-                      color: "var(--text)",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
+                    className="text-md font-semibold text-text overflow-hidden text-ellipsis whitespace-nowrap"
                   >
                     {userName || "You"}
                   </div>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Account</div>
+                  <div className="text-xs text-text-muted">Account</div>
                 </div>
-                <span aria-hidden style={{ display: "inline-flex", flexShrink: 0, ...fade(collapsed) }}>
+                <span aria-hidden className="inline-flex shrink-0" style={{ ...fade(collapsed) }}>
                   <Icon name="setting" size={ICON_SIZE} />
                 </span>
             </Link>
@@ -399,36 +449,55 @@ export function SideNav() {
       </div>
     </aside>
   );
+
+  // The rail keeps a fixed 64px slot in the row, so opening it never moves
+  // the page. Above the page's own sticky chrome, below popovers.
+  return (
+    <div data-sidenav-slot="" data-recorded={isRecorded} className="relative shrink-0 h-full z-40 w-16">
+      {nav}
+      {reportOpen && createPortal(<ReportIssueFlow open onClose={() => setReportOpen(false)} />, document.body)}
+    </div>
+  );
 }
 
-function NavLink({ entry, active, collapsed }: { entry: Entry; active: boolean; collapsed: boolean }) {
+const REPORT_LABEL = "Report an issue";
+
+/* A footer button (Collapse, Report): built like a nav row — same insets,
+   padding and height as NavLink — icon + label wide, the bare icon narrow. */
+function footerButton(collapsed: boolean): React.ButtonHTMLAttributes<HTMLButtonElement> {
+  return {
+    className: "flex items-center gap-2.5 shrink-0 min-h-9.5 text-md rounded-xs text-text-dim text-left",
+    style: { ...rowGeometry(collapsed), transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}` },
+    onMouseEnter: (e) => {
+      e.currentTarget.style.background = NAV_HOVER_BG;
+      e.currentTarget.style.color = "var(--text)";
+    },
+    onMouseLeave: (e) => {
+      e.currentTarget.style.background = "transparent";
+      e.currentTarget.style.color = "var(--text-dim)";
+    },
+  };
+}
+
+function NavLink({ entry, active, collapsed, retentionDue = false, recording }: {
+  entry: Entry; active: boolean; collapsed: boolean; retentionDue?: boolean; recording?: NavRecording;
+}) {
+  const label = retentionDue ? `${entry.label}, retention check due` : entry.label;
+  // Hover or focus warms the screen's first reads (lib/useScreenPrefetch.ts).
+  // A recording warms nothing: its screens are the recording's own.
+  const warm = useScreenPrefetch();
+  const prefetch = recording ? () => {} : warm;
   return (
     <Link
       href={entry.href}
+      {...recorded(recording, entry.href)}
+      onFocus={() => prefetch(entry.href)}
       data-testid={`nav-link-${entry.href.slice(1)}`}
-      title={collapsed ? entry.label : undefined}
-      aria-label={collapsed ? entry.label : undefined}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 10,
-        // No explicit width: the rail is a flex column, so a row stretches to
-        // the content box on its own and the margins below actually inset it.
-        // `width: 100%` would have added to them and overflowed instead.
-        minHeight: NAV_ITEM_MIN_HEIGHT,
-        // Wide: the pill runs the rail's full width and the icon sits 12px
-        // inside it, on the same line as the avatar below. Narrow: the icon
-        // is centred. See ROW.
-        ...rowGeometry(collapsed),
-        borderRadius: "var(--r-xs)",
-        background: active ? NAV_ACTIVE_BG : "transparent",
-        color: active ? "var(--text)" : "var(--text-dim)",
-        fontWeight: active ? 600 : 400,
-        fontSize: 13,
-        transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`,
-        textDecoration: "none",
-      }}
+      title={collapsed ? label : undefined}
+      aria-label={collapsed || retentionDue ? label : undefined}
+      className="flex items-center gap-2.5 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", background: active ? NAV_ACTIVE_BG : "transparent", color: active ? "var(--text)" : "var(--text-dim)", fontWeight: active ? 600 : 400, transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`, textDecoration: "none" }}
       onMouseEnter={(e) => {
+        prefetch(entry.href);
         if (active) return;
         e.currentTarget.style.background = NAV_HOVER_BG;
         e.currentTarget.style.color = "var(--text)";
@@ -439,10 +508,12 @@ function NavLink({ entry, active, collapsed }: { entry: Entry; active: boolean; 
         e.currentTarget.style.color = "var(--text-dim)";
       }}
     >
-      <span style={{ display: "inline-flex", flexShrink: 0 }}>
+      {/* A126: the dot rides the icon, so the narrow rail shows it too. */}
+      <span className="relative inline-flex shrink-0">
         <Icon name={entry.icon} size={ICON_SIZE} />
+        {retentionDue && <RetentionDueDot testid="nav-retention-due" overlay />}
       </span>
-      <span aria-hidden={collapsed || undefined} style={{ flex: 1, ...fade(collapsed) }}>
+      <span aria-hidden={collapsed || undefined} className="flex-1" style={{ ...fade(collapsed) }}>
         {entry.label}
       </span>
     </Link>
@@ -466,18 +537,13 @@ function PanelToggleIcon({ collapsed }: { collapsed: boolean }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden
-      style={{ flexShrink: 0 }}
+      className="shrink-0"
     >
       <rect x="3" y="3" width="18" height="18" rx="2.5" />
       <path d="M9 3v18" />
       <path
         d="M16 9l-3 3 3 3"
-        style={{
-          transformBox: "fill-box",
-          transformOrigin: "center",
-          transform: collapsed ? "rotate(180deg)" : "none",
-          transition: "transform var(--dur) var(--ease)",
-        }}
+        className={cn("[transform-box:fill-box] origin-center [transition:transform_var(--dur)_var(--ease)]", collapsed ? "[transform:rotate(180deg)]" : "[transform:none]")}
       />
     </svg>
   );

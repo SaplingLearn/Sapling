@@ -19,7 +19,7 @@ from agents.study_guide import (
     mastered_words,
 )
 from agents.topic_checklist import TopicOutline
-from config import get_mastery_tier
+from learning.bkt import tier_for
 from db import local_study_data as data
 from db.local_study_data import guides as guide_builder
 from db.local_study_data import materials as material_builder
@@ -36,6 +36,7 @@ from services.exam_proximity import is_exam
 from services.quiz.distractors import DIGEST_SCHEMA_VERSION
 from services.quiz.wire import _is_wire_question, _strip_answer_key
 from services.study_guides import legacy, verify
+from services.grounding import documents as grounding_documents
 from services.study_guides import materials as guide_materials
 from services.study_guides.plan import SECTION_COUNT, weights
 from services.study_guides.scopes import Scope
@@ -139,7 +140,7 @@ def test_each_class_has_a_tree_across_all_four_tiers(rows):
         nodes = [n for n in rows["graph_nodes"] if n["course_id"] == cls.course_id]
         assert 15 <= len(nodes) <= 25
         assert {n["mastery_tier"] for n in nodes} == TIERS
-        assert all(n["mastery_tier"] == get_mastery_tier(n["mastery_score"]) for n in nodes)
+        assert all(n["mastery_tier"] == tier_for(n["mastery_score"]) for n in nodes)
         for node in nodes:
             # "Never studied" has neither a count nor a date.
             assert (node["times_studied"] == 0) == (node["last_studied_at"] is None)
@@ -315,7 +316,9 @@ def test_sources_materials_and_concepts_resolve_to_seeded_rows(guides, rows):
     for row, content in guides:
         source_ids = [s.id for s in content.sources if s.id != QUIZ_HISTORY_SOURCE]
         assert source_ids == [f"document:{doc_id}" for doc_id in row["material_ids"]] and source_ids
-        for doc_id, source in zip(row["material_ids"], content.sources):
+        # not strict: content.sources also carries QUIZ_HISTORY_SOURCE, which
+        # source_ids above filters out — the material sources lead
+        for doc_id, source in zip(row["material_ids"], content.sources, strict=False):
             assert documents[doc_id]["offering_id"] == row["offering_id"]
             assert source.name == documents[doc_id]["file_name"]
             # A guide cannot be made from a document uploaded after it.
@@ -358,7 +361,7 @@ def _server_text(doc: dict) -> str:
         "concept_notes": encrypt_json(doc["concept_notes"]),
         "extracted_text": encrypt_if_present(doc["extracted_text"]),
     }
-    return guide_materials._unlabelled(stored).text
+    return grounding_documents.opened(stored).body
 
 
 def test_the_text_the_seed_checks_against_is_the_text_the_app_reads(rows):
@@ -547,7 +550,7 @@ def test_no_two_blocks_touch_and_each_is_led_in_by_a_real_paragraph(guides):
     # what stands before it is prose of at least one full paragraph.
     blocks = 0
     for depth, section in _written(guides):
-        for before, item in zip([None, *section.items], section.items):
+        for before, item in zip([None, *section.items], section.items, strict=False):
             if item.type == "prose":
                 continue
             blocks += 1
@@ -589,7 +592,7 @@ def test_in_skim_too_a_sentence_stands_between_every_pair_of_blocks(guides):
     for depth, section in _written(guides):
         shown = [item for item in section.items if item.type != "prose" or item.summary]
         assert shown[0].type == "prose", section.title
-        for before, item in zip(shown, shown[1:]):
+        for before, item in zip(shown, shown[1:], strict=False):
             assert item.type == "prose" or before.type == "prose", (section.title, item.id)
 
 
@@ -854,6 +857,8 @@ def _served(place, rows, monkeypatch) -> dict:
         "payload": {"sources": [{"id": "course-description", "label": "BU course description"}], "assessments": exams},
         "nodes": [n for n in rows["graph_nodes"] if n["course_id"] == place.data.course_id],
     }
+    monkeypatch.setattr(checklist_service, "_enrollment_items", lambda enrollment_id: [
+        a for a in rows["assignments"] if a["enrollment_id"] == enrollment_id])
     enrollment_id = place.enrolled.enrollment_id
     cache = {
         "enrollment_id": enrollment_id,
@@ -865,10 +870,10 @@ def _served(place, rows, monkeypatch) -> dict:
     return checklist_service.present(scope, snapshot, cache, NOW)
 
 
-def _band_ids(topics: list[dict], exam_id: str) -> set[str]:
-    """The hub's `studyModel.conceptIdsForExam`: the graph node of every
-    served topic the outline links to the exam."""
-    return {t["node_id"] for t in topics if t["node_id"] and exam_id in t["assessment_ids"]}
+def _band_ids(served: dict, exam_id: str) -> set[str]:
+    """The hub's `studyModel.conceptIdsForExam`: the served map's concepts
+    for the exam."""
+    return set(served["assessment_concepts"].get(exam_id, []))
 
 
 def test_each_exam_reaches_the_hub_with_its_own_concepts(monkeypatch):
@@ -889,11 +894,12 @@ def test_each_exam_reaches_the_hub_with_its_own_concepts(monkeypatch):
             and 0 <= (date.fromisoformat(a["due_date"]) - today).days <= checklist_service.ASSESSMENT_WINDOW_DAYS
         ]
         assert len(ahead) == 3, place.data.key
-        topics = _served(place, rows, monkeypatch)["topics"]
+        served = _served(place, rows, monkeypatch)
+        topics = served["topics"]
         covered = _coverage(place)
         for exam in ahead:
             want = {node_ids[name] for name in covered[exam["id"]]}
-            assert _band_ids(topics, exam["id"]) == want, exam["title"]
+            assert _band_ids(served, exam["id"]) == want, exam["title"]
         sat = [
             a for a in rows["assignments"]
             if a["id"] in covered and date.fromisoformat(a["due_date"]) < today
@@ -901,9 +907,9 @@ def test_each_exam_reaches_the_hub_with_its_own_concepts(monkeypatch):
         assert sat, place.data.key
         for exam in sat:
             assert not any(a["id"] == exam["id"] for t in topics for a in t["assessments"]), exam["title"]
-            assert _band_ids(topics, exam["id"]) == {node_ids[name] for name in covered[exam["id"]]}, exam["title"]
+            assert _band_ids(served, exam["id"]) == {node_ids[name] for name in covered[exam["id"]]}, exam["title"]
         if place.data.key == "cs101":
-            assert {"rich-pointers", "rich-recursion"} <= _band_ids(topics, place.assessment_id("mid2"))
+            assert {"rich-pointers", "rich-recursion"} <= _band_ids(served, place.assessment_id("mid2"))
 
 
 def test_an_exam_the_account_already_has_is_linked_under_its_own_id():

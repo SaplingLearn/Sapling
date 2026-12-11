@@ -6,7 +6,7 @@ import pytest
 
 from db import seed_local_rich
 from e2e_oracles import judges
-from e2e_oracles.gather import _CIPHERTEXT_MANIFEST, _ORPHAN_CHECKS
+from e2e_oracles.gather import _ORPHAN_CHECKS, ciphertext_manifest
 from services.encryption import bind, decrypt
 from tests.integration.conftest import _client_for
 
@@ -75,7 +75,7 @@ def test_personal_account_seed_populates_api_surfaces_and_stays_idempotent(
     for name in tables:
         assert db_conn.execute(f'SELECT * FROM "{name}" ORDER BY id').fetchall() == before[name]
 
-    for name, pk, column in _CIPHERTEXT_MANIFEST:
+    for name, pk, column in ciphertext_manifest():
         rows = db_conn.execute(
             f'SELECT * FROM "{name}" WHERE "{column}" IS NOT NULL',
         ).fetchall()
@@ -95,3 +95,34 @@ def test_owner_email_flag_finds_a_signed_in_account(db_conn, seeded_user, monkey
     uid = seeded_user()
     seed_local_rich.main(["--owner-email", f"{uid}@integration.test"])
     assert db_conn.execute("SELECT count(*) AS n FROM enrollments WHERE user_id = %s", (uid,)).fetchone()["n"] == 5
+
+
+def test_showcase_overlay_then_a_rich_reseed_is_idempotent(db_conn, monkeypatch):
+    """The two-seed round trip #610 broke, against the real database.
+
+    `db/seed_showcase.py` renames the rich seed's rooms AND their invite codes
+    for the /gallery captures. The rich seed used to upsert rooms
+    ON CONFLICT (invite_code) while `rooms.id` is the primary key, so the next
+    rich seed matched no row under the renamed code, fell through to an INSERT
+    and collided on `rooms_pkey`: PostgREST 409, `db/connection.py` raised, and
+    `e2e-up` aborted with "rich seed failed". The autouse reset has already
+    seeded the baseline, so this runs seed #2 by hand.
+    """
+    from db import seed_showcase
+
+    monkeypatch.setenv("APP_ENV", "local")
+    before = db_conn.execute(
+        "SELECT id, name, invite_code FROM rooms ORDER BY id",
+    ).fetchall()
+    assert [row["invite_code"] for row in before] == ["RICH-LOUNGE", "RICH-CS101"]
+
+    seed_showcase.overlay_rooms()
+    overlaid = db_conn.execute("SELECT invite_code FROM rooms ORDER BY id").fetchall()
+    assert [row["invite_code"] for row in overlaid] == ["LATE-NIGHT", "CS101-FALL"]
+
+    seed_local_rich.main()  # the write that used to 409 on rooms_pkey
+
+    after = db_conn.execute(
+        "SELECT id, name, invite_code FROM rooms ORDER BY id",
+    ).fetchall()
+    assert after == before, "the rich seed must restore its own rooms, not duplicate them"

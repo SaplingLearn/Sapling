@@ -2,7 +2,8 @@
 backend/services/quiz/grounding.py — moved from routes/quiz.py (#118).
 
 Course-material grounding for generation: the course row, BU code,
-catalog + RAG chunks, the E8 uncovered report and the E6 do-not-repeat
+catalog + RAG chunks (read through `services/grounding`, the one base every
+generator reads from), the E8 uncovered report and the E6 do-not-repeat
 block.
 
 Function bodies are verbatim from the route; names (leading
@@ -11,13 +12,10 @@ underscores included) are unchanged, and routes/quiz.py re-exports them.
 import logging
 from typing import NamedTuple
 
-from db.connection import pg_quote_value, table
-from services import events_service
-from services.quiz.repetition import RecentQuestion
-from services.rag_service import retrieve_chunks_detailed, format_rag_context
-# The catalog read is the tutor's (services/tutor/course.py), reached through
-# the tutor package's __init__ like any cross-domain import (#118).
-from services.tutor import _get_catalog_chunk
+from db.connection import table
+from services import events_service, grounding
+from services.quiz_v2 import RecentQuestion
+from services.rag_service import format_rag_context
 
 # Log records keep the name they had in routes/quiz.py before the #118 split:
 # the move must not change what an operator (or a caplog test) filters on.
@@ -139,6 +137,12 @@ class CourseMaterial(NamedTuple):
     #: That is a claim about data we never read. Same reasoning as
     #: `resolution_failed`, one layer down.
     retrieval_failed: bool = False
+    #: The retrieved document chunks in `block`, as {"id", "text"} passages:
+    #: what the A124 blind solve reads when the quiz item gates check a
+    #: generated question (learning-loop spec §13 A145). Carried, never sent:
+    #: the prompt is `block`. The catalog is no passage (it describes the
+    #: course, not the concept).
+    passages: tuple = ()
 
     @property
     def chunk_count(self) -> int:
@@ -172,62 +176,10 @@ _EMPTY_MATERIAL = CourseMaterial()
 _UNKNOWN_MATERIAL = CourseMaterial(resolution_failed=True)
 
 
-# k for concept-scoped retrieval. Named because E8 reports it and the audit's
-# proposed budget wants to trim it from 5 to 4 once the numbers are measured
-# (F6) rather than estimated.
-_RAG_K = 5
-
-
-def _course_chunk_coverage(bu_code: str, user_id: str | None) -> int | None:
-    """How many chunks are indexed for this course, or None if unknown.
-
-    Cheap: PostgREST's exact count with a one-row window — never pulls the
-    table. Only called when retrieval returned nothing, so the common
-    (grounded) path pays for no extra query at all.
-
-    A count of 0 is only reported when it is TRUSTWORTHY.
-    `select_with_count` returns `total = 0` both for a genuinely empty table
-    and for a missing or unparseable `Content-Range` header
-    (db/connection.py) — and those two mean opposite things here. Reporting a
-    degraded count as 0 would have E8 assert "this course has nothing
-    indexed" about a course that may be fully indexed, destroying the exact
-    distinction the reason taxonomy exists to draw. So a zero count with rows
-    actually returned is treated as unknown.
-    """
-    # Scoped to what THIS student could actually retrieve (#629). An unscoped
-    # count would report a course as covered on the strength of rows the
-    # reader is not allowed to see, which sends E8's grounding diagnosis the
-    # wrong way for precisely the students the privacy filter applies to.
-    # `uploader_id` rather than the contributor ledger: this is a diagnostic
-    # counter, and a shared row that an opt-out later flipped private can be
-    # reachable via the ledger while not counted here. Undercounting a
-    # diagnostic is the acceptable direction; a join per quiz is not.
-    filters: dict = {"course_id": f"eq.{bu_code}"}
-    if user_id:
-        # `pg_quote_value`: inside a logic tree a bare operand ends at the
-        # first comma or paren, so an id carrying either would reshape the
-        # filter rather than error.
-        filters["or"] = (
-            f"(visibility.eq.shared,uploader_id.eq.{pg_quote_value(user_id)})"
-        )
-    else:
-        filters["visibility"] = "eq.shared"
-    try:
-        rows, total = table("course_chunks").select_with_count(
-            "id", filters=filters, limit=1,
-        )
-        if total == 0 and rows:
-            logger.warning(
-                "quiz: course-chunk count came back 0 while rows exist for "
-                "course_code=%s — treating coverage as unknown", bu_code,
-            )
-            return None
-        return total
-    except Exception:
-        logger.warning(
-            "quiz: course-chunk coverage read failed for course_code=%s", bu_code,
-        )
-        return None
+# k for concept-scoped retrieval (the grounding base's quiz profile). Named
+# because E8 reports it and the audit's proposed budget wants to trim it from
+# 5 to 4 once the numbers are measured (F6) rather than estimated.
+_RAG_K = grounding.profiles.QUIZ_K
 
 
 def _course_material(
@@ -237,15 +189,20 @@ def _course_material(
     course: CourseRow | None = None,
     user_id: str | None = None,
 ) -> CourseMaterial:
-    """Best-effort catalog + document-chunk context for a concept.
+    """Best-effort catalog + document-chunk context for a concept, read
+    through the grounding base (`grounding.profiles.quiz_passages`: the
+    catalog block, `_RAG_K` passages, coverage counted when none came back).
 
     Returns an empty CourseMaterial if nothing is available (no course, no
-    bu_code, no chunks) or if retrieval raises — grounding must never break
-    quiz generation. A course_code read that FAILED is reported as such
-    (`resolution_failed`) rather than as an absent bu_code, so E8 can tell
-    "we could not look" from "there is nothing to look up".
+    bu_code, no chunks); a failed retrieval is reported, never raised —
+    grounding must never break quiz generation. A course_code read that
+    FAILED is reported as such (`resolution_failed`) rather than as an absent
+    bu_code, so E8 can tell "we could not look" from "there is nothing to
+    look up".
 
-    `course` injects a `courses` row the caller already read (see `CourseRow`).
+    `course` injects a `courses` row the caller already read (see
+    `CourseRow`); the resolved code is handed to the base, so the row is read
+    once.
 
     `user_id` is the READER (#629). Shared course rows plus this student's own
     uploads; omitting it asks for shared rows only, which is fail-closed but
@@ -255,44 +212,35 @@ def _course_material(
     bu_code = lookup.code
     if not bu_code:
         return _UNKNOWN_MATERIAL if lookup.failed else _EMPTY_MATERIAL
-    blocks: list[str] = []
-    try:
-        catalog = _get_catalog_chunk(bu_code)
-    except Exception:
-        catalog = ""
-    if catalog:
-        blocks.append("COURSE CATALOG (official BU course data):\n\n" + catalog)
-    # `_detailed` because [] alone cannot say whether retrieval ran: it is
-    # both "nothing matched" and "the index was unreachable". E8 reports on
-    # that difference, so it has to be carried rather than inferred.
-    retrieval = retrieve_chunks_detailed(
-        concept_name, course_id=bu_code, k=_RAG_K, user_id=user_id
+    # The base retrieves through `retrieve_chunks_detailed`, because [] alone
+    # cannot say whether retrieval ran: it is both "nothing matched" and "the
+    # index was unreachable", and E8 reports on that difference. It also drops
+    # a retrieved chunk that only repeats the catalog block.
+    found = grounding.read_passages(
+        user_id, grounding.profiles.quiz_passages(concept_name),
+        course_code=bu_code, feature=grounding.profiles.QUIZ,
     )
-    chunks = retrieval.chunks
-    # Drop any retrieved chunk that merely repeats the catalog block already
-    # injected above — catalog chunks share the course_chunks store and can
-    # rank into the semantic results, which would send the same
-    # course-description text to the model twice (wasted prompt tokens).
-    if catalog:
-        catalog_norm = catalog.strip()
-        chunks = [c for c in chunks if (c.get("chunk_text") or "").strip() != catalog_norm]
-    rag_block = format_rag_context(chunks)
+    blocks: list[str] = []
+    if found.catalog:
+        blocks.append("COURSE CATALOG (official BU course data):\n\n" + found.catalog)
+    rag_block = format_rag_context([
+        {"chunk_text": p.text, "similarity": p.similarity if p.similarity is not None else 0}
+        for p in found.passages
+    ])
     if rag_block:
         blocks.append(rag_block)
-    # Ids are what make a stored question traceable back to its source. Rows
-    # without one are still usable as prompt text, so they are kept in the
-    # block and simply absent from the provenance list.
-    chunk_ids = tuple(
-        str(c.get("id")) for c in chunks if isinstance(c, dict) and c.get("id")
-    )
     return CourseMaterial(
         block="\n\n".join(blocks),
-        chunk_ids=chunk_ids,
-        k_chunks=len(chunks),
-        has_catalog=bool(catalog),
-        course_chunks=None if chunks else _course_chunk_coverage(bu_code, user_id),
+        # Ids are what make a stored question traceable back to its source. A
+        # passage without one is still prompt text, so it is kept in the block
+        # and simply absent from the provenance list.
+        chunk_ids=tuple(p.id for p in found.passages if p.id),
+        k_chunks=len(found.passages),
+        has_catalog=bool(found.catalog),
+        course_chunks=found.course_chunks,
         bu_code=bu_code,
-        retrieval_failed=retrieval.failed,
+        retrieval_failed=found.failed,
+        passages=tuple({"id": p.id, "text": p.text} for p in found.passages),
     )
 
 

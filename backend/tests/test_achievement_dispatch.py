@@ -24,7 +24,8 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from main import app
-from tests.split_patches import patch_flashcards, patch_social, patch_tutor
+from tests.split_patches import patch_flashcards, patch_social
+
 
 client = TestClient(app)
 
@@ -211,27 +212,6 @@ class TestFlashcardReviewDispatch:
 
 
 # ── routes/learn.py::end_session → session_* + goal_streak ───────────────────
-
-class TestEndSessionDispatch:
-    def test_fires_the_session_trigger_types(self):
-        handles = {"sessions": MagicMock(), "messages": MagicMock()}
-        handles["sessions"].select.return_value = [{
-            "user_id": "u1",
-            "started_at": "2026-07-31T10:00:00+00:00",
-        }]
-        handles["messages"].select.return_value = []
-        with patch_tutor("table", side_effect=_tables(handles)), \
-             patch_tutor("award_xp_safe"), \
-             patch_tutor("touch_streak_safe"), \
-             patch("services.achievement_service.check_achievements",
-                   return_value=[]) as check:
-            r = client.post("/api/learn/end-session",
-                            json={"user_id": "u1", "session_id": "s1"})
-        assert r.status_code == 200
-        assert _fired(check) >= {
-            "login_streak", "session_count", "session_minutes",
-            "session_before_hour", "session_after_midnight", "goal_streak",
-        }
 
 
 # ── routes/social.py message post → room_replies, rooms_active ───────────────

@@ -99,7 +99,9 @@ function designHovers(design: string): Set<string> {
 test.describe("Library + Notes match the design handoff in a browser", () => {
   test("the ported stylesheet is actually live on the Library", async ({ page }) => {
     await page.goto("/library");
-    await expect(page.getByTestId("library-search")).toBeVisible({ timeout: 30_000 });
+    // The visible one: on a cold first load Next can keep an earlier /library
+    // mounted but hidden beside it, which a bare testid makes a strict-mode clash.
+    await expect(page.getByTestId("library-search").filter({ visible: true })).toBeVisible({ timeout: 30_000 });
 
     // `library-notes.css` scopes its resets to `[data-sap-surface]`. If the
     // @import never resolved, or the scope attribute was dropped, the surface
@@ -120,7 +122,9 @@ test.describe("Library + Notes match the design handoff in a browser", () => {
 
   test("every hover state the handoff declares is live in the browser", async ({ page }) => {
     await page.goto("/library");
-    await expect(page.getByTestId("library-search")).toBeVisible({ timeout: 30_000 });
+    // The visible one: on a cold first load Next can keep an earlier /library
+    // mounted but hidden beside it, which a bare testid makes a strict-mode clash.
+    await expect(page.getByTestId("library-search").filter({ visible: true })).toBeVisible({ timeout: 30_000 });
 
     // 1. The rebuild must not invent hover colours: every literal the handoff
     //    declares has to exist as a `.sapHover*` rule in the source.
@@ -129,8 +133,13 @@ test.describe("Library + Notes match the design handoff in a browser", () => {
     const wanted = new Set([
       ...designHovers(LIBRARY_DESIGN), ...designHovers(NOTES_DESIGN),
     ]);
+    // Hovers the handoff declares that now come from a shared component
+    // rather than a `.sapHover*` rule (the same deviation
+    // designCoverage.test.tsx records): the Sort and Type triggers are
+    // ui/SearchFieldMenu since #934, which hovers on --bg-subtle.
+    const NOW_SHARED = new Set(["background:#EDE9E0"]);
     expect(
-      [...wanted].filter(w => !declared.has(w)),
+      [...wanted].filter(w => !declared.has(w) && !NOW_SHARED.has(w)),
       "handoff hover declarations with no .sapHover* rule",
     ).toEqual([]);
 
@@ -138,16 +147,28 @@ test.describe("Library + Notes match the design handoff in a browser", () => {
     //    same values. Reading the CSSOM rather than hovering every element
     //    keeps this off the flaky path: a class whose only instance happens to
     //    be scrolled out or covered would otherwise fail for no design reason.
+    //
+    //    The walk descends into grouping rules. globals.css imports the file
+    //    as `layer(components)`, so in the browser every rule of it sits
+    //    inside ONE top-level `@layer components { … }` block, never at the
+    //    top of a sheet. Each `.sapHover*` rule is recorded under its own
+    //    selector with its own text: a block's `cssText` is the whole block,
+    //    so matching on that finds only the first class in it and would
+    //    "confirm" that class's colour against every other rule's.
     const live = await page.evaluate(() => {
       const out: Record<string, string> = {};
-      for (const sheet of [...document.styleSheets]) {
-        let rules: CSSRule[];
-        try { rules = [...(sheet.cssRules ?? [])]; } catch { continue; }
-        for (const rule of rules) {
-          const text = rule.cssText;
-          const m = /\.(sapHover\w*):hover/.exec(text);
-          if (m) out[m[1]] = text;
+      const walk = (rules: CSSRuleList | undefined) => {
+        for (const rule of [...(rules ?? [])]) {
+          const selector = (rule as CSSStyleRule).selectorText;
+          if (selector) {
+            for (const m of selector.matchAll(/\.(sapHover\w*):hover/g)) out[m[1]] = rule.cssText;
+          }
+          // @layer, @media, @supports, and rules nested in a style rule.
+          walk((rule as CSSGroupingRule).cssRules);
         }
+      };
+      for (const sheet of [...document.styleSheets]) {
+        try { walk(sheet.cssRules); } catch { continue; } // cross-origin sheet; not ours
       }
       return out;
     });

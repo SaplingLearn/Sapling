@@ -116,7 +116,7 @@ describe("a guide that is still being written", () => {
     expect(screen.queryByTestId("guide-generating")).not.toBeInTheDocument();
     expect(screen.getByText("Guide ready.")).toBeInTheDocument();
     expect(screen.getByTestId("guide-block-s2-i2")).toBeInTheDocument();
-    expect(screen.getByTestId("guide-outline-s1")).toHaveTextContent("Struggling");
+    expect(screen.getByTestId("guide-outline-s1")).toHaveTextContent("Getting started");
     expect(screen.getByTestId("guide-block-regenerate-s1-i2")).toBeInTheDocument();
     expect(screen.getByTestId("guide-feedback-yes")).toBeInTheDocument();
   });

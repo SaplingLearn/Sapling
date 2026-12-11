@@ -1,0 +1,56 @@
+@layer components {
+/* One file's five-stage upload bar (UploadStageBar.tsx). */
+.bar {
+  display: flex;
+  gap: var(--sp-2);
+  width: 100%;
+  height: 5px;
+}
+
+.segment {
+  position: relative;
+  flex: 1 1 0;
+  overflow: hidden;
+  border-radius: var(--r-full);
+  background: var(--ink-200);
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--brand-forest-bright);
+  transform-origin: left center;
+  /* The duration is set per move: a quick jump, then a slow creep. */
+  transition-property: transform, background-color;
+  transition-timing-function: ease-out;
+}
+
+/* The stage being worked on: a soft light runs along what is filled. */
+.live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent-fg) 55%, transparent) 50%,
+    transparent 100%
+  );
+  animation: stage-bar-sheen calc(var(--dur-slower) * 2.5) ease-in-out infinite;
+}
+
+.bar[data-status="done"] .fill { background: var(--brand-forest); }
+.bar[data-status="error"] .segment { background: var(--err-soft); }
+.bar[data-status="error"] .fill { background: var(--err); }
+
+@keyframes stage-bar-sheen {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live::after { animation: none; opacity: 0; }
+}
+
+}

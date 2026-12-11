@@ -18,15 +18,16 @@ from fastapi.testclient import TestClient
 from pydantic_ai.exceptions import UsageLimitExceeded, UnexpectedModelBehavior
 
 from main import app
-from tests.db_fakes import fake_table
+from tests.db_fakes import fake_table, with_async_twins
 from tests.split_patches import patch_documents
-from tests.upload_fixtures import docx_bytes, pptx_bytes
-
-client = TestClient(app)
+from tests.upload_fixtures import docx_bytes, pptx_bytes, xlsx_bytes
 
 # #117: the converted handlers run on the async seam; a sync PostgREST call
 # creeping back onto the event loop raises instead of only logging.
-pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
+pytestmark = [pytest.mark.usefixtures("no_sync_db_on_loop")]
+
+client = TestClient(app)
+
 
 
 def _mock_validate_user():
@@ -197,6 +198,49 @@ class TestListDocuments:
         body = {d["id"]: d for d in r.json()["documents"]}
         assert body["d-good"]["concept_notes"] == [{"name": "Concept A", "description": "d"}]
         assert body["d-bad"]["concept_notes"] == []
+
+    def test_concept_notes_carry_graph_node_ids_when_names_match(self):
+        """W8.1c: list stamps concept_notes.node_id from graph_nodes by
+        (course_id, normalized name) so Library can pass conceptIds into
+        libraryNext. One graph_nodes read; unmatched names stay names-only."""
+        docs = [
+            {
+                "id": "d1", "user_id": "u1", "offering_id": "off-1",
+                "file_name": "a.pdf", "category": "lecture_notes",
+                "concept_notes": [
+                    {"name": "Recursion", "description": "d"},
+                    {"name": "Missing", "description": "x"},
+                ],
+            },
+        ]
+        graph_rows = [
+            {"id": "node-rec", "concept_name": "recursion", "course_id": "course-A"},
+            {"id": "node-other", "concept_name": "Recursion", "course_id": "course-B"},
+        ]
+
+        def tables(name):
+            m = fake_table()
+            if name == "documents":
+                m.select.return_value = docs
+            elif name == "graph_nodes":
+                m.select.return_value = graph_rows
+            else:
+                m.select.return_value = []
+            return m
+
+        with (
+            _mock_validate_user(),
+            patch_documents("table", side_effect=with_async_twins(tables)),
+            patch_documents("offering_course_id", return_value="course-A"),
+        ):
+            r = client.get("/api/documents/user/u1")
+
+        assert r.status_code == 200
+        notes = r.json()["documents"][0]["concept_notes"]
+        assert notes[0] == {
+            "name": "Recursion", "description": "d", "node_id": "node-rec",
+        }
+        assert notes[1] == {"name": "Missing", "description": "x"}
 
 # ── DELETE /api/documents/doc/{document_id} ──────────────────────────────────
 
@@ -394,6 +438,23 @@ class TestUploadValidation:
 
         assert r.status_code == 200
 
+    def test_accepts_xlsx_by_extension(self):
+        result = _make_orchestrator_result(category="other")
+        row = {"id": "d4", "file_name": "grades.xlsx"}
+        with (
+            _mock_validate_user(),
+            patch_documents("extract_text_from_file", return_value=_doc_text("xlsx text")) as ocr,
+            patch_documents("process_document", return_value=result),
+            patch_documents("table", return_value=fake_table()) as t,
+        ):
+            t.return_value.select.return_value = []
+            t.return_value.insert.return_value = [row]
+            ct = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            r = _make_upload(filename="grades.xlsx", content_type=ct, content=xlsx_bytes())
+
+        assert r.status_code == 200
+        assert ocr.call_args.args[2] == ct
+
     def test_sync_ocr_failure_returns_422_not_500(self):
         """An extractor exception must surface as a clean 4xx with a friendly
         detail, not a 500 with stack trace leaked through the body."""
@@ -489,7 +550,7 @@ class TestUploadDocumentOrchestrator:
             patch_documents("save_assignments_to_db"),
             patch_documents("apply_graph_update"),
             patch_documents("table", return_value=fake_table()) as t,
-            patch_documents("schedule_document_index") as idx,
+            patch_documents("_index_then_check_items") as idx,
         ):
             t.return_value.select.return_value = []
             t.return_value.insert.return_value = [
@@ -498,9 +559,10 @@ class TestUploadDocumentOrchestrator:
             r = _make_upload(filename="syllabus.pdf")
 
         assert r.status_code == 200
-        # #116: through schedule_document_index, which (flag off) calls
-        # index_document(doc_id) inline — pinned in test_document_upload_jobs.
-        idx.assert_called_once_with("doc-sync-1", "u1")
+        # Learning loop PKG-04: indexing, then check-item drafting, as one
+        # ordered task keyed on the persisted row (index_document inside).
+        idx.assert_called_once()
+        assert idx.call_args.args[:2] == ("doc-sync-1", "u1")
 
     def test_returns_persisted_row_for_lecture_notes(self):
         result = _make_orchestrator_result(
@@ -881,7 +943,9 @@ class TestUploadDocumentStreaming:
                 r.read()
 
         tasks = {task[0]: task[1:] for task in spawn.call_args.args}
-        assert tasks["index_document"] == (documents.schedule_document_index, "stream-1", "u1")
+        # Learning loop PKG-04: the index-then-draft chain, keyed on the row
+        chain = tasks["index_then_check_items"]
+        assert chain[0] is documents._index_then_check_items and chain[1:3] == ("stream-1", "u1")
         assert "index_document_chunks" not in tasks
 
     def test_includes_syllabus_event_when_is_syllabus(self):
@@ -1046,30 +1110,31 @@ class TestUploadDocumentStreaming:
         assert "1 MB" in detail
         assert "15 MB" not in detail
 
-    def test_post_result_persistence_failure_is_terminal_not_double_result(self):
-        """#132 item 11: a persistence failure AFTER the terminal result event
-        emits the terminal error:failed + status:done pair and never a second
-        result.
+    def test_a_failed_save_is_terminal_and_sends_no_result(self):
+        """#132 item 11, as it stands now that the document is saved BEFORE
+        the graph merge (`DocumentSave`, so the attempt that loses a
+        request_id race merges nothing): a failed insert ends the stream with
+        the terminal error:failed + status:done pair, saying the document
+        could not be saved, and no result at all.
 
-        Before the fix, the post-roll block (syllabus save, graph backstop,
-        document insert) shared the pipeline's try/except, so a failed insert
-        re-ran the whole pipeline via the (now-deleted, #151b) legacy
-        fallback: the client saw result → error → result → done, and a second
-        model call was spent on a document that had already been fully
-        processed. Contract: exactly ONE result event, then the same terminal
-        error+done tail the pre-result failure branches use.
+        The contract #132 fixed still holds (never a second result, never a
+        second model run for one upload); a result for a document that was not
+        saved is no longer sent first. Nothing is merged into the graph and
+        no side effect runs for a document that does not exist.
         """
         cls_p, sum_p, cpt_p, syl_p, doc_p = self._mock_agent_runs()
         with (
             _mock_validate_user(),
             patch_documents("extract_text_from_file", return_value=_doc_text("text")),
-            cls_p, sum_p, cpt_p, syl_p, doc_p,
+            cls_p, sum_p, cpt_p, syl_p, doc_p as merge,
             patch_documents(
                 "_persist_document",
                 side_effect=RuntimeError("documents insert blew up"),
             ),
             patch_documents("table", return_value=fake_table()) as t,
             patch_documents("_spawn_post_roll") as spawn,
+            patch_documents("_save_orchestrator_syllabus") as syllabus,
+            patch_documents("_graph_backstop") as backstop,
         ):
             t.return_value.select.return_value = []  # no idempotency cache hit
             with client.stream(
@@ -1082,18 +1147,21 @@ class TestUploadDocumentStreaming:
 
         events = _parse_sse_stream(body)
         types_steps = [(e["event"], json.loads(e["data"])["step"]) for e in events]
-        # Exactly ONE result event — never a second one.
-        assert [ts for ts in types_steps if ts[0] == "result"] == [("result", "finalize")]
-        # Terminal tail matches the pre-result failure branches.
+        assert not [ts for ts in types_steps if ts[0] == "result"]
+        # Terminal tail matches the other failure branches.
         assert types_steps[-2:] == [("error", "failed"), ("status", "done")]
-        # Side-effect tasks are never spawned when persistence failed.
+        # Nothing was merged, and no side effect ran, for an unsaved document.
+        merge.assert_not_called()
+        syllabus.assert_not_called()
+        backstop.assert_not_called()
         spawn.assert_not_called()
-        # The failure event carries the request_id for support.
-        failed_data = next(
+        # The failure event says what happened and carries the request_id.
+        failed = next(
             json.loads(e["data"]) for e in events
             if e["event"] == "error" and json.loads(e["data"])["step"] == "failed"
         )
-        assert failed_data.get("data", {}).get("request_id")
+        assert "could not be saved" in failed["message"]
+        assert failed.get("data", {}).get("request_id")
 
 
 # ── Streaming /upload — agent failure is terminal (#151b) ───────────────────

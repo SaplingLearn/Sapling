@@ -1,0 +1,31 @@
+### Phase 4's own findings. Final range (default sec profile, db_user_scope=enforce), 2026-12-03T11:12Z
+
+## AUD-P4-01: DELETE /api/admin/roles/{role_id} with an id that is not a UUID is a 500
+(captured in P2-S1-to-S11.txt, P2-S7: a fresh admin session, DELETE /api/admin/roles/aud-p2-no-such-role -> 500)
+.e2e/backend.log:
+  File "backend/routes/admin.py", line 161, in delete_role:   if _role_slug(role_id) == "admin":
+  File "backend/services/admin/roles.py", line 25, in _role_slug
+  File "backend/db/connection.py", line 255, in select -> _raise_for_status
+  httpx.HTTPStatusError: Client error '400 Bad Request' for url 'http://127.0.0.1:54421/rest/v1/roles?select=id%2Cslug&id=eq.aud-p2-no-such-role'
+(roles.id is UUID, db/migrations/0002_roles.sql:5. The stale-session tries on the same route answer 401 before the read.)
+
+## AUD-P4-02: under db_user_scope=enforce a student cannot file or move a document
+select has_column_privilege('authenticated', 'public.documents', <col>, 'UPDATE'):
+folder_id | page_count | offering_id | file_name
+f         | f          | t           | t
+document_folders: sec-folder-victim-cs | rich-user-active | rich-course-cs101 | Exam prep
+>>> PATCH /api/documents/doc/sec-canary-doc-private   as rich-user-active (the owner)   body: {"user_id": "rich-user-active", "folder_id": "sec-folder-victim-cs"}
+HTTP/1.1 404 Not Found
+{"detail":"Not found","request_id":"3858a042-3a7b-419c-a069-ac0ab126f532"}
+documents: sec-canary-doc-private | folder_id NULL       (not filed)
+backend log: 2026-12-03 11:12:14,000 [WARNING] sapling.db_scope: db_user_scope.divergence event=db.rls_denied kind=denied mode=enforce method=PATCH route=/api/documents/doc/{document_id} target=documents op=update status=403 code=42501 request_id=3858a042-… user=rich-user-active
+(the course move, which always writes folder_id = NULL with offering_id, fails the same way: P3-S7.txt. Under db_user_scope=off both work.)
+grants: db/migrations/20261108094130_rls_authenticated_grants.sql:161 lists the columns; folder_id and page_count arrived later in 20261125062932_library_folders.sql:55,70 with no grant.
+
+## AUD-P4-03: PATCH /api/documents/doc/{id} answers with the raw row, ciphertext included
+-- a rename (a granted column), same owner:
+>>> PATCH /api/documents/doc/sec-canary-doc-private   as rich-user-active   body: {"user_id": "rich-user-active", "file_name": "renamed-by-audit.pdf"}
+HTTP/1.1 200 OK
+{"id":"sec-canary-doc-private","user_id":"rich-user-active","offering_id":"rich-off-cs101-s26","file_name":"renamed-by-audit.pdf","category":"lecture_notes","summary":"d09wU30aS/Iq…<ciphertext>","concept_notes":"yHPw+lnF+g75…<ciphertext>","flashcards":null,"request_id":null,"created_at":"…","processed_at":null,"deleted_at":null,"extracted_text":"KznvYQ6WYs7P…<ciphertext>","shareability":"personal_notes","index_status":"indexed","index_attempts":0,"index_leased_at":null,"index_chunk_count":1,"index_error":null,"shareability_confidence":0.95,"share_block_reason":null,"folder_id":null,"page_count":null}
+(services/documents/library.py:171-175 update_document_row returns updated[0]. Own document only. The list route does not do this:
+ GET /api/documents/user/rich-user-active -> 200, no value that looks like ciphertext. The file name was restored by re-running the seed.)

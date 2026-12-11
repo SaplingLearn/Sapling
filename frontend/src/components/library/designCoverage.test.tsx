@@ -19,6 +19,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 
 import { declarations, normalizeColor, renderedDeclarations } from "./designParity";
+import { LibrarySkeleton } from "./LibrarySkeleton";
+import { toClasses } from "../../../scripts/codemods/css-to-tailwind.mjs";
 
 vi.mock("@/context/UserContext", () => ({
   useUser: () => ({ userId: "u1", userReady: true }),
@@ -93,13 +95,13 @@ const NOTES_DESIGN = read("../notes/__fixtures__/notes.design.html");
  *
  * The control height: the handoff draws the search field and Upload at 48px.
  * Owner's call 2026-11-25 — too heavy for the row — so both come down to the
- * Study hub tool button's 40px (`primitives.ts::CONTROL_H`), and the
+ * shared SearchField's `md` height, 44px (`primitives.ts::CONTROL_H`), and the
  * skeleton's matching bars with them. ONLY the height moves: the paddings,
  * radii and type sizes are still the handoff's, so this one regex is the whole
  * deviation. Exactly the four header elements in the prototype carry
  * `height: 48px`, so allowlisting it hides nothing else. The upload menu's
  * `top: 54px` goes with it: the prototype's 54 is its 48px button plus 6, so
- * the faithful offset at 40px is 46 — the rebuild writes `CONTROL_H + 6` so
+ * the faithful offset at 44px is 50 — the rebuild writes `CONTROL_H + 6` so
  * the menu keeps following the button. It is the only `top: 54px` there.
  *
  * The toolbar's travel: the prototype positions the formatting bar absolutely
@@ -134,8 +136,43 @@ const NOTES_DESIGN = read("../notes/__fixtures__/notes.design.html");
  * listed: other controls still carry every one of them. The skeleton's
  * 104px-wide bar was the chip's placeholder in the filter row, so it goes
  * too; it is the only 104px in the prototype.
+ *
+ * The caps labels: the handoff sets its group headings (the upload menu's and
+ * the Where-to modal's Course / Folder) in IBM Plex Mono caps tracked 0.12em,
+ * with a `text-transform: none` to undo it on "(optional)". #928 retired the
+ * mono face and forced caps app-wide, so those labels are sentence case at
+ * about +2px, and the three declarations that only that style needed go. Each
+ * occurs nowhere else in the prototype.
+ *
+ * The search field: the prototype draws its own (a `<label>` frame with
+ * `cursor: text`, a bare input at `height: 100%`, and a 24px `/` key cap:
+ * `min-width: 24px; height: 24px; margin-right: 4px`, a
+ * `1px solid rgba(42,39,31,0.18)` border, 12px type). The Library now uses
+ * the shared `ui/SearchField` (#934), which was modelled on this field but
+ * draws it on tokens: `--r-md` 10px corners, a `--border-strong` border,
+ * 14px type at `md`, the `/` cap at 22px. Those declarations live in
+ * `ui/SearchField.tsx`, outside this folder, so the Library's source no
+ * longer carries the prototype's literals. Each one occurs only on the
+ * search field, except `font-size: 12px`, whose other two uses are the caps
+ * labels above, which already left it.
+ *
+ * The Sort/Type menus are the shared ui/Menu now (SearchFieldMenu): the
+ * popovers' `top: 46px` offset and the Sort menu's `width: 220px`, the Type
+ * menu's per-type counts (`font-weight: 400`, their only use) and the
+ * hairline between the two triggers (`background: rgba(42,39,31,0.14)`, now
+ * `SearchFieldDivider` on `--border-strong`) left with them. Each occurs only
+ * there. Their other literals (the 240px width, #EDE9E0 / #F2F6EE fills, 12px
+ * radius, shadow) are still carried by the Library's other menus and rows.
+ *
+ * The boot timing: the prototype holds the page behind its skeleton for a
+ * fixed beat (the skeleton fades at 720ms, the header and list fade in at
+ * 900ms). The owner dropped that hold (2026-12-07): the skeleton shows only
+ * until the documents arrive, and a revisit paints the cached list at once,
+ * so the entrance fade has no delay and the skeleton no timed fade-out.
  */
 const EXPECTED_DEVIATIONS = [
+  /^animation: sapFadeIn 260ms cubic-bezier\(0\.2, 0\.7, 0\.2, 1\) 900ms both$/,
+  /^animation: sapSkelOut 260ms ease 720ms both$/,
   /^font-family: '(Aleo|SUSE|IBM Plex Mono)'/,
   /^width: 1920px$/, /^height: 1080px$/, /^transform-origin: 0 0$/,
   /^grid-template-rows: auto minmax\(0, 1fr\)$/,
@@ -159,6 +196,10 @@ const LIBRARY_ONLY_DEVIATIONS = [
   /^transform-box: fill-box$/, /^transform-origin: 85% 100%$/,
   /^transition: transform 200ms cubic-bezier\(0\.2, 0\.7, 0\.2, 1\)$/,
   /^transform: translateY\(0\.5px\)$/, /^width: 104px$/,
+  /^text-transform: (uppercase|none)$/, /^letter-spacing: 0\.12em$/,
+  /^cursor: text$/, /^height: 100%$/, /^min-width: 24px$/, /^height: 24px$/,
+  /^margin-right: 4px$/, /^border: 1px solid rgba\(42, ?39, ?31, ?0\.18\)$/, /^font-size: 12px$/,
+  /^top: 46px$/, /^width: 220px$/, /^font-weight: 400$/, /^background: rgba\(42, ?39, ?31, ?0\.14\)$/,
 ];
 
 /** The rebuild's own source: components, hooks, and the ported stylesheet. */
@@ -192,8 +233,19 @@ const norm = (p: string, v: string) => `${p}: ${isColor(v) ? normalizeColor(v) :
 /** A transition/animation list means the same thing in any order. */
 const asSet = (v: string) => v.split(",").map(s => s.trim()).sort().join(" | ");
 
+// Since the Tailwind migration most declarations are classes: a design
+// declaration is carried when the source holds the exact classes the
+// codemod makes of it (scripts/codemods/css-to-tailwind.mjs).
+const SOURCE_TOKENS = new Set(SOURCE.split(/[\s"'`{}(),]+/).filter(Boolean));
+function carriedAsClasses(p: string, v: string): boolean {
+  const camel = p.startsWith("-webkit-") ? "Webkit" + p.slice(8).replace(/-([a-z])/g, (_, c) => c.toUpperCase()).replace(/^./, (c) => c.toUpperCase()) : p.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+  const ok = (classes: string[]) => classes.length > 0 && classes.every((c) => SOURCE_TOKENS.has(c) || SOURCE.includes(c));
+  return ok(toClasses(camel, v)) || ok(toClasses(camel, v, { strict: true }));
+}
+
 function carried(have: Set<string>, haveSets: Set<string>, p: string, v: string): boolean {
   if (have.has(norm(p, v))) return true;
+  if (carriedAsClasses(p, v)) return true;
   if (/^(transition|animation)$/.test(p) && haveSets.has(asSet(v))) return true;
   const camel = p.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
   const bare = v.replace(/px$/, "");
@@ -263,7 +315,12 @@ beforeEach(() => {
 
 describe("every design declaration was ported", () => {
   it("the Library drops nothing", async () => {
-    const view = render(<ToastProvider><Library /></ToastProvider>);
+    const view = render(
+      <>
+        <ToastProvider><Library /></ToastProvider>
+        <LibrarySkeleton view="list" />
+      </>,
+    );
     await screen.findByTestId("library-doc-d1");
     expect(dropped(LIBRARY_DESIGN, view.container as HTMLElement, LIBRARY_ONLY_DEVIATIONS))
       .toEqual([]);

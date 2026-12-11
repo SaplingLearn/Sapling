@@ -1,0 +1,58 @@
+@layer components {
+/* The Grades landing's skeletons (LandingSkeleton.tsx), at Landing.tsx's
+   sizes: --pad-xl page padding, a 24px grid gap (COURSE_CARD_GRID_GAP) and
+   244px cards (COURSE_CARD_HEIGHT), the toggle and Transcript at their small
+   control heights. */
+
+.main {
+  padding: var(--pad-xl);
+  position: relative;
+  flex: 1 0 auto;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  flex-wrap: wrap;
+}
+
+/* SemesterChips' own 16px under the toggle. */
+.chipsRow { margin-bottom: var(--sp-8); }
+
+/* SegmentedControl's 34px track, three terms wide: on a phone it leaves no
+   room for Transcript, which wraps under it as the loaded row's does. */
+:global(.skeleton).chips {
+  width: 249px;
+  height: 34px;
+  border-radius: var(--r-full);
+}
+
+/* The Term GPA + Transcript pill (Landing.tsx). */
+:global(.skeleton).transcript {
+  width: 184px;
+  height: 34px;
+  border-radius: var(--r-full);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-12);
+}
+
+@media (min-width: 48rem) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 80rem) {
+  .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+:global(.skeleton).card {
+  height: 244px;
+  border-radius: var(--r-md);
+}
+
+}

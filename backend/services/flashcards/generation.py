@@ -10,18 +10,16 @@ from services import events_service
 from services.academics import (
     COURSE_NOT_ENROLLED_DETAIL,
     enrolled_offering_for_course,
-    resolve_offering,
+    term_for_offering,
     term_id_for_label,
+    user_offering_ids_for_course,
 )
 from services.achievement_service import check_achievements
 from services.flashcards.cards import encrypted_card, new_card_rows
-from services.flashcards.context import (
-    _get_course_documents,
-    _get_session_summary,
-    _get_weak_concepts,
-)
+from services.flashcards.context import _course_grounding, _get_session_summary
 from services.flashcards.errors import NotFound, StorageError, UpstreamError
 from services.flashcards.importing import generate_flashcards
+from services.flashcards.integrity import card_guard, screened, with_withheld
 from services.llm_budget import reraise_budget_refusal
 from services.tutor_sessions import session_owned_by
 
@@ -68,10 +66,10 @@ def _card_offering(user_id: str, course_id: str | None, semester: str | None) ->
     its cards would otherwise be filed under a class the student is not in.
 
     The card list scopes by the SELECTED semester's offerings
-    (``cards.list_flashcards``), so the first choice is that term's offering
-    of the course: filed anywhere else, the cards vanish from the list on the
-    next load and the page generates (and bills) them again. Otherwise the
-    offering the student is enrolled in.
+    (``cards.list_flashcards``), so the first choice is the offering the
+    student is enrolled in for that term: filed anywhere else, the cards vanish
+    from the list on the next load and the page generates (and bills) them
+    again. Otherwise the offering the student is enrolled in.
     """
     if not course_id:
         return None
@@ -79,10 +77,15 @@ def _card_offering(user_id: str, course_id: str | None, semester: str | None) ->
     if not enrolled:
         raise NotFound(COURSE_NOT_ENROLLED_DETAIL)
     term_id = term_id_for_label(semester) if semester else None
-    return (
-        (resolve_offering(course_id, term_id, fallback=False) if term_id else None)
-        or enrolled
-    )
+    if not term_id:
+        return enrolled
+    # The selected term's offering only when the student is ENROLLED in it: a
+    # term can hold several offerings of a course (one per section), and "the
+    # term's first offering" may be a section, or a term, the student is not in.
+    for oid in user_offering_ids_for_course(user_id, course_id):
+        if (term_for_offering(oid) or {}).get("id") == term_id:
+            return oid
+    return enrolled
 
 
 def _save(rows: list[dict]) -> None:
@@ -126,22 +129,35 @@ def generate(
     session_id: str | None = None,
     semester: str | None = None,
     course_id: str | None = None,
+    on_topic_only: bool = False,
 ) -> dict:
     """Generate AI flashcards grounded in the student's actual course material
     (their library documents for the course, term-scoped when a ``semester`` is
-    selected (#141), plus the concepts they are weak on) and store them.
+    selected (#141), the course passages retrieved for the topic, and the
+    concepts they are weak on; services/flashcards/context.py) and store them.
 
     Raises ``NotFound`` for a ``course_id`` the student is not enrolled in,
     ``UpstreamError`` when the model call fails and ``StorageError`` when the
     cards cannot be saved.
+
+    ``on_topic_only`` (a deck the student asked the Tutor for on one concept,
+    services/tutor_artifacts/references.py): every card is on ``topic``; the
+    concepts they are weak on are not mixed in (they would be filed under
+    ``topic`` all the same).
+
+    Spec §13 A125: the topic is the text this request sends the model, so one quoting a posed check is
+    ``IntegrityRefused`` before anything else, and a card stating one's key is
+    withheld before anything is stored (``withheld`` counts them).
     """
+    guard = card_guard(user_id, (topic,))
     # Generated for a course: file the cards under it, or the list cannot say
     # which course they belong to. Resolved first, so a course the student is
     # not enrolled in (or a failed lookup) costs no reads and no generation.
     offering_id = _card_offering(user_id, course_id, semester)
     context = _session_context(user_id, session_id)
-    documents = _get_course_documents(user_id, topic, semester=semester, course_id=course_id)
-    weak_concepts = _get_weak_concepts(user_id, topic, course_id=course_id)
+    material = _course_grounding(user_id, topic, semester=semester, course_id=course_id,
+                                 weak_concepts=not on_topic_only)
+    documents, weak_concepts = material.documents, material.weak_concepts
 
     try:
         cards = generate_flashcards(
@@ -149,10 +165,14 @@ def generate(
             count=count,
             context=context,
             documents=documents,
+            passages=material.passages,
             weak_concepts=weak_concepts,
+            user_id=user_id,
+            **({"on_topic_only": True} if on_topic_only else {}),
         )
     except Exception as e:
         raise generation_failed(e) from e
+    cards, withheld = screened(guard, cards)  # A125: before anything is stored
 
     # The response the frontend renders (freshly generated cards, before any
     # list re-fetch) carries these plaintext rows; `_save` writes ciphertext.
@@ -163,10 +183,10 @@ def generate(
     _save(rows)
     _after_generation(user_id, len(rows), len(documents), len(weak_concepts))
     filed_under = course_id if offering_id else None
-    return {
+    return with_withheld({
         "flashcards": [{**row, "course_id": filed_under} for row in rows],
         "context_used": {
             "documents_found": len(documents),
             "weak_concepts_found": len(weak_concepts),
         },
-    }
+    }, withheld)

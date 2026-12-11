@@ -38,9 +38,6 @@ vi.mock("@/lib/api", () => ({
   updateGradedAssignment: vi.fn(),
   deleteGradedAssignment: vi.fn(),
   setLetterScale: vi.fn(),
-  getGradescopeStatus: vi.fn(),
-  listGradescopeLinks: vi.fn(),
-  syncGradescopeCourse: vi.fn(),
   setCurveSettings: vi.fn(),
 }));
 
@@ -49,7 +46,6 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("@/components/TopBar", () => ({ TopBar: () => null }));
 vi.mock("@/components/Gradebook/AssignmentList", () => ({ AssignmentList: () => null }));
-vi.mock("@/components/Gradebook/GradescopeSyncModal", () => ({ GradescopeSyncModal: () => null }));
 vi.mock("@/components/Gradebook/GradePredictorPanel", () => ({ GradePredictorPanel: () => null }));
 
 import { CurveSettingsModal } from "./Course";

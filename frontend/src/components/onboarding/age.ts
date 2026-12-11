@@ -22,29 +22,15 @@ export function isMinor(age: number | null): boolean {
   return age !== null && age >= 13 && age < 18;
 }
 
-/** Days in month `m` (1-12) of year `y`. Before a year is picked it counts a
- * leap year, so 29 February stays available until the year rules it out. */
+/** Days in month `m` (1-12) of year `y`. Before there is a year it counts a
+ * leap year, so 29 February stands until the year rules it out. */
 export function daysInMonth(m: string, y: string): number {
   if (!m) return 31;
   return new Date(y ? Number(y) : 2000, Number(m), 0).getDate();
 }
 
-/** The picked day, or "" once the month and year no longer have it. */
-export function keepDay(d: string, m: string, y: string): string {
-  return d && Number(d) > daysInMonth(m, y) ? "" : d;
-}
-
-export function dayOptions(m: string, y: string): [string, string][] {
-  return Array.from({ length: daysInMonth(m, y) }, (_, i) => [String(i + 1), String(i + 1)]);
-}
-
-/** How far back the year list goes. */
+/** How many years back a birth year can be. */
 export const YEAR_SPAN = 100;
-
-export function yearOptions(today = new Date()): [string, string][] {
-  const thisYear = today.getFullYear();
-  return Array.from({ length: YEAR_SPAN + 1 }, (_, i) => [String(thisYear - i), String(thisYear - i)]);
-}
 
 /**
  * A confirmed under-13 answer is remembered for AGE_GATE_MS, for the account

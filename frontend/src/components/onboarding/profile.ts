@@ -7,6 +7,7 @@ import { errorCodeOf, humanizeError, statusOf } from "@/lib/errorMessage";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal/versions";
 import type { ConnChoices } from "./flow";
 import type { Draft } from "./draft";
+import { chosenPrograms } from "./studies";
 
 /** The save gives up after this long and says so, instead of a hung outro. */
 export const SAVE_TIMEOUT_MS = 15_000;
@@ -48,6 +49,9 @@ export async function saveProfile({ userId, draft, under18 }: {
           first_name: cleanName(draft.name),
           last_name: cleanName(draft.lastName),
           year: draft.year,
+          // A field each in the draft; the empty ones are not sent.
+          majors: chosenPrograms(draft.majors),
+          minors: chosenPrograms(draft.minors),
           course_ids: draft.coursesLater ? [] : draft.courses.map(c => c.id),
           under_18: under18,
           accepted_terms_version: TERMS_VERSION,
@@ -92,9 +96,9 @@ export type Handoff = { route: string } | { page: string };
 /**
  * After a successful save. Google Calendar's consent flow is a full page load
  * (the backend redirects to Google); it brings the student back to the
- * Gradebook when they chose Gradescope too, where they sign in to it.
+ * Connected accounts when they chose Gradescope too, where they sign in to it.
  */
 export function handoffFor(userId: string, conn: ConnChoices): Handoff {
-  if (conn.gcal) return { page: calendarAuthUrl(userId, conn.gradescope ? "/gradebook" : undefined) };
-  return { route: conn.gradescope ? "/gradebook" : "/dashboard" };
+  if (conn.gcal) return { page: calendarAuthUrl(userId, conn.gradescope ? "/settings/connections" : undefined) };
+  return { route: conn.gradescope ? "/settings/connections" : "/dashboard" };
 }

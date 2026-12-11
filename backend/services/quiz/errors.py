@@ -100,20 +100,41 @@ def is_quiz_path(path: str) -> bool:
     return path == "/api/quiz" or path.startswith("/api/quiz/")
 
 
+def _own_code(code):
+    """`code` when it is one of the quiz enums, else None.
+
+    The handler duck-types `code` off the exception, and a library exception
+    could carry an int or an arbitrary string there, so anything that is not
+    ours is treated as absent rather than crashing the handler. Quiz v2 has
+    its own enum (spec §7); it is imported through the services.quiz_v2
+    package, lazily, because that module imports this one.
+    """
+    if isinstance(code, QuizErrorCode):
+        return code
+    try:
+        from services.quiz_v2 import QuizV2ErrorCode
+    except Exception:  # noqa: BLE001 - an envelope must never fail to build
+        return None
+    return code if isinstance(code, QuizV2ErrorCode) else None
+
+
 def quiz_error_body(
     status_code: int,
     legacy_detail,
     request_id: str | None,
-    code: QuizErrorCode | None = None,
+    # Either quiz's enum: v2's is a separate Enum (services/quiz_v2/errors.py)
+    # and `_own_code` is what tells the two from a foreign value.
+    code=None,
     message: str | None = None,
     machine_detail=None,
+    retryable: bool | None = None,
 ) -> dict:
-    """Build the enveloped payload; keeps the legacy top-level keys."""
-    if not isinstance(code, QuizErrorCode):
-        # The handler duck-types `code` off the exception; a library
-        # exception could carry an int or arbitrary string there. Treat
-        # anything that isn't ours as absent — never crash the handler.
-        code = None
+    """Build the enveloped payload; keeps the legacy top-level keys.
+
+    `retryable` (spec §7) is written only when the raise site states it, so
+    every response that existed before quiz v2 is byte-identical.
+    """
+    code = _own_code(code)
     if code is None:
         if status_code >= 500:
             code = QuizErrorCode.QUIZ_INTERNAL_ERROR
@@ -131,6 +152,8 @@ def quiz_error_body(
     }
     if machine_detail is not None:
         error["detail"] = machine_detail
+    if retryable is not None:
+        error["retryable"] = bool(retryable)
     return {
         "error": error,
         "detail": legacy_detail,
@@ -143,9 +166,10 @@ def error_content(
     status_code: int,
     legacy_detail,
     request_id: str | None,
-    code: QuizErrorCode | None = None,
+    code=None,  # either quiz's enum, or anything at all (see `_own_code`)
     message: str | None = None,
     machine_detail=None,
+    retryable: bool | None = None,
 ) -> dict:
     """The one branch point between the quiz envelope and the legacy
     ``{detail, request_id}`` shape — main.py's three exception handlers all
@@ -158,6 +182,7 @@ def error_content(
         return quiz_error_body(
             status_code, legacy_detail, request_id,
             code=code, message=message, machine_detail=machine_detail,
+            retryable=retryable,
         )
     content = {"detail": legacy_detail, "request_id": request_id}
     if isinstance(code, str) and code and not isinstance(code, QuizErrorCode):
