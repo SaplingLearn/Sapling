@@ -340,6 +340,17 @@ export const countdown = (n: number) => (n === 0 ? "Today" : n === 1 ? "Tomorrow
 export const countFg = (n: number) => (n <= 3 ? "var(--err)" : n <= 7 ? "var(--warn)" : "var(--text-muted)");
 export const scoreColor = (p: number) => (p >= 80 ? "var(--sap-600)" : p >= 60 ? "var(--warn)" : "var(--err)");
 
+/** How many of a set of concepts are ready (proficient), and of how many. */
+export interface ReadyCount {
+  ready: number;
+  total: number;
+}
+
+export const readyCount = (concepts: Pick<Concept, "st">[]): ReadyCount => ({
+  ready: concepts.filter(t => t.st === "mastered").length,
+  total: concepts.length,
+});
+
 export function readiness(topics: Concept[]) {
   if (!topics.length) return { pct: 0, trend: 0 };
   const pct = Math.round(topics.reduce((n, t) => n + t.m, 0) / topics.length);

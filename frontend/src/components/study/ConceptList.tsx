@@ -42,12 +42,14 @@ export interface ConceptListProps {
   tileMenu: string | null;
   openCols: Record<string, boolean>;
   quizShown: boolean;
+  /** False while hide_tutor hides the Tutor (no "Learn with Clov" in a row's menu). */
+  tutorShown?: boolean;
   nav: ToolNav;
   set: SetHub;
   closeTileMenu: (conceptId: string) => void;
 }
 
-export function ConceptList({ groups, pending = false, scopeId, cards, tileMenu, openCols, quizShown, nav, set, closeTileMenu }: ConceptListProps) {
+export function ConceptList({ groups, pending = false, scopeId, cards, tileMenu, openCols, quizShown, tutorShown = true, nav, set, closeTileMenu }: ConceptListProps) {
   // Every group is its own stacking context (its colEnter animation), so the
   // group AND the row that own the open menu are lifted above their siblings,
   // and the section above what follows it, or they paint over the menu.
@@ -60,12 +62,12 @@ export function ConceptList({ groups, pending = false, scopeId, cards, tileMenu,
   const mastered = all.filter(x => x.t.st === "mastered").length;
   return (
     <section aria-labelledby={headId} data-testid="concept-list" className={cn(s.paneEnter, "relative px-1 pt-1", lift(!!tileMenu))}>
-      {/* A title like the tool boxes' ("Quiz", "Flashcards"), with its label:
-          how many of the list's concepts are mastered (owner, 2026-12-10). */}
-      <div className="flex items-baseline justify-between gap-3 px-0.5 pb-3">
-        <h2 id={headId} className="m-0 min-w-0 truncate font-sans text-xl font-semibold text-text">{scopeId ? "On this exam" : "Concepts"}</h2>
+      {/* The column's small head (design "Direction A"), with its label: how
+          many of the list's concepts are mastered (owner, 2026-12-10). */}
+      <div className="flex items-baseline justify-between gap-3 px-1 pb-3.5">
+        <h2 id={headId} className="m-0 min-w-0 truncate font-sans text-md font-semibold text-text-dim">{scopeId ? "On this exam" : "Concepts"}</h2>
         {total > 0 && (
-          <span className="shrink-0 text-sm font-semibold text-text-muted" data-testid="concept-list-label">
+          <span className="shrink-0 text-md font-semibold text-text-dim" data-testid="concept-list-label">
             {mastered} of {total} mastered
           </span>
         )}
@@ -79,7 +81,7 @@ export function ConceptList({ groups, pending = false, scopeId, cards, tileMenu,
             <RoadmapColumnHead column={group} />
             {group.shown.map(tile => (
               <ConceptRow key={tile.t.id} tile={tile} menuOpen={tileMenu === tile.t.id} cardCount={cardsFor(cards, tile.t.name)}
-                quizShown={quizShown} nav={nav} set={set} closeTileMenu={closeTileMenu} />
+                quizShown={quizShown} tutorShown={tutorShown} nav={nav} set={set} closeTileMenu={closeTileMenu} />
             ))}
             {group.hidden.length > 0 && (
               <RoadmapFold column={group} hidden={group.hidden.map(x => x.t)} open={group.open} onToggle={() => set({ openCols: { ...openCols, [group.key]: !group.open } })} />

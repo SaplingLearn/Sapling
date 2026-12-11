@@ -1,19 +1,15 @@
 /**
- * What the three Study tools boxes say, derived from what the Study hub has
- * already loaded: its concepts and the selected exam's part of them, quiz
- * history (both kinds), flashcard counts, learner-next and the study guides.
- * Nothing here fetches or keeps state, and every link comes in through
- * `TileLinks`, so each rule is testable on its own.
+ * What the Study hub's tool cards say under their purpose (the status line:
+ * "Last score 50%", "5 to review · 24 cards", "Section 2 of 3"; Ask Clov's is
+ * the Clov module's own, ./setup/clovActivity.ts), and where each tool's own page is ("All quizzes", "All sets",
+ * "All guides"), derived from what the hub has already loaded: its concepts
+ * and the selected exam's part of them, quiz history (both kinds), flashcard
+ * counts, learner-next and the study guides. Nothing
+ * here fetches or keeps state, so each rule is testable on its own.
  *
- * A line whose data the hub does not load is left out, never made up:
- *   - the quiz's length and difficulty (the quiz's own config; the hub reads
- *     neither), so the Quiz box's line is the concept count alone;
- *   - saved flashcard sets, so the Flashcards box's row names the scope;
- *   - how far a guide has been read (the guides list carries no read
- *     sections), so the guide's progress bar and "Not started" wait for
- *     `readSections`.
+ * A line whose data the hub does not load is left out, never made up. Copy
+ * rule (owner): nothing is "due"; cards waiting are "to review".
  */
-import React from "react";
 import { buildQuizHref } from "@/lib/quiz/source";
 import type { AttemptSummary } from "@/lib/quiz/types";
 import { finishedAt, historyTitle, isOfCourse, movedConcepts, quizV2SessionHref, scorePercent } from "@/lib/quizV2/history";
@@ -22,18 +18,10 @@ import { plural } from "@/lib/plural";
 import type { StudyNext } from "@/lib/studyApi";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import { flashcardsHref, studyGuideHref, studyGuideReaderHref, studyHref } from "@/lib/toolHrefs";
-import { dateText, sortGuides, statusText } from "../../studyGuide/home/guidesModel";
-import { focusLabel } from "../../studyGuide/shared/labels";
-import { cardsFor, quickReviewEstimate } from "../hubModel";
+import { sortGuides, statusText } from "../../studyGuide/home/guidesModel";
+import { cardsFor } from "../hubModel";
 import { fmtWhen, type Assessment, type Concept, type ExamScope } from "../studyModel";
 import type { ToolNav } from "../useToolNav";
-import type { GuideTileProps } from "./GuideTile";
-import type { ModeTileProps } from "./ModeTile";
-import { QuizFigures } from "./tileParts";
-
-/** A box's props, less the `onNavigate` the hub adds. */
-export type ModeTileModel = Omit<ModeTileProps, "onNavigate">;
-export type GuideTileModel = Omit<GuideTileProps, "onNavigate">;
 
 // ── links ────────────────────────────────────────────────────────────────────
 
@@ -167,100 +155,6 @@ export function lastQuiz(input: {
   return rows.filter(r => Number.isFinite(r.at)).sort((a, b) => b.at - a.at)[0] ?? null;
 }
 
-function quizRow(last: LastQuiz | null): ModeTileModel["row"] {
-  if (!last) return null;
-  return {
-    label: last.when ? `Last quiz · ${last.when}` : "Last quiz",
-    name: last.name,
-    trailing: last.score === null && !last.delta ? undefined : React.createElement(QuizFigures, {
-      delta: last.delta?.points ?? null, deltaOf: last.delta?.concept, score: last.score,
-    }),
-    href: last.href,
-  };
-}
-
-/** The Quiz box: a practice quiz on the scope, and the last one taken on it. */
-export function quizTile(input: {
-  /** Every concept of the course (the hub's `topics`). */
-  topics: Concept[];
-  /** The selected exam's part of them (the hub's `scope`); null: the whole course. */
-  scope: ExamScope | null;
-  courseId: string;
-  /** The older quiz's attempts and finished quiz v2 sessions (the hub's records). */
-  attempts: AttemptSummary[];
-  sessions: QuizV2HistoryRow[];
-  today: Date;
-  links: Pick<TileLinks, "quizStart" | "quizHome">;
-  /** Adjust: the quiz's setup, opened over the hub (the Quizzes page's own). */
-  onAdjust: () => void;
-  /** Adjust is about to be pressed: read its setup now. */
-  onPrepareAdjust?: () => void;
-}): ModeTileModel {
-  const { scope, links } = input;
-  const concepts = conceptsInScope(input.topics, scope);
-  return {
-    tool: "quiz",
-    title: "Practice quiz",
-    meta: concepts.length ? plural(concepts.length, "concept") : "No concepts yet",
-    tag: { label: "Moves mastery", tone: "accent" },
-    row: quizRow(lastQuiz(input)),
-    primary: { label: "Start quiz", href: links.quizStart(scope ? concepts.map(t => t.id) : null) },
-    secondary: { label: "Adjust", onClick: input.onAdjust, ...(input.onPrepareAdjust && { onPrepare: input.onPrepareAdjust }), testId: "study-quiz-adjust" },
-    all: { label: "All quizzes", href: links.quizHome },
-  };
-}
-
-// ── flashcards ───────────────────────────────────────────────────────────────
-
-/** "~ 4 min" (hubModel's estimate, the one Quick Reviews shows) as "about 4 min". */
-const aboutMinutes = (concepts: number) => quickReviewEstimate(concepts).replace(/^~\s*/, "about ");
-
-/** The Flashcards box: the scope's cards, what is due, and what still has none. */
-export function cardsTile(input: {
-  topics: Concept[];
-  scope: ExamScope | null;
-  /** What the hub calls the course in a line of text (hubModel `courseLabel`). */
-  courseLabel: string;
-  /** Cards per concept name (the hub's `cardCount`). */
-  cardCount: Map<string, number>;
-  /** Learner-next, whose `due` are the reviews due. null (not read, or the
-   *  read failed): nothing is called due. */
-  learnerNext: StudyNext | null;
-  links: Pick<TileLinks, "cardsStart" | "cardsPick" | "cardsHome">;
-}): ModeTileModel {
-  const { scope, cardCount, links } = input;
-  const concepts = conceptsInScope(input.topics, scope);
-  const withCards = concepts.filter(t => cardsFor(cardCount, t.name) > 0);
-  const missing = concepts.filter(t => cardsFor(cardCount, t.name) === 0).map(t => t.name);
-  const total = concepts.reduce((n, t) => n + cardsFor(cardCount, t.name), 0);
-  const dueIds = new Set((input.learnerNext?.due ?? []).map(c => c.node_id));
-  const due = concepts.filter(t => dueIds.has(t.id));
-
-  const make = { label: "Make cards", href: links.cardsPick(missing) };
-  const practice = { label: "Practice cards", href: links.cardsStart(withCards.map(t => t.name)) };
-  const review = { label: "Review cards", href: links.cardsStart(due.map(t => t.name)) };
-  // With no cards and nothing due there is nothing to practise: making them is the one action.
-  const idle = total > 0 ? practice : make;
-  const primary = due.length ? review : idle;
-  const needs = missing.length === 1 ? "1 concept needs cards" : `${missing.length} concepts need cards`;
-  return {
-    tool: "cards",
-    title: "Card review",
-    meta: total ? [plural(total, "card"), missing.length ? needs : ""].filter(Boolean).join(" · ") : "No cards yet",
-    tag: due.length ? { label: `${due.length} due · ${aboutMinutes(due.length)}`, tone: "info" } : null,
-    row: {
-      label: "Set",
-      name: scope?.title || (input.courseLabel ? `All of ${input.courseLabel}` : "All concepts"),
-      trailing: plural(total, "card"),
-      // An exam's set opens Flashcards with its concepts picked; the course's, its home.
-      href: scope ? links.cardsPick(concepts.map(t => t.name)) : links.cardsHome,
-    },
-    primary,
-    secondary: primary === make ? null : make,
-    all: { label: "All sets", href: links.cardsHome },
-  };
-}
-
 // ── study guide ──────────────────────────────────────────────────────────────
 
 const nameKey = (name: string) => name.trim().toLowerCase();
@@ -279,54 +173,77 @@ export function pickGuide(guides: GuideCard[], courseId: string, exam: Pick<Asse
   return forExam || own[0] || null;
 }
 
-/** "Made Nov 10", "Made today"; "" when the guide has no readable date. */
-function madeLabel(guide: GuideCard, now: Date): string {
-  const when = dateText(guide, now);
-  if (!when) return "";
-  return `Made ${when === "Today" ? "today" : when}`;
+
+/** How far a guide has been read: its sections read, of how many, and the next one. */
+export function guideProgress(guide: Pick<GuideCard, "bars">): { done: number; total: number; next: string | null } {
+  const total = guide.bars.length;
+  const done = guide.bars.filter(bar => bar.read).length;
+  return { done, total, next: guide.bars.find(bar => !bar.read)?.title ?? null };
 }
 
 /** What the guide's button says: where the student is in it. */
-function readAction(done: number, total: number): string {
+export function readAction(done: number, total: number): string {
   if (total > 0 && done >= total) return "Read again";
-  return done > 0 ? "Continue" : "Start reading";
+  return done > 0 ? "Continue reading" : "Start reading";
+}
+
+// ── the cards' status lines ──────────────────────────────────────────────────
+
+/** The Quiz card: the last quiz in scope ("Last score 50%"), else how many concepts it would cover. */
+export function quizStatus(last: LastQuiz | null, conceptCount: number): string {
+  if (last?.score != null) return `Last score ${last.score}%`;
+  if (last) {
+    const when = /^(Today|Yesterday)$/.test(last.when) ? last.when.toLowerCase() : last.when;
+    return when ? `Last quiz ${when}` : "Last quiz taken";
+  }
+  return conceptCount ? `${plural(conceptCount, "concept")}, no quiz yet` : "No concepts yet";
 }
 
 /**
- * The Study guide box, as somewhere to carry on reading (owner, 2026-12-10):
- * how far the student got, the section to read next and the button that goes
- * on. Read off the guide's card: each section bar says whether it is read.
+ * The Flashcards card: what is waiting for review in scope, then how many
+ * cards there are, or how many concepts still have none.
+ * "5 to review · 24 cards", "24 cards · 3 concepts need cards", "No cards yet".
  */
-export function guideTile(input: {
-  /** Every guide the student has (the hub's records). */
-  guides: GuideCard[];
-  courseId: string;
-  /** The selected exam (the hub's `exam`); null: all concepts. */
-  exam: Pick<Assessment, "id" | "title"> | null;
-  now: Date;
-  links: Pick<TileLinks, "guideOpen" | "guideNew" | "guideHome">;
-}): GuideTileModel {
-  const { exam, links } = input;
-  const guide = pickGuide(input.guides, input.courseId, exam);
-  const base = { newHref: links.guideNew(exam?.id ?? null), allHref: links.guideHome };
-  if (!guide) return { guide: null, openHref: null, ...base };
-  const total = guide.bars.length;
-  const done = guide.bars.filter(bar => bar.read).length;
+export function cardsStatus(input: {
+  topics: Concept[];
+  scope: ExamScope | null;
+  cardCount: Map<string, number>;
+  /** Learner-next; its `due` are the reviews waiting. null: none is claimed. */
+  learnerNext: StudyNext | null;
+}): string {
+  const concepts = conceptsInScope(input.topics, input.scope);
+  const total = concepts.reduce((n, t) => n + cardsFor(input.cardCount, t.name), 0);
+  const missing = concepts.filter(t => cardsFor(input.cardCount, t.name) === 0).length;
+  const dueIds = new Set((input.learnerNext?.due ?? []).map(c => c.node_id));
+  const waiting = concepts.filter(t => dueIds.has(t.id)).length;
+  if (total === 0) return waiting ? `${waiting} to review · no cards yet` : "No cards yet";
+  const cards = plural(total, "card");
+  if (waiting) return `${waiting} to review · ${cards}`;
+  return missing ? `${cards} · ${plural(missing, "concept")} ${missing === 1 ? "needs" : "need"} cards` : cards;
+}
+
+/** The Study guide card: the picked guide's state ("Section 2 of 3", "Read",
+ *  "Not finished"), or that there is none for the exam yet. */
+export function guideStatus(guide: GuideCard | null, exam: Pick<Assessment, "title"> | null): string {
+  if (!guide) return exam ? `No guide for ${exam.title} yet` : "No guides yet";
+  const unfinished = statusText(guide.status);
+  if (unfinished) return unfinished;
+  const { done, total } = guideProgress(guide);
+  if (total === 0) return "Ready to read";
+  if (done >= total) return "Read through";
+  return done === 0 ? `${plural(total, "section")}, not started` : `Section ${done + 1} of ${total}`;
+}
+
+/** Each tool's own page, for the "All ..." links (Clov's is its Change link). */
+export function toolPages(links: Pick<TileLinks, "quizHome" | "cardsHome" | "guideHome">): { quiz: ToolPage; cards: ToolPage; guide: ToolPage } {
   return {
-    guide: {
-      title: guide.title,
-      madeLabel: madeLabel(guide, input.now),
-      // Only a guide still being written (or that failed) says so: the bar
-      // already says how far it is read.
-      statusLabel: statusText(guide.status),
-      tags: [...new Set([guide.scope_label, focusLabel(guide.goal, guide.depth)].filter(Boolean))],
-      sectionsDone: done,
-      sectionsTotal: total,
-      next: guide.bars.find(bar => !bar.read)?.title ?? null,
-      minutes: guide.counts.minutes,
-      action: readAction(done, total),
-    },
-    openHref: links.guideOpen(guide.id),
-    ...base,
+    quiz: { label: "All quizzes", href: links.quizHome },
+    cards: { label: "All sets", href: links.cardsHome },
+    guide: { label: "All guides", href: links.guideHome },
   };
+}
+
+export interface ToolPage {
+  label: string;
+  href: string;
 }

@@ -12,16 +12,19 @@
  *   study guides ....... listGuides                          useStudyRecords
  *   daily minutes/goal . getStudyDaily / setStudyDailyGoal   useStudyRecords
  *   learner-next ....... getStudyNext (W8.3)                 useStudyNext
+ *   exam forecast ...... getStudyReadiness (A159)            useExamReadiness
+ *   unfinished quiz .... fetchQuizV2Resume                   useQuizResume
+ *   (Clov chats and plans: ./setup/clovActivity.ts useClovActivity)
  *   course outline ..... getTopicChecklist (+ refresh)       useCourseOutline
  */
 import React from "react";
 import type { Assignment } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
 import type { AttemptSummary } from "@/lib/quiz/types";
-import type { QuizV2HistoryRow } from "@/lib/quizV2/types";
+import type { QuizV2HistoryRow, QuizV2Resumable } from "@/lib/quizV2/types";
 import { setCached, useRead } from "@/lib/readCache";
 import { reads, STUDY_ATTEMPTS } from "@/lib/screenReads";
-import { setStudyDailyGoal, type StudyDaily, type StudyNext } from "@/lib/studyApi";
+import { setStudyDailyGoal, type StudyDaily, type StudyNext, type StudyReadiness } from "@/lib/studyApi";
 import type { GuideCard } from "@/lib/studyGuide/types";
 import { getTopicChecklist, refreshTopicChecklist, type AssessmentConcepts, type ChecklistTopic, type TopicChecklist } from "@/lib/topicChecklistApi";
 import { useToast } from "../ToastProvider";
@@ -253,4 +256,25 @@ export function useCourseOutline(
  */
 export function useStudyNext(userId: string, courseId: string): StudyNext | null {
   return useRead(userId && courseId ? reads.studyNext(userId, courseId) : null).data ?? null;
+}
+
+/**
+ * An exam's readiness today and on its day (`GET /api/study/{u}/readiness`,
+ * spec §13 A159): the hero's exam-day forecast. Read only for an exam still
+ * ahead; null while it loads, when it fails, or with no exam selected (the
+ * hero then leaves the forecast out rather than guessing it).
+ */
+export function useExamReadiness(userId: string, courseId: string, examId: string | null): StudyReadiness | null {
+  const spec = userId && courseId && examId ? reads.studyReadiness(userId, courseId, examId) : null;
+  return useRead(spec).data ?? null;
+}
+
+/**
+ * The course's unfinished quiz v2 session (`GET /api/quiz/v2/resume`), for
+ * the Pick up row. Not read while Quiz is hidden (`enabled` false). null while
+ * it loads or fails: the row then simply has no quiz card.
+ */
+export function useQuizResume(userId: string, courseId: string, enabled: boolean): QuizV2Resumable | null {
+  const spec = enabled && userId && courseId ? reads.quizV2Resume(userId, courseId) : null;
+  return useRead(spec).data ?? null;
 }

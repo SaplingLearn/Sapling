@@ -31,9 +31,9 @@ import {
 import { getFolders, getTrashedDocuments } from "@/lib/libraryApi";
 import { listFlashcardSets } from "@/lib/flashcardSetsApi";
 import { listAttempts } from "@/lib/quiz/api";
-import { fetchQuizV2History } from "@/lib/quizV2/api";
+import { fetchQuizV2History, fetchQuizV2Resume } from "@/lib/quizV2/api";
 import { QUIZ_V2_HISTORY_LIMIT } from "@/lib/quizV2/history";
-import { getStudyDaily, getStudyNext } from "@/lib/studyApi";
+import { getStudyDaily, getStudyNext, getStudyReadiness } from "@/lib/studyApi";
 import { listGuides } from "@/lib/studyGuide/api";
 import { getTopicChecklist } from "@/lib/topicChecklistApi";
 import { fetchLearnNext } from "@/components/dashboard/learnNext";
@@ -115,6 +115,16 @@ export const reads = {
     key: `/api/study/${enc(u)}/next${query({ course_id: courseId })}`,
     read: () => getStudyNext(u, courseId),
   }),
+  /** An exam's readiness today and on its day (spec §13 A159): the hub's forecast. */
+  studyReadiness: (u: string, courseId: string, assessmentId: string) => ({
+    key: `/api/study/${enc(u)}/readiness${query({ course_id: courseId, assessment_id: assessmentId })}`,
+    read: () => getStudyReadiness(u, courseId, assessmentId),
+  }),
+  /** The course's unfinished quiz v2 session, if any (the hub's Pick up row). */
+  quizV2Resume: (u: string, courseId: string) => ({
+    key: `/api/quiz/v2/resume${query({ user_id: u, course_id: courseId })}`,
+    read: () => fetchQuizV2Resume(u, courseId),
+  }),
   guides: (u: string) => ({ key: `/api/study-guide/${enc(u)}/guides`, read: () => listGuides(u) }),
   topicChecklist: (u: string, courseId: string, semester: string) => ({
     key: `/api/topic-checklist/${enc(u)}/courses/${enc(courseId)}${query({ semester })}`,
@@ -124,6 +134,9 @@ export const reads = {
 
 /** How many tutor sessions the Dashboard's Today column reads. */
 export const DASHBOARD_SESSIONS = 10;
+/** How many tutor sessions the Study hub reads: the Clov module's own count
+ *  (setup/clovActivity.ts `CLOV_SESSIONS_READ`), so the prefetch warms its key. */
+export const STUDY_SESSIONS = 50;
 /** How many attempts the Study hub reads. */
 export const STUDY_ATTEMPTS = 100;
 
@@ -141,6 +154,7 @@ export const SCREEN_PREFETCH: Record<string, Prefetch> = {
   "/study": (u, s) => [
     reads.courses(u), reads.graph(u, s), reads.flashcards(u, s), reads.allAssignments(u),
     reads.quizAttempts(u, STUDY_ATTEMPTS), reads.quizV2History(u), reads.guides(u), reads.studyDaily(u),
+    reads.sessions(u, STUDY_SESSIONS),
   ],
   "/library": (u) => [reads.documents(u), reads.courses(u), reads.folders(u), reads.trash(u)],
   "/calendar": (u) => [reads.allAssignments(u), reads.courses(u), reads.calendarStatus(u)],

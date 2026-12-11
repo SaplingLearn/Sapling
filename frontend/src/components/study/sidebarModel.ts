@@ -3,17 +3,16 @@
  * course's dated work (hubModel's `assessmentsForCourse`), its concepts and
  * the outline's exam links. Pure, so the grouping is testable on its own.
  *
- * Grouping, from the three types `classifyAssessment` knows:
- *   Exams ................. every Exam, past ones included (as the exam tabs did).
- *   Quizzes and homework .. every Quiz (past included: it scopes the page, as
- *                           its tab did) and the Homework still ahead (as the
- *                           deadlines bell listed it), in date order.
- * A row can be selected only when `examTabs` can scope the page to it, which
- * today means an exam or a quiz. Homework is listed with its date and does
- * not select.
+ * Grouping (design "Direction A"), from the three types `classifyAssessment` knows:
+ *   Exams ......... every Exam and Quiz, past ones included (each scopes the
+ *                   page, as its tab did), in date order.
+ *   Homework due .. the Homework still ahead (as the deadlines bell listed it),
+ *                   in date order: listed with its date, never selected (the
+ *                   page cannot be scoped to it).
+ * A row's figure is how many of the concepts linked to it are ready ("3 of 7").
  */
 import type { AssessmentConcepts } from "@/lib/topicChecklistApi";
-import { countdown, daysTo, examScope, fmtDow, readiness, type Assessment, type Concept } from "./studyModel";
+import { countdown, daysTo, examScope, fmtDow, readyCount, type Assessment, type Concept, type ReadyCount } from "./studyModel";
 
 /** A dated row is "soon", and says how soon, this many days out or fewer
  *  (the deadline bell's "this week"). */
@@ -24,19 +23,21 @@ export interface SidebarRow {
   title: string;
   /** "Wed, Nov 18", with "· in 2 days" once it is within the week. */
   sub: string;
-  /** Mean mastery of the concepts the outline links to it; null when it
-   *  links none (or is not read yet), so no figure is shown rather than the
+  /** How many of the concepts the outline links to it are ready; null when
+   *  it links none (or is not read yet), so no figure is shown rather than the
    *  whole course's under this row's name. */
-  pct: number | null;
+  count: ReadyCount | null;
   /** False for homework: the page cannot be scoped to it. */
   selectable: boolean;
 }
 
 export interface SidebarGroups {
-  /** "All concepts": the course's concept count, and its mastery (null with no concepts). */
-  all: { count: number; pct: number | null };
+  /** "All concepts": the course's concept count, and how many are ready (null with no concepts). */
+  all: { concepts: number; count: ReadyCount | null };
+  /** Exams and quizzes: what the page can be scoped to. */
   exams: SidebarRow[];
-  other: SidebarRow[];
+  /** Homework still ahead: listed, never selected. */
+  homework: SidebarRow[];
 }
 
 /** "Wed, Nov 18", and how soon when it is still ahead and within the week. */
@@ -62,14 +63,14 @@ export function sidebarGroups(input: {
       id: item.id,
       title: item.title,
       sub: rowDate(item.iso, today),
-      pct: scope ? readiness(topics.filter(t => scope.ids.has(t.id))).pct : null,
+      count: scope ? readyCount(topics.filter(t => scope.ids.has(t.id))) : null,
       selectable: item.type !== "Homework",
     };
   };
   const ahead = (item: Assessment) => daysTo(item.iso, today) >= 0;
   return {
-    all: { count: topics.length, pct: topics.length ? readiness(topics).pct : null },
-    exams: list.filter(e => e.type === "Exam").map(row),
-    other: list.filter(e => e.type === "Quiz" || (e.type === "Homework" && ahead(e))).map(row),
+    all: { concepts: topics.length, count: topics.length ? readyCount(topics) : null },
+    exams: list.filter(e => e.type !== "Homework").map(row),
+    homework: list.filter(e => e.type === "Homework" && ahead(e)).map(row),
   };
 }

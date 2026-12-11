@@ -28,33 +28,33 @@ describe("rowDate", () => {
 });
 
 describe("sidebarGroups", () => {
-  it("puts exams in one group, and quizzes with the homework still ahead in the other", () => {
-    const { exams, other } = groups();
-    expect(exams.map(r => r.id)).toEqual(["exam-1", "exam-2"]); // a past exam stays, as its tab did
-    expect(other.map(r => r.id)).toEqual(["lab", "quiz-3"]); // past homework is dropped, date order kept
+  it("puts exams and quizzes in one group, and the homework still ahead in the other", () => {
+    const { exams, homework } = groups();
+    expect(exams.map(r => r.id)).toEqual(["exam-1", "exam-2", "quiz-3"]); // a past exam stays, as its tab did
+    expect(homework.map(r => r.id)).toEqual(["lab"]); // past homework is dropped
   });
 
   it("only an exam or a quiz can be selected: the page cannot be scoped to homework", () => {
-    const { exams, other } = groups();
+    const { exams, homework } = groups();
     expect(exams.every(r => r.selectable)).toBe(true);
-    expect(other.map(r => [r.id, r.selectable])).toEqual([["lab", false], ["quiz-3", true]]);
+    expect(homework.map(r => [r.id, r.selectable])).toEqual([["lab", false]]);
   });
 
-  it("a row's figure is the mean mastery of the concepts linked to it, and none when nothing is", () => {
-    const { exams, other } = groups({ links: { "exam-2": ["loop", "rec"], "quiz-3": ["nowhere"] } });
-    expect(exams.find(r => r.id === "exam-2")!.pct).toBe(45); // mean of 60 and 30
-    expect(exams.find(r => r.id === "exam-1")!.pct).toBeNull();
+  it("a row's figure is how many of the concepts linked to it are ready, and none when nothing is", () => {
+    const { exams } = groups({ links: { "exam-2": ["var", "loop", "rec"], "quiz-3": ["nowhere"] } });
+    expect(exams.find(r => r.id === "exam-2")!.count).toEqual({ ready: 1, total: 3 });
+    expect(exams.find(r => r.id === "exam-1")!.count).toBeNull();
     // Linked only to a concept that is not this course's: still nothing to measure.
-    expect(other.find(r => r.id === "quiz-3")!.pct).toBeNull();
+    expect(exams.find(r => r.id === "quiz-3")!.count).toBeNull();
   });
 
   it("shows no row figure until the links are the selected course's", () => {
     const { exams } = groups({ links: { "exam-2": ["loop", "rec"] }, linksReady: false });
-    expect(exams.map(r => r.pct)).toEqual([null, null]);
+    expect(exams.map(r => r.count)).toEqual([null, null, null]);
   });
 
-  it("All concepts is the course's count and mastery, with no figure for a course with no concepts", () => {
-    expect(groups().all).toEqual({ count: 4, pct: 47 }); // mean of 96, 60, 30, 0
-    expect(groups({ topics: [] }).all).toEqual({ count: 0, pct: null });
+  it("All concepts is the course's count and how many are ready, with no figure for a course with no concepts", () => {
+    expect(groups().all).toEqual({ concepts: 4, count: { ready: 1, total: 4 } });
+    expect(groups({ topics: [] }).all).toEqual({ concepts: 0, count: null });
   });
 });

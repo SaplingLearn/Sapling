@@ -77,5 +77,8 @@ export interface StudyToolSetup<S> {
   /** The Change dialog; null: Change is a link instead (`changeHref`). */
   Dialog: React.ComponentType<ToolSetupDialogProps<S>> | null;
   changeHref?: (ctx: ToolContext) => string;
+  /** The Change link's words when they are not "Change" ("New guide",
+   *  "Past chats"). Optional: the hub says "Change" without it. */
+  changeLabel?: (settings: S, ctx: ToolContext) => string;
   /** testid stem: `study-tool-${id}` is the card, `study-setup-${id}` the dialog. */
 }

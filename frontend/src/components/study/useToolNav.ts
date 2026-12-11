@@ -16,10 +16,10 @@
  */
 import React from "react";
 import { useRouter } from "next/navigation";
-import { handoffLearnHref } from "@/lib/learningHandoffs";
 import { buildQuizHref } from "@/lib/quiz/source";
 import { MOTION } from "@/lib/designTokens";
 import { flashcardsHref, studyGuideHref, studyHref } from "@/lib/toolHrefs";
+import { clovPlanHref } from "./setup/clov";
 
 export type ToolKey = "quiz" | "cards" | "guide";
 
@@ -45,7 +45,7 @@ export interface ToolNav {
   quizHref: (conceptId: string) => string;
   /** Flashcards started on these concepts' decks. */
   cardsHref: (conceptNames: string[]) => string;
-  /** Tutor session on one concept (W3.4 Continue learning). */
+  /** Learn one concept with Clov: the Tutor's New plan on it (./setup/clov.ts). */
   learnHref: (conceptId: string, conceptName: string) => string;
 }
 
@@ -69,7 +69,7 @@ export function useToolNav(courseId: string): ToolNav {
       buildQuizHref({ concept: conceptId }, { kind: "link", returnTo: studyHref(courseId) }, { start: true }),
     cardsHref: names => flashcardsHref(courseId, names, { start: true }),
     learnHref: (conceptId, conceptName) =>
-      handoffLearnHref({ conceptId, conceptName, courseId }),
+      clovPlanHref({ courseId, conceptId, conceptName }),
   }), [leaving, leaveTo, courseId]);
 }
 

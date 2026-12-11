@@ -24,15 +24,14 @@ import type { StudyNext } from "@/lib/studyApi";
 import {
   categoriesFromChecklist,
   conceptsForCourse,
-  dueReviewsFromNext,
-  dueReviewsQuizHref,
   examQueue,
   examQueueFromNext,
   examScope,
-  quickReviews,
   readiness,
   readinessBand,
+  readyCount,
 } from "./studyModel";
+import type { PlannedConcept } from "@/lib/quiz/types";
 import type { HubState } from "./useHubState";
 import type { StudyGraph, StudyRecords } from "./useStudyData";
 
@@ -50,7 +49,7 @@ export function useHubView(input: {
   today: Date;
   /**
    * W8.3: learner-next buckets. `null` = not read yet or the read failed →
-   * graph-tier Focus / Quick Reviews.
+   * the graph-tier queue for "Do this next".
    */
   learnerNext?: StudyNext | null;
 }) {
@@ -96,19 +95,6 @@ export function useHubView(input: {
     return scopePending ? { ...full, concepts: [], note: null } : full;
   }, [scopePending, topics, links, exam, label, today]);
 
-  // Reviews are picked over the whole course, whichever exam is selected.
-  // With learner-next on, Quick Reviews is the FSRS-due set (same as quiz plan).
-  const reviews = React.useMemo(() => {
-    if (learnerNext) {
-      return dueReviewsFromNext(topics, learnerNext.due.map(c => c.node_id), today);
-    }
-    return quickReviews(topics, today);
-  }, [topics, today, learnerNext]);
-  // W8.3b: Quiz CTA only when Due Reviews is the FSRS-due set (flag-on).
-  const reviewsQuizHref = React.useMemo(() => {
-    if (!learnerNext) return null;
-    return dueReviewsQuizHref(cid, reviews.map(x => x.t.id));
-  }, [learnerNext, cid, reviews]);
   // The sidebar's rows: each exam's own readiness, once the outline says what it covers.
   const sidebar = React.useMemo(
     () => sidebarGroups({ list, topics, links, linksReady: outlineReady, today }),
@@ -122,13 +108,16 @@ export function useHubView(input: {
     // The exam Up Next has run out of: its queue is the rest of the course's.
     masteredExam: upNext.fallback && scope ? scope.title : null,
     focusPrereqs: prerequisitesOf(marks.focus, byId),
-    band, ready: readiness(band.concepts),
+    band, ready: readiness(band.concepts), count: readyCount(band.concepts),
+    /** Learner-next's entry for the focus concept (its reason), when it names it. */
+    planned: plannedFor(learnerNext, marks.focus?.id ?? null),
     cardCount,
     columns: roadmapColumns(topics, { ...marks, lvl: st.lvl, covered: scope?.ids }, cid, st.openCols),
-    reviews,
-    /** True when Quick Reviews is the FSRS-due set from learner-next. */
-    reviewsFsrsDue: learnerNext != null,
-    /** W8.3b: Quiz deep link for Due Reviews; null while unread / empty. */
-    reviewsQuizHref,
   };
+}
+
+/** Learner-next's entry for one concept, from whichever bucket names it. */
+function plannedFor(next: StudyNext | null, id: string | null): PlannedConcept | null {
+  if (!next || !id) return null;
+  return [...next.due, ...next.misconceptions, ...next.ready].find(c => c.node_id === id) ?? null;
 }

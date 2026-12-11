@@ -1,0 +1,210 @@
+"use client";
+/**
+ * "Or study your own way" (design "Direction A"): a radio card per tool
+ * (Quiz, Flashcards, Study guide, Ask Clov: glyph, tick, title, purpose,
+ * status line) and under them ONE bar for the picked tool: its name, its
+ * settings as chips, Change, and one full-width Start whose label follows the
+ * pick. The hub reaches every tool through `StudyToolSetup` (./setup/types.ts)
+ * and nothing else; the status lines are the hub's own, from what it already
+ * loaded (./tiles/tilesModel.ts).
+ *
+ * The cards are one radio group: arrow keys move the pick and the focus (and
+ * wrap), Home and End jump, only the picked card is in the tab order. The
+ * pick is remembered for the tab (sessionStorage), and falls back to the first
+ * tool on offer when the remembered one is hidden. Each tool's own page ("All
+ * quizzes", "All sets", "All guides": the only Study way into them) is a small
+ * link beside the heading, outside the radio group.
+ *
+ * The bar is its own component, keyed on the tool, so each tool's `useStart`
+ * hook lives in an instance of its own, beside the chips it may fill in. A
+ * tool's error is a quiet note under the bar; set before any press, Start
+ * waits for it to clear. Change opens the tool's dialog (mounted
+ * once the pointer or focus first reaches Change, so a press usually finds it
+ * ready, and kept while the hub stays on the course) or follows its link.
+ */
+import React from "react";
+import { Button } from "@/components/ui";
+import { HandoffLink } from "@/components/ui/HandoffLink";
+import { cn } from "@/lib/cn";
+import { PlayGlyph, TickGlyph, ToolBadge } from "./HubIcons";
+import type { AnyToolSetup } from "./setup";
+import { useToolSettings } from "./setup/toolSettings";
+import type { StudyToolId, ToolContext } from "./setup/types";
+import type { ToolPage } from "./tiles/tilesModel";
+
+const PICK_KEY = "sapling.study.tool.picked";
+
+function readPick(): StudyToolId | null {
+  try {
+    return (window.sessionStorage.getItem(PICK_KEY) as StudyToolId | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writePick(id: StudyToolId): void {
+  try {
+    window.sessionStorage.setItem(PICK_KEY, id);
+  } catch {
+    // storage blocked: the pick lasts this page only
+  }
+}
+
+/** The picked tool: the remembered one while it is on offer, else the first. */
+function usePickedTool(tools: AnyToolSetup[]): [AnyToolSetup | null, (id: StudyToolId) => void] {
+  const [picked, setPicked] = React.useState<StudyToolId | null>(() => (typeof window === "undefined" ? null : readPick()));
+  const pick = React.useCallback((id: StudyToolId) => {
+    writePick(id);
+    setPicked(id);
+  }, []);
+  return [tools.find(t => t.id === picked) ?? tools[0] ?? null, pick];
+}
+
+/** The key that moves the pick, and by how much; null for any other key. */
+function stepFor(key: string, at: number, count: number): number | null {
+  const steps: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+  if (key in steps) return (at + steps[key] + count) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
+}
+
+function ToolCard({ tool, status, checked, onPick, onKeyDown, cardRef }: {
+  tool: AnyToolSetup;
+  status: string | undefined;
+  checked: boolean;
+  onPick: () => void;
+  onKeyDown: (e: React.KeyboardEvent) => void;
+  cardRef: (el: HTMLButtonElement | null) => void;
+}) {
+  return (
+    <button ref={cardRef} type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1}
+      data-testid={`study-tool-${tool.id}`} onClick={onPick} onKeyDown={onKeyDown}
+      className={cn("group relative flex min-w-0 cursor-pointer flex-col items-stretch gap-3 rounded-lg border p-4 text-left text-text shadow-sm transition-colors duration-(--dur-fast)",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+        checked ? "border-accent bg-sap-50 ring-1 ring-accent ring-inset" : "border-border bg-bg-panel hover:border-border-strong hover:bg-white")}>
+      <span className="flex items-start justify-between gap-3">
+        <ToolBadge tool={tool.id} size="lg" />
+        <span aria-hidden="true" className={cn("box-border flex size-5.5 shrink-0 items-center justify-center rounded-full border-2",
+          checked ? "border-accent bg-accent text-white" : "border-border-strong bg-bg-panel text-transparent")}>
+          <TickGlyph size={13} />
+        </span>
+      </span>
+      <span className="flex flex-col gap-0.75">
+        <span className="mb-0.5 font-serif text-xl leading-tight">{tool.title}</span>
+        <span className="text-md leading-snug text-text">{tool.purpose}</span>
+        {status && <span className="text-sm text-text-dim" data-testid={`study-tool-status-${tool.id}`}>{status}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** Change: the tool's dialog, or its link. */
+function ChangeControl({ tool, label, ctx, onOpen, onPrepare }: {
+  tool: AnyToolSetup;
+  label: string;
+  ctx: ToolContext;
+  onOpen: () => void;
+  onPrepare: () => void;
+}) {
+  const cls = "shrink-0 text-md font-semibold";
+  if (!tool.Dialog && tool.changeHref) {
+    return <HandoffLink variant="plain" href={tool.changeHref(ctx)} testId="study-tool-change" className={cls} onNavigate={ctx.onNavigate}>{label}</HandoffLink>;
+  }
+  if (!tool.Dialog) return null;
+  return (
+    <Button variant="link" data-testid="study-tool-change" aria-haspopup="dialog" className={cn(cls, "text-accent")}
+      onClick={onOpen} onPointerEnter={onPrepare} onFocus={onPrepare}>
+      {label}
+    </Button>
+  );
+}
+
+/** The picked tool's bar. Keyed on the tool by its caller. */
+function ToolBar({ tool, ctx }: { tool: AnyToolSetup; ctx: ToolContext }) {
+  const [settings, save] = useToolSettings(tool, ctx);
+  // In the component that renders the chips: a tool's chips can fill in from
+  // a read its useStart subscribes to (the quiz's config).
+  const run = tool.useStart(settings, ctx);
+  // An error set before any press says why Start cannot run yet (no concepts,
+  // an empty pick): Start waits. After a press it says what the press found,
+  // and Start stays pressable.
+  const [pressed, setPressed] = React.useState(false);
+  const blocked = !!run.error && !pressed;
+  const [mounted, setMounted] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
+  const Dialog = tool.Dialog;
+  const chips = tool.chips(settings, ctx);
+  return (
+    <div data-testid="study-tool-bar" aria-live="polite" className="flex flex-col gap-3 rounded-lg bg-bg-subtle px-4 pt-3.5 pb-4">
+      <div className="flex items-center gap-2.5">
+        <ToolBadge tool={tool.id} size="sm" />
+        <span className="min-w-0 flex-1 truncate text-base font-semibold">{tool.title}</span>
+        <ChangeControl tool={tool} label={tool.changeLabel?.(settings, ctx) ?? "Change"} ctx={ctx}
+          onOpen={() => { setMounted(true); setOpen(true); }} onPrepare={() => setMounted(true)} />
+      </div>
+      {chips.length > 0 && (
+        <ul aria-label={`${tool.title} settings`} className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+          {chips.map(chip => (
+            <li key={chip.key} className="inline-flex h-6.5 items-center rounded-full border border-border bg-bg-panel px-2.5 text-sm whitespace-nowrap text-ink-700">{chip.label}</li>
+          ))}
+        </ul>
+      )}
+      <Button variant="primary" data-testid="study-tool-start" disabled={run.busy || blocked} aria-busy={run.busy || undefined}
+        className="h-11 w-full justify-center text-base" onClick={() => { setPressed(true); run.start(); }}>
+        <PlayGlyph size={15} />{tool.startLabel(settings, ctx)}
+      </Button>
+      {/* A quiet note, not an alarm (the bar is a live region, so it is heard). */}
+      {run.error && <p data-testid="study-tool-error" className="m-0 text-sm text-text-dim">{run.error}</p>}
+      {Dialog && mounted && <Dialog open={open} onClose={() => setOpen(false)} ctx={ctx} settings={settings} onSave={save} />}
+    </div>
+  );
+}
+
+export interface StudyToolPickerProps {
+  /** The tools on offer, in order (./setup `shownStudyTools`). */
+  tools: AnyToolSetup[];
+  ctx: ToolContext;
+  /** Each card's status line, by tool. */
+  status: Partial<Record<StudyToolId, string>>;
+  /** Each tool's own page ("All quizzes"), by tool. */
+  pages: Partial<Record<StudyToolId, ToolPage>>;
+}
+
+export function StudyToolPicker({ tools, ctx, status, pages }: StudyToolPickerProps) {
+  const headId = React.useId();
+  const [picked, pick] = usePickedTool(tools);
+  const cards = React.useRef<(HTMLButtonElement | null)[]>([]);
+  const onKeyDown = (at: number) => (e: React.KeyboardEvent) => {
+    const to = stepFor(e.key, at, tools.length);
+    if (to === null) return;
+    e.preventDefault();
+    pick(tools[to].id);
+    cards.current[to]?.focus();
+  };
+  const links = tools.flatMap(t => (pages[t.id] ? [{ id: t.id, ...pages[t.id]! }] : []));
+  return (
+    // data-testid: the Study tour points at it (components/tour/tours.ts).
+    <section aria-labelledby={headId} data-testid="study-tools" className="@container/tools flex min-w-0 flex-col gap-3 @3xl/main:min-h-full">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id={headId} className="m-0 text-md font-semibold text-text-dim">Or study your own way</h2>
+        {links.length > 0 && (
+          <nav aria-label="Your study tools" className="flex flex-wrap gap-x-3 text-sm">
+            {links.map(link => (
+              <HandoffLink key={link.id} variant="plain" href={link.href} testId={`study-tool-home-${link.id}`} className="font-semibold" onNavigate={ctx.onNavigate}>
+                {link.label}
+              </HandoffLink>
+            ))}
+          </nav>
+        )}
+      </div>
+      <div role="radiogroup" aria-labelledby={headId} className="grid flex-1 auto-rows-fr grid-cols-1 gap-3 @xs/tools:grid-cols-2">
+        {tools.map((tool, i) => (
+          <ToolCard key={tool.id} tool={tool} status={status[tool.id]} checked={tool.id === picked?.id}
+            onPick={() => pick(tool.id)} onKeyDown={onKeyDown(i)} cardRef={el => { cards.current[i] = el; }} />
+        ))}
+      </div>
+      {picked && <ToolBar key={picked.id} tool={picked} ctx={ctx} />}
+    </section>
+  );
+}
