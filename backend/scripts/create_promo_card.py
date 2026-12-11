@@ -38,7 +38,7 @@ BASE = Path(__file__).parent.parent
 load_dotenv(BASE / ".env")
 sys.path.insert(0, str(BASE))
 
-from db.connection import table  # noqa: E402
+from db.connection import page_all, table  # noqa: E402
 from services.promo_cards import LAUNCH_CARD_CODE, clean_code, code_hash  # noqa: E402
 
 TIERS = ("free", "plus", "pro")
@@ -93,10 +93,11 @@ def create(args) -> int:
 
 
 def list_cards(_args) -> int:
-    rows = table("promo_cards").select(
+    rows = list(page_all(
+        table("promo_cards"),
         "id,label,tier,premium_slots,premium_claimed,active,expires_at,created_at",
-        order="created_at.desc",
-    ) or []
+        order="created_at.desc,id",
+    ))
     if not rows:
         print("no cards")
     for r in rows:

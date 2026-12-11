@@ -13,8 +13,10 @@ export interface CardPreview {
 
 export interface CardClaim {
   status: 'claimed' | 'already';
-  /** Whether this card gave the account its tier (now or on an earlier claim). */
+  /** Whether the account's claim gave it a tier (this one, or its earlier one). */
   premium: boolean;
+  /** The tier the claim gave (null without premium): the account's, which
+   *  can differ from the card's on a second card or after an admin edit. */
   tier: string | null;
   slots_left: number;
 }
@@ -70,6 +72,9 @@ export interface AdminPromoClaim {
   name: string | null;
   email: string | null;
   premium: boolean;
+  /** The tier this claim gave when it was made; null without premium. */
+  tier: PromoTier | null;
+  tier_name: string | null;
   claimed_at: string | null;
 }
 

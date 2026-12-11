@@ -72,8 +72,26 @@ class TestCodes:
 # ── preview / claim over the SQL functions ───────────────────────────────────
 
 
-def _rpc(monkeypatch, answers: dict):
+class _Users:
+    """The `users` PATCH a claim makes (the open-gate approval)."""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def update(self, data, filters, **_):
+        from tests.db_fakes import match_filters
+
+        hit = [r for r in self.rows if match_filters(r, filters)]
+        for r in hit:
+            r.update(data)
+        return hit
+
+
+def _rpc(monkeypatch, answers: dict, users: list | None = None):
     calls: list = []
+    store = _Users(users if users is not None else [])
+    monkeypatch.setattr(claims_module, "table", lambda name: store)
+    monkeypatch.setattr(claims_module, "clear_account_state_cache", lambda uid=None: calls.append(("cache", uid)))
 
     def fake(fn, params, **_):
         calls.append((fn, params))
@@ -127,10 +145,24 @@ class TestClaim:
         result = promo_cards.claim("user_1", CODE)
         assert result.as_json() == {"status": "claimed", "premium": True,
                                     "tier": "pro", "slots_left": 99}
-        assert calls == [("promo_card_claim", {"p_code_hash": CODE_HASH, "p_user_id": "user_1"})]
+        assert calls[0] == ("promo_card_claim", {"p_code_hash": CODE_HASH, "p_user_id": "user_1"})
         assert cleared == ["user_1"]
         assert events[0][0] == ("promo_card.claimed",)
         assert events[0][1]["payload"] == {"premium": True, "tier": "pro"}
+
+    def test_a_claim_approves_an_open_gate_account_but_never_a_removed_one(self, monkeypatch):
+        users = [
+            {"id": "user_open", "is_approved": False, "open_access_at": "2026-11-16T12:00:00+00:00"},
+            {"id": "user_removed", "is_approved": False, "open_access_at": None},
+        ]
+        answer = {"status": "claimed", "premium": False, "tier": None, "slots_left": 0}
+        calls = _rpc(monkeypatch, {"promo_card_claim": answer}, users)
+        monkeypatch.setattr(claims_module.events_service, "log_event", lambda *a, **k: None)
+        promo_cards.claim("user_open", CODE)
+        promo_cards.claim("user_removed", CODE)
+        assert users[0]["is_approved"] is True
+        assert users[1]["is_approved"] is False
+        assert ("cache", "user_open") in calls and ("cache", "user_removed") not in calls
 
     def test_already_claimed_logs_nothing(self, monkeypatch):
         _rpc(monkeypatch, {"promo_card_claim": {

@@ -42,7 +42,8 @@ def _check(*, label: str | None = None, tier: str | None = None, premium_slots: 
 
 def _claim_counts() -> dict[str, dict[str, int]]:
     counts: dict[str, dict[str, int]] = {}
-    for row in page_all(table("promo_card_claims"), "card_id,premium", order="claimed_at"):
+    # user_id is UNIQUE on claims: a total order for the pages.
+    for row in page_all(table("promo_card_claims"), "card_id,premium", order="user_id"):
         c = counts.setdefault(row["card_id"], {"claims": 0, "premium": 0})
         c["claims"] += 1
         c["premium"] += 1 if row.get("premium") else 0
@@ -89,7 +90,7 @@ def _read(card_id: str) -> dict:
 
 
 def list_cards() -> dict:
-    rows = table("promo_cards").select(_CARD_COLS, order="created_at.desc") or []
+    rows = list(page_all(table("promo_cards"), _CARD_COLS, order="created_at.desc,id"))
     counts = _claim_counts()
     names = tier_names()
     return {
@@ -112,6 +113,7 @@ def create_card(*, label: str, tier: str, premium_slots: int, expires_at: dateti
     if code is not None and clean_code(code) != code:
         raise InvalidCard("A code is 8 to 64 letters, digits, '-' or '_'.")
     code = code or _new_code()
+    names = tier_names()  # read BEFORE the insert: nothing may fail after it
     row = {
         "code_hash": code_hash(code),
         "label": label.strip(),
@@ -126,12 +128,15 @@ def create_card(*, label: str, tier: str, premium_slots: int, expires_at: dateti
             raise DuplicateCode("A card with that code already exists.") from exc
         raise
     card_id = stored[0]["id"]
+    # The answer is built from the stored row alone: a read failing now would
+    # lose the code, which exists nowhere else.
+    card = _view(stored[0], None, names)
     log_admin_action(
         actor_id=actor, action="promo_card.create", target_type="promo_card", target_id=card_id,
         payload={"label": row["label"], "tier": tier, "premium_slots": premium_slots,
                  "expires_at": row["expires_at"], "launch": code == LAUNCH_CARD_CODE},
     )
-    return {"card": _one(card_id), "code": code}
+    return {"card": card, "code": code}
 
 
 def update_card(card_id: str, changes: dict[str, Any], *, actor: str) -> dict:
@@ -148,9 +153,7 @@ def update_card(card_id: str, changes: dict[str, Any], *, actor: str) -> dict:
     if "premium_slots" in changes:
         _check(premium_slots=changes["premium_slots"])
         if changes["premium_slots"] < int(before.get("premium_claimed") or 0):
-            raise InvalidCard(
-                f"{before['premium_claimed']} premium spots are already claimed; "
-                "the total can't go below that.")
+            raise _below_claimed(int(before.get("premium_claimed") or 0))
         patch["premium_slots"] = changes["premium_slots"]
     if "active" in changes:
         patch["active"] = bool(changes["active"])
@@ -158,7 +161,13 @@ def update_card(card_id: str, changes: dict[str, Any], *, actor: str) -> dict:
         exp = changes["expires_at"]
         patch["expires_at"] = exp.isoformat() if exp else None
     if patch:
-        table("promo_cards").update(patch, filters={"id": f"eq.{card_id}"})
+        filters = {"id": f"eq.{card_id}"}
+        if "premium_slots" in patch:
+            # The bound is part of the UPDATE: a claim landing between the read
+            # above and this write can't leave more claimed than the total.
+            filters["premium_claimed"] = f"lte.{patch['premium_slots']}"
+        if not table("promo_cards").update(patch, filters=filters):
+            raise _below_claimed(int(_read(card_id).get("premium_claimed") or 0))
         log_admin_action(
             actor_id=actor, action="promo_card.update", target_type="promo_card", target_id=card_id,
             payload={"before": {k: before.get(k) for k in patch}, "after": patch},
@@ -166,20 +175,28 @@ def update_card(card_id: str, changes: dict[str, Any], *, actor: str) -> dict:
     return _one(card_id)
 
 
+def _below_claimed(claimed: int) -> InvalidCard:
+    return InvalidCard(f"{claimed} premium spots are already claimed; the total can't go below that.")
+
+
 def card_claims(card_id: str) -> dict:
     """Who claimed the card, newest first (at most ``CLAIMS_PAGE``)."""
     card = _one(card_id)
     rows = table("promo_card_claims").select(
-        "user_id,premium,claimed_at", filters={"card_id": f"eq.{card_id}"},
-        order="claimed_at.desc", limit=CLAIMS_PAGE,
+        "user_id,premium,tier,claimed_at", filters={"card_id": f"eq.{card_id}"},
+        order="claimed_at.desc,user_id", limit=CLAIMS_PAGE,
     ) or []
     who = identities([r["user_id"] for r in rows])
+    names = tier_names()
     return {
         "card": card,
         "claims": [
             {"user_id": r["user_id"], "name": who.get(r["user_id"], {}).get("name"),
              "email": who.get(r["user_id"], {}).get("email"),
-             "premium": bool(r.get("premium")), "claimed_at": r.get("claimed_at")}
+             "premium": bool(r.get("premium")),
+             # The tier the claim gave when it was made (the card's can change).
+             "tier": r.get("tier"), "tier_name": names.get(r.get("tier") or "") if r.get("tier") else None,
+             "claimed_at": r.get("claimed_at")}
             for r in rows
         ],
         "truncated": len(rows) >= CLAIMS_PAGE,

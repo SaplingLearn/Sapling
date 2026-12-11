@@ -10,8 +10,9 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from db.connection import rpc
+from db.connection import rpc, table
 from services import events_service, llm_budget
+from services.auth_guard import clear_account_state_cache
 from services.promo_cards.cards import _unwrap, clean_code, code_hash
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,8 @@ class ClaimResult:
 
 
 def claim(user_id: str, raw_code: str | None) -> ClaimResult:
-    """Claim the card ``raw_code`` names for ``user_id``. Idempotent."""
+    """Claim the card ``raw_code`` names for ``user_id``. Idempotent. A live
+    card (claimed now or before) also approves an open-gate account."""
     code = clean_code(raw_code)
     if not code or not user_id:
         return ClaimResult("invalid")
@@ -52,6 +54,7 @@ def claim(user_id: str, raw_code: str | None) -> ClaimResult:
         tier=body.get("tier") or None,
         slots_left=int(body.get("slots_left") or 0),
     )
+    _approve_open_gate(user_id)
     if result.status == "claimed":
         if result.premium:
             llm_budget.clear_llm_budget_cache(user_id)
@@ -60,6 +63,19 @@ def claim(user_id: str, raw_code: str | None) -> ClaimResult:
             payload={"premium": result.premium, "tier": result.tier},
         )
     return result
+
+
+def _approve_open_gate(user_id: str) -> None:
+    """A live card is an approval: an account that came in through the open
+    gate (``open_access_at`` set, not approved) is approved, so closing the
+    gate later keeps it in. An account an admin removed has no
+    ``open_access_at`` and is left alone (as at sign-in, auth/signin.py)."""
+    changed = table("users").update(
+        {"is_approved": True},
+        filters={"id": f"eq.{user_id}", "is_approved": "is.false", "open_access_at": "not.is.null"},
+    )
+    if changed:
+        clear_account_state_cache(user_id)
 
 
 def claim_after_sign_in(user_id: str, raw_code: str | None) -> None:

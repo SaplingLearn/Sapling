@@ -107,21 +107,45 @@ describe("PromosTab", () => {
     }));
   });
 
-  it("claims dialog lists who claimed and whether they got premium", async () => {
+  it("claims dialog lists who claimed, the tier each got, and fresh counts", async () => {
     api.adminPromoCards.mockResolvedValue(list([LAUNCH]));
     api.adminPromoClaims.mockResolvedValue({
-      card: LAUNCH, truncated: false,
+      // The card has had more claims since the list loaded, and is now Plus.
+      card: { ...LAUNCH, claims: 42, premium_claimed: 38, tier: "plus", tier_name: "Plus" }, truncated: false,
       claims: [
-        { user_id: "u1", name: "Ada", email: "ada@bu.edu", premium: true, claimed_at: new Date().toISOString() },
-        { user_id: "u2", name: null, email: "late@bu.edu", premium: false, claimed_at: new Date().toISOString() },
+        { user_id: "u1", name: "Ada", email: "ada@bu.edu", premium: true, tier: "pro", tier_name: "Pro",
+          claimed_at: new Date().toISOString() },
+        { user_id: "u2", name: null, email: "late@bu.edu", premium: false, tier: null, tier_name: null,
+          claimed_at: new Date().toISOString() },
       ],
     });
     render(<PromosTab />);
     fireEvent.click(await screen.findByTestId("admin-promo-claims-c-launch"));
     const table = await screen.findByTestId("admin-promo-claims-table");
     expect(table.textContent).toContain("Ada");
+    expect(table.textContent).toContain("Pro"); // what Ada got, not the card's tier now
+    expect(table.textContent).not.toContain("Plus");
     expect(table.textContent).toContain("late@bu.edu");
+    expect(screen.getByTestId("admin-promo-claims").textContent).toContain("42 accounts claimed this card; 38 got premium.");
     expect(api.adminPromoClaims).toHaveBeenCalledWith("c-launch");
+  });
+
+  it("the switch shows the saved state even when the list reload fails", async () => {
+    api.adminPromoCards.mockResolvedValueOnce(list([LAUNCH])).mockRejectedValue(new Error("reload down"));
+    api.adminUpdatePromoCard.mockResolvedValue({ card: { ...LAUNCH, active: false, live: false } });
+    render(<PromosTab />);
+    const toggle = await screen.findByTestId("admin-promo-toggle-c-launch");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(screen.getByTestId("admin-promo-toggle-c-launch").getAttribute("aria-checked")).toBe("false"));
+  });
+
+  it("the spots meter reads as spots, not a daily limit", async () => {
+    api.adminPromoCards.mockResolvedValue(list([LAUNCH]));
+    render(<PromosTab />);
+    const row = await screen.findByTestId("admin-promo-row-c-launch");
+    expect(within(row).getByRole("meter").getAttribute("aria-valuetext")).toBe("37 of 100 premium spots claimed");
   });
 
   it("a failed first load offers a retry", async () => {

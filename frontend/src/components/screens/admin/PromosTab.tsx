@@ -15,6 +15,7 @@ import {
 import { humanizeError } from "@/lib/errorMessage";
 import { plural } from "@/lib/plural";
 import { useAnalyticsQuery } from "@/lib/useAdminAnalytics";
+import { tierFallbackName } from "@/lib/aiPlanFormat";
 import { cn } from "@/lib/cn";
 import { AiSpendTableSkeleton } from "./AdminSkeletons";
 import { relativeTime } from "./flagLabels";
@@ -99,7 +100,13 @@ export function PromosTab() {
             </thead>
             <tbody>
               {data.cards.map((card) => (
-                <PromoRow key={card.id} card={card} launchCode={data.launch_code} onChanged={list.reload}
+                <PromoRow key={card.id} card={card} launchCode={data.launch_code}
+                  onChanged={(next) => {
+                    // Show the saved card at once; the reload refreshes counts
+                    // and can fail without leaving the switch showing the old state.
+                    list.set({ ...data, cards: data.cards.map((c) => (c.id === next.id ? next : c)) });
+                    list.reload();
+                  }}
                   onEdit={() => setDialog({ kind: "edit", card })} onClaims={() => setClaimsFor(card)} />
               ))}
             </tbody>
@@ -116,7 +123,7 @@ export function PromosTab() {
 function PromoRow({ card, launchCode, onChanged, onEdit, onClaims }: {
   card: AdminPromoCard;
   launchCode: string;
-  onChanged: () => void;
+  onChanged: (next: AdminPromoCard) => void;
   onEdit: () => void;
   onClaims: () => void;
 }) {
@@ -127,9 +134,9 @@ function PromoRow({ card, launchCode, onChanged, onEdit, onClaims }: {
   const toggle = async (on: boolean) => {
     setBusy(true);
     try {
-      await adminUpdatePromoCard(card.id, { active: on });
+      const out = await adminUpdatePromoCard(card.id, { active: on });
       toast.success(on ? `${card.label} is on` : `${card.label} is off`);
-      onChanged();
+      onChanged(out.card);
     } catch (err) {
       toast.error(humanizeError(err, "Couldn't change the card. Try again."));
     } finally {
@@ -156,7 +163,8 @@ function PromoRow({ card, launchCode, onChanged, onEdit, onClaims }: {
       <td className={cn(TD, "min-w-40")}>
         <div className="flex items-center gap-2">
           {share !== null && (
-            <AiUsageMeter share={share} size="sm" label={`${card.label}: premium spots claimed`} />
+            <AiUsageMeter share={share} size="sm" label={`${card.label}: premium spots claimed`}
+              valueText={`${card.premium_claimed} of ${card.premium_slots} premium spots claimed`} />
           )}
           <span className="text-sm tabular-nums whitespace-nowrap" data-testid={`admin-promo-spots-${card.id}`}>
             {card.premium_claimed} / {card.premium_slots}
@@ -187,12 +195,14 @@ function OpenClaimsDialog({ card, onClose }: { card: AdminPromoCard; onClose: ()
   const fetchClaims = React.useCallback(() => adminPromoClaims(card.id), [card.id]);
   const q = useAnalyticsQuery(fetchClaims, toast.error, "Couldn't load the claims.");
   const rows: AdminPromoClaim[] = q.data?.claims ?? [];
+  // The fetched card has the counts as of this read; the list's can be older.
+  const shown = q.data?.card ?? card;
 
   return (
     <Dialog open onClose={onClose} size="lg" title={`Claims: ${card.label}`}>
       <div className="flex flex-col gap-3" data-testid="admin-promo-claims">
         <p className="text-sm text-text-dim m-0">
-          {plural(card.claims, "account")} claimed this card; {card.premium_claimed} got {card.tier_name}.
+          {plural(shown.claims, "account")} claimed this card; {shown.premium_claimed} got premium.
         </p>
         {!q.data ? (
           q.error
@@ -218,7 +228,9 @@ function OpenClaimsDialog({ card, onClose }: { card: AdminPromoCard; onClose: ()
                       {c.name && c.email && <div className="truncate text-sm text-text-muted">{c.email}</div>}
                     </td>
                     <td className={TD}>
-                      {c.premium ? <Chip variant="accent">{card.tier_name}</Chip> : <span className="text-text-muted">—</span>}
+                      {c.premium
+                        ? <Chip variant="accent">{c.tier_name || tierFallbackName(c.tier)}</Chip>
+                        : <span className="text-text-muted">—</span>}
                     </td>
                     <td className={cn(TD, "whitespace-nowrap text-text-dim")}>
                       {c.claimed_at ? relativeTime(c.claimed_at) : "—"}

@@ -118,6 +118,18 @@ describe('/card', () => {
     expect(replace).toHaveBeenCalledWith('/dashboard');
   });
 
+  it('names the tier the claim gave, not the preview card tier', async () => {
+    user = { isAuthenticated: true, userReady: true };
+    // Premium came from an earlier Plus card; this card is Pro.
+    stubCard({
+      preview: live,
+      claim: { status: 200, body: { status: 'already', premium: true, tier: 'plus', slots_left: 41 } },
+    });
+    render(<CardPage />);
+    await screen.findByTestId('card-premium');
+    expect(screen.getByRole('heading').textContent).toBe('Plus is on');
+  });
+
   it('signed in after the premium spots are gone: still in', async () => {
     user = { isAuthenticated: true, userReady: true };
     stubCard({

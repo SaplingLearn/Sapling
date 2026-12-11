@@ -21,6 +21,9 @@ LAUNCH_HASH = promo_cards.code_hash(promo_cards.LAUNCH_CARD_CODE)
 
 
 class _Table:
+    #: Simulates a scan landing between update_card's read and its write.
+    claim_between_read_and_write = False
+
     def __init__(self, store: dict, name: str):
         self.name = name
         self.rows = store.setdefault(name, [])
@@ -28,7 +31,7 @@ class _Table:
     def select(self, columns="*", filters=None, order=None, limit=None, **_):
         rows = [dict(r) for r in self.rows if match_filters(r, filters)]
         if order:
-            col, _, direction = order.partition(".")
+            col, _, direction = order.split(",")[0].partition(".")
             rows.sort(key=lambda r: r.get(col) or "", reverse=direction == "desc")
         return rows[:limit] if limit else rows
 
@@ -44,6 +47,10 @@ class _Table:
         return [dict(row)]
 
     def update(self, data, filters, **_):
+        if self.name == "promo_cards" and self.claim_between_read_and_write:
+            for r in self.rows:
+                r["premium_claimed"] += 1
+            type(self).claim_between_read_and_write = False
         hit = [r for r in self.rows if match_filters(r, filters)]
         for r in hit:
             r.update(data)
@@ -55,7 +62,9 @@ def db(monkeypatch):
     store: dict = {"promo_cards": [], "promo_card_claims": []}
     audits: list[dict] = []
     monkeypatch.setattr(admin_mod, "table", lambda name: _Table(store, name))
-    monkeypatch.setattr(admin_mod, "page_all", lambda handle, columns="*", order=None, **_: handle.select())
+    monkeypatch.setattr(admin_mod, "page_all",
+                        lambda handle, columns="*", order=None, **_: handle.select(order=order.split(",")[0]))
+    _Table.claim_between_read_and_write = False
     monkeypatch.setattr(admin_mod, "log_admin_action", lambda **kw: audits.append(kw))
     monkeypatch.setattr(admin_mod, "tier_names", lambda: {"free": "Free", "plus": "Plus", "pro": "Pro"})
     monkeypatch.setattr(admin_mod, "identities", lambda ids: {
@@ -109,9 +118,9 @@ def test_list_counts_claims_and_premium(db, client):
     card = _create(client, premium_slots=2).json()["card"]
     db.store["promo_cards"][0]["premium_claimed"] = 2
     db.store["promo_card_claims"] += [
-        {"card_id": card["id"], "user_id": "u1", "premium": True, "claimed_at": "2026-12-11T01:00:00+00:00"},
-        {"card_id": card["id"], "user_id": "u2", "premium": True, "claimed_at": "2026-12-11T02:00:00+00:00"},
-        {"card_id": card["id"], "user_id": "u3", "premium": False, "claimed_at": "2026-12-11T03:00:00+00:00"},
+        {"card_id": card["id"], "user_id": "u1", "premium": True, "tier": "pro", "claimed_at": "2026-12-11T01:00:00+00:00"},
+        {"card_id": card["id"], "user_id": "u2", "premium": True, "tier": "pro", "claimed_at": "2026-12-11T02:00:00+00:00"},
+        {"card_id": card["id"], "user_id": "u3", "premium": False, "tier": None, "claimed_at": "2026-12-11T03:00:00+00:00"},
     ]
     r = client.get("/api/admin/promos")
     assert r.status_code == 200
@@ -124,7 +133,9 @@ def test_list_counts_claims_and_premium(db, client):
     claims = client.get(f"/api/admin/promos/{card['id']}/claims").json()
     assert [c["user_id"] for c in claims["claims"]] == ["u3", "u2", "u1"]
     assert claims["claims"][0] == {"user_id": "u3", "name": "Name u3", "email": "u3@bu.edu",
-                                   "premium": False, "claimed_at": "2026-12-11T03:00:00+00:00"}
+                                   "premium": False, "tier": None, "tier_name": None,
+                                   "claimed_at": "2026-12-11T03:00:00+00:00"}
+    assert claims["claims"][2]["tier_name"] == "Pro"
 
 
 def test_update_turns_off_changes_and_audits(db, client):
@@ -156,6 +167,23 @@ def test_spots_cannot_go_below_what_is_claimed(db, client):
     r = client.patch(f"/api/admin/promos/{card['id']}", json={"premium_slots": 5})
     assert r.status_code == 422 and "6" in r.json()["detail"]
     assert client.patch(f"/api/admin/promos/{card['id']}", json={"premium_slots": 6}).status_code == 200
+
+
+def test_a_claim_between_the_check_and_the_write_cannot_push_spots_below_claimed(db, client):
+    card = _create(client, premium_slots=10).json()["card"]
+    db.store["promo_cards"][0]["premium_claimed"] = 6
+    _Table.claim_between_read_and_write = True  # the 7th claim lands mid-edit
+    r = client.patch(f"/api/admin/promos/{card['id']}", json={"premium_slots": 6})
+    assert r.status_code == 422 and "7" in r.json()["detail"]
+    assert db.store["promo_cards"][0]["premium_slots"] == 10
+
+
+def test_create_answers_from_the_stored_row_so_the_code_is_never_lost(db, client, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("claims read down")
+    monkeypatch.setattr(admin_mod, "_claim_counts", boom)
+    r = _create(client)
+    assert r.status_code == 200 and r.json()["code"]
 
 
 @pytest.mark.parametrize("body", [{"label": None}, {"active": None}, {"tier": None}, {"premium_slots": None}])

@@ -19,11 +19,16 @@
 -- account copy never moves it.
 --
 -- public.promo_card_claim(p_code_hash, p_user_id) -> jsonb
---   Claims the card for the user, once per account. The card row is locked FOR UPDATE,
---   so concurrent claims on one card queue and the slot count is exact.
---   Gives the card's tier only to a student still on the default plan (no
---   user_ai_plans row, or Free with the tier limit): an admin's plan or a
---   paid tier is never overwritten, and such a student uses no slot.
+--   Claims the card for the user, once per account. The account is locked
+--   first (a transaction advisory lock), then the card row FOR UPDATE, so
+--   two scans by one account queue (the second reads `already`) and
+--   concurrent claims on one card keep the slot count exact.
+--   Gives the card's tier only to a student with NO user_ai_plans row (the
+--   default plan: services/ai_plans deletes the row when an admin saves the
+--   default). Any stored plan is an admin's choice and is never overwritten,
+--   and such a student uses no slot. The plan is written with ON CONFLICT DO
+--   NOTHING, so an admin plan saved during the claim wins too.
+--   `already` answers with the FIRST claim's premium and tier.
 --   {status: invalid | claimed | already, premium, tier, slots_left}
 --
 -- public.promo_card_preview(p_code_hash) -> jsonb
@@ -66,13 +71,17 @@ CREATE TABLE IF NOT EXISTS public.promo_card_claims (
     card_id    UUID NOT NULL,
     user_id    TEXT NOT NULL,
     premium    BOOLEAN NOT NULL DEFAULT false,
+    -- The tier this claim gave, when it gave one (the card's tier can change later).
+    tier       TEXT,
     claimed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT promo_card_claims_pkey PRIMARY KEY (card_id, user_id),
     CONSTRAINT promo_card_claims_user_key UNIQUE (user_id),
     CONSTRAINT promo_card_claims_card_fkey FOREIGN KEY (card_id)
         REFERENCES public.promo_cards (id) ON DELETE CASCADE,
     CONSTRAINT promo_card_claims_user_fkey FOREIGN KEY (user_id)
-        REFERENCES public.users (id) ON DELETE CASCADE
+        REFERENCES public.users (id) ON DELETE CASCADE,
+    CONSTRAINT promo_card_claims_tier_fkey FOREIGN KEY (tier) REFERENCES public.ai_tiers (slug),
+    CONSTRAINT promo_card_claims_tier_check CHECK (premium = (tier IS NOT NULL))
 );
 
 COMMENT ON TABLE public.promo_card_claims IS
@@ -109,9 +118,13 @@ AS $$
 DECLARE
     card    public.promo_cards%ROWTYPE;
     prior   public.promo_card_claims%ROWTYPE;
-    plan    public.user_ai_plans%ROWTYPE;
+    granted TEXT;
     premium BOOLEAN := false;
 BEGIN
+    -- One account at a time: lock the account before reading its claim
+    -- (always account first, then card, so two claims never deadlock).
+    PERFORM pg_advisory_xact_lock(hashtextextended('promo_card_claim:' || p_user_id, 0));
+
     SELECT * INTO card FROM public.promo_cards c
      WHERE c.code_hash = p_code_hash
        FOR UPDATE;
@@ -120,34 +133,32 @@ BEGIN
         RETURN jsonb_build_object('status', 'invalid', 'premium', false);
     END IF;
 
-    -- One claim per account, across every card.
+    -- One claim per account, across every card: answer with that claim.
     SELECT * INTO prior FROM public.promo_card_claims k
      WHERE k.user_id = p_user_id;
     IF FOUND THEN
         RETURN jsonb_build_object(
-            'status', 'already', 'premium', prior.premium, 'tier', card.tier,
+            'status', 'already', 'premium', prior.premium, 'tier', prior.tier,
             'slots_left', GREATEST(card.premium_slots - card.premium_claimed, 0));
     END IF;
 
     IF card.premium_claimed < card.premium_slots THEN
-        SELECT * INTO plan FROM public.user_ai_plans p WHERE p.user_id = p_user_id FOR UPDATE;
-        IF NOT FOUND OR (plan.tier = 'free' AND plan.limit_mode = 'tier') THEN
-            INSERT INTO public.user_ai_plans (user_id, tier, limit_mode, daily_usd_limit, note, updated_by)
-            VALUES (p_user_id, card.tier, 'tier', NULL, left('Promo card: ' || card.label, 500), 'promo_card')
-            ON CONFLICT (user_id) DO UPDATE
-               SET tier = EXCLUDED.tier, limit_mode = 'tier', daily_usd_limit = NULL,
-                   note = EXCLUDED.note, updated_by = EXCLUDED.updated_by;
+        INSERT INTO public.user_ai_plans (user_id, tier, limit_mode, daily_usd_limit, note, updated_by)
+        VALUES (p_user_id, card.tier, 'tier', NULL, left('Promo card: ' || card.label, 500), 'promo_card')
+        ON CONFLICT (user_id) DO NOTHING
+        RETURNING tier INTO granted;
+        IF granted IS NOT NULL THEN
             UPDATE public.promo_cards SET premium_claimed = premium_claimed + 1 WHERE id = card.id;
             card.premium_claimed := card.premium_claimed + 1;
             premium := true;
         END IF;
     END IF;
 
-    INSERT INTO public.promo_card_claims (card_id, user_id, premium)
-    VALUES (card.id, p_user_id, premium);
+    INSERT INTO public.promo_card_claims (card_id, user_id, premium, tier)
+    VALUES (card.id, p_user_id, premium, granted);
 
     RETURN jsonb_build_object(
-        'status', 'claimed', 'premium', premium, 'tier', card.tier,
+        'status', 'claimed', 'premium', premium, 'tier', granted,
         'slots_left', GREATEST(card.premium_slots - card.premium_claimed, 0));
 END;
 $$;

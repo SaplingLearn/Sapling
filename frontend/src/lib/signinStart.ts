@@ -13,7 +13,8 @@ export const CARD_CODE_RE = /^[A-Za-z0-9_-]{8,64}$/;
 /** The code a bare `/card` link stands for: the launch cards' QR codes
  * point at saplinglearn.com/card with no `?c=`. Public by design (anyone with
  * the link has it); the card row's premium_slots, expiry and `off` bound it.
- * Create its card with `scripts/create_promo_card.py create --code launch-card`. */
+ * Its card is made from Admin → Promos ("Set up /card"), or with
+ * `scripts/create_promo_card.py create --label "Printed launch cards" --code launch-card`. */
 export const LAUNCH_CARD_CODE = 'launch-card';
 
 /** The sign-in start path, with `popup_id` for the popup flow and `card`

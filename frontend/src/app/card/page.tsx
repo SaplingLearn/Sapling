@@ -9,6 +9,7 @@ import { WaitlistConstellation } from '@/components/waitlist/WaitlistConstellati
 import { CheckIcon, Eyebrow, PRIMARY_BUTTON, Spinner, StatusPill } from '@/components/waitlist/WaitlistParts';
 import { useUser } from '@/context/UserContext';
 import { claimCard, previewCard, type CardClaim, type CardPreview } from '@/lib/api';
+import { tierFallbackName } from '@/lib/aiPlanFormat';
 import { cn } from '@/lib/cn';
 import { statusOf } from '@/lib/errorMessage';
 import { useMotionPresets } from '@/lib/motion';
@@ -52,8 +53,12 @@ const HEADING = 'm-0 font-display text-5xl font-semibold leading-tight tracking-
 const BODY = 'm-0 text-lg leading-relaxed text-moss-700';
 const SECONDARY_BUTTON = cn(PRIMARY_BUTTON, 'border border-moss-200 bg-white text-moss-900 shadow-none hover:bg-moss-25');
 
+/** The tier's display name: the granted one when there is a claim (an admin
+ * may have changed the card since the preview, or the account's premium came
+ * from an earlier card), else the card's. */
 function tierName(preview: CardPreview, claim?: CardClaim): string {
-  return preview.tier_name || claim?.tier || 'Premium';
+  if (claim?.tier) return claim.tier === preview.tier && preview.tier_name ? preview.tier_name : tierFallbackName(claim.tier);
+  return preview.tier_name || 'Premium';
 }
 
 function CardInner() {
