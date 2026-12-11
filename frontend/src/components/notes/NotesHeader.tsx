@@ -8,8 +8,9 @@
  */
 import React from "react";
 
-import { MENU_IN, MENU_OUT, MENU_SURFACE } from "../library/primitives";
+import { MENU_IN, MENU_OUT } from "../library/primitives";
 import { METRICS, SQUEEZE } from "./toolbarModel";
+import { cn } from "@/lib/cn";
 
 export type HeaderMenu = "download" | null;
 
@@ -60,10 +61,6 @@ export function NotesHeader(props: NotesHeaderProps) {
   // actions pulled the header in by 440px, which shrank the row that had
   // asked them to collapse, and the labels could never come back.
   const edge = (clovOpen ? METRICS.narrow : METRICS.wide).headerRight;
-  // The breadcrumb and the save line sit over the document, so they carry a
-  // paper-coloured glow rather than a panel behind them.
-  const glow = "0 0 2px #FAF8F3, 0 0 8px #FAF8F3, 0 0 14px #FAF8F3, 0 0 22px #FAF8F3";
-
   const iconButton: React.CSSProperties = {
     minWidth: 36, justifyContent: "center", height: 36, boxSizing: "border-box",
     display: "inline-flex", alignItems: "center", gap: 7,
@@ -74,24 +71,13 @@ export function NotesHeader(props: NotesHeaderProps) {
   };
 
   return (
-    <header style={{
-      animation: "sapFadeIn 260ms cubic-bezier(0.2, 0.7, 0.2, 1) 820ms both",
-      position: "absolute", top: 0, left: 0, right: edge, zIndex: 10,
-      transition: `right ${SQUEEZE}`,
-      height: 76, flexShrink: 0, display: "flex", alignItems: "center", gap: 14,
-      padding: "0 28px 0 32px", background: "transparent",
-    }}>
+    <header className="[animation:sapFadeIn_260ms_cubic-bezier(0.2,_0.7,_0.2,_1)_820ms_both] absolute top-0 left-0 z-10 [transition:right_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)] h-19 shrink-0 flex items-center gap-3.5 pt-0 pr-7 pb-0 pl-8 bg-transparent" style={{ right: edge }}>
       <button
         onClick={onBack}
         title="Back to Library"
         aria-label="Back to Library"
         data-testid="notes-back"
-        className="sapHoverMint"
-        style={{
-          width: 34, height: 34, flexShrink: 0, margin: "0 -10px 0 -8px", display: "grid",
-          placeItems: "center", border: 0, borderRadius: 9, background: "transparent",
-          color: "#445D22", cursor: "pointer",
-        }}
+        className="sapHoverMint w-8.5 h-8.5 shrink-0 mt-0 -mr-2.5 mb-0 -ml-2 grid place-items-center border-0 rounded-[9px] [background:transparent] text-brand-forest cursor-pointer"
       >
         <svg
           width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
@@ -101,35 +87,16 @@ export function NotesHeader(props: NotesHeaderProps) {
         </svg>
       </button>
 
-      <div ref={leftRef} style={{
-        position: "relative", display: "flex", alignItems: "center", minWidth: 0, flex: "0 1 auto",
-      }}>
-        <nav aria-label="Breadcrumb" style={{
-          flex: "0 1 auto", display: "flex", alignItems: "center", gap: 10, lineHeight: 1,
-          minWidth: 0, maxWidth: m.navMax, height: 28, textShadow: glow,
-          fontSize: 15, color: "#6F6857", whiteSpace: "nowrap",
-        }}>
-          <span style={{
-            flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 8, lineHeight: 1,
-          }}>
-            <span style={{
-              display: "block", flexShrink: 0, width: 9, height: 9, borderRadius: "50%",
-              background: courseColor,
-            }} />
+      <div ref={leftRef} className="relative flex items-center min-w-0 flex-[0_1_auto]">
+        <nav aria-label="Breadcrumb" className="flex-[0_1_auto] flex items-center gap-2.5 leading-none min-w-0 h-7 [text-shadow:0_0_2px_var(--ink-0),_0_0_8px_var(--ink-0),_0_0_14px_var(--ink-0),_0_0_22px_var(--ink-0)] text-[15px] text-text-muted whitespace-nowrap" style={{ maxWidth: m.navMax }}>
+          <span className="shrink-0 inline-flex items-center gap-2 leading-none">
+            <span className="block shrink-0 w-[9px] h-[9px] rounded-[50%]" style={{ background: courseColor }} />
             <span>{courseLabel}</span>
           </span>
-          <span style={{ flexShrink: 0 }}>/</span>
-          <span title={docTitle} style={{
-            minWidth: 0, color: "#1A1814", fontWeight: 700, overflow: "hidden",
-            textOverflow: "ellipsis", whiteSpace: "nowrap",
-          }}>{docTitle}</span>
+          <span className="shrink-0">/</span>
+          <span title={docTitle} className="min-w-0 text-ink-800 font-bold overflow-hidden text-ellipsis whitespace-nowrap">{docTitle}</span>
         </nav>
-        <span data-testid="notes-save-state" style={{
-          position: "absolute", left: 0, top: "calc(100% + 4px)", display: "inline-flex",
-          alignItems: "center", gap: 6, whiteSpace: "nowrap", fontSize: 14,
-          color: saveState === "Not saved" ? "#A8443F" : "#6F6857",
-          textShadow: "0 0 2px #FAF8F3, 0 0 8px #FAF8F3, 0 0 14px #FAF8F3",
-        }}>
+        <span data-testid="notes-save-state" className={cn("absolute left-0 top-[calc(100%_+_4px)] inline-flex items-center gap-1.5 whitespace-nowrap text-base [text-shadow:0_0_2px_var(--ink-0),_0_0_8px_var(--ink-0),_0_0_14px_var(--ink-0)]", saveState === "Not saved" ? "text-err" : "text-text-muted")}>
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
             <path
               d="M3.5 8.5l3 3 6-7" fill="none"
@@ -142,11 +109,9 @@ export function NotesHeader(props: NotesHeaderProps) {
       </div>
 
       {/* The toolbar sits here, so the row cannot put it anywhere else. */}
-      {center ?? <div style={{ flex: 1 }} />}
+      {center ?? <div className="flex-1" />}
 
-      <div ref={rightRef} style={{
-        flexShrink: 0, display: "flex", alignItems: "center", gap: 6, marginLeft: 4,
-      }}>
+      <div ref={rightRef} className="shrink-0 flex items-center gap-1.5 ml-1">
         {!final && (
           <button
             onClick={onRegenerate}
@@ -154,8 +119,8 @@ export function NotesHeader(props: NotesHeaderProps) {
             title="Rebuild these notes from the document"
             aria-label="Regenerate notes"
             data-testid="notes-regenerate"
-            className="sapHoverWarm"
-            style={{ ...iconButton, opacity: regenerating ? 0.6 : 1 }}
+            className={cn("sapHoverWarm", regenerating ? "opacity-60" : "opacity-100")}
+            style={{ ...iconButton }}
           >
             <svg
               width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -192,7 +157,7 @@ export function NotesHeader(props: NotesHeaderProps) {
           {!tight && <span>Share</span>}
         </button>
 
-        <div style={{ position: "relative" }}>
+        <div className="relative">
           <button
             onClick={() => onMenu(menu === "download" ? null : "download")}
             title="Download"
@@ -211,29 +176,16 @@ export function NotesHeader(props: NotesHeaderProps) {
             {!tight && <span>Download</span>}
           </button>
           {menu === "download" && (
-            <div role="menu" style={{
-              position: "absolute", top: 46, right: 0, zIndex: 12, width: 220,
-              transformOrigin: "top right", animation: menuClosing ? MENU_OUT : MENU_IN,
-              ...MENU_SURFACE,
-            }}>
+            <div role="menu" className="absolute top-11.5 right-0 z-12 w-55 [transform-origin:top_right] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: menuClosing ? MENU_OUT : MENU_IN }}>
               {downloads.map(d => (
                 <button
                   key={d.ext}
                   role="menuitem"
-                  className="sapHoverMenu"
+                  className="sapHoverMenu flex items-center justify-between py-[9px] px-2.5 border-0 rounded-[8px] [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-semibold text-ink-800 text-left cursor-pointer"
                   onClick={() => { d.run(); onMenu(null); }}
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
-                    padding: "9px 10px", border: 0, borderRadius: 8, background: "transparent",
-                    font: "inherit", fontSize: 14, fontWeight: 600, color: "#1A1814",
-                    textAlign: "left", cursor: "pointer",
-                  }}
                 >
                   <span>{d.label}</span>
-                  <span style={{
-                    fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 400,
-                    color: "#8A8372",
-                  }}>{d.ext}</span>
+                  <span className="[font-family:var(--font-mono)] text-sm font-normal text-ink-400">{d.ext}</span>
                 </button>
               ))}
             </div>
@@ -243,15 +195,7 @@ export function NotesHeader(props: NotesHeaderProps) {
         <button
           onClick={onToggleFinal}
           data-testid="notes-finalize"
-          className={final ? "sapHoverTintStrong" : "sapHoverForestLight"}
-          style={{
-            height: 36, boxSizing: "border-box", display: "inline-flex", alignItems: "center",
-            gap: 7, padding: "0 14px", borderRadius: 10, font: "inherit", fontSize: 14,
-            fontWeight: 700, cursor: "pointer",
-            border: final ? "1px solid rgba(42,39,31,0.14)" : "1px solid #445D22",
-            background: final ? "#EBF0E1" : "#445D22",
-            color: final ? "#2F4417" : "#FFFFFF",
-          }}
+          className={cn(final ? "sapHoverTintStrong" : "sapHoverForestLight", "h-9 box-border inline-flex items-center gap-[7px] py-0 px-3.5 rounded-md [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer", final ? "border border-[rgba(42,39,31,0.14)]" : "border border-brand-forest", final ? "bg-leaf-50" : "bg-brand-forest", final ? "text-leaf-800" : "text-sidenav-fg")}
         >
           {final ? (
             <>

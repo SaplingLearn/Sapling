@@ -15,7 +15,8 @@ import {
   leadingTools, mainTools, styleLabel, TEXT_STYLES,
   type Formats, type Tool, type ToolOrSeparator,
 } from "./toolbarModel";
-import { MENU_IN, MENU_OUT, MENU_SURFACE } from "../library/primitives";
+import { MENU_IN, MENU_OUT } from "../library/primitives";
+import { cn } from "@/lib/cn";
 
 export type ToolbarMenu = "style" | "insert" | "align" | null;
 
@@ -57,30 +58,12 @@ export interface NotesToolbarProps {
 function ToolButton({ tool, metrics }: { tool: Tool; metrics: typeof METRICS.wide }) {
   return (
     <button
-      className="sapHoverWarmer"
+      className={cn("sapHoverWarmer", "[transition:min-width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] box-border grid place-items-center border-0 rounded-[8px] text-lg cursor-pointer", tool.on ? "[background:#DCE8CE]" : "[background:transparent]", tool.on ? "text-leaf-800" : "text-ink-600")}
       onMouseDown={e => { e.preventDefault(); tool.run(); }}
       title={tool.tip}
       aria-label={tool.tip}
       aria-pressed={!!tool.on}
-      style={{
-        minWidth: metrics.button,
-        height: metrics.button,
-        padding: `0 ${metrics.padX}`,
-        transition: `min-width ${SQUEEZE}, height ${SQUEEZE}, padding ${SQUEEZE}, background 120ms`,
-        boxSizing: "border-box",
-        display: "grid",
-        placeItems: "center",
-        border: 0,
-        borderRadius: 8,
-        background: tool.on ? "#DCE8CE" : "transparent",
-        color: tool.on ? "#2F4417" : "#3F3B31",
-        fontFamily: tool.font ?? "inherit",
-        fontSize: 16,
-        fontWeight: tool.weight ?? 600,
-        fontStyle: tool.style ?? "normal",
-        textDecoration: tool.decoration ?? "none",
-        cursor: "pointer",
-      }}
+      style={{ minWidth: metrics.button, height: metrics.button, padding: `0 ${metrics.padX}`, fontFamily: tool.font ?? "inherit", fontWeight: tool.weight ?? 600, fontStyle: tool.style ?? "normal", textDecoration: tool.decoration ?? "none" }}
     >
       {tool.path ? (
         <svg
@@ -98,10 +81,7 @@ function ToolButton({ tool, metrics }: { tool: Tool; metrics: typeof METRICS.wid
 
 function Separator({ margin }: { margin: string }) {
   return (
-    <span style={{
-      width: 1, height: 22, transition: `margin ${SQUEEZE}`,
-      margin: `0 ${margin}`, background: "rgba(42,39,31,0.12)",
-    }} />
+    <span className="w-px h-5.5 [transition:margin_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)] bg-[rgba(42,39,31,0.12)]" style={{ margin: `0 ${margin}` }} />
   );
 }
 
@@ -142,74 +122,32 @@ export function NotesToolbar(props: NotesToolbarProps) {
     // and the actions leave, independent of what the bar itself contains, so
     // the row is one line because the layout says so rather than because a
     // calculation agreed.
-    <div style={{
-      animation: "sapFadeIn 220ms cubic-bezier(0.2, 0.7, 0.2, 1) 900ms both",
-      // In the header row it is a flex cell; on its own row it is the row.
-      ...(stacked
+    <div className="[animation:sapFadeIn_220ms_cubic-bezier(0.2,_0.7,_0.2,_1)_900ms_both] flex justify-center z-11 pointer-events-none" style={{ ...(stacked
         ? { width: "100%" }
-        : { flex: "1 1 0", minWidth: 0 }),
-      display: "flex",
-      justifyContent: "center",
-      zIndex: 11,
-      pointerEvents: "none",
-    }}>
+        : { flex: "1 1 0", minWidth: 0 }) }}>
       <div
         ref={barRef}
         role="toolbar"
         aria-label="Formatting"
         data-testid="notes-toolbar"
-        style={{
-          pointerEvents: "auto",
-          display: "flex",
-          alignItems: "center",
-          gap: 2,
-          padding: m.outerPad,
-          transition: `padding ${SQUEEZE}`,
-          background: "#FDFCF9",
-          border: "1px solid rgba(42,39,31,0.10)",
-          borderRadius: 14,
-          boxShadow: "0 4px 16px rgba(25,37,11,0.07)",
-          // The bar's width is fixed by `METRICS`, which switches only on
-          // `clovOpen` — never on how much room there actually is. Below
-          // about 1600px with Clov open the narrow metrics still come to
-          // ~656px, so the bar used to overflow the corridor at both ends and
-          // sit on top of Finalize (measured 2026-11-26: 9px of clearance at
-          // 1600, −41px at 1500, −151px at 1280).
-          //
-          // `stacked` is the real fix — it gives the bar a row of its own —
-          // and this clamp is the floor under it: whatever room the bar ends
-          // up with, it stays inside it rather than reaching the buttons, and
-          // anything that will not fit is scrolled to rather than hidden.
-          maxWidth: "100%",
-          overflowX: "auto",
-          // Keep the squeeze transition from being read as a scroll jump.
-          scrollbarWidth: "thin",
-        }}
+        className="pointer-events-auto flex items-center gap-0.5 [transition:padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)] bg-bg-panel border border-[rgba(42,39,31,0.10)] rounded-[14px] [box-shadow:0_4px_16px_rgba(25,37,11,0.07)] max-w-full overflow-x-auto [scrollbar-width:thin]" style={{ padding: m.outerPad }}
       >
         {renderTools(leadingTools({ exec }), m)}
         <Separator margin={m.separator} />
 
-        <div style={{ position: "relative" }}>
+        <div className="relative">
           <button
-            className="sapHoverWarmer"
+            className={cn("sapHoverWarmer", "flex items-center gap-2.5 [transition:width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms] border-0 rounded-[9px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-medium cursor-pointer", mini ? "py-0 px-1.5" : "pt-0 pr-2.5 pb-0 pl-3", mini ? "justify-center" : "justify-between", menu === "style" ? "[background:#F0ECE3]" : "[background:transparent]")}
             onMouseDown={e => { e.preventDefault(); onMenu(menu === "style" ? null : "style"); }}
             aria-haspopup="listbox"
             aria-expanded={menu === "style"}
             title="Text style"
-            style={{
-              display: "flex", alignItems: "center", gap: 10,
-              width: m.styleWidth, height: m.button,
-              transition: `width ${SQUEEZE}, height ${SQUEEZE}, background 120ms`,
-              padding: mini ? "0 6px" : "0 10px 0 12px", border: 0, borderRadius: 9,
-              justifyContent: mini ? "center" : "space-between",
-              background: menu === "style" ? "#F0ECE3" : "transparent",
-              color: "#1A1814", font: "inherit", fontSize: 15, fontWeight: 500, cursor: "pointer",
-            }}
+            style={{ width: m.styleWidth, height: m.button }}
           >
             {/* At mini the chevron alone stands for the control; the menu
                 still names the current style when it opens. */}
             {!mini && (
-              <span style={{ whiteSpace: "nowrap" }}>{styleLabel(style, tight)}</span>
+              <span className="whitespace-nowrap">{styleLabel(style, tight)}</span>
             )}
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
               <path
@@ -219,24 +157,15 @@ export function NotesToolbar(props: NotesToolbarProps) {
             </svg>
           </button>
           {menu === "style" && (
-            <div role="listbox" style={{
-              position: "absolute", top: 46, left: 0, width: 220, zIndex: 10,
-              transformOrigin: "top left", animation: anim, ...MENU_SURFACE,
-            }}>
+            <div role="listbox" className="absolute top-11.5 left-0 w-55 z-10 [transform-origin:top_left] bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] p-1.5 flex flex-col gap-px" style={{ animation: anim }}>
               {TEXT_STYLES.map(s => (
                 <button
                   key={s.tag}
                   role="option"
                   aria-selected={s === style}
-                  className="sapHoverMenu"
+                  className={cn("sapHoverMenu", "flex items-center justify-between gap-2.5 py-2 px-2.5 border-0 rounded-[8px] text-ink-800 text-left cursor-pointer", s === style ? "bg-leaf-50" : "[background:transparent]")}
                   onMouseDown={e => { e.preventDefault(); setBlockStyle(s.block); onMenu(null); }}
-                  style={{
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
-                    gap: 10, padding: "8px 10px", border: 0, borderRadius: 8,
-                    background: s === style ? "#EBF0E1" : "transparent", color: "#1A1814",
-                    fontFamily: s.font, fontSize: s.size, fontWeight: s.weight,
-                    textAlign: "left", cursor: "pointer",
-                  }}
+                  style={{ fontFamily: s.font, fontSize: s.size, fontWeight: s.weight }}
                 >
                   <span>{s.label}</span>
                   {s === style && (
@@ -259,21 +188,15 @@ export function NotesToolbar(props: NotesToolbarProps) {
         )}
 
         {clovOpen && (
-          <div style={{ position: "relative" }}>
+          <div className="relative">
             <button
-              className="sapHoverWarmer"
+              className={cn("sapHoverWarmer", "flex items-center gap-px pt-0 pr-[3px] pb-0 pl-[5px] border-0 rounded-[8px] text-ink-600 cursor-pointer", menu === "align" ? "[background:#F0ECE3]" : "[background:transparent]")}
               onMouseDown={e => { e.preventDefault(); onMenu(menu === "align" ? null : "align"); }}
               title="Align"
               aria-label="Align"
               aria-expanded={menu === "align"}
-              style={{
-                height: m.button, display: "flex", alignItems: "center", gap: 1,
-                padding: "0 3px 0 5px", border: 0, borderRadius: 8,
-                background: menu === "align" ? "#F0ECE3" : "transparent",
-                color: "#3F3B31", cursor: "pointer",
-                transition: `width ${SQUEEZE}, min-width ${SQUEEZE}, `
-                  + `height ${SQUEEZE}, padding ${SQUEEZE}, background 120ms`,
-              }}
+              style={{ height: m.button, transition: `width ${SQUEEZE}, min-width ${SQUEEZE}, `
+                  + `height ${SQUEEZE}, padding ${SQUEEZE}, background 120ms` }}
             >
               <svg
                 width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
@@ -289,26 +212,15 @@ export function NotesToolbar(props: NotesToolbarProps) {
               </svg>
             </button>
             {menu === "align" && (
-              <div role="menu" style={{
-                position: "absolute", top: 40, left: "50%", marginLeft: -58, zIndex: 12,
-                padding: 4, display: "flex", gap: 2, background: "#FDFCF9",
-                border: "1px solid rgba(42,39,31,0.14)", borderRadius: 10,
-                boxShadow: "0 14px 36px rgba(25,37,11,0.16)",
-                transformOrigin: "top center", animation: anim,
-              }}>
+              <div role="menu" className="absolute top-10 left-1/2 -ml-14.5 z-12 p-1 flex gap-0.5 bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-md [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] [transform-origin:top_center]" style={{ animation: anim }}>
                 {ALIGNMENTS.map(a => (
                   <button
                     key={a.cmd}
                     role="menuitem"
-                    className="sapHoverWarmer"
+                    className={cn("sapHoverWarmer", "w-8.5 h-8 grid place-items-center border-0 rounded-[7px] text-ink-600 cursor-pointer", a === align ? "[background:#DCE8CE]" : "[background:transparent]")}
                     onMouseDown={e => { e.preventDefault(); exec(a.cmd); onMenu(null); }}
                     title={a.tip}
                     aria-label={a.tip}
-                    style={{
-                      width: 34, height: 32, display: "grid", placeItems: "center", border: 0,
-                      borderRadius: 7, background: a === align ? "#DCE8CE" : "transparent",
-                      color: "#3F3B31", cursor: "pointer",
-                    }}
                   >
                     <svg
                       width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
@@ -326,34 +238,22 @@ export function NotesToolbar(props: NotesToolbarProps) {
         <Separator margin={m.separator} />
 
         <button
-          className="sapHoverWarmer"
+          className="sapHoverWarmer border-0 rounded-[8px] [background:transparent] text-ink-600 font-serif italic text-lg cursor-pointer [transition:min-width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms]"
           onMouseDown={e => { e.preventDefault(); insertEquation(); }}
           title="Equation"
           aria-label="Insert equation"
           data-testid="notes-insert-equation"
-          style={{
-            minWidth: m.button, height: m.button, padding: `0 ${m.padX}`, border: 0,
-            borderRadius: 8, background: "transparent", color: "#3F3B31",
-            fontFamily: "var(--font-serif)", fontStyle: "italic", fontSize: 16,
-            cursor: "pointer",
-            transition: `min-width ${SQUEEZE}, height ${SQUEEZE}, padding ${SQUEEZE}, background 120ms`,
-          }}
+          style={{ minWidth: m.button, height: m.button, padding: `0 ${m.padX}` }}
         >√x</button>
 
-        <div style={{ position: "relative" }}>
+        <div className="relative">
           <button
-            className="sapHoverForestLight"
+            className="sapHoverForestLight flex items-center gap-1.5 ml-1 border-0 rounded-[9px] bg-brand-forest text-sidenav-fg [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer [transition:padding_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_height_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_background_120ms]"
             onMouseDown={e => { e.preventDefault(); onMenu(menu === "insert" ? null : "insert"); }}
             aria-expanded={menu === "insert"}
             aria-label="Insert"
             data-testid="notes-insert"
-            style={{
-              display: "flex", alignItems: "center", gap: 6, height: m.button, marginLeft: 4,
-              padding: `0 ${m.insertPadRight} 0 ${m.insertPadLeft}`, border: 0, borderRadius: 9,
-              background: "#445D22", color: "#FFFFFF", font: "inherit", fontSize: 14,
-              fontWeight: 700, cursor: "pointer",
-              transition: `padding ${SQUEEZE}, height ${SQUEEZE}, background 120ms`,
-            }}
+            style={{ height: m.button, padding: `0 ${m.insertPadRight} 0 ${m.insertPadLeft}` }}
           >
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
               <path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -362,35 +262,16 @@ export function NotesToolbar(props: NotesToolbarProps) {
           </button>
 
           {menu === "insert" && (
-            <div role="menu" style={{
-              position: "absolute", top: 46, right: 0, width: 330, padding: 6,
-              display: "flex", flexDirection: "column", background: "#FDFCF9",
-              border: "1px solid rgba(42,39,31,0.14)", borderRadius: 14,
-              boxShadow: "0 14px 36px rgba(25,37,11,0.16)",
-              transformOrigin: "top right", animation: anim,
-            }}>
-              <div style={{
-                display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 2,
-                padding: "2px 0 6px", marginBottom: 4,
-                borderBottom: "1px solid rgba(42,39,31,0.08)",
-              }}>
+            <div role="menu" className="absolute top-11.5 right-0 w-82.5 p-1.5 flex flex-col bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[14px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] [transform-origin:top_right]" style={{ animation: anim }}>
+              <div className="grid grid-cols-[repeat(5,_minmax(0,_1fr))] gap-0.5 pt-0.5 px-0 pb-1.5 mb-1 border-b border-b-[rgba(42,39,31,0.08)]">
                 {GRAPH_KINDS.map(g => (
                   <button
                     key={g.key}
                     role="menuitem"
-                    className="sapHoverMenu"
+                    className="sapHoverMenu flex flex-col items-center gap-1.5 pt-2 px-0 pb-1.5 border-0 rounded-md [background:transparent] [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-sm font-semibold text-ink-600 cursor-pointer"
                     onMouseDown={e => { e.preventDefault(); insertGraph(g.key); onMenu(null); }}
-                    style={{
-                      display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
-                      padding: "8px 0 6px", border: 0, borderRadius: 10, background: "transparent",
-                      font: "inherit", fontSize: 12, fontWeight: 600, color: "#3F3B31",
-                      cursor: "pointer",
-                    }}
                   >
-                    <span style={{
-                      width: 34, height: 34, borderRadius: 9, background: "#EBF0E1",
-                      color: "#2F4417", display: "grid", placeItems: "center",
-                    }}>
+                    <span className="w-8.5 h-8.5 rounded-[9px] bg-leaf-50 text-leaf-800 grid place-items-center">
                       <svg
                         width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor"
                         strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"
@@ -408,22 +289,13 @@ export function NotesToolbar(props: NotesToolbarProps) {
                 <button
                   key={b.label}
                   role="menuitem"
-                  className="sapHoverMenu"
+                  className="sapHoverMenu flex items-center gap-3 py-2 px-2.5 border-0 rounded-md [background:transparent] [font:inherit] text-left cursor-pointer"
                   onMouseDown={e => { e.preventDefault(); insertBlock(b.html()); onMenu(null); }}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 12, padding: "8px 10px",
-                    border: 0, borderRadius: 10, background: "transparent", font: "inherit",
-                    textAlign: "left", cursor: "pointer",
-                  }}
                 >
-                  <span style={{
-                    width: 34, height: 34, flexShrink: 0, borderRadius: 9, background: b.bg,
-                    color: b.fg, display: "grid", placeItems: "center",
-                    fontFamily: "var(--font-serif)", fontSize: 15, fontWeight: 700,
-                  }}>{b.glyph}</span>
-                  <span style={{ display: "flex", flexDirection: "column" }}>
-                    <span style={{ fontSize: 15, fontWeight: 700, color: "#1A1814" }}>{b.label}</span>
-                    <span style={{ fontSize: 13, color: "#6F6857" }}>{b.desc}</span>
+                  <span className="w-8.5 h-8.5 shrink-0 rounded-[9px] grid place-items-center font-serif text-[15px] font-bold" style={{ background: b.bg, color: b.fg }}>{b.glyph}</span>
+                  <span className="flex flex-col">
+                    <span className="text-[15px] font-bold text-ink-800">{b.label}</span>
+                    <span className="text-md text-text-muted">{b.desc}</span>
                   </span>
                 </button>
               ))}

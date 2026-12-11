@@ -10,8 +10,8 @@
 import React from "react";
 
 import { Glyph } from "../library/primitives";
-import { SQUEEZE } from "./toolbarModel";
 import { canAct, SUGGESTIONS, type ClovMessage } from "@/lib/notes/useClovChat";
+import { cn } from "@/lib/cn";
 
 export const CLOV_WIDTH = 440;
 
@@ -43,12 +43,9 @@ function ClovMark({ size }: { size: number }) {
 /** The three bouncing dots shown while a reply is on its way. */
 function Typing() {
   return (
-    <span style={{ display: "inline-flex", gap: 5, padding: "8px 0" }}>
+    <span className="inline-flex gap-[5px] py-2 px-0">
       {[0, 1, 2].map(i => (
-        <span key={i} style={{
-          width: 7, height: 7, borderRadius: "50%", background: "#597536",
-          animation: `sapDot 1.2s ${i * 0.15}s infinite ease-in-out`,
-        }} />
+        <span key={i} className="w-[7px] h-[7px] rounded-[50%] bg-brand-forest-bright" style={{ animation: `sapDot 1.2s ${i * 0.15}s infinite ease-in-out` }} />
       ))}
     </span>
   );
@@ -61,39 +58,22 @@ function EmptyState({
   onAsk: (text: string) => void;
 }) {
   return (
-    <div style={{
-      margin: "auto 0", display: "flex", flexDirection: "column", alignItems: "center",
-      gap: 14, textAlign: "center",
-    }}>
-      <span style={{
-        width: 64, height: 64, borderRadius: "50%", background: "#EBF0E1",
-        display: "grid", placeItems: "center",
-      }}>
+    <div className="my-auto mx-0 flex flex-col items-center gap-3.5 text-center">
+      <span className="w-16 h-16 rounded-[50%] bg-leaf-50 grid place-items-center">
         <ClovMark size={32} />
       </span>
-      <span style={{ fontFamily: "var(--font-serif)", fontSize: 22, fontWeight: 600 }}>
+      <span className="font-serif text-2xl font-semibold">
         Hi, I&apos;m Clov. How can I help?
       </span>
-      <span style={{
-        maxWidth: 320, fontSize: 14, color: "#6F6857", textWrap: "pretty",
-      }}>
+      <span className="max-w-80 text-base text-text-muted text-pretty">
         Ask about anything in {docTitle}, or select text in your notes to ask about that part.
       </span>
-      <div style={{
-        display: "flex", flexDirection: "column", alignItems: "stretch", gap: 8,
-        width: "100%", marginTop: 8,
-      }}>
+      <div className="flex flex-col items-stretch gap-2 w-full mt-2">
         {SUGGESTIONS.map(s => (
           <button
             key={s}
-            className="sapHoverSuggest"
+            className="sapHoverSuggest flex items-center justify-between gap-2.5 h-11.5 py-0 px-4 border border-[rgba(42,39,31,0.12)] rounded-[12px] [background:#FFFFFF] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] font-semibold text-left cursor-pointer"
             onClick={() => onAsk(s)}
-            style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
-              height: 46, padding: "0 16px", border: "1px solid rgba(42,39,31,0.12)",
-              borderRadius: 12, background: "#FFFFFF", color: "#1A1814", font: "inherit",
-              fontSize: 15, fontWeight: 600, textAlign: "left", cursor: "pointer",
-            }}
           >
             <span>{s}</span>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -120,59 +100,31 @@ function Message({
 }) {
   if (m.role === "user") {
     return (
-      <div style={{
-        alignSelf: "flex-end", maxWidth: "86%", display: "flex",
-        flexDirection: "column", alignItems: "flex-end", gap: 6,
-      }}>
+      <div className="self-end max-w-[86%] flex flex-col items-end gap-1.5">
         {m.quote && (
-          <span style={{
-            maxWidth: "100%", padding: "6px 10px", borderLeft: "3px solid #A9C48A",
-            fontFamily: "var(--font-serif)", fontSize: 14, fontStyle: "italic",
-            color: "#3F3B31", display: "-webkit-box", WebkitLineClamp: 3,
-            WebkitBoxOrient: "vertical", overflow: "hidden",
-          }}>“{m.quote}”</span>
+          <span className="max-w-full py-1.5 px-2.5 border-l-3 border-l-sap-300 font-serif text-base italic text-ink-600 [display:-webkit-box] [-webkit-line-clamp:3] [-webkit-box-orient:vertical] overflow-hidden">“{m.quote}”</span>
         )}
-        <span style={{
-          padding: "10px 14px", borderRadius: "14px 14px 4px 14px", background: "#EBF0E1",
-          color: "#1A1814", fontSize: 15, whiteSpace: "pre-wrap", textWrap: "pretty",
-        }}>{m.text}</span>
+        <span className="py-2.5 px-3.5 [border-radius:14px_14px_4px_14px] bg-leaf-50 text-ink-800 text-[15px] whitespace-pre-wrap text-pretty">{m.text}</span>
       </div>
     );
   }
 
   return (
-    <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-      <span style={{
-        width: 30, height: 30, flexShrink: 0, borderRadius: "50%", background: "#EBF0E1",
-        display: "grid", placeItems: "center",
-      }}>
+    <div className="flex gap-3 items-start">
+      <span className="w-7.5 h-7.5 shrink-0 rounded-[50%] bg-leaf-50 grid place-items-center">
         <ClovMark size={16} />
       </span>
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-        <span style={{
-          fontSize: 15, lineHeight: 1.6, color: "#1A1814",
-          whiteSpace: "pre-wrap", textWrap: "pretty",
-        }}>{m.text}</span>
+      <div className="flex-1 min-w-0 flex flex-col gap-2">
+        <span className="text-[15px] leading-[1.6] text-ink-800 whitespace-pre-wrap text-pretty">{m.text}</span>
         {canAct(m.text) && (
-          <div style={{ display: "flex", gap: 6 }}>
+          <div className="flex gap-1.5">
             <button
-              className="sapHoverTint"
+              className="sapHoverTint inline-flex items-center gap-1.5 h-8 py-0 px-3 border border-sap-200 rounded-[9px] bg-sap-50 text-brand-forest [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-bold cursor-pointer"
               onClick={() => onInsert(m)}
-              style={{
-                display: "inline-flex", alignItems: "center", gap: 6, height: 32,
-                padding: "0 12px", border: "1px solid #C9D9B4", borderRadius: 9,
-                background: "#F7FAF3", color: "#445D22", font: "inherit", fontSize: 13,
-                fontWeight: 700, cursor: "pointer",
-              }}
             >{m.forRewrite ? "Replace Selection" : "Add to Notes"}</button>
             <button
-              className="sapHoverWarmerInk"
+              className="sapHoverWarmerInk h-8 py-0 px-3 border-0 rounded-[9px] [background:transparent] text-text-muted [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-semibold cursor-pointer"
               onClick={() => onCopy(index, m.text)}
-              style={{
-                height: 32, padding: "0 12px", border: 0, borderRadius: 9,
-                background: "transparent", color: "#6F6857", font: "inherit", fontSize: 13,
-                fontWeight: 600, cursor: "pointer",
-              }}
             >{copied === index ? "Copied" : "Copy"}</button>
           </div>
         )}
@@ -190,18 +142,10 @@ export function ClovButton({ open, onToggle }: { open: boolean; onToggle: () => 
       aria-label="Show Ask Clov"
       aria-expanded={open}
       data-testid="notes-clov-open"
-      style={{
-        position: "absolute", top: 86, right: 20, zIndex: 6, width: 40, height: 40,
-        display: "grid", placeItems: "center", border: 0, borderRadius: "50%",
-        background: "#EBF0E1", cursor: "pointer",
-        opacity: open ? 0 : 1,
-        pointerEvents: open ? "none" : "auto",
-        transform: `scale(${open ? 0.6 : 1})`,
-        transition: `opacity 200ms ease ${open ? "0ms" : "240ms"}, `
+      style={{ transition: `opacity 200ms ease ${open ? "0ms" : "240ms"}, `
           + `transform 260ms cubic-bezier(0.2, 0.7, 0.2, 1) ${open ? "0ms" : "240ms"}, `
-          + "background 120ms",
-      }}
-      className="sapHoverTintStrong"
+          + "background 120ms" }}
+      className={cn("sapHoverTintStrong", "absolute top-21.5 right-5 z-6 w-10 h-10 grid place-items-center border-0 rounded-[50%] bg-leaf-50 cursor-pointer", open ? "opacity-0" : "opacity-100", open ? "pointer-events-none" : "pointer-events-auto", open ? "[transform:scale(0.6)]" : "[transform:scale(1)]")}
     >
       <Glyph name="clov" size={22} fill="#445D22" />
     </button>
@@ -233,36 +177,17 @@ export function ClovPanel(props: ClovPanelProps) {
       aria-label="Ask Clov"
       aria-hidden={!open}
       data-testid="notes-clov"
-      style={{
-        animation: "sapFadeIn 420ms cubic-bezier(0.2, 0.7, 0.2, 1) 920ms both",
-        width: open ? CLOV_WIDTH : 0,
-        flexShrink: 0,
-        overflow: "hidden",
-        borderLeft: `1px solid ${open ? "rgba(42,39,31,0.10)" : "transparent"}`,
-        background: "#FDFCF9",
-        transition: `width ${SQUEEZE}, border-color 380ms`,
-      }}
+      className={cn("[animation:sapFadeIn_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_920ms_both] shrink-0 overflow-hidden bg-bg-panel [transition:width_380ms_cubic-bezier(0.3,_0.7,_0.2,_1),_border-color_380ms]", open ? "w-110" : "w-0", open ? "border-l border-l-[rgba(42,39,31,0.10)]" : "border-l border-l-transparent")}
     >
-      <div style={{
-        width: CLOV_WIDTH, height: "100%", display: "flex", flexDirection: "column",
-        opacity: open ? 1 : 0,
-        transition: `opacity 220ms ease ${open ? "160ms" : "0ms"}`,
-      }}>
-        <div style={{
-          height: 60, flexShrink: 0, display: "flex", alignItems: "center",
-          justifyContent: "space-between", padding: "0 20px 0 12px",
-        }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <div className={cn("w-110 h-full flex flex-col", open ? "opacity-100" : "opacity-0", open ? "[transition:opacity_220ms_ease_160ms]" : "[transition:opacity_220ms_ease_0ms]")}>
+        <div className="h-15 shrink-0 flex items-center justify-between pt-0 pr-5 pb-0 pl-3">
+          <div className="flex items-center gap-1.5">
             <button
-              className="sapHoverClov"
+              className="sapHoverClov w-9 h-9 grid place-items-center border-0 rounded-[9px] [background:transparent] text-ink-600 cursor-pointer"
               onClick={onToggle}
               title="Hide Ask Clov"
               aria-label="Hide Ask Clov"
               aria-expanded={open}
-              style={{
-                width: 36, height: 36, display: "grid", placeItems: "center", border: 0,
-                borderRadius: 9, background: "transparent", color: "#3F3B31", cursor: "pointer",
-              }}
             >
               <svg
                 width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor"
@@ -273,19 +198,14 @@ export function ClovPanel(props: ClovPanelProps) {
                 <path d="M6 7.5L8.5 10 6 12.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
-            <span style={{ fontFamily: "var(--font-serif)", fontSize: 20, fontWeight: 600 }}>
+            <span className="font-serif text-[20px] font-semibold">
               Ask Clov
             </span>
           </div>
           {messages.length > 0 && (
             <button
-              className="sapHoverWarmerInk"
+              className="sapHoverWarmerInk h-8 py-0 px-2.5 border-0 rounded-[8px] [background:transparent] text-text-muted [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-md font-semibold cursor-pointer"
               onClick={onClear}
-              style={{
-                height: 32, padding: "0 10px", border: 0, borderRadius: 8,
-                background: "transparent", color: "#6F6857", font: "inherit", fontSize: 13,
-                fontWeight: 600, cursor: "pointer",
-              }}
             >New Chat</button>
           )}
         </div>
@@ -293,10 +213,7 @@ export function ClovPanel(props: ClovPanelProps) {
         <div
           ref={listRef}
           data-chatlist=""
-          style={{
-            flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 24px 16px",
-            display: "flex", flexDirection: "column", gap: 18,
-          }}
+          className="flex-1 min-h-0 overflow-y-auto pt-1 px-6 pb-4 flex flex-col gap-4.5"
         >
           {messages.length === 0 && !busy
             ? <EmptyState docTitle={docTitle} onAsk={onAsk} />
@@ -311,11 +228,8 @@ export function ClovPanel(props: ClovPanelProps) {
               />
             ))}
           {busy && (
-            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-              <span style={{
-                width: 30, height: 30, flexShrink: 0, borderRadius: "50%",
-                background: "#EBF0E1", display: "grid", placeItems: "center",
-              }}>
+            <div className="flex gap-3 items-center">
+              <span className="w-7.5 h-7.5 shrink-0 rounded-[50%] bg-leaf-50 grid place-items-center">
                 <ClovMark size={16} />
               </span>
               <Typing />
@@ -323,31 +237,15 @@ export function ClovPanel(props: ClovPanelProps) {
           )}
         </div>
 
-        <div style={{ flexShrink: 0, padding: "8px 20px 14px" }}>
-          <div style={{
-            display: "flex", flexDirection: "column", gap: 8, padding: "6px 6px 6px 14px",
-            border: "1px solid rgba(42,39,31,0.16)", borderRadius: 16, background: "#FFFFFF",
-            boxShadow: "0 2px 8px rgba(25,37,11,0.05)",
-          }}>
+        <div className="shrink-0 pt-2 px-5 pb-3.5">
+          <div className="flex flex-col gap-2 pt-1.5 pr-1.5 pb-1.5 pl-3.5 border border-[rgba(42,39,31,0.16)] rounded-lg bg-sidenav-fg [box-shadow:0_2px_8px_rgba(25,37,11,0.05)]">
             {quote && (
-              <div style={{
-                display: "flex", alignItems: "flex-start", gap: 8, padding: "8px 10px",
-                borderRadius: 10, background: "#F4F1EA",
-              }}>
-                <span style={{
-                  flex: 1, minWidth: 0, fontFamily: "var(--font-serif)", fontSize: 14,
-                  fontStyle: "italic", color: "#3F3B31", display: "-webkit-box",
-                  WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden",
-                }}>“{quote}”</span>
+              <div className="flex items-start gap-2 py-2 px-2.5 rounded-md bg-ink-50">
+                <span className="flex-1 min-w-0 font-serif text-base italic text-ink-600 [display:-webkit-box] [-webkit-line-clamp:2] [-webkit-box-orient:vertical] overflow-hidden">“{quote}”</span>
                 <button
-                  className="sapHoverAsh"
+                  className="sapHoverAsh w-5.5 h-5.5 shrink-0 grid place-items-center border-0 rounded-sm [background:transparent] text-text-muted cursor-pointer"
                   onClick={onClearQuote}
                   aria-label="Remove selected text"
-                  style={{
-                    width: 22, height: 22, flexShrink: 0, display: "grid", placeItems: "center",
-                    border: 0, borderRadius: 6, background: "transparent", color: "#6F6857",
-                    cursor: "pointer",
-                  }}
                 >
                   <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
                     <path
@@ -358,7 +256,7 @@ export function ClovPanel(props: ClovPanelProps) {
                 </button>
               </div>
             )}
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 10 }}>
+            <div className="flex items-end gap-2.5">
               <textarea
                 ref={inputRef}
                 data-testid="notes-clov-input"
@@ -372,26 +270,13 @@ export function ClovPanel(props: ClovPanelProps) {
                   ? "Ask about the selected text…"
                   : "Ask about these notes, or how to improve them…"}
                 aria-label="Ask Clov about your notes"
-                style={{
-                  flex: 1, minWidth: 0, resize: "none", border: 0, outline: "none",
-                  background: "transparent", font: "inherit", fontSize: 15, lineHeight: 1.5,
-                  color: "#1A1814", padding: "7px 0", maxHeight: 140,
-                  // Grows the box with what is typed, up to maxHeight, with no
-                  // scroll-height measuring. Ignored where unsupported, which
-                  // leaves the design's one-row default.
-                  fieldSizing: "content",
-                }}
+                className="flex-1 min-w-0 resize-none border-0 outline-none bg-transparent [font-family:inherit] [font-weight:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] text-[15px] leading-[1.5] text-ink-800 py-[7px] px-0 max-h-35 [field-sizing:content]"
               />
               <button
                 onClick={onSend}
                 aria-label="Send"
                 data-testid="notes-clov-send"
-                style={{
-                  width: 36, height: 36, flexShrink: 0, display: "grid", placeItems: "center",
-                  border: 0, borderRadius: 12,
-                  background: input.trim() && !busy ? "#445D22" : "#B9C4A8",
-                  color: "#FFFFFF", cursor: "pointer",
-                }}
+                className={cn("w-9 h-9 shrink-0 grid place-items-center border-0 rounded-[12px] text-sidenav-fg cursor-pointer", input.trim() && !busy ? "bg-brand-forest" : "bg-sap-200")}
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                   <path

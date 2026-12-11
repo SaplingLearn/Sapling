@@ -35,7 +35,7 @@ import { NotesSkeleton } from "./NotesSkeleton";
 import { NotesToast, useNotesToast } from "./NotesToast";
 import { SelectionBubble } from "./SelectionBubble";
 import { NotesToolbar, type ToolbarMenu } from "./NotesToolbar";
-import { ROW_WIDTHS, SQUEEZE } from "./toolbarModel";
+import { ROW_WIDTHS } from "./toolbarModel";
 import { useNotesSelection } from "./useNotesSelection";
 
 /** The skeleton's beat, matched to the Library's. */
@@ -403,22 +403,13 @@ export function Notes({ documentId }: { documentId: string }) {
       <main
         // Scopes the design's scrollbar and reduced-motion rule to this page.
         data-sap-surface=""
-        style={{
-          position: "relative", flex: 1, minWidth: 0, display: "flex", flexDirection: "column",
-          background: "#FAF8F3", color: "#1A1814", fontSize: 15, lineHeight: 1.45,
-          WebkitFontSmoothing: "antialiased",
-        }}
+        className="relative flex-1 min-w-0 flex flex-col bg-ink-0 text-ink-800 text-[15px] leading-[1.45] [-webkit-font-smoothing:antialiased]"
       >
         {editable && stacked && (
           // Under the header, spanning the editor column. The header is 76px
           // tall and the document's own content starts at 112px, so this sits
           // in the gap rather than over either.
-          <div style={{
-            position: "absolute", top: 72, left: 28,
-            right: (clovOpen ? CLOV_WIDTH : 0) + 28,
-            zIndex: 11, display: "flex", justifyContent: "center",
-            transition: `right ${SQUEEZE}`,
-          }}>
+          <div className="absolute top-18 left-7 z-11 flex justify-center [transition:right_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)]" style={{ right: (clovOpen ? CLOV_WIDTH : 0) + 28 }}>
             <NotesToolbar
               stacked={stacked}
             formats={editor.formats}
@@ -510,13 +501,7 @@ export function Notes({ documentId }: { documentId: string }) {
         />
 
         {regenerate.armed && (
-          <div role="alert" data-testid="notes-regenerate-confirm" style={{
-            position: "absolute", top: 72, right: clovOpen ? CLOV_WIDTH + 28 : 28, zIndex: 13,
-            width: 300, padding: "12px 14px", background: "#FDFCF9",
-            border: "1px solid rgba(42,39,31,0.14)", borderRadius: 12,
-            boxShadow: "0 14px 36px rgba(25,37,11,0.16)", fontSize: 14, color: "#3F3B31",
-            transition: `right ${SQUEEZE}`,
-          }}>
+          <div role="alert" data-testid="notes-regenerate-confirm" className="absolute top-18 z-13 w-75 py-3 px-3.5 bg-bg-panel border border-[rgba(42,39,31,0.14)] rounded-[12px] [box-shadow:0_14px_36px_rgba(25,37,11,0.16)] text-base text-ink-600 [transition:right_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)]" style={{ right: clovOpen ? CLOV_WIDTH + 28 : 28 }}>
             Regenerating replaces everything you have written here.
             Click Regenerate again to confirm.
           </div>
@@ -524,54 +509,35 @@ export function Notes({ documentId }: { documentId: string }) {
 
         
 
-        <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        <div className="flex-1 min-h-0 flex">
           <section
             ref={sectionRef}
             aria-label="Notes"
-            style={{
-              position: "relative", flex: 1, minWidth: 0, display: "flex",
-              flexDirection: "column",
-            }}
+            className="relative flex-1 min-w-0 flex flex-col"
           >
             <div
               ref={scrollRef}
               data-edscroll=""
               onScroll={selection.hide}
-              style={{ flex: 1, minHeight: 0, overflowY: "auto" }}
+              className="flex-1 min-h-0 overflow-y-auto"
             >
-              <div style={{
-                animation: "sapSlideUp 420ms cubic-bezier(0.2, 0.7, 0.2, 1) 880ms both",
-                maxWidth: 1040, margin: "0 auto", padding: "112px 48px 96px",
-                transition: `padding-top ${SQUEEZE}`,
-              }}>
+              <div className="[animation:sapSlideUp_420ms_cubic-bezier(0.2,_0.7,_0.2,_1)_880ms_both] max-w-260 my-0 mx-auto pt-28 px-12 pb-24 [transition:padding-top_380ms_cubic-bezier(0.3,_0.7,_0.2,_1)]">
                 {notes.error ? (
-                  <div role="alert" data-testid="notes-load-error" style={{
-                    maxWidth: 440, margin: "72px auto 0", textAlign: "center",
-                    display: "flex", flexDirection: "column", alignItems: "center", gap: 10,
-                  }}>
-                    <div style={{
-                      fontFamily: "var(--font-serif)", fontSize: 22, fontWeight: 600,
-                    }}>Couldn&apos;t open these notes</div>
-                    <div style={{ fontSize: 15, color: "#3F3B31" }}>
+                  <div role="alert" data-testid="notes-load-error" className="max-w-110 mt-18 mx-auto mb-0 text-center flex flex-col items-center gap-2.5">
+                    <div className="font-serif text-2xl font-semibold">Couldn&apos;t open these notes</div>
+                    <div className="text-[15px] text-ink-600">
                       Your document is safe. Check your connection and try again.
                     </div>
                     <button
                       data-testid="notes-load-retry"
-                      className="sapHoverForest"
+                      className="sapHoverForest mt-1.5 h-9.5 py-0 px-4 border-0 bg-brand-forest text-sidenav-fg rounded-md [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-base font-bold cursor-pointer"
                       onClick={notes.retry}
-                      style={{
-                        marginTop: 6, height: 38, padding: "0 16px", border: 0,
-                        background: "#445D22", color: "#FFFFFF", borderRadius: 10,
-                        font: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer",
-                      }}
                     >Try again</button>
                   </div>
                 ) : (
                   <>
-                    <div style={{
-                      display: "flex", alignItems: "flex-start", gap: 20, marginBottom: 22,
-                    }}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="flex items-start gap-5 mb-5.5">
+                      <div className="flex-1 min-w-0">
                         <div
                           ref={titleRef}
                           data-title=""
@@ -598,31 +564,17 @@ export function Notes({ documentId }: { documentId: string }) {
                           }}
                           role="textbox"
                           aria-label="Document title"
-                          style={{
-                            fontFamily: "var(--font-serif)", fontSize: 40, lineHeight: 1.12,
-                            fontWeight: 600, letterSpacing: "-0.02em", color: "#1A1814",
-                            textWrap: "balance", outline: "none", caretColor: "#445D22",
-                          }}
+                          className="font-serif text-[40px] leading-[1.12] font-semibold tracking-[-0.02em] text-ink-800 text-balance outline-none caret-brand-forest"
                         />
-                        <div style={{
-                          display: "flex", alignItems: "center", gap: 10, marginTop: 10,
-                          fontSize: 14, color: "#6F6857",
-                        }}>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                            <span style={{
-                              width: 9, height: 9, borderRadius: "50%",
-                              background: course?.color || "#8A8372",
-                            }} />
+                        <div className="flex items-center gap-2.5 mt-2.5 text-base text-text-muted">
+                          <span className="inline-flex items-center gap-[7px]">
+                            <span className="w-[9px] h-[9px] rounded-[50%]" style={{ background: course?.color || "#8A8372" }} />
                             {courseName}
                           </span>
                           <span>·</span>
                           <span>{editedLabel(notes.editedAt, "today")}</span>
                           {notes.final && (
-                            <span style={{
-                              display: "inline-flex", alignItems: "center", gap: 5, height: 24,
-                              padding: "0 9px", borderRadius: 999, background: "#EBF0E1",
-                              color: "#2F4417", fontSize: 12.5, fontWeight: 700,
-                            }}>
+                            <span className="inline-flex items-center gap-[5px] h-6 py-0 px-[9px] rounded-full bg-leaf-50 text-leaf-800 text-[12.5px] font-bold">
                               <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
                                 <path
                                   d="M3.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5M2.5 5.5h7v5h-7z" fill="none"
@@ -673,7 +625,7 @@ export function Notes({ documentId }: { documentId: string }) {
                         }
                       }}
                       aria-label="Notes editor"
-                      style={{ minHeight: 600 }}
+                      className="min-h-150"
                     />
                   </>
                 )}

@@ -169,8 +169,22 @@ const NOTES_DESIGN = read("../notes/__fixtures__/notes.design.html");
  * 900ms). The owner dropped that hold (2026-12-07): the skeleton shows only
  * until the documents arrive, and a revisit paints the cached list at once,
  * so the entrance fade has no delay and the skeleton no timed fade-out.
+ *
+ * The Notes page's four colour literals that became tokens. The page was the
+ * last one off hand-written hex (its own Darkest-Teddy palette, 35 literals
+ * in notes-editor.css alone) and onto src/styles/tokens.css, which is what
+ * the study guide's blocks and the tutor's artifacts already read. Three of
+ * the four snapped to a token within a hair of the handoff's value — #A9C48A
+ * to --sap-300 (#a1bc83), #C9D9B4 to --sap-200 (#c5d7b2), #FAF8F3 to --ink-0
+ * (the same colour, as `var(--ink-0)` inside the text-shadow). The shift is
+ * sub-perceptual and the gain is that a theme change now reaches Notes at
+ * all. Every other Notes colour either matched a token exactly (#2F4417 IS
+ * --leaf-800) or kept its literal.
  */
 const EXPECTED_DEVIATIONS = [
+  /^border-left: 3px solid #A9C48A$/,
+  /^border: 1px solid #C9D9B4$/,
+  /^text-shadow: 0 0 2px #FAF8F3, 0 0 8px #FAF8F3, 0 0 14px #FAF8F3(, 0 0 22px #FAF8F3)?$/,
   /^animation: sapFadeIn 260ms cubic-bezier\(0\.2, 0\.7, 0\.2, 1\) 900ms both$/,
   /^animation: sapSkelOut 260ms ease 720ms both$/,
   /^font-family: '(Aleo|SUSE|IBM Plex Mono)'/,

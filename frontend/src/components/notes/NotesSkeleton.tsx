@@ -9,61 +9,53 @@
  */
 import React from "react";
 
+import { cn } from "@/lib/cn";
+
 import { Skeleton } from "../Skeleton";
-import { CLOV_WIDTH } from "./ClovPanel";
 
 function Bar({
-  width, height, radius, style,
+  width, height, radius, className,
 }: {
   width: number | string;
   height: number;
   radius: number;
-  style?: React.CSSProperties;
+  /** The gaps and the one right-aligned bar; the rest is the flex column. */
+  className?: string;
 }) {
   return (
     <Skeleton
-      className="sapSkeleton"
+      className={cn("sapSkeleton", className)}
       width={width}
       height={height}
       radius={radius}
-      style={style}
     />
   );
 }
 
 export function NotesSkeleton({ clovOpen }: { clovOpen: boolean }) {
   return (
-    <div aria-hidden="true" data-testid="notes-skeleton" style={{
-      position: "absolute", inset: 0, zIndex: 40, background: "#FAF8F3",
-      display: "flex", flexDirection: "column", pointerEvents: "none",
-      animation: "sapSkelOut 260ms ease 720ms both",
-    }}>
-      <div style={{
-        height: 76, flexShrink: 0, display: "flex", alignItems: "center", gap: 16,
-        padding: "0 28px 0 32px",
-      }}>
+    <div aria-hidden="true" data-testid="notes-skeleton" className="absolute inset-0 z-40 bg-ink-0 flex flex-col pointer-events-none [animation:sapSkelOut_260ms_ease_720ms_both]">
+      <div className="h-19 shrink-0 flex items-center gap-4 pt-0 pr-7 pb-0 pl-8">
         <Bar width={96} height={32} radius={10} />
         <Bar width={300} height={20} radius={8} />
-        <span style={{ flex: 1 }} />
+        <span className="flex-1" />
         <Bar width={160} height={36} radius={10} />
         <Bar width={120} height={36} radius={10} />
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <div style={{ flex: 1, minWidth: 0, padding: "12px 48px 0" }}>
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 26 }}>
+      <div className="flex-1 min-h-0 flex">
+        <div className="flex-1 min-w-0 pt-3 px-12 pb-0">
+          <div className="flex justify-center mb-6.5">
             <Bar width={560} height={46} radius={14} />
           </div>
-          <div style={{
-            maxWidth: 944, margin: "0 auto", display: "flex", flexDirection: "column", gap: 12,
-          }}>
+          <div className="max-w-236 my-0 mx-auto flex flex-col gap-3">
             <Bar width="52%" height={38} radius={10} />
-            <Bar width="26%" height={14} radius={7} style={{ marginBottom: 18 }} />
+            <Bar width="26%" height={14} radius={7} className="mb-4.5" />
             <Bar width="22%" height={22} radius={8} />
             <Bar width="100%" height={13} radius={6} />
             <Bar width="95%" height={13} radius={6} />
-            <Bar width="82%" height={13} radius={6} style={{ marginBottom: 14 }} />
-            <Bar width="100%" height={170} radius={16} style={{ marginBottom: 14 }} />
+            <Bar width="82%" height={13} radius={6} className="mb-3.5" />
+            <Bar width="100%" height={170} radius={16} className="mb-3.5" />
             <Bar width="26%" height={22} radius={8} />
             <Bar width="100%" height={13} radius={6} />
             <Bar width="90%" height={13} radius={6} />
@@ -72,17 +64,13 @@ export function NotesSkeleton({ clovOpen }: { clovOpen: boolean }) {
         </div>
 
         {clovOpen && (
-          <div style={{
-            width: CLOV_WIDTH, flexShrink: 0, borderLeft: "1px solid rgba(42,39,31,0.10)",
-            padding: "20px 24px", boxSizing: "border-box", display: "flex",
-            flexDirection: "column", gap: 14,
-          }}>
-            <Bar width={120} height={22} radius={8} style={{ marginBottom: 10 }} />
+          <div className="w-110 shrink-0 border-l border-l-[rgba(42,39,31,0.10)] py-5 px-6 box-border flex flex-col gap-3.5">
+            <Bar width={120} height={22} radius={8} className="mb-2.5" />
             <Bar width="80%" height={72} radius={14} />
-            <Bar width="60%" height={48} radius={14} style={{ alignSelf: "flex-end" }} />
+            <Bar width="60%" height={48} radius={14} className="self-end" />
             <Bar width="85%" height={96} radius={14} />
-            <span style={{ flex: 1 }} />
-            <Bar width="100%" height={52} radius={14} style={{ marginBottom: 20 }} />
+            <span className="flex-1" />
+            <Bar width="100%" height={52} radius={14} className="mb-5" />
           </div>
         )}
       </div>

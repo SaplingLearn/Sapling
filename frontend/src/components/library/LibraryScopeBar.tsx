@@ -212,34 +212,22 @@ function TrashButton({ active, over, onPick, onOver, onLeave, onDrop }: {
     <button
       type="button"
       data-testid="library-trash"
-      className="sapHoverWarmer"
+      className={cn("sapHoverWarmer", "inline-flex items-center gap-1.5 h-10 py-0 px-3.5 border-0 rounded-[12px] text-ink-800 [font-family:inherit] [font-style:inherit] [font-variant:inherit] [font-stretch:inherit] [line-height:inherit] text-[15px] whitespace-nowrap shrink-0 cursor-pointer", over ? "[box-shadow:inset_0_0_0_1.5px_#597536]" : "shadow-none", active ? "font-bold" : "font-normal")}
       onClick={onPick}
       onDragOver={onOver}
       onDragLeave={onLeave}
       onDrop={onDrop}
       aria-pressed={active}
       aria-label="Trash"
-      style={{
-        display: "inline-flex", alignItems: "center", gap: 6,
-        height: 40, padding: "0 14px", border: 0, borderRadius: 12,
-        background: over ? "#DCE8CE" : active ? "#EDE9E0" : "transparent",
-        boxShadow: over ? "inset 0 0 0 1.5px #597536" : "none",
-        color: "#1A1814", font: "inherit", fontSize: 15,
-        fontWeight: active ? 700 : 400,
-        whiteSpace: "nowrap", flexShrink: 0, cursor: "pointer",
-      }}
+      style={{ background: over ? "#DCE8CE" : active ? "#EDE9E0" : "transparent" }}
     >
       <svg
         width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#6F6857"
         strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"
-        aria-hidden="true" style={{ display: "block", flexShrink: 0 }}
+        aria-hidden="true" className="block shrink-0"
       >
         {/* The lid is its own group so it can tilt off the can's right edge. */}
-        <g style={{
-          transformBox: "fill-box", transformOrigin: "85% 100%",
-          transform: over ? "rotate(-18deg) translateY(-1px)" : "none",
-          transition: "transform 200ms cubic-bezier(0.2, 0.7, 0.2, 1)",
-        }}>
+        <g className={cn("[transform-box:fill-box] [transform-origin:85%_100%] [transition:transform_200ms_cubic-bezier(0.2,_0.7,_0.2,_1)]", over ? "[transform:rotate(-18deg)_translateY(-1px)]" : "[transform:none]")}>
           <path d="M4 7h16" />
           <path d="M9 7V4.5h6V7" />
         </g>

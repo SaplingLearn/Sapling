@@ -87,6 +87,14 @@ const NOTES_CSS = fs.readFileSync(
 /** Both ported stylesheets: globals.css imports the two, so a keyframe or a
  *  hover class either page uses may live in either file. */
 const PORTED_CSS = `${LIBRARY_CSS}\n${NOTES_CSS}`;
+/** Plus the design system's own. A page is free to animate with a keyframe
+ *  the system already has — the shared `Skeleton` shimmers with `shimmer`
+ *  from components.css — so "names a keyframe that exists" has to look at
+ *  the whole stylesheet. Only "the design declares it" reads PORTED_CSS. */
+const APP_CSS = `${PORTED_CSS}
+${fs.readFileSync(
+  path.join(__dirname, "../../styles/components.css"), "utf8",
+)}`;
 
 const COURSE = {
   enrollment_id: "e1", course_id: "c1", course_code: "MATH210",
@@ -240,16 +248,17 @@ describe("the design's measurements are the rebuild's", () => {
   it("the Notes title is Aleo at 40px, as drawn", async () => {
     await renderNotes();
     const title = screen.getByTestId("notes-title");
-    expect(title.style.fontSize).toBe("40px");
-    expect(title.style.fontWeight).toBe("600");
-    expect(title.style.letterSpacing).toBe("-0.02em");
-    expect(title.style.fontFamily).toContain("--font-serif");
+    // Tailwind classes now, not inline styles — twStyle reads both.
+    expect(twStyle(title).fontSize).toBe("40px");
+    expect(twStyle(title).fontWeight).toBe("600");
+    expect(twStyle(title).letterSpacing).toBe("-0.02em");
+    expect(twStyle(title).fontFamily).toContain("--font-serif");
   });
 
   it("the Ask Clov panel is the design's 440px", async () => {
     await renderNotes();
     const panel = screen.getByTestId("notes-clov");
-    expect(panel.style.width).toBe("440px");
+    expect(twStyle(panel).width).toBe("440px");
   });
 });
 
@@ -487,7 +496,7 @@ describe("the animations are the design's", () => {
     const used = keyframesUsed(renderedAnimations(root));
     expect(used.size).toBeGreaterThan(0);
     for (const name of used) {
-      expect(keyframeNames(PORTED_CSS).has(name), name).toBe(true);
+      expect(keyframeNames(APP_CSS).has(name), name).toBe(true);
     }
   });
 
@@ -496,7 +505,7 @@ describe("the animations are the design's", () => {
     const used = keyframesUsed(renderedAnimations(root));
     expect(used.size).toBeGreaterThan(0);
     for (const name of used) {
-      expect(keyframeNames(PORTED_CSS).has(name), name).toBe(true);
+      expect(keyframeNames(APP_CSS).has(name), name).toBe(true);
     }
   });
 
@@ -510,8 +519,10 @@ describe("the animations are the design's", () => {
 
   it("the toolbar and the Clov panel share the 380ms curve", async () => {
     await renderNotes();
+    // Written as a Tailwind arbitrary value, so the spaces are underscores
+    // in the class and spaces again once twStyle resolves it.
     const curve = "380ms cubic-bezier(0.3, 0.7, 0.2, 1)";
-    expect(screen.getByTestId("notes-clov").style.transition).toContain(curve);
+    expect(twStyle(screen.getByTestId("notes-clov")).transition).toContain(curve);
     // The curve used to sit on the toolbar's wrapper, which was absolutely
     // positioned into the gap between the breadcrumb and the actions and so
     // animated its own `top`/`left`/`right`. The bar is the header row's
@@ -519,8 +530,8 @@ describe("the animations are the design's", () => {
     // header's: the row's right edge slides on this curve when Clov opens,
     // and the cell follows it. The bar's own squeeze is on its padding.
     const header = screen.getByTestId("notes-toolbar").closest("header")!;
-    expect((header as HTMLElement).style.transition).toContain(curve);
-    expect(screen.getByTestId("notes-toolbar").style.transition).toContain(curve);
+    expect(twStyle(header).transition).toContain(curve);
+    expect(twStyle(screen.getByTestId("notes-toolbar")).transition).toContain(curve);
   });
 
   it("the skeleton shows only until the documents arrive: no timed hold", async () => {

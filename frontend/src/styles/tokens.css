@@ -407,6 +407,10 @@
   --moss-75:  #E6EAE2;
   --moss-50:  #EDF0EA;
   --moss-25:  #F6F8F4;  /* page wash */
+  /* The text-highlight wash (the editor's `hiliteColor`, and the swatch the
+     selection bubble shows for it). A warm yellow is the one highlight role
+     no green in the palette can play. */
+  --highlight: #F6E7B0;
   --leaf-800: #2F4417;
   --leaf-500: #68951F;  /* marketing accent */
   --leaf-100: #D9E7C4;

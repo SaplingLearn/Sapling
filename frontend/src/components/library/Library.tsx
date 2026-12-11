@@ -118,8 +118,8 @@ export function Library() {
   });
   const options = React.useMemo(() => scopeOptions({
     documents: data.documents, courses, loc: ui.loc,
-    scopeCourseId: scope.scopeCourseId, trashCount: data.trash.length, go: ui.setLoc,
-  }), [data.documents, courses, ui.loc, scope.scopeCourseId, data.trash.length, ui.setLoc]);
+    scopeCourseId: scope.scopeCourseId, go: ui.setLoc,
+  }), [data.documents, courses, ui.loc, scope.scopeCourseId, ui.setLoc]);
 
   // The Trash chip's own drag-over state. The row being dragged already named
   // itself in `ui.dragIds`, so the drop only has to act on it.
