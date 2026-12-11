@@ -55,6 +55,9 @@ export interface LandingSectionProps {
   className?: string;
   /** Classes for the piece's column. */
   pieceClassName?: string;
+  /** Classes for the statement: its box's width, where something stands
+   *  beside it (the one-line fit brings the words down to that box). */
+  statementClassName?: string;
   testid?: string;
 }
 
@@ -77,6 +80,7 @@ export function LandingSection({
   children,
   className,
   pieceClassName,
+  statementClassName,
   testid,
 }: LandingSectionProps) {
   const copyRef = useRef<HTMLDivElement>(null);
@@ -105,7 +109,7 @@ export function LandingSection({
             layout === 'piece-left' && 'lg:order-2',
           )}
         >
-          <h2 id={`${id}-title`} ref={fitOneLine} className={cn(DISPLAY_STEP[step], part(ENTER.statement))}>
+          <h2 id={`${id}-title`} ref={fitOneLine} className={cn(DISPLAY_STEP[step], part(ENTER.statement), statementClassName)}>
             {statement}
           </h2>
           {sentence && <p className={cn(SENTENCE, part(ENTER.sentence), centred ? 'max-w-[44ch]' : 'max-w-[34ch]')}>{sentence}</p>}

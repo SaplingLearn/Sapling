@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PIN_QUERY } from '../usePinnedLoop';
-import { REEL_HOLD, StageReel } from './StageReel';
+import { REEL_FRAME, REEL_HOLD, StageReel } from './StageReel';
 import { driftAt, HOLD_SPEED, stoodUp } from './useReel';
 
 afterEach(cleanup);
@@ -45,6 +45,27 @@ describe('the reel’s hold', () => {
     expect(runway.closest('section')?.id).toBe('dashboard');
     const block = screen.getByTestId('landing-reel-held').parentElement!;
     expect(block.nextElementSibling).toBe(runway);
+  });
+});
+
+describe('the reel’s frame', () => {
+  it('is a laptop’s 3:2, and stands taller only on a phone held upright, where the picture follows the pointer', () => {
+    expect(classes(REEL_FRAME.shape)).toEqual(['aspect-[3/2]', 'max-sm:portrait:aspect-[3/4]']);
+  });
+
+  it('is never taller than 86% of the window it is read in', () => {
+    // Width limits: 86svh of height at 3:4 is 64.5svh wide, at 3:2 129svh.
+    expect(classes(REEL_FRAME.fits)).toEqual(['max-w-[129svh]', 'max-sm:portrait:max-w-[64.5svh]']);
+    expect(64.5 * (4 / 3)).toBeCloseTo(86);
+    expect(129 * (2 / 3)).toBeCloseTo(86);
+  });
+
+  it('centres the limited frame and leaves the hold’s own width alone', () => {
+    render(<StageReel />);
+    const frame = screen.getByTestId('squirrel-dashboard').parentElement!;
+    expect(frame).toHaveClass('mx-auto');
+    for (const cls of classes(REEL_FRAME.fits)) expect(frame).toHaveClass(cls);
+    for (const cls of classes(REEL_HOLD.frame)) expect(frame).toHaveClass(cls);
   });
 });
 

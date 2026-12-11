@@ -73,6 +73,12 @@ const STAGE = [
   'lg:h-[calc(var(--card-h)_+_var(--fan-drop))]',
 ].join(' ');
 
+/** The strip's two ends, each solid until tabs are scrolled out past it.
+ *  Only where the strip scrolls (under 1024 px): a wide window's tabs share
+ *  the pill's width and nothing is masked. */
+const STRIP_FADE =
+  '[--fade-before:0px] [--fade-after:0px] max-lg:[mask-image:linear-gradient(to_right,transparent,black_var(--fade-before),black_calc(100%_-_var(--fade-after)),transparent)]';
+
 function FeatureTabs({ active, onPick }: { active: number; onPick: (index: number) => void }) {
   const list = useRef<HTMLDivElement>(null);
   // On a phone the strip scrolls sideways: the deck's own turn keeps the
@@ -83,6 +89,27 @@ function FeatureTabs({ active, onPick }: { active: number; onPick: (index: numbe
     if (!strip || !tab || strip.scrollWidth <= strip.clientWidth) return;
     strip.scrollTo?.({ left: tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2, behavior: 'smooth' });
   }, [active]);
+  // Which ends of the strip have tabs scrolled out past them (a phone,
+  // where the eight tabs are wider than the window): those ends fade, so a
+  // tab cut by the edge reads as more that way and not as a clipped word.
+  const [more, setMore] = useState({ before: false, after: false });
+  useEffect(() => {
+    const strip = list.current;
+    if (!strip) return;
+    const read = () => {
+      const before = strip.scrollLeft > 2;
+      const after = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2;
+      setMore((was) => (was.before === before && was.after === after ? was : { before, after }));
+    };
+    read();
+    strip.addEventListener('scroll', read, { passive: true });
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read);
+    watch?.observe(strip);
+    return () => {
+      strip.removeEventListener('scroll', read);
+      watch?.disconnect();
+    };
+  }, []);
   const go = (index: number) => {
     const next = (index + COUNT) % COUNT;
     onPick(next);
@@ -95,36 +122,45 @@ function FeatureTabs({ active, onPick }: { active: number; onPick: (index: numbe
     go(to);
   };
   return (
-    <div
-      ref={list}
-      role="tablist"
-      aria-label="Features"
-      onKeyDown={onKeyDown}
-      className="relative z-2 flex gap-1 overflow-x-auto rounded-full border border-moss-200 bg-bg-panel p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      {FEATURES.map((feature, i) => {
-        const on = i === active;
-        return (
-          <button
-            key={feature.id}
-            type="button"
-            role="tab"
-            id={tabId(feature.id)}
-            aria-selected={on}
-            aria-controls={panelId(feature.id)}
-            tabIndex={on ? 0 : -1}
-            onClick={() => onPick(i)}
-            className={cn(
-              'h-12 shrink-0 cursor-pointer whitespace-nowrap rounded-full border-0 px-5 text-base font-semibold lg:h-[52px] lg:min-w-0 lg:flex-1 lg:px-2 lg:text-lg',
-              '[transition:background-color_var(--dur)_var(--ease-out),color_var(--dur)_var(--ease-out)]',
-              on ? 'bg-moss-100 text-moss-900' : 'bg-transparent text-moss-700 hover:bg-moss-50 hover:text-moss-900',
-              FOCUS,
-            )}
-          >
-            {feature.name}
-          </button>
-        );
-      })}
+    // The pill is the strip's frame; the strip scrolls inside it, so its
+    // fading ends leave the pill's own edge whole.
+    <div className="relative z-2 rounded-full border border-moss-200 bg-bg-panel">
+      <div
+        ref={list}
+        role="tablist"
+        aria-label="Features"
+        onKeyDown={onKeyDown}
+        className={cn(
+          'flex gap-1 overflow-x-auto rounded-full p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+          STRIP_FADE,
+          more.before && '[--fade-before:32px]',
+          more.after && '[--fade-after:32px]',
+        )}
+      >
+        {FEATURES.map((feature, i) => {
+          const on = i === active;
+          return (
+            <button
+              key={feature.id}
+              type="button"
+              role="tab"
+              id={tabId(feature.id)}
+              aria-selected={on}
+              aria-controls={panelId(feature.id)}
+              tabIndex={on ? 0 : -1}
+              onClick={() => onPick(i)}
+              className={cn(
+                'h-12 shrink-0 cursor-pointer whitespace-nowrap rounded-full border-0 px-5 text-base font-semibold lg:h-[52px] lg:min-w-0 lg:flex-1 lg:px-2 lg:text-lg',
+                '[transition:background-color_var(--dur)_var(--ease-out),color_var(--dur)_var(--ease-out)]',
+                on ? 'bg-moss-100 text-moss-900' : 'bg-transparent text-moss-700 hover:bg-moss-50 hover:text-moss-900',
+                FOCUS,
+              )}
+            >
+              {feature.name}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

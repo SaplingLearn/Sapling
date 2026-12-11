@@ -80,10 +80,14 @@ export function LandingPage({ posts }: { posts: Post[] }) {
   // corner; over the stacked one (phones, narrow windows) it keeps Get
   // Started.
   const split = useWideHero();
-  // The split hero shows the name large on the bar's own margin, so the
-  // bar's small wordmark waits until that hero has scrolled away.
+  // Both heroes show the name large, right under the bar's row, so the
+  // bar's small wordmark is not drawn over either: over the split hero it
+  // waits until that hero has scrolled away; over the stacked one (phones,
+  // narrow windows) the row scrolls away with the hero, so there the small
+  // wordmark only ever stood a few px above the large one, and on a 320 px
+  // phone ran into Sign In beside it.
   const pastHero = usePastHero();
-  const navLogo = !split || pastHero;
+  const navLogo = split && pastHero;
 
   // Pale over the body's dark colour bands (the journal, the ending), dark
   // everywhere else: the ground under the bar's row decides (navTheme.ts).

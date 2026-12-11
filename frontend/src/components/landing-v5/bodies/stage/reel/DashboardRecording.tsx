@@ -25,7 +25,9 @@
  * is a recording that says so, and nothing is written to this device.
  *
  * The window is laid out at a laptop's size and scaled to the frame (vector,
- * so a phone's small copy is crisp), and the cards are drawn inside it.
+ * so it is crisp at any size), and the cards are drawn inside it. A frame
+ * too narrow to show it whole (a phone's) shows a part of it at a readable
+ * size instead, and that picture follows the pointer (./camera).
  * Nothing in it can be reached or clicked (inert): it is a picture, named as
  * one. `run` says what it does: "play" plays, "pause" holds where it is, and
  * "off" (off screen, or reduced motion) puts it back at its start, at rest.
@@ -43,15 +45,15 @@ import { cn } from '@/lib/cn';
 import { TutorSidebar } from '@/components/learn/tutor/TutorSidebar';
 import { DEMO_GREETING, DEMO_OPENED_CHAT, DEMO_OPENED_COURSE, DEMO_QUOTE, DEMO_STUDENT, dashboardDemo } from '@/lib/landing/dashboardDemo';
 import { StageTutor } from '../StageTutor';
+import { cameraAt, follow, homeFor, lensFor, reframe, sameLens, shiftFor, type Lens, type Shot } from './camera';
 import { BEATS, REEL_LENGTH, SCREEN_PATH, actsBetween, beatAt, hoverable, screenFor, type Act, type Screen, type Spot } from './script';
 
 export type RecordingRun = 'play' | 'pause' | 'off';
 
-/** The window's width: a laptop's, 1368 by 912 (the window's classes). The
- *  sidebar's rail takes 64 px and the frame 8 px round the page, which
- *  leaves the dashboard 1296 by 896, tall enough for the cards' column to
- *  show whole. */
-const PAGE_W = 1368;
+/* The window is a laptop's, 1368 by 912 (camera PAGE, and the window's
+   classes). The sidebar's rail takes 64 px and the frame 8 px round the
+   page, which leaves the dashboard 1296 by 896, tall enough for the cards'
+   column to show whole. */
 
 export const DASHBOARD_LABEL =
   "A recording of a student using Sapling: the dashboard with a seven-day streak, today's plan, four courses and the knowledge map; a click on Eigenvalues opens its card, Learn opens the tutor on it, and the sidebar goes back to the dashboard.";
@@ -114,15 +116,35 @@ function pointOf(page: HTMLElement, spot: Spot, scale: number): Point | null {
   return { x: (r.left + r.width * aim.x - box.left) / scale, y: (r.top + r.height * aim.y - box.top) / scale };
 }
 
-/** The beat the pointer is on, the glide it is making and where it is. */
+/** The beat the pointer is on, the glide it is making and where it is; and,
+ *  for a camera, the middle of the pane this beat is read in (the tutor's
+ *  conversation), when it has one. */
 interface Glide {
   beat: number;
   from: Point;
   to: Point;
   here: Point;
+  pane: number | null;
 }
 
-const atRest = (): Glide => ({ beat: -1, from: REST, to: REST, here: REST });
+const atRest = (): Glide => ({ beat: -1, from: REST, to: REST, here: REST, pane: null });
+
+/** The middle (across, page px) of the pane a spot is read in: the tutor's
+ *  conversation for its reply, the cards' column for a row of today's plan
+ *  (the row is as wide as its column). Null when the camera just follows
+ *  the pointer there. */
+function paneOf(page: HTMLElement, spot: Spot, scale: number): number | null {
+  const pane = spot.kind === 'reply' ? page.querySelector('[data-reel-chat]') : spot.kind === 'plan' ? elementOf(page, spot) : null;
+  if (!pane) return null;
+  const r = pane.getBoundingClientRect();
+  return (r.left + r.width / 2 - page.getBoundingClientRect().left) / scale;
+}
+
+/** What the camera frames on this beat (./camera). */
+function shotFor(g: Glide): Shot {
+  if (BEATS[g.beat].to.kind === 'rest') return { kind: 'home' };
+  return g.pane === null ? { kind: 'pointer', at: g.here } : { kind: 'pane', middle: g.pane, at: g.here };
+}
 
 /** The pointer's size over the page's: bigger on a small frame, so it can
  *  be followed on a phone. */
@@ -178,7 +200,10 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
   const page = useRef<HTMLDivElement>(null);
   const pointer = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0);
+  // How the frame shows the window: all of it, scaled to the frame, or (a
+  // phone's frame) a part of it that follows the pointer (./camera).
+  const [lens, setLens] = useState<Lens>(() => lensFor(0, 0));
+  const scale = lens.zoom;
   // Where the cards are drawn: a layer of the page, so they scale with it.
   const [cards, setCards] = useState<HTMLDivElement | null>(null);
   // A fresh take remounts the stage: nothing open, nothing hovered.
@@ -211,6 +236,7 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
   // Seconds into the reel and the pointer's glide; kept across a pause.
   const time = useRef(0);
   const glide = useRef<Glide>(atRest());
+  const camera = useRef(cameraAt(homeFor(lens)));
 
   const [nowMs] = useState(() => Date.now());
   const demo = useMemo(() => dashboardDemo(nowMs), [nowMs]);
@@ -240,11 +266,14 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
     };
   }, [demo, nowMs]);
 
-  // The page's scale: the frame's width over the page's.
+  // The lens: the frame's size against the window's.
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
-    const measure = () => setScale(el.clientWidth / PAGE_W);
+    const measure = () => {
+      const next = lensFor(el.clientWidth, el.clientHeight);
+      setLens((was) => (sameLens(was, next) ? was : next));
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -264,6 +293,21 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
     if (glide.current.beat < 0) el.style.setProperty('translate', `${REST.x}px ${REST.y}px`);
     el.style.setProperty('scale', pointerSize(scale).toFixed(3));
   }, [scale, take]);
+
+  // The camera's place: home at rest, where it was (kept inside the window)
+  // when the frame is resized under way. A frame that shows the whole
+  // window has no camera.
+  useLayoutEffect(() => {
+    const el = page.current;
+    if (!el) return;
+    if (!lens.follows) {
+      el.style.removeProperty('translate');
+      return;
+    }
+    if (glide.current.beat < 0) camera.current = cameraAt(homeFor(lens));
+    else reframe(camera.current, lens);
+    el.style.setProperty('translate', shiftFor(lens, camera.current.at));
+  }, [lens, take]);
 
   useEffect(() => {
     const el = page.current;
@@ -301,14 +345,19 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
         g.beat = at.beat;
         g.from = g.here;
         g.to = pointOf(el, BEATS[g.beat].to, scale) ?? g.here;
+        g.pane = lens.follows ? paneOf(el, BEATS[g.beat].to, scale) : null;
       }
       g.here = along(g.from, g.to, at.along);
       arrow.style.setProperty('translate', `${g.here.x.toFixed(1)}px ${g.here.y.toFixed(1)}px`);
       arrow.style.setProperty('scale', (size * (1 - 0.14 * at.press)).toFixed(3));
+      if (lens.follows) {
+        follow(camera.current, lens, shotFor(g), dt);
+        el.style.setProperty('translate', shiftFor(lens, camera.current.at));
+      }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [run, scale, take]);
+  }, [run, scale, lens, take]);
 
   const hero = renderHeroBlock({
     centered: false,
@@ -321,10 +370,15 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
 
   return (
     <div ref={root} role="img" aria-label={DASHBOARD_LABEL} className="absolute inset-0 overflow-hidden [background:var(--surface-stage)]">
+      {/* A layer of its own while the camera follows: the tick writes
+          `translate` from script every frame, which the browser does not
+          promote by itself, and without a layer each frame would repaint
+          the whole app window under it. Not on the whole-window picture,
+          which never moves. */}
       <div
         ref={page}
         inert
-        className="absolute left-0 top-0 flex h-[912px] w-[1368px] origin-top-left flex-row bg-sidenav-bg"
+        className={cn('absolute left-0 top-0 flex h-[912px] w-[1368px] origin-top-left flex-row bg-sidenav-bg', lens.follows && 'will-change-[translate]')}
         style={{ transform: `scale(${scale})`, visibility: scale ? undefined : 'hidden' }}
       >
         <SideNav recording={nav} />
@@ -393,7 +447,13 @@ export function DashboardRecording({ run }: { run: RecordingRun }) {
             onAllChats={still}
             onHide={still}
           />
-          <StageTutor key={`${take}-${left}`} run={screen === 'tutor' && run === 'play'} finished={false} course={DEMO_OPENED_COURSE} picture />
+          {/* A following frame shows a part of the window: there the
+              conversation is laid out as wide as that part, so its lines
+              are read whole (it is a container, and sets itself narrow as
+              it does in a narrow window). */}
+          <div data-reel-chat className="flex min-h-0 min-w-0 flex-1 flex-col" style={lens.follows ? { maxWidth: Math.round(lens.w) } : undefined}>
+            <StageTutor key={`${take}-${left}`} run={screen === 'tutor' && run === 'play'} finished={false} course={DEMO_OPENED_COURSE} picture />
+          </div>
         </div>
         </div>
         <div ref={ring} aria-hidden className="pointer-events-none absolute -left-6 -top-6 z-400 size-12 rounded-full border-2 border-text/40 opacity-0" />

@@ -42,6 +42,7 @@
 import { SaplingWordmark } from '@/components/SaplingWordmark';
 import type { NavTheme } from './navTheme';
 import { cn } from "@/lib/cn";
+import { TOUCH_LINK } from './kit/typography';
 
 /** The row's entrance: it comes down into place as the hero mounts. */
 const ROW_MOTION = '[transition:transform_400ms_var(--ease-out)]';
@@ -129,7 +130,9 @@ export function Navbar({
             'ld-navlink ld-nav-signin font-sans font-bold text-lg tracking-[0.02em] whitespace-nowrap border-0 rounded-[7px] cursor-pointer [transition-property:color,background-color,box-shadow,padding]',
             FOLD,
             corner && 'text-[length:clamp(18px,_1.25vw,_22px)]',
-            solid ? 'ld-btn-solid py-2.5 px-3.5 sm:py-[11px] sm:px-[21px]' : 'p-0',
+            // Bare words are one line of type: on a touch screen their
+            // target reaches past them (TOUCH_LINK).
+            solid ? 'ld-btn-solid py-2.5 px-3.5 sm:py-[11px] sm:px-[21px]' : ['p-0', TOUCH_LINK],
           )}
           style={solid ? { background: theme.btnBg, color: theme.btnFg, boxShadow: theme.lift } : { background: 'transparent', color: theme.ink }}
         >

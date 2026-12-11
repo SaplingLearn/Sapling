@@ -19,6 +19,7 @@ import { cn } from '@/lib/cn';
 import { THINK } from '../squirrel/poses/think';
 import { Squirrel } from '../squirrel/Squirrel';
 import { LandingSection, type SectionSpacing } from './LandingSection';
+import { TOUCH_LINK } from './typography';
 
 /** Cheating, "what if the AI gets something wrong?", ChatGPT, your files. */
 export const ANSWER_PICKS = [0, 7, 2, 4] as const;
@@ -39,6 +40,14 @@ export interface AnswersProps {
 }
 
 const SQUIRREL = { think: THINK };
+
+/** On a phone the squirrel on the questions' top rule (56 px tall, 4 px in
+ *  from the right) rises into the statement's own row: the statement runs
+ *  the column's whole width there, and at 360 px and under its last letters
+ *  were drawn under the squirrel. So the statement's box stops short of it,
+ *  and the one-line fit brings the words down to that box. A wide window's
+ *  statement ends far to the squirrel's left. */
+const BESIDE_SQUIRREL = 'max-sm:max-w-[calc(100%-60px)]';
 
 function Accordion({ faqs, id, squirrel }: { faqs: Faq[]; id: string; squirrel: boolean }) {
   const [open, setOpen] = useState(-1);
@@ -105,9 +114,10 @@ export function Answers({
       entrance={entrance}
       className={className}
       pieceClassName="flex max-w-[880px] flex-col items-start gap-6"
+      statementClassName={squirrel ? BESIDE_SQUIRREL : undefined}
     >
       <Accordion faqs={faqs} id={id} squirrel={squirrel} />
-      <Link href="/faq" className="text-lg font-semibold text-brand-forest underline underline-offset-4">
+      <Link href="/faq" className={cn('text-lg font-semibold text-brand-forest underline underline-offset-4', TOUCH_LINK)}>
         Read the full FAQ
       </Link>
     </LandingSection>

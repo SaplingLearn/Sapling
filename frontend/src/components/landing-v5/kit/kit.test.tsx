@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { resetThreadMastery } from '@/lib/landing/thread';
 import { Answers, CONSTELLATION_BEATS, Constellation, Ending, LandingSection, ProductFrame } from '.';
+import { footOpacity } from './Constellation';
+import { TOUCH_LINK } from './typography';
 
 afterEach(() => {
   cleanup();
@@ -123,4 +125,36 @@ describe('the closing sections', () => {
     expect(screen.getByTestId('final-cta').textContent).toBe('Sign up');
   });
 
+});
+
+describe('the kit on a phone', () => {
+  it('keeps the questions’ statement clear of the squirrel on their top rule', () => {
+    render(<Answers squirrel entrance={false} />);
+    // Narrower than the column by the squirrel's room: the one-line fit
+    // brings the words down to this box.
+    expect(screen.getByRole('heading', { level: 2 })).toHaveClass('max-sm:max-w-[calc(100%-60px)]');
+    cleanup();
+    render(<Answers entrance={false} />);
+    expect(screen.getByRole('heading', { level: 2 }).className).not.toContain('calc(100%-60px)');
+  });
+
+  it('gives the FAQ link a full-size target on a touch screen, without moving the line', () => {
+    render(<Answers entrance={false} />);
+    const link = screen.getByRole('link', { name: 'Read the full FAQ' });
+    for (const cls of TOUCH_LINK.split(/\s+/)) expect(link).toHaveClass(cls);
+    // An overlay on touch only: 12 px past the words above and below.
+    expect(TOUCH_LINK).toContain('[@media(pointer:coarse)]:after:inset-y-[-12px]');
+    expect(TOUCH_LINK.split(/\s+/).filter((cls) => !cls.startsWith('[@media(pointer:coarse)]:'))).toEqual(['relative']);
+  });
+
+  it('fades the map’s caption on a short window, where it would ride up over the map', () => {
+    // A phone held sideways: 390 px tall.
+    expect(footOpacity(0, 390)).toBe('');
+    expect(footOpacity(-18, 390)).toBe('0.500');
+    expect(footOpacity(-36, 390)).toBe('0.000');
+    expect(footOpacity(-200, 390)).toBe('0.000');
+    // A window with room keeps the caption whole as it rides up.
+    expect(footOpacity(-200, 844)).toBe('');
+    expect(footOpacity(-200, 520)).toBe('');
+  });
 });
