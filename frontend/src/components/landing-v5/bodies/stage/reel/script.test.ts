@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEMO_OPENED } from '@/lib/landing/dashboardDemo';
-import { BEATS, HOMEWORK_ROW, PRESS, REEL_LENGTH, SCREEN_PATH, actsBetween, beatAt, glideCurve, hoverable, screenFor, type Act } from './script';
+import { BEATS, GREETING, HOME_UNTIL, HOMEWORK_ROW, PRESS, REEL_LENGTH, SCREEN_PATH, actsBetween, beatAt, clockAfter, glideCurve, hoverable, screenFor, type Act } from './script';
 
 const all = (): Act[] => actsBetween(0, REEL_LENGTH);
 const starts = BEATS.map((_, i) => BEATS.slice(0, i).reduce((sum, b) => sum + b.move + b.hold, 0));
@@ -123,5 +123,50 @@ describe('the pointer’s glide', () => {
     }
     // A soft landing: the last tenth covers little ground.
     expect(1 - glideCurve(0.9)).toBeLessThan(0.02);
+  });
+});
+
+describe('the first beat’s wait for the greeting', () => {
+  /** Runs the clock at 60 frames a second until `stop`, the greeting typed from `typedAt` seconds of real time on. */
+  function run(seconds: number, typedAt: number) {
+    let state = { time: 0, waited: 0 };
+    const frames = Math.round(seconds * 60);
+    for (let i = 0; i < frames; i++) state = clockAfter(state.time, 1 / 60, { typed: i / 60 >= typedAt, waited: state.waited });
+    return state;
+  }
+
+  it('stops inside the first beat, with time left to read the greeting before the pointer sets off', () => {
+    expect(HOME_UNTIL).toBeGreaterThan(0);
+    expect(HOME_UNTIL).toBeCloseTo(BEATS[0].move + BEATS[0].hold - GREETING.read);
+    expect(beatAt(HOME_UNTIL).beat).toBe(0);
+  });
+
+  it('runs on untouched once the greeting is whole', () => {
+    const on = clockAfter(HOME_UNTIL - 0.01, 0.05, { typed: true, waited: 0 });
+    expect(on.time).toBeCloseTo(HOME_UNTIL + 0.04);
+    expect(on.waited).toBe(0);
+    expect(run(2, 0).time).toBeCloseTo(2);
+  });
+
+  it('holds the clock while the greeting is still typing, then goes on from there', () => {
+    // The greeting takes about a second; the first beat is shorter.
+    const typing = run(1, 1.2);
+    expect(typing.time).toBe(HOME_UNTIL);
+    expect(typing.waited).toBeGreaterThan(0);
+    const after = run(1.2 + 0.5, 1.2);
+    expect(after.time).toBeCloseTo(HOME_UNTIL + 0.5, 1);
+  });
+
+  it('never waits past its limit: a greeting that never reports does not stall the reel', () => {
+    const stuck = run(HOME_UNTIL + GREETING.wait + 1, Infinity);
+    expect(stuck.waited).toBeGreaterThanOrEqual(GREETING.wait);
+    expect(stuck.waited).toBeLessThan(GREETING.wait + 0.05);
+    expect(stuck.time).toBeGreaterThan(HOME_UNTIL + 0.9);
+  });
+
+  it('waits only at the first beat’s end, not later in the reel', () => {
+    const later = clockAfter(HOME_UNTIL + 1, 0.05, { typed: false, waited: 0 });
+    expect(later.time).toBeCloseTo(HOME_UNTIL + 1.05);
+    expect(later.waited).toBe(0);
   });
 });
