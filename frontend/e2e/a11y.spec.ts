@@ -174,9 +174,11 @@ async function scanStudyHub(page: Page) {
   await page.goto("/study");
   await expect(page.getByTestId("readiness-pct")).toHaveText(/^\d+ of \d+ concepts? ready$/, { timeout: 30_000 });
   await expect(page.getByTestId("concept-list").getByTestId(`tile-${QUIZ_NODE}`)).toBeVisible();
-  await expect(page.getByTestId("study-rail-review")).toBeVisible();
-  await expect(page.getByTestId("study-rail-retention")).toBeVisible();
-  await expectAccessible(page, "study: hub with its review rows");
+  // The hub's Study tools (Quiz, Flashcards, Study guide); with a course
+  // there is no Review box (owner, 2026-12-11).
+  await expect(page.getByTestId("study-tools")).toBeVisible();
+  await expect(page.getByTestId("study-reviews")).toHaveCount(0);
+  await expectAccessible(page, "study: hub with its tools");
 
   // The course field (study/CoursePicker.tsx, the page's only listbox
   // trigger), opened from the keyboard; Escape closes it and focus stays on it.
@@ -1022,8 +1024,9 @@ test("review queue: the rail rows, then in its modal a flashcard, its answer, th
 test("retention check: opened with nothing eligible yet", async ({ browser }) => {
   const { context, page } = await signIn(browser, USER_LOOP, "Lou Loop");
   try {
-    await page.goto("/study");
-    await page.getByTestId("study-rail-retention").click();
+    // The hub with a course has no Review box (owner, 2026-12-11): the
+    // check opens from its deep link, in the hub's modal.
+    await page.goto(`/study?retention-course=${COURSE_CS}`);
     const dialog = page.getByRole("dialog", { name: "Retention check" });
     await expect(dialog.getByTestId("retention-open")).toBeEnabled();
     // #866 Z29: the course picker is a visible field, not a borderless select

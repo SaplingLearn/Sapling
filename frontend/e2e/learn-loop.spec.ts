@@ -37,7 +37,7 @@ import { LOOP_STREAM_CAPTURE_SCRIPT, loopStreamCompleted, markLoopStream, readLo
 import { mintStorageState } from "./support/session";
 import { USER_CAPPED, USER_LOOP } from "./support/stack";
 import {
-  answeredChecks, idkThroughCheckIn, liveCheck, liveCheckCard, liveProbe, sendInComposer, startTopicSession, startTyped, typeInComposer,
+  answeredChecks, idkThroughCheckIn, liveCheck, liveCheckCard, liveProbe, LOOP_COURSE, sendInComposer, startTopicSession, startTyped, typeInComposer,
 } from "./support/tutor";
 import { saveTutorRow } from "./support/tutorRows";
 
@@ -1505,9 +1505,10 @@ test("phone retention entry creates no pose until requested and respects real de
   await page.setViewportSize({ width: 320, height: 844 });
   let opens = 0;
   page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/learn/loop/posttest/start") opens += 1; });
-  await page.goto("/study");
-  // The retention check is the Study hub's rail row, opened in its modal.
-  await page.getByTestId("study-rail-retention").click();
+  // The hub with a course has no Review box (owner, 2026-12-11): the check's
+  // entry is the retention deep link (the nav dot's and the Dashboard's),
+  // which opens it in the hub's modal.
+  await page.goto(`/study?retention-course=${LOOP_COURSE}`);
   await expect(page.getByTestId("retention-open")).toBeEnabled();
   expect(opens).toBe(0);
   const response = page.waitForResponse((result) => new URL(result.url()).pathname === "/api/learn/loop/posttest/start");

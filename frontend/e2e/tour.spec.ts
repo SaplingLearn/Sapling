@@ -236,8 +236,9 @@ test("the Study tour points at the study tools, and opening one is the step done
       // One step: one way out besides doing it, and nothing to count.
       await expect(page.getByTestId("tour-skip")).toHaveText("Not now");
       await expect(page.getByTestId("tour-progress")).toHaveCount(0);
-      // The keyboard is on the first tool's first link; any of them moves on.
-      await expect(tools.getByRole("link").first()).toBeFocused();
+      // The keyboard is in the tools (on the first tool card, whose "All …"
+      // link now sits inside it); any of the links moves on.
+      await expect(tools.locator(":focus")).toHaveCount(1);
       await tools.getByRole("link", { name: "All sets" }).click();
       await expectNoTour(page);
       await expect(page).toHaveURL(/\/flashcards/, { timeout: 30_000 });
