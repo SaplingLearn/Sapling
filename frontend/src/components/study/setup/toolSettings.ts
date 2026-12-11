@@ -35,12 +35,9 @@ export function useToolSettings<S>(setup: StudyToolSetup<S>, ctx: ToolContext): 
   const key = storageKey(ctx, setup.id);
   const [state, setState] = React.useState<{ key: string; value: S } | null>(null);
   const value = state && state.key === key ? state.value : setup.normalize(readSaved(key), ctx) ?? setup.defaults(ctx);
-  const set = React.useCallback(
-    (next: S) => {
-      writeSaved(key, next);
-      setState({ key, value: next });
-    },
-    [key],
-  );
+  const set = (next: S) => {
+    writeSaved(key, next);
+    setState({ key, value: next });
+  };
   return [value, set];
 }
