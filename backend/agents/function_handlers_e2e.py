@@ -1422,7 +1422,10 @@ register_function_handler("topic_checklist", _topic_checklist_handler)
 # The outline's concepts are graph nodes the rich seed gives rich-user-active
 # in CS101 (db/seed_local_rich.py), one struggling, one learning and one
 # mastered, so the reader's weighting and its collapsed mastered section both
-# show. Every section gets the same body: the server assigns the item ids, so
+# show. A guide made in the New study guide modal is written as the outline
+# the modal planned (PLANNED SECTIONS), and the outline's nth section titles
+# the nth planned one: the seed's CS101 syllabus names these three concepts
+# in this order, so the plan and this outline line up. Every section gets the same body: the server assigns the item ids, so
 # they still differ per section. The body parses with no rejected block
 # (tests/test_e2e_function_handlers.py pins that), so generation never calls
 # the block agent; the check's correct option is "b". No `mistakes` block (it

@@ -53,7 +53,6 @@ from services.quiz.grounding import (  # noqa: F401  (re-export, #118)
     BuCodeLookup,
     CourseMaterial,
     CourseRow,
-    _course_chunk_coverage,
     _course_material,
     _course_row,
     _do_not_repeat_block,

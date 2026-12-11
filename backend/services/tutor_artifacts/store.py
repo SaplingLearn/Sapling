@@ -9,14 +9,20 @@ import asyncio
 import uuid
 
 from db.connection import table
+from models.tutor_artifact import REF_KINDS
 from services import encryption
-from services.tutor_artifacts import kinds
+from services.tutor_artifacts import kinds, shelf
 from services.tutor_artifacts.errors import TutorArtifactError
 
 TABLE = "tutor_artifacts"
 #: A course holds a shelf of artifacts, not an archive: past this a student
 #: deletes one before making another.
 PER_COURSE_MAX = 60
+#: Rows one read takes: the shelf, and the rows of a section hidden from the
+#: student (made while it was shown, not on the shelf now) up to twice over.
+_READ_MAX = 3 * PER_COURSE_MAX
+#: What a full shelf answers (the chat's `full` reason says where to delete).
+FULL_DETAIL = "This course's shelf of artifacts is full. Open Artifacts and delete one you don't need."
 _COLUMNS = "id,user_id,course_id,session_id,kind,title,topic,content,created_at"
 
 
@@ -42,11 +48,14 @@ def public(row: dict) -> dict:
 def list_artifacts(user_id: str, course_id: str) -> list[dict]:
     """The student's artifacts for one course, newest first. A kind whose
     section is hidden from them (`kinds.hidden_kinds`: a deck while Study is,
-    a practice set while Quiz is) is left out, and never decrypted."""
+    a practice set while Quiz is) is left out, and never decrypted; so is a
+    reference whose deck, concept or guide is gone (`shelf.gone`)."""
     rows = table(TABLE).select(_COLUMNS, filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}"},
-                               order="created_at.desc", limit=PER_COURSE_MAX) or []
+                               order="created_at.desc", limit=_READ_MAX) or []
     off = kinds.hidden_kinds(user_id) if rows else frozenset()
-    return [public(r) for r in rows if r.get("kind") not in off]
+    shown = [public(r) for r in rows if r.get("kind") not in off]
+    out = shelf.gone(user_id, shown)
+    return [r for r in shown if r["id"] not in out]
 
 
 async def akinds_by_session(user_id: str, session_ids: list[str]) -> dict[str, list[str]]:
@@ -71,10 +80,26 @@ async def akinds_by_session(user_id: str, session_ids: list[str]) -> dict[str, l
 
 
 def assert_room(user_id: str, course_id: str) -> None:
-    held = table(TABLE).select("id", filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}"},
-                               limit=PER_COURSE_MAX + 1) or []
+    """409 when the course's shelf is full. The shelf counts what the student
+    can see and delete in the pane: a hidden section's kinds are not on it,
+    and at the cap the references whose deck, concept or guide is gone are
+    deleted (`shelf.gone`) before the count is taken again."""
+    held = table(TABLE).select("id,kind", filters={"user_id": f"eq.{user_id}", "course_id": f"eq.{course_id}"},
+                               limit=_READ_MAX) or []
+    off = kinds.hidden_kinds(user_id) if held else frozenset()
+    held = [r for r in held if r.get("kind") not in off]
+    if len(held) < PER_COURSE_MAX:
+        return
+    refs = [r["id"] for r in held if r.get("kind") in REF_KINDS]
+    if refs:
+        rows = table(TABLE).select(_COLUMNS, filters={"user_id": f"eq.{user_id}", "id": f"in.({','.join(refs)})"},
+                                   limit=len(refs)) or []
+        dangling = shelf.gone(user_id, [public(r) for r in rows])
+        if dangling:
+            table(TABLE).delete(filters={"user_id": f"eq.{user_id}", "id": f"in.({','.join(sorted(dangling))})"})
+            held = [r for r in held if r["id"] not in dangling]
     if len(held) >= PER_COURSE_MAX:
-        raise TutorArtifactError(409, "This course has a full shelf of artifacts. Delete one to make another.")
+        raise TutorArtifactError(409, FULL_DETAIL, reason="full")
 
 
 def create(user_id: str, *, course_id: str, session_id: str | None, kind: str, title: str, topic: str, content: dict) -> dict:

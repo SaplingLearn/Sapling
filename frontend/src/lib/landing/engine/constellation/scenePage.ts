@@ -52,6 +52,9 @@ export interface PageNow {
   pixelsPerUnit: number;
   /** How much of the act's own bob is left. */
   bob: number;
+  /** The scene has no clock of its own (reduced motion): it draws only
+   *  when the scroll moves. */
+  still: boolean;
 }
 
 interface PageSideOptions {
@@ -97,7 +100,7 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
       const reach = (star.size * RIM_REACH * pixelsPerUnit) / v.p.depth / 2 + 8;
       return { at: v.now, reach, shown, own: v.own };
     });
-    names.placeAll(places, hand);
+    names.placeAll(places, hand, now().still);
   };
 
   /** The named lines as the scene has them, for their own layer. */
@@ -115,6 +118,8 @@ export function pageSide({ labels, palette, namesAt, toScreen, now }: PageSideOp
   };
 
   return {
+    /** A name is still on its way (./sceneNames `settling`). */
+    settling: () => names.settling(),
     draw() {
       const { hand, seats, through, lines, pixelsPerUnit, bob } = now();
       const placed = pose(hand, seats, bob);

@@ -4,7 +4,8 @@
 // it before its reply. While it is made, "Making a cheat sheet…" under the
 // student's message; once made, its "Open beside" card under the reply (and in
 // the pane's This session list); "which one?" asks offer the choices as chips
-// under the reply. A failure shows nothing more: the reply says it.
+// under the reply. A failure shows nothing more (the reply says it), but a
+// full shelf: "Open artifacts" under the reply, where one is deleted.
 //
 // LoopLearn wires three seams: `turn.handlers` into a streamed turn's
 // handlers, `turn.served` when a turn's reply lands (it names that reply's
@@ -16,7 +17,7 @@ import type { ChatArtifactRow, LoopArtifactMaking, LoopTurnArtifact, StreamChatH
 import type { Artifact } from "../chat/artifacts/model";
 import { artifactIdOf } from "../chat/artifacts/useCourseArtifacts";
 import { placeRows, pickText } from "./chatArtifacts";
-import { ArtifactAsk, ArtifactMaking, BesideCards, TurnArtifactCards, type InChatContext } from "./TurnArtifacts";
+import { ArtifactAsk, ArtifactMaking, BesideCards, ShelfFull, TurnArtifactCards, type InChatContext } from "./TurnArtifacts";
 import { ArtifactCard } from "../chat/artifacts/ArtifactCard";
 
 type Choice = { kind: string; label: string };
@@ -34,8 +35,10 @@ type Held = {
   asks: Record<string, { choices: Choice[]; topic: string }>;
   /** Message id → `created_at`, from the session's messages read. */
   times: Record<string, string>;
+  /** Reply message ids whose turn found the course's shelf full. */
+  full: Record<string, true>;
 };
-const EMPTY: Held = { making: null, rows: [], live: {}, pending: [], asks: {}, times: {} };
+const EMPTY: Held = { making: null, rows: [], live: {}, pending: [], asks: {}, times: {}, full: {} };
 
 let replySeq = 0;
 
@@ -63,6 +66,8 @@ export type ChatArtifactsViewInput = {
   onOpen: (id: string) => void;
   /** Send a chip's pick as the student's message. */
   onPick: (text: string) => void;
+  /** Open the artifacts pane on its list (where one is deleted); absent where there is no pane. */
+  onOpenList?: () => void;
   /** A turn is under way. */
   streaming: boolean;
   /** Who answers what is taken in the chat, and whether the chat takes answers now. */
@@ -85,6 +90,12 @@ export function useChatArtifacts() {
       };
     },
     served: (artifact) => {
+      if (artifact?.status === "failed" && artifact.reason === "full") {
+        // the reply says where to delete one; its button opens the list
+        const id = `assistant-artifact-${Date.now()}-${++replySeq}`;
+        setHeld((h) => ({ ...h, making: null, full: { ...h.full, [id]: true } }));
+        return { id };
+      }
       if (!artifact || artifact.status === "failed") {
         setHeld((h) => (h.making ? { ...h, making: null } : h));
         return {};
@@ -139,7 +150,8 @@ export function chatArtifactsView(held: Held, v: ChatArtifactsViewInput) {
       const making = v.streaming && held.making && m.id === lastUser ? <ArtifactMaking making={held.making} /> : null;
       const under = cards(placed.under.get(m.id) ?? []);
       const ask = askOf(m.id);
-      return making || under || ask ? <>{making}{under}{ask}</> : null;
+      const full = held.full[m.id] && m.id === last && v.onOpenList ? <ShelfFull onOpen={v.onOpenList} /> : null;
+      return making || under || ask || full ? <>{making}{under}{ask}{full}</> : null;
     },
     /** Made in the turn under way: under its reply as it streams in (the log's end). */
     tail: (): React.ReactNode => cards(pendingRows),

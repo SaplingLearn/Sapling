@@ -16,11 +16,7 @@ from services.academics import (
 )
 from services.achievement_service import check_achievements
 from services.flashcards.cards import encrypted_card, new_card_rows
-from services.flashcards.context import (
-    _get_course_documents,
-    _get_session_summary,
-    _get_weak_concepts,
-)
+from services.flashcards.context import _course_grounding, _get_session_summary
 from services.flashcards.errors import NotFound, StorageError, UpstreamError
 from services.flashcards.importing import generate_flashcards
 from services.flashcards.integrity import card_guard, screened, with_withheld
@@ -137,7 +133,8 @@ def generate(
 ) -> dict:
     """Generate AI flashcards grounded in the student's actual course material
     (their library documents for the course, term-scoped when a ``semester`` is
-    selected (#141), plus the concepts they are weak on) and store them.
+    selected (#141), the course passages retrieved for the topic, and the
+    concepts they are weak on; services/flashcards/context.py) and store them.
 
     Raises ``NotFound`` for a ``course_id`` the student is not enrolled in,
     ``UpstreamError`` when the model call fails and ``StorageError`` when the
@@ -158,8 +155,9 @@ def generate(
     # not enrolled in (or a failed lookup) costs no reads and no generation.
     offering_id = _card_offering(user_id, course_id, semester)
     context = _session_context(user_id, session_id)
-    documents = _get_course_documents(user_id, topic, semester=semester, course_id=course_id)
-    weak_concepts = [] if on_topic_only else _get_weak_concepts(user_id, topic, course_id=course_id)
+    material = _course_grounding(user_id, topic, semester=semester, course_id=course_id,
+                                 weak_concepts=not on_topic_only)
+    documents, weak_concepts = material.documents, material.weak_concepts
 
     try:
         cards = generate_flashcards(
@@ -167,7 +165,9 @@ def generate(
             count=count,
             context=context,
             documents=documents,
+            passages=material.passages,
             weak_concepts=weak_concepts,
+            user_id=user_id,
             **({"on_topic_only": True} if on_topic_only else {}),
         )
     except Exception as e:

@@ -140,6 +140,7 @@ source_modules =
     services.gradebook
     services.graph_mode
     services.gradescope
+    services.grounding
     services.journal
     services.loop
     services.profile
@@ -158,6 +159,7 @@ forbidden_modules =
     services.gradebook.*
     services.graph_mode.*
     services.gradescope.*
+    services.grounding.*
     services.journal.*
     services.loop.*
     services.profile.*

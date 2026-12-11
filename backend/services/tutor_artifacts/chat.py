@@ -41,6 +41,7 @@ from services.tutor_artifacts import components, kinds
 from services.tutor_artifacts.components import Component, MakeRequest
 from services.tutor_artifacts.errors import TutorArtifactError
 from services.tutor_artifacts.mistakes import _course_nodes
+from services.tutor_artifacts.store import FULL_DETAIL
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +112,8 @@ _ASK = (
 )
 _WHY = {
     "limited": "they have asked for a lot in a short time, so they can ask again in a minute",
-    "full": "this course's shelf of artifacts is full, so they can delete one to make room",
+    "full": ("this course's shelf of artifacts is full, so they open Artifacts (at the top of the chat), "
+             "open one they no longer need and delete it, then ask again"),
     "refused": "their message quotes a check that is still open, which has to be answered first",
     "withheld": "it would have given away the answer to a check that is still open",
     "unavailable": "that kind is not turned on for them",
@@ -123,7 +125,7 @@ _WHY = {
 }
 _DETAIL = {
     "limited": "You've asked for a lot of artifacts in a short time.",
-    "full": "This course has a full shelf of artifacts. Delete one to make another.",
+    "full": FULL_DETAIL,
     "refused": integrity_guard.REFUSED_DETAIL,
     "withheld": integrity_guard.WITHHELD_DETAIL,
     "unavailable": "That isn't available for you.",

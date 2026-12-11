@@ -122,6 +122,30 @@ def test_fewer_concepts_than_the_depth_allows_are_all_kept():
     ]
 
 
+def test_an_update_keeps_its_written_concepts_and_makes_room_for_new_lectures():
+    # A cram guide wrote Variables and Pointers (both mastered, so a fresh
+    # cram plan would drop them); one new lecture adds a section's room.
+    sections = plan.plan_sections(
+        CONCEPTS, SCORES, depth="cram", use_history=True,
+        keep=["variables", "Pointers"], new_count=1,
+    )
+    # The one free place goes to the weakest: Structs, never graded.
+    assert [s.title for s in sections] == ["Variables", "Pointers", "Structs"]
+    sections = plan.plan_sections(
+        CONCEPTS, SCORES, depth="cram", use_history=True, keep=["Variables", "Pointers"], new_count=2,
+    )
+    assert [s.title for s in sections] == ["Variables", "Recursion", "Pointers", "Structs"]
+
+
+def test_a_kept_concept_the_materials_no_longer_name_is_planned_last():
+    sections = plan.plan_sections(["Loops"], {}, depth="cram", use_history=True, keep=["Graphs"])
+    assert [s.title for s in sections] == ["Loops", "Graphs"]
+
+
+def test_materials_that_name_no_concept_plan_nothing_even_on_an_update():
+    assert plan.plan_sections([], {}, depth="cram", use_history=True, keep=["Graphs"]) == []
+
+
 def test_scores_match_concepts_whatever_the_case_and_spacing():
     sections = plan.plan_sections(
         ["supply  and demand"], {"Supply and Demand": 0.98}, depth="cram", use_history=True,

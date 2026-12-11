@@ -22,6 +22,26 @@
   background: #f1e3cf;
 }
 
+/* On a phone the sand has no straight edge at its top (owner, 2026-12-10):
+   it starts in the section before it (`sandLead`, on that section), well
+   above the band, growing out of the page's paper behind that section's
+   cards on eased stops, and is the full sand where the band begins. The
+   band's foot keeps its straight edge. The same sand throughout, with its
+   alpha moving, so the fade never passes through grey. */
+@media (max-width: 639px) {
+  .sandLead {
+    --lead: min(40svh, 320px);
+    background: linear-gradient(
+      to bottom,
+      rgb(241 227 207 / 0) calc(100% - var(--lead)),
+      rgb(241 227 207 / 0.12) calc(100% - var(--lead) * 0.7),
+      rgb(241 227 207 / 0.42) calc(100% - var(--lead) * 0.4),
+      rgb(241 227 207 / 0.8) calc(100% - var(--lead) * 0.15),
+      #f1e3cf 100%
+    );
+  }
+}
+
 .white {
   background: #ffffff;
 }
