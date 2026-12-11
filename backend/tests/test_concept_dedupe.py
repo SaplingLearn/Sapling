@@ -68,9 +68,10 @@ def test_merge_writes_canonical_names_capped():
         patch.object(graph, "apply_graph_update", side_effect=lambda u, p, c: writes.append(p)),
     ):
         out = asyncio.run(graph.merge_concepts_to_graph("u1", "c1", names))
-    assert out[0] == "The Call Stack"
-    assert len(out) == 1 + MAX_NEW_CONCEPTS_PER_DOCUMENT
-    assert [n["concept_name"] for n in writes[0]["new_nodes"]] == out
+    assert out.names[0] == "The Call Stack"
+    assert len(out.names) == 1 + MAX_NEW_CONCEPTS_PER_DOCUMENT
+    assert out.capped() == {"kept": 6, "found": 10, "limit": 6, "similar": 1}
+    assert [n["concept_name"] for n in writes[0]["new_nodes"]] == out.names
 
 
 def test_merge_with_nothing_to_write_skips_the_db():
@@ -80,4 +81,24 @@ def test_merge_with_nothing_to_write_skips_the_db():
         patch.object(graph, "course_concept_names_all", side_effect=AssertionError("read")),
         patch.object(graph, "apply_graph_update", side_effect=AssertionError("write")),
     ):
-        assert asyncio.run(graph.merge_concepts_to_graph("u1", "c1", ["", " "])) == []
+        assert asyncio.run(graph.merge_concepts_to_graph("u1", "c1", ["", " "])).names == []
+
+
+def test_plan_reports_the_cap_only_when_it_left_concepts_out():
+    from services.concept_dedupe import plan_concepts
+
+    names = ["The Call Stack", *[f"Topic {w}" for w in ("Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf")]]
+    plan = plan_concepts(names, ["Call Stack"], limit=6)
+    assert plan.capped() == {"kept": 6, "found": 7, "limit": 6, "similar": 1}
+    assert plan_concepts(names[:4], ["Call Stack"], limit=6).capped() is None
+
+
+def test_upload_cap_report_reads_the_course_before_the_merge():
+    from agents import document
+
+    names = [f"Topic {w}" for w in ("Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel")]
+    with patch.object(document, "course_concept_names_all", return_value=["Topic Alpha"]):
+        capped = asyncio.run(document._step_cap_report("u1", "c1", names))
+    assert capped is not None and capped.model_dump() == {"kept": 6, "found": 7, "limit": 6, "similar": 1}
+    with patch.object(document, "course_concept_names_all", return_value=[]):
+        assert asyncio.run(document._step_cap_report("u1", "c1", names[:3])) is None

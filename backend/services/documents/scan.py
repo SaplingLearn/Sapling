@@ -21,7 +21,7 @@ from agents.deps import SaplingDeps
 from agents.usage import record_agent_usage
 from db.connection import table
 from services.academics import offering_course_id, require_course_enrollment
-from services.concept_dedupe import MAX_NEW_CONCEPTS_PER_DOCUMENT, canonical_concepts
+from services.concept_dedupe import MAX_NEW_CONCEPTS_PER_DOCUMENT, plan_concepts
 from services.documents.errors import ConceptScanFailed
 from services.encryption import bind, decrypt_if_present, decrypt_json
 from services.graph_service import apply_graph_update
@@ -199,12 +199,11 @@ def _scan_concepts_for_course(
     )
     # Fewer, broader concepts: a near-duplicate of a course concept is that
     # concept, and a scan adds at most MAX_NEW_CONCEPTS_PER_DOCUMENT new ones
-    concepts = [
-        name for name in canonical_concepts(concepts, existing_concepts, limit=MAX_NEW_CONCEPTS_PER_DOCUMENT)
-        if name not in existing_concepts
-    ]
+    plan = plan_concepts(concepts, existing_concepts, limit=MAX_NEW_CONCEPTS_PER_DOCUMENT)
+    capped = plan.note()
+    concepts = [name for name in plan.names if name not in existing_concepts]
     if not concepts:
-        return {"concepts": [], "added": 0, "existing": len(existing_concepts)}
+        return {"concepts": [], "added": 0, "existing": len(existing_concepts), **capped}
 
     before_count = len(existing_rows)
     try:
@@ -221,6 +220,7 @@ def _scan_concepts_for_course(
         "concepts": concepts,
         "added": max(0, len(after_rows) - before_count),
         "existing": len(existing_concepts),
+        **capped,
     }
 
 

@@ -467,14 +467,13 @@ async def extract_concepts(
         keep = await asyncio.to_thread(guard.screen_each, names, own=guard.own_text)
         withheld = keep.count(False)
         names = [n for n, ok in zip(names, keep, strict=True) if ok]
-        # A near-duplicate of a course concept links that concept (services/concept_dedupe.py)
-        names = await merge_concepts_to_graph(user_id=body.user_id, course_id=course_id, concept_names=names)
-        nodes = await _lookup_concept_nodes_by_name(user_id=body.user_id, course_id=course_id, names=names)
+        merged = await merge_concepts_to_graph(user_id=body.user_id, course_id=course_id, concept_names=names)
+        nodes = await _lookup_concept_nodes_by_name(user_id=body.user_id, course_id=course_id, names=merged.names)
         # Both sides are already proven the student's: get_note above is
         # user-scoped and the lookup filters graph_nodes by user_id, so one bulk
         # idempotent write replaces link_concept's per-node re-checks.
         linked = await link_prechecked_concepts(note_id=note_id, node_ids=[n["id"] for n in nodes])
-        return {"concepts": names, "linked": linked, **({"withheld": withheld} if withheld else {})}
+        return {"concepts": merged.names, "linked": linked, **({"withheld": withheld} if withheld else {}), **merged.note()}
 
     return await crisis_support.alongside(screen, action())
 

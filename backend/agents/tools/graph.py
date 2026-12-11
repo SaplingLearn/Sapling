@@ -50,7 +50,12 @@ from pydantic_ai import RunContext
 
 from agents.deps import SaplingDeps
 from services.graph_service import apply_graph_update
-from services.concept_dedupe import MAX_NEW_CONCEPTS_PER_DOCUMENT, canonical_concepts, course_concept_names_all
+from services.concept_dedupe import (
+    MAX_NEW_CONCEPTS_PER_DOCUMENT,
+    ConceptPlan,
+    course_concept_names_all,
+    plan_concepts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -109,17 +114,15 @@ class GraphUpdateInput(BaseModel):
 
 def _merge_concepts_sync(
     user_id: str, course_id: str | None, concept_names: list[str], limit: int | None,
-) -> list[str]:
-    names = canonical_concepts(
-        concept_names, course_concept_names_all(user_id, course_id), limit=limit,
-    )
-    if names:
+) -> ConceptPlan:
+    plan = plan_concepts(concept_names, course_concept_names_all(user_id, course_id), limit=limit)
+    if plan.names:
         apply_graph_update(
             user_id,
-            {"new_nodes": [{"concept_name": name, "initial_mastery": 0.0} for name in names]},
+            {"new_nodes": [{"concept_name": name, "initial_mastery": 0.0} for name in plan.names]},
             course_id,
         )
-    return names
+    return plan
 
 
 async def merge_concepts_to_graph(
@@ -128,18 +131,19 @@ async def merge_concepts_to_graph(
     concept_names: list[str],
     *,
     limit: int | None = MAX_NEW_CONCEPTS_PER_DOCUMENT,
-) -> list[str]:
-    """Merge a document's (or note's) concepts into the user's course graph;
-    returns the names written, each near-duplicate replaced by the course
-    concept it repeats (services/concept_dedupe.py), at most `limit` of them
-    new. A caller that links the concepts afterwards looks up these names.
+) -> ConceptPlan:
+    """Merge a document's (or note's) concepts into the user's course graph.
+    Returns the plan it wrote: `.names`, each near-duplicate replaced by the
+    course concept it repeats (services/concept_dedupe.py), at most `limit`
+    of them new, and `.capped()` when the cap left some out. A caller that
+    links the concepts afterwards looks up `.names`.
 
     Pure async — no Pydantic AI dependency, callable from routes directly.
     The read and `apply_graph_update` are sync, so they run in a thread to
     avoid blocking the event loop.
     """
     if not any(name and name.strip() for name in concept_names):
-        return []
+        return ConceptPlan(names=[], found=0, kept=0, similar=0, limit=limit)
     return await asyncio.to_thread(_merge_concepts_sync, user_id, course_id, concept_names, limit)
 
 
@@ -149,7 +153,7 @@ async def apply_concepts_to_graph(
     concept_names: list[str],
 ) -> int:
     """`merge_concepts_to_graph`, returning how many names were merged."""
-    return len(await merge_concepts_to_graph(user_id, course_id, concept_names))
+    return len((await merge_concepts_to_graph(user_id, course_id, concept_names)).names)
 
 
 _NON_WORD = re.compile(r"[\W_]+", re.UNICODE)

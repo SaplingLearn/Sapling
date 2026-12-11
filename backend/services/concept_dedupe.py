@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from agents.topic_checklist import normalized_name
 from db.connection import table
@@ -70,27 +71,57 @@ def same_concept(a: str, b: str) -> bool:
     return min(len(ta), len(tb)) >= 2
 
 
-def canonical_concepts(
+@dataclass(frozen=True)
+class ConceptPlan:
+    """What a batch of concept names comes to against a course."""
+
+    #: The names to write, in order: existing concepts the batch repeats, and
+    #: at most ``limit`` new ones.
+    names: list[str]
+    #: Distinct new concepts the batch named, before the cap.
+    found: int
+    #: Of those, how many are written.
+    kept: int
+    #: Names that resolved to a concept the course already has.
+    similar: int
+    limit: int | None
+
+    def capped(self) -> dict | None:
+        """The student-facing note's numbers when the cap left concepts
+        out (``concepts_capped`` on an upload, note or scan answer), else None."""
+        if self.limit is None or self.found <= self.kept:
+            return None
+        return {"kept": self.kept, "found": self.found, "limit": self.limit, "similar": self.similar}
+
+    def note(self) -> dict:
+        """``{"concepts_capped": ...}`` for an answer when the cap left
+        concepts out, else ``{}``."""
+        capped = self.capped()
+        return {"concepts_capped": capped} if capped else {}
+
+
+def plan_concepts(
     names: Iterable[str], existing: Iterable[str], *, limit: int | None = None,
-) -> list[str]:
+) -> ConceptPlan:
     """``names`` with each near-duplicate replaced by the concept it repeats
     (an ``existing`` one first, else an earlier name of the batch), blanks and
     repeats dropped, in order; then at most ``limit`` names that are NOT
     existing concepts (existing ones always pass: they add nothing)."""
     known = [n for n in (" ".join(str(e or "").split()) for e in existing) if n]
     out: list[str] = []
-    fresh = 0
     dropped: list[str] = []
+    fresh = similar = 0
     for raw in names:
         name = " ".join(str(raw or "").split())
         if not name:
             continue
         match = next((k for k in known if same_concept(name, k)), None)
-        if match is None:
-            match = next((o for o in out if same_concept(name, o)), None)
         if match is not None:
+            similar += 1
             if match not in out:
                 out.append(match)
+            continue
+        if any(same_concept(name, o) for o in (*out, *dropped)):
             continue
         if limit is not None and fresh >= limit:
             dropped.append(name)
@@ -98,9 +129,16 @@ def canonical_concepts(
         out.append(name)
         fresh += 1
     if dropped:
-        logger.info("concept_dedupe: %d new concept(s) over the per-document cap of %s dropped",
+        logger.info("concept_dedupe: %d new concept(s) over the per-document cap of %s left out",
                     len(dropped), limit)
-    return out
+    return ConceptPlan(names=out, found=fresh + len(dropped), kept=fresh, similar=similar, limit=limit)
+
+
+def canonical_concepts(
+    names: Iterable[str], existing: Iterable[str], *, limit: int | None = None,
+) -> list[str]:
+    """``plan_concepts(...).names``: the names to write."""
+    return plan_concepts(names, existing, limit=limit).names
 
 
 def course_concept_names_all(user_id: str, course_id: str | None) -> list[str]:

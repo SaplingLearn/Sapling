@@ -47,6 +47,7 @@ from tests.test_notes_routes import fake_get_note
 from tests.split_patches import patch_flashcards
 from tests.split_patches import patch_loop
 import services.loop.reveals
+from services.concept_dedupe import ConceptPlan
 
 gate_on, no_rate_limit, seams = _routes.gate_on, _routes.no_rate_limit, _routes.seams
 
@@ -500,7 +501,7 @@ def test_extract_concepts_drops_a_name_stating_an_unseen_key_and_keeps_the_notes
 
     async def apply(*, user_id, course_id, concept_names):
         applied["names"] = list(concept_names)
-        return list(concept_names)
+        return ConceptPlan(names=list(concept_names), found=0, kept=0, similar=0, limit=None)
 
     async def lookup(*, user_id, course_id, names):
         return []

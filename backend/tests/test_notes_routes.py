@@ -13,6 +13,11 @@ from fastapi.testclient import TestClient
 
 from main import app
 from tests.db_fakes import add_async_twins
+from services.concept_dedupe import ConceptPlan
+
+
+def _plan(names):
+    return ConceptPlan(names=list(names), found=0, kept=0, similar=0, limit=None)
 
 #: #117 wave 3: a sync PostgREST call on the event loop raises here.
 pytestmark = pytest.mark.usefixtures("no_sync_db_on_loop")
@@ -484,7 +489,7 @@ class TestExtractConceptsRoute:
             # The graph keys on the abstract course id (offering → course).
             assert course_id == "c1"
             merged.extend(concept_names)
-            return list(concept_names)
+            return _plan(concept_names)
         async def fake_lookup(user_id, course_id, names):
             return [{"id": f"g_{n}", "concept_name": n} for n in names]
         linked: list[tuple[str, str]] = []
@@ -521,7 +526,7 @@ class TestExtractConceptsRoute:
             captured["usage_limits"] = kwargs.get("usage_limits")
             return FakeResult()
         async def fake_apply(user_id, course_id, concept_names):
-            return []
+            return _plan([])
         async def fake_lookup(user_id, course_id, names):
             return []
         with patch("routes.notes.note_concepts_agent.run", side_effect=fake_run), \

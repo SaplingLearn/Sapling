@@ -42,6 +42,7 @@ from services import crisis_support_copy as crisis_copy
 from services.feature_flags import REGISTRY
 from services.tutor_sessions import PENDING_SESSIONS
 from tests.split_patches import setattr_loop
+from services.concept_dedupe import ConceptPlan
 
 client = TestClient(app)
 
@@ -604,7 +605,7 @@ def note_actions():
         patch("routes.notes.note_concepts_agent.run", mocks["concepts"]),
         patch("routes.notes.note_chat_agent.run", mocks["chat"]),
         patch("routes.notes.save_summary", mocks["save_summary"]),
-        patch("routes.notes.merge_concepts_to_graph", AsyncMock(return_value=["Hash tables"])),
+        patch("routes.notes.merge_concepts_to_graph", AsyncMock(return_value=ConceptPlan(names=["Hash tables"], found=1, kept=1, similar=0, limit=6))),
         patch("routes.notes._lookup_concept_nodes_by_name",
               AsyncMock(return_value=[{"id": "g1", "concept_name": "Hash tables"}])),
         patch("routes.notes.link_prechecked_concepts", AsyncMock(return_value=1)),
