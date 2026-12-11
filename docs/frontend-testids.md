@@ -1133,27 +1133,31 @@ someone else's profile (`AddFriendAction` in `ProfileView.tsx`).
 
 ### `achievements`
 
-Added with the Task 17 E2E journey over the `/achievements` screen
-(`Achievements.tsx` + `screens/achievements/*.tsx`, built in Tasks 13–14).
-The surface spans four files, and — unlike every other multi-file surface
-above — the testids are **not** all `achievements-`-prefixed: the hero/level/
-XP readout uses a `gamification-` prefix (the XP/level system's own name,
-reused verbatim from the spec this journey was written against) and the
-leaderboard/activity tab panels prefix with their own tab name
-(`leaderboard-`, `activity-`) since each panel is a distinct, self-contained
-sub-view a test targets independently of the `achievements-tab-*` control
-that opens it. Treat this as the fixed vocabulary for the `/achievements`
-screen; don't add a fifth prefix here without a reason as strong as these.
+Rebuilt in the achievements redesign (`Achievements.tsx` +
+`screens/achievements/*.tsx`, the toast stack in
+`components/achievements/AchievementToasts.tsx`). The hero/level/XP readout
+keeps the `gamification-` prefix (the XP/level system's own name, reused from
+the spec the first journey was written against); everything else on the screen
+is `achievements-`-prefixed. Badges are tracks (`Badge.key`, the track or the
+slug of a one-off badge); the shelf and its remove buttons key on achievement
+ids, because the shelf holds tiers.
 
 | testid | element |
 | --- | --- |
-| `achievements-tab-achievements` / `-leaderboard` / `-activity` | the three tab-bar buttons (`Achievements.tsx::TabBar`) |
-| `achievements-showcase-remove-{achievementId}` | the showcase card's "×" remove-from-showcase button, suffixed with the achievement id |
-| `gamification-hero` | the hero card root (`achievements/HeroCard.tsx`) — level ring, growth-stage art, XP bar |
-| `gamification-level` | the "LVL {n}" pill on the hero card |
-| `gamification-total-xp` | the plain numeric total-XP readout on the hero card (no thousands separator, so tests can `Number()` it directly) |
-| `leaderboard-row-you` | the current viewer's row in the leaderboard list (`achievements/LeaderboardTab.tsx::RankRow`), present only when `row.is_you` |
-| `activity-week-total` | the "Week total" stat tile's value on the Activity tab (`achievements/ActivityTab.tsx`) |
+| `gamification-hero` | the hero root (`achievements/AchievementsHero.tsx`): growth-stage ring, squirrel, level, XP |
+| `gamification-level` | the "Level {n}" heading in the hero |
+| `gamification-total-xp` | the plain numeric total-XP readout in the hero (no thousands separator, so tests can `Number()` it directly) |
+| `achievements-closest-{badgeKey}` | a "Closest to earning" row in the hero |
+| `achievements-shelf-{achievementId}` | a filled shelf spot (`achievements/Shelf.tsx`); draggable, Arrow keys move it, Delete removes it |
+| `achievements-showcase-remove-{achievementId}` | the shelf spot's "×" take-off-the-shelf button |
+| `achievements-search` / `-sort` / `-show` | the badge search field and the Sort and Show menus inside it (`achievements/AllBadges.tsx`) |
+| `achievements-category-{category}` | one category's section of the grid |
+| `achievements-badge-{badgeKey}` | a badge tile (`achievements/BadgeTile.tsx`) |
+| `achievements-detail` | the detail that opens under a tile's row (`achievements/BadgeDetail.tsx`) |
+| `achievements-detail-shelf` | the detail's put-on / take-off shelf button |
+| `achievements-empty` | the no-match state of the grid |
+| `achievement-toast-{badgeKey}` | an unlock toast (`components/achievements/AchievementToasts.tsx`) |
+| `nav-achievements-ping` | the sidebar's new-badge dot on the Achievements row (`SideNav.tsx`) |
 
 ### Study hub (`/study`)
 

@@ -198,7 +198,8 @@ export interface DocFolder {
 
 export type RarityTier = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 export type CosmeticType = 'avatar_frame' | 'banner' | 'name_color' | 'title';
-export type AchievementCategory = 'activity' | 'social' | 'milestone' | 'special';
+/** The six parts of the app a badge rewards (20261211110536_achievements_redesign.sql). */
+export type AchievementCategory = 'habits' | 'practice' | 'mastery' | 'toolkit' | 'community' | 'rare';
 
 export interface Role {
   id: string;
@@ -236,6 +237,17 @@ export interface Achievement {
   icon_url: string | null;
   sort_order: number;
   status: 'draft' | 'live';
+  /** The badge this row is a tier of, and its art; null on a row an admin
+   *  made (its own badge) and on a secret not yet found. */
+  track?: string | null;
+  /** Its place on the badge, 1 first. */
+  tier?: number | null;
+  /** The line of personality under a badge. */
+  lore?: string | null;
+  /** All a secret badge says before it is found. */
+  hint?: string | null;
+  /** Only earnable at certain times (Finals Survivor). */
+  is_limited?: boolean;
 }
 
 export interface UserAchievement {

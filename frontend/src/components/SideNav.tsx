@@ -14,6 +14,8 @@ import { useRetentionDue } from "@/context/RetentionDueContext";
 import type { NavItem } from "@/lib/navFeatures";
 import { useVisibleNavSections } from "@/lib/useNavSections";
 import { RETENTION_NAV_HREF, RetentionDueDot } from "./RetentionDueDot";
+import { useUnseen } from "@/lib/achievements/unseen";
+import fx from "@/components/achievements/badgeFx.module.css";
 import { STUDY_TOOL_PATHS } from "@/lib/toolHrefs";
 import { cn } from "@/lib/cn";
 import { SAPLING_SYMBOL_SRC, saplingSymbolWidth } from "@/lib/saplingSymbol";
@@ -255,12 +257,15 @@ function useNavSubject(recording: NavRecording | undefined) {
   };
 }
 
+const ACHIEVEMENTS_HREF = "/achievements";
+
 export function SideNav({ recording }: { recording?: NavRecording } = {}) {
   const { pathname, userName, avatarUrl, isAdmin, isAuthenticated, retentionDue, recorded: isRecorded } = useNavSubject(recording);
   const railRef = React.useRef<HTMLElement | null>(null);
   const rail = useRail(pathname, railRef);
   const { collapsed, setCollapsed } = rail;
   const sections = useVisibleNavSections();
+  const unseen = useUnseen();
   const settingsActive = isActive(pathname, "/settings");
   const [reportOpen, setReportOpen] = React.useState(false);
 
@@ -351,6 +356,7 @@ export function SideNav({ recording }: { recording?: NavRecording } = {}) {
               active={isActive(pathname, item.href)}
               collapsed={collapsed}
               retentionDue={retentionDue && item.href === RETENTION_NAV_HREF}
+              newBadges={item.href === ACHIEVEMENTS_HREF && !recording && unseen.ping ? unseen.ids.length : 0}
               recording={recording}
             />
           ))}
@@ -485,10 +491,14 @@ function footerButton(collapsed: boolean): React.ButtonHTMLAttributes<HTMLButton
   };
 }
 
-function NavLink({ entry, active, collapsed, retentionDue = false, recording }: {
-  entry: Entry; active: boolean; collapsed: boolean; retentionDue?: boolean; recording?: NavRecording;
+function NavLink({ entry, active, collapsed, retentionDue = false, newBadges = 0, recording }: {
+  entry: Entry; active: boolean; collapsed: boolean; retentionDue?: boolean;
+  /** Badges earned since the student last opened Achievements: the row pings. */
+  newBadges?: number;
+  recording?: NavRecording;
 }) {
-  const label = retentionDue ? `${entry.label}, retention check due` : entry.label;
+  const label = retentionDue ? `${entry.label}, retention check due`
+    : newBadges > 0 ? `${entry.label}, ${newBadges} new` : entry.label;
   // Hover or focus warms the screen's first reads (lib/useScreenPrefetch.ts).
   // A recording warms nothing: its screens are the recording's own.
   const warm = useScreenPrefetch();
@@ -500,7 +510,7 @@ function NavLink({ entry, active, collapsed, retentionDue = false, recording }: 
       onFocus={() => prefetch(entry.href)}
       data-testid={`nav-link-${entry.href.slice(1)}`}
       title={collapsed ? label : undefined}
-      aria-label={collapsed || retentionDue ? label : undefined}
+      aria-label={collapsed || retentionDue || newBadges > 0 ? label : undefined}
       className="flex items-center gap-2.5 min-h-9.5 text-md" style={{ ...rowGeometry(collapsed), borderRadius: "var(--r-xs)", background: active ? NAV_ACTIVE_BG : "transparent", color: active ? "var(--text)" : "var(--text-dim)", fontWeight: active ? 600 : 400, transition: `background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), ${GEOMETRY_TRANSITION}`, textDecoration: "none" }}
       onMouseEnter={(e) => {
         prefetch(entry.href);
@@ -518,10 +528,16 @@ function NavLink({ entry, active, collapsed, retentionDue = false, recording }: 
       <span className="relative inline-flex shrink-0">
         <Icon name={entry.icon} size={ICON_SIZE} />
         {retentionDue && <RetentionDueDot testid="nav-retention-due" overlay />}
+        {newBadges > 0 && <span data-testid="nav-achievements-ping" aria-hidden="true" className={fx.pingDot} />}
       </span>
       <span aria-hidden={collapsed || undefined} className="flex-1" style={{ ...fade(collapsed) }}>
         {entry.label}
       </span>
+      {newBadges > 0 && (
+        <span aria-hidden="true" className="text-xs font-semibold whitespace-nowrap" style={{ ...fade(collapsed) }}>
+          {newBadges} new
+        </span>
+      )}
     </Link>
   );
 }

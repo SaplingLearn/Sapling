@@ -5,6 +5,7 @@ Called synchronously after events to grant achievements when thresholds are met.
 
 import logging
 from datetime import datetime, timedelta, timezone
+from itertools import pairwise
 from db.connection import MAX_ROWS, page_all, table
 from services.session_modes import NOT_REVIEW
 from db.scope import runs_as_service
@@ -167,6 +168,16 @@ _STAT_READERS = {
     "rooms_active": lambda user_id: _stat_rooms_active(user_id),
     "course_grade_a": lambda user_id: _course_grade_a_count(user_id),
     "room_replies": lambda user_id: _stat_room_replies(user_id),
+    # The achievements redesign (20261211110536_achievements_redesign.sql).
+    "quiz_perfect_score": lambda user_id: _stat_quiz_perfect_scores(user_id),
+    "study_guides_saved": _count_own("study_guides", saved_at="not.is.null"),
+    "notes_created": _count_own("notes"),
+    "calendar_items_added": lambda user_id: _stat_assignments(user_id, graded=False),
+    "grades_logged": lambda user_id: _stat_assignments(user_id, graded=True),
+    "session_sunday_night": lambda user_id: _session_stat(user_id, "session_sunday_night"),
+    "return_after_days": lambda user_id: _stat_return_after_days(user_id),
+    "streak_rebuilt": lambda user_id: _stat_streak_rebuilt(user_id),
+    "seasonal_study_days": lambda user_id: _stat_finals_study_days(user_id),
 }
 
 
@@ -224,6 +235,102 @@ def _session_stat(user_id: str, trigger_type: str) -> int:
             best = min(best, ended.hour)
         elif trigger_type == "session_after_midnight":
             best = max(best, 1 if 0 <= ended.hour < 4 else 0)
+        elif trigger_type == "session_sunday_night":
+            # Sunday is weekday 6; 9pm to midnight, UTC like the others.
+            best = max(best, 1 if ended.weekday() == 6 and ended.hour >= 21 else 0)
+    return best
+
+
+# A perfect score counts only on a quiz this long or longer, so a two-question
+# quiz is not a Bullseye.
+PERFECT_SCORE_MIN_QUESTIONS = 10
+
+
+def _stat_quiz_perfect_scores(user_id: str) -> int:
+    """Finished quizzes of PERFECT_SCORE_MIN_QUESTIONS or more answered all
+    right. Finished means graded, as `_stat_quizzes_completed` reads it."""
+    rows = table("quiz_attempts").select("score,total", filters={
+        "user_id": f"eq.{user_id}",
+        "completed_at": "not.is.null",
+        "score": "not.is.null",
+        "total": f"gte.{PERFECT_SCORE_MIN_QUESTIONS}",
+    }) or []
+    return sum(1 for r in rows if r.get("total") and r.get("score") == r.get("total"))
+
+
+def _stat_assignments(user_id: str, *, graded: bool) -> int:
+    """The student's assignments across their enrollments (each one is
+    course-tied, services/calendar_service.py), or only those with a grade
+    entered. `points_earned` is ciphertext, so "has a grade" is "is not null"
+    and nothing is decrypted."""
+    enrollments = table("enrollments").select("id", filters={"user_id": f"eq.{user_id}"}) or []
+    ids = [e["id"] for e in enrollments if e.get("id")]
+    if not ids:
+        return 0
+    filters = {"enrollment_id": f"in.({','.join(ids)})"}
+    if graded:
+        filters["points_earned"] = "not.is.null"
+    return len(table("assignments").select("id", filters=filters) or [])
+
+
+def _session_days(user_id: str) -> list:
+    """The distinct UTC days the student finished a study session on, oldest
+    first."""
+    rows = table("sessions").select(
+        "ended_at", filters={"user_id": f"eq.{user_id}", **NOT_REVIEW}
+    ) or []
+    days = {ts.date() for ts in (_parse_ts(r.get("ended_at")) for r in rows) if ts}
+    return sorted(days)
+
+
+def _stat_return_after_days(user_id: str) -> int:
+    """The longest break, in days, between two study days: a student who
+    stopped for two weeks and then studied again reports 14 or more."""
+    days = _session_days(user_id)
+    return max(((b - a).days for a, b in pairwise(days)), default=0)
+
+
+def _runs(days: list) -> list:
+    """Lengths of the runs of consecutive days in a sorted list of dates."""
+    runs: list = []
+    for i, day in enumerate(days):
+        if i and (day - days[i - 1]).days == 1:
+            runs[-1] += 1
+        else:
+            runs.append(1)
+    return runs
+
+
+def _stat_streak_rebuilt(user_id: str) -> int:
+    """The longest streak built AFTER a lapse: every run of consecutive active
+    days except the first, at its longest. Active means the day earned XP,
+    the ledger `_goal_streak` reads."""
+    days = sorted(
+        datetime.fromisoformat(d).date()
+        for d, amount in _daily_totals(user_id).items() if amount > 0
+    )
+    return max(_runs(days)[1:], default=0)
+
+
+# The last days of a term are its finals: Finals Survivor counts study days
+# in this window before a term's end_date (terms are shared, not per-school
+# calendars, so this is the nearest honest reading of "finals week").
+FINALS_WINDOW_DAYS = 10
+
+
+def _stat_finals_study_days(user_id: str) -> int:
+    """Most study days in any term's finals window."""
+    days = set(_session_days(user_id))
+    if not days:
+        return 0
+    best = 0
+    for term in table("terms").select("end_date") or []:
+        end = term.get("end_date")
+        if not end:
+            continue
+        last = datetime.fromisoformat(str(end)[:10]).date()
+        window = {last - timedelta(days=i) for i in range(FINALS_WINDOW_DAYS)}
+        best = max(best, len(days & window))
     return best
 
 
@@ -342,6 +449,19 @@ def _course_grade_a_count(user_id: str) -> int:
         if letter and letter.startswith("A"):
             count += 1
     return count
+
+
+def check_achievements_safe(user_id: str, *event_types: str) -> list:
+    """`check_achievements` for each event type, for a write that has already
+    happened: a failure is logged, never raised, so a badge check can never
+    fail the action that earned it. Returns what was newly earned."""
+    earned: list = []
+    for event_type in event_types:
+        try:
+            earned += check_achievements(user_id, event_type, {})
+        except Exception:  # noqa: BLE001 - a badge check never fails the write behind it
+            logger.warning("achievement check %s failed user=%s", event_type, user_id, exc_info=True)
+    return earned
 
 
 @runs_as_service  # #115: awards are server decisions (user_achievements/user_cosmetics writes are service-only)

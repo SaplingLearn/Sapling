@@ -20,7 +20,7 @@ def _get_featured_achievements(user_id: str) -> list:
     rows = table("user_achievements").select(
         "earned_at,is_featured,"
         "achievements!inner(id,name,slug,description,icon,category,rarity,"
-        "is_secret,xp_reward,icon_url,sort_order,status)",
+        "is_secret,xp_reward,icon_url,sort_order,status,track,tier,lore,hint,is_limited)",
         filters={
             "user_id": f"eq.{user_id}",
             "is_featured": "eq.true",
@@ -98,6 +98,13 @@ def _masked(ach: dict) -> dict:
         "sort_order": ach.get("sort_order") or 0,
         "status": ach.get("status") or "live",
         "progress": None,
+        # The badge it belongs to and its art would give it away; the hint is
+        # written to be shown, and is all a secret says before it is found.
+        "track": None,
+        "tier": None,
+        "lore": None,
+        "hint": ach.get("hint"),
+        "is_limited": bool(ach.get("is_limited")),
     }
 
 
@@ -111,7 +118,7 @@ def achievements_view(user_id: str) -> dict:
     # reads a different endpoint that selects `*`, so admins never see it).
     all_achs = table("achievements").select(
         "id,name,slug,description,icon,category,rarity,is_secret,"
-        "xp_reward,icon_url,sort_order,status",
+        "xp_reward,icon_url,sort_order,status,track,tier,lore,hint,is_limited",
         filters={"status": "eq.live"},
     )
     if not all_achs:
