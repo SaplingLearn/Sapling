@@ -1,5 +1,5 @@
 /* The Achievements skeleton, at the sizes of achievements.module.css. */
-.root { padding: 24px 32px 56px; max-width: 1180px; }
+.root { width: 100%; max-width: 1180px; margin-inline: auto; padding: var(--page-pad-y) var(--page-pad-x) 56px; }
 .hero { display: flex; align-items: center; gap: 40px; padding: 8px 0 28px; }
 .ring { width: 164px; height: 164px; border-radius: 50%; flex: none; }
 .heroText { flex: 1; display: flex; flex-direction: column; gap: 10px; max-width: 460px; }

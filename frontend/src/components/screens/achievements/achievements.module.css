@@ -3,7 +3,7 @@
    that opens under a row. The badge moments themselves live in
    components/achievements/badgeFx.module.css. */
 
-.page { padding: 24px 32px 56px; max-width: 1180px; }
+.page { width: 100%; max-width: 1180px; margin-inline: auto; padding: var(--page-pad-y) var(--page-pad-x) 56px; }
 
 /* ── Hero ─────────────────────────────────────────────────────────── */
 .hero { display: flex; flex-wrap: wrap; align-items: center; gap: 28px 40px; padding: 8px 0 28px; }
