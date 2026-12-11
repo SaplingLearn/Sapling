@@ -10,6 +10,7 @@
 import React from "react";
 
 import type { EnrolledCourse } from "@/lib/api";
+import { skippedMessage, sortUploadable } from "@/lib/upload/folderFiles";
 
 import { guessCourse } from "./UploadWhereModal";
 import type { Loc } from "./libraryModel";
@@ -52,11 +53,13 @@ export interface LibraryUploadInput {
   goTo: (loc: Loc) => void;
   select: (docId: string) => void;
   notifySyllabus: () => void;
+  /** Says what a pick left out (wrong type, too big, past the batch cap). */
+  notifySkipped: (message: string) => void;
 }
 
 export function useLibraryUpload(input: LibraryUploadInput): LibraryUpload {
   const {
-    userId, data, courses, scopeCourseId, openFolderId, goTo, select, notifySyllabus,
+    userId, data, courses, scopeCourseId, openFolderId, goTo, select, notifySyllabus, notifySkipped,
   } = input;
   const queue = useUploadQueue(userId);
   const [dialog, setDialog] = React.useState<UploadDialog | null>(null);
@@ -69,7 +72,12 @@ export function useLibraryUpload(input: LibraryUploadInput): LibraryUpload {
     if (closeTimer.current) clearTimeout(closeTimer.current);
   }, []);
 
-  const pickFiles = React.useCallback((files: File[]) => {
+  // A pick may be a whole folder: keep what can be uploaded, say what wasn't.
+  const pickFiles = React.useCallback((picked: File[]) => {
+    const sorted = sortUploadable(picked);
+    const skipped = skippedMessage(sorted);
+    if (skipped) notifySkipped(skipped);
+    const files = sorted.files;
     if (!files.length) return;
     queue.setRows(rowsFor(files));
     const suggested = guessCourse(files, courses);
@@ -80,7 +88,7 @@ export function useLibraryUpload(input: LibraryUploadInput): LibraryUpload {
       suggested,
       started: false,
     });
-  }, [queue, courses, scopeCourseId, openFolderId]);
+  }, [queue, courses, scopeCourseId, openFolderId, notifySkipped]);
 
   const close = React.useCallback(() => {
     setClosing(true);

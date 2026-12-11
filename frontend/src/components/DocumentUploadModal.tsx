@@ -22,13 +22,12 @@ import { cn } from "@/lib/cn";
 import { libraryNext } from "@/lib/libraryNext";
 import { useIsNavHidden } from "@/lib/useNavHidden";
 import { LibraryNextCtas } from "@/components/library/LibraryNextCtas";
-import { UPLOAD_ACCEPT, UPLOAD_ALLOWED, UPLOAD_MAX_BYTES } from "@/lib/uploadLimits";
+import { UPLOAD_ACCEPT } from "@/lib/uploadLimits";
+import { FOLDER_INPUT_PROPS, filesFromDrop, skippedMessage, sortUploadable } from "@/lib/upload/folderFiles";
 import { UploadStageBar } from "@/components/upload/UploadStageBar";
 import { conceptNamesOf, doingFor, isUploadStep } from "@/lib/upload/stages";
 
 const MAX_FILES = 5;
-const MAX_SIZE = UPLOAD_MAX_BYTES;
-const ALLOWED = UPLOAD_ALLOWED;
 /** The inline "+ Add a course" search shows while the student has fewer courses than this. */
 const INLINE_ADD_COURSE_BELOW = 10;
 /** How many of a processed file's concepts its row previews. */
@@ -188,27 +187,19 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
     finish();
   };
 
+  /** Files picked, dropped, or found in a folder: keep what fits, say what didn't. */
   const addFiles = (fileList: File[]) => {
     const defaultCourseId = allCourses[0]?.course_id || "";
-    const candidates = fileList
-      .slice(0, MAX_FILES - items.length)
-      .filter(f => {
-        if (!ALLOWED.test(f.name)) {
-          toast.error(`${f.name}: only PDF / DOCX / PPTX / XLSX are accepted.`);
-          return false;
-        }
-        if (f.size > MAX_SIZE) {
-          toast.error(`${f.name}: exceeds the 100 MB limit.`);
-          return false;
-        }
-        return true;
-      })
-      .map<UploadItem>(f => ({
-        id: `${f.name}-${f.size}-${f.lastModified}-${Math.random().toString(36).slice(2, 6)}`,
-        file: f,
-        courseId: defaultCourseId,
-        status: "pending",
-      }));
+    const room = Math.max(0, MAX_FILES - items.length);
+    const sorted = sortUploadable(fileList, room);
+    const skipped = skippedMessage(sorted, MAX_FILES);
+    if (skipped) toast.error(skipped);
+    const candidates = sorted.files.map<UploadItem>(f => ({
+      id: `${f.name}-${f.size}-${f.lastModified}-${Math.random().toString(36).slice(2, 6)}`,
+      file: f,
+      courseId: defaultCourseId,
+      status: "pending",
+    }));
     if (candidates.length === 0) return;
     setItems(prev => [...prev, ...candidates]);
   };
@@ -383,12 +374,13 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
             onDrop={e => {
               e.preventDefault();
               setDragging(false);
-              addFiles(Array.from(e.dataTransfer.files));
+              // A dropped folder is opened up into its files.
+              void filesFromDrop(e.dataTransfer).then(addFiles);
             }}
             className={cn(cn("rounded-md p-7 text-center [transition:all_var(--dur-fast)_var(--ease)]", dragging ? "bg-accent-soft" : "bg-bg-subtle"), dragging ? "border-2 border-dashed border-accent" : "border-2 border-dashed border-border-strong")}
           >
             <div className="h-serif text-[17px] mb-1.5">
-              {dragging ? "Drop to add files" : "Drag & drop up to 5 files"}
+              {dragging ? "Drop to add files" : "Drag & drop up to 5 files or a folder"}
             </div>
             <div className="text-sm text-text-muted mb-3">
               PDF, DOCX, PPTX, XLSX · max 100 MB each
@@ -400,6 +392,19 @@ export function DocumentUploadModal({ open, userId, courses, onClose, onComplete
                 type="file"
                 multiple
                 accept={UPLOAD_ACCEPT}
+                hidden
+                onChange={e => {
+                  if (e.target.files) addFiles(Array.from(e.target.files));
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <label data-testid="upload-modal-browse-folder" className="btn btn--ghost btn--sm ml-2">
+              <Icon name="upload" size={12} /> Folder
+              <input
+                data-testid="upload-modal-folder-input"
+                type="file"
+                {...FOLDER_INPUT_PROPS}
                 hidden
                 onChange={e => {
                   if (e.target.files) addFiles(Array.from(e.target.files));

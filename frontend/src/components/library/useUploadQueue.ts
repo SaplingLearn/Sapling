@@ -21,6 +21,12 @@ import { uploadDocumentStream, type UploadEvent } from "@/lib/api";
 import { humanizeError } from "@/lib/errorMessage";
 import { conceptNamesOf, isUploadStep } from "@/lib/upload/stages";
 
+/**
+ * How many files stream at once. A folder can add up to 20; each upload holds
+ * a connection open and runs the document agents, so the rest wait their turn.
+ */
+export const UPLOAD_CONCURRENCY = 3;
+
 /** Processing is given four minutes before the client stops waiting. */
 const UPLOAD_TIMEOUT_MS = 4 * 60 * 1000;
 const TIMEOUT_MESSAGE = "Processing took longer than 4 minutes — try a smaller file.";
@@ -111,8 +117,16 @@ export function useUploadQueue(userId: string): UploadQueue {
   const [rows, setRows] = React.useState<UploadRow[]>([]);
   const controllers = React.useRef(new Set<AbortController>());
   const finishSeq = React.useRef(0);
+  // The rows as last rendered, for `start` to read without a state updater.
+  const rowsRef = React.useRef(rows);
+  React.useEffect(() => { rowsRef.current = rows; }, [rows]);
+  // Rows a `start` has taken, so a second call never runs one twice.
+  const claimed = React.useRef(new Set<string>());
+  // Bumped by cancelAll: a waiting row of an older run never starts.
+  const generation = React.useRef(0);
 
   const cancelAll = React.useCallback(() => {
+    generation.current++;
     controllers.current.forEach(ac => abortWith(ac, "cancelled"));
     controllers.current.clear();
   }, []);
@@ -199,11 +213,18 @@ export function useUploadQueue(userId: string): UploadQueue {
     }
   }, [userId]);
 
+  /** Run every pending row, `UPLOAD_CONCURRENCY` at a time. */
   const start = React.useCallback((courseId: string | null) => {
-    setRows(prev => {
-      prev.filter(r => r.status === "pending").forEach(r => { void run(r, courseId, false); });
-      return prev;
-    });
+    const gen = generation.current;
+    const pending = rowsRef.current.filter(r => r.status === "pending" && !claimed.current.has(r.id));
+    pending.forEach(r => claimed.current.add(r.id));
+    let next = 0;
+    const lane = async () => {
+      while (next < pending.length && generation.current === gen) {
+        await run(pending[next++], courseId, false);
+      }
+    };
+    for (let i = 0; i < Math.min(UPLOAD_CONCURRENCY, pending.length); i++) void lane();
   }, [run]);
 
   const retry = React.useCallback((id: string, courseId: string | null) => {
@@ -224,6 +245,7 @@ export function useUploadQueue(userId: string): UploadQueue {
 
   const reset = React.useCallback(() => {
     cancelAll();
+    claimed.current.clear();
     setRows([]);
   }, [cancelAll]);
 
