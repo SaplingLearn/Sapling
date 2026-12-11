@@ -258,7 +258,9 @@ function GoalStrip({ ctx, rows, ladder }: { ctx: PlanContext; rows: readonly Con
             <li key={it.id} data-state={it.state} data-testid={`plan-goal-${it.id}`} title={compact ? label : undefined}
               className="flex min-w-0 flex-col gap-1.5 text-sm text-text-muted">
               <i aria-hidden="true" className={cn("block h-2 rounded-xs",
-                it.state === "ready" ? "bg-brand-forest" : it.state === "today" ? "bg-accent-soft ring-[length:--spacing(0.375)] ring-brand-forest ring-inset" : "bg-bg-soft")} />
+                it.state === "ready" ? "bg-brand-forest" : it.state !== "today" ? "bg-bg-soft"
+                  // A ring on a bar a few pixels wide reads as an "o": the compact strip fills it instead.
+                  : compact ? "bg-sap-300" : "bg-accent-soft ring-[length:--spacing(0.375)] ring-brand-forest ring-inset")} />
               {compact
                 ? <span className="sr-only">{it.name}, {PLAN_COPY.goalState[it.state]}</span>
                 : <span className="truncate" title={label}>{it.name}<span className="sr-only">, {PLAN_COPY.goalState[it.state]}</span></span>}

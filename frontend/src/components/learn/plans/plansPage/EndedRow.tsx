@@ -39,7 +39,7 @@ export function EndedRow({ ref, plan, course, levels, ready, move }: {
         <ReadinessKey concepts={levels} legend={false} className="min-w-0" testId={`plans-ended-readiness-${plan.id}`} />
         {stopped
           ? <small className="text-sm text-text-muted">Stopped early</small>
-          : <small className="text-sm whitespace-nowrap text-text-dim">{ready} of {levels.length} ready at the end</small>}
+          : <small className="text-sm text-text-dim">{ready} of {levels.length} ready at the end</small>}
       </span>
     </motion.li>
   );
