@@ -35,4 +35,11 @@ from services.promo_cards.errors import (  # noqa: F401
     PromoCardError,
     UnknownCard,
 )
-from services.promo_cards.admin import card_claims, create_card, list_cards, update_card  # noqa: F401
+from services.promo_cards.admin import (  # noqa: F401
+    MAX_LABEL_CHARS,
+    MAX_SLOTS,
+    card_claims,
+    create_card,
+    list_cards,
+    update_card,
+)

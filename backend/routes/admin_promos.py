@@ -34,18 +34,18 @@ def _http(exc: promo_cards.PromoCardError) -> HTTPException:
 
 
 class CreateBody(BaseModel):
-    label: str = Field(min_length=1, max_length=promo_cards.admin.MAX_LABEL_CHARS)
+    label: str = Field(min_length=1, max_length=promo_cards.MAX_LABEL_CHARS)
     tier: Tier = "pro"
-    premium_slots: int = Field(default=100, ge=0, le=promo_cards.admin.MAX_SLOTS)
+    premium_slots: int = Field(default=100, ge=0, le=promo_cards.MAX_SLOTS)
     expires_at: Optional[datetime] = None
     #: None = a random code; LAUNCH_CARD_CODE = the bare /card link.
     code: Optional[str] = Field(default=None, max_length=64)
 
 
 class UpdateBody(BaseModel):
-    label: Optional[str] = Field(default=None, min_length=1, max_length=promo_cards.admin.MAX_LABEL_CHARS)
+    label: Optional[str] = Field(default=None, min_length=1, max_length=promo_cards.MAX_LABEL_CHARS)
     tier: Optional[Tier] = None
-    premium_slots: Optional[int] = Field(default=None, ge=0, le=promo_cards.admin.MAX_SLOTS)
+    premium_slots: Optional[int] = Field(default=None, ge=0, le=promo_cards.MAX_SLOTS)
     active: Optional[bool] = None
     #: Sent as null to clear the expiry; left out to keep it.
     expires_at: Optional[datetime] = None
