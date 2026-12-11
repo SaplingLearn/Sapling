@@ -13,6 +13,9 @@ pypdfium2==5.10.1
 httpx==0.28.1
 # AESGCM column format remains compatible; 50 closes the audited legacy range.
 cryptography>=50.0.2,<51
+# Admin passkeys (WebAuthn): registration and assertion verification
+# (services/admin_passkeys/). Duo Labs' py_webauthn.
+webauthn>=2.7,<3
 mammoth==1.12.0
 python-pptx==1.0.2
 recost==0.1.3
